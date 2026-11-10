@@ -154,7 +154,7 @@ def test_publication_renderer_is_the_only_engine() -> None:
 
     root = _root(svg)
     assert root.attrib["data-render-engine"] == "publication"
-    assert root.attrib["data-engine-version"] == "publication-36"
+    assert root.attrib["data-engine-version"] == "publication-37"
     assert "春江" in svg
     assert "<path" in svg
 
@@ -4047,11 +4047,42 @@ def test_chord_low_octave_dots_stay_below_shared_duration_lines() -> None:
     lines = [
         node for node in root.iter() if "duration-line" in node.attrib.get("class", "")
     ]
-    lowest_line = max(float(node.attrib["y1"]) for node in lines)
     dot_centers = sorted(float(node.attrib["cy"]) for node in dots)
     assert len(dots) == 3
-    assert all(center >= lowest_line + 8 for center in dot_centers)
+    line_centers = sorted(float(node.attrib["y1"]) for node in lines)
+    for center in dot_centers:
+        preceding = [line for line in line_centers if line < center]
+        assert preceding
+        assert center - max(preceding) >= 7
     assert len(set(dot_centers)) == len(dot_centers)
+
+
+def test_low_octave_chord_geometry_does_not_expand_with_shorter_values() -> None:
+    style = PublicationStyle()
+    heights = []
+    for prefix in ("", "q", "s"):
+        event = (
+            parse_jianpu_score(f"1=C\n4/4\n{prefix}[7,+5,+2,] |").measures[0].events[0]
+        )
+        rows = pitch_layouts(event, style)
+        heights.append(measure_event_ink(event, style).height)
+        assert len(rows) == 3
+        assert rows[-1].y == pytest.approx(0)
+        assert all(row.octave_boxes for row in rows)
+
+    assert max(heights) <= min(heights) * 1.75
+
+
+def test_chord_with_upper_low_octave_dots_uses_independent_rhythm_lines() -> None:
+    event = parse_jianpu_score("1=C\n4/4\nq[1+5,+3,] | ").measures[0].events[0]
+    assert "duration-line" in render_score_svg(
+        JianpuScore(measures=[Measure("1", events=[event])])
+    )
+    from score_trans.services.render.engraving.geometry import (
+        chord_needs_layered_rhythm,
+    )
+
+    assert chord_needs_layered_rhythm(event)
 
 
 def test_low_octave_dot_without_duration_lines_keeps_original_position() -> None:

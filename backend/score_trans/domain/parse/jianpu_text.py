@@ -1030,6 +1030,19 @@ def _is_config_line(stripped: str) -> bool:
     return bool(_CONFIG_ONLY_LINE.match(stripped))
 
 
+def _header_title(text: str) -> str | None:
+    """Return the last title directive in a page header."""
+    value: str | None = None
+    for raw_line in _strip_page_marker_lines(text).splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("//"):
+            continue
+        match = re.match(r"^title\s*=\s*(.*?)\s*$", line, re.IGNORECASE)
+        if match and match.group(1):
+            value = match.group(1)
+    return value
+
+
 def parse_jianpu_parts(
     text: str,
     *,
@@ -1110,6 +1123,7 @@ def parse_jianpu_parts(
     document_current_beat_type = 4
     current_page_start: int = -1
     page_part_index = 0
+    resolved_document_title = title
     # F2：上一个声部正文被 @page 截断时，其后的页眉归属下一个声部（起点前移）。
     # 最后一个声部之后的页眉 v1 暂静默丢弃，F6（v2）改为显式报错。
     pending_header_start: int | None = None
@@ -1143,6 +1157,12 @@ def parse_jianpu_parts(
             start += 2
         elif start < len(text) and text[start] in {"\n", "\r"}:
             start += 1
+        page_header_title: str | None = None
+        if page_part_index == 1 and resolved_document_title is None:
+            page_header_start = preceding_pages[-1].end if preceding_pages else 0
+            page_header_title = _header_title(text[page_header_start : match.start()])
+            if page_header_title:
+                resolved_document_title = page_header_title
         # F2：声部正文不得越过下一个 @page 标记——页眉（写在 @page 之后、
         # 本页第一个 @part 之前的调号/拍号等）归属下一页的第一个声部。
         # 实现方式是把下一声部的正文起点前移到页眉起点，而非拼接字符串，
@@ -1167,13 +1187,15 @@ def parse_jianpu_parts(
         try:
             score = parse_jianpu_score(
                 part_text_without_page_markers,
-                title=title,
+                title=resolved_document_title,
                 _initial_key=document_current_key,
                 _initial_beats=document_current_beats,
                 _initial_beat_type=document_current_beat_type,
             )
         except JianpuSyntaxError as exc:
             raise _remap_part_syntax_error(exc, text, start) from exc
+        if score.title and resolved_document_title is None:
+            resolved_document_title = score.title
         document_current_key = (
             score.measures[-1].target_key if score.measures else score.target_key
         )

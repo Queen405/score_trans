@@ -22,7 +22,7 @@ export interface BatchRenderSourcePage {
 export interface BatchRenderBuildOptions {
   jianpuText?: string
   title?: string
-  // Passed to text parsing only; never override the document with this label.
+  // Used only when neither Jianpu text nor source OCR supplies a title.
   fallbackTitle?: string
   combineJianpuText?: boolean
 }
@@ -39,7 +39,10 @@ export function buildBatchRenderRequests(
       compactRequest({
         jianpu_text: text,
         include_ocr_text: false,
-        title: options.title || pages.map((page) => sourceTitle(page)).find(Boolean) || options.fallbackTitle,
+        title: options.title
+          || titleFromJianpuText(text)
+          || pages.map((page) => sourceTitle(page)).find(Boolean)
+          || options.fallbackTitle,
       }),
     ]
   }
@@ -60,7 +63,9 @@ export function buildBatchRenderRequests(
           text_attachments: page?.textAttachments ?? [],
           text_anchors: page?.textAnchors ?? [],
           include_ocr_text: false,
-          title: options.title || sourceTitle(page) || options.fallbackTitle,
+          title: options.title
+            || titleFromJianpuText(section.body)
+            || sourceTitle(page),
         })
       }
       if (page?.musicxmlFileId) {
@@ -74,7 +79,7 @@ export function buildBatchRenderRequests(
           text_attachments: page.textAttachments,
           text_anchors: page.textAnchors ?? [],
           include_ocr_text: false,
-          title: options.title || sourceTitle(page),
+          title: options.title || sourceTitle(page) || options.fallbackTitle,
         })
       }
       return null
@@ -99,12 +104,12 @@ export function buildSourcePageRenderRequests(
         text_attachments: page.textAttachments,
         text_anchors: page.textAnchors ?? [],
         include_ocr_text: false,
-        title: title || sourceTitle(page),
+        title: title || titleFromJianpuText(page.jianpuText) || sourceTitle(page),
       }
       if (page.jianpuText.trim()) {
         return compactRequest({
           ...common,
-          title: common.title || fallbackTitle,
+          title: common.title || titleFromJianpuText(page.jianpuText) || fallbackTitle,
           jianpu_text: page.jianpuText,
         })
       }
@@ -114,6 +119,14 @@ export function buildSourcePageRenderRequests(
       return null
     })
     .filter((page): page is BatchRenderPageRequest => page !== null)
+}
+
+function titleFromJianpuText(text: string): string | undefined {
+  for (const line of text.replace(/^\ufeff/, '').split(/\r\n?|\n/)) {
+    const match = line.match(/^\s*title\s*=\s*(.*?)\s*$/i)
+    if (match?.[1]) return match[1]
+  }
+  return undefined
 }
 
 function sourceTitle(page: BatchRenderSourcePage | undefined): string | undefined {

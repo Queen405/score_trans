@@ -21,6 +21,7 @@ from score_trans.services.render.engraving.renderer import (
     _event_positions,
     _shared_cell_positions,
     _spacing_profile,
+    _document_chord_layer_style,
 )
 from score_trans.services.render.engraving.rhythm import beat_group_boundaries
 from score_trans.services.render.engraving.style import PublicationStyle
@@ -125,9 +126,10 @@ def test_full_measure_long_note_and_chord_start_at_first_beat() -> None:
 
 def test_chord_extension_line_is_centred_on_stack_not_bottom_tone() -> None:
     score = parse_jianpu_score("1=C\n2/4\nh[5+3+1] |")
-    page = PublicationRenderer(PublicationStyle(measures_per_system=5)).render_scores(
-        [score]
-    )[0]
+    style = _document_chord_layer_style(
+        [[score]], PublicationStyle(measures_per_system=5)
+    )
+    page = PublicationRenderer(style).render_scores([score])[0]
     chord = next(
         node
         for node in page.scene.nodes
@@ -135,7 +137,7 @@ def test_chord_extension_line_is_centred_on_stack_not_bottom_tone() -> None:
     )
     digits = [child for child in chord.children if child.attrs.get("class") == "note"]
     baseline = float(digits[-1].attrs["y"])
-    rows = pitch_layouts(score.measures[0].events[0], PublicationStyle())
+    rows = pitch_layouts(score.measures[0].events[0], style)
     expected = (
         baseline
         + (
@@ -151,6 +153,17 @@ def test_chord_extension_line_is_centred_on_stack_not_bottom_tone() -> None:
         if child.attrs.get("class") == "extension-line"
     )
     assert float(dash.attrs["y1"]) == pytest.approx(expected)
+
+
+def test_equal_size_chords_share_document_layer_positions() -> None:
+    score = parse_jianpu_score("1=C\n4/4\n[1+5,+3,] q[7,+5,+2,] s[6,+4,+1,] |")
+    style = _document_chord_layer_style([[score]], PublicationStyle())
+    gaps = []
+    for event in score.measures[0].events:
+        rows = pitch_layouts(event, style)
+        gaps.append([lower.y - upper.y for upper, lower in zip(rows, rows[1:])])
+    assert gaps[0] == pytest.approx(gaps[1])
+    assert gaps[1] == pytest.approx(gaps[2])
 
 
 def test_swapping_parts_cannot_change_shared_rhythmic_positions() -> None:

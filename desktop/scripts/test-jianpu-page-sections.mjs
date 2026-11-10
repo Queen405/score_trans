@@ -1002,6 +1002,11 @@ test('batch render title fallback preserves OCR titles and native MusicXML metad
   assert.equal(explicit.title, '自定曲名')
   const untitled = { ...page, textAttachments: [] }
   assert.equal(batchRender.buildBatchRenderRequests([untitled], { fallbackTitle: '简谱' })[0].title, '简谱')
+  const titledText = {
+    ...untitled,
+    jianpuText: '// @part 1 name="Piano"\ntitle=we are the world\n1=E\n4/4\n1 2 3 4 |',
+  }
+  assert.equal(batchRender.buildBatchRenderRequests([titledText], { fallbackTitle: '简谱' })[0].title, 'we are the world')
   const xmlOnly = { ...untitled, jianpuText: '' }
   assert.equal('title' in batchRender.buildBatchRenderRequests([xmlOnly], { fallbackTitle: '简谱' })[0], false)
 })

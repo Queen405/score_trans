@@ -55,6 +55,9 @@ class PublicationStyle:
     chord_scale_x: float = 0.90
     chord_scale_y: float = 0.68
     chord_layer_gap: float = 5.0
+    # Document-wide per-chord-size layer gaps, populated by the renderer after
+    # inspecting actual chord attachments. Index 0 is a two-note chord.
+    chord_layer_gaps: tuple[float, ...] = ()
     chord_octave_dot_scale: float = 0.72
     chord_rhythm_scale: float = 0.82
     staccato_radius: float = 2.4

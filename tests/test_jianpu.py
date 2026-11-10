@@ -674,6 +674,33 @@ def test_page_marker_before_part_with_real_score_text() -> None:
     assert scores[0].page_input_file_name.startswith("微信图片")
 
 
+def test_title_in_page_header_before_first_part_is_applied() -> None:
+    text = (
+        '// @page 1 name="p1.png"\n'
+        "title=we are the world\n"
+        '// @part 1 name="Piano"\n1=E\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="Piano"\n1=E\n4/4\n5 6 7 1 |\n'
+        '// @page 2 name="p2.png"\n'
+        '// @part 1 name="Piano"\n1=E\n4/4\n2 3 4 5 |'
+    )
+
+    scores = parse_jianpu_scores(text)
+
+    assert [score.title for score in scores] == ["we are the world"] * 3
+
+
+def test_explicit_title_argument_overrides_page_header_title() -> None:
+    text = (
+        '// @page 1 name="p1.png"\n'
+        "title=header\n"
+        '// @part 1 name="Piano"\n1=E\n4/4\n1 2 3 4 |'
+    )
+
+    scores = parse_jianpu_scores(text, title="explicit")
+
+    assert scores[0].title == "explicit"
+
+
 def test_multi_page_part_numbering_resets_per_page() -> None:
     text = (
         '// @page 1 name="p1.png"\n'

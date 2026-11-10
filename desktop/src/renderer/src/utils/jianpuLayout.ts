@@ -1,4 +1,4 @@
-export const PUBLICATION_ENGINE_VERSION = 'publication-36'
+export const PUBLICATION_ENGINE_VERSION = 'publication-37'
 
 export function jianpuLayoutKey(
   contentScalePercent: number,

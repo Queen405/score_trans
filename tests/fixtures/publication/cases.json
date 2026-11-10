@@ -4,7 +4,7 @@
     "path": "melody.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "64450326a139dfa1ffdaad911d780325903f99a1397a84ac73fa828cfccd186b"
+      "fcf4345a4e056960fe7a6f9c2f85ce9f52580fc17b77975ead9e1d3d3f907218"
     ]
   },
   {
@@ -12,7 +12,7 @@
     "path": "lyrics-zh.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "5c1f56ea9305133b391bc116c955c4c7ee6934e01c6aea678eb1fdb7e3bc038d"
+      "3d475258c6d19d0629d7b758fd197ad860cdd5f709c685c9b2d87b1d5feb713e"
     ]
   },
   {
@@ -20,7 +20,7 @@
     "path": "lyrics-mixed.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "bee558e0ab9eeeb567cfd1f8f68b8fa0c3f022cd99004b5110988a7c5d902809"
+      "e95ed25b13754717ed00bab70f4dcdbb3ae87fd41a0b7b6d4fafd0c015b15590"
     ]
   },
   {
@@ -28,7 +28,7 @@
     "path": "dense-rhythm.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "4967b0cbf1c06c1f13e7351735e65585d284cbe59b1b30d642f8930e09049a80"
+      "0fc127b9f2605cb173c9c3c09fba40cc0da9628c8ae8df309a57f2dd14f90567"
     ]
   },
   {
@@ -36,7 +36,7 @@
     "path": "multi-part.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "da8d0ce9f69694a309b3d9ab5be6ec5cb93d06b98b30c42e1693f808f1d54360"
+      "b2e0fc1a4bf93283533638d8962fd25701e04885d4b73a01a580812ca4972d06"
     ]
   },
   {
@@ -45,8 +45,8 @@
     "measures_per_system": 4,
     "min_pages": 2,
     "sha256": [
-      "5410fd99f8ac52032507cfac8982aa8d97930d3131cf325a597bb10171193d7f",
-      "039c3e53d3ae0228affaaacbd1f7037841f70fbf7f7649b1bbe37d746b9a2f5b"
+      "8a10dc49339072ccc769666622ebfca134d2de7cd864a06592f34db8df6d7b1a",
+      "882597255a5e5b8bbe54a3ec0c755798b005b5c02f7027558d4612d069faa59a"
     ]
   },
   {
@@ -56,15 +56,16 @@
     "min_pages": 2,
     "max_pages": 11,
     "sha256": [
-      "173e916da0c5d60f9b99da854b6252eb50b70922cce6bab36886720339755672",
-      "c66028a8a325d39e0e9f957f0b4253c253b5301540a6fcd482cdb27b0f6f2474",
-      "13cbaf142c0d9f9cefd62ca458efb49d99273976df1a59a9420f3a942060f0d1",
-      "fd64ee51e32e08a46328320f4764b3af55dbec83de11da81a9055e7a3fe0c8c6",
-      "793c9c62f2ecd0162096fa713c3ea36ea0b0ed8dfd7df35bc0ae357b970860aa",
-      "9b5c9490f30758c5e2baed9bf81d5f5b08e834b9f6ef72915359c885fd77d90a",
-      "262d5dac5db27c99b2b9698dc20d2d903beb7f938620f4ca1b6f6d7f6b4b22b9",
-      "2944fe6d42b096074db911c2682c5ac8e49c184123436451f24f1d73a26baeae",
-      "d1e5f9c301e0ca267b45c608dc9b4216d3f87f8a40bb22816e381d1156c7aa72"
+      "6b4e9a437f2f8bb6763312ad604d2f017ffe106a65efb7fb4925e1d105c14fb9",
+      "43cff8c6b94d9540647d6879082b1e27586f01d231c3f1075c9928fa1c2b2545",
+      "6cb99dca76315f125b76f7daeb2451b03e740d493b0b7b74698f1727372b4fbe",
+      "4225c98241b11deef7f8475dc6f353346f49db119f0e0d7d089b271529f02ca5",
+      "6cfc544d10c620f7314817dd0acdb8dc3a1e55f71d5f7979b57b7c404e5ac041",
+      "72763f457c83b7c1d4df07d66e851ce3f7270aec7d1a482904e6e532cb6cb919",
+      "36d55789db10d347542895959a47433c4e75da92e4fd166a24edce71076c09b4",
+      "f20f254ceba0b95343d6f49469ceb9baab6211d631cd56e0e15dc05ab7f82de4",
+      "be1c8175fd9d83092bfe0e213d9a78827f4d495c87847791fdf9f4f2e8219ebe",
+      "be8f10d45878a9473ea33a950eb66bf280bb7760eec99cdf5ebd35af9440d198"
     ]
   }
 ]

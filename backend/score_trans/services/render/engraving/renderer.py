@@ -53,6 +53,7 @@ from .geometry import (
     measure_event_ink,
     lyric_text_box,
     pitch_layouts,
+    chord_needs_layered_rhythm,
     duration_dot_boxes,
     duration_extension_y,
     measure_event_layout,
@@ -147,6 +148,7 @@ class _Anchor:
     y: float
     bbox: BBox
     event: Event
+    rhythm_layer: int | None = None
     continuation_start: bool = False
 
 
@@ -232,6 +234,7 @@ class PublicationRenderer:
             _assign_display_measure_numbers(parts, initial_measure_number)
         if not parts:
             parts = [[JianpuScore(title=title)]]
+        style = _document_chord_layer_style(parts, style)
         cells = _build_cells(parts, style)
         playback_groups = {
             cell_index: {
@@ -644,6 +647,12 @@ class PublicationRenderer:
                     draw_terminal=(
                         cell.index == len(_flatten_measures(parts[part_index])) - 1
                     ),
+                    draw_end_bar=(
+                        cell.index + 1 >= len(_flatten_measures(parts[part_index]))
+                        or not _flatten_measures(parts[part_index])[
+                            cell.index + 1
+                        ].repeat_start
+                    ),
                     shared_positions=shared_positions,
                     note_groups=cell_groups,
                     playback_start=(
@@ -770,6 +779,7 @@ class PublicationRenderer:
         draw_attribute: bool,
         draw_tempo: bool,
         draw_terminal: bool,
+        draw_end_bar: bool = True,
         shared_positions: dict[Fraction, float] | None = None,
         note_groups: dict[Fraction, int] | None = None,
         playback_start: Fraction = Fraction(0),
@@ -1043,18 +1053,19 @@ class PublicationRenderer:
                     "repeat-dot", x + width - 12, y + repeat_center + 7, 2.3, fill=True
                 )
             )
-        _draw_barline(
-            scene,
-            x + width,
-            y + bar_top,
-            y + bar_bottom,
-            style,
-            kind=(
-                "repeat-end"
-                if measure.repeat_end
-                else ("terminal" if draw_terminal else "normal")
-            ),
-        )
+        if draw_end_bar:
+            _draw_barline(
+                scene,
+                x + width,
+                y + bar_top,
+                y + bar_bottom,
+                style,
+                kind=(
+                    "repeat-end"
+                    if measure.repeat_end
+                    else ("terminal" if draw_terminal else "normal")
+                ),
+            )
         return note_index
 
 
@@ -1332,6 +1343,48 @@ def _build_cells(
                 cell.width, _tempo_header_min_width(cell.measures[0], style)
             )
     return cells
+
+
+def _document_chord_layer_style(
+    parts: list[list[JianpuScore]], style: PublicationStyle
+) -> PublicationStyle:
+    """Align equal-size chord stacks to the largest attachment-safe layer gap."""
+    max_layers = max(
+        (
+            len(event.pitches)
+            for part in parts
+            for score in part
+            for measure in score.measures
+            for event in measure.events
+        ),
+        default=1,
+    )
+    if max_layers < 2:
+        return style
+    gaps = [style.chord_layer_gap] * (max_layers - 1)
+    resolved = style
+    for _ in range(4):
+        resolved = replace(resolved, chord_layer_gaps=tuple(gaps))
+        required = list(gaps)
+        for part in parts:
+            for score in part:
+                for measure in score.measures:
+                    for event in measure.events:
+                        if len(event.pitches) < 2:
+                            continue
+                        rows = pitch_layouts(event, resolved)
+                        chord_size_index = len(rows) - 2
+                        required[chord_size_index] = max(
+                            required[chord_size_index],
+                            *(
+                                lower.y - upper.y
+                                for upper, lower in zip(rows, rows[1:], strict=False)
+                            ),
+                        )
+        if required == gaps:
+            break
+        gaps = required
+    return replace(resolved, chord_layer_gaps=tuple(gaps))
 
 
 def _intrinsic_measure_width(measure: Measure, style: PublicationStyle) -> float:
@@ -2447,8 +2500,11 @@ def _paginate_fixed(
             natural = _fixed_systems_height(candidate, style, pitch, compression=0.0)
             slack = max(0.0, available - natural)
             penalty = 1000.0 * (slack / max(1.0, available)) ** 2
-            if len(candidate) < 3:
-                penalty += 500.0
+            # Sparse pages are permitted when needed, but the former flat
+            # three-system penalty made a one-system first page win over a
+            # balanced split with the same page count.
+            if len(candidate) == 1 and tail[0] == 0:
+                penalty += 80.0
             if natural > available:
                 penalty += (
                     5.0 * ((natural - available) / max(1.0, natural - minimum)) ** 2
@@ -2522,7 +2578,11 @@ def _fixed_page_pitches(
     slack = max(0.0, _pagination_bottom(style) - used)
     available = _pagination_bottom(style) - style.margin_top - header_height
     occupied = available - slack
-    extra = slack / len(pitches) if occupied >= available * 0.60 else 0.0
+    extra = (
+        slack / len(pitches)
+        if len(page_systems) >= 3 and occupied >= available * 0.40
+        else 0.0
+    )
     return [pitch + extra for pitch in pitches]
 
 
@@ -2550,7 +2610,11 @@ def _page_system_gap(
     slack = max(0.0, _pagination_bottom(style) - used)
     available = _pagination_bottom(style) - style.margin_top - header_height
     occupied = available - slack
-    extra_gap = slack / (len(page_systems) - 1) if occupied >= available * 0.60 else 0.0
+    extra_gap = (
+        slack / (len(page_systems) - 1)
+        if len(page_systems) >= 3 and occupied >= available * 0.40
+        else 0.0
+    )
     return base_gap + extra_gap
 
 
@@ -3088,9 +3152,13 @@ def _draw_rhythm_lines(
     style: PublicationStyle | None = None,
     beat_boundaries: list[Fraction] | None = None,
 ) -> None:
+    layered_chords = [
+        anchor for anchor in anchors if chord_needs_layered_rhythm(anchor.event)
+    ]
+    shared_anchors = [anchor for anchor in anchors if anchor not in layered_chords]
     baseline_anchors = [
         anchor
-        for anchor in anchors
+        for anchor in shared_anchors
         if (
             (_rhythm_line_count(anchor.event) > 0 and not anchor.event.beams)
             or any(beam.number.isdigit() for beam in anchor.event.beams)
@@ -3117,13 +3185,13 @@ def _draw_rhythm_lines(
                     default=0,
                 ),
             )
-            for anchor in anchors
+            for anchor in shared_anchors
         ),
         default=0,
     )
     for level in range(1, maximum_level + 1):
         run: list[_Anchor] = []
-        for anchor in [*anchors, None]:
+        for anchor in [*shared_anchors, None]:
             eligible = (
                 anchor is not None
                 and _rhythm_line_count(anchor.event) >= level
@@ -3150,7 +3218,7 @@ def _draw_rhythm_lines(
                 run = [anchor]
         _draw_explicit_beam_level(
             scene,
-            anchors,
+            shared_anchors,
             level,
             left_limit=left_limit,
             right_limit=right_limit,
@@ -3158,6 +3226,51 @@ def _draw_rhythm_lines(
             baseline=shared_baseline,
             beat_boundaries=beat_boundaries,
         )
+    if layered_chords:
+        max_level = max(
+            max(
+                _rhythm_line_count(anchor.event),
+                max(
+                    (
+                        int(beam.number)
+                        for beam in anchor.event.beams
+                        if beam.number.isdigit()
+                    ),
+                    default=0,
+                ),
+            )
+            for anchor in layered_chords
+        )
+        for layer in range(max(len(anchor.event.pitches) for anchor in layered_chords)):
+            layer_anchors = [
+                _Anchor(anchor.x, anchor.y, anchor.bbox, anchor.event, layer)
+                for anchor in layered_chords
+                if layer < len(anchor.event.pitches)
+            ]
+            for level in range(1, max_level + 1):
+                run: list[_Anchor] = []
+                for anchor in [*layer_anchors, None]:
+                    eligible = (
+                        anchor is not None and _rhythm_line_count(anchor.event) >= level
+                    )
+                    if eligible and (
+                        not run or _rhythm_events_connect(run[-1].event, anchor.event)
+                    ):
+                        run.append(anchor)
+                        continue
+                    if run:
+                        _draw_rhythm_run(
+                            scene,
+                            run,
+                            level,
+                            left_limit=left_limit,
+                            right_limit=right_limit,
+                            style=style,
+                            beat_boundaries=beat_boundaries,
+                        )
+                        run = []
+                    if eligible and anchor is not None:
+                        run = [anchor]
 
 
 def _split_anchors_by_beat(
@@ -3444,6 +3557,14 @@ def _draw_explicit_beam_level(
 
 def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) -> float:
     resolved_style = style or PublicationStyle()
+    if anchor.rhythm_layer is not None:
+        rows = pitch_layouts(anchor.event, resolved_style)
+        if anchor.rhythm_layer < len(rows):
+            row = rows[anchor.rhythm_layer]
+            scale = resolved_style.chord_rhythm_scale
+            return (
+                anchor.y + row.note_box.bottom + resolved_style.rhythm_line_gap * scale
+            )
     return anchor.y + _rhythm_line_offset(anchor.event, resolved_style)
 
 

@@ -74,6 +74,12 @@ def _chorded(event: Event) -> bool:
     return len(event.pitches) > 1
 
 
+def chord_needs_layered_rhythm(event: Event) -> bool:
+    """Upper chord tones with low-octave dots need their own rhythm lines."""
+    pitches = sorted(event.pitches, key=lambda pitch: pitch.rank, reverse=True)
+    return len(pitches) > 1 and any(pitch.octave < 0 for pitch in pitches[:-1])
+
+
 def _chord_rhythm_scale(event: Event, style: PublicationStyle) -> float:
     return style.chord_rhythm_scale if _chorded(event) else 1.0
 
@@ -158,7 +164,13 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
     # above it. Centering the whole chord moved its bottom tone below other
     # notes at the same rhythmic position.
     chorded = len(pitches) > 1
-    layer_gap = style.chord_layer_gap if chorded else style.chord_gap
+    layer_gap = (
+        style.chord_layer_gaps[len(pitches) - 2]
+        if chorded and len(pitches) - 2 < len(style.chord_layer_gaps)
+        else style.chord_layer_gap
+        if chorded
+        else style.chord_gap
+    )
     dot_scale = style.chord_octave_dot_scale if chorded else 1.0
     offsets = [-(len(pitches) - index - 1) * layer_gap for index in range(len(pitches))]
 
@@ -509,14 +521,18 @@ def _low_octave_first_center(
     """Place low-octave dots below their note or the shared rhythm lines."""
     dot_scale = style.chord_octave_dot_scale if _chorded(event) else 1.0
     dot_radius = style.octave_dot_radius * dot_scale
-    base = (
-        _rhythm_bottom_from_note_bottom(event, note_bottom, style)
-        if _rhythm_line_count(event)
-        else row_note_bottom
-    )
-    if not _rhythm_line_count(event):
-        return base + style.event_clearance + dot_radius
-    return base - row_y + style.event_clearance + dot_radius
+    if _rhythm_line_count(event):
+        base = (
+            (_rhythm_bottom_from_note_bottom(event, row_note_bottom, style))
+            if chord_needs_layered_rhythm(event)
+            else _rhythm_bottom_from_note_bottom(event, note_bottom, style)
+        )
+    else:
+        base = row_note_bottom
+    # Both note_bottom values and octave boxes are event-relative coordinates.
+    # Do not subtract row_y here: drawing converts the event-relative box back
+    # to the pitch-row origin exactly once.
+    return base + style.event_clearance + dot_radius
 
 
 def _duration_extension_start(event: Event, style: PublicationStyle) -> float:
