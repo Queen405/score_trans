@@ -55,6 +55,8 @@ class PublicationStyle:
     chord_scale_x: float = 0.90
     chord_scale_y: float = 0.68
     chord_layer_gap: float = 5.0
+    chord_attachment_clearance: float = 4.0
+    chord_rhythm_line_gap: float = 5.0
     # Document-wide per-chord-size layer gaps, populated by the renderer after
     # inspecting actual chord attachments. Index 0 is a two-note chord.
     chord_layer_gaps: tuple[float, ...] = ()
@@ -113,6 +115,11 @@ class PublicationStyle:
     stroke_width: float = 1.7
     font_family: str = "ScoreTransNotoSerif"
     music_font_family: str = "ScoreTransBravura"
+
+    @property
+    def max_system_fill_extra(self) -> float:
+        """Bound justified whitespace while still filling naturally sparse pages."""
+        return self.note_size * 4.7
 
     @property
     def first_system_header_height(self) -> float:

@@ -154,7 +154,7 @@ def test_publication_renderer_is_the_only_engine() -> None:
 
     root = _root(svg)
     assert root.attrib["data-render-engine"] == "publication"
-    assert root.attrib["data-engine-version"] == "publication-37"
+    assert root.attrib["data-engine-version"] == "publication-38"
     assert "春江" in svg
     assert "<path" in svg
 
@@ -4050,10 +4050,16 @@ def test_chord_low_octave_dots_stay_below_shared_duration_lines() -> None:
     dot_centers = sorted(float(node.attrib["cy"]) for node in dots)
     assert len(dots) == 3
     line_centers = sorted(float(node.attrib["y1"]) for node in lines)
+    style = PublicationStyle()
     for center in dot_centers:
         preceding = [line for line in line_centers if line < center]
         assert preceding
-        assert center - max(preceding) >= 7
+        line_bottom = (
+            max(preceding)
+            + style.rhythm_line_stroke_width * style.chord_rhythm_scale / 2
+        )
+        dot_top = center - style.octave_dot_radius * style.chord_octave_dot_scale
+        assert dot_top - line_bottom >= style.chord_attachment_clearance - 0.01
     assert len(set(dot_centers)) == len(dot_centers)
 
 

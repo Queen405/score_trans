@@ -470,7 +470,7 @@ test('restoring a previous engine version rebuilds cached publication pages', as
   const get = ctx.historyApi.get
   ctx.historyApi.get = async () => {
     const result = await get()
-    result.data.engine_version = 'publication-35'
+    result.data.engine_version = 'publication-37'
     return result
   }
 

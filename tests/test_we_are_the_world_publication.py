@@ -4,6 +4,8 @@ from collections import Counter
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+import pytest
+
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.playback_timeline import score_parts
 from score_trans.services.render.engraving.geometry import (
@@ -15,6 +17,8 @@ from score_trans.services.render.engraving.renderer import (
     _break_systems,
     _build_cells,
     _document_chord_layer_style,
+    _fixed_page_pitches,
+    _fixed_pair_pitch,
     _part_groups,
     _solve_fixed_pagination,
 )
@@ -31,9 +35,11 @@ def _scores():
     ]
 
 
-def test_piano_page_header_title_survives_all_pages_and_fixed_five_measure_layout() -> (
-    None
-):
+@pytest.mark.parametrize("part_gap", [0, 75])
+@pytest.mark.parametrize("system_gap", [20, 40])
+def test_piano_fits_one_page_with_compact_system_gaps(
+    part_gap: int, system_gap: int
+) -> None:
     scores = _scores()
     assert [score.title for score in scores] == ["we are the world"] * 4
     parts = score_parts(scores)
@@ -43,8 +49,8 @@ def test_piano_page_header_title_survives_all_pages_and_fixed_five_measure_layou
         RenderOptions(title=scores[0].title),
         A4LayoutOptions(
             measures_per_system=5,
-            part_gap_percent=0,
-            system_gap_percent=20,
+            part_gap_percent=part_gap,
+            system_gap_percent=system_gap,
         ),
     )
     style = _document_chord_layer_style(parts, renderer.style)
@@ -54,20 +60,29 @@ def test_piano_page_header_title_survives_all_pages_and_fixed_five_measure_layou
         len(parts),
         part_groups=_part_groups(parts),
     )
-    _, paginated = _solve_fixed_pagination(systems, style, show_title=True)
+    minimum, paginated = _solve_fixed_pagination(systems, style, show_title=True)
 
-    assert [len(page) for page in paginated] == [3, 4]
-    assert all(
-        len(system.cells) == 5 or system is systems[-1] for system in systems[:-1]
+    assert [len(page) for page in paginated] == [7]
+    assert all(len(system.cells) == 5 for system in systems)
+    pitches = _fixed_page_pitches(
+        systems,
+        style,
+        minimum,
+        page_index=0,
+        page_count=1,
+        show_title=True,
     )
-    assert all(len(system.cells) <= 5 for system in systems)
+    for left, right, pitch in zip(systems[:-1], systems[1:], pitches, strict=True):
+        extra = pitch - _fixed_pair_pitch(left, right, style, minimum)
+        assert 0 <= extra <= style.note_size * 4.7 + 1e-6
 
     pages = renderer.render_scores(scores, title=scores[0].title)
-    assert len(pages) == 2
+    assert len(pages) == 1
+    assert renderer.style.note_size == 30
     for page in pages:
         assert not page.scene.geometry_issues
         root = ET.fromstring(page.svg)
-        assert root.get("data-engine-version") == "publication-37"
+        assert root.get("data-engine-version") == "publication-38"
         assert any(
             node.get("aria-label") == "we are the world"
             for node in root.iter()

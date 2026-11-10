@@ -1172,10 +1172,13 @@ def _draw_event_group(
 
 
 def _measure_bar_offsets(
-    measure: Measure, style: PublicationStyle
+    measure: Measure, style: PublicationStyle, *, compact: bool = False
 ) -> tuple[float, float]:
     top = 14.0
-    bottom = 66.0
+    # Multiple staves are separated using their complete visible envelopes.
+    # A legacy blank tail below every staff otherwise counts as extra space
+    # again when packing parts and deciding how many systems fit on a page.
+    bottom = style.event_baseline + style.note_size * 0.4 if compact else 66.0
     for event in measure.events:
         rows = pitch_layouts(event, style)
         notation_top = min((row.note_box.top for row in rows), default=-25.0)
@@ -1746,7 +1749,9 @@ def _system_part_layouts(
             offsets[key] = baseline
             previous_bottom = bottom
         text_offset = max(offsets.values(), default=0.0)
-        bar_top, bar_bottom = 14.0, 69.0
+        compact = len(part_keys) > 1
+        bar_top = 14.0
+        bar_bottom = style.event_baseline + style.note_size * 0.4 if compact else 69.0
         for measure, _ in measures:
             groups = (
                 [
@@ -1760,7 +1765,9 @@ def _system_part_layouts(
                 if not events:
                     continue
                 offset = offsets.get(lane_key(events[0]), 0.0)
-                top, bottom = _measure_bar_offsets(_lane_probe(measure, events), style)
+                top, bottom = _measure_bar_offsets(
+                    _lane_probe(measure, events), style, compact=compact
+                )
                 bar_top = min(bar_top, top + offset)
                 bar_bottom = max(bar_bottom, bottom + offset)
         probes = [
@@ -2556,9 +2563,9 @@ def _fixed_page_pitches(
 ) -> list[float]:
     """Return per-gap pitches for fixed-column systems.
 
-    Pagination and drawing use the same collision-safe pair distances. Fill
-    populated pages by distributing remaining space between complete systems,
-    including a sufficiently populated last page; sparse excerpts stay natural.
+    Pagination and drawing use the same collision-safe pair distances. Page
+    justification adds a bounded amount between complete systems, including
+    the last page. Unused paper never becomes an unbounded inter-system gap.
     """
     if len(page_systems) < 2:
         return []
@@ -2576,11 +2583,9 @@ def _fixed_page_pitches(
     used += sum(pitches)
     used += _vertical_metrics(page_systems[-1], style).below
     slack = max(0.0, _pagination_bottom(style) - used)
-    available = _pagination_bottom(style) - style.margin_top - header_height
-    occupied = available - slack
     extra = (
-        slack / len(pitches)
-        if len(page_systems) >= 3 and occupied >= available * 0.40
+        min(style.max_system_fill_extra, slack / len(pitches))
+        if len(page_systems) >= 3 and slack / len(pitches) >= 24.0
         else 0.0
     )
     return [pitch + extra for pitch in pitches]
@@ -2608,11 +2613,9 @@ def _page_system_gap(
     used += sum(system.height for system in page_systems)
     used += (len(page_systems) - 1) * base_gap
     slack = max(0.0, _pagination_bottom(style) - used)
-    available = _pagination_bottom(style) - style.margin_top - header_height
-    occupied = available - slack
     extra_gap = (
-        slack / (len(page_systems) - 1)
-        if len(page_systems) >= 3 and occupied >= available * 0.40
+        min(style.max_system_fill_extra, slack / (len(page_systems) - 1))
+        if len(page_systems) >= 3 and slack / (len(page_systems) - 1) >= 24.0
         else 0.0
     )
     return base_gap + extra_gap
@@ -3563,7 +3566,9 @@ def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) ->
             row = rows[anchor.rhythm_layer]
             scale = resolved_style.chord_rhythm_scale
             return (
-                anchor.y + row.note_box.bottom + resolved_style.rhythm_line_gap * scale
+                anchor.y
+                + row.note_box.bottom
+                + resolved_style.chord_rhythm_line_gap * scale
             )
     return anchor.y + _rhythm_line_offset(anchor.event, resolved_style)
 
@@ -3572,7 +3577,8 @@ def _rhythm_line_offset(event: Event, style: PublicationStyle) -> float:
     rows = pitch_layouts(event, style)
     note_bottom = max((row.note_box.bottom for row in rows), default=0.0)
     rhythm_scale = style.chord_rhythm_scale if len(event.pitches) > 1 else 1.0
-    return note_bottom + style.rhythm_line_gap * rhythm_scale
+    gap = style.chord_rhythm_line_gap if event.is_chord else style.rhythm_line_gap
+    return note_bottom + gap * rhythm_scale
 
 
 def _is_tuplet(event: Event) -> bool:

@@ -207,12 +207,12 @@ def test_nonlast_page_distributes_slack_evenly_between_systems() -> None:
 
     used = style.margin_top + style.first_system_header_height + 3 * 110
     used += 2 * style.system_gap
-    expected = style.system_gap + min(
-        max(0.0, _pagination_bottom(style) - used) / 2,
-        2 * style.system_gap,
+    per_gap_slack = max(0.0, _pagination_bottom(style) - used) / 2
+    expected = style.system_gap + (
+        min(per_gap_slack, style.max_system_fill_extra) if per_gap_slack >= 24 else 0.0
     )
     assert gap == pytest.approx(expected)
-    assert gap > style.system_gap
+    assert gap >= style.system_gap
 
 
 def test_sparse_page_does_not_expand_two_systems_across_the_entire_page() -> None:
@@ -267,16 +267,9 @@ def test_page_gap_uses_continuation_header_without_title() -> None:
 
     used = style.margin_top + style.continuation_system_header_height + 200
     used += style.system_gap
-    available = (
-        _pagination_bottom(style)
-        - style.margin_top
-        - style.continuation_system_header_height
-    )
-    expected = style.system_gap + (
-        max(0.0, _pagination_bottom(style) - used)
-        if 200 + style.system_gap >= 0.6 * available
-        else 0
-    )
+    # Two-system pages stay natural; spreading a short excerpt across the
+    # whole page makes it harder to relate systems at a glance.
+    expected = style.system_gap
     assert gap == pytest.approx(expected)
 
 
@@ -363,8 +356,8 @@ def test_fixed_page_pitches_use_pairwise_envelopes() -> None:
     )
 
     assert len(pitches) == 2
-    assert pitches[0] == pytest.approx(162.0)
-    assert pitches[1] == pytest.approx(232.0)
+    assert pitches[0] == pytest.approx(303.0)
+    assert pitches[1] == pytest.approx(373.0)
 
 
 def test_fixed_pagination_honors_forced_page_before() -> None:

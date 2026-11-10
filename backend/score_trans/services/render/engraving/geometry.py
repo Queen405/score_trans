@@ -172,6 +172,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
         else style.chord_gap
     )
     dot_scale = style.chord_octave_dot_scale if chorded else 1.0
+    clearance = style.chord_attachment_clearance if chorded else style.event_clearance
     offsets = [-(len(pitches) - index - 1) * layer_gap for index in range(len(pitches))]
 
     def build(row_offsets: list[float]) -> list[PitchLayout]:
@@ -214,9 +215,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
                 direction = -1 if pitch.octave > 0 else 1
                 if direction < 0:
                     first_center = (
-                        note_box.top
-                        - style.event_clearance
-                        - style.octave_dot_radius * dot_scale
+                        note_box.top - clearance - style.octave_dot_radius * dot_scale
                     )
                 else:
                     first_center = _low_octave_first_center(
@@ -283,7 +282,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
             current_top = min(current_top, accidental_box.top)
         for box in current[index].octave_boxes:
             current_top = min(current_top, box.top)
-        required = previous_bottom + style.event_clearance - current_top
+        required = previous_bottom + clearance - current_top
         if required > 0:
             for shift_index in range(index):
                 offsets[shift_index] -= required
@@ -302,7 +301,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
                 current_top = min(current_top, current.accidental_box.top)
             for box in current.octave_boxes:
                 current_top = min(current_top, box.top)
-            required = previous_bottom + style.event_clearance - current_top
+            required = previous_bottom + clearance - current_top
             if required <= 0:
                 continue
             for shift_index in range(index):
@@ -503,7 +502,8 @@ def _rhythm_bottom_from_note_bottom(
         return note_bottom
     return (
         note_bottom
-        + style.rhythm_line_gap * _chord_rhythm_scale(event, style)
+        + (style.chord_rhythm_line_gap if _chorded(event) else style.rhythm_line_gap)
+        * _chord_rhythm_scale(event, style)
         + (rhythm_lines - 1)
         * style.rhythm_line_level_step
         * _chord_rhythm_scale(event, style)
@@ -532,7 +532,10 @@ def _low_octave_first_center(
     # Both note_bottom values and octave boxes are event-relative coordinates.
     # Do not subtract row_y here: drawing converts the event-relative box back
     # to the pitch-row origin exactly once.
-    return base + style.event_clearance + dot_radius
+    clearance = (
+        style.chord_attachment_clearance if _chorded(event) else style.event_clearance
+    )
+    return base + clearance + dot_radius
 
 
 def _duration_extension_start(event: Event, style: PublicationStyle) -> float:

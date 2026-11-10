@@ -11,8 +11,10 @@ from score_trans.services.render.engraving.renderer import (
     _SystemVerticalMetrics,
     _break_systems,
     _fixed_page_pitches,
+    _fixed_pair_pitch,
     _fixed_systems_height,
     _paginate_fixed,
+    _page_system_gap,
     _pagination_bottom,
 )
 from score_trans.services.render.engraving.style import PublicationStyle
@@ -97,8 +99,45 @@ def test_pagination_minimizes_page_count_before_distributing_whitespace() -> Non
     assert len(_paginate_fixed(systems, style, 104)) == min(feasible_counts)
 
 
-def test_populated_last_page_also_reaches_footer_protection_boundary() -> None:
-    style = PublicationStyle(page_height=850, margin_top=30, measures_per_system=5)
+@pytest.mark.parametrize("multipart", [False, True])
+def test_page_justification_cannot_create_large_system_gaps(multipart: bool) -> None:
+    style = PublicationStyle(page_height=1000, margin_top=30, measures_per_system=5)
+    systems = [_system(150, multipart=multipart) for _ in range(4)]
+    pitches = _fixed_page_pitches(
+        systems, style, 104, page_index=1, page_count=2, show_title=True
+    )
+    natural = [
+        _fixed_pair_pitch(left, right, style, 104)
+        for left, right in zip(systems, systems[1:])
+    ]
+    additions = [a - b for a, b in zip(pitches, natural, strict=True)]
+    assert all(0 <= value <= style.max_system_fill_extra + 1e-6 for value in additions)
+    used = (
+        style.margin_top
+        + style.continuation_system_header_height
+        + 20
+        + sum(pitches)
+        + 130
+    )
+    assert used <= _pagination_bottom(style) + 1e-6
+
+
+def test_automatic_layout_also_limits_vertical_justification() -> None:
+    style = PublicationStyle(page_height=1000, margin_top=30)
+    systems = [_system(150) for _ in range(4)]
+    gap = _page_system_gap(
+        systems,
+        style,
+        page_index=0,
+        page_count=1,
+        show_title=True,
+        fit_content_height=False,
+    )
+    assert style.system_gap <= gap <= (style.system_gap + style.max_system_fill_extra)
+
+
+def test_nearly_full_page_can_reach_footer_without_large_gaps() -> None:
+    style = PublicationStyle(page_height=790, margin_top=30, measures_per_system=5)
     systems = [_system(150) for _ in range(4)]
     pitches = _fixed_page_pitches(
         systems, style, 104, page_index=1, page_count=2, show_title=True
@@ -110,4 +149,4 @@ def test_populated_last_page_also_reaches_footer_protection_boundary() -> None:
         + sum(pitches)
         + 130
     )
-    assert used == pytest.approx(_pagination_bottom(style))
+    assert used <= _pagination_bottom(style)

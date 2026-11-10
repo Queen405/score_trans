@@ -4,7 +4,7 @@
     "path": "melody.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "fcf4345a4e056960fe7a6f9c2f85ce9f52580fc17b77975ead9e1d3d3f907218"
+      "b60fdcac03e45ef99a606db42105df00ee665a77b5f42fe4db9e30139a5afd9c"
     ]
   },
   {
@@ -12,7 +12,7 @@
     "path": "lyrics-zh.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "3d475258c6d19d0629d7b758fd197ad860cdd5f709c685c9b2d87b1d5feb713e"
+      "fb8545586e4f8d553791c710c71145d227d8b705d41e6ae944a415908fa0d7fe"
     ]
   },
   {
@@ -20,7 +20,7 @@
     "path": "lyrics-mixed.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "e95ed25b13754717ed00bab70f4dcdbb3ae87fd41a0b7b6d4fafd0c015b15590"
+      "f761e616fc6045de6e3626253dd8322130e2918ddeb09bf136267a484e9432d7"
     ]
   },
   {
@@ -28,7 +28,7 @@
     "path": "dense-rhythm.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "0fc127b9f2605cb173c9c3c09fba40cc0da9628c8ae8df309a57f2dd14f90567"
+      "fcbe3bb1e876b21cdf4e6b62620690d383e2c26ac978e85e6a0fa0c370e41e99"
     ]
   },
   {
@@ -36,7 +36,7 @@
     "path": "multi-part.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "b2e0fc1a4bf93283533638d8962fd25701e04885d4b73a01a580812ca4972d06"
+      "111029aa4fc3bd4188065715ea095a568aa9348e50309faa686aa4e1b1f184d1"
     ]
   },
   {
@@ -45,8 +45,8 @@
     "measures_per_system": 4,
     "min_pages": 2,
     "sha256": [
-      "8a10dc49339072ccc769666622ebfca134d2de7cd864a06592f34db8df6d7b1a",
-      "882597255a5e5b8bbe54a3ec0c755798b005b5c02f7027558d4612d069faa59a"
+      "80ee8b762d8ac3616f6d9bd7bfebacaa6ddd27626039f33c0f5b55db6a621723",
+      "3a5564e313cc9cf38d7df26d1ad5d8283e12c581c5886e0cb6f1e5bc82191517"
     ]
   },
   {
@@ -56,16 +56,25 @@
     "min_pages": 2,
     "max_pages": 11,
     "sha256": [
-      "6b4e9a437f2f8bb6763312ad604d2f017ffe106a65efb7fb4925e1d105c14fb9",
-      "43cff8c6b94d9540647d6879082b1e27586f01d231c3f1075c9928fa1c2b2545",
-      "6cb99dca76315f125b76f7daeb2451b03e740d493b0b7b74698f1727372b4fbe",
-      "4225c98241b11deef7f8475dc6f353346f49db119f0e0d7d089b271529f02ca5",
-      "6cfc544d10c620f7314817dd0acdb8dc3a1e55f71d5f7979b57b7c404e5ac041",
-      "72763f457c83b7c1d4df07d66e851ce3f7270aec7d1a482904e6e532cb6cb919",
-      "36d55789db10d347542895959a47433c4e75da92e4fd166a24edce71076c09b4",
-      "f20f254ceba0b95343d6f49469ceb9baab6211d631cd56e0e15dc05ab7f82de4",
-      "be1c8175fd9d83092bfe0e213d9a78827f4d495c87847791fdf9f4f2e8219ebe",
-      "be8f10d45878a9473ea33a950eb66bf280bb7760eec99cdf5ebd35af9440d198"
+      "b917ba3a1aa4ae2ab46bfbd60db6498ebc65eabfcb0dad3df9778929bf817e6f",
+      "926a48056da4b3fe8f0891b85ff8cd7414cdd811cf92098877e505f0e9ce5e2c",
+      "c96b99af29ddf67ddbab0c46769b3d7edf2674b66ddb35005906e4f29bdc922e",
+      "e04ed64e11ffa30a51f8bcc5b163b72a75ccbc6c8fcbf466f0948545c5c6a218",
+      "ef77e4a3e43e93665bbe99e55dce3d0b12bf6b7b6daad0b136f0a77c0b2e0023",
+      "c52e21f5a86a6ad0b422dcddfc8ad50ec34376c11d61e9eda2d9cd993b2f196f",
+      "9d377612ee3d1852d4decf2bdd076bf2fdf8164ff6495b3036314b77d1667f10",
+      "69d97f92127075414bfe6fa60f9c4b972419d57193d9984bf386eda8f9905634",
+      "2c90e4fec1cecb4417525e9f58ac79cc587812e029936abff4e0b2272d8e95ee"
+    ]
+  },
+  {
+    "name": "we-are-world-piano",
+    "path": "we-are-world-piano.jianpu",
+    "measures_per_system": 5,
+    "min_pages": 1,
+    "max_pages": 1,
+    "sha256": [
+      "e0bc129d147c4ce1ea4cc58251991765fc826a37692c5abe642fd87f8f676a01"
     ]
   }
 ]

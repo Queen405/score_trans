@@ -15,7 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "publication"
 
 def test_publication_review_corpus_is_complete_and_deterministic() -> None:
     cases = json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))
-    assert len(cases) == 7
+    assert len(cases) == 8
     for case in cases:
         parts = parse_jianpu_parts(
             (FIXTURES / case["path"]).resolve().read_text(encoding="utf-8")
