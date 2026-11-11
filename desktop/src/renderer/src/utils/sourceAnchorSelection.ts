@@ -66,6 +66,24 @@ export function scopedPublicationNoteSourceId(
   return glyphSourceId || groupSourceId
 }
 
+export interface EditorSourceAnchorPage {
+  pageIndex: number
+  bodyOffset: number
+  anchors: SourceNoteAnchor[]
+}
+
+/** Rebase each source page's local anchors into the combined editor text. */
+export function pageScopedEditorAnchors(
+  pages: EditorSourceAnchorPage[],
+): SourceNoteAnchor[] {
+  return pages.flatMap(({ pageIndex, bodyOffset, anchors }) => anchors.map((anchor) => ({
+    ...anchor,
+    source_id: `p${pageIndex}|${anchor.source_id.replace(/^p\d+\|/, '')}`,
+    start_utf16: anchor.start_utf16 + bodyOffset,
+    end_utf16: anchor.end_utf16 + bodyOffset,
+  })))
+}
+
 /** Convert a monospace editor row/column into a JavaScript (UTF-16) offset. */
 export function textOffsetAtLineColumn(
   text: string,

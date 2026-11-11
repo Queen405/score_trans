@@ -483,7 +483,7 @@
               @update:initial-measure-number="initialMeasureNumber = $event"
               @rekey-applied="handleRekeyApplied"
               @cursor-change="liveCursorTick++"
-              @locate-source="handleLocateSourceFromText"
+              @locate-source="handleLocateSourceFromRender"
             /></div>
               <template v-if="liveRenderEnabled">
                 <div class="jianpu-live-divider" :title="t('convert.editor.resizeTitle')" @mousedown="startLiveResize" />
@@ -599,7 +599,7 @@ import {
 import { readPlaybackRange, playbackPage, type PlaybackRange } from '../utils/playbackNavigation'
 import { candidateMatchesTag } from '../utils/shapeDescriptor'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { sourceAnchorRange } from '../utils/sourceAnchorSelection'
+import { pageScopedEditorAnchors, sourceAnchorRange } from '../utils/sourceAnchorSelection'
 import { transposeOctave } from '../utils/jianpuTranspose'
 import {
   buildBatchRenderRequests,
@@ -772,11 +772,18 @@ const mappedSourceIds = computed(() => {
 
 const jianpuText = ref(store.currentBatchJianpuText)
 const editorSourceAnchors = computed(() => {
-  const offset = currentSectionBodyOffset()
-  return store.textAnchors.map((anchor) => ({
-    ...anchor,
-    start_utf16: anchor.start_utf16 + offset,
-    end_utf16: anchor.end_utf16 + offset,
+  const text = jianpuText.value
+  const sections = parseJianpuPageSections(text)
+  const pages = store.currentBatchPages
+  return pageScopedEditorAnchors(sections.flatMap((section, order) => {
+    const sourcePageIndex = pages[section.pageIndex] ? section.pageIndex : order
+    const page = pages[sourcePageIndex]
+    if (!page) return []
+    return [{
+      pageIndex: sourcePageIndex,
+      bodyOffset: jianpuPageSectionBodyOffset(text, sections, order),
+      anchors: page.textAnchors,
+    }]
   }))
 })
 const operationalJianpuText = computed(() => (

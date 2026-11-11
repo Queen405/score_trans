@@ -358,6 +358,14 @@ test('original preview separates valid, invalidated, and never-mapped sources', 
   assert.doesNotMatch(originalPreviewSource, /if \(!mappedSourceIdSet\.value\.size/)
 })
 
+test('text editor exposes page-scoped anchors for every page in the batch', () => {
+  assert.match(convertSource, /pageScopedEditorAnchors/)
+  assert.match(convertSource, /anchors: page\.textAnchors/)
+  assert.match(convertSource, /bodyOffset: jianpuPageSectionBodyOffset/)
+  assert.match(editorSource, /@click="handleEditorClick"/)
+  assert.match(convertSource, /@locate-source="handleLocateSourceFromRender"/)
+})
+
 test('rendered Jianpu supports Ctrl-click source navigation with note-specific ids', () => {
   assert.match(publicationPreviewSource, /@click="handleScoreClick"/)
   assert.match(publicationPreviewSource, /data-source-role-note/)

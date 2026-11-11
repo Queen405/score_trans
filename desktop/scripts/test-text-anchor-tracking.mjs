@@ -44,7 +44,7 @@ const selectionJavascript = ts.transpileModule(selectionSource, {
   },
 }).outputText
 const selectionModuleUrl = `data:text/javascript;base64,${Buffer.from(selectionJavascript).toString('base64')}`
-const { sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, textOffsetAtLineColumn } = await import(selectionModuleUrl)
+const { pageScopedEditorAnchors, sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, textOffsetAtLineColumn } = await import(selectionModuleUrl)
 
 const pageSourceUrl = new URL(
   '../src/renderer/src/utils/jianpuPageSections.ts',
@@ -305,6 +305,17 @@ test('note hit targets include adjacent whitespace without crossing tokens', () 
   assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 1)?.source_id, 'note-1')
   assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 2)?.source_id, 'note-1')
   assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], ' 1', 0)?.source_id, 'note-1')
+})
+
+test('editor anchors from every source page retain their page and global text offsets', () => {
+  const anchors = pageScopedEditorAnchors([
+    { pageIndex: 0, bodyOffset: 12, anchors: [anchor('s1:i1', 2, 3)] },
+    { pageIndex: 1, bodyOffset: 48, anchors: [anchor('s1:i2', 4, 5)] },
+  ])
+  assert.deepEqual(anchors.map((item) => [item.source_id, item.start_utf16, item.end_utf16]), [
+    ['p0|s1:i1', 14, 15],
+    ['p1|s1:i2', 52, 53],
+  ])
 })
 
 test('rendered note glyphs inherit the parent source page without double prefixing', () => {
