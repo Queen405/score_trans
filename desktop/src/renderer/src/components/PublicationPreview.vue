@@ -107,6 +107,7 @@ import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrT
 import { sanitizeSvg } from '../utils/svgSanitizer'
 import { playbackTargets } from '../utils/playbackNavigation'
 import { LatestAsyncGate } from '../utils/latestAsyncGate'
+import { scopedPublicationNoteSourceId } from '../utils/sourceAnchorSelection'
 
 const props = withDefaults(defineProps<{
   svgFileId: string
@@ -250,24 +251,48 @@ function handleScoreClick(event: MouseEvent): void {
   if (!(event.ctrlKey || event.metaKey)) return
   event.preventDefault()
   event.stopPropagation()
+  const target = scoreTargetAtPoint(event)
+  updateSourceLinkHover(event)
+  if (target) flashTargets([target])
+
   // A chord has several note glyphs inside one event anchor. Prefer the
-  // actually clicked pitch; padding around the chord uses its first pitch.
+  // actually clicked pitch, but retain the event anchor's source-page scope.
   const noteGlyph = (event.target as { closest?: (selector: string) => SVGGraphicsElement | null })
     .closest?.('[data-source-role="note"]')
   const glyphSourceId = (noteGlyph?.getAttribute('data-source-ids') ?? '')
     .split(/\s+/)
     .find(Boolean)
-  emit('locate-source', glyphSourceId ?? noteSourceId(scoreTargetAtPoint(event)))
+  const scopedGroupId = noteSourceId(target)
+  emit('locate-source', scopedPublicationNoteSourceId(glyphSourceId, scopedGroupId))
+}
+
+function updateSourceLinkHover(event: MouseEvent, forceEnabled = false): void {
+  const enabled = forceEnabled || event.ctrlKey || event.metaKey
+  const target = enabled ? scoreTargetAtPoint(event) : null
+  sourceLinkHover.value = noteSourceId(target) !== null
+  const svg = svgRoot()
+  svg?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
+  if (!sourceLinkHover.value || !svg || !target) return
+  const box = targetBBox(target, svg)
+  if (!box) return
+  const pad = 1.5
+  const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  frame.setAttribute('class', 'source-link-hover-overlay')
+  frame.setAttribute('x', String(box.x - pad))
+  frame.setAttribute('y', String(box.y - pad))
+  frame.setAttribute('width', String(box.width + pad * 2))
+  frame.setAttribute('height', String(box.height + pad * 2))
+  svg.appendChild(frame)
 }
 
 function handleScoreMouseMove(event: MouseEvent): void {
   lastScorePointer = event
-  sourceLinkHover.value = (event.ctrlKey || event.metaKey)
-    && noteSourceId(scoreTargetAtPoint(event)) !== null
+  updateSourceLinkHover(event)
 }
 
 function clearSourceLinkHover(): void {
   sourceLinkHover.value = false
+  svgRoot()?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
 }
 
 function addBlockAtCursor(event: MouseEvent): void {
@@ -439,7 +464,7 @@ function onKeyUp(event: KeyboardEvent): void {
 
 function onKeyDown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && lastScorePointer) {
-    sourceLinkHover.value = noteSourceId(scoreTargetAtPoint(lastScorePointer)) !== null
+    updateSourceLinkHover(lastScorePointer, true)
   }
   if (!props.editableOcr || editingId.value || !selectedId.value) return
   if (event.key !== 'Delete' && event.key !== 'Backspace') return
@@ -453,7 +478,7 @@ async function loadSvg(url: string): Promise<void> {
   svgLoadController = null
   svgReady.value = false
   svgError.value = ''
-  sourceLinkHover.value = false
+  clearSourceLinkHover()
   lastScorePointer = null
   imgW.value = 0
   imgH.value = 0
@@ -877,6 +902,14 @@ onUnmounted(() => {
 .svg-inline :deep(.playback-note.playback-current .staccato),
 .svg-inline :deep(.source-anchor.source-current .staccato) {
   fill: #d97706;
+}
+
+.svg-inline :deep(.source-link-hover-overlay) {
+  fill: rgba(37, 99, 235, 0.14);
+  stroke: #2563eb;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
 }
 
 .svg-inline :deep(.source-flash-overlay) {

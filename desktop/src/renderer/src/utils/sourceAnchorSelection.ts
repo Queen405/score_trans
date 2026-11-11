@@ -54,6 +54,18 @@ export function sourceNoteAnchorNearOffset(
   return previous ?? next
 }
 
+/** Preserve the source-page prefix carried by the parent rendered note event. */
+export function scopedPublicationNoteSourceId(
+  glyphSourceId: string | null | undefined,
+  groupSourceId: string | null,
+): string | null {
+  const prefix = groupSourceId?.match(/^p\d+\|/)?.[0] ?? ''
+  if (glyphSourceId && prefix && !/^p\d+\|/.test(glyphSourceId)) {
+    return `${prefix}${glyphSourceId}`
+  }
+  return glyphSourceId || groupSourceId
+}
+
 /** Convert a monospace editor row/column into a JavaScript (UTF-16) offset. */
 export function textOffsetAtLineColumn(
   text: string,

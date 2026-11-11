@@ -361,7 +361,7 @@ test('original preview separates valid, invalidated, and never-mapped sources', 
 test('rendered Jianpu supports Ctrl-click source navigation with note-specific ids', () => {
   assert.match(publicationPreviewSource, /@click="handleScoreClick"/)
   assert.match(publicationPreviewSource, /data-source-role-note/)
-  assert.match(publicationPreviewSource, /noteSourceId\(scoreTargetAtPoint/)
+  assert.match(publicationPreviewSource, /noteSourceId\(target\)/)
   assert.match(convertSource, /@locate-source="handleLocateSourceFromRender"/)
   assert.match(convertSource, /sourceId\.match\(\/\^p\(\d\+\)\\|/)
   assert.match(convertSource, /store\.selectPageById\(sourcePage\.id\)/)

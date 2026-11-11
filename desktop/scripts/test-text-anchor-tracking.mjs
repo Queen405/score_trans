@@ -44,7 +44,7 @@ const selectionJavascript = ts.transpileModule(selectionSource, {
   },
 }).outputText
 const selectionModuleUrl = `data:text/javascript;base64,${Buffer.from(selectionJavascript).toString('base64')}`
-const { sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, textOffsetAtLineColumn } = await import(selectionModuleUrl)
+const { sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, textOffsetAtLineColumn } = await import(selectionModuleUrl)
 
 const pageSourceUrl = new URL(
   '../src/renderer/src/utils/jianpuPageSections.ts',
@@ -305,6 +305,12 @@ test('note hit targets include adjacent whitespace without crossing tokens', () 
   assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 1)?.source_id, 'note-1')
   assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 2)?.source_id, 'note-1')
   assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], ' 1', 0)?.source_id, 'note-1')
+})
+
+test('rendered note glyphs inherit the parent source page without double prefixing', () => {
+  assert.equal(scopedPublicationNoteSourceId('s1:i20', 'p2|s1:i19'), 'p2|s1:i20')
+  assert.equal(scopedPublicationNoteSourceId('p2|s1:i20', 'p2|s1:i19'), 'p2|s1:i20')
+  assert.equal(scopedPublicationNoteSourceId(undefined, 'p1|s1:i19'), 'p1|s1:i19')
 })
 
 test('editor line and column map to UTF-16 offsets', () => {

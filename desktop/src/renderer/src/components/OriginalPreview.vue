@@ -310,6 +310,7 @@ const editorPosition = ref<Record<string, string>>({ left: '8px', top: '8px' })
 let markerPositionObserver: InstanceType<typeof window.MutationObserver> | null = null
 let markerResizeObserver: ResizeObserver | null = null
 let focusPulseTimer: number | undefined
+let locateGeneration = 0
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
 const pdfFitUrl = computed(() =>
@@ -526,22 +527,23 @@ function handleGlyphClick(glyphId: string, event: MouseEvent): void {
 }
 
 async function locateSource(sourceId: string): Promise<boolean> {
-  if (!sourceId) return false
+  if (!sourceId || !props.fileId || !props.sourceMapFileId) return false
+  const generation = ++locateGeneration
   focusedSourceId.value = sourceId
   const viewport = containerRef.value
-  const inner = viewport?.querySelector<HTMLElement>('.zp-inner')
-  let target = inner?.querySelector(`[data-source-id="${window.CSS.escape(sourceId)}"]`) ?? null
-  for (let attempt = 0; attempt < 30 && !target; attempt += 1) {
+  let target: ReturnType<typeof document.querySelector> = null
+  const deadline = Date.now() + 5000
+  while (!target && generation === locateGeneration && Date.now() < deadline) {
     await nextTick()
-    target = inner?.querySelector(
+    target = viewport?.querySelector(
       `[data-source-id="${window.CSS.escape(sourceId)}"]`,
     ) ?? null
     if (!target) {
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
     }
   }
-  if (!viewport || !target) {
-    focusedSourceId.value = ''
+  if (!viewport || !target || generation !== locateGeneration) {
+    if (generation === locateGeneration) focusedSourceId.value = ''
     return false
   }
 
@@ -700,6 +702,11 @@ watch(fileUrl, async (url) => {
 })
 
 watch(
+  () => [props.fileId, props.sourceMapFileId] as const,
+  () => { locateGeneration += 1 },
+)
+
+watch(
   () => props.fileId,
   async (fileId, _previous, onCleanup) => {
     showOverlay.value = settings.showRecognitionOverlay
@@ -793,6 +800,7 @@ onMounted(() => {
   }
 })
 onUnmounted(() => {
+  locateGeneration += 1
   zp.unbind()
   markerPositionObserver?.disconnect()
   markerResizeObserver?.disconnect()
