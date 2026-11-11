@@ -83,7 +83,7 @@
           </svg>
         </svg>
         <svg
-          v-if="sourceSheet && canShowOverlay && (showOverlay || editable)"
+          v-if="sourceSheet && (showOverlay || editable || !!selectedSourceId || !!focusedSourceId)"
           class="source-hit-layer"
           :class="{ editing: editable }"
           :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
@@ -107,6 +107,7 @@
               class="source-hit"
               :class="{
                 selected: element.source_id === selectedSourceId,
+                'focus-pulse': element.source_id === focusedSourceId,
                 'source-hit--deleted': editable && isElementDeleted(element.source_id),
               }"
               :data-source-id="element.source_id"
@@ -304,9 +305,11 @@ const overlayImgUrl = ref('')
 const showOverlay = ref(settings.showRecognitionOverlay)
 const sourceMap = ref<SourceMap | null>(null)
 const editorVisible = ref(false)
+const focusedSourceId = ref('')
 const editorPosition = ref<Record<string, string>>({ left: '8px', top: '8px' })
 let markerPositionObserver: InstanceType<typeof window.MutationObserver> | null = null
 let markerResizeObserver: ResizeObserver | null = null
+let focusPulseTimer: number | undefined
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
 const pdfFitUrl = computed(() =>
@@ -521,6 +524,45 @@ function handleGlyphClick(glyphId: string, event: MouseEvent): void {
   // 普通预览模式下，已插入的 glyph 仍可定位到简谱对应位置。
   selectGlyph(glyphId, event, false)
 }
+
+async function locateSource(sourceId: string): Promise<boolean> {
+  if (!sourceId) return false
+  focusedSourceId.value = sourceId
+  const viewport = containerRef.value
+  const inner = viewport?.querySelector<HTMLElement>('.zp-inner')
+  let target = inner?.querySelector(`[data-source-id="${window.CSS.escape(sourceId)}"]`) ?? null
+  for (let attempt = 0; attempt < 30 && !target; attempt += 1) {
+    await nextTick()
+    target = inner?.querySelector(
+      `[data-source-id="${window.CSS.escape(sourceId)}"]`,
+    ) ?? null
+    if (!target) {
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+    }
+  }
+  if (!viewport || !target) {
+    focusedSourceId.value = ''
+    return false
+  }
+
+  const viewportRect = viewport.getBoundingClientRect()
+  const targetRect = target.getBoundingClientRect()
+  zp.tx.value += viewportRect.left + viewport.clientWidth / 2
+    - (targetRect.left + targetRect.width / 2)
+  zp.ty.value += viewportRect.top + viewport.clientHeight / 2
+    - (targetRect.top + targetRect.height / 2)
+  zp.setAutoFit(false)
+  zp.applyTransform()
+
+  if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
+  focusPulseTimer = window.setTimeout(() => {
+    focusedSourceId.value = ''
+    focusPulseTimer = undefined
+  }, 1400)
+  return true
+}
+
+defineExpose({ locateSource })
 
 watch(() => props.editable, (editable) => {
   if (!editable) editorVisible.value = false
@@ -755,6 +797,7 @@ onUnmounted(() => {
   markerPositionObserver?.disconnect()
   markerResizeObserver?.disconnect()
   clearPdfPreviewCache()
+  if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
   if (fileUrl.value) URL.revokeObjectURL(fileUrl.value)
   if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
 })
@@ -881,6 +924,17 @@ onUnmounted(() => {
 .source-hit.selected + .source-hit-outline {
   stroke: var(--accent);
   filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 40%, transparent));
+}
+
+.source-hit.focus-pulse + .source-hit-outline {
+  stroke: var(--primary-color, #2563eb);
+  stroke-width: 3;
+  animation: source-focus-pulse 1.4s ease-out;
+}
+
+@keyframes source-focus-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
 }
 
 /* 已经标记为删除的记号，再点一次是「恢复」，用绿色预告 */

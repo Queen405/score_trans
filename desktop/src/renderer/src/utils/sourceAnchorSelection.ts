@@ -9,6 +9,44 @@ export interface SourceAnchorRange {
   end: number
 }
 
+export interface SourceNoteAnchor extends SelectableSourceAnchor {
+  source_id: string
+  role: string
+}
+
+/** Resolve a character position in the editor to its mapped note anchor. */
+export function sourceNoteAnchorAtOffset(
+  anchors: SourceNoteAnchor[],
+  offset: number,
+): SourceNoteAnchor | null {
+  if (!Number.isSafeInteger(offset) || offset < 0) return null
+  return anchors.find((anchor) => (
+    anchor.role === 'note'
+    && anchor.valid !== false
+    && anchor.start_utf16 <= offset
+    && offset < anchor.end_utf16
+  )) ?? null
+}
+
+/** Convert a monospace editor row/column into a JavaScript (UTF-16) offset. */
+export function textOffsetAtLineColumn(
+  text: string,
+  lineIndex: number,
+  column: number,
+): number | null {
+  if (!Number.isSafeInteger(lineIndex) || lineIndex < 0
+    || !Number.isSafeInteger(column) || column < 0) return null
+
+  let offset = 0
+  const lines = text.split('\n')
+  if (lineIndex >= lines.length) return null
+  for (let index = 0; index < lineIndex; index += 1) {
+    offset += lines[index]!.length + 1
+  }
+  const line = lines[lineIndex]!.replace(/\r$/, '')
+  return offset + Math.min(column, line.length)
+}
+
 const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+\s+name="(?:\\.|[^"\\])*"\s*$/gm
 
 export function sourceAnchorRange(

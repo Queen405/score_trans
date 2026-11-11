@@ -228,6 +228,8 @@ const convert: typeof zhConvert = {
     elementNoTarget: 'This recognized element has no locatable target in the current Jianpu',
     rangeNotVisible: 'The corresponding Jianpu range is not currently visible',
     elementNotInRender: 'This element is not in the current rendered page; render again and retry',
+    sourceLocationUnavailable: 'No usable original-score location is available for this note',
+    sourceNoteNotMapped: 'This note has no original-score mapping',
     nothingToSave: 'Nothing to save',
     noBatch: 'No batch to save',
     savedOmr: 'Saved OMR, Jianpu and OCR information',

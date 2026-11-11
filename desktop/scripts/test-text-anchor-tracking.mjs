@@ -44,7 +44,7 @@ const selectionJavascript = ts.transpileModule(selectionSource, {
   },
 }).outputText
 const selectionModuleUrl = `data:text/javascript;base64,${Buffer.from(selectionJavascript).toString('base64')}`
-const { sourceAnchorRange } = await import(selectionModuleUrl)
+const { sourceAnchorRange, sourceNoteAnchorAtOffset, textOffsetAtLineColumn } = await import(selectionModuleUrl)
 
 const pageSourceUrl = new URL(
   '../src/renderer/src/utils/jianpuPageSections.ts',
@@ -279,6 +279,24 @@ test('shared source elements select their complete range in one part', () => {
     ], text),
     { start: open, end: close + 1 },
   )
+})
+
+test('note anchors resolve only mapped note digits at an editor offset', () => {
+  const anchors = [
+    anchor('note-1', 2, 3),
+    { ...anchor('rest-1', 4, 5), role: 'rest' },
+    { ...anchor('note-2', 7, 8), valid: false },
+  ]
+  assert.equal(sourceNoteAnchorAtOffset(anchors, 2)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorAtOffset(anchors, 4), null)
+  assert.equal(sourceNoteAnchorAtOffset(anchors, 7), null)
+})
+
+test('editor line and column map to UTF-16 offsets', () => {
+  const text = '标题\n1 2 |\n😀 3'
+  assert.equal(textOffsetAtLineColumn(text, 1, 2), text.indexOf('2'))
+  assert.equal(textOffsetAtLineColumn(text, 2, 1), text.indexOf('😀 3') + 1)
+  assert.equal(textOffsetAtLineColumn(text, 9, 0), null)
 })
 
 test('shared source selection never spans different parts', () => {

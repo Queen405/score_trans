@@ -226,6 +226,8 @@ const convert = {
     elementNoTarget: '该识别元素在当前简谱中没有可定位目标',
     rangeNotVisible: '对应简谱范围当前不可见',
     elementNotInRender: '当前渲染页中没有该元素，请重新渲染后再试',
+    sourceLocationUnavailable: '该音符没有可用的原谱定位信息',
+    sourceNoteNotMapped: '该音符没有原谱映射，无法定位',
     nothingToSave: '暂无可保存内容',
     noBatch: '暂无可保存批次',
     savedOmr: '已保存 OMR、简谱和 OCR 信息',

@@ -357,6 +357,17 @@ test('original preview separates valid, invalidated, and never-mapped sources', 
   assert.doesNotMatch(originalPreviewSource, /if \(!mappedSourceIdSet\.value\.size/)
 })
 
+test('Jianpu source links use Ctrl-click and only underline the hovered mapped note', () => {
+  assert.match(editorSource, /@click="handleEditorClick"/)
+  assert.match(editorSource, /@mousemove="handleEditorMouseMove"/)
+  assert.match(editorSource, /@mouseleave="clearCtrlHover"/)
+  assert.doesNotMatch(editorSource, /@contextmenu="handleContextMenu"/)
+  assert.match(editorSource, /source-note-link-hover/)
+  assert.match(editorSource, /text-decoration: underline/)
+  assert.doesNotMatch(editorSource, /class="editor-source-note-marker"/)
+  assert.match(editorSource, /event\.ctrlKey \|\| event\.metaKey/)
+})
+
 test('snapshot restore reconciles page anchors from their canonical baselines', () => {
   const start = convertSource.indexOf('async function restoreJianpuSnapshot')
   const end = convertSource.indexOf('function confirmDiscardUnsaved', start)

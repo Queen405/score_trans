@@ -51,7 +51,7 @@
         :class="{ 'is-transposing': transposing }"
       >
         <div
-          v-if="syntaxHighlight || syntaxDiagnostics.length"
+          v-if="syntaxHighlight || syntaxDiagnostics.length || ctrlHoverOffset !== null"
           class="editor-highlight"
           aria-hidden="true"
         >
@@ -73,6 +73,7 @@
                     'syntax-error-token': token.syntaxError,
                     'syntax-warning-token': token.syntaxWarning,
                     'active-diagnostic': token.activeDiagnostic,
+                    'source-note-link-hover': token.sourceNoteLinkHover,
                   },
                 ]"
               >{{ token.text }}</span>
@@ -84,14 +85,19 @@
           :value="modelValue"
           :readonly="transposing"
           :placeholder="t('components.jianpuEditor.placeholder')"
-          :class="['editor-textarea', { 'syntax-highlight-enabled': syntaxHighlight || syntaxDiagnostics.length }]"
+          :class="['editor-textarea', {
+            'syntax-highlight-enabled': syntaxHighlight || syntaxDiagnostics.length || ctrlHoverOffset !== null,
+            'source-note-link-active': ctrlHoverAnchor !== null,
+          }]"
           spellcheck="false"
           @input="onInput"
           @scroll="syncScroll"
-          @click="emitCursorChange"
-          @keyup="emitCursorChange"
+          @click="handleEditorClick"
+          @keyup="handleEditorKeyUp"
           @mousedown="emitCursorChange"
           @select="emitCursorChange"
+          @mousemove="handleEditorMouseMove"
+          @mouseleave="clearCtrlHover"
         />
         <div
           v-if="transposing"
@@ -135,7 +141,7 @@ import { findJianpuNoteSpans } from '../utils/jianpuPlayback'
 import { playbackTextHash, sourceRangeSpans, type PlaybackHighlight } from '../utils/midiSourceMap'
 import { horizontalScrollIntoView } from '../utils/editorViewport'
 import { lyricBlockLineIndexes, tokenizeJianpuLine, type JianpuSyntaxToken } from '../utils/jianpuSyntax'
-import type { SyntaxDiagnostic } from '../models/types'
+import type { SyntaxDiagnostic, TextAnchor } from '../models/types'
 import { NInputNumber, useMessage } from 'naive-ui'
 import { t } from '../i18n'
 import {
@@ -152,6 +158,7 @@ import { useSettingsStore } from '../stores/settings'
 import { useLogStore } from '../stores/log'
 import { jianpuApi } from '../api/jianpu'
 import type { RekeySpanMapping } from '../utils/textAnchorTracking'
+import { sourceNoteAnchorAtOffset, textOffsetAtLineColumn } from '../utils/sourceAnchorSelection'
 
 const settings = useSettingsStore()
 const logStore = useLogStore()
@@ -169,6 +176,7 @@ const props = withDefaults(defineProps<{
   initialMeasureNumber?: number
   scrollPersistenceKey?: string | null
   structureMarkersEnabled?: boolean
+  sourceAnchors?: TextAnchor[]
 }>(), {
   currentNoteIndex: -1,
   playbackHighlight: null,
@@ -180,12 +188,14 @@ const props = withDefaults(defineProps<{
   initialMeasureNumber: 1,
   scrollPersistenceKey: null,
   structureMarkersEnabled: true,
+  sourceAnchors: () => [],
 })
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   'update:initialMeasureNumber': [value: number]
   'cursor-change': []
+  'locate-source': [sourceId: string | null]
   'rekey-applied': [payload: {
     before: string
     after: string
@@ -249,6 +259,7 @@ interface HighlightToken extends JianpuSyntaxToken {
   syntaxError?: boolean
   syntaxWarning?: boolean
   activeDiagnostic?: boolean
+  sourceNoteLinkHover?: boolean
 }
 
 const lineOffsets = computed(() => {
@@ -260,6 +271,11 @@ const lineOffsets = computed(() => {
   }
   return offsets
 })
+const ctrlHoverOffset = ref<number | null>(null)
+const pointerTextOffset = ref<number | null>(null)
+const ctrlHoverAnchor = computed(() => ctrlHoverOffset.value === null
+  ? null
+  : sourceNoteAnchorAtOffset(props.sourceAnchors, ctrlHoverOffset.value))
 
 const highlightedLines = computed(() => {
   const lyricLines = lyricBlockLineIndexes(props.modelValue)
@@ -280,7 +296,15 @@ const highlightedLines = computed(() => {
     if (lyricLines.has(lineIndex)) {
       return [{ text: line, type: 'lyrics' as const }]
     }
-    if (!ranges.length) {
+    const hoverRange = ctrlHoverAnchor.value
+      && ctrlHoverAnchor.value.start_utf16 < lineEnd
+      && ctrlHoverAnchor.value.end_utf16 > lineStart
+      ? {
+          start: Math.max(lineStart, ctrlHoverAnchor.value.start_utf16) - lineStart,
+          end: Math.min(lineEnd, ctrlHoverAnchor.value.end_utf16) - lineStart,
+        }
+      : null
+    if (!ranges.length && !hoverRange) {
       const tokens = tokenizeJianpuLine(line) as HighlightToken[]
       if (props.syntaxHighlight) return tokens
       return tokens.map((token) => ({ ...token, type: 'plain' }))
@@ -298,17 +322,25 @@ const highlightedLines = computed(() => {
           boundaries.add(Math.min(tokenEnd, range.end))
         }
       }
+      if (hoverRange && hoverRange.start < tokenEnd && hoverRange.end > tokenStart) {
+        boundaries.add(Math.max(tokenStart, hoverRange.start))
+        boundaries.add(Math.min(tokenEnd, hoverRange.end))
+      }
       const sortedBoundaries = [...boundaries].sort((a, b) => a - b)
       for (let i = 0; i < sortedBoundaries.length - 1; i += 1) {
         const start = sortedBoundaries[i]
         const end = sortedBoundaries[i + 1]
         const matching = ranges.find((range) => range.start < end && range.end > start)
+        const sourceNoteLinkHover = !!hoverRange
+          && hoverRange.start < end
+          && hoverRange.end > start
         result.push({
           text: token.text.slice(start - tokenStart, end - tokenStart),
           type: props.syntaxHighlight ? token.type : 'plain',
           syntaxError: matching?.severity === 'error',
           syntaxWarning: matching?.severity === 'warning',
           activeDiagnostic: matching?.active,
+          sourceNoteLinkHover,
         })
       }
     }
@@ -676,6 +708,66 @@ function syncScroll(e: Event): void {
   syncScrollPosition(target)
 }
 
+function textOffsetAtPointer(event: MouseEvent): number | null {
+  const textarea = textareaRef.value
+  if (!textarea) return null
+
+  const rect = textarea.getBoundingClientRect()
+  const x = event.clientX - rect.left - editorMetrics.value.paddingLeft + textarea.scrollLeft
+  const y = event.clientY - rect.top - editorMetrics.value.paddingTop + textarea.scrollTop
+  const lineIndex = Math.floor(y / editorMetrics.value.lineHeight)
+  const column = Math.floor(x / editorMetrics.value.charWidth)
+  const lines = props.modelValue.split('\n')
+  if (lineIndex < 0 || lineIndex >= lines.length || column < 0) return null
+
+  return textOffsetAtLineColumn(props.modelValue, lineIndex, column)
+}
+
+function handleEditorMouseMove(event: MouseEvent): void {
+  pointerTextOffset.value = textOffsetAtPointer(event)
+  if (!(event.ctrlKey || event.metaKey)) {
+    ctrlHoverOffset.value = null
+    return
+  }
+  ctrlHoverOffset.value = pointerTextOffset.value !== null
+    && sourceNoteAnchorAtOffset(props.sourceAnchors, pointerTextOffset.value)
+    ? pointerTextOffset.value
+    : null
+}
+
+function clearCtrlHover(): void {
+  ctrlHoverOffset.value = null
+}
+
+function handleEditorKeyUp(event: KeyboardEvent): void {
+  emitCursorChange()
+  if (event.key === 'Control' || event.key === 'Meta') clearCtrlHover()
+}
+
+function handleWindowKeyDown(event: KeyboardEvent): void {
+  if ((event.key === 'Control' || event.key === 'Meta') && pointerTextOffset.value !== null) {
+    ctrlHoverOffset.value = sourceNoteAnchorAtOffset(
+      props.sourceAnchors,
+      pointerTextOffset.value,
+    ) ? pointerTextOffset.value : null
+  }
+}
+
+function handleWindowKeyUp(event: KeyboardEvent): void {
+  if (event.key === 'Control' || event.key === 'Meta') clearCtrlHover()
+}
+
+function handleEditorClick(event: MouseEvent): void {
+  emitCursorChange()
+  if (!(event.ctrlKey || event.metaKey)) return
+  event.preventDefault()
+  const position = textOffsetAtPointer(event)
+  const anchor = position === null
+    ? null
+    : sourceNoteAnchorAtOffset(props.sourceAnchors, position)
+  emit('locate-source', anchor?.source_id ?? null)
+}
+
 const measureLabels = computed(() =>
   jianpuGutterLabels(analysisText.value, props.initialMeasureNumber),
 )
@@ -735,6 +827,8 @@ watch(() => settings.jianpuAutoTranspose, (enabled) => {
 })
 
 onMounted(() => {
+  window.addEventListener('keydown', handleWindowKeyDown)
+  window.addEventListener('keyup', handleWindowKeyUp)
   refreshEditorMetrics()
   const el = textareaRef.value
   if (!el) return
@@ -755,6 +849,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', handleWindowKeyDown)
+  window.removeEventListener('keyup', handleWindowKeyUp)
   if (props.scrollPersistenceKey) {
     saveEditorScroll(props.scrollPersistenceKey, {
       scrollTop: scrollTop.value,
@@ -1006,6 +1102,10 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
   background: rgba(76, 110, 245, 0.26);
 }
 
+.editor-textarea.source-note-link-active {
+  cursor: pointer;
+}
+
 .editor-main.is-transposing .editor-textarea,
 .editor-main.is-transposing .editor-highlight {
   opacity: 0.55;
@@ -1074,6 +1174,12 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
 
 .syntax-warning-token.active-diagnostic {
   background: rgba(250, 176, 5, 0.18);
+}
+
+.source-note-link-hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 
 .editor-playback-highlight {

@@ -291,6 +291,7 @@
           </div>
           <div class="ws-panel-body">
             <original-preview
+              ref="originalPreviewRef"
               :file-id="store.originalFileId"
               :file-name="store.originalFileName"
               :source-document-file-id="store.currentPage?.sourceDocumentFileId ?? ''"
@@ -477,9 +478,11 @@
               :flash-line="flashLine"
               :scroll-persistence-key="store.currentBatchId"
               :structure-markers-enabled="store.currentBatchId !== null"
+              :source-anchors="editorSourceAnchors"
               @update:initial-measure-number="initialMeasureNumber = $event"
               @rekey-applied="handleRekeyApplied"
               @cursor-change="liveCursorTick++"
+              @locate-source="handleLocateSourceFromText"
             /></div>
               <template v-if="liveRenderEnabled">
                 <div class="jianpu-live-divider" :title="t('convert.editor.resizeTitle')" @mousedown="startLiveResize" />
@@ -660,6 +663,9 @@ const jianpuEditorRef = ref<{
   flushPendingAutoTranspose: () => Promise<void>
   transposing: boolean
 } | null>(null)
+const originalPreviewRef = ref<{
+  locateSource: (sourceId: string) => Promise<boolean>
+} | null>(null)
 interface RekeyAppliedPayload {
   before: string
   after: string
@@ -764,6 +770,14 @@ const mappedSourceIds = computed(() => {
 })
 
 const jianpuText = ref(store.currentBatchJianpuText)
+const editorSourceAnchors = computed(() => {
+  const offset = currentSectionBodyOffset()
+  return store.textAnchors.map((anchor) => ({
+    ...anchor,
+    start_utf16: anchor.start_utf16 + offset,
+    end_utf16: anchor.end_utf16 + offset,
+  }))
+})
 const operationalJianpuText = computed(() => (
   store.currentBatchId === null
     ? maskJianpuStructureMarkers(jianpuText.value)
@@ -1139,6 +1153,17 @@ async function handleOriginalSourceClick(sourceId: string): Promise<void> {
   if (!highlighted) {
     message.warning(t('convert.message.elementNotInRender'))
   }
+}
+
+async function handleLocateSourceFromText(sourceId: string | null): Promise<void> {
+  if (!sourceId) {
+    message.info(t('convert.message.sourceNoteNotMapped'))
+    return
+  }
+  selectedSourceId.value = sourceId
+  selectedGlyphId.value = ''
+  const located = await originalPreviewRef.value?.locateSource(sourceId)
+  if (!located) message.warning(t('convert.message.sourceLocationUnavailable'))
 }
 
 function currentSectionBodyOffset(): number {
