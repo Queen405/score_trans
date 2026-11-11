@@ -451,6 +451,7 @@
               editable-ocr
               @update:ocr-text="handleOcrTextUpdate"
               @update:text-attachment="handleTextAttachmentUpdate"
+              @locate-source="handleLocateSourceFromRender"
             />
             <div
               v-else-if="isViewingFinal"
@@ -1164,6 +1165,30 @@ async function handleLocateSourceFromText(sourceId: string | null): Promise<void
   selectedGlyphId.value = ''
   const located = await originalPreviewRef.value?.locateSource(sourceId)
   if (!located) message.warning(t('convert.message.sourceLocationUnavailable'))
+}
+
+async function handleLocateSourceFromRender(sourceId: string | null): Promise<void> {
+  if (!sourceId) {
+    await handleLocateSourceFromText(null)
+    return
+  }
+  const scoped = sourceId.match(/^p(\d+)\|(.+)$/)
+  if (!scoped) {
+    await handleLocateSourceFromText(sourceId)
+    return
+  }
+  const sourcePageIndex = Number(scoped[1])
+  const originalSourceId = scoped[2]!
+  const sourcePage = store.currentBatchPages[sourcePageIndex]
+  if (!sourcePage) {
+    message.warning(t('convert.message.sourceLocationUnavailable'))
+    return
+  }
+  if (sourcePageIndex !== currentBatchLocalIndex.value) {
+    store.selectPageById(sourcePage.id)
+    await nextTick()
+  }
+  await handleLocateSourceFromText(originalSourceId)
 }
 
 function currentSectionBodyOffset(): number {

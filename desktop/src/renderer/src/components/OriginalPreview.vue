@@ -926,9 +926,14 @@ onUnmounted(() => {
   filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 40%, transparent));
 }
 
+.source-hit.focus-pulse {
+  fill: rgba(255, 59, 48, 0.3);
+}
+
 .source-hit.focus-pulse + .source-hit-outline {
-  stroke: var(--primary-color, #2563eb);
+  stroke: #ff3b30;
   stroke-width: 3;
+  filter: drop-shadow(0 0 3px rgba(255, 59, 48, 0.75));
   animation: source-focus-pulse 1.4s ease-out;
 }
 

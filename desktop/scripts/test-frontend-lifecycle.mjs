@@ -21,6 +21,7 @@ const editorSource = source('../src/renderer/src/components/JianpuEditor.vue')
 const convertSource = source('../src/renderer/src/views/ConvertView.vue')
 const historyRestoreSource = source('../src/renderer/src/composables/useHistoryRestore.ts')
 const originalPreviewSource = source('../src/renderer/src/components/OriginalPreview.vue')
+const publicationPreviewSource = source('../src/renderer/src/components/PublicationPreview.vue')
 const toolPathsSource = source('../src/renderer/src/components/settings/ToolPathsPanel.vue')
 const markerInspectorSource = source('../src/renderer/src/components/MarkerInspector.vue')
 const shapeDescriptorSource = source('../src/renderer/src/utils/shapeDescriptor.ts')
@@ -355,6 +356,15 @@ test('original preview separates valid, invalidated, and never-mapped sources', 
   assert.match(originalPreviewSource, /const mappedSourceIdSet = computed/)
   assert.match(originalPreviewSource, /!mappedSourceIdSet\.value\.has\(element\.source_id\)/)
   assert.doesNotMatch(originalPreviewSource, /if \(!mappedSourceIdSet\.value\.size/)
+})
+
+test('rendered Jianpu supports Ctrl-click source navigation with note-specific ids', () => {
+  assert.match(publicationPreviewSource, /@click="handleScoreClick"/)
+  assert.match(publicationPreviewSource, /data-source-role-note/)
+  assert.match(publicationPreviewSource, /noteSourceId\(scoreTargetAtPoint/)
+  assert.match(convertSource, /@locate-source="handleLocateSourceFromRender"/)
+  assert.match(convertSource, /sourceId\.match\(\/\^p\(\d\+\)\\|/)
+  assert.match(convertSource, /store\.selectPageById\(sourcePage\.id\)/)
 })
 
 test('Jianpu source links use Ctrl-click and only underline the hovered mapped note', () => {

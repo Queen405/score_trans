@@ -28,6 +28,32 @@ export function sourceNoteAnchorAtOffset(
   )) ?? null
 }
 
+/**
+ * Expand a note hit target into adjacent horizontal whitespace without ever
+ * crossing a token boundary. Shared space is split between its two notes.
+ */
+export function sourceNoteAnchorNearOffset(
+  anchors: SourceNoteAnchor[],
+  text: string,
+  offset: number,
+  horizontalBias = 0.5,
+): SourceNoteAnchor | null {
+  const exact = sourceNoteAnchorAtOffset(anchors, offset)
+  if (exact || !Number.isSafeInteger(offset) || offset < 0 || offset >= text.length) {
+    return exact
+  }
+  const character = text[offset]
+  if (character !== ' ' && character !== '\t') return null
+
+  const previous = sourceNoteAnchorAtOffset(anchors, offset - 1)
+  const next = sourceNoteAnchorAtOffset(anchors, offset + 1)
+  if (previous && next) {
+    if (previous.source_id === next.source_id) return previous
+    return horizontalBias <= 0.5 ? previous : next
+  }
+  return previous ?? next
+}
+
 /** Convert a monospace editor row/column into a JavaScript (UTF-16) offset. */
 export function textOffsetAtLineColumn(
   text: string,

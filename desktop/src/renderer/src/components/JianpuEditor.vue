@@ -158,7 +158,7 @@ import { useSettingsStore } from '../stores/settings'
 import { useLogStore } from '../stores/log'
 import { jianpuApi } from '../api/jianpu'
 import type { RekeySpanMapping } from '../utils/textAnchorTracking'
-import { sourceNoteAnchorAtOffset, textOffsetAtLineColumn } from '../utils/sourceAnchorSelection'
+import { sourceNoteAnchorNearOffset, textOffsetAtLineColumn } from '../utils/sourceAnchorSelection'
 
 const settings = useSettingsStore()
 const logStore = useLogStore()
@@ -272,10 +272,10 @@ const lineOffsets = computed(() => {
   return offsets
 })
 const ctrlHoverOffset = ref<number | null>(null)
-const pointerTextOffset = ref<number | null>(null)
+const pointerTextPosition = ref<{ offset: number; horizontalBias: number } | null>(null)
 const ctrlHoverAnchor = computed(() => ctrlHoverOffset.value === null
   ? null
-  : sourceNoteAnchorAtOffset(props.sourceAnchors, ctrlHoverOffset.value))
+  : sourceNoteAnchorNearOffset(props.sourceAnchors, props.modelValue, ctrlHoverOffset.value))
 
 const highlightedLines = computed(() => {
   const lyricLines = lyricBlockLineIndexes(props.modelValue)
@@ -708,7 +708,9 @@ function syncScroll(e: Event): void {
   syncScrollPosition(target)
 }
 
-function textOffsetAtPointer(event: MouseEvent): number | null {
+function textPositionAtPointer(
+  event: MouseEvent,
+): { offset: number; horizontalBias: number } | null {
   const textarea = textareaRef.value
   if (!textarea) return null
 
@@ -716,23 +718,30 @@ function textOffsetAtPointer(event: MouseEvent): number | null {
   const x = event.clientX - rect.left - editorMetrics.value.paddingLeft + textarea.scrollLeft
   const y = event.clientY - rect.top - editorMetrics.value.paddingTop + textarea.scrollTop
   const lineIndex = Math.floor(y / editorMetrics.value.lineHeight)
-  const column = Math.floor(x / editorMetrics.value.charWidth)
+  const columnWithFraction = x / editorMetrics.value.charWidth
+  const column = Math.floor(columnWithFraction)
   const lines = props.modelValue.split('\n')
   if (lineIndex < 0 || lineIndex >= lines.length || column < 0) return null
-
-  return textOffsetAtLineColumn(props.modelValue, lineIndex, column)
+  const offset = textOffsetAtLineColumn(props.modelValue, lineIndex, column)
+  return offset === null ? null : {
+    offset,
+    horizontalBias: columnWithFraction - column,
+  }
 }
 
 function handleEditorMouseMove(event: MouseEvent): void {
-  pointerTextOffset.value = textOffsetAtPointer(event)
+  pointerTextPosition.value = textPositionAtPointer(event)
+  const position = pointerTextPosition.value
   if (!(event.ctrlKey || event.metaKey)) {
     ctrlHoverOffset.value = null
     return
   }
-  ctrlHoverOffset.value = pointerTextOffset.value !== null
-    && sourceNoteAnchorAtOffset(props.sourceAnchors, pointerTextOffset.value)
-    ? pointerTextOffset.value
-    : null
+  ctrlHoverOffset.value = position && sourceNoteAnchorNearOffset(
+    props.sourceAnchors,
+    props.modelValue,
+    position.offset,
+    position.horizontalBias,
+  ) ? position.offset : null
 }
 
 function clearCtrlHover(): void {
@@ -745,11 +754,14 @@ function handleEditorKeyUp(event: KeyboardEvent): void {
 }
 
 function handleWindowKeyDown(event: KeyboardEvent): void {
-  if ((event.key === 'Control' || event.key === 'Meta') && pointerTextOffset.value !== null) {
-    ctrlHoverOffset.value = sourceNoteAnchorAtOffset(
+  const position = pointerTextPosition.value
+  if ((event.key === 'Control' || event.key === 'Meta') && position) {
+    ctrlHoverOffset.value = sourceNoteAnchorNearOffset(
       props.sourceAnchors,
-      pointerTextOffset.value,
-    ) ? pointerTextOffset.value : null
+      props.modelValue,
+      position.offset,
+      position.horizontalBias,
+    ) ? position.offset : null
   }
 }
 
@@ -761,10 +773,15 @@ function handleEditorClick(event: MouseEvent): void {
   emitCursorChange()
   if (!(event.ctrlKey || event.metaKey)) return
   event.preventDefault()
-  const position = textOffsetAtPointer(event)
+  const position = textPositionAtPointer(event)
   const anchor = position === null
     ? null
-    : sourceNoteAnchorAtOffset(props.sourceAnchors, position)
+    : sourceNoteAnchorNearOffset(
+        props.sourceAnchors,
+        props.modelValue,
+        position.offset,
+        position.horizontalBias,
+      )
   emit('locate-source', anchor?.source_id ?? null)
 }
 
@@ -827,8 +844,10 @@ watch(() => settings.jianpuAutoTranspose, (enabled) => {
 })
 
 onMounted(() => {
-  window.addEventListener('keydown', handleWindowKeyDown)
-  window.addEventListener('keyup', handleWindowKeyUp)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleWindowKeyDown)
+    window.addEventListener('keyup', handleWindowKeyUp)
+  }
   refreshEditorMetrics()
   const el = textareaRef.value
   if (!el) return
@@ -849,8 +868,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', handleWindowKeyDown)
-  window.removeEventListener('keyup', handleWindowKeyUp)
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleWindowKeyDown)
+    window.removeEventListener('keyup', handleWindowKeyUp)
+  }
   if (props.scrollPersistenceKey) {
     saveEditorScroll(props.scrollPersistenceKey, {
       scrollTop: scrollTop.value,

@@ -6,6 +6,9 @@
     <div
       ref="containerRef"
       class="preview-viewport"
+      @click="handleScoreClick"
+      @mousemove="handleScoreMouseMove"
+      @mouseleave="clearSourceLinkHover"
       @dblclick="addBlockAtCursor"
     >
       <div class="zp-inner">
@@ -13,7 +16,7 @@
           v-if="svgReady"
           :key="svgUrl"
           ref="svgHostRef"
-          class="svg-inline"
+          :class="['svg-inline', { 'source-link-active': sourceLinkHover }]"
         />
         <div
           v-else-if="svgError"
@@ -131,6 +134,7 @@ interface TextAttachmentUpdate {
 const emit = defineEmits<{
   'update:ocrText': [value: string]
   'update:textAttachment': [value: TextAttachmentUpdate]
+  'locate-source': [sourceId: string | null]
 }>()
 const svgUrl = computed(() => props.svgFileId)
 
@@ -141,6 +145,7 @@ const imgW = ref(0)
 const imgH = ref(0)
 const svgReady = ref(false)
 const svgError = ref('')
+const sourceLinkHover = ref(false)
 const selectedId = ref('')
 const editingId = ref('')
 const editingText = ref('')
@@ -150,6 +155,7 @@ const showOcrOverlay = ref(settings.showOcrOverlay)
 let svgLoadGeneration = 0
 const svgLoadGate = new LatestAsyncGate()
 let svgLoadController: AbortController | null = null
+let lastScorePointer: MouseEvent | null = null
 let dragging: {
   id: string
   startClientX: number
@@ -202,6 +208,66 @@ function eventToImagePoint(event: MouseEvent): { x: number; y: number } | null {
     x: (event.clientX - rect.left - zp.tx.value) / zp.scale.value,
     y: (event.clientY - rect.top - zp.ty.value) / zp.scale.value,
   }
+}
+
+function noteSourceId(target: SVGGraphicsElement | null): string | null {
+  if (!target?.classList.contains('source-anchor')) return null
+  const noteIds = (target.getAttribute('data-source-role-note') ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+  return noteIds[0] ?? null
+}
+
+function scoreTargetAtPoint(event: MouseEvent): SVGGraphicsElement | null {
+  const svg = svgRoot()
+  const point = eventToImagePoint(event)
+  if (!svg || !point) return null
+
+  const direct = (event.target as { closest?: (selector: string) => SVGGraphicsElement | null })
+    .closest?.('.source-anchor') ?? null
+  if (noteSourceId(direct)) return direct
+
+  // Expand the event's existing visual box without reassigning the click to a
+  // different kind of source element (tie, dynamic, accidental, etc.).
+  const padding = 5 / Math.max(0.01, zp.scale.value)
+  const candidates = Array.from(svg.querySelectorAll<SVGGraphicsElement>('.source-anchor'))
+    .filter((target) => noteSourceId(target) !== null)
+    .map((target) => ({ target, box: targetBBox(target, svg) }))
+    .filter((candidate): candidate is { target: SVGGraphicsElement; box: { x: number; y: number; width: number; height: number } } => (
+      candidate.box !== null
+      && point.x >= candidate.box.x - padding
+      && point.x <= candidate.box.x + candidate.box.width + padding
+      && point.y >= candidate.box.y - padding
+      && point.y <= candidate.box.y + candidate.box.height + padding
+    ))
+  candidates.sort((left, right) => (
+    left.box.width * left.box.height - right.box.width * right.box.height
+  ))
+  return candidates[0]?.target ?? null
+}
+
+function handleScoreClick(event: MouseEvent): void {
+  if (!(event.ctrlKey || event.metaKey)) return
+  event.preventDefault()
+  event.stopPropagation()
+  // A chord has several note glyphs inside one event anchor. Prefer the
+  // actually clicked pitch; padding around the chord uses its first pitch.
+  const noteGlyph = (event.target as { closest?: (selector: string) => SVGGraphicsElement | null })
+    .closest?.('[data-source-role="note"]')
+  const glyphSourceId = (noteGlyph?.getAttribute('data-source-ids') ?? '')
+    .split(/\s+/)
+    .find(Boolean)
+  emit('locate-source', glyphSourceId ?? noteSourceId(scoreTargetAtPoint(event)))
+}
+
+function handleScoreMouseMove(event: MouseEvent): void {
+  lastScorePointer = event
+  sourceLinkHover.value = (event.ctrlKey || event.metaKey)
+    && noteSourceId(scoreTargetAtPoint(event)) !== null
+}
+
+function clearSourceLinkHover(): void {
+  sourceLinkHover.value = false
 }
 
 function addBlockAtCursor(event: MouseEvent): void {
@@ -367,7 +433,14 @@ function emitOcr(): void {
   emit('update:ocrText', serializeOcrText(ocrBlocks.value))
 }
 
+function onKeyUp(event: KeyboardEvent): void {
+  if (event.key === 'Control' || event.key === 'Meta') clearSourceLinkHover()
+}
+
 function onKeyDown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && lastScorePointer) {
+    sourceLinkHover.value = noteSourceId(scoreTargetAtPoint(lastScorePointer)) !== null
+  }
   if (!props.editableOcr || editingId.value || !selectedId.value) return
   if (event.key !== 'Delete' && event.key !== 'Backspace') return
   event.preventDefault()
@@ -380,6 +453,8 @@ async function loadSvg(url: string): Promise<void> {
   svgLoadController = null
   svgReady.value = false
   svgError.value = ''
+  sourceLinkHover.value = false
+  lastScorePointer = null
   imgW.value = 0
   imgH.value = 0
   clearPlaybackHighlight()
@@ -677,6 +752,7 @@ onMounted(() => {
   window.addEventListener('mousemove', onDragMove)
   window.addEventListener('mouseup', endDrag)
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
 })
 onUnmounted(() => {
   if (svgUrl.value && svgReady.value) {
@@ -695,6 +771,7 @@ onUnmounted(() => {
   window.removeEventListener('mousemove', onDragMove)
   window.removeEventListener('mouseup', endDrag)
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
 })
 </script>
 
@@ -731,6 +808,11 @@ onUnmounted(() => {
 .svg-inline :deep(svg) {
   max-width: none;
   max-height: none;
+}
+
+.svg-inline.source-link-active,
+.svg-inline.source-link-active :deep(.source-anchor) {
+  cursor: pointer;
 }
 
 .svg-inline :deep(.playback-group-highlight) {

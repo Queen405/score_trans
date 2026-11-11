@@ -44,7 +44,7 @@ const selectionJavascript = ts.transpileModule(selectionSource, {
   },
 }).outputText
 const selectionModuleUrl = `data:text/javascript;base64,${Buffer.from(selectionJavascript).toString('base64')}`
-const { sourceAnchorRange, sourceNoteAnchorAtOffset, textOffsetAtLineColumn } = await import(selectionModuleUrl)
+const { sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, textOffsetAtLineColumn } = await import(selectionModuleUrl)
 
 const pageSourceUrl = new URL(
   '../src/renderer/src/utils/jianpuPageSections.ts',
@@ -290,6 +290,21 @@ test('note anchors resolve only mapped note digits at an editor offset', () => {
   assert.equal(sourceNoteAnchorAtOffset(anchors, 2)?.source_id, 'note-1')
   assert.equal(sourceNoteAnchorAtOffset(anchors, 4), null)
   assert.equal(sourceNoteAnchorAtOffset(anchors, 7), null)
+})
+
+test('note hit targets include adjacent whitespace without crossing tokens', () => {
+  const text = '1 2 3'
+  const anchors = [anchor('note-1', 0, 1), anchor('note-2', 2, 3), anchor('note-3', 4, 5)]
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 1, 0.2)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 1, 0.8)?.source_id, 'note-2')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 3, 0.2)?.source_id, 'note-2')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 3, 0.8)?.source_id, 'note-3')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 2)?.source_id, 'note-2')
+  const padded = 'q1 2 '
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 0), null)
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 1)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 2)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], ' 1', 0)?.source_id, 'note-1')
 })
 
 test('editor line and column map to UTF-16 offsets', () => {
