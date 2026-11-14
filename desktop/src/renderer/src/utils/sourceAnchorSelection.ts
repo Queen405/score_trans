@@ -14,6 +14,51 @@ export interface SourceNoteAnchor extends SelectableSourceAnchor {
   role: string
 }
 
+export interface SourceHitBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface SourceHitCandidate<T> {
+  value: T
+  box: SourceHitBox
+}
+
+/**
+ * Pick the nearest note-shaped hit box at a point. Padding is applied to each
+ * glyph independently so a tall chord does not turn into one large hit area.
+ */
+export function nearestSourceHitCandidate<T>(
+  candidates: SourceHitCandidate<T>[],
+  point: { x: number; y: number },
+  padding: number,
+): SourceHitCandidate<T> | null {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null
+  const hitPadding = Math.max(0, padding)
+  const ranked = candidates
+    .map((candidate, index) => {
+      const { box } = candidate
+      const centerX = box.x + box.width / 2
+      const centerY = box.y + box.height / 2
+      return {
+        candidate,
+        index,
+        distance: (point.x - centerX) ** 2 + (point.y - centerY) ** 2,
+      }
+    })
+    .filter(({ candidate }) => {
+      const { box } = candidate
+      return point.x >= box.x - hitPadding
+        && point.x <= box.x + box.width + hitPadding
+        && point.y >= box.y - hitPadding
+        && point.y <= box.y + box.height + hitPadding
+    })
+    .sort((left, right) => left.distance - right.distance || left.index - right.index)
+  return ranked[0]?.candidate ?? null
+}
+
 /** Resolve a character position in the editor to its mapped note anchor. */
 export function sourceNoteAnchorAtOffset(
   anchors: SourceNoteAnchor[],

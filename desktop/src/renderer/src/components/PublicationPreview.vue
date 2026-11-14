@@ -107,7 +107,11 @@ import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrT
 import { sanitizeSvg } from '../utils/svgSanitizer'
 import { playbackTargets } from '../utils/playbackNavigation'
 import { LatestAsyncGate } from '../utils/latestAsyncGate'
-import { scopedPublicationNoteSourceId } from '../utils/sourceAnchorSelection'
+import {
+  nearestSourceHitCandidate,
+  scopedPublicationNoteSourceId,
+  type SourceHitBox,
+} from '../utils/sourceAnchorSelection'
 
 const props = withDefaults(defineProps<{
   svgFileId: string
@@ -219,62 +223,76 @@ function noteSourceId(target: SVGGraphicsElement | null): string | null {
   return noteIds[0] ?? null
 }
 
-function scoreTargetAtPoint(event: MouseEvent): SVGGraphicsElement | null {
+interface ScoreSourceHit {
+  target: SVGGraphicsElement
+  noteGlyph: SVGGraphicsElement | null
+  box: SourceHitBox
+}
+
+function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
   const svg = svgRoot()
   const point = eventToImagePoint(event)
   if (!svg || !point) return null
 
-  const direct = (event.target as { closest?: (selector: string) => SVGGraphicsElement | null })
+  const eventTarget = event.target as { closest?: (selector: string) => SVGGraphicsElement | null }
+  const direct = eventTarget
     .closest?.('.source-anchor') ?? null
-  if (noteSourceId(direct)) return direct
+  if (direct && noteSourceId(direct)) {
+    const directCandidates = Array.from(
+      direct.querySelectorAll<SVGGraphicsElement>('[data-source-role="note"]'),
+    ).flatMap((noteGlyph) => {
+      const box = targetBBox(noteGlyph, svg)
+      return box ? [{ value: { target: direct, noteGlyph, box }, box }] : []
+    })
+    const directHit = nearestSourceHitCandidate(
+      directCandidates,
+      point,
+      Number.POSITIVE_INFINITY,
+    )
+    if (directHit) return directHit.value
+  }
 
-  // Expand the event's existing visual box without reassigning the click to a
-  // different kind of source element (tie, dynamic, accidental, etc.).
+  // Use each digit's own ink box. In particular, never use the event group's
+  // full chord envelope: its height varies with the number of chord tones.
   const padding = 5 / Math.max(0.01, zp.scale.value)
-  const candidates = Array.from(svg.querySelectorAll<SVGGraphicsElement>('.source-anchor'))
-    .filter((target) => noteSourceId(target) !== null)
-    .map((target) => ({ target, box: targetBBox(target, svg) }))
-    .filter((candidate): candidate is { target: SVGGraphicsElement; box: { x: number; y: number; width: number; height: number } } => (
-      candidate.box !== null
-      && point.x >= candidate.box.x - padding
-      && point.x <= candidate.box.x + candidate.box.width + padding
-      && point.y >= candidate.box.y - padding
-      && point.y <= candidate.box.y + candidate.box.height + padding
-    ))
-  candidates.sort((left, right) => (
-    left.box.width * left.box.height - right.box.width * right.box.height
-  ))
-  return candidates[0]?.target ?? null
+  const candidates = Array.from(
+    svg.querySelectorAll<SVGGraphicsElement>('.source-anchor [data-source-role="note"]'),
+  ).flatMap((noteGlyph) => {
+    const target = noteGlyph.closest<SVGGraphicsElement>('.source-anchor')
+    const box = targetBBox(noteGlyph, svg)
+    return target && noteSourceId(target) && box
+      ? [{ value: { target, noteGlyph, box }, box }]
+      : []
+  })
+  return nearestSourceHitCandidate(candidates, point, padding)?.value ?? null
 }
 
 function handleScoreClick(event: MouseEvent): void {
   if (!(event.ctrlKey || event.metaKey)) return
   event.preventDefault()
   event.stopPropagation()
-  const target = scoreTargetAtPoint(event)
+  const hit = scoreTargetAtPoint(event)
   updateSourceLinkHover(event)
-  if (target) flashTargets([target])
+  if (hit) flashBoxes([hit.box])
 
   // A chord has several note glyphs inside one event anchor. Prefer the
   // actually clicked pitch, but retain the event anchor's source-page scope.
-  const noteGlyph = (event.target as { closest?: (selector: string) => SVGGraphicsElement | null })
-    .closest?.('[data-source-role="note"]')
+  const noteGlyph = hit?.noteGlyph ?? null
   const glyphSourceId = (noteGlyph?.getAttribute('data-source-ids') ?? '')
     .split(/\s+/)
     .find(Boolean)
-  const scopedGroupId = noteSourceId(target)
+  const scopedGroupId = noteSourceId(hit?.target ?? null)
   emit('locate-source', scopedPublicationNoteSourceId(glyphSourceId, scopedGroupId))
 }
 
 function updateSourceLinkHover(event: MouseEvent, forceEnabled = false): void {
   const enabled = forceEnabled || event.ctrlKey || event.metaKey
-  const target = enabled ? scoreTargetAtPoint(event) : null
-  sourceLinkHover.value = noteSourceId(target) !== null
+  const hit = enabled ? scoreTargetAtPoint(event) : null
+  sourceLinkHover.value = hit !== null
   const svg = svgRoot()
   svg?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
-  if (!sourceLinkHover.value || !svg || !target) return
-  const box = targetBBox(target, svg)
-  if (!box) return
+  if (!sourceLinkHover.value || !svg || !hit) return
+  const box = hit.box
   const pad = 1.5
   const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   frame.setAttribute('class', 'source-link-hover-overlay')
@@ -710,7 +728,13 @@ function flashTargets(targets: SVGGraphicsElement[]): void {
   if (!svg || !targets.length) return
   const boxes = targets
     .map((target) => targetBBox(target, svg))
-    .filter((box): box is { x: number; y: number; width: number; height: number } => !!box)
+    .filter((box): box is SourceHitBox => !!box)
+  flashBoxes(boxes)
+}
+
+function flashBoxes(boxes: SourceHitBox[]): void {
+  const svg = svgRoot()
+  if (!svg) return
   if (!boxes.length) return
   const minX = Math.min(...boxes.map((box) => box.x))
   const minY = Math.min(...boxes.map((box) => box.y))
