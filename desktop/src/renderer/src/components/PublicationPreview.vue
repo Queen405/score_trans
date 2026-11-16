@@ -110,6 +110,7 @@ import { LatestAsyncGate } from '../utils/latestAsyncGate'
 import {
   nearestSourceHitCandidate,
   scopedPublicationNoteSourceId,
+  transformSourceHitBox,
   type SourceHitBox,
 } from '../utils/sourceAnchorSelection'
 
@@ -151,6 +152,7 @@ const imgH = ref(0)
 const svgReady = ref(false)
 const svgError = ref('')
 const sourceLinkHover = ref(false)
+const noteGlyphBBoxCache = new WeakMap<SVGGraphicsElement, SourceHitBox>()
 const selectedId = ref('')
 const editingId = ref('')
 const editingText = ref('')
@@ -238,6 +240,11 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
   const direct = eventTarget
     .closest?.('.source-anchor') ?? null
   if (direct && noteSourceId(direct)) {
+    const directNoteGlyph = eventTarget.closest?.('[data-source-role="note"]') ?? null
+    if (directNoteGlyph && direct.contains(directNoteGlyph)) {
+      const box = targetBBox(directNoteGlyph, svg)
+      if (box) return { target: direct, noteGlyph: directNoteGlyph, box }
+    }
     const directCandidates = Array.from(
       direct.querySelectorAll<SVGGraphicsElement>('[data-source-role="note"]'),
     ).flatMap((noteGlyph) => {
@@ -612,29 +619,24 @@ function sourceIdsOf(element: SVGGraphicsElement): string[] {
 function rootCoordinateBBox(
   target: SVGGraphicsElement,
   svg: SVGSVGElement,
-): { x: number; y: number; width: number; height: number } | null {
+): SourceHitBox | null {
   try {
-    const box = target.getBBox()
-    const targetMatrix = target.getScreenCTM()
+    return coordinateBBox(target.getBBox(), target, svg)
+  } catch {
+    return null
+  }
+}
+
+function coordinateBBox(
+  box: SourceHitBox,
+  coordinateElement: SVGGraphicsElement | SVGSVGElement,
+  svg: SVGSVGElement,
+): SourceHitBox | null {
+  try {
+    const targetMatrix = coordinateElement.getScreenCTM()
     const svgMatrix = svg.getScreenCTM()
     if (!targetMatrix || !svgMatrix) return null
-    const matrix = svgMatrix.inverse().multiply(targetMatrix)
-    const points = [
-      new globalThis.DOMPoint(box.x, box.y),
-      new globalThis.DOMPoint(box.x + box.width, box.y),
-      new globalThis.DOMPoint(box.x, box.y + box.height),
-      new globalThis.DOMPoint(box.x + box.width, box.y + box.height),
-    ].map((point) => point.matrixTransform(matrix))
-    const xs = points.map((point) => point.x)
-    const ys = points.map((point) => point.y)
-    const x = Math.min(...xs)
-    const y = Math.min(...ys)
-    return {
-      x,
-      y,
-      width: Math.max(...xs) - x,
-      height: Math.max(...ys) - y,
-    }
+    return transformSourceHitBox(box, svgMatrix.inverse().multiply(targetMatrix))
   } catch {
     return null
   }
@@ -758,11 +760,31 @@ function targetBBox(
   target: SVGGraphicsElement,
   svg: SVGSVGElement,
 ): { x: number; y: number; width: number; height: number } | null {
+  if (target.getAttribute('data-source-role') === 'note') {
+    const cached = noteGlyphBBoxCache.get(target)
+    if (cached) return cached
+    // The SVG serializer already scales data-bbox into page coordinates. Use
+    // the visible glyph paths themselves so nested page/glyph transforms and
+    // font-metric rounding cannot move the hit area to another staff.
+    const boxes = Array.from(target.querySelectorAll<SVGGraphicsElement>('path'))
+      .map((path) => rootCoordinateBBox(path, svg))
+      .filter((box): box is SourceHitBox => box !== null)
+    if (boxes.length) {
+      const left = Math.min(...boxes.map((box) => box.x))
+      const top = Math.min(...boxes.map((box) => box.y))
+      const right = Math.max(...boxes.map((box) => box.x + box.width))
+      const bottom = Math.max(...boxes.map((box) => box.y + box.height))
+      const box = { x: left, y: top, width: right - left, height: bottom - top }
+      noteGlyphBBoxCache.set(target, box)
+      return box
+    }
+  }
   const raw = target.getAttribute('data-bbox')
   if (raw) {
     const parts = raw.split(/\s+/).map(Number)
     if (parts.length === 4 && parts.every((value) => Number.isFinite(value))) {
-      return { x: parts[0]!, y: parts[1]!, width: parts[2]!, height: parts[3]! }
+      const box = { x: parts[0]!, y: parts[1]!, width: parts[2]!, height: parts[3]! }
+      return box
     }
   }
   return rootCoordinateBBox(target, svg)

@@ -44,7 +44,7 @@ const selectionJavascript = ts.transpileModule(selectionSource, {
   },
 }).outputText
 const selectionModuleUrl = `data:text/javascript;base64,${Buffer.from(selectionJavascript).toString('base64')}`
-const { nearestSourceHitCandidate, pageScopedEditorAnchors, sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, textOffsetAtLineColumn } = await import(selectionModuleUrl)
+const { nearestSourceHitCandidate, pageScopedEditorAnchors, transformSourceHitBox, sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, textOffsetAtLineColumn } = await import(selectionModuleUrl)
 
 const pageSourceUrl = new URL(
   '../src/renderer/src/utils/jianpuPageSections.ts',
@@ -334,6 +334,19 @@ test('rendered multi-part hit areas follow individual note glyphs instead of cho
   assert.equal(nearestSourceHitCandidate(candidates, { x: 43, y: 112 }, 5)?.value, 'lower-top')
   assert.equal(nearestSourceHitCandidate(candidates, { x: 43, y: 125 }, 5)?.value, 'lower-bottom')
   assert.equal(nearestSourceHitCandidate(candidates, { x: 43, y: 75 }, 5), null)
+})
+
+test('source hit boxes preserve nested SVG matrix transforms', () => {
+  const pageMatrix = { a: 0.88, b: 0, c: 0, d: 0.88, e: 12, f: 20 }
+  const transformed = transformSourceHitBox(
+    { x: 84.2952, y: 279.87432, width: 8.6108, height: 13.34608 },
+    pageMatrix,
+  )
+
+  assert.ok(Math.abs(transformed.x - (84.2952 * 0.88 + 12)) < 1e-9)
+  assert.ok(Math.abs(transformed.y - (279.87432 * 0.88 + 20)) < 1e-9)
+  assert.ok(Math.abs(transformed.width - 8.6108 * 0.88) < 1e-9)
+  assert.ok(Math.abs(transformed.height - 13.34608 * 0.88) < 1e-9)
 })
 
 test('editor line and column map to UTF-16 offsets', () => {

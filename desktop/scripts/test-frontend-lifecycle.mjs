@@ -373,6 +373,8 @@ test('rendered Jianpu supports Ctrl-click source navigation with note-specific i
   assert.match(publicationPreviewSource, /nearestSourceHitCandidate/)
   assert.match(publicationPreviewSource, /\.source-anchor \[data-source-role="note"\]/)
   assert.match(publicationPreviewSource, /flashBoxes\(\[hit\.box\]\)/)
+  assert.match(publicationPreviewSource, /transformSourceHitBox/)
+  assert.match(publicationPreviewSource, /target\.querySelectorAll<SVGGraphicsElement>\('path'\)/)
   assert.match(convertSource, /@locate-source="handleLocateSourceFromRender"/)
   assert.match(convertSource, /sourceId\.match\(\/\^p\(\d\+\)\\|/)
   assert.match(convertSource, /store\.selectPageById\(sourcePage\.id\)/)

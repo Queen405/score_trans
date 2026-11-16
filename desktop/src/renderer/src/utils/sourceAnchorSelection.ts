@@ -26,6 +26,41 @@ export interface SourceHitCandidate<T> {
   box: SourceHitBox
 }
 
+export interface SourceHitMatrix {
+  a: number
+  b: number
+  c: number
+  d: number
+  e: number
+  f: number
+}
+
+/** Map a box from a nested SVG group's coordinates into root coordinates. */
+export function transformSourceHitBox(
+  box: SourceHitBox,
+  matrix: SourceHitMatrix,
+): SourceHitBox {
+  const points = [
+    [box.x, box.y],
+    [box.x + box.width, box.y],
+    [box.x, box.y + box.height],
+    [box.x + box.width, box.y + box.height],
+  ].map(([x, y]) => ({
+    x: matrix.a * x! + matrix.c * y! + matrix.e,
+    y: matrix.b * x! + matrix.d * y! + matrix.f,
+  }))
+  const xs = points.map((point) => point.x)
+  const ys = points.map((point) => point.y)
+  const left = Math.min(...xs)
+  const top = Math.min(...ys)
+  return {
+    x: left,
+    y: top,
+    width: Math.max(...xs) - left,
+    height: Math.max(...ys) - top,
+  }
+}
+
 /**
  * Pick the nearest note-shaped hit box at a point. Padding is applied to each
  * glyph independently so a tall chord does not turn into one large hit area.
