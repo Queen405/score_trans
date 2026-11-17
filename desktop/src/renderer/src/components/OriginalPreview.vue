@@ -18,104 +18,19 @@
           :width="imgW"
           :height="imgH"
           class="scan-img"
-          :class="{ dimmed: showOverlay && canShowOverlay, 'source-preview-hidden': hasFocusedSourcePreview }"
+          :class="{ dimmed: showOverlay && canShowOverlay }"
           @load="onImgLoad"
         >
-        <svg
-          v-if="hasFocusedSourcePreview && focusedSourceElement && sourceSheet"
-          class="source-opacity-preview"
-          :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
-          :width="imgW"
-          :height="imgH"
-          aria-hidden="true"
-        >
-          <defs>
-            <mask
-              :id="sourceFocusMaskId"
-              maskUnits="userSpaceOnUse"
-              x="0"
-              y="0"
-              :width="sourceSheet.width"
-              :height="sourceSheet.height"
-              maskContentUnits="userSpaceOnUse"
-              mask-type="luminance"
-            >
-              <rect
-                :width="sourceSheet.width"
-                :height="sourceSheet.height"
-                fill="white"
-              />
-              <path
-                :d="focusedSourceElement.hit_path"
-                fill="black"
-              />
-            </mask>
-            <clipPath
-              :id="sourceFocusClipId"
-              clipPathUnits="userSpaceOnUse"
-            >
-              <path :d="focusedSourceElement.hit_path" />
-            </clipPath>
-          </defs>
-          <image
-            x="0"
-            y="0"
-            :width="sourceSheet.width"
-            :height="sourceSheet.height"
-            :href="displayFileUrl"
-            :mask="`url(#${sourceFocusMaskId})`"
-            class="source-page-image"
-            :class="{ dimmed: showOverlay && canShowOverlay }"
-            preserveAspectRatio="none"
-          />
-          <image
-            x="0"
-            y="0"
-            :width="sourceSheet.width"
-            :height="sourceSheet.height"
-            :href="displayFileUrl"
-            :clip-path="`url(#${sourceFocusClipId})`"
-            class="source-page-image"
-            :class="{ dimmed: showOverlay && canShowOverlay }"
-            :data-rest-opacity="focusedSourceRestOpacity"
-            data-source-focus-note
-            preserveAspectRatio="none"
-          />
-          <g v-if="overlayImgUrl && showOverlay && canShowOverlay">
-            <image
-              x="0"
-              y="0"
-              :width="sourceSheet.width"
-              :height="sourceSheet.height"
-              :href="overlayImgUrl"
-              :mask="`url(#${sourceFocusMaskId})`"
-              preserveAspectRatio="none"
-            />
-            <image
-              x="0"
-              y="0"
-              :width="sourceSheet.width"
-              :height="sourceSheet.height"
-              :href="overlayImgUrl"
-              :clip-path="`url(#${sourceFocusClipId})`"
-              data-rest-opacity="1"
-              data-source-focus-note
-              preserveAspectRatio="none"
-            />
-          </g>
-        </svg>
         <img
           v-if="overlayImgUrl && showOverlay && canShowOverlay && !correctedOverlayEntities.length"
           :src="overlayImgUrl"
           class="svg-overlay-img"
-          :class="{ 'source-preview-hidden': hasFocusedSourcePreview }"
           alt=""
           draggable="false"
         >
         <svg
           v-else-if="overlayImgUrl && showOverlay && canShowOverlay && sourceSheet && correctedOverlayEntities.length"
           class="svg-overlay-img"
-          :class="{ 'source-preview-hidden': hasFocusedSourcePreview }"
           :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
           :width="imgW || sourceSheet.width"
           :height="imgH || sourceSheet.height"
@@ -192,7 +107,6 @@
               class="source-hit"
               :class="{
                 selected: element.source_id === selectedSourceId,
-                'focus-pulse': element.source_id === focusedSourceId,
                 'source-hit--deleted': editable && isElementDeleted(element.source_id),
               }"
               :data-source-id="element.source_id"
@@ -395,11 +309,10 @@ const editorPosition = ref<Record<string, string>>({ left: '8px', top: '8px' })
 let markerPositionObserver: InstanceType<typeof window.MutationObserver> | null = null
 let markerResizeObserver: ResizeObserver | null = null
 let focusPulseTimer: number | undefined
-let focusPulseAnimations: Array<InstanceType<typeof window.Animation>> = []
+let focusPulseAnimation: InstanceType<typeof window.Animation> | null = null
+let focusedHalo: InstanceType<typeof window.SVGRectElement> | null = null
 let locateGeneration = 0
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
-const sourceFocusMaskId = `source-focus-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
-const sourceFocusClipId = `source-focus-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 const SOURCE_FOCUS_ZOOM = 1.8
 const SOURCE_FOCUS_DURATION_MS = 1200
 
@@ -418,20 +331,6 @@ const hasPdfSource = computed(() => (
 ))
 const displayFileUrl = computed(() => pdfPreviewUrl.value || fileUrl.value)
 const sourceSheet = computed(() => sourceMap.value?.sheets?.[0] ?? null)
-const focusedSourceElement = computed(() => (
-  sourceSheet.value?.elements.find((element) => element.source_id === focusedSourceId.value) ?? null
-))
-const hasFocusedSourcePreview = computed(() => Boolean(
-  focusedSourceElement.value
-  && sourceSheet.value
-  && displayFileUrl.value
-  && isImage.value
-  && imgW.value > 0
-  && imgH.value > 0
-))
-const focusedSourceRestOpacity = computed(() => (
-  showOverlay.value && canShowOverlay.value ? 0.75 : 1
-))
 const clickableSourceIdSet = computed(() => new Set(props.clickableSourceIds ?? []))
 const mappedSourceIdSet = computed(() => new Set(props.mappedSourceIds ?? []))
 const appliedDeletedSourceIdSet = computed(() => new Set(props.appliedDeletedSourceIds ?? []))
@@ -633,17 +532,19 @@ function handleGlyphClick(glyphId: string, event: MouseEvent): void {
 async function locateSource(sourceId: string): Promise<boolean> {
   if (!sourceId || !props.fileId || !props.sourceMapFileId) return false
   const generation = ++locateGeneration
-  focusPulseAnimations.forEach((animation) => animation.cancel())
-  focusPulseAnimations = []
+  focusPulseAnimation?.cancel()
+  focusPulseAnimation = null
+  focusedHalo?.remove()
+  focusedHalo = null
   if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
   focusPulseTimer = undefined
   focusedSourceId.value = sourceId
   const viewport = containerRef.value
-  let target: ReturnType<typeof document.querySelector> = null
+  let target: SVGGraphicsElement | null = null
   const deadline = Date.now() + 5000
   while ((!target || imgW.value <= 0) && generation === locateGeneration && Date.now() < deadline) {
     await nextTick()
-    target = viewport?.querySelector(
+    target = viewport?.querySelector<SVGGraphicsElement>(
       `[data-source-id="${window.CSS.escape(sourceId)}"]`,
     ) ?? null
     if (!target || imgW.value <= 0) {
@@ -671,27 +572,34 @@ async function locateSource(sourceId: string): Promise<boolean> {
   zp.setAutoFit(false)
   zp.applyTransform()
 
-  // 底图挖去目标音符，上层仅保留该音符并直接改变图像透明度。
-  focusPulseAnimations = Array.from(
-    viewport.querySelectorAll<InstanceType<typeof window.SVGImageElement>>(
-      '[data-source-focus-note]',
-    ),
-  ).map((image) => {
-    const restOpacity = Number(image.dataset.restOpacity ?? '1')
-    return image.animate(
-      [{ opacity: restOpacity }, { opacity: 0.2 }, { opacity: restOpacity }],
-      {
-        duration: SOURCE_FOCUS_DURATION_MS / 2,
-        iterations: 2,
-        easing: 'ease-in-out',
-      },
-    )
-  })
-  if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
+  // 音符保持原样，仅在轮廓外围显示一次柔和的选区式光晕。
+  const bounds = target.getBBox()
+  const padX = Math.max(3, Math.min(10, bounds.width * 0.25))
+  const padY = Math.max(3, Math.min(8, bounds.height * 0.18))
+  const halo = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  halo.setAttribute('class', 'source-focus-halo')
+  halo.setAttribute('x', String(bounds.x - padX))
+  halo.setAttribute('y', String(bounds.y - padY))
+  halo.setAttribute('width', String(bounds.width + padX * 2))
+  halo.setAttribute('height', String(bounds.height + padY * 2))
+  halo.setAttribute('rx', String(Math.max(3, Math.min(6, bounds.width * 0.2))))
+  target.ownerSVGElement?.prepend(halo)
+  focusedHalo = halo
+  focusPulseAnimation = halo.animate(
+    [
+      { opacity: 0 },
+      { opacity: 1, offset: 0.18 },
+      { opacity: 1, offset: 0.62 },
+      { opacity: 0 },
+    ],
+    { duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-in-out' },
+  )
   focusPulseTimer = window.setTimeout(() => {
     focusedSourceId.value = ''
     focusPulseTimer = undefined
-    focusPulseAnimations = []
+    focusPulseAnimation = null
+    focusedHalo?.remove()
+    focusedHalo = null
   }, SOURCE_FOCUS_DURATION_MS)
   return true
 }
@@ -937,7 +845,8 @@ onUnmounted(() => {
   markerPositionObserver?.disconnect()
   markerResizeObserver?.disconnect()
   clearPdfPreviewCache()
-  focusPulseAnimations.forEach((animation) => animation.cancel())
+  focusPulseAnimation?.cancel()
+  focusedHalo?.remove()
   if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
   if (fileUrl.value) URL.revokeObjectURL(fileUrl.value)
   if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
@@ -986,24 +895,6 @@ onUnmounted(() => {
   display: block;
   max-width: none;
   max-height: none;
-}
-
-.source-opacity-preview {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.source-preview-hidden {
-  visibility: hidden;
-}
-
-.source-page-image.dimmed {
-  filter: grayscale(0.5) brightness(0.95);
-  opacity: 0.75;
 }
 
 .svg-overlay-img {
@@ -1085,13 +976,12 @@ onUnmounted(() => {
   filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 40%, transparent));
 }
 
-.source-hit.focus-pulse {
-  fill: transparent;
-}
-
-.source-hit.focus-pulse + .source-hit-outline {
-  stroke: transparent;
-  filter: none;
+.preview-viewport :deep(.source-focus-halo) {
+  opacity: 0;
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+  stroke: none;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 16%, transparent));
+  pointer-events: none;
 }
 
 /* 已经标记为删除的记号，再点一次是「恢复」，用绿色预告 */
