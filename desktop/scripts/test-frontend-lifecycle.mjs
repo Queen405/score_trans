@@ -17,6 +17,7 @@ const uploaderSource = source('../src/renderer/src/components/FileUploader.vue')
 const recognizeSource = source('../src/renderer/src/views/RecognizeView.vue')
 const assistantComponentSource = source('../src/renderer/src/components/AiAssistant.vue')
 const assistantStoreSource = source('../src/renderer/src/stores/assistant.ts')
+const workspaceSource = source('../src/renderer/src/stores/workspace.ts')
 const editorSource = source('../src/renderer/src/components/JianpuEditor.vue')
 const convertSource = source('../src/renderer/src/views/ConvertView.vue')
 const historyRestoreSource = source('../src/renderer/src/composables/useHistoryRestore.ts')
@@ -201,6 +202,8 @@ test('all close paths share the guarded request protocol', () => {
   assert.match(appSource, /store\.isBusy \|\| store\.backgroundTaskCount > 0/)
   assert.match(appSource, /resolveCloseRequest\(request\.requestId, 'cancel'\)/)
   assert.match(appSource, /resolveCloseRequest\(request\.requestId, 'proceed'\)/)
+  assert.match(appSource, /assistant\.hasActiveGenerations/)
+  assert.match(appSource, /await assistant\.stopAllGenerations\(\)/)
 })
 
 test('history deletion marks matching workspace batches as unpersistable', () => {
@@ -236,7 +239,7 @@ test('final preview toggle reuses the cache-aware render path', () => {
 test('assistant store cleans pending temp messages on abort and error paths', () => {
   // A shared cleanup helper must exist and be invoked on the aborted early returns.
   assert.match(assistantStoreSource, /const dropPendingMessages = \(\): void => \{/)
-  const abortReturns = assistantStoreSource.match(/if \(controller\.signal\.aborted\) \{[\s\S]*?\n\s*return\n\s*\}/g) ?? []
+  const abortReturns = assistantStoreSource.match(/if \(controller\.signal\.aborted\) \{[\s\S]*?\r?\n\s*return false\r?\n\s*\}/g) ?? []
   assert.ok(
     abortReturns.length >= 2,
     `expected both aborted early-return paths to clean up, found ${abortReturns.length}`,
@@ -244,17 +247,14 @@ test('assistant store cleans pending temp messages on abort and error paths', ()
   for (const block of abortReturns) {
     assert.match(block, /dropPendingMessages\(\)/)
   }
-  assert.match(
-    assistantStoreSource,
-    /if \(savedStreamMessages\) \{[\s\S]*savedStreamMessages = savedStreamMessages\.filter/,
-  )
+  assert.match(assistantStoreSource, /state\.messages = state\.messages\.filter/)
 })
 
 test('assistant streaming replaces the message object', () => {
   assert.doesNotMatch(assistantStoreSource, /target\.content\s*\+=/)
   assert.match(
     assistantStoreSource,
-    /messages\.value\[targetIndex\]\s*=\s*\{[\s\S]*content:/,
+    /Object\.assign\(target, \{ content: target\.content \+ content \}\)/,
   )
 })
 
@@ -692,4 +692,12 @@ test('applied deleted source ids render in an independent persistent mark layer'
   // 待删除标记用主题危险色的虚线覆盖层，且不参与点击
   assert.match(originalPreviewSource, /\.deleted-mark \{[\s\S]*?var\(--danger\)[\s\S]*?stroke-dasharray: 5 3;/)
   assert.match(originalPreviewSource, /\.deleted-mark-layer \{[\s\S]*?pointer-events: none;/)
+})
+
+test('AI text writes update anchors and invalidate stale render output', () => {
+  assert.match(workspaceSource, /function setAssistantJianpuText/)
+  assert.match(workspaceSource, /pendingAssistantTextEdits/)
+  assert.match(convertSource, /store\.consumeAssistantTextEdit/)
+  assert.match(convertSource, /if \(isAssistantSync\) \{\s*updateTextAnchorsAfterEdit/)
+  assert.match(convertSource, /isAssistantSync[\s\S]*setBatchRenderPageFileIds\(\[\]\)/)
 })
