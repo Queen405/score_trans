@@ -18,8 +18,16 @@ import type {
 } from '../models/types'
 import { t } from '../i18n'
 
+export interface AiAgentActivity {
+  phase: 'repairing'
+  round: number
+  error_count: number
+}
+
 interface ChatStreamHandlers {
   onRun?: (run: AiChatRun) => void
+  onActivity?: (activity: AiAgentActivity) => void
+  onReplace?: (content: string) => void
   onSession?: (sessionId: string) => void
   onDelta?: (content: string) => void
   onDone?: (response: AiChatResponse) => void
@@ -166,6 +174,18 @@ function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
     if (parsed.data.run && typeof parsed.data.run === 'object') {
       handlers.onRun?.(parsed.data.run as AiChatRun)
     }
+    return
+  }
+  if (parsed.event === 'status' && parsed.data.phase === 'repairing') {
+    handlers.onActivity?.({
+      phase: 'repairing',
+      round: Number(parsed.data.round) || 0,
+      error_count: Number(parsed.data.error_count) || 0,
+    })
+    return
+  }
+  if (parsed.event === 'replace') {
+    handlers.onReplace?.(typeof parsed.data.content === 'string' ? parsed.data.content : '')
     return
   }
   if (parsed.event === 'session') {

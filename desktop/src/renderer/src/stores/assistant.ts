@@ -1,7 +1,7 @@
 import { requireData } from '../api/client'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { aiApi } from '../api/ai'
+import { aiApi, type AiAgentActivity } from '../api/ai'
 import type { AiChatMessage, AiChatRun, AiChatSession, AiWorkbenchContext } from '../models/types'
 
 interface RecoveredMessageIds {
@@ -18,6 +18,7 @@ interface ConversationState {
   recoveredMessageIds: RecoveredMessageIds | null
   hasMoreMessages: boolean
   loadingMore: boolean
+  activity: AiAgentActivity | null
 }
 
 interface RunPollState {
@@ -47,6 +48,7 @@ export const useAssistantStore = defineStore('assistant', () => {
         recoveredMessageIds: null,
         hasMoreMessages: false,
         loadingMore: false,
+        activity: null,
       }
     }
     return conversations.value[sessionId]
@@ -59,6 +61,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   const activeRun = computed(() => currentState().activeRun)
   const hasMoreMessages = computed(() => currentState().hasMoreMessages)
   const loadingMoreMessages = computed(() => currentState().loadingMore)
+  const activity = computed(() => currentState().activity)
   const streamSessionId = computed(() => (
     isRunActive(currentState().activeRun) ? currentSessionId.value : ''
   ))
@@ -395,6 +398,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     ++selectionSequence
     state.sending = true
     state.activeRun = null
+    state.activity = null
     state.recoveredMessageIds = null
     state.error = ''
     const tempId = nextTemporaryId()
@@ -437,6 +441,13 @@ export const useAssistantStore = defineStore('assistant', () => {
             state.activeRun = run
             if (!isRunActive(run)) stopRunPolling(run.id)
           },
+          onActivity(activity) {
+            state.activity = activity
+          },
+          onReplace(content) {
+            const target = state.messages.find((item) => item.id === tempAssistantId)
+            if (target) Object.assign(target, { content })
+          },
           onSession(sessionId) {
             if (controller.signal.aborted) return
             moveConversation(streamId, sessionId, state, controller)
@@ -456,6 +467,7 @@ export const useAssistantStore = defineStore('assistant', () => {
             if (controller.signal.aborted) return
             if (response.run) state.activeRun = response.run
             if (response.run) stopRunPolling(response.run.id)
+            state.activity = null
             state.messages = response.messages
             state.hasMoreMessages = response.messages.length >= 100
           },
@@ -494,6 +506,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     } finally {
       if (controllers.get(streamId) === controller) controllers.delete(streamId)
       state.sending = isRunActive(state.activeRun)
+      if (!state.sending) state.activity = null
     }
   }
 
@@ -509,6 +522,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     hasActiveGenerations,
     hasMoreMessages,
     loadingMoreMessages,
+    activity,
     loadSessions,
     selectSession,
     createSession,

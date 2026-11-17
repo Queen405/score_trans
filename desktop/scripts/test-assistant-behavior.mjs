@@ -693,3 +693,48 @@ test('edit hunks support partial acceptance, rejection, and rebasing remaining w
   remaining[0].status = 'accepted'
   assert.equal(applyAssistantHunks(partial, remaining, ['accepted']), remainingTarget)
 })
+
+test('agent repair replaces the rejected draft and exposes bounded activity', async () => {
+  const store = await loadStore({
+    async streamChat(_request, handlers) {
+      handlers.onDelta?.('invalid draft')
+      handlers.onActivity?.({ phase: 'repairing', round: 1, error_count: 2 })
+      assert.equal(store.activity.value?.round, 1)
+      handlers.onReplace?.('')
+      assert.equal(store.messages.value.at(-1)?.content, '')
+      handlers.onDelta?.('valid replacement')
+      assert.equal(store.messages.value.at(-1)?.content, 'valid replacement')
+      handlers.onDone?.({
+        session_id: 'S', message: null,
+        messages: [message(1, 'S', 'valid replacement')],
+      })
+      return { data: undefined, error: null }
+    },
+    async listChatSessions() { return { data: [], error: null } },
+  })
+
+  assert.equal(await store.send('fix'), true)
+  assert.equal(store.activity.value, null)
+  assert.equal(store.messages.value.at(-1)?.content, 'valid replacement')
+})
+
+test('SSE status and replace events are decoded as agent activity and replacement', async () => {
+  const api = await loadAiApi([
+    'event: status\ndata: {"phase":"repairing","round":1,"error_count":2}\n\n',
+    'event: replace\ndata: {"content":""}\n\n',
+    'event: done\ndata: {"session_id":"S","message":null,"messages":[]}\n\n',
+  ])
+  let activity = null
+  let replacements = 0
+  const result = await api.streamChat(
+    { message: 'fix' },
+    {
+      onActivity(value) { activity = value },
+      onReplace() { replacements += 1 },
+    },
+  )
+
+  assert.equal(result.error, null)
+  assert.deepEqual(activity, { phase: 'repairing', round: 1, error_count: 2 })
+  assert.equal(replacements, 1)
+})

@@ -231,6 +231,24 @@
         >
           <span v-if="activeRunContextLabel">{{ activeRunContextLabel }}</span>
           <span v-if="assistant.activeRun.model">{{ assistant.activeRun.model }}</span>
+          <span
+            v-if="assistant.activity"
+            class="ai-agent-activity"
+          >
+            {{ t('components.aiAssistant.repairing', {
+              count: assistant.activity.round,
+              errors: assistant.activity.error_count,
+            }) }}
+          </span>
+          <span v-else-if="assistant.activeRun.repair_count">
+            {{ t('components.aiAssistant.repaired', { count: assistant.activeRun.repair_count }) }}
+          </span>
+          <span
+            v-if="assistant.activeRun.validation_error_count"
+            class="ai-context-truncated"
+          >
+            {{ t('components.aiAssistant.remainingErrors', { count: assistant.activeRun.validation_error_count }) }}
+          </span>
           <span v-if="activeRunDuration">
             {{ t('components.aiAssistant.runDuration', { seconds: activeRunDuration }) }}
           </span>
@@ -261,6 +279,25 @@
             >
             <span :title="includeJianpuLabel">{{ includeJianpuLabel }}</span>
           </label>
+          <div class="ai-agent-actions">
+            <button
+              type="button"
+              :disabled="!hasCurrentJianpu || assistant.sending"
+              @click="fixCurrentPage"
+            >
+              {{ t('components.aiAssistant.fixCurrentPage') }}
+            </button>
+            <button
+              type="button"
+              :disabled="!hasCurrentJianpu || !hasEditorSelection || assistant.sending"
+              @click="editSelection"
+            >
+              {{ t('components.aiAssistant.editSelection') }}
+            </button>
+          </div>
+          <p class="ai-capability-hint">
+            {{ t('components.aiAssistant.capabilityHint') }}
+          </p>
           <div class="ai-input-row">
             <n-input
               ref="assistantInput"
@@ -452,6 +489,9 @@ const currentAssistantJianpuText = computed(() => {
   )
 })
 const hasCurrentJianpu = computed(() => currentAssistantJianpuText.value.trim().length > 0)
+const hasEditorSelection = computed(() => (
+  task.editorSelection !== null && task.editorSelection.end > task.editorSelection.start
+))
 const activeRunDuration = computed(() => {
   const duration = assistant.activeRun?.duration_ms ?? 0
   return duration > 0 ? (duration / 1000).toFixed(1) : ''
@@ -1241,6 +1281,16 @@ async function undoLastEdit(): Promise<void> {
   notification.success(t('components.aiAssistant.editUndone'))
 }
 
+async function fixCurrentPage(): Promise<void> {
+  draft.value = t('components.aiAssistant.fixCurrentPagePrompt')
+  await send()
+}
+
+function editSelection(): void {
+  draft.value = t('components.aiAssistant.editSelectionPrompt')
+  nextTick(() => assistantInput.value?.focus())
+}
+
 async function send(): Promise<void> {
   const text = draft.value.trim()
   if (!text) return
@@ -1861,6 +1911,38 @@ function isNearBottom(el: HTMLElement): boolean {
 .ai-context input {
   margin: 0;
   accent-color: var(--accent);
+}
+
+.ai-agent-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 0 7px;
+}
+
+.ai-agent-actions button {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--bg-surface);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.ai-agent-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ai-capability-hint {
+  margin: 0 0 7px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.ai-agent-activity {
+  color: var(--accent);
 }
 
 .ai-input-row {
