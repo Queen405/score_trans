@@ -6,12 +6,12 @@
     <div class="player-left">
       <button
         class="player-btn play-btn"
-        :disabled="isGenerating"
-        :title="isGenerating ? t('components.jianpuPlayer.generatingMidi') : player.isPlaying.value ? t('common.action.pause') : t('common.action.play')"
+        :disabled="isGenerating || player.isLoading.value"
+        :title="isGenerating ? t('components.jianpuPlayer.generatingMidi') : player.isLoading.value ? t('components.jianpuPlayer.loadingAudio') : player.isPlaying.value ? t('common.action.pause') : t('common.action.play')"
         @click="togglePlay"
       >
         <svg
-          v-if="isGenerating"
+          v-if="isGenerating || player.isLoading.value"
           class="spin"
           viewBox="0 0 24 24"
           fill="currentColor"

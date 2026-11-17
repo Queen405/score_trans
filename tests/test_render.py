@@ -2001,7 +2001,7 @@ def test_chord_note_roles_restore_exact_ids_after_text_round_trip() -> None:
     event = Event(
         kind="note",
         duration=Fraction(1),
-        pitches=[JianpuPitch(3), JianpuPitch(1)],
+        pitches=[JianpuPitch(3, octave=1), JianpuPitch(1, octave=-1)],
         source_ids=["note-high", "note-low"],
         source_roles={"note": ["note-high", "note-low"]},
     )
@@ -2015,6 +2015,12 @@ def test_chord_note_roles_restore_exact_ids_after_text_round_trip() -> None:
     }
 
     assert notes == {"3": "note-high", "1": "note-low"}
+    octave_dots = [
+        node.attrib["data-source-ids"]
+        for node in root.iter()
+        if node.attrib.get("class") == "octave-dot"
+    ]
+    assert octave_dots == ["note-high", "note-low"]
 
 
 def test_chord_accidentals_keep_their_pitch_source_ids_after_pitch_sorting() -> None:
@@ -3062,6 +3068,37 @@ def test_measure_text_layout_emits_truthful_bbox_for_custom_font_size() -> None:
     _left, _top, _width, height = _bbox(text)
     assert height > 20
 
+
+
+def test_tie_and_slur_have_independent_source_targets() -> None:
+    first = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(3)],
+        tie_start=True,
+        slur_start=True,
+        source_roles={"tie_start": ["tie-id"], "slur_start": ["slur-id"]},
+    )
+    second = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(3)],
+        tie_stop=True,
+        slur_stop=True,
+        source_roles={"tie_stop": ["tie-id"], "slur_stop": ["slur-id"]},
+    )
+    score = JianpuScore(
+        measures=[Measure("1", duration=Fraction(2), events=[first, second])]
+    )
+
+    root = _root(render_score_svg(score))
+    spans = {
+        node.attrib["data-source-role"]: node.attrib["data-source-ids"]
+        for node in root.iter()
+        if node.attrib.get("data-source-role") in {"tie", "slur"}
+    }
+
+    assert spans == {"tie": "tie-id", "slur": "slur-id"}
 
 def test_tie_routes_below_note_while_slur_stays_above() -> None:
     first = Event(

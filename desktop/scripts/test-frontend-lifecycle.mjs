@@ -26,6 +26,7 @@ const toolPathsSource = source('../src/renderer/src/components/settings/ToolPath
 const markerInspectorSource = source('../src/renderer/src/components/MarkerInspector.vue')
 const shapeDescriptorSource = source('../src/renderer/src/utils/shapeDescriptor.ts')
 const playerSource = source('../src/renderer/src/components/JianpuPlayer.vue')
+const playerComposableSource = source('../src/renderer/src/composables/usePlayer.ts')
 const playerPreferencesPath = path.resolve(
   here,
   '../src/renderer/src/utils/playerPreferences.ts',
@@ -374,8 +375,11 @@ test('rendered Jianpu supports Ctrl-click source navigation with note-specific i
   assert.match(publicationPreviewSource, /\.source-anchor \[data-source-role="note"\]/)
   assert.match(publicationPreviewSource, /flashBoxes\(\[hit\.box\]\)/)
   assert.match(publicationPreviewSource, /text\[opacity="0"\]/)
-  assert.match(publicationPreviewSource, /noteTargets\.length \? noteTargets : anchors/)
+  assert.match(publicationPreviewSource, /const resolvedTargets = targets\.length \? \[\.\.\.new Set\(targets\)\] : anchors/)
   assert.match(publicationPreviewSource, /for \(const box of boxes\)/)
+  assert.match(publicationPreviewSource, /"octave-dot"/)
+  assert.match(publicationPreviewSource, /"tie"/)
+  assert.match(publicationPreviewSource, /"slur"/)
   assert.match(publicationPreviewSource, /pointer-events:\s*none/)
   assert.match(publicationPreviewSource, /transformSourceHitBox/)
   assert.match(publicationPreviewSource, /target\.querySelectorAll<SVGGraphicsElement>\('path'\)/)
@@ -384,19 +388,25 @@ test('rendered Jianpu supports Ctrl-click source navigation with note-specific i
   assert.match(convertSource, /store\.selectPageById\(sourcePage\.id\)/)
 })
 
-test('original source navigation fades the note twice and centers a local zoom', () => {
+test('original-score navigation rebuilds cross-page lookup from saved final SVGs', () => {
+  assert.match(convertSource, /watch\(finalSvgFileIds, async \(ids/)
+  assert.match(convertSource, /sourcePageIndexLookup\(svg, index\)/)
+  assert.match(convertSource, /renderSourcePageLookup\.value = lookup/)
+  assert.match(convertSource, /finalRenderPageIndex\.value = targetPage/)
+})
+
+test('original source navigation uses a soft halo and centers a local zoom', () => {
   assert.match(originalPreviewSource, /SOURCE_FOCUS_ZOOM = 1\.8/)
   assert.match(originalPreviewSource, /zp\.fitScale\.value \* SOURCE_FOCUS_ZOOM/)
   assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterX - zp\.tx\.value\)/)
   assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterY - zp\.ty\.value\)/)
-  assert.match(originalPreviewSource, /duration: SOURCE_FOCUS_DURATION_MS \/ 2/)
-  assert.match(originalPreviewSource, /iterations: 2/)
-  assert.match(originalPreviewSource, /data-source-focus-note/)
-  assert.match(originalPreviewSource, /\[data-source-focus-note\]/)
-  assert.match(originalPreviewSource, /opacity: 0\.2/)
-  assert.match(originalPreviewSource, /sourceFocusClipId/)
-  assert.doesNotMatch(originalPreviewSource, /\.source-hit\.focus-pulse\s*\{\s*fill: #fff/)
-  assert.doesNotMatch(originalPreviewSource, /#ff3b30|source-focus-pulse/)
+  assert.match(originalPreviewSource, /source-focus-halo/)
+  assert.match(originalPreviewSource, /offset: 0\.18/)
+  assert.match(originalPreviewSource, /offset: 0\.62/)
+  assert.match(originalPreviewSource, /duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-in-out'/)
+  assert.match(originalPreviewSource, /var\(--accent\) 12%, transparent/)
+  assert.doesNotMatch(originalPreviewSource, /iterations: 2|data-source-focus-note|source-opacity-preview/)
+  assert.doesNotMatch(originalPreviewSource, /fill: #fff|#ff3b30|source-focus-pulse/)
 })
 
 test('Jianpu source links use Ctrl-click and only underline the hovered mapped note', () => {
@@ -426,6 +436,17 @@ test('history restore treats persisted empty baseline anchors as authoritative',
   assert.match(historyRestoreSource, /text_anchor_baseline_anchors !== undefined/)
   assert.doesNotMatch(historyRestoreSource, /text_anchor_baseline_anchors\?\.length/)
   assert.match(convertSource, /text_anchor_baseline_anchors !== undefined/)
+})
+
+test('player uses only the shared local piano sampler and releases its resources', () => {
+  assert.match(playerComposableSource, /new Tone\.Sampler\(/)
+  assert.match(playerComposableSource, /PIANO_SAMPLER_URLS/)
+  assert.match(playerComposableSource, /pianoLoadPromise/)
+  assert.match(playerComposableSource, /piano\.value\?\.releaseAll\(\)/)
+  assert.match(playerComposableSource, /piano\.value\.dispose\(\)/)
+  assert.doesNotMatch(playerComposableSource, /Tone\.(?:PolySynth|Synth)/)
+  assert.match(playerSource, /player\.isLoading\.value/)
+  assert.match(playerSource, /loadingAudio/)
 })
 
 test('player volume parsing clamps persistence to the supported range', async () => {

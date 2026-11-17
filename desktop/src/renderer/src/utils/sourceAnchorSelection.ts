@@ -94,6 +94,21 @@ export function nearestSourceHitCandidate<T>(
   return ranked[0]?.candidate ?? null
 }
 
+/** Rebuild original-source to final-render-page navigation from saved SVGs. */
+export function sourcePageIndexLookup(
+  svg: ParentNode,
+  pageIndex: number,
+): Record<string, number> {
+  const lookup: Record<string, number> = {}
+  for (const element of svg.querySelectorAll('[data-source-ids]')) {
+    const sourceIds = (element.getAttribute('data-source-ids') ?? '')
+      .split(/\s+/)
+      .filter(Boolean)
+    for (const sourceId of sourceIds) lookup[sourceId] = pageIndex
+  }
+  return lookup
+}
+
 /** Resolve a character position in the editor to its mapped note anchor. */
 export function sourceNoteAnchorAtOffset(
   anchors: SourceNoteAnchor[],

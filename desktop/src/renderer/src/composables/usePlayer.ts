@@ -1,6 +1,7 @@
 import { ref, computed, shallowRef, onUnmounted, watch, type Ref } from 'vue'
 import * as Tone from 'tone'
 import { Midi } from '@tonejs/midi'
+import { PIANO_BASE_URL, PIANO_SAMPLER_URLS } from '../utils/pianoSamples'
 import { authenticatedFetch } from '../api/client'
 import { readMidiSourceMap, sourcePlaybackPosition, ActivePlaybackEvents, emptyPlaybackHighlight, type MidiSourceMap, type PlaybackHighlight } from '../utils/midiSourceMap'
 import {
@@ -62,7 +63,9 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   const currentPlaybackGroupIndex = ref(-1)
 
   // ── Internal ──
-  const synth = shallowRef<Tone.PolySynth | null>(null)
+  const piano = shallowRef<Tone.Sampler | null>(null)
+  let pianoLoadPromise: Promise<Tone.Sampler> | null = null
+  let audioGeneration = 0
   const notes: PlayerNote[] = []
   const noteGroups: PlayerNoteGroup[] = []
   let midiData: Midi | null = null
@@ -80,24 +83,51 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   const currentTimeFormatted = computed(() => formatTime(currentTime.value))
   const durationFormatted = computed(() => formatTime(duration.value))
 
-  // ── Init audio context (must be called from user gesture) ──
+  // AudioContext resume must remain inside the play-button user gesture.
   async function ensureAudioContext(): Promise<void> {
-    if (Tone.context.state !== 'running') {
-      await Tone.start()
-    }
-    if (!synth.value) {
-      const s = new Tone.PolySynth(Tone.Synth, {
-        envelope: {
-          attack: 0.02,
-          decay: 0.3,
-          sustain: 0.4,
-          release: 0.8,
-        },
+    if (Tone.context.state !== 'running') await Tone.start()
+  }
+
+  function createPiano(): Promise<Tone.Sampler> {
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const sampler = new Tone.Sampler({
+        urls: PIANO_SAMPLER_URLS,
+        baseUrl: PIANO_BASE_URL,
+        release: 0.2,
         volume: volume.value,
+        onload: () => {
+          if (settled) return
+          settled = true
+          resolve(sampler)
+        },
+        onerror: (cause) => {
+          if (settled) return
+          settled = true
+          sampler.dispose()
+          reject(cause)
+        },
       }).toDestination()
-      s.maxPolyphony = 32
-      synth.value = s
+    })
+  }
+
+  function ensurePiano(): Promise<Tone.Sampler> {
+    if (piano.value) return Promise.resolve(piano.value)
+    if (!pianoLoadPromise) {
+      const generation = audioGeneration
+      pianoLoadPromise = createPiano().then((instance) => {
+        if (generation !== audioGeneration) {
+          instance.dispose()
+          throw new DOMException('Player disposed', 'AbortError')
+        }
+        piano.value = instance
+        return instance
+      }).catch((cause: unknown) => {
+        pianoLoadPromise = null
+        throw cause
+      })
     }
+    return pianoLoadPromise
   }
 
   // ── Load MIDI ──
@@ -123,10 +153,12 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     noteGroups.length = 0
 
     try {
-      await ensureAudioContext()
+      const [response] = await Promise.all([
+        authenticatedFetch(url, { signal: controller.signal }),
+        ensurePiano(),
+      ])
 
       if (generation !== loadGeneration) return
-      const response = await authenticatedFetch(url, { signal: controller.signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const arrayBuffer = await response.arrayBuffer()
 
@@ -182,12 +214,12 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   // ── Schedule notes on Transport ──
   function scheduleNotes(): void {
     clearSchedule()
-    if (!synth.value || notes.length === 0) return
+    if (!piano.value || notes.length === 0) return
 
     for (let i = 0; i < notes.length; i++) {
       const note = notes[i]
       const id = Tone.getTransport().schedule((time) => {
-        synth.value!.triggerAttackRelease(
+        piano.value!.triggerAttackRelease(
           note.name,
           note.duration / rate.value,
           time,
@@ -235,6 +267,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   function stop(): void {
     Tone.getTransport().stop()
     Tone.getTransport().position = 0
+    piano.value?.releaseAll()
     isPlaying.value = false
     currentTime.value = 0
     currentPlaybackGroupIndex.value = -1
@@ -313,9 +346,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   // ── Volume ──
   function setVolumeDb(db: number): void {
     volume.value = db
-    if (synth.value) {
-      synth.value.volume.value = db
-    }
+    if (piano.value) piano.value.volume.value = db
   }
 
   function setVolumeRatio(ratio: number): void {
@@ -431,9 +462,11 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   // ── Cleanup ──
   function dispose(): void {
     unload()
-    if (synth.value) {
-      synth.value.dispose()
-      synth.value = null
+    ++audioGeneration
+    pianoLoadPromise = null
+    if (piano.value) {
+      piano.value.dispose()
+      piano.value = null
     }
     midiData = null
     notes.length = 0

@@ -599,7 +599,7 @@ import {
 import { readPlaybackRange, playbackPage, type PlaybackRange } from '../utils/playbackNavigation'
 import { candidateMatchesTag } from '../utils/shapeDescriptor'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { pageScopedEditorAnchors, sourceAnchorRange } from '../utils/sourceAnchorSelection'
+import { pageScopedEditorAnchors, sourceAnchorRange, sourcePageIndexLookup } from '../utils/sourceAnchorSelection'
 import { transposeOctave } from '../utils/jianpuTranspose'
 import {
   buildBatchRenderRequests,
@@ -1254,13 +1254,20 @@ watch(finalSvgFileIds, async (ids, _previous, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => { cancelled = true; controller.abort() })
   renderPlaybackRanges.value = []
-  const ranges = await Promise.all(ids.map(async (id) => {
+  renderSourcePageLookup.value = {}
+  const lookup: Record<string, number> = {}
+  const ranges = await Promise.all(ids.map(async (id, index) => {
     try {
       const text = await fetchCachedFileText(id, controller.signal)
-      return readPlaybackRange(sanitizeSvg(text))
+      const svg = sanitizeSvg(text)
+      Object.assign(lookup, sourcePageIndexLookup(svg, index))
+      return readPlaybackRange(svg)
     } catch { return null }
   }))
-  if (!cancelled) renderPlaybackRanges.value = ranges
+  if (!cancelled) {
+    renderPlaybackRanges.value = ranges
+    renderSourcePageLookup.value = lookup
+  }
 }, { immediate: true })
 
 onMounted(() => {

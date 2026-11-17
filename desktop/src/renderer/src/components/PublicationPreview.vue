@@ -590,29 +590,58 @@ async function highlightSource(sourceId: string): Promise<boolean> {
   const svg = svgRoot()
   if (!svg || !sourceId) return false
 
-  svg.querySelectorAll('.source-current').forEach((node) => {
-    node.classList.remove('source-current')
+  svg.querySelectorAll(".source-current").forEach((node) => {
+    node.classList.remove("source-current")
   })
 
-  // A chord event carries every pitch's source id on its shared anchor. Use
-  // the individual digit when possible so selecting one staff note does not
-  // colour and frame the other chord tones. Non-note marks retain their anchor.
+  const roleSelector = "[data-source-role=note], [data-source-role=rest], [data-source-role=octave-dot], [data-source-role=tie], [data-source-role=slur]"
+
   const anchors = Array.from(
-    svg.querySelectorAll<SVGGraphicsElement>('.source-anchor'),
+    svg.querySelectorAll<SVGGraphicsElement>(".source-anchor"),
   ).filter((element) => sourceIdsOf(element).includes(sourceId))
-  const noteTargets = anchors.flatMap((anchor) => Array.from(
-    anchor.querySelectorAll<SVGGraphicsElement>(
-      '[data-source-role="note"], [data-source-role="rest"]',
-    ),
-  ).filter((element) => sourceIdsOf(element).includes(sourceId)))
-  const targets = noteTargets.length ? noteTargets : anchors
-  if (!targets.length) return false
+  const targets: SVGGraphicsElement[] = []
+  for (const anchor of anchors) {
+    const notes = Array.from(anchor.children).filter(
+      (child): child is SVGGraphicsElement => (
+        child instanceof SVGGraphicsElement
+        && child.getAttribute("data-source-role") === "note"
+      ),
+    )
+    const roleIds = (anchor.getAttribute("data-source-role-note") ?? "")
+      .split(/\s+/)
+      .filter(Boolean)
+    // Old cached SVGs put all chord ids on every digit. The complete ordered
+    // role list still identifies the exact pitch without changing the score.
+    const exactNote = notes.length > 1 && roleIds.length === notes.length
+      ? notes[roleIds.indexOf(sourceId)]
+      : undefined
+    const descendants = Array.from(
+      anchor.querySelectorAll<SVGGraphicsElement>(roleSelector),
+    ).filter((element) => sourceIdsOf(element).includes(sourceId))
+    const filtered = exactNote
+      ? descendants.filter((element) => (
+        element === exactNote
+        || element.getAttribute("data-source-role") !== "note"
+      ))
+      : descendants
+    targets.push(...filtered)
+  }
+  // Spans live outside note event anchors and must remain independently visible.
+  for (const element of svg.querySelectorAll<SVGGraphicsElement>(roleSelector)) {
+    const role = element.getAttribute("data-source-role")
+    if (
+      (role === "tie" || role === "slur")
+      && sourceIdsOf(element).includes(sourceId)
+    ) {
+      targets.push(element)
+    }
+  }
+  const resolvedTargets = targets.length ? [...new Set(targets)] : anchors
+  if (!resolvedTargets.length) return false
 
-  targets.forEach((target) => {
-    target.classList.add('source-current')
-  })
-  keepTargetVisible(targets[0]!)
-  flashTargets(targets)
+  resolvedTargets.forEach((target) => target.classList.add("source-current"))
+  keepTargetVisible(resolvedTargets[0]!)
+  flashTargets(resolvedTargets)
   return true
 }
 
@@ -956,6 +985,16 @@ onUnmounted(() => {
 .svg-inline :deep(.playback-note.playback-current .staccato),
 .svg-inline :deep(.source-anchor.source-current .staccato) {
   fill: #d97706;
+}
+
+.svg-inline :deep([data-source-role="octave-dot"].source-current) {
+  fill: #d97706;
+}
+
+.svg-inline :deep([data-source-role="tie"].source-current),
+.svg-inline :deep([data-source-role="slur"].source-current) {
+  fill: #d97706;
+  stroke: #d97706;
 }
 
 .svg-inline :deep(.source-link-hover-overlay) {

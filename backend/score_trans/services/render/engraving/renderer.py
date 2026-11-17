@@ -3066,6 +3066,7 @@ def _draw_pitch(
                     y + (box.top + box.bottom) / 2 - row.y,
                     (box.right - box.left) / 2,
                     fill=True,
+                    attrs=_semantic_attrs("octave-dot", note_ids),
                 )
             )
 
@@ -4627,14 +4628,20 @@ def _line(
 
 
 def _circle(
-    cls: str, cx: float, cy: float, radius: float, fill: bool = False
+    cls: str,
+    cx: float,
+    cy: float,
+    radius: float,
+    fill: bool = False,
+    attrs: dict[str, str | float | int] | None = None,
 ) -> SceneNode:
-    attrs: dict[str, str | float | int] = {
+    node_attrs: dict[str, str | float | int] = {
         "class": cls,
         "cx": cx,
         "cy": cy,
         "r": radius,
     }
     if fill:
-        attrs["fill"] = "#171717"
-    return SceneNode("circle", attrs)
+        node_attrs["fill"] = "#171717"
+    node_attrs.update(attrs or {})
+    return SceneNode("circle", node_attrs)

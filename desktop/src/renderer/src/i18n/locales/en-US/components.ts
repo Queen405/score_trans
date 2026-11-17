@@ -48,6 +48,7 @@ const components: typeof zhComponents = {
   },
   jianpuPlayer: {
     generatingMidi: 'Generating MIDI…',
+    loadingAudio: 'Loading piano samples…',
     noSourceMap: 'No score positioning',
     noIntervalTracking: 'No per-note timing',
     tempo: 'Tempo',
@@ -55,7 +56,7 @@ const components: typeof zhComponents = {
     volume: 'Volume',
     midiTitle: 'Jianpu',
     syntaxErrorCannotGenerate: 'Syntax errors; cannot generate MIDI. Fix them first.',
-    midiLoadFailed: 'MIDI load failed: {detail}',
+    midiLoadFailed: 'Playback resources failed to load: {detail}',
   },
   publicationPreview: {
     fitPage: 'Fit',

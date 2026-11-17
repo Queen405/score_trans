@@ -46,6 +46,7 @@ const components = {
   },
   jianpuPlayer: {
     generatingMidi: '生成 MIDI 中…',
+    loadingAudio: '正在加载钢琴音源…',
     noSourceMap: '无谱面定位信息',
     noIntervalTracking: '无逐音时长定位',
     tempo: '速度',
@@ -53,7 +54,7 @@ const components = {
     volume: '音量',
     midiTitle: '简谱',
     syntaxErrorCannotGenerate: '存在语法错误，无法生成 MIDI，请先修复',
-    midiLoadFailed: 'MIDI 加载失败：{detail}',
+    midiLoadFailed: '播放资源加载失败：{detail}',
   },
   publicationPreview: {
     fitPage: '适应',
