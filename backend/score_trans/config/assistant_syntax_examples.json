@@ -1,0 +1,51 @@
+{
+  "volta_shared_and_explicit_close": {
+    "required_prompt_terms": [
+      "{1,2.}",
+      "{.}",
+      "显式闭房子"
+    ],
+    "score": "1=C\n4/4\n|: 1 2 3 4 | {1,2.} 5 6 5 4 | {.} 7 1' h2' *2 :||"
+  },
+  "articulations_and_dynamics": {
+    "required_prompt_terms": [
+      "^!",
+      "^t'",
+      "\\pppp",
+      "\\sfp",
+      "\\rfz"
+    ],
+    "score": "1=C\n4/4\n\\pppp 1 ^!2 ^t3 ^t'4 | \\ffff 5 \\sfp 6 \\sf 7 \\rfz 1' |"
+  },
+  "slur_across_tuplet": {
+    "required_prompt_terms": [
+      "($123$ 4)",
+      "不能嵌套"
+    ],
+    "score": "1=C\n4/4\n($123$ 4) h0 |"
+  },
+  "lyrics_english_duration": {
+    "required_prompt_terms": [
+      "h{Twinkle}",
+      "全文唯一",
+      "简谱正文之后"
+    ],
+    "score": "1=C\n4/4\n1 1 5 5 | 6 6 h5 |\n/L: 一 闪 一 闪 & h{Twinkle} q{star} | 亮 晶 晶 & little star/"
+  },
+  "parts_and_pages": {
+    "required_prompt_terms": [
+      "// @part 1",
+      "// @page 1",
+      "序号从 1 开始连续递增"
+    ],
+    "score": "// @page 1 name=\"p1.png\"\n// @part 1 name=\"右手\"\n1=C\n4/4\n1 2 3 4 |\n// @part 2 name=\"左手\"\n1=C\n4/4\nw1 |"
+  },
+  "polyphony_and_comments": {
+    "required_prompt_terms": [
+      "真实并行",
+      "// 注释内容",
+      "# 只表示升号"
+    ],
+    "score": "1=C\n4/4\n0 [1+3] [1+3] [1+3] & w1, | // 并行声线\n5 5 5 4 |"
+  }
+}
