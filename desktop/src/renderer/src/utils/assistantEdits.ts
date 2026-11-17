@@ -94,3 +94,50 @@ export function buildAssistantLineDiff(
   for (const line of trailing) output.push({ kind: 'context', text: line })
   return output
 }
+
+export type AssistantHunkStatus = 'pending' | 'accepted' | 'rejected'
+
+export interface AssistantEditHunk {
+  id: string
+  start: number
+  end: number
+  baseLines: string[]
+  replacementLines: string[]
+  status: AssistantHunkStatus
+}
+
+export function buildAssistantEditHunks(
+  base: string,
+  target: string,
+): AssistantEditHunk[] {
+  const baseLines = base.split('\n')
+  const targetLines = target.split('\n')
+  const edits = sequenceEdits(baseLines, targetLines) ?? [{
+    start: 0,
+    end: baseLines.length,
+    replacement: targetLines,
+  }]
+  return edits.map((edit, index) => ({
+    id: `hunk-${index + 1}-${edit.start}-${edit.end}`,
+    start: edit.start,
+    end: edit.end,
+    baseLines: baseLines.slice(edit.start, edit.end),
+    replacementLines: [...edit.replacement],
+    status: 'pending',
+  }))
+}
+
+/** Apply only the selected statuses; original offsets are safe in reverse order. */
+export function applyAssistantHunks(
+  base: string,
+  hunks: AssistantEditHunk[],
+  included: readonly AssistantHunkStatus[],
+): string {
+  const includedStatuses = new Set(included)
+  const lines = base.split('\n')
+  for (const hunk of [...hunks].sort((left, right) => right.start - left.start)) {
+    if (!includedStatuses.has(hunk.status)) continue
+    lines.splice(hunk.start, hunk.end - hunk.start, ...hunk.replacementLines)
+  }
+  return lines.join('\n')
+}

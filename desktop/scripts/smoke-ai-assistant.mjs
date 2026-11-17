@@ -7,8 +7,23 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron as electron } from 'playwright-core'
 
-const base = '1=C\n4/4\n1 2 3 4 |\n'
-const changed = '1=C\n4/4\n2 2 3 4 |'
+const newline = String.fromCharCode(10)
+const base = [
+  '1=C', '4/4', '1 2 3 4 |', '2 3 4 5 |', '3 4 5 6 |',
+  '4 5 6 7 |', "5 6 7 1 |", "6 7 1 2 |", '',
+].join(newline)
+const changed = [
+  '1=C', '4/4', '2 2 3 4 |', '2 3 4 5 |', '4 4 5 6 |',
+  '4 5 6 7 |', "6 6 7 1 |", "6 7 1 2 |", '',
+].join(newline)
+const firstApplied = [
+  '1=C', '4/4', '2 2 3 4 |', '2 3 4 5 |', '3 4 5 6 |',
+  '4 5 6 7 |', "5 6 7 1 |", "6 7 1 2 |", '',
+].join(newline)
+const finalApplied = [
+  '1=C', '4/4', '2 2 3 4 |', '2 3 4 5 |', '4 4 5 6 |',
+  '4 5 6 7 |', "5 6 7 1 |", "6 7 1 2 |", '',
+].join(newline)
 const work = mkdtempSync(join(tmpdir(), 'score-trans-assistant-smoke-'))
 const userData = join(work, 'electron')
 const dataDir = join(work, 'data')
@@ -105,12 +120,26 @@ try {
 
   await page.locator('.ai-edit-proposal').click()
   await page.locator('.ai-proposal-modal').waitFor({ state: 'visible' })
-  const apply = page.getByRole('button', { name: '应用修改', exact: true })
+  assert.equal(await page.locator('.diff-hunk').count(), 3)
+  assert.ok(await page.locator('.diff-code-line.removed').count() > 0)
+  assert.ok(await page.locator('.diff-code-line.added').count() > 0)
+  await page.locator('.ai-proposal-modal').screenshot({ path: resolve('../tmp/ai-hunks-review.png') })
+  const apply = page.locator('.ai-proposal-actions button:last-child')
+
+  await page.getByRole('button', { name: '接受第 1 段', exact: true }).click()
   await page.waitForFunction(() => !document.querySelector('.ai-proposal-actions button:last-child')?.disabled)
   await apply.click()
-  assert.equal(await page.locator('.editor-textarea').inputValue(), changed)
+  assert.equal(await page.locator('.editor-textarea').inputValue(), firstApplied)
+  assert.equal(await page.locator('.diff-hunk').count(), 2)
+
+  await page.getByRole('button', { name: '接受第 1 段', exact: true }).click()
+  await page.getByRole('button', { name: '拒绝第 2 段', exact: true }).click()
+  await page.waitForFunction(() => !document.querySelector('.ai-proposal-actions button:last-child')?.disabled)
+  await apply.click()
+  assert.equal(await page.locator('.editor-textarea').inputValue(), finalApplied)
+  await page.locator('.ai-proposal-modal').waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: '撤销上次 AI 修改', exact: true }).click()
-  assert.equal(await page.locator('.editor-textarea').inputValue(), base)
+  assert.equal(await page.locator('.editor-textarea').inputValue(), firstApplied)
   assert.deepEqual(pageErrors, [])
   await app.close()
   console.log('ASSISTANT_SMOKE_OK', JSON.stringify({

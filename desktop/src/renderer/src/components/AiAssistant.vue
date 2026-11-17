@@ -358,19 +358,12 @@
         >
           <n-spin size="small" />
         </div>
-        <div
+        <assistant-diff-review
           v-else
-          class="ai-edit-diff"
-        >
-          <div
-            v-for="(line, index) in proposalDiff"
-            :key="index"
-            :class="['ai-diff-line', line.kind]"
-          >
-            <span>{{ line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ' }}</span>
-            {{ line.text || ' ' }}
-          </div>
-        </div>
+          :hunks="reviewHunks"
+          @set="setHunkStatus"
+          @all="setAllHunks"
+        />
         <template #footer>
           <div class="ai-proposal-actions">
             <n-button @click="proposalVisible = false">
@@ -381,7 +374,7 @@
               :disabled="!canApplyProposal"
               @click="applyEditProposal"
             >
-              {{ t('components.aiAssistant.applyEdit') }}
+              {{ t('components.aiAssistant.applyAccepted', { count: acceptedHunkCount }) }}
             </n-button>
           </div>
         </template>
@@ -404,9 +397,12 @@ import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
 import { locale, t } from '../i18n'
 import { jianpuPageTextAtIndex, replaceJianpuSectionBody } from '../utils/jianpuPageSections'
 import {
-  buildAssistantLineDiff,
+  applyAssistantHunks,
+  buildAssistantEditHunks,
   extractAssistantEditProposal,
+  type AssistantEditHunk,
   type AssistantEditProposal,
+  type AssistantHunkStatus,
 } from '../utils/assistantEdits'
 import { buildAssistantContext } from '../utils/assistantContext'
 import { loadAssistantDraft, saveAssistantDraft } from '../utils/assistantDrafts'
@@ -422,6 +418,7 @@ import {
   DownloadOutline,
 } from '@vicons/ionicons5'
 import AssistantMessageList from './AssistantMessageList.vue'
+import AssistantDiffReview from './AssistantDiffReview.vue'
 import { NAlert, NButton, NIcon, NInput, NModal, NPopconfirm, NSpin } from 'naive-ui'
 
 const assistant = useAssistantStore()
@@ -501,13 +498,13 @@ const proposalValidation = ref({
   errorCount: 0,
   warningCount: 0,
 })
-const proposalDiff = computed(() => (
-  proposal.value
-    ? buildAssistantLineDiff(proposalCurrentText.value, proposal.value.proposedText)
-    : []
+const reviewHunks = ref<AssistantEditHunk[]>([])
+const acceptedHunkCount = computed(() => (
+  reviewHunks.value.filter((hunk) => hunk.status === 'accepted').length
 ))
 const canApplyProposal = computed(() => (
   proposal.value !== null
+  && acceptedHunkCount.value > 0
   && !proposalStale.value
   && !proposalValidation.value.loading
   && !proposalValidation.value.error
@@ -1068,6 +1065,7 @@ async function openEditProposal(messageId: number): Promise<void> {
     }
     proposal.value = extracted
     proposalCurrentText.value = currentAssistantJianpuText.value
+    reviewHunks.value = buildAssistantEditHunks(extracted.baseText, extracted.proposedText)
     proposalVisible.value = true
     proposalValidation.value = { loading: true, error: '', errorCount: 0, warningCount: 0 }
 
@@ -1078,7 +1076,7 @@ async function openEditProposal(messageId: number): Promise<void> {
       || currentHash !== extracted.baseHash
     )
     const validation = await requireData(syntaxApi.validate({
-      jianpu_text: extracted.proposedText,
+      jianpu_text: extracted.baseText,
     }))
     if (requestSequence !== proposalSequence.value) return
     proposalValidation.value = {
@@ -1096,6 +1094,48 @@ async function openEditProposal(messageId: number): Promise<void> {
       warningCount: 0,
     }
   }
+}
+
+async function validateReviewSubset(): Promise<void> {
+  const current = proposal.value
+  if (!current) return
+  const requestSequence = ++proposalSequence.value
+  const nextText = applyAssistantHunks(currentTextForReview(), reviewHunks.value, ['accepted'])
+  proposalValidation.value = { loading: true, error: '', errorCount: 0, warningCount: 0 }
+  try {
+    const validation = await requireData(syntaxApi.validate({ jianpu_text: nextText }))
+    if (requestSequence !== proposalSequence.value) return
+    proposalValidation.value = {
+      loading: false,
+      error: '',
+      errorCount: validation.diagnostics.filter((item) => item.severity === 'error').length,
+      warningCount: validation.diagnostics.filter((item) => item.severity === 'warning').length,
+    }
+  } catch (e: unknown) {
+    if (requestSequence !== proposalSequence.value) return
+    proposalValidation.value = {
+      loading: false,
+      error: e instanceof Error ? e.message : String(e),
+      errorCount: 0,
+      warningCount: 0,
+    }
+  }
+}
+
+function currentTextForReview(): string {
+  return proposalCurrentText.value
+}
+
+function setHunkStatus(index: number, status: AssistantHunkStatus): void {
+  const hunk = reviewHunks.value[index]
+  if (!hunk) return
+  hunk.status = status
+  void validateReviewSubset()
+}
+
+function setAllHunks(status: AssistantHunkStatus): void {
+  for (const hunk of reviewHunks.value) hunk.status = status
+  void validateReviewSubset()
 }
 
 function applyTextToPage(
@@ -1133,28 +1173,54 @@ async function applyEditProposal(): Promise<void> {
     return
   }
 
+  const acceptedText = applyAssistantHunks(currentText, reviewHunks.value, ['accepted'])
+  const remainingTarget = applyAssistantHunks(
+    currentText,
+    reviewHunks.value,
+    ['accepted', 'pending'],
+  )
+  if (acceptedText === currentText) return
   const beforeDirty = task.currentBatchId === null
     ? task.jianpuDirty
     : task.currentBatchJianpuDirty
   const beforeRenderIds = [...task.currentBatchRenderPageFileIds]
   const beforeSvg = task.currentPage?.svgFileId ?? ''
   const beforeSvgIds = [...(task.currentPage?.svgFileIds ?? [])]
-  applyTextToPage(current.targetBatchId, current.targetPageIndex, current.proposedText, true)
+  applyTextToPage(current.targetBatchId, current.targetPageIndex, acceptedText, true)
+  const afterHash = await hashJianpuText(acceptedText)
   lastAppliedEdit.value = {
     batchId: current.targetBatchId,
     pageId: current.targetPageId,
     pageIndex: current.targetPageIndex,
     beforeText: currentText,
-    afterText: current.proposedText,
-    afterHash: await hashJianpuText(current.proposedText),
+    afterText: acceptedText,
+    afterHash,
     beforeDirty,
     beforeRenderIds,
     beforeSvg,
     beforeSvgIds,
   }
-  proposalVisible.value = false
-  proposalSequence.value += 1
-  notification.success(t('components.aiAssistant.editApplied'))
+
+  if (remainingTarget === acceptedText) {
+    proposalVisible.value = false
+    proposalSequence.value += 1
+    notification.success(t('components.aiAssistant.editApplied'))
+    return
+  }
+
+  // Accepted hunks are now durable in the workspace. Rebuild only the remaining
+  // pending work against that new baseline; rejected hunks are deliberately absent.
+  proposal.value = {
+    ...current,
+    baseText: acceptedText,
+    baseHash: afterHash,
+    proposedText: remainingTarget,
+  }
+  proposalCurrentText.value = acceptedText
+  reviewHunks.value = buildAssistantEditHunks(acceptedText, remainingTarget)
+  proposalStale.value = false
+  notification.success(t('components.aiAssistant.editAppliedRemaining'))
+  await validateReviewSubset()
 }
 
 async function undoLastEdit(): Promise<void> {

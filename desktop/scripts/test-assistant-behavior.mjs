@@ -665,3 +665,31 @@ test('think splitting never treats fenced examples as provider reasoning', async
   assert.equal(blocks[0].content, 'reason')
   assert.ok(blocks[1].content.includes('<think>example</think>'))
 })
+
+test('edit hunks support partial acceptance, rejection, and rebasing remaining work', async () => {
+  const textDiffUrl = compile(path.resolve(here, '../src/renderer/src/utils/textDiff.ts'))
+  const editPath = path.resolve(here, '../src/renderer/src/utils/assistantEdits.ts')
+  const {
+    buildAssistantEditHunks,
+    applyAssistantHunks,
+  } = await import(compile(editPath, { "'./textDiff'": `'${textDiffUrl}'` }))
+  const base = ['header', 'one', 'keep-a', 'two', 'keep-b', 'three'].join('\n')
+  const target = ['header', 'ONE', 'keep-a', 'TWO', 'keep-b', 'THREE'].join('\n')
+  const hunks = buildAssistantEditHunks(base, target)
+  assert.equal(hunks.length, 3)
+
+  hunks[0].status = 'accepted'
+  hunks[1].status = 'rejected'
+  hunks[2].status = 'pending'
+  const partial = applyAssistantHunks(base, hunks, ['accepted'])
+  assert.equal(partial, ['header', 'ONE', 'keep-a', 'two', 'keep-b', 'three'].join('\n'))
+  const remainingTarget = applyAssistantHunks(base, hunks, ['accepted', 'pending'])
+  assert.equal(remainingTarget, ['header', 'ONE', 'keep-a', 'two', 'keep-b', 'THREE'].join('\n'))
+
+  const remaining = buildAssistantEditHunks(partial, remainingTarget)
+  assert.equal(remaining.length, 1)
+  assert.deepEqual(remaining[0].baseLines, ['three'])
+  assert.deepEqual(remaining[0].replacementLines, ['THREE'])
+  remaining[0].status = 'accepted'
+  assert.equal(applyAssistantHunks(partial, remaining, ['accepted']), remainingTarget)
+})
