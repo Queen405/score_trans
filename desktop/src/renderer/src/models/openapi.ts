@@ -21,6 +21,57 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/ai/chat/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chat Runs */
+        get: operations["list_chat_runs_ai_chat_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/chat/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chat Run */
+        get: operations["get_chat_run_ai_chat_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/chat/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Chat Run */
+        post: operations["cancel_chat_run_ai_chat_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ai/chat/sessions": {
         parameters: {
             query?: never;
@@ -33,7 +84,8 @@ export type paths = {
         put?: never;
         /** Create Chat Session */
         post: operations["create_chat_session_ai_chat_sessions_post"];
-        delete?: never;
+        /** Delete All Chat Sessions */
+        delete: operations["delete_all_chat_sessions_ai_chat_sessions_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -53,7 +105,8 @@ export type paths = {
         delete: operations["delete_chat_session_ai_chat_sessions__session_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename Chat Session */
+        patch: operations["rename_chat_session_ai_chat_sessions__session_id__patch"];
         trace?: never;
     };
     "/ai/chat/sessions/{session_id}/messages": {
@@ -65,6 +118,23 @@ export type paths = {
         };
         /** Get Chat Messages */
         get: operations["get_chat_messages_ai_chat_sessions__session_id__messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/chat/sessions/{session_id}/messages/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chat Message Page */
+        get: operations["get_chat_message_page_ai_chat_sessions__session_id__messages_page_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -897,6 +967,36 @@ export type paths = {
 export type webhooks = Record<string, never>;
 export type components = {
     schemas: {
+        /** AiChatContextDiagnostic */
+        AiChatContextDiagnostic: {
+            /** Column */
+            column: number;
+            /** End */
+            end: number;
+            /** Id */
+            id: string;
+            /** Line */
+            line: number;
+            /** Measure */
+            measure?: string | null;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @default error
+             * @enum {string}
+             */
+            severity?: "error" | "warning";
+            /** Start */
+            start: number;
+        };
+        /** AiChatMessagePageResponse */
+        AiChatMessagePageResponse: {
+            /** Has More */
+            has_more: boolean;
+            /** Messages */
+            messages: components["schemas"]["AiChatMessageResponse"][];
+        };
         /** AiChatMessageResponse */
         AiChatMessageResponse: {
             /** Content */
@@ -907,11 +1007,16 @@ export type components = {
             id: number;
             /** Role */
             role: string;
+            /** Run Id */
+            run_id?: string | null;
             /** Session Id */
             session_id: string;
         };
         /** AiChatRequest */
         AiChatRequest: {
+            /** Client Request Id */
+            client_request_id?: string | null;
+            context?: components["schemas"]["AiWorkbenchContext"] | null;
             /** Enable Thinking */
             enable_thinking?: boolean | null;
             /** Jianpu Text */
@@ -923,11 +1028,61 @@ export type components = {
         };
         /** AiChatResponse */
         AiChatResponse: {
-            message: components["schemas"]["AiChatMessageResponse"];
+            message: components["schemas"]["AiChatMessageResponse"] | null;
             /** Messages */
             messages: components["schemas"]["AiChatMessageResponse"][];
+            run?: components["schemas"]["AiChatRunResponse"] | null;
             /** Session Id */
             session_id: string;
+        };
+        /** AiChatRunResponse */
+        AiChatRunResponse: {
+            /** Assistant Content */
+            assistant_content: string;
+            /** Client Request Id */
+            client_request_id: string;
+            /** Completed At */
+            completed_at: string | null;
+            context?: components["schemas"]["AiWorkbenchContext"] | null;
+            /**
+             * Context Truncated
+             * @default false
+             */
+            context_truncated?: boolean;
+            /** Created At */
+            created_at: string;
+            /**
+             * Duration Ms
+             * @default 0
+             */
+            duration_ms?: number;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** Session Id */
+            session_id: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at: string;
+            /** Usage */
+            usage?: {
+                [key: string]: number;
+            } | null;
+            /** User Content */
+            user_content: string;
+        };
+        /** AiChatSelection */
+        AiChatSelection: {
+            /** End */
+            end: number;
+            /** Start */
+            start: number;
         };
         /** AiChatSessionCreateRequest */
         AiChatSessionCreateRequest: {
@@ -1041,6 +1196,45 @@ export type components = {
             title?: string | null;
             /** Warnings */
             warnings?: string[];
+        };
+        /** AiWorkbenchContext */
+        AiWorkbenchContext: {
+            /** Batch Id */
+            batch_id?: string | null;
+            /** Diagnostics */
+            diagnostics?: components["schemas"]["AiChatContextDiagnostic"][];
+            /**
+             * Jianpu Text
+             * @default
+             */
+            jianpu_text?: string;
+            /**
+             * Locale
+             * @default zh-CN
+             * @enum {string}
+             */
+            locale?: "zh-CN" | "en-US";
+            /** Musicxml File Id */
+            musicxml_file_id?: string | null;
+            /** Original File Id */
+            original_file_id?: string | null;
+            /** Page Id */
+            page_id?: string | null;
+            /**
+             * Page Index
+             * @default 0
+             */
+            page_index?: number;
+            /** Page Name */
+            page_name?: string | null;
+            /** Render File Id */
+            render_file_id?: string | null;
+            selection?: components["schemas"]["AiChatSelection"] | null;
+            /**
+             * Text Hash
+             * @default
+             */
+            text_hash?: string;
         };
         /** BatchCreateRequest */
         BatchCreateRequest: {
@@ -4047,6 +4241,100 @@ export interface operations {
             };
         };
     };
+    list_chat_runs_ai_chat_runs_get: {
+        parameters: {
+            query?: {
+                active_only?: boolean;
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChatRunResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chat_run_ai_chat_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChatRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_chat_run_ai_chat_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChatRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_chat_sessions_ai_chat_sessions_get: {
         parameters: {
             query?: never;
@@ -4100,6 +4388,26 @@ export interface operations {
             };
         };
     };
+    delete_all_chat_sessions_ai_chat_sessions_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     delete_chat_session_ai_chat_sessions__session_id__delete: {
         parameters: {
             query?: never;
@@ -4131,6 +4439,41 @@ export interface operations {
             };
         };
     };
+    rename_chat_session_ai_chat_sessions__session_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiChatSessionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChatSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_chat_messages_ai_chat_sessions__session_id__messages_get: {
         parameters: {
             query?: never;
@@ -4149,6 +4492,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiChatMessageResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chat_message_page_ai_chat_sessions__session_id__messages_page_get: {
+        parameters: {
+            query?: {
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChatMessagePageResponse"];
                 };
             };
             /** @description Validation Error */

@@ -76,6 +76,7 @@ class OpenAICompatibleChatProvider:
         self.timeout = timeout
         # profile 的 max_tokens 优先，其次环境变量，最后 4096 兼容默认值。
         self.max_tokens = profile.max_tokens or ASSISTANT_MAX_TOKENS
+        self.context_tokens = profile.context_tokens or 32768
 
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
         """Return provider-specific body fields for the thinking toggle.
@@ -98,6 +99,7 @@ class OpenAICompatibleChatProvider:
             raise AITranscriptionError(
                 "工作台 AI API key 未配置，请在设置中填写 API Key。"
             )
+        self.last_usage: dict[str, int] | None = None
         extra = self.thinking_kwargs(enable_thinking)
         parts: list[str] = []
         for round_index in range(MAX_CONTINUATION_ROUNDS + 1):
@@ -111,6 +113,7 @@ class OpenAICompatibleChatProvider:
                 max_tokens=self.max_tokens,
                 extra_body=extra or None,
             )
+            self.last_usage = _merge_usage(self.last_usage, result.usage)
             _reject_stalled_round(round_index, result.content, "".join(parts))
             parts.append(result.content)
             if result.finish_reason != "length":
@@ -127,6 +130,7 @@ class OpenAICompatibleChatProvider:
             raise AITranscriptionError(
                 "工作台 AI API key 未配置，请在设置中填写 API Key。"
             )
+        self.last_usage: dict[str, int] | None = None
         extra = self.thinking_kwargs(enable_thinking)
         parts: list[str] = []
         for round_index in range(MAX_CONTINUATION_ROUNDS + 1):
@@ -142,6 +146,8 @@ class OpenAICompatibleChatProvider:
                 max_tokens=self.max_tokens,
                 extra_body=extra or None,
             ):
+                if chunk.usage:
+                    self.last_usage = _merge_usage(self.last_usage, chunk.usage)
                 if chunk.text:
                     round_text.append(chunk.text)
                     yield chunk.text
@@ -204,6 +210,17 @@ def _truncation_error(max_tokens: int) -> AITranscriptionError:
         f"连续续写 {MAX_CONTINUATION_ROUNDS} 轮仍未完成。"
         "请在设置中切换输出上限更高的模型，或调大该 provider 的 max_tokens。"
     )
+
+
+def _merge_usage(
+    current: dict[str, int] | None, new: dict[str, int] | None
+) -> dict[str, int] | None:
+    if not new:
+        return current
+    merged = dict(current or {})
+    for key, value in new.items():
+        merged[key] = merged.get(key, 0) + value
+    return merged
 
 
 register_chat_provider("openai_compatible", OpenAICompatibleChatProvider)

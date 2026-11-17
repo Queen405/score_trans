@@ -17,6 +17,7 @@ from score_trans.config.settings import (
     MAX_UPLOAD_REQUEST_BYTES,
 )
 
+from ..exec.composition import close_shared_resources
 from ..exec.tasks.actions import TaskActions
 from ..models.common.errors import (
     AITranscriptionError,
@@ -39,6 +40,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         await _wait_for_background_tasks(app)
+        close_shared_resources()
 
 
 def create_app(

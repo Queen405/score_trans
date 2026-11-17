@@ -9,12 +9,15 @@ from typing import Any
 
 from score_trans.config.settings import PDF_RENDER_DPI
 
-from ...models.ai.entities import AiChatMessage, AiChatSession
+from ...models.ai.entities import AiChatMessage, AiChatRun, AiChatSession
 from ...models.ai.schemas import (
+    AiChatMessagePageResponse,
     AiChatMessageResponse,
     AiChatRequest,
     AiChatResponse,
+    AiChatRunResponse,
     AiChatSessionResponse,
+    AiWorkbenchContext,
     AiTranscribeRequest,
     AiTranscribeResponse,
     AiTranscribedPage,
@@ -173,6 +176,27 @@ class AiActions:
             _message_response(message) for message in self.get_chat_messages(session_id)
         ]
 
+    def get_chat_message_page_response(
+        self, session_id: str, before_id: int | None, limit: int
+    ) -> AiChatMessagePageResponse:
+        messages, has_more = self._chat().get_message_page(
+            session_id, before_id=before_id, limit=limit
+        )
+        return AiChatMessagePageResponse(
+            messages=[_message_response(message) for message in messages],
+            has_more=has_more,
+        )
+
+    def rename_chat_session_response(
+        self, session_id: str, title: str | None
+    ) -> AiChatSessionResponse:
+        if title is None:
+            raise ValueError("会话标题不能为空")
+        return _session_response(self._chat().rename_session(session_id, title))
+
+    def delete_all_chat_sessions(self) -> dict[str, int]:
+        return {"deleted": self._chat().delete_all_sessions()}
+
     def delete_chat_session(self, session_id: str) -> dict[str, bool]:
         deleted = self._chat().delete_session(session_id)
         if not deleted:
@@ -186,25 +210,32 @@ class AiActions:
         session_id: str | None = None,
         jianpu_text: str | None = None,
         enable_thinking: bool | None = None,
-    ) -> tuple[str, AiChatMessage, list[AiChatMessage]]:
+        client_request_id: str | None = None,
+        context: AiWorkbenchContext | None = None,
+    ) -> tuple[str, AiChatMessage, list[AiChatMessage], AiChatRun]:
         return self._chat().send_message(
             message,
             session_id=session_id,
             jianpu_text=jianpu_text,
             enable_thinking=enable_thinking,
+            client_request_id=client_request_id,
+            context=context,
         )
 
     def send_chat_message_response(self, req: AiChatRequest) -> AiChatResponse:
-        session_id, assistant_message, messages = self.send_chat_message(
+        session_id, assistant_message, messages, run = self.send_chat_message(
             req.message,
             session_id=req.session_id,
             jianpu_text=req.jianpu_text,
             enable_thinking=req.enable_thinking,
+            client_request_id=req.client_request_id,
+            context=req.context,
         )
         return AiChatResponse(
             session_id=session_id,
             message=_message_response(assistant_message),
             messages=[_message_response(message) for message in messages],
+            run=_run_response(run),
         )
 
     async def send_chat_message_response_async(
@@ -219,36 +250,82 @@ class AiActions:
         session_id: str | None = None,
         jianpu_text: str | None = None,
         enable_thinking: bool | None = None,
-    ) -> Iterator[tuple[str, str | AiChatMessage | list[AiChatMessage]]]:
+        client_request_id: str | None = None,
+        context: AiWorkbenchContext | None = None,
+    ) -> Iterator[tuple[str, str | AiChatMessage | AiChatRun | list[AiChatMessage]]]:
         return self._chat().stream_message(
             message,
             session_id=session_id,
             jianpu_text=jianpu_text,
             enable_thinking=enable_thinking,
+            client_request_id=client_request_id,
+            context=context,
         )
+
+    def get_chat_run_response(self, run_id: str) -> AiChatRunResponse:
+        return _run_response(self._chat().get_run(run_id))
+
+    def list_chat_run_responses(
+        self, *, session_id: str | None = None, active_only: bool = False
+    ) -> list[AiChatRunResponse]:
+        return [
+            _run_response(run)
+            for run in self._chat().list_runs(
+                session_id=session_id, active_only=active_only
+            )
+        ]
+
+    def cancel_chat_run_response(self, run_id: str) -> AiChatRunResponse:
+        return _run_response(self._chat().cancel_run(run_id))
 
     def stream_chat_events(self, req: AiChatRequest) -> Iterator[str]:
         final_message: AiChatMessage | None = None
+        current_run: AiChatRun | None = None
+        session_id = req.session_id or ""
         try:
             for event, payload in self.stream_chat_message(
                 req.message,
                 session_id=req.session_id,
                 jianpu_text=req.jianpu_text,
                 enable_thinking=req.enable_thinking,
+                client_request_id=req.client_request_id,
+                context=req.context,
             ):
-                if event == "session":
+                if event == "run" and isinstance(payload, AiChatRun):
+                    current_run = payload
+                    yield _sse("run", {"run": _run_response(payload).model_dump()})
+                elif event == "session":
+                    session_id = str(payload)
                     yield _sse("session", {"session_id": payload})
                 elif event == "delta":
                     yield _sse("delta", {"content": payload})
+                elif event == "active" and isinstance(payload, AiChatRun):
+                    yield _sse(
+                        "error",
+                        {
+                            "error": "该请求仍在生成，请恢复现有任务",
+                            "code": "run_active",
+                            "run_id": payload.id,
+                        },
+                    )
+                    return
+                elif event == "run_error" and isinstance(payload, AiChatRun):
+                    yield _sse(
+                        "error",
+                        {
+                            "error": payload.error or "上一轮 AI 请求未完成",
+                            "code": "run_failed",
+                            "run_id": payload.id,
+                        },
+                    )
+                    return
                 elif event == "message" and isinstance(payload, AiChatMessage):
                     final_message = payload
                 elif event == "messages" and isinstance(payload, list):
                     yield _sse(
                         "done",
                         {
-                            "session_id": final_message.session_id
-                            if final_message
-                            else "",
+                            "session_id": session_id,
                             "message": _message_response(final_message).model_dump()
                             if final_message
                             else None,
@@ -256,10 +333,19 @@ class AiActions:
                                 _message_response(message).model_dump()
                                 for message in payload
                             ],
+                            "run": _run_response(current_run).model_dump()
+                            if current_run
+                            else None,
                         },
                     )
         except Exception as exc:
-            yield _sse("error", {"error": str(exc)})
+            yield _sse(
+                "error",
+                {
+                    "error": str(exc),
+                    "run_id": current_run.id if current_run else None,
+                },
+            )
 
     def _chat(self) -> AiChatService:
         if self.chat is None:
@@ -272,6 +358,29 @@ def _first_page_title(pages: list[AiTranscribedPage]) -> str | None:
         if page.title:
             return page.title
     return None
+
+
+def _run_response(run: AiChatRun) -> AiChatRunResponse:
+    return AiChatRunResponse(
+        id=run.id,
+        session_id=run.session_id,
+        client_request_id=run.client_request_id,
+        status=run.status,
+        user_content=run.user_content,
+        assistant_content=run.assistant_content,
+        error=run.error,
+        provider=run.provider,
+        model=run.model,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+        completed_at=run.completed_at,
+        context=AiWorkbenchContext.model_validate_json(run.context_json)
+        if run.context_json
+        else None,
+        context_truncated=run.context_truncated,
+        duration_ms=run.duration_ms,
+        usage=json.loads(run.usage_json) if run.usage_json else None,
+    )
 
 
 def _session_response(session: AiChatSession) -> AiChatSessionResponse:
@@ -290,6 +399,7 @@ def _message_response(message: AiChatMessage) -> AiChatMessageResponse:
         role=message.role,
         content=message.content,
         created_at=message.created_at,
+        run_id=message.run_id,
     )
 
 

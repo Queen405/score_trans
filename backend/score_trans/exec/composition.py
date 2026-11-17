@@ -32,3 +32,9 @@ def shared_settings_service() -> SettingsService:
 @lru_cache(maxsize=1)
 def shared_rekey_service() -> RekeyService:
     return RekeyService(settings=shared_settings_service())
+
+
+def close_shared_resources() -> None:
+    from ..services.ai.providers._http import close_ai_http_client
+
+    close_ai_http_client()
