@@ -1064,6 +1064,11 @@ export type components = {
             model: string;
             /** Provider */
             provider: string;
+            /**
+             * Repair Count
+             * @default 0
+             */
+            repair_count?: number;
             /** Session Id */
             session_id: string;
             /** Status */
@@ -1076,6 +1081,11 @@ export type components = {
             } | null;
             /** User Content */
             user_content: string;
+            /**
+             * Validation Error Count
+             * @default 0
+             */
+            validation_error_count?: number;
         };
         /** AiChatSelection */
         AiChatSelection: {

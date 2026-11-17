@@ -18,6 +18,7 @@ from ..settings.provider_profiles import resolve_provider_profile_or_default
 from .core.prompts import build_jianpu_assistant_system_prompt
 from .core.protocols import ChatProvider
 from .core.registry import create_chat_provider
+from .edit_review import repair_instruction, review_assistant_edit
 from .workbench_context import (
     MAX_WORKBENCH_CONTEXT_TOKENS,
     build_workbench_context,
@@ -28,6 +29,7 @@ MEMORY_ROUNDS = 20
 MAX_CONTEXT_MESSAGES = MEMORY_ROUNDS * 2
 MAX_JIANPU_CONTEXT_CHARS = 12000
 RUN_CONTENT_CHECKPOINT_SECONDS = 0.25
+MAX_EDIT_REPAIR_ROUNDS = 2
 _PROCESS_OWNER_ID = uuid.uuid4().hex
 _ACTIVE_RUNS: set[str] = set()
 _SESSION_RUNS: dict[str, str] = {}
@@ -118,6 +120,7 @@ class AiChatService:
             return session.id, assistant, messages, run
 
         started = time.monotonic()
+        usage_total: dict[str, int] = {}
         try:
             assistant_text = self._call_model(
                 session.id,
@@ -125,6 +128,29 @@ class AiChatService:
                 run=run,
                 enable_thinking=enable_thinking,
             )
+            _merge_provider_usage(usage_total, self.provider)
+            repair_count = 0
+            validation_error_count = 0
+            while True:
+                review = review_assistant_edit(assistant_text, run)
+                validation_error_count = len(review.errors) if review else 0
+                current = self.dao.get_run(run.id)
+                if (
+                    not review
+                    or not review.errors
+                    or repair_count >= MAX_EDIT_REPAIR_ROUNDS
+                    or (current and current.status == "cancel_requested")
+                ):
+                    break
+                repair_count += 1
+                assistant_text = self._call_repair_model(
+                    session.id,
+                    current_user_message=clean_message,
+                    run=run,
+                    assistant_text=assistant_text,
+                    review=review,
+                )
+                _merge_provider_usage(usage_total, self.provider)
             current = self.dao.get_run(run.id)
             cancelled = current and current.status == "cancel_requested"
             if not cancelled and not assistant_text.strip():
@@ -133,7 +159,9 @@ class AiChatService:
                 run.id,
                 status="cancelled" if cancelled else "completed",
                 assistant_content=assistant_text,
-                **self._run_metrics(started),
+                repair_count=repair_count,
+                validation_error_count=validation_error_count,
+                **self._run_metrics(started, usage_total),
             )
             if not assistant_msg:
                 raise AITranscriptionError("工作台 AI 未返回内容，请重试。")
@@ -190,26 +218,75 @@ class AiChatService:
 
             chunks: list[str] = []
             started = time.monotonic()
+            usage_total: dict[str, int] = {}
             last_checkpoint = started
             try:
-                for chunk in self._stream_model(
-                    session.id,
-                    current_user_message=clean_message,
-                    run=run,
-                    enable_thinking=enable_thinking,
-                ):
+                repair_count = 0
+                validation_error_count = 0
+                repair_review = None
+                while True:
                     current = self.dao.get_run(run.id)
                     if current and current.status == "cancel_requested":
                         break
-                    chunks.append(chunk)
-                    content = "".join(chunks)
-                    now = time.monotonic()
-                    if now - last_checkpoint >= RUN_CONTENT_CHECKPOINT_SECONDS:
-                        self.dao.update_run_content(run.id, content)
-                        last_checkpoint = now
-                    yield "delta", chunk
+                    chunks_for_round = (
+                        self._stream_model(
+                            session.id,
+                            current_user_message=clean_message,
+                            run=run,
+                            enable_thinking=enable_thinking,
+                        )
+                        if repair_review is None
+                        else self._stream_repair_model(
+                            session.id,
+                            current_user_message=clean_message,
+                            run=run,
+                            assistant_text=repair_review.source_text,
+                            review=repair_review,
+                        )
+                    )
+                    for chunk in chunks_for_round:
+                        current = self.dao.get_run(run.id)
+                        if current and current.status == "cancel_requested":
+                            break
+                        chunks.append(chunk)
+                        content = "".join(chunks)
+                        now = time.monotonic()
+                        if now - last_checkpoint >= RUN_CONTENT_CHECKPOINT_SECONDS:
+                            self.dao.update_run_content(run.id, content)
+                            last_checkpoint = now
+                        yield "delta", chunk
 
-                content = "".join(chunks)
+                    _merge_provider_usage(usage_total, self.provider)
+                    content = "".join(chunks)
+                    current = self.dao.get_run(run.id)
+                    if current and current.status == "cancel_requested":
+                        break
+                    if not content.strip():
+                        raise AITranscriptionError("工作台 AI 未返回内容，请重试。")
+                    review = review_assistant_edit(content, run)
+                    validation_error_count = len(review.errors) if review else 0
+                    if (
+                        not review
+                        or not review.errors
+                        or repair_count >= MAX_EDIT_REPAIR_ROUNDS
+                    ):
+                        break
+                    repair_count += 1
+                    yield (
+                        "status",
+                        {
+                            "phase": "repairing",
+                            "round": repair_count,
+                            "error_count": validation_error_count,
+                        },
+                    )
+                    yield "replace", ""
+                    chunks = []
+                    self.dao.update_run_content(run.id, "")
+                    review.source_text = content
+                    repair_review = review
+                    last_checkpoint = time.monotonic()
+
                 current = self.dao.get_run(run.id)
                 cancelled = current and current.status == "cancel_requested"
                 if not cancelled and not content.strip():
@@ -218,7 +295,9 @@ class AiChatService:
                     run.id,
                     status="cancelled" if cancelled else "completed",
                     assistant_content=content,
-                    **self._run_metrics(started),
+                    repair_count=repair_count,
+                    validation_error_count=validation_error_count,
+                    **self._run_metrics(started, usage_total),
                 )
                 yield "run", final
                 if assistant_msg:
@@ -236,7 +315,7 @@ class AiChatService:
                     status=status,
                     assistant_content="".join(chunks),
                     error=None if status == "cancelled" else "连接中断",
-                    **self._run_metrics(started),
+                    **self._run_metrics(started, usage_total),
                 )
                 raise
             except Exception as exc:
@@ -246,7 +325,7 @@ class AiChatService:
                         run.id,
                         status="cancelled",
                         assistant_content="".join(chunks),
-                        **self._run_metrics(started),
+                        **self._run_metrics(started, usage_total),
                     )
                     yield "run", final
                     if assistant_msg:
@@ -356,6 +435,7 @@ class AiChatService:
         assistant_content: str = "",
         *,
         started: float | None = None,
+        usage_total: dict[str, int] | None = None,
     ) -> None:
         run = self.dao.get_run(run_id)
         if run and run.status in {"streaming", "cancel_requested"}:
@@ -364,11 +444,19 @@ class AiChatService:
                 status="failed",
                 assistant_content=assistant_content,
                 error=error,
-                **(self._run_metrics(started) if started is not None else {}),
+                **(
+                    self._run_metrics(started, usage_total)
+                    if started is not None
+                    else {}
+                ),
             )
 
-    def _run_metrics(self, started: float) -> dict[str, object]:
-        usage = getattr(self.provider, "last_usage", None)
+    def _run_metrics(
+        self, started: float, usage: dict[str, int] | None = None
+    ) -> dict[str, object]:
+        usage = (
+            usage if usage is not None else getattr(self.provider, "last_usage", None)
+        )
         return {
             "duration_ms": max(0, round((time.monotonic() - started) * 1000)),
             "usage_json": json.dumps(usage) if usage else None,
@@ -445,6 +533,64 @@ class AiChatService:
         except Exception as exc:
             raise AITranscriptionError(f"工作台 AI 请求失败：{exc}") from exc
 
+    def _call_repair_model(
+        self,
+        session_id: str,
+        *,
+        current_user_message: str,
+        run: AiChatRun,
+        assistant_text: str,
+        review: Any,
+    ) -> str:
+        messages = self._repair_messages(
+            session_id,
+            current_user_message=current_user_message,
+            run=run,
+            assistant_text=assistant_text,
+            review=review,
+        )
+        return self.provider.chat(messages, enable_thinking=False)
+
+    def _stream_repair_model(
+        self,
+        session_id: str,
+        *,
+        current_user_message: str,
+        run: AiChatRun,
+        assistant_text: str,
+        review: Any,
+    ) -> Iterator[str]:
+        messages = self._repair_messages(
+            session_id,
+            current_user_message=current_user_message,
+            run=run,
+            assistant_text=assistant_text,
+            review=review,
+        )
+        yield from self.provider.stream_chat(messages, enable_thinking=False)
+
+    def _repair_messages(
+        self,
+        session_id: str,
+        *,
+        current_user_message: str,
+        run: AiChatRun,
+        assistant_text: str,
+        review: Any,
+    ) -> list[dict[str, Any]]:
+        return [
+            *self._build_messages(
+                session_id,
+                current_user_message=current_user_message,
+                run=run,
+            ),
+            {"role": "assistant", "content": assistant_text},
+            {
+                "role": "user",
+                "content": repair_instruction(review, review.scope),
+            },
+        ]
+
     def _build_messages(
         self,
         session_id: str,
@@ -509,6 +655,14 @@ def _title_from_message(message: str) -> str:
     if not compact:
         return "新对话"
     return compact[:18] + ("..." if len(compact) > 18 else "")
+
+
+def _merge_provider_usage(total: dict[str, int], provider: ChatProvider) -> None:
+    usage = getattr(provider, "last_usage", None)
+    if not usage:
+        return
+    for key, value in usage.items():
+        total[key] = total.get(key, 0) + value
 
 
 def _clean_message(message: str) -> str:

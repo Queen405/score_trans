@@ -131,6 +131,8 @@ class AiChatDao:
                 context_truncated INTEGER NOT NULL DEFAULT 0,
                 duration_ms INTEGER NOT NULL DEFAULT 0,
                 usage_json TEXT,
+                repair_count INTEGER NOT NULL DEFAULT 0,
+                validation_error_count INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 completed_at TEXT
@@ -156,6 +158,14 @@ class AiChatDao:
             )
         if "usage_json" not in run_columns:
             conn.execute("ALTER TABLE ai_chat_run ADD COLUMN usage_json TEXT")
+        if "repair_count" not in run_columns:
+            conn.execute(
+                "ALTER TABLE ai_chat_run ADD COLUMN repair_count INTEGER NOT NULL DEFAULT 0"
+            )
+        if "validation_error_count" not in run_columns:
+            conn.execute(
+                "ALTER TABLE ai_chat_run ADD COLUMN validation_error_count INTEGER NOT NULL DEFAULT 0"
+            )
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_ai_chat_run_session_status
@@ -471,6 +481,8 @@ class AiChatDao:
         error: str | None = None,
         duration_ms: int = 0,
         usage_json: str | None = None,
+        repair_count: int = 0,
+        validation_error_count: int = 0,
     ) -> tuple[AiChatRun, AiChatMessage | None, list[AiChatMessage]]:
         if status not in {"completed", "failed", "cancelled", "interrupted"}:
             raise ValueError(f"Invalid terminal AI run status: {status}")
@@ -511,7 +523,8 @@ class AiChatDao:
                         updated_at = datetime('now', 'localtime'),
                         completed_at = datetime('now', 'localtime'),
                         assistant_message_id = ?,
-                        duration_ms = ?, usage_json = ?
+                        duration_ms = ?, usage_json = ?,
+                        repair_count = ?, validation_error_count = ?
                     WHERE id = ?
                     """,
                     (
@@ -521,6 +534,8 @@ class AiChatDao:
                         assistant_message.id if assistant_message else None,
                         max(0, duration_ms),
                         usage_json,
+                        max(0, repair_count),
+                        max(0, validation_error_count),
                         run_id,
                     ),
                 )
@@ -616,6 +631,8 @@ class AiChatDao:
             context_truncated=bool(row["context_truncated"]),
             duration_ms=row["duration_ms"],
             usage_json=row["usage_json"],
+            repair_count=row["repair_count"],
+            validation_error_count=row["validation_error_count"],
         )
 
     @staticmethod

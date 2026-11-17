@@ -132,6 +132,8 @@ class AiChatRunResponse(BaseModel):
     context_truncated: bool = False
     duration_ms: int = 0
     usage: dict[str, int] | None = None
+    repair_count: int = 0
+    validation_error_count: int = 0
 
 
 class AiChatResponse(BaseModel):

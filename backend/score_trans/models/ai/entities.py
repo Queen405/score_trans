@@ -41,3 +41,5 @@ class AiChatRun:
     context_truncated: bool
     duration_ms: int
     usage_json: str | None
+    repair_count: int
+    validation_error_count: int

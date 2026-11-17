@@ -252,7 +252,12 @@ class AiActions:
         enable_thinking: bool | None = None,
         client_request_id: str | None = None,
         context: AiWorkbenchContext | None = None,
-    ) -> Iterator[tuple[str, str | AiChatMessage | AiChatRun | list[AiChatMessage]]]:
+    ) -> Iterator[
+        tuple[
+            str,
+            str | AiChatMessage | AiChatRun | list[AiChatMessage] | dict[str, Any],
+        ]
+    ]:
         return self._chat().stream_message(
             message,
             session_id=session_id,
@@ -299,6 +304,10 @@ class AiActions:
                     yield _sse("session", {"session_id": payload})
                 elif event == "delta":
                     yield _sse("delta", {"content": payload})
+                elif event == "replace":
+                    yield _sse("replace", {"content": payload})
+                elif event == "status" and isinstance(payload, dict):
+                    yield _sse("status", payload)
                 elif event == "active" and isinstance(payload, AiChatRun):
                     yield _sse(
                         "error",
@@ -380,6 +389,8 @@ def _run_response(run: AiChatRun) -> AiChatRunResponse:
         context_truncated=run.context_truncated,
         duration_ms=run.duration_ms,
         usage=json.loads(run.usage_json) if run.usage_json else None,
+        repair_count=run.repair_count,
+        validation_error_count=run.validation_error_count,
     )
 
 
