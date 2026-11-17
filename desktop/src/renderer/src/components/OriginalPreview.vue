@@ -18,19 +18,104 @@
           :width="imgW"
           :height="imgH"
           class="scan-img"
-          :class="{ dimmed: showOverlay && canShowOverlay }"
+          :class="{ dimmed: showOverlay && canShowOverlay, 'source-preview-hidden': hasFocusedSourcePreview }"
           @load="onImgLoad"
         >
+        <svg
+          v-if="hasFocusedSourcePreview && focusedSourceElement && sourceSheet"
+          class="source-opacity-preview"
+          :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
+          :width="imgW"
+          :height="imgH"
+          aria-hidden="true"
+        >
+          <defs>
+            <mask
+              :id="sourceFocusMaskId"
+              maskUnits="userSpaceOnUse"
+              x="0"
+              y="0"
+              :width="sourceSheet.width"
+              :height="sourceSheet.height"
+              maskContentUnits="userSpaceOnUse"
+              mask-type="luminance"
+            >
+              <rect
+                :width="sourceSheet.width"
+                :height="sourceSheet.height"
+                fill="white"
+              />
+              <path
+                :d="focusedSourceElement.hit_path"
+                fill="black"
+              />
+            </mask>
+            <clipPath
+              :id="sourceFocusClipId"
+              clipPathUnits="userSpaceOnUse"
+            >
+              <path :d="focusedSourceElement.hit_path" />
+            </clipPath>
+          </defs>
+          <image
+            x="0"
+            y="0"
+            :width="sourceSheet.width"
+            :height="sourceSheet.height"
+            :href="displayFileUrl"
+            :mask="`url(#${sourceFocusMaskId})`"
+            class="source-page-image"
+            :class="{ dimmed: showOverlay && canShowOverlay }"
+            preserveAspectRatio="none"
+          />
+          <image
+            x="0"
+            y="0"
+            :width="sourceSheet.width"
+            :height="sourceSheet.height"
+            :href="displayFileUrl"
+            :clip-path="`url(#${sourceFocusClipId})`"
+            class="source-page-image"
+            :class="{ dimmed: showOverlay && canShowOverlay }"
+            :data-rest-opacity="focusedSourceRestOpacity"
+            data-source-focus-note
+            preserveAspectRatio="none"
+          />
+          <g v-if="overlayImgUrl && showOverlay && canShowOverlay">
+            <image
+              x="0"
+              y="0"
+              :width="sourceSheet.width"
+              :height="sourceSheet.height"
+              :href="overlayImgUrl"
+              :mask="`url(#${sourceFocusMaskId})`"
+              preserveAspectRatio="none"
+            />
+            <image
+              x="0"
+              y="0"
+              :width="sourceSheet.width"
+              :height="sourceSheet.height"
+              :href="overlayImgUrl"
+              :clip-path="`url(#${sourceFocusClipId})`"
+              data-rest-opacity="1"
+              data-source-focus-note
+              preserveAspectRatio="none"
+            />
+          </g>
+        </svg>
         <img
           v-if="overlayImgUrl && showOverlay && canShowOverlay && !correctedOverlayEntities.length"
           :src="overlayImgUrl"
           class="svg-overlay-img"
+          :class="{ 'source-preview-hidden': hasFocusedSourcePreview }"
           alt=""
           draggable="false"
         >
         <svg
           v-else-if="overlayImgUrl && showOverlay && canShowOverlay && sourceSheet && correctedOverlayEntities.length"
           class="svg-overlay-img"
+          :class="{ 'source-preview-hidden': hasFocusedSourcePreview }"
           :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
           :width="imgW || sourceSheet.width"
           :height="imgH || sourceSheet.height"
@@ -310,8 +395,13 @@ const editorPosition = ref<Record<string, string>>({ left: '8px', top: '8px' })
 let markerPositionObserver: InstanceType<typeof window.MutationObserver> | null = null
 let markerResizeObserver: ResizeObserver | null = null
 let focusPulseTimer: number | undefined
+let focusPulseAnimations: Array<InstanceType<typeof window.Animation>> = []
 let locateGeneration = 0
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+const sourceFocusMaskId = `source-focus-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+const sourceFocusClipId = `source-focus-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+const SOURCE_FOCUS_ZOOM = 1.8
+const SOURCE_FOCUS_DURATION_MS = 1200
 
 const pdfFitUrl = computed(() =>
   fileUrl.value ? `${fileUrl.value}#toolbar=0&navpanes=0&scrollbar=0&view=FitH` : '',
@@ -328,6 +418,20 @@ const hasPdfSource = computed(() => (
 ))
 const displayFileUrl = computed(() => pdfPreviewUrl.value || fileUrl.value)
 const sourceSheet = computed(() => sourceMap.value?.sheets?.[0] ?? null)
+const focusedSourceElement = computed(() => (
+  sourceSheet.value?.elements.find((element) => element.source_id === focusedSourceId.value) ?? null
+))
+const hasFocusedSourcePreview = computed(() => Boolean(
+  focusedSourceElement.value
+  && sourceSheet.value
+  && displayFileUrl.value
+  && isImage.value
+  && imgW.value > 0
+  && imgH.value > 0
+))
+const focusedSourceRestOpacity = computed(() => (
+  showOverlay.value && canShowOverlay.value ? 0.75 : 1
+))
 const clickableSourceIdSet = computed(() => new Set(props.clickableSourceIds ?? []))
 const mappedSourceIdSet = computed(() => new Set(props.mappedSourceIds ?? []))
 const appliedDeletedSourceIdSet = computed(() => new Set(props.appliedDeletedSourceIds ?? []))
@@ -529,38 +633,66 @@ function handleGlyphClick(glyphId: string, event: MouseEvent): void {
 async function locateSource(sourceId: string): Promise<boolean> {
   if (!sourceId || !props.fileId || !props.sourceMapFileId) return false
   const generation = ++locateGeneration
+  focusPulseAnimations.forEach((animation) => animation.cancel())
+  focusPulseAnimations = []
+  if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
+  focusPulseTimer = undefined
   focusedSourceId.value = sourceId
   const viewport = containerRef.value
   let target: ReturnType<typeof document.querySelector> = null
   const deadline = Date.now() + 5000
-  while (!target && generation === locateGeneration && Date.now() < deadline) {
+  while ((!target || imgW.value <= 0) && generation === locateGeneration && Date.now() < deadline) {
     await nextTick()
     target = viewport?.querySelector(
       `[data-source-id="${window.CSS.escape(sourceId)}"]`,
     ) ?? null
-    if (!target) {
+    if (!target || imgW.value <= 0) {
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
     }
   }
-  if (!viewport || !target || generation !== locateGeneration) {
+  if (!viewport || !target || imgW.value <= 0 || generation !== locateGeneration) {
     if (generation === locateGeneration) focusedSourceId.value = ''
     return false
   }
 
+  // 跨页定位时等待 onImgLoad 中的自适应缩放完成，避免它覆盖局部放大。
+  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+  if (generation !== locateGeneration) return false
   const viewportRect = viewport.getBoundingClientRect()
   const targetRect = target.getBoundingClientRect()
-  zp.tx.value += viewportRect.left + viewport.clientWidth / 2
-    - (targetRect.left + targetRect.width / 2)
-  zp.ty.value += viewportRect.top + viewport.clientHeight / 2
-    - (targetRect.top + targetRect.height / 2)
+  const targetCenterX = targetRect.left + targetRect.width / 2 - viewportRect.left
+  const targetCenterY = targetRect.top + targetRect.height / 2 - viewportRect.top
+  const focusScale = Math.max(zp.scale.value, zp.fitScale.value * SOURCE_FOCUS_ZOOM)
+  const scaleRatio = focusScale / zp.scale.value
+  // 按音符的内容坐标同时计算缩放和平移，保证放大后目标仍精确居中。
+  zp.tx.value = viewport.clientWidth / 2 - scaleRatio * (targetCenterX - zp.tx.value)
+  zp.ty.value = viewport.clientHeight / 2 - scaleRatio * (targetCenterY - zp.ty.value)
+  zp.scale.value = focusScale
   zp.setAutoFit(false)
   zp.applyTransform()
 
+  // 底图挖去目标音符，上层仅保留该音符并直接改变图像透明度。
+  focusPulseAnimations = Array.from(
+    viewport.querySelectorAll<InstanceType<typeof window.SVGImageElement>>(
+      '[data-source-focus-note]',
+    ),
+  ).map((image) => {
+    const restOpacity = Number(image.dataset.restOpacity ?? '1')
+    return image.animate(
+      [{ opacity: restOpacity }, { opacity: 0.2 }, { opacity: restOpacity }],
+      {
+        duration: SOURCE_FOCUS_DURATION_MS / 2,
+        iterations: 2,
+        easing: 'ease-in-out',
+      },
+    )
+  })
   if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
   focusPulseTimer = window.setTimeout(() => {
     focusedSourceId.value = ''
     focusPulseTimer = undefined
-  }, 1400)
+    focusPulseAnimations = []
+  }, SOURCE_FOCUS_DURATION_MS)
   return true
 }
 
@@ -805,6 +937,7 @@ onUnmounted(() => {
   markerPositionObserver?.disconnect()
   markerResizeObserver?.disconnect()
   clearPdfPreviewCache()
+  focusPulseAnimations.forEach((animation) => animation.cancel())
   if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
   if (fileUrl.value) URL.revokeObjectURL(fileUrl.value)
   if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
@@ -853,6 +986,24 @@ onUnmounted(() => {
   display: block;
   max-width: none;
   max-height: none;
+}
+
+.source-opacity-preview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.source-preview-hidden {
+  visibility: hidden;
+}
+
+.source-page-image.dimmed {
+  filter: grayscale(0.5) brightness(0.95);
+  opacity: 0.75;
 }
 
 .svg-overlay-img {
@@ -935,19 +1086,12 @@ onUnmounted(() => {
 }
 
 .source-hit.focus-pulse {
-  fill: rgba(255, 59, 48, 0.3);
+  fill: transparent;
 }
 
 .source-hit.focus-pulse + .source-hit-outline {
-  stroke: #ff3b30;
-  stroke-width: 3;
-  filter: drop-shadow(0 0 3px rgba(255, 59, 48, 0.75));
-  animation: source-focus-pulse 1.4s ease-out;
-}
-
-@keyframes source-focus-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.25; }
+  stroke: transparent;
+  filter: none;
 }
 
 /* 已经标记为删除的记号，再点一次是「恢复」，用绿色预告 */

@@ -86,7 +86,7 @@ test('PDF preview re-renders without changing the OMR coordinate system', () => 
 
 test('marker candidate maps preserve the native overlay and use contour hit paths', () => {
   assert.match(originalPreviewSource, /\[1, 2, 3\]\.includes\(parsed\.version\)/)
-  assert.match(originalPreviewSource, /:class="\{ dimmed: showOverlay && canShowOverlay \}"/)
+  assert.match(originalPreviewSource, /dimmed: showOverlay && canShowOverlay/)
   assert.match(originalPreviewSource, /\.scan-img\.dimmed\s*\{[\s\S]*?grayscale\(0\.5\) brightness\(0\.95\)/)
   assert.doesNotMatch(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*blur/)
   assert.doesNotMatch(originalPreviewSource, /<rect[\s\S]*?entity-box/)
@@ -384,6 +384,21 @@ test('rendered Jianpu supports Ctrl-click source navigation with note-specific i
   assert.match(convertSource, /store\.selectPageById\(sourcePage\.id\)/)
 })
 
+test('original source navigation fades the note twice and centers a local zoom', () => {
+  assert.match(originalPreviewSource, /SOURCE_FOCUS_ZOOM = 1\.8/)
+  assert.match(originalPreviewSource, /zp\.fitScale\.value \* SOURCE_FOCUS_ZOOM/)
+  assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterX - zp\.tx\.value\)/)
+  assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterY - zp\.ty\.value\)/)
+  assert.match(originalPreviewSource, /duration: SOURCE_FOCUS_DURATION_MS \/ 2/)
+  assert.match(originalPreviewSource, /iterations: 2/)
+  assert.match(originalPreviewSource, /data-source-focus-note/)
+  assert.match(originalPreviewSource, /\[data-source-focus-note\]/)
+  assert.match(originalPreviewSource, /opacity: 0\.2/)
+  assert.match(originalPreviewSource, /sourceFocusClipId/)
+  assert.doesNotMatch(originalPreviewSource, /\.source-hit\.focus-pulse\s*\{\s*fill: #fff/)
+  assert.doesNotMatch(originalPreviewSource, /#ff3b30|source-focus-pulse/)
+})
+
 test('Jianpu source links use Ctrl-click and only underline the hovered mapped note', () => {
   assert.match(editorSource, /@click="handleEditorClick"/)
   assert.match(editorSource, /@mousemove="handleEditorMouseMove"/)
@@ -606,7 +621,7 @@ test('marker edit mode keeps the original overlay and clicks semantic hit paths 
   assert.match(originalPreviewSource, /\.source-hit-layer\.editing \.source-hit:hover/)
   assert.doesNotMatch(originalPreviewSource, /<rect[\s\S]*?class="entity-box"/)
   assert.doesNotMatch(originalPreviewSource, /\.entity-box\s*\{/)
-  assert.match(originalPreviewSource, /:class="\{ dimmed: showOverlay && canShowOverlay \}"/)
+  assert.match(originalPreviewSource, /dimmed: showOverlay && canShowOverlay/)
   assert.match(originalPreviewSource, /\.scan-img\.dimmed\s*\{[\s\S]*?grayscale\(0\.5\) brightness\(0\.95\)/)
   assert.doesNotMatch(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*blur/)
 })

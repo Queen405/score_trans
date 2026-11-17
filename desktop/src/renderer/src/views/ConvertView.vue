@@ -1168,7 +1168,7 @@ async function handleLocateSourceFromText(sourceId: string | null): Promise<void
     message.info(t('convert.message.sourceNoteNotMapped'))
     return
   }
-  selectedSourceId.value = sourceId
+  selectedSourceId.value = ''
   selectedGlyphId.value = ''
   const located = await originalPreviewRef.value?.locateSource(sourceId)
   if (!located) message.warning(t('convert.message.sourceLocationUnavailable'))
