@@ -572,27 +572,27 @@ async function locateSource(sourceId: string): Promise<boolean> {
   zp.setAutoFit(false)
   zp.applyTransform()
 
-  // 音符保持原样，仅在轮廓外围显示一次柔和的选区式光晕。
+  // 与简谱渲染定位共用相同的琥珀色、紧凑边框和两次闪烁节奏。
   const bounds = target.getBBox()
-  const padX = Math.max(3, Math.min(10, bounds.width * 0.25))
-  const padY = Math.max(3, Math.min(8, bounds.height * 0.18))
+  const pad = 1
   const halo = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-  halo.setAttribute('class', 'source-focus-halo')
-  halo.setAttribute('x', String(bounds.x - padX))
-  halo.setAttribute('y', String(bounds.y - padY))
-  halo.setAttribute('width', String(bounds.width + padX * 2))
-  halo.setAttribute('height', String(bounds.height + padY * 2))
-  halo.setAttribute('rx', String(Math.max(3, Math.min(6, bounds.width * 0.2))))
+  halo.setAttribute('class', 'source-flash-overlay')
+  halo.setAttribute('x', String(bounds.x - pad))
+  halo.setAttribute('y', String(bounds.y - pad))
+  halo.setAttribute('width', String(bounds.width + pad * 2))
+  halo.setAttribute('height', String(bounds.height + pad * 2))
   target.ownerSVGElement?.prepend(halo)
   focusedHalo = halo
   focusPulseAnimation = halo.animate(
     [
       { opacity: 0 },
-      { opacity: 1, offset: 0.18 },
-      { opacity: 1, offset: 0.62 },
+      { opacity: 1, offset: 0.1 },
+      { opacity: 0, offset: 0.4 },
+      { opacity: 1, offset: 0.55 },
+      { opacity: 0, offset: 0.85 },
       { opacity: 0 },
     ],
-    { duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-in-out' },
+    { duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-out' },
   )
   focusPulseTimer = window.setTimeout(() => {
     focusedSourceId.value = ''
@@ -976,11 +976,12 @@ onUnmounted(() => {
   filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 40%, transparent));
 }
 
-.preview-viewport :deep(.source-focus-halo) {
+.preview-viewport :deep(.source-flash-overlay) {
   opacity: 0;
-  fill: color-mix(in srgb, var(--accent) 12%, transparent);
-  stroke: none;
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 16%, transparent));
+  fill: rgba(217, 119, 6, 0.22);
+  stroke: #d97706;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
   pointer-events: none;
 }
 

@@ -678,6 +678,7 @@ const svgPreviewRef = ref<{
   highlightSource: (sourceId: string) => Promise<boolean>
 } | null>(null)
 const selectedSourceId = ref('')
+let jianpuToOriginalNavigationDepth = 0
 const editMode = ref(false)
 const deletedEntityIds = ref<Set<string>>(new Set())
 const candidateSelections = ref<Record<string, string>>({})
@@ -1115,6 +1116,7 @@ function refreshRekeyBaselines(text: string): void {
 }
 
 async function handleOriginalSourceClick(sourceId: string): Promise<void> {
+  if (jianpuToOriginalNavigationDepth > 0) return
   selectedSourceId.value = sourceId
   selectedGlyphId.value = ''
   if (editMode.value) return
@@ -1170,8 +1172,15 @@ async function handleLocateSourceFromText(sourceId: string | null): Promise<void
   }
   selectedSourceId.value = ''
   selectedGlyphId.value = ''
-  const located = await originalPreviewRef.value?.locateSource(sourceId)
-  if (!located) message.warning(t('convert.message.sourceLocationUnavailable'))
+  jianpuToOriginalNavigationDepth += 1
+  try {
+    const located = await originalPreviewRef.value?.locateSource(sourceId)
+    if (!located) message.warning(t('convert.message.sourceLocationUnavailable'))
+  } finally {
+    // 覆盖定位过程中排队的选择事件，避免原谱再反向定位一次简谱。
+    await nextTick()
+    jianpuToOriginalNavigationDepth -= 1
+  }
 }
 
 async function handleLocateSourceFromRender(sourceId: string | null): Promise<void> {

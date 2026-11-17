@@ -395,18 +395,31 @@ test('original-score navigation rebuilds cross-page lookup from saved final SVGs
   assert.match(convertSource, /finalRenderPageIndex\.value = targetPage/)
 })
 
-test('original source navigation uses a soft halo and centers a local zoom', () => {
+test('original source navigation matches rendered Jianpu flash and centers a local zoom', () => {
   assert.match(originalPreviewSource, /SOURCE_FOCUS_ZOOM = 1\.8/)
   assert.match(originalPreviewSource, /zp\.fitScale\.value \* SOURCE_FOCUS_ZOOM/)
   assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterX - zp\.tx\.value\)/)
   assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterY - zp\.ty\.value\)/)
-  assert.match(originalPreviewSource, /source-focus-halo/)
-  assert.match(originalPreviewSource, /offset: 0\.18/)
-  assert.match(originalPreviewSource, /offset: 0\.62/)
-  assert.match(originalPreviewSource, /duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-in-out'/)
-  assert.match(originalPreviewSource, /var\(--accent\) 12%, transparent/)
-  assert.doesNotMatch(originalPreviewSource, /iterations: 2|data-source-focus-note|source-opacity-preview/)
-  assert.doesNotMatch(originalPreviewSource, /fill: #fff|#ff3b30|source-focus-pulse/)
+  assert.match(originalPreviewSource, /source-flash-overlay/)
+  assert.match(originalPreviewSource, /offset: 0\.1/)
+  assert.match(originalPreviewSource, /offset: 0\.4/)
+  assert.match(originalPreviewSource, /offset: 0\.55/)
+  assert.match(originalPreviewSource, /offset: 0\.85/)
+  assert.match(originalPreviewSource, /duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-out'/)
+  assert.match(originalPreviewSource, /fill: rgba\(217, 119, 6, 0\.22\)/)
+  assert.match(originalPreviewSource, /stroke: #d97706/)
+  assert.doesNotMatch(originalPreviewSource, /source-focus-halo|fill-opacity: 0\.32/)
+})
+
+test('Jianpu-to-original navigation suppresses reverse Jianpu location', () => {
+  assert.match(convertSource, /if \(jianpuToOriginalNavigationDepth > 0\) return/)
+  const start = convertSource.indexOf('async function handleLocateSourceFromText')
+  const end = convertSource.indexOf('async function handleLocateSourceFromRender', start)
+  const handler = convertSource.slice(start, end)
+  assert.match(handler, /jianpuToOriginalNavigationDepth \+= 1/)
+  assert.match(handler, /finally \{/)
+  assert.match(handler, /await nextTick\(\)/)
+  assert.match(handler, /jianpuToOriginalNavigationDepth -= 1/)
 })
 
 test('Jianpu source links use Ctrl-click and only underline the hovered mapped note', () => {
