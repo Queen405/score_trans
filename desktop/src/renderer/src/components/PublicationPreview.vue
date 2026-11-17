@@ -222,7 +222,10 @@ function noteSourceId(target: SVGGraphicsElement | null): string | null {
   const noteIds = (target.getAttribute('data-source-role-note') ?? '')
     .split(/\s+/)
     .filter(Boolean)
-  return noteIds[0] ?? null
+  const restIds = (target.getAttribute('data-source-role-rest') ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+  return noteIds[0] ?? restIds[0] ?? null
 }
 
 interface ScoreSourceHit {
@@ -236,31 +239,8 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
   const point = eventToImagePoint(event)
   if (!svg || !point) return null
 
-  const eventTarget = event.target as { closest?: (selector: string) => SVGGraphicsElement | null }
-  const direct = eventTarget
-    .closest?.('.source-anchor') ?? null
-  if (direct && noteSourceId(direct)) {
-    const directNoteGlyph = eventTarget.closest?.('[data-source-role="note"]') ?? null
-    if (directNoteGlyph && direct.contains(directNoteGlyph)) {
-      const box = targetBBox(directNoteGlyph, svg)
-      if (box) return { target: direct, noteGlyph: directNoteGlyph, box }
-    }
-    const directCandidates = Array.from(
-      direct.querySelectorAll<SVGGraphicsElement>('[data-source-role="note"]'),
-    ).flatMap((noteGlyph) => {
-      const box = targetBBox(noteGlyph, svg)
-      return box ? [{ value: { target: direct, noteGlyph, box }, box }] : []
-    })
-    const directHit = nearestSourceHitCandidate(
-      directCandidates,
-      point,
-      Number.POSITIVE_INFINITY,
-    )
-    if (directHit) return directHit.value
-  }
-
-  // Use each digit's own ink box. In particular, never use the event group's
-  // full chord envelope: its height varies with the number of chord tones.
+  // Use each digit's own visible ink box. Resolve this before trusting the DOM
+  // event target: invisible accessibility text can overlap another chord tone.
   const padding = 5 / Math.max(0.01, zp.scale.value)
   const candidates = Array.from(
     svg.querySelectorAll<SVGGraphicsElement>('.source-anchor [data-source-role="note"]'),
@@ -271,7 +251,27 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
       ? [{ value: { target, noteGlyph, box }, box }]
       : []
   })
-  return nearestSourceHitCandidate(candidates, point, padding)?.value ?? null
+  const hit = nearestSourceHitCandidate(candidates, point, padding)?.value
+  if (hit) return hit
+
+  // Duration lines, octave dots, and accidentals retain their owning event as
+  // a fallback even when they lie outside the digit's padded hit box.
+  const eventTarget = event.target as { closest?: (selector: string) => SVGGraphicsElement | null }
+  const direct = eventTarget.closest?.('.source-anchor') ?? null
+  if (direct && noteSourceId(direct)) {
+    const directCandidates = Array.from(
+      direct.querySelectorAll<SVGGraphicsElement>('[data-source-role="note"]'),
+    ).flatMap((noteGlyph) => {
+      const box = targetBBox(noteGlyph, svg)
+      return box ? [{ value: { target: direct, noteGlyph, box }, box }] : []
+    })
+    return nearestSourceHitCandidate(
+      directCandidates,
+      point,
+      Number.POSITIVE_INFINITY,
+    )?.value ?? null
+  }
+  return null
 }
 
 function handleScoreClick(event: MouseEvent): void {
@@ -594,14 +594,18 @@ async function highlightSource(sourceId: string): Promise<boolean> {
     node.classList.remove('source-current')
   })
 
-  // A source id can also be attached to shared semantic spans (for example a
-  // beam spanning several notes). Those spans are useful metadata, but they
-  // must not become the click target: doing so highlights the whole measure.
-  // The note's source-anchor is the precise visual unit for source selection;
-  // its descendants still receive the source-current CSS styling.
-  const targets = Array.from(
+  // A chord event carries every pitch's source id on its shared anchor. Use
+  // the individual digit when possible so selecting one staff note does not
+  // colour and frame the other chord tones. Non-note marks retain their anchor.
+  const anchors = Array.from(
     svg.querySelectorAll<SVGGraphicsElement>('.source-anchor'),
   ).filter((element) => sourceIdsOf(element).includes(sourceId))
+  const noteTargets = anchors.flatMap((anchor) => Array.from(
+    anchor.querySelectorAll<SVGGraphicsElement>(
+      '[data-source-role="note"], [data-source-role="rest"]',
+    ),
+  ).filter((element) => sourceIdsOf(element).includes(sourceId)))
+  const targets = noteTargets.length ? noteTargets : anchors
   if (!targets.length) return false
 
   targets.forEach((target) => {
@@ -686,7 +690,7 @@ function keepTargetVisible(target: SVGGraphicsElement): void {
   const viewport = containerRef.value
   const svg = svgRoot()
   if (!viewport || !svg) return
-  const box = rootCoordinateBBox(target, svg)
+  const box = targetBBox(target, svg)
   if (!box) return
 
   const margin = 32
@@ -738,22 +742,22 @@ function flashBoxes(boxes: SourceHitBox[]): void {
   const svg = svgRoot()
   if (!svg) return
   if (!boxes.length) return
-  const minX = Math.min(...boxes.map((box) => box.x))
-  const minY = Math.min(...boxes.map((box) => box.y))
-  const maxX = Math.max(...boxes.map((box) => box.x + box.width))
-  const maxY = Math.max(...boxes.map((box) => box.y + box.height))
+  // Ties can produce separate occurrences. Frame each visible target tightly
+  // instead of filling the unrelated space between their bounding boxes.
   const pad = 1
-  svg.querySelectorAll('.source-flash-overlay').forEach((node) => node.remove())
-  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-  rect.setAttribute('class', 'source-flash-overlay')
-  rect.setAttribute('x', String(minX - pad))
-  rect.setAttribute('y', String(minY - pad))
-  rect.setAttribute('width', String(maxX - minX + pad * 2))
-  rect.setAttribute('height', String(maxY - minY + pad * 2))
-  svg.appendChild(rect)
-  const cleanup = () => rect.remove()
-  rect.addEventListener('animationend', cleanup, { once: true })
-  setTimeout(cleanup, 1300)
+  svg.querySelectorAll(".source-flash-overlay").forEach((node) => node.remove())
+  for (const box of boxes) {
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect")
+    rect.setAttribute("class", "source-flash-overlay")
+    rect.setAttribute("x", String(box.x - pad))
+    rect.setAttribute("y", String(box.y - pad))
+    rect.setAttribute("width", String(box.width + pad * 2))
+    rect.setAttribute("height", String(box.height + pad * 2))
+    svg.appendChild(rect)
+    const cleanup = () => rect.remove()
+    rect.addEventListener("animationend", cleanup, { once: true })
+    setTimeout(cleanup, 1300)
+  }
 }
 
 function targetBBox(
@@ -884,6 +888,10 @@ onUnmounted(() => {
 .svg-inline.source-link-active,
 .svg-inline.source-link-active :deep(.source-anchor) {
   cursor: pointer;
+}
+
+.svg-inline :deep(.source-anchor text[opacity="0"]) {
+  pointer-events: none;
 }
 
 .svg-inline :deep(.playback-group-highlight) {

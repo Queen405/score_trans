@@ -2981,9 +2981,15 @@ def _draw_pitch(
     x: float,
     y: float,
 ) -> None:
-    note_ids = (
-        [pitch.source_id] if pitch.source_id else event.source_roles.get("note", [])
-    )
+    role_note_ids = event.source_roles.get("note", [])
+    # Text round-trips retain the ordered note-role provenance but not the
+    # per-pitch fields. Recover the exact chord-tone mapping when it is complete.
+    if pitch.source_id:
+        note_ids = [pitch.source_id]
+    elif len(role_note_ids) == len(event.pitches):
+        note_ids = [role_note_ids[pitch_index]]
+    else:
+        note_ids = role_note_ids
     accidental_ids = event.source_roles.get("accidental", [])
     exact_accidental_ids = (
         [pitch.accidental_source_id]

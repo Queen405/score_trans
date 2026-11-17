@@ -1997,6 +1997,26 @@ def test_semantic_note_and_mark_nodes_carry_exact_source_ids() -> None:
     assert mark.attrib["data-source-role"] == "articulation"
 
 
+def test_chord_note_roles_restore_exact_ids_after_text_round_trip() -> None:
+    event = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(3), JianpuPitch(1)],
+        source_ids=["note-high", "note-low"],
+        source_roles={"note": ["note-high", "note-low"]},
+    )
+    score = JianpuScore(measures=[Measure("1", duration=Fraction(4), events=[event])])
+
+    root = _root(render_score_svg(score))
+    notes = {
+        node.attrib["aria-label"]: node.attrib["data-source-ids"]
+        for node in root.iter()
+        if node.attrib.get("class") == "note"
+    }
+
+    assert notes == {"3": "note-high", "1": "note-low"}
+
+
 def test_chord_accidentals_keep_their_pitch_source_ids_after_pitch_sorting() -> None:
     event = Event(
         kind="note",
