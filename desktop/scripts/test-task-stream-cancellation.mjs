@@ -120,7 +120,8 @@ test('assistant exposes stream cancellation through the stop control and compone
     path.resolve(here, '../src/renderer/src/components/AiAssistant.vue'),
     'utf8',
   )
-  assert.match(storeSource, /\bsend,\s*\n\s*abortStream,/)
+  assert.match(storeSource, /\bsend,\s*\n\s*stopGeneration,\s*\n\s*stopAllGenerations,\s*\n\s*abortStream,/)
+  assert.match(storeSource, /async function stopSessionGeneration[\s\S]*aiApi\.cancelChatRun/)
   assert.match(componentSource, /v-if="assistant\.sending"[\s\S]*@click="stopSending"/)
   assert.match(componentSource, /function stopSending\(\): void \{[\s\S]*assistant\.abortStream\(\)/)
   assert.match(componentSource, /onUnmounted\(\(\) => \{[\s\S]*assistant\.abortStream\(\)/)

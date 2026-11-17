@@ -290,21 +290,22 @@ const assistantStoreSource = fs.readFileSync(
 
 test('assistant session deletion reports failures before mutating local state', () => {
   const match = assistantStoreSource.match(
-    /async function deleteSession[\s\S]*?\n  }\n\n  async function send/,
+    /async function deleteSession[\s\S]*?\r?\n  }\r?\n/,
   )
   assert.ok(match, 'deleteSession implementation should be present')
 
   const handler = match[0]
   assert.match(handler, /loading\.value\s*=\s*true/)
-  assert.match(handler, /error\.value\s*=\s*''/)
+  assert.match(handler, /state\.error\s*=\s*''/)
   assert.match(
     handler,
     /try\s*\{[\s\S]*await requireData\(aiApi\.deleteChatSession\(sessionId\)\)/,
   )
   assert.match(
     handler,
-    /catch \(e: unknown\)[\s\S]*error\.value\s*=\s*e instanceof Error/,
+    /catch \(e: unknown\)[\s\S]*state\.error\s*=\s*e instanceof Error/,
   )
+  assert.match(handler, /throw e/)
   assert.match(handler, /finally\s*\{[\s\S]*loading\.value\s*=\s*false/)
   assert.ok(
     handler.indexOf('await requireData(aiApi.deleteChatSession(sessionId))')

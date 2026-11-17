@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -30,6 +31,8 @@ from score_trans.services.ai.providers._http import (
     StreamChunk,
     chat_completion_chunks,
     chat_completions,
+    close_ai_http_client,
+    get_ai_http_client,
 )
 from score_trans.services.ai.providers.openai_compatible import (
     OpenAICompatibleVisionProvider,
@@ -79,8 +82,8 @@ def test_chat_completions_returns_finish_reason(monkeypatch) -> None:
             }
 
     monkeypatch.setattr(
-        "score_trans.services.ai.providers._http.httpx.post",
-        lambda *args, **kwargs: FakeResponse(),
+        "score_trans.services.ai.providers._http.get_ai_http_client",
+        lambda: SimpleNamespace(post=lambda *args, **kwargs: FakeResponse()),
     )
 
     result = chat_completions(
@@ -103,8 +106,8 @@ def test_chat_completions_tolerates_missing_finish_reason(monkeypatch) -> None:
             return {"choices": [{"message": {"content": "回答"}}]}
 
     monkeypatch.setattr(
-        "score_trans.services.ai.providers._http.httpx.post",
-        lambda *args, **kwargs: FakeResponse(),
+        "score_trans.services.ai.providers._http.get_ai_http_client",
+        lambda: SimpleNamespace(post=lambda *args, **kwargs: FakeResponse()),
     )
 
     result = chat_completions(
@@ -139,8 +142,8 @@ def test_chat_completion_chunks_reports_final_finish_reason(monkeypatch) -> None
             )
 
     monkeypatch.setattr(
-        "score_trans.services.ai.providers._http.httpx.stream",
-        lambda *args, **kwargs: FakeStreamResponse(),
+        "score_trans.services.ai.providers._http.get_ai_http_client",
+        lambda: SimpleNamespace(stream=lambda *args, **kwargs: FakeStreamResponse()),
     )
 
     chunks = list(
@@ -552,7 +555,10 @@ def _install_post(monkeypatch, responses: list[FakePostResponse]) -> list[dict]:
         captured.append(json)
         return responses.pop(0)
 
-    monkeypatch.setattr("score_trans.services.ai.providers._http.httpx.post", fake_post)
+    monkeypatch.setattr(
+        "score_trans.services.ai.providers._http.get_ai_http_client",
+        lambda: SimpleNamespace(post=fake_post),
+    )
     return captured
 
 
@@ -647,3 +653,12 @@ def test_vision_treats_missing_finish_reason_as_complete(
 
     assert result.jianpu_text == "1=C\n4/4\n1 2 3 4 |"
     assert len(captured) == 1
+
+
+def test_ai_http_client_is_reused_and_closed() -> None:
+    first = get_ai_http_client()
+    assert get_ai_http_client() is first
+    close_ai_http_client()
+    second = get_ai_http_client()
+    assert second is not first
+    close_ai_http_client()
