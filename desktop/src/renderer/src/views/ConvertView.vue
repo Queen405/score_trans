@@ -482,7 +482,7 @@
               :source-anchors="editorSourceAnchors"
               @update:initial-measure-number="initialMeasureNumber = $event"
               @rekey-applied="handleRekeyApplied"
-              @cursor-change="liveCursorTick++"
+              @cursor-change="handleEditorCursorChange"
               @locate-source="handleLocateSourceFromRender"
             /></div>
               <template v-if="liveRenderEnabled">
@@ -578,6 +578,7 @@ import {
   ensureRecognizedPageTempoHeader,
   ensureRecognizedTempoHeader,
   parseJianpuPageSections,
+  jianpuPageTextAtIndex,
   jianpuPageSectionBodyOffset,
   maskJianpuStructureMarkers,
   replaceJianpuSectionBody,
@@ -889,6 +890,10 @@ watch(
     })
   },
 )
+function handleEditorCursorChange(): void {
+  liveCursorTick.value++
+  store.setEditorSelection(jianpuEditorRef.value?.getSelectionRange() ?? null)
+}
 function toggleLiveRender(): void {
   liveRenderEnabled.value = !liveRenderEnabled.value
 }
@@ -947,6 +952,17 @@ watch(jianpuText, (v, previous) => {
     && rekey.before === previous
     && rekey.after === v
   if (isRekeySync) pendingRekeyApplied.value = null
+  const assistantEdit = store.consumeAssistantTextEdit(
+    store.currentBatchId ?? 'current',
+    previous ?? '',
+    v,
+  )
+  const isAssistantSync = assistantEdit !== null
+  if (isAssistantSync) {
+    updateTextAnchorsAfterEdit(previous ?? '', v)
+    store.setBatchRenderPageFileIds([])
+    setFinalSvgFileIds([])
+  }
   if (v !== store.currentBatchJianpuText) {
     const isUserEdit = !isExternalSync && !isRekeySync
     const shouldMarkDirty = !isExternalSync
@@ -1219,10 +1235,11 @@ function currentSectionBodyOffset(): number {
 }
 
 function currentPageJianpuText(text = jianpuText.value): string {
-  const sections = parseJianpuPageSections(text)
-  const localIndex = Math.max(0, currentBatchLocalIndex.value)
-  const section = sections.find((item) => item.pageIndex === localIndex) ?? sections[localIndex]
-  return section?.body ?? store.currentPage?.jianpuText ?? text
+  return jianpuPageTextAtIndex(
+    text,
+    currentBatchLocalIndex.value,
+    store.currentPage?.jianpuText ?? text,
+  )
 }
 watch(() => store.svgFileIds, () => {
   if (!isViewingFinal.value) finalSvgFileIds.value = currentPageSvgIds()

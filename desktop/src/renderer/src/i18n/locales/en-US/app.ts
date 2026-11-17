@@ -40,6 +40,10 @@ const app: typeof zhApp = {
     confirm: 'Discard changes',
   },
   close: {
+    aiTitle: 'The AI assistant is still generating',
+    aiMessage: 'Wait for generation before closing, or stop it and close. Unsaved workspace changes still follow the options below.',
+    stopAiRelaunch: 'Stop generation and restart',
+    stopAiClose: 'Stop generation and close',
     titleRelaunch: 'Save changes before restart?',
     titleClose: 'Save changes before closing?',
     message: 'You have unsaved changes.',
