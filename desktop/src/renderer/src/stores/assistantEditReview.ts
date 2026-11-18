@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { requireData } from '../api/client'
 import { syntaxApi } from '../api/syntax'
@@ -42,6 +42,7 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
   const proposalCurrentText = ref('')
   const proposalStale = ref(false)
   const proposalSequence = ref(0)
+  let staleSequence = 0
   const validation = ref<ReviewValidation>({
     loading: false,
     error: '',
@@ -128,7 +129,9 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
   async function refreshStaleState(): Promise<void> {
     const current = proposal.value
     if (!current) return
+    const requestSequence = ++staleSequence
     const currentHash = await hashJianpuText(currentAssistantJianpuText.value)
+    if (requestSequence !== staleSequence || proposal.value !== current) return
     proposalStale.value = (
       !isCurrentTarget.value || currentHash !== current.baseHash
     )
@@ -165,6 +168,10 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
   }
 
   async function open(message: AiChatMessage, run: AiChatRun): Promise<void> {
+    if (proposal.value) {
+      if (proposal.value.messageId === message.id) return
+      throw new Error(t('components.aiAssistant.reviewInProgress'))
+    }
     const extracted = extractAssistantEditProposal(message, run)
     if (!extracted) throw new Error(t('components.aiAssistant.noEditProposal'))
     proposalSequence.value += 1
@@ -303,6 +310,18 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
     lastAppliedEdit.value = null
     return true
   }
+
+  watch(
+    () => [
+      task.currentBatchId,
+      task.currentPage?.id,
+      currentAssistantJianpuText.value,
+    ],
+    () => {
+      if (proposal.value) void refreshStaleState()
+    },
+    { flush: 'post' },
+  )
 
   return {
     proposal,

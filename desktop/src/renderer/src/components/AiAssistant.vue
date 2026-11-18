@@ -989,6 +989,10 @@ async function exportCurrentSession(): Promise<void> {
 async function openEditProposal(messageId: number): Promise<void> {
   const message = assistant.messages.find((item) => item.id === messageId)
   if (!message?.run_id) return
+  if (editReview.proposal?.messageId === messageId) {
+    closePanel()
+    return
+  }
   try {
     const run = assistant.activeRun?.id === message.run_id
       ? assistant.activeRun
@@ -1436,6 +1440,8 @@ function isNearBottom(el: HTMLElement): boolean {
 
 .ai-message.assistant {
   align-self: flex-start;
+  width: 100%;
+  max-width: 100%;
   color: var(--text-primary);
   background: var(--bg-surface);
   border: 1px solid var(--border);

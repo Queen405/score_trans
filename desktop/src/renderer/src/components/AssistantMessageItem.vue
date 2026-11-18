@@ -34,7 +34,19 @@
         type="button"
         @click="emit('preview', message.id)"
       >
-        {{ t('components.aiAssistant.previewEdit') }}
+        <n-icon size="17">
+          <DocumentTextOutline />
+        </n-icon>
+        <span class="ai-edit-proposal-text">
+          <strong>{{ t('components.aiAssistant.editProposalTitle') }}</strong>
+          <small>{{ activeProposal ? t('components.aiAssistant.continueReview') : t('components.aiAssistant.editProposalHint') }}</small>
+        </span>
+        <n-icon
+          size="14"
+          class="ai-edit-proposal-arrow"
+        >
+          <ChevronForwardOutline />
+        </n-icon>
       </button>
     </div>
     <div
@@ -102,10 +114,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NDropdown, NIcon } from 'naive-ui'
-import { CodeSlashOutline, CopyOutline, CreateOutline, RefreshOutline } from '@vicons/ionicons5'
+import {
+  ChevronForwardOutline,
+  CodeSlashOutline,
+  CopyOutline,
+  CreateOutline,
+  DocumentTextOutline,
+  RefreshOutline,
+} from '@vicons/ionicons5'
 import type { AiChatMessage } from '../models/types'
 import { t } from '../i18n'
 import { renderAssistantMarkdown, splitAssistantContent } from '../utils/messageFormatting'
+import { useAssistantEditReviewStore } from '../stores/assistantEditReview'
 
 const props = defineProps<{
   message: AiChatMessage
@@ -116,7 +136,9 @@ const emit = defineEmits<{
   regenerate: [messageId: number]
   edit: [messageId: number]
 }>()
+const editReview = useAssistantEditReviewStore()
 const copied = ref(false)
+const activeProposal = computed(() => editReview.proposal?.messageId === props.message.id)
 const hasEditFence = computed(() => props.message.content.includes('```jianpu'))
 const codeBlocks = computed(() => {
   const newline = String.fromCharCode(10)
@@ -186,6 +208,8 @@ async function copyMessage(): Promise<void> {
 }
 .ai-message.assistant {
   align-self: flex-start;
+  width: 100%;
+  max-width: 100%;
   color: var(--text-primary);
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -275,12 +299,23 @@ async function copyMessage(): Promise<void> {
   white-space: normal;
 }
 .ai-edit-proposal {
-  margin-top: 8px;
-  padding: 4px 9px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  color: var(--accent);
-  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
   cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
 }
+.ai-edit-proposal:hover { border-color: var(--accent); background: var(--accent-light); }
+.ai-edit-proposal-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.ai-edit-proposal-text strong { color: var(--text-primary); font-size: 12px; font-weight: 600; }
+.ai-edit-proposal-text small { color: var(--text-tertiary); font-size: 10px; }
+.ai-edit-proposal-arrow { flex-shrink: 0; color: var(--text-tertiary); }
 </style>

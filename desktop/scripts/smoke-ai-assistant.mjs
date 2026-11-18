@@ -42,7 +42,7 @@ const content = [
   '<img src=x onerror="window.__assistantXss=true">',
   '[外部链接](https://example.com)',
   '```text\n<think>代码示例</think>\n```',
-  '<think>简短检查摘要</think>',
+  `<think>${Array.from({ length: 30 }, (_, index) => `第一轮推理 ${index + 1}`).join(newline)}</think>`,
   '<think>第二轮检查摘要</think>',
   `\`\`\`jianpu\n${changed}\n\`\`\``,
 ].join('\n\n')
@@ -84,6 +84,9 @@ try {
   const pageErrors = []
   page.on('pageerror', (error) => pageErrors.push(error.message))
   await page.locator('.app-shell').waitFor({ timeout: 30000 })
+  await page.evaluate(() => localStorage.setItem('score-trans-theme-mode', 'dark'))
+  await page.reload()
+  await page.locator('.app-shell.theme-dark').waitFor({ timeout: 30000 })
   await page.getByRole('button', { name: '工作台', exact: true }).click()
   await page.locator('.editor-textarea').fill(base)
   await page.locator('.ai-fab').focus()
@@ -95,10 +98,21 @@ try {
   assert.equal(await page.locator('.ai-md a').getAttribute('target'), '_blank')
   assert.ok((await page.locator('.ai-md pre').filter({ hasText: '代码示例' }).innerText()).includes('<think>代码示例</think>'))
   assert.equal(await page.locator('details.ai-think').count(), 1)
+  await page.locator('details.ai-think summary').click()
+  const thinkMetrics = await page.locator('.ai-think-body').evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    overflowY: getComputedStyle(element).overflowY,
+  }))
+  assert.ok(thinkMetrics.clientHeight <= 168)
+  assert.ok(thinkMetrics.scrollHeight > thinkMetrics.clientHeight)
+  assert.equal(thinkMetrics.overflowY, 'auto')
+  await page.locator('details.ai-think summary').click()
   await page.locator('.ai-message.assistant').hover()
   await page.locator('.ai-message.assistant > .ai-message-actions').waitFor({ state: 'visible' })
   assert.equal(await page.locator('.ai-message.assistant > .ai-message-actions button').count(), 3)
   assert.ok(!(await page.locator('.ai-message.assistant').innerText()).includes('复制代码 1'))
+  await page.locator('.ai-messages').evaluate((element) => { element.scrollTop = element.scrollHeight })
   await page.locator('.ai-panel').screenshot({ path: resolve('../tmp/ai-message-toolbar.png') })
   assert.ok((await page.locator('.ai-run-meta').innerText()).includes('smoke-model'))
   assert.ok((await page.locator('.ai-run-meta').innerText()).includes('14 tokens'))
@@ -131,6 +145,8 @@ try {
   assert.ok(await page.locator('.inline-diff-line.removed').count() > 0)
   assert.ok(await page.locator('.inline-diff-line.added').count() > 0)
   await page.locator('.inline-review').screenshot({ path: resolve('../tmp/ai-hunks-review.png') })
+  await page.locator('.theme-dark').waitFor({ state: 'attached' })
+  await page.locator('.inline-review').screenshot({ path: resolve('../tmp/ai-hunks-review-dark.png') })
 
   await page.getByRole('button', { name: '保留第 1 段', exact: true }).click()
   const apply = page.locator('.review-keep-selected')
@@ -141,6 +157,14 @@ try {
   await apply.click()
   assert.equal(await page.locator('.inline-hunk-actions').count(), 2)
   assert.ok(await page.locator('.inline-diff-line.context').filter({ hasText: '2 2 3 4 |' }).count())
+
+  // Re-entering from chat keeps the remaining hunks and their review state intact.
+  await page.locator('.ai-fab').focus()
+  await page.keyboard.press('Enter')
+  await page.locator('.ai-panel').waitFor({ state: 'visible' })
+  await page.locator('.ai-edit-proposal').click()
+  await page.locator('.inline-review').waitFor({ state: 'visible' })
+  assert.equal(await page.locator('.inline-hunk-actions').count(), 2)
 
   // Discarding the whole review rolls back earlier partial writes as one transaction.
   await page.locator('.review-discard-all').click()

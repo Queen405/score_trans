@@ -430,8 +430,15 @@ async function discardAll(): Promise<void> {
 }
 .review-dock-actions .review-keep-all:hover:not(:disabled) { color: #fff; filter: brightness(1.05); }
 .review-discard-all { color: var(--error, #cf222e) !important; }
-.theme-dark .inline-diff-line.removed { background: rgba(248, 81, 73, 0.13); }
-.theme-dark .inline-diff-line.added { background: rgba(46, 160, 67, 0.15); }
+.theme-dark .inline-diff-line.removed { color: #ffa198; background: rgba(248, 81, 73, 0.13); }
+.theme-dark .inline-diff-line.added { color: #7ee787; background: rgba(46, 160, 67, 0.15); }
+.theme-dark .review-file-stats .added,
+.theme-dark .hunk-keep,
+.theme-dark .hunk-state.accepted { color: #7ee787; }
+.theme-dark .review-file-stats .removed,
+.theme-dark .hunk-discard,
+.theme-dark .hunk-state.rejected,
+.theme-dark .review-discard-all { color: #ffa198 !important; }
 @media (max-width: 720px) {
   .review-dock { align-items: flex-start; flex-direction: column; }
   .review-dock-actions { width: 100%; flex-wrap: wrap; justify-content: flex-end; }
