@@ -72,6 +72,10 @@ def _raise_for_status(response: httpx.Response) -> None:
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         status = response.status_code
+        # ``client.stream()`` responses do not expose ``content``/``json()``
+        # until their body is read. Read once before extracting the provider's
+        # structured error so ResponseNotRead never hides the actual failure.
+        response.read()
         detail = _provider_error_detail(response)
         if status in {401, 403}:
             message = "AI API 认证失败，请检查 API Key"

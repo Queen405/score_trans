@@ -607,6 +607,41 @@ def test_chat_completion_chunks_ignores_usage_only_empty_choices(
     assert chunks[-1].finish_reason is None
 
 
+def test_chat_completion_chunks_reads_http_error_body_from_stream(monkeypatch) -> None:
+    request = httpx.Request("POST", "https://example.test/v1/chat/completions")
+    response = httpx.Response(
+        429,
+        request=request,
+        headers={"Content-Type": "application/json"},
+        stream=httpx.ByteStream(b'{"error":{"message":"quota exceeded"}}'),
+    )
+
+    class FakeStreamContext:
+        def __enter__(self) -> httpx.Response:
+            return response
+
+        def __exit__(self, exc_type, exc, traceback) -> None:
+            response.close()
+
+    monkeypatch.setattr(
+        "score_trans.services.ai.providers._http.get_ai_http_client",
+        lambda: SimpleNamespace(stream=lambda *args, **kwargs: FakeStreamContext()),
+    )
+
+    with pytest.raises(AITranscriptionError, match="quota exceeded") as captured:
+        list(
+            chat_completion_chunks(
+                base_url="https://example.test/v1",
+                api_key="test-key",
+                model="test-model",
+                messages=[{"role": "user", "content": "hi"}],
+            )
+        )
+
+    assert "AI API 请求受限或额度不足" in str(captured.value)
+    assert "without having called" not in str(captured.value)
+
+
 def test_chat_completion_chunks_surfaces_provider_error_payload(
     monkeypatch,
 ) -> None:
