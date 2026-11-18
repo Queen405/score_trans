@@ -54,6 +54,8 @@ const components: typeof zhComponents = {
     clearedConversations: 'Conversations cleared',
     loadOlder: 'Load earlier messages',
     regenerate: 'Regenerate',
+    copyCodeMenu: 'Copy code',
+    thinkingProcess: 'Thinking process',
     copyCode: 'Copy code {index}',
     reviewCount: '{count} changes',
     pending: 'Pending',

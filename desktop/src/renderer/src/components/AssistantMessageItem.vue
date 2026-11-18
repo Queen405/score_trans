@@ -5,30 +5,59 @@
     :class="['ai-message', message.role]"
     :data-message-id="message.id"
   >
-    <button
-      class="ai-message-copy"
-      type="button"
-      :title="t('common.action.copy')"
-      @click="copyMessage"
-    >
-      {{ copied ? t('common.action.copied') : t('common.action.copy') }}
-    </button>
-    <button
-      v-if="message.role === 'assistant' && message.run_id"
-      class="ai-message-regenerate"
-      type="button"
-      @click="emit('regenerate', message.id)"
-    >
-      {{ t('components.aiAssistant.regenerate') }}
-    </button>
-    <button
-      v-else-if="message.role === 'user'"
-      class="ai-message-regenerate"
-      type="button"
-      @click="emit('edit', message.id)"
-    >
-      {{ t('common.action.edit') }}
-    </button>
+    <div class="ai-message-actions">
+      <n-dropdown
+        v-if="message.role === 'assistant' && codeBlocks.length"
+        :options="codeCopyOptions"
+        @select="copyCodeByIndex"
+      >
+        <button
+          class="ai-icon-action"
+          type="button"
+          :title="t('components.aiAssistant.copyCodeMenu')"
+          :aria-label="t('components.aiAssistant.copyCodeMenu')"
+        >
+          <n-icon size="14">
+            <CodeSlashOutline />
+          </n-icon>
+        </button>
+      </n-dropdown>
+      <button
+        class="ai-icon-action"
+        type="button"
+        :title="copied ? t('common.action.copied') : t('common.action.copy')"
+        :aria-label="copied ? t('common.action.copied') : t('common.action.copy')"
+        @click="copyMessage"
+      >
+        <n-icon size="14">
+          <CopyOutline />
+        </n-icon>
+      </button>
+      <button
+        v-if="message.role === 'assistant' && message.run_id"
+        class="ai-icon-action"
+        type="button"
+        :title="t('components.aiAssistant.regenerate')"
+        :aria-label="t('components.aiAssistant.regenerate')"
+        @click="emit('regenerate', message.id)"
+      >
+        <n-icon size="14">
+          <RefreshOutline />
+        </n-icon>
+      </button>
+      <button
+        v-else-if="message.role === 'user'"
+        class="ai-icon-action"
+        type="button"
+        :title="t('common.action.edit')"
+        :aria-label="t('common.action.edit')"
+        @click="emit('edit', message.id)"
+      >
+        <n-icon size="14">
+          <CreateOutline />
+        </n-icon>
+      </button>
+    </div>
     <div
       v-if="message.role === 'assistant'"
       class="ai-message-content ai-md"
@@ -41,7 +70,7 @@
           v-if="block.kind === 'think' && showThinking"
           class="ai-think"
         >
-          <summary>{{ t('components.aiAssistant.thinkExpand') }}</summary>
+          <summary>{{ t('components.aiAssistant.thinkingProcess') }}</summary>
           <div
             class="ai-think-body"
             v-html="block.html"
@@ -52,15 +81,6 @@
           v-html="block.html"
         />
       </template>
-      <button
-        v-for="(code, index) in codeBlocks"
-        :key="index"
-        class="ai-code-copy"
-        type="button"
-        @click="copyCode(code)"
-      >
-        {{ t('components.aiAssistant.copyCode', { index: index + 1 }) }}
-      </button>
       <button
         v-if="message.run_id && hasEditFence"
         class="ai-edit-proposal"
@@ -81,6 +101,8 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { NDropdown, NIcon } from 'naive-ui'
+import { CodeSlashOutline, CopyOutline, CreateOutline, RefreshOutline } from '@vicons/ionicons5'
 import type { AiChatMessage } from '../models/types'
 import { t } from '../i18n'
 import { renderAssistantMarkdown, splitAssistantContent } from '../utils/messageFormatting'
@@ -111,12 +133,31 @@ const codeBlocks = computed(() => {
   if (current) output.push(current.join(newline))
   return output
 })
-const blocks = computed(() => splitAssistantContent(props.message.content).map((block) => ({
-  ...block,
-  html: renderAssistantMarkdown(block.content),
+const codeCopyOptions = computed(() => codeBlocks.value.map((_code, index) => ({
+  label: codeBlocks.value.length > 1
+    ? t('components.aiAssistant.copyCode', { index: index + 1 })
+    : t('components.aiAssistant.copyCodeMenu'),
+  key: index,
 })))
+const blocks = computed(() => {
+  const parts = splitAssistantContent(props.message.content)
+  const thoughts = parts
+    .filter((block) => block.kind === 'think')
+    .map((block) => block.content)
+    .join(String.fromCharCode(10, 10))
+  const grouped = [
+    ...(thoughts ? [{ kind: 'think', content: thoughts }] : []),
+    ...parts.filter((block) => block.kind === 'markdown'),
+  ]
+  return grouped.map((block) => ({
+    ...block,
+    html: renderAssistantMarkdown(block.content),
+  }))
+})
 
-async function copyCode(code: string): Promise<void> {
+async function copyCodeByIndex(index: number): Promise<void> {
+  const code = codeBlocks.value[index]
+  if (code === undefined) return
   await window.navigator.clipboard.writeText(code)
   copied.value = true
   setTimeout(() => { copied.value = false }, 1200)
@@ -154,30 +195,41 @@ async function copyMessage(): Promise<void> {
   overflow-wrap: anywhere;
 }
 .ai-md { white-space: normal; }
-.ai-message-copy {
+.ai-message-actions {
   position: absolute;
   top: 5px;
-  right: 7px;
-  padding: 0;
-  border: 0;
-  color: var(--text-tertiary);
-  background: transparent;
-  cursor: pointer;
-  font-size: 10px;
+  right: 6px;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-surface);
   opacity: 0;
+  transition: opacity 120ms ease;
 }
-.ai-message:hover .ai-message-copy,
-.ai-message-copy:focus-visible { opacity: 1; }
-.ai-message-regenerate,
-.ai-code-copy {
-  margin: 5px 6px 0 0;
+.ai-message:hover .ai-message-actions,
+.ai-message:focus-within .ai-message-actions { opacity: 1; }
+.ai-icon-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
+  border-radius: 5px;
   color: var(--text-tertiary);
   background: transparent;
   cursor: pointer;
-  font-size: 10px;
 }
+.ai-icon-action:hover,
+.ai-icon-action:focus-visible {
+  color: var(--accent);
+  background: var(--accent-light);
+}
+.ai-message.user .ai-message-actions { background: var(--accent); }
+.ai-message.user .ai-icon-action { color: rgba(255, 255, 255, 0.82); }
 .ai-md > div > :first-child { margin-top: 0; }
 .ai-md > div > :last-child { margin-bottom: 0; }
 .ai-md :deep(p) { margin: 5px 0; }

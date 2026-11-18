@@ -43,6 +43,7 @@ const content = [
   '[外部链接](https://example.com)',
   '```text\n<think>代码示例</think>\n```',
   '<think>简短检查摘要</think>',
+  '<think>第二轮检查摘要</think>',
   `\`\`\`jianpu\n${changed}\n\`\`\``,
 ].join('\n\n')
 execFileSync(resolve('../.venv/Scripts/python.exe'), ['-c', `
@@ -94,6 +95,11 @@ try {
   assert.equal(await page.locator('.ai-md a').getAttribute('target'), '_blank')
   assert.ok((await page.locator('.ai-md pre').filter({ hasText: '代码示例' }).innerText()).includes('<think>代码示例</think>'))
   assert.equal(await page.locator('details.ai-think').count(), 1)
+  await page.locator('.ai-message.assistant').hover()
+  await page.locator('.ai-message.assistant > .ai-message-actions').waitFor({ state: 'visible' })
+  assert.equal(await page.locator('.ai-message.assistant > .ai-message-actions button').count(), 3)
+  assert.ok(!(await page.locator('.ai-message.assistant').innerText()).includes('复制代码 1'))
+  await page.locator('.ai-panel').screenshot({ path: resolve('../tmp/ai-message-toolbar.png') })
   assert.ok((await page.locator('.ai-run-meta').innerText()).includes('smoke-model'))
   assert.ok((await page.locator('.ai-run-meta').innerText()).includes('14 tokens'))
 

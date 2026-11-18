@@ -52,6 +52,8 @@ const components = {
     clearedConversations: '已清空对话',
     loadOlder: '加载更早消息',
     regenerate: '重新生成',
+    copyCodeMenu: '复制代码',
+    thinkingProcess: '思考过程',
     copyCode: '复制代码 {index}',
     reviewCount: '{count} 段修改',
     pending: '待审查',
