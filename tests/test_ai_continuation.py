@@ -373,9 +373,12 @@ def test_continuation_messages_strip_think_blocks() -> None:
     assert result[-2]["content"] == "答案"
 
 
-def test_continuation_messages_keep_raw_text_when_only_thinking() -> None:
-    result = continuation_messages(_MESSAGES, ["<think>还在思考"])
-    assert result[-2]["content"] == "<think>还在思考"
+def test_continuation_messages_finalize_when_only_thinking() -> None:
+    messages = continuation_messages(_MESSAGES, ["<think>还没检查完"])
+
+    assert "<think>" not in messages[-1]["content"]
+    assert "尚未给出最终答案" in messages[-1]["content"]
+    assert "立即输出最终答案" in messages[-1]["content"]
 
 
 def test_continuation_messages_passthrough_first_round() -> None:
@@ -662,3 +665,32 @@ def test_ai_http_client_is_reused_and_closed() -> None:
     second = get_ai_http_client()
     assert second is not first
     close_ai_http_client()
+
+
+def test_stream_truncated_thinking_is_finalized_without_reasoning(monkeypatch) -> None:
+    captured = []
+
+    def fake_chunks(**kwargs):
+        captured.append(kwargs)
+        if len(captured) == 1:
+            yield StreamChunk("<think>仍需分析")
+            yield StreamChunk("", finish_reason="length")
+        else:
+            yield StreamChunk("最终答案")
+            yield StreamChunk("", finish_reason="stop")
+
+    monkeypatch.setattr(
+        "score_trans.services.ai.providers._chat.chat_completion_chunks",
+        fake_chunks,
+    )
+    provider = OpenAICompatibleChatProvider(api_key="test-key")
+
+    result = "".join(provider.stream_chat(_MESSAGES, enable_thinking=True))
+
+    assert result == "<think>仍需分析</think>" + chr(10) * 2 + "最终答案"
+    assert result.count("<think>") == 1
+    assert result.count("</think>") == 1
+    assert captured[0]["extra_body"] == {"enable_thinking": True}
+    assert captured[1]["extra_body"] == {"enable_thinking": False}
+    assert "<think>" not in captured[1]["messages"][-1]["content"]
+    assert "立即输出最终答案" in captured[1]["messages"][-1]["content"]

@@ -29,7 +29,11 @@ _CONTINUATION_INSTRUCTION = (
     "你的上一条回复因输出长度限制被截断。"
     "请从上次停止的位置继续输出，不要重复已经输出过的内容。"
 )
-_THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>\s*", re.DOTALL)
+_THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?(?:</think>|$)\s*", re.DOTALL)
+_FINALIZE_INSTRUCTION = (
+    "你的上一条回复在深度思考中被截断，尚未给出最终答案。"
+    "停止继续推理，立即输出最终答案；不要再输出思考标签或检查过程。"
+)
 
 
 class OpenAICompatibleChatProvider:
@@ -111,11 +115,12 @@ class OpenAICompatibleChatProvider:
                 temperature=AI_TEMPERATURE,
                 timeout=self.timeout,
                 max_tokens=self.max_tokens,
-                extra_body=extra or None,
+                extra_body=(extra if round_index == 0 else self.thinking_kwargs(False))
+                or None,
             )
             self.last_usage = _merge_usage(self.last_usage, result.usage)
             _reject_stalled_round(round_index, result.content, "".join(parts))
-            parts.append(result.content)
+            parts.append(_close_unclosed_thinking(result.content))
             if result.finish_reason != "length":
                 return "".join(parts)
         raise _truncation_error(self.max_tokens)
@@ -144,7 +149,8 @@ class OpenAICompatibleChatProvider:
                 temperature=AI_TEMPERATURE,
                 timeout=self.timeout,
                 max_tokens=self.max_tokens,
-                extra_body=extra or None,
+                extra_body=(extra if round_index == 0 else self.thinking_kwargs(False))
+                or None,
             ):
                 if chunk.usage:
                     self.last_usage = _merge_usage(self.last_usage, chunk.usage)
@@ -154,12 +160,26 @@ class OpenAICompatibleChatProvider:
                 if chunk.finish_reason is not None:
                     finish_reason = chunk.finish_reason
             round_content = "".join(round_text)
+            closing = _thinking_closing(round_content)
+            if closing:
+                yield closing
+                round_content += closing
             _reject_stalled_round(round_index, round_content, "".join(parts))
             if round_content:
-                parts.append(round_content)
+                parts.append(_close_unclosed_thinking(round_content))
             if finish_reason != "length":
                 return
         raise _truncation_error(self.max_tokens)
+
+
+def _thinking_closing(content: str) -> str:
+    if content.count("<think>") > content.count("</think>"):
+        return "</think>" + chr(10) * 2
+    return ""
+
+
+def _close_unclosed_thinking(content: str) -> str:
+    return content + _thinking_closing(content)
 
 
 def continuation_messages(
@@ -175,7 +195,12 @@ def continuation_messages(
     if not parts:
         return messages
     accumulated = "".join(parts)
-    assistant_context = _THINK_BLOCK_RE.sub("", accumulated).strip() or accumulated
+    assistant_context = _THINK_BLOCK_RE.sub("", accumulated).strip()
+    if not assistant_context:
+        return [
+            *messages,
+            {"role": "user", "content": _FINALIZE_INSTRUCTION},
+        ]
     return [
         *messages,
         {"role": "assistant", "content": assistant_context},
