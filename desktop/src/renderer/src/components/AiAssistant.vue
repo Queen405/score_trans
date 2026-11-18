@@ -358,64 +358,6 @@
           </div>
         </template>
       </n-modal>
-      <n-modal
-        v-model:show="proposalVisible"
-        preset="card"
-        class="ai-proposal-modal"
-        :title="t('components.aiAssistant.previewEdit')"
-        :bordered="false"
-      >
-        <n-alert
-          v-if="proposalStale"
-          type="warning"
-        >
-          {{ t('components.aiAssistant.editStale') }}
-        </n-alert>
-        <n-alert
-          v-else-if="proposalValidation.error"
-          type="error"
-        >
-          {{ proposalValidation.error }}
-        </n-alert>
-        <n-alert
-          v-else-if="proposalValidation.errorCount"
-          type="error"
-        >
-          {{ t('components.aiAssistant.editSyntaxErrors', { count: proposalValidation.errorCount }) }}
-        </n-alert>
-        <n-alert
-          v-else-if="proposalValidation.warningCount"
-          type="warning"
-        >
-          {{ t('components.aiAssistant.editSyntaxWarnings', { count: proposalValidation.warningCount }) }}
-        </n-alert>
-        <div
-          v-if="proposalValidation.loading"
-          class="ai-center"
-        >
-          <n-spin size="small" />
-        </div>
-        <assistant-diff-review
-          v-else
-          :hunks="reviewHunks"
-          @set="setHunkStatus"
-          @all="setAllHunks"
-        />
-        <template #footer>
-          <div class="ai-proposal-actions">
-            <n-button @click="proposalVisible = false">
-              {{ t('common.action.cancel') }}
-            </n-button>
-            <n-button
-              type="primary"
-              :disabled="!canApplyProposal"
-              @click="applyEditProposal"
-            >
-              {{ t('components.aiAssistant.applyAccepted', { count: acceptedHunkCount }) }}
-            </n-button>
-          </div>
-        </template>
-      </n-modal>
     </div>
   </div>
 </template>
@@ -426,24 +368,15 @@ import type { CSSProperties } from 'vue'
 import { useMessage } from 'naive-ui'
 import { requireData } from '../api/client'
 import { aiApi } from '../api/ai'
-import { syntaxApi } from '../api/syntax'
 import { useAssistantStore } from '../stores/assistant'
+import { useAssistantEditReviewStore } from '../stores/assistantEditReview'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
 import { locale, t } from '../i18n'
-import { jianpuPageTextAtIndex, replaceJianpuSectionBody } from '../utils/jianpuPageSections'
-import {
-  applyAssistantHunks,
-  buildAssistantEditHunks,
-  extractAssistantEditProposal,
-  type AssistantEditHunk,
-  type AssistantEditProposal,
-  type AssistantHunkStatus,
-} from '../utils/assistantEdits'
+import { jianpuPageTextAtIndex } from '../utils/jianpuPageSections'
 import { buildAssistantContext } from '../utils/assistantContext'
 import { loadAssistantDraft, saveAssistantDraft } from '../utils/assistantDrafts'
-import { hashJianpuText } from '../utils/jianpuTextState'
 import {
   AddOutline,
   ChatbubbleEllipsesOutline,
@@ -455,10 +388,10 @@ import {
   DownloadOutline,
 } from '@vicons/ionicons5'
 import AssistantMessageList from './AssistantMessageList.vue'
-import AssistantDiffReview from './AssistantDiffReview.vue'
-import { NAlert, NButton, NIcon, NInput, NModal, NPopconfirm, NSpin } from 'naive-ui'
+import { NButton, NIcon, NInput, NModal, NPopconfirm, NSpin } from 'naive-ui'
 
 const assistant = useAssistantStore()
+const editReview = useAssistantEditReviewStore()
 const task = useWorkspaceStore()
 const settings = useSettingsStore()
 const syntax = useSyntaxDiagnosticsStore()
@@ -527,44 +460,7 @@ const includeJianpuLabel = computed(() => {
 })
 const messageBody = ref<HTMLElement | null>(null)
 const autoScrollEnabled = ref(true)
-const proposalVisible = ref(false)
-const proposal = ref<AssistantEditProposal | null>(null)
-const proposalCurrentText = ref('')
-const proposalStale = ref(false)
-const proposalSequence = ref(0)
-const proposalValidation = ref({
-  loading: false,
-  error: '',
-  errorCount: 0,
-  warningCount: 0,
-})
-const reviewHunks = ref<AssistantEditHunk[]>([])
-const acceptedHunkCount = computed(() => (
-  reviewHunks.value.filter((hunk) => hunk.status === 'accepted').length
-))
-const canApplyProposal = computed(() => (
-  proposal.value !== null
-  && acceptedHunkCount.value > 0
-  && !proposalStale.value
-  && !proposalValidation.value.loading
-  && !proposalValidation.value.error
-  && proposalValidation.value.errorCount === 0
-  && proposal.value.proposedText !== proposalCurrentText.value
-))
-
-interface AppliedEditSnapshot {
-  batchId: string | null
-  pageId: string
-  pageIndex: number
-  beforeText: string
-  afterText: string
-  afterHash: string
-  beforeDirty: boolean
-  beforeRenderIds: string[]
-  beforeSvg: string
-  beforeSvgIds: string[]
-}
-const lastAppliedEdit = ref<AppliedEditSnapshot | null>(null)
+const lastAppliedEdit = computed(() => editReview.lastAppliedEdit)
 
 const showThinking = ref(true)
 const isFabDragging = ref(false)
@@ -1093,192 +989,25 @@ async function exportCurrentSession(): Promise<void> {
 async function openEditProposal(messageId: number): Promise<void> {
   const message = assistant.messages.find((item) => item.id === messageId)
   if (!message?.run_id) return
-  const requestSequence = ++proposalSequence.value
   try {
     const run = assistant.activeRun?.id === message.run_id
       ? assistant.activeRun
       : await requireData(aiApi.getChatRun(message.run_id))
-    const extracted = extractAssistantEditProposal(message, run)
-    if (!extracted) {
-      notification.warning(t('components.aiAssistant.noEditProposal'))
-      return
-    }
-    proposal.value = extracted
-    proposalCurrentText.value = currentAssistantJianpuText.value
-    reviewHunks.value = buildAssistantEditHunks(extracted.baseText, extracted.proposedText)
-    proposalVisible.value = true
-    proposalValidation.value = { loading: true, error: '', errorCount: 0, warningCount: 0 }
-
-    const currentHash = await hashJianpuText(proposalCurrentText.value)
-    proposalStale.value = (
-      task.currentBatchId !== extracted.targetBatchId
-      || (task.currentPage?.id ?? '') !== extracted.targetPageId
-      || currentHash !== extracted.baseHash
-    )
-    const validation = await requireData(syntaxApi.validate({
-      jianpu_text: extracted.baseText,
-    }))
-    if (requestSequence !== proposalSequence.value) return
-    proposalValidation.value = {
-      loading: false,
-      error: '',
-      errorCount: validation.diagnostics.filter((item) => item.severity === 'error').length,
-      warningCount: validation.diagnostics.filter((item) => item.severity === 'warning').length,
-    }
+    await editReview.open(message, run)
+    closePanel()
   } catch (e: unknown) {
-    if (requestSequence !== proposalSequence.value) return
-    proposalValidation.value = {
-      loading: false,
-      error: e instanceof Error ? e.message : String(e),
-      errorCount: 0,
-      warningCount: 0,
-    }
+    notification.error(e instanceof Error ? e.message : String(e))
   }
-}
-
-async function validateReviewSubset(): Promise<void> {
-  const current = proposal.value
-  if (!current) return
-  const requestSequence = ++proposalSequence.value
-  const nextText = applyAssistantHunks(currentTextForReview(), reviewHunks.value, ['accepted'])
-  proposalValidation.value = { loading: true, error: '', errorCount: 0, warningCount: 0 }
-  try {
-    const validation = await requireData(syntaxApi.validate({ jianpu_text: nextText }))
-    if (requestSequence !== proposalSequence.value) return
-    proposalValidation.value = {
-      loading: false,
-      error: '',
-      errorCount: validation.diagnostics.filter((item) => item.severity === 'error').length,
-      warningCount: validation.diagnostics.filter((item) => item.severity === 'warning').length,
-    }
-  } catch (e: unknown) {
-    if (requestSequence !== proposalSequence.value) return
-    proposalValidation.value = {
-      loading: false,
-      error: e instanceof Error ? e.message : String(e),
-      errorCount: 0,
-      warningCount: 0,
-    }
-  }
-}
-
-function currentTextForReview(): string {
-  return proposalCurrentText.value
-}
-
-function setHunkStatus(index: number, status: AssistantHunkStatus): void {
-  const hunk = reviewHunks.value[index]
-  if (!hunk) return
-  hunk.status = status
-  void validateReviewSubset()
-}
-
-function setAllHunks(status: AssistantHunkStatus): void {
-  for (const hunk of reviewHunks.value) hunk.status = status
-  void validateReviewSubset()
-}
-
-function applyTextToPage(
-  batchId: string | null,
-  pageIndex: number,
-  text: string,
-  dirty: boolean,
-): void {
-  if (batchId === null) {
-    task.setAssistantJianpuText(text, dirty, currentAssistantJianpuText.value)
-  } else {
-    const nextBatchText = replaceJianpuSectionBody(
-      task.currentBatchJianpuText,
-      pageIndex,
-      text,
-      task.currentPage ?? {},
-    )
-    task.setAssistantJianpuText(nextBatchText, dirty, task.currentBatchJianpuText)
-  }
-  task.setBatchRenderPageFileIds([])
-  task.setSvg('', [])
-}
-
-async function applyEditProposal(): Promise<void> {
-  const current = proposal.value
-  if (!current || !canApplyProposal.value) return
-  const currentText = currentAssistantJianpuText.value
-  const currentHash = await hashJianpuText(currentText)
-  if (
-    task.currentBatchId !== current.targetBatchId
-    || (task.currentPage?.id ?? '') !== current.targetPageId
-    || currentHash !== current.baseHash
-  ) {
-    proposalStale.value = true
-    return
-  }
-
-  const acceptedText = applyAssistantHunks(currentText, reviewHunks.value, ['accepted'])
-  const remainingTarget = applyAssistantHunks(
-    currentText,
-    reviewHunks.value,
-    ['accepted', 'pending'],
-  )
-  if (acceptedText === currentText) return
-  const beforeDirty = task.currentBatchId === null
-    ? task.jianpuDirty
-    : task.currentBatchJianpuDirty
-  const beforeRenderIds = [...task.currentBatchRenderPageFileIds]
-  const beforeSvg = task.currentPage?.svgFileId ?? ''
-  const beforeSvgIds = [...(task.currentPage?.svgFileIds ?? [])]
-  applyTextToPage(current.targetBatchId, current.targetPageIndex, acceptedText, true)
-  const afterHash = await hashJianpuText(acceptedText)
-  lastAppliedEdit.value = {
-    batchId: current.targetBatchId,
-    pageId: current.targetPageId,
-    pageIndex: current.targetPageIndex,
-    beforeText: currentText,
-    afterText: acceptedText,
-    afterHash,
-    beforeDirty,
-    beforeRenderIds,
-    beforeSvg,
-    beforeSvgIds,
-  }
-
-  if (remainingTarget === acceptedText) {
-    proposalVisible.value = false
-    proposalSequence.value += 1
-    notification.success(t('components.aiAssistant.editApplied'))
-    return
-  }
-
-  // Accepted hunks are now durable in the workspace. Rebuild only the remaining
-  // pending work against that new baseline; rejected hunks are deliberately absent.
-  proposal.value = {
-    ...current,
-    baseText: acceptedText,
-    baseHash: afterHash,
-    proposedText: remainingTarget,
-  }
-  proposalCurrentText.value = acceptedText
-  reviewHunks.value = buildAssistantEditHunks(acceptedText, remainingTarget)
-  proposalStale.value = false
-  notification.success(t('components.aiAssistant.editAppliedRemaining'))
-  await validateReviewSubset()
 }
 
 async function undoLastEdit(): Promise<void> {
-  const snapshot = lastAppliedEdit.value
-  if (!snapshot) return
-  if (
-    task.currentBatchId !== snapshot.batchId
-    || (task.currentPage?.id ?? '') !== snapshot.pageId
-    || await hashJianpuText(currentAssistantJianpuText.value) !== snapshot.afterHash
-  ) {
-    notification.warning(t('components.aiAssistant.undoStale'))
-    return
+  try {
+    if (await editReview.undoLastEdit()) {
+      notification.success(t('components.aiAssistant.editUndone'))
+    }
+  } catch (e: unknown) {
+    notification.warning(e instanceof Error ? e.message : String(e))
   }
-  applyTextToPage(snapshot.batchId, snapshot.pageIndex, snapshot.beforeText, snapshot.beforeDirty)
-  task.setBatchRenderPageFileIds(snapshot.beforeRenderIds)
-  task.setSvg(snapshot.beforeSvg, snapshot.beforeSvgIds)
-  lastAppliedEdit.value = null
-  notification.success(t('components.aiAssistant.editUndone'))
 }
 
 async function fixCurrentPage(): Promise<void> {
@@ -1990,48 +1719,6 @@ function isNearBottom(el: HTMLElement): boolean {
 }
 </style>
 
-.ai-proposal-modal {
-  width: min(760px, calc(100vw - 48px));
-}
-
-.ai-edit-diff {
-  max-height: 50vh;
-  overflow: auto;
-  margin-top: 12px;
-  padding: 8px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.ai-diff-line {
-  padding: 0 10px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.ai-diff-line span {
-  display: inline-block;
-  width: 18px;
-}
-
-.ai-diff-line.added {
-  color: var(--success, #188038);
-  background: rgba(24, 128, 56, 0.09);
-}
-
-.ai-diff-line.removed {
-  color: var(--error, #d03050);
-  background: rgba(208, 48, 80, 0.09);
-}
-
-.ai-diff-line.ellipsis {
-  color: var(--text-tertiary);
-  text-align: center;
-}
 
 .ai-proposal-actions {
   display: flex;

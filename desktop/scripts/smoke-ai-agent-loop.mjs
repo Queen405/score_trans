@@ -87,10 +87,14 @@ try {
   assert.deepEqual(pageErrors, [])
 
   await page.locator('.ai-edit-proposal').click()
-  await page.getByRole('button', { name: '全部接受', exact: true }).click()
-  const apply = page.locator('.ai-proposal-actions button:last-child')
-  await page.waitForFunction(() => !document.querySelector('.ai-proposal-actions button:last-child')?.disabled)
-  await apply.click()
+  await page.locator('.inline-review').waitFor({ state: 'visible' })
+  const keepAll = page.getByRole('button', { name: '全部保留', exact: true })
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.review-keep-all')
+    return button && !button.disabled
+  })
+  await keepAll.click()
+  await page.locator('.inline-review').waitFor({ state: 'hidden' })
   assert.equal(await page.locator('.editor-textarea').inputValue(), changed)
   await app.close()
   console.log('AGENT_LOOP_SMOKE_OK', JSON.stringify({ providerCalls, repaired: true, applied: true }))

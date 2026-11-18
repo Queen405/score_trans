@@ -125,32 +125,64 @@ try {
   await page.locator('.ai-session-list').getByText('重命名后的对话', { exact: true }).waitFor()
 
   await page.locator('.ai-edit-proposal').click()
-  await page.locator('.ai-proposal-modal').waitFor({ state: 'visible' })
-  assert.equal(await page.locator('.diff-hunk').count(), 3)
-  assert.ok(await page.locator('.diff-code-line.removed').count() > 0)
-  assert.ok(await page.locator('.diff-code-line.added').count() > 0)
-  await page.locator('.ai-proposal-modal').screenshot({ path: resolve('../tmp/ai-hunks-review.png') })
-  const apply = page.locator('.ai-proposal-actions button:last-child')
+  await page.locator('.inline-review').waitFor({ state: 'visible' })
+  await page.locator('.ai-panel').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.inline-hunk-actions').count(), 3)
+  assert.ok(await page.locator('.inline-diff-line.removed').count() > 0)
+  assert.ok(await page.locator('.inline-diff-line.added').count() > 0)
+  await page.locator('.inline-review').screenshot({ path: resolve('../tmp/ai-hunks-review.png') })
 
-  await page.getByRole('button', { name: '接受第 1 段', exact: true }).click()
-  await page.waitForFunction(() => !document.querySelector('.ai-proposal-actions button:last-child')?.disabled)
+  await page.getByRole('button', { name: '保留第 1 段', exact: true }).click()
+  const apply = page.locator('.review-keep-selected')
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.review-keep-selected')
+    return button && !button.disabled
+  })
   await apply.click()
-  assert.equal(await page.locator('.editor-textarea').inputValue(), firstApplied)
-  assert.equal(await page.locator('.diff-hunk').count(), 2)
+  assert.equal(await page.locator('.inline-hunk-actions').count(), 2)
+  assert.ok(await page.locator('.inline-diff-line.context').filter({ hasText: '2 2 3 4 |' }).count())
 
-  await page.getByRole('button', { name: '接受第 1 段', exact: true }).click()
-  await page.getByRole('button', { name: '拒绝第 2 段', exact: true }).click()
-  await page.waitForFunction(() => !document.querySelector('.ai-proposal-actions button:last-child')?.disabled)
+  // Discarding the whole review rolls back earlier partial writes as one transaction.
+  await page.locator('.review-discard-all').click()
+  await page.locator('.inline-review').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.editor-textarea').inputValue(), base)
+  await page.locator('.ai-fab').focus()
+  await page.keyboard.press('Enter')
+  await page.locator('.ai-panel').waitFor({ state: 'visible' })
+  assert.ok((await page.locator('.ai-message.assistant').innerText()).includes('安全检查'))
+  assert.equal(await page.locator('details.ai-think').count(), 1)
+  await page.locator('.ai-edit-proposal').click()
+  await page.locator('.inline-review').waitFor({ state: 'visible' })
+  await page.getByRole('button', { name: '保留第 1 段', exact: true }).click()
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.review-keep-selected')
+    return button && !button.disabled
+  })
+  await apply.click()
+  assert.equal(await page.locator('.inline-hunk-actions').count(), 2)
+
+  await page.getByRole('button', { name: '保留第 1 段', exact: true }).click()
+  await page.getByRole('button', { name: '撤消第 2 段', exact: true }).click()
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.review-keep-selected')
+    return button && !button.disabled
+  })
   await apply.click()
   assert.equal(await page.locator('.editor-textarea').inputValue(), finalApplied)
-  await page.locator('.ai-proposal-modal').waitFor({ state: 'hidden' })
+  await page.locator('.inline-review').waitFor({ state: 'hidden' })
+  await page.locator('.ai-fab').focus()
+  await page.keyboard.press('Enter')
+  await page.locator('.ai-panel').waitFor({ state: 'visible' })
+  assert.ok((await page.locator('.ai-message.assistant').innerText()).includes('安全检查'))
+  assert.equal(await page.locator('details.ai-think').count(), 1)
   await page.getByRole('button', { name: '撤销上次 AI 修改', exact: true }).click()
+  await page.keyboard.press('Escape')
   assert.equal(await page.locator('.editor-textarea').inputValue(), firstApplied)
   assert.deepEqual(pageErrors, [])
   await app.close()
   console.log('ASSISTANT_SMOKE_OK', JSON.stringify({
     sanitized: true, keyboard: true, draft: true, rename: true,
-    applied: true, undone: true,
+    applied: true, discarded: true, historyRetained: true, undone: true,
   }))
 } catch (error) {
   console.error(error)

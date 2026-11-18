@@ -371,7 +371,7 @@ test('completed recovered run replaces temporary messages with durable exchange'
     message(2, 'S', 'complete answer'),
   ]
   const store = await loadStore({
-    async getChatMessages() { return { data: durable, error: null } },
+    async getChatMessages() { return { data: durable.map((item) => ({ ...item })), error: null } },
     async listChatRuns() { return { data: [run], error: null } },
     async getChatRun() {
       return { data: { ...run, status: 'completed', assistant_content: 'complete answer' }, error: null }

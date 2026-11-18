@@ -1,7 +1,7 @@
 <template>
   <div class="editor-shell">
     <div
-      v-if="showPageSummary"
+      v-if="showPageSummary && !inlineReviewActive"
       class="editor-pages"
     >
       <button
@@ -29,7 +29,11 @@
         />
       </div>
     </div>
-    <div class="editor-body">
+    <assistant-inline-diff v-if="inlineReviewActive" />
+    <div
+      v-else
+      class="editor-body"
+    >
       <div
         ref="gutterRef"
         class="editor-gutter"
@@ -155,12 +159,16 @@ import { loadEditorScroll, saveEditorScroll } from '../composables/useViewPersis
 import { classifyKeyEdit, remapOffset } from '../utils/jianpuTranspose'
 import { AutoTransposeGate } from '../utils/autoTransposeGate'
 import { useSettingsStore } from '../stores/settings'
+import { useAssistantEditReviewStore } from '../stores/assistantEditReview'
+import AssistantInlineDiff from './AssistantInlineDiff.vue'
 import { useLogStore } from '../stores/log'
 import { jianpuApi } from '../api/jianpu'
 import type { RekeySpanMapping } from '../utils/textAnchorTracking'
 import { sourceNoteAnchorNearOffset, textOffsetAtLineColumn } from '../utils/sourceAnchorSelection'
 
 const settings = useSettingsStore()
+const editReview = useAssistantEditReviewStore()
+const inlineReviewActive = computed(() => editReview.active && editReview.isCurrentTarget)
 const logStore = useLogStore()
 const message = useMessage()
 
