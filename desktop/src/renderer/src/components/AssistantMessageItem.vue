@@ -5,6 +5,44 @@
     :class="['ai-message', message.role]"
     :data-message-id="message.id"
   >
+    <div
+      v-if="message.role === 'assistant'"
+      class="ai-message-content ai-md"
+    >
+      <template
+        v-for="(block, index) in blocks"
+        :key="index"
+      >
+        <details
+          v-if="block.kind === 'think' && showThinking"
+          class="ai-think"
+        >
+          <summary>{{ t('components.aiAssistant.thinkingProcess') }}</summary>
+          <div
+            class="ai-think-body"
+            v-html="block.html"
+          />
+        </details>
+        <div
+          v-else-if="block.kind === 'markdown'"
+          v-html="block.html"
+        />
+      </template>
+      <button
+        v-if="message.run_id && hasEditFence"
+        class="ai-edit-proposal"
+        type="button"
+        @click="emit('preview', message.id)"
+      >
+        {{ t('components.aiAssistant.previewEdit') }}
+      </button>
+    </div>
+    <div
+      v-else
+      class="ai-message-content"
+    >
+      {{ message.content }}
+    </div>
     <div class="ai-message-actions">
       <n-dropdown
         v-if="message.role === 'assistant' && codeBlocks.length"
@@ -57,44 +95,6 @@
           <CreateOutline />
         </n-icon>
       </button>
-    </div>
-    <div
-      v-if="message.role === 'assistant'"
-      class="ai-message-content ai-md"
-    >
-      <template
-        v-for="(block, index) in blocks"
-        :key="index"
-      >
-        <details
-          v-if="block.kind === 'think' && showThinking"
-          class="ai-think"
-        >
-          <summary>{{ t('components.aiAssistant.thinkingProcess') }}</summary>
-          <div
-            class="ai-think-body"
-            v-html="block.html"
-          />
-        </details>
-        <div
-          v-else-if="block.kind === 'markdown'"
-          v-html="block.html"
-        />
-      </template>
-      <button
-        v-if="message.run_id && hasEditFence"
-        class="ai-edit-proposal"
-        type="button"
-        @click="emit('preview', message.id)"
-      >
-        {{ t('components.aiAssistant.previewEdit') }}
-      </button>
-    </div>
-    <div
-      v-else
-      class="ai-message-content"
-    >
-      {{ message.content }}
     </div>
   </div>
 </template>
@@ -196,18 +196,17 @@ async function copyMessage(): Promise<void> {
 }
 .ai-md { white-space: normal; }
 .ai-message-actions {
-  position: absolute;
-  top: 5px;
-  right: 6px;
-  z-index: 1;
   display: flex;
+  align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--bg-surface);
-  opacity: 0;
+  min-height: 26px;
+  margin: 5px -4px -5px;
+  padding: 2px 0 0;
+  opacity: 0.68;
   transition: opacity 120ms ease;
 }
+.ai-message.assistant .ai-message-actions { justify-content: flex-start; }
+.ai-message.user .ai-message-actions { justify-content: flex-end; }
 .ai-message:hover .ai-message-actions,
 .ai-message:focus-within .ai-message-actions { opacity: 1; }
 .ai-icon-action {
@@ -228,7 +227,6 @@ async function copyMessage(): Promise<void> {
   color: var(--accent);
   background: var(--accent-light);
 }
-.ai-message.user .ai-message-actions { background: var(--accent); }
 .ai-message.user .ai-icon-action { color: rgba(255, 255, 255, 0.82); }
 .ai-md > div > :first-child { margin-top: 0; }
 .ai-md > div > :last-child { margin-bottom: 0; }
@@ -253,9 +251,29 @@ async function copyMessage(): Promise<void> {
   text-align: left;
 }
 .ai-md :deep(a) { color: var(--accent); }
-.ai-think { margin: 4px 0 8px; color: var(--text-tertiary); }
-.ai-think summary { cursor: pointer; font-size: 11px; }
-.ai-think-body { padding: 6px 8px; border-left: 2px solid var(--border); }
+.ai-think {
+  margin: 4px 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  background: var(--bg-elevated);
+}
+.ai-think summary {
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 11px;
+  user-select: none;
+}
+.ai-think-body {
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 7px 9px;
+  border-top: 1px dashed var(--border);
+  scrollbar-width: thin;
+  white-space: normal;
+}
 .ai-edit-proposal {
   margin-top: 8px;
   padding: 4px 9px;

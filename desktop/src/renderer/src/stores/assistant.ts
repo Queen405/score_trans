@@ -83,6 +83,21 @@ export const useAssistantStore = defineStore('assistant', () => {
     return value
   }
 
+  function mergeMessagePage(
+    state: ConversationState,
+    page: { messages: AiChatMessage[]; has_more: boolean },
+  ): void {
+    // A completed stream returns only the latest page. Keep older messages that
+    // the user already loaded instead of making the conversation appear shorter.
+    const messages = new Map<number, AiChatMessage>()
+    for (const item of state.messages) {
+      if (item.id > 0) messages.set(item.id, item)
+    }
+    for (const item of page.messages) messages.set(item.id, item)
+    state.messages = [...messages.values()].sort((left, right) => left.id - right.id)
+    state.hasMoreMessages = page.has_more || state.messages.length > page.messages.length
+  }
+
   function stopRunPolling(runId: string): void {
     const poll = runPolls.get(runId)
     if (!poll) return
@@ -150,8 +165,7 @@ export const useAssistantStore = defineStore('assistant', () => {
         state.error = run.error || 'AI 生成中断'
       } else {
         const page = await requireData(aiApi.getChatMessagePage(run.session_id))
-        state.messages = page.messages
-        state.hasMoreMessages = page.has_more
+        mergeMessagePage(state, page)
         state.recoveredMessageIds = null
         state.error = ''
       }
@@ -468,8 +482,10 @@ export const useAssistantStore = defineStore('assistant', () => {
             if (response.run) state.activeRun = response.run
             if (response.run) stopRunPolling(response.run.id)
             state.activity = null
-            state.messages = response.messages
-            state.hasMoreMessages = response.messages.length >= 100
+            mergeMessagePage(state, {
+              messages: response.messages,
+              has_more: response.messages.length >= 100,
+            })
           },
         },
         controller.signal,
@@ -491,8 +507,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       if (streamId) {
         try {
           const page = await requireData(aiApi.getChatMessagePage(streamId))
-          state.messages = page.messages
-          state.hasMoreMessages = page.has_more
+          mergeMessagePage(state, page)
           if (state.activeRun) showRecoveredRun(state.activeRun)
         } catch {
           // Keep the original stream error visible.

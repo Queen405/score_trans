@@ -270,6 +270,33 @@ test('returning to a background stream after done loads durable messages', async
   assert.deepEqual(store.messages.value, durable.A)
 })
 
+test('stream completion preserves loaded history, prior reasoning, and prior answers', async () => {
+  const previous = [
+    message(1, 'S', 'previous question', 'user'),
+    message(2, 'S', '<think>keep this reasoning</think>keep this answer'),
+  ]
+  const latest = [
+    message(3, 'S', 'new question', 'user'),
+    message(4, 'S', '<think>new reasoning</think>new answer'),
+  ]
+  const store = await loadStore({
+    async getChatMessages() { return { data: previous.map((item) => ({ ...item })), error: null } },
+    async streamChat(_request, handlers) {
+      handlers.onDelta?.('<think>new reasoning</think>new answer')
+      handlers.onDone?.({ session_id: 'S', message: latest[1], messages: latest })
+      return { data: undefined, error: null }
+    },
+    async listChatSessions() { return { data: [], error: null } },
+  })
+
+  await store.selectSession('S')
+  assert.equal(await store.send('new question'), true)
+
+  assert.deepEqual(store.messages.value, [...previous, ...latest])
+  assert.equal(store.messages.value[1].content, '<think>keep this reasoning</think>keep this answer')
+  assert.equal(store.hasMoreMessages.value, true)
+})
+
 test('malformed done event is rejected instead of corrupting message state', async () => {
   const api = await loadAiApi([
     'event: done\ndata: {"session_id":"","messages":"not-an-array"}\n\n',
