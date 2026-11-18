@@ -26,6 +26,7 @@ const components = {
     repairing: '正在自动修正（第 {count} 轮，发现 {errors} 个错误）',
     repaired: '已自动修正 {count} 轮',
     remainingErrors: '仍有 {count} 个语法错误',
+    repairNoProposal: '自动修正后未生成可应用方案，仍有 {count} 个错误未解决',
     fixCurrentPage: '检查并修复当前页',
     editSelection: '编辑选区',
     capabilityHint: 'AI 可读取当前页/选区并生成修改；修改可逐段接受或拒绝，不会未经确认直接写入。',

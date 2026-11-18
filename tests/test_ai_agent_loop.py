@@ -106,6 +106,37 @@ def test_agent_repair_is_bounded_and_keeps_invalid_proposal_for_review(
     assert service.get_messages(run.session_id)[-1].content == INVALID
 
 
+def test_agent_repair_without_replacement_keeps_unresolved_error_count(
+    tmp_path: Path,
+) -> None:
+    class RefusingRepairProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def chat(self, messages, *, enable_thinking=None) -> str:
+            self.calls += 1
+            return INVALID if self.calls == 1 else "无法安全生成修改，请先确认原谱。"
+
+        def stream_chat(self, messages, *, enable_thinking=None):
+            self.calls += 1
+            yield INVALID if self.calls == 1 else "无法安全生成修改，请先确认原谱。"
+
+    stream_service = service_for(tmp_path / "stream", RefusingRepairProvider())
+    events = list(stream_service.stream_message("修复和弦", context=context()))
+    stream_run = next(payload for event, payload in reversed(events) if event == "run")
+
+    assert stream_run.repair_count == 1
+    assert stream_run.validation_error_count > 0
+    assert "无法安全生成修改" in stream_run.assistant_content
+
+    nonstream_service = service_for(tmp_path / "nonstream", RefusingRepairProvider())
+    _, _, _, nonstream_run = nonstream_service.send_message("修复和弦", context=context())
+
+    assert nonstream_run.repair_count == 1
+    assert nonstream_run.validation_error_count == stream_run.validation_error_count
+    assert "无法安全生成修改" in nonstream_run.assistant_content
+
+
 def test_agent_cancel_prevents_starting_another_repair_round(tmp_path: Path) -> None:
     class InvalidProvider:
         def __init__(self) -> None:

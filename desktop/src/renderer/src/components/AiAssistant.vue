@@ -244,7 +244,13 @@
             {{ t('components.aiAssistant.repaired', { count: assistant.activeRun.repair_count }) }}
           </span>
           <span
-            v-if="assistant.activeRun.validation_error_count"
+            v-if="activeRunMissingProposal"
+            class="ai-context-truncated"
+          >
+            {{ t('components.aiAssistant.repairNoProposal', { count: assistant.activeRun?.validation_error_count ?? 0 }) }}
+          </span>
+          <span
+            v-else-if="assistant.activeRun.validation_error_count"
             class="ai-context-truncated"
           >
             {{ t('components.aiAssistant.remainingErrors', { count: assistant.activeRun.validation_error_count }) }}
@@ -430,6 +436,12 @@ const activeRunDuration = computed(() => {
   return duration > 0 ? (duration / 1000).toFixed(1) : ''
 })
 const activeRunTokens = computed(() => assistant.activeRun?.usage?.total_tokens ?? 0)
+const activeRunMissingProposal = computed(() => {
+  const run = assistant.activeRun
+  if (!run || run.repair_count === 0 || run.validation_error_count === 0) return false
+  const message = assistant.messages.find((item) => item.run_id === run.id)
+  return !message?.content.includes('```jianpu')
+})
 
 const activeRunContextLabel = computed(() => {
   const context = assistant.activeRun?.context

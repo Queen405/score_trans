@@ -28,6 +28,7 @@ const components: typeof zhComponents = {
     repairing: 'Repairing automatically (round {count}, {errors} errors)',
     repaired: 'Automatically repaired in {count} round(s)',
     remainingErrors: '{count} syntax errors remain',
+    repairNoProposal: 'Repair returned no applicable proposal; {count} errors remain unresolved',
     fixCurrentPage: 'Check and fix current page',
     editSelection: 'Edit selection',
     capabilityHint: 'AI can read the current page/selection and propose edits. Accept or reject each change; nothing is written without your confirmation.',

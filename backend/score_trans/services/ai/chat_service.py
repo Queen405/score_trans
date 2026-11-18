@@ -133,7 +133,8 @@ class AiChatService:
             validation_error_count = 0
             while True:
                 review = review_assistant_edit(assistant_text, run)
-                validation_error_count = len(review.errors) if review else 0
+                if review:
+                    validation_error_count = len(review.errors)
                 current = self.dao.get_run(run.id)
                 if (
                     not review
@@ -264,7 +265,13 @@ class AiChatService:
                     if not content.strip():
                         raise AITranscriptionError("工作台 AI 未返回内容，请重试。")
                     review = review_assistant_edit(content, run)
-                    validation_error_count = len(review.errors) if review else 0
+                    if review:
+                        validation_error_count = len(review.errors)
+                    elif repair_review is not None:
+                        # A repair can abandon the edit block and return only an
+                        # explanation. Keep the last real error count instead of
+                        # presenting that missing proposal as a clean result.
+                        validation_error_count = len(repair_review.errors)
                     if (
                         not review
                         or not review.errors
