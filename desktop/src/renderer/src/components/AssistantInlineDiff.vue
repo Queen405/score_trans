@@ -32,11 +32,18 @@
       {{ review.validation.error }}
     </div>
     <div
-      v-else-if="review.validation.errorCount"
+      v-else-if="review.validation.introducedErrorCount"
       class="review-alert error"
       role="alert"
     >
-      {{ t('components.aiAssistant.editSyntaxErrors', { count: review.validation.errorCount }) }}
+      {{ t('components.aiAssistant.editSyntaxErrors', { count: review.validation.introducedErrorCount }) }}
+    </div>
+    <div
+      v-else-if="review.validation.errorCount"
+      class="review-alert warning"
+      role="status"
+    >
+      {{ t('components.aiAssistant.editExistingSyntaxErrors', { count: review.validation.errorCount }) }}
     </div>
     <div
       v-else-if="review.validation.warningCount"
@@ -131,7 +138,7 @@
         <button
           type="button"
           class="review-keep-all"
-          :disabled="review.proposalStale || review.validation.loading || !!review.validation.error || review.validation.errorCount > 0"
+          :disabled="review.proposalStale || review.validation.loading || !!review.validation.error || review.validation.introducedErrorCount > 0"
           @click="keepAll"
         >
           <n-icon size="14">

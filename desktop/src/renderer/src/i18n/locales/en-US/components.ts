@@ -88,6 +88,7 @@ const components: typeof zhComponents = {
     noEditProposal: 'This answer has no unambiguous edit proposal',
     editStale: 'The page or text has changed. Generate a new edit proposal.',
     editSyntaxErrors: 'The proposal has {count} syntax errors and cannot be applied.',
+    editExistingSyntaxErrors: '{count} pre-existing errors remain, but this edit introduces none; you can keep it.',
     editSyntaxWarnings: 'The proposal has {count} warnings. Applying it confirms acceptance.',
     undoStale: 'The text changed after the AI edit; later edits will not be overwritten.',
     attachWithPage: ' (page {current}/{total})',

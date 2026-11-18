@@ -1214,6 +1214,11 @@ export type components = {
             /** Diagnostics */
             diagnostics?: components["schemas"]["AiChatContextDiagnostic"][];
             /**
+             * Fix Existing Errors
+             * @default false
+             */
+            fix_existing_errors?: boolean;
+            /**
              * Jianpu Text
              * @default
              */

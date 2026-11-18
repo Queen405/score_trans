@@ -130,15 +130,17 @@ class AiChatService:
             )
             _merge_provider_usage(usage_total, self.provider)
             repair_count = 0
+            repair_errors = []
             validation_error_count = 0
             while True:
                 review = review_assistant_edit(assistant_text, run)
                 if review:
                     validation_error_count = len(review.errors)
+                repair_errors = _errors_requiring_repair(review, run) if review else []
                 current = self.dao.get_run(run.id)
                 if (
                     not review
-                    or not review.errors
+                    or not repair_errors
                     or repair_count >= MAX_EDIT_REPAIR_ROUNDS
                     or (current and current.status == "cancel_requested")
                 ):
@@ -150,6 +152,7 @@ class AiChatService:
                     run=run,
                     assistant_text=assistant_text,
                     review=review,
+                    errors_to_repair=repair_errors,
                 )
                 _merge_provider_usage(usage_total, self.provider)
             current = self.dao.get_run(run.id)
@@ -223,6 +226,7 @@ class AiChatService:
             last_checkpoint = started
             try:
                 repair_count = 0
+                repair_errors = []
                 validation_error_count = 0
                 repair_review = None
                 while True:
@@ -243,6 +247,7 @@ class AiChatService:
                             run=run,
                             assistant_text=repair_review.source_text,
                             review=repair_review,
+                            errors_to_repair=repair_errors,
                         )
                     )
                     for chunk in chunks_for_round:
@@ -265,6 +270,7 @@ class AiChatService:
                     if not content.strip():
                         raise AITranscriptionError("工作台 AI 未返回内容，请重试。")
                     review = review_assistant_edit(content, run)
+                    repair_errors = _errors_requiring_repair(review, run) if review else []
                     if review:
                         validation_error_count = len(review.errors)
                     elif repair_review is not None:
@@ -274,7 +280,7 @@ class AiChatService:
                         validation_error_count = len(repair_review.errors)
                     if (
                         not review
-                        or not review.errors
+                        or not repair_errors
                         or repair_count >= MAX_EDIT_REPAIR_ROUNDS
                     ):
                         break
@@ -548,6 +554,7 @@ class AiChatService:
         run: AiChatRun,
         assistant_text: str,
         review: Any,
+        errors_to_repair: Any,
     ) -> str:
         messages = self._repair_messages(
             session_id,
@@ -555,6 +562,7 @@ class AiChatService:
             run=run,
             assistant_text=assistant_text,
             review=review,
+            errors_to_repair=errors_to_repair,
         )
         return self.provider.chat(messages, enable_thinking=False)
 
@@ -566,6 +574,7 @@ class AiChatService:
         run: AiChatRun,
         assistant_text: str,
         review: Any,
+        errors_to_repair: Any,
     ) -> Iterator[str]:
         messages = self._repair_messages(
             session_id,
@@ -573,6 +582,7 @@ class AiChatService:
             run=run,
             assistant_text=assistant_text,
             review=review,
+            errors_to_repair=errors_to_repair,
         )
         yield from self.provider.stream_chat(messages, enable_thinking=False)
 
@@ -584,6 +594,7 @@ class AiChatService:
         run: AiChatRun,
         assistant_text: str,
         review: Any,
+        errors_to_repair: Any,
     ) -> list[dict[str, Any]]:
         return [
             *self._build_messages(
@@ -594,7 +605,9 @@ class AiChatService:
             {"role": "assistant", "content": assistant_text},
             {
                 "role": "user",
-                "content": repair_instruction(review, review.scope),
+                "content": repair_instruction(
+                    review, review.scope, errors_to_repair=errors_to_repair
+                ),
             },
         ]
 
@@ -655,6 +668,13 @@ class AiChatService:
             *[{"role": memory.role, "content": memory.content} for memory in history],
             {"role": "user", "content": content},
         ]
+
+
+def _errors_requiring_repair(review, run: AiChatRun):
+    if not run.context_json:
+        return review.introduced_errors
+    context = AiWorkbenchContext.model_validate_json(run.context_json)
+    return review.errors if context.fix_existing_errors else review.introduced_errors
 
 
 def _title_from_message(message: str) -> str:

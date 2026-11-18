@@ -7,6 +7,7 @@ from score_trans.dao.ai.chat_dao import AiChatDao
 from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.models.ai.schemas import AiWorkbenchContext
 from score_trans.services.ai.chat_service import MAX_EDIT_REPAIR_ROUNDS, AiChatService
+from score_trans.services.ai.edit_review import review_assistant_edit
 
 BASE = "1=C\n4/4\n[1+3+5] |"
 INVALID = "```jianpu\n1=C\n4/4\n[1,3,5] |\n```"
@@ -137,6 +138,40 @@ def test_agent_repair_without_replacement_keeps_unresolved_error_count(
     assert "无法安全生成修改" in nonstream_run.assistant_content
 
 
+def test_existing_errors_do_not_trigger_repair_for_ordinary_edit(tmp_path: Path) -> None:
+    class ExistingErrorProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def chat(self, messages, *, enable_thinking=None) -> str:
+            self.calls += 1
+            return INVALID if self.calls == 1 else VALID
+
+        def stream_chat(self, messages, *, enable_thinking=None):
+            self.calls += 1
+            yield INVALID if self.calls == 1 else VALID
+
+    existing = AiWorkbenchContext(
+        jianpu_text="1=C" + chr(10) + "4/4" + chr(10) + "[1,3,5] |",
+        text_hash="invalid-base",
+    )
+    ordinary_service = service_for(tmp_path / "ordinary", ExistingErrorProvider())
+    _, _, _, ordinary_run = ordinary_service.send_message("只改其他位置", context=existing)
+
+    assert ordinary_run.repair_count == 0
+    assert ordinary_run.validation_error_count > 0
+    assert ordinary_run.assistant_content == INVALID
+
+    fixing = existing.model_copy(update={"fix_existing_errors": True})
+    fixing_service = service_for(tmp_path / "fixing", ExistingErrorProvider())
+    events = list(fixing_service.stream_message("修复当前页", context=fixing))
+    fixing_run = next(payload for event, payload in reversed(events) if event == "run")
+
+    assert fixing_run.repair_count == 1
+    assert fixing_run.validation_error_count == 0
+    assert fixing_run.assistant_content == VALID
+
+
 def test_agent_cancel_prevents_starting_another_repair_round(tmp_path: Path) -> None:
     class InvalidProvider:
         def __init__(self) -> None:
@@ -161,6 +196,29 @@ def test_agent_cancel_prevents_starting_another_repair_round(tmp_path: Path) -> 
 
     assert provider.calls == 1
     assert service.list_runs()[0].status == "cancelled"
+
+
+def test_full_page_review_preserves_source_terminal_newline(tmp_path: Path) -> None:
+    class NewlineProvider:
+        def chat(self, messages, *, enable_thinking=None) -> str:
+            return VALID
+
+        def stream_chat(self, messages, *, enable_thinking=None):
+            yield VALID.replace(chr(10), chr(13) + chr(10))
+
+    service = service_for(tmp_path, NewlineProvider())
+    events = list(service.stream_message(
+        "修改",
+        context=AiWorkbenchContext(
+            jianpu_text=BASE + chr(10), text_hash="newline-base"
+        ),
+    ))
+    run = next(payload for event, payload in reversed(events) if event == "run")
+    review = review_assistant_edit(run.assistant_content, run)
+
+    assert review is not None
+    assert review.proposed_text.endswith(chr(10))
+    assert chr(13) not in review.proposed_text
 
 
 def test_plain_explanation_does_not_trigger_agent_repair(tmp_path: Path) -> None:

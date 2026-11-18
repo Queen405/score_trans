@@ -675,6 +675,53 @@ test('assistant drafts are isolated, bounded, and resilient to invalid storage',
   delete globalThis.localStorage
 })
 
+test('full-page proposals preserve the source terminal newline without an extra hunk', async () => {
+  const textDiffPath = path.resolve(here, '../src/renderer/src/utils/textDiff.ts')
+  const editPath = path.resolve(here, '../src/renderer/src/utils/assistantEdits.ts')
+  const { extractAssistantEditProposal, buildAssistantEditHunks } = await import(compile(editPath, {
+    "'./textDiff'": `'${compile(textDiffPath)}'`,
+  }))
+  const newline = String.fromCharCode(10)
+  const base = ['1=C', '4/4', '1 2 3 4 |', ''].join(newline)
+  const run = {
+    id: 'run-newline', session_id: 'S', client_request_id: 'request-newline', status: 'completed',
+    user_content: 'edit', assistant_content: '', error: null, provider: 'fake', model: 'fake',
+    created_at: '', updated_at: '', completed_at: '', context_truncated: false,
+    context: {
+      batch_id: null, page_id: '', page_index: 0, jianpu_text: base,
+      text_hash: 'base-hash', selection: null, diagnostics: [], locale: 'zh-CN',
+    },
+  }
+  const changed = ['1=C', '4/4', '2 2 3 4 |'].join(newline)
+  const message = {
+    id: 1, session_id: 'S', role: 'assistant', created_at: '', run_id: 'run-newline',
+    content: ('```jianpu' + newline + changed + newline + '```').replaceAll(newline, String.fromCharCode(13, 10)),
+  }
+  const proposal = extractAssistantEditProposal(message, run)
+  assert.equal(proposal.proposedText, changed + newline)
+  assert.ok(!proposal.proposedText.includes(String.fromCharCode(13)))
+  assert.equal(buildAssistantEditHunks(proposal.baseText, proposal.proposedText).length, 1)
+})
+
+test('review validation distinguishes pre-existing errors from newly introduced errors', async () => {
+  const textDiffPath = path.resolve(here, '../src/renderer/src/utils/textDiff.ts')
+  const editPath = path.resolve(here, '../src/renderer/src/utils/assistantEdits.ts')
+  const { countIntroducedAssistantErrors } = await import(compile(editPath, {
+    "'./textDiff'": `'${compile(textDiffPath)}'`,
+  }))
+  const existing = {
+    severity: 'error', measure: '3', message: '第 1 声线超拍', line: 6, column: 1,
+  }
+  const shifted = { ...existing, line: 8, column: 2 }
+  const introduced = {
+    severity: 'error', measure: '4', message: '新增结构错误', line: 9, column: 1,
+  }
+
+  assert.equal(countIntroducedAssistantErrors([existing], [shifted]), 0)
+  assert.equal(countIntroducedAssistantErrors([existing], [shifted, introduced]), 1)
+  assert.equal(countIntroducedAssistantErrors([existing], []), 0)
+})
+
 test('think splitting never treats fenced examples as provider reasoning', async () => {
   const dompurifyUrl = moduleUrl('export default { addHook() {} }')
   const markedUrl = moduleUrl('export const marked = { parse: () => "" }')

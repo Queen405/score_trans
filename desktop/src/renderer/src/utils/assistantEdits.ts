@@ -1,4 +1,4 @@
-import type { AiChatMessage, AiChatRun } from '../models/types'
+import type { AiChatMessage, AiChatRun, SyntaxDiagnostic } from '../models/types'
 import { sequenceEdits } from './textDiff'
 
 export interface AssistantEditProposal {
@@ -39,7 +39,9 @@ export function extractAssistantEditProposal(
   const match = matches[0]
   const scope = match[1] === 'jianpu-selection' ? 'selection' : 'page'
   const baseText = run.context.jianpu_text
-  const replacementText = (match[2] ?? '').replace(/\r?\n$/, '')
+  let replacementText = (match[2] ?? '').replace(/\r\n?/g, '\n').replace(/\n$/, '')
+  if (/\n$/.test(baseText) && !replacementText.endsWith('\n')) replacementText += '\n'
+  if (baseText.includes('\r\n')) replacementText = replacementText.replace(/\n/g, '\r\n')
   const selection = run.context.selection
   if (scope === 'selection' && (!selection || selection.end <= selection.start)) return null
   const proposedText = scope === 'selection' && selection
@@ -140,4 +142,25 @@ export function applyAssistantHunks(
     lines.splice(hunk.start, hunk.end - hunk.start, ...hunk.replacementLines)
   }
   return lines.join('\n')
+}
+
+/** Count only errors absent from the source, ignoring offsets shifted by edits. */
+export function countIntroducedAssistantErrors(
+  baseline: SyntaxDiagnostic[],
+  proposed: SyntaxDiagnostic[],
+): number {
+  const remaining = new Map<string, number>()
+  for (const item of baseline) {
+    const key = `${item.severity}\0${item.measure ?? ''}\0${item.message}`
+    remaining.set(key, (remaining.get(key) ?? 0) + 1)
+  }
+  let count = 0
+  for (const item of proposed) {
+    if (item.severity !== 'error') continue
+    const key = `${item.severity}\0${item.measure ?? ''}\0${item.message}`
+    const available = remaining.get(key) ?? 0
+    if (available > 0) remaining.set(key, available - 1)
+    else count += 1
+  }
+  return count
 }

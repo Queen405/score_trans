@@ -313,7 +313,7 @@
               :autosize="{ minRows: 1, maxRows: 4 }"
               :placeholder="t('components.aiAssistant.inputPlaceholder')"
               :disabled="assistant.sending"
-              @keydown.enter.exact.prevent="send"
+              @keydown.enter.exact.prevent="send()"
             />
             <n-button
               v-if="assistant.sending"
@@ -330,7 +330,7 @@
               type="primary"
               size="small"
               :disabled="!draft.trim()"
-              @click="send"
+              @click="send()"
             >
               <template #icon>
                 <n-icon><SendOutline /></n-icon>
@@ -1028,7 +1028,7 @@ async function undoLastEdit(): Promise<void> {
 
 async function fixCurrentPage(): Promise<void> {
   draft.value = t('components.aiAssistant.fixCurrentPagePrompt')
-  await send()
+  await send(true)
 }
 
 function editSelection(): void {
@@ -1036,7 +1036,7 @@ function editSelection(): void {
   nextTick(() => assistantInput.value?.focus())
 }
 
-async function send(): Promise<void> {
+async function send(fixExistingErrors = false): Promise<void> {
   const text = draft.value.trim()
   if (!text) return
   if (!settings.assistantApiKeySet) {
@@ -1062,6 +1062,7 @@ async function send(): Promise<void> {
       musicxmlFileId: page?.musicxmlFileId,
       renderFileId: page?.svgFileId,
     })
+    context.fix_existing_errors = fixExistingErrors
     draft.value = ''
     const completed = await assistant.send(text, context, showThinking.value)
     if (!completed) draft.value = text

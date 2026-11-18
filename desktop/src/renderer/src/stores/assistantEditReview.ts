@@ -10,6 +10,7 @@ import { hashJianpuText } from '../utils/jianpuTextState'
 import {
   applyAssistantHunks,
   buildAssistantEditHunks,
+  countIntroducedAssistantErrors,
   extractAssistantEditProposal,
   type AssistantEditHunk,
   type AssistantEditProposal,
@@ -20,6 +21,7 @@ interface ReviewValidation {
   loading: boolean
   error: string
   errorCount: number
+  introducedErrorCount: number
   warningCount: number
 }
 
@@ -47,6 +49,7 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
     loading: false,
     error: '',
     errorCount: 0,
+    introducedErrorCount: 0,
     warningCount: 0,
   })
   const hunks = ref<AssistantEditHunk[]>([])
@@ -89,7 +92,7 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
     && !proposalStale.value
     && !validation.value.loading
     && !validation.value.error
-    && validation.value.errorCount === 0
+    && validation.value.introducedErrorCount === 0
     && proposal.value.proposedText !== proposalCurrentText.value
   ))
 
@@ -123,7 +126,7 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
     hunks.value = []
     initialSnapshot.value = null
     hasAppliedChanges.value = false
-    validation.value = { loading: false, error: '', errorCount: 0, warningCount: 0 }
+    validation.value = { loading: false, error: '', errorCount: 0, introducedErrorCount: 0, warningCount: 0 }
   }
 
   async function refreshStaleState(): Promise<void> {
@@ -146,14 +149,18 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
       hunks.value,
       ['accepted', 'pending'],
     )
-    validation.value = { loading: true, error: '', errorCount: 0, warningCount: 0 }
+    validation.value = { loading: true, error: '', errorCount: 0, introducedErrorCount: 0, warningCount: 0 }
     try {
-      const result = await requireData(syntaxApi.validate({ jianpu_text: nextText }))
+      const [baseline, result] = await Promise.all([
+        requireData(syntaxApi.validate({ jianpu_text: current.baseText })),
+        requireData(syntaxApi.validate({ jianpu_text: nextText })),
+      ])
       if (requestSequence !== proposalSequence.value) return
       validation.value = {
         loading: false,
         error: '',
         errorCount: result.diagnostics.filter((item) => item.severity === 'error').length,
+        introducedErrorCount: countIntroducedAssistantErrors(baseline.diagnostics, result.diagnostics),
         warningCount: result.diagnostics.filter((item) => item.severity === 'warning').length,
       }
     } catch (error: unknown) {
@@ -162,6 +169,7 @@ export const useAssistantEditReviewStore = defineStore('assistantEditReview', ()
         loading: false,
         error: error instanceof Error ? error.message : String(error),
         errorCount: 0,
+        introducedErrorCount: 0,
         warningCount: 0,
       }
     }

@@ -86,6 +86,7 @@ const components = {
     noEditProposal: '该回答没有可应用的明确修改方案',
     editStale: '当前页面或文本已变化，请重新生成修改方案。',
     editSyntaxErrors: '修改方案包含 {count} 个语法错误，不能应用。',
+    editExistingSyntaxErrors: '方案仍有 {count} 个原文已有错误，但没有新增错误；可保留本次修改。',
     editSyntaxWarnings: '修改方案包含 {count} 个警告，应用即表示确认。',
     undoStale: '文本在 AI 修改后又有变化，不能覆盖这些后续编辑。',
     attachWithPage: '（第 {current}/{total} 页）',

@@ -8,7 +8,7 @@ import http from 'node:http'
 import { _electron as electron } from 'playwright-core'
 
 const base = '1=C\n4/4\n[1+3+5] |\n'
-const changed = '1=C\n4/4\n[1+3+5] 2 3 4 |'
+const changed = '1=C\n4/4\n[1+3+5] 2 3 4 |\n'
 const invalid = '```jianpu\n1=C\n4/4\n[1,3,5] |\n```'
 const valid = `\`\`\`jianpu\n${changed}\n\`\`\``
 let providerCalls = 0

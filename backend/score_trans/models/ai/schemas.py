@@ -100,6 +100,7 @@ class AiWorkbenchContext(BaseModel):
     diagnostics: list[AiChatContextDiagnostic] = Field(
         default_factory=list, max_length=100
     )
+    fix_existing_errors: bool = False
     locale: Literal["zh-CN", "en-US"] = "zh-CN"
     original_file_id: str | None = None
     musicxml_file_id: str | None = None
