@@ -2,13 +2,10 @@
   <div class="ai-assistant">
     <button
       v-show="showFab"
-      ref="fabButton"
       :class="['ai-fab', { dragging: isFabDragging }, animationClass('fab')]"
       :style="fabStyle"
       type="button"
       :title="t('components.aiAssistant.assistant')"
-      :aria-label="t('components.aiAssistant.assistant')"
-      @click="handleFabKeyboardClick"
       @pointerdown="handleFabPointerDown"
       @pointermove="handleFabPointerMove"
       @pointerup="handleFabPointerUp"
@@ -17,17 +14,12 @@
       <n-icon size="22">
         <ChatbubbleEllipsesOutline />
       </n-icon>
-      <span
-        v-if="assistant.hasActiveGenerations"
-        class="ai-fab-active"
-      />
     </button>
 
     <div
       v-if="showPanel"
       :class="['ai-panel', { 'sessions-collapsed': !sessionsOpen }, animationClass('panel')]"
       :style="panelAnimStyle"
-      @keydown.esc="closePanel"
     >
       <aside :class="['ai-sessions', { hidden: !sessionsOpen }]">
         <div class="ai-sessions-head">
@@ -43,35 +35,17 @@
             </template>
           </n-button>
         </div>
-        <div class="ai-session-search">
-          <n-input
-            v-model:value="sessionQuery"
-            size="tiny"
-            :placeholder="t('components.aiAssistant.searchConversations')"
-          />
-        </div>
         <div class="ai-session-list">
           <div
-            v-for="session in filteredSessions"
+            v-for="session in assistant.sessions"
             :key="session.id"
             :class="['ai-session-item', { active: session.id === assistant.currentSessionId }]"
             role="button"
             tabindex="0"
             @click="assistant.selectSession(session.id)"
             @keydown.enter.prevent="assistant.selectSession(session.id)"
-            @keydown.space.prevent="assistant.selectSession(session.id)"
           >
             <span>{{ session.title }}</span>
-            <button
-              class="ai-session-delete"
-              type="button"
-              :title="t('common.action.rename')"
-              @click.stop="openRenameSession(session.id, session.title)"
-            >
-              <n-icon size="13">
-                <PencilOutline />
-              </n-icon>
-            </button>
             <n-popconfirm
               :show-icon="false"
               @positive-click="deleteSession(session.id)"
@@ -92,30 +66,11 @@
             </n-popconfirm>
           </div>
           <div
-            v-if="!filteredSessions.length && !assistant.loading"
+            v-if="!assistant.sessions.length && !assistant.loading"
             class="ai-empty-small"
           >
             {{ t('components.aiAssistant.emptyConversations') }}
           </div>
-        </div>
-        <div
-          v-if="assistant.sessions.length"
-          class="ai-session-clear"
-        >
-          <n-popconfirm
-            :show-icon="false"
-            @positive-click="clearAllSessions"
-          >
-            <template #trigger>
-              <button
-                type="button"
-                :disabled="assistant.hasActiveGenerations"
-              >
-                {{ t('components.aiAssistant.clearConversations') }}
-              </button>
-            </template>
-            {{ t('components.aiAssistant.confirmClearConversations') }}
-          </n-popconfirm>
         </div>
       </aside>
 
@@ -153,15 +108,6 @@
             <button
               class="ai-icon-btn"
               type="button"
-              :title="t('components.aiAssistant.exportConversation')"
-              :disabled="!assistant.currentSessionId"
-              @click="exportCurrentSession"
-            >
-              <n-icon><DownloadOutline /></n-icon>
-            </button>
-            <button
-              class="ai-icon-btn"
-              type="button"
               :title="t('components.aiAssistant.collapse')"
               @click="closePanel"
             >
@@ -171,18 +117,11 @@
         </header>
 
         <div
-          v-if="assistant.error"
-          class="ai-error"
-          role="alert"
-        >
-          {{ assistant.error }}
-        </div>
-        <div
           ref="messageBody"
           class="ai-messages"
-          aria-live="polite"
-          aria-atomic="false"
           @scroll="handleMessagesScroll"
+          @pointerdown.capture="handleMessagesPointerDown"
+          @keydown.enter.capture="handleMessagesKeydown"
         >
           <div
             v-if="assistant.loading"
@@ -199,22 +138,26 @@
             </n-icon>
             <span>{{ t('components.aiAssistant.emptyHint') }}</span>
           </div>
-          <button
-            v-if="assistant.hasMoreMessages"
-            class="ai-load-older"
-            type="button"
-            :disabled="assistant.loadingMoreMessages"
-            @click="loadOlderMessages"
+          <div
+            v-for="message in assistant.messages"
+            v-else
+            :key="message.id"
+            :class="['ai-message', message.role]"
+            :data-message-id="message.id"
           >
-            {{ t('components.aiAssistant.loadOlder') }}
-          </button>
-          <assistant-message-list
-            :messages="assistant.messages"
-            :show-thinking="showThinking"
-            @preview="openEditProposal"
-            @regenerate="regenerateMessage"
-            @edit="editUserMessage"
-          />
+            <!-- v-html 安全：renderMarkdown 已对全部文本做 HTML 转义后再包裹结构标签 -->
+            <div
+              v-if="message.role === 'assistant'"
+              class="ai-message-content ai-md"
+              v-html="renderAssistantMessage(message.content, message.id)"
+            />
+            <div
+              v-else
+              class="ai-message-content"
+            >
+              {{ message.content }}
+            </div>
+          </div>
           <div
             v-if="showTyping"
             class="ai-message assistant pending"
@@ -225,95 +168,23 @@
           </div>
         </div>
 
-        <div
-          v-if="assistant.activeRun"
-          class="ai-run-meta"
-        >
-          <span v-if="activeRunContextLabel">{{ activeRunContextLabel }}</span>
-          <span v-if="assistant.activeRun.model">{{ assistant.activeRun.model }}</span>
-          <span
-            v-if="assistant.activity"
-            class="ai-agent-activity"
-          >
-            {{ t('components.aiAssistant.repairing', {
-              count: assistant.activity.round,
-              errors: assistant.activity.error_count,
-            }) }}
-          </span>
-          <span v-else-if="assistant.activeRun.repair_count">
-            {{ t('components.aiAssistant.repaired', { count: assistant.activeRun.repair_count }) }}
-          </span>
-          <span
-            v-if="activeRunMissingProposal"
-            class="ai-context-truncated"
-          >
-            {{ t('components.aiAssistant.repairNoProposal', { count: assistant.activeRun?.validation_error_count ?? 0 }) }}
-          </span>
-          <span
-            v-else-if="assistant.activeRun.validation_error_count"
-            class="ai-context-truncated"
-          >
-            {{ t('components.aiAssistant.remainingErrors', { count: assistant.activeRun.validation_error_count }) }}
-          </span>
-          <span v-if="activeRunDuration">
-            {{ t('components.aiAssistant.runDuration', { seconds: activeRunDuration }) }}
-          </span>
-          <span v-if="activeRunTokens">
-            {{ t('components.aiAssistant.runTokens', { count: activeRunTokens }) }}
-          </span>
-          <span
-            v-if="assistant.activeRun.context_truncated"
-            class="ai-context-truncated"
-          >
-            {{ t('components.aiAssistant.contextTruncated') }}
-          </span>
-        </div>
-        <button
-          v-if="lastAppliedEdit"
-          class="ai-undo-edit"
-          type="button"
-          @click="undoLastEdit"
-        >
-          {{ t('components.aiAssistant.undoEdit') }}
-        </button>
         <div class="ai-compose">
           <label class="ai-context">
             <input
               v-model="includeCurrentJianpu"
               type="checkbox"
-              :disabled="!hasCurrentJianpu"
             >
             <span :title="includeJianpuLabel">{{ includeJianpuLabel }}</span>
           </label>
-          <div class="ai-agent-actions">
-            <button
-              type="button"
-              :disabled="!hasCurrentJianpu || assistant.sending"
-              @click="fixCurrentPage"
-            >
-              {{ t('components.aiAssistant.fixCurrentPage') }}
-            </button>
-            <button
-              type="button"
-              :disabled="!hasCurrentJianpu || !hasEditorSelection || assistant.sending"
-              @click="editSelection"
-            >
-              {{ t('components.aiAssistant.editSelection') }}
-            </button>
-          </div>
-          <p class="ai-capability-hint">
-            {{ t('components.aiAssistant.capabilityHint') }}
-          </p>
           <div class="ai-input-row">
             <n-input
-              ref="assistantInput"
               v-model:value="draft"
               type="textarea"
               size="small"
               :autosize="{ minRows: 1, maxRows: 4 }"
               :placeholder="t('components.aiAssistant.inputPlaceholder')"
               :disabled="assistant.sending"
-              @keydown.enter.exact.prevent="send()"
+              @keydown.enter.exact.prevent="send"
             />
             <n-button
               v-if="assistant.sending"
@@ -330,7 +201,7 @@
               type="primary"
               size="small"
               :disabled="!draft.trim()"
-              @click="send()"
+              @click="send"
             >
               <template #icon>
                 <n-icon><SendOutline /></n-icon>
@@ -339,31 +210,6 @@
           </div>
         </div>
       </section>
-      <n-modal
-        v-model:show="renameVisible"
-        preset="card"
-        :title="t('components.aiAssistant.renameConversation')"
-        style="width: min(420px, calc(100vw - 48px))"
-      >
-        <n-input
-          v-model:value="renameTitle"
-          @keydown.enter="renameCurrentSession"
-        />
-        <template #footer>
-          <div class="ai-proposal-actions">
-            <n-button @click="renameVisible = false">
-              {{ t('common.action.cancel') }}
-            </n-button>
-            <n-button
-              type="primary"
-              :disabled="!renameTitle.trim()"
-              @click="renameCurrentSession"
-            >
-              {{ t('common.action.confirm') }}
-            </n-button>
-          </div>
-        </template>
-      </n-modal>
     </div>
   </div>
 </template>
@@ -372,17 +218,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 import { useMessage } from 'naive-ui'
-import { requireData } from '../api/client'
-import { aiApi } from '../api/ai'
 import { useAssistantStore } from '../stores/assistant'
-import { useAssistantEditReviewStore } from '../stores/assistantEditReview'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
-import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
-import { locale, t } from '../i18n'
-import { jianpuPageTextAtIndex } from '../utils/jianpuPageSections'
-import { buildAssistantContext } from '../utils/assistantContext'
-import { loadAssistantDraft, saveAssistantDraft } from '../utils/assistantDrafts'
+import { t } from '../i18n'
 import {
   AddOutline,
   ChatbubbleEllipsesOutline,
@@ -390,70 +229,19 @@ import {
   SendOutline,
   TimeOutline,
   TrashOutline,
-  PencilOutline,
-  DownloadOutline,
 } from '@vicons/ionicons5'
-import AssistantMessageList from './AssistantMessageList.vue'
-import { NButton, NIcon, NInput, NModal, NPopconfirm, NSpin } from 'naive-ui'
+import { NButton, NIcon, NInput, NPopconfirm, NSpin } from 'naive-ui'
 
 const assistant = useAssistantStore()
-const editReview = useAssistantEditReviewStore()
 const task = useWorkspaceStore()
 const settings = useSettingsStore()
-const syntax = useSyntaxDiagnosticsStore()
 const notification = useMessage()
 
 const open = computed(() => animPhase.value === 'open' || animPhase.value === 'opening')
 const sessionsOpen = ref(true)
-const sessionQuery = ref('')
-const filteredSessions = computed(() => {
-  const query = sessionQuery.value.trim().toLocaleLowerCase()
-  return query
-    ? assistant.sessions.filter((session) => session.title.toLocaleLowerCase().includes(query))
-    : assistant.sessions
-})
-const renameSessionId = ref('')
-const renameTitle = ref('')
-const renameVisible = ref(false)
 const draft = ref('')
 const includeCurrentJianpu = ref(true)
-const currentAssistantJianpuText = computed(() => {
-  if (task.currentBatchId === null) return task.jianpuText
-  const pages = task.currentBatchPages
-  const localIndex = Math.max(0, pages.indexOf(task.currentPage))
-  return jianpuPageTextAtIndex(
-    task.currentBatchJianpuText,
-    localIndex,
-    task.currentPage?.jianpuText ?? '',
-  )
-})
-const hasCurrentJianpu = computed(() => currentAssistantJianpuText.value.trim().length > 0)
-const hasEditorSelection = computed(() => (
-  task.editorSelection !== null && task.editorSelection.end > task.editorSelection.start
-))
-const activeRunDuration = computed(() => {
-  const duration = assistant.activeRun?.duration_ms ?? 0
-  return duration > 0 ? (duration / 1000).toFixed(1) : ''
-})
-const activeRunTokens = computed(() => assistant.activeRun?.usage?.total_tokens ?? 0)
-const activeRunMissingProposal = computed(() => {
-  const run = assistant.activeRun
-  if (!run || run.repair_count === 0 || run.validation_error_count === 0) return false
-  const message = assistant.messages.find((item) => item.run_id === run.id)
-  return !message?.content.includes('```jianpu')
-})
-
-const activeRunContextLabel = computed(() => {
-  const context = assistant.activeRun?.context
-  if (!context || !context.jianpu_text) return ''
-  const page = (context.page_index ?? 0) + 1
-  return context.page_name
-    ? t('components.aiAssistant.runPageWithName', { page, name: context.page_name })
-    : t('components.aiAssistant.runPage', { page })
-})
-
 const includeJianpuLabel = computed(() => {
-  if (!hasCurrentJianpu.value) return t('components.aiAssistant.noJianpuToAttach')
   const pages = task.currentBatchPages
   const page = task.currentPage
   const base = t('components.aiAssistant.attachCurrentJianpu')
@@ -472,9 +260,8 @@ const includeJianpuLabel = computed(() => {
 })
 const messageBody = ref<HTMLElement | null>(null)
 const autoScrollEnabled = ref(true)
-const lastAppliedEdit = computed(() => editReview.lastAppliedEdit)
-
 const showThinking = ref(true)
+const openThinkKeys = ref<Set<string>>(new Set())
 const isFabDragging = ref(false)
 const isPanelDragging = ref(false)
 const panelWasDragged = ref(false)
@@ -483,8 +270,6 @@ const fabTop = ref(0)
 const panelLeft = ref(24)
 const panelTop = ref(48)
 const panelHead = ref<HTMLElement | null>(null)
-const fabButton = ref<HTMLButtonElement | null>(null)
-const assistantInput = ref<{ focus: () => void } | null>(null)
 const showTyping = computed(() => (
   assistant.sending &&
   assistant.currentSessionId === assistant.streamSessionId &&
@@ -564,10 +349,7 @@ function openPanel(): void {
   animPhase.value = 'opening'
   autoScrollEnabled.value = true
   if (!assistant.sessions.length) assistant.loadSessions()
-  nextTick(() => {
-    scrollToBottom()
-    assistantInput.value?.focus()
-  })
+  nextTick(scrollToBottom)
   scheduleAnimationFinish('opening')
 }
 
@@ -581,7 +363,6 @@ function closePanel(): void {
   }
   animPhase.value = 'closing'
   scheduleAnimationFinish('closing')
-  nextTick(() => fabButton.value?.focus())
 }
 
 /** When closing the panel, move the FAB to the panel's current location so the bubble follows. */
@@ -655,16 +436,6 @@ let panelDrag:
     }
   | null = null
 
-watch(
-  () => assistant.currentSessionId,
-  (next, previous) => {
-    if (previous !== next) saveAssistantDraft(previous, draft.value)
-    draft.value = loadAssistantDraft(next)
-  },
-  { flush: 'sync' },
-)
-watch(draft, (value) => saveAssistantDraft(assistant.currentSessionId, value))
-
 onMounted(() => {
   initFabPosition()
   window.addEventListener('resize', handleWindowResize)
@@ -687,10 +458,6 @@ watch(
     nextTick(scrollToBottom)
   },
 )
-
-function handleFabKeyboardClick(event: MouseEvent): void {
-  if (event.detail === 0) openPanel()
-}
 
 function handleFabPointerDown(event: PointerEvent): void {
   if (event.button !== 0) return
@@ -925,149 +692,22 @@ function getPanelSize(): { width: number; height: number } {
   }
 }
 
-async function regenerateMessage(messageId: number): Promise<void> {
-  const index = assistant.messages.findIndex((item) => item.id === messageId)
-  const message = assistant.messages[index]
-  if (index < 0 || !message?.run_id) return
-  const user = assistant.messages.slice(0, index).reverse().find(
-    (item) => item.role === 'user' && item.run_id === message.run_id,
-  )
-  if (!user) return
-  try {
-    const run = await requireData(aiApi.getChatRun(message.run_id))
-    await assistant.send(user.content, run.context ?? undefined, showThinking.value)
-  } catch (e: unknown) {
-    notification.error(e instanceof Error ? e.message : String(e))
-  }
-}
-
-function editUserMessage(messageId: number): void {
-  const message = assistant.messages.find((item) => item.id === messageId)
-  if (message?.role !== 'user') return
-  draft.value = message.content
-  nextTick(() => assistantInput.value?.focus())
-}
-
-function openRenameSession(sessionId: string, title: string): void {
-  renameSessionId.value = sessionId
-  renameTitle.value = title
-  renameVisible.value = true
-}
-
-async function renameCurrentSession(): Promise<void> {
-  if (!renameSessionId.value || !renameTitle.value.trim()) return
-  try {
-    await assistant.renameSession(renameSessionId.value, renameTitle.value.trim())
-    renameVisible.value = false
-  } catch (e: unknown) {
-    notification.error(e instanceof Error ? e.message : String(e))
-  }
-}
-
-async function clearAllSessions(): Promise<void> {
-  try {
-    await assistant.clearSessions()
-    notification.success(t('components.aiAssistant.clearedConversations'))
-  } catch (e: unknown) {
-    notification.error(e instanceof Error ? e.message : String(e))
-  }
-}
-
-async function exportCurrentSession(): Promise<void> {
-  const sessionId = assistant.currentSessionId
-  const session = assistant.sessions.find((item) => item.id === sessionId)
-  if (!session) return
-  try {
-    const [messages, runs] = await Promise.all([
-      requireData(aiApi.getChatMessages(sessionId)),
-      requireData(aiApi.listChatRuns(sessionId)),
-    ])
-    const blob = new Blob([JSON.stringify({ session, messages, runs }, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `score-trans-chat-${sessionId}.json`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch (e: unknown) {
-    notification.error(e instanceof Error ? e.message : String(e))
-  }
-}
-
-async function openEditProposal(messageId: number): Promise<void> {
-  const message = assistant.messages.find((item) => item.id === messageId)
-  if (!message?.run_id) return
-  if (editReview.proposal?.messageId === messageId) {
-    closePanel()
-    return
-  }
-  try {
-    const run = assistant.activeRun?.id === message.run_id
-      ? assistant.activeRun
-      : await requireData(aiApi.getChatRun(message.run_id))
-    await editReview.open(message, run)
-    closePanel()
-  } catch (e: unknown) {
-    notification.error(e instanceof Error ? e.message : String(e))
-  }
-}
-
-async function undoLastEdit(): Promise<void> {
-  try {
-    if (await editReview.undoLastEdit()) {
-      notification.success(t('components.aiAssistant.editUndone'))
-    }
-  } catch (e: unknown) {
-    notification.warning(e instanceof Error ? e.message : String(e))
-  }
-}
-
-async function fixCurrentPage(): Promise<void> {
-  draft.value = t('components.aiAssistant.fixCurrentPagePrompt')
-  await send(true)
-}
-
-function editSelection(): void {
-  draft.value = t('components.aiAssistant.editSelectionPrompt')
-  nextTick(() => assistantInput.value?.focus())
-}
-
-async function send(fixExistingErrors = false): Promise<void> {
+async function send(): Promise<void> {
   const text = draft.value.trim()
   if (!text) return
   if (!settings.assistantApiKeySet) {
     settings.notifyApiKeyMissing('assistant')
     return
   }
+  draft.value = ''
   autoScrollEnabled.value = true
   try {
-    const page = task.currentPage
-    const pages = task.currentBatchPages
-    const context = await buildAssistantContext({
-      attached: includeCurrentJianpu.value,
-      batchId: task.currentBatchId,
-      batchText: task.currentBatchJianpuText,
-      pageId: page?.id ?? '',
-      pageIndex: Math.max(0, pages.indexOf(page)),
-      pageName: page?.inputFileName ?? '',
-      jianpuText: currentAssistantJianpuText.value,
-      selection: task.editorSelection,
-      diagnostics: syntax.visibleDiagnostics,
-      locale: locale.value,
-      originalFileId: page?.originalFileId,
-      musicxmlFileId: page?.musicxmlFileId,
-      renderFileId: page?.svgFileId,
-    })
-    context.fix_existing_errors = fixExistingErrors
-    draft.value = ''
-    const completed = await assistant.send(text, context, showThinking.value)
-    if (!completed) draft.value = text
+    await assistant.send(
+      text,
+      includeCurrentJianpu.value ? task.jianpuText : undefined,
+      showThinking.value,
+    )
   } catch (e: unknown) {
-    draft.value = text
     const msg = e instanceof Error ? e.message : String(e)
     notification.error(msg)
   }
@@ -1092,25 +732,147 @@ function scrollToBottom(): void {
   el.scrollTop = el.scrollHeight
 }
 
-async function loadOlderMessages(): Promise<void> {
-  const element = messageBody.value
-  const previousHeight = element?.scrollHeight ?? 0
-  const previousTop = element?.scrollTop ?? 0
-  await assistant.loadOlderMessages()
-  await nextTick()
-  if (element) element.scrollTop = element.scrollHeight - previousHeight + previousTop
-}
-
 function handleMessagesScroll(): void {
   const el = messageBody.value
   if (!el) return
   autoScrollEnabled.value = isNearBottom(el)
 }
 
+function handleMessagesPointerDown(event: PointerEvent): void {
+  const target = event.target as HTMLElement | null
+  const button = target?.closest('.ai-think-toggle') as HTMLButtonElement | null
+  if (!button) return
+  event.preventDefault()
+  event.stopPropagation()
+  toggleThinkButton(button)
+}
+
+function handleMessagesKeydown(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement | null
+  const button = target?.closest('.ai-think-toggle') as HTMLButtonElement | null
+  if (!button) return
+  event.preventDefault()
+  event.stopPropagation()
+  toggleThinkButton(button)
+}
+
+function toggleThinkButton(button: HTMLButtonElement): void {
+  const thinkKey = button.dataset.thinkKey
+  if (!thinkKey) return
+  const next = new Set(openThinkKeys.value)
+  if (next.has(thinkKey)) next.delete(thinkKey)
+  else next.add(thinkKey)
+  openThinkKeys.value = next
+}
+
 function isNearBottom(el: HTMLElement): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= 48
 }
 
+function renderAssistantMessage(text: string, messageId: number): string {
+  if (!text) return ''
+  const parts: string[] = []
+  const thinkRe = /<think>([\s\S]*?)(?:<\/think>|$)/gi
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  let blockIndex = 0
+  while ((match = thinkRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(renderMarkdown(text.slice(lastIndex, match.index)))
+    }
+    if (showThinking.value) {
+      const thinkKey = `${messageId}:${blockIndex}`
+      const thinkOpen = openThinkKeys.value.has(thinkKey)
+      const label = thinkOpen ? t('components.aiAssistant.thinkCollapse') : t('components.aiAssistant.thinkExpand')
+      parts.push(
+        `<div class="ai-think ${thinkOpen ? 'open' : ''}">` +
+          `<button class="ai-think-toggle" type="button" data-think-key="${thinkKey}" aria-expanded="${thinkOpen ? 'true' : 'false'}" tabindex="0">${label}</button>` +
+          (thinkOpen ? `<div class="ai-think-body">${renderMarkdown(match[1] ?? '')}</div>` : '') +
+        '</div>',
+      )
+    }
+    lastIndex = thinkRe.lastIndex
+    blockIndex++
+  }
+  if (lastIndex < text.length) parts.push(renderMarkdown(text.slice(lastIndex)))
+  return parts.join('')
+}
+
+function renderMarkdown(source: string): string {
+  if (!source.trim()) return ''
+  const blocks: string[] = []
+  const inlineCodes: string[] = []
+  let text = source.replace(/```(\w*)\n?([\s\S]*?)(?:```|$)/g, (_match, lang: string, code: string) => {
+    const cls = lang ? ` class="language-${escapeAttr(lang)}"` : ''
+    blocks.push(`<pre><code${cls}>${escapeHtml(code.trimEnd())}</code></pre>`)
+    return `@@AI_BLOCK_${blocks.length - 1}@@`
+  })
+  text = text.replace(/`([^`]+)`/g, (_match, code: string) => {
+    inlineCodes.push(`<code>${escapeHtml(code)}</code>`)
+    return `@@AI_INLINE_${inlineCodes.length - 1}@@`
+  })
+  text = escapeHtml(text)
+  text = text
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
+  text = text.replace(/@@AI_INLINE_(\d+)@@/g, (_match, index: string) => inlineCodes[Number(index)] ?? '')
+  text = text.replace(/@@AI_BLOCK_(\d+)@@/g, (_match, index: string) => blocks[Number(index)] ?? '')
+  text = renderMarkdownTables(text)
+  return wrapMarkdownBlocks(text)
+}
+
+function renderMarkdownTables(text: string): string {
+  return text.replace(/((?:^\|.*\|\s*$\n?){2,})/gm, (table: string) => {
+    const lines = table.trim().split(/\r?\n/)
+    if (lines.length < 2 || !/^\|[\s\-:|]+\|$/.test(lines[1].trim())) return table
+    const headers = splitTableRow(lines[0])
+    const rows = lines.slice(2).map(splitTableRow).filter((row) => row.length)
+    if (!headers.length || !rows.length) return table
+    return [
+      '<div class="ai-table"><table><thead><tr>',
+      headers.map((cell) => `<th>${cell}</th>`).join(''),
+      '</tr></thead><tbody>',
+      rows.map((row) => `<tr>${headers.map((_h, index) => `<td>${row[index] ?? ''}</td>`).join('')}</tr>`).join(''),
+      '</tbody></table></div>',
+    ].join('')
+  })
+}
+
+function splitTableRow(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
+}
+
+function wrapMarkdownBlocks(text: string): string {
+  return text.split(/\n{2,}/).map((block) => {
+    const trimmed = block.trim()
+    if (!trimmed) return ''
+    if (/^<(h[1-3]|pre|div class="ai-table")/.test(trimmed)) return trimmed
+    const lines = trimmed.split(/\r?\n/)
+    if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
+      return `<ul>${lines.map((line) => `<li>${line.replace(/^\s*[-*]\s+/, '')}</li>`).join('')}</ul>`
+    }
+    if (lines.every((line) => /^\s*\d+\.\s+/.test(line))) {
+      return `<ol>${lines.map((line) => `<li>${line.replace(/^\s*\d+\.\s+/, '')}</li>`).join('')}</ol>`
+    }
+    return `<p>${trimmed.replace(/\n/g, '<br>')}</p>`
+  }).join('')
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function escapeAttr(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, '')
+}
 </script>
 
 <style scoped>
@@ -1137,17 +899,6 @@ function isNearBottom(el: HTMLElement): boolean {
   touch-action: none;
   pointer-events: auto;
   transition: left 0.22s cubic-bezier(0.16, 1, 0.3, 1), top 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.15s ease, border-color 0.15s ease;
-}
-
-.ai-fab-active {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--bg-elevated);
-  border-radius: 50%;
-  background: var(--success, #18a058);
 }
 
 .ai-fab:hover {
@@ -1249,30 +1000,6 @@ function isNearBottom(el: HTMLElement): boolean {
 
 .ai-head.grabbing {
   cursor: grabbing;
-}
-
-.ai-session-search {
-  padding: 7px 8px;
-  border-bottom: 1px solid var(--border);
-}
-
-.ai-session-clear {
-  padding: 6px 8px;
-  border-top: 1px solid var(--border);
-  text-align: center;
-}
-
-.ai-session-clear button {
-  border: 0;
-  color: var(--text-tertiary);
-  background: transparent;
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.ai-session-clear button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .ai-session-list {
@@ -1383,15 +1110,6 @@ function isNearBottom(el: HTMLElement): boolean {
   background: var(--accent-light);
 }
 
-.ai-error {
-  flex-shrink: 0;
-  padding: 8px 12px;
-  color: var(--error, #d03050);
-  background: var(--error-light, rgba(208, 48, 80, 0.08));
-  border-bottom: 1px solid var(--border);
-  font-size: 12px;
-}
-
 .ai-messages {
   flex: 1;
   min-height: 0;
@@ -1400,16 +1118,6 @@ function isNearBottom(el: HTMLElement): boolean {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.ai-load-older {
-  align-self: center;
-  padding: 3px 8px;
-  border: 0;
-  color: var(--text-tertiary);
-  background: transparent;
-  cursor: pointer;
-  font-size: 11px;
 }
 
 .ai-center,
@@ -1453,8 +1161,6 @@ function isNearBottom(el: HTMLElement): boolean {
 
 .ai-message.assistant {
   align-self: flex-start;
-  width: 100%;
-  max-width: 100%;
   color: var(--text-primary);
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -1608,30 +1314,6 @@ function isNearBottom(el: HTMLElement): boolean {
 .ai-typing span:nth-child(1) { animation-delay: -0.24s; }
 .ai-typing span:nth-child(2) { animation-delay: -0.12s; }
 
-.ai-run-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 6px 14px 0;
-  color: var(--text-tertiary);
-  font-size: 11px;
-}
-
-.ai-context-truncated {
-  color: var(--warning, #d08000);
-}
-
-.ai-undo-edit {
-  align-self: flex-start;
-  margin: 6px 14px 0;
-  padding: 0;
-  border: 0;
-  color: var(--accent);
-  background: transparent;
-  cursor: pointer;
-  font-size: 11px;
-}
-
 .ai-compose {
   flex-shrink: 0;
   padding: 10px;
@@ -1659,38 +1341,6 @@ function isNearBottom(el: HTMLElement): boolean {
 .ai-context input {
   margin: 0;
   accent-color: var(--accent);
-}
-
-.ai-agent-actions {
-  display: flex;
-  gap: 6px;
-  padding: 0 0 7px;
-}
-
-.ai-agent-actions button {
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--bg-surface);
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.ai-agent-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.ai-capability-hint {
-  margin: 0 0 7px;
-  color: var(--text-tertiary);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.ai-agent-activity {
-  color: var(--accent);
 }
 
 .ai-input-row {
@@ -1727,20 +1377,4 @@ function isNearBottom(el: HTMLElement): boolean {
     box-shadow: 12px 0 24px rgba(20, 27, 45, 0.18);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ai-fab,
-  .ai-panel,
-  .ai-typing span {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
 </style>
-
-
-.ai-proposal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}

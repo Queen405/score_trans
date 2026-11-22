@@ -11,7 +11,6 @@ const common = {
     cancel: '取消',
     save: '保存',
     close: '关闭',
-    rename: '重命名',
     delete: '删除',
     remove: '移除',
     copy: '复制',

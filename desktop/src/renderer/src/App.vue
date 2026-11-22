@@ -279,22 +279,13 @@
         v-model:show="closeConfirmVisible"
         preset="card"
         class="close-confirm-modal"
-        :title="closeDialogTitle"
+        :title="closeRequest?.intent === 'relaunch' ? t('app.close.titleRelaunch') : t('app.close.titleClose')"
         :bordered="false"
         :mask-closable="false"
         :closable="false"
         @esc="cancelCloseRequest"
       >
-        <p
-          v-if="assistant.hasActiveGenerations"
-          class="close-confirm-copy"
-        >
-          {{ t('app.close.aiMessage') }}
-        </p>
-        <p
-          v-if="store.hasUnsavedChanges && store.hasPersistableUnsavedChanges"
-          class="close-confirm-copy"
-        >
+        <p class="close-confirm-copy">
           {{ t('app.close.message') }}
         </p>
         <p
@@ -319,10 +310,9 @@
               secondary
               @click="discardAndClose"
             >
-              {{ closeDiscardLabel }}
+              {{ closeRequest?.intent === 'relaunch' ? t('app.close.discardRelaunch') : t('app.close.discardClose') }}
             </n-button>
             <n-button
-              v-if="store.hasUnsavedChanges && store.hasPersistableUnsavedChanges"
               type="primary"
               :loading="closeSaving"
               :disabled="saveBeforeCloseBlocked"
@@ -343,7 +333,6 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { GlobalThemeOverrides } from 'naive-ui'
 import { t, naiveDateLocale, naiveLocale } from './i18n'
 import { useWorkspaceStore } from './stores/workspace'
-import { useAssistantStore } from './stores/assistant'
 import { useLogStore } from './stores/log'
 import { useSyntaxDiagnosticsStore } from './stores/syntaxDiagnostics'
 import { useSettingsStore } from './stores/settings'
@@ -383,7 +372,6 @@ interface CloseRequest {
 }
 
 const store = useWorkspaceStore()
-const assistant = useAssistantStore()
 const logStore = useLogStore()
 const syntaxStore = useSyntaxDiagnosticsStore()
 const settings = useSettingsStore()
@@ -463,26 +451,8 @@ function onUpdateDotClick(): void {
   void performUpdateCheck()
 }
 const saveBeforeCloseBlocked = computed(() =>
-  !closeSaving.value && (store.isBusy || store.backgroundTaskCount > 0 || assistant.hasActiveGenerations),
+  !closeSaving.value && (store.isBusy || store.backgroundTaskCount > 0),
 )
-const closeDialogTitle = computed(() => {
-  if (assistant.hasActiveGenerations && !(store.hasUnsavedChanges && store.hasPersistableUnsavedChanges)) {
-    return t('app.close.aiTitle')
-  }
-  return closeRequest.value?.intent === 'relaunch'
-    ? t('app.close.titleRelaunch')
-    : t('app.close.titleClose')
-})
-const closeDiscardLabel = computed(() => {
-  if (assistant.hasActiveGenerations) {
-    return closeRequest.value?.intent === 'relaunch'
-      ? t('app.close.stopAiRelaunch')
-      : t('app.close.stopAiClose')
-  }
-  return closeRequest.value?.intent === 'relaunch'
-    ? t('app.close.discardRelaunch')
-    : t('app.close.discardClose')
-})
 
 const navItems = computed(() => [
   { key: 'recognize' as const, label: t('app.nav.recognize'), icon: ScanOutline },
@@ -572,7 +542,7 @@ function handleCloseRequested(request: CloseRequest): void {
 }
 
 function processCloseRequest(request: CloseRequest): void {
-  if ((!store.hasUnsavedChanges || !store.hasPersistableUnsavedChanges) && !assistant.hasActiveGenerations) {
+  if (!store.hasUnsavedChanges || !store.hasPersistableUnsavedChanges) {
     window.api.resolveCloseRequest(request.requestId, 'proceed')
     return
   }
@@ -589,17 +559,11 @@ function cancelCloseRequest(): void {
   if (request) window.api.resolveCloseRequest(request.requestId, 'cancel')
 }
 
-async function discardAndClose(): Promise<void> {
+function discardAndClose(): void {
   const request = closeRequest.value
   if (!request) return
-  closeSaveError.value = ''
-  try {
-    if (assistant.hasActiveGenerations) await assistant.stopAllGenerations()
-    closeConfirmVisible.value = false
-    window.api.resolveCloseRequest(request.requestId, 'proceed')
-  } catch (error: unknown) {
-    closeSaveError.value = error instanceof Error ? error.message : String(error)
-  }
+  closeConfirmVisible.value = false
+  window.api.resolveCloseRequest(request.requestId, 'proceed')
 }
 
 async function saveAndClose(): Promise<void> {

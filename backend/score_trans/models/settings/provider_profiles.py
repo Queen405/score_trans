@@ -17,5 +17,3 @@ class LlmProviderProfile:
     fallback_model: str = ""
     # 输出 token 上限；0 表示未配置（回退到环境变量，再回退兼容默认值）。
     max_tokens: int = 0
-    # 模型总上下文窗口；0 表示使用聊天服务的保守默认值。
-    context_tokens: int = 0

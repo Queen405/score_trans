@@ -117,7 +117,7 @@ def build_jianpu_prompt(
     )
 
 
-def build_jianpu_assistant_system_prompt(locale: str = "zh-CN") -> str:
+def build_jianpu_assistant_system_prompt() -> str:
     cfg = _load_prompt_config()
     template = cfg.get(
         "assistant_prompt_template",
@@ -129,14 +129,8 @@ def build_jianpu_assistant_system_prompt(locale: str = "zh-CN") -> str:
     syntax_rules = _cfg_value(cfg, "syntax_rules")
     transcription_rules = cfg.get("transcription_rules", "")
     hard_constraints = cfg.get("hard_constraints", "")
-    prompt = template.format(
+    return template.format(
         syntax_rules=syntax_rules,
         transcription_rules=transcription_rules,
         hard_constraints=hard_constraints,
     )
-    if locale == "en-US":
-        prompt = prompt.replace("回答风格：中文", "回答风格：English")
-        prompt += (
-            chr(10) * 2 + "Respond in English unless explicitly requested otherwise."
-        )
-    return prompt

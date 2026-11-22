@@ -16,7 +16,7 @@
     "lint": "eslint --config eslint.config.mjs src/",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && vue-tsc --noEmit -p tsconfig.node.json",
     "test:file-cache": "node --test scripts/test-file-cache.mjs",
-    "test:utils": "node --test scripts/test-assistant-behavior.mjs scripts/test-piano-samples.mjs scripts/test-midi-source-map.mjs scripts/test-jianpu-page-sections.mjs scripts/test-jianpu-layout.mjs scripts/test-jianpu-syntax.mjs scripts/test-jianpu-transpose.mjs scripts/test-jianpu-playback-spans.mjs scripts/test-main-file-security.mjs scripts/test-storage-migration.mjs scripts/test-svg-sanitizer.mjs scripts/test-text-anchor-tracking.mjs scripts/test-backend-lifecycle.mjs scripts/test-frontend-lifecycle.mjs scripts/test-latest-async-gate.mjs scripts/test-render-abort.mjs scripts/test-workspace-batch-cleanup.mjs scripts/test-task-stream-cancellation.mjs scripts/test-unsaved-change-state.mjs scripts/test-history-save-payload.mjs scripts/test-uploaded-input.mjs scripts/test-workspace-persistence.mjs scripts/test-close-coordinator.mjs scripts/test-app-quit.mjs scripts/test-nsis-package.mjs scripts/test-smoke-processes.mjs scripts/test-history-restore-transpose.mjs scripts/test-live-preview.mjs scripts/test-file-text-cache.mjs scripts/test-zoom-fit.mjs",
+    "test:utils": "node --test scripts/test-piano-samples.mjs scripts/test-midi-source-map.mjs scripts/test-jianpu-page-sections.mjs scripts/test-jianpu-layout.mjs scripts/test-jianpu-syntax.mjs scripts/test-jianpu-transpose.mjs scripts/test-jianpu-playback-spans.mjs scripts/test-main-file-security.mjs scripts/test-storage-migration.mjs scripts/test-svg-sanitizer.mjs scripts/test-text-anchor-tracking.mjs scripts/test-backend-lifecycle.mjs scripts/test-frontend-lifecycle.mjs scripts/test-latest-async-gate.mjs scripts/test-render-abort.mjs scripts/test-workspace-batch-cleanup.mjs scripts/test-task-stream-cancellation.mjs scripts/test-unsaved-change-state.mjs scripts/test-history-save-payload.mjs scripts/test-uploaded-input.mjs scripts/test-workspace-persistence.mjs scripts/test-close-coordinator.mjs scripts/test-app-quit.mjs scripts/test-nsis-package.mjs scripts/test-smoke-processes.mjs scripts/test-history-restore-transpose.mjs scripts/test-live-preview.mjs scripts/test-file-text-cache.mjs scripts/test-zoom-fit.mjs",
     "generate:api-types": "node scripts/export-openapi.mjs && openapi-typescript ../build/openapi.json -o src/renderer/src/models/openapi.ts --export-type --alphabetize --default-non-nullable false",
     "check:api-types": "node scripts/export-openapi.mjs && openapi-typescript ../build/openapi.json -o src/renderer/src/models/openapi.ts --export-type --alphabetize --default-non-nullable false --check"
   },
@@ -24,14 +24,13 @@
     "@tonejs/midi": "^2.0.28",
     "@vicons/ionicons5": "^0.12.0",
     "cos-nodejs-sdk-v5": "^3.0.0",
-    "dompurify": "^3.4.18",
-    "marked": "^18.2.1",
     "naive-ui": "^2.40.3",
     "pinia": "^2.2.8",
     "tone": "^15.1.22",
     "vue": "^3.5.13"
   },
   "devDependencies": {
+    "playwright-core": "1.63.0",
     "@electron-toolkit/preload": "^3.0.1",
     "@electron-toolkit/tsconfig": "^1.0.1",
     "@electron-toolkit/utils": "^3.0.0",
@@ -43,7 +42,6 @@
     "eslint": "^10.4.1",
     "eslint-plugin-vue": "^10.9.2",
     "openapi-typescript": "^7.13.0",
-    "playwright-core": "1.63.0",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.60.1",
     "vite": "^6.2.0",

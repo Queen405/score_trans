@@ -141,19 +141,6 @@ export function parseJianpuPageSections(text: string): JianpuPageSection[] {
   })
 }
 
-/** Return the operational page body using the same page fallback rules everywhere. */
-export function jianpuPageTextAtIndex(
-  text: string,
-  localIndex: number,
-  fallback = '',
-): string {
-  const sections = parseJianpuPageSections(text)
-  const normalizedIndex = Math.max(0, localIndex)
-  const section = sections.find((item) => item.pageIndex === normalizedIndex)
-    ?? sections[normalizedIndex]
-  return section?.body ?? fallback
-}
-
 /** Return a page body's UTF-16 start offset in the original text. */
 export function jianpuPageSectionBodyOffset(
   text: string,

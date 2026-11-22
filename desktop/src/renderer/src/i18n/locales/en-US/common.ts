@@ -13,7 +13,6 @@ const common: typeof zhCommon = {
     cancel: 'Cancel',
     save: 'Save',
     close: 'Close',
-    rename: 'Rename',
     delete: 'Delete',
     remove: 'Remove',
     copy: 'Copy',

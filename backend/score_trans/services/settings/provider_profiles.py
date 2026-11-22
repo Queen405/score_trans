@@ -66,7 +66,6 @@ def _parse_profile(env_name: str, item: Any) -> LlmProviderProfile:
         description=_optional_string(item, "description"),
         fallback_model=_optional_string(item, "fallback_model"),
         max_tokens=_optional_positive_int(env_name, item, "max_tokens"),
-        context_tokens=_optional_positive_int(env_name, item, "context_tokens"),
     )
 
 

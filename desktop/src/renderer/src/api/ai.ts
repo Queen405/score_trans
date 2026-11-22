@@ -11,23 +11,13 @@ import type {
   AiChatMessage,
   AiChatRequest,
   AiChatResponse,
-  AiChatRun,
   AiChatSession,
   AiTranscribeRequest,
   TaskSubmitResponse,
 } from '../models/types'
 import { t } from '../i18n'
 
-export interface AiAgentActivity {
-  phase: 'repairing'
-  round: number
-  error_count: number
-}
-
 interface ChatStreamHandlers {
-  onRun?: (run: AiChatRun) => void
-  onActivity?: (activity: AiAgentActivity) => void
-  onReplace?: (content: string) => void
   onSession?: (sessionId: string) => void
   onDelta?: (content: string) => void
   onDone?: (response: AiChatResponse) => void
@@ -58,46 +48,8 @@ export const aiApi = {
     return apiFetch(`/ai/chat/sessions/${sessionId}/messages`)
   },
 
-  getChatMessagePage(
-    sessionId: string,
-    beforeId?: number,
-    limit = 100,
-  ): Promise<ApiResult<{ messages: AiChatMessage[]; has_more: boolean }>> {
-    const params = new URLSearchParams({ limit: String(limit) })
-    if (beforeId !== undefined) params.set('before_id', String(beforeId))
-    return apiFetch(`/ai/chat/sessions/${sessionId}/messages/page?${params.toString()}`)
-  },
-
   deleteChatSession(sessionId: string): Promise<ApiResult<{ ok: boolean }>> {
     return apiFetch(`/ai/chat/sessions/${sessionId}`, { method: 'DELETE' })
-  },
-
-  renameChatSession(sessionId: string, title: string): Promise<ApiResult<AiChatSession>> {
-    return apiFetch(`/ai/chat/sessions/${sessionId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
-    })
-  },
-
-  deleteAllChatSessions(): Promise<ApiResult<{ deleted: number }>> {
-    return apiFetch('/ai/chat/sessions', { method: 'DELETE' })
-  },
-
-  listChatRuns(sessionId?: string, activeOnly = false): Promise<ApiResult<AiChatRun[]>> {
-    const params = new URLSearchParams()
-    if (sessionId) params.set('session_id', sessionId)
-    if (activeOnly) params.set('active_only', 'true')
-    const query = params.size ? `?${params.toString()}` : ''
-    return apiFetch(`/ai/chat/runs${query}`)
-  },
-
-  getChatRun(runId: string): Promise<ApiResult<AiChatRun>> {
-    return apiFetch(`/ai/chat/runs/${runId}`)
-  },
-
-  cancelChatRun(runId: string): Promise<ApiResult<AiChatRun>> {
-    return apiFetch(`/ai/chat/runs/${runId}/cancel`, { method: 'POST' })
   },
 
   chat(req: AiChatRequest): Promise<ApiResult<AiChatResponse>> {
@@ -131,14 +83,6 @@ export const aiApi = {
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
-      let completed = false
-      const streamHandlers: ChatStreamHandlers = {
-        ...handlers,
-        onDone(response) {
-          completed = true
-          handlers.onDone?.(response)
-        },
-      }
 
       while (true) {
         const { done, value } = await reader.read()
@@ -148,17 +92,13 @@ export const aiApi = {
           break
         }
         buffer += decoder.decode(value, { stream: true })
-        const blocks = buffer.split(/\r?\n\r?\n/)
+        const blocks = buffer.split('\n\n')
         buffer = blocks.pop() ?? ''
         for (const block of blocks) {
-          handleSseBlock(block, streamHandlers)
+          handleSseBlock(block, handlers)
         }
       }
-      buffer += decoder.decode()
-      if (!signal?.aborted && buffer.trim()) handleSseBlock(buffer, streamHandlers)
-      if (!signal?.aborted && !completed) {
-        throw new ApiError(t('runtime.api.aiInterrupted'))
-      }
+      if (!signal?.aborted && buffer.trim()) handleSseBlock(buffer, handlers)
       return apiSuccess(undefined)
     } catch (error) {
       if (signal?.aborted) return apiSuccess(undefined)
@@ -170,24 +110,6 @@ export const aiApi = {
 function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
   const parsed = parseSseBlock(block)
   if (!parsed) return
-  if (parsed.event === 'run') {
-    if (parsed.data.run && typeof parsed.data.run === 'object') {
-      handlers.onRun?.(parsed.data.run as AiChatRun)
-    }
-    return
-  }
-  if (parsed.event === 'status' && parsed.data.phase === 'repairing') {
-    handlers.onActivity?.({
-      phase: 'repairing',
-      round: Number(parsed.data.round) || 0,
-      error_count: Number(parsed.data.error_count) || 0,
-    })
-    return
-  }
-  if (parsed.event === 'replace') {
-    handlers.onReplace?.(typeof parsed.data.content === 'string' ? parsed.data.content : '')
-    return
-  }
   if (parsed.event === 'session') {
     const sessionId = typeof parsed.data.session_id === 'string' ? parsed.data.session_id : ''
     if (sessionId) handlers.onSession?.(sessionId)
@@ -199,13 +121,6 @@ function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
     return
   }
   if (parsed.event === 'done') {
-    if (
-      typeof parsed.data.session_id !== 'string'
-      || !parsed.data.session_id
-      || !Array.isArray(parsed.data.messages)
-    ) {
-      throw new ApiError(t('runtime.api.aiInterrupted'))
-    }
     handlers.onDone?.(parsed.data as AiChatResponse)
     return
   }

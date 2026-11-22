@@ -177,7 +177,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const musicxmlFileId = ref('')
   const musicxmlText = ref('')
   const jianpuText = ref('')
-  const editorSelection = ref<{ start: number; end: number } | null>(null)
   const ocrText = ref('')
   const jianpuDirty = ref(false)
   const svgFileId = ref('')
@@ -206,12 +205,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const batchJianpuDirty = ref<Record<string, boolean>>({})
   const batchJianpuPendingPageIds = ref<Record<string, string[]>>({})
   const batchUserChangeRevisions = ref<Record<string, BatchRevisionState>>({})
-  const pendingAssistantTextEdits = ref<Record<string, { before: string; after: string }>>({})
   const batchUnpersistable = ref<Record<string, boolean>>({})
-
-  function setEditorSelection(selection: { start: number; end: number } | null): void {
-    editorSelection.value = selection ? { ...selection } : null
-  }
 
   function syncCurrentFromPage(): void {
     const page = pages.value[currentPageIndex.value]
@@ -359,7 +353,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function selectPage(index: number): void {
     if (index < 0 || index >= pages.value.length) return
-    editorSelection.value = null
     currentPageIndex.value = index
     syncCurrentFromPage()
   }
@@ -787,28 +780,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ...batchRenderOutputStale.value,
       [batchId]: false,
     }
-  }
-
-  function setAssistantJianpuText(text: string, dirty: boolean, before: string): void {
-    const key = currentBatchId.value ?? 'current'
-    pendingAssistantTextEdits.value = {
-      ...pendingAssistantTextEdits.value,
-      [key]: { before, after: text },
-    }
-    setBatchJianpuText(text, dirty)
-  }
-
-  function consumeAssistantTextEdit(
-    key: string,
-    before: string,
-    after: string,
-  ): { before: string; after: string } | null {
-    const pending = pendingAssistantTextEdits.value[key]
-    if (!pending || pending.before !== before || pending.after !== after) return null
-    const next = { ...pendingAssistantTextEdits.value }
-    delete next[key]
-    pendingAssistantTextEdits.value = next
-    return pending
   }
 
   function setBatchJianpuText(
@@ -1323,7 +1294,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     musicxmlFileId,
     musicxmlText,
     jianpuText,
-    editorSelection,
     ocrText,
     jianpuDirty,
     svgFileId,
@@ -1388,7 +1358,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     clearDerived,
     setMusicxml,
     setJianpu,
-    setEditorSelection,
     setOcrText,
     markJianpuClean,
     setSvg,
@@ -1402,8 +1371,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     isBatchRenderPageOcrDirty,
     markBatchRenderPageOcrClean,
     setBatchJianpuText,
-    setAssistantJianpuText,
-    consumeAssistantTextEdit,
     markBatchJianpuClean,
     markBatchUserEdited,
     markBatchAttachmentUserEdited,

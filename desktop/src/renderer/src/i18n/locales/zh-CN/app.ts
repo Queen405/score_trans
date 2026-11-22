@@ -38,10 +38,6 @@ const app = {
     confirm: '放弃更改',
   },
   close: {
-    aiTitle: 'AI 助手仍在生成',
-    aiMessage: '可以等待生成完成后再关闭，或停止生成并关闭。工作区未保存内容仍会按下方选项处理。',
-    stopAiRelaunch: '停止生成并重启',
-    stopAiClose: '停止生成并关闭',
     titleRelaunch: '重启前保存更改？',
     titleClose: '关闭前保存更改？',
     message: '当前有更改尚未保存。',

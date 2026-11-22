@@ -29,11 +29,7 @@ _CONTINUATION_INSTRUCTION = (
     "你的上一条回复因输出长度限制被截断。"
     "请从上次停止的位置继续输出，不要重复已经输出过的内容。"
 )
-_THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?(?:</think>|$)\s*", re.DOTALL)
-_FINALIZE_INSTRUCTION = (
-    "你的上一条回复在深度思考中被截断，尚未给出最终答案。"
-    "停止继续推理，立即输出最终答案；不要再输出思考标签或检查过程。"
-)
+_THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>\s*", re.DOTALL)
 
 
 class OpenAICompatibleChatProvider:
@@ -80,7 +76,6 @@ class OpenAICompatibleChatProvider:
         self.timeout = timeout
         # profile 的 max_tokens 优先，其次环境变量，最后 4096 兼容默认值。
         self.max_tokens = profile.max_tokens or ASSISTANT_MAX_TOKENS
-        self.context_tokens = profile.context_tokens or 32768
 
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
         """Return provider-specific body fields for the thinking toggle.
@@ -103,7 +98,6 @@ class OpenAICompatibleChatProvider:
             raise AITranscriptionError(
                 "工作台 AI API key 未配置，请在设置中填写 API Key。"
             )
-        self.last_usage: dict[str, int] | None = None
         extra = self.thinking_kwargs(enable_thinking)
         parts: list[str] = []
         for round_index in range(MAX_CONTINUATION_ROUNDS + 1):
@@ -115,12 +109,10 @@ class OpenAICompatibleChatProvider:
                 temperature=AI_TEMPERATURE,
                 timeout=self.timeout,
                 max_tokens=self.max_tokens,
-                extra_body=(extra if round_index == 0 else self.thinking_kwargs(False))
-                or None,
+                extra_body=extra or None,
             )
-            self.last_usage = _merge_usage(self.last_usage, result.usage)
             _reject_stalled_round(round_index, result.content, "".join(parts))
-            parts.append(_close_unclosed_thinking(result.content))
+            parts.append(result.content)
             if result.finish_reason != "length":
                 return "".join(parts)
         raise _truncation_error(self.max_tokens)
@@ -135,7 +127,6 @@ class OpenAICompatibleChatProvider:
             raise AITranscriptionError(
                 "工作台 AI API key 未配置，请在设置中填写 API Key。"
             )
-        self.last_usage: dict[str, int] | None = None
         extra = self.thinking_kwargs(enable_thinking)
         parts: list[str] = []
         for round_index in range(MAX_CONTINUATION_ROUNDS + 1):
@@ -149,37 +140,20 @@ class OpenAICompatibleChatProvider:
                 temperature=AI_TEMPERATURE,
                 timeout=self.timeout,
                 max_tokens=self.max_tokens,
-                extra_body=(extra if round_index == 0 else self.thinking_kwargs(False))
-                or None,
+                extra_body=extra or None,
             ):
-                if chunk.usage:
-                    self.last_usage = _merge_usage(self.last_usage, chunk.usage)
                 if chunk.text:
                     round_text.append(chunk.text)
                     yield chunk.text
                 if chunk.finish_reason is not None:
                     finish_reason = chunk.finish_reason
             round_content = "".join(round_text)
-            closing = _thinking_closing(round_content)
-            if closing:
-                yield closing
-                round_content += closing
             _reject_stalled_round(round_index, round_content, "".join(parts))
             if round_content:
-                parts.append(_close_unclosed_thinking(round_content))
+                parts.append(round_content)
             if finish_reason != "length":
                 return
         raise _truncation_error(self.max_tokens)
-
-
-def _thinking_closing(content: str) -> str:
-    if content.count("<think>") > content.count("</think>"):
-        return "</think>" + chr(10) * 2
-    return ""
-
-
-def _close_unclosed_thinking(content: str) -> str:
-    return content + _thinking_closing(content)
 
 
 def continuation_messages(
@@ -195,12 +169,7 @@ def continuation_messages(
     if not parts:
         return messages
     accumulated = "".join(parts)
-    assistant_context = _THINK_BLOCK_RE.sub("", accumulated).strip()
-    if not assistant_context:
-        return [
-            *messages,
-            {"role": "user", "content": _FINALIZE_INSTRUCTION},
-        ]
+    assistant_context = _THINK_BLOCK_RE.sub("", accumulated).strip() or accumulated
     return [
         *messages,
         {"role": "assistant", "content": assistant_context},
@@ -235,17 +204,6 @@ def _truncation_error(max_tokens: int) -> AITranscriptionError:
         f"连续续写 {MAX_CONTINUATION_ROUNDS} 轮仍未完成。"
         "请在设置中切换输出上限更高的模型，或调大该 provider 的 max_tokens。"
     )
-
-
-def _merge_usage(
-    current: dict[str, int] | None, new: dict[str, int] | None
-) -> dict[str, int] | None:
-    if not new:
-        return current
-    merged = dict(current or {})
-    for key, value in new.items():
-        merged[key] = merged.get(key, 0) + value
-    return merged
 
 
 register_chat_provider("openai_compatible", OpenAICompatibleChatProvider)
