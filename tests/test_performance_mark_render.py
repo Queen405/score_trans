@@ -256,6 +256,92 @@ def test_turn_and_inverted_turn_are_distinct_standard_glyphs() -> None:
     )
 
 
+def _slide_score(direction: str, *, unfinished: bool = False) -> JianpuScore:
+    return JianpuScore(
+        measures=[
+            Measure(
+                "1",
+                duration=Fraction(4),
+                events=[
+                    Event(
+                        kind="note",
+                        duration=Fraction(2),
+                        pitches=[JianpuPitch(3)],
+                        slide_start=True,
+                        slide_direction=direction,
+                    ),
+                    Event(
+                        kind="note",
+                        duration=Fraction(2),
+                        pitches=[JianpuPitch(5)],
+                        slide_stop=not unfinished,
+                    ),
+                ],
+            )
+        ]
+    )
+
+
+def _slide_path(root: ET.Element) -> ET.Element:
+    return next(
+        node
+        for node in root.iter()
+        if "slide" in node.attrib.get("class", "").split()
+        and node.attrib.get("data-span-kind") == "slide"
+    )
+
+
+def test_continuous_slide_is_a_curved_arrow_above_the_notes() -> None:
+    root = _root(render_score_svg(_slide_score("up")))
+    slide = _slide_path(root)
+    d = slide.attrib["d"]
+
+    assert "Q" in d
+    assert d.count("L") == 2
+    assert "Z" not in d
+    assert float(slide.attrib["data-bbox"].split()[3]) >= 6
+
+
+def test_unfinished_slide_continuation_does_not_draw_a_premature_arrow() -> None:
+    root = _root(render_score_svg(_slide_score("up", unfinished=True)))
+    slide = _slide_path(root)
+
+    assert "Q" in slide.attrib["d"]
+    assert "L" not in slide.attrib["d"]
+    assert slide.attrib["data-continuation"] == "end"
+
+
+def test_slide_direction_changes_the_curve_and_arrow_geometry() -> None:
+    up = _slide_path(_root(render_score_svg(_slide_score("up"))))
+    down = _slide_path(_root(render_score_svg(_slide_score("down"))))
+
+    assert up.attrib["d"] != down.attrib["d"]
+
+
+def test_slide_arc_contributes_to_publication_vertical_space() -> None:
+    from score_trans.services.render.engraving.renderer import (
+        _break_systems,
+        _build_cells,
+    )
+
+    plain = _slide_score("up")
+    for event in plain.measures[0].events:
+        event.slide_start = False
+        event.slide_stop = False
+        event.slide_direction = None
+
+    def system_above(score: JianpuScore) -> float:
+        style = PublicationStyle()
+        systems = _break_systems(
+            _build_cells([[score]], style), style, 1, show_measure_numbers=False
+        )
+        vertical = systems[0].vertical
+        assert vertical is not None
+        return vertical.above
+
+    assert system_above(_slide_score("up")) > system_above(plain)
+
+
 def test_tremolo_renders_three_vector_slashes_instead_of_tofu() -> None:
     root = _root(
         render_score_svg(

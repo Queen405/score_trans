@@ -1716,6 +1716,8 @@ def _system_part_layouts(
             bottom = max((box.bottom for box in boxes), default=14.0)
             if any(event.slur_start or event.slur_stop for event in events):
                 top -= max(30.0, style.slur_height) + style.spanner_base_clearance
+            if any(event.slide_start or event.slide_stop for event in events):
+                top -= _slide_above_reserve(style)
             if any(event.tie_start or event.tie_stop for event in events):
                 bottom += style.tie_below_clearance + max(
                     4.0, min(12.0, style.tie_height)
@@ -1881,6 +1883,8 @@ def _system_part_layouts(
                     event_top -= (
                         max(30.0, style.slur_height) + style.spanner_base_clearance
                     )
+                if event.slide_start or event.slide_stop:
+                    event_top -= _slide_above_reserve(style)
                 if _is_tuplet(event):
                     event_top -= style.tuplet_bracket_offset + style.annotation_size
                 content_top = min(content_top, event_top)
@@ -2005,6 +2009,11 @@ def _part_vertical_envelope(
             - max(30.0, style.slur_height)
             - style.spanner_base_clearance,
         )
+    if (part_index, "slide") in system.continuing_spanners:
+        top = min(
+            top,
+            staff_y + style.event_baseline - 20.0 - _slide_above_reserve(style),
+        )
     if (part_index, "tie") in system.continuing_spanners:
         bottom = max(
             bottom,
@@ -2073,6 +2082,11 @@ def _part_vertical_envelope(
                     - style.spanner_base_clearance
                     - style.note_size * 1.2
                     - 1.0,
+                )
+            if event.slide_start or event.slide_stop:
+                top = min(
+                    top,
+                    event_baseline + box.top - _slide_above_reserve(style) - 1.0,
                 )
             if event.tie_start or event.tie_stop:
                 tie_bottom = (
@@ -3681,6 +3695,10 @@ def _finish_spanners(
             state.continuations.add((lane, kind))
 
 
+def _slide_above_reserve(style: PublicationStyle) -> float:
+    return max(18.0, style.note_size * 0.55 + style.spanner_base_clearance)
+
+
 def _spanner(
     kind: str,
     start: _Anchor,
@@ -3741,15 +3759,46 @@ def _spanner(
                 children=children,
             )
     if kind == "slide":
-        delta = (
-            -resolved_style.slide_endpoint_offset
-            if (start.event.slide_direction or "up") == "up"
-            else resolved_style.slide_endpoint_offset
+        direction = start.event.slide_direction or "up"
+        distance = max(0.0, end.x - start.x)
+        inset = min(
+            resolved_style.slide_endpoint_offset,
+            max(4.0, distance * 0.20),
         )
-        d = (
-            f"M {start.x + resolved_style.slide_endpoint_offset:g} {start.y - 3:g} "
-            f"L {end.x - resolved_style.slide_endpoint_offset:g} {end.y + delta:g}"
-        )
+        sx = start.x + inset
+        ex = end.x - inset
+        if ex <= sx + 4:
+            sx = start.x + 2
+            ex = max(sx + 4, end.x - 2)
+        span = ex - sx
+        base = min(start.bbox.y, end.bbox.y) - resolved_style.spanner_base_clearance
+        sy = base + (2.0 if direction == "up" else -1.0)
+        ey = base + (-2.0 if direction == "up" else 3.0)
+        cx = (sx + ex) / 2
+        cy = min(sy, ey) - max(6.0, min(14.0, span * 0.16))
+        commands = [f"M {sx:g} {sy:g} Q {cx:g} {cy:g} {ex:g} {ey:g}"]
+        slide_points = [(sx, sy), (cx, cy), (ex, ey)]
+        if not continuation:
+            tangent_x = ex - cx
+            tangent_y = ey - cy
+            tangent_length = max(0.001, math.hypot(tangent_x, tangent_y))
+            ux = tangent_x / tangent_length
+            uy = tangent_y / tangent_length
+            head = 4.5
+            wing = 2.5
+            left = (
+                ex - ux * head + uy * wing,
+                ey - uy * head - ux * wing,
+            )
+            right = (
+                ex - ux * head - uy * wing,
+                ey - uy * head + ux * wing,
+            )
+            commands.append(
+                f"M {left[0]:g} {left[1]:g} L {ex:g} {ey:g} L {right[0]:g} {right[1]:g}"
+            )
+            slide_points.extend((left, right))
+        d = " ".join(commands)
     else:
         sx, ex = (
             start.x + resolved_style.spanner_endpoint_offset,
@@ -3819,16 +3868,7 @@ def _spanner(
             (ex, end_base),
         )
         if kind != "slide"
-        else (
-            (
-                start.x + resolved_style.slide_endpoint_offset,
-                start.y - 3,
-            ),
-            (
-                end.x - resolved_style.slide_endpoint_offset,
-                end.y + delta,
-            ),
-        ),
+        else tuple(slide_points),
         source_ids=tuple(source_ids),
     )
     attrs: dict[str, str | float | int] = {
