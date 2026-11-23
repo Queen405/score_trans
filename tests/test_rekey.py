@@ -215,7 +215,7 @@ def test_rekey_transposes_notes_with_duration_extensions_and_dots() -> None:
 def test_rekey_transposes_notes_with_attached_marks_and_dynamics() -> None:
     assert _rekey("1=G\n^.1 ^>2", "1=C\n^.1 ^>2") == "1=G\n^.4, ^>5,"
     # Multi-character mark tokens must be consumed whole, not one character.
-    assert _rekey("1=G\n^zy1 ^t1", "1=C\n^zy1 ^t1") == "1=G\n^zy4, ^t4,"
+    assert _rekey("1=G\n^bz1 ^t1", "1=C\n^bz1 ^t1") == "1=G\n^bz4, ^t4,"
     assert _rekey("1=G\n\\p 1 2", "1=C\n\\p 1 2") == "1=G\n\\p 4, 5,"
 
 

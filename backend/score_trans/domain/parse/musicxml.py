@@ -565,6 +565,8 @@ def _read_measure_events(
     cursor = Fraction(0, 1)
     pending_dynamics: list[tuple[Fraction, str]] = []
     parsed_notes: list[tuple[ET.Element, Event]] = []
+    pending_grace_pitches: list[JianpuPitch] = []
+    pending_grace_position = "before"
     seen_note_ids: set[str] = set()
     inferred_tuplets = _infer_unmarked_sextuplets(
         xml_measure,
@@ -604,6 +606,18 @@ def _read_measure_events(
             if note_id in seen_note_ids:
                 continue
             seen_note_ids.add(note_id)
+        grace = note.find(_q(ns, "grace"))
+        if grace is not None:
+            pitch = _note_pitch(note, ns, target_key)
+            if pitch is not None:
+                pending_grace_pitches.append(pitch)
+                if grace.get("steal-time-previous") is not None:
+                    pending_grace_position = "after"
+                elif grace.get("steal-time-following") is not None:
+                    pending_grace_position = "before"
+            # Grace notes never advance the ordinary voice cursor.
+            last_event = None
+            continue
         inferred_tuplet = inferred_tuplets.get(note)
         duration = (
             inferred_tuplet.duration
@@ -665,6 +679,11 @@ def _read_measure_events(
             event = Event(
                 kind="note", duration=duration, pitches=[pitch] if pitch else []
             )
+        if pending_grace_pitches and event.kind == "note":
+            event.grace_pitches = list(pending_grace_pitches)
+            event.grace_position = pending_grace_position
+            pending_grace_pitches.clear()
+            pending_grace_position = "before"
         provenance = _note_provenance(note)
         if event.kind == "note" and event.pitches:
             event.pitches[0].source_id = _first_source(provenance, "note")
@@ -718,8 +737,18 @@ def _read_measure_events(
             event.articulation = event.articulations[0] if event.articulations else None
             event.ornaments = _notation_marks(notations.find(_q(ns, "ornaments")), ns)
             event.technical = _notation_marks(notations.find(_q(ns, "technical")), ns)
-            if notations.find(_q(ns, "arpeggiate")) is not None:
-                event.technical.append("arpeggio")
+            arpeggiate = notations.find(_q(ns, "arpeggiate"))
+            if arpeggiate is not None:
+                event.technical.append(
+                    "reverse-arpeggio"
+                    if arpeggiate.get("direction") == "down"
+                    else "arpeggio"
+                )
+            wavy_lines = notations.findall(f".//{_q(ns, 'wavy-line')}")
+            event.trill_start = any(line.get("type") == "start" for line in wavy_lines)
+            event.trill_stop = any(line.get("type") == "stop" for line in wavy_lines)
+            if event.trill_start and "trill-mark" not in event.ornaments:
+                event.ornaments.append("trill-mark")
             event.dynamic = _dynamic_text(notations.find(_q(ns, "dynamics")), ns)
             normalize_event_marks(event)
         time_modification = note.find(_q(ns, "time-modification"))
@@ -810,6 +839,14 @@ def _read_measure_events(
         parsed_notes.append((note, event))
         last_event = event
         cursor += duration
+    if pending_grace_pitches:
+        target = next(
+            (event for event in reversed(measure.events) if event.kind == "note"),
+            None,
+        )
+        if target is not None:
+            target.grace_pitches = list(pending_grace_pitches)
+            target.grace_position = "after"
     _recover_unmarked_time_modified_tuplets(
         parsed_notes,
         ns,

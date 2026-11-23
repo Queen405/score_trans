@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 from fontTools.pens.boundsPen import BoundsPen
@@ -17,6 +18,7 @@ from score_trans.services.render.main import render_score_svg
 
 TEXT_RENDERERS = {
     "accent",
+    "marcato",
     "tenuto",
     "staccatissimo",
     "turn",
@@ -56,7 +58,9 @@ def _mark_group(root: ET.Element, mark_id: str) -> ET.Element:
     )
 
 
-def _render_mark(mark: PerformanceMark) -> ET.Element:
+def _render_mark(
+    mark: PerformanceMark, instrument_profile: str = "general"
+) -> ET.Element:
     pitch = JianpuPitch(3)
     pitches = [pitch, JianpuPitch(5)] if mark.target == "chord" else [pitch]
     event = Event(kind="note", duration=Fraction(1), pitches=pitches)
@@ -67,7 +71,10 @@ def _render_mark(mark: PerformanceMark) -> ET.Element:
         event.ornaments = [mark.id]
     else:
         event.technical = [mark.id]
-    score = JianpuScore(measures=[Measure("1", duration=Fraction(4), events=[event])])
+    score = JianpuScore(
+        measures=[Measure("1", duration=Fraction(4), events=[event])],
+        instrument_profile=instrument_profile,
+    )
     return _root(render_score_svg(score))
 
 
@@ -162,6 +169,7 @@ def _contains(outer: BBox, inner: BBox, tolerance: float = 0.01) -> bool:
         ("up-bow", 0xE612),
         ("breath-mark", 0xE4CE),
         ("accent", 0xE4A0),
+        ("marcato", 0xE4AC),
         ("tenuto", 0xE4A4),
         ("staccatissimo", 0xE4A6),
         ("fermata", 0xE4C0),
@@ -522,3 +530,31 @@ def test_performance_mark_group_carries_exact_source_semantics() -> None:
 
     assert group.attrib["data-source-role"] == "technical"
     assert group.attrib["data-source-ids"] == "vibrato-3"
+
+
+def test_audit_matrix_covers_every_currently_registered_mark() -> None:
+    audit = (
+        Path(__file__).resolve().parents[1]
+        / "docs"
+        / "research"
+        / "performance-mark-engraving-audit-2026-11-23.md"
+    ).read_text(encoding="utf-8")
+
+    assert all(f"`{mark.id}`" in audit for mark in PERFORMANCE_MARKS)
+    assert "ornament-note" not in {mark.id for mark in PERFORMANCE_MARKS}
+
+
+def test_ruan_specific_string_sweep_uses_the_declared_ink_box() -> None:
+    mark = next(item for item in PERFORMANCE_MARKS if item.id == "string-sweep")
+    group = _mark_group(_render_mark(mark, "ruan"), mark.id)
+    primitives = [
+        node
+        for node in group.iter()
+        if "performance-mark-primitive" in node.attrib.get("class", "").split()
+    ]
+
+    assert primitives
+    assert all(
+        _contains(_bbox(group), _transformed_primitive_bbox(group, node))
+        for node in primitives
+    )

@@ -31,7 +31,7 @@ from ....domain.voices import (
     lane_key,
 )
 from ....models.common.errors import RenderError
-from ....models.common.types import MeasureNumberMode
+from ....models.common.types import InstrumentProfile, MeasureNumberMode
 from ....models.render.layout import PUBLICATION_ENGINE_VERSION
 from ....models.score import (
     DEFAULT_TEMPO,
@@ -59,6 +59,8 @@ from .geometry import (
     measure_event_layout,
     VisualPart,
     InkBox,
+    grace_layout,
+    slur_attachment_top,
 )
 from .rhythm import beat_group_boundaries
 from .spacing import (
@@ -178,6 +180,7 @@ class _LaneSpanners:
     tie: _Anchor | None = None
     slur: _Anchor | None = None
     slide: _Anchor | None = None
+    trill: _Anchor | None = None
 
 
 @dataclass(slots=True)
@@ -664,6 +667,7 @@ class PublicationRenderer:
                     part_index=part_index,
                     part_layout=system.parts[part_index],
                     common_shortest=common_shortest,
+                    instrument_profile=parts[part_index][0].instrument_profile,
                 )
             x += width
         for part_index, open_state in enumerate(spanners):
@@ -787,6 +791,7 @@ class PublicationRenderer:
         part_index: int = 0,
         part_layout: _PartLayout | None = None,
         common_shortest: Fraction | None = None,
+        instrument_profile: InstrumentProfile = "general",
     ) -> int:
         visual_events = _visual_events(measure)
         lane_groups = _measure_render_lanes(visual_events)
@@ -927,6 +932,7 @@ class PublicationRenderer:
                 measure_right=x + width,
                 subtext_offset=0.0,
                 anchors=anchors,
+                instrument_profile=instrument_profile,
             )
         else:
             # 复调小节：每条声线独立成行，共享小节线；跨声线用 union onset
@@ -1000,6 +1006,7 @@ class PublicationRenderer:
                     # lane 1 的歌词/力度移到所有声线之下，避免与 lane 2 数字重叠
                     subtext_offset=max(0.0, lyric_offset - baseline_offset),
                     anchors=lane_anchors,
+                    instrument_profile=instrument_profile,
                 )
                 _draw_rhythm_lines(
                     scene, lane_anchors, clip_left, clip_right, style, beat_boundaries
@@ -1125,6 +1132,7 @@ def _draw_event_group(
     measure_right: float,
     subtext_offset: float,
     anchors: list[_Anchor],
+    instrument_profile: InstrumentProfile = "general",
 ) -> int:
     """按给定水平位置绘制一组事件（单线小节的全组，或复调小节的一条声线）。"""
     for event_pos, (_source_index, event) in enumerate(events):
@@ -1147,6 +1155,7 @@ def _draw_event_group(
             ),
             part_index=part_index,
             subtext_offset=subtext_offset,
+            instrument_profile=instrument_profile,
             content_bounds=(
                 (measure_left, measure_right)
                 if style.measures_per_system
@@ -1576,7 +1585,7 @@ def _continuing_spanners_by_cell(
             if measure is None:
                 continue
             for event in measure.events:
-                for kind in ("tie", "slur", "slide"):
+                for kind in ("tie", "slur", "slide", "trill"):
                     key = (part_index, kind)
                     if getattr(event, f"{kind}_stop") and active[key] > 0:
                         active[key] -= 1
@@ -1716,7 +1725,13 @@ def _system_part_layouts(
             bottom = max((box.bottom for box in boxes), default=14.0)
             if any(event.slur_start or event.slur_stop for event in events):
                 top -= max(30.0, style.slur_height) + style.spanner_base_clearance
-            if any(event.slide_start or event.slide_stop for event in events):
+            if any(
+                event.slide_start
+                or event.slide_stop
+                or event.trill_start
+                or event.trill_stop
+                for event in events
+            ):
                 top -= _slide_above_reserve(style)
             if any(event.tie_start or event.tie_stop for event in events):
                 bottom += style.tie_below_clearance + max(
@@ -1883,7 +1898,12 @@ def _system_part_layouts(
                     event_top -= (
                         max(30.0, style.slur_height) + style.spanner_base_clearance
                     )
-                if event.slide_start or event.slide_stop:
+                if (
+                    event.slide_start
+                    or event.slide_stop
+                    or event.trill_start
+                    or event.trill_stop
+                ):
                     event_top -= _slide_above_reserve(style)
                 if _is_tuplet(event):
                     event_top -= style.tuplet_bracket_offset + style.annotation_size
@@ -2014,6 +2034,11 @@ def _part_vertical_envelope(
             top,
             staff_y + style.event_baseline - 20.0 - _slide_above_reserve(style),
         )
+    if (part_index, "trill") in system.continuing_spanners:
+        top = min(
+            top,
+            staff_y + style.event_baseline - 20.0 - _slide_above_reserve(style),
+        )
     if (part_index, "tie") in system.continuing_spanners:
         bottom = max(
             bottom,
@@ -2083,7 +2108,12 @@ def _part_vertical_envelope(
                     - style.note_size * 1.2
                     - 1.0,
                 )
-            if event.slide_start or event.slide_stop:
+            if (
+                event.slide_start
+                or event.slide_stop
+                or event.trill_start
+                or event.trill_stop
+            ):
                 top = min(
                     top,
                     event_baseline + box.top - _slide_above_reserve(style) - 1.0,
@@ -2185,7 +2215,7 @@ def _boundary_penalties(cells: list[_Cell], style: PublicationStyle) -> list[flo
                 continue
             last_lyric = None
             for event in measure.events:
-                for kind in ("slur", "tie", "slide"):
+                for kind in ("slur", "tie", "slide", "trill"):
                     key = (part, lane_key(event), kind)
                     if getattr(event, f"{kind}_stop"):
                         active[key] = False
@@ -2198,7 +2228,9 @@ def _boundary_penalties(cells: list[_Cell], style: PublicationStyle) -> list[flo
             ):
                 penalty += style.lyric_break_penalty
         penalty += sum(
-            style.slur_break_penalty if kind == "slur" else style.tie_break_penalty
+            style.slur_break_penalty
+            if kind in {"slur", "trill"}
+            else style.tie_break_penalty
             for (_, _lane, kind), opened in active.items()
             if opened
         )
@@ -2835,6 +2867,7 @@ def _draw_event(
     part_index: int = 0,
     subtext_offset: float = 0.0,
     content_bounds: tuple[float, float] | None = None,
+    instrument_profile: InstrumentProfile = "general",
 ) -> tuple[_Anchor, bool]:
     if event.kind == "extension":
         return _draw_extension_event(
@@ -2928,6 +2961,7 @@ def _draw_event(
         rows = pitch_layouts(event, style)
         for pitch_index, row in enumerate(rows):
             _draw_pitch(group, style, event, row.pitch, pitch_index, x, y + row.y)
+    _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=right_limit)
     if event.dynamic:
         dynamic_baseline = _dynamic_baseline(event, style) + subtext_offset
@@ -2942,7 +2976,7 @@ def _draw_event(
                 attrs=_semantic_attrs("dynamic", event.source_roles.get("dynamic", [])),
             )
         )
-    _draw_marks(group, event, x, y, style)
+    _draw_marks(group, event, x, y, style, instrument_profile=instrument_profile)
     scene.add(group)
     scene.register_sources(source_ids, bbox)
     return _Anchor(x, y, bbox, event), pitched
@@ -3135,8 +3169,81 @@ def _draw_duration(
         )
 
 
+def _draw_grace_notes(
+    group: SceneNode,
+    event: Event,
+    x: float,
+    y: float,
+    style: PublicationStyle,
+) -> None:
+    layout = grace_layout(event, style)
+    if layout is None:
+        return
+    grace_group = SceneNode(
+        "g",
+        {
+            "class": "grace-notes",
+            "data-grace-position": event.grace_position or "before",
+            "data-grace-count": len(layout.notes),
+            "data-bbox": BBox(
+                x + layout.ink_box.left,
+                y + layout.ink_box.top,
+                layout.ink_box.width,
+                layout.ink_box.height,
+            ).as_data(),
+        },
+    )
+    for note in layout.notes:
+        row = pitch_layouts(note.event, note.style)[0]
+        _draw_pitch(
+            grace_group,
+            note.style,
+            note.event,
+            row.pitch,
+            0,
+            x + note.x,
+            y + note.y + row.y,
+        )
+    start, control, end = layout.connector_points
+    grace_group.children.append(
+        SceneNode(
+            "path",
+            {
+                "class": "grace-connector",
+                "d": (
+                    f"M {x + start[0]:g} {y + start[1]:g} "
+                    f"Q {x + control[0]:g} {y + control[1]:g} "
+                    f"{x + end[0]:g} {y + end[1]:g}"
+                ),
+                "stroke": "#171717",
+                "stroke-width": max(0.9, style.stroke_width * 0.65),
+                "fill": "none",
+                "stroke-linecap": "round",
+            },
+        )
+    )
+    for rhythm in layout.rhythm_boxes:
+        grace_group.children.append(
+            _line(
+                "duration-line grace-rhythm-line",
+                x + rhythm.left,
+                y + (rhythm.top + rhythm.bottom) / 2,
+                x + rhythm.right,
+                y + (rhythm.top + rhythm.bottom) / 2,
+                rhythm.height,
+            )
+        )
+    group.children.append(grace_group)
+
+
 def _draw_marks(
-    group: SceneNode, event: Event, x: float, y: float, style: PublicationStyle
+    group: SceneNode,
+    event: Event,
+    x: float,
+    y: float,
+    style: PublicationStyle,
+    *,
+    instrument_profile: InstrumentProfile = "general",
 ) -> None:
     layouts = mark_layouts(event, style)
     layouts_by_mark: dict[str, list[MarkLayout]] = {}
@@ -3165,6 +3272,7 @@ def _draw_marks(
                     role=role,
                     source_attrs=attrs,
                     content_height=layout.content_height,
+                    instrument_profile=instrument_profile,
                 )
             )
 
@@ -3627,7 +3735,7 @@ def _route_spanners(
 ) -> None:
     event = anchor.event
     lane_state = state.lane(lane)
-    for kind in ("tie", "slur", "slide"):
+    for kind in ("tie", "slur", "slide", "trill"):
         start = bool(getattr(event, f"{kind}_start"))
         stop = bool(getattr(event, f"{kind}_stop"))
         current = getattr(lane_state, kind)
@@ -3682,7 +3790,7 @@ def _finish_spanners(
     style: PublicationStyle,
 ) -> None:
     for lane, lane_state in state.lanes.items():
-        for kind in ("tie", "slur", "slide"):
+        for kind in ("tie", "slur", "slide", "trill"):
             current = getattr(lane_state, kind)
             if current is None:
                 continue
@@ -3758,7 +3866,39 @@ def _spanner(
                 {"class": "chord-ties", **_span_attrs(layout, role="tie")},
                 children=children,
             )
-    if kind == "slide":
+    if kind == "trill":
+        trill_mark = (
+            next(
+                (
+                    mark
+                    for mark in mark_layouts(start.event, resolved_style)
+                    if mark.mark_id == "trill-mark"
+                ),
+                None,
+            )
+            if not continuation_start
+            else None
+        )
+        if trill_mark is not None:
+            sx = start.x + trill_mark.ink_box.right + 2.0
+            base = start.y + (trill_mark.ink_box.top + trill_mark.ink_box.bottom) / 2
+        else:
+            sx = start.x + 4.0
+            base = min(start.bbox.y, end.bbox.y) + resolved_style.annotation_size / 2
+        ex = max(sx + 6.0, end.x - resolved_style.note_size * 0.35)
+        span = ex - sx
+        segment_count = max(1, math.ceil(span / 6.0))
+        segment = span / segment_count
+        commands = [f"M {sx:g} {base:g}"]
+        trill_points = [(sx, base)]
+        for index in range(segment_count):
+            direction = -1 if index % 2 == 0 else 1
+            control = (sx + segment * (index + 0.5), base + direction * 3.0)
+            endpoint = (sx + segment * (index + 1), base)
+            commands.append(f"q {segment / 2:g} {direction * 3:g} {segment:g} 0")
+            trill_points.extend((control, endpoint))
+        d = " ".join(commands)
+    elif kind == "slide":
         direction = start.event.slide_direction or "up"
         distance = max(0.0, end.x - start.x)
         inset = min(
@@ -3814,7 +3954,13 @@ def _spanner(
                 min(resolved_style.note_size * 1.20, span * 0.22),
             )
             height = -magnitude
-            base = min(start.bbox.y, end.bbox.y) - resolved_style.spanner_base_clearance
+            base = (
+                min(
+                    start.y + slur_attachment_top(start.event, resolved_style),
+                    end.y + slur_attachment_top(end.event, resolved_style),
+                )
+                - resolved_style.spanner_base_clearance
+            )
         elif chord_tone is not None:
             first = pitch_layouts(start.event, resolved_style)[chord_tone[0]]
             last = pitch_layouts(end.event, resolved_style)[chord_tone[1]]
@@ -3861,18 +4007,20 @@ def _spanner(
         end,
         continuation=continuation,
         continuation_start=continuation_start,
-        path_points=(
+        path_points=tuple(trill_points)
+        if kind == "trill"
+        else tuple(slide_points)
+        if kind == "slide"
+        else (
             (sx, base),
             (control_left, base + height),
             (control_right, end_base + height),
             (ex, end_base),
-        )
-        if kind != "slide"
-        else tuple(slide_points),
+        ),
         source_ids=tuple(source_ids),
     )
     attrs: dict[str, str | float | int] = {
-        "class": kind,
+        "class": "trill-wavy" if kind == "trill" else kind,
         "d": d,
         **_span_attrs(layout, role=kind),
     }

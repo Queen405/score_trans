@@ -1302,6 +1302,7 @@ def test_instrument_profile_catalog_uses_contextual_tremolo_labels() -> None:
             "guzheng-double-tuo",
             "guzheng-double-mo",
             "arpeggio",
+            "reverse-arpeggio",
             "guzheng-board-front-flower",
             "guzheng-on-beat-flower",
             "guzheng-ascending-scrape",
@@ -1314,7 +1315,7 @@ def test_instrument_profile_catalog_uses_contextual_tremolo_labels() -> None:
             "continuous-slide",
         }
     }
-    assert len(guzheng_ids) == 17
+    assert len(guzheng_ids) == 18
     ruan_marks = {
         mark["id"]: mark["name"]
         for mark in profiles["ruan"]["marks"]
@@ -1324,7 +1325,7 @@ def test_instrument_profile_catalog_uses_contextual_tremolo_labels() -> None:
             "string-sweep",
             "natural-harmonic",
             "continuous-slide",
-            "ornament-note",
+            "reverse-arpeggio",
             "arpeggio",
         }
     }
@@ -1333,7 +1334,7 @@ def test_instrument_profile_catalog_uses_contextual_tremolo_labels() -> None:
         "string-sweep": "扫弦",
         "natural-harmonic": "泛音",
         "continuous-slide": "滑音",
-        "ornament-note": "装饰音",
+        "reverse-arpeggio": "逆琶音",
         "arpeggio": "琶音",
     }
     assert (

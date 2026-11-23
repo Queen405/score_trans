@@ -15,6 +15,7 @@ TextRole = Literal[
 # "extension" 仅为渲染层瞬态事件：长音符按拍位拆分后，第 2..n 个槽位的短横线。
 EventKind = Literal["note", "rest", "extension"]
 SlideDirection = Literal["up", "down"]
+GracePosition = Literal["before", "after"]
 BeamStatus = Literal[
     "begin",
     "continue",
@@ -98,6 +99,12 @@ class Event:
     articulations: list[str] = field(default_factory=list)
     ornaments: list[str] = field(default_factory=list)
     technical: list[str] = field(default_factory=list)
+    # Grace pitches are independent of the principal note and never advance
+    # its metric cursor. Multiple pitches form a sequential sixteenth-note run.
+    grace_pitches: list[JianpuPitch] = field(default_factory=list)
+    grace_position: GracePosition | None = None
+    trill_start: bool = False
+    trill_stop: bool = False
     voice: str | None = None
     staff: str | None = None
     start: Fraction | None = None

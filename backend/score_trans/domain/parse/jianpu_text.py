@@ -17,6 +17,7 @@ from ...models.score import (
     Beat,
     DEFAULT_TEMPO,
     Event,
+    GracePosition,
     JianpuPitch,
     JianpuScore,
     Measure,
@@ -1638,6 +1639,12 @@ def _parse_score_tokens(
     pending_articulations: list[str] = []
     pending_ornaments: list[str] = []
     pending_technical: list[str] = []
+    pending_grace_pitches: list[JianpuPitch] = []
+    pending_grace_position: GracePosition | None = None
+    pending_grace_token: _Token | None = None
+    pending_trill_start = False
+    pending_trill_stop = False
+    pending_trill_token: _Token | None = None
     pending_slide = False
     measure_articulations: list[str] = []
     measure_ornaments: list[str] = []
@@ -1869,12 +1876,39 @@ def _parse_score_tokens(
             pending_articulations, \
             pending_ornaments, \
             pending_technical, \
+            pending_grace_pitches, \
+            pending_grace_position, \
+            pending_grace_token, \
+            pending_trill_start, \
+            pending_trill_stop, \
+            pending_trill_token, \
             pending_slide, \
             pending_slide_token, \
             repeat_applied_backward, \
             measure_source_start_utf16, \
             events_in_current_lane, \
             measure_first_token
+        event.trill_start = event.trill_start or pending_trill_start
+        event.trill_stop = event.trill_stop or pending_trill_stop
+        if pending_trill_start:
+            event.ornaments = _unique_marks(list(event.ornaments), ["trill-mark"])
+        pending_trill_start = False
+        pending_trill_stop = False
+        pending_trill_token = None
+        if pending_grace_pitches:
+            if event.kind != "note":
+                raise _contextual_syntax_error(
+                    pending_grace_token, "倚音标记后必须跟随音符，不能跟随休止符"
+                )
+            if event.grace_pitches:
+                raise _contextual_syntax_error(
+                    pending_grace_token, "同一个音符不能叠加多组倚音"
+                )
+            event.grace_pitches = list(pending_grace_pitches)
+            event.grace_position = pending_grace_position
+        pending_grace_pitches = []
+        pending_grace_position = None
+        pending_grace_token = None
         event.source_token = raw
         if token is not None:
             event.source_start_utf16 = token.start_utf16
@@ -2002,6 +2036,8 @@ def _parse_score_tokens(
     def recover_measure(boundary: _Token | None) -> None:
         nonlocal current_events, current_blocks, current_lane, events_in_current_lane
         nonlocal cursor, pending_dynamic, pending_slide, pending_slide_token, discarding
+        nonlocal pending_grace_position, pending_grace_token
+        nonlocal pending_trill_start, pending_trill_stop, pending_trill_token
         nonlocal repeat_applied_backward, connections_uncertain
         connections_uncertain = True
         for event, slide_start, direction in slide_undo:
@@ -2017,6 +2053,12 @@ def _parse_score_tokens(
         pending_articulations.clear()
         pending_ornaments.clear()
         pending_technical.clear()
+        pending_grace_pitches.clear()
+        pending_grace_position = None
+        pending_grace_token = None
+        pending_trill_start = False
+        pending_trill_stop = False
+        pending_trill_token = None
         pending_slide = False
         pending_slide_token = None
         open_slur_by_lane.clear()
@@ -2291,6 +2333,27 @@ def _parse_score_tokens(
                     continue
                 pending_dynamic = dynamic
                 continue
+            if raw.startswith("^zy"):
+                raise _syntax_error(
+                    token,
+                    "旧 ^zy 装饰音缺少独立音高，请改用 ^q{2}、^q{2,3} 或 ^h{2,3}",
+                )
+            if raw in {"^rl", "^re"}:
+                remember_measure_token(token)
+                if raw == "^rl":
+                    pending_trill_start = True
+                else:
+                    pending_trill_stop = True
+                pending_trill_token = token
+                continue
+            grace = _parse_grace_mark(raw, token)
+            if grace is not None:
+                remember_measure_token(token)
+                if pending_grace_pitches:
+                    raise _syntax_error(token, "同一个音符不能叠加多组倚音")
+                pending_grace_position, pending_grace_pitches = grace
+                pending_grace_token = token
+                continue
             if raw.startswith("^"):
                 remember_measure_token(token)
                 name = raw[1:]
@@ -2371,6 +2434,26 @@ def _parse_score_tokens(
         if not current_events and score.measures:
             index -= 1
         recovery.failed(index, error)
+    if pending_trill_start or pending_trill_stop:
+        error = _contextual_syntax_error(
+            pending_trill_token, "长颤音起止标记后必须跟随一个音符"
+        )
+        if recovery is None:
+            raise error
+        recovery.failed(len(score.measures), error)
+        pending_trill_start = False
+        pending_trill_stop = False
+        pending_trill_token = None
+    if pending_grace_pitches:
+        error = _contextual_syntax_error(
+            pending_grace_token, "倚音标记后必须跟随一个主音"
+        )
+        if recovery is None:
+            raise error
+        recovery.failed(len(score.measures), error)
+        pending_grace_pitches.clear()
+        pending_grace_position = None
+        pending_grace_token = None
     if current_events or current_blocks or not score.measures:
         try:
             flush_measure()
@@ -3067,6 +3150,23 @@ def _match_dynamic_prefix(value: str) -> str | None:
         if value.startswith(dynamic):
             return dynamic
     return None
+
+
+def _parse_grace_mark(
+    raw: str, token: _Token
+) -> tuple[GracePosition, list[JianpuPitch]] | None:
+    match = re.fullmatch(r"\^(?P<position>q|h)\{(?P<body>[^{}]*)\}", raw)
+    if match is None:
+        return None
+    parts = [part.strip() for part in re.split(r"[,，]", match.group("body"))]
+    if not parts or any(not part for part in parts):
+        raise _syntax_error(
+            token,
+            "倚音不能为空，请写成 ^q{2}、^q{2,3} 或 ^h{2,3}",
+        )
+    pitches = [_parse_pitch(part, token) for part in parts]
+    position: GracePosition = "before" if match.group("position") == "q" else "after"
+    return position, pitches
 
 
 def _parse_event_token(token: _Token) -> Event:

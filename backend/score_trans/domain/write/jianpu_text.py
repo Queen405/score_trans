@@ -402,6 +402,17 @@ def _events_to_tokens(
             continue
         if event.dynamic:
             tokens.append(f"\\{event.dynamic}")
+        if event.grace_pitches:
+            position = "q" if event.grace_position != "after" else "h"
+            grace_tokens = ",".join(
+                pitch_to_token(pitch, accidental_mode=accidental_mode)
+                for pitch in event.grace_pitches
+            )
+            tokens.append(f"^{position}{{{grace_tokens}}}")
+        if event.trill_start:
+            tokens.append("^rl")
+        if event.trill_stop:
+            tokens.append("^re")
         articulations = list(
             event.articulations or ([event.articulation] if event.articulation else [])
         )
@@ -410,6 +421,8 @@ def _events_to_tokens(
             list(event.ornaments),
             list(event.technical),
         ):
+            if mark == "trill-mark" and event.trill_start:
+                continue
             token = mark_token(mark)
             if token:
                 tokens.append(f"^{token}")

@@ -688,6 +688,13 @@ def _line_pitch_entries(
 
 def _token_pitch_spans(token: str) -> list[tuple[int, int]]:
     """Locate pitch cores in normal event tokens and ``$...$`` tuplets."""
+    grace = re.fullmatch(r"\^[qh]\{(?P<body>[^{}]*)\}", token)
+    if grace is not None:
+        offset = grace.start("body")
+        return [
+            (offset + match.start(), offset + match.end())
+            for match in PITCH_CORE_PATTERN.finditer(grace.group("body"))
+        ]
     if not (token.startswith("$") and token.endswith("$") and len(token) > 2):
         return pitch_core_spans(token)
     body = token[1:-1]
@@ -816,7 +823,7 @@ def _rekey_event_token(
     只替换音高核心的字符区间，因此时值前缀、和弦括号、力度与演奏标记、
     时值延长与附点、圆滑线与延音线都不受影响。
     """
-    spans = pitch_core_spans(token)
+    spans = _token_pitch_spans(token)
     if not spans:
         return token
     pieces: list[str] = []

@@ -8,6 +8,7 @@ from fontTools.svgLib.path import parse_path
 
 from ....domain.performance_marks import get_performance_mark
 from ....models.common.errors import RenderError
+from ....models.common.types import InstrumentProfile
 from .fonts import font_registry
 from .scene import BBox, SceneNode
 from .style import PublicationStyle
@@ -22,6 +23,7 @@ _MUSIC_GLYPHS = {
     "up-bow": ("\ue612", 36.0),
     "breath-mark": ("\ue4ce", 34.0),
     "accent": ("\ue4a0", 36.0),
+    "marcato": ("\ue4ac", 36.0),
     "tenuto": ("\ue4a4", 36.0),
     "staccatissimo": ("\ue4a6", 34.0),
     "fermata": ("\ue4c0", 38.0),
@@ -180,6 +182,7 @@ def build_mark_graphic(
     role: str,
     source_attrs: dict[str, str | float | int],
     content_height: float | None = None,
+    instrument_profile: InstrumentProfile = "general",
 ) -> SceneNode:
     """Build one deterministic, semantically-addressable performance mark."""
 
@@ -206,6 +209,7 @@ def build_mark_graphic(
             role,
             style,
             content_height=content_height / factor if content_height else None,
+            instrument_profile=instrument_profile,
         )
     )
     return group
@@ -392,6 +396,7 @@ def _primitive_nodes(
     style: PublicationStyle,
     *,
     content_height: float | None = None,
+    instrument_profile: InstrumentProfile = "general",
 ) -> list[SceneNode]:
     width = style.stroke_width
     if renderer in _TEXT_RENDERERS:
@@ -473,14 +478,14 @@ def _primitive_nodes(
             )
         ]
     if renderer == "string-sweep":
-        return [
-            _path(
-                "M -7 -10 L 7 10 M -10 -5 L -3 -10 M -5 1 L 2 -4 "
-                "M 0 7 L 7 2 M 3 8 L 7 10 L 6 5",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+        path = (
+            "M -8 10 L 8 -10 M 2 -9 L 8 -10 L 7 -4 "
+            "M -7 4 L -1 9 M -3 -1 L 3 4 M 1 -6 L 7 -1"
+            if instrument_profile == "ruan"
+            else "M -7 -10 L 7 10 M -10 -5 L -3 -10 M -5 1 L 2 -4 "
+            "M 0 7 L 7 2 M 3 8 L 7 10 L 6 5"
+        )
+        return [_path(path, role=role, stroke_width=width)]
     if renderer == "guzheng-double-tuo":
         return [
             _path(
@@ -497,21 +502,20 @@ def _primitive_nodes(
                 stroke_width=width,
             )
         ]
-    if renderer == "arpeggio":
+    if renderer in {"arpeggio", "reverse-arpeggio"}:
         height = max(30.0, content_height or 30.0)
-        segment_count = max(2, math.ceil(height / 6))
-        segment = height / segment_count
         top = -height / 2
+        bottom = height / 2
+        wave_height = height - (6.0 if renderer == "reverse-arpeggio" else 0.0)
+        segment_count = max(2, math.ceil(wave_height / 6))
+        segment = wave_height / segment_count
         commands = [f"M 0 {top:g}"]
         for index in range(segment_count):
             direction = -1 if index % 2 == 0 else 1
             commands.append(f"q {direction * 5} {segment / 2:g} 0 {segment:g}")
+        if renderer == "reverse-arpeggio":
+            commands.append(f"M -4 {bottom - 4:g} L 0 {bottom:g} L 4 {bottom - 4:g}")
         return [_path(" ".join(commands), role=role, stroke_width=width)]
-    if renderer == "ornament-note":
-        return [
-            _ellipse(-2, 4, 3.8, 2.8, role=role),
-            _path("M 1 3 V -9 Q 8 -6, 5 -1", role=role, stroke_width=width),
-        ]
     if renderer == "guzheng-board-front-flower":
         return [
             _path(

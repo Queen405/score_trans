@@ -490,6 +490,45 @@ def _append_barline_xml(parent: ET.Element, measure: Measure) -> None:
             ET.SubElement(barline, "repeat", repeat_attributes)
 
 
+def _append_grace_xml(
+    parent: ET.Element,
+    event: Event,
+    measure_key: str,
+    *,
+    output_voice: str | None,
+    output_staff: str | None,
+) -> None:
+    count = len(event.grace_pitches)
+    for index, pitch in enumerate(event.grace_pitches):
+        note = ET.SubElement(parent, "note")
+        grace_attributes = {
+            (
+                "steal-time-previous"
+                if event.grace_position == "after"
+                else "steal-time-following"
+            ): "25"
+        }
+        ET.SubElement(note, "grace", grace_attributes)
+        written_alter = _append_pitch_xml(note, pitch, measure_key)
+        if output_voice:
+            ET.SubElement(note, "voice").text = output_voice
+        ET.SubElement(note, "type").text = "16th"
+        if pitch.accidental_text is not None and written_alter is not None:
+            accidental_name = _musicxml_accidental_name(
+                pitch.accidental_text, written_alter
+            )
+            if accidental_name is not None:
+                ET.SubElement(note, "accidental").text = accidental_name
+        if output_staff:
+            ET.SubElement(note, "staff").text = output_staff
+        if count > 1:
+            status = (
+                "begin" if index == 0 else "end" if index == count - 1 else "continue"
+            )
+            for number in ("1", "2"):
+                ET.SubElement(note, "beam", {"number": number}).text = status
+
+
 def _append_event_xml(
     parent: ET.Element,
     event: Event,
@@ -500,6 +539,14 @@ def _append_event_xml(
     output_voice: str | None = None,
     output_staff: str | None = None,
 ) -> None:
+    if event.grace_pitches and event.kind == "note":
+        _append_grace_xml(
+            parent,
+            event,
+            measure_key,
+            output_voice=output_voice,
+            output_staff=output_staff,
+        )
     pitches = event.pitches or [None]
     for index, pitch in enumerate(pitches):
         note = ET.SubElement(parent, "note")
@@ -588,6 +635,8 @@ def _append_notations(
             event.slur_stop,
             event.slide_start,
             event.slide_stop,
+            event.trill_start,
+            event.trill_stop,
             event.tuplet_start,
             event.tuplet_stop,
             event.tuplet_spans,
@@ -605,6 +654,10 @@ def _append_notations(
         ET.SubElement(notations, "slide", {"type": "stop"})
     if event.slide_start:
         ET.SubElement(notations, "slide", {"type": "start"})
+    if event.trill_stop:
+        ET.SubElement(notations, "wavy-line", {"type": "stop"})
+    if event.trill_start:
+        ET.SubElement(notations, "wavy-line", {"type": "start"})
     if event.tuplet_spans:
         for span in event.tuplet_spans:
             if span.start:
@@ -632,7 +685,8 @@ def _append_notations(
         if mark is None or mark.musicxml_section is None:
             continue
         if mark.musicxml_section == "notations":
-            ET.SubElement(notations, mark.musicxml_name or mark.id)
+            attributes = {"direction": "down"} if mark.id == "reverse-arpeggio" else {}
+            ET.SubElement(notations, mark.musicxml_name or mark.id, attributes)
             continue
         group = groups.get(mark.musicxml_section)
         if group is None:
@@ -648,6 +702,9 @@ def _append_notations(
 def _append_mark_xml(parent: ET.Element, mark_id: str) -> None:
     mark = get_performance_mark(mark_id)
     if mark is None:
+        return
+    if mark_id == "reverse-arpeggio":
+        ET.SubElement(parent, "arpeggiate", {"direction": "down"})
         return
     if mark.custom_musicxml:
         element_name = {
