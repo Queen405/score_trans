@@ -17,6 +17,9 @@ _BASE_SIZE = 15.0
 # deterministic SVG paths by the normal publication text pipeline, so preview
 # and export never depend on fonts installed on the user's machine.
 _MUSIC_GLYPHS = {
+    "down-bow": ("\ue610", 36.0),
+    "up-bow": ("\ue612", 36.0),
+    "breath-mark": ("\ue4ce", 34.0),
     "accent": ("\ue4a0", 36.0),
     "tenuto": ("\ue4a4", 36.0),
     "staccatissimo": ("\ue4a6", 34.0),
@@ -28,10 +31,22 @@ _MUSIC_GLYPHS = {
     "upper-trill": ("\ue56c", 38.0),
     "lower-trill": ("\ue56d", 38.0),
 }
+_TEXT_FONT_SIZES = {
+    "throw-bow": 19.0,
+    "fingering": 18.0,
+    "pluck": 19.0,
+    "hook-string": 18.0,
+    "open-string": 16.0,
+    "inner-string": 16.0,
+    "outer-string": 16.0,
+}
 _TEXT_RENDERERS = frozenset(
     {
         *_MUSIC_GLYPHS,
         "fingering",
+        "throw-bow",
+        "pluck",
+        "hook-string",
         "open-string",
         "inner-string",
         "outer-string",
@@ -52,12 +67,24 @@ def _text_label(mark_id: str, renderer: str) -> str:
     if renderer in _MUSIC_GLYPHS:
         return _MUSIC_GLYPHS[renderer][0]
     if renderer == "fingering":
-        return mark_id.rsplit("-", 1)[-1]
+        return {"1": "一", "2": "二", "3": "三", "4": "四"}[mark_id.rsplit("-", 1)[-1]]
+    if renderer == "throw-bow":
+        return "九"
+    if renderer == "pluck":
+        return "+"
+    if renderer == "hook-string":
+        return "勹"
     return {
         "open-string": "0",
         "inner-string": "内",
         "outer-string": "外",
     }.get(renderer, mark_id)
+
+
+def _renderer_font_size(renderer: str) -> float:
+    if renderer in _MUSIC_GLYPHS:
+        return _MUSIC_GLYPHS[renderer][1]
+    return _TEXT_FONT_SIZES.get(renderer, _BASE_SIZE)
 
 
 def _spec(mark_id: str) -> _GraphicSpec:
@@ -79,7 +106,7 @@ def _spec(mark_id: str) -> _GraphicSpec:
     renderer = mark.renderer
     if renderer in _TEXT_RENDERERS:
         label = _text_label(mark_id, renderer)
-        font_size = _MUSIC_GLYPHS.get(renderer, ("", _BASE_SIZE))[1]
+        font_size = _renderer_font_size(renderer)
         left, top, right, bottom = font_registry().ink_bounds(label, font_size)
         advance = font_registry().measure(label, font_size)
         return _GraphicSpec(
@@ -344,7 +371,7 @@ def _primitive_nodes(
 ) -> list[SceneNode]:
     width = style.stroke_width
     if renderer in _TEXT_RENDERERS:
-        font_size = _MUSIC_GLYPHS.get(renderer, ("", _BASE_SIZE))[1]
+        font_size = _renderer_font_size(renderer)
         return [
             _text(
                 _text_label(mark_id, renderer),
@@ -367,19 +394,7 @@ def _primitive_nodes(
     if renderer == "three-slash":
         return [
             _path(
-                "M 0 0 L 10 -4 M 0 5 L 10 1 M 0 10 L 10 6",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "down-bow":
-        return [_path("M -7 6 V -5 H 7 V 6", role=role, stroke_width=width)]
-    if renderer == "up-bow":
-        return [_path("M -7 -5 L 0 6 L 7 -5", role=role, stroke_width=width)]
-    if renderer == "throw-bow":
-        return [
-            _path(
-                "M -6 -5 Q 1 -7, 2 0 Q 3 7, -4 6 M 2 1 L 7 -3",
+                "M 0 8 L 4 0 M 4 8 L 8 0 M 8 8 L 12 0",
                 role=role,
                 stroke_width=width,
             )
@@ -388,12 +403,10 @@ def _primitive_nodes(
         return [_circle(0, 0, 4.5, role=role, width=width)]
     if renderer == "artificial-harmonic":
         return [_path("M 0 -6 L 5 0 L 0 6 L -5 0 Z", role=role, stroke_width=width)]
-    if renderer == "pluck":
-        return [_path("M -5 0 H 5 M 0 -5 V 5", role=role, stroke_width=width)]
     if renderer == "scoop":
         return [
             _path(
-                "M -7 6 Q -1 6, 6 -6 M 1 -5 L 6 -6 L 5 -1",
+                "M -5 6 Q -1 5, 5 -6 M 2 -5 L 5 -6 L 4 -2",
                 role=role,
                 stroke_width=width,
             )
@@ -401,7 +414,7 @@ def _primitive_nodes(
     if renderer == "plop":
         return [
             _path(
-                "M -7 -6 Q -1 -6, 6 6 M 1 5 L 6 6 L 5 1", role=role, stroke_width=width
+                "M -5 -6 Q -1 -5, 5 6 M 2 5 L 5 6 L 4 2", role=role, stroke_width=width
             )
         ]
     if renderer == "finger-pad-slide":
@@ -411,32 +424,20 @@ def _primitive_nodes(
             )
         ]
     if renderer in {"doit", "falloff"}:
-        end_y = -10 if renderer == "doit" else 10
-        start_y = 4 if renderer == "doit" else -4
-        return [
-            _path(f"M -7 {start_y} Q 0 0, 10 {end_y}", role=role, stroke_width=width)
-        ]
+        start_y, end_y = (8, -8) if renderer == "doit" else (-8, 8)
+        return [_path(f"M -6 {start_y} L 7 {end_y}", role=role, stroke_width=width)]
     if renderer in {"lower-return-slide", "upper-return-slide"}:
         direction = 1 if renderer == "lower-return-slide" else -1
         return [
             _path(
-                f"M -7 0 Q 2 {direction * 10}, 8 {direction * 3} Q 4 {direction}, 1 0",
+                f"M -6 {-direction * 4} V 0 "
+                f"Q -6 {direction * 7}, 0 {direction * 7} "
+                f"Q 6 {direction * 7}, 6 {direction} "
+                f"M 6 {direction} L 3 {-direction}",
                 role=role,
                 stroke_width=width,
             )
         ]
-    if renderer == "breath-mark":
-        return [
-            _path(
-                "M -2 -3 Q 4 -2, 1 7 Q -1 4, 1 0 Z",
-                fill="#171717",
-                stroke="none",
-                stroke_width=0,
-                role=role,
-            )
-        ]
-    if renderer == "hook-string":
-        return [_path("M -3 -7 V 4 Q -2 8, 5 4", role=role, stroke_width=width)]
     if renderer == "guzheng-sweep-tremolo":
         return [
             _path(

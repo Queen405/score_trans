@@ -23,6 +23,12 @@ TEXT_RENDERERS = {
     "fermata",
     "upper-trill",
     "lower-trill",
+    "down-bow",
+    "up-bow",
+    "throw-bow",
+    "pluck",
+    "breath-mark",
+    "hook-string",
     "fingering",
     "open-string",
     "inner-string",
@@ -150,6 +156,9 @@ def _contains(outer: BBox, inner: BBox, tolerance: float = 0.01) -> bool:
 @pytest.mark.parametrize(
     ("mark_id", "codepoint"),
     (
+        ("down-bow", 0xE610),
+        ("up-bow", 0xE612),
+        ("breath-mark", 0xE4CE),
         ("accent", 0xE4A0),
         ("tenuto", 0xE4A4),
         ("staccatissimo", 0xE4A6),
@@ -176,6 +185,60 @@ def test_standard_marks_use_pinned_smufl_glyphs(mark_id: str, codepoint: int) ->
     assert float(glyph_group.attrib["data-font-size"]) > 15
     assert _bbox(group).width > 0
     assert _bbox(group).height > 0
+
+
+@pytest.mark.parametrize(
+    ("mark_id", "label"),
+    (
+        ("throw-bow", "九"),
+        ("fingering-1", "一"),
+        ("fingering-2", "二"),
+        ("fingering-3", "三"),
+        ("fingering-4", "四"),
+        ("pluck", "+"),
+        ("hook-string", "勹"),
+        ("open-string", "0"),
+        ("inner-string", "内"),
+        ("outer-string", "外"),
+    ),
+)
+def test_folk_text_marks_use_publication_labels(mark_id: str, label: str) -> None:
+    mark = next(item for item in PERFORMANCE_MARKS if item.id == mark_id)
+    group = _mark_group(_render_mark(mark), mark_id)
+    hidden_text = next(node for node in group.iter() if _local_name(node) == "text")
+
+    assert hidden_text.text == label
+    assert any(_local_name(node) == "path" for node in group.iter())
+
+
+@pytest.mark.parametrize("mark_id", ("doit", "falloff"))
+def test_large_erhu_slides_are_clean_straight_slashes(mark_id: str) -> None:
+    mark = next(item for item in PERFORMANCE_MARKS if item.id == mark_id)
+    group = _mark_group(_render_mark(mark), mark_id)
+    path = next(
+        node
+        for node in group.iter()
+        if "performance-mark-primitive" in node.attrib.get("class", "").split()
+    )
+
+    assert "L" in path.attrib["d"]
+    assert "Q" not in path.attrib["d"]
+    assert "C" not in path.attrib["d"]
+
+
+@pytest.mark.parametrize("mark_id", ("lower-return-slide", "upper-return-slide"))
+def test_return_slides_are_open_hooks_not_closed_black_loops(mark_id: str) -> None:
+    mark = next(item for item in PERFORMANCE_MARKS if item.id == mark_id)
+    group = _mark_group(_render_mark(mark), mark_id)
+    path = next(
+        node
+        for node in group.iter()
+        if "performance-mark-primitive" in node.attrib.get("class", "").split()
+    )
+
+    assert "Q" in path.attrib["d"]
+    assert "Z" not in path.attrib["d"]
+    assert path.attrib["fill"] == "none"
 
 
 def test_turn_and_inverted_turn_are_distinct_standard_glyphs() -> None:
