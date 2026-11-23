@@ -154,7 +154,7 @@ def test_publication_renderer_is_the_only_engine() -> None:
 
     root = _root(svg)
     assert root.attrib["data-render-engine"] == "publication"
-    assert root.attrib["data-engine-version"] == "publication-38"
+    assert root.attrib["data-engine-version"] == "publication-39"
     assert "春江" in svg
     assert "<path" in svg
 
@@ -3069,7 +3069,6 @@ def test_measure_text_layout_emits_truthful_bbox_for_custom_font_size() -> None:
     assert height > 20
 
 
-
 def test_tie_and_slur_have_independent_source_targets() -> None:
     first = Event(
         kind="note",
@@ -3099,6 +3098,7 @@ def test_tie_and_slur_have_independent_source_targets() -> None:
     }
 
     assert spans == {"tie": "tie-id", "slur": "slur-id"}
+
 
 def test_tie_routes_below_note_while_slur_stays_above() -> None:
     first = Event(

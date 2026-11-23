@@ -14,7 +14,15 @@ from score_trans.services.render.main import render_score_svg
 
 
 TEXT_RENDERERS = {
+    "accent",
+    "tenuto",
+    "staccatissimo",
+    "turn",
+    "inverted-turn",
     "trill",
+    "fermata",
+    "upper-trill",
+    "lower-trill",
     "fingering",
     "open-string",
     "inner-string",
@@ -136,6 +144,50 @@ def _contains(outer: BBox, inner: BBox, tolerance: float = 0.01) -> bool:
         and outer.y <= inner.y + tolerance
         and outer.x + outer.width + tolerance >= inner.x + inner.width
         and outer.y + outer.height + tolerance >= inner.y + inner.height
+    )
+
+
+@pytest.mark.parametrize(
+    ("mark_id", "codepoint"),
+    (
+        ("accent", 0xE4A0),
+        ("tenuto", 0xE4A4),
+        ("staccatissimo", 0xE4A6),
+        ("fermata", 0xE4C0),
+        ("trill-mark", 0xE566),
+        ("turn", 0xE567),
+        ("inverted-turn", 0xE569),
+        ("upper-trill", 0xE56C),
+        ("lower-trill", 0xE56D),
+    ),
+)
+def test_standard_marks_use_pinned_smufl_glyphs(mark_id: str, codepoint: int) -> None:
+    mark = next(item for item in PERFORMANCE_MARKS if item.id == mark_id)
+    group = _mark_group(_render_mark(mark), mark_id)
+    hidden_text = next(node for node in group.iter() if _local_name(node) == "text")
+    glyph_group = next(
+        node
+        for node in group.iter()
+        if "music-symbol" in node.attrib.get("class", "").split()
+    )
+
+    assert hidden_text.text == chr(codepoint)
+    assert hidden_text.text != "\u25a1"
+    assert float(glyph_group.attrib["data-font-size"]) > 15
+    assert _bbox(group).width > 0
+    assert _bbox(group).height > 0
+
+
+def test_turn_and_inverted_turn_are_distinct_standard_glyphs() -> None:
+    turn = next(item for item in PERFORMANCE_MARKS if item.id == "turn")
+    inverted = next(item for item in PERFORMANCE_MARKS if item.id == "inverted-turn")
+    turn_group = _mark_group(_render_mark(turn), "turn")
+    inverted_group = _mark_group(_render_mark(inverted), "inverted-turn")
+
+    assert "\ue567" in ET.tostring(turn_group, encoding="unicode")
+    assert "\ue569" in ET.tostring(inverted_group, encoding="unicode")
+    assert ET.tostring(turn_group, encoding="unicode") != ET.tostring(
+        inverted_group, encoding="unicode"
     )
 
 

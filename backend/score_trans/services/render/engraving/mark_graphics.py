@@ -13,9 +13,24 @@ from .style import PublicationStyle
 
 
 _BASE_SIZE = 15.0
+# SMuFL glyphs come from the pinned Bravura asset. They are converted to
+# deterministic SVG paths by the normal publication text pipeline, so preview
+# and export never depend on fonts installed on the user's machine.
+_MUSIC_GLYPHS = {
+    "accent": ("\ue4a0", 36.0),
+    "tenuto": ("\ue4a4", 36.0),
+    "staccatissimo": ("\ue4a6", 34.0),
+    "fermata": ("\ue4c0", 38.0),
+    "trill": ("\ue566", 28.0),
+    "turn": ("\ue567", 38.0),
+    # GB/T 46845-2025 7.5.5 uses the slashed turn for the inverted turn.
+    "inverted-turn": ("\ue569", 38.0),
+    "upper-trill": ("\ue56c", 38.0),
+    "lower-trill": ("\ue56d", 38.0),
+}
 _TEXT_RENDERERS = frozenset(
     {
-        "trill",
+        *_MUSIC_GLYPHS,
         "fingering",
         "open-string",
         "inner-string",
@@ -34,8 +49,8 @@ class _GraphicSpec:
 def _text_label(mark_id: str, renderer: str) -> str:
     if renderer == "fallback-text":
         return mark_id
-    if renderer == "trill":
-        return "tr"
+    if renderer in _MUSIC_GLYPHS:
+        return _MUSIC_GLYPHS[renderer][0]
     if renderer == "fingering":
         return mark_id.rsplit("-", 1)[-1]
     return {
@@ -64,15 +79,16 @@ def _spec(mark_id: str) -> _GraphicSpec:
     renderer = mark.renderer
     if renderer in _TEXT_RENDERERS:
         label = _text_label(mark_id, renderer)
-        left, top, right, bottom = font_registry().ink_bounds(label, _BASE_SIZE)
-        advance = font_registry().measure(label, _BASE_SIZE)
+        font_size = _MUSIC_GLYPHS.get(renderer, ("", _BASE_SIZE))[1]
+        left, top, right, bottom = font_registry().ink_bounds(label, font_size)
+        advance = font_registry().measure(label, font_size)
         return _GraphicSpec(
             renderer,
             BBox(left - advance / 2, top, right - left, bottom - top),
         )
     if renderer == "staccato":
-        radius = 2.4
-        return _GraphicSpec(renderer, BBox(-radius, -radius, radius, radius))
+        radius = 3.2
+        return _GraphicSpec(renderer, BBox(-radius, -radius, radius * 2, radius * 2))
     return _GraphicSpec(renderer, BBox(0, 0, mark.visual_width, mark.visual_height))
 
 
@@ -246,14 +262,19 @@ def _ellipse(
     )
 
 
-def _text(value: str, *, role: str) -> SceneNode:
+def _text(
+    value: str, *, role: str, font_size: float = _BASE_SIZE, music: bool = False
+) -> SceneNode:
+    classes = f"performance-mark-primitive {role}"
+    if music:
+        classes += " music-symbol"
     return SceneNode(
         "text",
         {
-            "class": f"performance-mark-primitive {role}",
+            "class": classes,
             "x": 0,
-            "y": 4,
-            "font-size": _BASE_SIZE,
+            "y": 0,
+            "font-size": font_size,
             "text-anchor": "middle",
         },
         value,
@@ -323,9 +344,17 @@ def _primitive_nodes(
 ) -> list[SceneNode]:
     width = style.stroke_width
     if renderer in _TEXT_RENDERERS:
-        return [_text(_text_label(mark_id, renderer), role=role)]
+        font_size = _MUSIC_GLYPHS.get(renderer, ("", _BASE_SIZE))[1]
+        return [
+            _text(
+                _text_label(mark_id, renderer),
+                role=role,
+                font_size=font_size,
+                music=renderer in _MUSIC_GLYPHS,
+            )
+        ]
     if renderer == "staccato":
-        radius = 2.4
+        radius = 3.2
         return [
             _path(
                 f"M {-radius:g} {-radius:g} L {radius:g} {-radius:g} L 0 {radius:g} Z",
@@ -334,41 +363,6 @@ def _primitive_nodes(
                 stroke_width=0,
                 role=role,
             )
-        ]
-    if renderer == "staccatissimo":
-        return [
-            _path(
-                "M -3 -5 L 3 -5 L 0 4 Z",
-                fill="#171717",
-                stroke="none",
-                stroke_width=0,
-                role=role,
-            )
-        ]
-    if renderer == "turn":
-        return [
-            _path(
-                "M -9 1 C -6 -6 -2 -6 0 0 C 2 6 6 6 9 -1",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "inverted-turn":
-        return [
-            _path(
-                "M -9 -1 C -6 6 -2 6 0 0 C 2 -6 6 -6 9 1",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "accent":
-        return [_path("M -8 -5 L 8 0 L -8 5", role=role, stroke_width=width)]
-    if renderer == "tenuto":
-        return [_line(-7, 0, 7, 0, role=role, width=width)]
-    if renderer == "fermata":
-        return [
-            _path("M -10 4 Q 0 -9, 10 4", role=role, stroke_width=width),
-            _circle(0, 2, 2.2, role=role, fill="#171717", width=0),
         ]
     if renderer == "three-slash":
         return [
@@ -427,15 +421,6 @@ def _primitive_nodes(
         return [
             _path(
                 f"M -7 0 Q 2 {direction * 10}, 8 {direction * 3} Q 4 {direction}, 1 0",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer in {"upper-trill", "lower-trill"}:
-        notch = " M 0 2 L 0 8" if renderer == "lower-trill" else ""
-        return [
-            _path(
-                f"M -9 0 q 3 -4, 6 0 q 3 4, 6 0 q 3 -4, 6 0{notch}",
                 role=role,
                 stroke_width=width,
             )
