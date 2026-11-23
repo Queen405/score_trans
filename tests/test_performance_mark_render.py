@@ -9,7 +9,9 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.svgLib.path import parse_path
 from score_trans.domain.performance_marks import PERFORMANCE_MARKS, PerformanceMark
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
+from score_trans.services.render.engraving.geometry import mark_layouts, pitch_layouts
 from score_trans.services.render.engraving.scene import BBox
+from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import render_score_svg
 
 
@@ -291,6 +293,62 @@ def test_arpeggio_renders_a_tall_vector_wave_instead_of_tofu() -> None:
 
     assert box.height > box.width * 2
     assert not any((node.text or "") in {"∿", "□"} for node in group.iter())
+
+
+def test_guzheng_flowers_use_before_and_on_beat_positions() -> None:
+    style = PublicationStyle()
+    event = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(3)],
+        technical=["guzheng-board-front-flower", "guzheng-on-beat-flower"],
+    )
+    note_box = pitch_layouts(event, style)[0].note_box
+    layouts = {item.mark_id: item for item in mark_layouts(event, style)}
+
+    assert layouts["guzheng-board-front-flower"].ink_box.right < note_box.left
+    assert layouts["guzheng-on-beat-flower"].ink_box.left > note_box.right
+
+
+def test_guzheng_ornament_slides_have_the_correct_vertical_direction() -> None:
+    for mark_id, start_y in (
+        ("guzheng-ornament-up-slide", "6"),
+        ("guzheng-ornament-down-slide", "-6"),
+    ):
+        mark = next(item for item in PERFORMANCE_MARKS if item.id == mark_id)
+        group = _mark_group(_render_mark(mark), mark_id)
+        path = next(
+            node
+            for node in group.iter()
+            if "performance-mark-primitive" in node.attrib.get("class", "").split()
+        )
+        assert path.attrib["d"].startswith(f"M -6 {start_y} ")
+
+
+def test_arpeggio_grows_to_cover_the_complete_chord_stack() -> None:
+    style = PublicationStyle()
+    heights = []
+    for count in (2, 3, 4, 5):
+        event = Event(
+            kind="note",
+            duration=Fraction(1),
+            pitches=[JianpuPitch(pitch) for pitch in range(1, count + 1)],
+            technical=["arpeggio"],
+        )
+        rows = pitch_layouts(event, style)
+        layout = next(
+            item for item in mark_layouts(event, style) if item.mark_id == "arpeggio"
+        )
+        note_top = min(row.note_box.top for row in rows)
+        note_bottom = max(row.note_box.bottom for row in rows)
+        heights.append(layout.ink_box.bottom - layout.ink_box.top)
+
+        assert layout.ink_box.top <= note_top + 0.01
+        assert layout.ink_box.bottom >= note_bottom - 0.01
+        assert layout.ink_box.right < min(row.note_box.left for row in rows)
+
+    assert heights == sorted(heights)
+    assert heights[-1] > heights[0]
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.svgLib.path import parse_path
@@ -119,7 +120,12 @@ def _spec(mark_id: str) -> _GraphicSpec:
     return _GraphicSpec(renderer, BBox(0, 0, mark.visual_width, mark.visual_height))
 
 
-def mark_graphic_box(mark_id: str, style: PublicationStyle) -> BBox:
+def mark_graphic_box(
+    mark_id: str,
+    style: PublicationStyle,
+    *,
+    content_height: float | None = None,
+) -> BBox:
     """Return the mark ink box in the event coordinate system."""
 
     spec = _spec(mark_id)
@@ -133,7 +139,14 @@ def mark_graphic_box(mark_id: str, style: PublicationStyle) -> BBox:
         )
     mark = get_performance_mark(mark_id)
     assert mark is not None
-    primitives = _primitive_nodes(spec.renderer, mark_id, "technical", style)
+    local_content_height = content_height / factor if content_height else None
+    primitives = _primitive_nodes(
+        spec.renderer,
+        mark_id,
+        "technical",
+        style,
+        content_height=local_content_height,
+    )
     actual = _primitive_bounds(primitives)
     if spec.renderer == "staccato":
         return BBox(
@@ -166,12 +179,13 @@ def build_mark_graphic(
     *,
     role: str,
     source_attrs: dict[str, str | float | int],
+    content_height: float | None = None,
 ) -> SceneNode:
     """Build one deterministic, semantically-addressable performance mark."""
 
     spec = _spec(mark_id)
     factor = style.annotation_size / _BASE_SIZE
-    local_box = mark_graphic_box(mark_id, style)
+    local_box = mark_graphic_box(mark_id, style, content_height=content_height)
     bbox = BBox(x + local_box.x, y + local_box.y, local_box.width, local_box.height)
     classes = f"performance-mark {role}"
     if spec.renderer == "staccato":
@@ -185,7 +199,15 @@ def build_mark_graphic(
         **source_attrs,
     }
     group = SceneNode("g", attrs)
-    group.children.extend(_primitive_nodes(spec.renderer, mark_id, role, style))
+    group.children.extend(
+        _primitive_nodes(
+            spec.renderer,
+            mark_id,
+            role,
+            style,
+            content_height=content_height / factor if content_height else None,
+        )
+    )
     return group
 
 
@@ -368,6 +390,8 @@ def _primitive_nodes(
     mark_id: str,
     role: str,
     style: PublicationStyle,
+    *,
+    content_height: float | None = None,
 ) -> list[SceneNode]:
     width = style.stroke_width
     if renderer in _TEXT_RENDERERS:
@@ -441,7 +465,9 @@ def _primitive_nodes(
     if renderer == "guzheng-sweep-tremolo":
         return [
             _path(
-                "M -11 -4 q 3 -5 6 0 h 3 q 3 5 6 0 M -11 5 q 3 -5 6 0 h 3 q 3 5 6 0 M -7 -8 v 4 M 7 1 v 4",
+                "M -15 0 Q -12 -5 -9 0 M -15 -2 Q -12 -9 -9 -2 "
+                "M -5 -4 V 1 H 0 V -4 M 4 -4 V 1 H 9 V -4 "
+                "M 13 -4 V 1 H 18 V -4",
                 role=role,
                 stroke_width=width,
             )
@@ -449,7 +475,8 @@ def _primitive_nodes(
     if renderer == "string-sweep":
         return [
             _path(
-                "M -8 10 L 8 -10 M 2 -9 L 8 -10 L 7 -4 M -7 4 L -1 9 M -3 -1 L 3 4 M 1 -6 L 7 -1",
+                "M -7 -10 L 7 10 M -10 -5 L -3 -10 M -5 1 L 2 -4 "
+                "M 0 7 L 7 2 M 3 8 L 7 10 L 6 5",
                 role=role,
                 stroke_width=width,
             )
@@ -457,21 +484,29 @@ def _primitive_nodes(
     if renderer == "guzheng-double-tuo":
         return [
             _path(
-                "M -10 6 V -4 H -3 Q 0 -4, 0 -1 V 2 M -1 6 V -4 H 6 Q 9 -4, 9 -1 V 2",
+                "M -10 -5 V 5 H 10 V -5 M -5 -4 V 0 H 5 V -4",
                 role=role,
                 stroke_width=width,
             )
         ]
     if renderer == "guzheng-double-mo":
-        return [_path("M -7 -6 L 2 5 M -1 -7 L 8 4", role=role, stroke_width=width)]
-    if renderer == "arpeggio":
         return [
             _path(
-                "M 0 -15 q -5 3 0 6 q 5 3 0 6 q -5 3 0 6 q 5 3 0 6 q -5 3 0 6",
+                "M -7 -6 L -2 4 M 2 -6 L 7 4",
                 role=role,
                 stroke_width=width,
             )
         ]
+    if renderer == "arpeggio":
+        height = max(30.0, content_height or 30.0)
+        segment_count = max(2, math.ceil(height / 6))
+        segment = height / segment_count
+        top = -height / 2
+        commands = [f"M 0 {top:g}"]
+        for index in range(segment_count):
+            direction = -1 if index % 2 == 0 else 1
+            commands.append(f"q {direction * 5} {segment / 2:g} 0 {segment:g}")
+        return [_path(" ".join(commands), role=role, stroke_width=width)]
     if renderer == "ornament-note":
         return [
             _ellipse(-2, 4, 3.8, 2.8, role=role),
@@ -480,7 +515,8 @@ def _primitive_nodes(
     if renderer == "guzheng-board-front-flower":
         return [
             _path(
-                "M 0 -10 V 2 M -6 -7 L 6 -1 M 6 -7 L -6 -1 M -7 5 H 7 M -5 9 H 5",
+                "M 0 -12 V 0 M -6 -9 L 6 -3 M 6 -9 L -6 -3 "
+                "M -7 3 H 7 M -5 7 H 4 V 11 Q 4 14, 8 11",
                 role=role,
                 stroke_width=width,
             )
@@ -495,11 +531,12 @@ def _primitive_nodes(
         ]
     if renderer in {"guzheng-ascending-scrape", "guzheng-descending-scrape"}:
         direction = -1 if renderer == "guzheng-ascending-scrape" else 1
-        end_y = direction * 10
-        start_y = -direction * 8
+        end_y = direction * 9
+        start_y = -direction * 9
         return [
             _path(
-                f"M -9 {start_y} L 9 {end_y} M 3 {end_y - direction} L 9 {end_y} L 8 {end_y - direction * 6}",
+                f"M -10 {start_y} L 10 {end_y} "
+                f"M 4 {end_y} L 10 {end_y} L 9 {end_y - direction * 6}",
                 role=role,
                 stroke_width=width,
             )
@@ -513,10 +550,12 @@ def _primitive_nodes(
             )
         ]
     if renderer in {"guzheng-ornament-up-slide", "guzheng-ornament-down-slide"}:
-        direction = -1 if renderer == "guzheng-ornament-up-slide" else 1
+        direction = 1 if renderer == "guzheng-ornament-up-slide" else -1
         return [
             _path(
-                f"M -7 {-direction * 6} H -1 V {direction} Q 4 {direction * 8}, 8 {direction * 2} M -6 {-direction * 2} H -2",
+                f"M -6 {direction * 6} C -4 {direction}, 0 {-direction * 5}, 6 {-direction * 4} "
+                f"M 3 {-direction * 7} L 6 {-direction * 4} L 3 {-direction} "
+                f"M -8 {-direction * 4} H -4 M -8 {-direction} H -5",
                 role=role,
                 stroke_width=width,
             )

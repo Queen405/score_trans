@@ -91,6 +91,7 @@ class MarkLayout:
     x: float
     y: float
     ink_box: InkBox
+    content_height: float | None = None
 
 
 def _empty_box() -> InkBox:
@@ -422,7 +423,14 @@ def mark_layouts(event: Event, style: PublicationStyle) -> tuple[MarkLayout, ...
         placement = spec.placement if spec else "above"
         placement_index = placement_counts.get(placement, 0)
         placement_counts[placement] = placement_index + 1
-        mark_box = mark_graphic_box(mark_id, style)
+        content_height = None
+        chord_center_y = -2.0
+        if spec is not None and spec.renderer == "arpeggio":
+            chord_top = min((row.note_box.top for row in rows), default=-31.0)
+            chord_bottom = max((row.note_box.bottom for row in rows), default=0.0)
+            content_height = chord_bottom - chord_top
+            chord_center_y = (chord_top + chord_bottom) / 2
+        mark_box = mark_graphic_box(mark_id, style, content_height=content_height)
         base_box = InkBox(
             mark_box.x,
             mark_box.y,
@@ -436,7 +444,7 @@ def mark_layouts(event: Event, style: PublicationStyle) -> tuple[MarkLayout, ...
                 - base_box.right
                 - placement_index * (base_box.width + style.mark_stack_gap)
             )
-            y = -2.0
+            y = chord_center_y - (base_box.top + base_box.bottom) / 2
         elif placement == "right":
             x = (
                 horizontal_right
@@ -472,7 +480,9 @@ def mark_layouts(event: Event, style: PublicationStyle) -> tuple[MarkLayout, ...
             y = above_cursor - base_box.bottom
             above_cursor = y + base_box.top - style.mark_stack_gap
         ink_box = _translated(base_box, x, y)
-        layouts.append(MarkLayout(mark_id, role, x, y, ink_box))
+        layouts.append(
+            MarkLayout(mark_id, role, x, y, ink_box, content_height=content_height)
+        )
     return tuple(layouts)
 
 

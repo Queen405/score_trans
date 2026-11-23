@@ -540,7 +540,8 @@ PERFORMANCE_MARKS: tuple[PerformanceMark, ...] = (
         aliases=("guzheng:board-front-flower",),
         musicxml_section="technical",
         custom_musicxml="guzheng:board-front-flower",
-        visual_height=20.0,
+        placement="left",
+        visual_height=28.0,
     ),
     PerformanceMark(
         "guzheng-on-beat-flower",
@@ -553,6 +554,7 @@ PERFORMANCE_MARKS: tuple[PerformanceMark, ...] = (
         aliases=("guzheng:on-beat-flower",),
         musicxml_section="technical",
         custom_musicxml="guzheng:on-beat-flower",
+        placement="right",
         visual_height=20.0,
     ),
     PerformanceMark(

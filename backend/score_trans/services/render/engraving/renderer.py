@@ -3150,6 +3150,7 @@ def _draw_marks(
                     style,
                     role=role,
                     source_attrs=attrs,
+                    content_height=layout.content_height,
                 )
             )
 
