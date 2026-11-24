@@ -332,7 +332,8 @@ def test_ruan_and_guzheng_string_sweeps_use_instrument_specific_directions() -> 
         ).attrib["d"]
 
     assert paths["ruan"] != paths["guzheng"]
-    assert "L 8 -10" in paths["ruan"]
+    assert "M -11 -6 L -5 4" in paths["ruan"]
+    assert "M 0 -6 L 6 4" in paths["ruan"]
     assert "V 12" in paths["guzheng"]
     assert paths["guzheng"].count("H 0") == 3
 

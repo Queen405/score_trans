@@ -251,6 +251,51 @@ def test_return_slides_are_open_hooks_not_closed_black_loops(mark_id: str) -> No
     assert path.attrib["fill"] == "none"
 
 
+@pytest.mark.parametrize("mark_id", ("lower-return-slide", "upper-return-slide"))
+def test_return_slides_are_centered_above_the_note(mark_id: str) -> None:
+    event = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(5)],
+        technical=[mark_id],
+    )
+    style = PublicationStyle()
+    row = pitch_layouts(event, style)[0]
+    layout = next(
+        item for item in mark_layouts(event, style) if item.mark_id == mark_id
+    )
+
+    assert layout.ink_box.bottom <= row.note_box.top - style.event_clearance + 0.01
+    assert layout.ink_box.left < 0 < layout.ink_box.right
+
+
+def test_finger_pad_slide_is_a_dotted_slide_arrow_not_invented_double_curves() -> None:
+    event = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(5)],
+        technical=["finger-pad-slide"],
+    )
+    root = _root(render_score_svg(JianpuScore(measures=[Measure("1", events=[event])])))
+    group = _mark_group(root, "finger-pad-slide")
+    paths = [
+        node
+        for node in group.iter()
+        if _local_name(node) == "path"
+        and "performance-mark-primitive" in node.attrib.get("class", "").split()
+    ]
+    dots = [
+        node
+        for node in group.iter()
+        if _local_name(node) == "circle" and node.attrib.get("fill") == "#171717"
+    ]
+
+    assert len(paths) == 1
+    assert paths[0].attrib["d"].count("Q") == 1
+    assert len(dots) == 1
+    assert float(dots[0].attrib["r"]) == pytest.approx(1.8)
+
+
 def test_turn_and_inverted_turn_are_distinct_standard_glyphs() -> None:
     turn = next(item for item in PERFORMANCE_MARKS if item.id == "turn")
     inverted = next(item for item in PERFORMANCE_MARKS if item.id == "inverted-turn")

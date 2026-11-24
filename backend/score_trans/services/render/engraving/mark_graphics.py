@@ -449,8 +449,18 @@ def _primitive_nodes(
     if renderer == "finger-pad-slide":
         return [
             _path(
-                "M -6 5 Q -1 -6, 4 3 M -2 6 Q 3 -5, 8 2", role=role, stroke_width=width
-            )
+                "M -5 -6 Q -1 -5, 5 6 M 2 5 L 5 6 L 4 2",
+                role=role,
+                stroke_width=width,
+            ),
+            _circle(
+                0,
+                -2.5,
+                1.8,
+                role=role,
+                fill="#171717",
+                width=0,
+            ),
         ]
     if renderer in {"doit", "falloff"}:
         start_y, end_y = (8, -8) if renderer == "doit" else (-8, 8)
@@ -459,10 +469,10 @@ def _primitive_nodes(
         direction = 1 if renderer == "lower-return-slide" else -1
         return [
             _path(
-                f"M -6 {-direction * 4} V 0 "
+                f"M -6 {-direction * 3} "
                 f"Q -6 {direction * 7}, 0 {direction * 7} "
-                f"Q 6 {direction * 7}, 6 {direction} "
-                f"M 6 {direction} L 3 {-direction}",
+                f"Q 6 {direction * 7}, 6 {-direction * 3} "
+                f"M 3 {-direction * 5} L 6 {-direction * 3} L 4 0",
                 role=role,
                 stroke_width=width,
             )
@@ -479,9 +489,13 @@ def _primitive_nodes(
         ]
     if renderer == "string-sweep":
         if instrument_profile == "ruan":
+            # The published ruan symbol table uses a pair of small swept arrows
+            # with two crossbars each, rather than one oversized generic arrow.
             path = (
-                "M -8 10 L 8 -10 M 2 -9 L 8 -10 L 7 -4 "
-                "M -7 4 L -1 9 M -3 -1 L 3 4 M 1 -6 L 7 -1"
+                "M -11 -6 L -5 4 M -8 3 L -5 4 L -6 1 "
+                "M -11 -2 L -7 -3 M -9 1 L -5 0 "
+                "M 0 -6 L 6 4 M 3 3 L 6 4 L 5 1 "
+                "M 0 -2 L 4 -3 M 2 1 L 6 0"
             )
         else:
             # Published guzheng notation uses a vertical sweep beside the chord,
