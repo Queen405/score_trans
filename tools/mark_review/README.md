@@ -1,0 +1,20 @@
+# 简谱出版视觉审查台
+
+`build_mark_review.py` 使用当前后端重新渲染全部标记，生成一个可直接用浏览器打开的本地审查台，不依赖历史截图或启动 API 服务。
+
+```powershell
+$env:PYTHONPATH = "backend"
+$env:SCORE_TRANS_API_AUTH_DISABLED = "true"
+.venv/Scripts/python.exe tools/build_mark_review.py --output tmp/mark-review
+node tools/review_mark_platform.cjs tmp/mark-review/index.html tmp/mark-review/chromium
+```
+
+打开 `tmp/mark-review/index.html` 后可：
+
+- 按乐器、类别、视觉状态和关键字筛选 67 个标记/组合案例；
+- 缩放当前实时 SVG，查看目标图元和几何诊断，并打开独立 SVG；
+- 对照 GB/T 46845—2025 原始页面；
+- 对照《桃花坞》商业出版原谱与人工复核构造的节录；
+- 对照《瑞雪迎春》原始五线谱和项目既有 Audiveris MusicXML 的真实转换输出。
+
+“结构通过”仅说明目标图元存在，**不等于视觉已经符合出版要求**。生成结果位于被忽略的 `tmp/`，每次修改渲染器后都应重新生成并运行 Chromium 验证。
