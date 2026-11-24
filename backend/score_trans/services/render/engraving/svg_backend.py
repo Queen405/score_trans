@@ -12,7 +12,7 @@ _CSS = """
 .page-background{fill:#fff}.score-title{font-weight:700;letter-spacing:.08em}
 .score-meta,.measure-attribute,.part-name,.measure-no,.repeat-count,.annotation,.lyric{fill:#181818}
 .note,.accidental,.score-title,.score-meta,.part-name,.measure-no,.repeat-count,.annotation,.lyric,.tuplet-number,.dynamic,.technique{font-family:ScoreTransNotoSerif,serif}
-.music-symbol{font-family:ScoreTransBravura,serif}.note{font-weight:500}
+.music-symbol{font-family:ScoreTransBravura,serif}.note{font-weight:550}
 .measure,.system-bracket,.system-connector,.duration-line,.beam-line,.extension-line,.ending-line,.ending-hook,.repeat-dot,.staff-line{stroke:#171717;fill:none;stroke-linecap:round}
 .slide,.trill-wavy{stroke:#171717;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}.tie,.slur{fill:#171717;stroke:none}
 .performance-mark-stroke{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}

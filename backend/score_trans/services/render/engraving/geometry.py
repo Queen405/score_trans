@@ -7,7 +7,7 @@ from fractions import Fraction
 from ....domain.jianpu_tokens import tuplet_normal_notes
 from ....domain.performance_marks import get_performance_mark
 from ....models.score import Event, JianpuPitch
-from .fonts import font_registry
+from .fonts import NOTE_LAYOUT_WEIGHT, font_registry
 from .mark_graphics import mark_graphic_box
 from .style import PublicationStyle
 
@@ -287,7 +287,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
         note_boxes = []
         for pitch, row_y in zip(pitches, row_offsets, strict=True):
             box = _centered_text_box(
-                str(max(0, min(7, pitch.degree))), style.note_size, 500
+                str(max(0, min(7, pitch.degree))), style.note_size, NOTE_LAYOUT_WEIGHT
             )
             if chorded:
                 box = _chord_box(box, style)
@@ -304,9 +304,9 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
                 accidental_rel = _centered_text_box(accidental, style.accidental_size)
                 if chorded:
                     accidental_rel = _chord_box(accidental_rel, style)
-                note_advance = font_registry().measure(value, style.note_size, 500) * (
-                    style.chord_scale_x if chorded else 1.0
-                )
+                note_advance = font_registry().measure(
+                    value, style.note_size, NOTE_LAYOUT_WEIGHT
+                ) * (style.chord_scale_x if chorded else 1.0)
                 accidental_advance = font_registry().measure(
                     accidental, style.accidental_size
                 ) * (style.chord_scale_x if chorded else 1.0)
@@ -461,7 +461,7 @@ def _below_right_anchors(
     """
 
     if not rows:
-        rest_box = _centered_text_box("0", style.note_size, 500)
+        rest_box = _centered_text_box("0", style.note_size, NOTE_LAYOUT_WEIGHT)
         anchors = [(rest_box.right, rest_box.bottom)]
     else:
         anchors = []
@@ -799,7 +799,11 @@ def measure_event_layout(
         for row in pitch_rows:
             parts.append(VisualPart("note", row.note_box))
     else:
-        parts.append(VisualPart("note", _centered_text_box("0", style.note_size, 500)))
+        parts.append(
+            VisualPart(
+                "note", _centered_text_box("0", style.note_size, NOTE_LAYOUT_WEIGHT)
+            )
+        )
 
     box = _empty_box()
     for part in parts:

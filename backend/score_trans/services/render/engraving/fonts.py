@@ -194,8 +194,13 @@ def reset_font_registry_cache() -> None:
     font_registry.cache_clear()
 
 
+NOTE_FONT_WEIGHT = 550
+# Keep the established regular-width metrics so optical emboldening never
+# changes measure spacing or pagination.
+NOTE_LAYOUT_WEIGHT = 500
+
 _ROLE_WEIGHTS = {
-    "note": 500,
+    "note": NOTE_FONT_WEIGHT,
     "score-title": 700,
     "score-meta": 500,
     "part-name": 500,

@@ -29,7 +29,10 @@ from score_trans.services.render import (
     PublicationRenderService,
     RenderOptions,
 )
-from score_trans.services.render.engraving.fonts import font_registry
+from score_trans.services.render.engraving.fonts import (
+    NOTE_LAYOUT_WEIGHT,
+    font_registry,
+)
 from score_trans.services.render.engraving.geometry import (
     mark_layouts,
     measure_event_ink,
@@ -154,7 +157,7 @@ def test_publication_renderer_is_the_only_engine() -> None:
 
     root = _root(svg)
     assert root.attrib["data-render-engine"] == "publication"
-    assert root.attrib["data-engine-version"] == "publication-46"
+    assert root.attrib["data-engine-version"] == "publication-47"
     assert "春江" in svg
     assert "<path" in svg
 
@@ -906,7 +909,7 @@ def test_accidental_has_clearance_from_its_note() -> None:
     note_width = font_registry().measure(
         "3",
         float(note.attrib["data-font-size"]),
-        int(note.attrib["data-font-weight"]),
+        NOTE_LAYOUT_WEIGHT,
     )
 
     clearance = PublicationStyle().accidental_clearance

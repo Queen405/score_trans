@@ -42,7 +42,7 @@ from ....models.score import (
     TextBlock,
     TupletSpan,
 )
-from .fonts import font_registry, publication_text_weight
+from .fonts import NOTE_LAYOUT_WEIGHT, font_registry, publication_text_weight
 from .geometry import (
     MarkLayout,
     _duration_extension_start,
@@ -3056,16 +3056,17 @@ def _draw_pitch(
         registry = font_registry()
         note_value = str(max(0, min(7, pitch.degree)))
         note_left, note_top, _note_right, _note_bottom = registry.ink_bounds(
-            note_value, style.note_size, 500
+            note_value, style.note_size, NOTE_LAYOUT_WEIGHT
         )
         note_left = (
-            note_left - registry.measure(note_value, style.note_size, 500) / 2
+            note_left
+            - registry.measure(note_value, style.note_size, NOTE_LAYOUT_WEIGHT) / 2
         ) * glyph_scale_x
         note_top *= glyph_scale_y
         _acc_left, _acc_top, accidental_right, accidental_bottom = registry.ink_bounds(
             accidental, style.accidental_size
         )
-        note_advance = registry.measure(note_value, style.note_size, 500)
+        note_advance = registry.measure(note_value, style.note_size, NOTE_LAYOUT_WEIGHT)
         accidental_advance = registry.measure(accidental, style.accidental_size)
         accidental_right = (accidental_right - accidental_advance / 2) * glyph_scale_x
         accidental_bottom *= glyph_scale_y
