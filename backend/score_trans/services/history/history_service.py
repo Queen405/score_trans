@@ -12,6 +12,7 @@ from ...models.history.entities import (
     JianpuSnapshot,
 )
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
+from ...models.render.layout import A4LayoutRequest
 
 
 class HistoryService:
@@ -42,6 +43,7 @@ class HistoryService:
         render_page_ocr_texts: list[HistoryRenderPageOcrText] | None = None,
         render_output_stale: bool = False,
         render_layout_key: str = "",
+        render_layout_override: A4LayoutRequest | None = None,
     ) -> HistoryBatch:
         return self.dao.create_batch(
             pages,
@@ -50,6 +52,7 @@ class HistoryService:
             render_page_ocr_texts=render_page_ocr_texts,
             render_output_stale=render_output_stale,
             render_layout_key=render_layout_key,
+            render_layout_override=render_layout_override,
         )
 
     def update_batch_render_pages(
@@ -102,6 +105,7 @@ class HistoryService:
         render_page_ocr_texts: list[HistoryRenderPageOcrText],
         render_output_stale: bool,
         render_layout_key: str,
+        render_layout_override: A4LayoutRequest | None = None,
         load_batch: bool = True,
     ) -> HistoryBatch | None:
         return self.dao.save_batch(
@@ -113,6 +117,7 @@ class HistoryService:
             render_page_ocr_texts=render_page_ocr_texts,
             render_output_stale=render_output_stale,
             render_layout_key=render_layout_key,
+            render_layout_override=render_layout_override,
         )
 
     def update_batch_render_state(
@@ -123,6 +128,7 @@ class HistoryService:
         *,
         render_output_stale: bool,
         render_layout_key: str,
+        render_layout_override: A4LayoutRequest | None = None,
         load_batch: bool = True,
     ) -> HistoryBatch | None:
         return self.dao.update_batch_render_state(
@@ -131,6 +137,7 @@ class HistoryService:
             render_page_ocr_texts,
             render_output_stale=render_output_stale,
             render_layout_key=render_layout_key,
+            render_layout_override=render_layout_override,
             load_batch=load_batch,
         )
 

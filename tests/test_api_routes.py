@@ -882,6 +882,14 @@ def test_history_batch_schema_persists_batch_jianpu_text() -> None:
     assert "jianpu_text" in schemas["BatchCreateRequest"]["properties"]
     assert "jianpu_text" in schemas["BatchResponse"]["properties"]
     assert "jianpu_text" in schemas["BatchJianpuTextUpdate"]["properties"]
+    for schema_name in (
+        "BatchCreateRequest",
+        "BatchResponse",
+        "BatchRenderStateUpdate",
+        "BatchRenderStateResponse",
+        "BatchSaveRequest",
+    ):
+        assert "render_layout_override" in schemas[schema_name]["properties"]
 
 
 def test_history_api_accepts_unrecognized_pages_as_completed_batch(

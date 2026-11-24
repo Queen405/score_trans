@@ -12,6 +12,7 @@ from score_trans.models.history.schemas import (
     RenderPageOcrText,
 )
 from score_trans.models.provenance.schemas import TextAnchor
+from score_trans.models.render.layout import A4LayoutRequest
 from score_trans.services.history.history_service import HistoryService
 
 
@@ -58,6 +59,11 @@ def _save_request(batch, *, source: str = "save") -> BatchSaveRequest:
         render_page_ocr_texts=[RenderPageOcrText(page_index=0, ocr_text="render-ocr")],
         render_output_stale=False,
         render_layout_key="layout-saved",
+        render_layout_override=A4LayoutRequest(
+            jianpu_content_scale_percent=81,
+            jianpu_margin_left_mm=14.5,
+            jianpu_title_size_percent=120,
+        ),
     )
 
 
@@ -84,6 +90,10 @@ def test_save_batch_persists_complete_snapshot_and_snapshot_record(tmp_path) -> 
     assert saved.render_page_ocr_texts[0].ocr_text == "render-ocr"
     assert saved.render_output_stale is False
     assert saved.render_layout_key == "layout-saved"
+    assert saved.render_layout_override is not None
+    assert saved.render_layout_override.jianpu_content_scale_percent == 81
+    assert saved.render_layout_override.jianpu_margin_left_mm == 14.5
+    assert saved.render_layout_override.jianpu_title_size_percent == 120
     snapshots = actions.list_jianpu_snapshots(batch.id)
     assert [(item.jianpu_text, item.source) for item in snapshots] == [
         ("batch-saved", "reset")
@@ -202,3 +212,44 @@ def test_fresh_render_state_requires_files_and_unique_ocr_indexes() -> None:
             render_output_stale=True,
             render_layout_key="",
         )
+
+
+def test_render_state_updates_and_clears_layout_override(tmp_path) -> None:
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [HistoryPage(input_file_name="a.png")],
+        render_page_file_ids=["render-old"],
+    )
+    actions = HistoryActions(service)
+    override = A4LayoutRequest(
+        jianpu_content_scale_percent=79,
+        jianpu_lyric_size_percent=115,
+        jianpu_measures_per_system=8,
+    )
+
+    updated = actions.update_batch_render_state(
+        batch.id,
+        BatchRenderStateUpdate(
+            render_page_file_ids=["render-new"],
+            render_page_ocr_texts=[],
+            render_output_stale=False,
+            render_layout_key="layout-new",
+            render_layout_override=override,
+        ),
+    )
+
+    assert updated.render_layout_override == override
+    assert service.get_batch(batch.id).render_layout_override == override
+
+    cleared = actions.update_batch_render_state(
+        batch.id,
+        BatchRenderStateUpdate(
+            render_page_file_ids=["render-global"],
+            render_page_ocr_texts=[],
+            render_output_stale=False,
+            render_layout_key="layout-global",
+            render_layout_override=None,
+        ),
+    )
+    assert cleared.render_layout_override is None
+    assert service.get_batch(batch.id).render_layout_override is None

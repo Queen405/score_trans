@@ -2,6 +2,8 @@ import type { components } from './openapi'
 
 type Schemas = components['schemas']
 
+export type A4LayoutRequest = Schemas['A4LayoutRequest']
+
 export type UploadPage = Schemas['UploadPage']
 export type UploadResponse = Schemas['UploadResponse']
 export type MusicXmlToJianpuRequest = Schemas['MusicXmlToJianpuRequest']

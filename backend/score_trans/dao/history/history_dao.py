@@ -15,12 +15,12 @@ from ...models.history.entities import (
     JianpuSnapshot,
 )
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
-from ...models.render.layout import PUBLICATION_ENGINE_VERSION
+from ...models.render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
-_SCHEMA_VERSION = 12
+_SCHEMA_VERSION = 13
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
 
@@ -120,6 +120,7 @@ class HistoryDao:
                 ,engine_version TEXT NOT NULL DEFAULT ''
                 ,document_revision TEXT NOT NULL DEFAULT ''
                 ,render_layout_key TEXT NOT NULL DEFAULT ''
+                ,render_layout_override TEXT DEFAULT NULL
             )
             """
         )
@@ -293,6 +294,7 @@ class HistoryDao:
         render_page_ocr_texts: list[HistoryRenderPageOcrText] | None = None,
         render_output_stale: bool = False,
         render_layout_key: str = "",
+        render_layout_override: A4LayoutRequest | None = None,
     ) -> HistoryBatch:
         with self._connect() as conn:
             cursor = conn.execute(
@@ -300,8 +302,8 @@ class HistoryDao:
                 INSERT INTO history_batch
                     (page_count, jianpu_text, render_page_file_ids, render_page_ocr_texts,
                      render_output_stale, engine_version, document_revision,
-                     render_layout_key)
-                VALUES (?, ?, ?, ?, ?, ?, '', ?)
+                     render_layout_key, render_layout_override)
+                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)
                 """,
                 (
                     len(pages),
@@ -311,6 +313,7 @@ class HistoryDao:
                     int(render_output_stale),
                     PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
                     render_layout_key if render_page_file_ids else "",
+                    _dump_render_layout_override(render_layout_override),
                 ),
             )
             batch_id = cursor.lastrowid
@@ -521,6 +524,7 @@ class HistoryDao:
         render_page_ocr_texts: list[HistoryRenderPageOcrText],
         render_output_stale: bool,
         render_layout_key: str,
+        render_layout_override: A4LayoutRequest | None = None,
         load_batch: bool = True,
     ) -> HistoryBatch | None:
         with self._connect() as conn:
@@ -552,7 +556,8 @@ class HistoryDao:
                     UPDATE history_batch
                     SET jianpu_text = ?, render_page_file_ids = ?,
                         render_page_ocr_texts = ?, render_output_stale = ?,
-                        engine_version = ?, render_layout_key = ?
+                        engine_version = ?, render_layout_key = ?,
+                        render_layout_override = ?
                     WHERE id = ?
                     """,
                     (
@@ -562,6 +567,7 @@ class HistoryDao:
                         int(render_output_stale),
                         PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
                         render_layout_key if render_page_file_ids else "",
+                        _dump_render_layout_override(render_layout_override),
                         batch_id,
                     ),
                 )
@@ -585,6 +591,7 @@ class HistoryDao:
         *,
         render_output_stale: bool,
         render_layout_key: str,
+        render_layout_override: A4LayoutRequest | None = None,
         load_batch: bool = True,
     ) -> HistoryBatch | None:
         with self._connect() as conn:
@@ -597,7 +604,8 @@ class HistoryDao:
                 """
                 UPDATE history_batch
                 SET render_page_file_ids = ?, render_page_ocr_texts = ?,
-                    render_output_stale = ?, engine_version = ?, render_layout_key = ?
+                    render_output_stale = ?, engine_version = ?, render_layout_key = ?,
+                    render_layout_override = ?
                 WHERE id = ?
                 """,
                 (
@@ -606,6 +614,7 @@ class HistoryDao:
                     int(render_output_stale),
                     PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
                     render_layout_key if render_page_file_ids else "",
+                    _dump_render_layout_override(render_layout_override),
                     batch_id,
                 ),
             )
@@ -618,6 +627,7 @@ class HistoryDao:
                         PUBLICATION_ENGINE_VERSION if render_page_file_ids else ""
                     ),
                     render_layout_key=render_layout_key if render_page_file_ids else "",
+                    render_layout_override=render_layout_override,
                     render_page_ocr_texts=list(render_page_ocr_texts),
                     render_output_stale=render_output_stale,
                 )
@@ -1001,6 +1011,10 @@ class HistoryDao:
             conn.execute(
                 "ALTER TABLE history_batch ADD COLUMN render_layout_key TEXT NOT NULL DEFAULT ''"
             )
+        if "render_layout_override" not in batch_columns:
+            conn.execute(
+                "ALTER TABLE history_batch ADD COLUMN render_layout_override TEXT DEFAULT NULL"
+            )
         if "omr_file_id" not in columns:
             conn.execute(
                 "ALTER TABLE history_page ADD COLUMN omr_file_id TEXT NOT NULL DEFAULT ''"
@@ -1136,6 +1150,11 @@ class HistoryDao:
             render_layout_key=(
                 row["render_layout_key"] if "render_layout_key" in row.keys() else ""
             ),
+            render_layout_override=_load_render_layout_override(
+                row["render_layout_override"]
+                if "render_layout_override" in row.keys()
+                else None
+            ),
             document_revision=(
                 row["document_revision"] if "document_revision" in row.keys() else ""
             ),
@@ -1235,6 +1254,18 @@ def _batch_status(statuses: list[str]) -> str:
     if any(status in active_statuses for status in statuses):
         return "processing"
     return "completed"
+
+
+def _dump_render_layout_override(layout: A4LayoutRequest | None) -> str | None:
+    if layout is None:
+        return None
+    return json.dumps(layout.model_dump(mode="json"), ensure_ascii=False)
+
+
+def _load_render_layout_override(payload: str | None) -> A4LayoutRequest | None:
+    if not payload:
+        return None
+    return A4LayoutRequest.model_validate(json.loads(payload))
 
 
 def _dump_render_page_file_ids(file_ids: list[str]) -> str:

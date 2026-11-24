@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
-from ..render.layout import PUBLICATION_ENGINE_VERSION
+from ..render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 
 
 @dataclass(slots=True)
@@ -58,6 +58,7 @@ class HistoryBatch:
     render_page_file_ids: list[str] = field(default_factory=list)
     engine_version: str = PUBLICATION_ENGINE_VERSION
     render_layout_key: str = ""
+    render_layout_override: A4LayoutRequest | None = None
     document_revision: str = ""
     render_page_ocr_texts: list[HistoryRenderPageOcrText] = field(default_factory=list)
     render_output_stale: bool = False

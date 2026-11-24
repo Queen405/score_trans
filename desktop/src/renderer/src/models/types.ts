@@ -1,6 +1,7 @@
 export type {
   LiveJianpuSvgRequest,
   LiveJianpuSvgResponse,
+  A4LayoutRequest,
   AccidentalMode,
   AiChatMessage,
   AiChatRequest,

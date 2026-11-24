@@ -897,6 +897,110 @@ export type paths = {
 export type webhooks = Record<string, never>;
 export type components = {
     schemas: {
+        /** A4LayoutRequest */
+        A4LayoutRequest: {
+            /**
+             * Jianpu Annotation Size Percent
+             * @default 100
+             */
+            jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Beat Gap Percent
+             * @default 100
+             */
+            jianpu_beat_gap_percent?: number;
+            /**
+             * Jianpu Break Beams At Beat
+             * @default true
+             */
+            jianpu_break_beams_at_beat?: boolean;
+            /**
+             * Jianpu Content Scale Percent
+             * @default 88
+             */
+            jianpu_content_scale_percent?: number;
+            /**
+             * Jianpu Footer Protection Mm
+             * @default 2
+             */
+            jianpu_footer_protection_mm?: number;
+            /**
+             * Jianpu Header Gap Mm
+             * @default 3
+             */
+            jianpu_header_gap_mm?: number;
+            /**
+             * Jianpu Lyric Line Gap Percent
+             * @default 90
+             */
+            jianpu_lyric_line_gap_percent?: number;
+            /**
+             * Jianpu Lyric Note Gap Percent
+             * @default 90
+             */
+            jianpu_lyric_note_gap_percent?: number;
+            /**
+             * Jianpu Lyric Size Percent
+             * @default 100
+             */
+            jianpu_lyric_size_percent?: number;
+            /**
+             * Jianpu Margin Bottom Mm
+             * @default 5
+             */
+            jianpu_margin_bottom_mm?: number;
+            /**
+             * Jianpu Margin Left Mm
+             * @default 10
+             */
+            jianpu_margin_left_mm?: number;
+            /**
+             * Jianpu Margin Right Mm
+             * @default 10
+             */
+            jianpu_margin_right_mm?: number;
+            /**
+             * Jianpu Margin Top Mm
+             * @default 8
+             */
+            jianpu_margin_top_mm?: number;
+            /**
+             * Jianpu Measures Per System
+             * @default 0
+             * @enum {integer}
+             */
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Size Percent
+             * @default 100
+             */
+            jianpu_note_size_percent?: number;
+            /**
+             * Jianpu Part Gap Percent
+             * @default 75
+             */
+            jianpu_part_gap_percent?: number;
+            /**
+             * Jianpu Short Note Gap Percent
+             * @default 20
+             */
+            jianpu_short_note_gap_percent?: number;
+            /**
+             * Jianpu System Gap Percent
+             * @default 40
+             */
+            jianpu_system_gap_percent?: number;
+            /**
+             * Jianpu Title Size Percent
+             * @default 100
+             */
+            jianpu_title_size_percent?: number;
+            /**
+             * Jianpu Voice Gap Percent
+             * @default 80
+             */
+            jianpu_voice_gap_percent?: number;
+        };
         /** AiChatMessageResponse */
         AiChatMessageResponse: {
             /** Content */
@@ -1056,6 +1160,7 @@ export type components = {
              * @default
              */
             render_layout_key?: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /**
              * Render Output Stale
              * @default false
@@ -1342,6 +1447,7 @@ export type components = {
              * @default
              */
             render_layout_key?: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /**
              * Render Output Stale
              * @default false
@@ -1356,6 +1462,7 @@ export type components = {
         BatchRenderStateUpdate: {
             /** Render Layout Key */
             render_layout_key: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /** Render Output Stale */
             render_output_stale: boolean;
             /** Render Page File Ids */
@@ -1393,6 +1500,7 @@ export type components = {
              * @default
              */
             render_layout_key?: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /**
              * Render Output Stale
              * @default false
@@ -1458,6 +1566,7 @@ export type components = {
             pages: components["schemas"]["BatchSavePage"][];
             /** Render Layout Key */
             render_layout_key: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /** Render Output Stale */
             render_output_stale: boolean;
             /** Render Page File Ids */

@@ -99,6 +99,7 @@ class HistoryActions:
                 ],
                 render_output_stale=req.render_output_stale,
                 render_layout_key=req.render_layout_key,
+                render_layout_override=req.render_layout_override,
             )
         )
 
@@ -262,6 +263,7 @@ class HistoryActions:
             ],
             render_output_stale=req.render_output_stale,
             render_layout_key=req.render_layout_key,
+            render_layout_override=req.render_layout_override,
         )
         if not batch:
             raise FileNotFoundError("Batch not found")
@@ -282,6 +284,7 @@ class HistoryActions:
             ],
             render_output_stale=req.render_output_stale,
             render_layout_key=req.render_layout_key,
+            render_layout_override=req.render_layout_override,
             load_batch=False,
         )
         if not batch:
@@ -291,6 +294,7 @@ class HistoryActions:
             render_page_file_ids=batch.render_page_file_ids,
             engine_version=batch.engine_version,
             render_layout_key=batch.render_layout_key,
+            render_layout_override=batch.render_layout_override,
             render_page_ocr_texts=[
                 RenderPageOcrText(page_index=item.page_index, ocr_text=item.ocr_text)
                 for item in batch.render_page_ocr_texts
@@ -363,6 +367,7 @@ def _batch_to_response(
         render_page_file_ids=_batch_render_page_file_ids(batch),
         engine_version=batch.engine_version,
         render_layout_key=batch.render_layout_key,
+        render_layout_override=batch.render_layout_override,
         document_revision=batch.document_revision,
         render_page_ocr_texts=[
             RenderPageOcrText(

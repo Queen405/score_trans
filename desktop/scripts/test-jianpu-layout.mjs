@@ -43,3 +43,52 @@ test('missing or different layout keys make cached A4 output stale', () => {
   assert.equal(layout.isRenderLayoutStale('67:92:90', '67:92:90:100'), true)
   assert.equal(layout.isRenderLayoutStale('67:92:90:100', '67:92:90:100'), false)
 })
+
+const baseConfig = {
+  jianpu_content_scale_percent: 88,
+  jianpu_system_gap_percent: 40,
+  jianpu_short_note_gap_percent: 20,
+  jianpu_beat_gap_percent: 100,
+  jianpu_break_beams_at_beat: true,
+  jianpu_measures_per_system: 0,
+  jianpu_margin_top_mm: 8,
+  jianpu_margin_bottom_mm: 5,
+  jianpu_margin_left_mm: 10,
+  jianpu_margin_right_mm: 10,
+  jianpu_header_gap_mm: 3,
+  jianpu_footer_protection_mm: 2,
+  jianpu_note_size_percent: 100,
+  jianpu_lyric_size_percent: 100,
+  jianpu_title_size_percent: 100,
+  jianpu_annotation_size_percent: 100,
+  jianpu_part_gap_percent: 75,
+  jianpu_voice_gap_percent: 80,
+  jianpu_lyric_line_gap_percent: 90,
+  jianpu_lyric_note_gap_percent: 90,
+}
+
+test('complete layout config produces the same key as positional inputs', () => {
+  assert.equal(
+    layout.jianpuLayoutConfigKey(baseConfig),
+    '88:40:20:100:1:a:8:5:10:10:3:2:100:100:100:100:75:80:90:90',
+  )
+  assert.equal(
+    layout.jianpuLayoutConfigKey({
+      ...baseConfig,
+      jianpu_content_scale_percent: 76,
+      jianpu_margin_top_mm: 12.5,
+      jianpu_measures_per_system: 8,
+    }),
+    '76:40:20:100:1:8:12.5:5:10:10:3:2:100:100:100:100:75:80:90:90',
+  )
+})
+
+test('batch override wins as a complete cloned config and null follows global', () => {
+  const override = { ...baseConfig, jianpu_title_size_percent: 130 }
+  const resolved = layout.resolveJianpuLayoutConfig(baseConfig, override)
+  assert.deepEqual(resolved, override)
+  assert.notEqual(resolved, override)
+  resolved.jianpu_title_size_percent = 90
+  assert.equal(override.jianpu_title_size_percent, 130)
+  assert.deepEqual(layout.resolveJianpuLayoutConfig(baseConfig, null), baseConfig)
+})

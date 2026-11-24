@@ -4,6 +4,7 @@ import pytest
 from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
 from score_trans.models.history.entities import HistoryPage, HistoryRenderPageOcrText
+from score_trans.models.render.layout import A4LayoutRequest
 from score_trans.models.provenance.schemas import (
     SourceTextAttachment,
     TextAnchor,
@@ -315,7 +316,7 @@ def test_new_history_schema_omits_start_measure_number(tmp_path) -> None:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
 
     assert "start_measure_number" not in columns
-    assert version == 12
+    assert version == 13
 
 
 def test_history_render_pages_use_current_publication_engine_version(tmp_path) -> None:
@@ -348,6 +349,58 @@ def test_history_render_pages_persist_layout_key(tmp_path) -> None:
     )
     assert updated is not None
     assert updated.render_layout_key == "75:88:85"
+
+
+def test_history_layout_override_round_trips_and_survives_render_page_updates(
+    tmp_path,
+) -> None:
+    service = HistoryService(tmp_path / "history.db")
+    override = A4LayoutRequest(
+        jianpu_content_scale_percent=76,
+        jianpu_margin_top_mm=12.5,
+        jianpu_measures_per_system=6,
+        jianpu_break_beams_at_beat=False,
+    )
+    batch = service.create_batch(
+        [HistoryPage(input_file_name="score.png", svg_file_id="svg-1")],
+        render_page_file_ids=["svg-1"],
+        render_layout_key="layout-custom",
+        render_layout_override=override,
+    )
+
+    assert batch.render_layout_override == override
+    assert service.get_batch(batch.id).render_layout_override == override
+
+    updated = service.update_batch_render_pages(
+        batch.id,
+        ["svg-2"],
+        render_layout_key="layout-custom-2",
+    )
+    assert updated is not None
+    assert updated.render_layout_override == override
+
+
+def test_v12_migration_adds_nullable_layout_override_and_preserves_history(
+    tmp_path,
+) -> None:
+    db_path = tmp_path / "history.db"
+    initial = HistoryService(db_path)
+    created = initial.create_batch([HistoryPage(input_file_name="kept.png")])
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("ALTER TABLE history_batch DROP COLUMN render_layout_override")
+        conn.execute("PRAGMA user_version = 12")
+
+    migrated = HistoryService(db_path)
+    loaded = migrated.get_batch(created.id)
+
+    assert loaded is not None
+    assert loaded.pages[0].input_file_name == "kept.png"
+    assert loaded.render_layout_override is None
+    assert db_path.with_suffix(".v12.bak").exists()
+    with sqlite3.connect(db_path) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(history_batch)")}
+        assert "render_layout_override" in columns
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
 
 
 def test_history_render_pages_clear_ocr_stale_only_after_new_svg_ids(tmp_path) -> None:
@@ -638,7 +691,7 @@ def test_v4_migration_backs_up_and_clears_history(tmp_path) -> None:
         page_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(history_page)")
         }
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
         assert conn.execute("SELECT COUNT(*) FROM history_batch").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM history_page").fetchone()[0] == 0
         assert "start_measure_number" not in page_columns
@@ -678,7 +731,7 @@ def test_v5_migration_adds_ocr_stale_without_clearing_history(tmp_path) -> None:
     assert loaded.render_page_file_ids == ["svg-kept"]
     assert loaded.render_output_stale is False
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
 
 
 def test_schema_migration_rolls_back_all_alter_steps(tmp_path, monkeypatch) -> None:
@@ -750,7 +803,7 @@ def test_legacy_history_rows_are_discarded_after_backup(tmp_path) -> None:
         }
         assert "history" not in tables
         assert "history_legacy_backup" not in tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
     with sqlite3.connect(db_path.with_suffix(".v0.bak")) as conn:
         assert conn.execute("SELECT COUNT(*) FROM history").fetchone()[0] == 2
 
