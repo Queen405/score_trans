@@ -238,6 +238,47 @@ def render_pdf_page(source: Path, target: Path, dpi: int = 160) -> bool:
     return result.returncode == 0 and target.is_file()
 
 
+def append_text_real_entry(
+    entries: list[dict[str, object]],
+    output: Path,
+    *,
+    slug: str,
+    title: str,
+    excerpt: Path,
+    reference_source: Path,
+    reference_target: Path,
+    source_kind: str,
+    note: str,
+    pdf: bool = False,
+) -> None:
+    if pdf:
+        render_pdf_page(reference_source, reference_target)
+    elif reference_source.is_file():
+        shutil.copy2(reference_source, reference_target)
+    try:
+        pages = render_text(excerpt.read_text(encoding="utf-8-sig"), title)
+        rendered = []
+        for index, page in enumerate(pages, 1):
+            svg_path = output / "real" / f"{slug}-{index}.svg"
+            png_path = output / "real" / f"{slug}-{index}.png"
+            svg_path.write_text(page.svg, encoding="utf-8")
+            svg_page_to_image(page.svg.encode("utf-8"), png_path, dpi=140)
+            rendered.append(png_path.relative_to(output).as_posix())
+        entries.append(
+            {
+                "title": title,
+                "sourceKind": source_kind,
+                "reference": reference_target.relative_to(output).as_posix()
+                if reference_target.exists()
+                else "",
+                "pages": rendered,
+                "note": note,
+            }
+        )
+    except Exception as exc:
+        entries.append({"title": title, "error": str(exc), "pages": []})
+
+
 def write_real_scores(output: Path) -> list[dict[str, object]]:
     real_dir = output / "real"
     reference_dir = output / "references"
@@ -317,6 +358,33 @@ def write_real_scores(output: Path) -> list[dict[str, object]]:
         entries.append(
             {"title": "《瑞雪迎春》中阮第 78 页", "error": str(exc), "pages": []}
         )
+
+    append_text_real_entry(
+        entries,
+        output,
+        slug="amanisa",
+        title="《阿曼尼莎》二胡出版谱节录",
+        excerpt=Path(__file__).parent / "mark_review" / "amanisa-excerpt.jianpu",
+        reference_source=ROOT / "examples/二胡/阿曼尼莎 二胡简谱.pdf",
+        reference_target=reference_dir / "amanisa-p1.png",
+        source_kind="人工依据原谱复核构造 · 非 OMR 结果",
+        note="检查高低八度、附点、倚音、断音、延长号与长颤音在另一份真实二胡谱中的效果。",
+        pdf=True,
+    )
+    append_text_real_entry(
+        entries,
+        output,
+        slug="guzheng-sweep-doublemo",
+        title="《扫摇和双抹练习》古筝出版谱节录",
+        excerpt=Path(__file__).parent
+        / "mark_review"
+        / "guzheng-sweep-doublemo-excerpt.jianpu",
+        reference_source=ROOT
+        / "tests/fixtures/visual-sources/guzheng-sweep-doublemo-p1.jpg",
+        reference_target=reference_dir / "guzheng-sweep-doublemo-p1.jpg",
+        source_kind="人工依据原谱复核构造 · 非 OMR 结果",
+        note="检查摇指、扫摇、双抹、刮奏、琶音和花指在与二胡、中阮不同的谱面密度下的效果。",
+    )
     return entries
 
 

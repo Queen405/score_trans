@@ -34,6 +34,9 @@ async function main() {
     structuralErrors: [...document.querySelectorAll('.mark-card')].filter(x => x.textContent.includes('结构异常')).length,
     real: document.querySelectorAll('.real-card').length,
     references: document.querySelectorAll('.ref-card').length,
+    distinctRealReferences: new Set([...document.querySelectorAll('.real-card .compare > div:first-child img')].map(i => i.getAttribute('src')).filter(Boolean)).size,
+    distinctRealTitles: new Set([...document.querySelectorAll('.real-card h3')].map(x => x.textContent.trim())).size,
+    realOutputPages: document.querySelectorAll('.real-card .render-pages img').length,
     brokenSvg: [...document.querySelectorAll('.mark-card svg')].filter(s => /NaN|undefined/.test(s.outerHTML)).length,
   }))
   await page.screenshot({ path: path.join(out, 'marks-top.png'), fullPage: false })
@@ -62,6 +65,6 @@ async function main() {
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))
   await browser.close()
-  if (counts.cards < 68 || counts.svgs !== counts.cards || counts.structuralErrors || counts.brokenSvg || guzhengVisible < 16 || graceVisible !== 2 || zoom !== '2' || errors.length || failedImages.length) process.exit(1)
+  if (counts.cards < 68 || counts.svgs !== counts.cards || counts.structuralErrors || counts.real < 4 || counts.distinctRealReferences < 4 || counts.distinctRealTitles < 4 || counts.realOutputPages < 4 || counts.brokenSvg || guzhengVisible < 16 || graceVisible !== 2 || zoom !== '2' || errors.length || failedImages.length) process.exit(1)
 }
 main().catch(e => { console.error(e); process.exit(1) })
