@@ -6,7 +6,7 @@ export function jianpuLayoutKey(
   shortNoteGapPercent: number,
   beatGapPercent: number,
   breakBeamsAtBeat: boolean,
-  measuresPerSystem: 0 | 3 | 4 | 5,
+  measuresPerSystem: 0 | 3 | 4 | 5 | 6 | 7 | 8,
   layoutExtras = '',
 ): string {
   const base = `${contentScalePercent}:${systemGapPercent}:${shortNoteGapPercent}:${beatGapPercent}:${breakBeamsAtBeat ? 1 : 0}:${measuresPerSystem || 'a'}`

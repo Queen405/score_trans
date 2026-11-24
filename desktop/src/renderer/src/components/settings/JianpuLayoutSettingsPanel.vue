@@ -18,7 +18,7 @@
                 {{ t('settings.appearance.measuresAutomatic') }}
               </n-radio-button>
               <n-radio-button
-                v-for="count in [3, 4, 5]"
+                v-for="count in [3, 4, 5, 6, 7, 8]"
                 :key="count"
                 :value="count"
               >

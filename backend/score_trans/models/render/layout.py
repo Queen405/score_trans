@@ -49,7 +49,7 @@ MIN_PAGE_MM = 0.0
 MAX_MARGIN_MM = 50.0
 MAX_HEADER_GAP_MM = 30.0
 MAX_FOOTER_PROTECTION_MM = 30.0
-MeasuresPerSystem = Literal[0, 3, 4, 5]
+MeasuresPerSystem = Literal[0, 3, 4, 5, 6, 7, 8]
 
 
 class A4LayoutRequest(BaseModel):
@@ -116,9 +116,11 @@ class A4LayoutRequest(BaseModel):
         if (
             isinstance(value, bool)
             or not isinstance(value, int)
-            or value not in (0, 3, 4, 5)
+            or value not in (0, 3, 4, 5, 6, 7, 8)
         ):
-            raise ValueError("jianpu_measures_per_system must be one of 0, 3, 4, 5")
+            raise ValueError(
+                "jianpu_measures_per_system must be one of 0, 3, 4, 5, 6, 7, 8"
+            )
         return value
 
 

@@ -616,7 +616,7 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
             "jianpu_short_note_gap_percent": 85,
             "jianpu_beat_gap_percent": 140,
             "jianpu_break_beams_at_beat": True,
-            "jianpu_measures_per_system": 4,
+            "jianpu_measures_per_system": 8,
             "jianpu_margin_top_mm": 15.5,
             "jianpu_margin_bottom_mm": 9,
             "jianpu_margin_left_mm": 16,
@@ -639,7 +639,7 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
     assert updated.json()["jianpu_short_note_gap_percent"] == 85
     assert updated.json()["jianpu_beat_gap_percent"] == 140
     assert updated.json()["jianpu_break_beams_at_beat"] is True
-    assert updated.json()["jianpu_measures_per_system"] == 4
+    assert updated.json()["jianpu_measures_per_system"] == 8
     assert updated.json()["jianpu_margin_top_mm"] == 15.5
     assert updated.json()["jianpu_margin_bottom_mm"] == 9
     assert updated.json()["jianpu_margin_left_mm"] == 16
@@ -670,7 +670,7 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
     assert boundaries.json()["jianpu_beat_gap_percent"] == 0
     assert boundaries.json()["jianpu_part_gap_percent"] == 0
 
-    for invalid in (1, 2, 6, "4", True):
+    for invalid in (1, 2, 9, "4", True):
         assert (
             client.put(
                 "/settings", json={"jianpu_measures_per_system": invalid}
@@ -714,7 +714,7 @@ def test_all_a4_request_contracts_expose_layout_controls() -> None:
         assert properties["jianpu_beat_gap_percent"]["default"] == 100
         assert properties["jianpu_break_beams_at_beat"]["default"] is True
         assert properties["jianpu_measures_per_system"]["default"] == 0
-        assert properties["jianpu_measures_per_system"]["enum"] == [0, 3, 4, 5]
+        assert properties["jianpu_measures_per_system"]["enum"] == [0, 3, 4, 5, 6, 7, 8]
         assert properties["jianpu_margin_top_mm"]["default"] == 8
         assert properties["jianpu_margin_bottom_mm"]["default"] == 5
         assert properties["jianpu_margin_left_mm"]["default"] == 10

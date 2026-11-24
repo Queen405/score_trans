@@ -129,9 +129,9 @@ class A4LayoutOptions:
         if (
             isinstance(self.measures_per_system, bool)
             or not isinstance(self.measures_per_system, int)
-            or self.measures_per_system not in (0, 3, 4, 5)
+            or self.measures_per_system not in (0, 3, 4, 5, 6, 7, 8)
         ):
-            raise ValueError("measures_per_system must be one of 0, 3, 4, 5")
+            raise ValueError("measures_per_system must be one of 0, 3, 4, 5, 6, 7, 8")
         page_ranges = (
             ("margin_top_mm", self.margin_top_mm, MAX_MARGIN_MM),
             ("margin_bottom_mm", self.margin_bottom_mm, MAX_MARGIN_MM),

@@ -99,6 +99,27 @@ def test_piano_fits_one_page_with_compact_system_gaps(
         )
 
 
+def test_piano_allows_eight_measures_per_system_without_page_overflow() -> None:
+    scores = _scores()
+    parts = score_parts(scores)
+    renderer = _a4_renderer(
+        RenderOptions(title=scores[0].title),
+        A4LayoutOptions(measures_per_system=8),
+    )
+    style = _document_chord_layer_style(parts, renderer.style)
+    systems = _break_systems(
+        _build_cells(parts, style),
+        style,
+        len(parts),
+        part_groups=_part_groups(parts),
+    )
+
+    assert [len(system.cells) for system in systems] == [8, 8, 8, 8, 3]
+    pages = renderer.render_scores(scores, title=scores[0].title)
+    assert len(pages) == 1
+    assert all(not page.scene.geometry_issues for page in pages)
+
+
 def test_short_low_octave_chords_keep_stable_height_and_shared_layer_positions() -> (
     None
 ):

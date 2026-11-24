@@ -878,8 +878,19 @@ class PublicationRenderer:
         anchors: list[_Anchor] = []
         # The shared profile reserves notation/attachment ink once. Derived
         # rhythm spans are clipped to these same measure boundaries.
-        clip_left = x + style.barline_gutter
-        clip_right = x + width - style.barline_gutter
+        repeat_dot_offset = min(12.0, max(10.0, style.barline_gutter - 3.0))
+        clip_left = x + max(
+            style.barline_gutter,
+            repeat_dot_offset + 3.0 if measure.repeat_start else 0.0,
+        )
+        clip_right = (
+            x
+            + width
+            - max(
+                style.barline_gutter,
+                repeat_dot_offset + 3.0 if measure.repeat_end else 0.0,
+            )
+        )
         beat_boundaries = (
             _beat_boundaries(measure) if style.break_beams_at_beat else None
         )
@@ -1044,20 +1055,40 @@ class PublicationRenderer:
         repeat_center = (bar_top + bar_bottom) / 2
         if measure.repeat_start:
             scene.add(
-                _circle("repeat-dot", x + 12, y + repeat_center - 7, 2.3, fill=True)
-            )
-            scene.add(
-                _circle("repeat-dot", x + 12, y + repeat_center + 7, 2.3, fill=True)
-            )
-        if measure.repeat_end:
-            scene.add(
                 _circle(
-                    "repeat-dot", x + width - 12, y + repeat_center - 7, 2.3, fill=True
+                    "repeat-dot",
+                    x + repeat_dot_offset,
+                    y + repeat_center - 7,
+                    2.3,
+                    fill=True,
                 )
             )
             scene.add(
                 _circle(
-                    "repeat-dot", x + width - 12, y + repeat_center + 7, 2.3, fill=True
+                    "repeat-dot",
+                    x + repeat_dot_offset,
+                    y + repeat_center + 7,
+                    2.3,
+                    fill=True,
+                )
+            )
+        if measure.repeat_end:
+            scene.add(
+                _circle(
+                    "repeat-dot",
+                    x + width - repeat_dot_offset,
+                    y + repeat_center - 7,
+                    2.3,
+                    fill=True,
+                )
+            )
+            scene.add(
+                _circle(
+                    "repeat-dot",
+                    x + width - repeat_dot_offset,
+                    y + repeat_center + 7,
+                    2.3,
+                    fill=True,
                 )
             )
         if draw_end_bar:

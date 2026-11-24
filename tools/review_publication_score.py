@@ -25,7 +25,9 @@ def main() -> None:
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--title")
-    parser.add_argument("--measures-per-system", type=int, choices=(3, 4, 5), default=5)
+    parser.add_argument(
+        "--measures-per-system", type=int, choices=(3, 4, 5, 6, 7, 8), default=5
+    )
     parser.add_argument("--part-gap-percent", type=int, default=75)
     parser.add_argument("--system-gap-percent", type=int, default=40)
     parser.add_argument(

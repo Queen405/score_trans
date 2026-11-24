@@ -1258,7 +1258,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -1332,7 +1332,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-43
+             * @default publication-47
              */
             engine_version?: string;
             /** Id */
@@ -1374,7 +1374,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-43
+             * @default publication-47
              */
             engine_version?: string;
             /** Id */
@@ -1570,7 +1570,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -1750,7 +1750,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -2085,7 +2085,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -2369,7 +2369,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-43
+             * @default publication-47
              */
             engine_version?: string;
             /**
@@ -2504,7 +2504,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-43
+             * @default publication-47
              */
             engine_version?: string;
             /** Error Message */
@@ -2760,7 +2760,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -2980,7 +2980,7 @@ export type components = {
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-43
+             * @default publication-47
              */
             engine_version?: string;
             /**
@@ -3155,7 +3155,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -3300,7 +3300,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -3564,7 +3564,7 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
              * Jianpu Note Size Percent
              * @default 100
@@ -3720,7 +3720,7 @@ export type components = {
             /** Jianpu Measure Duration Check */
             jianpu_measure_duration_check?: boolean | null;
             /** Jianpu Measures Per System */
-            jianpu_measures_per_system?: (0 | 3 | 4 | 5) | null;
+            jianpu_measures_per_system?: (0 | 3 | 4 | 5 | 6 | 7 | 8) | null;
             /** Jianpu Note Size Percent */
             jianpu_note_size_percent?: number | null;
             /** Jianpu Part Gap Percent */

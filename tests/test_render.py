@@ -3710,9 +3710,9 @@ def test_fixed_measures_per_system_keeps_full_rows_and_natural_short_row() -> No
 
 
 def test_a4_layout_options_validate_measures_per_system() -> None:
-    for value in (0, 3, 4, 5):
+    for value in (0, 3, 4, 5, 6, 7, 8):
         assert A4LayoutOptions(measures_per_system=value).measures_per_system == value
-    for value in (1, 2, 6, "4", True):
+    for value in (1, 2, 9, "4", True):
         with pytest.raises(ValueError):
             A4LayoutOptions(measures_per_system=value)
 
@@ -3767,7 +3767,7 @@ def test_gap_lyrics_expand_dense_measures_instead_of_failing() -> None:
     )
 
 
-@pytest.mark.parametrize("measures_per_system", [0, 3, 4, 5])
+@pytest.mark.parametrize("measures_per_system", [0, 3, 4, 5, 6, 7, 8])
 def test_standalone_forced_page_break_is_honored_in_every_layout_mode(
     measures_per_system: int,
 ) -> None:

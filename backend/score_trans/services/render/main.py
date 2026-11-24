@@ -504,6 +504,15 @@ def _a4_renderer(
     def page_units(mm: float) -> float:
         return mm * A4_UNITS_PER_MM / scale
 
+    # Higher fixed-column modes intentionally use a tighter horizontal grid.
+    # Note glyphs and vertical rhythm keep their configured size; only spacing
+    # contracts, and hard ink bounds still decide whether a row may contain 8 bars.
+    density_gap_scale = {
+        6: 0.85,
+        7: 0.70,
+        8: 0.40,
+    }.get(layout.measures_per_system, 1.0)
+
     style = replace(
         base,
         page_width=base.page_width / scale,
@@ -515,8 +524,10 @@ def _a4_renderer(
         header_system_gap=page_units(layout.header_gap_mm),
         footer_clearance=page_units(layout.footer_protection_mm),
         system_gap=base.system_gap * layout.system_gap_scale,
-        short_note_gap_scale=layout.short_note_gap_scale,
-        beat_boundary_gap=base.beat_boundary_gap * layout.beat_gap_scale,
+        short_note_gap_scale=layout.short_note_gap_scale * density_gap_scale,
+        beat_boundary_gap=base.beat_boundary_gap
+        * layout.beat_gap_scale
+        * density_gap_scale,
         break_beams_at_beat=layout.break_beams_at_beat,
         measures_per_system=layout.measures_per_system,
         note_size=base.note_size * layout.note_size_scale,
@@ -528,8 +539,14 @@ def _a4_renderer(
         chord_layer_gap=base.chord_layer_gap * layout.note_size_scale,
         event_clearance=base.event_clearance * layout.note_size_scale,
         accidental_clearance=base.accidental_clearance * layout.note_size_scale,
-        minimum_event_gap=base.minimum_event_gap * layout.note_size_scale,
-        spacing_increment=base.spacing_increment * layout.note_size_scale,
+        minimum_event_gap=base.minimum_event_gap
+        * layout.note_size_scale
+        * density_gap_scale,
+        spacing_increment=base.spacing_increment
+        * layout.note_size_scale
+        * density_gap_scale,
+        minimum_measure_width=base.minimum_measure_width * density_gap_scale,
+        barline_gutter=base.barline_gutter * density_gap_scale,
         rhythm_line_gap=base.rhythm_line_gap * layout.note_size_scale,
         rhythm_line_stroke_width=base.rhythm_line_stroke_width * layout.note_size_scale,
         rhythm_line_side_extent=base.rhythm_line_side_extent * layout.note_size_scale,
