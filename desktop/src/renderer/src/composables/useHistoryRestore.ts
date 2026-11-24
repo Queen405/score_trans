@@ -25,6 +25,9 @@ import { createWorkspacePersistence } from '../utils/workspacePersistence'
 import { notifyHistoryUpdated } from '../utils/historyEvents'
 import {
   isRenderLayoutStale,
+  jianpuLayoutConfigKey,
+  resolveJianpuLayoutConfig,
+  type JianpuLayoutConfig,
   PUBLICATION_ENGINE_VERSION,
 } from '../utils/jianpuLayout'
 
@@ -85,6 +88,9 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
     const pages = batch.pages
     if (!pages.length) return false
     const renderPageFileIds = batch.render_page_file_ids ?? []
+    const layoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
+    const layoutConfig = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, layoutOverride)
+    const layoutKey = jianpuLayoutConfigKey(layoutConfig)
     store.loadBatch(
       pages.map((page) => buildTaskPageInput(page, batch.id)),
       0,
@@ -93,6 +99,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       batch.render_page_ocr_texts || [],
       batch.render_output_stale ?? false,
       batch.render_layout_key ?? '',
+      layoutOverride,
     )
     await nextTick()
     void validateRestoredBatchFiles(pages, renderPageFileIds)
@@ -100,7 +107,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       !renderPageFileIds.length
       || batch.engine_version !== PUBLICATION_ENGINE_VERSION
       || batch.render_output_stale
-      || isRenderLayoutStale(batch.render_layout_key ?? '', settings.jianpuLayoutKey)
+      || isRenderLayoutStale(batch.render_layout_key ?? '', layoutKey)
     ) {
       if (renderPageFileIds.length) {
         void rebuildPublicationPages(batch, store.currentBatchId)
@@ -143,6 +150,8 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       return 'failed'
     }
     try {
+      const layoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
+      const layoutConfig = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, layoutOverride)
       const rendered = await requireData(publicationRender.batchA4({
         pages: requestPages,
         source_pages: buildBatchRenderRequests(sourcePages, { fallbackTitle: t('runtime.history.scoreTitle') }),
@@ -152,11 +161,11 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
         show_measure_numbers: settings.showMeasureNumbers,
         measure_number_mode: settings.measureNumberMode,
         initial_measure_number: 1,
-        ...settings.jianpuLayoutRequest,
+        ...layoutConfig,
       }))
       const ids = renderResponsePageIds(rendered.pages, rendered.svg_file_id)
       if (store.currentBatchId !== workspaceId) return 'aborted'
-      const layoutKey = rendered.pages[0]?.layout_key || settings.jianpuLayoutKey
+      const layoutKey = rendered.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
       store.setBatchRenderPageFileIds(ids, undefined, layoutKey)
       store.setBatchRenderPageOcrTexts(
         renderResponsePageOcrTexts(rendered.pages),
@@ -167,6 +176,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
         render_page_ocr_texts: store.currentBatchRenderPageOcrTextEntries(),
         render_output_stale: false,
         render_layout_key: layoutKey,
+        render_layout_override: layoutOverride,
       }))
       log.addLog(t('runtime.history.rebuiltPages', { count: ids.length }))
       return 'completed'

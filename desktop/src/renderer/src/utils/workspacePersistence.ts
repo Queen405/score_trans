@@ -7,6 +7,7 @@ import type {
   HistoryCreateRequest,
   RenderPageOcrText,
 } from '../models/types'
+import type { JianpuLayoutConfig } from './jianpuLayout'
 import type { TaskPage } from '../stores/workspace'
 import type { ChangeRevision, UserChangeKind } from './unsavedChangeState'
 import { buildBatchPersistenceSnapshot } from './historySavePayload'
@@ -28,6 +29,7 @@ export interface WorkspacePersistenceStore {
   batchRenderPageFileIds: Record<string, string[]>
   batchRenderOutputStale: Record<string, boolean>
   batchRenderLayoutKeys: Record<string, string>
+  batchLayoutOverrides: Record<string, JianpuLayoutConfig | null>
   batchJianpuTextFor(batchId: string): string
   batchRenderPageOcrTextsFor(batchId: string): RenderPageOcrText[]
   captureBatchChangeRevision(batchId: string): ChangeRevision
@@ -48,6 +50,11 @@ export interface WorkspacePersistenceStore {
     stale: boolean,
     batchId: string,
   ): void
+  setBatchLayoutOverride(
+    layout: JianpuLayoutConfig | null,
+    batchId: string,
+    userEdited?: boolean,
+  ): void
   markBatchUnpersistable(batchId: string): void
 }
 
@@ -56,6 +63,7 @@ export interface RenderStateSnapshot {
   renderPageOcrTexts: RenderPageOcrText[]
   renderOutputStale: boolean
   renderLayoutKey: string
+  renderLayoutOverride: JianpuLayoutConfig | null
 }
 
 export interface BatchSaveOverrides {
@@ -65,6 +73,7 @@ export interface BatchSaveOverrides {
   renderPageOcrTexts?: RenderPageOcrText[]
   renderOutputStale?: boolean
   renderLayoutKey?: string
+  renderLayoutOverride?: JianpuLayoutConfig | null
 }
 
 export interface SaveAllUnsavedBatchesOptions {
@@ -123,6 +132,9 @@ export function createWorkspacePersistence(
       renderPageOcrTexts: overrides.renderPageOcrTexts ?? store.batchRenderPageOcrTextsFor(batchId),
       renderOutputStale: overrides.renderOutputStale ?? store.batchRenderOutputStale[batchId] ?? true,
       renderLayoutKey: overrides.renderLayoutKey ?? store.batchRenderLayoutKeys[batchId] ?? '',
+      renderLayoutOverride: overrides.renderLayoutOverride !== undefined
+        ? overrides.renderLayoutOverride
+        : store.batchLayoutOverrides[batchId] ?? null,
       source,
     })
     let saved: HistoryBatch
@@ -166,6 +178,11 @@ export function createWorkspacePersistence(
       saved.render_page_ocr_texts ?? [],
       saved.render_output_stale ?? true,
       batchId,
+    )
+    store.setBatchLayoutOverride(
+      (saved.render_layout_override ?? null) as JianpuLayoutConfig | null,
+      batchId,
+      false,
     )
     store.acknowledgeBatchChanges(captured, undefined, batchId)
     notifyHistoryUpdated()
@@ -249,6 +266,9 @@ export function createWorkspacePersistence(
       render_page_ocr_texts: state.renderPageOcrTexts,
       render_output_stale: state.renderOutputStale,
       render_layout_key: state.renderPageFileIds.length ? state.renderLayoutKey : '',
+      render_layout_override: state.renderLayoutOverride
+        ? { ...state.renderLayoutOverride }
+        : null,
     }))
     store.setBatchRenderPageFileIds(
       saved.render_page_file_ids ?? [],
@@ -260,7 +280,12 @@ export function createWorkspacePersistence(
       saved.render_output_stale ?? true,
       batchId,
     )
-    store.acknowledgeBatchChanges(captured, ['ocr'], batchId)
+    store.setBatchLayoutOverride(
+      (saved.render_layout_override ?? null) as JianpuLayoutConfig | null,
+      batchId,
+      false,
+    )
+    store.acknowledgeBatchChanges(captured, ['ocr', 'layout'], batchId)
     notifyHistoryUpdated()
     return saved
   }

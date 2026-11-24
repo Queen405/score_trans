@@ -539,6 +539,9 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import {
   isRenderLayoutStale,
+  jianpuLayoutConfigKey,
+  resolveJianpuLayoutConfig,
+  type JianpuLayoutConfig,
   PUBLICATION_ENGINE_VERSION,
 } from '../utils/jianpuLayout'
 import { useLogStore } from '../stores/log'
@@ -803,6 +806,11 @@ const renderPlaybackPosition = computed(() => store.currentBatchRenderOutputStal
 const errorLine = ref(-1)
 const flashLine = ref(-1)
 const canRenderCurrentScore = computed(() => hasJianpuText.value || store.hasMusicxml)
+const currentLayoutConfig = computed(() => resolveJianpuLayoutConfig(
+  settings.jianpuLayoutRequest,
+  store.currentBatchLayoutOverride,
+))
+const currentLayoutKey = computed(() => jianpuLayoutConfigKey(currentLayoutConfig.value))
 const finalRenderPageOcrText = computed(() =>
   store.currentBatchRenderPageOcrText(finalRenderPageIndex.value),
 )
@@ -976,6 +984,7 @@ watch(() => settings.jianpuMeasureDurationCheck, () => {
 
 watch(() => settings.jianpuLayoutKey, async (_current, previous) => {
   if (previous === undefined || !store.currentBatchPages.length) return
+  if (store.currentBatchLayoutOverride) return
   try {
     await renderFinalBatch()
   } catch (error: unknown) {
@@ -1502,6 +1511,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
   let renderPageOcrTexts: HistoryBatch['render_page_ocr_texts'] = []
   let renderOutputStale = false
   let renderLayoutKey = ''
+  let renderLayoutOverride: JianpuLayoutConfig | null = null
   let pageIndex = allPages.findIndex((p) => p.id === page.id)
   try {
     const batch = await fetchStableHistoryBatch(batchId)
@@ -1512,6 +1522,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     renderPageOcrTexts = batch.render_page_ocr_texts || []
     renderOutputStale = batch.render_output_stale ?? false
     renderLayoutKey = batch.render_layout_key ?? ''
+    renderLayoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
     if (expandedBatchId.value === batchId) {
       allPages = batch.pages
       expandedPages.value = batch.pages
@@ -1573,6 +1584,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     renderPageOcrTexts,
     renderOutputStale,
     renderLayoutKey,
+    renderLayoutOverride,
   )
   isViewingFinal.value = false
   await nextTick()
@@ -1580,7 +1592,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     !renderPageFileIds.length
     || batchEngineVersion !== PUBLICATION_ENGINE_VERSION
     || renderOutputStale
-    || isRenderLayoutStale(renderLayoutKey, settings.jianpuLayoutKey)
+    || isRenderLayoutStale(renderLayoutKey, currentLayoutKey.value)
   ) {
     try {
       renderPageFileIds = await renderFinalBatch()
@@ -2041,7 +2053,7 @@ async function renderExportSvgIds(): Promise<string[]> {
     store.currentBatchRenderOutputStale
     || isRenderLayoutStale(
       store.currentBatchRenderLayoutKey,
-      settings.jianpuLayoutKey,
+      currentLayoutKey.value,
     )
   ) return renderFinalBatch()
   if (store.currentBatchRenderPageFileIds.length) {
@@ -2062,10 +2074,10 @@ async function renderFinalBatch(): Promise<string[]> {
     accidental_mode: settings.accidentalMode,
     measure_number_mode: settings.measureNumberMode,
     initial_measure_number: Math.max(1, Math.trunc(initialMeasureNumber.value || 1)),
-    ...settings.jianpuLayoutRequest,
+    ...currentLayoutConfig.value,
   }))
   const ids = renderResponsePageIds(result.pages, result.svg_file_id)
-  const layoutKey = result.pages[0]?.layout_key || settings.jianpuLayoutKey
+  const layoutKey = result.pages[0]?.layout_key || currentLayoutKey.value
   await loadRenderSourcePageLookup(result.pages)
   setFinalSvgFileIds(ids)
   store.setBatchRenderPageFileIds(ids, undefined, layoutKey)
@@ -2082,6 +2094,7 @@ async function renderFinalBatch(): Promise<string[]> {
         renderPageOcrTexts: store.currentBatchRenderPageOcrTextEntries(),
         renderOutputStale: false,
         renderLayoutKey: layoutKey,
+        renderLayoutOverride: store.currentBatchLayoutOverride,
       })
     } catch (error: unknown) {
       log.addLog(
@@ -2446,7 +2459,7 @@ async function applyCorrections(options: {
         title: page.textAttachments.find((item) => item.role === 'title')?.text || undefined,
         show_measure_numbers: settings.showMeasureNumbers,
         measure_number_mode: settings.measureNumberMode,
-        ...settings.jianpuLayoutRequest,
+        ...currentLayoutConfig.value,
       },
     }))
     if (store.currentPage?.id !== page.id) {

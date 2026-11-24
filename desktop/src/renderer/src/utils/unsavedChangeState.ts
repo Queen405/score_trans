@@ -1,9 +1,10 @@
-export type UserChangeKind = 'jianpu' | 'ocr' | 'attachments'
+export type UserChangeKind = 'jianpu' | 'ocr' | 'attachments' | 'layout'
 
 export interface ChangeRevision {
   jianpu: number
   ocr: number
   attachments: number
+  layout: number
 }
 
 export interface BatchRevisionState {
@@ -15,10 +16,11 @@ const ALL_CHANGE_KINDS: readonly UserChangeKind[] = [
   'jianpu',
   'ocr',
   'attachments',
+  'layout',
 ]
 
 function emptyRevision(): ChangeRevision {
-  return { jianpu: 0, ocr: 0, attachments: 0 }
+  return { jianpu: 0, ocr: 0, attachments: 0, layout: 0 }
 }
 
 export function createRevisionState(): BatchRevisionState {

@@ -4,6 +4,7 @@ import type {
   HistoryCreateRequest,
   RenderPageOcrText,
 } from '../models/types'
+import type { JianpuLayoutConfig } from './jianpuLayout'
 import { parseJianpuPageSections } from './jianpuPageSections'
 
 export interface BatchPersistenceSnapshotInput {
@@ -13,6 +14,7 @@ export interface BatchPersistenceSnapshotInput {
   renderPageOcrTexts: RenderPageOcrText[]
   renderOutputStale: boolean
   renderLayoutKey: string
+  renderLayoutOverride: JianpuLayoutConfig | null
   source: 'save' | 'reset'
 }
 
@@ -42,6 +44,9 @@ function renderState(input: BatchPersistenceSnapshotInput) {
     render_page_ocr_texts: input.renderPageOcrTexts.map((item) => ({ ...item })),
     render_output_stale: input.renderOutputStale || renderPageFileIds.length === 0,
     render_layout_key: renderPageFileIds.length ? input.renderLayoutKey : '',
+    render_layout_override: input.renderLayoutOverride
+      ? { ...input.renderLayoutOverride }
+      : null,
   }
 }
 

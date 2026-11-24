@@ -22,6 +22,10 @@ import {
   type ChangeRevision,
   type UserChangeKind,
 } from '../utils/unsavedChangeState'
+import {
+  cloneJianpuLayoutConfig,
+  type JianpuLayoutConfig,
+} from '../utils/jianpuLayout'
 
 export type TaskPageStatus =
   | 'pending'
@@ -201,6 +205,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const batchRenderPageOcrDirty = ref<Record<string, Record<number, boolean>>>({})
   const batchRenderOutputStale = ref<Record<string, boolean>>({})
   const batchRenderLayoutKeys = ref<Record<string, string>>({})
+  const batchLayoutOverrides = ref<Record<string, JianpuLayoutConfig | null>>({})
   const batchJianpuTexts = ref<Record<string, string>>({})
   const batchJianpuDirty = ref<Record<string, boolean>>({})
   const batchJianpuPendingPageIds = ref<Record<string, string[]>>({})
@@ -423,6 +428,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const batchId = currentBatchId.value
     return batchId ? (batchRenderLayoutKeys.value[batchId] ?? '') : ''
   })
+  const currentBatchLayoutOverride = computed(() => {
+    const batchId = currentBatchId.value
+    return batchId ? (batchLayoutOverrides.value[batchId] ?? null) : null
+  })
   const currentBatchRenderPageOcrDirty = currentBatchRenderOutputStale
   const currentBatchHasUnsavedChanges = computed(() => {
     const batchId = currentBatchId.value
@@ -633,6 +642,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       batchRenderPageOcrDirty.value = omitBatchRecord(batchRenderPageOcrDirty.value, batchId)
       batchRenderOutputStale.value = omitBatchRecord(batchRenderOutputStale.value, batchId)
       batchRenderLayoutKeys.value = omitBatchRecord(batchRenderLayoutKeys.value, batchId)
+      batchLayoutOverrides.value = omitBatchRecord(batchLayoutOverrides.value, batchId)
       batchJianpuTexts.value = omitBatchRecord(batchJianpuTexts.value, batchId)
       batchJianpuDirty.value = omitBatchRecord(batchJianpuDirty.value, batchId)
       batchJianpuPendingPageIds.value = omitBatchRecord(batchJianpuPendingPageIds.value, batchId)
@@ -840,6 +850,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function markBatchAttachmentUserEdited(batchId = currentBatchId.value): void {
     markBatchUserEdited('attachments', batchId)
+  }
+
+  function batchLayoutOverrideFor(batchId: string): JianpuLayoutConfig | null {
+    return batchLayoutOverrides.value[batchId] ?? null
+  }
+
+  function setBatchLayoutOverride(
+    layout: JianpuLayoutConfig | null,
+    batchId = currentBatchId.value,
+    userEdited = true,
+  ): void {
+    if (!batchId) return
+    batchLayoutOverrides.value = {
+      ...batchLayoutOverrides.value,
+      [batchId]: layout ? cloneJianpuLayoutConfig(layout) : null,
+    }
+    if (userEdited) markBatchUserEdited('layout', batchId)
   }
 
   function markBatchUnpersistable(batchId = currentBatchId.value): void {
@@ -1126,6 +1153,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     batchRenderPageOcrDirty.value = {}
     batchRenderOutputStale.value = {}
     batchRenderLayoutKeys.value = {}
+    batchLayoutOverrides.value = {}
     batchJianpuTexts.value = {}
     batchJianpuDirty.value = {}
     batchJianpuPendingPageIds.value = {}
@@ -1192,6 +1220,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     renderPageOcrTexts: RenderPageOcrText[] = [],
     renderOutputStale = false,
     renderLayoutKey = '',
+    renderLayoutOverride: JianpuLayoutConfig | null = null,
   ) {
     const random = Math.random().toString(36).slice(2, 8)
     const bid = `batch-${Date.now().toString(36)}-${random}`
@@ -1206,6 +1235,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     batchRenderPageOcrDirty.value = {}
     batchRenderOutputStale.value = {}
     batchRenderLayoutKeys.value = {}
+    batchLayoutOverrides.value = {}
     batchJianpuTexts.value = {}
     batchJianpuDirty.value = {}
     batchJianpuPendingPageIds.value = {}
@@ -1253,6 +1283,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       recognitionCandidateSelections: { ...(p.recognitionCandidateSelections ?? {}) },
     }))
     currentBatchId.value = bid
+    batchLayoutOverrides.value = {
+      ...batchLayoutOverrides.value,
+      [bid]: renderLayoutOverride ? cloneJianpuLayoutConfig(renderLayoutOverride) : null,
+    }
     if (renderPageFileIds.length) {
       batchRenderPageFileIds.value = {
         ...batchRenderPageFileIds.value,
@@ -1320,6 +1354,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     batchRenderPageOcrDirty,
     batchRenderOutputStale,
     batchRenderLayoutKeys,
+    batchLayoutOverrides,
     batchJianpuTexts,
     batchJianpuDirty,
     batchJianpuPendingPageIds,
@@ -1336,6 +1371,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     currentBatchRenderPageFileIds,
     currentBatchRenderOutputStale,
     currentBatchRenderLayoutKey,
+    currentBatchLayoutOverride,
     currentBatchRenderPageOcrDirty,
     currentBatchHasUnsavedChanges,
     currentBatchOcrUserEdited,
@@ -1374,6 +1410,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     markBatchJianpuClean,
     markBatchUserEdited,
     markBatchAttachmentUserEdited,
+    batchLayoutOverrideFor,
+    setBatchLayoutOverride,
     markBatchUnpersistable,
     markHistoryBatchDeleted,
     markAllHistoryBatchesDeleted,

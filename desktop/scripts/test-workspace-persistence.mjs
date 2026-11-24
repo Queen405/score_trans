@@ -77,6 +77,7 @@ function response(id, pages) {
     render_page_ocr_texts: [],
     render_output_stale: true,
     render_layout_key: '',
+    render_layout_override: null,
     pages: pages.map((item, index) => ({
       id: 100 + index,
       batch_id: id,
@@ -109,13 +110,15 @@ function fakeStore(pages) {
     batchRenderPageFileIds: { 'local-batch': [] },
     batchRenderOutputStale: { 'local-batch': true },
     batchRenderLayoutKeys: { 'local-batch': '' },
-    captureBatchChangeRevision: () => ({ jianpu: 1, ocr: 2, attachments: 3 }),
+    batchLayoutOverrides: { 'local-batch': null },
+    captureBatchChangeRevision: () => ({ jianpu: 1, ocr: 2, attachments: 3, layout: 4 }),
     acknowledgeBatchChanges: (...args) => acknowledgements.push(args),
     isBatchUnsaved: () => true,
     hasUnsavedChanges: false,
     patchPageById: (id, patch) => patches.push([id, patch]),
     setBatchRenderPageFileIds: () => {},
     setBatchRenderPageOcrTexts: () => {},
+    setBatchLayoutOverride: () => {},
     markBatchUnpersistable: (batchId) => unpersistableBatches.push(batchId),
     acknowledgements,
     patches,
@@ -142,7 +145,7 @@ test('existing batch save uses one atomic request and acknowledges captured revi
   assert.equal(calls[0][0], 10)
   assert.equal(calls[0][1].pages[1].text_anchor_baseline_text, 'baseline-1')
   assert.deepEqual(store.acknowledgements[0], [
-    { jianpu: 1, ocr: 2, attachments: 3 },
+    { jianpu: 1, ocr: 2, attachments: 3, layout: 4 },
     undefined,
     'local-batch',
   ])
@@ -362,7 +365,7 @@ test('new batch save creates once and binds returned history ids', async () => {
   })
 })
 
-test('render-state persistence only acknowledges OCR changes', async () => {
+test('render-state persistence acknowledges OCR and layout changes', async () => {
   const pages = [page(0)]
   const store = fakeStore(pages)
   const persistence = createWorkspacePersistence({
@@ -379,11 +382,12 @@ test('render-state persistence only acknowledges OCR changes', async () => {
     renderPageOcrTexts: [{ page_index: 0, ocr_text: 'ocr' }],
     renderOutputStale: false,
     renderLayoutKey: 'layout',
+    renderLayoutOverride: null,
   })
 
   assert.deepEqual(store.acknowledgements[0], [
-    { jianpu: 1, ocr: 2, attachments: 3 },
-    ['ocr'],
+    { jianpu: 1, ocr: 2, attachments: 3, layout: 4 },
+    ['ocr', 'layout'],
     'local-batch',
   ])
 })

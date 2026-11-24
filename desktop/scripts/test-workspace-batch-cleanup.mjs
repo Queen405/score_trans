@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18nStubUrl } from './lib/i18n-stub.mjs'
+import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -44,11 +45,16 @@ const workspacePath = path.resolve(
   here,
   '../src/renderer/src/stores/workspace.ts',
 )
+const jianpuLayoutUrl = compileModule(path.resolve(
+  here,
+  '../src/renderer/src/utils/jianpuLayout.ts',
+))
 const workspaceUrl = compileModule(workspacePath, [
   ["from 'pinia'", `from '${pathToFileURL(path.resolve(here, '../node_modules/pinia/dist/pinia.mjs')).href}'`],
   ["from 'vue'", `from '${pathToFileURL(path.resolve(here, '../node_modules/vue/dist/vue.runtime.esm-bundler.js')).href}'`],
   ["from '../utils/jianpuPageSections'", `from '${jianpuSectionsUrl}'`],
   ["from '../utils/unsavedChangeState'", `from '${unsavedChangeStateUrl}'`],
+  ["from '../utils/jianpuLayout'", `from '${jianpuLayoutUrl}'`],
   ["from '../i18n'", `from '${i18nStubUrl}'`],
 ])
 const { useWorkspaceStore } = await import(workspaceUrl)
@@ -69,6 +75,7 @@ function createLoadedBatch(pageCount = 3) {
     pages.map((_, index) => ({ page_index: index, ocr_text: `ocr-${index + 1}` })),
     false,
     '67:92:90',
+    makeLayoutConfig({ jianpu_content_scale_percent: 82 }),
   )
   for (let index = 0; index < pageCount; index += 1) {
     store.setBatchRenderPageOcrText(index, `dirty-${index + 1}`, index !== 1)
@@ -128,6 +135,7 @@ test('removing the final batch page deletes every per-batch record', () => {
   assert.equal(store.batchRenderPageOcrTexts[batchId], undefined)
   assert.equal(store.batchRenderPageOcrDirty[batchId], undefined)
   assert.equal(store.batchRenderLayoutKeys[batchId], undefined)
+  assert.equal(store.batchLayoutOverrides[batchId], undefined)
   assert.equal(store.batchJianpuTexts[batchId], undefined)
   assert.equal(store.batchJianpuDirty[batchId], undefined)
   assert.equal(store.batchJianpuPendingPageIds[batchId], undefined)
@@ -260,4 +268,31 @@ test('clearing history makes every loaded history batch unpersistable', () => {
 
   assert.equal(store.hasUnsavedChanges, true)
   assert.equal(store.hasPersistableUnsavedChanges, false)
+})
+
+
+test('layout overrides are cloned, tracked as edits, and cleared explicitly', () => {
+  const store = createLoadedBatch(1)
+  const batchId = store.currentBatchId
+  const override = makeLayoutConfig({ jianpu_title_size_percent: 135 })
+  store.acknowledgeBatchChanges(
+    store.captureBatchChangeRevision(batchId),
+    undefined,
+    batchId,
+  )
+
+  store.setBatchLayoutOverride(override, batchId)
+  override.jianpu_title_size_percent = 90
+
+  assert.equal(store.currentBatchLayoutOverride.jianpu_title_size_percent, 135)
+  assert.equal(store.isBatchChangeKindUnsaved(batchId, 'layout'), true)
+  store.acknowledgeBatchChanges(
+    store.captureBatchChangeRevision(batchId),
+    ['layout'],
+    batchId,
+  )
+  assert.equal(store.currentBatchHasUnsavedChanges, false)
+
+  store.setBatchLayoutOverride(null, batchId, false)
+  assert.equal(store.currentBatchLayoutOverride, null)
 })

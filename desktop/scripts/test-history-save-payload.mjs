@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import ts from 'typescript'
 import { fileURLToPath } from 'node:url'
+import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -75,6 +76,7 @@ function page(index, historyBatchId = 10) {
 const batchText = '// @page 1 name="page-0.png"\nnew-0\n// @page 2 name="page-1.png"\nnew-1'
 
 test('existing batch payload saves every page including non-current attachments', () => {
+  const renderLayoutOverride = makeLayoutConfig({ jianpu_title_size_percent: 125 })
   const snapshot = buildBatchPersistenceSnapshot({
     pages: [page(0), page(1)],
     jianpuText: batchText,
@@ -82,6 +84,7 @@ test('existing batch payload saves every page including non-current attachments'
     renderPageOcrTexts: [{ page_index: 0, ocr_text: 'render-ocr' }],
     renderOutputStale: false,
     renderLayoutKey: 'layout',
+    renderLayoutOverride,
     source: 'save',
   })
 
@@ -95,6 +98,8 @@ test('existing batch payload saves every page including non-current attachments'
     'source-1',
   )
   assert.equal(snapshot.request.render_output_stale, false)
+  assert.equal(snapshot.request.render_layout_override.jianpu_title_size_percent, 125)
+  assert.notEqual(snapshot.request.render_layout_override, renderLayoutOverride)
 })
 
 test('new batch payload creates all page and render state in one request', () => {
@@ -105,6 +110,7 @@ test('new batch payload creates all page and render state in one request', () =>
     renderPageOcrTexts: [],
     renderOutputStale: false,
     renderLayoutKey: '',
+    renderLayoutOverride: null,
     source: 'save',
   })
 
@@ -118,6 +124,7 @@ test('new batch payload creates all page and render state in one request', () =>
   assert.equal(snapshot.request.pages[1].source_page_index, 1)
   assert.equal(snapshot.request.pages[1].source_rotation, 90)
   assert.equal(snapshot.request.render_output_stale, true)
+  assert.equal(snapshot.request.render_layout_override, null)
 })
 
 test('mixed or incomplete history identity is rejected before saving', () => {

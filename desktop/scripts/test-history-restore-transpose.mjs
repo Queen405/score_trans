@@ -6,6 +6,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { compileScript, parse } from 'vue/compiler-sfc'
+import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
 const require = createRequire(import.meta.url)
 const { createRenderer, h, nextTick, reactive, ref, watch } = require('vue')
@@ -79,13 +80,18 @@ function convertPreflight(bindings) {
   return new Function(...Object.keys(bindings), `${compiled}\nreturn persistUnsavedBeforeReplace;`)(...Object.values(bindings))
 }
 
-function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null, renderGate = null, forceRender = false, pageCount = 1 } = {}) {
+function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null, renderGate = null, forceRender = false, pageCount = 1, layoutOverride = null } = {}) {
   const requests = []
+  const renderRequests = []
   const saved = []
   const events = []
   const errors = []
   const pending = deferred()
-  const settings = reactive({ jianpuAutoTranspose: enabled, jianpuLayoutKey: 'layout' })
+  const settings = reactive({
+    jianpuAutoTranspose: enabled,
+    jianpuLayoutKey: 'layout',
+    jianpuLayoutRequest: makeLayoutConfig(),
+  })
   const message = { error: (value) => errors.push(value), warning() {}, success() {} }
   const log = { addError() {}, addLog() {} }
   const historyApi = {
@@ -113,6 +119,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
           render_page_file_ids: Array.from({ length: pageCount }, (_, index) => `rendered-${index}`),
           render_page_ocr_texts: [],
           render_layout_key: 'layout',
+          render_layout_override: layoutOverride,
           render_output_stale: forceRender,
           engine_version: load('utils/jianpuLayout.ts').PUBLICATION_ENGINE_VERSION,
         },
@@ -143,7 +150,9 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
     [path.join(root, 'api/files.ts')]: { filesApi: { existsMany: async (ids) => validationGate || ({ data: Object.fromEntries(ids.map((id) => [id, true])), error: null }) } },
     [path.join(root, 'utils/historyEvents.ts')]: { notifyHistoryUpdated() {} },
     [path.join(root, 'composables/usePublicationRender.ts')]: { usePublicationRender: () => ({
-      batchA4: async () => renderGate || ({
+      batchA4: async (request) => {
+        renderRequests.push(request)
+        return renderGate || ({
         data: {
           pages: Array.from({ length: pageCount }, (_, index) => ({
             page_index: index,
@@ -153,7 +162,8 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
           svg_file_id: '',
         },
         error: null,
-      }),
+      })
+      }
     }) },
     [path.join(root, 'composables/useViewPersistence.ts')]: { loadEditorScroll: () => null, saveEditorScroll() {} },
   }
@@ -193,7 +203,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
     restore = () => persist('restore')
   }
   return {
-    store, model, editor, settings, requests, saved, events, errors, pending, originalBatchId,
+    store, model, editor, settings, requests, renderRequests, saved, events, errors, pending, originalBatchId,
     historyApi, rekeyApi: mocks[path.join(root, 'api/jianpu.ts')].jianpuApi, restore,
     async edit(text = edited) {
       const old = model.value
@@ -479,6 +489,30 @@ test('restoring a previous engine version rebuilds cached publication pages', as
   await settle()
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['new-render-0'])
   assert.deepEqual(ctx.errors, [])
+})
+
+test('history rebuild uses the complete batch override instead of global layout', async (t) => {
+  const override = makeLayoutConfig({
+    jianpu_content_scale_percent: 73,
+    jianpu_title_size_percent: 140,
+    jianpu_measures_per_system: 8,
+  })
+  const ctx = setup(t, 'quick', {
+    enabled: false,
+    forceRender: true,
+    layoutOverride: override,
+  })
+
+  assert.equal(await ctx.restore(), true)
+  await settle()
+  await settle()
+
+  assert.equal(ctx.renderRequests.length, 1)
+  assert.equal(ctx.renderRequests[0].jianpu_content_scale_percent, 73)
+  assert.equal(ctx.renderRequests[0].jianpu_title_size_percent, 140)
+  assert.equal(ctx.renderRequests[0].jianpu_measures_per_system, 8)
+  assert.deepEqual(ctx.store.currentBatchLayoutOverride, override)
+  assert.notEqual(ctx.store.currentBatchLayoutOverride, override)
 })
 
 test('background rebuild cannot overwrite a workspace replaced during rendering', async (t) => {

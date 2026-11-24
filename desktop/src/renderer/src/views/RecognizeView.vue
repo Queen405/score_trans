@@ -382,6 +382,10 @@ import {
 } from '../utils/liveRecognitionState'
 import { useFileUpload } from '../composables/useFileUpload'
 import { uploadedInputPages } from '../utils/uploadedInput'
+import {
+  jianpuLayoutConfigKey,
+  resolveJianpuLayoutConfig,
+} from '../utils/jianpuLayout'
 import type { UploadedInputPage } from '../models/types'
 import FileUploader from '../components/FileUploader.vue'
 import HistoryQuickEntry from '../components/HistoryQuickEntry.vue'
@@ -1615,6 +1619,11 @@ async function maybeRenderCompletedBatchForPage(pageId: string): Promise<void> {
     }
 
     try {
+      const layoutOverride = store.batchLayoutOverrideFor(batchId)
+      const layoutConfig = resolveJianpuLayoutConfig(
+        settings.jianpuLayoutRequest,
+        layoutOverride,
+      )
       const result = await requireData(publicationRender.batchA4({
         pages,
         source_pages: buildBatchRenderRequests(batchPages, renderOptions),
@@ -1627,10 +1636,10 @@ async function maybeRenderCompletedBatchForPage(pageId: string): Promise<void> {
           ?? instrumentProfile.value,
         measure_number_mode: settings.measureNumberMode,
         initial_measure_number: 1,
-        ...settings.jianpuLayoutRequest,
+        ...layoutConfig,
       }))
       const ids = result.pages.map((page) => page.svg_file_id).filter(Boolean)
-      const layoutKey = result.pages[0]?.layout_key || settings.jianpuLayoutKey
+      const layoutKey = result.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
       store.setBatchRenderPageFileIds(ids, batchId, layoutKey)
       store.setBatchRenderPageOcrTexts(renderResponsePageOcrTexts(result.pages), false, batchId)
       store.markBatchRenderPageOcrClean(batchId)
@@ -1645,6 +1654,7 @@ async function maybeRenderCompletedBatchForPage(pageId: string): Promise<void> {
           render_page_ocr_texts: store.batchRenderPageOcrTextsFor(batchId),
           render_output_stale: false,
           render_layout_key: layoutKey,
+          render_layout_override: layoutOverride,
         }))
         store.setBatchRenderPageFileIds(
           updated.render_page_file_ids ?? [],
@@ -1702,6 +1712,7 @@ async function clearBatchRenderPages(batchId: string): Promise<void> {
       render_page_ocr_texts: store.batchRenderPageOcrTextsFor(batchId),
       render_output_stale: true,
       render_layout_key: '',
+      render_layout_override: store.batchLayoutOverrideFor(batchId),
     }))
     notifyHistoryUpdated()
   } catch (error: unknown) {
