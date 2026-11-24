@@ -350,6 +350,14 @@
     "note": "3"
   },
   {
+    "id": "string-sweep",
+    "instrument": "guzheng",
+    "label": "扫弦（四音和弦）",
+    "mark": "sx",
+    "note": "[3+5+7+1']",
+    "chord": true
+  },
+  {
     "id": "guzheng-double-tuo",
     "instrument": "guzheng",
     "label": "双托",

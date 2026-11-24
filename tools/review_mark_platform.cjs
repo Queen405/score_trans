@@ -62,6 +62,6 @@ async function main() {
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))
   await browser.close()
-  if (counts.cards !== 67 || counts.svgs !== 67 || counts.structuralErrors || counts.brokenSvg || guzhengVisible < 15 || graceVisible !== 2 || zoom !== '2' || errors.length || failedImages.length) process.exit(1)
+  if (counts.cards < 68 || counts.svgs !== counts.cards || counts.structuralErrors || counts.brokenSvg || guzhengVisible < 16 || graceVisible !== 2 || zoom !== '2' || errors.length || failedImages.length) process.exit(1)
 }
 main().catch(e => { console.error(e); process.exit(1) })

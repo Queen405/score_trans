@@ -333,7 +333,26 @@ def test_ruan_and_guzheng_string_sweeps_use_instrument_specific_directions() -> 
 
     assert paths["ruan"] != paths["guzheng"]
     assert "L 8 -10" in paths["ruan"]
-    assert "L 7 10" in paths["guzheng"]
+    assert "V 12" in paths["guzheng"]
+    assert paths["guzheng"].count("H 0") == 3
+
+
+def test_guzheng_string_sweep_covers_the_actual_chord_height() -> None:
+    event = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(1), JianpuPitch(3), JianpuPitch(5), JianpuPitch(7)],
+        technical=["string-sweep"],
+    )
+    style = PublicationStyle()
+    rows = pitch_layouts(event, style)
+    layout = next(
+        item for item in mark_layouts(event, style) if item.mark_id == "string-sweep"
+    )
+
+    assert layout.content_height is not None
+    assert layout.ink_box.top <= min(row.note_box.top for row in rows) + 0.01
+    assert layout.ink_box.bottom >= max(row.note_box.bottom for row in rows) - 0.01
 
 
 def test_reverse_arpeggio_uses_the_same_dynamic_chord_coverage() -> None:

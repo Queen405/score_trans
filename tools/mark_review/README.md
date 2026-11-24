@@ -11,7 +11,7 @@ node tools/review_mark_platform.cjs tmp/mark-review/index.html tmp/mark-review/c
 
 打开 `tmp/mark-review/index.html` 后可：
 
-- 按乐器、类别、视觉状态和关键字筛选 67 个标记/组合案例；
+- 按乐器、类别、视觉状态和关键字筛选 68 个标记/组合案例；
 - 缩放当前实时 SVG，查看目标图元和几何诊断，并打开独立 SVG；
 - 对照 GB/T 46845—2025 原始页面；
 - 对照《桃花坞》商业出版原谱与人工复核构造的节录；

@@ -466,7 +466,7 @@ PERFORMANCE_MARKS: tuple[PerformanceMark, ...] = (
             ("ruan", "扫弦"),
             ("guzheng", "扫弦"),
         ),
-        "带三条横档的斜向扫弦箭头。",
+        "阮使用斜向扫弦箭头；古筝使用带三条横档的纵向下行箭头。",
         profiles=("ruan", "guzheng"),
         aliases=(
             "guzheng-string-sweep",

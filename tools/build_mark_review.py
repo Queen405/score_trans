@@ -172,6 +172,7 @@ def crop_svg(page, case: dict[str, object]) -> tuple[str, dict[str, object]]:
     width = max(190, focus.width + 124)
     height = max(142, focus.height + 112)
     if notes is not None:
+        x = min(x, notes.x - 20)
         right = max(x + width, notes.x + notes.width + 24)
         bottom = max(y + height, notes.y + notes.height + 28)
         width = right - x

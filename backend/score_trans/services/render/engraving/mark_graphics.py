@@ -478,13 +478,25 @@ def _primitive_nodes(
             )
         ]
     if renderer == "string-sweep":
-        path = (
-            "M -8 10 L 8 -10 M 2 -9 L 8 -10 L 7 -4 "
-            "M -7 4 L -1 9 M -3 -1 L 3 4 M 1 -6 L 7 -1"
-            if instrument_profile == "ruan"
-            else "M -7 -10 L 7 10 M -10 -5 L -3 -10 M -5 1 L 2 -4 "
-            "M 0 7 L 7 2 M 3 8 L 7 10 L 6 5"
-        )
+        if instrument_profile == "ruan":
+            path = (
+                "M -8 10 L 8 -10 M 2 -9 L 8 -10 L 7 -4 "
+                "M -7 4 L -1 9 M -3 -1 L 3 4 M 1 -6 L 7 -1"
+            )
+        else:
+            # Published guzheng notation uses a vertical sweep beside the chord,
+            # with three short crossbars at the upper end of the down arrow.
+            height = max(24.0, content_height or 24.0)
+            top = -height / 2
+            bottom = height / 2
+            crossbar_step = min(6.0, height / 5)
+            path = (
+                f"M 0 {top:g} V {bottom:g} "
+                f"M -4 {bottom - 4:g} L 0 {bottom:g} L 4 {bottom - 4:g} "
+                f"M -6 {top:g} H 0 "
+                f"M -6 {top + crossbar_step:g} H 0 "
+                f"M -6 {top + crossbar_step * 2:g} H 0"
+            )
         return [_path(path, role=role, stroke_width=width)]
     if renderer == "guzheng-double-tuo":
         return [

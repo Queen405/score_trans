@@ -533,7 +533,11 @@ def mark_layouts(event: Event, style: PublicationStyle) -> tuple[MarkLayout, ...
         placement_counts[placement] = placement_index + 1
         content_height = None
         chord_center_y = -2.0
-        if spec is not None and spec.renderer in {"arpeggio", "reverse-arpeggio"}:
+        if spec is not None and spec.renderer in {
+            "arpeggio",
+            "reverse-arpeggio",
+            "string-sweep",
+        }:
             chord_top = min((row.note_box.top for row in rows), default=-31.0)
             chord_bottom = max((row.note_box.bottom for row in rows), default=0.0)
             content_height = chord_bottom - chord_top
@@ -568,7 +572,13 @@ def mark_layouts(event: Event, style: PublicationStyle) -> tuple[MarkLayout, ...
                 - base_box.left
                 + placement_index * (base_box.width + style.mark_stack_gap)
             )
-            y = -2.0
+            y = (
+                chord_center_y - (base_box.top + base_box.bottom) / 2
+                if spec is not None
+                and spec.renderer == "string-sweep"
+                and len(rows) > 1
+                else -2.0
+            )
         elif placement == "below-right":
             for anchor_index, (anchor_right, anchor_bottom) in enumerate(
                 below_right_anchors
