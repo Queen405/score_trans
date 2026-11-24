@@ -18,3 +18,5 @@ node tools/review_mark_platform.cjs tmp/mark-review/index.html tmp/mark-review/c
 - 对照《瑞雪迎春》原始五线谱和项目既有 Audiveris MusicXML 的真实转换输出。
 
 “结构通过”仅说明目标图元存在，**不等于视觉已经符合出版要求**。生成结果位于被忽略的 `tmp/`，每次修改渲染器后都应重新生成并运行 Chromium 验证。
+
+平台分别报告“图元构造方式”和“视觉状态”：自绘路径不会被自动判为不合格；只有可复现的具体视觉缺陷才标记为“重点修订”。

@@ -60,9 +60,13 @@ STANDARD = {
     "fingering-4": "GB/T 46845—2025 §7.11.5",
 }
 
-# These paths are intentionally flagged for human review. Structural success does
-# not imply that their engraving looks like a commercial publication.
-CUSTOM_PATH_IDS = {
+# Construction method is reported independently from visual quality. A custom
+# path is not presumed defective when its geometry matches the publication sample.
+# Add (instrument, case-id) tuples here only for a confirmed, reproducible defect.
+NEEDS_REVISION_CASES: set[tuple[str, str]] = set()
+
+# Cases whose geometry is drawn by local SVG paths rather than a font glyph.
+SELF_DRAWN_IDS = {
     "tremolo",
     "continuous-slide",
     "continuous-slide-down",
@@ -386,7 +390,14 @@ def main() -> None:
     for index, case in enumerate(cases, 1):
         item = dict(case)
         item["category"] = category_for(case)
-        item["visual"] = "needs" if case["id"] in CUSTOM_PATH_IDS else "review"
+        item["visual"] = (
+            "needs"
+            if (str(case["instrument"]), str(case["id"])) in NEEDS_REVISION_CASES
+            else "review"
+        )
+        item["construction"] = (
+            "自绘路径" if case["id"] in SELF_DRAWN_IDS else "字体/组合图元"
+        )
         item["standard"] = STANDARD.get(
             str(case["id"]), "乐器出版记法与项目内审计矩阵；需结合原谱复核"
         )
@@ -415,7 +426,7 @@ def main() -> None:
         )
         body = svg if svg else f'<div class="error">{escape(error)}</div>'
         cards.append(
-            f'''<article class="card mark-card" data-instrument="{case["instrument"]}" data-category="{item["category"]}" data-visual="{item["visual"]}" data-search="{escape(str(case).lower(), quote=True)}"><div class="card-head"><h3>{index:02d} · {escape(str(case["label"]))}</h3><span class="tag {item["visual"]}">{visual_label}</span>{structure}</div><div class="meta"><span class="syntax">{escape(str(case["id"]))}</span> <span class="syntax">{escape(str(case["mark"]))}</span> · {escape(str(case["instrument"]))}</div><div class="mark-canvas">{body}</div><div class="meta"><p>{escape(item["standard"])}</p><p>{escape(item["focus"])}</p><details><summary>结构诊断与源文件</summary><p>目标图元：{item.get("targetCount", 0)}；几何诊断：{escape(str(item.get("diagnostics", {})))}</p><p><a href="marks/{name}.svg" target="_blank">打开独立 SVG</a></p><pre>{escape(build_text(case))}</pre></details></div></article>'''
+            f'''<article class="card mark-card" data-instrument="{case["instrument"]}" data-category="{item["category"]}" data-visual="{item["visual"]}" data-search="{escape(str(case).lower(), quote=True)}"><div class="card-head"><h3>{index:02d} · {escape(str(case["label"]))}</h3><span class="tag {item["visual"]}">{visual_label}</span>{structure}</div><div class="meta"><span class="syntax">{escape(str(case["id"]))}</span> <span class="syntax">{escape(str(case["mark"]))}</span> · {escape(str(case["instrument"]))} · {escape(item["construction"])}</div><div class="mark-canvas">{body}</div><div class="meta"><p>{escape(item["standard"])}</p><p>{escape(item["focus"])}</p><details><summary>结构诊断与源文件</summary><p>目标图元：{item.get("targetCount", 0)}；几何诊断：{escape(str(item.get("diagnostics", {})))}</p><p><a href="marks/{name}.svg" target="_blank">打开独立 SVG</a></p><pre>{escape(build_text(case))}</pre></details></div></article>'''
         )
         print(
             f"[{index:02d}/{len(cases)}] {name}: {'ok' if item.get('found') else 'CHECK'}",
@@ -463,7 +474,10 @@ def main() -> None:
             ("案例", len(manifest)),
             ("注册标记", len(PERFORMANCE_MARKS)),
             ("结构通过", f"{found}/{len(manifest)}"),
-            ("重点视觉修订", sum(item["visual"] == "needs" for item in manifest)),
+            (
+                "自绘路径案例",
+                sum(item["construction"] == "自绘路径" for item in manifest),
+            ),
             ("真实谱例", len(real_entries)),
         ]
     )
