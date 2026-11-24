@@ -82,7 +82,7 @@ def test_piano_fits_one_page_with_compact_system_gaps(
     for page in pages:
         assert not page.scene.geometry_issues
         root = ET.fromstring(page.svg)
-        assert root.get("data-engine-version") == "publication-44"
+        assert root.get("data-engine-version") == "publication-45"
         assert any(
             node.get("aria-label") == "we are the world"
             for node in root.iter()

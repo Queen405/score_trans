@@ -495,6 +495,23 @@ def test_vector_mark_bbox_contains_every_rendered_primitive(
     )
 
 
+def test_board_front_flower_has_the_crossbar_inside_its_star() -> None:
+    event = Event(
+        kind="note",
+        duration=Fraction(1),
+        pitches=[JianpuPitch(3)],
+        technical=["guzheng-board-front-flower"],
+    )
+    group = _mark_group(
+        _root(render_score_svg(JianpuScore(measures=[Measure("1", events=[event])]))),
+        "guzheng-board-front-flower",
+    )
+    path = next(node for node in group.iter() if node.tag.endswith("path"))
+
+    assert "M -6 -6 H 6" in path.attrib["d"]
+    assert "M -7 3 H 7" in path.attrib["d"]
+
+
 def test_vector_mark_primitives_have_explicit_export_paint() -> None:
     mark = next(mark for mark in PERFORMANCE_MARKS if mark.id == "string-sweep")
     group = _mark_group(_render_mark(mark), mark.id)

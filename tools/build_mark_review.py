@@ -19,7 +19,7 @@ from typing import Iterable
 
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.parse.musicxml import musicxml_path_to_scores
-from score_trans.domain.performance_marks import get_performance_mark
+from score_trans.domain.performance_marks import PERFORMANCE_MARKS, get_performance_mark
 from score_trans.services.export.export_service import svg_page_to_image
 from score_trans.services.render.main import _a4_renderer
 from score_trans.services.render.options import A4LayoutOptions, RenderOptions
@@ -334,6 +334,19 @@ def write_references(output: Path) -> list[dict[str, str]]:
                     "label": f"国标 PDF 第 {page} 页 · {label}",
                 }
             )
+    technique_dir = ROOT / "examples" / "语法规则"
+    technique_labels = {
+        "0bac716c77055a779cca0fdc0b5d0a19.jpg": "二胡常用演奏符号 · 项目既有出版参照",
+        "0dc6bdecd8f4b13ac7e55d6dbfb8a746.jpg": "古筝右手组合指法 · 项目既有技法参照",
+        "722a368b971e0e96242739fd89db09dc.jpg": "古筝其他指法 · 项目既有技法参照",
+        "7abcdab191a32c9989fd92d3fc07dfcc.jpg": "古筝左手辅助指法 · 项目既有技法参照",
+    }
+    for filename, label in technique_labels.items():
+        source = technique_dir / filename
+        if source.is_file():
+            target = ref_dir / filename
+            shutil.copy2(source, target)
+            refs.append({"path": target.relative_to(output).as_posix(), "label": label})
     return refs
 
 
@@ -448,7 +461,7 @@ def main() -> None:
         f'<span class="stat">{label}：<b>{value}</b></span>'
         for label, value in [
             ("案例", len(manifest)),
-            ("唯一标记", len({item["id"] for item in manifest})),
+            ("注册标记", len(PERFORMANCE_MARKS)),
             ("结构通过", f"{found}/{len(manifest)}"),
             ("重点视觉修订", sum(item["visual"] == "needs" for item in manifest)),
             ("真实谱例", len(real_entries)),
