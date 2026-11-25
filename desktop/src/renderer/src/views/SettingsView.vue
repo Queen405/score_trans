@@ -158,7 +158,7 @@ import { useSettingsStore } from '../stores/settings'
 import { t } from '../i18n'
 import AppearanceSettingsPanel from '../components/settings/AppearanceSettingsPanel.vue'
 import ConversionSettingsPanel from '../components/settings/ConversionSettingsPanel.vue'
-import JianpuLayoutSettingsPanel from '../components/settings/JianpuLayoutSettingsPanel.vue'
+import JianpuLayoutSettingsPanel from '../components/settings/GlobalJianpuLayoutSettingsPanel.vue'
 import ServiceSettingsPanel from '../components/settings/ServiceSettingsPanel.vue'
 import ToolStorageSettingsPanel from '../components/settings/ToolStorageSettingsPanel.vue'
 

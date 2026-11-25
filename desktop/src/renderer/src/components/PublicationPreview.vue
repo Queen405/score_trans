@@ -116,12 +116,14 @@ import {
 
 const props = withDefaults(defineProps<{
   svgFileId: string
+  viewStateKey?: string
   ocrText?: string
   editableOcr?: boolean
   currentNoteIndex?: number
   playbackGroupIndex?: number
   playbackPosition?: { tick: number; onsetTick: number; ppq: number }
 }>(), {
+  viewStateKey: undefined,
   ocrText: '',
   editableOcr: false,
   currentNoteIndex: -1,
@@ -143,6 +145,8 @@ const emit = defineEmits<{
   'locate-source': [sourceId: string | null]
 }>()
 const svgUrl = computed(() => props.svgFileId)
+const currentViewStateKey = (url = svgUrl.value) => props.viewStateKey || url
+let loadedViewStateKey = currentViewStateKey()
 
 const containerRef = ref<HTMLElement>()
 const svgHostRef = ref<HTMLElement>()
@@ -531,7 +535,7 @@ async function loadSvg(url: string): Promise<void> {
     svgHostRef.value?.replaceChildren(mountedSvg)
     applyPlaybackHighlight(false)
     zp.bind()
-    const savedView = loadViewState(url)
+    const savedView = loadViewState(currentViewStateKey(url))
     requestAnimationFrame(() => {
       if (generation !== svgLoadGeneration) return
       if (savedView) {
@@ -825,16 +829,31 @@ function targetBBox(
 
 watch(svgUrl, (url, prevUrl) => {
   if (prevUrl && svgReady.value) {
-    saveViewState(prevUrl, {
+    saveViewState(loadedViewStateKey, {
       scale: zp.scale.value,
       fitScale: zp.fitScale.value,
       tx: zp.tx.value,
       ty: zp.ty.value,
     })
   }
+  loadedViewStateKey = currentViewStateKey(url)
   showOcrOverlay.value = settings.showOcrOverlay
   svgLoadGate.track(loadSvg(url))
 }, { immediate: true })
+
+watch(() => props.viewStateKey, () => {
+  const nextKey = currentViewStateKey()
+  if (nextKey === loadedViewStateKey) return
+  if (svgReady.value) {
+    saveViewState(nextKey, {
+      scale: zp.scale.value,
+      fitScale: zp.fitScale.value,
+      tx: zp.tx.value,
+      ty: zp.ty.value,
+    })
+  }
+  loadedViewStateKey = nextKey
+})
 
 watch(() => props.playbackPosition.onsetTick, () => {
   nextTick(() => applyPlaybackHighlight(true))

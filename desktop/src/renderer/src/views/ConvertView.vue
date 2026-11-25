@@ -1,5 +1,5 @@
 <template>
-  <div class="workspace">
+  <div :class="['workspace', { 'layout-editing': layoutEditorOpen }]">
     <div :class="['ws-history', { open: historyOpen }]">
       <div class="ws-hist-head">
         <span class="ws-hist-title">{{ t('convert.history.title') }}</span>
@@ -130,6 +130,7 @@
         <div class="ws-toolbar-left">
           <button
             class="hist-toggle"
+            :disabled="layoutEditorOpen"
             :title="t('convert.history.toggleTitle')"
             @click="toggleHistory"
           >
@@ -144,7 +145,7 @@
             <n-button
               size="small"
               quaternary
-              :disabled="!store.canPrevPage || store.isBusy"
+              :disabled="!store.canPrevPage || store.isBusy || layoutEditorOpen"
               @click="store.prevPage()"
             >
               <template #icon>
@@ -155,7 +156,7 @@
             <n-button
               size="small"
               quaternary
-              :disabled="!store.canNextPage || store.isBusy"
+              :disabled="!store.canNextPage || store.isBusy || layoutEditorOpen"
               @click="store.nextPage()"
             >
               <template #icon>
@@ -165,19 +166,38 @@
           </div>
         </div>
         <div class="ws-toolbar-right">
-          <n-button size="small" :type="liveRenderEnabled ? 'primary' : 'default'" @click="toggleLiveRender">{{ t('convert.toolbar.liveRender') }}</n-button>
+          <n-button
+            size="small"
+            :type="liveRenderEnabled ? 'primary' : 'default'"
+            :disabled="layoutEditorOpen"
+            @click="toggleLiveRender"
+          >
+            {{ t('convert.toolbar.liveRender') }}
+          </n-button>
+          <n-button
+            size="small"
+            :type="layoutEditorOpen ? 'primary' : 'default'"
+            :loading="isRenderingFinal && !layoutEditorOpen"
+            :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode"
+            @click="layoutEditorOpen ? cancelLayoutEditor() : openLayoutEditor()"
+          >
+            <template #icon>
+              <n-icon><GridOutline /></n-icon>
+            </template>
+            {{ t('convert.toolbar.layout') }}
+          </n-button>
           <n-popover
             trigger="click"
             placement="bottom"
             :show="snapshotHistoryOpen"
-            :disabled="!canOpenSnapshotHistory"
+            :disabled="!canOpenSnapshotHistory || layoutEditorOpen"
             @update:show="handleSnapshotHistoryShow"
           >
             <template #trigger>
               <n-button
                 size="small"
                 type="primary"
-                :disabled="store.isBusy || !canOpenSnapshotHistory"
+                :disabled="store.isBusy || !canOpenSnapshotHistory || layoutEditorOpen"
               >
                 {{ t('convert.toolbar.snapshots') }}
               </n-button>
@@ -224,7 +244,7 @@
           <n-button
             size="small"
             :loading="store.isBusy"
-            :disabled="!store.hasMusicxml"
+            :disabled="!store.hasMusicxml || layoutEditorOpen"
             type="primary"
             @click="resetAll"
           >
@@ -234,7 +254,7 @@
             size="small"
             type="primary"
             :loading="store.isBusy"
-            :disabled="!store.hasMusicxml"
+            :disabled="!store.hasMusicxml || layoutEditorOpen"
             @click="exportScore"
           >
             <template #icon>
@@ -245,6 +265,7 @@
           <n-select
             v-model:value="exportFormat"
             :options="formatOptions"
+            :disabled="layoutEditorOpen"
             size="small"
             style="width: 120px"
           />
@@ -252,7 +273,28 @@
       </div>
 
       <div class="ws-layout">
-        <div class="ws-panel ws-left">
+        <div
+          v-if="layoutEditorOpen"
+          class="ws-panel ws-left layout-editor-shell"
+        >
+          <batch-jianpu-layout-editor
+            v-if="layoutDraft"
+            :model-value="layoutDraft"
+            :mode="layoutDraftMode"
+            :loading="layoutPreviewLoading"
+            :applying="layoutApplying"
+            :can-apply="canApplyLayout"
+            :error="layoutPreviewError"
+            @update:model-value="handleLayoutDraftUpdate"
+            @cancel="cancelLayoutEditor"
+            @apply="applyLayoutEditor"
+            @restore-global="restoreGlobalLayout"
+          />
+        </div>
+        <div
+          v-else
+          class="ws-panel ws-left"
+        >
           <div class="ws-panel-head">
             <span class="panel-head-title">{{ t('convert.panel.originalStaff') }}</span>
             <span
@@ -362,7 +404,7 @@
               <n-button
                 size="tiny"
                 quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing"
+                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
                 @click="transposeOctaveShift(1)"
               >
                 {{ t('convert.editor.octaveUp') }}
@@ -370,7 +412,7 @@
               <n-button
                 size="tiny"
                 quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing"
+                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
                 @click="transposeOctaveShift(-1)"
               >
                 {{ t('convert.editor.octaveDown') }}
@@ -393,7 +435,7 @@
                 size="tiny"
                 quaternary
                 :loading="store.isBusy"
-                :disabled="store.isBusy || !canSaveCurrentPage"
+                :disabled="store.isBusy || !canSaveCurrentPage || layoutEditorOpen"
                 @click="saveJianpu"
               >
                 {{ t('common.action.save') }}
@@ -402,7 +444,7 @@
                 size="tiny"
                 quaternary
                 :loading="isRenderingFinal"
-                :disabled="store.isBusy || !canRenderCurrentScore || editorTransposing"
+                :disabled="store.isBusy || !canRenderCurrentScore || editorTransposing || layoutEditorOpen"
                 @click="toggleFinalView"
               >
                 {{ isViewingFinal ? t('common.action.edit') : t('convert.toolbar.render') }}
@@ -444,11 +486,12 @@
               v-if="isViewingFinal && finalSvgFileId"
               ref="svgPreviewRef"
               :svg-file-id="finalSvgFileId"
+              :view-state-key="publicationViewStateKey"
               :ocr-text="finalRenderPageOcrText"
               :current-note-index="currentNoteIndex"
               :playback-group-index="currentPlaybackGroupIndex"
               :playback-position="renderPlaybackPosition"
-              editable-ocr
+              :editable-ocr="!layoutEditorOpen"
               @update:ocr-text="handleOcrTextUpdate"
               @update:text-attachment="handleTextAttachmentUpdate"
               @locate-source="handleLocateSourceFromRender"
@@ -539,6 +582,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import {
   isRenderLayoutStale,
+  cloneJianpuLayoutConfig,
   jianpuLayoutConfigKey,
   resolveJianpuLayoutConfig,
   type JianpuLayoutConfig,
@@ -554,12 +598,14 @@ import { historyApi } from '../api/history'
 import { ApiError, fetchFileBlob, requireData } from '../api/client'
 import { filesApi } from '../api/files'
 import type {
+  BatchRenderRequest,
   CorrectableEntityDTO,
   HistoryBatchListItem,
   HistoryBatch,
   HistoryPage,
   JianpuSnapshotItem,
   RenderedSvgPage,
+  RenderPageOcrText,
   SheetEntitiesDTO,
 } from '../models/types'
 import type { TaskPage, TaskPageStatus } from '../stores/workspace'
@@ -571,7 +617,9 @@ import OriginalPreview from '../components/OriginalPreview.vue'
 import MarkerInspector from '../components/MarkerInspector.vue'
 import PublicationPreview from '../components/PublicationPreview.vue'
 import LiveJianpuPreview from '../components/LiveJianpuPreview.vue'
+import BatchJianpuLayoutEditor from '../components/BatchJianpuLayoutEditor.vue'
 import { useLiveJianpuPreview } from '../composables/useLiveJianpuPreview'
+import { useBatchLayoutPreview } from '../composables/useBatchLayoutPreview'
 import { loadRenderPageIndex, saveRenderPageIndex } from '../composables/useViewPersistence'
 import { splitJianpuAndOcr } from '../utils/ocrText'
 import { isRenderAborted } from '../utils/renderAbort'
@@ -624,6 +672,7 @@ import {
   ChevronForwardOutline,
   CheckmarkOutline,
   CloudDownloadOutline,
+  GridOutline,
   TimeOutline,
   RefreshOutline,
   TrashOutline,
@@ -811,9 +860,49 @@ const currentLayoutConfig = computed(() => resolveJianpuLayoutConfig(
   store.currentBatchLayoutOverride,
 ))
 const currentLayoutKey = computed(() => jianpuLayoutConfigKey(currentLayoutConfig.value))
-const finalRenderPageOcrText = computed(() =>
-  store.currentBatchRenderPageOcrText(finalRenderPageIndex.value),
-)
+const layoutEditorOpen = ref(false)
+const layoutDraft = ref<JianpuLayoutConfig | null>(null)
+const layoutDraftMode = ref<'override' | 'global'>('override')
+const layoutPreviewRequired = ref(false)
+const layoutApplying = ref(false)
+const layoutPreview = useBatchLayoutPreview()
+const {
+  response: layoutPreviewResponse,
+  successfulRequest: layoutPreviewSuccessfulRequest,
+  error: layoutPreviewError,
+  loading: layoutPreviewLoading,
+} = layoutPreview
+const layoutPreviewOcrTexts = ref<RenderPageOcrText[]>([])
+const layoutEditorSessionId = ref<string | null>(null)
+let layoutEditorSessionCounter = 0
+interface LayoutEditorBaseline {
+  fileIds: string[]
+  pageIndex: number
+  ocrTexts: RenderPageOcrText[]
+  isViewingFinal: boolean
+}
+let layoutEditorBaseline: LayoutEditorBaseline | null = null
+const layoutDraftKey = computed(() => layoutDraft.value
+  ? jianpuLayoutConfigKey(layoutDraft.value)
+  : '')
+const layoutPreviewSuccessfulKey = computed(() => layoutPreviewSuccessfulRequest.value
+  ? jianpuLayoutConfigKey(layoutPreviewSuccessfulRequest.value as JianpuLayoutConfig)
+  : '')
+const canApplyLayout = computed(() => {
+  if (!layoutEditorOpen.value || !layoutDraft.value || layoutApplying.value) return false
+  if (!layoutPreviewRequired.value) return true
+  return !layoutPreviewLoading.value
+    && !!layoutPreviewResponse.value
+    && layoutPreviewSuccessfulKey.value === layoutDraftKey.value
+})
+const finalRenderPageOcrText = computed(() => {
+  if (layoutEditorOpen.value) {
+    return layoutPreviewOcrTexts.value.find(
+      (item) => item.page_index === finalRenderPageIndex.value,
+    )?.ocr_text ?? ''
+  }
+  return store.currentBatchRenderPageOcrText(finalRenderPageIndex.value)
+})
 const canSaveCurrentPage = computed(() =>
   hasJianpuText.value
   || store.hasMusicxml
@@ -828,6 +917,9 @@ const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   : currentPageSvgIds())
 const finalRenderPageIndex = ref(0)
 const finalSvgFileId = computed(() => finalSvgFileIds.value[finalRenderPageIndex.value] ?? '')
+const publicationViewStateKey = computed(() => layoutEditorOpen.value
+  ? `layout-editor.${store.currentBatchId}.${finalRenderPageIndex.value}`
+  : undefined)
 const initialMeasureNumber = ref(1)
 const initialMeasureNumberStorageKey = 'score-trans.initial-measure-number'
 const exportFormat = ref('pdf')
@@ -887,12 +979,12 @@ function loadInitialMeasureNumber(batchId: string | null): number {
 }
 
 watch(
-  [jianpuText, liveCursorTick, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat],
+  [jianpuText, liveCursorTick, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen],
   ([text, , enabled, initialNumber, documentId]) => {
     const cursorOffset = jianpuEditorRef.value?.getSelectionRange()?.start ?? text.length
     livePreview.update({
       documentId,
-      enabled,
+      enabled: enabled && !layoutEditorOpen.value,
       request: { jianpu_text: text, cursor_offset: cursorOffset, show_measure_numbers: false, initial_measure_number: initialNumber, jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat },
     })
   },
@@ -913,6 +1005,7 @@ function startLiveResize(event: MouseEvent): void {
 }
 
 watch(() => store.currentBatchId, (batchId) => {
+  if (layoutEditorOpen.value) closeLayoutEditor(false)
   syntaxStore.clear()
   errorLine.value = -1
   initialMeasureNumber.value = loadInitialMeasureNumber(batchId)
@@ -984,7 +1077,7 @@ watch(() => settings.jianpuMeasureDurationCheck, () => {
 
 watch(() => settings.jianpuLayoutKey, async (_current, previous) => {
   if (previous === undefined || !store.currentBatchPages.length) return
-  if (store.currentBatchLayoutOverride) return
+  if (store.currentBatchLayoutOverride || layoutEditorOpen.value) return
   try {
     await renderFinalBatch()
   } catch (error: unknown) {
@@ -1296,6 +1389,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (layoutEditorOpen.value) closeLayoutEditor(false)
+  layoutPreview.dispose()
   livePreview.dispose()
   settleDiscardConfirmation(false)
   stopHistoryUpdatedListener?.()
@@ -2048,6 +2143,156 @@ function mergePendingRecognitionResults(): void {
   message.success(t('convert.editor.merged', { count: pendingIds.size }))
 }
 
+function buildCurrentBatchRenderRequest(
+  layoutConfig: JianpuLayoutConfig,
+): BatchRenderRequest {
+  return {
+    pages: buildBatchRenderPages(),
+    source_pages: buildBatchRenderSourcePages(),
+    render_page_ocr_texts: currentRenderPageOcrTextsForRequest(),
+    target_key: settings.targetKey,
+    accidental_mode: settings.accidentalMode,
+    measure_number_mode: settings.measureNumberMode,
+    initial_measure_number: Math.max(1, Math.trunc(initialMeasureNumber.value || 1)),
+    ...layoutConfig,
+  }
+}
+
+function closeLayoutEditor(restoreBaseline: boolean): void {
+  layoutPreview.invalidate()
+  layoutPreview.clear()
+  const baseline = layoutEditorBaseline
+  layoutEditorOpen.value = false
+  layoutDraft.value = null
+  layoutPreviewRequired.value = false
+  layoutPreviewOcrTexts.value = []
+  layoutEditorSessionId.value = null
+  layoutEditorBaseline = null
+  if (restoreBaseline && baseline) {
+    setFinalSvgFileIds(baseline.fileIds)
+    finalRenderPageIndex.value = Math.min(
+      baseline.pageIndex,
+      Math.max(0, baseline.fileIds.length - 1),
+    )
+    isViewingFinal.value = baseline.isViewingFinal
+  }
+}
+
+function cancelLayoutEditor(): void {
+  closeLayoutEditor(true)
+}
+
+function handleLayoutDraftUpdate(value: JianpuLayoutConfig): void {
+  if (!layoutEditorOpen.value) return
+  layoutDraftMode.value = 'override'
+  layoutDraft.value = cloneJianpuLayoutConfig(value)
+  layoutPreviewRequired.value = true
+  layoutPreview.update({
+    sessionId: layoutEditorSessionId.value,
+    enabled: true,
+    request: buildCurrentBatchRenderRequest(value),
+  })
+}
+
+function restoreGlobalLayout(): void {
+  if (!layoutEditorOpen.value) return
+  const value = cloneJianpuLayoutConfig(settings.jianpuLayoutRequest)
+  layoutDraft.value = value
+  layoutDraftMode.value = 'global'
+  layoutPreviewRequired.value = true
+  layoutPreview.update({
+    sessionId: layoutEditorSessionId.value,
+    enabled: true,
+    request: buildCurrentBatchRenderRequest(value),
+  })
+}
+
+async function openLayoutEditor(): Promise<void> {
+  if (
+    layoutEditorOpen.value
+    || !store.currentBatchId
+    || !canRenderCurrentScore.value
+    || store.isBusy
+    || store.backgroundTaskCount > 0
+    || editMode.value
+  ) return
+  isRenderingFinal.value = true
+  try {
+    await renderExportSvgIds()
+    layoutEditorBaseline = {
+      fileIds: [...finalSvgFileIds.value],
+      pageIndex: finalRenderPageIndex.value,
+      ocrTexts: store.currentBatchRenderPageOcrTextEntries(),
+      isViewingFinal: isViewingFinal.value,
+    }
+    layoutPreviewOcrTexts.value = store.currentBatchRenderPageOcrTextEntries()
+    layoutDraft.value = cloneJianpuLayoutConfig(currentLayoutConfig.value)
+    layoutDraftMode.value = 'override'
+    layoutPreviewRequired.value = false
+    layoutEditorSessionId.value = `${store.currentBatchId}:${++layoutEditorSessionCounter}`
+    layoutEditorOpen.value = true
+    isViewingFinal.value = true
+  } catch (error: unknown) {
+    if (!isRenderAborted(error)) {
+      const detail = error instanceof Error ? error.message : String(error)
+      message.error(t('convert.layout.openFailed', { msg: detail }))
+    }
+  } finally {
+    isRenderingFinal.value = false
+  }
+}
+
+async function applyLayoutEditor(): Promise<void> {
+  if (!canApplyLayout.value || !layoutDraft.value || !layoutEditorBaseline) return
+  const batchId = store.currentBatchId
+  if (!batchId) return
+  layoutApplying.value = true
+  const mode = layoutDraftMode.value
+  const override = mode === 'global'
+    ? null
+    : cloneJianpuLayoutConfig(layoutDraft.value)
+  try {
+    const preview = layoutPreviewRequired.value ? layoutPreviewResponse.value : null
+    if (layoutPreviewRequired.value && !preview) return
+    const ids = preview
+      ? renderResponsePageIds(preview.pages, preview.svg_file_id)
+      : [...layoutEditorBaseline.fileIds]
+    const ocrTexts = preview
+      ? renderResponsePageOcrTexts(preview.pages)
+      : layoutEditorBaseline.ocrTexts.map((item) => ({ ...item }))
+    const layoutKey = preview?.pages[0]?.layout_key || layoutDraftKey.value
+    const saved = await workspacePersistence.saveRenderState(store, batchId, {
+      renderPageFileIds: ids,
+      renderPageOcrTexts: ocrTexts,
+      renderOutputStale: false,
+      renderLayoutKey: layoutKey,
+      renderLayoutOverride: override,
+    })
+    if (!saved) {
+      store.setBatchLayoutOverride(override, batchId, true)
+      store.setBatchRenderPageFileIds(ids, batchId, layoutKey)
+      store.setBatchRenderPageOcrTexts(ocrTexts, false, batchId)
+      store.markBatchRenderPageOcrClean(batchId)
+    }
+    setFinalSvgFileIds(ids)
+    isViewingFinal.value = true
+    closeLayoutEditor(false)
+    message.success(t(mode === 'global' ? 'convert.layout.globalRestored' : 'convert.layout.applied'))
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error)
+    layoutPreviewError.value = t('convert.layout.applyFailed', { msg: detail })
+    message.error(layoutPreviewError.value)
+  } finally {
+    layoutApplying.value = false
+  }
+}
+
+watch(layoutPreviewResponse, (result) => {
+  if (!layoutEditorOpen.value || !result) return
+  setFinalSvgFileIds(renderResponsePageIds(result.pages, result.svg_file_id))
+  layoutPreviewOcrTexts.value = renderResponsePageOcrTexts(result.pages)
+})
+
 async function renderExportSvgIds(): Promise<string[]> {
   if (
     store.currentBatchRenderOutputStale
@@ -2066,16 +2311,9 @@ async function renderExportSvgIds(): Promise<string[]> {
 async function renderFinalBatch(): Promise<string[]> {
   const pages = buildBatchRenderPages()
   if (!pages.length) throw new Error(t('convert.message.noRenderContent'))
-  const result = await requireData(publicationRender.batchA4({
-    pages,
-    source_pages: buildBatchRenderSourcePages(),
-    render_page_ocr_texts: currentRenderPageOcrTextsForRequest(),
-    target_key: settings.targetKey,
-    accidental_mode: settings.accidentalMode,
-    measure_number_mode: settings.measureNumberMode,
-    initial_measure_number: Math.max(1, Math.trunc(initialMeasureNumber.value || 1)),
-    ...currentLayoutConfig.value,
-  }))
+  const result = await requireData(publicationRender.batchA4(
+    buildCurrentBatchRenderRequest(currentLayoutConfig.value),
+  ))
   const ids = renderResponsePageIds(result.pages, result.svg_file_id)
   const layoutKey = result.pages[0]?.layout_key || currentLayoutKey.value
   await loadRenderSourcePageLookup(result.pages)
@@ -3047,6 +3285,23 @@ defineExpose({ flushPendingEdits })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.workspace.layout-editing .ws-main {
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-surface) 82%, #7d8590);
+}
+
+.workspace.layout-editing .ws-toolbar {
+  padding: 6px;
+}
+
+.workspace.layout-editing .ws-layout {
+  padding: 0 6px 6px;
+}
+
+.layout-editor-shell {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
 }
 
 .ws-main {
