@@ -17,6 +17,11 @@ type PreviewRequest = (
   signal: AbortSignal,
 ) => Promise<ApiResult<BatchRenderResponse>>
 
+interface PendingPreview {
+  request: BatchRenderRequest
+  sessionId: string
+}
+
 export function useBatchLayoutPreview(
   request: PreviewRequest = renderApi.batchA4,
 ) {
@@ -25,17 +30,17 @@ export function useBatchLayoutPreview(
   const error = ref('')
   const loading = ref(false)
   const epoch = createRequestEpoch()
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let controller: AbortController | null = null
+  let pending: PendingPreview | null = null
+  let activeController: AbortController | null = null
   let sessionId: string | null | undefined
   let disposed = false
 
   function invalidate(): void {
     epoch.invalidate()
-    if (timer !== null) clearTimeout(timer)
-    timer = null
-    controller?.abort()
-    controller = null
+    pending = null
+    activeController?.abort()
+    activeController = null
+    loading.value = false
   }
 
   function clear(): void {
@@ -47,49 +52,60 @@ export function useBatchLayoutPreview(
 
   function update(input: BatchLayoutPreviewInput): void {
     if (disposed) return
-    invalidate()
-    if (input.sessionId !== sessionId) clear()
+    if (input.sessionId !== sessionId) {
+      invalidate()
+      clear()
+    }
     sessionId = input.sessionId
     if (!input.enabled || !input.sessionId || !input.request.pages.length) {
+      invalidate()
       clear()
       return
     }
 
-    const generation = epoch.begin()
-    const snapshot = JSON.parse(JSON.stringify(input.request)) as BatchRenderRequest
+    pending = {
+      sessionId: input.sessionId,
+      request: JSON.parse(JSON.stringify(input.request)) as BatchRenderRequest,
+    }
     error.value = ''
     loading.value = true
-    timer = setTimeout(() => {
-      timer = null
-      const activeController = new AbortController()
-      controller = activeController
-      void run(snapshot, activeController, generation)
-    }, 200)
+    if (!activeController) void runNext()
   }
 
-  async function run(
-    snapshot: BatchRenderRequest,
-    activeController: AbortController,
-    generation: number,
-  ): Promise<void> {
+  async function runNext(): Promise<void> {
+    if (disposed || activeController) return
+    const next = pending
+    pending = null
+    if (!next || next.sessionId !== sessionId) {
+      loading.value = false
+      return
+    }
+
+    const controller = new AbortController()
+    activeController = controller
+    const generation = epoch.begin()
     try {
-      const result = await request(snapshot, activeController.signal)
+      const result = await request(next.request, controller.signal)
       if (!epoch.isCurrent(generation)) return
       if (result.data) {
+        // Completed frames are shown even while a newer drag frame is pending.
+        // The matching successfulRequest still prevents applying an obsolete draft.
         response.value = result.data
-        successfulRequest.value = snapshot
+        successfulRequest.value = next.request
         error.value = ''
-      } else if (result.error && !isRenderAborted(result.error)) {
+      } else if (result.error && !isRenderAborted(result.error) && !pending) {
         error.value = result.error.message
       }
     } catch (cause) {
-      if (epoch.isCurrent(generation) && !isRenderAborted(cause)) {
+      if (epoch.isCurrent(generation) && !isRenderAborted(cause) && !pending) {
         error.value = cause instanceof Error ? cause.message : t('convert.layout.previewFailed')
       }
     } finally {
-      if (epoch.isCurrent(generation)) {
+      if (activeController === controller) activeController = null
+      if (pending && !disposed) {
+        void runNext()
+      } else if (epoch.isCurrent(generation)) {
         loading.value = false
-        controller = null
       }
     }
   }
