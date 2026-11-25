@@ -96,7 +96,7 @@
               <publication-preview
                 v-if="svgFileId"
                 :svg-file-id="svgFileId"
-                :view-state-key="viewStateKey"
+                :persist-view-state="false"
                 :ocr-text="ocrText"
                 :editable-ocr="false"
                 :ocr-overlay-allowed="false"
@@ -166,7 +166,6 @@ const props = defineProps<{
   ocrText: string
   pageIndex: number
   pageCount: number
-  viewStateKey?: string
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: JianpuLayoutConfig]

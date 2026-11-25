@@ -102,7 +102,7 @@ import { t } from '../i18n'
 import { ImageOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
 import { useZoomPan } from '../composables/useZoomPan'
-import { loadViewState, saveViewState } from '../composables/useViewPersistence'
+import { loadViewState, saveViewState, type ViewState } from '../composables/useViewPersistence'
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
@@ -118,6 +118,7 @@ import {
 const props = withDefaults(defineProps<{
   svgFileId: string
   viewStateKey?: string
+  persistViewState?: boolean
   ocrText?: string
   editableOcr?: boolean
   ocrOverlayAllowed?: boolean
@@ -126,6 +127,7 @@ const props = withDefaults(defineProps<{
   playbackPosition?: { tick: number; onsetTick: number; ppq: number }
 }>(), {
   viewStateKey: undefined,
+  persistViewState: true,
   ocrText: '',
   editableOcr: false,
   ocrOverlayAllowed: true,
@@ -150,6 +152,7 @@ const emit = defineEmits<{
 const svgUrl = computed(() => props.svgFileId)
 const currentViewStateKey = (url = svgUrl.value) => props.viewStateKey || url
 let loadedViewStateKey = currentViewStateKey()
+let volatileViewState: ViewState | null = null
 
 const containerRef = ref<HTMLElement>()
 const svgHostRef = ref<HTMLElement>()
@@ -538,7 +541,9 @@ async function loadSvg(url: string): Promise<void> {
     svgHostRef.value?.replaceChildren(mountedSvg)
     applyPlaybackHighlight(false)
     zp.bind()
-    const savedView = loadViewState(currentViewStateKey(url))
+    const savedView = props.persistViewState
+      ? loadViewState(currentViewStateKey(url))
+      : volatileViewState
     requestAnimationFrame(() => {
       if (generation !== svgLoadGeneration) return
       if (savedView) {
@@ -832,12 +837,17 @@ function targetBBox(
 
 watch(svgUrl, (url, prevUrl) => {
   if (prevUrl && svgReady.value) {
-    saveViewState(loadedViewStateKey, {
+    const viewState = {
       scale: zp.scale.value,
       fitScale: zp.fitScale.value,
       tx: zp.tx.value,
       ty: zp.ty.value,
-    })
+    }
+    if (props.persistViewState) {
+      saveViewState(loadedViewStateKey, viewState)
+    } else {
+      volatileViewState = viewState
+    }
   }
   loadedViewStateKey = currentViewStateKey(url)
   showOcrOverlay.value = settings.showOcrOverlay && props.ocrOverlayAllowed
@@ -851,7 +861,7 @@ watch(() => props.ocrOverlayAllowed, (allowed) => {
 watch(() => props.viewStateKey, () => {
   const nextKey = currentViewStateKey()
   if (nextKey === loadedViewStateKey) return
-  if (svgReady.value) {
+  if (svgReady.value && props.persistViewState) {
     saveViewState(nextKey, {
       scale: zp.scale.value,
       fitScale: zp.fitScale.value,
@@ -885,7 +895,7 @@ onMounted(() => {
   window.addEventListener('keyup', onKeyUp)
 })
 onUnmounted(() => {
-  if (svgUrl.value && svgReady.value) {
+  if (svgUrl.value && svgReady.value && props.persistViewState) {
     saveViewState(currentViewStateKey(), {
       scale: zp.scale.value,
       fitScale: zp.fitScale.value,
