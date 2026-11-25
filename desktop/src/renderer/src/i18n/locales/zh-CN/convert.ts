@@ -50,6 +50,7 @@ const convert = {
     previewLoading: '正在更新谱面预览…',
     previewHint: '修改仅用于预览，点击应用后才会保存到本批次。',
     applyGlobalHint: '点击应用后，本批次将重新跟随全局排版。',
+    customBadge: '该批次采用自定义排版',
     previousPage: '上一页',
     nextPage: '下一页',
     previewFailed: '谱面预览更新失败',

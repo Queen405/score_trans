@@ -372,6 +372,12 @@
             <span class="panel-head-label">
               <span>{{ isViewingFinal ? t('convert.panel.finalRender') : t('convert.panel.jianpuEdit') }}</span>
               <span
+                v-if="store.currentBatchLayoutOverride"
+                class="custom-layout-badge"
+              >
+                {{ t('convert.layout.customBadge') }}
+              </span>
+              <span
                 v-if="store.currentBatchHasUnsavedChanges"
                 class="unsaved-hint"
               >{{ t('convert.panel.unsavedHint') }}</span>
@@ -3532,6 +3538,21 @@ defineExpose({ flushPendingEdits })
   letter-spacing: 0;
   text-align: right;
   text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.custom-layout-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-light);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 16px;
   text-transform: none;
   white-space: nowrap;
 }
