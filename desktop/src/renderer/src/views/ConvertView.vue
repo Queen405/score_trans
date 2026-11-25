@@ -462,7 +462,6 @@
               v-if="isViewingFinal && finalSvgFileId"
               ref="svgPreviewRef"
               :svg-file-id="finalSvgFileId"
-              :view-state-key="publicationViewStateKey"
               :ocr-text="finalRenderPageOcrText"
               :current-note-index="currentNoteIndex"
               :playback-group-index="currentPlaybackGroupIndex"
@@ -534,7 +533,7 @@
       :ocr-text="finalRenderPageOcrText"
       :page-index="finalRenderPageIndex"
       :page-count="finalSvgFileIds.length"
-      :view-state-key="publicationViewStateKey"
+      :view-state-key="layoutModalViewStateKey"
       @update:model-value="handleLayoutDraftUpdate"
       @update:page-index="finalRenderPageIndex = $event"
       @cancel="cancelLayoutEditor"
@@ -911,7 +910,7 @@ const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   : currentPageSvgIds())
 const finalRenderPageIndex = ref(0)
 const finalSvgFileId = computed(() => finalSvgFileIds.value[finalRenderPageIndex.value] ?? '')
-const publicationViewStateKey = computed(() => layoutEditorOpen.value
+const layoutModalViewStateKey = computed(() => layoutEditorOpen.value
   ? `layout-editor.${store.currentBatchId}.${finalRenderPageIndex.value}`
   : undefined)
 const initialMeasureNumber = ref(1)

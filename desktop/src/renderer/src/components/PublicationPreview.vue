@@ -886,7 +886,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (svgUrl.value && svgReady.value) {
-    saveViewState(svgUrl.value, {
+    saveViewState(currentViewStateKey(), {
       scale: zp.scale.value,
       fitScale: zp.fitScale.value,
       tx: zp.tx.value,
