@@ -52,6 +52,8 @@ const convert: typeof zhConvert = {
     previewLoading: 'Updating score preview…',
     previewHint: 'Changes are preview-only until you apply them to this batch.',
     applyGlobalHint: 'Apply to make this batch follow the global layout again.',
+    previousPage: 'Previous page',
+    nextPage: 'Next page',
     previewFailed: 'Failed to update the score preview',
     openFailed: 'Cannot open batch layout: {msg}',
     applyFailed: 'Failed to save the batch layout: {msg}',

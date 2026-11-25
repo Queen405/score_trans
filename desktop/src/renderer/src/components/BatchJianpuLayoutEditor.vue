@@ -1,70 +1,161 @@
 <template>
-  <div class="batch-layout-editor">
-    <header class="batch-layout-header">
-      <div>
-        <h3>{{ t('convert.layout.title') }}</h3>
-        <span class="batch-layout-mode">
-          {{ mode === 'global' ? t('convert.layout.followGlobal') : t('convert.layout.independent') }}
-        </span>
-      </div>
-      <n-button
-        size="tiny"
-        quaternary
-        :disabled="applying"
-        @click="emit('restore-global')"
-      >
-        {{ t('convert.layout.restoreGlobal') }}
-      </n-button>
-    </header>
+  <teleport to="body">
+    <div
+      ref="modalRef"
+      class="batch-layout-modal"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('convert.layout.title')"
+      tabindex="-1"
+      @keydown.esc="emit('cancel')"
+    >
+      <div class="batch-layout-backdrop" />
+      <section class="batch-layout-frame">
+        <header class="batch-layout-header">
+          <div class="batch-layout-heading">
+            <span class="batch-layout-eyebrow">{{ t('convert.layout.independent') }}</span>
+            <h2 id="batch-layout-title">
+              {{ t('convert.layout.title') }}
+            </h2>
+            <span class="batch-layout-mode">
+              {{ mode === 'global' ? t('convert.layout.followGlobal') : t('convert.layout.previewHint') }}
+            </span>
+          </div>
+          <div class="batch-layout-header-actions">
+            <n-button
+              size="small"
+              quaternary
+              :disabled="applying"
+              @click="emit('restore-global')"
+            >
+              {{ t('convert.layout.restoreGlobal') }}
+            </n-button>
+            <n-button
+              size="small"
+              quaternary
+              circle
+              :disabled="applying"
+              :aria-label="t('common.action.close')"
+              @click="emit('cancel')"
+            >
+              <template #icon>
+                <n-icon><CloseOutline /></n-icon>
+              </template>
+            </n-button>
+          </div>
+        </header>
 
-    <div class="batch-layout-body">
-      <jianpu-layout-settings-panel
-        :model-value="modelValue"
-        compact
-        @update:model-value="emit('update:modelValue', $event)"
-      />
+        <div class="batch-layout-content">
+          <aside class="batch-layout-settings">
+            <div class="batch-layout-body">
+              <jianpu-layout-settings-panel
+                :model-value="modelValue"
+                compact
+                @update:model-value="emit('update:modelValue', $event)"
+              />
+            </div>
+          </aside>
+
+          <section class="batch-layout-preview-panel">
+            <header class="batch-layout-preview-header">
+              <span>{{ t('convert.panel.finalRender') }}</span>
+              <div class="batch-layout-page-nav">
+                <n-button
+                  size="small"
+                  quaternary
+                  circle
+                  :disabled="pageIndex <= 0"
+                  :aria-label="t('convert.layout.previousPage')"
+                  @click="emit('update:pageIndex', pageIndex - 1)"
+                >
+                  <template #icon>
+                    <n-icon><ChevronBackOutline /></n-icon>
+                  </template>
+                </n-button>
+                <n-input-number
+                  class="batch-layout-page-input"
+                  :value="pageIndex + 1"
+                  :min="1"
+                  :max="Math.max(1, pageCount)"
+                  :show-button="false"
+                  size="small"
+                  @update:value="jumpToPage"
+                />
+                <span class="batch-layout-page-count">/ {{ pageCount }}</span>
+                <n-button
+                  size="small"
+                  quaternary
+                  circle
+                  :disabled="pageIndex >= pageCount - 1"
+                  :aria-label="t('convert.layout.nextPage')"
+                  @click="emit('update:pageIndex', pageIndex + 1)"
+                >
+                  <template #icon>
+                    <n-icon><ChevronForwardOutline /></n-icon>
+                  </template>
+                </n-button>
+              </div>
+            </header>
+            <div class="batch-layout-preview">
+              <publication-preview
+                v-if="svgFileId"
+                :svg-file-id="svgFileId"
+                :view-state-key="viewStateKey"
+                :ocr-text="ocrText"
+                :editable-ocr="false"
+              />
+              <div
+                v-else
+                class="batch-layout-preview-empty"
+              >
+                {{ t('convert.panel.noRender') }}
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <footer class="batch-layout-footer">
+          <div
+            class="batch-layout-status"
+            :class="{ error: !!error }"
+            role="status"
+          >
+            <n-spin
+              v-if="loading"
+              size="small"
+            />
+            <span>{{ statusText }}</span>
+          </div>
+          <div class="batch-layout-actions">
+            <n-button
+              :disabled="applying"
+              @click="emit('cancel')"
+            >
+              {{ t('common.action.cancel') }}
+            </n-button>
+            <n-button
+              type="primary"
+              :loading="applying"
+              :disabled="!canApply"
+              @click="emit('apply')"
+            >
+              {{ t('common.action.apply') }}
+            </n-button>
+          </div>
+        </footer>
+      </section>
     </div>
-
-    <footer class="batch-layout-footer">
-      <div
-        class="batch-layout-status"
-        :class="{ error: !!error }"
-        role="status"
-      >
-        <n-spin
-          v-if="loading"
-          size="small"
-        />
-        <span>{{ statusText }}</span>
-      </div>
-      <div class="batch-layout-actions">
-        <n-button
-          size="small"
-          :disabled="applying"
-          @click="emit('cancel')"
-        >
-          {{ t('common.action.cancel') }}
-        </n-button>
-        <n-button
-          size="small"
-          type="primary"
-          :loading="applying"
-          :disabled="!canApply"
-          @click="emit('apply')"
-        >
-          {{ t('common.action.apply') }}
-        </n-button>
-      </div>
-    </footer>
-  </div>
+  </teleport>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { NButton, NSpin } from 'naive-ui'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { NButton, NIcon, NInputNumber, NSpin } from 'naive-ui'
+import { ChevronBackOutline, ChevronForwardOutline, CloseOutline } from '@vicons/ionicons5'
 import { t } from '../i18n'
 import type { JianpuLayoutConfig } from '../utils/jianpuLayout'
 import JianpuLayoutSettingsPanel from './settings/JianpuLayoutSettingsPanel.vue'
+import PublicationPreview from './PublicationPreview.vue'
 
 const props = defineProps<{
   modelValue: JianpuLayoutConfig
@@ -73,13 +164,20 @@ const props = defineProps<{
   applying: boolean
   canApply: boolean
   error: string
+  svgFileId: string
+  ocrText: string
+  pageIndex: number
+  pageCount: number
+  viewStateKey?: string
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: JianpuLayoutConfig]
+  'update:pageIndex': [value: number]
   cancel: []
   apply: []
   'restore-global': []
 }>()
+const modalRef = ref<HTMLElement>()
 
 const statusText = computed(() => {
   if (props.error) return props.error
@@ -87,31 +185,84 @@ const statusText = computed(() => {
   if (props.mode === 'global') return t('convert.layout.applyGlobalHint')
   return t('convert.layout.previewHint')
 })
+
+function jumpToPage(value: number | null): void {
+  if (value === null) return
+  const page = Math.max(1, Math.min(props.pageCount, Math.trunc(value)))
+  emit('update:pageIndex', page - 1)
+}
+
+onMounted(() => {
+  void nextTick(() => modalRef.value?.focus())
+})
 </script>
 
 <style scoped>
-.batch-layout-editor {
-  height: 100%;
-  min-height: 0;
+.batch-layout-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  outline: none;
+}
+
+.batch-layout-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 28, 34, 0.3);
+  backdrop-filter: grayscale(82%) blur(3px);
+  -webkit-backdrop-filter: grayscale(82%) blur(3px);
+}
+
+.batch-layout-frame {
+  position: relative;
+  width: min(1440px, calc(100vw - 48px));
+  height: min(920px, calc(100vh - 48px));
+  min-height: 480px;
   display: flex;
   flex-direction: column;
-  background: var(--bg-elevated);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 18px;
+  background: transparent;
+  box-shadow: 0 28px 90px rgba(15, 23, 42, 0.24);
 }
 
 .batch-layout-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-surface);
+  gap: 20px;
+  padding: 18px 22px;
+  border-bottom: 1px solid rgba(127, 137, 149, 0.2);
+  background: rgba(248, 250, 252, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
-.batch-layout-header h3 {
-  margin: 0 0 4px;
+.batch-layout-heading {
+  min-width: 0;
+}
+
+.batch-layout-eyebrow {
+  display: block;
+  overflow: hidden;
+  margin-bottom: 3px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-layout-heading h2 {
+  display: inline;
+  margin: 0 12px 0 0;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 
 .batch-layout-mode {
@@ -119,27 +270,58 @@ const statusText = computed(() => {
   font-size: 11px;
 }
 
-.batch-layout-body {
+.batch-layout-header-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.batch-layout-content {
   flex: 1;
   min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(310px, 380px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  background: rgba(235, 238, 241, 0.5);
+}
+
+.batch-layout-settings,
+.batch-layout-preview-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(127, 137, 149, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.batch-layout-settings {
   overflow-y: auto;
-  padding: 4px 14px 16px;
+}
+
+.batch-layout-body {
+  min-height: 100%;
+  padding: 4px 18px 20px;
 }
 
 .batch-layout-body :deep(.sv-section) {
-  padding: 14px 0;
+  padding: 16px 0;
 }
 
 .batch-layout-body :deep(.sv-section-heading) {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .batch-layout-body :deep(.sv-form-stack) {
-  gap: 12px;
+  gap: 14px;
 }
 
 .batch-layout-body :deep(.sv-form-row) {
-  grid-template-columns: minmax(108px, 0.42fr) minmax(0, 1fr);
+  grid-template-columns: minmax(104px, 0.42fr) minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -148,24 +330,87 @@ const statusText = computed(() => {
 }
 
 .batch-layout-body :deep(.sv-layout-control) {
-  grid-template-columns: minmax(64px, 1fr) 112px;
+  grid-template-columns: minmax(60px, 1fr) 112px;
   gap: 10px;
 }
 
+.batch-layout-preview-panel {
+  display: flex;
+  flex-direction: column;
+  background: rgba(250, 251, 252, 0.9);
+}
+
+.batch-layout-preview-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 7px 12px 7px 16px;
+  border-bottom: 1px solid rgba(127, 137, 149, 0.18);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.batch-layout-page-nav {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.batch-layout-page-input {
+  width: 52px;
+  text-align: center;
+}
+
+.batch-layout-page-count {
+  min-width: 28px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.batch-layout-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 10px;
+}
+
+.batch-layout-preview :deep(.svg-preview) {
+  width: 100%;
+}
+
+.batch-layout-preview :deep(.preview-viewport) {
+  background: rgba(229, 232, 235, 0.64);
+}
+
+.batch-layout-preview-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+}
 
 .batch-layout-footer {
+  display: flex;
   flex-shrink: 0;
-  padding: 10px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-surface);
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 12px 22px;
+  border-top: 1px solid rgba(127, 137, 149, 0.2);
+  background: rgba(248, 250, 252, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .batch-layout-status {
-  min-height: 24px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 8px;
+  gap: 8px;
   color: var(--text-tertiary);
   font-size: 11px;
   line-height: 1.5;
@@ -177,13 +422,37 @@ const statusText = computed(() => {
 
 .batch-layout-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  flex-shrink: 0;
+  gap: 10px;
 }
 
-@media (max-width: 1100px) {
-  .batch-layout-body :deep(.sv-layout-control) {
+@media (max-width: 900px) {
+  .batch-layout-modal {
+    padding: 12px;
+  }
+
+  .batch-layout-frame {
+    width: calc(100vw - 24px);
+    height: calc(100vh - 24px);
+  }
+
+  .batch-layout-content {
+    grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .batch-layout-body {
+    padding-inline: 12px;
+  }
+
+  .batch-layout-body :deep(.sv-form-row) {
     grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .batch-layout-mode {
+    display: none;
   }
 }
 </style>

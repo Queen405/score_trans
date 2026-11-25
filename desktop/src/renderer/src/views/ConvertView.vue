@@ -1,5 +1,5 @@
 <template>
-  <div :class="['workspace', { 'layout-editing': layoutEditorOpen }]">
+  <div class="workspace">
     <div :class="['ws-history', { open: historyOpen }]">
       <div class="ws-hist-head">
         <span class="ws-hist-title">{{ t('convert.history.title') }}</span>
@@ -273,28 +273,7 @@
       </div>
 
       <div class="ws-layout">
-        <div
-          v-if="layoutEditorOpen"
-          class="ws-panel ws-left layout-editor-shell"
-        >
-          <batch-jianpu-layout-editor
-            v-if="layoutDraft"
-            :model-value="layoutDraft"
-            :mode="layoutDraftMode"
-            :loading="layoutPreviewLoading"
-            :applying="layoutApplying"
-            :can-apply="canApplyLayout"
-            :error="layoutPreviewError"
-            @update:model-value="handleLayoutDraftUpdate"
-            @cancel="cancelLayoutEditor"
-            @apply="applyLayoutEditor"
-            @restore-global="restoreGlobalLayout"
-          />
-        </div>
-        <div
-          v-else
-          class="ws-panel ws-left"
-        >
+        <div class="ws-panel ws-left">
           <div class="ws-panel-head">
             <span class="panel-head-title">{{ t('convert.panel.originalStaff') }}</span>
             <span
@@ -546,6 +525,25 @@
         @update:playback-position="playbackPosition = $event"
       />
     </div>
+    <batch-jianpu-layout-editor
+      v-if="layoutEditorOpen && layoutDraft"
+      :model-value="layoutDraft"
+      :mode="layoutDraftMode"
+      :loading="layoutPreviewLoading"
+      :applying="layoutApplying"
+      :can-apply="canApplyLayout"
+      :error="layoutPreviewError"
+      :svg-file-id="finalSvgFileId"
+      :ocr-text="finalRenderPageOcrText"
+      :page-index="finalRenderPageIndex"
+      :page-count="finalSvgFileIds.length"
+      :view-state-key="publicationViewStateKey"
+      @update:model-value="handleLayoutDraftUpdate"
+      @update:page-index="finalRenderPageIndex = $event"
+      @cancel="cancelLayoutEditor"
+      @apply="applyLayoutEditor"
+      @restore-global="restoreGlobalLayout"
+    />
     <n-modal
       v-model:show="discardConfirmVisible"
       preset="card"
@@ -3285,23 +3283,6 @@ defineExpose({ flushPendingEdits })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.workspace.layout-editing .ws-main {
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-surface) 82%, #7d8590);
-}
-
-.workspace.layout-editing .ws-toolbar {
-  padding: 6px;
-}
-
-.workspace.layout-editing .ws-layout {
-  padding: 0 6px 6px;
-}
-
-.layout-editor-shell {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
 }
 
 .ws-main {
