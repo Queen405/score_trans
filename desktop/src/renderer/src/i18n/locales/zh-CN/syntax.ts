@@ -318,6 +318,11 @@ const syntax = {
     },
   },
 
+  preview: {
+    unavailable: '暂无预览图片',
+    alt: '{name}渲染示例',
+  },
+
   // 提示消息
   message: {
     exampleCopied: '示例已复制',

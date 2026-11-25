@@ -383,6 +383,11 @@ const syntax: typeof zhSyntax = {
     },
   },
 
+  preview: {
+    unavailable: 'No preview available',
+    alt: 'Rendered example: {name}',
+  },
+
   // Toast messages
   message: {
     exampleCopied: 'Example copied',

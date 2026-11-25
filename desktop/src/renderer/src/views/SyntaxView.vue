@@ -85,7 +85,17 @@
                     class="result-row"
                     @click="openSearchResult(item)"
                   >
-                    <code><syntax-highlight-text
+                    <mark-preview-image
+                      v-if="item.sectionId === 'performance-marks' && item.markId"
+                      :src="performanceMarkImage(item.profileId, item.markId)"
+                      :alt="t('syntax.preview.alt', { name: item.name })"
+                    >
+                      <code><syntax-highlight-text
+                        :text="item.syntax"
+                        :query="normalizedQuery"
+                      /></code>
+                    </mark-preview-image>
+                    <code v-else><syntax-highlight-text
                       :text="item.syntax"
                       :query="normalizedQuery"
                     /></code>
@@ -294,7 +304,14 @@
                           :data-search-key="`profile-${profile.id}-${mark.id}`"
                           :class="{ 'row-highlight': isHighlighted(`profile-${profile.id}-${mark.id}`) }"
                         >
-                          <td><code>{{ mark.syntax }}</code></td>
+                          <td>
+                            <mark-preview-image
+                              :src="performanceMarkImage(profile.id, mark.id)"
+                              :alt="t('syntax.preview.alt', { name: mark.name })"
+                            >
+                              <code>{{ mark.syntax }}</code>
+                            </mark-preview-image>
+                          </td>
                           <td>{{ mark.name }}</td>
                           <td>{{ mark.description }}</td>
                         </tr>
@@ -409,6 +426,8 @@ import {
 import { requireData } from '../api/client'
 import { notationApi } from '../api/notation'
 import SyntaxHighlightText from '../components/SyntaxHighlightText.vue'
+import MarkPreviewImage from '../components/MarkPreviewImage.vue'
+import { performanceMarkImage } from '../utils/performanceMarkImages'
 import { t } from '../i18n'
 import type { InstrumentProfileCatalog } from '../models/types'
 
@@ -454,6 +473,7 @@ interface SearchItem {
   description: string
   keywords: string[]
   profileId?: string
+  markId?: string
 }
 
 interface SearchGroup {
@@ -937,6 +957,7 @@ const searchGroups = computed<SearchGroup[]>(() => {
         description: mark.description,
         keywords: [mark.category, mark.placement, mark.target ?? ''],
         profileId: profile.id,
+  markId: mark.id,
       }))
       const rangeExamples: SearchItem[] = (profile.range_examples ?? []).map((example, index) => ({
         key: `${groupKey}-range-${index}`,
