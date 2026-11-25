@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -47,6 +48,38 @@ const profileCases = {
   ],
 }
 
+const expectedInstrumentFiles = {
+  ruan: {
+    tremolo: '36-ruan-tremolo.png',
+    'continuous-slide': '37-ruan-continuous-slide.png',
+    'natural-harmonic': '38-ruan-natural-harmonic.png',
+    'string-sweep': '39-ruan-string-sweep.png',
+    arpeggio: '40-ruan-arpeggio.png',
+    'tremolo-measure': '41-ruan-tremolo-measure.png',
+  },
+  guzheng: {
+    tremolo: '42-guzheng-tremolo.png',
+    'continuous-slide': '43-guzheng-continuous-slide.png',
+    'continuous-slide-down': '44-guzheng-continuous-slide-down.png',
+    'natural-harmonic': '45-guzheng-natural-harmonic.png',
+    scoop: '46-guzheng-scoop.png',
+    plop: '47-guzheng-plop.png',
+    'guzheng-sweep-tremolo': '48-guzheng-guzheng-sweep-tremolo.png',
+    'string-sweep': '49-guzheng-string-sweep.png',
+    'guzheng-double-tuo': '50-guzheng-guzheng-double-tuo.png',
+    'guzheng-double-mo': '51-guzheng-guzheng-double-mo.png',
+    arpeggio: '52-guzheng-arpeggio.png',
+    'guzheng-board-front-flower': '53-guzheng-guzheng-board-front-flower.png',
+    'guzheng-on-beat-flower': '54-guzheng-guzheng-on-beat-flower.png',
+    'guzheng-ascending-scrape': '55-guzheng-guzheng-ascending-scrape.png',
+    'guzheng-descending-scrape': '56-guzheng-guzheng-descending-scrape.png',
+    'guzheng-vibrato': '57-guzheng-guzheng-vibrato.png',
+    'guzheng-ornament-up-slide': '58-guzheng-guzheng-ornament-up-slide.png',
+    'guzheng-ornament-down-slide': '59-guzheng-guzheng-ornament-down-slide.png',
+    'tremolo-measure': '60-guzheng-tremolo-measure.png',
+  },
+}
+
 for (const [profile, ids] of Object.entries(profileCases)) {
   test(`${profile}: every API mark has a real preview image`, () => {
     for (const id of ids) {
@@ -57,6 +90,18 @@ for (const [profile, ids] of Object.entries(profileCases)) {
     }
   })
 }
+
+test('instrument images stay aligned with their cropped case numbers', () => {
+  for (const [profile, images] of Object.entries(expectedInstrumentFiles)) {
+    for (const [id, filename] of Object.entries(images)) {
+      assert.equal(
+        path.basename(performanceMarkImage(profile, id)),
+        filename,
+        `${profile}/${id} points to the wrong cropped image`,
+      )
+    }
+  }
+})
 
 test('profile-specific marks never reuse another instrument image', () => {
   assert.notEqual(
