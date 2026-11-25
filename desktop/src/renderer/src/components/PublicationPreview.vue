@@ -122,6 +122,7 @@ const props = withDefaults(defineProps<{
   ocrText?: string
   editableOcr?: boolean
   ocrOverlayAllowed?: boolean
+  sourceInteractionsEnabled?: boolean
   currentNoteIndex?: number
   playbackGroupIndex?: number
   playbackPosition?: { tick: number; onsetTick: number; ppq: number }
@@ -131,6 +132,7 @@ const props = withDefaults(defineProps<{
   ocrText: '',
   editableOcr: false,
   ocrOverlayAllowed: true,
+  sourceInteractionsEnabled: true,
   currentNoteIndex: -1,
   playbackGroupIndex: -1,
   playbackPosition: () => ({ tick: -1, onsetTick: -1, ppq: 480 }),
@@ -285,6 +287,7 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
 }
 
 function handleScoreClick(event: MouseEvent): void {
+  if (!props.sourceInteractionsEnabled) return
   if (!(event.ctrlKey || event.metaKey)) return
   event.preventDefault()
   event.stopPropagation()
@@ -303,6 +306,10 @@ function handleScoreClick(event: MouseEvent): void {
 }
 
 function updateSourceLinkHover(event: MouseEvent, forceEnabled = false): void {
+  if (!props.sourceInteractionsEnabled) {
+    clearSourceLinkHover()
+    return
+  }
   const enabled = forceEnabled || event.ctrlKey || event.metaKey
   const hit = enabled ? scoreTargetAtPoint(event) : null
   sourceLinkHover.value = hit !== null
@@ -853,6 +860,10 @@ watch(svgUrl, (url, prevUrl) => {
   showOcrOverlay.value = settings.showOcrOverlay && props.ocrOverlayAllowed
   svgLoadGate.track(loadSvg(url))
 }, { immediate: true })
+
+watch(() => props.sourceInteractionsEnabled, (enabled) => {
+  if (!enabled) clearSourceLinkHover()
+})
 
 watch(() => props.ocrOverlayAllowed, (allowed) => {
   showOcrOverlay.value = allowed && settings.showOcrOverlay

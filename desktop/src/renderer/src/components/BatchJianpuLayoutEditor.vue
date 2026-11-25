@@ -100,6 +100,7 @@
                 :ocr-text="ocrText"
                 :editable-ocr="false"
                 :ocr-overlay-allowed="false"
+                :source-interactions-enabled="false"
               />
               <div
                 v-else
