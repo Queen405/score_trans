@@ -295,6 +295,47 @@ def test_geometry_checks_actual_ink_instead_of_blank_space_inside_event_boxes() 
     )
 
 
+def test_justification_caps_extra_gap_and_preserves_weight_ratios() -> None:
+    measure = Measure(
+        "1",
+        duration=Fraction(4),
+        events=[
+            Event("note", Fraction(1, 2), [JianpuPitch(3)], start=Fraction(0)),
+            Event("note", Fraction(1, 2), [JianpuPitch(6)], start=Fraction(1, 2)),
+            Event("note", Fraction(1, 2), [JianpuPitch(5)], start=Fraction(1)),
+            Event("note", Fraction(1, 2), [JianpuPitch(4)], start=Fraction(3, 2)),
+            *[
+                Event("note", Fraction(1, 4), [JianpuPitch(5)], start=start)
+                for start in (
+                    Fraction(2),
+                    Fraction(9, 4),
+                    Fraction(5, 2),
+                    Fraction(11, 4),
+                )
+            ],
+        ],
+        beats_per_measure=4,
+        beat_type=4,
+    )
+    style = PublicationStyle()
+    profile = _spacing_profile([measure], style)
+    baseline_positions = profile.positions(0, profile.natural_width)
+    positions = profile.positions(0, profile.natural_width + 1200)
+
+    for index, (start, stop) in enumerate(zip(profile.times, profile.times[1:-1]), 1):
+        baseline_gap = baseline_positions[stop] - baseline_positions[start]
+        actual_gap = positions[stop] - positions[start]
+        assert actual_gap - baseline_gap <= style.max_event_gap + 1e-6
+
+    first_extension = (positions[Fraction(1, 2)] - positions[Fraction(0)]) - (
+        baseline_positions[Fraction(1, 2)] - baseline_positions[Fraction(0)]
+    )
+    following_extension = (positions[Fraction(1)] - positions[Fraction(1, 2)]) - (
+        baseline_positions[Fraction(1)] - baseline_positions[Fraction(1, 2)]
+    )
+    assert first_extension == pytest.approx(following_extension)
+
+
 def test_tuplet_ratios_survive_columns_from_another_voice_and_justification() -> None:
     triplet = Measure(
         "1",

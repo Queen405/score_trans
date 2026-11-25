@@ -36,6 +36,7 @@ class MeasureSpacing:
     hard: tuple[float, ...]
     natural: tuple[float, ...]
     weights: tuple[float, ...]
+    max_extension: float = 56.0
 
     @property
     def minimum_width(self) -> float:
@@ -59,13 +60,21 @@ class MeasureSpacing:
         else:
             spare = available - self.natural_width
             weight_sum = sum(self.weights) or 1.0
+            extensions = [spare * weight / weight_sum for weight in self.weights]
+            # Do not let full-system justification create a huge hole between
+            # mixed-duration notes. Scale all extensions together so tuplet and
+            # rhythmic weight ratios remain intact; unused slack stays at the end.
+            largest_extension = max(extensions, default=0.0)
+            extension_scale = (
+                min(1.0, self.max_extension / largest_extension)
+                if (largest_extension > 0 and len(self.times) > 3)
+                else 1.0
+            )
             cumulative = 0.0
             coordinates = [0.0]
-            for index, weight in enumerate(self.weights, 1):
-                cumulative += weight
-                coordinates.append(
-                    self.natural[index] + spare * cumulative / weight_sum
-                )
+            for index, extension in enumerate(extensions, 1):
+                cumulative += extension * extension_scale
+                coordinates.append(self.natural[index] + cumulative)
         # Index zero is the left boundary; the final time is the right boundary.
         return {
             time: left + coordinates[index + 1]
@@ -253,4 +262,6 @@ def measure_spacing(
         if not changed:
             break
     # No space is added before the first beat; all free space belongs to time.
-    return MeasureSpacing(tuple(times), hard, natural, tuple(weights))
+    return MeasureSpacing(
+        tuple(times), hard, natural, tuple(weights), style.max_event_gap
+    )

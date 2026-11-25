@@ -117,6 +117,11 @@ class PublicationStyle:
     music_font_family: str = "ScoreTransBravura"
 
     @property
+    def max_event_gap(self) -> float:
+        """Cap justification slack added between adjacent musical onsets."""
+        return self.minimum_event_gap * 2.0
+
+    @property
     def max_system_fill_extra(self) -> float:
         """Bound justified whitespace while still filling naturally sparse pages."""
         return self.note_size * 4.7
