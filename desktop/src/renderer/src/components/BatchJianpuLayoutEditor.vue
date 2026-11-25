@@ -13,13 +13,9 @@
       <section class="batch-layout-frame">
         <header class="batch-layout-header">
           <div class="batch-layout-heading">
-            <span class="batch-layout-eyebrow">{{ t('convert.layout.independent') }}</span>
             <h2 id="batch-layout-title">
               {{ t('convert.layout.title') }}
             </h2>
-            <span class="batch-layout-mode">
-              {{ mode === 'global' ? t('convert.layout.followGlobal') : t('convert.layout.previewHint') }}
-            </span>
           </div>
           <div class="batch-layout-header-actions">
             <n-button
@@ -103,6 +99,7 @@
                 :view-state-key="viewStateKey"
                 :ocr-text="ocrText"
                 :editable-ocr="false"
+                :ocr-overlay-allowed="false"
               />
               <div
                 v-else
@@ -116,6 +113,7 @@
 
         <footer class="batch-layout-footer">
           <div
+            v-if="statusText"
             class="batch-layout-status"
             :class="{ error: !!error }"
             role="status"
@@ -183,7 +181,7 @@ const statusText = computed(() => {
   if (props.error) return props.error
   if (props.loading) return t('convert.layout.previewLoading')
   if (props.mode === 'global') return t('convert.layout.applyGlobalHint')
-  return t('convert.layout.previewHint')
+  return ''
 })
 
 function jumpToPage(value: number | null): void {
@@ -424,6 +422,7 @@ onMounted(() => {
   display: flex;
   flex-shrink: 0;
   gap: 10px;
+  margin-left: auto;
 }
 
 @media (max-width: 900px) {

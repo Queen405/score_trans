@@ -71,6 +71,7 @@
         {{ t('components.publicationPreview.fitPage') }}
       </button>
       <button
+        v-if="ocrOverlayAllowed"
         :class="['zoom-btn', { active: showOcrOverlay }]"
         :title="showOcrOverlay ? t('components.publicationPreview.hideOcrOverlay') : t('components.publicationPreview.showOcrOverlay')"
         @click="showOcrOverlay = !showOcrOverlay"
@@ -119,6 +120,7 @@ const props = withDefaults(defineProps<{
   viewStateKey?: string
   ocrText?: string
   editableOcr?: boolean
+  ocrOverlayAllowed?: boolean
   currentNoteIndex?: number
   playbackGroupIndex?: number
   playbackPosition?: { tick: number; onsetTick: number; ppq: number }
@@ -126,6 +128,7 @@ const props = withDefaults(defineProps<{
   viewStateKey: undefined,
   ocrText: '',
   editableOcr: false,
+  ocrOverlayAllowed: true,
   currentNoteIndex: -1,
   playbackGroupIndex: -1,
   playbackPosition: () => ({ tick: -1, onsetTick: -1, ppq: 480 }),
@@ -162,7 +165,7 @@ const editingId = ref('')
 const editingText = ref('')
 const ocrBlocks = ref<OcrTextBlock[]>([])
 const settings = useSettingsStore()
-const showOcrOverlay = ref(settings.showOcrOverlay)
+const showOcrOverlay = ref(settings.showOcrOverlay && props.ocrOverlayAllowed)
 let svgLoadGeneration = 0
 const svgLoadGate = new LatestAsyncGate()
 let svgLoadController: AbortController | null = null
@@ -837,9 +840,13 @@ watch(svgUrl, (url, prevUrl) => {
     })
   }
   loadedViewStateKey = currentViewStateKey(url)
-  showOcrOverlay.value = settings.showOcrOverlay
+  showOcrOverlay.value = settings.showOcrOverlay && props.ocrOverlayAllowed
   svgLoadGate.track(loadSvg(url))
 }, { immediate: true })
+
+watch(() => props.ocrOverlayAllowed, (allowed) => {
+  showOcrOverlay.value = allowed && settings.showOcrOverlay
+})
 
 watch(() => props.viewStateKey, () => {
   const nextKey = currentViewStateKey()
