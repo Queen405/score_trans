@@ -176,14 +176,11 @@
           </n-button>
           <n-button
             size="small"
-            :type="layoutEditorOpen ? 'primary' : 'default'"
+            type="primary"
             :loading="isRenderingFinal && !layoutEditorOpen"
             :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode"
             @click="layoutEditorOpen ? cancelLayoutEditor() : openLayoutEditor()"
           >
-            <template #icon>
-              <n-icon><GridOutline /></n-icon>
-            </template>
             {{ t('convert.toolbar.layout') }}
           </n-button>
           <n-popover
@@ -670,7 +667,6 @@ import {
   ChevronForwardOutline,
   CheckmarkOutline,
   CloudDownloadOutline,
-  GridOutline,
   TimeOutline,
   RefreshOutline,
   TrashOutline,
