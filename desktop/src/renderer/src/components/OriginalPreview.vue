@@ -314,7 +314,7 @@ let focusedHalo: InstanceType<typeof window.SVGRectElement> | null = null
 let locateGeneration = 0
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 const SOURCE_FOCUS_ZOOM = 1.8
-const SOURCE_FOCUS_DURATION_MS = 1200
+const SOURCE_FOCUS_DURATION_MS = 1500
 
 const pdfFitUrl = computed(() =>
   fileUrl.value ? `${fileUrl.value}#toolbar=0&navpanes=0&scrollbar=0&view=FitH` : '',
@@ -980,7 +980,7 @@ onUnmounted(() => {
   opacity: 0;
   fill: rgba(217, 119, 6, 0.22);
   stroke: #d97706;
-  stroke-width: 1.5;
+  stroke-width: 2;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
 }

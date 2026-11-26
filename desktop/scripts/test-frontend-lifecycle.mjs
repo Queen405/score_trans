@@ -397,6 +397,7 @@ test('original-score navigation rebuilds cross-page lookup from saved final SVGs
 
 test('original source navigation matches rendered Jianpu flash and centers a local zoom', () => {
   assert.match(originalPreviewSource, /SOURCE_FOCUS_ZOOM = 1\.8/)
+  assert.match(originalPreviewSource, /SOURCE_FOCUS_DURATION_MS = 1500/)
   assert.match(originalPreviewSource, /zp\.fitScale\.value \* SOURCE_FOCUS_ZOOM/)
   assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterX - zp\.tx\.value\)/)
   assert.match(originalPreviewSource, /scaleRatio \* \(targetCenterY - zp\.ty\.value\)/)
@@ -408,6 +409,7 @@ test('original source navigation matches rendered Jianpu flash and centers a loc
   assert.match(originalPreviewSource, /duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-out'/)
   assert.match(originalPreviewSource, /fill: rgba\(217, 119, 6, 0\.22\)/)
   assert.match(originalPreviewSource, /stroke: #d97706/)
+  assert.match(originalPreviewSource, /stroke-width: 2/)
   assert.doesNotMatch(originalPreviewSource, /source-focus-halo|fill-opacity: 0\.32/)
 })
 
