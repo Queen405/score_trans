@@ -123,8 +123,8 @@ class BatchSavePage(BaseModel):
     status: str
     error_message: str
     omr_file_id: str
-    original_musicxml: str
-    working_musicxml: str
+    original_musicxml: str | None = None
+    working_musicxml: str | None = None
     deleted_source_ids: list[str]
     recognition_candidate_selections: dict[str, str] = Field(default_factory=dict)
 

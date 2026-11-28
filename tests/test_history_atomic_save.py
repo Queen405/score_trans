@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from pathlib import Path
+from zipfile import ZipFile
+
 import pytest
 
 from score_trans.dao.history.history_dao import HistoryDao
@@ -13,6 +16,8 @@ from score_trans.models.history.schemas import (
 )
 from score_trans.models.provenance.schemas import TextAnchor
 from score_trans.models.render.layout import A4LayoutRequest
+from score_trans.models.settings.config import ToolConfig
+from score_trans.services.files.upload_service import UploadService
 from score_trans.services.history.history_service import HistoryService
 
 
@@ -98,6 +103,102 @@ def test_save_batch_persists_complete_snapshot_and_snapshot_record(tmp_path) -> 
     assert [(item.jianpu_text, item.source) for item in snapshots] == [
         ("batch-saved", "reset")
     ]
+
+
+def test_slim_restore_and_batch_save_preserve_other_pages_musicxml(tmp_path) -> None:
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [
+            HistoryPage(
+                input_file_name="a.png",
+                original_musicxml="<original-a/>",
+                working_musicxml="<original-a/>",
+            ),
+            HistoryPage(
+                input_file_name="b.png",
+                original_musicxml="<original-b/>",
+                working_musicxml="<corrected-b/>",
+            ),
+        ]
+    )
+    actions = HistoryActions(service)
+    slim = actions.get_history(batch.id, include_musicxml=False)
+    loaded_a = actions.get_history_page(slim.pages[0].id)
+    assert slim.pages[1].original_musicxml == slim.pages[1].working_musicxml == ""
+
+    request = _save_request(batch).model_dump()
+    request["pages"][0]["original_musicxml"] = loaded_a.original_musicxml
+    request["pages"][0]["working_musicxml"] = "<corrected-a/>"
+    del request["pages"][1]["original_musicxml"]
+    request["pages"][1]["working_musicxml"] = ""  # A client using the old contract.
+    actions.save_batch(batch.id, BatchSaveRequest.model_validate(request))
+
+    assert (
+        actions.get_history_page(slim.pages[0].id).working_musicxml == "<corrected-a/>"
+    )
+    loaded_b = actions.get_history_page(slim.pages[1].id)
+    assert loaded_b.original_musicxml == "<original-b/>"
+    assert loaded_b.working_musicxml == "<corrected-b/>"
+
+
+@pytest.mark.parametrize(
+    ("saved_candidates", "working", "use_original"),
+    [
+        ({}, "", True),
+        ({"s1:i1": "NOTEHEAD_VOID"}, "", False),
+        ({"s1:i1": "NOTEHEAD_VOID"}, "<score-partwise corrected='yes'/>", False),
+    ],
+)
+def test_history_page_restores_cleared_musicxml_from_original_mxl(
+    tmp_path: Path, saved_candidates: dict[str, str], working: str, use_original: bool
+) -> None:
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    original = "<score-partwise version='4.0'/>"
+    path = tmp_path / "recognized.mxl"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("score.musicxml", original)
+    file_id = uploads.register(path)
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [
+            HistoryPage(input_file_name="a.png"),
+            HistoryPage(
+                input_file_name="b.png",
+                omr_file_id="omr-b",
+                musicxml_file_id=file_id,
+                working_musicxml=working,
+                recognition_candidate_selections=saved_candidates,
+            ),
+        ]
+    )
+    actions = HistoryActions(service, uploads)
+    restored_b = actions.get_history_page(batch.pages[1].id)
+    assert restored_b.original_musicxml == original
+    assert restored_b.working_musicxml == (original if use_original else working)
+    assert restored_b.recognition_candidate_selections == saved_candidates
+    assert service.get_page(restored_b.id).original_musicxml == original
+
+    uploads.get_path(file_id).unlink()
+    assert actions.get_history_page(restored_b.id) == restored_b
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_history_page_returns_when_original_file_cannot_be_read(
+    tmp_path: Path, missing: bool
+) -> None:
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    path = tmp_path / "unreadable.mxl"
+    path.write_bytes(b"not a zip archive")
+    file_id = uploads.register(path)
+    if missing:
+        uploads.get_path(file_id).unlink()
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [HistoryPage(omr_file_id="omr", musicxml_file_id=file_id)]
+    )
+    page = HistoryActions(service, uploads).get_history_page(batch.pages[0].id)
+
+    assert page.original_musicxml == page.working_musicxml == ""
 
 
 def test_save_batch_rejects_foreign_page_without_partial_write(tmp_path) -> None:

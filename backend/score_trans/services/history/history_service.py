@@ -35,6 +35,11 @@ class HistoryService:
     def get_page(self, page_id: int) -> HistoryPage | None:
         return self.dao.get_page(page_id)
 
+    def restore_page_musicxml(
+        self, page_id: int, file_id: str, original: str
+    ) -> HistoryPage | None:
+        return self.dao.restore_page_musicxml(page_id, file_id, original)
+
     def create_batch(
         self,
         pages: list[HistoryPage],

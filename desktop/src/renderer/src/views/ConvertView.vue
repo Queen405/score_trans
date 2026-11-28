@@ -1341,6 +1341,7 @@ watch(finalRenderPageIndex, (index) => {
 watch(() => store.currentPage?.id ?? '', () => {
   entityLoadController?.abort()
   entityLoadController = null
+  loadingEntities.value = false
   editMode.value = false
   correctableSheet.value = null
   deletedEntityIds.value = new Set(store.currentPage?.deletedSourceIds ?? [])
@@ -1663,7 +1664,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
       errorMessage: r.page.error_message,
       omrFileId: r.page.omr_file_id ?? '',
       originalMusicxml: r.page.original_musicxml ?? '',
-      workingMusicxml: r.page.working_musicxml || r.page.original_musicxml || '',
+      workingMusicxml: r.page.working_musicxml ?? '',
       deletedSourceIds: r.page.deleted_source_ids ?? [],
       recognitionCandidateSelections: r.page.recognition_candidate_selections ?? {},
       ...liveRecognitionTaskPatch(r.page.id, r.page.status),
@@ -2401,12 +2402,11 @@ async function resetAll(): Promise<void> {
   if (!(await confirmDiscardUnsaved('reset'))) return
   store.setBusy(true)
   try {
-    if (editMode.value) {
-      editMode.value = false
-    }
+    if (editMode.value) cancelEditMode()
     deletedEntityIds.value = new Set()
     candidateSelections.value = {}
 
+    await ensureCurrentMusicXml()
     const result = await requireData(convertApi.musicxmlToJianpu({
       musicxml_file_id: store.musicxmlFileId,
       target_key: settings.targetKey,
@@ -2491,12 +2491,22 @@ async function enterEditMode() {
     return
   }
   editMode.value = true
-  if (!correctableSheet.value) {
-    loadingEntities.value = true
-    try {
-      await ensureCurrentMusicXml()
-      await loadEntities()
-    } finally {
+  if (correctableSheet.value && store.originalMusicxml) return
+
+  const controller = new AbortController()
+  entityLoadController = controller
+  loadingEntities.value = true
+  try {
+    await ensureCurrentMusicXml(controller)
+    if (!controller.signal.aborted && !correctableSheet.value) await loadEntities(controller)
+  } catch (error: unknown) {
+    if (!controller.signal.aborted) {
+      editMode.value = false
+      message.error(error instanceof Error ? error.message : String(error))
+    }
+  } finally {
+    if (entityLoadController === controller) {
+      entityLoadController = null
       loadingEntities.value = false
     }
   }
@@ -2505,37 +2515,36 @@ async function enterEditMode() {
 function cancelEditMode() {
   entityLoadController?.abort()
   entityLoadController = null
+  loadingEntities.value = false
   editMode.value = false
   // 取消 = 放弃本次所有暂存：删除集合与候选选择都回到已应用基线
   deletedEntityIds.value = new Set(store.currentPage?.deletedSourceIds ?? [])
   candidateSelections.value = { ...(store.currentPage?.recognitionCandidateSelections ?? {}) }
 }
 
-async function ensureCurrentMusicXml(): Promise<void> {
+async function ensureCurrentMusicXml(controller?: AbortController): Promise<void> {
   const page = store.currentPage
   if (!page || page.originalMusicxml || !page.historyPageId) return
-  const detail = await requireData(historyApi.getPage(page.historyPageId))
+  const signal = controller?.signal
+  const detail = await requireData(historyApi.getPage(page.historyPageId, signal))
+  if (signal?.aborted || store.currentPage?.id !== page.id) return
   store.patchPageById(page.id, {
-    originalMusicxml: detail.original_musicxml,
-    workingMusicxml: detail.working_musicxml || detail.original_musicxml,
+    originalMusicxml: detail.original_musicxml ?? '',
+    workingMusicxml: detail.working_musicxml ?? '',
   })
 }
 
-async function loadEntities(): Promise<void> {
+async function loadEntities(controller: AbortController): Promise<void> {
   const pageId = store.currentPage?.id
   const omrFileId = store.omrFileId
   const sourceMapFileId = store.sourceMapFileId
   if (!pageId || !omrFileId || !sourceMapFileId) return
-  entityLoadController?.abort()
-  const controller = new AbortController()
-  entityLoadController = controller
   const { data, error } = await correctApi.getEntities(
     omrFileId,
     sourceMapFileId,
     controller.signal,
   )
   if (controller.signal.aborted || store.currentPage?.id !== pageId) return
-  entityLoadController = null
   if (error) {
     editMode.value = false
     message.error(error.message)

@@ -78,7 +78,7 @@ const batchText = '// @page 1 name="page-0.png"\nnew-0\n// @page 2 name="page-1.
 test('existing batch payload saves every page including non-current attachments', () => {
   const renderLayoutOverride = makeLayoutConfig({ jianpu_title_size_percent: 125 })
   const snapshot = buildBatchPersistenceSnapshot({
-    pages: [page(0), page(1)],
+    pages: [page(0), { ...page(1), originalMusicxml: '', workingMusicxml: '' }],
     jianpuText: batchText,
     renderPageFileIds: ['render-1'],
     renderPageOcrTexts: [{ page_index: 0, ocr_text: 'render-ocr' }],
@@ -91,6 +91,11 @@ test('existing batch payload saves every page including non-current attachments'
   assert.equal(snapshot.kind, 'update')
   assert.equal(snapshot.historyBatchId, 10)
   assert.equal(snapshot.request.pages[1].jianpu_text, 'new-1')
+  const [loaded, unloaded] = JSON.parse(JSON.stringify(snapshot.request)).pages
+  assert.equal(loaded.original_musicxml, '<original-0/>')
+  assert.equal(loaded.working_musicxml, '<working-0/>')
+  assert.equal('original_musicxml' in unloaded, false)
+  assert.equal('working_musicxml' in unloaded, false)
   assert.equal(snapshot.request.pages[1].text_attachments[0].id, 'attachment-1')
   assert.equal(snapshot.request.pages[1].text_anchor_baseline_text, 'baseline-1')
   assert.equal(

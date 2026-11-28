@@ -286,6 +286,30 @@ class HistoryDao:
                 return None
             return self._row_to_page(row)
 
+    def restore_page_musicxml(
+        self, page_id: int, file_id: str, original: str
+    ) -> HistoryPage | None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE history_page
+                SET original_musicxml = ?,
+                    working_musicxml = CASE
+                        WHEN working_musicxml = ''
+                         AND deleted_source_ids IN ('', '[]')
+                         AND recognition_candidate_selections IN ('', '{}')
+                        THEN ?
+                        ELSE working_musicxml
+                    END
+                WHERE id = ? AND musicxml_file_id = ? AND original_musicxml = ''
+                """,
+                (original, original, page_id, file_id),
+            )
+            row = conn.execute(
+                "SELECT * FROM history_page WHERE id = ?", (page_id,)
+            ).fetchone()
+            return self._row_to_page(row) if row else None
+
     def create_batch(
         self,
         pages: list[HistoryPage],
@@ -481,8 +505,10 @@ class HistoryDao:
                 text_attachments = ?, svg_file_id = ?, overlay_file_id = ?,
                 source_map_file_id = ?, text_hash = ?, text_anchors = ?,
                 text_anchor_baseline_text = ?, text_anchor_baseline_anchors = ?, status = ?,
-                error_message = ?, omr_file_id = ?, original_musicxml = ?,
-                working_musicxml = ?, deleted_source_ids = ?, recognition_candidate_selections = ?
+                error_message = ?, omr_file_id = ?,
+                original_musicxml = COALESCE(NULLIF(?, ''), original_musicxml),
+                working_musicxml = COALESCE(NULLIF(?, ''), working_musicxml),
+                deleted_source_ids = ?, recognition_candidate_selections = ?
             WHERE id = ?
             """,
             (

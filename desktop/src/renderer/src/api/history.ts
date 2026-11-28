@@ -27,8 +27,8 @@ export const historyApi = {
     return apiFetch(`/history/${id}?include_musicxml=${includeMusicxml ? 'true' : 'false'}`)
   },
 
-  getPage(id: number): Promise<ApiResult<HistoryPage>> {
-    return apiFetch(`/history/pages/${id}`)
+  getPage(id: number, signal?: AbortSignal): Promise<ApiResult<HistoryPage>> {
+    return apiFetch(`/history/pages/${id}`, { signal })
   },
 
   create(req: HistoryCreateRequest): Promise<ApiResult<HistoryBatch>> {

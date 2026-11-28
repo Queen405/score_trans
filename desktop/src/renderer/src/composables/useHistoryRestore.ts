@@ -232,7 +232,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       errorMessage: page.error_message,
       omrFileId: page.omr_file_id || '',
       originalMusicxml: page.original_musicxml || '',
-      workingMusicxml: page.working_musicxml || page.original_musicxml || '',
+      workingMusicxml: page.working_musicxml ?? '',
       deletedSourceIds: page.deleted_source_ids || [],
       recognitionCandidateSelections: page.recognition_candidate_selections || {},
       ...liveRecognitionTaskPatch(page.id, page.status),

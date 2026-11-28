@@ -1528,7 +1528,7 @@ export type components = {
             /** Omr File Id */
             omr_file_id: string;
             /** Original Musicxml */
-            original_musicxml: string;
+            original_musicxml?: string | null;
             /** Overlay File Id */
             overlay_file_id: string;
             /** Page Id */
@@ -1556,7 +1556,7 @@ export type components = {
             /** Text Hash */
             text_hash: string;
             /** Working Musicxml */
-            working_musicxml: string;
+            working_musicxml?: string | null;
         };
         /** BatchSaveRequest */
         BatchSaveRequest: {

@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import logging
+import re
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
+
 from ...models.history.entities import (
     HistoryBatch,
     HistoryPage,
@@ -23,12 +28,23 @@ from ...models.history.schemas import (
     PageUpdate,
     RenderPageOcrText,
 )
+from ...services.files.file_service import FileService
+from ...services.files.upload_service import UploadService
 from ...services.history.history_service import HistoryService
+from ...utils.safe_xml import safe_xml_fromstring
+from ..composition import shared_uploads
+
+logger = logging.getLogger(__name__)
 
 
 class HistoryActions:
-    def __init__(self, service: HistoryService | None = None) -> None:
+    def __init__(
+        self,
+        service: HistoryService | None = None,
+        uploads: UploadService | None = None,
+    ) -> None:
         self.service = service or HistoryService()
+        self.uploads = uploads
 
     def list_history(self) -> list[BatchListItem]:
         return [
@@ -115,7 +131,36 @@ class HistoryActions:
         page = self.service.get_page(page_id)
         if not page:
             raise FileNotFoundError("Page not found")
+        if not page.original_musicxml and page.omr_file_id:
+            page = self._restore_original_musicxml(page)
         return _page_to_response(page)
+
+    def _restore_original_musicxml(self, page: HistoryPage) -> HistoryPage:
+        file_id = page.musicxml_file_id
+        if not re.fullmatch(r"[0-9a-f]{12}", file_id):
+            return page
+        try:
+            path = (self.uploads or shared_uploads()).get_path(file_id)
+            if not path or path.suffix.lower() not in {".xml", ".musicxml", ".mxl"}:
+                return page
+            original = FileService().read_musicxml_text(path)
+            root = safe_xml_fromstring(original, allow_musicxml_doctype=True)
+            if root.tag.rsplit("}", 1)[-1] not in {"score-partwise", "score-timewise"}:
+                raise ValueError("文件根节点不是 MusicXML 乐谱")
+        except (
+            OSError,
+            ValueError,
+            ParseError,
+            BadZipFile,
+            KeyError,
+            StopIteration,
+        ) as exc:
+            logger.warning("无法恢复历史页 %s 的原始 MusicXML：%s", page.id, exc)
+            return page
+        restored = self.service.restore_page_musicxml(page.id, file_id, original)
+        if restored is None:
+            raise FileNotFoundError("Page not found")
+        return restored
 
     def update_history_page(self, page_id: int, req: PageUpdate) -> PageResponse:
         baseline_text = req.text_anchor_baseline_text
@@ -242,8 +287,8 @@ class HistoryActions:
                 status=page.status,
                 error_message=page.error_message,
                 omr_file_id=page.omr_file_id,
-                original_musicxml=page.original_musicxml,
-                working_musicxml=page.working_musicxml,
+                original_musicxml=page.original_musicxml or "",
+                working_musicxml=page.working_musicxml or "",
                 deleted_source_ids=page.deleted_source_ids,
                 recognition_candidate_selections=page.recognition_candidate_selections,
             )
