@@ -98,6 +98,11 @@ onMounted(() => { void nextTick(fitSvg) })
   flex: none;
 }
 
+.live-svg:deep(svg[data-live-fit]) {
+  max-width: 100%;
+  max-height: 100%;
+}
+
 .live-status {
   height: 100%;
   display: grid;

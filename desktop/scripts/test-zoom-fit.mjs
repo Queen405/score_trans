@@ -30,6 +30,7 @@ const publicationSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/components/PublicationPreview.vue'),
   'utf8',
 )
+const convertSource = fs.readFileSync(path.resolve(here, '../src/renderer/src/views/ConvertView.vue'), 'utf8')
 
 test('fit is the 100 percent zoom baseline and content fit is removed', () => {
   assert.match(zoomPanSource, /scale\.value \/ \(fitScale\.value \|\| 1\)/)
@@ -68,15 +69,24 @@ test('page fit uses displayed dimensions for high-resolution PDF bitmaps', () =>
   assert.equal(result.scale, 800 / 1700)
 })
 
-function makeOriginalPreview() {
+function makePreview(kind) {
   const events = new Map()
   let notifyResize
   const image = { clientWidth: 1200, clientHeight: 1600, naturalWidth: 1200, naturalHeight: 1600 }
+  const svg = {
+    width: { baseVal: { value: 1200 } },
+    height: { baseVal: { value: 1600 } },
+    viewBox: { baseVal: { width: 1200, height: 1600 } },
+  }
   const inner = { style: {} }
   const viewport = {
     clientWidth: 800,
     clientHeight: 800,
-    querySelector: (selector) => selector.endsWith(' img') ? image : inner,
+    querySelector: (selector) => {
+      if (selector === '.zp-inner img') return kind === 'image' ? image : null
+      if (selector === '.zp-inner svg') return kind === 'svg' ? svg : null
+      return selector === '.zp-inner' ? inner : null
+    },
     addEventListener: (type, listener) => events.set(type, listener),
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
   }
@@ -102,27 +112,34 @@ function makeOriginalPreview() {
   }
 }
 
-test(`original preview at fit zoom recenters on sidebar resize after a wheel pan`, () => {
-  const { preview, inner, wheel, resize } = makeOriginalPreview()
-  wheel({ deltaX: 12 })
-  assert.equal(preview.displayPercent.value, '100%')
-  resize(680)
-  assert.equal(preview.tx.value, 40)
-  assert.equal(preview.ty.value, 0)
-  assert.equal(inner.style.transform, 'translate(40px, 0px) scale(0.5)')
-  resize(500)
-  assert.equal(preview.scale.value, 500 / 1200)
-  assert.equal(preview.tx.value, 0)
-  resize(800)
-  assert.equal(preview.tx.value, 100)
-})
+for (const kind of ['image', 'svg']) {
+  test(`${kind} preview at fit zoom recenters on sidebar resize after a wheel pan`, () => {
+    const { preview, inner, wheel, resize } = makePreview(kind)
+    wheel({ deltaX: 12 })
+    assert.equal(preview.displayPercent.value, '100%')
+    resize(680)
+    assert.equal(preview.tx.value, 40)
+    assert.equal(preview.ty.value, 0)
+    assert.equal(inner.style.transform, 'translate(40px, 0px) scale(0.5)')
+    resize(500)
+    assert.equal(preview.scale.value, 500 / 1200)
+    assert.equal(preview.tx.value, 0)
+    resize(800)
+    assert.equal(preview.tx.value, 100)
+  })
 
-test(`resizing the original preview preserves the viewed position at manual zoom`, () => {
-  const { preview, wheel, resize } = makeOriginalPreview()
-  wheel({ ctrlKey: true, deltaY: -1, clientX: 500, clientY: 400 })
-  const scale = preview.scale.value
-  const originalCenter = (400 - preview.tx.value) / scale
-  resize(680)
-  assert.equal(preview.scale.value, scale)
-  assert.equal((340 - preview.tx.value) / scale, originalCenter)
+  test(`resizing the ${kind} preview preserves the viewed position at manual zoom`, () => {
+    const { preview, wheel, resize } = makePreview(kind)
+    wheel({ ctrlKey: true, deltaY: -1, clientX: 500, clientY: 400 })
+    const scale = preview.scale.value
+    const originalCenter = (400 - preview.tx.value) / scale
+    resize(680)
+    assert.equal(preview.scale.value, scale)
+    assert.equal((340 - preview.tx.value) / scale, originalCenter)
+  })
+}
+
+test('workspace publication preview opts into recentering on resize', () => {
+  assert.match(convertSource, /<publication-preview\b[^>]*\brecenter-on-resize\b/)
+  assert.match(publicationSource, /useZoomPan\(containerRef, \{ recenterOnResize: props\.recenterOnResize \}\)/)
 })

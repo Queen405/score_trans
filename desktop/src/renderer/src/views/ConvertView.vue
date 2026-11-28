@@ -468,6 +468,7 @@
               v-if="isViewingFinal && finalSvgFileId"
               ref="svgPreviewRef"
               :svg-file-id="finalSvgFileId"
+              recenter-on-resize
               :ocr-text="finalRenderPageOcrText"
               :current-note-index="currentNoteIndex"
               :playback-group-index="currentPlaybackGroupIndex"

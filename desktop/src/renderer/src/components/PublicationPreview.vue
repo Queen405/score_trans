@@ -119,6 +119,7 @@ const props = withDefaults(defineProps<{
   svgFileId: string
   viewStateKey?: string
   persistViewState?: boolean
+  recenterOnResize?: boolean
   ocrText?: string
   editableOcr?: boolean
   ocrOverlayAllowed?: boolean
@@ -129,6 +130,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   viewStateKey: undefined,
   persistViewState: true,
+  recenterOnResize: false,
   ocrText: '',
   editableOcr: false,
   ocrOverlayAllowed: true,
@@ -158,7 +160,7 @@ let volatileViewState: ViewState | null = null
 
 const containerRef = ref<HTMLElement>()
 const svgHostRef = ref<HTMLElement>()
-const zp = useZoomPan(containerRef)
+const zp = useZoomPan(containerRef, { recenterOnResize: props.recenterOnResize })
 const imgW = ref(0)
 const imgH = ref(0)
 const svgReady = ref(false)
@@ -553,7 +555,7 @@ async function loadSvg(url: string): Promise<void> {
       : volatileViewState
     requestAnimationFrame(() => {
       if (generation !== svgLoadGeneration) return
-      if (savedView) {
+      if (savedView && (!props.recenterOnResize || savedView.scale !== savedView.fitScale)) {
         zp.scale.value = savedView.scale
         zp.fitScale.value = savedView.fitScale ?? savedView.scale
         zp.tx.value = savedView.tx
