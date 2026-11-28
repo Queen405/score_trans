@@ -1475,6 +1475,11 @@ export type components = {
             /** Created At */
             created_at: string;
             /**
+             * Current Engine Version
+             * @default publication-47
+             */
+            current_engine_version?: string;
+            /**
              * Document Revision
              * @default
              */

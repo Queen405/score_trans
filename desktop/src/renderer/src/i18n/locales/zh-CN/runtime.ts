@@ -10,7 +10,6 @@ const runtime = {
     rebuiltPages: '历史记录已由新版出版渲染器重建，共 {count} 页。',
     syntaxError: '历史记录存在语法错误，无法重新渲染，请先修复',
     rebuildFailed: '历史谱面重建失败：{message}',
-    restoredNeedsRerender: '历史数据已恢复，但谱面需要重新渲染：{message}',
     originalFileExpired: '原始文件已失效',
     musicxmlExpired: 'MusicXML 已失效',
     svgExpired: 'SVG 已失效',

@@ -4,7 +4,7 @@ import pytest
 from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
 from score_trans.models.history.entities import HistoryPage, HistoryRenderPageOcrText
-from score_trans.models.render.layout import A4LayoutRequest
+from score_trans.models.render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 from score_trans.models.provenance.schemas import (
     SourceTextAttachment,
     TextAnchor,
@@ -1012,6 +1012,8 @@ def test_history_detail_can_omit_musicxml_until_marker_editing(tmp_path) -> None
     slim = actions.get_history(batch.id, include_musicxml=False)
     full = actions.get_history(batch.id)
 
+    assert slim.engine_version == ""
+    assert slim.current_engine_version == PUBLICATION_ENGINE_VERSION
     assert slim.pages[0].original_musicxml == ""
     assert slim.pages[0].working_musicxml == ""
     assert full.pages[0].original_musicxml == "original-xml"

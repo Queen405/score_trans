@@ -66,18 +66,18 @@ async function settle() {
   await nextTick()
 }
 
-function convertPreflight(bindings) {
+function convertViewFunction(name, bindings, dependencies = []) {
   const source = parse(fs.readFileSync(path.join(root, 'views/ConvertView.vue'), 'utf8')).descriptor.scriptSetup.content
   const ast = ts.createSourceFile('ConvertView.ts', source, ts.ScriptTarget.Latest, true)
-  const names = new Set(['flushPendingEdits', 'persistUnsavedBeforeReplace', 'actionLabel'])
+  const names = new Set([name, ...dependencies])
   const declarations = ast.statements
     .filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name.text))
     .map((node) => node.getText(ast)).join('\n')
-  assert.equal(declarations.includes('persistUnsavedBeforeReplace'), true)
+  assert.equal(declarations.includes(name), true)
   const compiled = ts.transpileModule(declarations, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText
-  return new Function(...Object.keys(bindings), `${compiled}\nreturn persistUnsavedBeforeReplace;`)(...Object.values(bindings))
+  return new Function(...Object.keys(bindings), `${compiled}\nreturn ${name};`)(...Object.values(bindings))
 }
 
 function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null, renderGate = null, forceRender = false, pageCount = 1, layoutOverride = null } = {}) {
@@ -86,14 +86,18 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
   const saved = []
   const events = []
   const errors = []
+  const warnings = []
+  const renderLogs = []
   const pending = deferred()
   const settings = reactive({
+    loaded: true,
+    async load() {},
     jianpuAutoTranspose: enabled,
     jianpuLayoutKey: 'layout',
     jianpuLayoutRequest: makeLayoutConfig(),
   })
-  const message = { error: (value) => errors.push(value), warning() {}, success() {} }
-  const log = { addError() {}, addLog() {} }
+  const message = { error: (value) => errors.push(value), warning: (value) => warnings.push(value), success() {} }
+  const log = { addError() {}, addLog: (value, level) => renderLogs.push([value, level]) }
   const historyApi = {
     async saveBatch(id, request) {
       events.push('save')
@@ -118,10 +122,11 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
           jianpu_text: pages.map((page) => page.jianpu_text).join('\n'),
           render_page_file_ids: Array.from({ length: pageCount }, (_, index) => `rendered-${index}`),
           render_page_ocr_texts: [],
-          render_layout_key: 'layout',
+          render_layout_key: load('utils/jianpuLayout.ts').jianpuLayoutConfigKey(layoutOverride ?? settings.jianpuLayoutRequest),
           render_layout_override: layoutOverride,
           render_output_stale: forceRender,
-          engine_version: load('utils/jianpuLayout.ts').PUBLICATION_ENGINE_VERSION,
+          engine_version: 'publication-57',
+          current_engine_version: 'publication-57',
         },
         error: null,
       }
@@ -193,17 +198,41 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
   if (entrypoint === 'quick') {
     const { useHistoryRestore } = load('composables/useHistoryRestore.ts')
     restore = () => useHistoryRestore(flushPendingEdits).restoreBatch({ id: 20 })
-  } else {
-    const persist = convertPreflight({
+  } else if (entrypoint === 'convert') {
+    const persist = convertViewFunction('persistUnsavedBeforeReplace', {
       store, log, message, jianpuEditorRef: { value: { flushPendingAutoTranspose: flushPendingEdits } },
       workspacePersistence: load('utils/workspacePersistence.ts').createWorkspacePersistence(historyApi),
       isRenderAborted: () => false,
       t: load('i18n/index.ts').t,
-    })
+    }, ['flushPendingEdits', 'actionLabel'])
     restore = () => persist('restore')
+  } else {
+    const { isRenderLayoutStale, jianpuLayoutConfigKey } = load('utils/jianpuLayout.ts')
+    const renderFinalBatch = async () => {
+      renderRequests.push('render')
+      if (renderGate) throw (await renderGate).error
+      const ids = ['new-render-0']
+      store.setBatchRenderPageFileIds(ids)
+      return ids
+    }
+    const restorePage = convertViewFunction('handleRestorePage', {
+      store, log, message, settings, nextTick, renderFinalBatch, isRenderLayoutStale,
+      expandedBatchId: ref(20), expandedPages: ref([]), isViewingFinal: ref(false),
+      currentLayoutKey: { get value() { return jianpuLayoutConfigKey(settings.jianpuLayoutRequest) } },
+      persistUnsavedBeforeReplace: async () => true,
+      fetchStableHistoryBatch: async () => (await historyApi.get()).data,
+      isRenderAborted: () => false, handleJianpuOutputBlocked: () => false,
+      validateRestoredBatchFiles() {}, flashCurrentPageSection() {},
+      ...load('utils/ocrText.ts'),
+      ...load('utils/historyPageState.ts'),
+      ...load('utils/liveRecognitionState.ts'),
+      ...load('i18n/index.ts'),
+    })
+    restore = () => restorePage({ id: 200 })
   }
   return {
-    store, model, editor, settings, requests, renderRequests, saved, events, errors, pending, originalBatchId,
+    store, model, editor, settings, requests, renderRequests, saved, events, errors, warnings, renderLogs,
+    pending, originalBatchId,
     historyApi, rekeyApi: mocks[path.join(root, 'api/jianpu.ts')].jianpuApi, restore,
     async edit(text = edited) {
       const old = model.value
@@ -490,6 +519,55 @@ test('restoring a previous engine version rebuilds cached publication pages', as
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['new-render-0'])
   assert.deepEqual(ctx.errors, [])
 })
+
+for (const entrypoint of ['quick', 'convert-history']) {
+  test(`${entrypoint}: initial settings load finishes before matching a current history render`, async (t) => {
+    const ctx = setup(t, entrypoint, { enabled: false })
+    const settingsReady = deferred()
+    const layout = makeLayoutConfig({ jianpu_content_scale_percent: 77 })
+    const { jianpuLayoutConfigKey } = createLoader({})('utils/jianpuLayout.ts')
+    const get = ctx.historyApi.get
+    ctx.historyApi.get = async () => {
+      const result = await get()
+      result.data.render_layout_key = jianpuLayoutConfigKey(layout)
+      return result
+    }
+    ctx.settings.loaded = false
+    ctx.settings.load = async () => {
+      await settingsReady.promise
+      ctx.settings.jianpuLayoutRequest = layout
+      ctx.settings.loaded = true
+    }
+
+    const restoring = ctx.restore()
+    await settle()
+    assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
+    assert.equal(ctx.renderRequests.length, 0)
+    settingsReady.resolve()
+    await restoring
+    await settle()
+    assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
+    assert.equal(ctx.renderRequests.length, 0)
+  })
+
+  test(`${entrypoint}: a failed automatic render keeps the restored history and cached preview`, async (t) => {
+    const ctx = setup(t, entrypoint, {
+      enabled: false,
+      forceRender: true,
+      renderGate: Promise.resolve({ data: null, error: new TypeError('Failed to fetch') }),
+    })
+
+    await ctx.restore()
+    await settle()
+    assert.equal(ctx.store.currentPage.historyBatchId, 20)
+    assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
+    assert.equal(ctx.store.currentBatchRenderOutputStale, true)
+    assert.equal(ctx.renderRequests.length, 1)
+    assert.deepEqual(ctx.errors, [])
+    assert.deepEqual(ctx.warnings, [])
+    assert.ok(ctx.renderLogs.some(([value, level]) => level === 'warn' && value.includes('Failed to fetch')))
+  })
+}
 
 test('history rebuild uses the complete batch override instead of global layout', async (t) => {
   const override = makeLayoutConfig({

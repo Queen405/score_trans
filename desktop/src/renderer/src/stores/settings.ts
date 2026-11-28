@@ -192,6 +192,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const loaded = ref(false)
   const loading = ref(false)
   const loadError = ref<string | null>(null)
+  let loadPromise: Promise<void> | null = null
   const saving = ref(false)
   const saveError = ref<string | null>(null)
   const draftReady = ref(false)
@@ -323,22 +324,26 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpu_lyric_note_gap_percent: jianpuLyricNoteGapPercent.value,
   }))
 
-  async function load(): Promise<void> {
-    if (loading.value) return
+  function load(): Promise<void> {
+    if (loadPromise) return loadPromise
     loading.value = true
     loadError.value = null
-    try {
-      const data = await requireData(settingsApi.get())
-      applySettings(data)
-      await loadStoragePaths()
-      loaded.value = true
-    } catch (error: unknown) {
-      loaded.value = false
-      loadError.value = errorMessage(error)
-      console.error('Failed to load settings:', error)
-    } finally {
-      loading.value = false
-    }
+    loadPromise = (async () => {
+      try {
+        const data = await requireData(settingsApi.get())
+        applySettings(data)
+        await loadStoragePaths()
+        loaded.value = true
+      } catch (error: unknown) {
+        loaded.value = false
+        loadError.value = errorMessage(error)
+        console.error('Failed to load settings:', error)
+      } finally {
+        loading.value = false
+        loadPromise = null
+      }
+    })()
+    return loadPromise
   }
 
   function beginEdit(): void {

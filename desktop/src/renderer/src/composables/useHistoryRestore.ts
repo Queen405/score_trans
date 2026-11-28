@@ -28,7 +28,6 @@ import {
   jianpuLayoutConfigKey,
   resolveJianpuLayoutConfig,
   type JianpuLayoutConfig,
-  PUBLICATION_ENGINE_VERSION,
 } from '../utils/jianpuLayout'
 
 type RebuildOutcome = 'completed' | 'aborted' | 'failed'
@@ -87,7 +86,10 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
 
     const pages = batch.pages
     if (!pages.length) return false
+    if (!settings.loaded) await settings.load()
     const renderPageFileIds = batch.render_page_file_ids ?? []
+    const renderOutputStale = !!batch.render_output_stale
+      || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
     const layoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
     const layoutConfig = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, layoutOverride)
     const layoutKey = jianpuLayoutConfigKey(layoutConfig)
@@ -97,7 +99,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       renderPageFileIds,
       batch.jianpu_text || '',
       batch.render_page_ocr_texts || [],
-      batch.render_output_stale ?? false,
+      renderOutputStale,
       batch.render_layout_key ?? '',
       layoutOverride,
     )
@@ -105,8 +107,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
     void validateRestoredBatchFiles(pages, renderPageFileIds)
     if (
       !renderPageFileIds.length
-      || batch.engine_version !== PUBLICATION_ENGINE_VERSION
-      || batch.render_output_stale
+      || renderOutputStale
       || isRenderLayoutStale(batch.render_layout_key ?? '', layoutKey)
     ) {
       if (renderPageFileIds.length) {
@@ -181,7 +182,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       log.addLog(t('runtime.history.rebuiltPages', { count: ids.length }))
       return 'completed'
     } catch (error: unknown) {
-      if (isRenderAborted(error)) return 'aborted'
+      if (isRenderAborted(error) || store.currentBatchId !== workspaceId) return 'aborted'
       if (error instanceof ApiError && error.code === 'jianpu_syntax') {
         const msg = t('runtime.history.syntaxError')
         log.addError(msg)
@@ -190,7 +191,6 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       }
       const detail = error instanceof Error ? error.message : String(error)
       log.addLog(t('runtime.history.rebuildFailed', { message: detail }), 'warn')
-      message.warning(t('runtime.history.restoredNeedsRerender', { message: detail }))
       return 'failed'
     }
   }

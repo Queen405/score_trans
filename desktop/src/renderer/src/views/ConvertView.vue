@@ -585,7 +585,6 @@ import {
   jianpuLayoutConfigKey,
   resolveJianpuLayoutConfig,
   type JianpuLayoutConfig,
-  PUBLICATION_ENGINE_VERSION,
 } from '../utils/jianpuLayout'
 import { useLogStore } from '../stores/log'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
@@ -1071,7 +1070,7 @@ watch(() => settings.jianpuMeasureDurationCheck, () => {
 
 
 watch(() => settings.jianpuLayoutKey, async (_current, previous) => {
-  if (previous === undefined || !store.currentBatchPages.length) return
+  if (!settings.loaded || previous === undefined || !store.currentBatchPages.length) return
   if (store.currentBatchLayoutOverride || layoutEditorOpen.value) return
   try {
     await renderFinalBatch()
@@ -1597,21 +1596,21 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
 
   let allPages = expandedPages.value
   let renderPageFileIds: string[] = []
-  let batchEngineVersion = ''
   let batchJianpuText = ''
   let renderPageOcrTexts: HistoryBatch['render_page_ocr_texts'] = []
   let renderOutputStale = false
   let renderLayoutKey = ''
   let renderLayoutOverride: JianpuLayoutConfig | null = null
   let pageIndex = allPages.findIndex((p) => p.id === page.id)
+  if (!settings.loaded) await settings.load()
   try {
     const batch = await fetchStableHistoryBatch(batchId)
     if (!batch) return
     renderPageFileIds = batch.render_page_file_ids ?? []
-    batchEngineVersion = batch.engine_version || ''
     batchJianpuText = batch.jianpu_text || ''
     renderPageOcrTexts = batch.render_page_ocr_texts || []
-    renderOutputStale = batch.render_output_stale ?? false
+    renderOutputStale = !!batch.render_output_stale
+      || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
     renderLayoutKey = batch.render_layout_key ?? ''
     renderLayoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
     if (expandedBatchId.value === batchId) {
@@ -1677,23 +1676,22 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     renderLayoutKey,
     renderLayoutOverride,
   )
+  const workspaceId = store.currentBatchId
   isViewingFinal.value = false
   await nextTick()
+  if (store.currentBatchId !== workspaceId) return
   if (
     !renderPageFileIds.length
-    || batchEngineVersion !== PUBLICATION_ENGINE_VERSION
     || renderOutputStale
     || isRenderLayoutStale(renderLayoutKey, currentLayoutKey.value)
   ) {
     try {
       renderPageFileIds = await renderFinalBatch()
     } catch (e: unknown) {
-      if (isRenderAborted(e)) return
+      if (isRenderAborted(e) || store.currentBatchId !== workspaceId) return
       if (handleJianpuOutputBlocked('historyRender', e)) return
       const detail = e instanceof Error ? e.message : String(e)
-      log.addError(t('convert.history.relayoutFailed', { detail }))
-      message.error(t('convert.history.relayoutFailed', { detail }))
-      return
+      log.addLog(t('convert.history.relayoutFailed', { detail }), 'warn')
     }
   }
   void validateRestoredBatchFiles(allPages, renderPageFileIds)
@@ -2305,14 +2303,18 @@ async function renderExportSvgIds(): Promise<string[]> {
 }
 
 async function renderFinalBatch(): Promise<string[]> {
-  const pages = buildBatchRenderPages()
-  if (!pages.length) throw new Error(t('convert.message.noRenderContent'))
-  const result = await requireData(publicationRender.batchA4(
-    buildCurrentBatchRenderRequest(currentLayoutConfig.value),
-  ))
+  const batchId = store.currentBatchId
+  const requestedLayoutKey = currentLayoutKey.value
+  const request = buildCurrentBatchRenderRequest(currentLayoutConfig.value)
+  if (!request.pages.length) throw new Error(t('convert.message.noRenderContent'))
+  const result = await requireData(publicationRender.batchA4(request))
   const ids = renderResponsePageIds(result.pages, result.svg_file_id)
-  const layoutKey = result.pages[0]?.layout_key || currentLayoutKey.value
-  await loadRenderSourcePageLookup(result.pages)
+  const layoutKey = result.pages[0]?.layout_key || requestedLayoutKey
+  const sourcePageLookup = await loadRenderSourcePageLookup(result.pages)
+  if (store.currentBatchId !== batchId || currentLayoutKey.value !== requestedLayoutKey) {
+    throw new window.DOMException(t('runtime.render.requestExpired'), 'AbortError')
+  }
+  renderSourcePageLookup.value = sourcePageLookup
   setFinalSvgFileIds(ids)
   store.setBatchRenderPageFileIds(ids, undefined, layoutKey)
   store.setBatchRenderPageOcrTexts(
@@ -2320,7 +2322,6 @@ async function renderFinalBatch(): Promise<string[]> {
     false,
   )
   store.markBatchRenderPageOcrClean()
-  const batchId = store.currentBatchId
   if (batchId) {
     try {
       await workspacePersistence.saveRenderState(store, batchId, {
@@ -2340,7 +2341,7 @@ async function renderFinalBatch(): Promise<string[]> {
   return ids
 }
 
-async function loadRenderSourcePageLookup(pages: RenderedSvgPage[]): Promise<void> {
+async function loadRenderSourcePageLookup(pages: RenderedSvgPage[]): Promise<Record<string, number>> {
   const lookup: Record<string, number> = {}
   await Promise.all((pages ?? []).map(async (page, index) => {
     if (!page.render_map_file_id) return
@@ -2357,8 +2358,7 @@ async function loadRenderSourcePageLookup(pages: RenderedSvgPage[]): Promise<voi
       // Invalid sidecars safely degrade to highlighting the current render page.
     }
   }))
-  renderSourcePageLookup.value = lookup
-
+  return lookup
 }
 
 function buildBatchRenderPages() {

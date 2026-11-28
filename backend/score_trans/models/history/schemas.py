@@ -174,6 +174,7 @@ class BatchResponse(BaseModel):
     jianpu_text: str = ""
     render_page_file_ids: list[str] = Field(default_factory=list)
     engine_version: str = PUBLICATION_ENGINE_VERSION
+    current_engine_version: str = PUBLICATION_ENGINE_VERSION
     render_layout_key: str = ""
     render_layout_override: A4LayoutRequest | None = None
     document_revision: str = ""

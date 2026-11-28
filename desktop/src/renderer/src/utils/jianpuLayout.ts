@@ -2,8 +2,6 @@ import type { A4LayoutRequest } from '../models/types'
 
 export type JianpuLayoutConfig = Required<A4LayoutRequest>
 
-export const PUBLICATION_ENGINE_VERSION = 'publication-43'
-
 export function jianpuLayoutKey(
   contentScalePercent: number,
   systemGapPercent: number,
