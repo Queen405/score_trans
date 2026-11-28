@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +21,11 @@ const zoomPanSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/composables/useZoomPan.ts'),
   'utf8',
 )
+const require = createRequire(import.meta.url)
+const { ref } = require('vue')
+const compiledZoomPan = ts.transpileModule(zoomPanSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
 const publicationSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/components/PublicationPreview.vue'),
   'utf8',
@@ -60,4 +66,63 @@ test('page fit uses displayed dimensions for high-resolution PDF bitmaps', () =>
   // Fitting an 800 px viewport must use 1700 px and produce scale 0.5, not 1.
   const result = calculateZoomFit({ x: 0, y: 0, width: 1700, height: 1000 }, 800, 800)
   assert.equal(result.scale, 800 / 1700)
+})
+
+function makeOriginalPreview() {
+  const events = new Map()
+  let notifyResize
+  const image = { clientWidth: 1200, clientHeight: 1600, naturalWidth: 1200, naturalHeight: 1600 }
+  const inner = { style: {} }
+  const viewport = {
+    clientWidth: 800,
+    clientHeight: 800,
+    querySelector: (selector) => selector.endsWith(' img') ? image : inner,
+    addEventListener: (type, listener) => events.set(type, listener),
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  }
+  const exports = {}
+  const load = (name) => name === '../utils/zoomFit' ? { calculateZoomFit } : require(name)
+  new Function('exports', 'require', 'window', 'ResizeObserver', compiledZoomPan)(
+    exports, load, { addEventListener() {} }, class {
+      constructor(callback) { notifyResize = callback }
+      observe() {}
+    },
+  )
+  const preview = exports.useZoomPan(ref(viewport), { recenterOnResize: true })
+  preview.bind()
+  notifyResize()
+  return {
+    preview,
+    inner,
+    wheel: (event) => events.get('wheel')({ preventDefault() {}, deltaX: 0, deltaY: 0, ...event }),
+    resize: (width) => {
+      viewport.clientWidth = width
+      notifyResize()
+    },
+  }
+}
+
+test(`original preview at fit zoom recenters on sidebar resize after a wheel pan`, () => {
+  const { preview, inner, wheel, resize } = makeOriginalPreview()
+  wheel({ deltaX: 12 })
+  assert.equal(preview.displayPercent.value, '100%')
+  resize(680)
+  assert.equal(preview.tx.value, 40)
+  assert.equal(preview.ty.value, 0)
+  assert.equal(inner.style.transform, 'translate(40px, 0px) scale(0.5)')
+  resize(500)
+  assert.equal(preview.scale.value, 500 / 1200)
+  assert.equal(preview.tx.value, 0)
+  resize(800)
+  assert.equal(preview.tx.value, 100)
+})
+
+test(`resizing the original preview preserves the viewed position at manual zoom`, () => {
+  const { preview, wheel, resize } = makeOriginalPreview()
+  wheel({ ctrlKey: true, deltaY: -1, clientX: 500, clientY: 400 })
+  const scale = preview.scale.value
+  const originalCenter = (400 - preview.tx.value) / scale
+  resize(680)
+  assert.equal(preview.scale.value, scale)
+  assert.equal((340 - preview.tx.value) / scale, originalCenter)
 })
