@@ -1321,16 +1321,20 @@ function currentPageJianpuText(text = jianpuText.value): string {
   const section = sections.find((item) => item.pageIndex === localIndex) ?? sections[localIndex]
   return section?.body ?? store.currentPage?.jianpuText ?? text
 }
-watch(() => store.svgFileIds, () => {
-  if (!isViewingFinal.value) finalSvgFileIds.value = currentPageSvgIds()
-})
+function syncCurrentPageSvgPreview(): void {
+  // 保存批次渲染会刷新当前页状态。已有批次 SVG 时，当前页 SVG 只作为备用来源。
+  if (isViewingFinal.value || store.currentBatchRenderPageFileIds.length) return
+  setFinalSvgFileIds(currentPageSvgIds())
+}
+
+watch(() => store.svgFileIds, syncCurrentPageSvgPreview)
 watch(() => store.currentBatchRenderPageFileIds, (ids) => {
   if (ids.length) setFinalSvgFileIds(ids)
 })
 watch(() => store.currentPageIndex, () => {
   currentNoteIndex.value = -1
   errorLine.value = -1
-  if (!isViewingFinal.value) setFinalSvgFileIds(currentPageSvgIds())
+  syncCurrentPageSvgPreview()
   if (!isViewingFinal.value) flashCurrentPageSection(t('convert.log.sourceSwitchPage'))
 })
 watch(finalRenderPageIndex, (index) => {
@@ -2469,6 +2473,7 @@ async function resetAll(): Promise<void> {
     store.setOcrText('')
     store.setBatchRenderPageFileIds([])
     store.setBatchRenderPageOcrTexts([], true)
+    isViewingFinal.value = false
     setFinalSvgFileIds([])
     const resetWarnings = result.warnings ?? []
     for (const warning of resetWarnings) {

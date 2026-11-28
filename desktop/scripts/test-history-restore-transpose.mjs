@@ -66,12 +66,17 @@ async function settle() {
   await nextTick()
 }
 
-function convertViewFunction(name, bindings, dependencies = []) {
+function convertViewFunction(name, bindings, dependencies = [], watcherSources = []) {
   const source = parse(fs.readFileSync(path.join(root, 'views/ConvertView.vue'), 'utf8')).descriptor.scriptSetup.content
   const ast = ts.createSourceFile('ConvertView.ts', source, ts.ScriptTarget.Latest, true)
   const names = new Set([name, ...dependencies])
   const declarations = ast.statements
-    .filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name.text))
+    .filter((node) => (
+      ts.isFunctionDeclaration(node) && names.has(node.name.text)
+    ) || (
+      ts.isExpressionStatement(node)
+      && watcherSources.some((source) => node.getText(ast).startsWith(`watch(${source},`))
+    ))
     .map((node) => node.getText(ast)).join('\n')
   assert.equal(declarations.includes(name), true)
   const compiled = ts.transpileModule(declarations, {
@@ -609,6 +614,89 @@ test('background rebuild cannot overwrite a workspace replaced during rendering'
   await settle()
   await settle()
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['other-render'])
+})
+
+test('resetting a rendered score returns to editing and renders the reset score on the first click', async (t) => {
+  const { effectScope } = require('vue')
+  const load = createLoader({ 'naive-ui': { useMessage: () => {}, enUS: {}, zhCN: {}, dateEnUS: {}, dateZhCN: {} } })
+  setActivePinia(createPinia())
+  const store = load('stores/workspace.ts').useWorkspaceStore()
+  store.loadBatch([{
+    inputFileName: 'score.png', inputFileId: '', musicxmlFileId: 'xml',
+    originalMusicxml: '<score-partwise/>', jianpuText: edited,
+    historyBatchId: 10, historyPageId: 100,
+  }], 0, ['old-render'], edited)
+  const isViewingFinal = ref(true)
+  const finalSvgFileIds = ref(['old-render'])
+  const finalRenderPageIndex = ref(0)
+  const errors = []
+  const renderRequests = []
+  const layout = load('utils/jianpuLayout.ts')
+  const layoutConfig = ref(makeLayoutConfig())
+  const layoutKey = layout.jianpuLayoutConfigKey(layoutConfig.value)
+  const workspacePersistence = load('utils/workspacePersistence.ts').createWorkspacePersistence({
+    async saveBatch(id, request) {
+      return { data: { ...request, id, pages: request.pages.map((page) => ({ ...page, id: page.page_id })) } }
+    },
+    async updateRenderState(id, request) {
+      return { data: { id, ...request } }
+    },
+  })
+  const bindings = {
+    store, isViewingFinal, finalSvgFileIds, finalRenderPageIndex, watch,
+    isRenderingFinal: ref(false), errorLine: ref(-1),
+    editMode: ref(false), deletedEntityIds: ref(new Set()), candidateSelections: ref({}),
+    jianpuText: ref(edited), currentBatchLocalIndex: ref(0),
+    settings: { targetKey: 'C' },
+    confirmDiscardUnsaved: async () => true,
+    ensureCurrentMusicXml: async () => {},
+    convertApi: { musicxmlToJianpu: async () => ({ data: { jianpu_text: before } }) },
+    requireData: async (result) => (await result).data,
+    workspacePersistence,
+    ApiError: class ApiError extends Error {},
+    message: { error: (value) => errors.push(value), success() {} },
+    log: { addLog() {}, addError() {} },
+    t: load('i18n/index.ts').t,
+    ...load('utils/ocrText.ts'),
+    ...load('utils/jianpuPageSections.ts'),
+    ...load('utils/textAnchorTracking.ts'),
+    ...load('utils/jianpuTextState.ts'),
+    currentLayoutKey: ref(layoutKey),
+    isRenderLayoutStale: layout.isRenderLayoutStale,
+    loadRenderPageIndex: () => null,
+    currentLayoutConfig: layoutConfig,
+    buildCurrentBatchRenderRequest: () => ({ pages: [{ jianpu_text: store.currentBatchJianpuText }] }),
+    publicationRender: {
+      async batchA4(request) {
+        renderRequests.push(request.pages[0].jianpu_text)
+        return { data: { pages: [{ svg_file_id: 'new-render', layout_key: layoutKey }] } }
+      },
+    },
+    renderSourcePageLookup: ref({}),
+    loadRenderSourcePageLookup: async () => ({}),
+    ...load('utils/batchRender.ts'),
+  }
+  const setFinalSvgFileIds = convertViewFunction('setFinalSvgFileIds', bindings)
+  const reset = convertViewFunction('resetAll', { ...bindings, setFinalSvgFileIds })
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const toggle = scope.run(() => convertViewFunction(
+    'toggleFinalView', { ...bindings, setFinalSvgFileIds },
+    ['renderExportSvgIds', 'renderFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
+    ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
+  ))
+
+  await reset()
+  assert.deepEqual(errors, [])
+  assert.match(store.currentBatchJianpuText, /^1=C/m)
+  assert.equal(isViewingFinal.value, false)
+  assert.deepEqual(finalSvgFileIds.value, [])
+
+  await toggle()
+  assert.deepEqual(renderRequests, [store.currentBatchJianpuText])
+  assert.deepEqual(store.currentBatchRenderPageFileIds, ['new-render'])
+  assert.equal(isViewingFinal.value, true)
+  assert.equal(finalSvgFileIds.value[finalRenderPageIndex.value], 'new-render')
 })
 
 
