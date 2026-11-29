@@ -98,6 +98,7 @@ class A4LayoutOptions:
     voice_gap_percent: int = DEFAULT_VOICE_GAP_PERCENT
     lyric_line_gap_percent: int = DEFAULT_LYRIC_LINE_GAP_PERCENT
     lyric_note_gap_percent: int = DEFAULT_LYRIC_NOTE_GAP_PERCENT
+    balance_systems: bool = True
 
     def __post_init__(self) -> None:
         ranges = (
@@ -279,5 +280,6 @@ class A4LayoutOptions:
                     self.lyric_line_gap_percent,
                     self.lyric_note_gap_percent,
                 )
-            ),
+            )
+            + ("" if self.balance_systems else ":precise"),
         )

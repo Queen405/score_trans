@@ -6,6 +6,7 @@ export function makeLayoutConfig(overrides = {}) {
     jianpu_beat_gap_percent: 100,
     jianpu_break_beams_at_beat: true,
     jianpu_measures_per_system: 0,
+    jianpu_balance_systems: true,
     jianpu_margin_top_mm: 8,
     jianpu_margin_bottom_mm: 5,
     jianpu_margin_left_mm: 10,

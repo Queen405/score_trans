@@ -39,6 +39,7 @@ export const pipelineApi = {
     voiceGapPercent = 100,
     lyricLineGapPercent = 100,
     lyricNoteGapPercent = 100,
+    balanceSystems = true,
   ): Promise<ApiResult<TaskSubmitResponse>> {
     const formData = new FormData()
     formData.append('file', file)
@@ -52,6 +53,7 @@ export const pipelineApi = {
     formData.append('jianpu_beat_gap_percent', String(beatGapPercent))
     formData.append('jianpu_break_beams_at_beat', breakBeamsAtBeat ? '1' : '0')
     formData.append('jianpu_measures_per_system', String(measuresPerSystem))
+    formData.append('jianpu_balance_systems', balanceSystems ? '1' : '0')
     formData.append('jianpu_margin_top_mm', String(marginTopMm))
     formData.append('jianpu_margin_bottom_mm', String(marginBottomMm))
     formData.append('jianpu_margin_left_mm', String(marginLeftMm))

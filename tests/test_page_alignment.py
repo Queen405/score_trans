@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from itertools import accumulate, combinations
+from dataclasses import replace
 
 import pytest
 
@@ -11,6 +12,8 @@ from score_trans.services.render.engraving.renderer import (
     _SystemVerticalMetrics,
     _break_systems,
     _fixed_page_pitches,
+    _fixed_draw_pitches,
+    _solve_fixed_pagination,
     _fixed_pair_pitch,
     _fixed_systems_height,
     _paginate_fixed,
@@ -68,6 +71,41 @@ def test_multi_part_pagination_is_not_capped_at_four_systems() -> None:
     pages = _paginate_fixed(systems, style, 104)
     assert len(pages) == 2
     assert any(len(page) > 4 for page in pages)
+
+
+def test_balanced_near_full_page_preserves_safe_and_adjustable_gaps() -> None:
+    style = PublicationStyle(measures_per_system=4)
+    systems = [_system(150, multipart=True) for _ in range(4)]
+    pitch = style.base_staff_height + style.system_gap
+    natural = _fixed_systems_height(systems, style, pitch)
+    available = (
+        _pagination_bottom(style) - style.margin_top - style.first_system_header_height
+    )
+    style = replace(style, page_height=style.page_height + natural - available - 3)
+    assert len(_solve_fixed_pagination(systems, style, show_title=True)[1]) == 1
+    assert (
+        len(
+            _solve_fixed_pagination(
+                systems, replace(style, balance_systems=False), show_title=True
+            )[1]
+        )
+        == 2
+    )
+    distances = _fixed_draw_pitches(
+        systems, style, pitch, first_page=True, fit_content_height=False
+    )
+    recovered = sum(_fixed_page_pitches(systems, style, pitch)) - sum(distances)
+    assert 3 <= recovered <= 0.5 * style.note_size
+    assert min(distances) >= 150 + style.system_gap
+    wider = replace(style, system_gap=style.system_gap + 1)
+    assert len(_solve_fixed_pagination(systems, wider, show_title=True)[1]) == 1
+    assert min(
+        _fixed_draw_pitches(
+            systems, wider, pitch + 1, first_page=True, fit_content_height=False
+        )
+    ) > min(distances)
+    systems[2].force_page_before = True
+    assert len(_solve_fixed_pagination(systems, style, show_title=True)[1]) == 2
 
 
 def test_fixed_pagination_minimizes_page_count_with_requested_gaps() -> None:

@@ -208,11 +208,19 @@ def test_nonlast_page_distributes_slack_evenly_between_systems() -> None:
     used = style.margin_top + style.first_system_header_height + 3 * 110
     used += 2 * style.system_gap
     per_gap_slack = max(0.0, _pagination_bottom(style) - used) / 2
-    expected = style.system_gap + (
-        min(per_gap_slack, style.max_system_fill_extra) if per_gap_slack >= 24 else 0.0
+    assert style.system_gap < gap < style.system_gap + per_gap_slack
+    exact = replace(style, balance_systems=False)
+    assert (
+        _page_system_gap(
+            systems,
+            exact,
+            page_index=0,
+            page_count=2,
+            show_title=True,
+            fit_content_height=False,
+        )
+        == exact.system_gap
     )
-    assert gap == pytest.approx(expected)
-    assert gap >= style.system_gap
 
 
 def test_sparse_page_does_not_expand_two_systems_across_the_entire_page() -> None:

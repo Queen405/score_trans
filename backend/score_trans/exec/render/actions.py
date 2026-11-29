@@ -829,6 +829,7 @@ def _a4_layout_kwargs(req) -> dict[str, object]:
             part_gap_percent=req.jianpu_part_gap_percent,
             voice_gap_percent=req.jianpu_voice_gap_percent,
             lyric_line_gap_percent=req.jianpu_lyric_line_gap_percent,
+            balance_systems=req.jianpu_balance_systems,
             lyric_note_gap_percent=req.jianpu_lyric_note_gap_percent,
         )
     }

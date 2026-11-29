@@ -905,6 +905,11 @@ export type components = {
              */
             jianpu_annotation_size_percent?: number;
             /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
+            /**
              * Jianpu Beat Gap Percent
              * @default 100
              */
@@ -1299,6 +1304,11 @@ export type components = {
              */
             jianpu_annotation_size_percent?: number;
             /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
+            /**
              * Jianpu Beat Gap Percent
              * @default 100
              */
@@ -1437,7 +1447,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-49
+             * @default publication-50
              */
             engine_version?: string;
             /** Id */
@@ -1476,7 +1486,7 @@ export type components = {
             created_at: string;
             /**
              * Current Engine Version
-             * @default publication-49
+             * @default publication-50
              */
             current_engine_version?: string;
             /**
@@ -1486,7 +1496,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-49
+             * @default publication-50
              */
             engine_version?: string;
             /** Id */
@@ -1619,6 +1629,11 @@ export type components = {
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -1799,6 +1814,11 @@ export type components = {
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -2134,6 +2154,11 @@ export type components = {
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -2483,7 +2508,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-49
+             * @default publication-50
              */
             engine_version?: string;
             /**
@@ -2618,7 +2643,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-49
+             * @default publication-50
              */
             engine_version?: string;
             /** Error Message */
@@ -2809,6 +2834,11 @@ export type components = {
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -3094,7 +3124,7 @@ export type components = {
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-49
+             * @default publication-50
              */
             engine_version?: string;
             /**
@@ -3204,6 +3234,11 @@ export type components = {
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -3347,6 +3382,11 @@ export type components = {
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -3609,6 +3649,11 @@ export type components = {
              */
             jianpu_auto_transpose?: boolean;
             /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
+            /**
              * Jianpu Beat Gap Percent
              * @default 100
              */
@@ -3807,6 +3852,8 @@ export type components = {
             jianpu_annotation_size_percent?: number | null;
             /** Jianpu Auto Transpose */
             jianpu_auto_transpose?: boolean | null;
+            /** Jianpu Balance Systems */
+            jianpu_balance_systems?: boolean | null;
             /** Jianpu Beat Gap Percent */
             jianpu_beat_gap_percent?: number | null;
             /** Jianpu Break Beams At Beat */

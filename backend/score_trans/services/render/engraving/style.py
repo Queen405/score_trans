@@ -93,6 +93,7 @@ class PublicationStyle:
     # its own continuous segment with a gap between beats (one line per beat).
     break_beams_at_beat: bool = True
     # 0 selects automatic breaking; 3/4/5 share aligned document columns.
+    balance_systems: bool = True
     measures_per_system: int = 0
     spanner_endpoint_offset: float = 10.0
     slide_endpoint_offset: float = 13.0

@@ -23,7 +23,7 @@ export function isRenderLayoutStale(renderLayoutKey: string, currentLayoutKey: s
 export function cloneJianpuLayoutConfig(
   config: JianpuLayoutConfig,
 ): JianpuLayoutConfig {
-  return { ...config }
+  return { ...config, jianpu_balance_systems: config.jianpu_balance_systems ?? true }
 }
 
 export function resolveJianpuLayoutConfig(
@@ -56,6 +56,6 @@ export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
       config.jianpu_voice_gap_percent,
       config.jianpu_lyric_line_gap_percent,
       config.jianpu_lyric_note_gap_percent,
-    ].join(':'),
+    ].join(':') + (config.jianpu_balance_systems === false ? ':precise' : ''),
   )
 }

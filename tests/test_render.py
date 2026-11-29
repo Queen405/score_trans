@@ -4248,6 +4248,7 @@ def _baseline_deltas(values: list[float]) -> list[float]:
 
 
 @pytest.mark.parametrize("count", [4, 6])
+@pytest.mark.parametrize("balanced", [False, True])
 @pytest.mark.parametrize(
     ("setting", "low", "text"),
     [
@@ -4262,10 +4263,12 @@ def _baseline_deltas(values: list[float]) -> list[float]:
     ],
 )
 def test_fixed_layout_gap_adjustments_move_actual_svg_baselines(
-    count: int, setting: str, low: int, text: str
+    count: int, setting: str, low: int, text: str, balanced: bool
 ) -> None:
     def gap(value: int) -> float:
-        layout = A4LayoutOptions(measures_per_system=count, **{setting: value})
+        layout = A4LayoutOptions(
+            measures_per_system=count, balance_systems=balanced, **{setting: value}
+        )
         page = render_scores_a4_pages(
             [part.score for part in parse_jianpu_parts(text)], layout=layout
         )[0]
@@ -4278,7 +4281,11 @@ def test_fixed_layout_gap_adjustments_move_actual_svg_baselines(
         )
         return (rows[1] - rows[0]) * layout.content_scale
 
-    assert gap(low + 25) - gap(low) == pytest.approx(A4_UNITS_PER_MM, abs=0.004)
+    delta = gap(low + 25) - gap(low)
+    if balanced and setting == "system_gap_percent":
+        assert delta >= A4_UNITS_PER_MM * 0.25 - 0.004
+    else:
+        assert delta == pytest.approx(A4_UNITS_PER_MM, abs=0.004)
 
 
 @pytest.mark.parametrize(

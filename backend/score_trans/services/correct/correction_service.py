@@ -116,6 +116,7 @@ class CorrectionService:
                 part_gap_percent=options.jianpu_part_gap_percent,
                 voice_gap_percent=options.jianpu_voice_gap_percent,
                 lyric_line_gap_percent=options.jianpu_lyric_line_gap_percent,
+                balance_systems=options.jianpu_balance_systems,
                 lyric_note_gap_percent=options.jianpu_lyric_note_gap_percent,
             ),
         )

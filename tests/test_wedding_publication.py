@@ -12,9 +12,8 @@ from score_trans.services.render.options import A4LayoutOptions, RenderOptions
 from score_trans.services.render.engraving.renderer import (
     _build_cells,
     _break_systems,
-    _fixed_page_pitches,
+    _fixed_draw_pitches,
     _fixed_pair_pitch,
-    _fixed_systems_height,
     _part_groups,
     _part_vertical_envelope,
     _pagination_bottom,
@@ -62,19 +61,23 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
             if page_index == 0
             else style.continuation_system_header_height
         )
-        natural_height = _fixed_systems_height(page, style, minimum)
-        assert (
-            style.margin_top + header + natural_height
-            <= _pagination_bottom(style) + 1e-6
+        pitches = _fixed_draw_pitches(
+            page, style, minimum, first_page=page_index == 0, fit_content_height=False
         )
-        pitches = _fixed_page_pitches(page, style, minimum)
         first, last = page[0].vertical, page[-1].vertical
         used = style.margin_top + header + first.above + sum(pitches) + last.below
         assert used <= _pagination_bottom(style) + 1e-6
-        assert pitches == [
-            _fixed_pair_pitch(left, right, style, minimum)
-            for left, right in zip(page, page[1:])
-        ]
+        for distance, left, right in zip(pitches, page[:-1], page[1:], strict=True):
+            assert (
+                distance
+                >= left.vertical.below + style.system_gap + right.vertical.above - 1e-6
+            )
+            assert (
+                distance
+                >= _fixed_pair_pitch(left, right, style, minimum)
+                - style.note_size * 0.2
+                - 1e-6
+            )
         for system in page:
             bounds = [
                 _part_vertical_envelope(system, i, style, show_measure_numbers=True)

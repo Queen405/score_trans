@@ -75,6 +75,7 @@ def pipeline_layout_options(
     voice_gap_percent: int,
     lyric_line_gap_percent: int,
     lyric_note_gap_percent: int,
+    balance_systems: bool = True,
 ) -> A4LayoutOptions:
     return A4LayoutOptions(
         content_scale_percent=content_scale_percent,
@@ -97,6 +98,7 @@ def pipeline_layout_options(
         voice_gap_percent=voice_gap_percent,
         lyric_line_gap_percent=lyric_line_gap_percent,
         lyric_note_gap_percent=lyric_note_gap_percent,
+        balance_systems=balance_systems,
     )
 
 

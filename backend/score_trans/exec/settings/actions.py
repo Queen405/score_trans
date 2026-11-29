@@ -164,6 +164,11 @@ class SettingsActions:
             if value is not None:
                 self.service.set(key, str(value))
 
+        if req.jianpu_balance_systems is not None:
+            self.service.set(
+                "jianpu_balance_systems", "1" if req.jianpu_balance_systems else "0"
+            )
+
         if req.jianpu_break_beams_at_beat is not None:
             self.service.set(
                 "jianpu_break_beams_at_beat",
@@ -367,6 +372,9 @@ class SettingsActions:
             ),
             jianpu_beat_gap_percent=self.service.get_int(
                 "jianpu_beat_gap_percent", 100
+            ),
+            jianpu_balance_systems=self.service.get_bool(
+                "jianpu_balance_systems", True
             ),
             jianpu_break_beams_at_beat=self.service.get_bool(
                 "jianpu_break_beams_at_beat", True

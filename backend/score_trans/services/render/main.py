@@ -542,6 +542,7 @@ def _a4_renderer(
         * density_gap_scale,
         fixed_beat_gap_ratio=layout.beat_gap_scale / 2.0,
         break_beams_at_beat=layout.break_beams_at_beat,
+        balance_systems=layout.balance_systems,
         measures_per_system=layout.measures_per_system,
         note_size=base.note_size * layout.note_size_scale,
         accidental_size=base.accidental_size * layout.note_size_scale,

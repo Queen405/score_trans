@@ -38,8 +38,9 @@ def _scores():
 
 @pytest.mark.parametrize("part_gap", [0, 75])
 @pytest.mark.parametrize("system_gap", [20, 40])
+@pytest.mark.parametrize("balanced", [False, True])
 def test_piano_paginates_with_the_requested_system_and_part_gaps(
-    part_gap: int, system_gap: int
+    part_gap: int, system_gap: int, balanced: bool
 ) -> None:
     scores = _scores()
     assert [score.title for score in scores] == ["we are the world"] * 4
@@ -52,6 +53,7 @@ def test_piano_paginates_with_the_requested_system_and_part_gaps(
             measures_per_system=5,
             part_gap_percent=part_gap,
             system_gap_percent=system_gap,
+            balance_systems=balanced,
         ),
     )
     style = _document_chord_layer_style(parts, renderer.style)
@@ -63,7 +65,7 @@ def test_piano_paginates_with_the_requested_system_and_part_gaps(
     )
     minimum, paginated = _solve_fixed_pagination(systems, style, show_title=True)
 
-    expected_pages = 1 if part_gap == 0 and system_gap == 20 else 2
+    expected_pages = 1 if part_gap == 0 and (system_gap == 20 or balanced) else 2
     assert len(paginated) == expected_pages
     assert sum(len(page) for page in paginated) == 7
     assert all(len(system.cells) == 5 for system in systems)

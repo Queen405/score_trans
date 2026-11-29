@@ -16,6 +16,7 @@ const layout = computed<JianpuLayoutConfig>({
     jianpu_short_note_gap_percent: settings.draft.jianpuShortNoteGapPercent,
     jianpu_beat_gap_percent: settings.draft.jianpuBeatGapPercent,
     jianpu_break_beams_at_beat: settings.draft.jianpuBreakBeamsAtBeat,
+    jianpu_balance_systems: settings.draft.jianpuBalanceSystems,
     jianpu_measures_per_system: settings.draft.jianpuMeasuresPerSystem,
     jianpu_margin_top_mm: settings.draft.jianpuMarginTopMm,
     jianpu_margin_bottom_mm: settings.draft.jianpuMarginBottomMm,
@@ -38,6 +39,7 @@ const layout = computed<JianpuLayoutConfig>({
     settings.draft.jianpuShortNoteGapPercent = value.jianpu_short_note_gap_percent
     settings.draft.jianpuBeatGapPercent = value.jianpu_beat_gap_percent
     settings.draft.jianpuBreakBeamsAtBeat = value.jianpu_break_beams_at_beat
+    settings.draft.jianpuBalanceSystems = value.jianpu_balance_systems
     settings.draft.jianpuMeasuresPerSystem = value.jianpu_measures_per_system
     settings.draft.jianpuMarginTopMm = value.jianpu_margin_top_mm
     settings.draft.jianpuMarginBottomMm = value.jianpu_margin_bottom_mm

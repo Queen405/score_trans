@@ -320,10 +320,12 @@ class PublicationRenderer:
             note_start = next_note_index
             page_count = len(pages or [[]])
             page_pitches = (
-                _fixed_page_pitches(
+                _fixed_draw_pitches(
                     page_systems,
                     style,
                     style.base_staff_height + style.system_gap,
+                    first_page=page_index == 0 and show_title,
+                    fit_content_height=fit_content_height,
                 )
                 if fixed_layout
                 else None
@@ -2496,6 +2498,7 @@ def _paginate_fixed(
     pitch: float,
     *,
     show_title: bool = True,
+    compact: bool = False,
 ) -> list[list[_System]]:
     """Minimize page count, then balance ink occupancy across those pages."""
     count = len(systems)
@@ -2507,27 +2510,38 @@ def _paginate_fixed(
         else style.continuation_system_header_height
     )
     bottom = _pagination_bottom(style)
+    distances = _fixed_page_pitches(systems, style, pitch)
+    reserves = _fixed_gap_reserves(systems, style, distances) if compact else []
+    metrics = [_vertical_metrics(system, style) for system in systems]
     best: list[tuple[int, float, int] | None] = [None] * (count + 1)
     best[count] = (0, 0.0, count)
     for start in range(count - 1, -1, -1):
         header = first_header if start == 0 else style.continuation_system_header_height
         available = bottom - style.margin_top - header
+        sum_pitches = reserve = 0.0
         for end in range(start + 1, count + 1):
             if end > start + 1 and systems[end - 1].force_page_before:
                 break
-            candidate = systems[start:end]
-            height = _fixed_systems_height(candidate, style, pitch)
-            if height > available + 1e-6:
+            if end > start + 1:
+                sum_pitches += distances[end - 2]
+                if compact:
+                    reserve += reserves[end - 2]
+            height = metrics[start].above + sum_pitches + metrics[end - 1].below
+            # Bound the total reclaimed space as well as the amount per gap.
+            page_reserve = min(reserve, 0.5 * style.note_size)
+            if height - page_reserve > available + 1e-6:
                 break
             tail = best[end]
             if tail is None:
                 continue
             slack = max(0.0, available - height)
             penalty = 1000.0 * (slack / max(1.0, available)) ** 2
+            if height > available and page_reserve:
+                penalty += 5.0 * ((height - available) / page_reserve) ** 2
             # Sparse pages are permitted when needed, but the former flat
             # three-system penalty made a one-system first page win over a
             # balanced split with the same page count.
-            if len(candidate) == 1 and tail[0] == 0:
+            if end == start + 1 and tail[0] == 0:
                 penalty += 80.0
             option = (tail[0] + 1, penalty + tail[1], end)
             if best[start] is None or option[:2] < best[start][:2]:
@@ -2548,7 +2562,14 @@ def _solve_fixed_pagination(
 ) -> tuple[float, list[list[_System]]]:
     """Paginate with the same local pair distances used by drawing."""
     minimum = style.base_staff_height + style.system_gap
-    return minimum, _paginate_fixed(systems, style, minimum, show_title=show_title)
+    pages = _paginate_fixed(systems, style, minimum, show_title=show_title)
+    if style.balance_systems and len(pages) > 1:
+        compact = _paginate_fixed(
+            systems, style, minimum, show_title=show_title, compact=True
+        )
+        if len(compact) < len(pages):
+            pages = compact
+    return minimum, pages
 
 
 def _fixed_page_pitches(
@@ -2558,6 +2579,84 @@ def _fixed_page_pitches(
         _fixed_pair_pitch(left, right, style, base_pitch)
         for left, right in zip(page_systems, page_systems[1:])
     ]
+
+
+def _fixed_gap_reserves(
+    systems: list[_System], style: PublicationStyle, distances: list[float]
+) -> list[float]:
+    # Only the automatic baseline/optical reserve may yield. Preserve both ink
+    # envelopes and the complete user gap, even on the most compressed page.
+    return [
+        min(
+            style.note_size * 0.2,
+            max(
+                0.0,
+                distance
+                - _vertical_metrics(left, style).below
+                - _vertical_metrics(right, style).above
+                - style.system_gap,
+            ),
+        )
+        for left, right, distance in zip(
+            systems[:-1], systems[1:], distances, strict=True
+        )
+    ]
+
+
+def _balanced_extra(used: float, available: float, gaps: int, cap: float) -> float:
+    if gaps < 2 or available <= 0 or used >= available:
+        return 0.0
+    fullness = min(1.0, max(0.0, (used / available - 0.35) / 0.25))
+    # Leave some slack unallocated so increasing the requested gap still moves rows.
+    return min(cap, 0.75 * fullness * (available - used) / gaps)
+
+
+def _fixed_draw_pitches(
+    systems: list[_System],
+    style: PublicationStyle,
+    pitch: float,
+    *,
+    first_page: bool,
+    fit_content_height: bool,
+) -> list[float]:
+    distances = _fixed_page_pitches(systems, style, pitch)
+    if not distances or not style.balance_systems or fit_content_height:
+        return distances
+    header = (
+        style.first_system_header_height
+        if first_page
+        else style.continuation_system_header_height
+    )
+    available = _pagination_bottom(style) - style.margin_top - header
+    used = (
+        _vertical_metrics(systems[0], style).above
+        + sum(distances)
+        + _vertical_metrics(systems[-1], style).below
+    )
+    cap = min(style.max_system_fill_extra, 0.45 * min(distances))
+    slack = available - used
+    page_reserve = 0.5 * style.note_size
+    if slack < page_reserve:
+        reserves = _fixed_gap_reserves(systems, style, distances)
+        total = sum(reserves)
+        reserve = min(total, page_reserve)
+        if reserve and slack < reserve:
+            # Blend the usual page fill into the maximum safe compression.
+            # Drawing every near-full page flush would cancel slider changes.
+            edge_extra = _balanced_extra(
+                available - reserve, available, len(distances), cap
+            )
+            edge_slack = reserve - len(distances) * edge_extra
+            remaining = edge_slack * max(0.0, (slack + reserve) / (2 * reserve))
+            adjustment = slack - remaining
+            if adjustment < 0:
+                fraction = min(reserve, -adjustment) / total
+                return [
+                    d - fraction * r for d, r in zip(distances, reserves, strict=True)
+                ]
+            return [d + adjustment / len(distances) for d in distances]
+    extra = _balanced_extra(used, available, len(distances), cap)
+    return [d + extra for d in distances]
 
 
 def _page_system_gap(
@@ -2571,23 +2670,19 @@ def _page_system_gap(
 ) -> float:
     """Return one justified gap for this page without changing system content."""
     base_gap = style.system_gap
-    if fit_content_height or len(page_systems) <= 1:
+    if fit_content_height or not style.balance_systems or len(page_systems) <= 1:
         return base_gap
     header_height = (
         style.first_system_header_height
         if page_index == 0 and show_title
         else style.continuation_system_header_height
     )
-    used = style.margin_top + header_height
-    used += sum(system.height for system in page_systems)
+    available = _pagination_bottom(style) - style.margin_top - header_height
+    used = sum(system.height for system in page_systems)
     used += (len(page_systems) - 1) * base_gap
-    slack = max(0.0, _pagination_bottom(style) - used)
-    extra_gap = (
-        min(style.max_system_fill_extra, slack / (len(page_systems) - 1))
-        if len(page_systems) >= 3 and slack / (len(page_systems) - 1) >= 24.0
-        else 0.0
+    return base_gap + _balanced_extra(
+        used, available, len(page_systems) - 1, style.max_system_fill_extra
     )
-    return base_gap + extra_gap
 
 
 def _paginate(

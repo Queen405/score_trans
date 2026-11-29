@@ -50,6 +50,7 @@ const baseConfig = {
   jianpu_beat_gap_percent: 100,
   jianpu_break_beams_at_beat: true,
   jianpu_measures_per_system: 0,
+  jianpu_balance_systems: true,
   jianpu_margin_top_mm: 8,
   jianpu_margin_bottom_mm: 5,
   jianpu_margin_left_mm: 10,
@@ -90,4 +91,11 @@ test('batch override wins as a complete cloned config and null follows global', 
   resolved.jianpu_title_size_percent = 90
   assert.equal(override.jianpu_title_size_percent, 130)
   assert.deepEqual(layout.resolveJianpuLayoutConfig(baseConfig, null), baseConfig)
+})
+
+test('older layouts default to balanced and exact spacing has a separate cache key', () => {
+  const { jianpu_balance_systems, ...legacy } = baseConfig
+  assert.equal(layout.cloneJianpuLayoutConfig(legacy).jianpu_balance_systems, true)
+  const precise = { ...baseConfig, jianpu_balance_systems: false }
+  assert.equal(layout.jianpuLayoutConfigKey(precise), layout.jianpuLayoutConfigKey(legacy) + ':precise')
 })

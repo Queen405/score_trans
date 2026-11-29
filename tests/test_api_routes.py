@@ -593,6 +593,7 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
     assert initial.json()["jianpu_beat_gap_percent"] == 100
     assert initial.json()["jianpu_break_beams_at_beat"] is True
     assert initial.json()["jianpu_measures_per_system"] == 0
+    assert initial.json()["jianpu_balance_systems"] is True
     assert initial.json()["jianpu_margin_top_mm"] == 8
     assert initial.json()["jianpu_margin_bottom_mm"] == 5
     assert initial.json()["jianpu_margin_left_mm"] == 10
@@ -617,6 +618,7 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
             "jianpu_beat_gap_percent": 140,
             "jianpu_break_beams_at_beat": True,
             "jianpu_measures_per_system": 8,
+            "jianpu_balance_systems": False,
             "jianpu_margin_top_mm": 15.5,
             "jianpu_margin_bottom_mm": 9,
             "jianpu_margin_left_mm": 16,
@@ -640,6 +642,7 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
     assert updated.json()["jianpu_beat_gap_percent"] == 140
     assert updated.json()["jianpu_break_beams_at_beat"] is True
     assert updated.json()["jianpu_measures_per_system"] == 8
+    assert updated.json()["jianpu_balance_systems"] is False
     assert updated.json()["jianpu_margin_top_mm"] == 15.5
     assert updated.json()["jianpu_margin_bottom_mm"] == 9
     assert updated.json()["jianpu_margin_left_mm"] == 16

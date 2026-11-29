@@ -2,7 +2,7 @@ import { requireData } from '../api/client'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import { settingsApi, type SettingsQuery } from '../api/settings'
-import { jianpuLayoutKey } from '../utils/jianpuLayout'
+import { jianpuLayoutConfigKey } from '../utils/jianpuLayout'
 import type {
   AccidentalMode,
   CacheCleanupResponse,
@@ -45,6 +45,7 @@ export interface SettingsDraft {
   jianpuShortNoteGapPercent: number
   jianpuBeatGapPercent: number
   jianpuBreakBeamsAtBeat: boolean
+  jianpuBalanceSystems: boolean
   jianpuMeasuresPerSystem: MeasuresPerSystem
   jianpuMarginTopMm: number
   jianpuMarginBottomMm: number
@@ -149,6 +150,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const jianpuShortNoteGapPercent = ref(20)
   const jianpuBeatGapPercent = ref(100)
   const jianpuBreakBeamsAtBeat = ref(true)
+  const jianpuBalanceSystems = ref(true)
   const jianpuMeasuresPerSystem = ref<MeasuresPerSystem>(0)
   const jianpuMarginTopMm = ref(8)
   const jianpuMarginBottomMm = ref(5)
@@ -225,6 +227,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuShortNoteGapPercent: 20,
     jianpuBeatGapPercent: 100,
     jianpuBreakBeamsAtBeat: true,
+    jianpuBalanceSystems: true,
     jianpuMeasuresPerSystem: 0 as MeasuresPerSystem,
     jianpuMarginTopMm: 8,
     jianpuMarginBottomMm: 5,
@@ -277,36 +280,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const draftDirty = computed(
     () => draftReady.value && draftFingerprint(draft) !== draftBaseline.value,
   )
-  const jianpuLayoutKeyValue = computed(() => jianpuLayoutKey(
-    jianpuContentScalePercent.value,
-    jianpuSystemGapPercent.value,
-    jianpuShortNoteGapPercent.value,
-    jianpuBeatGapPercent.value,
-    jianpuBreakBeamsAtBeat.value,
-    jianpuMeasuresPerSystem.value,
-    [
-      jianpuMarginTopMm.value,
-      jianpuMarginBottomMm.value,
-      jianpuMarginLeftMm.value,
-      jianpuMarginRightMm.value,
-      jianpuHeaderGapMm.value,
-      jianpuFooterProtectionMm.value,
-      jianpuNoteSizePercent.value,
-      jianpuLyricSizePercent.value,
-      jianpuTitleSizePercent.value,
-      jianpuAnnotationSizePercent.value,
-      jianpuPartGapPercent.value,
-      jianpuVoiceGapPercent.value,
-      jianpuLyricLineGapPercent.value,
-      jianpuLyricNoteGapPercent.value,
-    ].join(':'),
-  ))
   const jianpuLayoutRequest = computed(() => ({
     jianpu_content_scale_percent: jianpuContentScalePercent.value,
     jianpu_system_gap_percent: jianpuSystemGapPercent.value,
     jianpu_short_note_gap_percent: jianpuShortNoteGapPercent.value,
     jianpu_beat_gap_percent: jianpuBeatGapPercent.value,
     jianpu_break_beams_at_beat: jianpuBreakBeamsAtBeat.value,
+    jianpu_balance_systems: jianpuBalanceSystems.value,
     jianpu_measures_per_system: jianpuMeasuresPerSystem.value,
     jianpu_margin_top_mm: jianpuMarginTopMm.value,
     jianpu_margin_bottom_mm: jianpuMarginBottomMm.value,
@@ -323,6 +303,8 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpu_lyric_line_gap_percent: jianpuLyricLineGapPercent.value,
     jianpu_lyric_note_gap_percent: jianpuLyricNoteGapPercent.value,
   }))
+
+  const jianpuLayoutKeyValue = computed(() => jianpuLayoutConfigKey(jianpuLayoutRequest.value))
 
   function load(): Promise<void> {
     if (loadPromise) return loadPromise
@@ -369,6 +351,7 @@ export const useSettingsStore = defineStore('settings', () => {
       jianpuShortNoteGapPercent: jianpuShortNoteGapPercent.value,
       jianpuBeatGapPercent: jianpuBeatGapPercent.value,
       jianpuBreakBeamsAtBeat: jianpuBreakBeamsAtBeat.value,
+      jianpuBalanceSystems: jianpuBalanceSystems.value,
       jianpuMeasuresPerSystem: jianpuMeasuresPerSystem.value,
       jianpuMarginTopMm: jianpuMarginTopMm.value,
       jianpuMarginBottomMm: jianpuMarginBottomMm.value,
@@ -461,6 +444,7 @@ export const useSettingsStore = defineStore('settings', () => {
           jianpu_short_note_gap_percent: next.jianpuShortNoteGapPercent,
           jianpu_beat_gap_percent: next.jianpuBeatGapPercent,
           jianpu_break_beams_at_beat: next.jianpuBreakBeamsAtBeat,
+          jianpu_balance_systems: next.jianpuBalanceSystems,
           jianpu_measures_per_system: next.jianpuMeasuresPerSystem,
           jianpu_margin_top_mm: next.jianpuMarginTopMm,
           jianpu_margin_bottom_mm: next.jianpuMarginBottomMm,
@@ -627,6 +611,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuShortNoteGapPercent.value = data.jianpu_short_note_gap_percent ?? 20
     jianpuBeatGapPercent.value = data.jianpu_beat_gap_percent ?? 100
     jianpuBreakBeamsAtBeat.value = data.jianpu_break_beams_at_beat ?? true
+    jianpuBalanceSystems.value = data.jianpu_balance_systems ?? true
     jianpuMeasuresPerSystem.value = data.jianpu_measures_per_system ?? 0
     jianpuMarginTopMm.value = data.jianpu_margin_top_mm ?? 8
     jianpuMarginBottomMm.value = data.jianpu_margin_bottom_mm ?? 5
@@ -739,6 +724,7 @@ export const useSettingsStore = defineStore('settings', () => {
     draft.jianpuShortNoteGapPercent = next.jianpuShortNoteGapPercent
     draft.jianpuBeatGapPercent = next.jianpuBeatGapPercent
     draft.jianpuBreakBeamsAtBeat = next.jianpuBreakBeamsAtBeat
+    draft.jianpuBalanceSystems = next.jianpuBalanceSystems
     draft.jianpuMeasuresPerSystem = next.jianpuMeasuresPerSystem
     draft.jianpuMarginTopMm = next.jianpuMarginTopMm
     draft.jianpuMarginBottomMm = next.jianpuMarginBottomMm
@@ -801,6 +787,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuShortNoteGapPercent,
     jianpuBeatGapPercent,
     jianpuBreakBeamsAtBeat,
+    jianpuBalanceSystems,
     jianpuMeasuresPerSystem,
     jianpuMarginTopMm,
     jianpuMarginBottomMm,

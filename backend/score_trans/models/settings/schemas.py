@@ -78,6 +78,7 @@ class SettingsResponse(BaseModel):
     jianpu_system_gap_percent: int = DEFAULT_SYSTEM_GAP_PERCENT
     jianpu_short_note_gap_percent: int = DEFAULT_SHORT_NOTE_GAP_PERCENT
     jianpu_beat_gap_percent: int = DEFAULT_BEAT_GAP_PERCENT
+    jianpu_balance_systems: bool = True
     jianpu_break_beams_at_beat: bool = True
     jianpu_measures_per_system: MeasuresPerSystem = DEFAULT_MEASURES_PER_SYSTEM
     jianpu_margin_top_mm: float = DEFAULT_MARGIN_TOP_MM
@@ -154,6 +155,7 @@ class SettingsUpdateRequest(BaseModel):
         ge=MIN_BEAT_GAP_PERCENT,
         le=MAX_BEAT_GAP_PERCENT,
     )
+    jianpu_balance_systems: bool | None = None
     jianpu_break_beams_at_beat: bool | None = None
     jianpu_measures_per_system: MeasuresPerSystem | None = None
     jianpu_margin_top_mm: float | None = Field(default=None, ge=0, le=50)

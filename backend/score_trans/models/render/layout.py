@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PUBLICATION_ENGINE_VERSION = "publication-49"
+PUBLICATION_ENGINE_VERSION = "publication-50"
 DEFAULT_CONTENT_SCALE_PERCENT = 88
 DEFAULT_SYSTEM_GAP_PERCENT = 40
 DEFAULT_SHORT_NOTE_GAP_PERCENT = 20
@@ -53,6 +53,7 @@ MeasuresPerSystem = Literal[0, 3, 4, 5, 6, 7, 8]
 
 
 class A4LayoutRequest(BaseModel):
+    jianpu_balance_systems: bool = True
     jianpu_content_scale_percent: int = Field(
         default=DEFAULT_CONTENT_SCALE_PERCENT,
         ge=MIN_CONTENT_SCALE_PERCENT,

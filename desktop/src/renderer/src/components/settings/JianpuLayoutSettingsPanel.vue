@@ -34,6 +34,14 @@
             </n-radio-group>
           </div>
         </settings-form-row>
+        <settings-form-row :label="t('settings.appearance.pageSpacing')">
+          <n-select
+            :value="layout.jianpu_balance_systems === false ? 'precise' : 'balanced'"
+            :options="spacingOptions"
+            size="small"
+            @update:value="layout.jianpu_balance_systems = $event === 'balanced'"
+          />
+        </settings-form-row>
         <settings-form-row :label="t('settings.appearance.contentScale')">
           <div class="sv-layout-control">
             <n-slider
@@ -475,6 +483,11 @@ const emit = defineEmits<{
 
 // Keep the existing concise form template while routing every edit through a
 // replacement object; neither global settings nor a batch draft is mutated in place.
+const spacingOptions = computed(() => [
+  { value: 'balanced', label: t('settings.appearance.balancedSpacing') },
+  { value: 'precise', label: t('settings.appearance.preciseSpacing') },
+])
+
 const measureOptions = computed(() => [
   { label: t('settings.appearance.measuresAutomatic'), value: 0 },
   ...[3, 4, 5, 6, 7, 8].map((count) => ({

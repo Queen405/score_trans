@@ -83,6 +83,7 @@ async def run_pipeline_by_file_id(
             voice_gap_percent=req.jianpu_voice_gap_percent,
             lyric_line_gap_percent=req.jianpu_lyric_line_gap_percent,
             lyric_note_gap_percent=req.jianpu_lyric_note_gap_percent,
+            balance_systems=req.jianpu_balance_systems,
         ),
         title=req.title,
     )
@@ -120,6 +121,7 @@ async def run_pipeline(
     ),
     jianpu_break_beams_at_beat: bool = Form(True),
     jianpu_measures_per_system: MeasuresPerSystem = Form(0),
+    jianpu_balance_systems: bool = Form(True),
     jianpu_margin_top_mm: float = Form(DEFAULT_MARGIN_TOP_MM, ge=0, le=50),
     jianpu_margin_bottom_mm: float = Form(DEFAULT_MARGIN_BOTTOM_MM, ge=0, le=50),
     jianpu_margin_left_mm: float = Form(DEFAULT_MARGIN_LEFT_MM, ge=0, le=50),
@@ -177,6 +179,7 @@ async def run_pipeline(
             voice_gap_percent=jianpu_voice_gap_percent,
             lyric_line_gap_percent=jianpu_lyric_line_gap_percent,
             lyric_note_gap_percent=jianpu_lyric_note_gap_percent,
+            balance_systems=jianpu_balance_systems,
         ),
         title=title,
     )
