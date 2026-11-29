@@ -37,6 +37,8 @@ class MeasureSpacing:
     natural: tuple[float, ...]
     weights: tuple[float, ...]
     max_extension: float = 56.0
+    has_short_note_gaps: bool = False
+    has_beat_gaps: bool = False
 
     @property
     def minimum_width(self) -> float:
@@ -213,9 +215,13 @@ def measure_spacing(
 
     weights = [0.0]
     mixed_subdivisions = len({b - a for a, b in zip(times, times[1:])}) > 1
+    fixed_layout = bool(style.measures_per_system)
+    has_short_note_gaps = False
+    has_beat_gaps = False
     for start, stop in zip(times, times[1:]):
         delta = stop - start
-        spring = duration_spring(delta, shortest, style)
+        reference_spring = duration_spring(delta, shortest, style)
+        spring = reference_spring
         # Spacing belongs to elapsed musical time, including rests. Looking
         # only at pitched pairs makes an eighth rest receive several times
         # the space of an equal-duration note under the compact default.
@@ -224,26 +230,42 @@ def measure_spacing(
             first <= indices[start] < indices[stop] <= last
             for first, last in tuplet_ranges
         )
+        short_extra = 0.0
         if same_tuplet:
             spring = max(18.0, style.minimum_event_gap * 0.72)
+        elif fixed_layout and short:
+            if mixed_subdivisions:
+                has_short_note_gaps = True
+                short_extra = spring * max(
+                    0.0, style.short_note_gap_scale - style.uniform_short_note_gap_scale
+                )
+            spring *= style.uniform_short_note_gap_scale
         elif short:
+            has_short_note_gaps = True
             spring *= style.short_note_gap_scale
         # Uniform subdivisions keep exact common beat midpoints. The visible
         # division is already carried by the beam break; mixed rhythms may ask
         # for a small optical gap, which remains elastic.
-        extra = (
-            min(style.beat_boundary_gap, spring * style.beat_boundary_ratio)
-            if (
-                mixed_subdivisions
-                and stop in beat_crossings
-                and stop != end
-                and not same_tuplet
-            )
-            else 0.0
+        beat_boundary = (
+            mixed_subdivisions
+            and stop in beat_crossings
+            and stop != end
+            and not same_tuplet
         )
+        extra = 0.0
+        if beat_boundary:
+            has_beat_gaps = True
+            beat_spring = reference_spring if fixed_layout else spring
+            extra = min(
+                style.beat_boundary_gap, beat_spring * style.beat_boundary_ratio
+            )
+            if fixed_layout:
+                extra *= style.fixed_beat_gap_ratio
         key = (indices[start], indices[stop])
-        natural_edges[key] = max(edges.get(key, 0.0), spring) + extra
-        weights.append(max(1e-6, spring))
+        natural_edges[key] = max(edges.get(key, 0.0), spring) + short_extra + extra
+        weights.append(
+            max(1e-6, spring + short_extra + (extra if fixed_layout else 0.0))
+        )
     natural = solve(natural_edges)
     # Stretch must preserve tuplet ratios too, including additional time columns
     # introduced by another voice inside a tuplet's own subdivisions.
@@ -263,5 +285,11 @@ def measure_spacing(
             break
     # No space is added before the first beat; all free space belongs to time.
     return MeasureSpacing(
-        tuple(times), hard, natural, tuple(weights), style.max_event_gap
+        tuple(times),
+        hard,
+        natural,
+        tuple(weights),
+        style.max_event_gap,
+        has_short_note_gaps=has_short_note_gaps,
+        has_beat_gaps=has_beat_gaps,
     )

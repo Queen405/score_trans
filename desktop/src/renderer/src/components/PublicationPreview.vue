@@ -59,6 +59,29 @@
             />
           </button>
         </template>
+        <svg
+          v-if="svgReady && layoutGuide"
+          class="layout-bottom-guides"
+          :width="imgW"
+          :height="imgH"
+          :viewBox="`0 0 ${imgW} ${imgH}`"
+          aria-hidden="true"
+        >
+          <line
+            :class="{ active: layoutGuide.marginY <= layoutGuide.footerY }"
+            x1="0"
+            :x2="imgW"
+            :y1="Math.min(layoutGuide.marginY, imgH)"
+            :y2="Math.min(layoutGuide.marginY, imgH)"
+          />
+          <line
+            :class="{ active: layoutGuide.footerY < layoutGuide.marginY }"
+            x1="0"
+            :x2="imgW"
+            :y1="Math.min(layoutGuide.footerY, imgH)"
+            :y2="Math.min(layoutGuide.footerY, imgH)"
+          />
+        </svg>
       </div>
     </div>
     <div class="zoom-bar">
@@ -106,6 +129,7 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
+import type { LayoutPagePreview } from '../utils/layoutPreview'
 import { playbackTargets } from '../utils/playbackNavigation'
 import { LatestAsyncGate } from '../utils/latestAsyncGate'
 import {
@@ -124,6 +148,7 @@ const props = withDefaults(defineProps<{
   editableOcr?: boolean
   ocrOverlayAllowed?: boolean
   sourceInteractionsEnabled?: boolean
+  layoutGuide?: LayoutPagePreview | null
   currentNoteIndex?: number
   playbackGroupIndex?: number
   playbackPosition?: { tick: number; onsetTick: number; ppq: number }
@@ -951,6 +976,24 @@ onUnmounted(() => {
   top: 0;
   left: 0;
   display: inline-block;
+}
+
+.layout-bottom-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.layout-bottom-guides line {
+  stroke: var(--text-tertiary, #94a3b8);
+  stroke-dasharray: 5 5;
+  vector-effect: non-scaling-stroke;
+}
+
+.layout-bottom-guides line.active {
+  stroke: var(--accent, #4c6ef5);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
 }
 
 .svg-inline,

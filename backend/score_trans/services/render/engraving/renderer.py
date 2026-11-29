@@ -305,6 +305,9 @@ class PublicationRenderer:
                 coordinate_scale=self.coordinate_scale,
                 layout_key=self.layout_key,
             )
+            if self.layout_key:
+                scene.layout_bottom_limits = _pagination_limits(style)
+                scene.layout_features = _page_layout_features(page_systems)
             _page_chrome(
                 scene,
                 style,
@@ -2415,16 +2418,47 @@ def _optimal_system_ends(cells: list[_Cell], style: PublicationStyle) -> list[in
     return ends
 
 
-def _pagination_bottom(style: PublicationStyle) -> float:
+def _page_layout_features(systems: list[_System]) -> tuple[str, ...]:
+    features: set[str] = set()
+    if len(systems) > 1:
+        features.add("systems")
+    for system in systems:
+        if len(system.parts) > 1:
+            features.add("parts")
+        if any(len(part.lanes) > 1 for part in system.parts):
+            features.add("voices")
+        for cell, width in zip(system.cells, system.widths, strict=True):
+            if cell.spacing is not None and width > cell.minimum_width + 1e-6:
+                if cell.spacing.has_short_note_gaps:
+                    features.add("short-notes")
+                if cell.spacing.has_beat_gaps:
+                    features.add("beat-gaps")
+            for measure in cell.measures:
+                if measure is None:
+                    continue
+                if any(_rhythm_line_count(event) for event in measure.events):
+                    features.add("beams")
+                for block in _measure_text_blocks(measure):
+                    if block.role == "lyric":
+                        features.add("lyrics")
+                        if (block.lyric_verse or 1) > 1:
+                            features.add("lyric-verses")
+    return tuple(sorted(features))
+
+
+def _pagination_limits(style: PublicationStyle) -> tuple[float, float]:
     # Page number baseline is shared with _page_chrome. Use actual ink height,
     # not the baseline, and never spend the tolerance inside the footer band.
     _, ink_top, _, _ = font_registry().ink_bounds("0123456789", style.annotation_size)
     footer_top = style.page_height - 24 + ink_top - style.footer_clearance
-    return min(
+    return (
         style.content_bottom + max(0.0, style.pagination_bottom_allowance),
-        style.page_height - style.footer_reserved,
-        footer_top,
+        min(style.page_height - style.footer_reserved, footer_top),
     )
+
+
+def _pagination_bottom(style: PublicationStyle) -> float:
+    return min(_pagination_limits(style))
 
 
 def _fixed_systems_height(

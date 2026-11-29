@@ -12,7 +12,7 @@ from ...models.common.errors import RenderError
 from ...models.score import JianpuScore
 from .engraving.renderer import MeasureRange, PublicationPage, PublicationRenderer
 from .engraving.style import PublicationStyle
-from ...models.render.layout import A4_UNITS_PER_MM
+from ...models.render.layout import A4_UNITS_PER_MM, DEFAULT_SHORT_NOTE_GAP_PERCENT
 from .options import A4LayoutOptions, RenderOptions
 
 A4_PAGE_WIDTH = 1240
@@ -534,9 +534,13 @@ def _a4_renderer(
             else base.system_gap * layout.system_gap_scale
         ),
         short_note_gap_scale=layout.short_note_gap_scale * density_gap_scale,
-        beat_boundary_gap=base.beat_boundary_gap
-        * layout.beat_gap_scale
+        uniform_short_note_gap_scale=DEFAULT_SHORT_NOTE_GAP_PERCENT
+        / 100
         * density_gap_scale,
+        beat_boundary_gap=base.beat_boundary_gap
+        * (1.0 if fixed_layout else layout.beat_gap_scale)
+        * density_gap_scale,
+        fixed_beat_gap_ratio=layout.beat_gap_scale / 2.0,
         break_beams_at_beat=layout.break_beams_at_beat,
         measures_per_system=layout.measures_per_system,
         note_size=base.note_size * layout.note_size_scale,

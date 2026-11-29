@@ -23,6 +23,43 @@ const source = compile('composables/useBatchLayoutPreview.ts')
   .replace("'../utils/renderAbort'", JSON.stringify(moduleUrl(compile('utils/renderAbort.ts'))))
   .replace("from '../i18n'", `from '${i18nStubUrl}'`)
 const { useBatchLayoutPreview } = await import(moduleUrl(source))
+const { layoutPreviewEffect, readLayoutPagePreview } = await import(
+  moduleUrl(compile('utils/layoutPreview.ts'))
+)
+
+test('preview identifies unaffected controls and changes on other pages', () => {
+  const page = (drawing, features = []) => ({ drawing, features, marginY: 1700, footerY: 1720 })
+  const before = [page('first'), page('second', ['voices'])]
+  assert.deepEqual(layoutPreviewEffect('jianpu_voice_gap_percent', 0, before, before), {
+    kind: 'inapplicable', feature: 'voices',
+  })
+  const after = [page('first'), page('changed', ['voices'])]
+  assert.deepEqual(layoutPreviewEffect('jianpu_voice_gap_percent', 0, after, before), {
+    kind: 'other-pages', pages: [2],
+  })
+  assert.equal(layoutPreviewEffect('jianpu_voice_gap_percent', 1, after, before), null)
+  assert.deepEqual(layoutPreviewEffect('jianpu_footer_protection_mm', 0, [page('first')], before), {
+    kind: 'page-count', count: 1,
+  })
+})
+
+test('preview distinguishes moved page limits from an unchanged drawing', () => {
+  const metadata = {
+    'data-layout-drawing': 'fixed-drawing',
+    'data-layout-margin-y': '1700',
+    'data-layout-footer-y': '1680',
+    'data-layout-features': 'systems parts',
+  }
+  const read = () => readLayoutPagePreview({ getAttribute: (key) => metadata[key] ?? null })
+  const before = read()
+  metadata['data-layout-footer-y'] = '1600'
+  const after = read()
+  assert.equal(after.footerY, 1600)
+  assert.deepEqual(after.features, ['systems', 'parts'])
+  assert.deepEqual(layoutPreviewEffect('jianpu_footer_protection_mm', 0, [after], [before]), {
+    kind: 'unchanged',
+  })
+})
 
 function harness(t) {
   const calls = []

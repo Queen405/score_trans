@@ -38,12 +38,14 @@ class PublicationStyle:
     minimum_measure_width: float = 150.0
     minimum_event_gap: float = 28.0
     short_note_gap_scale: float = 1.0
+    uniform_short_note_gap_scale: float = 1.0
     spacing_increment: float = 8.0
     tuplet_boundary_gap: float = 2.0
     # Optical beat separation is elastic; regular subdivisions stay uniform
     # and communicate grouping through rhythm-line breaks.
     beat_boundary_gap: float = 13.0
     beat_boundary_ratio: float = 0.28
+    fixed_beat_gap_ratio: float = 0.5
     barline_gutter: float = 20.0
     event_clearance: float = 6.0
     accidental_clearance: float = 1.0

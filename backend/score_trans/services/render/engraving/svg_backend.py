@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from hashlib import sha256
 import re
 from html import escape
 
@@ -23,6 +24,7 @@ _CSS = """
 
 _CSS_RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _SIMPLE_CLASS_SELECTOR_RE = re.compile(r"\.([A-Za-z0-9_-]+)")
+_DRAWING_METADATA_RE = re.compile(r' (?:data|aria)-[\w-]+="[^"]*"')
 
 # MuPDF 不解析 <style> 块，导出 PDF/PNG 时这些绘制属性必须内联到元素上；
 # font-family/font-weight 等排版属性对字形路径无意义（且引擎不引用系统字体），不内联。
@@ -86,11 +88,24 @@ def scene_to_svg(scene: PublicationScene, style: PublicationStyle) -> str:
     )
     if scene.playback_start_tick is not None and scene.playback_end_tick is not None:
         playback_attrs += f' data-playback-start-tick="{scene.playback_start_tick}" data-playback-end-tick="{scene.playback_end_tick}"'
+    layout_attrs = ""
+    if scene.layout_bottom_limits is not None:
+        margin, footer = scene.layout_bottom_limits
+        geometry = _DRAWING_METADATA_RE.sub("", body)
+        fingerprint = sha256(
+            f"{scene.width:g}:{scene.height:g}:{scale:g}\n{geometry}".encode()
+        ).hexdigest()
+        layout_attrs = (
+            f' data-layout-drawing="{fingerprint}"'
+            f' data-layout-margin-y="{margin * scale:g}"'
+            f' data-layout-footer-y="{footer * scale:g}"'
+            f' data-layout-features="{escape(" ".join(scene.layout_features), quote=True)}"'
+        )
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{scene.width:g}" '
         f'height="{scene.height:g}" viewBox="0 0 {scene.width:g} {scene.height:g}" '
         f'data-render-engine="publication" data-engine-version="{PUBLICATION_ENGINE_VERSION}" '
-        f'data-layout-key="{escape(scene.layout_key, quote=True)}"{playback_attrs}>\n'
+        f'data-layout-key="{escape(scene.layout_key, quote=True)}"{playback_attrs}{layout_attrs}>\n'
         f"  <style>{_CSS}</style>\n"
         f'  <g class="publication-content" transform="scale({scale:g})">\n'
         f"{body}\n  </g>\n</svg>"

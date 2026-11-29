@@ -101,6 +101,7 @@
                 :editable-ocr="false"
                 :ocr-overlay-allowed="false"
                 :source-interactions-enabled="false"
+                :layout-guide="bottomGuide"
               />
               <div
                 v-else
@@ -148,11 +149,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NButton, NIcon, NInputNumber, NSpin } from 'naive-ui'
 import { ChevronBackOutline, ChevronForwardOutline, CloseOutline } from '@vicons/ionicons5'
 import { t } from '../i18n'
 import type { JianpuLayoutConfig } from '../utils/jianpuLayout'
+import { layoutPreviewEffect, type LayoutPagePreview } from '../utils/layoutPreview'
 import JianpuLayoutSettingsPanel from './settings/JianpuLayoutSettingsPanel.vue'
 import PublicationPreview from './PublicationPreview.vue'
 
@@ -167,6 +169,8 @@ const props = defineProps<{
   ocrText: string
   pageIndex: number
   pageCount: number
+  layoutPages: (LayoutPagePreview | null)[]
+  previousLayoutPages: (LayoutPagePreview | null)[]
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: JianpuLayoutConfig]
@@ -176,12 +180,43 @@ const emit = defineEmits<{
   'restore-global': []
 }>()
 const modalRef = ref<HTMLElement>()
+const editedField = ref<keyof JianpuLayoutConfig | null>(null)
+watch(() => props.modelValue, (next, previous) => {
+  const changed = (Object.keys(next) as (keyof JianpuLayoutConfig)[])
+    .filter((field) => next[field] !== previous[field])
+  editedField.value = changed.length === 1 ? changed[0]! : null
+})
+
+const bottomGuide = computed(() => {
+  if (editedField.value !== 'jianpu_margin_bottom_mm'
+    && editedField.value !== 'jianpu_footer_protection_mm') return null
+  return props.layoutPages[props.pageIndex] ?? null
+})
 
 const statusText = computed(() => {
   if (props.error) return props.error
   if (props.loading) return t('convert.layout.previewLoading')
   if (props.mode === 'global') return t('convert.layout.applyGlobalHint')
-  return ''
+  if (!editedField.value) return ''
+  const effect = layoutPreviewEffect(
+    editedField.value, props.pageIndex, props.layoutPages, props.previousLayoutPages,
+  )
+  let hint = ''
+  if (effect?.kind === 'other-pages') {
+    hint = t('convert.layout.previewOtherPages', { pages: effect.pages.join(', ') })
+  } else if (effect?.kind === 'page-count') {
+    hint = t('convert.layout.previewPageCount', { count: effect.count })
+  } else if (effect?.kind === 'inapplicable') {
+    hint = t(`convert.layout.previewFeatures.${effect.feature}`)
+  } else if (effect?.kind === 'unchanged') {
+    hint = t('convert.layout.previewNoEffect')
+  }
+  if (bottomGuide.value) {
+    const { marginY, footerY } = bottomGuide.value
+    const limit = t(marginY <= footerY ? 'convert.layout.bottomMarginLimit' : 'convert.layout.footerLimit')
+    return hint ? `${hint} · ${limit}` : limit
+  }
+  return hint
 })
 
 function jumpToPage(value: number | null): void {

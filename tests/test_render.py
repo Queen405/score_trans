@@ -4281,6 +4281,51 @@ def test_fixed_layout_gap_adjustments_move_actual_svg_baselines(
     assert gap(low + 25) - gap(low) == pytest.approx(A4_UNITS_PER_MM, abs=0.004)
 
 
+@pytest.mark.parametrize(
+    ("setting", "values"),
+    [
+        ("short_note_gap_percent", [20, 40, 100, 180]),
+        ("beat_gap_percent", [0, 50, 100, 150, 200]),
+    ],
+)
+def test_fixed_layout_rhythm_controls_use_their_range_on_mixed_subdivisions(
+    setting: str, values: list[int]
+) -> None:
+    def drawing(content: str, value: int) -> str:
+        score = parse_jianpu_score("1=C\n4/4\n" + content * 8)
+        options = A4LayoutOptions(measures_per_system=4, **{setting: value})
+        page = render_scores_a4_pages([score], layout=options)[0]
+        return _root(page.svg).attrib["data-layout-drawing"]
+
+    assert len({drawing("q1 q2 3 q4 q5 6 |\n", value) for value in values}) == len(
+        values
+    )
+    assert (
+        len({drawing("q1 q2 q3 q4 q5 q6 q7 q1' |\n", value) for value in values}) == 1
+    )
+
+
+def test_sparse_fixed_page_reports_footer_guides_without_changing_the_drawing() -> None:
+    score = parse_jianpu_score("1=C\n4/4\n1 2 3 4 |")
+    roots = [
+        _root(
+            render_scores_a4_pages(
+                [score],
+                layout=A4LayoutOptions(
+                    measures_per_system=4, footer_protection_mm=value
+                ),
+            )[0].svg
+        )
+        for value in (2, 20)
+    ]
+    assert roots[0].get("data-layout-drawing") == roots[1].get("data-layout-drawing")
+    assert roots[0].get("data-layout-margin-y") == roots[1].get("data-layout-margin-y")
+    assert float(roots[0].attrib["data-layout-footer-y"]) > float(
+        roots[1].attrib["data-layout-footer-y"]
+    )
+    assert "systems" not in roots[0].attrib["data-layout-features"].split()
+
+
 @pytest.mark.parametrize("fit_content_height", [False, True])
 def test_fixed_mode_primary_baselines_use_pairwise_safe_distances(
     fit_content_height: bool,

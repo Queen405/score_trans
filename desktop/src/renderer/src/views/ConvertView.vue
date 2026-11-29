@@ -540,6 +540,8 @@
       :ocr-text="finalRenderPageOcrText"
       :page-index="finalRenderPageIndex"
       :page-count="finalSvgFileIds.length"
+      :layout-pages="visibleLayoutPages"
+      :previous-layout-pages="previousLayoutPages"
       @update:model-value="handleLayoutDraftUpdate"
       @update:page-index="finalRenderPageIndex = $event"
       @cancel="cancelLayoutEditor"
@@ -649,6 +651,7 @@ import {
 import { readPlaybackRange, playbackPage, type PlaybackRange } from '../utils/playbackNavigation'
 import { candidateMatchesTag } from '../utils/shapeDescriptor'
 import { sanitizeSvg } from '../utils/svgSanitizer'
+import { readLayoutPagePreview, type LayoutPagePreview } from '../utils/layoutPreview'
 import { pageScopedEditorAnchors, sourceAnchorRange, sourcePageIndexLookup } from '../utils/sourceAnchorSelection'
 import { transposeOctave } from '../utils/jianpuTranspose'
 import {
@@ -871,6 +874,18 @@ const {
   loading: layoutPreviewLoading,
 } = layoutPreview
 const layoutPreviewOcrTexts = ref<RenderPageOcrText[]>([])
+const layoutPageFrame = ref<{ ids: string[]; pages: (LayoutPagePreview | null)[] }>({
+  ids: [],
+  pages: [],
+})
+const previousLayoutPages = ref<(LayoutPagePreview | null)[]>([])
+const visibleLayoutPages = computed(() => {
+  const frame = layoutPageFrame.value
+  const ids = finalSvgFileIds.value
+  return frame.ids.length === ids.length && frame.ids.every((id, i) => id === ids[i])
+    ? frame.pages
+    : []
+})
 const layoutEditorSessionId = ref<string | null>(null)
 let layoutEditorSessionCounter = 0
 interface LayoutEditorBaseline {
@@ -1367,16 +1382,23 @@ watch(finalSvgFileIds, async (ids, _previous, onCleanup) => {
   renderPlaybackRanges.value = []
   renderSourcePageLookup.value = {}
   const lookup: Record<string, number> = {}
-  const ranges = await Promise.all(ids.map(async (id, index) => {
+  const pages = await Promise.all(ids.map(async (id, index) => {
     try {
       const text = await fetchCachedFileText(id, controller.signal)
       const svg = sanitizeSvg(text)
       Object.assign(lookup, sourcePageIndexLookup(svg, index))
-      return readPlaybackRange(svg)
+      return { range: readPlaybackRange(svg), layout: readLayoutPagePreview(svg) }
     } catch { return null }
   }))
   if (!cancelled) {
-    renderPlaybackRanges.value = ranges
+    if (layoutEditorOpen.value && (
+      layoutPageFrame.value.ids.length !== ids.length
+      || layoutPageFrame.value.ids.some((id, index) => id !== ids[index])
+    )) {
+      previousLayoutPages.value = layoutPageFrame.value.pages
+    }
+    layoutPageFrame.value = { ids, pages: pages.map((page) => page?.layout ?? null) }
+    renderPlaybackRanges.value = pages.map((page) => page?.range ?? null)
     renderSourcePageLookup.value = lookup
   }
 }, { immediate: true })
@@ -2225,6 +2247,7 @@ async function openLayoutEditor(): Promise<void> {
       isViewingFinal: isViewingFinal.value,
     }
     layoutPreviewOcrTexts.value = store.currentBatchRenderPageOcrTextEntries()
+    previousLayoutPages.value = []
     layoutDraft.value = cloneJianpuLayoutConfig(currentLayoutConfig.value)
     layoutDraftMode.value = 'override'
     layoutPreviewRequired.value = false
