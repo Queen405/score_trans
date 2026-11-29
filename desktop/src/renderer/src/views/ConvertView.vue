@@ -541,6 +541,7 @@
       :page-index="finalRenderPageIndex"
       :page-count="finalSvgFileIds.length"
       :layout-pages="visibleLayoutPages"
+      :has-current-layout-preview="!layoutPreviewRequired || layoutPreviewSuccessfulKey === layoutDraftKey"
       :previous-layout-pages="previousLayoutPages"
       @update:model-value="handleLayoutDraftUpdate"
       @update:page-index="finalRenderPageIndex = $event"

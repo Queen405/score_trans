@@ -340,16 +340,21 @@
       <div class="sv-form-stack">
         <settings-form-row
           :label="t('settings.appearance.shortNoteGap')"
+          :hint="shortNoteGapDisabled ? t(layout.jianpu_measures_per_system
+            ? 'settings.appearance.fixedShortNoteGapUnavailable'
+            : 'settings.appearance.shortNoteGapUnavailable') : undefined"
         >
           <div class="sv-layout-control">
             <n-slider
               v-model:value="layout.jianpu_short_note_gap_percent"
+              :disabled="shortNoteGapDisabled"
               :min="20"
               :max="180"
               :step="1"
             />
             <n-input-number
               v-model:value="layout.jianpu_short_note_gap_percent"
+              :disabled="shortNoteGapDisabled"
               :min="20"
               :max="180"
               :step="1"
@@ -363,16 +368,19 @@
         </settings-form-row>
         <settings-form-row
           :label="t('settings.appearance.beatGap')"
+          :hint="beatGapDisabled ? t('settings.appearance.beatGapUnavailable') : undefined"
         >
           <div class="sv-layout-control">
             <n-slider
               v-model:value="layout.jianpu_beat_gap_percent"
+              :disabled="beatGapDisabled"
               :min="0"
               :max="200"
               :step="1"
             />
             <n-input-number
               v-model:value="layout.jianpu_beat_gap_percent"
+              :disabled="beatGapDisabled"
               :min="0"
               :max="200"
               :step="1"
@@ -397,17 +405,23 @@ import { NInputNumber, NRadioButton, NRadioGroup, NSelect, NSlider, NSwitch } fr
 import { computed } from 'vue'
 import { t } from '../../i18n'
 import { jianpuGapPixels, maxGapPixels, type JianpuGapPixelField, type JianpuLayoutConfig } from '../../utils/jianpuLayout'
+import type { RhythmGapSetting } from '../../utils/layoutPreview'
 import SettingsFormRow from './SettingsFormRow.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: JianpuLayoutConfig
   compact?: boolean
+  disabledRhythmGaps?: readonly RhythmGapSetting[]
 }>(), {
   compact: false,
+  disabledRhythmGaps: () => [],
 })
 const emit = defineEmits<{
   'update:modelValue': [value: JianpuLayoutConfig]
 }>()
+
+const shortNoteGapDisabled = computed(() => props.disabledRhythmGaps.includes('jianpu_short_note_gap_percent'))
+const beatGapDisabled = computed(() => props.disabledRhythmGaps.includes('jianpu_beat_gap_percent'))
 
 const gapGroups = [
   {

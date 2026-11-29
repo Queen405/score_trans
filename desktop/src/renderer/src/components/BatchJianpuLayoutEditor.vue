@@ -46,6 +46,7 @@
             <div class="batch-layout-body">
               <jianpu-layout-settings-panel
                 :model-value="modelValue"
+                :disabled-rhythm-gaps="unavailableRhythmGaps"
                 compact
                 @update:model-value="emit('update:modelValue', $event)"
               />
@@ -154,7 +155,7 @@ import { NButton, NIcon, NInputNumber, NSpin } from 'naive-ui'
 import { ChevronBackOutline, ChevronForwardOutline, CloseOutline } from '@vicons/ionicons5'
 import { t } from '../i18n'
 import type { JianpuLayoutConfig } from '../utils/jianpuLayout'
-import { layoutPreviewEffect, type LayoutPagePreview } from '../utils/layoutPreview'
+import { disabledRhythmGaps, layoutPreviewEffect, type LayoutPagePreview } from '../utils/layoutPreview'
 import JianpuLayoutSettingsPanel from './settings/JianpuLayoutSettingsPanel.vue'
 import PublicationPreview from './PublicationPreview.vue'
 
@@ -170,6 +171,7 @@ const props = defineProps<{
   pageIndex: number
   pageCount: number
   layoutPages: (LayoutPagePreview | null)[]
+  hasCurrentLayoutPreview: boolean
   previousLayoutPages: (LayoutPagePreview | null)[]
 }>()
 const emit = defineEmits<{
@@ -181,6 +183,9 @@ const emit = defineEmits<{
 }>()
 const modalRef = ref<HTMLElement>()
 const editedField = ref<keyof JianpuLayoutConfig | null>(null)
+const unavailableRhythmGaps = computed(() => props.hasCurrentLayoutPreview && !props.error
+  ? disabledRhythmGaps(props.layoutPages, props.pageCount)
+  : [])
 watch(() => props.modelValue, (next, previous) => {
   const changed = (Object.keys(next) as (keyof JianpuLayoutConfig)[])
     .filter((field) => next[field] !== previous[field])

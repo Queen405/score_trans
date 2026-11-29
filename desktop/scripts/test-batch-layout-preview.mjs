@@ -23,7 +23,7 @@ const source = compile('composables/useBatchLayoutPreview.ts')
   .replace("'../utils/renderAbort'", JSON.stringify(moduleUrl(compile('utils/renderAbort.ts'))))
   .replace("from '../i18n'", `from '${i18nStubUrl}'`)
 const { useBatchLayoutPreview } = await import(moduleUrl(source))
-const { layoutPreviewEffect, readLayoutPagePreview } = await import(
+const { disabledRhythmGaps, layoutPreviewEffect, readLayoutPagePreview } = await import(
   moduleUrl(compile('utils/layoutPreview.ts'))
 )
 
@@ -59,6 +59,20 @@ test('preview distinguishes moved page limits from an unchanged drawing', () => 
   assert.deepEqual(layoutPreviewEffect('jianpu_footer_protection_mm', 0, [after], [before]), {
     kind: 'unchanged',
   })
+  delete metadata['data-layout-features']
+  assert.equal(read(), null, 'missing metadata is not an empty list of rhythmic features')
+})
+
+test('disables a rhythm gap only when all preview pages confirm it is inapplicable', () => {
+  const page = (features = []) => ({ drawing: 'drawing', features, marginY: 1700, footerY: 1720 })
+  const short = 'jianpu_short_note_gap_percent'
+  const beat = 'jianpu_beat_gap_percent'
+  assert.deepEqual(disabledRhythmGaps([], 0), [])
+  assert.deepEqual(disabledRhythmGaps([page()], 2), [])
+  assert.deepEqual(disabledRhythmGaps([page(), null], 2), [])
+  assert.deepEqual(disabledRhythmGaps([page(), page()], 2), [short, beat])
+  assert.deepEqual(disabledRhythmGaps([page(), page(['short-notes'])], 2), [beat])
+  assert.deepEqual(disabledRhythmGaps([page(), page(['short-notes', 'beat-gaps'])], 2), [])
 })
 
 function harness(t) {

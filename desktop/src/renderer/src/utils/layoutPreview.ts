@@ -11,13 +11,21 @@ export function readLayoutPagePreview(svg: SVGSVGElement): LayoutPagePreview | n
   const drawing = svg.getAttribute('data-layout-drawing')
   const margin = svg.getAttribute('data-layout-margin-y')
   const footer = svg.getAttribute('data-layout-footer-y')
-  if (!drawing || margin === null || footer === null) return null
+  const layoutFeatures = svg.getAttribute('data-layout-features')
+  if (!drawing || margin === null || footer === null || layoutFeatures === null) return null
   const marginY = Number(margin)
   const footerY = Number(footer)
   if (!Number.isFinite(marginY) || !Number.isFinite(footerY)) return null
-  const features = (svg.getAttribute('data-layout-features') || '').split(' ').filter(Boolean)
+  const features = layoutFeatures.split(' ').filter(Boolean)
   return { drawing, marginY, footerY, features }
 }
+
+const rhythmGapFeatures = {
+  jianpu_short_note_gap_percent: 'short-notes',
+  jianpu_beat_gap_percent: 'beat-gaps',
+} as const
+
+export type RhythmGapSetting = keyof typeof rhythmGapFeatures
 
 const settingFeatures: Partial<Record<keyof JianpuLayoutConfig, string>> = {
   jianpu_system_gap_percent: 'systems',
@@ -31,9 +39,18 @@ const settingFeatures: Partial<Record<keyof JianpuLayoutConfig, string>> = {
   jianpu_lyric_note_gap_px: 'lyrics',
   jianpu_lyric_line_gap_percent: 'lyric-verses',
   jianpu_lyric_line_gap_px: 'lyric-verses',
-  jianpu_short_note_gap_percent: 'short-notes',
-  jianpu_beat_gap_percent: 'beat-gaps',
+  ...rhythmGapFeatures,
   jianpu_break_beams_at_beat: 'beams',
+}
+
+export function disabledRhythmGaps(
+  pages: readonly (LayoutPagePreview | null)[],
+  pageCount: number,
+): RhythmGapSetting[] {
+  if (!pageCount || pages.length !== pageCount || pages.some((page) => !page)) return []
+  return (Object.keys(rhythmGapFeatures) as RhythmGapSetting[]).filter((field) =>
+    !pages.some((page) => page?.features.includes(rhythmGapFeatures[field])),
+  )
 }
 
 export function layoutPreviewEffect(
