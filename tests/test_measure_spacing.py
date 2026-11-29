@@ -184,12 +184,22 @@ def test_swapping_parts_cannot_change_shared_rhythmic_positions() -> None:
         ) == pytest.approx(positions)
 
 
-def test_automatic_and_fixed_modes_use_same_measure_position_solver() -> None:
+def test_automatic_and_fixed_modes_share_hard_spacing_constraints() -> None:
     measure = parse_jianpu_score("1=C\n2/4\ns1 s2 q3 4 |").measures[0]
     automatic = PublicationStyle()
     fixed = replace(automatic, measures_per_system=5)
-    assert _shared_cell_positions([measure], 0, 350, automatic) == pytest.approx(
-        _shared_cell_positions([measure], 0, 350, fixed)
+    automatic_spacing = _spacing_profile([measure], automatic)
+    fixed_spacing = _spacing_profile([measure], fixed)
+
+    assert automatic_spacing.times == fixed_spacing.times
+    assert automatic_spacing.hard == pytest.approx(fixed_spacing.hard)
+    assert automatic_spacing.minimum_width == pytest.approx(fixed_spacing.minimum_width)
+
+    # Both modes use the same positions here when optical beat spacing is off.
+    without_beat_gap = replace(automatic, beat_boundary_gap=0)
+    fixed_without_beat_gap = replace(fixed, beat_boundary_gap=0)
+    assert _shared_cell_positions([measure], 0, 350, without_beat_gap) == pytest.approx(
+        _shared_cell_positions([measure], 0, 350, fixed_without_beat_gap)
     )
 
 
