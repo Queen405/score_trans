@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import sys
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.services.render.engraving.fonts import (
@@ -8,7 +11,10 @@ from score_trans.services.render.engraving.fonts import (
     NOTE_LAYOUT_WEIGHT,
     font_registry,
 )
-from score_trans.services.render.main import render_scores_a4_pages
+from score_trans.services.render.main import (
+    render_live_measure_preview,
+    render_scores_a4_pages,
+)
 
 
 def test_publication_roles_use_real_weight_specific_outlines_and_metrics() -> None:
@@ -48,3 +54,29 @@ def test_note_optical_weight_does_not_replace_stable_layout_metrics() -> None:
     assert font_registry().measure("1", size, weight) > font_registry().measure(
         "1", size, 700
     )
+
+
+def test_live_and_a4_render_share_cold_fonts_safely() -> None:
+    text = "title=简谱并发字体验证\n1=C\n4/4\n1 2 3 4 | 5 6 7 1' |"
+    font_registry.cache_clear()
+    font_registry()
+    workers = 8
+    ready = Barrier(workers)
+    previous_interval = sys.getswitchinterval()
+
+    def render(index: int) -> str:
+        ready.wait(timeout=10)
+        if index % 2:
+            return render_live_measure_preview(text, len(text)).svg
+        return render_scores_a4_pages([parse_jianpu_score(text)])[0].svg
+
+    # Exercise overlapping lazy table loads in the same registry.
+    try:
+        sys.setswitchinterval(0.00002)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            assert all(
+                svg.startswith("<svg") for svg in pool.map(render, range(workers))
+            )
+    finally:
+        sys.setswitchinterval(previous_interval)
+        font_registry.cache_clear()
