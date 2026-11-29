@@ -32,6 +32,7 @@ from score_trans.models.render.layout import (
     MAX_TITLE_SIZE_PERCENT,
     MAX_ANNOTATION_SIZE_PERCENT,
     MAX_VERTICAL_GAP_PERCENT,
+    MAX_VERTICAL_GAP_PX,
     MAX_HEADER_GAP_MM,
     MAX_FOOTER_PROTECTION_MM,
     MAX_SHORT_NOTE_GAP_PERCENT,
@@ -47,7 +48,9 @@ from score_trans.models.render.layout import (
     MIN_VERTICAL_GAP_PERCENT,
     MIN_SHORT_NOTE_GAP_PERCENT,
     MIN_SYSTEM_GAP_PERCENT,
+    VERTICAL_GAP_PX_FIELDS,
     a4_layout_key,
+    round_gap_pixels,
 )
 
 
@@ -99,8 +102,22 @@ class A4LayoutOptions:
     lyric_line_gap_percent: int = DEFAULT_LYRIC_LINE_GAP_PERCENT
     lyric_note_gap_percent: int = DEFAULT_LYRIC_NOTE_GAP_PERCENT
     balance_systems: bool = True
+    system_gap_px: float | None = None
+    part_gap_px: float | None = None
+    voice_gap_px: float | None = None
+    lyric_line_gap_px: float | None = None
+    lyric_note_gap_px: float | None = None
 
     def __post_init__(self) -> None:
+        for field in VERTICAL_GAP_PX_FIELDS:
+            value = getattr(self, field)
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"{field} must be numeric")
+            if not 0 <= value <= MAX_VERTICAL_GAP_PX:
+                raise ValueError(f"{field} must be between 0 and {MAX_VERTICAL_GAP_PX}")
+            object.__setattr__(self, field, round_gap_pixels(value))
         ranges = (
             (
                 "content_scale_percent",
@@ -255,9 +272,17 @@ class A4LayoutOptions:
 
     @property
     def key(self) -> str:
+        def gap_token(pixels: float | None, percent: int) -> str:
+            return str(percent) if pixels is None else f"px{round(pixels * 100)}"
+
+        def lyric_token(pixels: float | None, percent: int) -> str:
+            # The old slider also controlled annotation lanes.
+            token = gap_token(pixels, percent)
+            return token if pixels is None else f"{token}~{percent}"
+
         return a4_layout_key(
             self.content_scale_percent,
-            self.system_gap_percent,
+            gap_token(self.system_gap_px, self.system_gap_percent),
             self.short_note_gap_percent,
             self.beat_gap_percent,
             self.break_beams_at_beat,
@@ -275,10 +300,15 @@ class A4LayoutOptions:
                     self.lyric_size_percent,
                     self.title_size_percent,
                     self.annotation_size_percent,
-                    self.part_gap_percent,
-                    self.voice_gap_percent,
-                    self.lyric_line_gap_percent,
-                    self.lyric_note_gap_percent,
+                )
+            )
+            + ":"
+            + ":".join(
+                (
+                    gap_token(self.part_gap_px, self.part_gap_percent),
+                    gap_token(self.voice_gap_px, self.voice_gap_percent),
+                    lyric_token(self.lyric_line_gap_px, self.lyric_line_gap_percent),
+                    lyric_token(self.lyric_note_gap_px, self.lyric_note_gap_percent),
                 )
             )
             + ("" if self.balance_systems else ":precise"),

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
+from ...models.render.layout import VERTICAL_GAP_PX_FIELDS
 from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "settings.db"
@@ -14,6 +15,7 @@ LEGACY_DB_PATH = LEGACY_WORK_DIR / "settings.db"
 
 TABLE_NAME = "settings"
 _OBSOLETE_KEYS = ("confirm_start_measure_number",)
+_NEW_LAYOUT_SETTING_KEYS = frozenset(f"jianpu_{key}" for key in VERTICAL_GAP_PX_FIELDS)
 _COMPACT_LAYOUT_KEYS = (
     "jianpu_content_scale_percent",
     "jianpu_system_gap_percent",
@@ -83,25 +85,34 @@ class SettingsDao:
                 """
             )
             self._migrate_old_table(conn)
+            fresh = (
+                conn.execute(f"SELECT 1 FROM {TABLE_NAME} LIMIT 1").fetchone() is None
+            )
             self._migrate_measure_number_mode(conn)
-            for key, value in self.defaults.items():
-                conn.execute(
-                    f"INSERT OR IGNORE INTO {TABLE_NAME} (key, value) VALUES (?, ?)",
-                    (key, value),
-                )
+            self._insert_defaults(conn, self.defaults, fresh=fresh)
             self._migrate_audiveris_pixel_budget(conn)
             self._migrate_compact_jianpu_layout(conn)
             self._migrate_publication_beat_groups(conn)
             self._remove_obsolete_settings(conn)
             conn.commit()
 
+    @staticmethod
+    def _insert_defaults(
+        conn: sqlite3.Connection, defaults: Mapping[str, str], *, fresh: bool = False
+    ) -> None:
+        # Inserting px defaults on upgrade would override saved percentages.
+        conn.executemany(
+            f"INSERT OR IGNORE INTO {TABLE_NAME} (key, value) VALUES (?, ?)",
+            (
+                (key, value)
+                for key, value in defaults.items()
+                if fresh or key not in _NEW_LAYOUT_SETTING_KEYS
+            ),
+        )
+
     def ensure_defaults(self, defaults: Mapping[str, str]) -> None:
         with self._connect() as conn:
-            for key, value in defaults.items():
-                conn.execute(
-                    f"INSERT OR IGNORE INTO {TABLE_NAME} (key, value) VALUES (?, ?)",
-                    (key, value),
-                )
+            self._insert_defaults(conn, defaults)
             self._remove_obsolete_settings(conn)
             conn.commit()
         self.defaults.update(defaults)

@@ -34,7 +34,10 @@
             </n-radio-group>
           </div>
         </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.pageSpacing')">
+        <settings-form-row
+          :label="t('settings.appearance.pageSpacing')"
+          :hint="t(layout.jianpu_balance_systems === false ? 'settings.appearance.preciseSpacingHint' : 'settings.appearance.balancedSpacingHint')"
+        >
           <n-select
             :value="layout.jianpu_balance_systems === false ? 'precise' : 'balanced'"
             :options="spacingOptions"
@@ -284,126 +287,51 @@
       </div>
     </section>
     <div class="sv-section-divider" />
-    <section class="sv-section">
-      <div class="sv-section-heading">
-        <h3>{{ t('settings.appearance.layoutVoices') }}</h3>
-      </div>
-      <div class="sv-form-stack">
-        <settings-form-row :label="t('settings.appearance.systemGap')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_system_gap_percent"
-              :min="20"
-              :max="180"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_system_gap_percent"
-              :min="20"
-              :max="180"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.partGap')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_part_gap_percent"
-              :min="0"
-              :max="200"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_part_gap_percent"
-              :min="0"
-              :max="200"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.voiceGap')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_voice_gap_percent"
-              :min="50"
-              :max="200"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_voice_gap_percent"
-              :min="50"
-              :max="200"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-      </div>
-    </section>
-    <div class="sv-section-divider" />
-    <section class="sv-section">
-      <div class="sv-section-heading">
-        <h3>{{ t('settings.appearance.layoutLyrics') }}</h3>
-      </div>
-      <div class="sv-form-stack">
-        <settings-form-row :label="t('settings.appearance.lyricLineGap')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_lyric_line_gap_percent"
-              :min="50"
-              :max="200"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_lyric_line_gap_percent"
-              :min="50"
-              :max="200"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.lyricNoteGap')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_lyric_note_gap_percent"
-              :min="50"
-              :max="200"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_lyric_note_gap_percent"
-              :min="50"
-              :max="200"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-      </div>
-    </section>
+    <template
+      v-for="(group, index) in gapGroups"
+      :key="group.label"
+    >
+      <div
+        v-if="index"
+        class="sv-section-divider"
+      />
+      <section class="sv-section">
+        <div class="sv-section-heading">
+          <h3>{{ t(group.label) }}</h3>
+        </div>
+        <div class="sv-form-stack">
+          <settings-form-row
+            v-for="field in group.fields"
+            :key="field.key"
+            :label="t(field.label)"
+            :hint="field.key === 'jianpu_system_gap_px' ? t('settings.appearance.outputPixelsHint') : undefined"
+          >
+            <div class="sv-layout-control">
+              <n-slider
+                :value="jianpuGapPixels(modelValue, field.key)"
+                :min="0"
+                :max="maxGapPixels"
+                :step="1"
+                @update:value="updateGapPixels(field.key, $event)"
+              />
+              <n-input-number
+                :value="jianpuGapPixels(modelValue, field.key)"
+                :min="0"
+                :max="maxGapPixels"
+                :step="1"
+                :precision="2"
+                size="small"
+                @update:value="updateGapPixels(field.key, $event)"
+              >
+                <template #suffix>
+                  px
+                </template>
+              </n-input-number>
+            </div>
+          </settings-form-row>
+        </div>
+      </section>
+    </template>
     <div class="sv-section-divider" />
     <section class="sv-section">
       <div class="sv-section-heading">
@@ -468,7 +396,7 @@
 import { NInputNumber, NRadioButton, NRadioGroup, NSelect, NSlider, NSwitch } from 'naive-ui'
 import { computed } from 'vue'
 import { t } from '../../i18n'
-import type { JianpuLayoutConfig } from '../../utils/jianpuLayout'
+import { jianpuGapPixels, maxGapPixels, type JianpuGapPixelField, type JianpuLayoutConfig } from '../../utils/jianpuLayout'
 import SettingsFormRow from './SettingsFormRow.vue'
 
 const props = withDefaults(defineProps<{
@@ -480,6 +408,29 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: JianpuLayoutConfig]
 }>()
+
+const gapGroups = [
+  {
+    label: 'settings.appearance.layoutVoices',
+    fields: [
+      { key: 'jianpu_system_gap_px', label: 'settings.appearance.systemGap' },
+      { key: 'jianpu_part_gap_px', label: 'settings.appearance.partGap' },
+      { key: 'jianpu_voice_gap_px', label: 'settings.appearance.voiceGap' },
+    ],
+  },
+  {
+    label: 'settings.appearance.layoutLyrics',
+    fields: [
+      { key: 'jianpu_lyric_line_gap_px', label: 'settings.appearance.lyricLineGap' },
+      { key: 'jianpu_lyric_note_gap_px', label: 'settings.appearance.lyricNoteGap' },
+    ],
+  },
+] as const
+
+function updateGapPixels(field: JianpuGapPixelField, value: number | null): void {
+  if (value === null || value === jianpuGapPixels(props.modelValue, field)) return
+  emit('update:modelValue', { ...props.modelValue, [field]: value })
+}
 
 // Keep the existing concise form template while routing every edit through a
 // replacement object; neither global settings nor a batch draft is mutated in place.

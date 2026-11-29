@@ -31,6 +31,7 @@ from ...models.render.layout import (
     MIN_CONTENT_SCALE_PERCENT,
     MIN_SHORT_NOTE_GAP_PERCENT,
     MIN_SYSTEM_GAP_PERCENT,
+    MAX_VERTICAL_GAP_PX,
     MeasuresPerSystem,
 )
 from ...models.tasks.schemas import TaskSubmitResponse
@@ -84,6 +85,11 @@ async def run_pipeline_by_file_id(
             lyric_line_gap_percent=req.jianpu_lyric_line_gap_percent,
             lyric_note_gap_percent=req.jianpu_lyric_note_gap_percent,
             balance_systems=req.jianpu_balance_systems,
+            system_gap_px=req.jianpu_system_gap_px,
+            part_gap_px=req.jianpu_part_gap_px,
+            voice_gap_px=req.jianpu_voice_gap_px,
+            lyric_line_gap_px=req.jianpu_lyric_line_gap_px,
+            lyric_note_gap_px=req.jianpu_lyric_note_gap_px,
         ),
         title=req.title,
     )
@@ -138,6 +144,11 @@ async def run_pipeline(
     jianpu_voice_gap_percent: int = Form(100, ge=50, le=200),
     jianpu_lyric_line_gap_percent: int = Form(100, ge=50, le=200),
     jianpu_lyric_note_gap_percent: int = Form(100, ge=50, le=200),
+    jianpu_system_gap_px: float | None = Form(None, ge=0, le=MAX_VERTICAL_GAP_PX),
+    jianpu_part_gap_px: float | None = Form(None, ge=0, le=MAX_VERTICAL_GAP_PX),
+    jianpu_voice_gap_px: float | None = Form(None, ge=0, le=MAX_VERTICAL_GAP_PX),
+    jianpu_lyric_line_gap_px: float | None = Form(None, ge=0, le=MAX_VERTICAL_GAP_PX),
+    jianpu_lyric_note_gap_px: float | None = Form(None, ge=0, le=MAX_VERTICAL_GAP_PX),
     title: str | None = Form(None),
     actions: PipelineActions = Depends(get_pipeline_actions),
     tasks: TaskActions = Depends(get_task_actions),
@@ -180,6 +191,11 @@ async def run_pipeline(
             lyric_line_gap_percent=jianpu_lyric_line_gap_percent,
             lyric_note_gap_percent=jianpu_lyric_note_gap_percent,
             balance_systems=jianpu_balance_systems,
+            system_gap_px=jianpu_system_gap_px,
+            part_gap_px=jianpu_part_gap_px,
+            voice_gap_px=jianpu_voice_gap_px,
+            lyric_line_gap_px=jianpu_lyric_line_gap_px,
+            lyric_note_gap_px=jianpu_lyric_note_gap_px,
         ),
         title=title,
     )

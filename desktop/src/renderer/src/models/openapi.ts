@@ -939,11 +939,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -985,6 +989,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -995,6 +1001,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -1005,6 +1013,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
         };
         /** AiChatMessageResponse */
         AiChatMessageResponse: {
@@ -1338,11 +1348,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -1384,6 +1398,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -1394,6 +1410,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -1404,6 +1422,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -1447,7 +1467,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-50
+             * @default publication-51
              */
             engine_version?: string;
             /** Id */
@@ -1486,7 +1506,7 @@ export type components = {
             created_at: string;
             /**
              * Current Engine Version
-             * @default publication-50
+             * @default publication-51
              */
             current_engine_version?: string;
             /**
@@ -1496,7 +1516,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-50
+             * @default publication-51
              */
             engine_version?: string;
             /** Id */
@@ -1664,11 +1684,15 @@ export type components = {
              * @default 100
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 100
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -1710,6 +1734,8 @@ export type components = {
              * @default 100
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -1720,6 +1746,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -1730,6 +1758,8 @@ export type components = {
              * @default 100
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -1849,11 +1879,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -1895,6 +1929,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -1905,6 +1941,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -1915,6 +1953,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -2189,11 +2229,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -2235,6 +2279,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -2245,6 +2291,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -2255,6 +2303,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -2508,7 +2558,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-50
+             * @default publication-51
              */
             engine_version?: string;
             /**
@@ -2643,7 +2693,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-50
+             * @default publication-51
              */
             engine_version?: string;
             /** Error Message */
@@ -2869,11 +2919,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -2915,6 +2969,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -2925,6 +2981,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -2935,6 +2993,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -3124,7 +3184,7 @@ export type components = {
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-50
+             * @default publication-51
              */
             engine_version?: string;
             /**
@@ -3269,11 +3329,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -3315,6 +3379,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -3325,6 +3391,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -3335,6 +3403,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -3419,11 +3489,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -3465,6 +3539,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -3475,6 +3551,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /** Jianpu Text */
             jianpu_text?: string | null;
             /**
@@ -3487,6 +3565,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -3683,11 +3763,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -3734,6 +3818,8 @@ export type components = {
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -3749,6 +3835,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -3759,6 +3847,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default row_start
@@ -3866,8 +3956,12 @@ export type components = {
             jianpu_header_gap_mm?: number | null;
             /** Jianpu Lyric Line Gap Percent */
             jianpu_lyric_line_gap_percent?: number | null;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /** Jianpu Lyric Note Gap Percent */
             jianpu_lyric_note_gap_percent?: number | null;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /** Jianpu Lyric Size Percent */
             jianpu_lyric_size_percent?: number | null;
             /** Jianpu Margin Bottom Mm */
@@ -3886,16 +3980,22 @@ export type components = {
             jianpu_note_size_percent?: number | null;
             /** Jianpu Part Gap Percent */
             jianpu_part_gap_percent?: number | null;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /** Jianpu Short Note Gap Percent */
             jianpu_short_note_gap_percent?: number | null;
             /** Jianpu Syntax Highlight */
             jianpu_syntax_highlight?: boolean | null;
             /** Jianpu System Gap Percent */
             jianpu_system_gap_percent?: number | null;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /** Jianpu Title Size Percent */
             jianpu_title_size_percent?: number | null;
             /** Jianpu Voice Gap Percent */
             jianpu_voice_gap_percent?: number | null;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /** Measure Number Mode */
             measure_number_mode?: ("all" | "row_start" | "none") | null;
             /** Ocr Api Key */

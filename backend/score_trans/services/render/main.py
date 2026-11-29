@@ -12,7 +12,11 @@ from ...models.common.errors import RenderError
 from ...models.score import JianpuScore
 from .engraving.renderer import MeasureRange, PublicationPage, PublicationRenderer
 from .engraving.style import PublicationStyle
-from ...models.render.layout import A4_UNITS_PER_MM, DEFAULT_SHORT_NOTE_GAP_PERCENT
+from ...models.render.layout import (
+    A4_UNITS_PER_MM,
+    CSS_PX_PER_MM,
+    DEFAULT_SHORT_NOTE_GAP_PERCENT,
+)
 from .options import A4LayoutOptions, RenderOptions
 
 A4_PAGE_WIDTH = 1240
@@ -508,6 +512,12 @@ def _a4_renderer(
         # A 25-point adjustment adds one millimetre at any page scale.
         return page_units(4.0 * ratio)
 
+    def pixels_in_page_units(pixels: float) -> float:
+        return page_units(pixels / CSS_PX_PER_MM)
+
+    def use_pixels(pixels: float | None, legacy_gap: float) -> float:
+        return legacy_gap if pixels is None else pixels_in_page_units(pixels)
+
     fixed_layout = bool(layout.measures_per_system)
     # Higher fixed-column modes intentionally use a tighter horizontal grid.
     # Note glyphs and vertical rhythm keep their configured size; only spacing
@@ -528,10 +538,11 @@ def _a4_renderer(
         margin_right=page_units(layout.margin_right_mm),
         header_system_gap=page_units(layout.header_gap_mm),
         footer_clearance=page_units(layout.footer_protection_mm),
-        system_gap=(
+        system_gap=use_pixels(
+            layout.system_gap_px,
             fixed_gap(layout.system_gap_scale)
             if fixed_layout
-            else base.system_gap * layout.system_gap_scale
+            else base.system_gap * layout.system_gap_scale,
         ),
         short_note_gap_scale=layout.short_note_gap_scale * density_gap_scale,
         uniform_short_note_gap_scale=DEFAULT_SHORT_NOTE_GAP_PERCENT
@@ -579,19 +590,36 @@ def _a4_renderer(
         + max(0.0, base.title_size * (layout.title_size_scale - 1.0)),
         annotation_size=base.annotation_size * layout.annotation_size_scale,
         measure_number_size=base.measure_number_size * layout.annotation_size_scale,
-        part_gap=(
+        part_gap=use_pixels(
+            layout.part_gap_px,
             fixed_gap(layout.part_gap_scale)
             if fixed_layout
-            else base.part_gap * layout.part_gap_scale
+            else base.part_gap * layout.part_gap_scale,
         ),
-        voice_row_gap=(
+        voice_row_gap=use_pixels(
+            layout.voice_gap_px,
             fixed_gap(layout.voice_gap_scale - 0.5)
             if fixed_layout
-            else base.voice_row_gap * layout.voice_gap_scale
+            else base.voice_row_gap * layout.voice_gap_scale,
+        ),
+        part_gap_is_absolute=layout.part_gap_px is not None,
+        voice_gap_is_absolute=layout.voice_gap_px is not None,
+        lyric_baseline_clearance=(
+            None if layout.lyric_note_gap_px is None else base.text_lane_clearance
+        ),
+        lyric_verse_gap=(
+            None
+            if layout.lyric_line_gap_px is None
+            else pixels_in_page_units(layout.lyric_line_gap_px)
         ),
         text_lane_gap=base.text_lane_gap * layout.lyric_line_gap_scale,
-        lyric_clearance=base.lyric_clearance * layout.lyric_note_gap_scale,
-        text_lyric_clearance=base.text_lyric_clearance * layout.lyric_note_gap_scale,
+        lyric_clearance=use_pixels(
+            layout.lyric_note_gap_px, base.lyric_clearance * layout.lyric_note_gap_scale
+        ),
+        text_lyric_clearance=use_pixels(
+            layout.lyric_note_gap_px,
+            base.text_lyric_clearance * layout.lyric_note_gap_scale,
+        ),
         text_lane_clearance=base.text_lane_clearance * layout.lyric_note_gap_scale,
     )
     if style.content_width < 100:

@@ -750,18 +750,20 @@ def _lyric_baseline(event: Event, style: PublicationStyle) -> float:
     _left, lyric_top, _right, _bottom = font_registry().ink_bounds(
         event.lyric, style.lyric_size
     )
+    absolute_gap = style.lyric_baseline_clearance is not None
+    gap = 0.0 if absolute_gap else style.lyric_clearance
     baseline = max(
         44.0,
-        _event_attachment_bottom(event, style) + style.lyric_clearance - lyric_top,
+        _event_attachment_bottom(event, style) + gap - lyric_top,
     )
     if event.dynamic:
         dynamic_box = _centered_text_box(event.dynamic, style.annotation_size)
         dynamic_bottom = _dynamic_baseline(event, style) + dynamic_box.bottom
         baseline = max(
             baseline,
-            dynamic_bottom + style.lyric_clearance - lyric_top,
+            dynamic_bottom + gap - lyric_top,
         )
-    return baseline
+    return baseline + style.lyric_clearance if absolute_gap else baseline
 
 
 def slur_attachment_top(event: Event, style: PublicationStyle) -> float:

@@ -32,6 +32,8 @@ class PublicationStyle:
     part_gap: float = 24.0
     # 自由排版的声线最小基线距离，或固定排版附加到安全距离上的留白。
     voice_row_gap: float = 32.0
+    part_gap_is_absolute: bool = False
+    voice_gap_is_absolute: bool = False
     voice_clearance: float = 18.0
     system_gap: float = 12.0
     title_block_height: float = 96.0
@@ -76,6 +78,8 @@ class PublicationStyle:
     text_lane_clearance: float = 18.0
     text_lane_gap: float = 8.0
     text_lyric_clearance: float = 8.0
+    lyric_baseline_clearance: float | None = None
+    lyric_verse_gap: float | None = None
     continuation_header_height: float = 18.0
     system_top_reserve: float = 24.0
     header_system_gap: float = 36.0

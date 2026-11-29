@@ -21,11 +21,16 @@ export function readLayoutPagePreview(svg: SVGSVGElement): LayoutPagePreview | n
 
 const settingFeatures: Partial<Record<keyof JianpuLayoutConfig, string>> = {
   jianpu_system_gap_percent: 'systems',
+  jianpu_system_gap_px: 'systems',
   jianpu_part_gap_percent: 'parts',
+  jianpu_part_gap_px: 'parts',
   jianpu_voice_gap_percent: 'voices',
+  jianpu_voice_gap_px: 'voices',
   jianpu_lyric_size_percent: 'lyrics',
   jianpu_lyric_note_gap_percent: 'lyrics',
+  jianpu_lyric_note_gap_px: 'lyrics',
   jianpu_lyric_line_gap_percent: 'lyric-verses',
+  jianpu_lyric_line_gap_px: 'lyric-verses',
   jianpu_short_note_gap_percent: 'short-notes',
   jianpu_beat_gap_percent: 'beat-gaps',
   jianpu_break_beams_at_beat: 'beams',

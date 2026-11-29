@@ -5,12 +5,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '../../stores/settings'
-import type { JianpuLayoutConfig } from '../../utils/jianpuLayout'
+import { pickJianpuGapPixels, type JianpuLayoutConfig } from '../../utils/jianpuLayout'
 import JianpuLayoutSettingsPanel from './JianpuLayoutSettingsPanel.vue'
 
 const settings = useSettingsStore()
 const layout = computed<JianpuLayoutConfig>({
   get: () => ({
+    ...settings.draft.jianpuGapPixels,
     jianpu_content_scale_percent: settings.draft.jianpuContentScalePercent,
     jianpu_system_gap_percent: settings.draft.jianpuSystemGapPercent,
     jianpu_short_note_gap_percent: settings.draft.jianpuShortNoteGapPercent,
@@ -34,6 +35,7 @@ const layout = computed<JianpuLayoutConfig>({
     jianpu_lyric_note_gap_percent: settings.draft.jianpuLyricNoteGapPercent,
   }),
   set: (value) => {
+    settings.draft.jianpuGapPixels = pickJianpuGapPixels(value)
     settings.draft.jianpuContentScalePercent = value.jianpu_content_scale_percent
     settings.draft.jianpuSystemGapPercent = value.jianpu_system_gap_percent
     settings.draft.jianpuShortNoteGapPercent = value.jianpu_short_note_gap_percent

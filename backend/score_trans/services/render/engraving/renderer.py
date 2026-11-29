@@ -1782,7 +1782,7 @@ def _system_part_layouts(
                 safe_distance = previous_bottom - top + style.voice_clearance
                 baseline += (
                     max(0.0, safe_distance) + style.voice_row_gap
-                    if style.measures_per_system
+                    if style.measures_per_system or style.voice_gap_is_absolute
                     else max(style.voice_row_gap, safe_distance)
                 )
             offsets[key] = baseline
@@ -1970,7 +1970,9 @@ def _system_part_layouts(
                 for group_start, group_end in (part_groups or [])
             )
             cursor += height + (
-                min(style.part_gap, 8.0) if same_group else style.part_gap
+                min(style.part_gap, 8.0)
+                if same_group and not style.part_gap_is_absolute
+                else style.part_gap
             )
         else:
             cursor += height
@@ -4392,21 +4394,33 @@ def _measure_text_layout(
                 _left, verse_top, _right, _bottom = font_registry().ink_bounds(
                     block.text, font_size, 500
                 )
-                lyric_gap = (
-                    style.text_lyric_clearance
-                    if not verse_baselines
-                    else style.text_lane_gap
+                if not verse_baselines:
+                    lyric_gap = style.text_lyric_clearance
+                    absolute_gap = style.lyric_baseline_clearance is not None
+                else:
+                    absolute_gap = style.lyric_verse_gap is not None
+                    lyric_gap = (
+                        style.text_lane_gap
+                        if style.lyric_verse_gap is None
+                        else style.lyric_verse_gap
+                    )
+                baseline_clearance = (
+                    style.text_lane_clearance
+                    if style.lyric_baseline_clearance is None
+                    else style.lyric_baseline_clearance
                 )
                 baseline = max(
-                    y + style.base_staff_height + style.text_lane_clearance,
+                    y + style.base_staff_height + baseline_clearance,
                     y
                     + max(
                         lyric_lane_bottom,
                         _measure_lyric_event_bottom(measure, style),
                     )
-                    + lyric_gap
+                    + (0.0 if absolute_gap else lyric_gap)
                     - verse_top,
                 )
+                if absolute_gap:
+                    baseline += lyric_gap
                 verse_baselines[verse] = baseline
             else:
                 baseline = verse_baselines[verse]

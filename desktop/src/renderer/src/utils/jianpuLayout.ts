@@ -1,17 +1,65 @@
 import type { A4LayoutRequest } from '../models/types'
 
-export type JianpuLayoutConfig = Required<A4LayoutRequest>
+const legacyGapPercentFields = {
+  jianpu_system_gap_px: 'jianpu_system_gap_percent',
+  jianpu_part_gap_px: 'jianpu_part_gap_percent',
+  jianpu_voice_gap_px: 'jianpu_voice_gap_percent',
+  jianpu_lyric_line_gap_px: 'jianpu_lyric_line_gap_percent',
+  jianpu_lyric_note_gap_px: 'jianpu_lyric_note_gap_percent',
+} as const
+
+export type JianpuGapPixelField = keyof typeof legacyGapPercentFields
+export type JianpuGapPixels = Partial<Record<JianpuGapPixelField, number>>
+export type JianpuLayoutConfig = Required<Omit<A4LayoutRequest, JianpuGapPixelField>> & JianpuGapPixels
+
+const gapPixelFields = Object.keys(legacyGapPercentFields) as JianpuGapPixelField[]
+export const maxGapPixels = 50
+const cssPixelsPerMillimetre = 96 / 25.4
+const pageUnitsPerMillimetre = 1240 / 210
+
+export function pickJianpuGapPixels(source: Partial<Record<JianpuGapPixelField, number | null>>): JianpuGapPixels {
+  const pixels: JianpuGapPixels = {}
+  for (const field of gapPixelFields) {
+    const value = source[field]
+    if (value != null) pixels[field] = value
+  }
+  return pixels
+}
+
+export function jianpuGapPixels(config: JianpuLayoutConfig, field: JianpuGapPixelField): number {
+  const pixels = config[field]
+  if (pixels !== undefined) return pixels
+  const ratio = config[legacyGapPercentFields[field]] / 100
+  if (config.jianpu_measures_per_system) {
+    switch (field) {
+      case 'jianpu_system_gap_px':
+      case 'jianpu_part_gap_px':
+        return Math.round(4 * ratio * cssPixelsPerMillimetre * 100) / 100
+      case 'jianpu_voice_gap_px':
+        return Math.round(4 * (ratio - 0.5) * cssPixelsPerMillimetre * 100) / 100
+    }
+  }
+  const legacyBase = {
+    jianpu_system_gap_px: 12,
+    jianpu_part_gap_px: 24,
+    jianpu_voice_gap_px: 32,
+    jianpu_lyric_line_gap_px: 8,
+    jianpu_lyric_note_gap_px: 6,
+  }
+  const mm = legacyBase[field] * ratio * config.jianpu_content_scale_percent / 100 / pageUnitsPerMillimetre
+  return Math.round(mm * cssPixelsPerMillimetre * 100) / 100
+}
 
 export function jianpuLayoutKey(
   contentScalePercent: number,
-  systemGapPercent: number,
+  systemGap: number | string,
   shortNoteGapPercent: number,
   beatGapPercent: number,
   breakBeamsAtBeat: boolean,
   measuresPerSystem: 0 | 3 | 4 | 5 | 6 | 7 | 8,
   layoutExtras = '',
 ): string {
-  const base = `${contentScalePercent}:${systemGapPercent}:${shortNoteGapPercent}:${beatGapPercent}:${breakBeamsAtBeat ? 1 : 0}:${measuresPerSystem || 'a'}`
+  const base = `${contentScalePercent}:${systemGap}:${shortNoteGapPercent}:${beatGapPercent}:${breakBeamsAtBeat ? 1 : 0}:${measuresPerSystem || 'a'}`
   return layoutExtras ? `${base}:${layoutExtras}` : base
 }
 
@@ -23,7 +71,11 @@ export function isRenderLayoutStale(renderLayoutKey: string, currentLayoutKey: s
 export function cloneJianpuLayoutConfig(
   config: JianpuLayoutConfig,
 ): JianpuLayoutConfig {
-  return { ...config, jianpu_balance_systems: config.jianpu_balance_systems ?? true }
+  const copy = { ...config, jianpu_balance_systems: config.jianpu_balance_systems ?? true }
+  for (const field of gapPixelFields) {
+    if (copy[field] == null) delete copy[field]
+  }
+  return copy
 }
 
 export function resolveJianpuLayoutConfig(
@@ -34,9 +86,18 @@ export function resolveJianpuLayoutConfig(
 }
 
 export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
+  function gapToken(field: JianpuGapPixelField): string | number {
+    const pixels = config[field]
+    const percent = config[legacyGapPercentFields[field]]
+    if (pixels == null) return percent
+    const token = `px${Math.round(pixels * 100)}`
+    return field === 'jianpu_lyric_line_gap_px' || field === 'jianpu_lyric_note_gap_px'
+      ? `${token}~${percent}`
+      : token
+  }
   return jianpuLayoutKey(
     config.jianpu_content_scale_percent,
-    config.jianpu_system_gap_percent,
+    gapToken('jianpu_system_gap_px'),
     config.jianpu_short_note_gap_percent,
     config.jianpu_beat_gap_percent,
     config.jianpu_break_beams_at_beat,
@@ -52,10 +113,10 @@ export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
       config.jianpu_lyric_size_percent,
       config.jianpu_title_size_percent,
       config.jianpu_annotation_size_percent,
-      config.jianpu_part_gap_percent,
-      config.jianpu_voice_gap_percent,
-      config.jianpu_lyric_line_gap_percent,
-      config.jianpu_lyric_note_gap_percent,
+      gapToken('jianpu_part_gap_px'),
+      gapToken('jianpu_voice_gap_px'),
+      gapToken('jianpu_lyric_line_gap_px'),
+      gapToken('jianpu_lyric_note_gap_px'),
     ].join(':') + (config.jianpu_balance_systems === false ? ':precise' : ''),
   )
 }

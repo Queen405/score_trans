@@ -21,6 +21,8 @@ from ...models.render.layout import (
     DEFAULT_MARGIN_LEFT_MM,
     DEFAULT_MARGIN_RIGHT_MM,
     DEFAULT_MARGIN_TOP_MM,
+    MAX_VERTICAL_GAP_PX,
+    VERTICAL_GAP_PX_FIELDS,
 )
 from ...models.settings.provider_profiles import LlmProviderKind, LlmProviderProfile
 from ...models.settings.schemas import (
@@ -159,6 +161,7 @@ class SettingsActions:
             "jianpu_voice_gap_percent",
             "jianpu_lyric_line_gap_percent",
             "jianpu_lyric_note_gap_percent",
+            *(f"jianpu_{key}" for key in VERTICAL_GAP_PX_FIELDS),
         ):
             value = getattr(req, key)
             if value is not None:
@@ -327,7 +330,14 @@ class SettingsActions:
             all_settings.get("measure_number_mode"),
             self.service.get_bool("show_measure_numbers", True),
         )
+        vertical_gap_pixels = {}
+        for field in VERTICAL_GAP_PX_FIELDS:
+            key = f"jianpu_{field}"
+            value = self.service.get_float(key, -1.0)
+            if 0 <= value <= MAX_VERTICAL_GAP_PX:
+                vertical_gap_pixels[key] = value
         return SettingsResponse(
+            **vertical_gap_pixels,
             audiveris_path=config.audiveris_path,
             java_home=config.java_home,
             audiveris_max_heap=all_settings.get("audiveris_max_heap", "3g"),

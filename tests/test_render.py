@@ -14,7 +14,11 @@ from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.exec.render.actions import RenderActions, _renumber_scores_continuously
 from score_trans.models.common.errors import RenderError
-from score_trans.models.render.layout import A4_UNITS_PER_MM, PUBLICATION_ENGINE_VERSION
+from score_trans.models.render.layout import (
+    A4_UNITS_PER_MM,
+    CSS_PX_PER_MM,
+    PUBLICATION_ENGINE_VERSION,
+)
 from score_trans.models.settings.config import ToolConfig
 from score_trans.models.score import (
     Beam,
@@ -4286,6 +4290,65 @@ def test_fixed_layout_gap_adjustments_move_actual_svg_baselines(
         assert delta >= A4_UNITS_PER_MM * 0.25 - 0.004
     else:
         assert delta == pytest.approx(A4_UNITS_PER_MM, abs=0.004)
+
+
+@pytest.mark.parametrize("count", [0, 4])
+@pytest.mark.parametrize("scale", [65, 100])
+@pytest.mark.parametrize(
+    ("setting", "body", "upper", "lower"),
+    [
+        ("system_gap_px", "1 2 3 4 |\n" * 16, "note", "next-note-row"),
+        (
+            "part_gap_px",
+            '1 2 3 4 |\n// @part 2 name="Piano"\n1=C\n4/4\n5 6 7 1 |',
+            "note",
+            "next-note-row",
+        ),
+        ("voice_gap_px", "1 2 3 4 & 5 6 7 1 |", "note", "next-note-row"),
+        (
+            "lyric_line_gap_px",
+            "1 2 3 4 |\n/L: q春 q风 q细 q雨 & q明 q月 q清 q风/",
+            "lyric",
+            "second-verse",
+        ),
+        ("lyric_note_gap_px", "1 2 3 4 |\n/L: q春 q风 q细 q雨/", "note", "lyric"),
+    ],
+)
+def test_exact_pixel_gaps_move_svg_ink_by_the_same_distance(
+    count: int, scale: int, setting: str, body: str, upper: str, lower: str
+) -> None:
+    source = "1=C\n4/4\n" + body
+    if setting == "part_gap_px":
+        source = '// @part 1 name="Piano"\n' + source
+    scores = [part.score for part in parse_jianpu_parts(source)]
+
+    def distance(value: int) -> float:
+        options = A4LayoutOptions(
+            content_scale_percent=scale,
+            measures_per_system=count,
+            balance_systems=False,
+            **{setting: value},
+        )
+        root = _root(render_scores_a4_pages(scores, layout=options)[0].svg)
+        notes = sorted(
+            {_translate(node)[1] for node in root.iter() if node.get("class") == "note"}
+        )
+        lyrics = {
+            node.get("aria-label"): _translate(node)[1]
+            for node in root.iter()
+            if node.get("class") == "lyric"
+        }
+        rows = {"note": notes[0]}
+        if lower == "next-note-row":
+            rows[lower] = notes[1]
+        else:
+            rows["lyric"] = lyrics["春"]
+            if lower == "second-verse":
+                rows[lower] = lyrics["明"]
+        return (rows[lower] - rows[upper]) * options.content_scale
+
+    delta_px = (distance(4) - distance(0)) * CSS_PX_PER_MM / A4_UNITS_PER_MM
+    assert delta_px == pytest.approx(4, abs=0.05)
 
 
 @pytest.mark.parametrize(

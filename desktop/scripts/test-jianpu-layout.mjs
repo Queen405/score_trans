@@ -99,3 +99,17 @@ test('older layouts default to balanced and exact spacing has a separate cache k
   const precise = { ...baseConfig, jianpu_balance_systems: false }
   assert.equal(layout.jianpuLayoutConfigKey(precise), layout.jianpuLayoutConfigKey(legacy) + ':precise')
 })
+
+test('legacy pixel display depends on its old layout and editing converts only one gap', () => {
+  assert.equal(layout.jianpuGapPixels(baseConfig, 'jianpu_system_gap_px'), 2.70)
+  const fixed = { ...baseConfig, jianpu_measures_per_system: 4 }
+  assert.equal(layout.jianpuGapPixels(fixed, 'jianpu_system_gap_px'), 6.05)
+  const mixed = layout.cloneJianpuLayoutConfig({
+    ...fixed, jianpu_system_gap_px: 0, jianpu_part_gap_px: null, jianpu_balance_systems: false,
+  })
+  assert.equal(layout.jianpuGapPixels(mixed, 'jianpu_system_gap_px'), 0)
+  assert.deepEqual(layout.pickJianpuGapPixels(mixed), { jianpu_system_gap_px: 0 })
+  const key = layout.jianpuLayoutConfigKey(mixed)
+  assert.equal(key, '88:px0:20:100:1:4:8:5:10:10:3:2:100:100:100:100:75:80:90:90:precise')
+  assert.equal(layout.jianpuLayoutConfigKey({ ...mixed, jianpu_system_gap_percent: 90 }), key)
+})

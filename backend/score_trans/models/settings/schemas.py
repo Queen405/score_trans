@@ -12,6 +12,7 @@ from score_trans.models.common.types import (
     TargetKeyOrAuto,
 )
 from score_trans.models.render.layout import (
+    A4VerticalGapRequest,
     DEFAULT_BEAT_GAP_PERCENT,
     DEFAULT_CONTENT_SCALE_PERCENT,
     DEFAULT_MEASURES_PER_SYSTEM,
@@ -53,7 +54,7 @@ class LlmProviderOption(BaseModel):
     description: str = ""
 
 
-class SettingsResponse(BaseModel):
+class SettingsResponse(A4VerticalGapRequest):
     audiveris_path: str
     java_home: str
     audiveris_max_heap: str = "3g"
@@ -117,7 +118,7 @@ class SettingsResponse(BaseModel):
     assistant_model: str
 
 
-class SettingsUpdateRequest(BaseModel):
+class SettingsUpdateRequest(A4VerticalGapRequest):
     audiveris_path: str | None = None
     java_home: str | None = None
     audiveris_max_heap: Literal["1g", "2g", "3g", "4g"] | None = None

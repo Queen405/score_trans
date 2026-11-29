@@ -76,6 +76,11 @@ def pipeline_layout_options(
     lyric_line_gap_percent: int,
     lyric_note_gap_percent: int,
     balance_systems: bool = True,
+    system_gap_px: float | None = None,
+    part_gap_px: float | None = None,
+    voice_gap_px: float | None = None,
+    lyric_line_gap_px: float | None = None,
+    lyric_note_gap_px: float | None = None,
 ) -> A4LayoutOptions:
     return A4LayoutOptions(
         content_scale_percent=content_scale_percent,
@@ -99,6 +104,11 @@ def pipeline_layout_options(
         lyric_line_gap_percent=lyric_line_gap_percent,
         lyric_note_gap_percent=lyric_note_gap_percent,
         balance_systems=balance_systems,
+        system_gap_px=system_gap_px,
+        part_gap_px=part_gap_px,
+        voice_gap_px=voice_gap_px,
+        lyric_line_gap_px=lyric_line_gap_px,
+        lyric_note_gap_px=lyric_note_gap_px,
     )
 
 

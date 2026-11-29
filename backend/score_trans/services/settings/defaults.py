@@ -4,6 +4,7 @@ import json
 
 from ...dao.settings.settings_dao import SettingsDao
 from ...models.common.paths import CONFIG_DIR
+from ...models.render.layout import VERTICAL_GAP_PX_FIELDS
 
 _BASELINE_PATH = CONFIG_DIR / "published_defaults.json"
 _SUPPORTED_VERSION = 1
@@ -43,6 +44,7 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "jianpu_voice_gap_percent",
     "jianpu_lyric_line_gap_percent",
     "jianpu_lyric_note_gap_percent",
+    *(f"jianpu_{key}" for key in VERTICAL_GAP_PX_FIELDS),
     "enable_omr_ocr",
     "output_dir",
     "jianpu_auto_transpose",

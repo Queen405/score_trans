@@ -2,7 +2,7 @@ import { requireData } from '../api/client'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import { settingsApi, type SettingsQuery } from '../api/settings'
-import { jianpuLayoutConfigKey } from '../utils/jianpuLayout'
+import { jianpuLayoutConfigKey, pickJianpuGapPixels, type JianpuGapPixels } from '../utils/jianpuLayout'
 import type {
   AccidentalMode,
   CacheCleanupResponse,
@@ -42,6 +42,7 @@ export interface SettingsDraft {
   jianpuMeasureDurationCheck: boolean
   jianpuContentScalePercent: number
   jianpuSystemGapPercent: number
+  jianpuGapPixels: JianpuGapPixels
   jianpuShortNoteGapPercent: number
   jianpuBeatGapPercent: number
   jianpuBreakBeamsAtBeat: boolean
@@ -147,6 +148,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const jianpuMeasureDurationCheck = ref(true)
   const jianpuContentScalePercent = ref(88)
   const jianpuSystemGapPercent = ref(40)
+  const jianpuGapPixels = ref<JianpuGapPixels>({})
   const jianpuShortNoteGapPercent = ref(20)
   const jianpuBeatGapPercent = ref(100)
   const jianpuBreakBeamsAtBeat = ref(true)
@@ -224,6 +226,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuMeasureDurationCheck: true,
     jianpuContentScalePercent: 88,
     jianpuSystemGapPercent: 40,
+    jianpuGapPixels: {},
     jianpuShortNoteGapPercent: 20,
     jianpuBeatGapPercent: 100,
     jianpuBreakBeamsAtBeat: true,
@@ -281,6 +284,7 @@ export const useSettingsStore = defineStore('settings', () => {
     () => draftReady.value && draftFingerprint(draft) !== draftBaseline.value,
   )
   const jianpuLayoutRequest = computed(() => ({
+    ...jianpuGapPixels.value,
     jianpu_content_scale_percent: jianpuContentScalePercent.value,
     jianpu_system_gap_percent: jianpuSystemGapPercent.value,
     jianpu_short_note_gap_percent: jianpuShortNoteGapPercent.value,
@@ -348,6 +352,7 @@ export const useSettingsStore = defineStore('settings', () => {
       jianpuMeasureDurationCheck: jianpuMeasureDurationCheck.value,
       jianpuContentScalePercent: jianpuContentScalePercent.value,
       jianpuSystemGapPercent: jianpuSystemGapPercent.value,
+      jianpuGapPixels: { ...jianpuGapPixels.value },
       jianpuShortNoteGapPercent: jianpuShortNoteGapPercent.value,
       jianpuBeatGapPercent: jianpuBeatGapPercent.value,
       jianpuBreakBeamsAtBeat: jianpuBreakBeamsAtBeat.value,
@@ -441,6 +446,7 @@ export const useSettingsStore = defineStore('settings', () => {
           jianpu_measure_duration_check: next.jianpuMeasureDurationCheck,
           jianpu_content_scale_percent: next.jianpuContentScalePercent,
           jianpu_system_gap_percent: next.jianpuSystemGapPercent,
+          ...next.jianpuGapPixels,
           jianpu_short_note_gap_percent: next.jianpuShortNoteGapPercent,
           jianpu_beat_gap_percent: next.jianpuBeatGapPercent,
           jianpu_break_beams_at_beat: next.jianpuBreakBeamsAtBeat,
@@ -608,6 +614,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuMeasureDurationCheck.value = data.jianpu_measure_duration_check ?? true
     jianpuContentScalePercent.value = data.jianpu_content_scale_percent ?? 88
     jianpuSystemGapPercent.value = data.jianpu_system_gap_percent ?? 40
+    jianpuGapPixels.value = pickJianpuGapPixels(data)
     jianpuShortNoteGapPercent.value = data.jianpu_short_note_gap_percent ?? 20
     jianpuBeatGapPercent.value = data.jianpu_beat_gap_percent ?? 100
     jianpuBreakBeamsAtBeat.value = data.jianpu_break_beams_at_beat ?? true
@@ -721,6 +728,7 @@ export const useSettingsStore = defineStore('settings', () => {
     draft.jianpuMeasureDurationCheck = next.jianpuMeasureDurationCheck
     draft.jianpuContentScalePercent = next.jianpuContentScalePercent
     draft.jianpuSystemGapPercent = next.jianpuSystemGapPercent
+    draft.jianpuGapPixels = { ...next.jianpuGapPixels }
     draft.jianpuShortNoteGapPercent = next.jianpuShortNoteGapPercent
     draft.jianpuBeatGapPercent = next.jianpuBeatGapPercent
     draft.jianpuBreakBeamsAtBeat = next.jianpuBreakBeamsAtBeat
@@ -863,6 +871,7 @@ export const useSettingsStore = defineStore('settings', () => {
 function cloneDraft(draft: SettingsDraft): SettingsDraft {
   return {
     ...draft,
+    jianpuGapPixels: { ...draft.jianpuGapPixels },
     providers: {
       ocr: { ...draft.providers.ocr },
       ai: { ...draft.providers.ai },

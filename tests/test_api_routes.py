@@ -733,6 +733,10 @@ def test_all_a4_request_contracts_expose_layout_controls() -> None:
         assert properties["jianpu_voice_gap_percent"]["default"] == 80
         assert properties["jianpu_lyric_line_gap_percent"]["default"] == 90
         assert properties["jianpu_lyric_note_gap_percent"]["default"] == 90
+        for gap in ("system", "part", "voice", "lyric_line", "lyric_note"):
+            pixels = properties[f"jianpu_{gap}_gap_px"]["anyOf"][0]
+            assert pixels["minimum"] == 0
+            assert pixels["maximum"] == 50
         assert properties["jianpu_system_gap_percent"]["minimum"] == 20
         assert properties["jianpu_system_gap_percent"]["maximum"] == 180
         assert properties["jianpu_short_note_gap_percent"]["minimum"] == 20
@@ -763,9 +767,53 @@ def test_all_a4_request_contracts_expose_layout_controls() -> None:
     assert multipart_properties["jianpu_short_note_gap_percent"]["maximum"] == 180
     assert multipart_properties["jianpu_beat_gap_percent"]["minimum"] == 0
     assert multipart_properties["jianpu_beat_gap_percent"]["maximum"] == 200
+    for gap in ("system", "part", "voice", "lyric_line", "lyric_note"):
+        pixels = multipart_properties[f"jianpu_{gap}_gap_px"]["anyOf"][0]
+        assert pixels["minimum"] == 0
+        assert pixels["maximum"] == 50
 
     preserving = schemas["PreservingLayoutRequest"]["properties"]
     assert "jianpu_content_scale_percent" not in preserving
+
+
+def test_settings_only_initialize_pixels_for_a_new_installation(tmp_path: Path) -> None:
+    from score_trans.services.settings.defaults import settings_defaults
+
+    fresh = SettingsActions(
+        SettingsService(
+            SettingsDao(tmp_path / "fresh.db", defaults=settings_defaults())
+        )
+    )
+    assert fresh.get_settings().jianpu_system_gap_px == 2.70
+
+    legacy_path = tmp_path / "legacy.db"
+    SettingsDao(legacy_path).set("jianpu_system_gap_percent", "48")
+    app = create_app()
+
+    def legacy_actions() -> SettingsActions:
+        return SettingsActions(
+            SettingsService(SettingsDao(legacy_path, defaults=settings_defaults()))
+        )
+
+    app.dependency_overrides[get_settings_actions] = legacy_actions
+    client = TestClient(app)
+    legacy = legacy_actions().get_settings()
+    assert legacy.jianpu_system_gap_percent == 48
+    assert legacy.jianpu_system_gap_px is None
+    assert (
+        client.put("/settings", json={"jianpu_voice_gap_px": 50.01}).status_code == 422
+    )
+    assert (
+        client.put(
+            "/settings",
+            json={"jianpu_voice_gap_px": 0, "jianpu_balance_systems": False},
+        ).status_code
+        == 200
+    )
+    persisted = client.get("/settings").json()
+    assert persisted["jianpu_balance_systems"] is False
+    assert persisted["jianpu_voice_gap_px"] == 0
+    assert persisted["jianpu_system_gap_px"] is None
 
 
 def test_settings_rejects_unsupported_target_key(tmp_path: Path) -> None:
