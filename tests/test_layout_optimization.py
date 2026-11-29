@@ -304,38 +304,12 @@ def test_fixed_base_pitch_covers_every_same_page_pair_and_stays_stable() -> None
     ]
 
 
-def test_fixed_sparse_page_stretch_is_bounded_and_last_page_is_natural() -> None:
-    style = PublicationStyle(page_height=2000, measures_per_system=5)
+def test_fixed_sparse_page_gap_stays_the_same_with_extra_page_space() -> None:
+    style = PublicationStyle(page_height=1000, measures_per_system=5)
     systems = [_measured_system(40, 50), _measured_system(40, 50)]
-    stretched = _fixed_page_pitches(
-        systems,
-        style,
-        100,
-        page_index=0,
-        page_count=2,
-        show_title=True,
-    )
-    natural = _fixed_page_pitches(
-        systems,
-        style,
-        100,
-        page_index=1,
-        page_count=2,
-        show_title=True,
-    )
-    assert stretched == pytest.approx([102])
-    assert natural == [102]
-    assert (
-        _fixed_page_pitches(
-            systems[:1],
-            style,
-            100,
-            page_index=0,
-            page_count=2,
-            show_title=True,
-        )
-        == []
-    )
+    assert _fixed_page_pitches(systems, style, 100) == [102]
+    assert _fixed_page_pitches(systems, replace(style, page_height=2000), 100) == [102]
+    assert _fixed_page_pitches(systems[:1], style, 100) == []
 
 
 def test_fixed_page_pitches_use_pairwise_envelopes() -> None:
@@ -346,18 +320,11 @@ def test_fixed_page_pitches_use_pairwise_envelopes() -> None:
         _measured_system(40, 50),
     ]
 
-    pitches = _fixed_page_pitches(
-        systems,
-        style,
-        100.0,
-        page_index=0,
-        page_count=2,
-        show_title=True,
-    )
+    pitches = _fixed_page_pitches(systems, style, 100.0)
 
     assert len(pitches) == 2
-    assert pitches[0] == pytest.approx(303.0)
-    assert pitches[1] == pytest.approx(373.0)
+    assert pitches[0] == pytest.approx(162.0)
+    assert pitches[1] == pytest.approx(232.0)
 
 
 def test_fixed_pagination_honors_forced_page_before() -> None:

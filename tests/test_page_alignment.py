@@ -59,7 +59,6 @@ def _system(height: float, *, multipart: bool = False) -> _System:
         height,
         parts=[_PartLayout(), _PartLayout()] if multipart else [],
         vertical=_SystemVerticalMetrics(20, 20, height - 20),
-        part_gap_reductions=(0.0,) if multipart else (),
     )
 
 
@@ -71,7 +70,7 @@ def test_multi_part_pagination_is_not_capped_at_four_systems() -> None:
     assert any(len(page) > 4 for page in pages)
 
 
-def test_pagination_minimizes_page_count_before_distributing_whitespace() -> None:
+def test_fixed_pagination_minimizes_page_count_with_requested_gaps() -> None:
     style = PublicationStyle(page_height=800, measures_per_system=5)
     systems = [_system(height) for height in [140, 180, 130, 200, 160, 170, 120]]
     feasible_counts = []
@@ -87,10 +86,7 @@ def test_pagination_minimizes_page_count_before_distributing_whitespace() -> Non
                     else style.continuation_system_header_height
                 )
                 available = _pagination_bottom(style) - style.margin_top - header
-                if (
-                    _fixed_systems_height(systems[start:end], style, 104, compression=1)
-                    > available
-                ):
+                if _fixed_systems_height(systems[start:end], style, 104) > available:
                     valid = False
                     break
                 start = end
@@ -100,18 +96,15 @@ def test_pagination_minimizes_page_count_before_distributing_whitespace() -> Non
 
 
 @pytest.mark.parametrize("multipart", [False, True])
-def test_page_justification_cannot_create_large_system_gaps(multipart: bool) -> None:
+def test_fixed_pagination_uses_natural_system_gaps(multipart: bool) -> None:
     style = PublicationStyle(page_height=1000, margin_top=30, measures_per_system=5)
     systems = [_system(150, multipart=multipart) for _ in range(4)]
-    pitches = _fixed_page_pitches(
-        systems, style, 104, page_index=1, page_count=2, show_title=True
-    )
+    pitches = _fixed_page_pitches(systems, style, 104)
     natural = [
         _fixed_pair_pitch(left, right, style, 104)
         for left, right in zip(systems, systems[1:])
     ]
-    additions = [a - b for a, b in zip(pitches, natural, strict=True)]
-    assert all(0 <= value <= style.max_system_fill_extra + 1e-6 for value in additions)
+    assert pitches == pytest.approx(natural)
     used = (
         style.margin_top
         + style.continuation_system_header_height
@@ -139,9 +132,7 @@ def test_automatic_layout_also_limits_vertical_justification() -> None:
 def test_nearly_full_page_can_reach_footer_without_large_gaps() -> None:
     style = PublicationStyle(page_height=790, margin_top=30, measures_per_system=5)
     systems = [_system(150) for _ in range(4)]
-    pitches = _fixed_page_pitches(
-        systems, style, 104, page_index=1, page_count=2, show_title=True
-    )
+    pitches = _fixed_page_pitches(systems, style, 104)
     used = (
         style.margin_top
         + style.continuation_system_header_height

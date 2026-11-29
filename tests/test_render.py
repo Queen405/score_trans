@@ -14,6 +14,7 @@ from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.exec.render.actions import RenderActions, _renumber_scores_continuously
 from score_trans.models.common.errors import RenderError
+from score_trans.models.render.layout import A4_UNITS_PER_MM, PUBLICATION_ENGINE_VERSION
 from score_trans.models.settings.config import ToolConfig
 from score_trans.models.score import (
     Beam,
@@ -157,7 +158,7 @@ def test_publication_renderer_is_the_only_engine() -> None:
 
     root = _root(svg)
     assert root.attrib["data-render-engine"] == "publication"
-    assert root.attrib["data-engine-version"] == "publication-47"
+    assert root.attrib["data-engine-version"] == PUBLICATION_ENGINE_VERSION
     assert "春江" in svg
     assert "<path" in svg
 
@@ -4244,6 +4245,40 @@ def _primary_note_baselines(page: PublicationPage, part_index: int = 0) -> list[
 
 def _baseline_deltas(values: list[float]) -> list[float]:
     return [right - left for left, right in zip(values, values[1:], strict=False)]
+
+
+@pytest.mark.parametrize("count", [4, 6])
+@pytest.mark.parametrize(
+    ("setting", "low", "text"),
+    [
+        ("system_gap_percent", 40, "1=C\n4/4\n" + "1 2 3 4 |\n" * 40),
+        (
+            "part_gap_percent",
+            75,
+            '// @part 1 name="Piano"\n1=C\n4/4\n1 2 3 4 |\n'
+            '// @part 2 name="Piano"\n1=C\n4/4\n5 6 7 1 |',
+        ),
+        ("voice_gap_percent", 80, "1=C\n4/4\n1 2 3 4 & 5 6 7 1 |"),
+    ],
+)
+def test_fixed_layout_gap_adjustments_move_actual_svg_baselines(
+    count: int, setting: str, low: int, text: str
+) -> None:
+    def gap(value: int) -> float:
+        layout = A4LayoutOptions(measures_per_system=count, **{setting: value})
+        page = render_scores_a4_pages(
+            [part.score for part in parse_jianpu_parts(text)], layout=layout
+        )[0]
+        rows = sorted(
+            {
+                _translate(node)[1]
+                for node in _root(page.svg).iter()
+                if node.get("class") == "note"
+            }
+        )
+        return (rows[1] - rows[0]) * layout.content_scale
+
+    assert gap(low + 25) - gap(low) == pytest.approx(A4_UNITS_PER_MM, abs=0.004)
 
 
 @pytest.mark.parametrize("fit_content_height", [False, True])

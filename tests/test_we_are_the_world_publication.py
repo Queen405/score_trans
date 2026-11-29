@@ -8,6 +8,7 @@ import pytest
 
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.playback_timeline import score_parts
+from score_trans.models.render.layout import PUBLICATION_ENGINE_VERSION
 from score_trans.services.render.engraving.geometry import (
     measure_event_ink,
     pitch_layouts,
@@ -37,7 +38,7 @@ def _scores():
 
 @pytest.mark.parametrize("part_gap", [0, 75])
 @pytest.mark.parametrize("system_gap", [20, 40])
-def test_piano_fits_one_page_with_compact_system_gaps(
+def test_piano_paginates_with_the_requested_system_and_part_gaps(
     part_gap: int, system_gap: int
 ) -> None:
     scores = _scores()
@@ -62,27 +63,24 @@ def test_piano_fits_one_page_with_compact_system_gaps(
     )
     minimum, paginated = _solve_fixed_pagination(systems, style, show_title=True)
 
-    assert [len(page) for page in paginated] == [7]
+    expected_pages = 1 if part_gap == 0 and system_gap == 20 else 2
+    assert len(paginated) == expected_pages
+    assert sum(len(page) for page in paginated) == 7
     assert all(len(system.cells) == 5 for system in systems)
-    pitches = _fixed_page_pitches(
-        systems,
-        style,
-        minimum,
-        page_index=0,
-        page_count=1,
-        show_title=True,
-    )
-    for left, right, pitch in zip(systems[:-1], systems[1:], pitches, strict=True):
-        extra = pitch - _fixed_pair_pitch(left, right, style, minimum)
-        assert 0 <= extra <= style.note_size * 4.7 + 1e-6
+    for page_systems in paginated:
+        pitches = _fixed_page_pitches(page_systems, style, minimum)
+        assert pitches == [
+            _fixed_pair_pitch(left, right, style, minimum)
+            for left, right in zip(page_systems, page_systems[1:])
+        ]
 
     pages = renderer.render_scores(scores, title=scores[0].title)
-    assert len(pages) == 1
+    assert len(pages) == expected_pages
     assert renderer.style.note_size == 30
     for page in pages:
         assert not page.scene.geometry_issues
         root = ET.fromstring(page.svg)
-        assert root.get("data-engine-version") == "publication-47"
+        assert root.get("data-engine-version") == PUBLICATION_ENGINE_VERSION
         assert any(
             node.get("aria-label") == "we are the world"
             for node in root.iter()

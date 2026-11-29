@@ -504,6 +504,11 @@ def _a4_renderer(
     def page_units(mm: float) -> float:
         return mm * A4_UNITS_PER_MM / scale
 
+    def fixed_gap(ratio: float) -> float:
+        # A 25-point adjustment adds one millimetre at any page scale.
+        return page_units(4.0 * ratio)
+
+    fixed_layout = bool(layout.measures_per_system)
     # Higher fixed-column modes intentionally use a tighter horizontal grid.
     # Note glyphs and vertical rhythm keep their configured size; only spacing
     # contracts, and hard ink bounds still decide whether a row may contain 8 bars.
@@ -523,7 +528,11 @@ def _a4_renderer(
         margin_right=page_units(layout.margin_right_mm),
         header_system_gap=page_units(layout.header_gap_mm),
         footer_clearance=page_units(layout.footer_protection_mm),
-        system_gap=base.system_gap * layout.system_gap_scale,
+        system_gap=(
+            fixed_gap(layout.system_gap_scale)
+            if fixed_layout
+            else base.system_gap * layout.system_gap_scale
+        ),
         short_note_gap_scale=layout.short_note_gap_scale * density_gap_scale,
         beat_boundary_gap=base.beat_boundary_gap
         * layout.beat_gap_scale
@@ -565,8 +574,16 @@ def _a4_renderer(
         + max(0.0, base.title_size * (layout.title_size_scale - 1.0)),
         annotation_size=base.annotation_size * layout.annotation_size_scale,
         measure_number_size=base.measure_number_size * layout.annotation_size_scale,
-        part_gap=base.part_gap * layout.part_gap_scale,
-        voice_row_gap=base.voice_row_gap * layout.voice_gap_scale,
+        part_gap=(
+            fixed_gap(layout.part_gap_scale)
+            if fixed_layout
+            else base.part_gap * layout.part_gap_scale
+        ),
+        voice_row_gap=(
+            fixed_gap(layout.voice_gap_scale - 0.5)
+            if fixed_layout
+            else base.voice_row_gap * layout.voice_gap_scale
+        ),
         text_lane_gap=base.text_lane_gap * layout.lyric_line_gap_scale,
         lyric_clearance=base.lyric_clearance * layout.lyric_note_gap_scale,
         text_lyric_clearance=base.text_lyric_clearance * layout.lyric_note_gap_scale,

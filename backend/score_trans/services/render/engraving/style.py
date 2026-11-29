@@ -30,7 +30,7 @@ class PublicationStyle:
     ending_hook_depth: float = 7.0
     base_staff_height: float = 92.0
     part_gap: float = 24.0
-    # 声线最小基线距离及实际符号边界之间的最小留白。
+    # 自由排版的声线最小基线距离，或固定排版附加到安全距离上的留白。
     voice_row_gap: float = 32.0
     voice_clearance: float = 18.0
     system_gap: float = 12.0

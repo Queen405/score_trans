@@ -140,8 +140,6 @@ class _System:
     top_reserve: float = 0.0
     vertical: _SystemVerticalMetrics | None = None
     continuing_spanners: set[tuple[int, str]] = field(default_factory=set)
-    part_gap_reductions: tuple[float, ...] = ()
-    spacing_compression: float = 0.0
 
 
 @dataclass(slots=True)
@@ -269,13 +267,11 @@ class PublicationRenderer:
             show_measure_numbers=show_measure_numbers,
         )
         fixed_layout = bool(style.measures_per_system)
-        document_base_pitch: float | None = None
         if fit_content_height:
             footer_height = style.page_height - _pagination_bottom(style)
             if fixed_layout:
-                document_base_pitch = _fixed_unconstrained_base_pitch(systems, style)
                 content_height = _fixed_systems_height(
-                    systems, style, document_base_pitch
+                    systems, style, style.base_staff_height + style.system_gap
                 )
             else:
                 content_height = sum(system.height for system in systems)
@@ -293,17 +289,7 @@ class PublicationRenderer:
                 ),
             )
         if fixed_layout:
-            if document_base_pitch is None:
-                document_base_pitch, pages = _solve_fixed_pagination(
-                    systems, style, show_title=show_title
-                )
-            else:
-                pages = _paginate_fixed(
-                    systems,
-                    style,
-                    document_base_pitch,
-                    show_title=show_title,
-                )
+            _, pages = _solve_fixed_pagination(systems, style, show_title=show_title)
         else:
             pages = _paginate(systems, style, show_title=show_title)
         score0 = parts[0][0] if parts and parts[0] else JianpuScore()
@@ -335,11 +321,8 @@ class PublicationRenderer:
                     page_systems,
                     style,
                     style.base_staff_height + style.system_gap,
-                    page_index=page_index,
-                    page_count=page_count,
-                    show_title=show_title,
                 )
-                if fixed_layout and document_base_pitch is not None
+                if fixed_layout
                 else None
             )
             page_gap = (
@@ -1791,8 +1774,11 @@ def _system_part_layouts(
             if any(_is_tuplet(event) for event in events):
                 top -= style.tuplet_bracket_offset + style.annotation_size
             if rank:
-                baseline += max(
-                    style.voice_row_gap, previous_bottom - top + style.voice_clearance
+                safe_distance = previous_bottom - top + style.voice_clearance
+                baseline += (
+                    max(0.0, safe_distance) + style.voice_row_gap
+                    if style.measures_per_system
+                    else max(style.voice_row_gap, safe_distance)
                 )
             offsets[key] = baseline
             previous_bottom = bottom
@@ -2000,7 +1986,6 @@ def _compact_fixed_parts(
         )
         for index in range(len(system.parts))
     ]
-    reductions: list[float] = []
     for index, (part, (top, bottom)) in enumerate(
         zip(system.parts, bounds, strict=True)
     ):
@@ -2010,21 +1995,12 @@ def _compact_fixed_parts(
             previous = system.parts[index - 1]
             same_group = any(start <= index - 1 < end - 1 for start, end in groups)
             clearance = style.note_size * (0.45 if same_group else 0.85)
-            clearance += style.part_gap * (0.35 if same_group else 1.0)
             baseline_floor = style.note_size * (1.8 if same_group else 2.2)
-            preferred_distance = max(
+            safe_distance = max(
                 baseline_floor,
                 bounds[index - 1][1] + clearance - top,
             )
-            minimum_distance = max(
-                baseline_floor,
-                bounds[index - 1][1]
-                + clearance
-                - top
-                - style.note_size * (0.15 if same_group else 0.20),
-            )
-            reductions.append(preferred_distance - minimum_distance)
-            part.offset = previous.offset + preferred_distance
+            part.offset = previous.offset + safe_distance + style.part_gap
         part.top_ink = top
         part.height = max(0.0, bottom)
     system.top_reserve = max(
@@ -2035,7 +2011,6 @@ def _compact_fixed_parts(
         ),
     )
     system.height = system.top_reserve + system.parts[-1].offset + bounds[-1][1]
-    system.part_gap_reductions = tuple(reductions)
 
 
 def _part_vertical_envelope(
@@ -2452,99 +2427,33 @@ def _pagination_bottom(style: PublicationStyle) -> float:
     )
 
 
-def _compressed_metrics(
-    system: _System,
-    style: PublicationStyle,
-    compression: float | None = None,
-) -> _SystemVerticalMetrics:
-    metrics = _vertical_metrics(system, style)
-    if compression is None:
-        return metrics
-    reduction = sum(system.part_gap_reductions) * (
-        compression - system.spacing_compression
-    )
-    return replace(metrics, below=metrics.below - reduction)
-
-
-def _apply_spacing_compression(system: _System, compression: float) -> None:
-    delta = compression - system.spacing_compression
-    reduction = 0.0
-    for part, capacity in zip(
-        system.parts[1:], system.part_gap_reductions, strict=True
-    ):
-        reduction += capacity * delta
-        part.offset -= reduction
-    system.height -= reduction
-    if system.vertical is not None:
-        system.vertical = replace(
-            system.vertical, below=system.vertical.below - reduction
-        )
-    system.spacing_compression = compression
-
-
 def _fixed_systems_height(
     page_systems: list[_System],
     style: PublicationStyle,
     pitch: float,
-    *,
-    compression: float | None = None,
 ) -> float:
     if not page_systems:
         return 0.0
-    first = _compressed_metrics(page_systems[0], style, compression)
-    last = _compressed_metrics(page_systems[-1], style, compression)
+    first = _vertical_metrics(page_systems[0], style)
+    last = _vertical_metrics(page_systems[-1], style)
     return (
-        first.above
-        + sum(
-            _fixed_pair_pitch(left, right, style, pitch, compression=compression)
-            for left, right in zip(page_systems, page_systems[1:])
-        )
-        + last.below
+        first.above + sum(_fixed_page_pitches(page_systems, style, pitch)) + last.below
     )
 
 
 def _fixed_pair_pitch(
-    left: _System,
-    right: _System,
-    style: PublicationStyle,
-    minimum: float,
-    *,
-    compression: float | None = None,
+    left: _System, right: _System, style: PublicationStyle, minimum: float
 ) -> float:
     # A system boundary must remain clearer than a boundary within the piano.
-    ratio = (
-        min(left.spacing_compression, right.spacing_compression)
-        if compression is None
-        else compression
-    )
     clearance = style.system_gap
     if len(left.parts) > 1 or len(right.parts) > 1:
-        clearance += style.note_size * (1.0 - 0.12 * ratio)
+        clearance += style.note_size
     return max(
         minimum,
-        _compressed_metrics(left, style, compression).below
+        _vertical_metrics(left, style).below
         + clearance
-        + _compressed_metrics(right, style, compression).above,
+        + _vertical_metrics(right, style).above,
     )
-
-
-def _page_spacing_compression(
-    page: list[_System],
-    style: PublicationStyle,
-    pitch: float,
-    available: float,
-) -> float:
-    """Compress only enough to fit another system, within the ink-safe budget."""
-    if _fixed_systems_height(page, style, pitch, compression=0.0) <= available:
-        return 0.0
-    low, high = 0.0, 1.0
-    for _ in range(32):
-        middle = (low + high) / 2
-        if _fixed_systems_height(page, style, pitch, compression=middle) <= available:
-            high = middle
-        else:
-            low = middle
-    return high
 
 
 def _paginate_fixed(
@@ -2555,8 +2464,6 @@ def _paginate_fixed(
     show_title: bool = True,
 ) -> list[list[_System]]:
     """Minimize page count, then balance ink occupancy across those pages."""
-    for system in systems:
-        _apply_spacing_compression(system, 0.0)
     count = len(systems)
     if not count:
         return [[]]
@@ -2575,24 +2482,19 @@ def _paginate_fixed(
             if end > start + 1 and systems[end - 1].force_page_before:
                 break
             candidate = systems[start:end]
-            minimum = _fixed_systems_height(candidate, style, pitch, compression=1.0)
-            if minimum > available + 1e-6:
+            height = _fixed_systems_height(candidate, style, pitch)
+            if height > available + 1e-6:
                 break
             tail = best[end]
             if tail is None:
                 continue
-            natural = _fixed_systems_height(candidate, style, pitch, compression=0.0)
-            slack = max(0.0, available - natural)
+            slack = max(0.0, available - height)
             penalty = 1000.0 * (slack / max(1.0, available)) ** 2
             # Sparse pages are permitted when needed, but the former flat
             # three-system penalty made a one-system first page win over a
             # balanced split with the same page count.
             if len(candidate) == 1 and tail[0] == 0:
                 penalty += 80.0
-            if natural > available:
-                penalty += (
-                    5.0 * ((natural - available) / max(1.0, natural - minimum)) ** 2
-                )
             option = (tail[0] + 1, penalty + tail[1], end)
             if best[start] is None or option[:2] < best[start][:2]:
                 best[start] = option
@@ -2604,12 +2506,6 @@ def _paginate_fixed(
         end = best[start][2]
         pages.append(systems[start:end])
         start = end
-    for index, page in enumerate(pages):
-        header = first_header if index == 0 else style.continuation_system_header_height
-        available = bottom - style.margin_top - header
-        compression = _page_spacing_compression(page, style, pitch, available)
-        for system in page:
-            _apply_spacing_compression(system, compression)
     return pages
 
 
@@ -2621,51 +2517,13 @@ def _solve_fixed_pagination(
     return minimum, _paginate_fixed(systems, style, minimum, show_title=show_title)
 
 
-def _fixed_unconstrained_base_pitch(
-    systems: list[_System], style: PublicationStyle
-) -> float:
-    """Base pitch for content-fit output, whose intended page has every row."""
-
-    return style.base_staff_height + style.system_gap
-
-
 def _fixed_page_pitches(
-    page_systems: list[_System],
-    style: PublicationStyle,
-    base_pitch: float,
-    *,
-    page_index: int,
-    page_count: int,
-    show_title: bool,
+    page_systems: list[_System], style: PublicationStyle, base_pitch: float
 ) -> list[float]:
-    """Return per-gap pitches for fixed-column systems.
-
-    Pagination and drawing use the same collision-safe pair distances. Page
-    justification adds a bounded amount between complete systems, including
-    the last page. Unused paper never becomes an unbounded inter-system gap.
-    """
-    if len(page_systems) < 2:
-        return []
-    pitches = [
+    return [
         _fixed_pair_pitch(left, right, style, base_pitch)
-        for left, right in zip(page_systems, page_systems[1:], strict=False)
+        for left, right in zip(page_systems, page_systems[1:])
     ]
-    header_height = (
-        style.first_system_header_height
-        if page_index == 0 and show_title
-        else style.continuation_system_header_height
-    )
-    used = style.margin_top + header_height
-    used += _vertical_metrics(page_systems[0], style).above
-    used += sum(pitches)
-    used += _vertical_metrics(page_systems[-1], style).below
-    slack = max(0.0, _pagination_bottom(style) - used)
-    extra = (
-        min(style.max_system_fill_extra, slack / len(pitches))
-        if len(page_systems) >= 3 and slack / len(pitches) >= 24.0
-        else 0.0
-    )
-    return [pitch + extra for pitch in pitches]
 
 
 def _page_system_gap(

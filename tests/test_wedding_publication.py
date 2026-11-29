@@ -67,31 +67,14 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
             style.margin_top + header + natural_height
             <= _pagination_bottom(style) + 1e-6
         )
-        pitches = _fixed_page_pitches(
-            page,
-            style,
-            minimum,
-            page_index=page_index,
-            page_count=len(pages),
-            show_title=True,
-        )
+        pitches = _fixed_page_pitches(page, style, minimum)
         first, last = page[0].vertical, page[-1].vertical
         used = style.margin_top + header + first.above + sum(pitches) + last.below
         assert used <= _pagination_bottom(style) + 1e-6
-        if count == 5:
-            # Filled pages may use spare height, but the renderer caps the
-            # visual expansion so systems cannot become separated by giant
-            # white bands.
-            assert _pagination_bottom(style) - used >= -1e-6
-            if len(page) >= 3:
-                natural_pitches = [
-                    _fixed_pair_pitch(left, right, style, minimum)
-                    for left, right in zip(page, page[1:], strict=False)
-                ]
-                assert all(
-                    pitch - natural <= style.max_system_fill_extra + 1e-6
-                    for pitch, natural in zip(pitches, natural_pitches, strict=True)
-                )
+        assert pitches == [
+            _fixed_pair_pitch(left, right, style, minimum)
+            for left, right in zip(page, page[1:])
+        ]
         for system in page:
             bounds = [
                 _part_vertical_envelope(system, i, style, show_measure_numbers=True)
