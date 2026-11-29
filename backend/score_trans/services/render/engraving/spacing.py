@@ -259,8 +259,12 @@ def measure_spacing(
             extra = min(
                 style.beat_boundary_gap, beat_spring * style.beat_boundary_ratio
             )
-            if fixed_layout:
-                extra *= style.fixed_beat_gap_ratio
+            # Scale the resulting optical gap so neither bound can flatten the slider.
+            extra *= (
+                style.fixed_beat_gap_ratio
+                if fixed_layout
+                else style.automatic_beat_gap_scale
+            )
         key = (indices[start], indices[stop])
         natural_edges[key] = max(edges.get(key, 0.0), spring) + short_extra + extra
         weights.append(

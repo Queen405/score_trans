@@ -2719,6 +2719,27 @@ def test_beat_gap_control_changes_mixed_rhythms_but_not_uniform_subdivisions() -
     ) == pytest.approx(_event_positions(events, 100, 700, uniform, PublicationStyle()))
 
 
+def test_automatic_layout_beat_gap_adjusts_past_the_default_on_mixed_rhythms() -> None:
+    def render(body: str, percent: int) -> ET.Element:
+        score = parse_jianpu_score("1=C\n4/4\n" + (body + "\n") * 8)
+        options = A4LayoutOptions(measures_per_system=0, beat_gap_percent=percent)
+        return _root(render_scores_a4_pages([score], layout=options)[0].svg)
+
+    gaps = []
+    uniform_drawings = set()
+    for percent in (25, 100, 200):
+        mixed = render("q1 q2 3 q4 q5 6 |", percent)
+        positions = [
+            _translate(note)[0] for note in mixed.iter() if note.get("class") == "note"
+        ]
+        gaps.append(positions[2] - positions[1])
+        uniform = render("q1 q2 q3 q4 q5 q6 q7 q1' |", percent)
+        uniform_drawings.add(uniform.attrib["data-layout-drawing"])
+
+    assert gaps[0] < gaps[1] < gaps[2]
+    assert len(uniform_drawings) == 1
+
+
 def test_rhythm_line_is_not_clipped_in_a_dense_measure() -> None:
     bar = " ".join(f"s{index % 7 + 1}" for index in range(16))
     score = parse_jianpu_score("1=C\n4/4\n" + " | ".join([bar] * 12) + " |")

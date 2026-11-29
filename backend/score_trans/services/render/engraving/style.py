@@ -47,6 +47,7 @@ class PublicationStyle:
     # and communicate grouping through rhythm-line breaks.
     beat_boundary_gap: float = 13.0
     beat_boundary_ratio: float = 0.28
+    automatic_beat_gap_scale: float = 1.0
     fixed_beat_gap_ratio: float = 0.5
     barline_gutter: float = 20.0
     event_clearance: float = 6.0

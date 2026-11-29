@@ -548,9 +548,8 @@ def _a4_renderer(
         uniform_short_note_gap_scale=DEFAULT_SHORT_NOTE_GAP_PERCENT
         / 100
         * density_gap_scale,
-        beat_boundary_gap=base.beat_boundary_gap
-        * (1.0 if fixed_layout else layout.beat_gap_scale)
-        * density_gap_scale,
+        beat_boundary_gap=base.beat_boundary_gap * density_gap_scale,
+        automatic_beat_gap_scale=layout.beat_gap_scale,
         fixed_beat_gap_ratio=layout.beat_gap_scale / 2.0,
         break_beams_at_beat=layout.break_beams_at_beat,
         balance_systems=layout.balance_systems,
