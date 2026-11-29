@@ -532,12 +532,15 @@ function onInput(e: Event): void {
   const target = e.target as HTMLTextAreaElement
   const value = target.value
   const cursor = target.selectionStart
+  const input = e as InstanceType<typeof window.InputEvent>
+  const typedCharacter = input.inputType === 'insertText' && !input.isComposing ? input.data : null
   // 此刻 props.modelValue 仍是编辑前的文本（emit 在下面才发生），
   // 它就是自动转调需要的旧调来源。
   const before = props.modelValue
 
   // 输入了 |：检查是否是独立小节线，自动换行
   if (
+    typedCharacter === '|' &&
     !isCursorInLineComment(value, cursor) &&
     isStandaloneBarline(value, cursor) &&
     (cursor >= value.length || value[cursor] !== '\n')
@@ -556,9 +559,9 @@ function onInput(e: Event): void {
 
   // 输入了 |: 中的 :——撤回之前 | 的自动换行
   if (
-    cursor > 0 &&
-    value[cursor - 1] === ':' &&
+    typedCharacter === ':' &&
     cursor >= 2 &&
+    value[cursor - 1] === ':' &&
     value[cursor - 2] === '|' &&
     cursor < value.length &&
     value[cursor] === '\n'

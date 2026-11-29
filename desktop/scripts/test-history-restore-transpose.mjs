@@ -248,6 +248,32 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
   }
 }
 
+test('Backspace removes the trailing newline after the final Jianpu barline', async (t) => {
+  const { editor, model } = setup(t, 'quick', { enabled: false })
+  const onInput = editor.$.setupState.onInput
+  onInput({ inputType: 'insertLineBreak', target: { value: `${before}\n`, selectionStart: before.length + 1 } })
+  await nextTick()
+  assert.equal(model.value, `${before}\n`)
+
+  onInput({ inputType: 'deleteContentBackward', target: { value: before, selectionStart: before.length } })
+  await nextTick()
+  assert.equal(model.value, before)
+})
+
+test('typing a Jianpu barline still inserts a newline and typing a repeat marker removes it', async (t) => {
+  const { editor, model } = setup(t, 'quick', { enabled: false })
+  model.value = before.slice(0, -1)
+  await nextTick()
+  const onInput = editor.$.setupState.onInput
+  onInput({ inputType: 'insertText', data: '|', target: { value: before, selectionStart: before.length } })
+  await nextTick()
+  assert.equal(model.value, `${before}\n`)
+
+  onInput({ inputType: 'insertText', data: ':', target: { value: `${before}:\n`, selectionStart: before.length + 1 } })
+  await nextTick()
+  assert.equal(model.value, `${before}:`)
+})
+
 for (const entrypoint of ['quick', 'convert']) {
   test(`${entrypoint}: restore saves transposed notes when called during debounce`, async (t) => {
     const ctx = setup(t, entrypoint)
