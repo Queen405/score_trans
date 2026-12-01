@@ -36,7 +36,6 @@
         </settings-form-row>
         <settings-form-row
           :label="t('settings.appearance.pageSpacing')"
-          :hint="t(layout.jianpu_balance_systems === false ? 'settings.appearance.preciseSpacingHint' : 'settings.appearance.balancedSpacingHint')"
         >
           <n-select
             :value="layout.jianpu_balance_systems === false ? 'precise' : 'balanced'"
@@ -304,7 +303,6 @@
             v-for="field in group.fields"
             :key="field.key"
             :label="t(field.label)"
-            :hint="field.key === 'jianpu_system_gap_px' ? t('settings.appearance.outputPixelsHint') : undefined"
           >
             <div class="sv-layout-control">
               <n-slider
