@@ -2578,6 +2578,48 @@ def test_short_note_gap_changes_actual_centers_but_not_quarter_notes() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("bar", "start", "stop"),
+    [
+        ("q1 q1 q1 q1 q1 q1 q1 q1 |", 80, 119),
+        ("s1 s2 s3 s4 s5 s6 s7 s1' s2 s3 s4 s5 s6 s7 s1 s2 |", 91, 130),
+    ],
+)
+def test_automatic_short_note_gaps_keep_responding_in_justified_rows(
+    bar: str, start: int, stop: int
+) -> None:
+    score = parse_jianpu_score("1=C\n4/4\n" + (bar + "\n") * 4)
+    gaps = []
+    for percent in range(start, stop + 1):
+        layout = A4LayoutOptions(short_note_gap_percent=percent)
+        svg = render_scores_a4_pages([score], layout=layout)[0].svg
+        notes = _physical_note_xs(_root(svg))
+        gaps.append(notes[1] - notes[0])
+    assert all(left < right for left, right in pairwise(gaps))
+
+
+def test_automatic_short_note_gap_is_available_at_the_minimum_width() -> None:
+    score = parse_jianpu_score("1=C\n4/4\nq1 q1 q1 q1 q1 q1 q1 q1 |")
+
+    def render(value: int, count: int) -> ET.Element:
+        layout = A4LayoutOptions(
+            short_note_gap_percent=value, measures_per_system=count
+        )
+        return _root(render_scores_a4_pages([score], layout=layout)[0].svg)
+
+    automatic = render(20, 0)
+    assert "short-notes" in automatic.attrib["data-layout-features"].split()
+    assert (
+        automatic.attrib["data-layout-drawing"]
+        == render(42, 0).attrib["data-layout-drawing"]
+    )
+    assert (
+        automatic.attrib["data-layout-drawing"]
+        != render(100, 0).attrib["data-layout-drawing"]
+    )
+    assert "short-notes" not in render(20, 4).attrib["data-layout-features"].split()
+
+
 def test_expanded_short_note_gap_increases_common_eighth_note_span() -> None:
     score = parse_jianpu_score("1=C\n4/4\nq1 q2 q3 q4 q5 q6 q7 q1 |")
 

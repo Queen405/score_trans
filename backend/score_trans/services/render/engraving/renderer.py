@@ -307,7 +307,9 @@ class PublicationRenderer:
             )
             if self.layout_key:
                 scene.layout_bottom_limits = _pagination_limits(style)
-                scene.layout_features = _page_layout_features(page_systems)
+                scene.layout_features = _page_layout_features(
+                    page_systems, fixed_layout=fixed_layout
+                )
             _page_chrome(
                 scene,
                 style,
@@ -2422,7 +2424,9 @@ def _optimal_system_ends(cells: list[_Cell], style: PublicationStyle) -> list[in
     return ends
 
 
-def _page_layout_features(systems: list[_System]) -> tuple[str, ...]:
+def _page_layout_features(
+    systems: list[_System], *, fixed_layout: bool
+) -> tuple[str, ...]:
     features: set[str] = set()
     if len(systems) > 1:
         features.add("systems")
@@ -2432,10 +2436,12 @@ def _page_layout_features(systems: list[_System]) -> tuple[str, ...]:
         if any(len(part.lanes) > 1 for part in system.parts):
             features.add("voices")
         for cell, width in zip(system.cells, system.widths, strict=True):
-            if cell.spacing is not None and width > cell.minimum_width + 1e-6:
-                if cell.spacing.has_short_note_gaps:
+            if cell.spacing is not None:
+                has_room = width > cell.minimum_width + 1e-6
+                # Automatic layout can allocate a larger measure at another setting.
+                if cell.spacing.has_short_note_gaps and (has_room or not fixed_layout):
                     features.add("short-notes")
-                if cell.spacing.has_beat_gaps:
+                if cell.spacing.has_beat_gaps and has_room:
                     features.add("beat-gaps")
             for measure in cell.measures:
                 if measure is None:

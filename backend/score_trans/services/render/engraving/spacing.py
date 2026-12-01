@@ -39,6 +39,7 @@ class MeasureSpacing:
     max_extension: float = 56.0
     has_short_note_gaps: bool = False
     has_beat_gaps: bool = False
+    short_note_tail_limit: float = 0.0
 
     @property
     def minimum_width(self) -> float:
@@ -72,6 +73,12 @@ class MeasureSpacing:
                 if (largest_extension > 0 and len(self.times) > 3)
                 else 1.0
             )
+            if self.short_note_tail_limit > 0:
+                distributed = spare * extension_scale
+                limit = self.short_note_tail_limit
+                # Keep a bounded share of justification at the end of the measure
+                # so it cannot fully cancel changes to the uniform short-note gaps.
+                extension_scale *= 1 - limit / (4 * limit + distributed)
             cumulative = 0.0
             coordinates = [0.0]
             for index, extension in enumerate(extensions, 1):
@@ -287,7 +294,15 @@ def measure_spacing(
                     changed = True
         if not changed:
             break
-    # No space is added before the first beat; all free space belongs to time.
+    uniform_short_notes = (
+        not fixed_layout
+        and not mixed_subdivisions
+        and not tuplet_ranges
+        and has_short_note_gaps
+        and len({item.start for lane in lanes if lane.rhythmic for item in lane.items})
+        >= 2
+    )
+    # The first beat stays put. Unallocated justification remains at the end.
     return MeasureSpacing(
         tuple(times),
         hard,
@@ -296,4 +311,5 @@ def measure_spacing(
         style.max_event_gap,
         has_short_note_gaps=has_short_note_gaps,
         has_beat_gaps=has_beat_gaps,
+        short_note_tail_limit=style.minimum_event_gap if uniform_short_notes else 0.0,
     )

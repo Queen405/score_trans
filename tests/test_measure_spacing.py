@@ -239,11 +239,14 @@ def test_too_narrow_measure_is_rejected_before_negative_spacing() -> None:
         _event_positions(measure.events, 100, 140, measure, style)
 
 
-def test_spacing_interpolation_never_breaks_hard_ink_clearance() -> None:
+@pytest.mark.parametrize("short_note_scale", [0.2, 0.8, 1.8])
+def test_spacing_interpolation_never_breaks_hard_ink_clearance(
+    short_note_scale: float,
+) -> None:
     measure = Measure(
         "1", duration=Fraction(2), events=_notes(8, Fraction(1, 4)), beats_per_measure=2
     )
-    style = PublicationStyle(short_note_gap_scale=0.2)
+    style = PublicationStyle(short_note_gap_scale=short_note_scale)
     profile = _spacing_profile([measure], style)
     for width in [
         profile.minimum_width,
@@ -251,6 +254,10 @@ def test_spacing_interpolation_never_breaks_hard_ink_clearance() -> None:
         profile.natural_width + 100,
     ]:
         positions = profile.positions(0, width)
+        for event in measure.events:
+            ink = measure_event_ink(event, style)
+            assert positions[event.start] + ink.left >= 0
+            assert positions[event.start] + ink.right <= width
         for left, right in itertools.pairwise(measure.events):
             gap = (
                 positions[right.start]
