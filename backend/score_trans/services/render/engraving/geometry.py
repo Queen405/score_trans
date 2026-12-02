@@ -473,8 +473,13 @@ def _below_right_anchors(
     return anchors
 
 
-def mark_layouts(event: Event, style: PublicationStyle) -> tuple[MarkLayout, ...]:
-    rows = pitch_layouts(event, style)
+def mark_layouts(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> tuple[MarkLayout, ...]:
+    rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
     attachment_top = min((row.note_box.top for row in rows), default=-31.0)
     horizontal_left = min((row.note_box.left for row in rows), default=-7.0)
     horizontal_right = max((row.note_box.right for row in rows), default=7.0)
@@ -716,8 +721,13 @@ def duration_dot_boxes(event: Event, style: PublicationStyle) -> tuple[InkBox, .
     )
 
 
-def _event_attachment_bottom(event: Event, style: PublicationStyle) -> float:
-    rows = pitch_layouts(event, style)
+def _event_attachment_bottom(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> float:
+    rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
     note_bottom = max((row.note_box.bottom for row in rows), default=0.0)
     attachment_bottom = note_bottom
     for row in rows:
@@ -732,7 +742,12 @@ def _event_attachment_bottom(event: Event, style: PublicationStyle) -> float:
     return attachment_bottom
 
 
-def _dynamic_baseline(event: Event, style: PublicationStyle) -> float:
+def _dynamic_baseline(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> float:
     if not event.dynamic:
         return style.dynamic_baseline_floor
     _left, ink_top, _right, _bottom = font_registry().ink_bounds(
@@ -740,11 +755,18 @@ def _dynamic_baseline(event: Event, style: PublicationStyle) -> float:
     )
     return max(
         style.dynamic_baseline_floor,
-        _event_attachment_bottom(event, style) + style.dynamic_clearance - ink_top,
+        _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
+        + style.dynamic_clearance
+        - ink_top,
     )
 
 
-def _lyric_baseline(event: Event, style: PublicationStyle) -> float:
+def _lyric_baseline(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> float:
     if not event.lyric:
         return 44.0
     _left, lyric_top, _right, _bottom = font_registry().ink_bounds(
@@ -754,11 +776,13 @@ def _lyric_baseline(event: Event, style: PublicationStyle) -> float:
     gap = 0.0 if absolute_gap else style.lyric_clearance
     baseline = max(
         44.0,
-        _event_attachment_bottom(event, style) + gap - lyric_top,
+        _event_attachment_bottom(event, style, pitch_rows=pitch_rows) + gap - lyric_top,
     )
     if event.dynamic:
         dynamic_box = _centered_text_box(event.dynamic, style.annotation_size)
-        dynamic_bottom = _dynamic_baseline(event, style) + dynamic_box.bottom
+        dynamic_bottom = (
+            _dynamic_baseline(event, style, pitch_rows=pitch_rows) + dynamic_box.bottom
+        )
         baseline = max(
             baseline,
             dynamic_bottom + gap - lyric_top,
@@ -783,7 +807,11 @@ def slur_attachment_top(event: Event, style: PublicationStyle) -> float:
 
 
 def measure_event_layout(
-    event: Event, style: PublicationStyle, *, subtext_offset: float = 0.0
+    event: Event,
+    style: PublicationStyle,
+    *,
+    subtext_offset: float = 0.0,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
 ) -> EventLayout:
     """Measure every visible event component with one conservative geometry pass."""
 
@@ -796,7 +824,8 @@ def measure_event_layout(
         return EventLayout(box, (VisualPart("extension-line", box),))
 
     parts: list[VisualPart] = []
-    pitch_rows = pitch_layouts(event, style)
+    if pitch_rows is None:
+        pitch_rows = pitch_layouts(event, style)
     if pitch_rows:
         for row in pitch_rows:
             parts.append(VisualPart("note", row.note_box))
@@ -862,7 +891,9 @@ def measure_event_layout(
         # lyrics, dynamics and low octave dots still clear the lines.
         box = InkBox(box.left, box.top, box.right, max(box.bottom, rhythm_bottom))
     if event.lyric:
-        lyric_baseline = _lyric_baseline(event, style) + subtext_offset
+        lyric_baseline = (
+            _lyric_baseline(event, style, pitch_rows=pitch_rows) + subtext_offset
+        )
         lyric_box = _translated(
             lyric_text_box(event.lyric, style.lyric_size, melisma=event.tie_start),
             0.0,
@@ -879,7 +910,9 @@ def measure_event_layout(
             continue
         box = box.union(lyric_text_box(text, style.lyric_size, melisma=event.tie_start))
     if event.dynamic:
-        dynamic_baseline = _dynamic_baseline(event, style) + subtext_offset
+        dynamic_baseline = (
+            _dynamic_baseline(event, style, pitch_rows=pitch_rows) + subtext_offset
+        )
         dynamic_box = _translated(
             _centered_text_box(event.dynamic, style.annotation_size),
             0.0,
@@ -893,13 +926,19 @@ def measure_event_layout(
         parts.append(VisualPart("grace", grace.ink_box))
         box = box.union(grace.ink_box)
 
-    for mark in mark_layouts(event, style):
+    for mark in mark_layouts(event, style, pitch_rows=pitch_rows):
         parts.append(VisualPart("mark", mark.ink_box))
         box = box.union(mark.ink_box)
     return EventLayout(box, tuple(parts))
 
 
 def measure_event_ink(
-    event: Event, style: PublicationStyle, *, subtext_offset: float = 0.0
+    event: Event,
+    style: PublicationStyle,
+    *,
+    subtext_offset: float = 0.0,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
 ) -> InkBox:
-    return measure_event_layout(event, style, subtext_offset=subtext_offset).ink_box
+    return measure_event_layout(
+        event, style, subtext_offset=subtext_offset, pitch_rows=pitch_rows
+    ).ink_box

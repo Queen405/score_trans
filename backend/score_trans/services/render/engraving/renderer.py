@@ -45,6 +45,7 @@ from ....models.score import (
 from .fonts import NOTE_LAYOUT_WEIGHT, font_registry, publication_text_weight
 from .geometry import (
     MarkLayout,
+    PitchLayout,
     _duration_extension_start,
     _dynamic_baseline,
     _event_attachment_bottom,
@@ -77,6 +78,11 @@ from .style import PublicationStyle
 from .svg_backend import scene_to_svg
 
 
+_PitchOverrides = dict[tuple[LaneKey, Fraction], tuple[PitchLayout, ...]]
+_MEASURE_ATTRIBUTE_INSET = 8.0
+_THICK_BARLINE_STROKE = 4.5
+
+
 @dataclass(slots=True)
 class MeasureRange:
     source_page_index: int
@@ -106,6 +112,8 @@ class _Cell:
     forced_page: bool = False
     minimum_width: float = 0.0
     spacing: MeasureSpacing | None = None
+    attributes: dict[int, tuple[str, str]] = field(default_factory=dict)
+    tempo_change: bool = False
 
 
 @dataclass(slots=True)
@@ -119,6 +127,8 @@ class _PartLayout:
     top_ink: float = 14.0
     ending_bracket_offset: float = 22.0
     number_baseline: float = -9.0
+    attributes: dict[int, tuple[tuple[str, float], ...]] = field(default_factory=dict)
+    pitch_overrides: dict[int, _PitchOverrides] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +161,7 @@ class _Anchor:
     rhythm_layer: int | None = None
     continuation_start: bool = False
     notation_boxes: tuple[BBox, ...] = ()
+    attachment_bottom: float | None = None
 
 
 @dataclass(slots=True)
@@ -280,6 +291,7 @@ class PublicationRenderer:
             part_groups=_part_groups(parts),
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
+            measure_number_mode=measure_number_mode,
         )
         fixed_layout = bool(style.measures_per_system)
         if fit_content_height:
@@ -505,13 +517,28 @@ class PublicationRenderer:
         x0 = style.margin_left
         part_count = max(1, len(parts))
         part_groups = _part_groups(parts)
+        left_shift = 0.0
         if part_count > 1:
+            starts_with_repeat = bool(system.cells) and any(
+                measure is not None and measure.repeat_start
+                for measure in system.cells[0].measures
+            )
+            if starts_with_repeat:
+                available = x0 - 2.0 - style.stroke_width / 2
+                if any(end - start > 1 for start, end in part_groups):
+                    # The leftmost brace control point is 24 units from x0.
+                    available = min(available, x0 - 24 - 2.2 / 2)
+                left_shift = max(
+                    0.0,
+                    min(available, (_THICK_BARLINE_STROKE + style.stroke_width) / 2),
+                )
+            connector_x = x0 - 2.0 - left_shift
             scene.add(
                 _line(
                     "system-connector",
-                    x0 - 2,
+                    connector_x,
                     y + system.parts[0].offset + system.parts[0].bar_top,
-                    x0 - 2,
+                    connector_x,
                     y + system.parts[-1].offset + system.parts[-1].bar_bottom,
                     style.stroke_width,
                 )
@@ -532,7 +559,7 @@ class PublicationRenderer:
                     "path",
                     {
                         "class": "system-bracket group-brace",
-                        "d": _brace_path(x0 - 12, group_top, group_bottom),
+                        "d": _brace_path(x0 - 12 - left_shift, group_top, group_bottom),
                         "stroke-width": 2.2,
                     },
                 )
@@ -649,11 +676,11 @@ class PublicationRenderer:
                     spanners[part_index],
                     draw_number=draw_number,
                     draw_start_bar=False,
-                    draw_attribute=_measure_attributes_changed(
-                        parts, part_index, cell.index
+                    attributes=system.parts[part_index].attributes.get(cell.index, ()),
+                    pitch_overrides=system.parts[part_index].pitch_overrides.get(
+                        cell.index
                     ),
-                    draw_tempo=part_index == 0
-                    and _measure_tempo_changed(parts, part_index, cell.index),
+                    draw_tempo=part_index == 0 and cell.tempo_change,
                     draw_terminal=(
                         cell.index == len(_flatten_measures(parts[part_index])) - 1
                     ),
@@ -789,7 +816,8 @@ class PublicationRenderer:
         *,
         draw_number: bool,
         draw_start_bar: bool,
-        draw_attribute: bool,
+        attributes: tuple[tuple[str, float], ...],
+        pitch_overrides: _PitchOverrides | None = None,
         draw_tempo: bool,
         draw_terminal: bool,
         tuplet_lanes: dict[tuple[int, LaneKey | None], list[list[_Anchor]]],
@@ -875,13 +903,15 @@ class PublicationRenderer:
                     anchor="middle",
                 )
             )
-        if draw_attribute:
-            attr = (
-                f"1={measure.target_key}  "
-                f"{measure.beats_per_measure}/{measure.beat_type}"
-            )
+        for label, baseline in attributes:
             scene.add(
-                _text("measure-attribute", x + 8, y + 9, attr, style.annotation_size)
+                _text(
+                    "measure-attribute",
+                    x + _MEASURE_ATTRIBUTE_INSET,
+                    y + baseline,
+                    label,
+                    style.annotation_size,
+                )
             )
         # 跳房子括号由 _draw_ending_brackets 在系统级统一绘制（跨小节连线、
         # 跨系统续接），这里不再按小节单独画。
@@ -953,6 +983,7 @@ class PublicationRenderer:
                 measure_right=x + width,
                 subtext_offset=0.0,
                 anchors=anchors,
+                pitch_overrides=pitch_overrides,
                 instrument_profile=instrument_profile,
             )
         else:
@@ -1027,6 +1058,7 @@ class PublicationRenderer:
                     # lane 1 的歌词/力度移到所有声线之下，避免与 lane 2 数字重叠
                     subtext_offset=max(0.0, lyric_offset - baseline_offset),
                     anchors=lane_anchors,
+                    pitch_overrides=pitch_overrides,
                     instrument_profile=instrument_profile,
                 )
                 _draw_rhythm_lines(
@@ -1062,6 +1094,7 @@ class PublicationRenderer:
             style,
             event_spans=drawn_spans,
             shared_positions=shared_positions,
+            pitch_overrides=pitch_overrides,
         )
         repeat_center = (bar_top + bar_bottom) / 2
         if measure.repeat_start:
@@ -1174,6 +1207,7 @@ def _draw_event_group(
     measure_right: float,
     subtext_offset: float,
     anchors: list[_Anchor],
+    pitch_overrides: _PitchOverrides | None = None,
     instrument_profile: InstrumentProfile = "general",
 ) -> int:
     """按给定水平位置绘制一组事件（单线小节的全组，或复调小节的一条声线）。"""
@@ -1198,6 +1232,7 @@ def _draw_event_group(
             part_index=part_index,
             subtext_offset=subtext_offset,
             instrument_profile=instrument_profile,
+            pitch_rows=_event_pitch_override(pitch_overrides, event),
             content_bounds=(
                 (measure_left, measure_right)
                 if style.measures_per_system
@@ -1266,14 +1301,18 @@ def _draw_barline(
         return
     if kind == "terminal":
         scene.add(_line("measure terminal-barline", x - 6, top, x - 6, bottom, 1.5))
-        scene.add(_line("measure terminal-barline", x, top, x, bottom, 4.5))
+        scene.add(
+            _line("measure terminal-barline", x, top, x, bottom, _THICK_BARLINE_STROKE)
+        )
         return
     if kind == "repeat-start":
-        scene.add(_line("measure repeat-barline", x, top, x, bottom, 4.5))
+        scene.add(
+            _line("measure repeat-barline", x, top, x, bottom, _THICK_BARLINE_STROKE)
+        )
         scene.add(_line("measure repeat-barline", x + 6, top, x + 6, bottom, 1.5))
         return
     scene.add(_line("measure repeat-barline", x - 6, top, x - 6, bottom, 1.5))
-    scene.add(_line("measure repeat-barline", x, top, x, bottom, 4.5))
+    scene.add(_line("measure repeat-barline", x, top, x, bottom, _THICK_BARLINE_STROKE))
 
 
 def _normalize_parts(scores: list[JianpuScore]) -> list[list[JianpuScore]]:
@@ -1320,32 +1359,135 @@ def _flatten_measures(score_pages: list[JianpuScore]) -> list[Measure]:
     return [measure for score in score_pages for measure in score.measures]
 
 
-def _measure_attributes_changed(
-    parts: list[list[JianpuScore]], part_index: int, measure_index: int
-) -> bool:
-    if measure_index <= 0 or part_index >= len(parts):
-        return False
-    measures = _flatten_measures(parts[part_index])
-    if measure_index >= len(measures):
-        return False
-    previous = measures[measure_index - 1]
-    current = measures[measure_index]
-    return (
-        current.target_key != previous.target_key
-        or current.beats_per_measure != previous.beats_per_measure
-        or current.beat_type != previous.beat_type
+def _measure_attribute_labels(measure: Measure) -> tuple[str, str]:
+    return f"1={measure.target_key}", f"{measure.beats_per_measure}/{measure.beat_type}"
+
+
+def _measure_attribute_box(label: str, style: PublicationStyle) -> InkBox:
+    left, top, right, bottom = font_registry().ink_bounds(
+        label, style.annotation_size, publication_text_weight("measure-attribute")
+    )
+    return InkBox(
+        _MEASURE_ATTRIBUTE_INSET + left, top, _MEASURE_ATTRIBUTE_INSET + right, bottom
     )
 
 
-def _measure_tempo_changed(
-    parts: list[list[JianpuScore]], part_index: int, measure_index: int
-) -> bool:
-    if measure_index <= 0 or part_index >= len(parts):
-        return False
-    measures = _flatten_measures(parts[part_index])
-    if measure_index >= len(measures):
-        return False
-    return measures[measure_index].tempo != measures[measure_index - 1].tempo
+def _place_measure_attributes(
+    cell: _Cell,
+    part_index: int,
+    width: float,
+    style: PublicationStyle,
+    lane_offsets: dict[LaneKey, float],
+    *,
+    number_baseline: float | None,
+    bar_center: float,
+    draw_tempo: bool,
+    continuing: bool,
+) -> tuple[tuple[tuple[str, float], ...], float]:
+    measure = cell.measures[part_index]
+    if measure is None:
+        return (), math.inf
+    profile = cell.spacing or _spacing_profile(cell.measures, style)
+    positions = profile.positions(style.barline_gutter, width - style.barline_gutter)
+    obstacles: list[InkBox] = []
+
+    def add_label(
+        cls: str,
+        label: str,
+        x: float,
+        y: float,
+        size: float,
+        *,
+        anchor: Literal["start", "middle", "end"] = "start",
+    ) -> None:
+        weight = publication_text_weight(cls)
+        left, top, right, bottom = font_registry().ink_bounds(label, size, weight)
+        if anchor != "start":
+            advance = font_registry().measure(label, size, weight)
+            x -= advance / 2 if anchor == "middle" else advance
+        obstacles.append(InkBox(x + left, y + top, x + right, y + bottom))
+
+    tempo_left, tempo_right = 7.0, width - 7.0
+    if number_baseline is not None:
+        number = str(measure.display_number)
+        add_label("measure-no", number, 7.0, number_baseline, style.measure_number_size)
+        tempo_left += font_registry().measure(number, style.measure_number_size) + 6.0
+    if measure.repeat_count > 1:
+        repeat = f"*{measure.repeat_count}"
+        add_label(
+            "repeat-count",
+            repeat,
+            width - 7.0,
+            -9.0,
+            style.measure_number_size,
+            anchor="end",
+        )
+        tempo_right -= font_registry().measure(repeat, style.measure_number_size) + 6.0
+    if draw_tempo and measure.tempo is not None:
+        add_label(
+            "tempo-mark",
+            f"♩={measure.tempo}",
+            (tempo_left + tempo_right) / 2,
+            -9.0,
+            style.annotation_size,
+            anchor="middle",
+        )
+    if measure.repeat_start:
+        dot_x = min(12.0, max(10.0, style.barline_gutter - 3.0))
+        for dot_y in (bar_center - 7.0, bar_center + 7.0):
+            obstacles.append(InkBox(dot_x - 2.3, dot_y - 2.3, dot_x + 2.3, dot_y + 2.3))
+
+    for event in _visual_events(measure):
+        x = positions[event.start or Fraction(0)]
+        y = style.event_baseline + lane_offsets.get(lane_key(event), 0.0)
+        event_layout = measure_event_layout(event, style)
+        for part in event_layout.parts:
+            box = part.ink_box
+            obstacles.append(
+                InkBox(x + box.left, y + box.top, x + box.right, y + box.bottom)
+            )
+        slur = event.slur_start or event.slur_stop
+        slide = (
+            event.slide_start
+            or event.slide_stop
+            or event.trill_start
+            or event.trill_stop
+        )
+        reserve = _tuplet_reserve(event, style)
+        if slur or continuing:
+            reserve += max(30.0, style.slur_height) + style.spanner_base_clearance
+        if slide:
+            reserve += _slide_above_reserve(style)
+        if reserve:
+            top = y + event_layout.ink_box.top
+            obstacles.append(InkBox(0.0, top - reserve, width, top))
+
+    labels = cell.attributes[part_index]
+    combined = "  ".join(labels)
+    lines = (
+        (combined,)
+        if _measure_attribute_box(combined, style).right <= width - 4.0
+        else labels
+    )
+    placements = []
+    top = math.inf
+    clearance = style.event_clearance
+    for label in reversed(lines):
+        box = _measure_attribute_box(label, style)
+        baseline = 9.0
+        for obstacle in sorted(obstacles, key=lambda item: item.bottom, reverse=True):
+            if (
+                box.left < obstacle.right + clearance
+                and obstacle.left < box.right + clearance
+                and box.top + baseline < obstacle.bottom + clearance
+                and obstacle.top < box.bottom + baseline + clearance
+            ):
+                baseline = obstacle.top - box.bottom - clearance
+        placed = InkBox(box.left, box.top + baseline, box.right, box.bottom + baseline)
+        obstacles.append(placed)
+        placements.append((label, baseline))
+        top = min(top, placed.top)
+    return tuple(reversed(placements)), top
 
 
 def _tempo_header_min_width(measure: Measure, style: PublicationStyle) -> float:
@@ -1383,19 +1525,34 @@ def _build_cells(
         profile = _spacing_profile(cell.measures, style, common_shortest=shortest)
         cell.spacing = profile
         cell.minimum_width = profile.minimum_width + 2 * style.barline_gutter
+        if cell.index:
+            for part_index, measure in enumerate(cell.measures):
+                if measure is None:
+                    continue
+                labels = _measure_attribute_labels(measure)
+                if labels != _measure_attribute_labels(
+                    part_measures[part_index][cell.index - 1]
+                ):
+                    cell.attributes[part_index] = labels
+                    cell.minimum_width = max(
+                        cell.minimum_width,
+                        max(
+                            _measure_attribute_box(label, style).right
+                            for label in labels
+                        )
+                        + 4.0,
+                    )
         cell.width = max(
             style.minimum_measure_width,
             cell.minimum_width,
             profile.natural_width + 2 * style.barline_gutter,
         )
-        if (
-            cell.measures
-            and cell.measures[0] is not None
-            and _measure_tempo_changed(parts, 0, cell.index)
-        ):
-            cell.width = max(
-                cell.width, _tempo_header_min_width(cell.measures[0], style)
-            )
+        if 0 < cell.index < len(part_measures[0]):
+            current = part_measures[0][cell.index]
+            previous = part_measures[0][cell.index - 1]
+            cell.tempo_change = current.tempo != previous.tempo
+            if cell.tempo_change:
+                cell.width = max(cell.width, _tempo_header_min_width(current, style))
     return cells
 
 
@@ -1644,6 +1801,7 @@ def _break_systems(
     part_groups: list[tuple[int, int]] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
+    measure_number_mode: MeasureNumberMode = "all",
 ) -> list[_System]:
     if not cells:
         return []
@@ -1693,6 +1851,8 @@ def _break_systems(
             part_groups=part_groups or [],
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
+            measure_number_mode=measure_number_mode,
+            continuing_spanners=continuation_states[start],
         )
         top_reserve = max(
             0.0,
@@ -1744,6 +1904,8 @@ def _system_part_layouts(
     part_groups: list[tuple[int, int]] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
+    measure_number_mode: MeasureNumberMode = "all",
+    continuing_spanners: set[tuple[int, str]] | None = None,
 ) -> list[_PartLayout]:
     layouts: list[_PartLayout] = []
     cursor = 0.0
@@ -1753,14 +1915,37 @@ def _system_part_layouts(
             for cell, width in zip(cells, widths, strict=True)
             if index < len(cell.measures) and cell.measures[index] is not None
         ]
-        visual = [event for measure, _ in measures for event in _visual_events(measure)]
+        pitch_overrides = {
+            cell.index: overrides
+            for cell, width in zip(cells, widths, strict=True)
+            if (
+                overrides := _measure_low_octave_positions(
+                    cell, index, width, style, keys
+                )
+            )
+        }
+        visual = []
+        adjusted_pitches = {}
+        for cell in cells:
+            if index >= len(cell.measures) or (measure := cell.measures[index]) is None:
+                continue
+            events = _visual_events(measure)
+            visual.extend(events)
+            for event in events:
+                rows = _event_pitch_override(pitch_overrides.get(cell.index), event)
+                if rows is not None:
+                    adjusted_pitches[id(event)] = rows
         offsets: dict[LaneKey, float] = {}
         previous_bottom = 0.0
         baseline = 0.0
         for rank, key in enumerate(keys):
             events = [event for event in visual if lane_key(event) == key]
             boxes = [
-                measure_event_ink(replace(event, lyric=None, dynamic=None), style)
+                measure_event_ink(
+                    replace(event, lyric=None, dynamic=None),
+                    style,
+                    pitch_rows=adjusted_pitches.get(id(event)),
+                )
                 for event in events
             ]
             top = min((box.top for box in boxes), default=-29.0)
@@ -1844,7 +2029,9 @@ def _system_part_layouts(
                     style.event_baseline
                     + offsets.get(lane_key(e), 0.0)
                     + measure_event_ink(
-                        replace(e, lyric=None, lyrics={}, dynamic=None), style
+                        replace(e, lyric=None, lyrics={}, dynamic=None),
+                        style,
+                        pitch_rows=adjusted_pitches.get(id(e)),
                     ).bottom
                     for e in visual
                 ),
@@ -1857,7 +2044,9 @@ def _system_part_layouts(
                         style.event_baseline
                         + text_offset
                         + measure_event_ink(
-                            replace(e, lyric=None, lyrics={}), style
+                            replace(e, lyric=None, lyrics={}),
+                            style,
+                            pitch_rows=adjusted_pitches.get(id(e)),
                         ).bottom,
                     )
             for measure, width in measures:
@@ -1891,6 +2080,36 @@ def _system_part_layouts(
             default=0.0,
         )
         number_baseline = min(-9.0, top_ink - style.event_clearance - number_bottom)
+        attributes = {}
+        for column, (cell, width) in enumerate(zip(cells, widths, strict=True)):
+            if index not in cell.attributes:
+                continue
+            placements, ink_top = _place_measure_attributes(
+                cell,
+                index,
+                width,
+                style,
+                offsets,
+                number_baseline=(
+                    number_baseline
+                    if show_measure_numbers
+                    and index == 0
+                    and (
+                        measure_number_mode == "all"
+                        or (measure_number_mode == "row_start" and column == 0)
+                    )
+                    else None
+                ),
+                bar_center=(bar_top + bar_bottom) / 2,
+                draw_tempo=index == 0 and cell.tempo_change,
+                continuing=column == 0
+                and any(
+                    (index, kind) in (continuing_spanners or ())
+                    for kind in ("slur", "slide", "trill")
+                ),
+            )
+            attributes[cell.index] = placements
+            top_ink = min(top_ink, ink_top)
         annotation_labels: list[tuple[str, float]] = []
         if show_measure_numbers and index == 0:
             annotation_labels.extend(
@@ -1984,6 +2203,8 @@ def _system_part_layouts(
                 top_ink,
                 ending_bracket_offset,
                 number_baseline,
+                attributes,
+                pitch_overrides,
             )
         )
         if index + 1 < len(part_keys):
@@ -2053,7 +2274,7 @@ def _part_vertical_envelope(
     part = system.parts[part_index]
     top = math.inf
     bottom = -math.inf
-    bar_stroke = max(style.stroke_width, 4.5) / 2
+    bar_stroke = max(style.stroke_width, _THICK_BARLINE_STROKE) / 2
     staff_y = 0.0
     if (part_index, "slur") in system.continuing_spanners:
         top = min(
@@ -2106,6 +2327,7 @@ def _part_vertical_envelope(
         measure = cell.measures[part_index]
         if measure is None:
             continue
+        pitch_overrides = part.pitch_overrides.get(cell.index)
 
         annotation_labels: list[tuple[str, float]] = []
         if show_measure_numbers and part_index == 0:
@@ -2131,7 +2353,10 @@ def _part_vertical_envelope(
                 max(0.0, part.text_offset - lane_offset) if part.lanes else 0.0
             )
             event_baseline = staff_y + style.event_baseline + lane_offset
-            box = measure_event_ink(event, style, subtext_offset=subtext_offset)
+            pitch_rows = _event_pitch_override(pitch_overrides, event)
+            box = measure_event_ink(
+                event, style, subtext_offset=subtext_offset, pitch_rows=pitch_rows
+            )
             top = min(top, event_baseline + box.top - _tuplet_reserve(event, style))
             bottom = max(bottom, event_baseline + box.bottom)
             if event.slur_start or event.slur_stop:
@@ -2161,14 +2386,16 @@ def _part_vertical_envelope(
             if event.tie_start or event.tie_stop:
                 tie_bottom = (
                     event_baseline
-                    + _event_attachment_bottom(event, style)
+                    + _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
                     + style.tie_below_clearance
                     + max(4.0, min(12.0, style.tie_height))
                 )
                 bottom = max(bottom, tie_bottom)
 
         text_y = staff_y + part.text_offset
-        for layout in _measure_text_layout(measure, 0.0, width, text_y, style):
+        for layout in _measure_text_layout(
+            measure, 0.0, width, text_y, style, pitch_overrides=pitch_overrides
+        ):
             top = min(top, layout.bbox.y)
             bottom = max(bottom, layout.bbox.y + layout.bbox.height)
     return top, bottom
@@ -2914,6 +3141,7 @@ def _draw_event(
     subtext_offset: float = 0.0,
     content_bounds: tuple[float, float] | None = None,
     instrument_profile: InstrumentProfile = "general",
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
 ) -> tuple[_Anchor, bool]:
     if event.kind == "extension":
         return _draw_extension_event(
@@ -2935,7 +3163,9 @@ def _draw_event(
             ]
         )
     )
-    event_layout = measure_event_layout(event, style, subtext_offset=subtext_offset)
+    event_layout = measure_event_layout(
+        event, style, subtext_offset=subtext_offset, pitch_rows=pitch_rows
+    )
     layout_box = event_layout.ink_box
     left, right, top, bottom = (
         layout_box.left,
@@ -3004,13 +3234,17 @@ def _draw_event(
             )
         )
     else:
-        rows = pitch_layouts(event, style)
+        rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
         for pitch_index, row in enumerate(rows):
-            _draw_pitch(group, style, event, row.pitch, pitch_index, x, y + row.y)
+            _draw_pitch(
+                group, style, event, row.pitch, pitch_index, x, y + row.y, row=row
+            )
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=right_limit)
     if event.dynamic:
-        dynamic_baseline = _dynamic_baseline(event, style) + subtext_offset
+        dynamic_baseline = (
+            _dynamic_baseline(event, style, pitch_rows=pitch_rows) + subtext_offset
+        )
         group.children.append(
             _text(
                 "dynamic",
@@ -3022,7 +3256,15 @@ def _draw_event(
                 attrs=_semantic_attrs("dynamic", event.source_roles.get("dynamic", [])),
             )
         )
-    _draw_marks(group, event, x, y, style, instrument_profile=instrument_profile)
+    _draw_marks(
+        group,
+        event,
+        x,
+        y,
+        style,
+        instrument_profile=instrument_profile,
+        pitch_rows=pitch_rows,
+    )
     scene.add(group)
     scene.register_sources(source_ids, bbox)
     notation_boxes = tuple(
@@ -3030,7 +3272,19 @@ def _draw_event(
         for part, box in zip(event_layout.parts, group.ink_boxes, strict=True)
         if part.role not in {"dynamic", "lyric"}
     )
-    return _Anchor(x, y, bbox, event, notation_boxes=notation_boxes), pitched
+    attachment_bottom = (
+        _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
+        if pitch_rows is not None
+        else None
+    )
+    return _Anchor(
+        x,
+        y,
+        bbox,
+        event,
+        notation_boxes=notation_boxes,
+        attachment_bottom=attachment_bottom,
+    ), pitched
 
 
 def _draw_extension_event(
@@ -3079,6 +3333,8 @@ def _draw_pitch(
     pitch_index: int,
     x: float,
     y: float,
+    *,
+    row: PitchLayout | None = None,
 ) -> None:
     role_note_ids = event.source_roles.get("note", [])
     # Text round-trips retain the ordered note-role provenance but not the
@@ -3157,7 +3413,8 @@ def _draw_pitch(
         )
     )
     if pitch.octave:
-        row = next(row for row in pitch_layouts(event, style) if row.pitch is pitch)
+        if row is None:
+            row = next(row for row in pitch_layouts(event, style) if row.pitch is pitch)
         for box in row.octave_boxes:
             group.children.append(
                 _circle(
@@ -3296,8 +3553,9 @@ def _draw_marks(
     style: PublicationStyle,
     *,
     instrument_profile: InstrumentProfile = "general",
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
 ) -> None:
-    layouts = mark_layouts(event, style)
+    layouts = mark_layouts(event, style, pitch_rows=pitch_rows)
     layouts_by_mark: dict[str, list[MarkLayout]] = {}
     for layout in layouts:
         layouts_by_mark.setdefault(layout.mark_id, []).append(layout)
@@ -3458,6 +3716,114 @@ def _draw_rhythm_lines(
                         run = [anchor]
 
 
+def _event_pitch_override(
+    overrides: _PitchOverrides | None, event: Event
+) -> tuple[PitchLayout, ...] | None:
+    if not overrides or not any(pitch.octave < 0 for pitch in event.pitches):
+        return None
+    return overrides.get((lane_key(event), event.start or Fraction(0)))
+
+
+def _measure_low_octave_positions(
+    cell: _Cell,
+    part_index: int,
+    width: float,
+    style: PublicationStyle,
+    keys: list[LaneKey],
+) -> _PitchOverrides:
+    if (
+        part_index >= len(cell.measures)
+        or (measure := cell.measures[part_index]) is None
+    ):
+        return {}
+    if not any(pitch.octave < 0 for event in measure.events for pitch in event.pitches):
+        return {}
+    if not any(event.beams or _rhythm_line_count(event) for event in measure.events):
+        return {}
+    events = sorted(
+        _visual_events(measure), key=lambda event: event.start or Fraction(0)
+    )
+    lanes = (
+        [[event for event in events if lane_key(event) == key] for key in keys]
+        if keys
+        else [events]
+    )
+    gutter = style.barline_gutter
+    profile = cell.spacing or _spacing_profile(cell.measures, style)
+    positions = profile.positions(gutter, width - gutter)
+    repeat_gutter = min(12.0, max(10.0, gutter - 3.0)) + 3.0
+    left = max(gutter, repeat_gutter if measure.repeat_start else 0.0)
+    right = width - max(gutter, repeat_gutter if measure.repeat_end else 0.0)
+    boundaries = _beat_boundaries(measure) if style.break_beams_at_beat else None
+    overrides: _PitchOverrides = {}
+    for lane in lanes:
+        anchors = [
+            _Anchor(positions[event.start or Fraction(0)], 0.0, BBox(0, 0, 0, 0), event)
+            for event in lane
+        ]
+        # Reuse the drawn spans so explicit hooks, clipping and tuplets take
+        # exactly the same path when measuring the space for low octave dots.
+        probe = PublicationScene(width, 0.0, 0)
+        _draw_rhythm_lines(probe, anchors, left, right, style, boundaries)
+        segments = [
+            (
+                float(line.attrs["x1"]),
+                float(line.attrs["x2"]),
+                float(line.attrs["y1"]) + float(line.attrs["stroke-width"]) / 2,
+                line.attrs.get("data-rhythm-layer"),
+            )
+            for line in probe.nodes
+        ]
+        if not segments:
+            continue
+        for anchor in anchors:
+            event = anchor.event
+            if not any(pitch.octave < 0 for pitch in event.pitches):
+                continue
+            original = pitch_layouts(event, style)
+            rows = list(original)
+            layered = chord_needs_layered_rhythm(event)
+            clearance = (
+                style.chord_attachment_clearance
+                if len(rows) > 1
+                else style.event_clearance
+            )
+            previous_bottom = -math.inf
+            for index, row in enumerate(rows):
+                if row.pitch.octave >= 0:
+                    continue
+                first = row.octave_boxes[0]
+                beam_bottom = max(
+                    (
+                        bottom
+                        for start, stop, bottom, layer in segments
+                        if start < anchor.x + first.right
+                        and anchor.x + first.left < stop
+                        and ((layer == index) if layered else layer is None)
+                    ),
+                    default=-math.inf,
+                )
+                shift = max(
+                    0.0, max(beam_bottom, previous_bottom) + clearance - first.top
+                )
+                if shift > 0:
+                    rows[index] = replace(
+                        row,
+                        octave_boxes=tuple(
+                            InkBox(
+                                box.left, box.top + shift, box.right, box.bottom + shift
+                            )
+                            for box in row.octave_boxes
+                        ),
+                    )
+                previous_bottom = (
+                    rows[index].octave_boxes[-1].bottom if shift else -math.inf
+                )
+            if tuple(rows) != original:
+                overrides[(lane_key(event), event.start or Fraction(0))] = tuple(rows)
+    return overrides
+
+
 def _split_anchors_by_beat(
     anchors: list[_Anchor], beat_boundaries: list[Fraction]
 ) -> list[list[_Anchor]]:
@@ -3543,6 +3909,8 @@ def _draw_rhythm_segment(
         stroke_width,
     )
     node.attrs.update(_span_attrs(layout))
+    if anchors[0].rhythm_layer is not None:
+        node.attrs["data-rhythm-layer"] = anchors[0].rhythm_layer
     scene.add(node)
     scene.register_sources(list(layout.source_ids), layout.bbox)
 
@@ -4029,10 +4397,16 @@ def _spanner(
             base = start.y + first.note_box.top - 2.0
             height = -min(resolved_style.chord_layer_gap * 0.45, span * 0.1)
         else:
-            start_bottom = start.y + _event_attachment_bottom(
-                start.event, resolved_style
+            start_bottom = start.y + (
+                start.attachment_bottom
+                if start.attachment_bottom is not None
+                else _event_attachment_bottom(start.event, resolved_style)
             )
-            end_bottom = end.y + _event_attachment_bottom(end.event, resolved_style)
+            end_bottom = end.y + (
+                end.attachment_bottom
+                if end.attachment_bottom is not None
+                else _event_attachment_bottom(end.event, resolved_style)
+            )
             base = max(start_bottom, end_bottom) + resolved_style.tie_below_clearance
             height = max(
                 resolved_style.note_size * 0.22,
@@ -4530,6 +4904,7 @@ def _measure_text_layout(
     *,
     event_spans: list[tuple[Fraction, Fraction, float]] | None = None,
     shared_positions: dict[Fraction, float] | None = None,
+    pitch_overrides: _PitchOverrides | None = None,
 ) -> list[TextLayout]:
     blocks = _measure_text_blocks(measure)
     if not blocks:
@@ -4538,7 +4913,11 @@ def _measure_text_layout(
     event_bottom = max(
         (
             style.event_baseline
-            + measure_event_ink(replace(event, lyric=None, lyrics={}), style).bottom
+            + measure_event_ink(
+                replace(event, lyric=None, lyrics={}),
+                style,
+                pitch_rows=_event_pitch_override(pitch_overrides, event),
+            ).bottom
             for event in measure.events
         ),
         default=style.event_baseline,
@@ -4605,7 +4984,9 @@ def _measure_text_layout(
                     y
                     + max(
                         lyric_lane_bottom,
-                        _measure_lyric_event_bottom(measure, style),
+                        _measure_lyric_event_bottom(
+                            measure, style, pitch_overrides=pitch_overrides
+                        ),
                     )
                     + (0.0 if absolute_gap else lyric_gap)
                     - verse_top,
@@ -4670,11 +5051,20 @@ def _measure_text_layout(
     return layouts
 
 
-def _measure_lyric_event_bottom(measure: Measure, style: PublicationStyle) -> float:
+def _measure_lyric_event_bottom(
+    measure: Measure,
+    style: PublicationStyle,
+    *,
+    pitch_overrides: _PitchOverrides | None = None,
+) -> float:
     return max(
         (
             style.event_baseline
-            + measure_event_ink(replace(event, lyric=None, lyrics={}), style).bottom
+            + measure_event_ink(
+                replace(event, lyric=None, lyrics={}),
+                style,
+                pitch_rows=_event_pitch_override(pitch_overrides, event),
+            ).bottom
             for event in measure.events
             if event.kind == "note" and (event.lyric or event.lyrics)
         ),
@@ -4692,6 +5082,7 @@ def _draw_measure_text(
     *,
     event_spans: list[tuple[Fraction, Fraction, float]] | None = None,
     shared_positions: dict[Fraction, float] | None = None,
+    pitch_overrides: _PitchOverrides | None = None,
 ) -> None:
     for layout in _measure_text_layout(
         measure,
@@ -4701,6 +5092,7 @@ def _draw_measure_text(
         style,
         event_spans=event_spans,
         shared_positions=shared_positions,
+        pitch_overrides=pitch_overrides,
     ):
         ink_left, ink_top, _right, _bottom = font_registry().ink_bounds(
             layout.text,

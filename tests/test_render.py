@@ -1475,6 +1475,36 @@ def test_low_octave_dot_stays_below_duration_lines() -> None:
     assert float(dot.attrib["cy"]) >= lowest_line + 8
 
 
+def test_low_octave_dots_clear_the_drawn_explicit_beam_levels() -> None:
+    events = [
+        Event(
+            "note",
+            Fraction(1, 2),
+            [JianpuPitch(4, octave=-2)],
+            beams=[Beam("1", status), Beam("2", status)],
+            start=Fraction(index, 2),
+        )
+        for index, status in enumerate(("begin", "end"))
+    ]
+    page = PublicationRenderer(PublicationStyle(measures_per_system=5)).render_scores(
+        [JianpuScore(measures=[Measure("1", events=events)])]
+    )[0]
+    beams = [
+        record.bbox
+        for record in page.scene.geometry_records
+        if "beam-line" in record.classes
+    ]
+    dots = [
+        record.bbox
+        for record in page.scene.geometry_records
+        if record.kind == "octave-dot"
+    ]
+
+    assert len(beams) == 2 and len(dots) == 4
+    assert min(dot.y for dot in dots) >= max(beam.y + beam.height for beam in beams) + 1
+    assert dots[1].y - dots[0].y == pytest.approx(PublicationStyle().rhythm_dot_step)
+
+
 def test_rhythm_runs_share_lowest_safe_baseline_in_a_measure() -> None:
     low = Event(
         kind="note",
@@ -2074,6 +2104,87 @@ def test_measure_attribute_does_not_shift_event_slots() -> None:
     ]
 
     assert _translate(plain_notes[1])[0] == _translate(changed_notes[1])[0]
+
+
+def test_mid_score_key_and_meter_clear_first_chord_and_measure_number() -> None:
+    first = Measure("1", events=[Event("note", Fraction(1), [JianpuPitch(4)])])
+    changed = Measure(
+        "2",
+        target_key="G",
+        beats_per_measure=2,
+        events=[
+            Event(
+                "note",
+                Fraction(1),
+                [JianpuPitch(1), JianpuPitch(3, octave=1)],
+                articulations=["accent"],
+                source_ids=["changed-note"],
+            )
+        ],
+    )
+    page = PublicationRenderer(PublicationStyle(measures_per_system=5)).render_scores(
+        [JianpuScore(measures=[first, changed])]
+    )[0]
+    records = page.scene.geometry_records
+    attribute = next(
+        record.bbox for record in records if record.kind == "measure-attribute"
+    )
+    affected = [record.bbox for record in records if record.owner == "changed-note"]
+
+    assert affected and attribute.x > 0 and attribute.y > 0
+    assert attribute.y + attribute.height < min(box.y for box in affected)
+    assert not any(
+        "measure-attribute" in issue["classes"] for issue in page.scene.geometry_issues
+    )
+
+
+@pytest.mark.parametrize(
+    "measures_per_system, margin_left", [(0, 80), (3, 80), (8, 80), (3, 4)]
+)
+def test_opening_repeat_clears_the_multi_part_system_connector(
+    measures_per_system: int,
+    margin_left: float,
+) -> None:
+    scores = [
+        JianpuScore(
+            part_index=part_index,
+            part_name="Piano",
+            measures=[
+                Measure(
+                    "1",
+                    repeat_start=part_index == 1,
+                    events=[Event("note", Fraction(1), [JianpuPitch(3)])],
+                )
+            ],
+        )
+        for part_index in range(2)
+    ]
+    page = PublicationRenderer(
+        PublicationStyle(
+            measures_per_system=measures_per_system, margin_left=margin_left
+        )
+    ).render_scores(scores)[0]
+    connector = next(
+        record.bbox
+        for record in page.scene.geometry_records
+        if record.kind == "system-connector"
+    )
+    repeats = [
+        record.bbox
+        for record in page.scene.geometry_records
+        if "repeat-barline" in record.classes
+    ]
+
+    assert len(repeats) == 2
+    assert connector.x >= 0
+    if margin_left == 80:
+        assert min(
+            box.x for box in repeats
+        ) - connector.x - connector.width == pytest.approx(2)
+        assert not any(
+            "system-connector" in issue["classes"]
+            for issue in page.scene.geometry_issues
+        )
 
 
 def test_mark_placement_is_respected() -> None:
