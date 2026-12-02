@@ -23,6 +23,7 @@ const components: typeof zhComponents = {
     emptyConversations: 'No conversations',
     history: 'History',
     thinkMasterTitle: 'Turning off disables deep thinking for requests',
+    thinkDisplayTitle: 'Show or hide deep thinking from the SenseNova model',
     thinking: 'Thinking',
     collapse: 'Collapse',
     emptyHint: 'Ask me about Jianpu syntax, transcription fixes, or your current text.',

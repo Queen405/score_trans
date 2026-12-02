@@ -97,7 +97,9 @@
           <div class="ai-head-actions">
             <label
               class="ai-think-master"
-              :title="t('components.aiAssistant.thinkMasterTitle')"
+              :title="t(settings.assistantProvider === 'sensenova_6_8_flash'
+                ? 'components.aiAssistant.thinkDisplayTitle'
+                : 'components.aiAssistant.thinkMasterTitle')"
             >
               <input
                 v-model="showThinking"
@@ -120,8 +122,6 @@
           ref="messageBody"
           class="ai-messages"
           @scroll="handleMessagesScroll"
-          @pointerdown.capture="handleMessagesPointerDown"
-          @keydown.enter.capture="handleMessagesKeydown"
         >
           <div
             v-if="assistant.loading"
@@ -139,18 +139,46 @@
             <span>{{ t('components.aiAssistant.emptyHint') }}</span>
           </div>
           <div
-            v-for="message in assistant.messages"
+            v-for="message in displayedMessages"
             v-else
-            :key="message.id"
+            :key="message.renderKey"
             :class="['ai-message', message.role]"
             :data-message-id="message.id"
           >
-            <!-- v-html 安全：renderMarkdown 已对全部文本做 HTML 转义后再包裹结构标签 -->
             <div
               v-if="message.role === 'assistant'"
               class="ai-message-content ai-md"
-              v-html="renderAssistantMessage(message.content, message.id)"
-            />
+            >
+              <div
+                v-if="message.thinking"
+                v-show="showThinking"
+                class="ai-think"
+                :class="{ open: openThinkKeys.has(message.renderKey) }"
+              >
+                <button
+                  class="ai-think-toggle"
+                  type="button"
+                  :aria-expanded="openThinkKeys.has(message.renderKey)"
+                  :aria-controls="'ai-think-' + message.renderKey"
+                  @click="toggleThinking(message.renderKey)"
+                >
+                  {{ t(openThinkKeys.has(message.renderKey) ? 'components.aiAssistant.thinkCollapse' : 'components.aiAssistant.thinkExpand') }}
+                </button>
+                <div
+                  v-show="openThinkKeys.has(message.renderKey)"
+                  :id="'ai-think-' + message.renderKey"
+                  class="ai-think-body"
+                  tabindex="0"
+                  role="region"
+                  :aria-label="t('components.aiAssistant.thinking')"
+                >
+                  <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
+                  <div v-html="renderMarkdown(message.thinking)" />
+                </div>
+              </div>
+              <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
+              <div v-html="renderMarkdown(message.answer)" />
+            </div>
             <div
               v-else
               class="ai-message-content"
@@ -262,7 +290,14 @@ const includeJianpuLabel = computed(() => {
 const messageBody = ref<HTMLElement | null>(null)
 const autoScrollEnabled = ref(true)
 const showThinking = ref(true)
-const openThinkKeys = ref<Set<string>>(new Set())
+const openThinkKeys = ref(new Set<number>())
+const displayedMessages = computed(() => assistant.messages.map((message) => ({
+  ...message,
+  renderKey: assistant.messageKey(message.id),
+  ...(message.role === 'assistant'
+    ? splitAssistantMessage(message.content, message.id < 0)
+    : { thinking: '', answer: '' }),
+})))
 const isFabDragging = ref(false)
 const isPanelDragging = ref(false)
 const panelWasDragged = ref(false)
@@ -762,64 +797,38 @@ function handleMessagesScroll(): void {
   autoScrollEnabled.value = isNearBottom(el)
 }
 
-function handleMessagesPointerDown(event: PointerEvent): void {
-  const target = event.target as HTMLElement | null
-  const button = target?.closest('.ai-think-toggle') as HTMLButtonElement | null
-  if (!button) return
-  event.preventDefault()
-  event.stopPropagation()
-  toggleThinkButton(button)
-}
-
-function handleMessagesKeydown(event: KeyboardEvent): void {
-  const target = event.target as HTMLElement | null
-  const button = target?.closest('.ai-think-toggle') as HTMLButtonElement | null
-  if (!button) return
-  event.preventDefault()
-  event.stopPropagation()
-  toggleThinkButton(button)
-}
-
-function toggleThinkButton(button: HTMLButtonElement): void {
-  const thinkKey = button.dataset.thinkKey
-  if (!thinkKey) return
-  const next = new Set(openThinkKeys.value)
-  if (next.has(thinkKey)) next.delete(thinkKey)
-  else next.add(thinkKey)
-  openThinkKeys.value = next
+function toggleThinking(key: number): void {
+  if (openThinkKeys.value.has(key)) openThinkKeys.value.delete(key)
+  else openThinkKeys.value.add(key)
 }
 
 function isNearBottom(el: HTMLElement): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= 48
 }
 
-function renderAssistantMessage(text: string, messageId: number): string {
-  if (!text) return ''
-  const parts: string[] = []
-  const thinkRe = /<think>([\s\S]*?)(?:<\/think>|$)/gi
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-  let blockIndex = 0
-  while ((match = thinkRe.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(renderMarkdown(text.slice(lastIndex, match.index)))
-    }
-    if (showThinking.value) {
-      const thinkKey = `${messageId}:${blockIndex}`
-      const thinkOpen = openThinkKeys.value.has(thinkKey)
-      const label = thinkOpen ? t('components.aiAssistant.thinkCollapse') : t('components.aiAssistant.thinkExpand')
-      parts.push(
-        `<div class="ai-think ${thinkOpen ? 'open' : ''}">` +
-          `<button class="ai-think-toggle" type="button" data-think-key="${thinkKey}" aria-expanded="${thinkOpen ? 'true' : 'false'}" tabindex="0">${label}</button>` +
-          (thinkOpen ? `<div class="ai-think-body">${renderMarkdown(match[1] ?? '')}</div>` : '') +
-        '</div>',
-      )
-    }
-    lastIndex = thinkRe.lastIndex
-    blockIndex++
+function splitAssistantMessage(text: string, streaming: boolean): { thinking: string; answer: string } {
+  const thinking: string[] = []
+  const answer: string[] = []
+  let cursor = 0
+  for (const match of text.matchAll(/<think>([\s\S]*?)(<\/think>(?:\r?\n\r?\n)?|$)/gi)) {
+    answer.push(text.slice(cursor, match.index))
+    const content = match[1]
+    const segment = streaming && !match[2] ? stripPartialTag(content, '</think>') : content
+    if (segment.trim()) thinking.push(segment)
+    cursor = match.index + match[0].length
   }
-  if (lastIndex < text.length) parts.push(renderMarkdown(text.slice(lastIndex)))
-  return parts.join('')
+  const tail = text.slice(cursor)
+  answer.push(streaming ? stripPartialTag(tail, '<think>') : tail)
+  return { thinking: thinking.join('\n\n'), answer: answer.join('') }
+}
+
+function stripPartialTag(text: string, tag: string): string {
+  for (let length = tag.length - 1; length > 0; length--) {
+    if (text.slice(-length).toLowerCase() === tag.slice(0, length)) {
+      return text.slice(0, -length)
+    }
+  }
+  return text
 }
 
 function renderMarkdown(source: string): string {
@@ -1293,6 +1302,12 @@ function escapeAttr(value: string): string {
 }
 
 :deep(.ai-think-body) {
+  box-sizing: border-box;
+  height: 180px;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 0 9px 9px;
   color: var(--text-secondary);
   border-top: 1px dashed var(--border);
