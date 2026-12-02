@@ -181,13 +181,11 @@
                     @scroll.passive="handleThinkingScroll"
                     @wheel.passive="handleThinkingWheel"
                   >
-                    <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
-                    <div v-html="renderMarkdown(message.thinking)" />
+                    <assistant-markdown :source="message.thinking" />
                   </div>
                 </div>
               </div>
-              <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
-              <div v-html="renderMarkdown(message.answer)" />
+              <assistant-markdown :source="message.answer" />
             </div>
             <div
               v-else
@@ -262,6 +260,7 @@ import {
   TrashOutline,
 } from '@vicons/ionicons5'
 import { NButton, NIcon, NInput, NPopconfirm, NSpin } from 'naive-ui'
+import AssistantMarkdown from './AssistantMarkdown.vue'
 
 const props = withDefaults(defineProps<{ workspaceActive?: boolean }>(), {
   workspaceActive: true,
@@ -904,82 +903,6 @@ function stripPartialTag(text: string, tag: string): string {
   return text
 }
 
-function renderMarkdown(source: string): string {
-  if (!source.trim()) return ''
-  const blocks: string[] = []
-  const inlineCodes: string[] = []
-  let text = source.replace(/```(\w*)\n?([\s\S]*?)(?:```|$)/g, (_match, lang: string, code: string) => {
-    const cls = lang ? ` class="language-${escapeAttr(lang)}"` : ''
-    blocks.push(`<pre><code${cls}>${escapeHtml(code.trimEnd())}</code></pre>`)
-    return `@@AI_BLOCK_${blocks.length - 1}@@`
-  })
-  text = text.replace(/`([^`]+)`/g, (_match, code: string) => {
-    inlineCodes.push(`<code>${escapeHtml(code)}</code>`)
-    return `@@AI_INLINE_${inlineCodes.length - 1}@@`
-  })
-  text = escapeHtml(text)
-  text = text
-    .replace(/^ {0,3}-{3,}[ \t]*\r?$/gm, '\n\n<hr>\n\n')
-    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-  text = text.replace(/@@AI_INLINE_(\d+)@@/g, (_match, index: string) => inlineCodes[Number(index)] ?? '')
-  text = text.replace(/@@AI_BLOCK_(\d+)@@/g, (_match, index: string) => blocks[Number(index)] ?? '')
-  text = renderMarkdownTables(text)
-  return wrapMarkdownBlocks(text)
-}
-
-function renderMarkdownTables(text: string): string {
-  return text.replace(/((?:^\|.*\|\s*$\n?){2,})/gm, (table: string) => {
-    const lines = table.trim().split(/\r?\n/)
-    if (lines.length < 2 || !/^\|[\s\-:|]+\|$/.test(lines[1].trim())) return table
-    const headers = splitTableRow(lines[0])
-    const rows = lines.slice(2).map(splitTableRow).filter((row) => row.length)
-    if (!headers.length || !rows.length) return table
-    return [
-      '<div class="ai-table"><table><thead><tr>',
-      headers.map((cell) => `<th>${cell}</th>`).join(''),
-      '</tr></thead><tbody>',
-      rows.map((row) => `<tr>${headers.map((_h, index) => `<td>${row[index] ?? ''}</td>`).join('')}</tr>`).join(''),
-      '</tbody></table></div>',
-    ].join('')
-  })
-}
-
-function splitTableRow(line: string): string[] {
-  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
-}
-
-function wrapMarkdownBlocks(text: string): string {
-  return text.split(/\n{2,}/).map((block) => {
-    const trimmed = block.trim()
-    if (!trimmed) return ''
-    if (trimmed === '<hr>' || /^<(h[1-3]|pre|div class="ai-table")/.test(trimmed)) return trimmed
-    const lines = trimmed.split(/\r?\n/)
-    if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
-      return `<ul>${lines.map((line) => `<li>${line.replace(/^\s*[-*]\s+/, '')}</li>`).join('')}</ul>`
-    }
-    if (lines.every((line) => /^\s*\d+\.\s+/.test(line))) {
-      return `<ol>${lines.map((line) => `<li>${line.replace(/^\s*\d+\.\s+/, '')}</li>`).join('')}</ol>`
-    }
-    return `<p>${trimmed.replace(/\n/g, '<br>')}</p>`
-  }).join('')
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-function escapeAttr(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_-]/g, '')
-}
 </script>
 
 <style scoped>
@@ -1284,6 +1207,7 @@ function escapeAttr(value: string): string {
 
 :deep(.ai-md p) {
   margin: 0 0 8px;
+  white-space: pre-line;
 }
 
 :deep(.ai-md p:last-child) {
@@ -1299,7 +1223,10 @@ function escapeAttr(value: string): string {
 
 :deep(.ai-md h1),
 :deep(.ai-md h2),
-:deep(.ai-md h3) {
+:deep(.ai-md h3),
+:deep(.ai-md h4),
+:deep(.ai-md h5),
+:deep(.ai-md h6) {
   margin: 10px 0 6px;
   font-weight: 650;
   line-height: 1.35;
@@ -1308,6 +1235,21 @@ function escapeAttr(value: string): string {
 :deep(.ai-md h1) { font-size: 16px; }
 :deep(.ai-md h2) { font-size: 15px; }
 :deep(.ai-md h3) { font-size: 14px; }
+:deep(.ai-md h4),
+:deep(.ai-md h5),
+:deep(.ai-md h6) { font-size: 13px; }
+
+:deep(.ai-md blockquote) {
+  margin: 8px 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--border);
+  color: var(--text-secondary);
+}
+
+:deep(.ai-md img) {
+  max-width: 100%;
+  height: auto;
+}
 
 :deep(.ai-md code) {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -1342,13 +1284,31 @@ function escapeAttr(value: string): string {
   margin: 2px 0;
 }
 
-:deep(.ai-md a) {
+:deep(.ai-md li:has(> input[type="checkbox"])) {
+  list-style: none;
+}
+
+:deep(.ai-md a[href]) {
   color: var(--accent);
   text-decoration: none;
 }
 
-:deep(.ai-md a:hover) {
+:deep(.ai-md a[href]:hover) {
   text-decoration: underline;
+}
+
+:deep(.ai-md .footnotes) {
+  margin-top: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+:deep(.ai-md .footnotes .sr-only) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 :deep(.ai-think) {
