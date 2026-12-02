@@ -107,7 +107,12 @@ export const useAssistantStore = defineStore('assistant', () => {
     }
   }
 
-  async function send(message: string, jianpuText?: string, enableThinking?: boolean): Promise<void> {
+  async function send(
+    message: string,
+    jianpuText?: string,
+    enableThinking?: boolean,
+    workspacePageNumber?: number,
+  ): Promise<void> {
     const text = message.trim()
     if (!text || sending.value) return
 
@@ -151,7 +156,8 @@ export const useAssistantStore = defineStore('assistant', () => {
         {
           message: text,
           session_id: currentSessionId.value || undefined,
-          jianpu_text: jianpuText?.trim() || undefined,
+          jianpu_text: jianpuText,
+          workspace_page_number: workspacePageNumber,
           enable_thinking: enableThinking,
         },
         {

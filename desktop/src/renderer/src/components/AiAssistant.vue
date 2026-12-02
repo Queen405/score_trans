@@ -221,6 +221,7 @@ import { useMessage } from 'naive-ui'
 import { useAssistantStore } from '../stores/assistant'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
+import { parseJianpuPageSections } from '../utils/jianpuPageSections'
 import { t } from '../i18n'
 import {
   AddOutline,
@@ -699,13 +700,36 @@ async function send(): Promise<void> {
     settings.notifyApiKeyMissing('assistant')
     return
   }
-  draft.value = ''
-  autoScrollEnabled.value = true
   try {
+    let score: string | undefined
+    let pageNumber: number | undefined
+    if (includeCurrentJianpu.value) {
+      score = task.currentBatchJianpuText
+      const pages = task.currentBatchPages
+      const selected = task.currentPage
+      const index = selected ? pages.indexOf(selected) : -1
+      if (score.trim() && pages.length > 1 && index < 0) {
+        throw new Error(t('components.aiAssistant.attachPageUnavailable'))
+      }
+      if (score.trim() && index >= 0) {
+        const sections = parseJianpuPageSections(score)
+        if (sections[0].markerLine) {
+          if (!sections[index] || sections.some((section, order) => section.pageIndex !== order)) {
+            throw new Error(t('components.aiAssistant.attachPageUnavailable'))
+          }
+          pageNumber = index + 1
+        } else if (pages.length > 1) {
+          throw new Error(t('components.aiAssistant.attachPageUnavailable'))
+        }
+      }
+    }
+    draft.value = ''
+    autoScrollEnabled.value = true
     await assistant.send(
       text,
-      includeCurrentJianpu.value ? task.jianpuText : undefined,
+      score,
       showThinking.value,
+      pageNumber,
     )
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)

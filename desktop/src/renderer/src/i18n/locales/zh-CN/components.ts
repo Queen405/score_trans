@@ -30,6 +30,7 @@ const components = {
     thinkCollapse: '收起深度思考',
     thinkExpand: '展开深度思考',
     attachCurrentJianpu: '附带当前简谱',
+    attachPageUnavailable: '无法在编辑器正文中定位当前页。请确认分页标记，或取消附带简谱后发送。',
     attachWithPage: '（第 {current}/{total} 页）',
     attachPageWithName: '（第 {current}/{total} 页 · {name}）',
     attachWithName: '（{name}）',

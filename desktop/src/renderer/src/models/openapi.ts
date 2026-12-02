@@ -1039,6 +1039,8 @@ export type components = {
             message: string;
             /** Session Id */
             session_id?: string | null;
+            /** Workspace Page Number */
+            workspace_page_number?: number | null;
         };
         /** AiChatResponse */
         AiChatResponse: {

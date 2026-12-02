@@ -754,7 +754,7 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
       { syntax: '$123$', name: t('syntax.entries.duration.triplet.name'), description: t('syntax.entries.duration.triplet.desc') },
       { syntax: '$1 2 3$', name: t('syntax.entries.duration.tripletSpaced.name'), description: t('syntax.entries.duration.tripletSpaced.desc') },
       { syntax: '$1234$', name: t('syntax.entries.duration.quadruplet.name'), description: t('syntax.entries.duration.quadruplet.desc') },
-      { syntax: '$3:2;s1 s2$', name: t('syntax.entries.duration.explicitRatio.name'), description: t('syntax.entries.duration.explicitRatio.desc') },
+      { syntax: '$3:2;1 2 3$', name: t('syntax.entries.duration.explicitRatio.name'), description: t('syntax.entries.duration.explicitRatio.desc') },
       { syntax: '(1 2', name: t('syntax.entries.duration.slur.name'), description: t('syntax.entries.duration.slur.desc') },
     ],
   },

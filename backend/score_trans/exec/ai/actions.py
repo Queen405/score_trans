@@ -185,12 +185,14 @@ class AiActions:
         *,
         session_id: str | None = None,
         jianpu_text: str | None = None,
+        workspace_page_number: int | None = None,
         enable_thinking: bool | None = None,
     ) -> tuple[str, AiChatMessage, list[AiChatMessage]]:
         return self._chat().send_message(
             message,
             session_id=session_id,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
             enable_thinking=enable_thinking,
         )
 
@@ -199,6 +201,7 @@ class AiActions:
             req.message,
             session_id=req.session_id,
             jianpu_text=req.jianpu_text,
+            workspace_page_number=req.workspace_page_number,
             enable_thinking=req.enable_thinking,
         )
         return AiChatResponse(
@@ -218,12 +221,14 @@ class AiActions:
         *,
         session_id: str | None = None,
         jianpu_text: str | None = None,
+        workspace_page_number: int | None = None,
         enable_thinking: bool | None = None,
     ) -> Iterator[tuple[str, str | AiChatMessage | list[AiChatMessage]]]:
         return self._chat().stream_message(
             message,
             session_id=session_id,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
             enable_thinking=enable_thinking,
         )
 
@@ -234,6 +239,7 @@ class AiActions:
                 req.message,
                 session_id=req.session_id,
                 jianpu_text=req.jianpu_text,
+                workspace_page_number=req.workspace_page_number,
                 enable_thinking=req.enable_thinking,
             ):
                 if event == "session":

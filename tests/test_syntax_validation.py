@@ -6,6 +6,7 @@ from score_trans.api.app import create_app
 from score_trans.domain.parse.jianpu_text import (
     parse_jianpu_score,
     parse_jianpu_scores,
+    validate_jianpu_lyrics,
     validate_jianpu_text,
 )
 
@@ -235,6 +236,35 @@ def test_lyric_block_multiline_in_multi_part_document() -> None:
         [event.lyric for event in measure.events if event.kind == "note"]
         for measure in score_b.measures
     ] == [["五", "六"], ["七", "一"]]
+
+
+def test_syntax_checks_lyrics_in_each_part_against_its_own_measures() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="Soprano"\n1=Eb\n3/4\nh1. |\n/L: h{Sing} now/\n'
+        '// @part 2 name="Alto"\nh5. |\n/L: h{One} more time/\n'
+    )
+
+    assert validate_jianpu_text(text, check_measure_durations=True) == []
+    summaries, warnings = validate_jianpu_lyrics(text)
+    assert [summary.words for summary in summaries] == [2, 3]
+    assert [(item.line, item.measure, item.severity) for item in warnings] == [
+        (9, "1", "warning")
+    ]
+
+
+@pytest.mark.parametrize("check_measure_durations", [False, True])
+def test_syntax_accepts_valid_grace_notes_and_long_trill(
+    check_measure_durations: bool,
+) -> None:
+    text = "1=C\n4/4\n^q{2,#3} 1 ^h{2,3'} 2 ^rl 3 ^re 4 |"
+    assert validate_jianpu_text(
+        text, check_measure_durations=check_measure_durations
+    ) == []
+    bad = validate_jianpu_text(
+        text.replace("^q{2,#3}", "^q{2,}"),
+        check_measure_durations=check_measure_durations,
+    )
+    assert "倚音不能为空" in bad[0].message
 
 
 @pytest.mark.parametrize(

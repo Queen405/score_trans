@@ -69,6 +69,7 @@ class AiChatRequest(BaseModel):
     message: str = Field(min_length=1)
     session_id: str | None = None
     jianpu_text: str | None = None
+    workspace_page_number: int | None = Field(default=None, ge=1)
     enable_thinking: bool | None = None
 
 

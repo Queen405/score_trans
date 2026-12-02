@@ -252,6 +252,23 @@ def _find_page_markers(text: str) -> list[_ParsedPageMarker]:
     return markers
 
 
+def jianpu_page_spans(text: str) -> list[tuple[int, int, int]]:
+    """Return (page start, body start, page end) code-point offsets in page order."""
+    markers = _find_page_markers(text)
+    if len(markers) != len(list(_PAGE_MARKER_START_RE.finditer(text))) or any(
+        marker.number != index for index, marker in enumerate(markers, start=1)
+    ):
+        raise ValueError("分页标记无效或不连续")
+    return [
+        (
+            marker.start,
+            marker.end + int(text[marker.end : marker.end + 1] == "\n"),
+            markers[index + 1].start if index + 1 < len(markers) else len(text),
+        )
+        for index, marker in enumerate(markers)
+    ]
+
+
 def _strip_page_marker_lines(text: str) -> str:
     # Blank marker content instead of deleting it so line numbers and UTF-16
     # offsets in the remaining text stay aligned with the original document.
@@ -272,7 +289,7 @@ def validate_jianpu_text(
     diagnostics: list[SyntaxDiagnostic] = []
     try:
         _validate_marker_structure(normalized)
-        _options, token_lines, _lyrics = _read_new_syntax(normalized)
+        token_lines = _read_validation_tokens(normalized, diagnostics)
         _relabel_measure_numbers(
             token_lines, _measure_number_spans(normalized, token_lines)
         )
@@ -376,15 +393,65 @@ def validate_jianpu_text(
     return diagnostics
 
 
+def _read_validation_tokens(
+    text: str, diagnostics: list[SyntaxDiagnostic]
+) -> list[_Token]:
+    if not (_PART_MARKER_RE.search(text) and _LYRIC_BLOCK_START.search(text)):
+        return _read_new_syntax(text)[1]
+
+    # Lyrics belong to a single part, including when every part has a lyric block.
+    tokens: list[_Token] = []
+    for start, end, _ in _part_bounds_from_markers(text):
+        try:
+            _, part_tokens, _ = _read_new_syntax(_strip_page_marker_lines(text[start:end]))
+        except JianpuSyntaxError as exc:
+            error = _remap_part_syntax_error(exc, text, start)
+            diagnostics.append(error.diagnostic())
+            continue
+        start_utf16 = _utf16_length(text[:start])
+        line_offset = text.count("\n", 0, start)
+        for token in part_tokens:
+            token.line += line_offset
+            if token.start_utf16 is not None:
+                token.start_utf16 += start_utf16
+            if token.end_utf16 is not None:
+                token.end_utf16 += start_utf16
+        tokens.extend(part_tokens)
+    return tokens
+
+
 def validate_jianpu_lyrics(
     text: str,
 ) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
-    try:
-        normalized = text.lstrip("\ufeff")
-        options, token_lines, lines = _read_new_syntax(normalized)
-        score = _parse_score_tokens(options, token_lines, lines)
-    except (JianpuSyntaxError, ValueError):
+    normalized = text.lstrip("\ufeff")
+    if not _LYRIC_BLOCK_START.search(normalized):
         return [], []
+    try:
+        parts = parse_jianpu_parts(normalized)
+    except ValueError:
+        return [], []
+
+    _assign_measure_number_bases(parts)
+    summaries: list[LyricLineSummary] = []
+    warnings: list[SyntaxDiagnostic] = []
+    for part in parts:
+        start = _utf16_offset_to_codepoint_index(normalized, part.body_start_utf16)
+        end = _utf16_offset_to_codepoint_index(normalized, part.body_end_utf16)
+        lines, _ = _extract_lyric_blocks(_strip_page_marker_lines(normalized[start:end]))
+        line_offset = normalized.count("\n", 0, start)
+        for line in lines:
+            line.source_line += line_offset
+            line.source_start += part.body_start_utf16
+            line.source_end += part.body_start_utf16
+        part_summaries, part_warnings = _part_lyric_diagnostics(part, lines)
+        summaries.extend(part_summaries)
+        warnings.extend(part_warnings)
+    return summaries, warnings
+
+
+def _part_lyric_diagnostics(
+    part: ParsedJianpuPart, lines: list[_LyricLine]
+) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
     summaries: list[LyricLineSummary] = []
     warnings: list[SyntaxDiagnostic] = []
     for line in lines:
@@ -396,34 +463,22 @@ def validate_jianpu_lyrics(
             )
         )
         for measure_index, entries in enumerate(line.measures):
-            if measure_index >= len(score.measures):
-                for start, duration, _word in entries:
-                    warnings.append(
-                        SyntaxDiagnostic(
-                            id=f"lyric-overflow-{line.verse}-{measure_index}-{start}",
-                            message="歌词时值超出小节范围，未显示该歌词。",
-                            line=line.source_line,
-                            column=1,
-                            start=line.source_start,
-                            end=line.source_end,
-                            severity="warning",
-                        )
-                    )
-                continue
-            measure = score.measures[measure_index]
+            measure = part.score.measures[measure_index]
             for start, duration, _word in entries:
                 if start + duration <= measure.duration:
                     continue
                 warnings.append(
                     SyntaxDiagnostic(
-                        id=f"lyric-overflow-{line.verse}-{measure_index}-{start}",
+                        id=f"lyric-overflow-{part.part_index}-{line.verse}-{measure_index}-{start}",
                         message="歌词时值超出小节范围，未显示该歌词。",
                         line=line.source_line,
                         column=1,
                         start=line.source_start,
                         end=line.source_end,
                         severity="warning",
-                        measure=str(measure.display_number),
+                        measure=str(
+                            part.measure_number_base + measure.display_number - 1
+                        ),
                     )
                 )
     return summaries, warnings
@@ -983,7 +1038,12 @@ def _validate_jianpu_token(token: _Token) -> None:
         return
     if raw.startswith("^"):
         name = raw[1:]
-        if mark_for_token(name) is not None or _ornament_name(name) is not None:
+        if (
+            raw in {"^rl", "^re"}
+            or _parse_grace_mark(raw, token) is not None
+            or mark_for_token(name) is not None
+            or _ornament_name(name) is not None
+        ):
             return
         inline_marks, event_part = _consume_tuplet_inline_marks(raw)
         if not inline_marks or not event_part:

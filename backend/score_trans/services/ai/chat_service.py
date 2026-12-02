@@ -14,10 +14,10 @@ from ..settings.provider_profiles import resolve_provider_profile_or_default
 from .core.prompts import build_jianpu_assistant_system_prompt
 from .core.protocols import ChatProvider
 from .core.registry import create_chat_provider
+from .syntax_context import prepare_question, reply_validation_note
 
 MEMORY_ROUNDS = 20
 MAX_CONTEXT_MESSAGES = MEMORY_ROUNDS * 2
-MAX_JIANPU_CONTEXT_CHARS = 12000
 
 
 class AiChatService:
@@ -51,6 +51,7 @@ class AiChatService:
         *,
         session_id: str | None = None,
         jianpu_text: str | None = None,
+        workspace_page_number: int | None = None,
         enable_thinking: bool | None = None,
     ) -> tuple[str, AiChatMessage, list[AiChatMessage]]:
         clean_message = message.strip()
@@ -62,8 +63,10 @@ class AiChatService:
             session.id,
             current_user_message=clean_message,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
             enable_thinking=enable_thinking,
         )
+        assistant_text += reply_validation_note(assistant_text)
         _, assistant_msg = self.dao.add_exchange(
             session.id,
             user_content=clean_message,
@@ -78,6 +81,7 @@ class AiChatService:
         *,
         session_id: str | None = None,
         jianpu_text: str | None = None,
+        workspace_page_number: int | None = None,
         enable_thinking: bool | None = None,
     ) -> Iterator[tuple[str, str | AiChatMessage | list[AiChatMessage]]]:
         clean_message = message.strip()
@@ -91,15 +95,20 @@ class AiChatService:
             session.id,
             current_user_message=clean_message,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
             enable_thinking=enable_thinking,
         ):
             chunks.append(chunk)
             yield "delta", chunk
 
+        assistant_text = "".join(chunks)
+        note = reply_validation_note(assistant_text)
+        if note:
+            yield "delta", note
         _, assistant_msg = self.dao.add_exchange(
             session.id,
             user_content=clean_message,
-            assistant_content="".join(chunks),
+            assistant_content=assistant_text + note,
             title_if_empty=_title_from_message(clean_message),
         )
         yield "message", assistant_msg
@@ -131,12 +140,14 @@ class AiChatService:
         *,
         current_user_message: str,
         jianpu_text: str | None,
+        workspace_page_number: int | None,
         enable_thinking: bool | None,
     ) -> str:
         messages = self._build_messages(
             session_id,
             current_user_message=current_user_message,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
         )
         try:
             return self.provider.chat(messages, enable_thinking=enable_thinking)
@@ -151,12 +162,14 @@ class AiChatService:
         *,
         current_user_message: str,
         jianpu_text: str | None,
+        workspace_page_number: int | None,
         enable_thinking: bool | None,
     ) -> Iterator[str]:
         messages = self._build_messages(
             session_id,
             current_user_message=current_user_message,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
         )
         try:
             yield from self.provider.stream_chat(
@@ -173,16 +186,17 @@ class AiChatService:
         *,
         current_user_message: str,
         jianpu_text: str | None,
+        workspace_page_number: int | None,
     ) -> list[dict[str, Any]]:
+        content = prepare_question(
+            current_user_message, jianpu_text, workspace_page_number
+        )
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": build_jianpu_assistant_system_prompt()}
+            {"role": "system", "content": build_jianpu_assistant_system_prompt(content)}
         ]
         history_limit = max(0, MAX_CONTEXT_MESSAGES - 1)
         for memory in self.dao.recent_messages(session_id, history_limit):
             messages.append({"role": memory.role, "content": memory.content})
-        content = current_user_message
-        if jianpu_text and jianpu_text.strip():
-            content = _with_jianpu_context(content, jianpu_text)
         messages.append({"role": "user", "content": content})
         return messages
 
@@ -192,10 +206,3 @@ def _title_from_message(message: str) -> str:
     if not compact:
         return "新对话"
     return compact[:18] + ("..." if len(compact) > 18 else "")
-
-
-def _with_jianpu_context(message: str, jianpu_text: str) -> str:
-    context = jianpu_text.strip()
-    if len(context) > MAX_JIANPU_CONTEXT_CHARS:
-        context = context[:MAX_JIANPU_CONTEXT_CHARS] + "\n...（简谱上下文已截断）"
-    return f"【当前工作台简谱文本】\n{context}\n\n---\n【用户问题】\n{message}"

@@ -32,6 +32,7 @@ const components: typeof zhComponents = {
     thinkCollapse: 'Collapse deep thinking',
     thinkExpand: 'Expand deep thinking',
     attachCurrentJianpu: 'Attach current Jianpu',
+    attachPageUnavailable: 'The current page could not be located in the editor. Check the page markers or send without the attachment.',
     attachWithPage: ' (page {current}/{total})',
     attachPageWithName: ' (page {current}/{total} · {name})',
     attachWithName: ' ({name})',
