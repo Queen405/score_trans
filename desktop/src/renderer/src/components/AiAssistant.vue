@@ -165,18 +165,22 @@
                   {{ t(openThinkKeys.has(message.renderKey) ? 'components.aiAssistant.thinkCollapse' : 'components.aiAssistant.thinkExpand') }}
                 </button>
                 <div
-                  v-show="openThinkKeys.has(message.renderKey)"
-                  v-follow-thinking="message.id < 0"
-                  :id="'ai-think-' + message.renderKey"
-                  class="ai-think-body"
-                  tabindex="0"
-                  role="region"
-                  :aria-label="t('components.aiAssistant.thinking')"
-                  @scroll.passive="handleThinkingScroll"
-                  @wheel.passive="handleThinkingWheel"
+                  class="ai-think-reveal"
+                  :inert="!openThinkKeys.has(message.renderKey)"
                 >
-                  <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
-                  <div v-html="renderMarkdown(message.thinking)" />
+                  <div
+                    v-follow-thinking="message.id < 0"
+                    :id="'ai-think-' + message.renderKey"
+                    class="ai-think-body"
+                    tabindex="0"
+                    role="region"
+                    :aria-label="t('components.aiAssistant.thinking')"
+                    @scroll.passive="handleThinkingScroll"
+                    @wheel.passive="handleThinkingWheel"
+                  >
+                    <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
+                    <div v-html="renderMarkdown(message.thinking)" />
+                  </div>
                 </div>
               </div>
               <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
@@ -1321,6 +1325,7 @@ function escapeAttr(value: string): string {
 }
 
 :deep(.ai-think) {
+  --ai-think-max-height: 180px;
   margin: 0 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1351,9 +1356,24 @@ function escapeAttr(value: string): string {
   transform: rotate(90deg);
 }
 
+:deep(.ai-think-reveal) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 0fr);
+  opacity: 0;
+  overflow: clip;
+  transition: grid-template-rows 0.18s ease, opacity 0.18s ease;
+}
+
+:deep(.ai-think.open .ai-think-reveal) {
+  grid-template-rows: minmax(0, 1fr);
+  opacity: 1;
+}
+
 :deep(.ai-think-body) {
+  align-self: start;
   box-sizing: border-box;
-  height: 180px;
+  max-height: var(--ai-think-max-height);
   overflow: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
@@ -1361,6 +1381,13 @@ function escapeAttr(value: string): string {
   padding: 0 9px 9px;
   color: var(--text-secondary);
   border-top: 1px dashed var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :deep(.ai-think-reveal),
+  :deep(.ai-think-toggle::before) {
+    transition: none;
+  }
 }
 
 :deep(.ai-table) {
