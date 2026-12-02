@@ -1750,6 +1750,72 @@ def test_tuplet_bracket_leaves_a_gap_for_its_number() -> None:
     assert " H " not in bracket.attrib["d"]
 
 
+def test_adjacent_triplets_align_across_measures_in_the_same_lane() -> None:
+    score = parse_jianpu_score("1=C\n2/4\n$333$ $333$ | $333$ $333$ |")
+    page = render_scores_a4_pages(
+        [score], layout=A4LayoutOptions(measures_per_system=4)
+    )[0]
+    brackets = [
+        _bbox(node)
+        for node in _root(page.svg).iter()
+        if node.get("class") == "tuplet-bracket"
+    ]
+    assert len(brackets) == 4
+    assert [box[1] for box in brackets] == pytest.approx([brackets[0][1]] * 4)
+
+
+def test_triplet_brackets_clear_high_dots_and_the_upper_voice() -> None:
+    upper = Event(
+        kind="note",
+        duration=Fraction(2),
+        start=Fraction(0),
+        pitches=[JianpuPitch(3, octave=-2)],
+        voice="1",
+    )
+    lower = [
+        Event(
+            kind="note",
+            duration=Fraction(1, 3),
+            start=Fraction(index, 3),
+            pitches=[JianpuPitch(2, octave=1 if index < 3 else 2)],
+            voice="2",
+            tuplet_id=f"group-{index // 3}",
+            tuplet_count=3,
+        )
+        for index in range(6)
+    ]
+    score = JianpuScore(
+        measures=[Measure("1", duration=Fraction(2), events=[upper, *lower])]
+    )
+    root = _root(render_score_svg(score))
+    brackets = [
+        _bbox(node) for node in root.iter() if node.get("class") == "tuplet-bracket"
+    ]
+    notes = [
+        _bbox(node)
+        for node in root.iter()
+        if "playback-note" in (node.get("class") or "").split()
+    ]
+    assert len(brackets) == 2
+    assert brackets[0][1] > notes[0][1] + notes[0][3]
+    for index, box in enumerate(brackets):
+        assert box[1] + box[3] < min(
+            note[1] for note in notes[1 + index * 3 : 4 + index * 3]
+        )
+
+
+def test_triplet_bracket_keeps_clear_of_a_slur_over_the_same_notes() -> None:
+    score = parse_jianpu_score("1=C\n2/4\n($333$) $333$ |")
+    root = _root(render_score_svg(score))
+    brackets = [
+        _bbox(node) for node in root.iter() if node.get("class") == "tuplet-bracket"
+    ]
+    slur = next(_bbox(node) for node in root.iter() if node.get("class") == "slur")
+    assert len(brackets) == 2
+    bracket = brackets[0]
+    assert bracket[1] + bracket[3] < slur[1] or slur[1] + slur[3] < bracket[1]
+
+
 def test_nested_tuplet_spans_render_one_bracket_per_span() -> None:
     events = [
         Event(

@@ -150,6 +150,21 @@ class _Anchor:
     event: Event
     rhythm_layer: int | None = None
     continuation_start: bool = False
+    notation_boxes: tuple[BBox, ...] = ()
+
+
+@dataclass(slots=True)
+class _TupletGroup:
+    id: str
+    anchors: list[_Anchor]
+    start: int
+    stop: int
+    left: float
+    right: float
+    top: float
+    count: int
+    layer: int = 0
+    y: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,6 +538,7 @@ class PublicationRenderer:
                 )
             )
         x = x0
+        system_node_start = len(scene.nodes)
         for part_index, state in enumerate(spanners):
             staff_y = y + system.parts[part_index].offset
             _start_spanner_continuations(
@@ -532,6 +548,7 @@ class PublicationRenderer:
                 lane_offsets=system.parts[part_index].lanes,
             )
         common_shortest = _system_common_shortest_duration(system.cells)
+        tuplet_lanes: dict[tuple[int, LaneKey | None], list[list[_Anchor]]] = {}
         for cell_index, (cell, width) in enumerate(
             zip(system.cells, system.widths, strict=True)
         ):
@@ -658,12 +675,14 @@ class PublicationRenderer:
                     part_layout=system.parts[part_index],
                     common_shortest=common_shortest,
                     instrument_profile=parts[part_index][0].instrument_profile,
+                    tuplet_lanes=tuplet_lanes,
                 )
             x += width
         for part_index, open_state in enumerate(spanners):
             staff_y = y + system.parts[part_index].offset
             _finish_spanners(scene, open_state, x, staff_y, style)
         self._draw_ending_brackets(scene, style, system, y, ending_spans or [])
+        _draw_system_tuplets(scene, tuplet_lanes, style, system_node_start)
         return note_index
 
     def _draw_ending_brackets(
@@ -773,6 +792,7 @@ class PublicationRenderer:
         draw_attribute: bool,
         draw_tempo: bool,
         draw_terminal: bool,
+        tuplet_lanes: dict[tuple[int, LaneKey | None], list[list[_Anchor]]],
         draw_end_bar: bool = True,
         shared_positions: dict[Fraction, float] | None = None,
         note_groups: dict[Fraction, int] | None = None,
@@ -1012,13 +1032,14 @@ class PublicationRenderer:
                 _draw_rhythm_lines(
                     scene, lane_anchors, clip_left, clip_right, style, beat_boundaries
                 )
-                _draw_tuplets(scene, lane_anchors, style)
+                tuplet_lanes.setdefault((part_index, key), []).append(lane_anchors)
                 anchors.extend(lane_anchors)
         if lane_groups is None:
             _draw_rhythm_lines(
                 scene, anchors, clip_left, clip_right, style, beat_boundaries
             )
-            _draw_tuplets(scene, anchors, style)
+            if anchors:
+                tuplet_lanes.setdefault((part_index, None), []).append(anchors)
         text_offset = part_layout.text_offset if part_layout is not None else 0.0
         # 事件最终 x 坐标跨度表（共享定位/复调/拥挤回退等路径后的真实位置），
         # 供歌词/注解按 start 查找覆盖事件精确锚定。stable sort 保证同 start
@@ -1778,8 +1799,7 @@ def _system_part_layouts(
                     + max(0, levels - 1) * style.rhythm_line_level_step
                     + style.stroke_width,
                 )
-            if any(_is_tuplet(event) for event in events):
-                top -= style.tuplet_bracket_offset + style.annotation_size
+            top -= max((_tuplet_reserve(event, style) for event in events), default=0.0)
             if rank:
                 safe_distance = previous_bottom - top + style.voice_clearance
                 baseline += (
@@ -1855,6 +1875,7 @@ def _system_part_layouts(
                 style.event_baseline
                 + offsets.get(lane_key(e), 0.0)
                 + measure_event_ink(e, style).top
+                - _tuplet_reserve(e, style)
                 for e in visual
             ),
             default=14.0,
@@ -1929,8 +1950,7 @@ def _system_part_layouts(
                     or event.trill_stop
                 ):
                     event_top -= _slide_above_reserve(style)
-                if _is_tuplet(event):
-                    event_top -= style.tuplet_bracket_offset + style.annotation_size
+                event_top -= _tuplet_reserve(event, style)
                 content_top = min(content_top, event_top)
             # Measure numbers, repeat counts and tempo share the y - 9 band.
             if style.measures_per_system:
@@ -2112,7 +2132,7 @@ def _part_vertical_envelope(
             )
             event_baseline = staff_y + style.event_baseline + lane_offset
             box = measure_event_ink(event, style, subtext_offset=subtext_offset)
-            top = min(top, event_baseline + box.top)
+            top = min(top, event_baseline + box.top - _tuplet_reserve(event, style))
             bottom = max(bottom, event_baseline + box.bottom)
             if event.slur_start or event.slur_stop:
                 top = min(
@@ -2121,7 +2141,12 @@ def _part_vertical_envelope(
                     + box.top
                     - style.spanner_base_clearance
                     - style.note_size * 1.2
-                    - 1.0,
+                    - 1.0
+                    - (
+                        _tuplet_layer_gap(event.tuplet_count or 3, style)
+                        if _event_tuplet_spans(event)
+                        else 0.0
+                    ),
                 )
             if (
                 event.slide_start
@@ -3005,7 +3030,12 @@ def _draw_event(
     _draw_marks(group, event, x, y, style, instrument_profile=instrument_profile)
     scene.add(group)
     scene.register_sources(source_ids, bbox)
-    return _Anchor(x, y, bbox, event), pitched
+    notation_boxes = tuple(
+        box
+        for part, box in zip(event_layout.parts, group.ink_boxes, strict=True)
+        if part.role not in {"dynamic", "lyric"}
+    )
+    return _Anchor(x, y, bbox, event, notation_boxes=notation_boxes), pitched
 
 
 def _draw_extension_event(
@@ -4111,26 +4141,194 @@ def _register_span_node(scene: PublicationScene, node: SceneNode) -> None:
     )
 
 
-def _draw_tuplets(
-    scene: PublicationScene, anchors: list[_Anchor], style: PublicationStyle
+def _draw_system_tuplets(
+    scene: PublicationScene,
+    lanes: dict[tuple[int, LaneKey | None], list[list[_Anchor]]],
+    style: PublicationStyle,
+    system_node_start: int,
 ) -> None:
-    groups: dict[str, list[_Anchor]] = {}
-    group_order: dict[str, int] = {}
-    for anchor in anchors:
-        for span in _event_tuplet_spans(anchor.event):
-            if span.id not in group_order:
-                group_order[span.id] = len(group_order)
-            groups.setdefault(span.id, []).append(anchor)
-    for span_id, group in sorted(groups.items(), key=lambda item: group_order[item[0]]):
-        if not group:
-            continue
-        first, last = group[0], group[-1]
-        count = first.event.tuplet_count or len(group)
-        y = (
-            min(_event_notation_top(anchor.event, anchor.y, style) for anchor in group)
-            - style.tuplet_bracket_offset
-            - group_order[span_id] * style.tuplet_stack_gap
+    slurs = [
+        BBox(*(float(value) for value in bbox.split()))
+        for node in scene.nodes[system_node_start:]
+        if node.attrs.get("data-span-kind") == "slur"
+        and isinstance(bbox := node.attrs.get("data-bbox"), str)
+    ]
+    upper_ink: list[BBox] = []
+    for segments in sorted(lanes.values(), key=lambda segments: segments[0][0].y):
+        groups: list[_TupletGroup] = []
+        offset = 0
+        # Keep each measure's split brackets and start/end markers.
+        for anchors in segments:
+            spans: dict[str, list[int]] = {}
+            for index, anchor in enumerate(anchors):
+                for span in _event_tuplet_spans(anchor.event):
+                    spans.setdefault(span.id, []).append(index)
+            for span_id, indices in spans.items():
+                notes = [anchors[index] for index in indices]
+                groups.append(
+                    _TupletGroup(
+                        span_id,
+                        notes,
+                        offset + indices[0],
+                        offset + indices[-1],
+                        notes[0].x - style.tuplet_arc_extend,
+                        notes[-1].x + style.tuplet_arc_extend,
+                        min(
+                            (
+                                box.y
+                                for anchor in notes
+                                for box in anchor.notation_boxes
+                            ),
+                            default=min(anchor.bbox.y for anchor in notes),
+                        ),
+                        notes[0].event.tuplet_count or len(notes),
+                    )
+                )
+            offset += len(anchors)
+        layers: dict[int, list[_TupletGroup]] = {}
+        assigned: list[_TupletGroup] = []
+        # Inner spans are normally shorter. Coincident spans arrive outer first.
+        order = sorted(
+            enumerate(groups), key=lambda item: (item[1].stop - item[1].start, -item[0])
         )
+        for _, group in order:
+            group.layer = 1 + max(
+                (
+                    other.layer
+                    for other in assigned
+                    if group.left < other.right and other.left < group.right
+                ),
+                default=-1,
+            )
+            layers.setdefault(group.layer, []).append(group)
+            assigned.append(group)
+        placed: list[_TupletGroup] = []
+        for layer in sorted(layers):
+            peers = sorted(layers[layer], key=lambda group: group.start)
+            _position_tuplet_layer(peers, placed, upper_ink, slurs, style)
+            placed.extend(peers)
+        _draw_tuplets(scene, groups, style)
+        upper_ink.extend(
+            box
+            for anchors in segments
+            for anchor in anchors
+            for box in anchor.notation_boxes
+        )
+
+
+def _tuplet_rise(count: int, style: PublicationStyle) -> float:
+    _, top, _, bottom = font_registry().ink_bounds(str(count), style.annotation_size)
+    return style.tuplet_arc_height + max(0.7, (bottom - top) / 2)
+
+
+def _tuplet_reserve(event: Event, style: PublicationStyle) -> float:
+    spans = len(_event_tuplet_spans(event))
+    if not spans:
+        return 0.0
+    return (
+        style.tuplet_bracket_offset
+        + _tuplet_rise(event.tuplet_count or 3, style)
+        + (spans - 1) * _tuplet_layer_gap(event.tuplet_count or 3, style)
+    )
+
+
+def _tuplet_layer_gap(count: int, style: PublicationStyle) -> float:
+    return max(
+        style.tuplet_stack_gap,
+        _tuplet_rise(count, style) + max(2.0, style.event_clearance / 2) + 0.7,
+    )
+
+
+def _position_tuplet_layer(
+    groups: list[_TupletGroup],
+    inner: list[_TupletGroup],
+    upper_ink: list[BBox],
+    slurs: list[BBox],
+    style: PublicationStyle,
+) -> None:
+    gap = max(2.0, style.event_clearance / 2)
+    run: list[_TupletGroup] = []
+    low, high, preferred = -math.inf, math.inf, math.inf
+
+    def flush() -> None:
+        y = max(low, min(high, preferred))
+        for member in run:
+            member.y = y
+        run.clear()
+
+    for group in groups:
+        rise = _tuplet_rise(group.count, style)
+        ceiling = group.top - gap - 0.7
+        for child in inner:
+            if group.left < child.right and child.left < group.right:
+                ceiling = min(
+                    ceiling,
+                    child.y - _tuplet_layer_gap(child.count, style),
+                )
+        blockers = [
+            box
+            for box in upper_ink
+            if box.x < group.right + 0.7 and group.left - 0.7 < box.x + box.width
+        ]
+        floor = max(
+            (box.y + box.height + rise + gap for box in blockers), default=-math.inf
+        )
+        target = max(floor, min(ceiling, group.top - style.tuplet_bracket_offset))
+        crossing_slurs = [
+            box
+            for box in slurs
+            if box.x < group.right and group.left < box.x + box.width
+        ]
+        # Keep the shared level outside actual slur ink in the same passage.
+        for box in crossing_slurs:
+            above = box.y - gap - 0.7
+            below = box.y + box.height + rise + gap
+            if target <= above or (
+                target < below and (above >= floor or below > ceiling)
+            ):
+                ceiling = min(ceiling, above)
+            else:
+                floor = max(floor, below)
+            target = max(floor, min(ceiling, target))
+        if floor > ceiling:
+            # A crowded imported layout can leave no corridor between voices.
+            # Clear only the ink this bracket actually encounters.
+            for box in sorted(
+                blockers + crossing_slurs,
+                key=lambda box: box.y + box.height,
+                reverse=True,
+            ):
+                if (
+                    ceiling + gap + 0.7 > box.y
+                    and ceiling - rise - gap < box.y + box.height
+                ):
+                    ceiling = box.y - gap - 0.7
+            floor = ceiling
+        target = max(floor, min(ceiling, group.top - style.tuplet_bracket_offset))
+        floor = max(floor, target - style.tuplet_stack_gap / 2)
+        if run and (
+            run[-1].stop + 1 != group.start
+            or run[-1].count != group.count
+            or max(low, floor) > min(high, ceiling)
+        ):
+            flush()
+            low, high, preferred = -math.inf, math.inf, math.inf
+        run.append(group)
+        low, high, preferred = (
+            max(low, floor),
+            min(high, ceiling),
+            min(preferred, target),
+        )
+    flush()
+
+
+def _draw_tuplets(
+    scene: PublicationScene, groups: list[_TupletGroup], style: PublicationStyle
+) -> None:
+    for placement in groups:
+        group = placement.anchors
+        first, last = group[0], group[-1]
+        count, y = placement.count, placement.y
         center = (first.x + last.x) / 2
         number_width = _text_width(str(count), style.annotation_size)
         gap_half = max(8.0, number_width / 2 + style.tuplet_number_gap)
@@ -4142,8 +4340,7 @@ def _draw_tuplets(
             )
         )
         arc_stroke = 1.4
-        sx = first.x - style.tuplet_arc_extend
-        ex = last.x + style.tuplet_arc_extend
+        sx, ex = placement.left, placement.right
         apex_y = y - style.tuplet_arc_height
         span = ex - sx
         gap_half = min(gap_half, span * 0.3)
@@ -4153,8 +4350,8 @@ def _draw_tuplets(
         left_c2 = sx + (left_x - sx) * 0.85
         right_c1 = right_x + (ex - right_x) * 0.15
         right_c2 = right_x + (ex - right_x) * 0.65
-        first_span = _tuplet_span_for_event(first.event, span_id)
-        last_span = _tuplet_span_for_event(last.event, span_id)
+        first_span = _tuplet_span_for_event(first.event, placement.id)
+        last_span = _tuplet_span_for_event(last.event, placement.id)
         first_started = bool(first_span and first_span.start)
         last_stopped = bool(last_span and last_span.stop)
         continuation = (
@@ -4168,9 +4365,9 @@ def _draw_tuplets(
             "tuplet",
             BBox(
                 sx - arc_stroke / 2,
-                apex_y - arc_stroke / 2,
+                y - _tuplet_rise(count, style),
                 span + arc_stroke,
-                style.tuplet_arc_height + arc_stroke,
+                _tuplet_rise(count, style) + arc_stroke / 2,
             ),
             source_ids,
             continuation,
@@ -4233,27 +4430,6 @@ def _tuplet_span_for_event(event: Event, span_id: str) -> TupletSpan | None:
         (span for span in _event_tuplet_spans(event) if span.id == span_id),
         None,
     )
-
-
-def _event_notation_top(
-    event: Event, baseline: float, style: PublicationStyle
-) -> float:
-    pitch_top = min(
-        (
-            min(
-                row.note_box.top,
-                row.accidental_box.top if row.accidental_box is not None else math.inf,
-                *(box.top for box in row.octave_boxes),
-            )
-            for row in pitch_layouts(event, style)
-        ),
-        default=-style.note_size * 0.78,
-    )
-    mark_top = min(
-        (mark.ink_box.top for mark in mark_layouts(event, style)),
-        default=math.inf,
-    )
-    return baseline + min(pitch_top, mark_top)
 
 
 def _lookup_event_x(
