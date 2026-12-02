@@ -140,11 +140,17 @@
             v-for="message in displayedMessages"
             v-else
             :key="message.renderKey"
-            :class="['ai-message', message.role]"
+            :class="['ai-message', message.role, { pending: message.pending }]"
             :data-message-id="message.id"
           >
             <div
-              v-if="message.role === 'assistant'"
+              v-if="message.pending"
+              class="ai-typing"
+            >
+              <span /><span /><span />
+            </div>
+            <div
+              v-else-if="message.role === 'assistant'"
               class="ai-message-content ai-md"
             >
               <div
@@ -188,14 +194,6 @@
               class="ai-message-content"
             >
               {{ message.content }}
-            </div>
-          </div>
-          <div
-            v-if="showTyping"
-            class="ai-message assistant pending"
-          >
-            <div class="ai-typing">
-              <span /><span /><span />
             </div>
           </div>
         </div>
@@ -312,13 +310,22 @@ const vFollowThinking: ObjectDirective<HTMLElement, boolean> = {
     if (value || oldValue) followThinkingOutput(el)
   },
 }
-const displayedMessages = computed(() => assistant.messages.map((message) => ({
-  ...message,
-  renderKey: assistant.messageKey(message.id),
-  ...(message.role === 'assistant'
+const displayedMessages = computed(() => assistant.messages.map((message) => {
+  const content = message.role === 'assistant'
     ? splitAssistantMessage(message.content, message.id < 0)
-    : { thinking: '', answer: '' }),
-})))
+    : { thinking: '', answer: '' }
+  return {
+    ...message,
+    ...content,
+    renderKey: assistant.messageKey(message.id),
+    pending: message.role === 'assistant' &&
+      message.id < 0 &&
+      assistant.sending &&
+      message.session_id === assistant.currentSessionId &&
+      !content.thinking &&
+      !content.answer.trim(),
+  }
+}))
 const isFabDragging = ref(false)
 const isPanelDragging = ref(false)
 const panelWasDragged = ref(false)
@@ -327,11 +334,6 @@ const fabTop = ref(0)
 const panelLeft = ref(24)
 const panelTop = ref(48)
 const panelHead = ref<HTMLElement | null>(null)
-const showTyping = computed(() => (
-  assistant.sending &&
-  assistant.currentSessionId === assistant.streamSessionId &&
-  !assistant.messages.some((item) => item.role === 'assistant' && item.id < 0 && item.content.trim())
-))
 const fabStyle = computed(() => ({
   left: `${fabLeft.value}px`,
   top: `${fabTop.value}px`,
