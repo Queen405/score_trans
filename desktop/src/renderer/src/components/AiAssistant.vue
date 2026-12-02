@@ -97,12 +97,10 @@
           <div class="ai-head-actions">
             <label
               class="ai-think-master"
-              :title="t(settings.assistantProvider === 'sensenova_6_8_flash'
-                ? 'components.aiAssistant.thinkDisplayTitle'
-                : 'components.aiAssistant.thinkMasterTitle')"
+              :title="t('components.aiAssistant.thinkMasterTitle')"
             >
               <input
-                v-model="showThinking"
+                v-model="requestThinking"
                 type="checkbox"
               >
               <span>{{ t('components.aiAssistant.thinking') }}</span>
@@ -151,22 +149,21 @@
             >
               <div
                 v-if="message.thinking"
-                v-show="showThinking"
                 class="ai-think"
-                :class="{ open: openThinkKeys.has(message.renderKey) }"
+                :class="{ open: !collapsedThinkKeys.has(message.renderKey) }"
               >
                 <button
                   class="ai-think-toggle"
                   type="button"
-                  :aria-expanded="openThinkKeys.has(message.renderKey)"
+                  :aria-expanded="!collapsedThinkKeys.has(message.renderKey)"
                   :aria-controls="'ai-think-' + message.renderKey"
                   @click="toggleThinking(message.renderKey)"
                 >
-                  {{ t(openThinkKeys.has(message.renderKey) ? 'components.aiAssistant.thinkCollapse' : 'components.aiAssistant.thinkExpand') }}
+                  {{ t(collapsedThinkKeys.has(message.renderKey) ? 'components.aiAssistant.thinkExpand' : 'components.aiAssistant.thinkCollapse') }}
                 </button>
                 <div
                   class="ai-think-reveal"
-                  :inert="!openThinkKeys.has(message.renderKey)"
+                  :inert="collapsedThinkKeys.has(message.renderKey)"
                 >
                   <div
                     v-follow-thinking="message.id < 0"
@@ -296,8 +293,8 @@ const includeJianpuLabel = computed(() => {
 })
 const messageBody = ref<HTMLElement | null>(null)
 const autoScrollEnabled = ref(true)
-const showThinking = ref(true)
-const openThinkKeys = ref(new Set<number>())
+const requestThinking = ref(true)
+const collapsedThinkKeys = ref(new Set<number>())
 const pausedThinkingScroll = new WeakSet<HTMLElement>()
 const pendingThinkingWheel = new WeakMap<HTMLElement, number>()
 const vFollowThinking: ObjectDirective<HTMLElement, boolean> = {
@@ -784,7 +781,7 @@ async function send(): Promise<void> {
     await assistant.send(
       text,
       score,
-      showThinking.value,
+      requestThinking.value,
       pageNumber,
     )
   } catch (e: unknown) {
@@ -819,8 +816,8 @@ function handleMessagesScroll(): void {
 }
 
 function toggleThinking(key: number): void {
-  if (openThinkKeys.value.has(key)) openThinkKeys.value.delete(key)
-  else openThinkKeys.value.add(key)
+  if (collapsedThinkKeys.value.has(key)) collapsedThinkKeys.value.delete(key)
+  else collapsedThinkKeys.value.add(key)
 }
 
 function followThinkingOutput(el: HTMLElement): void {

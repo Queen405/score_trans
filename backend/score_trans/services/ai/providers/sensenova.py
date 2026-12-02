@@ -55,10 +55,12 @@ class SenseNovaVisionProvider(OpenAICompatibleVisionTranscriber):
 
 
 class SenseNovaChatProvider(OpenAICompatibleChatProvider):
-    """商汤 SenseNova 6.8 Flash — 使用服务端的默认思考设置。"""
+    """商汤 SenseNova 6.8 Flash — 使用 reasoning_effort 切换思考。"""
 
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
-        return {}
+        if enable_thinking is None:
+            return {}
+        return {"reasoning_effort": "high" if enable_thinking else "none"}
 
 
 register_provider("sensenova", SenseNovaVisionProvider)

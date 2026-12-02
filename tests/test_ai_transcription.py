@@ -644,7 +644,7 @@ def test_agnes_chat_provider_uses_nested_chat_template_kwargs() -> None:
     }
 
 
-def test_sensenova_chat_provider_uses_server_thinking_default() -> None:
+def test_sensenova_chat_provider_maps_thinking_to_reasoning_effort() -> None:
     from score_trans.services.ai.providers.sensenova import SenseNovaChatProvider
 
     provider = SenseNovaChatProvider(
@@ -654,8 +654,8 @@ def test_sensenova_chat_provider_uses_server_thinking_default() -> None:
     )
 
     assert provider.thinking_kwargs(None) == {}
-    assert provider.thinking_kwargs(True) == {}
-    assert provider.thinking_kwargs(False) == {}
+    assert provider.thinking_kwargs(True) == {"reasoning_effort": "high"}
+    assert provider.thinking_kwargs(False) == {"reasoning_effort": "none"}
 
 
 def test_stream_accepts_sensenova_reasoning_field(monkeypatch) -> None:
