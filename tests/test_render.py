@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.domain.parse.musicxml import musicxml_to_scores
+from score_trans.domain.write.musicxml import scores_to_musicxml
 from score_trans.exec.render.actions import RenderActions, _renumber_scores_continuously
 from score_trans.models.common.errors import RenderError
 from score_trans.models.render.layout import (
@@ -761,6 +763,91 @@ def test_break_beams_at_beat_splits_sixteenth_both_levels() -> None:
     ]
 
     assert len(lines) == 4
+
+
+@pytest.mark.parametrize("source_split", [None, False, True])
+def test_sextuplet_respects_its_beam_group_across_a_beat(
+    source_split: bool | None,
+) -> None:
+    ordinary = [
+        Event("note", Fraction(1, 4), [JianpuPitch(4)], start=Fraction(i, 4))
+        for i in (0, 1, 6, 7, 8, 9, 10, 11)
+    ]
+    triplet = [
+        Event(
+            "note",
+            Fraction(1, 6),
+            [JianpuPitch(3)],
+            start=Fraction(1, 2) + Fraction(i, 6),
+            tuplet_id="six",
+            tuplet_count=6,
+            tuplet_index=i,
+        )
+        for i in range(6)
+    ]
+    if source_split is not None:
+        statuses = (
+            ("begin", "continue", "end", "begin", "continue", "end")
+            if source_split
+            else ("begin", "continue", "continue", "continue", "continue", "end")
+        )
+        for event, status in zip(triplet, statuses, strict=True):
+            event.beams = [Beam("1", status), Beam("2", status)]
+    events = sorted(ordinary + triplet, key=lambda event: event.start)
+    anchors = [
+        _Anchor(i * 30.0, 70.0, BBox(0, 0, 0, 0), event)
+        for i, event in enumerate(events)
+    ]
+    scene = PublicationScene(500, 140, 0)
+    _draw_rhythm_lines(
+        scene,
+        anchors,
+        style=PublicationStyle(break_beams_at_beat=True),
+        beat_boundaries=[Fraction(i) for i in range(4)],
+    )
+    spans = [
+        (float(node.attrs["x1"]), float(node.attrs["x2"]))
+        for node in scene.nodes
+        if node.attrs.get("class") == "duration-line beam-line"
+    ]
+    # Each level has three ordinary runs. The six notes have one run
+    # unless the input explicitly supplies two, even within the same tuplet.
+    assert len(spans) == (10 if source_split else 8)
+    assert sum(start < 135 < end for start, end in spans) == (0 if source_split else 2)
+    assert not any(start < 285 < end for start, end in spans)
+
+
+def test_svg_hides_wedge_endpoints_without_removing_musicxml_directions() -> None:
+    xml = """
+    <score-partwise version="4.0">
+      <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+      <part id="P1"><measure number="1">
+        <attributes><divisions>1</divisions></attributes>
+        <direction><direction-type><wedge type="crescendo" number="2"/></direction-type></direction>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+        <direction><direction-type><wedge type="continue" number="2"/></direction-type></direction>
+        <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+        <direction><direction-type><wedge type="stop" number="2"/></direction-type></direction>
+        <direction><direction-type><words>wedge stop</words></direction-type></direction>
+      </measure></part>
+    </score-partwise>
+    """
+    scores = musicxml_to_scores(xml)
+    page = render_scores_a4_pages(scores)[0]
+    annotations = [
+        node.attrib["aria-label"]
+        for node in _root(page.svg).iter()
+        if node.get("class") == "annotation"
+    ]
+    assert "cresc." in annotations
+    assert "wedge continue" not in annotations
+    assert annotations.count("wedge stop") == 1  # The explicit words are kept.
+    exported = ET.fromstring(scores_to_musicxml(scores))
+    assert [wedge.attrib for wedge in exported.findall(".//wedge")] == [
+        {"type": "crescendo", "number": "2"},
+        {"type": "continue", "number": "2"},
+        {"type": "stop", "number": "2"},
+    ]
 
 
 def test_live_render_follows_break_beams_option() -> None:

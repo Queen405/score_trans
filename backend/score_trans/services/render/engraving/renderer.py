@@ -3476,7 +3476,10 @@ def _split_anchors_by_beat(
             and curr_start is not None
             and any(prev_start < boundary <= curr_start for boundary in interiors)
         )
-        if crossed:
+        if crossed and not (
+            _event_tuplet_spans(previous.event)
+            and _rhythm_events_connect(previous.event, current.event)
+        ):
             groups.append([current])
         else:
             groups[-1].append(current)
@@ -3775,9 +3778,16 @@ def _is_tuplet(event: Event) -> bool:
 def _rhythm_events_connect(previous: Event, current: Event) -> bool:
     if previous.voice != current.voice or previous.staff != current.staff:
         return False
-    if previous.start is None or current.start is None:
-        return True
-    return previous.start + previous.duration == current.start
+    if (
+        previous.start is not None
+        and current.start is not None
+        and previous.start + previous.duration != current.start
+    ):
+        return False
+    previous_spans = {span.id for span in _event_tuplet_spans(previous)}
+    current_spans = {span.id for span in _event_tuplet_spans(current)}
+    # An inferred beam should not merge ordinary notes on either side of a tuplet.
+    return not (previous_spans or current_spans) or bool(previous_spans & current_spans)
 
 
 def _route_spanners(
@@ -4464,6 +4474,10 @@ def _measure_text_blocks(measure: Measure) -> list[TextBlock]:
         and block.bbox is None
         and block.role != "measure_number"
         and block.direction_kind != "metronome"
+        and not (
+            block.direction_kind == "wedge"
+            and block.direction_attributes.get("type") in {"stop", "continue"}
+        )
         and not (block.role == "expression" and block.text in event_dynamics)
     ]
     lyric_anchors = {
