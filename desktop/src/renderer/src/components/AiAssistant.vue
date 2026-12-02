@@ -166,11 +166,14 @@
                 </button>
                 <div
                   v-show="openThinkKeys.has(message.renderKey)"
+                  v-follow-thinking="message.id < 0"
                   :id="'ai-think-' + message.renderKey"
                   class="ai-think-body"
                   tabindex="0"
                   role="region"
                   :aria-label="t('components.aiAssistant.thinking')"
+                  @scroll.passive="handleThinkingScroll"
+                  @wheel.passive="handleThinkingWheel"
                 >
                   <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown escapes user and model text. -->
                   <div v-html="renderMarkdown(message.thinking)" />
@@ -244,7 +247,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { CSSProperties } from 'vue'
+import type { CSSProperties, ObjectDirective } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useAssistantStore } from '../stores/assistant'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -291,6 +294,20 @@ const messageBody = ref<HTMLElement | null>(null)
 const autoScrollEnabled = ref(true)
 const showThinking = ref(true)
 const openThinkKeys = ref(new Set<number>())
+const pausedThinkingScroll = new WeakSet<HTMLElement>()
+const pendingThinkingWheel = new WeakMap<HTMLElement, number>()
+const vFollowThinking: ObjectDirective<HTMLElement, boolean> = {
+  mounted(el, { value }) {
+    if (value) followThinkingOutput(el)
+  },
+  beforeUpdate(el, { value, oldValue }) {
+    // Read the scroll position before new content changes the bottom boundary.
+    if (value || oldValue) syncThinkingScroll(el)
+  },
+  updated(el, { value, oldValue }) {
+    if (value || oldValue) followThinkingOutput(el)
+  },
+}
 const displayedMessages = computed(() => assistant.messages.map((message) => ({
   ...message,
   renderKey: assistant.messageKey(message.id),
@@ -802,8 +819,41 @@ function toggleThinking(key: number): void {
   else openThinkKeys.value.add(key)
 }
 
-function isNearBottom(el: HTMLElement): boolean {
-  return el.scrollHeight - el.scrollTop - el.clientHeight <= 48
+function followThinkingOutput(el: HTMLElement): void {
+  if (el.clientHeight && !pausedThinkingScroll.has(el)) {
+    el.scrollTop = el.scrollHeight
+  }
+}
+
+function handleThinkingScroll(event: Event): void {
+  syncThinkingScroll(event.currentTarget as HTMLElement)
+}
+
+function syncThinkingScroll(el: HTMLElement): void {
+  if (!el.clientHeight || pendingThinkingWheel.get(el) === el.scrollTop) return
+  pendingThinkingWheel.delete(el)
+  if (isNearBottom(el, 1)) {
+    pausedThinkingScroll.delete(el)
+  } else {
+    pausedThinkingScroll.add(el)
+  }
+}
+
+function handleThinkingWheel(event: globalThis.WheelEvent): void {
+  if (event.ctrlKey || event.shiftKey) return
+  const el = event.currentTarget as HTMLElement
+  if (event.deltaY < 0 && el.scrollTop > 0) {
+    // A wheel gesture can arrive before the browser applies its scroll.
+    pendingThinkingWheel.set(el, el.scrollTop)
+    pausedThinkingScroll.add(el)
+  } else if (event.deltaY > 0) {
+    pendingThinkingWheel.delete(el)
+    syncThinkingScroll(el)
+  }
+}
+
+function isNearBottom(el: HTMLElement, tolerance = 48): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= tolerance
 }
 
 function splitAssistantMessage(text: string, streaming: boolean): { thinking: string; answer: string } {
