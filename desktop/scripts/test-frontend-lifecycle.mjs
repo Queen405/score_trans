@@ -176,7 +176,10 @@ test('assistant animation timers are replaced and cleared on unmount', () => {
 })
 
 test('assistant stays mounted across tab switches so streams survive navigation', () => {
-  assert.match(appSource, /<ai-assistant\s+v-show="activeTab === 'convert'"\s*\/>/)
+  assert.match(
+    appSource,
+    /<ai-assistant\s+v-show="activeTab === 'convert'"\s+:workspace-active="activeTab === 'convert'"\s*\/>/,
+  )
   assert.doesNotMatch(appSource, /<ai-assistant\s+v-if=/)
   // Unmount abort only fires when the whole app is destroyed, not on tab switch.
   assert.match(

@@ -150,20 +150,20 @@
               <div
                 v-if="message.thinking"
                 class="ai-think"
-                :class="{ open: !collapsedThinkKeys.has(message.renderKey) }"
+                :class="{ open: openThinkKeys.has(message.renderKey) }"
               >
                 <button
                   class="ai-think-toggle"
                   type="button"
-                  :aria-expanded="!collapsedThinkKeys.has(message.renderKey)"
+                  :aria-expanded="openThinkKeys.has(message.renderKey)"
                   :aria-controls="'ai-think-' + message.renderKey"
                   @click="toggleThinking(message.renderKey)"
                 >
-                  {{ t(collapsedThinkKeys.has(message.renderKey) ? 'components.aiAssistant.thinkExpand' : 'components.aiAssistant.thinkCollapse') }}
+                  {{ t(openThinkKeys.has(message.renderKey) ? 'components.aiAssistant.thinkCollapse' : 'components.aiAssistant.thinkExpand') }}
                 </button>
                 <div
                   class="ai-think-reveal"
-                  :inert="collapsedThinkKeys.has(message.renderKey)"
+                  :inert="!openThinkKeys.has(message.renderKey)"
                 >
                   <div
                     v-follow-thinking="message.id < 0"
@@ -265,6 +265,9 @@ import {
 } from '@vicons/ionicons5'
 import { NButton, NIcon, NInput, NPopconfirm, NSpin } from 'naive-ui'
 
+const props = withDefaults(defineProps<{ workspaceActive?: boolean }>(), {
+  workspaceActive: true,
+})
 const assistant = useAssistantStore()
 const task = useWorkspaceStore()
 const settings = useSettingsStore()
@@ -294,7 +297,7 @@ const includeJianpuLabel = computed(() => {
 const messageBody = ref<HTMLElement | null>(null)
 const autoScrollEnabled = ref(true)
 const requestThinking = ref(true)
-const collapsedThinkKeys = ref(new Set<number>())
+const openThinkKeys = ref(new Set<number>())
 const pausedThinkingScroll = new WeakSet<HTMLElement>()
 const pendingThinkingWheel = new WeakMap<HTMLElement, number>()
 const vFollowThinking: ObjectDirective<HTMLElement, boolean> = {
@@ -394,6 +397,7 @@ function scheduleAnimationFinish(phase: AnimPhase): void {
 }
 
 function openPanel(): void {
+  openThinkKeys.value.clear()
   panelWasDragged.value = false
   positionPanelNearFab()
   animOrigin.value = {
@@ -503,6 +507,16 @@ onUnmounted(() => {
     animationTimer = null
   }
   window.removeEventListener('resize', handleWindowResize)
+})
+
+watch(() => props.workspaceActive, (active) => {
+  if (!active) openThinkKeys.value.clear()
+})
+
+watch(() => assistant.currentSessionId, (sessionId, previousId) => {
+  // The first response can assign a real ID to the conversation we are already viewing.
+  if (!previousId && assistant.sending && sessionId === assistant.streamSessionId) return
+  openThinkKeys.value.clear()
 })
 
 watch(
@@ -748,7 +762,7 @@ function getPanelSize(): { width: number; height: number } {
 
 async function send(): Promise<void> {
   const text = draft.value.trim()
-  if (!text) return
+  if (!text || assistant.sending) return
   if (!settings.assistantApiKeySet) {
     settings.notifyApiKeyMissing('assistant')
     return
@@ -778,12 +792,18 @@ async function send(): Promise<void> {
     }
     draft.value = ''
     autoScrollEnabled.value = true
-    await assistant.send(
+    const pendingReply = assistant.send(
       text,
       score,
       requestThinking.value,
       pageNumber,
     )
+    // The store inserts the temporary reply before waiting for its first chunk.
+    const reply = assistant.messages.at(-1)
+    if (props.workspaceActive && open.value && reply?.role === 'assistant' && reply.id < 0) {
+      openThinkKeys.value.add(assistant.messageKey(reply.id))
+    }
+    await pendingReply
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
     notification.error(msg)
@@ -816,8 +836,8 @@ function handleMessagesScroll(): void {
 }
 
 function toggleThinking(key: number): void {
-  if (collapsedThinkKeys.value.has(key)) collapsedThinkKeys.value.delete(key)
-  else collapsedThinkKeys.value.add(key)
+  if (openThinkKeys.value.has(key)) openThinkKeys.value.delete(key)
+  else openThinkKeys.value.add(key)
 }
 
 function followThinkingOutput(el: HTMLElement): void {

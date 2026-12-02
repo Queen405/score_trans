@@ -163,7 +163,10 @@
                 :active="activeTab === 'settings'"
                 @close="leaveSettings"
               />
-              <ai-assistant v-show="activeTab === 'convert'" />
+              <ai-assistant
+                v-show="activeTab === 'convert'"
+                :workspace-active="activeTab === 'convert'"
+              />
             </div>
             <div :class="['log-drawer', { open: logOpen }]">
               <button
