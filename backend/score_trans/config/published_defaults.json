@@ -52,14 +52,14 @@
             "fallback_model": "Qwen/Qwen3-VL-8B-Instruct"
         },
         "ai": {
-            "provider": "agnes_2_5_flash",
+            "provider": "agnes_3_0_flash",
             "base_url": "https://apihub.agnes-ai.com/v1",
-            "model": "agnes-2.5-flash"
+            "model": "agnes-3.0-flash"
         },
         "assistant": {
-            "provider": "agnes_2_5_flash",
+            "provider": "agnes_3_0_flash",
             "base_url": "https://apihub.agnes-ai.com/v1",
-            "model": "agnes-2.5-flash"
+            "model": "agnes-3.0-flash"
         }
     }
 }

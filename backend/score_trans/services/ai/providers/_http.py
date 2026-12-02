@@ -140,7 +140,7 @@ def chat_completion_chunks(
             delta = stream_delta(data, provider_name="AI")
             if delta is None:
                 continue
-            reasoning = delta.get("reasoning_content")
+            reasoning = delta.get("reasoning_content") or delta.get("reasoning")
             if reasoning:
                 if not in_reasoning:
                     in_reasoning = True

@@ -33,6 +33,7 @@ from ...models.settings.schemas import (
 )
 from ...services.settings.api_keys import provider_api_key, provider_api_key_name
 from ...services.settings.provider_profiles import (
+    provider_endpoint,
     provider_profiles,
     resolve_provider_profile,
     resolve_provider_profile_or_default,
@@ -236,6 +237,10 @@ class SettingsActions:
     def _migrate_kind_api_key(self, kind: LlmProviderKind, provider_id: str) -> None:
         if not provider_id:
             return
+        if kind != "ocr" and provider_id not in {
+            profile.id for profile in provider_profiles(kind)
+        }:
+            return
         all_settings = self.service.get_all()
         key = all_settings.get(f"{kind}_api_key", "")
         provider_key_name = provider_api_key_name(provider_id)
@@ -249,6 +254,11 @@ class SettingsActions:
         )
 
     def _set_api_key(self, kind: LlmProviderKind, provider_id: str, key: str) -> None:
+        if kind != "ocr":
+            profile = resolve_provider_profile_or_default(kind, provider_id)
+            if profile.id != provider_id:
+                self._set_provider(kind, profile.id)
+                provider_id = profile.id
         if provider_id:
             self.service.set(provider_api_key_name(provider_id), key)
         self.service.set(f"{kind}_api_key", key)
@@ -256,8 +266,8 @@ class SettingsActions:
     def _set_provider(
         self, kind: LlmProviderKind, provider_id: str
     ) -> LlmProviderProfile:
-        self._migrate_kind_api_key(kind, self._current_provider_id(kind))
         profile = resolve_provider_profile(kind, provider_id)
+        self._migrate_kind_api_key(kind, self._current_provider_id(kind))
         prefix = kind
         self.service.set(f"{prefix}_provider", profile.id)
         self.service.set(f"{prefix}_base_url", profile.base_url)
@@ -285,12 +295,6 @@ class SettingsActions:
             "assistant",
             all_settings.get("assistant_provider"),
         )
-        key_settings = {
-            **all_settings,
-            "ocr_provider": saved_ocr_profile.id,
-            "ai_provider": saved_ai_profile.id,
-            "assistant_provider": saved_assistant_profile.id,
-        }
         ocr_profile = resolve_provider_profile_or_default(
             "ocr", ocr_provider or saved_ocr_profile.id
         )
@@ -301,10 +305,10 @@ class SettingsActions:
             "assistant",
             assistant_provider or saved_assistant_profile.id,
         )
-        ocr_api_key = provider_api_key(key_settings, "ocr", ocr_profile.id)
-        ai_api_key = provider_api_key(key_settings, "ai", ai_profile.id)
+        ocr_api_key = provider_api_key(all_settings, "ocr", ocr_profile.id)
+        ai_api_key = provider_api_key(all_settings, "ai", ai_profile.id)
         assistant_api_key = provider_api_key(
-            key_settings, "assistant", assistant_profile.id
+            all_settings, "assistant", assistant_profile.id
         )
         ocr_base_url, ocr_model = _provider_endpoint(
             "ocr",
@@ -312,17 +316,9 @@ class SettingsActions:
             saved_ocr_profile,
             all_settings,
         )
-        ai_base_url, ai_model = _provider_endpoint(
-            "ai",
-            ai_profile,
-            saved_ai_profile,
-            all_settings,
-        )
-        assistant_base_url, assistant_model = _provider_endpoint(
-            "assistant",
-            assistant_profile,
-            saved_assistant_profile,
-            all_settings,
+        ai_base_url, ai_model = provider_endpoint(all_settings, "ai", ai_profile)
+        assistant_base_url, assistant_model = provider_endpoint(
+            all_settings, "assistant", assistant_profile
         )
         config = self.service.load()
         cache_size_bytes = CacheService(cache_dir=config.work_dir).size_bytes()

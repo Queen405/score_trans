@@ -440,7 +440,7 @@ def test_vision_provider_ignores_mismatched_profile_tokens(monkeypatch) -> None:
     _inject_profiles(
         monkeypatch,
         "ai",
-        [_profile(provider="xiaomi_mimo", max_tokens=8192)],
+        [_profile(provider="sensenova", max_tokens=8192)],
         "test_profile",
     )
 

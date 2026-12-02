@@ -107,10 +107,10 @@ $env:SCORE_TRANS_OCR_MODEL="deepseek-ai/DeepSeek-OCR"
 
 | 变量 | 说明 | 示例 |
 |------|------|------|
-| `SCORE_TRANS_AI_PROVIDER` | AI provider ID。 | `xiaomi_mimo_v25` |
+| `SCORE_TRANS_AI_PROVIDER` | AI provider ID。 | `agnes_3_0_flash` |
 | `SCORE_TRANS_AI_PROVIDER_PROFILES` | provider 配置 JSON。 | 见 `env.example` |
-| `SCORE_TRANS_AI_BASE_URL` | API 基础 URL。 | `https://api.xiaomimimo.com/v1` |
-| `SCORE_TRANS_AI_MODEL` | 视觉模型名。 | `mimo-v2.5` |
+| `SCORE_TRANS_AI_BASE_URL` | API 基础 URL。 | `https://apihub.agnes-ai.com/v1` |
+| `SCORE_TRANS_AI_MODEL` | 视觉模型名。 | `agnes-3.0-flash` |
 | `SCORE_TRANS_AI_API_KEY` | API key。 | `sk-your-key` |
 | `SCORE_TRANS_AI_SYSTEM_MSG` | 转录用的系统提示词（覆盖默认）。 | 空 |
 | `SCORE_TRANS_AI_TIMEOUT` | 请求超时秒数。 | `120` |
@@ -121,8 +121,8 @@ provider profile JSON 支持可选字段 `max_tokens`（正整数）：已确认
 
 ```powershell
 $env:SCORE_TRANS_AI_API_KEY="sk-your-key"
-$env:SCORE_TRANS_AI_BASE_URL="https://api.xiaomimimo.com/v1"
-$env:SCORE_TRANS_AI_MODEL="mimo-v2.5"
+$env:SCORE_TRANS_AI_BASE_URL="https://apihub.agnes-ai.com/v1"
+$env:SCORE_TRANS_AI_MODEL="agnes-3.0-flash"
 ```
 
 ---
@@ -133,10 +133,10 @@ $env:SCORE_TRANS_AI_MODEL="mimo-v2.5"
 
 | 变量 | 说明 | 示例 |
 |------|------|------|
-| `SCORE_TRANS_ASSISTANT_PROVIDER` | provider ID。 | `dashscope_deepseek_v4_flash` |
+| `SCORE_TRANS_ASSISTANT_PROVIDER` | provider ID。 | `sensenova_6_8_flash` |
 | `SCORE_TRANS_ASSISTANT_PROVIDER_PROFILES` | provider 配置 JSON。 | 见 `env.example` |
-| `SCORE_TRANS_ASSISTANT_BASE_URL` | API 基础 URL。 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
-| `SCORE_TRANS_ASSISTANT_MODEL` | 模型名。 | `deepseek-v4-flash` |
+| `SCORE_TRANS_ASSISTANT_BASE_URL` | API 基础 URL。 | `https://token.sensenova.cn/v1` |
+| `SCORE_TRANS_ASSISTANT_MODEL` | 模型名。 | `sensenova-6.8-flash` |
 | `SCORE_TRANS_ASSISTANT_MAX_TOKENS` | 输出 token 上限回退值。provider profile 的 `max_tokens` 优先于此变量；均未配置时使用 4096。 | `4096` |
 | `SCORE_TRANS_ASSISTANT_API_KEY` | API key。 | `sk-your-key` |
 

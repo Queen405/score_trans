@@ -33,7 +33,8 @@ class OpenAICompatibleVisionProvider(OpenAICompatibleVisionTranscriber):
         ).rstrip("/")
         self.model = model or (profile.model if profile_matches else "") or AI_MODEL
         self.api_key = (
-            api_key or provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
+            api_key if api_key is not None
+            else provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
         )
         self.timeout = timeout
         self.dry_run = dry_run

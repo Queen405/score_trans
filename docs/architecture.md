@@ -16,7 +16,7 @@
 - **框架**：FastAPI + Uvicorn
 - **数据库**：SQLite（settings.db + history.db）
 - **OMR 引擎**：Audiveris（subprocess 调用，需 JDK 25）
-- **AI 转录**：httpx + 多 provider（DashScope / SenseNova / Agnes / OpenAI 兼容 / Xiaomi MiMo / Mock），无 LangChain 依赖
+- **AI 转录**：httpx + 多 provider（DashScope / SenseNova / Agnes / OpenAI 兼容 / Mock），无 LangChain 依赖
 - **文字 OCR**：httpx 调用 OpenAI 兼容 API（默认 DeepSeek-OCR）
 - **前端**：Electron + Vue3（通过 CORS 连接后端）
 

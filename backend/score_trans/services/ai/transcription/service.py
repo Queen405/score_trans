@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ....config.settings import AI_API_KEY, AI_PROVIDER
 from ....models.common.errors import AITranscriptionError
 from ....domain.performance_marks import instrument_prompt
 from ....models.common.types import (
@@ -10,7 +11,9 @@ from ....models.common.types import (
     normalize_instrument_profile,
 )
 from ....models.tasks.entities import ProgressCallback, report_progress
+from ...settings.api_keys import provider_api_key
 from ...settings.provider_profiles import (
+    provider_endpoint,
     resolve_provider_profile,
     resolve_provider_profile_or_default,
 )
@@ -22,6 +25,12 @@ from .merging import first_present, merge_page_jianpu_texts
 from .normalization import clean_jianpu_text, ensure_jianpu_header
 from .preparation import prepare_score_pages
 from .validation import validate_jianpu_text
+
+
+def _configured_api_key(settings: dict[str, str], provider_id: str) -> str:
+    return provider_api_key(settings, "ai", provider_id) or (
+        AI_API_KEY if provider_id == AI_PROVIDER else ""
+    )
 
 
 class AiTranscriptionService:
@@ -38,10 +47,12 @@ class AiTranscriptionService:
             profile = resolve_provider_profile_or_default(
                 "ai", settings.get("ai_provider")
             )
+            base_url, model = provider_endpoint(settings, "ai", profile)
             self.provider = create_provider(
                 profile.provider,
-                base_url=settings.get("ai_base_url") or profile.base_url,
-                model=settings.get("ai_model") or profile.model,
+                base_url=base_url,
+                model=model,
+                api_key=_configured_api_key(settings, profile.id),
             )
 
     def transcribe(
@@ -164,4 +175,5 @@ def _create_named_or_profile_provider(provider: str) -> VisionJianpuProvider:
         profile.provider,
         base_url=profile.base_url,
         model=profile.model,
+        api_key=_configured_api_key(configured_settings_dao().get_all(), profile.id),
     )

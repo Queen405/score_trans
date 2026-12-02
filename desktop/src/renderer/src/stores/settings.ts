@@ -177,18 +177,18 @@ export const useSettingsStore = defineStore('settings', () => {
   const ocrApiKeySet = ref(false)
   const ocrBaseUrl = ref('https://api.siliconflow.cn/v1')
   const ocrModel = ref('deepseek-ai/DeepSeek-OCR')
-  const aiProvider = ref('agnes_2_5_flash')
+  const aiProvider = ref('agnes_3_0_flash')
   const aiProviderOptions = ref<LlmProviderOption[]>([])
   const aiApiKey = ref('')
   const aiApiKeySet = ref(false)
   const aiBaseUrl = ref('https://apihub.agnes-ai.com/v1')
-  const aiModel = ref('agnes-2.5-flash')
-  const assistantProvider = ref('agnes_2_5_flash')
+  const aiModel = ref('agnes-3.0-flash')
+  const assistantProvider = ref('agnes_3_0_flash')
   const assistantProviderOptions = ref<LlmProviderOption[]>([])
   const assistantApiKey = ref('')
   const assistantApiKeySet = ref(false)
   const assistantBaseUrl = ref('https://apihub.agnes-ai.com/v1')
-  const assistantModel = ref('agnes-2.5-flash')
+  const assistantModel = ref('agnes-3.0-flash')
   const themeMode = ref<ThemeMode>(loadThemeMode())
   const showRecognitionOverlay = ref(loadBooleanPreference(SHOW_RECOGNITION_OVERLAY_KEY, true))
   const showOcrOverlay = ref(loadBooleanPreference(SHOW_OCR_OVERLAY_KEY, false))
@@ -251,8 +251,8 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuAutoTranspose: true,
     providers: {
       ocr: { provider: 'siliconflow_deepseek_ocr', apiKey: '' },
-      ai: { provider: 'agnes_2_5_flash', apiKey: '' },
-      assistant: { provider: 'agnes_2_5_flash', apiKey: '' },
+      ai: { provider: 'agnes_3_0_flash', apiKey: '' },
+      assistant: { provider: 'agnes_3_0_flash', apiKey: '' },
     },
     themeMode: themeMode.value,
     showRecognitionOverlay: showRecognitionOverlay.value,
@@ -643,20 +643,20 @@ export const useSettingsStore = defineStore('settings', () => {
     ocrApiKeySet.value = data.ocr_api_key_set ?? false
     ocrBaseUrl.value = data.ocr_base_url ?? 'https://api.siliconflow.cn/v1'
     ocrModel.value = data.ocr_model ?? 'deepseek-ai/DeepSeek-OCR'
-    aiProvider.value = data.ai_provider ?? 'agnes_2_5_flash'
+    aiProvider.value = data.ai_provider ?? 'agnes_3_0_flash'
     aiProviderOptions.value = data.ai_provider_options ?? []
     aiApiKey.value = data.ai_api_key ?? ''
     aiApiKeySet.value = data.ai_api_key_set ?? false
     aiBaseUrl.value = data.ai_base_url ?? 'https://apihub.agnes-ai.com/v1'
-    aiModel.value = data.ai_model ?? 'agnes-2.5-flash'
+    aiModel.value = data.ai_model ?? 'agnes-3.0-flash'
     assistantProvider.value =
-      data.assistant_provider ?? 'agnes_2_5_flash'
+      data.assistant_provider ?? 'agnes_3_0_flash'
     assistantProviderOptions.value = data.assistant_provider_options ?? []
     assistantApiKey.value = data.assistant_api_key ?? ''
     assistantApiKeySet.value = data.assistant_api_key_set ?? false
     assistantBaseUrl.value =
       data.assistant_base_url ?? 'https://apihub.agnes-ai.com/v1'
-    assistantModel.value = data.assistant_model ?? 'agnes-2.5-flash'
+    assistantModel.value = data.assistant_model ?? 'agnes-3.0-flash'
   }
 
   async function loadStoragePaths(): Promise<void> {

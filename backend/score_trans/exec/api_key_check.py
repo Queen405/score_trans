@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from score_trans.config.settings import AI_API_KEY, OCR_API_KEY
+from score_trans.config.settings import AI_API_KEY, AI_PROVIDER, OCR_API_KEY
 from score_trans.models.common.errors import AITranscriptionError, OCRError
 from score_trans.services.ai.core.prompts import persisted_ai_settings
 from score_trans.services.ocr.core.utils import persisted_ocr_settings
@@ -34,6 +34,8 @@ def ensure_ai_api_key_or_raise() -> None:
     """
     persisted = persisted_ai_settings()
     profile = resolve_provider_profile_or_default("ai", persisted.get("ai_provider"))
-    key = provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
+    key = provider_api_key(persisted, "ai", profile.id)
+    if not key and profile.id == AI_PROVIDER:
+        key = AI_API_KEY
     if not key:
         raise AITranscriptionError("AI API key not configured. Set it in Settings.")

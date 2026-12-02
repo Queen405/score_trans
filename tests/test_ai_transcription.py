@@ -28,7 +28,7 @@ from score_trans.services.ai.providers.mock import MockVisionJianpuProvider
 from score_trans.services.ai.providers.openai_compatible import (
     OpenAICompatibleVisionProvider,
 )
-from score_trans.services.ai.providers.xiaomi_mimo import XiaomiMiMoProvider
+from score_trans.services.ai.providers.sensenova import SenseNovaVisionProvider
 from score_trans.services.ai.transcription import (
     AiTranscriptionService,
     ensure_jianpu_header,
@@ -85,7 +85,7 @@ def test_ai_header_keeps_initial_tempo_when_body_has_a_later_change() -> None:
     [
         OpenAICompatibleVisionProvider,
         DashScopeVisionProvider,
-        XiaomiMiMoProvider,
+        SenseNovaVisionProvider,
     ],
 )
 def test_vision_providers_share_one_transcription_implementation(
@@ -434,9 +434,9 @@ def test_ai_chat_injects_jianpu_syntax_and_limits_memory(
     settings = SettingsDao(tmp_path / "settings.db")
     settings.set("assistant_api_key", "test-key")
     settings.set(
-        "assistant_base_url", "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        "assistant_base_url", "https://apihub.agnes-ai.com/v1"
     )
-    settings.set("assistant_model", "deepseek-v4-flash")
+    settings.set("assistant_model", "agnes-3.0-flash")
     service = AiChatService(
         dao=AiChatDao(tmp_path / "ai_chat.db"),
         settings=settings,
@@ -631,7 +631,7 @@ def test_agnes_chat_provider_uses_nested_chat_template_kwargs() -> None:
 
     provider = AgnesChatProvider(
         base_url="https://apihub.agnes-ai.com/v1",
-        model="agnes-2.5-flash",
+        model="agnes-3.0-flash",
         api_key="test-key",
     )
 
@@ -644,18 +644,50 @@ def test_agnes_chat_provider_uses_nested_chat_template_kwargs() -> None:
     }
 
 
-def test_sensenova_chat_provider_uses_reasoning_effort() -> None:
+def test_sensenova_chat_provider_uses_server_thinking_default() -> None:
     from score_trans.services.ai.providers.sensenova import SenseNovaChatProvider
 
     provider = SenseNovaChatProvider(
         base_url="https://token.sensenova.cn/v1",
-        model="deepseek-v4-flash",
+        model="sensenova-6.8-flash",
         api_key="test-key",
     )
 
     assert provider.thinking_kwargs(None) == {}
-    assert provider.thinking_kwargs(True) == {"reasoning_effort": "high"}
-    assert provider.thinking_kwargs(False) == {"reasoning_effort": "none"}
+    assert provider.thinking_kwargs(True) == {}
+    assert provider.thinking_kwargs(False) == {}
+
+
+def test_stream_accepts_sensenova_reasoning_field(monkeypatch) -> None:
+    class FakeStreamResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def iter_lines(self):
+            return iter([
+                'data: {"choices":[{"delta":{"reasoning":"one"}}]}',
+                'data: {"choices":[{"delta":{"reasoning_content":" two","reasoning":" two"}}]}',
+                'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}',
+                "data: [DONE]",
+            ])
+
+    monkeypatch.setattr(
+        "score_trans.services.ai.providers._http.httpx.stream",
+        lambda *_args, **_kwargs: FakeStreamResponse(),
+    )
+    chunks = chat_completion_chunks(
+        base_url="https://token.sensenova.cn/v1",
+        api_key="test-key",
+        model="sensenova-6.8-flash",
+        messages=[{"role": "user", "content": "hi"}],
+    )
+    assert "".join(chunk.text for chunk in chunks) == "<think>one two</think>\n\nanswer"
 
 
 def test_base_chat_provider_uses_top_level_enable_thinking() -> None:

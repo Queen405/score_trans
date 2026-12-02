@@ -4,13 +4,17 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+from ...config.settings import ASSISTANT_API_KEY, ASSISTANT_PROVIDER
 from ...dao.ai.chat_dao import AiChatDao
 from ...dao.settings.settings_dao import SettingsDao
 from ...models.ai.entities import AiChatMessage, AiChatSession
 from ...models.common.errors import AITranscriptionError
 from ..settings.api_keys import provider_api_key
 from ..settings.defaults import configured_settings_dao
-from ..settings.provider_profiles import resolve_provider_profile_or_default
+from ..settings.provider_profiles import (
+    provider_endpoint,
+    resolve_provider_profile_or_default,
+)
 from .core.prompts import build_jianpu_assistant_system_prompt
 from .core.protocols import ChatProvider
 from .core.registry import create_chat_provider
@@ -127,11 +131,15 @@ class AiChatService:
             "assistant",
             settings.get("assistant_provider"),
         )
+        base_url, model = provider_endpoint(settings, "assistant", profile)
+        api_key = provider_api_key(settings, "assistant", profile.id)
+        if not api_key and profile.id == ASSISTANT_PROVIDER:
+            api_key = ASSISTANT_API_KEY
         return create_chat_provider(
             profile.provider,
-            base_url=settings.get("assistant_base_url") or profile.base_url,
-            model=settings.get("assistant_model") or profile.model,
-            api_key=provider_api_key(settings, "assistant", profile.id),
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
         )
 
     def _call_model(

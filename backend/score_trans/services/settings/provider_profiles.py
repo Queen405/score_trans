@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from score_trans.config.settings import (
@@ -142,3 +143,14 @@ def resolve_provider_profile_or_default(
         return resolve_provider_profile(kind, provider_id)
     except ValueError:
         return resolve_provider_profile(kind, _DEFAULTS[kind])
+
+
+def provider_endpoint(
+    settings: Mapping[str, str], kind: LlmProviderKind, profile: LlmProviderProfile
+) -> tuple[str, str]:
+    if settings.get(f"{kind}_provider", profile.id) != profile.id:
+        return profile.base_url, profile.model
+    return (
+        settings.get(f"{kind}_base_url") or profile.base_url,
+        settings.get(f"{kind}_model") or profile.model,
+    )

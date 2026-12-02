@@ -45,7 +45,8 @@ class SenseNovaVisionProvider(OpenAICompatibleVisionTranscriber):
             model or (profile.model if profile_matches else "") or _VISION_DEFAULT_MODEL
         )
         self.api_key = (
-            api_key or provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
+            api_key if api_key is not None
+            else provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
         )
         self.timeout = timeout
         self.dry_run = dry_run
@@ -54,12 +55,10 @@ class SenseNovaVisionProvider(OpenAICompatibleVisionTranscriber):
 
 
 class SenseNovaChatProvider(OpenAICompatibleChatProvider):
-    """商汤 SenseNova DeepSeek-V4-Flash — 思考模式使用 ``reasoning_effort`` 字符串。"""
+    """商汤 SenseNova 6.8 Flash — 使用服务端的默认思考设置。"""
 
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
-        if enable_thinking is None:
-            return {}
-        return {"reasoning_effort": "none" if enable_thinking is False else "high"}
+        return {}
 
 
 register_provider("sensenova", SenseNovaVisionProvider)

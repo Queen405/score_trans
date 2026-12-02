@@ -219,53 +219,99 @@ def test_settings_rejects_unknown_provider(tmp_path) -> None:
 
 
 def test_assistant_provider_profiles_include_agnes_and_sensenova() -> None:
-    profiles = provider_profiles("assistant")
-    ids = [profile.id for profile in profiles]
-
-    assert "agnes_2_5_flash" in ids
-    assert "sensenova_deepseek_v4_flash" in ids
-
-    assert "agnes_3_0_flash" in ids
-
-    agnes = resolve_provider_profile("assistant", "agnes_2_5_flash")
+    assert [profile.id for profile in provider_profiles("assistant")] == [
+        "agnes_3_0_flash",
+        "sensenova_6_8_flash",
+    ]
+    agnes = resolve_provider_profile("assistant", "agnes_3_0_flash")
     assert agnes.provider == "agnes"
     assert agnes.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes.model == "agnes-2.5-flash"
+    assert agnes.model == "agnes-3.0-flash"
 
-    agnes_3 = resolve_provider_profile("assistant", "agnes_3_0_flash")
-    assert agnes_3.provider == "agnes"
-    assert agnes_3.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes_3.model == "agnes-3.0-flash"
-
-    sensenova = resolve_provider_profile("assistant", "sensenova_deepseek_v4_flash")
+    sensenova = resolve_provider_profile("assistant", "sensenova_6_8_flash")
     assert sensenova.provider == "sensenova"
     assert sensenova.base_url == "https://token.sensenova.cn/v1"
-    assert sensenova.model == "deepseek-v4-flash"
+    assert sensenova.model == "sensenova-6.8-flash"
 
 
-def test_ai_provider_profiles_include_agnes() -> None:
-    profiles = provider_profiles("ai")
-    ids = [profile.id for profile in profiles]
-
-    assert "agnes_2_5_flash" in ids
-    assert "sensenova_6_8_flash_lite" in ids
-
-    assert "agnes_3_0_flash" in ids
-
-    agnes = resolve_provider_profile("ai", "agnes_2_5_flash")
+def test_ai_provider_profiles_include_agnes_and_sensenova_lite() -> None:
+    assert [profile.id for profile in provider_profiles("ai")] == [
+        "agnes_3_0_flash",
+        "sensenova_6_8_flash_lite",
+    ]
+    agnes = resolve_provider_profile("ai", "agnes_3_0_flash")
     assert agnes.provider == "openai_compatible"
     assert agnes.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes.model == "agnes-2.5-flash"
-
-    agnes_3 = resolve_provider_profile("ai", "agnes_3_0_flash")
-    assert agnes_3.provider == "openai_compatible"
-    assert agnes_3.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes_3.model == "agnes-3.0-flash"
+    assert agnes.model == "agnes-3.0-flash"
 
     sensenova = resolve_provider_profile("ai", "sensenova_6_8_flash_lite")
     assert sensenova.provider == "sensenova"
     assert sensenova.base_url == "https://token.sensenova.cn/v1"
     assert sensenova.model == "sensenova-6.8-flash-lite"
+
+
+def test_removed_model_settings_cannot_supply_endpoints_or_keys(
+    tmp_path, monkeypatch
+) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    dao.set("ai_provider", "xiaomi_mimo_v25")
+    dao.set("assistant_provider", "sensenova_deepseek_v4_flash")
+    for kind in ("ai", "assistant"):
+        dao.set(f"{kind}_base_url", "https://old.example.test/v1")
+        dao.set(f"{kind}_model", "old-model")
+        dao.set(f"{kind}_api_key", "old-key")
+    monkeypatch.setattr(
+        "score_trans.services.ai.transcription.service.configured_settings_dao", lambda: dao
+    )
+    monkeypatch.setattr("score_trans.services.ai.transcription.service.AI_API_KEY", "")
+    monkeypatch.setattr("score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "")
+
+    actions = SettingsActions(SettingsService(dao))
+    response = actions.get_settings()
+    assert response.ai_provider == response.assistant_provider == "agnes_3_0_flash"
+    assert response.ai_model == response.assistant_model == "agnes-3.0-flash"
+    assert response.ai_base_url == response.assistant_base_url == (
+        "https://apihub.agnes-ai.com/v1"
+    )
+    assert not response.ai_api_key_set and not response.assistant_api_key_set
+
+    vision = AiTranscriptionService().provider
+    assert (vision.base_url, vision.model, vision.api_key) == (
+        "https://apihub.agnes-ai.com/v1",
+        "agnes-3.0-flash",
+        "",
+    )
+    actions.update_settings(SettingsUpdateRequest(assistant_provider="sensenova_6_8_flash"))
+    monkeypatch.setattr(
+        "score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "agnes-env-key"
+    )
+    chat = AiChatService(dao=AiChatDao(tmp_path / "ai-chat.db"), settings=dao).provider
+    assert (chat.base_url, chat.model, chat.api_key) == (
+        "https://token.sensenova.cn/v1",
+        "sensenova-6.8-flash",
+        "",
+    )
+    with pytest.raises(ValueError, match="未知工作台 AI 助手 provider"):
+        actions.update_settings(
+            SettingsUpdateRequest(assistant_provider="sensenova_deepseek_v4_flash")
+        )
+
+
+def test_named_vision_profile_only_reads_its_own_api_key(tmp_path, monkeypatch) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    dao.set("ai_provider", "agnes_3_0_flash")
+    dao.set("ai_api_key", "persisted-agnes-key")
+    monkeypatch.setattr(
+        "score_trans.services.ai.transcription.service.configured_settings_dao", lambda: dao
+    )
+    monkeypatch.setattr(
+        "score_trans.services.ai.transcription.service.AI_API_KEY", "agnes-env-key"
+    )
+    vision = AiTranscriptionService("sensenova_6_8_flash_lite").provider
+    assert vision.api_key == ""
+    dao.set("sensenova_6_8_flash_lite_api_key", "vision-key")
+    vision = AiTranscriptionService("sensenova_6_8_flash_lite").provider
+    assert vision.api_key == "vision-key"
 
 
 def test_settings_saves_api_keys_per_provider(tmp_path) -> None:
