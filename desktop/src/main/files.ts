@@ -1,5 +1,6 @@
 import { ipcMain, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
+import { stat } from 'node:fs/promises'
 import path from 'path'
 import { writeUniqueExportFile } from './exportPath'
 import { exportSourceBuffer } from './exportSource'
@@ -30,6 +31,10 @@ export function registerFileHandlers(getMainWindow: () => BrowserWindow | null):
     }
     if (!path.isAbsolute(dir)) {
       throw new Error(t('files.dirMustBeAbsolute'))
+    }
+    const stats = await stat(dir).catch(() => null)
+    if (!stats?.isDirectory()) {
+      throw new Error(t('files.invalidDir'))
     }
     const error = await shell.openPath(dir)
     if (error) {

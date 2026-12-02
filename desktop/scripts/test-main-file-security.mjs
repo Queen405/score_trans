@@ -28,9 +28,8 @@ const compiled = ts.transpileModule(source, {
   },
   fileName: sourcePath,
 }).outputText.replace("from './locale'", `from '${localeStubUrl}'`)
-const exportSource = await import(
-  `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
-)
+const exportSourceCompiledUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
+const exportSource = await import(exportSourceCompiledUrl)
 
 const exportPathSourcePath = path.join(projectRoot, 'src/main/exportPath.ts')
 const exportPathSource = fs.readFileSync(exportPathSourcePath, 'utf8')
@@ -41,9 +40,8 @@ const exportPathCompiled = ts.transpileModule(exportPathSource, {
   },
   fileName: exportPathSourcePath,
 }).outputText.replace("from './locale'", `from '${localeStubUrl}'`)
-const exportPath = await import(
-  `data:text/javascript;base64,${Buffer.from(exportPathCompiled).toString('base64')}`
-)
+const exportPathCompiledUrl = `data:text/javascript;base64,${Buffer.from(exportPathCompiled).toString('base64')}`
+const exportPath = await import(exportPathCompiledUrl)
 
 test('export IPC accepts an ArrayBuffer and preserves bytes', () => {
   const sourceBuffer = Uint8Array.from([0, 1, 127, 255]).buffer
@@ -77,6 +75,43 @@ test('main export handler has no network request primitive', () => {
 
   assert.doesNotMatch(handler, /\bfetch\s*\(/)
   assert.doesNotMatch(handler, /\{\s*url:\s*string\s*\}/)
+})
+
+test('opening a folder calls the desktop shell only for an existing directory', async () => {
+  const mockedElectron = "data:text/javascript;base64," + Buffer.from([
+    'export const handlers = new Map()',
+    'export const opened = []',
+    'export const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) }',
+    "export const shell = { openPath: async (dir) => { opened.push(dir); return '' } }",
+  ].join('\n')).toString('base64')
+  const { handlers, opened } = await import(mockedElectron)
+  const handlerPath = path.join(projectRoot, 'src/main/files.ts')
+  const handlerSource = ts.transpileModule(fs.readFileSync(handlerPath, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+    fileName: handlerPath,
+  }).outputText
+    .replace("from 'electron'", `from '${mockedElectron}'`)
+    .replace("from './locale'", `from '${localeStubUrl}'`)
+    .replace("from './exportPath'", `from '${exportPathCompiledUrl}'`)
+    .replace("from './exportSource'", `from '${exportSourceCompiledUrl}'`)
+  const { registerFileHandlers } = await import(
+    'data:text/javascript;base64,' + Buffer.from(handlerSource).toString('base64')
+  )
+  registerFileHandlers(() => null)
+  const openFolder = handlers.get('file:open-folder')
+  const dir = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'score-trans-open-folders-'))
+  const file = path.join(dir, 'score.txt')
+  try {
+    await fsPromises.writeFile(file, '')
+    await openFolder(null, dir)
+    await assert.rejects(openFolder(null, file), /目录无效/)
+    await assert.rejects(openFolder(null, path.join(dir, 'missing')), /目录无效/)
+    await assert.rejects(openFolder(null, 'relative'), /目录必须是绝对路径/)
+    assert.deepEqual(opened, [dir])
+  } finally {
+    await fsPromises.unlink(file).catch(() => {})
+    await fsPromises.rmdir(dir)
+  }
 })
 
 test('export filenames cannot become traversal or Windows device paths', () => {

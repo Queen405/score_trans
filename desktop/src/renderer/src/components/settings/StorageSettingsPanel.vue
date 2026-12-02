@@ -9,41 +9,19 @@
         <settings-form-row
           :label="t('settings.storage.userData')"
         >
-          <n-input
-            v-model:value="settings.draft.dataDir"
+          <directory-setting-input
+            v-model="settings.draft.dataDir"
             :placeholder="t('settings.storage.userDataPlaceholder')"
-            size="small"
-          >
-            <template #suffix>
-              <n-button
-                size="tiny"
-                quaternary
-                @click="selectDirectory('data')"
-              >
-                {{ t('common.action.browse') }}
-              </n-button>
-            </template>
-          </n-input>
+          />
         </settings-form-row>
 
         <settings-form-row
           :label="t('settings.storage.cache')"
         >
-          <n-input
-            v-model:value="settings.draft.cacheDir"
+          <directory-setting-input
+            v-model="settings.draft.cacheDir"
             :placeholder="t('settings.storage.cachePlaceholder')"
-            size="small"
-          >
-            <template #suffix>
-              <n-button
-                size="tiny"
-                quaternary
-                @click="selectDirectory('cache')"
-              >
-                {{ t('common.action.browse') }}
-              </n-button>
-            </template>
-          </n-input>
+          />
         </settings-form-row>
       </div>
     </section>
@@ -101,7 +79,6 @@ import { computed, ref } from 'vue'
 import {
   NAlert,
   NButton,
-  NInput,
   NPopconfirm,
   useMessage,
 } from 'naive-ui'
@@ -109,6 +86,7 @@ import { useLogStore } from '../../stores/log'
 import { useSettingsStore } from '../../stores/settings'
 import { t } from '../../i18n'
 import SettingsFormRow from './SettingsFormRow.vue'
+import DirectorySettingInput from './DirectorySettingInput.vue'
 
 const settings = useSettingsStore()
 const log = useLogStore()
@@ -120,13 +98,6 @@ const cacheSizeLabel = computed(() =>
     ? formatBytes(settings.cacheSizeBytes)
     : t('settings.storage.usageUnknown'),
 )
-
-async function selectDirectory(target: 'data' | 'cache'): Promise<void> {
-  const result = await desktopApi().selectDirectory()
-  if (!result) return
-  if (target === 'data') settings.draft.dataDir = result
-  else settings.draft.cacheDir = result
-}
 
 async function clearCache(): Promise<void> {
   clearingCache.value = true
@@ -145,10 +116,6 @@ async function clearCache(): Promise<void> {
 
 async function restartApp(): Promise<void> {
   await settings.relaunchApp()
-}
-
-function desktopApi() {
-  return window.api
 }
 
 function formatBytes(bytes: number): string {

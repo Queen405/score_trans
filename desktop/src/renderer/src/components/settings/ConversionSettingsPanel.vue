@@ -122,21 +122,10 @@
         <settings-form-row
           :label="t('settings.conversion.defaultExport')"
         >
-          <n-input
-            v-model:value="settings.draft.outputDir"
+          <directory-setting-input
+            v-model="settings.draft.outputDir"
             :placeholder="t('settings.conversion.defaultExportPlaceholder')"
-            size="small"
-          >
-            <template #suffix>
-              <n-button
-                size="tiny"
-                quaternary
-                @click="selectOutputDir"
-              >
-                {{ t('common.action.browse') }}
-              </n-button>
-            </template>
-          </n-input>
+          />
         </settings-form-row>
       </div>
     </section>
@@ -144,12 +133,13 @@
 </template>
 
 <script setup lang="ts">
-import { NButton, NCheckbox, NInput, NRadioButton, NRadioGroup, NSelect, NSwitch } from 'naive-ui'
+import { NCheckbox, NRadioButton, NRadioGroup, NSelect, NSwitch } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '../../stores/settings'
 import { t } from '../../i18n'
 import type { AccidentalMode, MeasureNumberMode, TargetKey } from '../../models/types'
 import SettingsFormRow from './SettingsFormRow.vue'
+import DirectorySettingInput from './DirectorySettingInput.vue'
 
 const settings = useSettingsStore()
 
@@ -251,14 +241,6 @@ const measureNumberModeOptions = computed<{ label: string; value: MeasureNumberM
   { label: t('settings.conversion.measureHide'), value: 'none' },
 ])
 
-async function selectOutputDir(): Promise<void> {
-  const result = await desktopApi().selectDirectory()
-  if (result) settings.draft.outputDir = result
-}
-
-function desktopApi() {
-  return window.api
-}
 </script>
 
 <style scoped>
