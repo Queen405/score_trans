@@ -38,11 +38,28 @@
           :label="t('settings.appearance.pageSpacing')"
         >
           <n-select
+            v-if="compact"
             :value="layout.jianpu_balance_systems === false ? 'precise' : 'balanced'"
             :options="spacingOptions"
             size="small"
             @update:value="layout.jianpu_balance_systems = $event === 'balanced'"
           />
+          <div v-else>
+            <n-radio-group
+              :value="layout.jianpu_balance_systems === false ? 'precise' : 'balanced'"
+              class="sv-theme-options"
+              size="small"
+              @update:value="layout.jianpu_balance_systems = $event === 'balanced'"
+            >
+              <n-radio-button
+                v-for="option in spacingOptions"
+                :key="option.value"
+                :value="option.value"
+              >
+                {{ option.label }}
+              </n-radio-button>
+            </n-radio-group>
+          </div>
         </settings-form-row>
         <settings-form-row :label="t('settings.appearance.contentScale')">
           <div class="sv-layout-control">
