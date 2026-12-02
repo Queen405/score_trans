@@ -14,6 +14,8 @@ from ._vision import OpenAICompatibleVisionTranscriber
 
 
 class OpenAICompatibleVisionProvider(OpenAICompatibleVisionTranscriber):
+    provider_name = "openai_compatible"
+
     def __init__(
         self,
         *,
@@ -27,7 +29,7 @@ class OpenAICompatibleVisionProvider(OpenAICompatibleVisionTranscriber):
         profile = resolve_provider_profile_or_default(
             "ai", persisted.get("ai_provider")
         )
-        profile_matches = profile.provider == "openai_compatible"
+        profile_matches = profile.provider == self.provider_name
         self.base_url = (
             base_url or (profile.base_url if profile_matches else "") or AI_BASE_URL
         ).rstrip("/")

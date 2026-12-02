@@ -234,20 +234,20 @@ def test_assistant_provider_profiles_include_agnes_and_sensenova() -> None:
     assert sensenova.model == "sensenova-6.8-flash"
 
 
-def test_ai_provider_profiles_include_agnes_and_sensenova_lite() -> None:
+def test_ai_provider_profiles_include_agnes_and_sensenova() -> None:
     assert [profile.id for profile in provider_profiles("ai")] == [
         "agnes_3_0_flash",
-        "sensenova_6_8_flash_lite",
+        "sensenova_6_8_flash",
     ]
     agnes = resolve_provider_profile("ai", "agnes_3_0_flash")
-    assert agnes.provider == "openai_compatible"
+    assert agnes.provider == "agnes"
     assert agnes.base_url == "https://apihub.agnes-ai.com/v1"
     assert agnes.model == "agnes-3.0-flash"
 
-    sensenova = resolve_provider_profile("ai", "sensenova_6_8_flash_lite")
+    sensenova = resolve_provider_profile("ai", "sensenova_6_8_flash")
     assert sensenova.provider == "sensenova"
     assert sensenova.base_url == "https://token.sensenova.cn/v1"
-    assert sensenova.model == "sensenova-6.8-flash-lite"
+    assert sensenova.model == "sensenova-6.8-flash"
 
 
 def test_removed_model_settings_cannot_supply_endpoints_or_keys(
@@ -307,10 +307,10 @@ def test_named_vision_profile_only_reads_its_own_api_key(tmp_path, monkeypatch) 
     monkeypatch.setattr(
         "score_trans.services.ai.transcription.service.AI_API_KEY", "agnes-env-key"
     )
-    vision = AiTranscriptionService("sensenova_6_8_flash_lite").provider
+    vision = AiTranscriptionService("sensenova_6_8_flash").provider
     assert vision.api_key == ""
-    dao.set("sensenova_6_8_flash_lite_api_key", "vision-key")
-    vision = AiTranscriptionService("sensenova_6_8_flash_lite").provider
+    dao.set("sensenova_6_8_flash_api_key", "vision-key")
+    vision = AiTranscriptionService("sensenova_6_8_flash").provider
     assert vision.api_key == "vision-key"
 
 

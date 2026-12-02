@@ -1,11 +1,19 @@
-"""Agnes 3.0 Flash chat provider for the workbench assistant."""
+"""Agnes 3.0 Flash vision and chat providers."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from ..core.registry import register_chat_provider, register_provider
 from ._chat import OpenAICompatibleChatProvider
-from ..core.registry import register_chat_provider
+from .openai_compatible import OpenAICompatibleVisionProvider
+
+
+class AgnesVisionProvider(OpenAICompatibleVisionProvider):
+    """Enable the highest documented thinking mode for Agnes vision requests."""
+
+    provider_name = "agnes"
+    extra_body: dict[str, Any] = {"chat_template_kwargs": {"enable_thinking": True}}
 
 
 class AgnesChatProvider(OpenAICompatibleChatProvider):
@@ -17,4 +25,5 @@ class AgnesChatProvider(OpenAICompatibleChatProvider):
         return {"chat_template_kwargs": {"enable_thinking": enable_thinking}}
 
 
+register_provider("agnes", AgnesVisionProvider)
 register_chat_provider("agnes", AgnesChatProvider)

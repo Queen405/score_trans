@@ -556,9 +556,28 @@ def _install_post(monkeypatch, responses: list[FakePostResponse]) -> list[dict]:
     return captured
 
 
+@pytest.mark.parametrize(
+    ("provider_id", "expected_model", "thinking_fields"),
+    [
+        (
+            "agnes_3_0_flash",
+            "agnes-3.0-flash",
+            {"chat_template_kwargs": {"enable_thinking": True}},
+        ),
+        ("sensenova_6_8_flash", "sensenova-6.8-flash", {"reasoning_effort": "max"}),
+    ],
+)
 def test_vision_retries_with_compact_prompt_when_truncated(
-    monkeypatch, tmp_path: Path, real_prompt_config, score_image: Path
+    monkeypatch,
+    real_prompt_config,
+    score_image: Path,
+    provider_id: str,
+    expected_model: str,
+    thinking_fields: dict,
 ) -> None:
+    from score_trans.services.ai.core.registry import create_provider
+    from score_trans.services.settings.provider_profiles import resolve_provider_profile
+
     captured = _install_post(
         monkeypatch,
         [
@@ -570,7 +589,10 @@ def test_vision_retries_with_compact_prompt_when_truncated(
         ],
     )
 
-    provider = OpenAICompatibleVisionProvider(api_key="test-key")
+    profile = resolve_provider_profile("ai", provider_id)
+    provider = create_provider(
+        profile.provider, base_url=profile.base_url, model=profile.model, api_key="test-key"
+    )
     result = provider.transcribe_page(score_image)
 
     # 结果完全来自重试响应：截断的半截 JSON 不参与拼接。
@@ -587,6 +609,10 @@ def test_vision_retries_with_compact_prompt_when_truncated(
     # 两次请求都保持 json_object 模式（全新完整 JSON 请求，不做拼接续写）。
     assert captured[0]["response_format"] == {"type": "json_object"}
     assert captured[1]["response_format"] == {"type": "json_object"}
+    for body in captured:
+        assert body["model"] == expected_model
+        assert body["messages"][1]["content"][1]["type"] == "image_url"
+        assert {key: body[key] for key in thinking_fields} == thinking_fields
 
 
 def test_vision_raises_clear_error_when_compact_retry_truncated(
