@@ -2347,7 +2347,7 @@ def _initial_fixed_system_ends(
 def _fixed_system_plan(
     cells: list[_Cell], style: PublicationStyle, count: int
 ) -> list[tuple[int, list[float]]]:
-    """Share one document-wide column template, including incomplete rows."""
+    """Align cells to shared columns where that preserves the feasible rows."""
     ends = _initial_fixed_system_ends(cells, style, count)
     columns: list[list[_Cell]] = [[] for _ in range(count)]
     start = 0
@@ -2378,29 +2378,24 @@ def _fixed_system_plan(
             start = end
         return result
 
-    # Exceptional dense bars may span grid columns; no boundary is allowed
-    # to drift off the template and no glyph is compressed below its hard floor.
+    # A fixed grid can guide alignment but cannot consume an extra column and
+    # force a break when the bars fit at their actual widths.
     column_width = style.content_width / count
     result = []
     start = 0
-    while start < len(cells):
-        end = start
-        used = 0
-        widths = []
-        while end < len(cells):
-            cell = cells[end]
-            if end > start and (cell.forced_system or cell.forced_page):
-                break
-            span = max(
-                1, math.ceil(((cell.minimum_width or cell.width) - 1e-6) / column_width)
+    for end in ends:
+        row = cells[start:end]
+        natural_end = (
+            end == len(cells) or cells[end].forced_system or cells[end].forced_page
+        )
+        if (len(row) == count or natural_end) and all(
+            (cell.minimum_width or cell.width) <= column_width + 1e-6 for cell in row
+        ):
+            widths = [column_width] * len(row)
+        else:
+            widths = _system_widths(
+                row, style, fill=len(row) == count or not natural_end
             )
-            if span > count:
-                _system_widths([cell], style, fill=True)
-            if used + span > count:
-                break
-            used += span
-            widths.append(span * column_width)
-            end += 1
         result.append((end, widths))
         start = end
     return result

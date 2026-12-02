@@ -39,16 +39,15 @@ def test_fixed_column_positions_survive_different_content_and_short_final_row() 
         )
 
 
-def test_exceptional_dense_measures_keep_boundaries_on_shared_grid() -> None:
+def test_exceptional_dense_measures_use_local_widths_when_the_full_row_fits() -> None:
     style = PublicationStyle(page_width=664, measures_per_system=4)
-    widths = [260, 50, 50, 50, 50, 260, 50, 50]
+    widths = [260, 50, 50, 50, 50, 260, 50, 50, 100, 100, 100, 100]
     cells = [_Cell(index, [], width) for index, width in enumerate(widths)]
     systems = _break_systems(cells, style, 1)
-    assert sum(len(system.cells) for system in systems) == len(cells)
-    assert any(len(system.cells) < 4 for system in systems)
+    assert [len(system.cells) for system in systems] == [4, 4, 4]
+    assert systems[-1].widths == pytest.approx([style.content_width / 4] * 4)
     for system in systems:
-        for position in accumulate(system.widths):
-            assert position / 125 == pytest.approx(round(position / 125))
+        assert sum(system.widths) == pytest.approx(style.content_width)
         assert all(
             width >= cell.width
             for cell, width in zip(system.cells, system.widths, strict=True)

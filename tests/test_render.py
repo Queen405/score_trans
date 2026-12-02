@@ -56,6 +56,7 @@ from score_trans.services.render.engraving.renderer import (
     _duration_spring,
     _event_positions,
     _event_visual_extents,
+    _fixed_system_plan,
     _intrinsic_measure_width,
     _measure_lyric_event_bottom,
     _measure_text_layout,
@@ -3928,6 +3929,26 @@ def test_fixed_measures_per_system_keeps_full_rows_and_natural_short_row() -> No
     assert ordered[1] == pytest.approx(ordered[0])
     assert len(ordered[2]) == 1
     assert ordered[2][0] == pytest.approx(ordered[0][0])
+
+
+def test_fixed_five_fits_feasible_rows_even_when_the_shared_columns_do_not() -> None:
+    style = PublicationStyle(measures_per_system=5)
+    fractions = [0.38, 0.14, 0.14, 0.14, 0.14, 0.14, 0.38, 0.14, 0.14, 0.14, 0.14]
+    cells = [
+        _Cell(index, [], fraction * style.content_width, forced_page=index == 10)
+        for index, fraction in enumerate(fractions)
+    ]
+
+    rows = _fixed_system_plan(cells, style, 5)
+
+    assert [end for end, _ in rows] == [5, 10, 11]
+    assert rows[-1][1] == pytest.approx([style.content_width / 5])
+    for start, (end, widths) in zip((0, 5), rows[:2], strict=True):
+        assert sum(widths) == pytest.approx(style.content_width)
+        assert all(
+            width >= cell.width
+            for cell, width in zip(cells[start:end], widths, strict=True)
+        )
 
 
 def test_a4_layout_options_validate_measures_per_system() -> None:
