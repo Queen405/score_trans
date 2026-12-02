@@ -655,7 +655,7 @@ def test_sensenova_chat_provider_maps_thinking_to_reasoning_effort() -> None:
     )
 
     assert provider.thinking_kwargs(None) == {}
-    assert provider.thinking_kwargs(True) == {"reasoning_effort": "high"}
+    assert provider.thinking_kwargs(True) == {"reasoning_effort": "max"}
     assert provider.thinking_kwargs(False) == {"reasoning_effort": "none"}
 
 

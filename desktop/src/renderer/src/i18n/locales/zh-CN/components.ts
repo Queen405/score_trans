@@ -20,7 +20,7 @@ const components = {
     confirmDeleteSession: '删除这段对话？',
     emptyConversations: '暂无对话',
     history: '历史',
-    thinkMasterTitle: '控制下一次请求是否启用深度思考',
+    thinkMasterTitle: '下一次请求：开启时使用最高思考档位，关闭时禁用思考',
     thinking: '思考',
     collapse: '收起',
     emptyHint: '可以问我简谱语法、转写修正或当前文本的问题。',

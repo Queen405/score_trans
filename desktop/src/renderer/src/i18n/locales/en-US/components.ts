@@ -22,7 +22,7 @@ const components: typeof zhComponents = {
     confirmDeleteSession: 'Delete this conversation?',
     emptyConversations: 'No conversations',
     history: 'History',
-    thinkMasterTitle: 'Control whether the next request uses deep thinking',
+    thinkMasterTitle: 'Use maximum thinking for the next request when checked',
     thinking: 'Thinking',
     collapse: 'Collapse',
     emptyHint: 'Ask me about Jianpu syntax, transcription fixes, or your current text.',

@@ -61,7 +61,7 @@ class SenseNovaChatProvider(OpenAICompatibleChatProvider):
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
         if enable_thinking is None:
             return {}
-        return {"reasoning_effort": "high" if enable_thinking else "none"}
+        return {"reasoning_effort": _MAX_REASONING_EFFORT if enable_thinking else "none"}
 
 
 register_provider("sensenova", SenseNovaVisionProvider)
