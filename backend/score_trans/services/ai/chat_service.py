@@ -18,6 +18,7 @@ from ..settings.provider_profiles import (
 from .core.prompts import build_jianpu_assistant_system_prompt
 from .core.protocols import ChatProvider
 from .core.registry import create_chat_provider
+from .reasoning import answer_only_chunks
 from .syntax_context import prepare_question, reply_validation_note
 
 MEMORY_ROUNDS = 20
@@ -70,6 +71,9 @@ class AiChatService:
             workspace_page_number=workspace_page_number,
             enable_thinking=enable_thinking,
         )
+        if enable_thinking is False:
+            assistant_text = "".join(answer_only_chunks([assistant_text]))
+            _require_answer(assistant_text)
         assistant_text += reply_validation_note(assistant_text)
         _, assistant_msg = self.dao.add_exchange(
             session.id,
@@ -94,18 +98,23 @@ class AiChatService:
 
         session = self._ensure_session(session_id)
         yield "session", session.id
-        chunks: list[str] = []
-        for chunk in self._stream_model(
+        output = self._stream_model(
             session.id,
             current_user_message=clean_message,
             jianpu_text=jianpu_text,
             workspace_page_number=workspace_page_number,
             enable_thinking=enable_thinking,
-        ):
+        )
+        if enable_thinking is False:
+            output = answer_only_chunks(output)
+        chunks: list[str] = []
+        for chunk in output:
             chunks.append(chunk)
             yield "delta", chunk
 
         assistant_text = "".join(chunks)
+        if enable_thinking is False:
+            _require_answer(assistant_text)
         note = reply_validation_note(assistant_text)
         if note:
             yield "delta", note
@@ -214,3 +223,8 @@ def _title_from_message(message: str) -> str:
     if not compact:
         return "新对话"
     return compact[:18] + ("..." if len(compact) > 18 else "")
+
+
+def _require_answer(content: str) -> None:
+    if not content.strip():
+        raise AITranscriptionError("模型未返回正文，请重试。")

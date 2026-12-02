@@ -135,6 +135,7 @@ class OpenAICompatibleChatProvider:
                 timeout=self.timeout,
                 max_tokens=self.max_tokens,
                 extra_body=extra or None,
+                include_reasoning=enable_thinking is not False,
             ):
                 if chunk.text:
                     round_text.append(chunk.text)

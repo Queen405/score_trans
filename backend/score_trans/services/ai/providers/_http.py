@@ -98,6 +98,7 @@ def chat_completion_chunks(
     timeout: float = 120.0,
     max_tokens: int | None = None,
     extra_body: dict[str, Any] | None = None,
+    include_reasoning: bool = True,
 ) -> Iterator[StreamChunk]:
     """Stream text chunks from an OpenAI-compatible ``/chat/completions`` endpoint.
 
@@ -140,7 +141,11 @@ def chat_completion_chunks(
             delta = stream_delta(data, provider_name="AI")
             if delta is None:
                 continue
-            reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+            reasoning = (
+                delta.get("reasoning_content") or delta.get("reasoning")
+                if include_reasoning
+                else None
+            )
             if reasoning:
                 if not in_reasoning:
                     in_reasoning = True
