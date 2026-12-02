@@ -919,6 +919,7 @@ function renderMarkdown(source: string): string {
   })
   text = escapeHtml(text)
   text = text
+    .replace(/^ {0,3}-{3,}[ \t]*\r?$/gm, '\n\n<hr>\n\n')
     .replace(/^### (.+)$/gm, '<h3>$1</h3>')
     .replace(/^## (.+)$/gm, '<h2>$1</h2>')
     .replace(/^# (.+)$/gm, '<h1>$1</h1>')
@@ -956,7 +957,7 @@ function wrapMarkdownBlocks(text: string): string {
   return text.split(/\n{2,}/).map((block) => {
     const trimmed = block.trim()
     if (!trimmed) return ''
-    if (/^<(h[1-3]|pre|div class="ai-table")/.test(trimmed)) return trimmed
+    if (trimmed === '<hr>' || /^<(h[1-3]|pre|div class="ai-table")/.test(trimmed)) return trimmed
     const lines = trimmed.split(/\r?\n/)
     if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
       return `<ul>${lines.map((line) => `<li>${line.replace(/^\s*[-*]\s+/, '')}</li>`).join('')}</ul>`
@@ -1287,6 +1288,13 @@ function escapeAttr(value: string): string {
 
 :deep(.ai-md p:last-child) {
   margin-bottom: 0;
+}
+
+:deep(.ai-md hr) {
+  min-width: 24px;
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
 :deep(.ai-md h1),
