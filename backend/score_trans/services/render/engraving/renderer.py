@@ -2888,7 +2888,7 @@ def _fixed_draw_pitches(
         + sum(distances)
         + _vertical_metrics(systems[-1], style).below
     )
-    cap = min(style.max_system_fill_extra, 0.45 * min(distances))
+    cap = min(style.max_system_fill_extra, 0.55 * min(distances))
     slack = available - used
     page_reserve = 0.5 * style.note_size
     if slack < page_reserve:
