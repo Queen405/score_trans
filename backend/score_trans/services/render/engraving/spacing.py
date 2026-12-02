@@ -274,9 +274,18 @@ def measure_spacing(
             )
         key = (indices[start], indices[stop])
         natural_edges[key] = max(edges.get(key, 0.0), spring) + short_extra + extra
-        weights.append(
-            max(1e-6, spring + short_extra + (extra if fixed_layout else 0.0))
-        )
+        weight = spring + short_extra + (extra if fixed_layout else 0.0)
+        if same_tuplet:
+            # The minimum engraving gap keeps tuplet symbols clear. Use elapsed
+            # musical time, rather than that gap, to distribute spare width.
+            weight = reference_spring
+            if short:
+                if fixed_layout and not mixed_subdivisions:
+                    weight *= style.uniform_short_note_gap_scale
+                else:
+                    weight *= style.short_note_gap_scale
+                    has_short_note_gaps = True
+        weights.append(max(1e-6, weight))
     natural = solve(natural_edges)
     # Stretch must preserve tuplet ratios too, including additional time columns
     # introduced by another voice inside a tuplet's own subdivisions.

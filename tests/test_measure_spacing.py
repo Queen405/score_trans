@@ -353,6 +353,69 @@ def test_justification_caps_extra_gap_and_preserves_weight_ratios() -> None:
     assert first_extension == pytest.approx(following_extension)
 
 
+@pytest.mark.parametrize("measures_per_system", [0, 4])
+def test_sextuplet_stretch_uses_its_duration_instead_of_the_engraving_gap(
+    measures_per_system: int,
+) -> None:
+    sextuplet_start = Fraction(3, 2)
+    sextuplet = [
+        Event(
+            "note",
+            Fraction(1, 6),
+            [JianpuPitch(3)],
+            start=sextuplet_start + Fraction(i, 6),
+            tuplet_id="six",
+            tuplet_count=6,
+        )
+        for i in range(6)
+    ]
+    ordinary = [
+        Event("note", Fraction(1, 4), [JianpuPitch(3)], start=Fraction(i, 4))
+        for i in (*range(6), *range(10, 16))
+    ]
+    measure = Measure("1", duration=Fraction(4), events=ordinary + sextuplet)
+    style = PublicationStyle(
+        measures_per_system=measures_per_system,
+        short_note_gap_scale=0.2,
+        uniform_short_note_gap_scale=0.2,
+    )
+    profile = _spacing_profile([measure], style)
+    wider = _spacing_profile([measure], replace(style, short_note_gap_scale=0.8))
+    first = profile.times.index(sextuplet_start) + 1
+    weight = profile.weights[1] * Fraction(2, 3)
+
+    assert profile.weights[first : first + 5] == pytest.approx([weight] * 5)
+    assert wider.weights[first : first + 5] == pytest.approx([weight * 4] * 5)
+    assert profile.hard == wider.hard
+    assert profile.natural[first + 1] - profile.natural[first] == pytest.approx(
+        wider.natural[first + 1] - wider.natural[first]
+    )
+    positions = profile.positions(0, profile.natural_width + 200)
+    gaps = [
+        positions[b.start] - positions[a.start]
+        for a, b in zip(sextuplet, sextuplet[1:])
+    ]
+    assert gaps == pytest.approx([gaps[0]] * 5)
+    assert gaps[0] < positions[Fraction(1, 4)] - positions[Fraction(0)]
+
+
+def test_fixed_uniform_sextuplet_retains_its_spacing_preset() -> None:
+    events = _notes(6, Fraction(1, 6))
+    for event in events:
+        event.tuplet_id = "six"
+        event.tuplet_count = 6
+    measure = Measure("1", duration=Fraction(1), events=events)
+    style = PublicationStyle(
+        measures_per_system=4,
+        short_note_gap_scale=0.2,
+        uniform_short_note_gap_scale=0.2,
+    )
+    compact = _spacing_profile([measure], style)
+    wide = _spacing_profile([measure], replace(style, short_note_gap_scale=1.8))
+    assert not compact.has_short_note_gaps
+    assert compact == wide
+
+
 def test_tuplet_ratios_survive_columns_from_another_voice_and_justification() -> None:
     triplet = Measure(
         "1",
