@@ -2701,7 +2701,9 @@ def _system_widths(
             if row and row[0].measures and row[0].measures[0]
             else (row[0].index + 1 if row else 1)
         )
-        raise RenderError(f"第 {number} 小节符号超出页面可用宽度，请调整字号或页面边距")
+        raise RenderError(
+            f"第 {number} 小节符号超出页面可用宽度，请缩小音符字号或左右页边距"
+        )
     total = sum(natural)
     target = (
         style.content_width
@@ -5175,9 +5177,9 @@ def _draw_tuplets(
                 anchor="middle",
                 attrs={
                     **_semantic_attrs("tuplet", list(layout.source_ids)),
-                    "data-bbox": layout.bbox.as_data(),
                     "data-span-kind": "tuplet-number",
                 },
+                interaction_bbox=layout.bbox,
             )
         )
 
@@ -5767,6 +5769,7 @@ def _text(
     scale_x: float = 1.0,
     scale_y: float = 1.0,
     attrs: dict[str, str | float | int] | None = None,
+    interaction_bbox: BBox | None = None,
 ) -> SceneNode:
     node_attrs: dict[str, str | float | int] = {
         "class": cls,
@@ -5787,15 +5790,13 @@ def _text(
         if anchor == "end"
         else 0.0
     )
-    node_attrs.setdefault(
-        "data-bbox",
-        BBox(
-            x + offset + ink_left * scale_x,
-            y + ink_top * scale_y,
-            (ink_right - ink_left) * scale_x,
-            (ink_bottom - ink_top) * scale_y,
-        ).as_data(),
+    ink = BBox(
+        x + offset + ink_left * scale_x,
+        y + ink_top * scale_y,
+        (ink_right - ink_left) * scale_x,
+        (ink_bottom - ink_top) * scale_y,
     )
+    node_attrs["data-bbox"] = (interaction_bbox or ink).as_data()
     if scale_x != 1.0:
         node_attrs["data-scale-x"] = scale_x
     if scale_y != 1.0:
@@ -5805,6 +5806,7 @@ def _text(
         "text",
         node_attrs,
         value,
+        geometry_bbox=ink if interaction_bbox is not None else None,
     )
 
 
