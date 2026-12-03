@@ -375,7 +375,12 @@ class PublicationRenderer:
         if fixed_layout:
             _, pages = _solve_fixed_pagination(systems, style, show_title=first_header)
         else:
-            pages = _paginate(systems, style, show_title=first_header)
+            pages = _paginate(
+                systems,
+                style,
+                show_title=first_header,
+                balance_tail=style.balance_systems and not fit_content_height,
+            )
         next_note_index = 0
         document_spanners = [_OpenSpanners() for _ in range(max(1, len(parts)))]
         result: list[PublicationPage] = []
@@ -3120,7 +3125,11 @@ def _page_system_gap(
 
 
 def _paginate(
-    systems: list[_System], style: PublicationStyle, *, show_title: bool = True
+    systems: list[_System],
+    style: PublicationStyle,
+    *,
+    show_title: bool = True,
+    balance_tail: bool = False,
 ) -> list[list[_System]]:
     pages: list[list[_System]] = []
     current: list[_System] = []
@@ -3143,7 +3152,53 @@ def _paginate(
         used += required
     if current or not pages:
         pages.append(current)
+    if balance_tail:
+        _balance_free_tail_pages(pages, style, show_title=show_title)
     return pages
+
+
+def _balance_free_tail_pages(
+    pages: list[list[_System]], style: PublicationStyle, *, show_title: bool
+) -> None:
+    """Move a page break only at a sparse end of an original page section."""
+    bottom = _pagination_bottom(style) - style.margin_top
+
+    def capacity(index: int) -> float:
+        return bottom - (
+            style.first_system_header_height
+            if index == 0 and show_title
+            else style.continuation_system_header_height
+        )
+
+    def used(rows: list[_System]) -> float:
+        return sum(row.height for row in rows) + (len(rows) - 1) * style.system_gap
+
+    for index in range(1, len(pages)):
+        left, right = pages[index - 1], pages[index]
+        at_section_end = (
+            index + 1 == len(pages) or pages[index + 1][0].force_page_before
+        )
+        if not at_section_end or right[0].force_page_before or len(right) > 2:
+            continue
+        right_space = capacity(index)
+        if len(right) == 2 and used(right) / right_space >= 0.35:
+            continue
+        left_space = capacity(index - 1)
+        imbalance = abs(used(left) / left_space - used(right) / right_space)
+        # Moving more systems has lower priority than using both pages evenly.
+        best = (imbalance, 0)
+        split = len(left)
+        combined = left + right
+        for stop in range(2, len(combined) - 1):
+            before, after = used(combined[:stop]), used(combined[stop:])
+            if before > left_space + 1e-6 or after > right_space + 1e-6:
+                continue
+            distance = abs(before / left_space - after / right_space)
+            candidate = (distance, abs(stop - len(left)))
+            if candidate < best:
+                best, split = candidate, stop
+        if split != len(left):
+            pages[index - 1], pages[index] = combined[:split], combined[split:]
 
 
 def _system_extra_height(cells: list[_Cell], style: PublicationStyle) -> float:

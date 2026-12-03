@@ -128,6 +128,19 @@ def test_no_title_uses_continuation_header_for_pagination() -> None:
     assert len(_paginate(systems, style, show_title=True)) == 2
 
 
+def test_free_tail_balancing_preserves_page_count_and_original_page_break() -> None:
+    style = PublicationStyle(page_height=650)
+    systems = [_System([], [], 110) for _ in range(10)]
+    systems[5].force_page_before = True
+    exact = _paginate(systems, style, show_title=False)
+    balanced = _paginate(systems, style, show_title=False, balance_tail=True)
+
+    assert [len(page) for page in exact] == [4, 1, 4, 1]
+    assert [len(page) for page in balanced] == [3, 2, 3, 2]
+    assert balanced[2][0] is systems[5]
+    assert [system for page in balanced for system in page] == systems
+
+
 def test_oversized_system_fails_instead_of_overflowing_footer() -> None:
     with pytest.raises(RenderError, match="超出页面"):
         _paginate([_System([], [], 2000)], PublicationStyle())
