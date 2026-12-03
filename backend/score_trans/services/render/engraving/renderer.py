@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -114,6 +115,8 @@ class _Cell:
     spacing: MeasureSpacing | None = None
     attributes: dict[int, tuple[str, str]] = field(default_factory=dict)
     tempo_change: bool = False
+    edge_left: float = 0.0
+    edge_right: float = 0.0
 
 
 @dataclass(slots=True)
@@ -129,6 +132,15 @@ class _PartLayout:
     number_baseline: float = -9.0
     attributes: dict[int, tuple[tuple[str, float], ...]] = field(default_factory=dict)
     pitch_overrides: dict[int, _PitchOverrides] = field(default_factory=dict)
+    name: _PartLabel | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _PartLabel:
+    text: str
+    size: float
+    above: tuple[tuple[str, float], ...] = ()
+    above_left: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +150,12 @@ class _SystemVerticalMetrics:
     baseline_offset: float
     above: float
     below: float
+
+
+@dataclass(frozen=True, slots=True)
+class _PageHeaders:
+    first: tuple[SceneNode, ...] = ()
+    continuation: tuple[SceneNode, ...] = ()
 
 
 @dataclass(slots=True)
@@ -262,6 +280,13 @@ class PublicationRenderer:
         if not parts:
             parts = [[JianpuScore(title=title)]]
         style = _document_chord_layer_style(parts, style)
+        score0 = parts[0][0] if parts and parts[0] else JianpuScore()
+        document_title = title or score0.title or ""
+        first_header = show_title and page_index_offset == 0
+        original_header_height = style.first_system_header_height
+        headers, style = _plan_page_headers(
+            style, document_title, score0, show_title=show_title
+        )
         cells = _build_cells(parts, style)
         playback_groups = {
             cell_index: {
@@ -272,6 +297,20 @@ class PublicationRenderer:
         boundaries = measure_boundaries([cell.measures for cell in cells])
         # 跳房子跨度按声部在全局 cell 序列上预算，绘制时按系统切片（跨系统自动续接）。
         part_count = max(1, len(parts))
+        part_groups = _part_groups(parts)
+        part_names = (
+            {
+                start: re.sub(
+                    r"\s*\(\s*staff\s*\d+\s*\)\s*$",
+                    "",
+                    _part_name(parts, start),
+                    flags=re.I,
+                ).strip()
+                for start, _ in part_groups
+            }
+            if part_count > 1
+            else {}
+        )
         ending_spans_by_part = [
             ending_spans(
                 [
@@ -288,12 +327,30 @@ class PublicationRenderer:
             cells,
             style,
             len(parts),
-            part_groups=_part_groups(parts),
+            part_groups=part_groups,
+            part_names=part_names,
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
         )
         fixed_layout = bool(style.measures_per_system)
+        if systems and first_header and not fit_content_height:
+            first_system = systems[0]
+            first_height = (
+                _fixed_systems_height(
+                    [first_system], style, style.base_staff_height + style.system_gap
+                )
+                if fixed_layout
+                else first_system.height
+            )
+            if (
+                style.first_system_header_height > original_header_height + 1e-6
+                and style.margin_top + style.first_system_header_height + first_height
+                > _pagination_bottom(style) + 1e-6
+            ):
+                raise RenderError(
+                    "标题和首个谱行无法放在同一页，请缩小标题字号或增加可用页面高度"
+                )
         if fit_content_height:
             footer_height = style.page_height - _pagination_bottom(style)
             if fixed_layout:
@@ -305,7 +362,7 @@ class PublicationRenderer:
                 content_height += max(0, len(systems) - 1) * style.system_gap
             header_height = (
                 style.first_system_header_height
-                if show_title
+                if first_header
                 else style.continuation_system_header_height
             )
             style = replace(
@@ -316,11 +373,9 @@ class PublicationRenderer:
                 ),
             )
         if fixed_layout:
-            _, pages = _solve_fixed_pagination(systems, style, show_title=show_title)
+            _, pages = _solve_fixed_pagination(systems, style, show_title=first_header)
         else:
-            pages = _paginate(systems, style, show_title=show_title)
-        score0 = parts[0][0] if parts and parts[0] else JianpuScore()
-        document_title = title or score0.title or ""
+            pages = _paginate(systems, style, show_title=first_header)
         next_note_index = 0
         document_spanners = [_OpenSpanners() for _ in range(max(1, len(parts)))]
         result: list[PublicationPage] = []
@@ -340,10 +395,8 @@ class PublicationRenderer:
             _page_chrome(
                 scene,
                 style,
-                document_title,
-                score0,
+                headers,
                 page_index + page_index_offset,
-                show_title=show_title,
                 show_page_number=show_page_number,
             )
             note_start = next_note_index
@@ -353,7 +406,7 @@ class PublicationRenderer:
                     page_systems,
                     style,
                     style.base_staff_height + style.system_gap,
-                    first_page=page_index == 0 and show_title,
+                    first_page=page_index == 0 and first_header,
                     fit_content_height=fit_content_height,
                 )
                 if fixed_layout
@@ -367,13 +420,13 @@ class PublicationRenderer:
                     style,
                     page_index=page_index,
                     page_count=page_count,
-                    show_title=show_title,
+                    show_title=first_header,
                     fit_content_height=fit_content_height,
                 )
             )
             y = style.margin_top + (
                 style.first_system_header_height
-                if page_index == 0 and show_title
+                if page_index == 0 and first_header
                 else style.continuation_system_header_height
             )
             baseline = (
@@ -517,22 +570,17 @@ class PublicationRenderer:
         x0 = style.margin_left
         part_count = max(1, len(parts))
         part_groups = _part_groups(parts)
-        left_shift = 0.0
+        starts_with_repeat = bool(system.cells) and any(
+            measure is not None and measure.repeat_start
+            for measure in system.cells[0].measures
+        )
+        connector_x, brace_x, compact_brace, repeat_x = _opening_geometry(
+            style,
+            part_count > 1,
+            any(end - start > 1 for start, end in part_groups),
+            starts_with_repeat,
+        )
         if part_count > 1:
-            starts_with_repeat = bool(system.cells) and any(
-                measure is not None and measure.repeat_start
-                for measure in system.cells[0].measures
-            )
-            if starts_with_repeat:
-                available = x0 - 2.0 - style.stroke_width / 2
-                if any(end - start > 1 for start, end in part_groups):
-                    # The leftmost brace control point is 24 units from x0.
-                    available = min(available, x0 - 24 - 2.2 / 2)
-                left_shift = max(
-                    0.0,
-                    min(available, (_THICK_BARLINE_STROKE + style.stroke_width) / 2),
-                )
-            connector_x = x0 - 2.0 - left_shift
             scene.add(
                 _line(
                     "system-connector",
@@ -554,14 +602,24 @@ class PublicationRenderer:
                 + system.parts[group_end - 1].offset
                 + system.parts[group_end - 1].bar_bottom
             )
+            if compact_brace:
+                end_x = brace_x + 2.0
+                path = f"M {end_x:g} {group_top:g} H {brace_x:g} V {group_bottom:g} H {end_x:g}"
+                ink = BBox(
+                    brace_x - 0.7, group_top - 0.7, 3.4, group_bottom - group_top + 1.4
+                )
+            else:
+                path = _brace_path(brace_x, group_top, group_bottom)
+                ink = None
             scene.add(
                 SceneNode(
                     "path",
                     {
                         "class": "system-bracket group-brace",
-                        "d": _brace_path(x0 - 12 - left_shift, group_top, group_bottom),
-                        "stroke-width": 2.2,
+                        "d": path,
+                        "stroke-width": 1.4 if compact_brace else 2.2,
                     },
+                    geometry_bbox=ink,
                 )
             )
         x = x0
@@ -581,7 +639,8 @@ class PublicationRenderer:
         ):
             shared_positions = (
                 cell.spacing.positions(
-                    x + style.barline_gutter, x + width - style.barline_gutter
+                    x + style.barline_gutter + cell.edge_left,
+                    x + width - style.barline_gutter - cell.edge_right,
                 )
                 if cell.spacing is not None
                 else _shared_cell_positions(
@@ -596,63 +655,66 @@ class PublicationRenderer:
                     else None
                 )
                 staff_y = y + system.parts[part_index].offset
-                name_group = next(
-                    (
-                        group
-                        for group in part_groups
-                        if group[0] <= part_index < group[1]
-                    ),
-                    (part_index, part_index + 1),
-                )
-                if (
-                    show_part_names
-                    and cell_index == 0
-                    and part_count > 1
-                    and part_index == name_group[0]
-                ):
-                    part_name = re.sub(
-                        r"\s*\(\s*staff\s*\d+\s*\)\s*$",
-                        "",
-                        _part_name(parts, part_index),
-                        flags=re.I,
-                    ).strip()
-                    name_y = (
-                        y
-                        + (
-                            system.parts[name_group[0]].offset
-                            + system.parts[name_group[1] - 1].offset
+                name = system.parts[part_index].name
+                if show_part_names and cell_index == 0 and name is not None:
+                    if name.above:
+                        left = name.above_left
+                        right = min(
+                            style.page_width - 1.0,
+                            style.page_width - style.margin_right,
                         )
-                        / 2
-                        + 30
-                    )
-                    name_x = x - 30
-                    available = max(8.0, name_x - 4.0)
-                    name_width = font_registry().measure(
-                        part_name, style.part_name_size, 500
-                    )
-                    name_size = style.part_name_size * min(
-                        1.0, available / max(1.0, name_width)
-                    )
-                    if part_name:
-                        part_name = part_name.rstrip()
+                        nodes = [
+                            _bounded_text(
+                                "part-name"
+                                if len(name.above) == 1
+                                else "part-name-line",
+                                x,
+                                staff_y + baseline,
+                                line,
+                                name.size,
+                                left,
+                                right,
+                            )
+                            for line, baseline in name.above
+                        ]
+                        scene.add(
+                            nodes[0]
+                            if len(nodes) == 1
+                            else SceneNode(
+                                "g",
+                                {"class": "part-name", "aria-label": name.text},
+                                children=nodes,
+                            )
+                        )
+                    else:
+                        group_end = next(
+                            end for start, end in part_groups if start == part_index
+                        )
+                        name_y = (
+                            staff_y + y + system.parts[group_end - 1].offset
+                        ) / 2 + 30
                         scene.add(
                             _text(
                                 "part-name",
-                                name_x,
+                                x - 30,
                                 name_y,
-                                part_name,
-                                name_size,
+                                name.text,
+                                name.size,
                                 anchor="end",
                             )
                         )
                 if measure is None:
+                    part = system.parts[part_index]
+                    edge = _inset_barline(
+                        x + width, style.page_width, style.stroke_width
+                    )
                     scene.add(
                         _line(
                             "measure",
-                            x + width,
-                            staff_y + system.parts[part_index].bar_top,
-                            x + width,
-                            staff_y + system.parts[part_index].bar_bottom,
+                            edge,
+                            staff_y + part.bar_top,
+                            edge,
+                            staff_y + part.bar_bottom,
                             style.stroke_width,
                         )
                     )
@@ -676,6 +738,7 @@ class PublicationRenderer:
                     spanners[part_index],
                     draw_number=draw_number,
                     draw_start_bar=False,
+                    repeat_start_x=repeat_x if cell_index == 0 else None,
                     attributes=system.parts[part_index].attributes.get(cell.index, ()),
                     pitch_overrides=system.parts[part_index].pitch_overrides.get(
                         cell.index
@@ -816,6 +879,7 @@ class PublicationRenderer:
         *,
         draw_number: bool,
         draw_start_bar: bool,
+        repeat_start_x: float | None = None,
         attributes: tuple[tuple[str, float], ...],
         pitch_overrides: _PitchOverrides | None = None,
         draw_tempo: bool,
@@ -841,10 +905,15 @@ class PublicationRenderer:
         bar_top, bar_bottom = _measure_bar_offsets(measure, style)
         if part_layout is not None:
             bar_top, bar_bottom = part_layout.bar_top, part_layout.bar_bottom
+        start_bar_x = repeat_start_x if repeat_start_x is not None else x
+        start_bar_x = _inset_barline(
+            start_bar_x, style.page_width, _THICK_BARLINE_STROKE
+        )
+        end_bar_x = _inset_barline(x + width, style.page_width, _THICK_BARLINE_STROKE)
         if draw_start_bar or measure.repeat_start:
             _draw_barline(
                 scene,
-                x,
+                start_bar_x if measure.repeat_start else x,
                 y + bar_top,
                 y + bar_bottom,
                 style,
@@ -921,14 +990,16 @@ class PublicationRenderer:
         repeat_dot_offset = min(12.0, max(10.0, style.barline_gutter - 3.0))
         clip_left = x + max(
             style.barline_gutter,
-            repeat_dot_offset + 3.0 if measure.repeat_start else 0.0,
+            start_bar_x - x + repeat_dot_offset + 3.0 if measure.repeat_start else 0.0,
         )
         clip_right = (
             x
             + width
             - max(
                 style.barline_gutter,
-                repeat_dot_offset + 3.0 if measure.repeat_end else 0.0,
+                x + width - end_bar_x + repeat_dot_offset + 3.0
+                if measure.repeat_end
+                else 0.0,
             )
         )
         beat_boundaries = (
@@ -1101,7 +1172,7 @@ class PublicationRenderer:
             scene.add(
                 _circle(
                     "repeat-dot",
-                    x + repeat_dot_offset,
+                    start_bar_x + repeat_dot_offset,
                     y + repeat_center - 7,
                     2.3,
                     fill=True,
@@ -1110,7 +1181,7 @@ class PublicationRenderer:
             scene.add(
                 _circle(
                     "repeat-dot",
-                    x + repeat_dot_offset,
+                    start_bar_x + repeat_dot_offset,
                     y + repeat_center + 7,
                     2.3,
                     fill=True,
@@ -1120,7 +1191,7 @@ class PublicationRenderer:
             scene.add(
                 _circle(
                     "repeat-dot",
-                    x + width - repeat_dot_offset,
+                    end_bar_x - repeat_dot_offset,
                     y + repeat_center - 7,
                     2.3,
                     fill=True,
@@ -1129,7 +1200,7 @@ class PublicationRenderer:
             scene.add(
                 _circle(
                     "repeat-dot",
-                    x + width - repeat_dot_offset,
+                    end_bar_x - repeat_dot_offset,
                     y + repeat_center + 7,
                     2.3,
                     fill=True,
@@ -1287,6 +1358,28 @@ def _measure_bar_offsets(
     return top, bottom
 
 
+def _inset_barline(x: float, page_width: float, stroke: float) -> float:
+    return max(stroke / 2, min(page_width - stroke / 2, x))
+
+
+def _opening_geometry(
+    style: PublicationStyle, multipart: bool, grouped: bool, repeat: bool
+) -> tuple[float, float, bool, float]:
+    left = style.margin_left
+    half_stroke = style.stroke_width / 2
+    repeat_shift = _THICK_BARLINE_STROKE / 2 + half_stroke if repeat else 0.0
+    compact = grouped and left < 25.1 + repeat_shift
+    brace = max(1.0, left - 10.0) if compact else left - 12.0 - repeat_shift
+    minimum_connector = brace + 3.4 + half_stroke if compact else half_stroke
+    connector = max(minimum_connector, left - 2.0 - repeat_shift)
+    repeat_x = max(left, _THICK_BARLINE_STROKE / 2)
+    if repeat and multipart:
+        repeat_x = max(
+            repeat_x, connector + half_stroke + 2.0 + _THICK_BARLINE_STROKE / 2
+        )
+    return connector, brace, compact, repeat_x
+
+
 def _draw_barline(
     scene: PublicationScene,
     x: float,
@@ -1296,6 +1389,8 @@ def _draw_barline(
     *,
     kind: Literal["normal", "terminal", "repeat-start", "repeat-end"],
 ) -> None:
+    stroke = 1.5 if kind == "normal" else _THICK_BARLINE_STROKE
+    x = _inset_barline(x, style.page_width, stroke)
     if kind == "normal":
         scene.add(_line("measure", x, top, x, bottom, 1.5))
         return
@@ -1383,12 +1478,16 @@ def _place_measure_attributes(
     bar_center: float,
     draw_tempo: bool,
     continuing: bool,
+    repeat_shift: float = 0.0,
 ) -> tuple[tuple[tuple[str, float], ...], float]:
     measure = cell.measures[part_index]
     if measure is None:
         return (), math.inf
     profile = cell.spacing or _spacing_profile(cell.measures, style)
-    positions = profile.positions(style.barline_gutter, width - style.barline_gutter)
+    positions = profile.positions(
+        style.barline_gutter + cell.edge_left,
+        width - style.barline_gutter - cell.edge_right,
+    )
     obstacles: list[InkBox] = []
 
     def add_label(
@@ -1433,7 +1532,7 @@ def _place_measure_attributes(
             anchor="middle",
         )
     if measure.repeat_start:
-        dot_x = min(12.0, max(10.0, style.barline_gutter - 3.0))
+        dot_x = min(12.0, max(10.0, style.barline_gutter - 3.0)) + repeat_shift
         for dot_y in (bar_center - 7.0, bar_center + 7.0):
             obstacles.append(InkBox(dot_x - 2.3, dot_y - 2.3, dot_x + 2.3, dot_y + 2.3))
 
@@ -1521,10 +1620,33 @@ def _build_cells(
             )
         )
     shortest = _system_common_shortest_duration(cells)
+    grouped = any(end - start > 1 for start, end in _part_groups(parts))
+    repeat_x = _opening_geometry(style, len(parts) > 1, grouped, True)[3]
     for cell in cells:
         profile = _spacing_profile(cell.measures, style, common_shortest=shortest)
         cell.spacing = profile
-        cell.minimum_width = profile.minimum_width + 2 * style.barline_gutter
+        repeat_dot_offset = min(12.0, max(10.0, style.barline_gutter - 3.0))
+        if repeat_x > style.margin_left + 1e-6 and any(
+            m is not None and m.repeat_start for m in cell.measures
+        ):
+            cell.edge_left = max(
+                0.0,
+                repeat_x
+                - style.margin_left
+                + repeat_dot_offset
+                + 3.0
+                - style.barline_gutter,
+            )
+        end_shift = _THICK_BARLINE_STROKE / 2 - style.margin_right
+        if end_shift > 0:
+            if any(m is not None and m.repeat_end for m in cell.measures):
+                cell.edge_right = max(
+                    0.0, end_shift + repeat_dot_offset + 3.0 - style.barline_gutter
+                )
+            elif any(cell.index == len(measures) - 1 for measures in part_measures):
+                cell.edge_right = max(0.0, end_shift + 6.75 - style.barline_gutter)
+        gutters = 2 * style.barline_gutter + cell.edge_left + cell.edge_right
+        cell.minimum_width = profile.minimum_width + gutters
         if cell.index:
             for part_index, measure in enumerate(cell.measures):
                 if measure is None:
@@ -1545,7 +1667,7 @@ def _build_cells(
         cell.width = max(
             style.minimum_measure_width,
             cell.minimum_width,
-            profile.natural_width + 2 * style.barline_gutter,
+            profile.natural_width + gutters,
         )
         if 0 < cell.index < len(part_measures[0]):
             current = part_measures[0][cell.index]
@@ -1799,6 +1921,7 @@ def _break_systems(
     part_count: int,
     *,
     part_groups: list[tuple[int, int]] | None = None,
+    part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
     measure_number_mode: MeasureNumberMode = "all",
@@ -1849,6 +1972,7 @@ def _break_systems(
             style,
             part_keys,
             part_groups=part_groups or [],
+            part_names=part_names if row_index == 0 else None,
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
@@ -1902,6 +2026,7 @@ def _system_part_layouts(
     part_keys: list[list[LaneKey]],
     *,
     part_groups: list[tuple[int, int]] | None = None,
+    part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
     measure_number_mode: MeasureNumberMode = "all",
@@ -1909,6 +2034,17 @@ def _system_part_layouts(
 ) -> list[_PartLayout]:
     layouts: list[_PartLayout] = []
     cursor = 0.0
+    starts_with_repeat = any(
+        m is not None and m.repeat_start for m in cells[0].measures
+    )
+    connector, _, _, repeat_x = _opening_geometry(
+        style,
+        len(part_keys) > 1,
+        any(end - start > 1 for start, end in part_groups or ()),
+        starts_with_repeat,
+    )
+    opening_repeat = repeat_x - style.margin_left
+    label_left = max(1.0, style.margin_left, connector + style.stroke_width / 2 + 2.0)
     for index, keys in enumerate(part_keys):
         measures = [
             (cell.measures[index], width)
@@ -2107,6 +2243,7 @@ def _system_part_layouts(
                     (index, kind) in (continuing_spanners or ())
                     for kind in ("slur", "slide", "trill")
                 ),
+                repeat_shift=opening_repeat if column == 0 else 0.0,
             )
             attributes[cell.index] = placements
             top_ink = min(top_ink, ink_top)
@@ -2190,6 +2327,47 @@ def _system_part_layouts(
             )
             ending_top = -ending_bracket_offset - style.ending_label_gap + label_ink_top
             top_ink = min(top_ink, ending_top)
+        label = None
+        if part_names and (name := part_names.get(index)):
+            name_x = style.margin_left - 30.0
+            advance = font_registry().measure(name, style.part_name_size, 500)
+            size = style.part_name_size * min(
+                1.0, max(0.0, name_x - 4.0) / max(1.0, advance)
+            )
+            if size >= 0.6 * style.part_name_size:
+                label = _PartLabel(name, size)
+            else:
+                available = (
+                    min(style.page_width - 1.0, style.page_width - style.margin_right)
+                    - label_left
+                )
+                lines = _wrap_title(name, available, style.part_name_size, "part-name")
+                label_bottom = min(
+                    top_ink,
+                    annotation_top,
+                    bar_top - max(style.stroke_width, _THICK_BARLINE_STROKE) / 2,
+                )
+                if any(e.slur_start or e.slur_stop for e in visual):
+                    label_bottom -= (
+                        max(30.0, style.slur_height) + style.spanner_base_clearance
+                    )
+                if any(
+                    e.slide_start or e.slide_stop or e.trill_start or e.trill_stop
+                    for e in visual
+                ):
+                    label_bottom -= _slide_above_reserve(style)
+                level = []
+                for line in reversed(lines):
+                    _, ink_top, _, ink_bottom = font_registry().ink_bounds(
+                        line, style.part_name_size, 500
+                    )
+                    baseline = label_bottom - style.event_clearance - ink_bottom
+                    level.append((line, baseline))
+                    label_bottom = baseline + ink_top
+                top_ink = min(top_ink, label_bottom)
+                label = _PartLabel(
+                    name, style.part_name_size, tuple(reversed(level)), label_left
+                )
         if index:
             cursor += max(0.0, -top_ink)
         layouts.append(
@@ -2205,6 +2383,7 @@ def _system_part_layouts(
                 number_baseline,
                 attributes,
                 pitch_overrides,
+                label,
             )
         )
         if index + 1 < len(part_keys):
@@ -3018,14 +3197,200 @@ def _system_extra_height(cells: list[_Cell], style: PublicationStyle) -> float:
     )
 
 
-def _page_chrome(
-    scene: PublicationScene,
+def _ink_width(text: str, size: float, cls: str) -> float:
+    left, _, right, _ = font_registry().ink_bounds(
+        text, size, publication_text_weight(cls)
+    )
+    return right - left
+
+
+def _fitting_prefix(
+    text: str, width: float, size: float, cls: str, suffix: str = ""
+) -> int:
+    low, high = 0, len(text) + 1
+    while high - low > 1:
+        middle = (low + high) // 2
+        if _ink_width(text[:middle].rstrip() + suffix, size, cls) <= width:
+            low = middle
+        else:
+            high = middle
+    while 0 < low < len(text) and unicodedata.combining(text[low]):
+        low -= 1
+    return low
+
+
+def _wrap_title(text: str, width: float, size: float, cls: str) -> list[str]:
+    lines: list[str] = []
+    for paragraph in text.splitlines() or [text]:
+        pair = ""
+        while _ink_width(paragraph, size, cls) > width:
+            pair = paragraph
+            count = _fitting_prefix(paragraph, width, size, cls)
+            if not count:
+                raise RenderError("标题字形超出页面可用宽度，请缩小标题字号或页边距")
+            word_break = paragraph.rfind(" ", 0, count + 1)
+            if word_break > count / 2:
+                count = word_break
+            lines.append(paragraph[:count].rstrip())
+            paragraph = paragraph[count:].lstrip()
+        if (
+            pair
+            and _ink_width(paragraph, size, cls)
+            < _ink_width(lines[-1], size, cls) * 0.35
+        ):
+            lines[-1], paragraph = _balance_title_pair(
+                pair, lines[-1], paragraph, width, size, cls
+            )
+        lines.append(paragraph)
+    return lines
+
+
+def _balance_title_pair(
+    text: str, first: str, last: str, width: float, size: float, cls: str
+) -> tuple[str, str]:
+    """Move the last break earlier when wrapping leaves a very short tail."""
+    best = abs(_ink_width(first, size, cls) - _ink_width(last, size, cls))
+    lines = (first, last)
+    for index in range(1, len(first)):
+        previous, following = text[index - 1], text[index]
+        if not (
+            previous.isspace()
+            or following.isspace()
+            or unicodedata.east_asian_width(previous) in {"W", "F"}
+            or unicodedata.east_asian_width(following) in {"W", "F"}
+        ):
+            continue
+        left, right = text[:index].rstrip(), text[index:].lstrip()
+        if not left or not right or unicodedata.combining(right[0]):
+            continue
+        if left[-1] in "（《「『【" or right[0] in "）》」』】、。，；：！？":
+            continue
+        a, b = _ink_width(left, size, cls), _ink_width(right, size, cls)
+        if max(a, b) <= width and abs(a - b) < best:
+            best, lines = abs(a - b), (left, right)
+    return lines
+
+
+def _bounded_text(
+    cls: str,
+    x: float,
+    baseline: float,
+    value: str,
+    size: float,
+    left: float,
+    right: float,
+    *,
+    anchor: Literal["start", "middle", "end"] = "start",
+    attrs: dict[str, str | float | int] | None = None,
+) -> SceneNode:
+    registry = font_registry()
+    weight = publication_text_weight(cls)
+    ink_left, _, ink_right, _ = registry.ink_bounds(value, size, weight)
+    advance = registry.measure(value, size, weight)
+    offset = advance / 2 if anchor == "middle" else advance if anchor == "end" else 0.0
+    x = max(left - ink_left + offset, min(x, right - ink_right + offset))
+    return _text(cls, x, baseline, value, size, anchor=anchor, attrs=attrs)
+
+
+def _plan_page_headers(
     style: PublicationStyle,
     title: str,
     score: JianpuScore,
+    *,
+    show_title: bool,
+) -> tuple[_PageHeaders, PublicationStyle]:
+    if not show_title:
+        return _PageHeaders(), style
+    left = max(1.0, style.margin_left)
+    right = min(style.page_width - 1.0, style.page_width - style.margin_right)
+    top = style.margin_top
+    title_width = right - left
+    lines = _wrap_title(title, title_width, style.title_size, "score-title")
+    title_bottom = top
+    nodes: list[SceneNode] = []
+    for index, line in enumerate(lines):
+        cls = "score-title" if len(lines) == 1 else "score-title-line"
+        _, ink_top, _, ink_bottom = font_registry().ink_bounds(
+            line, style.title_size, 700
+        )
+        baseline = (
+            max(top + 26.0, 1.0 - ink_top)
+            if index == 0
+            else title_bottom + style.title_size * 0.14 - ink_top
+        )
+        nodes.append(
+            _bounded_text(
+                cls,
+                style.page_width / 2,
+                baseline,
+                line,
+                style.title_size,
+                left,
+                right,
+                anchor="middle",
+            )
+        )
+        title_bottom = baseline + ink_bottom
+    title_node = (
+        nodes[0]
+        if len(nodes) == 1
+        else SceneNode(
+            "g", {"class": "score-title", "aria-label": title}, children=nodes
+        )
+    )
+    meta = f"1={score.target_key}    {score.beats}/{score.beat_type}    ♩={score.tempo or DEFAULT_TEMPO}"
+    _, meta_top, _, meta_bottom = font_registry().ink_bounds(meta, style.meta_size, 500)
+    meta_y = max(top + 78.0, title_bottom + 8.0 - meta_top)
+    first = (
+        title_node,
+        _bounded_text("score-meta", left, meta_y, meta, style.meta_size, left, right),
+    )
+    first_height = max(style.title_block_height, meta_y + meta_bottom - top + 5.0)
+
+    continuation: tuple[SceneNode, ...] = ()
+    continuation_height = style.continuation_header_height
+    if title:
+        cls = "continuation-title"
+        label = " ".join(title.splitlines())
+        if _ink_width(label, style.annotation_size, cls) > title_width:
+            label = (
+                label[
+                    : _fitting_prefix(
+                        label, title_width, style.annotation_size, cls, "…"
+                    )
+                ].rstrip()
+                + "…"
+            )
+        _, ink_top, _, ink_bottom = font_registry().ink_bounds(
+            label, style.annotation_size
+        )
+        y = max(top + 12.0, 1.0 - ink_top)
+        continuation = (
+            _bounded_text(
+                cls,
+                left,
+                y,
+                label,
+                style.annotation_size,
+                left,
+                right,
+                attrs={"aria-label": title},
+            ),
+        )
+        continuation_height = max(continuation_height, y + ink_bottom - top + 3.0)
+    return _PageHeaders(first, continuation), replace(
+        style,
+        title_block_height=first_height,
+        continuation_header_height=continuation_height,
+    )
+
+
+def _page_chrome(
+    scene: PublicationScene,
+    style: PublicationStyle,
+    headers: _PageHeaders,
     page_index: int,
     *,
-    show_title: bool = True,
     show_page_number: bool = True,
 ) -> None:
     scene.add(
@@ -3040,38 +3405,8 @@ def _page_chrome(
             },
         )
     )
-    if page_index == 0 and show_title:
-        scene.add(
-            _text(
-                "score-title",
-                style.page_width / 2,
-                style.margin_top + 26,
-                title,
-                style.title_size,
-                anchor="middle",
-            )
-        )
-        meta = f"1={score.target_key}    {score.beats}/{score.beat_type}"
-        meta += f"    ♩={score.tempo or DEFAULT_TEMPO}"
-        scene.add(
-            _text(
-                "score-meta",
-                style.margin_left,
-                style.margin_top + 78,
-                meta,
-                style.meta_size,
-            )
-        )
-    if page_index > 0 and show_title and title:
-        scene.add(
-            _text(
-                "continuation-title",
-                style.margin_left,
-                style.margin_top + 12,
-                title,
-                style.annotation_size,
-            )
-        )
+    for node in headers.first if page_index == 0 else headers.continuation:
+        scene.add(node)
     if show_page_number:
         scene.add(
             _text(
@@ -3750,7 +4085,9 @@ def _measure_low_octave_positions(
     )
     gutter = style.barline_gutter
     profile = cell.spacing or _spacing_profile(cell.measures, style)
-    positions = profile.positions(gutter, width - gutter)
+    positions = profile.positions(
+        gutter + cell.edge_left, width - gutter - cell.edge_right
+    )
     repeat_gutter = min(12.0, max(10.0, gutter - 3.0)) + 3.0
     left = max(gutter, repeat_gutter if measure.repeat_start else 0.0)
     right = width - max(gutter, repeat_gutter if measure.repeat_end else 0.0)

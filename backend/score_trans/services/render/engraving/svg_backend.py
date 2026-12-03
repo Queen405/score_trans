@@ -142,7 +142,7 @@ def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
         for key, value in node.attrs.items()
         if key not in {"x", "y", "font-size", "text-anchor"}
     }
-    group_attrs["aria-label"] = node.text
+    group_attrs.setdefault("aria-label", node.text)
     group_attrs["data-font-size"] = size * metadata_scale
     group_attrs["data-font-weight"] = weight
     group_attrs["transform"] = (

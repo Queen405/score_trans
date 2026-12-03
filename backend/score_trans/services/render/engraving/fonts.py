@@ -210,8 +210,10 @@ NOTE_LAYOUT_WEIGHT = 500
 _ROLE_WEIGHTS = {
     "note": NOTE_FONT_WEIGHT,
     "score-title": 700,
+    "score-title-line": 700,
     "score-meta": 500,
     "part-name": 500,
+    "part-name-line": 500,
     "measure-no": 500,
     "repeat-count": 500,
     "page-number": 400,

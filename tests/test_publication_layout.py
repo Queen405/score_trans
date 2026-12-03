@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
+import pytest
+
 from score_trans.domain.jianpu import parse_jianpu_score
+from score_trans.models.common.errors import RenderError
 from score_trans.services.render.engraving.renderer import PublicationRenderer
+from score_trans.services.render.engraving.style import PublicationStyle
 
 
 def _parts(count: int = 2):
@@ -54,3 +58,113 @@ def test_continuation_pages_use_running_title_and_no_repeated_part_names() -> No
     assert all('class="part-name"' not in page.svg for page in pages[1:])
     assert all('class="score-title"' not in page.svg for page in pages[1:])
     assert all('class="continuation-title"' in page.svg for page in pages[1:])
+
+
+@pytest.mark.parametrize("count", [0, 5, 8])
+def test_zero_side_margins_keep_opening_repeats_and_part_label_on_paper(
+    count: int,
+) -> None:
+    parts = _parts(3)
+    for index, part in enumerate(parts):
+        part.part_name = "Piano" if index < 2 else "Viola"
+        part.measures[0].repeat_start = True
+        part.measures[-1].repeat_end = True
+    style = PublicationStyle(margin_left=0, margin_right=0, measures_per_system=count)
+    page = PublicationRenderer(style).render_scores(parts)[0]
+    labels = [
+        record.bbox
+        for record in page.scene.geometry_records
+        if record.kind == "part-name"
+    ]
+    notes = [
+        record.bbox for record in page.scene.geometry_records if record.kind == "note"
+    ]
+    assert len(labels) == 2
+    connector = next(
+        record.bbox
+        for record in page.scene.geometry_records
+        if record.kind == "system-connector"
+    )
+    assert all(label.x >= connector.x + connector.width + 1.99 for label in labels)
+    assert labels[0].y + labels[0].height < min(box.y for box in notes)
+    assert any(
+        record.kind == "system-bracket" for record in page.scene.geometry_records
+    )
+    assert not any(
+        issue["kind"] in {"page-overflow", "geometry-overlap"}
+        for issue in page.scene.geometry_issues
+    )
+
+
+def test_large_title_wraps_and_running_header_preserves_full_label() -> None:
+    text = "春江花月夜合奏谱 · 第一声部与第二声部的演奏对照 " * 2
+    text = text.strip()
+    score = parse_jianpu_score("1=C\n4/4\n" + "1 2 3 4 | " * 40)
+    style = PublicationStyle(
+        page_width=800,
+        page_height=930,
+        margin_top=0,
+        title_size=76,
+        annotation_size=25,
+        measures_per_system=4,
+    )
+    pages = PublicationRenderer(style).render_scores([score], title=text)
+    assert len(pages) > 1
+    first_root = ET.fromstring(pages[0].svg)
+    first_title = next(
+        node for node in first_root.iter() if node.get("class") == "score-title"
+    )
+    assert first_title.get("aria-label") == text
+    lines = [
+        record.bbox
+        for record in pages[0].scene.geometry_records
+        if record.kind == "score-title-line"
+    ]
+    meta = next(
+        record.bbox
+        for record in pages[0].scene.geometry_records
+        if record.kind == "score-meta"
+    )
+    assert len(lines) > 1 and all(
+        line.y >= 0 and line.x >= style.margin_left for line in lines
+    )
+    assert max(line.y + line.height for line in lines) < meta.y
+    continuation = next(
+        node
+        for node in pages[1].scene.nodes
+        if node.attrs.get("class") == "continuation-title"
+    )
+    assert continuation.text and continuation.text.endswith("…")
+    assert continuation.attrs["aria-label"] == text
+    assert not any(
+        issue["kind"] == "page-overflow"
+        for page in pages
+        for issue in page.scene.geometry_issues
+    )
+
+
+def test_title_too_tall_for_first_system_has_a_specific_error() -> None:
+    style = PublicationStyle(page_width=640, page_height=650, title_size=70)
+    with pytest.raises(RenderError, match="标题和首个谱行"):
+        PublicationRenderer(style).render_scores(
+            _parts(), title="长标题换行压力样例" * 20
+        )
+
+
+def test_large_title_avoids_leaving_two_characters_on_last_line() -> None:
+    title = "《西班牙浪漫曲》吉他独奏与演奏记号参考"
+    style = PublicationStyle(
+        page_width=1409, title_size=77.5, margin_left=67, margin_right=67
+    )
+    page = PublicationRenderer(style).render_scores(_parts(1), title=title)[0]
+    title_group = next(
+        node for node in page.scene.nodes if node.attrs.get("class") == "score-title"
+    )
+    widths = [
+        record.bbox.width
+        for record in page.scene.geometry_records
+        if record.kind == "score-title-line"
+    ]
+    assert len(widths) == 2
+    assert min(widths) > 0.7 * max(widths)
+    assert "".join(node.text or "" for node in title_group.children) == title

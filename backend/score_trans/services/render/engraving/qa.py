@@ -148,6 +148,8 @@ def _walk_nodes(
 
 
 def _node_bbox(node: SceneNode) -> BBox | None:
+    if node.geometry_bbox is not None:
+        return node.geometry_bbox
     raw = node.attrs.get("data-bbox")
     if raw is not None:
         values = [float(value) for value in str(raw).split()]
