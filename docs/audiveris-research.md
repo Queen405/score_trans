@@ -25,7 +25,7 @@
 | GitHub | `Audiveris/audiveris` |
 | Stars / Forks | 2.6k / 377 |
 | 提交数 | 5,972 |
-| 许可证 | **AGPL-3.0**（注意：传染性开源协议，分发或网络服务均需开源） |
+| 许可证 | **AGPL-3.0-or-later**（强传染性开源协议；分发修改版必须提供完整源码并保留 AGPL） |
 | 主语言 | Java 96.0%、XSLT 3.6%、其他 0.4% |
 | 最新稳定版 | **5.10.2**（2026-03-27，"Bug fix for biased notes"） |
 | 历史版本数 | 23 个 release |
@@ -275,7 +275,8 @@ Gradle Wrapper 调用固定追加 `--no-daemon`。该命令行参数优先于 `g
 
 ### 7.3 协议风险
 
-- **AGPL-3.0 传染性**：若将 Score Trans 作为网络服务对外提供，需注意 Audiveris 的 AGPL 义务（开源衍生作品）。本项目为**本地桌面应用**，分发时需确保符合 AGPL 要求（如随附源码声明、LICENSE 文件）。
+- **AGPL-3.0-or-later 传染性**：Score Trans 分发的是**修改版 Audiveris**，因此安装包必须同时提供修改后的完整源码（本仓库的 `third_party/audiveris/` 及对应 Git 标签）、保留 AGPL 许可证与修改声明。Audiveris 通过子进程调用，不通过 JNI 链接，因此不会把桌面端代码一并变成 AGPL。
+- 当前合规材料：根目录 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`docs/licensing.md`、`third_party/audiveris/MODIFICATIONS.md`，以及应用内“设置 → 关于与许可”页面。打包时由 `build-app.py` 复制进安装包。
 
 ---
 
@@ -288,7 +289,7 @@ Gradle Wrapper 调用固定追加 `--no-daemon`。该命令行参数优先于 `g
 | 稳定性 | 对 `HEADS`/`BEAMS`/`GRID` 等耗时步骤加超时与进度反馈 | 中 |
 | 容错 | 识别失败时，自动降级到 AI 视觉转录（`/ai/transcribe` 已具备能力） | 高 |
 | 版本 | 跟踪 `development` 分支关键改进，但 master 仍是最稳选择 | 低 |
-| 协议 | 在应用"关于"页明确标注 Audiveris 及其 AGPL-3.0 许可 | 高 |
+| 协议 | 已在应用“设置 → 关于与许可”页标注 Audiveris、后端与桌面端的许可，并在安装包中附带 AGPL 源码说明 | 已完成 |
 
 ---
 

@@ -1,0 +1,109 @@
+# Third-Party Notices
+
+Score Trans is distributed under a **multi-license model**. This file lists the
+third-party components that are bundled in the installer or required at runtime,
+together with their licenses and source locations.
+
+The short version:
+
+| Component | License | Where |
+| --- | --- | --- |
+| Score Trans desktop app (`desktop/`) | MIT | [`desktop/LICENSE`](desktop/LICENSE) |
+| Score Trans website (`website/`) | MIT | [`website/LICENSE`](website/LICENSE) |
+| Score Trans backend (`backend/`) | AGPL-3.0-or-later | [`backend/LICENSE`](backend/LICENSE), [`backend/NOTICE`](backend/NOTICE) |
+| Modified Audiveris (`third_party/audiveris/`) | AGPL-3.0-or-later | [`third_party/audiveris/LICENSE`](third_party/audiveris/LICENSE) |
+| PyMuPDF (`pymupdf`) | AGPL-3.0 or Artifex commercial | <https://github.com/pymupdf/PyMuPDF> |
+| Bravura music font | SIL Open Font License 1.1 | <https://github.com/steinbergmedia/bravura> |
+| Finale Jazz / Finale Jazz Text fonts | MakeMusic EULA (see below) | <https://www.makemusic.com/> |
+| Eclipse Temurin JDK 25 (bundled runtime) | GPL-2.0-with-Classpath-exception | <https://adoptium.net/> |
+
+## GNU Affero General Public License components
+
+The following components are licensed under **AGPL-3.0-or-later** and are
+distributed inside the installer:
+
+1. **Modified Audiveris 5.10.2** — the OMR engine. The complete corresponding
+   source, including every modification, is in `third_party/audiveris/` in this
+   repository and in every release tag. See
+   [`third_party/audiveris/MODIFICATIONS.md`](third_party/audiveris/MODIFICATIONS.md).
+2. **Score Trans backend** — because it imports PyMuPDF in-process, the
+   distributed backend is treated as an AGPL-3.0-or-later combined work. Its source
+   is in `backend/` in this repository. See [`backend/NOTICE`](backend/NOTICE).
+
+Corresponding source for a released installer:
+
+- Repository: <https://github.com/Queen405/score_trans>
+- The release tag matching the installer version (for example `v1.1.1`):
+  <https://github.com/Queen405/score_trans/tags>
+- The source archive attached to each GitHub release.
+
+You may also obtain the source by writing to the contact address in the repository
+profile. If you modify the backend or Audiveris, you must keep the same AGPL
+obligations when you distribute the result. Running the modified backend as a
+network service triggers AGPL section 13: users interacting with it over a network
+must be offered the corresponding source.
+
+## PyMuPDF
+
+The backend uses **PyMuPDF** (`pymupdf`) for PDF rendering and page extraction.
+PyMuPDF is dual-licensed:
+
+- **GNU Affero General Public License v3.0**, or
+- a **commercial license** from Artifex Software.
+
+Score Trans uses the AGPL option, which is why the backend is AGPL-3.0-or-later.
+The full PyMuPDF license text is shipped next to the backend as `PyMuPDF-COPYING`
+and is available at <https://github.com/pymupdf/PyMuPDF/blob/master/COPYING>.
+
+If you hold a commercial PyMuPDF license from Artifex, or replace PyMuPDF with a
+permissively licensed PDF library, you may be able to distribute the backend under
+different terms. Nothing in this repository grants such a license.
+
+## Fonts
+
+- **Bravura** — Copyright © 2021 Steinberg Media Technologies GmbH, with Reserved
+  Font Name "Bravura". Licensed under the **SIL Open Font License, Version 1.1**.
+  Score Trans ships a copy in `backend/score_trans/assets/fonts/` with the license
+  text in `OFL-Bravura.txt`; the same font is also embedded in Audiveris.
+- **Noto Serif SC / Noto Serif CJK** — Copyright © Google. Licensed under the
+  **SIL Open Font License, Version 1.1**. License text:
+  `backend/score_trans/assets/fonts/OFL-NotoSerifCJK.txt`.
+- **Finale Jazz** and **Finale Jazz Text** — Copyright © MakeMusic, Inc. These
+  fonts are shipped inside the Audiveris JAR as part of upstream Audiveris. Their
+  embedding metadata carries the MakeMusic EULA: the fonts may be used as permitted
+  by the EULA of the product in which they are included, embedded in content as
+  permitted by the font's embedding restrictions, and temporarily downloaded to a
+  printer. Score Trans does not sell, sublicense, or separately distribute these
+  fonts; they remain part of the unmodified Audiveris distribution. If you plan to
+  redistribute the fonts outside Audiveris, review the MakeMusic EULA first.
+
+## Java runtime
+
+The Windows and macOS installers bundle **Eclipse Temurin JDK 25** as the runtime
+for Audiveris. Temurin is distributed under the **GPL v2 with the Classpath
+Exception**. Source and license details: <https://adoptium.net/>.
+
+## Audiveris' Java libraries
+
+The Audiveris distribution in `third_party/audiveris/lib/` contains the upstream
+Java dependencies (for example Apache PDFBox, Apache Commons, args4j, EventBus,
+commonmark, BSAF, JFreeChart, JNA, and proxymusic). Each JAR retains its own
+license metadata. The dependency list is declared in
+`third_party/audiveris/app/build.gradle`; upstream license information is at
+<https://github.com/Audiveris/audiveris>.
+
+## Python and JavaScript dependencies
+
+- Backend Python dependencies are declared in `pyproject.toml` and pinned in
+  `uv.lock`. They are permissively licensed (MIT / BSD / Apache-2.0), with the
+  exception of PyMuPDF described above.
+- Desktop and website JavaScript dependencies are declared in
+  `desktop/package.json` and `website/package.json` and pinned in the
+  corresponding lockfiles. They are permissively licensed (MIT / ISC /
+  Apache-2.0 / BSD).
+
+## Reporting a licensing problem
+
+If you believe a component is missing a notice or is used in a way that does not
+match its license, please open an issue at
+<https://github.com/Queen405/score_trans/issues>.

@@ -29,6 +29,7 @@ const settings: typeof zhSettings = {
     conversion: 'Conversion & export',
     appearance: 'Appearance',
     jianpuLayout: 'Jianpu layout',
+    about: 'About & licenses',
   },
   service: {
     provider: 'Provider',
@@ -144,6 +145,30 @@ const settings: typeof zhSettings = {
     voiceGap: 'Voice lane spacing',
     lyricLineGap: 'Lyric line spacing',
     lyricNoteGap: 'Lyric to notes',
+  },
+  about: {
+    title: 'About Score Trans',
+    subtitle: 'Version, open-source licenses, and corresponding source.',
+    version: 'Version',
+    copyright: 'Copyright',
+    licenseTitle: 'Open-source licenses',
+    licenseSummary:
+      'Score Trans uses per-directory licensing: the desktop app is MIT; the backend and modified Audiveris are AGPL-3.0-or-later. The installer contains both, so the product as a whole is not MIT-only.',
+    desktopLicense: 'Desktop app (desktop/)',
+    backendLicense: 'Backend (backend/)',
+    audiverisLicense: 'Audiveris (modified)',
+    mit: 'MIT',
+    agpl: 'AGPL-3.0-or-later',
+    sourceTitle: 'Corresponding source',
+    sourceSummary:
+      'Every release has a Git tag with the complete source, including backend/ and third_party/audiveris/.',
+    sourceRepo: 'GitHub repository',
+    sourceTag: 'Source for this version',
+    licensingDoc: 'Licensing guide',
+    noticesDoc: 'Third-party notices',
+    modificationsDoc: 'Audiveris modifications',
+    audiverisUpstream: 'Audiveris upstream',
+    openFailed: 'Could not open link: {text}',
   },
 }
 

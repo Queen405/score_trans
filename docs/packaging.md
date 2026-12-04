@@ -86,6 +86,19 @@ SCORE_TRANS_ELECTRON_USER_DATA_DIR 可指定绝对 Electron 用户目录；
 该变量不改变默认用户存储行为，不暴露认证 token。
 日志、结果与截图写入 desktop/smoke-reports/，禁止保存含认证头的网络追踪。
 
+## 许可证与声明文件
+
+`build-app.py` 的 `stage_compliance_files()` 在 `build-resources/` 中布置以下文件，
+并由 `desktop/electron-builder.yml` 的 `extraResources` 复制到安装包 `resources/`：
+
+- `LICENSE`、`THIRD_PARTY_NOTICES.md`、`LICENSING.md`
+- `backend/LICENSE`、`backend/NOTICE`、`backend/PyMuPDF-COPYING`
+- `third_party/audiveris/LICENSE`、`third_party/audiveris/MODIFICATIONS.md`
+
+任一源文件缺失时构建直接失败。安装包包含 AGPL-3.0-or-later 的后端与修改版
+Audiveris，发布标签必须包含与安装包一致的完整源码；不要把许可证文件从打包
+流程中移除，也不要把整个安装包描述为纯 MIT。
+
 ## 发布与恢复
 
 默认分支（main）推送或手动运行 build 后，必须先通过质量门禁与 Windows/macOS

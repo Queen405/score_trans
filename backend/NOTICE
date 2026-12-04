@@ -1,0 +1,33 @@
+Score Trans backend
+Copyright (C) 2026 Queen405
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
+
+You should have received a copy of the GNU Affero General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>.
+
+The full license text is in backend/LICENSE.
+
+Why is the backend AGPL?
+------------------------
+The backend imports PyMuPDF (Python package `pymupdf`) for PDF rendering.
+PyMuPDF is dual-licensed under AGPL-3.0 or a commercial license from Artifex.
+The distributed backend therefore forms an AGPL-3.0-or-later combined work.
+The backend source is published in this repository so recipients can exercise
+their AGPL rights.
+
+If you obtain a commercial PyMuPDF license from Artifex, or replace PyMuPDF
+with a permissively licensed PDF library, you may be able to license the
+backend under different terms. Until then, treat the backend as
+AGPL-3.0-or-later.
+
+Third-party components bundled with the backend are listed in
+../THIRD_PARTY_NOTICES.md.

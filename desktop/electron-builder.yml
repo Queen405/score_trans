@@ -22,6 +22,12 @@ directories:
 # bundles live in out/ (see package.json "main": ./out/main/index.js).
 
 extraResources:
+  - from: ../build-resources/LICENSE
+    to: LICENSE
+  - from: ../build-resources/THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  - from: ../build-resources/LICENSING.md
+    to: LICENSING.md
   - from: ../build-resources/backend
     to: backend
     filter: ["**/*", "!**/*.trash-*/**", "!**/hs_err_pid*", "!**/replay_pid*"]

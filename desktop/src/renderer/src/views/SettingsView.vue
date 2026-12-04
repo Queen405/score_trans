@@ -150,19 +150,21 @@ import {
   CloudOutline,
   ColorPaletteOutline,
   GridOutline,
+  InformationCircleOutline,
   SettingsOutline,
   SwapHorizontalOutline,
 } from '@vicons/ionicons5'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
 import { t } from '../i18n'
+import AboutSettingsPanel from '../components/settings/AboutSettingsPanel.vue'
 import AppearanceSettingsPanel from '../components/settings/AppearanceSettingsPanel.vue'
 import ConversionSettingsPanel from '../components/settings/ConversionSettingsPanel.vue'
 import JianpuLayoutSettingsPanel from '../components/settings/GlobalJianpuLayoutSettingsPanel.vue'
 import ServiceSettingsPanel from '../components/settings/ServiceSettingsPanel.vue'
 import ToolStorageSettingsPanel from '../components/settings/ToolStorageSettingsPanel.vue'
 
-type SettingsCategory = 'services' | 'tools-storage' | 'conversion' | 'jianpu-layout' | 'appearance'
+type SettingsCategory = 'services' | 'tools-storage' | 'conversion' | 'jianpu-layout' | 'appearance' | 'about'
 
 interface CategoryDefinition {
   key: SettingsCategory
@@ -215,6 +217,12 @@ const categories = computed<CategoryDefinition[]>(() => [
     label: t('settings.category.appearance'),
     icon: ColorPaletteOutline,
     panel: AppearanceSettingsPanel,
+  },
+  {
+    key: 'about',
+    label: t('settings.category.about'),
+    icon: InformationCircleOutline,
+    panel: AboutSettingsPanel,
   },
 ])
 

@@ -484,6 +484,75 @@ def _finalize_third_party() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Step 4 - Stage license / notice files
+# ---------------------------------------------------------------------------
+
+_REQUIRED_COMPLIANCE_FILES = (
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/licensing.md",
+    "backend/LICENSE",
+    "backend/NOTICE",
+    "third_party/audiveris/LICENSE",
+    "third_party/audiveris/MODIFICATIONS.md",
+)
+
+
+def _find_pymupdf_license() -> Path | None:
+    """Locate the PyMuPDF COPYING file in the build environment."""
+    from importlib.metadata import distribution
+
+    try:
+        dist = distribution("pymupdf")
+    except Exception:
+        return None
+    for entry in dist.files or ():
+        name = Path(entry).name.upper()
+        if name.startswith(("COPYING", "LICENSE")) and ".dist-info" in str(entry):
+            candidate = Path(dist.locate_file(entry))
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def stage_compliance_files() -> None:
+    """Ship license and notice files next to the binaries they cover."""
+    missing = [
+        name
+        for name in _REQUIRED_COMPLIANCE_FILES
+        if not (PROJECT_ROOT / name).is_file()
+    ]
+    if missing:
+        raise RuntimeError("Missing compliance files: " + ", ".join(missing))
+
+    ensure_dir(BUILD_RESOURCES)
+    shutil.copy2(PROJECT_ROOT / "LICENSE", BUILD_RESOURCES / "LICENSE")
+    shutil.copy2(
+        PROJECT_ROOT / "THIRD_PARTY_NOTICES.md",
+        BUILD_RESOURCES / "THIRD_PARTY_NOTICES.md",
+    )
+    shutil.copy2(
+        PROJECT_ROOT / "docs" / "licensing.md",
+        BUILD_RESOURCES / "LICENSING.md",
+    )
+
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copy2(PROJECT_ROOT / "backend" / name, BACKEND_DIST / name)
+    pymupdf_license = _find_pymupdf_license()
+    if pymupdf_license is None:
+        raise RuntimeError(
+            "PyMuPDF COPYING not found; install the locked backend dependencies first"
+        )
+    shutil.copy2(pymupdf_license, BACKEND_DIST / "PyMuPDF-COPYING")
+
+    shutil.copy2(
+        PROJECT_ROOT / "third_party" / "audiveris" / "MODIFICATIONS.md",
+        AUVERERIS_DIR / "MODIFICATIONS.md",
+    )
+    print(f"    compliance files staged in {BUILD_RESOURCES}")
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -502,6 +571,7 @@ def main() -> None:
     setup_audiveris()
     download_jre()
     _finalize_third_party()
+    stage_compliance_files()
 
     print("\n" + "=" * 60)
     print("Build staging complete. CI runs electron-builder next.")

@@ -1,7 +1,7 @@
 # Score Trans
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-MIT%20%2F%20AGPL--3.0-blue.svg)](docs/licensing.md)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-lightgrey)](https://github.com/Queen405/score_trans)
 
 五线谱与简谱互转的本地桌面应用（Windows / macOS）。支持图片/PDF 导入、Audiveris OMR 识别、AI 视觉转写、MusicXML ↔ 简谱互转，以及出版级简谱 SVG 渲染。
@@ -85,5 +85,20 @@ refactor: 重构XXX
 
 ## 许可证
 
-[MIT](LICENSE)
+本项目采用**分目录多许可证**，并非整个安装包都是 MIT：
+
+| 目录 | 许可证 |
+| --- | --- |
+| `desktop/`、`website/` 及文档、脚本等原创代码 | [MIT](LICENSE) |
+| `backend/` | [AGPL-3.0-or-later](backend/LICENSE) |
+| `third_party/audiveris/`（修改版 Audiveris 5.10.2） | [AGPL-3.0-or-later](third_party/audiveris/LICENSE) |
+
+后端的 AGPL 义务来自对 PyMuPDF 的进程内引用；Audiveris 本身即为 AGPL，安装包中
+包含其修改版，因此也必须保持 AGPL 并提供完整源码。修改说明见
+[`third_party/audiveris/MODIFICATIONS.md`](third_party/audiveris/MODIFICATIONS.md)，
+完整说明见 [`docs/licensing.md`](docs/licensing.md) 和
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+对应源码：<https://github.com/Queen405/score_trans>（每个 Release 标签均包含与
+安装包一致的完整源码，包括 `third_party/audiveris/`）。
 

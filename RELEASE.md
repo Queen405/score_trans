@@ -157,3 +157,24 @@ still require manual QA; CI startup does not certify those experiences.
 Before production rollout, run both platform builds from a feature branch and
 exercise retries/older-version delivery in an isolated repository/prefix. Never
 move an existing production tag or roll back latest.json to test recovery.
+
+## License compliance
+
+Every installer must contain the following files under its `resources/`
+directory. `build-app.py` stages them and fails the build when a source file is
+missing, so a truncated installer cannot be published silently:
+
+```text
+LICENSE                          multi-license notice + MIT text
+THIRD_PARTY_NOTICES.md           component list and source links
+LICENSING.md                     docs/licensing.md
+backend/LICENSE                  AGPL-3.0
+backend/NOTICE                   backend copyright + AGPL statement
+backend/PyMuPDF-COPYING          PyMuPDF license
+third_party/audiveris/LICENSE    AGPL-3.0
+third_party/audiveris/MODIFICATIONS.md
+```
+
+The release tag must contain the exact `third_party/audiveris/` source used to
+build the bundled JAR. Do not publish an installer whose corresponding source is
+only on a moving branch.
