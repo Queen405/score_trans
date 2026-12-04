@@ -69,6 +69,7 @@ The installer also ships the license and notice files:
 resources/
   LICENSE                     root multi-license notice + MIT text
   THIRD_PARTY_NOTICES.md
+  LICENSING.md                this document
   backend/
     LICENSE                   AGPL-3.0
     NOTICE                    backend copyright and AGPL statement
