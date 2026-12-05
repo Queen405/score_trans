@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 
-from ...models.render.live import LiveMeasureSelection
+from ...models.render.live import (
+    LiveDocumentMeasure,
+    LiveDocumentSegment,
+    LiveMeasureSelection,
+)
 from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
 from ...models.score import JianpuScore, Measure
 from ...models.syntax.schemas import SyntaxDiagnostic
@@ -190,6 +194,237 @@ def _project_ending_to_live_measure(
         # preview contains only one measure. Actual discontinue has the same ink.
         projected.ending_discontinue = span.number
     return projected
+
+
+def project_live_measure(measures: list[Measure], measure_index: int) -> Measure:
+    """Return the one-measure projection used by the inline editor."""
+    return _project_ending_to_live_measure(measures, measure_index)
+
+
+def _trim_block(source: str, start: int, end: int) -> tuple[int, int, str]:
+    """Trim surrounding newlines while keeping UTF-16 replacement offsets exact."""
+    while start < end and source[start] in "\r\n":
+        start += 1
+    while end > start and source[end - 1] in "\r\n":
+        end -= 1
+    return (
+        _utf16_length(source[:start]),
+        _utf16_length(source[:end]),
+        source[start:end],
+    )
+
+
+def collect_live_document(
+    text: str, *, initial_measure_number: int = 1
+) -> list[LiveDocumentSegment]:
+    """Split a document into part/page slices and measure-local source ranges.
+
+    The parser recovers at measure boundaries, so one broken measure does not
+    prevent the rest of the document from being rendered. Offsets stay in
+    UTF-16 code units, matching JavaScript string indexes and the existing live
+    preview contract.
+    """
+    source = (" " + text[1:]) if text.startswith("\ufeff") else text
+    segments = _segments(source)
+    parsed: list[
+        tuple[
+            _Segment,
+            JianpuScore | None,
+            _PreviewRecovery | None,
+            int,
+            SyntaxDiagnostic | None,
+        ]
+    ] = []
+    parts: list[ParsedJianpuPart] = []
+    part_by_segment: dict[int, ParsedJianpuPart] = {}
+
+    for index, segment in enumerate(segments):
+        body = source[segment.start : segment.end]
+        base_utf16 = _utf16_length(source[: segment.start])
+        if segment.error is not None:
+            parsed.append((segment, None, None, base_utf16, segment.error.diagnostic()))
+            continue
+        lyric = _LYRIC_BLOCK_START.search(body)
+        block_rel_cp = lyric.start() if lyric is not None else None
+        try:
+            score, recovery = _parse_live_segment(
+                _strip_page_marker_lines(body), block_rel_cp
+            )
+        except JianpuSyntaxError as exc:
+            parsed.append(
+                (
+                    segment,
+                    None,
+                    None,
+                    base_utf16,
+                    _remap_part_syntax_error(exc, source, segment.start).diagnostic(),
+                )
+            )
+            continue
+
+        for measure in score.measures:
+            if measure.source_start_utf16 is not None:
+                measure.source_start_utf16 += base_utf16
+            if measure.source_end_utf16 is not None:
+                measure.source_end_utf16 += base_utf16
+            for event in measure.events:
+                if event.source_start_utf16 is not None:
+                    event.source_start_utf16 += base_utf16
+                if event.source_end_utf16 is not None:
+                    event.source_end_utf16 += base_utf16
+
+        score.part_name = segment.name
+        score.part_index = index
+        score.page_index = segment.page_index
+        part = ParsedJianpuPart(
+            score=score,
+            part_index=index,
+            part_name=segment.name,
+            body_start_utf16=base_utf16,
+            body_end_utf16=base_utf16 + _utf16_length(body),
+            page_index=segment.page_index,
+        )
+        parts.append(part)
+        part_by_segment[index] = part
+        parsed.append((segment, score, recovery, base_utf16, None))
+
+    _assign_measure_number_bases(parts, initial_measure_number=initial_measure_number)
+
+    result: list[LiveDocumentSegment] = []
+    for index, (segment, score, recovery, base_utf16, error) in enumerate(parsed):
+        part = part_by_segment.get(index)
+        if score is None or recovery is None or part is None:
+            header_start, header_end, header_text = _trim_block(
+                source, segment.start, segment.end
+            )
+            result.append(
+                LiveDocumentSegment(
+                    index=index,
+                    part_index=index,
+                    page_index=segment.page_index,
+                    part_name=segment.name,
+                    title="",
+                    target_key="C",
+                    beats=4,
+                    beat_type=4,
+                    tempo=None,
+                    header_start=header_start,
+                    header_end=header_end,
+                    header_text=header_text,
+                    tail_start=header_end,
+                    tail_end=header_end,
+                    tail_text="",
+                    error=error,
+                )
+            )
+            continue
+
+        measure_starts = [
+            measure.source_start_utf16
+            for measure in score.measures
+            if measure.source_start_utf16 is not None
+        ]
+        measure_ends = [
+            measure.source_end_utf16
+            for measure in score.measures
+            if measure.source_end_utf16 is not None
+        ]
+        header_end_cp = (
+            _utf16_offset_to_codepoint_index(source, min(measure_starts))
+            if measure_starts
+            else segment.end
+        )
+        tail_start_cp = (
+            _utf16_offset_to_codepoint_index(source, max(measure_ends))
+            if measure_ends
+            else segment.end
+        )
+        header_end_cp = max(segment.start, min(header_end_cp, segment.end))
+        tail_start_cp = max(segment.start, min(tail_start_cp, segment.end))
+        header_start, header_end, header_text = _trim_block(
+            source, segment.start, header_end_cp
+        )
+        tail_start, tail_end, tail_text = _trim_block(
+            source, tail_start_cp, segment.end
+        )
+
+        measures: list[LiveDocumentMeasure] = []
+        number = part.measure_number_base
+        cursor_cp = header_end_cp
+        for measure_index, measure in enumerate(score.measures):
+            start = measure.source_start_utf16
+            end = measure.source_end_utf16
+            start_cp = (
+                _utf16_offset_to_codepoint_index(source, start)
+                if start is not None
+                else cursor_cp
+            )
+            end_cp = (
+                _utf16_offset_to_codepoint_index(source, end)
+                if end is not None
+                else start_cp
+            )
+            end_cp = max(start_cp, min(end_cp, segment.end))
+            cursor_cp = end_cp
+            measure_error = recovery.errors.get(measure_index)
+            diagnostic = (
+                _remap_part_syntax_error(
+                    measure_error, source, segment.start
+                ).diagnostic()
+                if measure_error is not None
+                else None
+            )
+            measure_score = score
+            profile = recovery.profiles.get(measure_index)
+            if profile is not None and profile != score.instrument_profile:
+                measure_score = replace(score, instrument_profile=profile)
+            measures.append(
+                LiveDocumentMeasure(
+                    index=len(measures),
+                    part_index=index,
+                    page_index=segment.page_index,
+                    part_name=segment.name,
+                    measure_index=measure_index,
+                    measure_number=number,
+                    source_start=(
+                        start if start is not None else _utf16_length(source[:start_cp])
+                    ),
+                    source_end=(
+                        end if end is not None else _utf16_length(source[:end_cp])
+                    ),
+                    raw_text=source[start_cp:end_cp],
+                    score=measure_score,
+                    error=diagnostic,
+                    warnings=[
+                        _remap_warning(item, source, base_utf16)
+                        for item in recovery.warnings.get(measure_index, [])
+                    ],
+                )
+            )
+            number += max(1, int(measure.repeat_count or 1))
+
+        result.append(
+            LiveDocumentSegment(
+                index=index,
+                part_index=index,
+                page_index=segment.page_index,
+                part_name=segment.name,
+                title=score.title or "",
+                target_key=score.target_key,
+                beats=score.beats,
+                beat_type=score.beat_type,
+                tempo=score.tempo,
+                header_start=header_start,
+                header_end=header_end,
+                header_text=header_text,
+                tail_start=tail_start,
+                tail_end=tail_end,
+                tail_text=tail_text,
+                error=error,
+                measures=measures,
+            )
+        )
+    return result
 
 
 def select_live_measure(

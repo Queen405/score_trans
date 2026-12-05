@@ -242,6 +242,10 @@ const convert: typeof zhConvert = {
     octaveUpDone: 'Moved up an octave',
     octaveDownDone: 'Moved down an octave',
     merged: 'Merged recognition results for {count} pages',
+    inlineMode: 'Score',
+    sourceMode: 'Source',
+    inlineModeTitle: 'Inline score editing: rendered measures; click one to edit its source',
+    sourceModeTitle: 'Full source editing',
   },
   discard: {
     title: 'Unsaved changes',

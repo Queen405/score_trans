@@ -19,6 +19,8 @@ from ...models.render.schemas import (
     RenderJianpuSvgResponse,
     RenderJianpuTextSvgRequest,
     RenderJianpuTextSvgResponse,
+    LiveJianpuDocumentRequest,
+    LiveJianpuDocumentResponse,
     LiveJianpuSvgRequest,
     LiveJianpuSvgResponse,
 )
@@ -48,6 +50,14 @@ async def render_live_jianpu_svg(
     actions: RenderActions = Depends(get_render_actions),
 ):
     return await asyncio.to_thread(actions.render_live_jianpu_svg, req)
+
+
+@router.post("/jianpu-live-document", response_model=LiveJianpuDocumentResponse)
+async def render_live_jianpu_document(
+    req: LiveJianpuDocumentRequest,
+    actions: RenderActions = Depends(get_render_actions),
+):
+    return await asyncio.to_thread(actions.render_live_jianpu_document, req)
 
 
 @router.post("/normalize-jianpu-text", response_model=NormalizeJianpuTextResponse)

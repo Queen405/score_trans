@@ -383,10 +383,35 @@
               >{{ t('convert.panel.unsavedHint') }}</span>
             </span>
             <div class="panel-head-actions">
+              <div
+                v-if="!isViewingFinal"
+                class="editor-mode-switch"
+                role="group"
+                :aria-label="t('convert.panel.jianpuEdit')"
+              >
+                <button
+                  type="button"
+                  class="editor-mode-button"
+                  :class="{ active: jianpuEditorMode === 'inline' }"
+                  :title="t('convert.editor.inlineModeTitle')"
+                  @click="setEditorMode('inline')"
+                >
+                  {{ t('convert.editor.inlineMode') }}
+                </button>
+                <button
+                  type="button"
+                  class="editor-mode-button"
+                  :class="{ active: jianpuEditorMode === 'source' }"
+                  :title="t('convert.editor.sourceModeTitle')"
+                  @click="setEditorMode('source')"
+                >
+                  {{ t('convert.editor.sourceMode') }}
+                </button>
+              </div>
               <n-button
                 size="tiny"
                 quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
+                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen || jianpuEditorMode !== 'source'"
                 @click="transposeOctaveShift(1)"
               >
                 {{ t('convert.editor.octaveUp') }}
@@ -394,7 +419,7 @@
               <n-button
                 size="tiny"
                 quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
+                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen || jianpuEditorMode !== 'source'"
                 @click="transposeOctaveShift(-1)"
               >
                 {{ t('convert.editor.octaveDown') }}
@@ -490,29 +515,54 @@
               </n-icon>
               <span>{{ t('convert.panel.noRender') }}</span>
             </div>
-            <div v-else class="jianpu-live-layout" :style="liveRenderEnabled ? { gridTemplateRows: `${liveEditorRatio}% 10px minmax(0, 1fr)` } : { gridTemplateRows: '1fr' }">
-              <div class="jianpu-live-editor"><jianpu-editor
-              ref="jianpuEditorRef"
-              v-model="jianpuText"
-              :playback-highlight="playbackHighlight"
-              :current-note-index="currentNoteIndex"
-              :initial-measure-number="initialMeasureNumber"
-              :syntax-highlight="settings.jianpuSyntaxHighlight"
-              :syntax-diagnostics="syntaxStore.visibleDiagnostics"
-              :active-diagnostic-id="syntaxStore.activeId"
-              :error-line="errorLine"
-              :flash-line="flashLine"
-              :scroll-persistence-key="store.currentBatchId"
-              :structure-markers-enabled="store.currentBatchId !== null"
-              :source-anchors="editorSourceAnchors"
-              @update:initial-measure-number="initialMeasureNumber = $event"
-              @rekey-applied="handleRekeyApplied"
-              @cursor-change="liveCursorTick++"
-              @locate-source="handleLocateSourceFromRender"
-            /></div>
+            <div v-else-if="jianpuEditorMode === 'inline'" class="jianpu-inline-host">
+              <jianpu-inline-editor
+                ref="jianpuInlineEditorRef"
+                v-model="jianpuText"
+                :document-id="store.currentBatchId"
+                :initial-measure-number="initialMeasureNumber"
+                @update:initial-measure-number="initialMeasureNumber = $event"
+                @request-source-mode="setEditorMode('source')"
+              />
+            </div>
+            <div
+              v-else
+              class="jianpu-live-layout"
+              :style="liveRenderEnabled ? { gridTemplateRows: `${liveEditorRatio}% 10px minmax(0, 1fr)` } : { gridTemplateRows: '1fr' }"
+            >
+              <div class="jianpu-live-editor">
+                <jianpu-editor
+                  ref="jianpuEditorRef"
+                  v-model="jianpuText"
+                  :playback-highlight="playbackHighlight"
+                  :current-note-index="currentNoteIndex"
+                  :initial-measure-number="initialMeasureNumber"
+                  :syntax-highlight="settings.jianpuSyntaxHighlight"
+                  :syntax-diagnostics="syntaxStore.visibleDiagnostics"
+                  :active-diagnostic-id="syntaxStore.activeId"
+                  :error-line="errorLine"
+                  :flash-line="flashLine"
+                  :scroll-persistence-key="store.currentBatchId"
+                  :structure-markers-enabled="store.currentBatchId !== null"
+                  :source-anchors="editorSourceAnchors"
+                  @update:initial-measure-number="initialMeasureNumber = $event"
+                  @rekey-applied="handleRekeyApplied"
+                  @cursor-change="liveCursorTick++"
+                  @locate-source="handleLocateSourceFromRender"
+                />
+              </div>
               <template v-if="liveRenderEnabled">
-                <div class="jianpu-live-divider" :title="t('convert.editor.resizeTitle')" @mousedown="startLiveResize" />
-                <LiveJianpuPreview :svg="livePreviewSvg" :loading="livePreviewLoading" :error="livePreviewError" :warnings="livePreviewWarnings" />
+                <div
+                  class="jianpu-live-divider"
+                  :title="t('convert.editor.resizeTitle')"
+                  @mousedown="startLiveResize"
+                />
+                <LiveJianpuPreview
+                  :svg="livePreviewSvg"
+                  :loading="livePreviewLoading"
+                  :error="livePreviewError"
+                  :warnings="livePreviewWarnings"
+                />
               </template>
             </div>
           </div>
@@ -612,6 +662,7 @@ import type {
 } from '../models/types'
 import type { TaskPage, TaskPageStatus } from '../stores/workspace'
 import JianpuEditor from '../components/JianpuEditor.vue'
+import JianpuInlineEditor from '../components/JianpuInlineEditor.vue'
 import JianpuPlayer from '../components/JianpuPlayer.vue'
 import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
 import type { SyntaxDiagnostic } from '../models/types'
@@ -688,6 +739,22 @@ const publicationRender = usePublicationRender()
 const livePreview = useLiveJianpuPreview()
 const { svg: livePreviewSvg, error: livePreviewError, warnings: livePreviewWarnings, loading: livePreviewLoading } = livePreview
 const liveRenderEnabled = ref(true)
+type JianpuEditorMode = 'inline' | 'source'
+const jianpuEditorMode = ref<JianpuEditorMode>(
+  localStorage.getItem('score-trans.jianpu-editor-mode') === 'source' ? 'source' : 'inline',
+)
+async function setEditorMode(mode: JianpuEditorMode): Promise<void> {
+  if (jianpuEditorMode.value === mode) return
+  // Commit/transpose before unmounting the active editor so a pending edit can
+  // never be lost when the mode switch replaces the component.
+  if (mode === 'source') {
+    await jianpuInlineEditorRef.value?.flushPendingEdit()
+  } else {
+    await jianpuEditorRef.value?.flushPendingAutoTranspose()
+  }
+  jianpuEditorMode.value = mode
+  localStorage.setItem('score-trans.jianpu-editor-mode', mode)
+}
 const liveEditorRatio = ref(Number(localStorage.getItem("score-trans.live-editor-ratio") || 50))
 const liveCursorTick = ref(0)
 let liveResizeStart: { y: number; ratio: number; height: number } | null = null
@@ -717,6 +784,9 @@ const jianpuEditorRef = ref<{
   getSelectionRange: () => { start: number; end: number } | null
   flushPendingAutoTranspose: () => Promise<void>
   transposing: boolean
+} | null>(null)
+const jianpuInlineEditorRef = ref<{
+  flushPendingEdit: () => Promise<void>
 } | null>(null)
 const originalPreviewRef = ref<{
   locateSource: (sourceId: string) => Promise<boolean>
@@ -990,12 +1060,12 @@ function loadInitialMeasureNumber(batchId: string | null): number {
 }
 
 watch(
-  [jianpuText, liveCursorTick, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen],
+  [jianpuText, liveCursorTick, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen, jianpuEditorMode],
   ([text, , enabled, initialNumber, documentId]) => {
     const cursorOffset = jianpuEditorRef.value?.getSelectionRange()?.start ?? text.length
     livePreview.update({
       documentId,
-      enabled: enabled && !layoutEditorOpen.value,
+      enabled: enabled && !layoutEditorOpen.value && jianpuEditorMode.value === 'source',
       request: { jianpu_text: text, cursor_offset: cursorOffset, show_measure_numbers: false, initial_measure_number: initialNumber, jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat },
     })
   },
@@ -1104,10 +1174,16 @@ watch(() => syntaxStore.selectionVersion, () => {
   const diagnostic = syntaxStore.activeId
     ? syntaxStore.diagnostics.find((item) => item.id === syntaxStore.activeId)
     : undefined
-  if (diagnostic) selectSyntaxDiagnostic(diagnostic)
+  if (diagnostic) void selectSyntaxDiagnostic(diagnostic)
 })
 
-function selectSyntaxDiagnostic(diagnostic: SyntaxDiagnostic): void {
+async function selectSyntaxDiagnostic(diagnostic: SyntaxDiagnostic): Promise<void> {
+  if (jianpuEditorMode.value !== 'source') {
+    await setEditorMode('source')
+    await nextTick()
+    jianpuEditorRef.value?.selectRange(diagnostic.start, diagnostic.end)
+    return
+  }
   jianpuEditorRef.value?.selectRange(diagnostic.start, diagnostic.end)
 }
 
@@ -1230,6 +1306,10 @@ function refreshRekeyBaselines(text: string): void {
 
 async function handleOriginalSourceClick(sourceId: string): Promise<void> {
   if (jianpuToOriginalNavigationDepth > 0) return
+  if (jianpuEditorMode.value !== 'source') {
+    await setEditorMode('source')
+    await nextTick()
+  }
   selectedSourceId.value = sourceId
   selectedGlyphId.value = ''
   if (editMode.value) return
@@ -2937,6 +3017,7 @@ function handleTextAttachmentUpdate(update: TextAttachmentUpdate): void {
 
 async function toggleFinalView(): Promise<void> {
   if (isViewingFinal.value) { isViewingFinal.value = false; return }
+  await flushPendingEdits()
   isRenderingFinal.value = true
   store.setBusy(true)
   errorLine.value = -1
@@ -3057,6 +3138,7 @@ function settleDiscardConfirmation(value: boolean): void {
 // 保存前把编辑器里待执行的异步写入兑现，避免它们落进 saveBatch 的 await 窗口
 // 而把批次重新标脏。见 App.vue 的 saveAndClose。
 async function flushPendingEdits(): Promise<void> {
+  await jianpuInlineEditorRef.value?.flushPendingEdit()
   await jianpuEditorRef.value?.flushPendingAutoTranspose()
 }
 
@@ -3392,6 +3474,7 @@ defineExpose({ flushPendingEdits })
 }
 
 .jianpu-live-layout { height:100%; width:100%; min-height:0; display:grid; gap:0; }
+.jianpu-inline-host { height:100%; width:100%; min-height:0; overflow:hidden; }
 .jianpu-live-editor { min-height:0; overflow:hidden; display:flex; flex-direction:column; }
 .jianpu-live-divider {
   cursor: row-resize;
@@ -3485,6 +3568,35 @@ defineExpose({ flushPendingEdits })
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.editor-mode-switch {
+  display: inline-flex;
+  padding: 1px;
+  margin-right: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-surface);
+}
+
+.editor-mode-button {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.editor-mode-button:hover {
+  color: var(--text-secondary);
+}
+
+.editor-mode-button.active {
+  background: var(--accent);
+  color: #fff;
 }
 
 .render-page-nav {

@@ -90,3 +90,7 @@ export type TargetKey = NonNullable<AiTranscribeRequest['target_key']>
 
 export type LiveJianpuSvgRequest = Schemas['LiveJianpuSvgRequest']
 export type LiveJianpuSvgResponse = Schemas['LiveJianpuSvgResponse']
+export type LiveJianpuDocumentRequest = Schemas['LiveJianpuDocumentRequest']
+export type LiveJianpuDocumentResponse = Schemas['LiveJianpuDocumentResponse']
+export type LiveJianpuMeasurePreview = Schemas['LiveJianpuMeasurePreview']
+export type LiveJianpuSegmentPreview = Schemas['LiveJianpuSegmentPreview']

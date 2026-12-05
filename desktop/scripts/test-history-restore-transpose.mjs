@@ -206,6 +206,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
   } else if (entrypoint === 'convert') {
     const persist = convertViewFunction('persistUnsavedBeforeReplace', {
       store, log, message, jianpuEditorRef: { value: { flushPendingAutoTranspose: flushPendingEdits } },
+      jianpuInlineEditorRef: { value: null },
       workspacePersistence: load('utils/workspacePersistence.ts').createWorkspacePersistence(historyApi),
       isRenderAborted: () => false,
       t: load('i18n/index.ts').t,
@@ -700,6 +701,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
     },
     renderSourcePageLookup: ref({}),
     loadRenderSourcePageLookup: async () => ({}),
+    flushPendingEdits: async () => {},
     ...load('utils/batchRender.ts'),
   }
   const setFinalSvgFileIds = convertViewFunction('setFinalSvgFileIds', bindings)

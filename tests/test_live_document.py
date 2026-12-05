@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from fastapi.testclient import TestClient
+
+from score_trans.api.app import create_app
+from score_trans.domain.parse.live_jianpu import collect_live_document
+from score_trans.services.render.main import render_live_document_preview
+from score_trans.services.render.options import RenderOptions
+
+
+def _utf16_slice(text: str, start: int, end: int) -> str:
+    encoded = text.encode("utf-16-le")
+    return encoded[start * 2 : end * 2].decode("utf-16-le")
+
+
+def _preview_options() -> RenderOptions:
+    return RenderOptions(
+        title="",
+        width=800,
+        margin=24,
+        show_measure_numbers=False,
+        show_title=False,
+        show_page_number=False,
+    )
+
+
+def test_document_preview_isolates_broken_measure_and_keeps_raw_source() -> None:
+    text = "1=C\n4/4\n1 2 3 4 | 5 6 INVALID 7 | 1 2 3 4 |"
+    segments = collect_live_document(text)
+
+    assert len(segments) == 1
+    segment = segments[0]
+    assert segment.error is None
+    assert [measure.measure_number for measure in segment.measures] == [1, 2, 3]
+    assert segment.measures[0].error is None
+    assert segment.measures[1].error is not None
+    assert "INVALID" in segment.measures[1].error.message
+    assert segment.measures[2].error is None
+    assert segment.measures[1].raw_text == "5 6 INVALID 7 |"
+    for measure in segment.measures:
+        assert text[measure.source_start : measure.source_end] == measure.raw_text
+
+
+def test_document_preview_reports_headers_tails_pages_and_numbers() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\n1=F\n3/4\ntempo=80\n1 2 3 4 |\n'
+        '// @page 2\n// @part 1 name="A"\n1=C\n4/4\nw5 |\n'
+        "/L: 一 | 二 /\n"
+    )
+    segments = collect_live_document(text, initial_measure_number=10)
+
+    assert [segment.page_index for segment in segments] == [0, 1]
+    assert segments[0].header_text == "1=F\n3/4\ntempo=80"
+    assert segments[0].tail_text == ""
+    # 后续页第一个声部的页眉包含 @part 行，与严格解析的正文起点一致。
+    assert segments[1].header_text == '// @part 1 name="A"\n1=C\n4/4'
+    assert segments[1].tail_text == "/L: 一 | 二 /"
+    assert segments[0].measures[0].measure_number == 10
+    assert segments[1].measures[0].measure_number == 11
+    for segment in segments:
+        assert (
+            _utf16_slice(text, segment.header_start, segment.header_end)
+            == segment.header_text
+        )
+        assert (
+            _utf16_slice(text, segment.tail_start, segment.tail_end)
+            == segment.tail_text
+        )
+
+
+def test_document_preview_offsets_are_utf16_with_bom_and_crlf() -> None:
+    text = (
+        '\ufeff// @page 1 name="🎵.png"\r\n'
+        '// @part 1 name="高音🎻"\r\n'
+        "1=C\r\n4/4\r\n"
+        "1 2 3 4 | 5 6 7 1 |\r\n"
+        "/L: 一 🎵 | 二 /\r\n"
+    )
+    segments = collect_live_document(text)
+
+    assert len(segments) == 1
+    segment = segments[0]
+    assert segment.part_name == "高音🎻"
+    assert segment.header_text == "1=C\r\n4/4"
+    assert segment.tail_text == "/L: 一 🎵 | 二 /"
+    for measure in segment.measures:
+        assert (
+            _utf16_slice(text, measure.source_start, measure.source_end)
+            == measure.raw_text
+        )
+    assert segment.measures[1].raw_text == "5 6 7 1 |"
+
+
+def test_document_preview_keeps_marker_damage_local() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\n1=C\n4/4\nw1 |\n'
+        '// @part name="坏掉"\n1=C\n4/4\nw2 |\n'
+        '// @page 3\n// @part 1 name="A"\n1=C\n4/4\nw3 |'
+    )
+    segments = collect_live_document(text)
+
+    assert len(segments) == 3
+    assert segments[0].error is None
+    assert segments[1].error is not None
+    assert "标记" in segments[1].error.message
+    assert segments[2].error is None
+    assert segments[0].measures[0].raw_text == "w1 |"
+    assert segments[2].measures[0].raw_text == "w3 |"
+
+
+def test_document_preview_uses_measure_instrument_profile() -> None:
+    text = "instrument=guzheng\n1=C\n4/4\nw1 |\ninstrument=general\nw2 |"
+    segment = collect_live_document(text)[0]
+
+    assert segment.measures[0].score.instrument_profile == "guzheng"
+    assert segment.measures[1].score.instrument_profile == "general"
+
+
+def test_document_preview_renders_each_valid_measure_and_projects_endings() -> None:
+    text = "1=C\n4/4\n|: 1 2 3 4 | {1.} 5 6 5 4 :| {2.} 7 1' 2' 1' |"
+    response = render_live_document_preview(text, _preview_options())
+    measures = response.segments[0].measures
+
+    assert len(measures) == 3
+    assert all(measure.error is None for measure in measures)
+    assert all(measure.svg and "<svg" in measure.svg for measure in measures)
+    first_house = measures[1].svg or ""
+    assert 'data-ending-number="1"' in first_house
+    assert first_house.count('class="ending-line"') == 1
+    assert first_house.count('class="ending-hook"') == 2
+    second_house = measures[2].svg or ""
+    assert 'data-ending-number="2"' in second_house
+
+
+def test_document_preview_skips_svg_for_broken_measure() -> None:
+    text = "1=C\n4/4\n1 2 3 4 | 5 6 INVALID 7 | 1 2 3 4 |"
+    response = render_live_document_preview(text, _preview_options())
+    measures = response.segments[0].measures
+
+    assert measures[0].svg is not None
+    assert measures[1].svg is None
+    assert measures[1].error is not None
+    assert measures[2].svg is not None
+
+
+def test_live_document_api_returns_measure_svgs_and_errors() -> None:
+    text = "1=C\n4/4\n1 2 3 4 | 5 6 INVALID 7 | 1 2 3 4 |"
+    client = TestClient(create_app(auth_disabled=True))
+    response = client.post(
+        "/render/jianpu-live-document",
+        json={"jianpu_text": text},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["jianpu_text"] == text
+    assert len(data["segments"]) == 1
+    segment = data["segments"][0]
+    assert segment["header_text"] == "1=C\n4/4"
+    assert len(segment["measures"]) == 3
+    assert "<svg" in segment["measures"][0]["svg"]
+    assert segment["measures"][1]["svg"] is None
+    assert segment["measures"][1]["raw_text"] == "5 6 INVALID 7 |"
+    assert segment["measures"][1]["error"]["severity"] == "error"
+    assert "<svg" in segment["measures"][2]["svg"]
+
+
+def test_live_document_api_returns_segment_marker_errors() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\n1=C\n4/4\nw1 |\n'
+        '// @part name="坏"\n1=C\n4/4\nw2 |'
+    )
+    client = TestClient(create_app(auth_disabled=True))
+    response = client.post(
+        "/render/jianpu-live-document",
+        json={"jianpu_text": text},
+    )
+
+    assert response.status_code == 200
+    segments = response.json()["segments"]
+    assert len(segments) == 2
+    assert segments[0]["error"] is None
+    assert "<svg" in segments[0]["measures"][0]["svg"]
+    assert "标记" in segments[1]["error"]["message"]
+    assert segments[1]["measures"] == []

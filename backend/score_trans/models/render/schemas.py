@@ -91,6 +91,52 @@ class LiveJianpuSvgResponse(BaseModel):
     warnings: list[SyntaxDiagnostic] = Field(default_factory=list)
 
 
+class LiveJianpuDocumentRequest(BaseModel):
+    jianpu_text: str
+    initial_measure_number: int = Field(default=1, ge=1)
+    jianpu_break_beams_at_beat: bool = True
+
+
+class LiveJianpuMeasurePreview(BaseModel):
+    index: int
+    part_index: int
+    page_index: int
+    part_name: str = ""
+    measure_index: int
+    measure_number: int
+    source_start: int
+    source_end: int
+    raw_text: str
+    svg: str | None = None
+    error: SyntaxDiagnostic | None = None
+    warnings: list[SyntaxDiagnostic] = Field(default_factory=list)
+
+
+class LiveJianpuSegmentPreview(BaseModel):
+    index: int
+    part_index: int
+    page_index: int
+    part_name: str = ""
+    title: str = ""
+    target_key: str = "C"
+    beats: int = 4
+    beat_type: int = 4
+    tempo: int | None = None
+    header_start: int
+    header_end: int
+    header_text: str
+    tail_start: int
+    tail_end: int
+    tail_text: str
+    error: SyntaxDiagnostic | None = None
+    measures: list[LiveJianpuMeasurePreview] = Field(default_factory=list)
+
+
+class LiveJianpuDocumentResponse(BaseModel):
+    segments: list[LiveJianpuSegmentPreview] = Field(default_factory=list)
+    jianpu_text: str
+
+
 class RenderJianpuTextSvgResponse(BaseModel):
     svg_file_id: str
     pages: list[RenderedSvgPage] = []

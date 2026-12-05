@@ -240,6 +240,10 @@ const convert = {
     octaveUpDone: '已升高八度',
     octaveDownDone: '已降低八度',
     merged: '已合入 {count} 页识别结果',
+    inlineMode: '谱面',
+    sourceMode: '源码',
+    inlineModeTitle: '谱面内联编辑：正常小节渲染，点击小节编辑源码',
+    sourceModeTitle: '完整源码编辑',
   },
   discard: {
     title: '有更改尚未保存',

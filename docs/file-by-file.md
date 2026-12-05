@@ -114,6 +114,9 @@
 | desktop/src/renderer/src/views/RecognizeView.vue | 上传、识别任务、批次渲染和历史同步 |
 | desktop/src/renderer/src/views/SyntaxView.vue | 语法指南和示例 |
 | desktop/src/renderer/src/components/JianpuEditor.vue | 简谱编辑、诊断高亮和分页导航 |
+| desktop/src/renderer/src/components/JianpuInlineEditor.vue | 谱面模式整谱渲染、小节/谱头/歌词内联编辑 |
+| desktop/src/renderer/src/components/InlineMeasureSvg.vue | 单小节 SVG 的安全渲染和内容裁切 |
+| desktop/src/renderer/src/composables/useLiveJianpuDocument.ts | 整谱内联预览的防抖、失效和文档切换 |
 | desktop/src/renderer/src/components/JianpuPlayer.vue | MIDI 生成和播放 |
 | desktop/src/renderer/src/utils/batchRender.ts | 批量分页请求和渲染响应归一化 |
 | desktop/src/renderer/src/utils/jianpuPageSections.ts | 分页标记、段落恢复和重排 |

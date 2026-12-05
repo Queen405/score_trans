@@ -6,8 +6,17 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...domain.jianpu import parse_jianpu_score
-from ...domain.parse.live_jianpu import select_live_measure
-from ...models.render.schemas import LiveJianpuSvgResponse
+from ...domain.parse.live_jianpu import (
+    collect_live_document,
+    project_live_measure,
+    select_live_measure,
+)
+from ...models.render.schemas import (
+    LiveJianpuDocumentResponse,
+    LiveJianpuMeasurePreview,
+    LiveJianpuSegmentPreview,
+    LiveJianpuSvgResponse,
+)
 from ...models.common.errors import RenderError
 from ...models.score import JianpuScore
 from .engraving.renderer import MeasureRange, PublicationPage, PublicationRenderer
@@ -96,6 +105,80 @@ def render_live_measure_preview(
     )
     return LiveJianpuSvgResponse(
         svg=svg, jianpu_text=jianpu_text, warnings=selection.warnings
+    )
+
+
+def render_live_document_preview(
+    jianpu_text: str,
+    options: RenderOptions | None = None,
+) -> LiveJianpuDocumentResponse:
+    options = options or RenderOptions(title="")
+    segments = collect_live_document(
+        jianpu_text,
+        initial_measure_number=options.initial_measure_number or 1,
+    )
+    rendered_segments: list[LiveJianpuSegmentPreview] = []
+    for segment in segments:
+        measures: list[LiveJianpuMeasurePreview] = []
+        for item in segment.measures:
+            svg: str | None = None
+            if item.error is None:
+                measure = project_live_measure(item.score.measures, item.measure_index)
+                single = replace(
+                    item.score,
+                    title="",
+                    measures=[measure],
+                )
+                single.part_name = segment.part_name
+                single.part_index = segment.part_index
+                single.page_index = segment.page_index
+                svg = render_score_svg(
+                    single,
+                    replace(
+                        options,
+                        initial_measure_number=item.measure_number,
+                    ),
+                )
+            measures.append(
+                LiveJianpuMeasurePreview(
+                    index=item.index,
+                    part_index=item.part_index,
+                    page_index=item.page_index,
+                    part_name=item.part_name,
+                    measure_index=item.measure_index,
+                    measure_number=item.measure_number,
+                    source_start=item.source_start,
+                    source_end=item.source_end,
+                    raw_text=item.raw_text,
+                    svg=svg,
+                    error=item.error,
+                    warnings=item.warnings,
+                )
+            )
+        rendered_segments.append(
+            LiveJianpuSegmentPreview(
+                index=segment.index,
+                part_index=segment.part_index,
+                page_index=segment.page_index,
+                part_name=segment.part_name,
+                title=segment.title,
+                target_key=segment.target_key,
+                beats=segment.beats,
+                beat_type=segment.beat_type,
+                tempo=segment.tempo,
+                header_start=segment.header_start,
+                header_end=segment.header_end,
+                header_text=segment.header_text,
+                tail_start=segment.tail_start,
+                tail_end=segment.tail_end,
+                tail_text=segment.tail_text,
+                error=segment.error,
+                measures=measures,
+            )
+        )
+    return LiveJianpuDocumentResponse(
+        segments=rendered_segments,
+        jianpu_text=jianpu_text,
     )
 
 
