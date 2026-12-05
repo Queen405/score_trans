@@ -219,7 +219,10 @@
               @click="beginEdit('measure', segment, measure)"
             >
               <span class="inline-measure-number">#{{ measure.measure_number }}</span>
-              <InlineMeasureSvg :svg="measure.svg || ''" />
+              <InlineMeasureSvg
+                :svg="measure.svg || ''"
+                :terminal="isTerminalMeasure(segment, measure)"
+              />
             </button>
           </div>
         </div>
@@ -369,6 +372,21 @@ const editDraft = computed({
 function firstLine(text: string): string {
   const line = text.split(/\r?\n/, 1)[0]?.trim() ?? ''
   return line.length > 64 ? `${line.slice(0, 64)}…` : line
+}
+
+function isTerminalMeasure(
+  segment: LiveJianpuSegmentPreview,
+  measure: LiveJianpuMeasurePreview,
+): boolean {
+  const count = segment.measures?.length ?? 0
+  if (measure.index !== count - 1) return false
+  // A one-measure preview always ends with a final double barline. Keep it
+  // only at the end of the part; page breaks and interior measures use the
+  // normal single barline.
+  const lastSegment = [...segments.value]
+    .reverse()
+    .find((item) => item.part_name === segment.part_name)
+  return lastSegment?.index === segment.index
 }
 
 function showSegmentHeader(segment: LiveJianpuSegmentPreview): boolean {
@@ -753,7 +771,7 @@ onUnmounted(() => {
 .inline-measure-flow {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px 4px;
   padding: 12px 14px;
   border: 1px solid var(--border);
@@ -803,7 +821,7 @@ onUnmounted(() => {
 
 .inline-measure-number {
   position: absolute;
-  top: -3px;
+  top: 1px;
   left: 2px;
   padding: 0 3px;
   border-radius: 3px;
