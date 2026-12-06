@@ -306,6 +306,20 @@ function clearMeasureHotZones(): void {
   measureHotZonesReady.value = false
 }
 
+/** Highlight the measure whose editor is open; clear it when it closes. */
+function syncMeasureSelection(): void {
+  const svg = svgRoot()
+  if (!svg) return
+  const activeKey = measureEditor.value ? measureKey(measureEditor.value.box) : null
+  svg.querySelectorAll('.measure-hot-zone').forEach((node) => {
+    if (node.getAttribute('data-measure-key') === activeKey) {
+      node.classList.add('is-selected')
+    } else {
+      node.classList.remove('is-selected')
+    }
+  })
+}
+
 function canEditMeasure(box: RenderPageMeasureBox): boolean {
   if (box.source_start === null || box.source_start === undefined) return false
   if (box.source_end === null || box.source_end === undefined) return false
@@ -340,6 +354,8 @@ function mountMeasureHotZones(): void {
     content.appendChild(rect)
   }
   measureHotZonesReady.value = true
+  // The zones were just recreated, so re-apply the open editor's highlight.
+  syncMeasureSelection()
 }
 
 function openMeasureEditor(box: RenderPageMeasureBox): void {
@@ -1172,6 +1188,11 @@ watch(
   },
 )
 
+// Keep the highlighted measure in step with the open editor.
+watch(measureEditor, () => {
+  syncMeasureSelection()
+})
+
 onMounted(() => {
   if (svgReady.value) {
     zp.unbind()
@@ -1385,6 +1406,14 @@ onUnmounted(() => {
 .svg-inline :deep(.measure-hot-zone:hover) {
   fill: rgba(37, 99, 235, 0.06);
   stroke: rgba(37, 99, 235, 0.45);
+}
+
+/* The measure being edited stays highlighted while its editor is open, so the
+   popup does not look detached from what it edits. */
+.svg-inline :deep(.measure-hot-zone.is-selected) {
+  fill: rgba(37, 99, 235, 0.12);
+  stroke: rgba(37, 99, 235, 0.85);
+  stroke-width: 2;
 }
 
 .measure-editor {
