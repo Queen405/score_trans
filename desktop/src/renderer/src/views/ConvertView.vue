@@ -446,15 +446,6 @@
               >
                 {{ t('common.action.save') }}
               </n-button>
-              <n-button
-                size="tiny"
-                quaternary
-                :loading="isRenderingFinal"
-                :disabled="store.isBusy || !canRenderCurrentScore || editorTransposing || layoutEditorOpen"
-                @click="toggleFinalView"
-              >
-                {{ t('convert.toolbar.render') }}
-              </n-button>
               <div
                 v-if="isViewingFinal && finalSvgFileIds.length > 1"
                 class="render-page-nav"
@@ -742,17 +733,27 @@ async function showRenderView(): Promise<void> {
   errorLine.value = -1
   try {
     await renderExportSvgIds()
+    const savedPage = loadRenderPageIndex(store.currentBatchId)
+    if (
+      savedPage != null
+      && savedPage >= 0
+      && savedPage < finalSvgFileIds.value.length
+      && savedPage !== finalRenderPageIndex.value
+    ) {
+      finalRenderPageIndex.value = savedPage
+    }
     isViewingFinal.value = true
-  } catch (error: unknown) {
-    log.addLog(
-      t('convert.message.renderFailed', {
-        msg: error instanceof Error ? error.message : String(error),
-      }),
-      'error',
-    )
+  } catch (e: unknown) {
+    if (isRenderAborted(e)) return
+    const raw = e instanceof Error ? e.message : String(e)
+    const msg = e instanceof ApiError ? handleMissingMusicxml(raw) : raw
+    if (handleJianpuOutputBlocked('render', e)) return
+    errorLine.value = extractErrorLineFromMessage(msg)
+    log.addError(t('convert.message.renderFailed', { msg }))
+    message.error(msg)
   } finally {
-    isRenderingFinal.value = false
     store.setBusy(false)
+    isRenderingFinal.value = false
   }
 }
 
@@ -1330,10 +1331,6 @@ function refreshRekeyBaselines(text: string): void {
 
 async function handleOriginalSourceClick(sourceId: string): Promise<void> {
   if (jianpuToOriginalNavigationDepth > 0) return
-  if (isViewingFinal.value) {
-    await showSourceView()
-    await nextTick()
-  }
   selectedSourceId.value = sourceId
   selectedGlyphId.value = ''
   if (editMode.value) return
@@ -3152,38 +3149,6 @@ function handleTextAttachmentUpdate(update: TextAttachmentUpdate): void {
   store.patchPageById(page.id, { textAttachments })
   store.markBatchAttachmentUserEdited(page.batchId)
   store.setBatchRenderPageFileIds([])
-}
-
-async function toggleFinalView(): Promise<void> {
-  if (isViewingFinal.value) { isViewingFinal.value = false; return }
-  await flushPendingEdits()
-  isRenderingFinal.value = true
-  store.setBusy(true)
-  errorLine.value = -1
-  try {
-    await renderExportSvgIds()
-    const savedPage = loadRenderPageIndex(store.currentBatchId)
-    if (
-      savedPage != null
-      && savedPage >= 0
-      && savedPage < finalSvgFileIds.value.length
-      && savedPage !== finalRenderPageIndex.value
-    ) {
-      finalRenderPageIndex.value = savedPage
-    }
-    isViewingFinal.value = true
-  } catch (e: unknown) {
-    if (isRenderAborted(e)) return
-    const raw = e instanceof Error ? e.message : String(e)
-    const msg = e instanceof ApiError ? handleMissingMusicxml(raw) : raw
-    if (handleJianpuOutputBlocked('render', e)) return
-    errorLine.value = extractErrorLineFromMessage(msg)
-    log.addError(t('convert.message.renderFailed', { msg }))
-    message.error(msg)
-  } finally {
-    store.setBusy(false)
-    isRenderingFinal.value = false
-  }
 }
 
 async function loadJianpuSnapshots(): Promise<void> {
