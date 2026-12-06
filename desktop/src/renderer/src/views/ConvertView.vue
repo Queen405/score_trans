@@ -2617,6 +2617,10 @@ async function handleMeasureCommit(payload: {
   jianpuText.value = text.slice(0, range.start)
     + payload.draft
     + text.slice(range.end)
+  // Let the jianpuText watcher flush first: it clears the render page ids as
+  // part of marking the output stale. Rendering before it runs would have the
+  // freshly rendered ids wiped immediately afterwards.
+  await nextTick()
   await reRenderAfterMeasureEdit()
 }
 
@@ -2627,12 +2631,15 @@ async function reRenderAfterMeasureEdit(): Promise<void> {
   try {
     await renderExportSvgIds()
   } catch (error: unknown) {
-    log.addLog(
-      t('convert.message.renderFailed', {
-        msg: error instanceof Error ? error.message : String(error),
-      }),
-      'error',
-    )
+    if (isRenderAborted(error)) return
+    const raw = error instanceof Error ? error.message : String(error)
+    const msg = error instanceof ApiError ? handleMissingMusicxml(raw) : raw
+    if (handleJianpuOutputBlocked('render', error)) return
+    errorLine.value = extractErrorLineFromMessage(msg)
+    log.addError(t('convert.message.renderFailed', { msg }))
+    // The render page ids are empty after a failed re-render, so the panel
+    // would show "no render" with no explanation.
+    message.error(msg)
   } finally {
     isRenderingFinal.value = false
     store.setBusy(false)
