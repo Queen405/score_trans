@@ -91,6 +91,7 @@ const convert = {
     jianpuEdit: '简谱编辑',
     unsavedHint: '当前有更改未保存',
     noRender: '暂无渲染',
+    rendering: '正在渲染…',
   },
   marker: {
     deleteMark: '编辑标记',

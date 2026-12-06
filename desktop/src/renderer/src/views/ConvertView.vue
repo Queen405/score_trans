@@ -499,6 +499,13 @@
               @commit-measure="handleMeasureCommit"
             />
             <div
+              v-else-if="isViewingFinal && isRenderingFinal"
+              class="empty-hint"
+            >
+              <n-spin size="small" />
+              <span>{{ t('convert.panel.rendering') }}</span>
+            </div>
+            <div
               v-else-if="isViewingFinal"
               class="empty-hint"
             >
@@ -2635,18 +2642,33 @@ async function reRenderAfterMeasureEdit(): Promise<void> {
   try {
     await renderExportSvgIds()
   } catch (error: unknown) {
-    if (isRenderAborted(error)) return
+    // An aborted render used to return silently, leaving the panel showing
+    // "no render" with no explanation. Only stay quiet when pages survived.
+    if (isRenderAborted(error) && finalSvgFileIds.value.length) return
     const raw = error instanceof Error ? error.message : String(error)
     const msg = error instanceof ApiError ? handleMissingMusicxml(raw) : raw
     if (handleJianpuOutputBlocked('render', error)) return
     errorLine.value = extractErrorLineFromMessage(msg)
     log.addError(t('convert.message.renderFailed', { msg }))
-    // The render page ids are empty after a failed re-render, so the panel
-    // would show "no render" with no explanation.
     message.error(msg)
   } finally {
     isRenderingFinal.value = false
     store.setBusy(false)
+  }
+  if (finalSvgFileIds.value.length) return
+  // Nothing rendered and nothing reported: retry once, then say so rather than
+  // leaving an unexplained empty panel.
+  try {
+    await renderFinalBatch()
+  } catch (error: unknown) {
+    const raw = error instanceof Error ? error.message : String(error)
+    log.addError(t('convert.message.renderFailed', { msg: raw }))
+    message.error(raw)
+    return
+  }
+  if (!finalSvgFileIds.value.length) {
+    log.addError(t('convert.message.renderFailed', { msg: t('convert.panel.noRender') }))
+    message.error(t('convert.panel.noRender'))
   }
 }
 

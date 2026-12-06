@@ -93,6 +93,7 @@ const convert: typeof zhConvert = {
     jianpuEdit: 'Jianpu editing',
     unsavedHint: 'You have unsaved changes',
     noRender: 'Nothing rendered yet',
+    rendering: 'Rendering…',
   },
   marker: {
     deleteMark: 'Edit marks',
