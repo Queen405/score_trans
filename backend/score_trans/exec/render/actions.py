@@ -2,16 +2,15 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from ...domain.accidentals import score_with_accidental_mode
 from ...domain.jianpu import (
     normalize_jianpu_text,
-    parse_jianpu_score,
 )
 from ...domain.measure_counts import find_measure_count_mismatch
-from ...domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_parts
+from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -47,8 +46,6 @@ from ...models.render.schemas import (
     LiveJianpuDocumentRequest,
     LiveJianpuDocumentResponse,
     LiveJianpuSvgRequest,
-    MeasurePreviewRequest,
-    MeasurePreviewResponse,
     LiveJianpuSvgResponse,
     RenderPageMeasureBox,
     RenderPageMeasureRange,
@@ -63,7 +60,6 @@ from ...services.render.main import (
     render_jianpu_svg,
     render_live_document_preview,
     render_live_measure_preview,
-    render_score_svg,
 )
 from ...services.render.options import A4LayoutOptions, RenderOptions
 from ...services.render.render_service import PublicationRenderService
@@ -437,39 +433,6 @@ class RenderActions:
             else None,
             jianpu_text=req.jianpu_text,
         )
-
-    def render_measure_preview(
-        self, req: MeasurePreviewRequest
-    ) -> MeasurePreviewResponse:
-        """Render one measure slice for instant edit feedback (~3 ms).
-
-        Only the slice and its header context are parsed, so cost does not grow
-        with document size. A half-typed measure is expected while editing, so
-        syntax errors are returned as a diagnostic instead of raised.
-        """
-        options = RenderOptions(
-            title="",
-            width=800,
-            margin=24,
-            show_measure_numbers=False,
-            show_title=False,
-            show_page_number=False,
-            initial_measure_number=req.initial_measure_number,
-            break_beams_at_beat=req.jianpu_break_beams_at_beat,
-        )
-        source = (
-            f"{req.context}\n{req.measure_text}" if req.context else req.measure_text
-        )
-        try:
-            score = parse_jianpu_score(source, title="")
-        except JianpuSyntaxError as exc:
-            return MeasurePreviewResponse(error=exc.diagnostic())
-        if not score.measures:
-            return MeasurePreviewResponse(svg=None)
-        # Render only the measures the slice produced; trailing context from the
-        # header must not leak extra bars into the preview.
-        score = replace(score, measures=score.measures[:1])
-        return MeasurePreviewResponse(svg=render_score_svg(score, options))
 
     def render_live_jianpu_svg(
         self, req: LiveJianpuSvgRequest

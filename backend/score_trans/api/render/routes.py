@@ -23,8 +23,6 @@ from ...models.render.schemas import (
     LiveJianpuDocumentResponse,
     LiveJianpuSvgRequest,
     LiveJianpuSvgResponse,
-    MeasurePreviewRequest,
-    MeasurePreviewResponse,
 )
 
 router = APIRouter(prefix="/render", tags=["render"])
@@ -60,14 +58,6 @@ async def render_live_jianpu_document(
     actions: RenderActions = Depends(get_render_actions),
 ):
     return await asyncio.to_thread(actions.render_live_jianpu_document, req)
-
-
-@router.post("/measure-preview", response_model=MeasurePreviewResponse)
-async def render_measure_preview(
-    req: MeasurePreviewRequest,
-    actions: RenderActions = Depends(get_render_actions),
-):
-    return await asyncio.to_thread(actions.render_measure_preview, req)
 
 
 @router.post("/normalize-jianpu-text", response_model=NormalizeJianpuTextResponse)

@@ -68,8 +68,6 @@ export type {
   RenderJianpuTextSvgResponse,
   RenderPageMeasureRange,
   RenderPageMeasureBox,
-  MeasurePreviewRequest,
-  MeasurePreviewResponse,
   RenderPageOcrText,
   SettingsResponse,
   SettingsUpdateRequest,

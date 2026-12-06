@@ -100,25 +100,6 @@ class RenderJianpuTextSvgRequest(A4LayoutRequest):
     text_anchors: list[TextAnchor] = []
 
 
-class MeasurePreviewRequest(BaseModel):
-    """Render a single measure slice for instant edit feedback.
-
-    The client already knows a measure's exact source range, so it sends only
-    that slice plus the surrounding header context. This avoids parsing the
-    whole document, which is what makes the preview instant.
-    """
-
-    measure_text: str
-    context: str = ""
-    initial_measure_number: int = Field(default=1, ge=1)
-    jianpu_break_beams_at_beat: bool = True
-
-
-class MeasurePreviewResponse(BaseModel):
-    svg: str | None = None
-    error: SyntaxDiagnostic | None = None
-
-
 class LiveJianpuSvgRequest(BaseModel):
     jianpu_text: str
     cursor_offset: int | None = None

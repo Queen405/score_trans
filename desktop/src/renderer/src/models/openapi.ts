@@ -770,23 +770,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/render/measure-preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Render Measure Preview */
-        post: operations["render_measure_preview_render_measure_preview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/render/normalize-jianpu-text": {
         parameters: {
             query?: never;
@@ -2648,39 +2631,6 @@ export type components = {
             verse: number;
             /** Words */
             words: number;
-        };
-        /**
-         * MeasurePreviewRequest
-         * @description Render a single measure slice for instant edit feedback.
-         *
-         *     The client already knows a measure's exact source range, so it sends only
-         *     that slice plus the surrounding header context. This avoids parsing the
-         *     whole document, which is what makes the preview instant.
-         */
-        MeasurePreviewRequest: {
-            /**
-             * Context
-             * @default
-             */
-            context?: string;
-            /**
-             * Initial Measure Number
-             * @default 1
-             */
-            initial_measure_number?: number;
-            /**
-             * Jianpu Break Beams At Beat
-             * @default true
-             */
-            jianpu_break_beams_at_beat?: boolean;
-            /** Measure Text */
-            measure_text: string;
-        };
-        /** MeasurePreviewResponse */
-        MeasurePreviewResponse: {
-            error?: components["schemas"]["SyntaxDiagnostic"] | null;
-            /** Svg */
-            svg?: string | null;
         };
         /** MusicXmlToJianpuRequest */
         MusicXmlToJianpuRequest: {
@@ -6126,39 +6076,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RenderJianpuTextSvgResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    render_measure_preview_render_measure_preview_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MeasurePreviewRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MeasurePreviewResponse"];
                 };
             };
             /** @description Validation Error */
