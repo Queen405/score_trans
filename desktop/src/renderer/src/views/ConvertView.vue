@@ -384,7 +384,6 @@
             </span>
             <div class="panel-head-actions">
               <div
-                v-if="!isViewingFinal"
                 class="editor-mode-switch"
                 role="group"
                 :aria-label="t('convert.panel.jianpuEdit')"
@@ -392,18 +391,18 @@
                 <button
                   type="button"
                   class="editor-mode-button"
-                  :class="{ active: jianpuEditorMode === 'inline' }"
-                  :title="t('convert.editor.inlineModeTitle')"
-                  @click="setEditorMode('inline')"
+                  :class="{ active: isViewingFinal }"
+                  :title="t('convert.editor.renderModeTitle')"
+                  @click="showRenderView"
                 >
-                  {{ t('convert.editor.inlineMode') }}
+                  {{ t('convert.editor.renderMode') }}
                 </button>
                 <button
                   type="button"
                   class="editor-mode-button"
-                  :class="{ active: jianpuEditorMode === 'source' }"
+                  :class="{ active: !isViewingFinal }"
                   :title="t('convert.editor.sourceModeTitle')"
-                  @click="setEditorMode('source')"
+                  @click="showSourceView"
                 >
                   {{ t('convert.editor.sourceMode') }}
                 </button>
@@ -411,7 +410,7 @@
               <n-button
                 size="tiny"
                 quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen || jianpuEditorMode !== 'source'"
+                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
                 @click="transposeOctaveShift(1)"
               >
                 {{ t('convert.editor.octaveUp') }}
@@ -419,7 +418,7 @@
               <n-button
                 size="tiny"
                 quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen || jianpuEditorMode !== 'source'"
+                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
                 @click="transposeOctaveShift(-1)"
               >
                 {{ t('convert.editor.octaveDown') }}
@@ -454,7 +453,7 @@
                 :disabled="store.isBusy || !canRenderCurrentScore || editorTransposing || layoutEditorOpen"
                 @click="toggleFinalView"
               >
-                {{ isViewingFinal ? t('common.action.edit') : t('convert.toolbar.render') }}
+                {{ t('convert.toolbar.render') }}
               </n-button>
               <div
                 v-if="isViewingFinal && finalSvgFileIds.length > 1"
@@ -499,9 +498,13 @@
               :playback-group-index="currentPlaybackGroupIndex"
               :playback-position="renderPlaybackPosition"
               :editable-ocr="!layoutEditorOpen"
+              :measure-boxes="currentRenderMeasureBoxes"
+              :measure-page-texts="measurePageTexts"
+              :editable-measures="!layoutEditorOpen && !store.isBusy"
               @update:ocr-text="handleOcrTextUpdate"
               @update:text-attachment="handleTextAttachmentUpdate"
               @locate-source="handleLocateSourceFromRender"
+              @commit-measure="handleMeasureCommit"
             />
             <div
               v-else-if="isViewingFinal"
@@ -514,16 +517,6 @@
                 <ImageOutline />
               </n-icon>
               <span>{{ t('convert.panel.noRender') }}</span>
-            </div>
-            <div v-else-if="jianpuEditorMode === 'inline'" class="jianpu-inline-host">
-              <jianpu-inline-editor
-                ref="jianpuInlineEditorRef"
-                v-model="jianpuText"
-                :document-id="store.currentBatchId"
-                :initial-measure-number="initialMeasureNumber"
-                @update:initial-measure-number="initialMeasureNumber = $event"
-                @request-source-mode="setEditorMode('source')"
-              />
             </div>
             <div
               v-else
@@ -657,12 +650,12 @@ import type {
   HistoryPage,
   JianpuSnapshotItem,
   RenderedSvgPage,
+  RenderPageMeasureBox,
   RenderPageOcrText,
   SheetEntitiesDTO,
 } from '../models/types'
 import type { TaskPage, TaskPageStatus } from '../stores/workspace'
 import JianpuEditor from '../components/JianpuEditor.vue'
-import JianpuInlineEditor from '../components/JianpuInlineEditor.vue'
 import JianpuPlayer from '../components/JianpuPlayer.vue'
 import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
 import type { SyntaxDiagnostic } from '../models/types'
@@ -739,21 +732,34 @@ const publicationRender = usePublicationRender()
 const livePreview = useLiveJianpuPreview()
 const { svg: livePreviewSvg, error: livePreviewError, warnings: livePreviewWarnings, loading: livePreviewLoading } = livePreview
 const liveRenderEnabled = ref(true)
-type JianpuEditorMode = 'inline' | 'source'
-const jianpuEditorMode = ref<JianpuEditorMode>(
-  localStorage.getItem('score-trans.jianpu-editor-mode') === 'source' ? 'source' : 'inline',
-)
-async function setEditorMode(mode: JianpuEditorMode): Promise<void> {
-  if (jianpuEditorMode.value === mode) return
-  // Commit/transpose before unmounting the active editor so a pending edit can
-  // never be lost when the mode switch replaces the component.
-  if (mode === 'source') {
-    await jianpuInlineEditorRef.value?.flushPendingEdit()
-  } else {
-    await jianpuEditorRef.value?.flushPendingAutoTranspose()
+// The paper render is the primary view; whole-document source is secondary.
+// Measure-level editing lives on the paper itself, so there is no third mode.
+async function showRenderView(): Promise<void> {
+  if (isViewingFinal.value) return
+  await flushPendingEdits()
+  isRenderingFinal.value = true
+  store.setBusy(true)
+  errorLine.value = -1
+  try {
+    await renderExportSvgIds()
+    isViewingFinal.value = true
+  } catch (error: unknown) {
+    log.addLog(
+      t('convert.message.renderFailed', {
+        msg: error instanceof Error ? error.message : String(error),
+      }),
+      'error',
+    )
+  } finally {
+    isRenderingFinal.value = false
+    store.setBusy(false)
   }
-  jianpuEditorMode.value = mode
-  localStorage.setItem('score-trans.jianpu-editor-mode', mode)
+}
+
+async function showSourceView(): Promise<void> {
+  if (!isViewingFinal.value) return
+  await flushPendingEdits()
+  isViewingFinal.value = false
 }
 const liveEditorRatio = ref(Number(localStorage.getItem("score-trans.live-editor-ratio") || 50))
 const liveCursorTick = ref(0)
@@ -784,9 +790,6 @@ const jianpuEditorRef = ref<{
   getSelectionRange: () => { start: number; end: number } | null
   flushPendingAutoTranspose: () => Promise<void>
   transposing: boolean
-} | null>(null)
-const jianpuInlineEditorRef = ref<{
-  flushPendingEdit: () => Promise<void>
 } | null>(null)
 const originalPreviewRef = ref<{
   locateSource: (sourceId: string) => Promise<boolean>
@@ -963,6 +966,7 @@ interface LayoutEditorBaseline {
   fileIds: string[]
   pageIndex: number
   ocrTexts: RenderPageOcrText[]
+  measureBoxes: RenderPageMeasureBox[][]
   isViewingFinal: boolean
 }
 let layoutEditorBaseline: LayoutEditorBaseline | null = null
@@ -1001,6 +1005,23 @@ const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   : currentPageSvgIds())
 const finalRenderPageIndex = ref(0)
 const finalSvgFileId = computed(() => finalSvgFileIds.value[finalRenderPageIndex.value] ?? '')
+// Measure hot zones are rebuildable render output, so they stay out of the
+// persisted store. Offsets are relative to the source page body that produced
+// each output page, not to the whole document.
+const finalRenderMeasureBoxes = ref<RenderPageMeasureBox[][]>([])
+const currentRenderMeasureBoxes = computed(
+  () => finalRenderMeasureBoxes.value[finalRenderPageIndex.value] ?? [],
+)
+// Box offsets index into the source page body, so hand the preview that body
+// per source page rather than the whole document.
+const measurePageTexts = computed<Record<number, string>>(() => {
+  const sections = parseJianpuPageSections(jianpuText.value)
+  const map: Record<number, string> = {}
+  for (const section of sections) {
+    map[section.pageIndex] = section.body
+  }
+  return map
+})
 const initialMeasureNumber = ref(1)
 const initialMeasureNumberStorageKey = 'score-trans.initial-measure-number'
 const exportFormat = ref('pdf')
@@ -1060,12 +1081,12 @@ function loadInitialMeasureNumber(batchId: string | null): number {
 }
 
 watch(
-  [jianpuText, liveCursorTick, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen, jianpuEditorMode],
+  [jianpuText, liveCursorTick, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen, isViewingFinal],
   ([text, , enabled, initialNumber, documentId]) => {
     const cursorOffset = jianpuEditorRef.value?.getSelectionRange()?.start ?? text.length
     livePreview.update({
       documentId,
-      enabled: enabled && !layoutEditorOpen.value && jianpuEditorMode.value === 'source',
+      enabled: enabled && !layoutEditorOpen.value && !isViewingFinal.value,
       request: { jianpu_text: text, cursor_offset: cursorOffset, show_measure_numbers: false, initial_measure_number: initialNumber, jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat },
     })
   },
@@ -1089,6 +1110,9 @@ watch(() => store.currentBatchId, (batchId) => {
   if (layoutEditorOpen.value) closeLayoutEditor(false)
   syntaxStore.clear()
   errorLine.value = -1
+  // Boxes belong to the previous batch's render; keeping them would attach hot
+  // zones to the wrong measures.
+  finalRenderMeasureBoxes.value = []
   initialMeasureNumber.value = loadInitialMeasureNumber(batchId)
   syntaxStore.schedule(operationalJianpuText.value)
 }, { immediate: true })
@@ -1178,8 +1202,8 @@ watch(() => syntaxStore.selectionVersion, () => {
 })
 
 async function selectSyntaxDiagnostic(diagnostic: SyntaxDiagnostic): Promise<void> {
-  if (jianpuEditorMode.value !== 'source') {
-    await setEditorMode('source')
+  if (isViewingFinal.value) {
+    await showSourceView()
     await nextTick()
     jianpuEditorRef.value?.selectRange(diagnostic.start, diagnostic.end)
     return
@@ -1306,8 +1330,8 @@ function refreshRekeyBaselines(text: string): void {
 
 async function handleOriginalSourceClick(sourceId: string): Promise<void> {
   if (jianpuToOriginalNavigationDepth > 0) return
-  if (jianpuEditorMode.value !== 'source') {
-    await setEditorMode('source')
+  if (isViewingFinal.value) {
+    await showSourceView()
     await nextTick()
   }
   selectedSourceId.value = sourceId
@@ -2272,6 +2296,7 @@ function closeLayoutEditor(restoreBaseline: boolean): void {
   layoutEditorBaseline = null
   if (restoreBaseline && baseline) {
     setFinalSvgFileIds(baseline.fileIds)
+    finalRenderMeasureBoxes.value = baseline.measureBoxes.map((boxes) => [...boxes])
     finalRenderPageIndex.value = Math.min(
       baseline.pageIndex,
       Math.max(0, baseline.fileIds.length - 1),
@@ -2325,6 +2350,7 @@ async function openLayoutEditor(): Promise<void> {
       fileIds: [...finalSvgFileIds.value],
       pageIndex: finalRenderPageIndex.value,
       ocrTexts: store.currentBatchRenderPageOcrTextEntries(),
+      measureBoxes: finalRenderMeasureBoxes.value.map((boxes) => [...boxes]),
       isViewingFinal: isViewingFinal.value,
     }
     layoutPreviewOcrTexts.value = store.currentBatchRenderPageOcrTextEntries()
@@ -2378,6 +2404,9 @@ async function applyLayoutEditor(): Promise<void> {
       store.markBatchRenderPageOcrClean(batchId)
     }
     setFinalSvgFileIds(ids)
+    finalRenderMeasureBoxes.value = preview
+      ? (preview.pages ?? []).map((page) => page.measure_boxes ?? [])
+      : layoutEditorBaseline.measureBoxes.map((boxes) => [...boxes])
     isViewingFinal.value = true
     closeLayoutEditor(false)
     message.success(t(mode === 'global' ? 'convert.layout.globalRestored' : 'convert.layout.applied'))
@@ -2405,10 +2434,36 @@ async function renderExportSvgIds(): Promise<string[]> {
     )
   ) return renderFinalBatch()
   if (store.currentBatchRenderPageFileIds.length) {
+    // Measure boxes only exist as render output, so a restored cache has no
+    // boxes yet. Re-render once to obtain them; the cached SVGs are kept so a
+    // plain view of the page stays cheap.
+    if (!hasMeasureBoxesForAllPages()) {
+      try {
+        return await renderFinalBatch()
+      } catch (error: unknown) {
+        // Fall back to the cached pages: the score is still viewable, only
+        // measure editing is unavailable until the next successful render.
+        log.addLog(
+          t('convert.message.measureBoxesUnavailable', {
+            msg: error instanceof Error ? error.message : String(error),
+          }),
+          'warn',
+        )
+        setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
+        return finalSvgFileIds.value
+      }
+    }
     setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
     return finalSvgFileIds.value
   }
   return renderFinalBatch()
+}
+
+function hasMeasureBoxesForAllPages(): boolean {
+  const pageCount = store.currentBatchRenderPageFileIds.length
+  if (!pageCount) return false
+  if (finalRenderMeasureBoxes.value.length !== pageCount) return false
+  return finalRenderMeasureBoxes.value.every((boxes) => boxes.length > 0)
 }
 
 async function renderFinalBatch(): Promise<string[]> {
@@ -2424,6 +2479,9 @@ async function renderFinalBatch(): Promise<string[]> {
     throw new window.DOMException(t('runtime.render.requestExpired'), 'AbortError')
   }
   renderSourcePageLookup.value = sourcePageLookup
+  finalRenderMeasureBoxes.value = (result.pages ?? []).map(
+    (page) => page.measure_boxes ?? [],
+  )
   setFinalSvgFileIds(ids)
   store.setBatchRenderPageFileIds(ids, undefined, layoutKey)
   store.setBatchRenderPageOcrTexts(
@@ -2505,6 +2563,80 @@ function setFinalSvgFileIds(ids: string[]): void {
     0,
     Math.min(finalRenderPageIndex.value, finalSvgFileIds.value.length - 1),
   )
+  if (finalRenderMeasureBoxes.value.length > finalSvgFileIds.value.length) {
+    finalRenderMeasureBoxes.value = finalRenderMeasureBoxes.value.slice(
+      0,
+      finalSvgFileIds.value.length,
+    )
+  }
+}
+
+// A measure box's source range is relative to the source page body that
+// produced it, and one output page can span several source pages. Resolve the
+// body offset per box from its own source_page_index before splicing.
+function resolveMeasureFullRange(
+  box: RenderPageMeasureBox,
+): { start: number; end: number } | null {
+  if (box.source_start == null || box.source_end == null) return null
+  const text = jianpuText.value
+  const sections = parseJianpuPageSections(text)
+  if (!sections.length) return null
+  const order = sections.findIndex((section) => section.pageIndex === box.source_page_index)
+  if (order < 0) return null
+  const base = jianpuPageSectionBodyOffset(text, sections, order)
+  const start = base + box.source_start
+  const end = base + box.source_end
+  if (start < 0 || end > text.length || start > end) return null
+  return { start, end }
+}
+
+async function handleMeasureCommit(payload: {
+  sourceStart: number
+  sourceEnd: number
+  original: string
+  draft: string
+}): Promise<void> {
+  const boxes = currentRenderMeasureBoxes.value
+  const box = boxes.find(
+    (item) => item.source_start === payload.sourceStart
+      && item.source_end === payload.sourceEnd,
+  )
+  if (!box) return
+  const range = resolveMeasureFullRange(box)
+  if (!range) {
+    message.warning(t('convert.message.measureEditUnavailable'))
+    return
+  }
+  const text = jianpuText.value
+  const current = text.slice(range.start, range.end)
+  if (current !== payload.original) {
+    // The document moved under the editor; refuse rather than splice blindly.
+    message.warning(t('convert.message.measureEditStale'))
+    return
+  }
+  jianpuText.value = text.slice(0, range.start)
+    + payload.draft
+    + text.slice(range.end)
+  await reRenderAfterMeasureEdit()
+}
+
+async function reRenderAfterMeasureEdit(): Promise<void> {
+  if (!isViewingFinal.value) return
+  isRenderingFinal.value = true
+  store.setBusy(true)
+  try {
+    await renderExportSvgIds()
+  } catch (error: unknown) {
+    log.addLog(
+      t('convert.message.renderFailed', {
+        msg: error instanceof Error ? error.message : String(error),
+      }),
+      'error',
+    )
+  } finally {
+    isRenderingFinal.value = false
+    store.setBusy(false)
+  }
 }
 
 async function resetAll(): Promise<void> {
@@ -3138,7 +3270,6 @@ function settleDiscardConfirmation(value: boolean): void {
 // 保存前把编辑器里待执行的异步写入兑现，避免它们落进 saveBatch 的 await 窗口
 // 而把批次重新标脏。见 App.vue 的 saveAndClose。
 async function flushPendingEdits(): Promise<void> {
-  await jianpuInlineEditorRef.value?.flushPendingEdit()
   await jianpuEditorRef.value?.flushPendingAutoTranspose()
 }
 

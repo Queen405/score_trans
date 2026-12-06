@@ -12,9 +12,11 @@ from .main import (
     render_score_page_file_to_svg,
     render_scores_a4_page_results_to_files,
     render_scores_a4_pages,
+    render_scores_a4_publication_pages,
     render_scores_a4_pages_to_files,
     render_scores_file_to_svg,
     render_scores_page_file_to_svg,
+    write_rendered_a4_pages_to_files,
 )
 from .options import A4LayoutOptions, RenderOptions
 
@@ -207,6 +209,59 @@ class PublicationRenderService:
                 break_beams_at_beat,
                 measures_per_system,
             ),
+        )
+
+    def build_scores_a4_publication_pages(
+        self,
+        scores: list[JianpuScore],
+        title: str | None = None,
+        show_measure_numbers: bool | None = None,
+        measure_number_mode: MeasureNumberMode | None = None,
+        initial_measure_number: int | None = 1,
+        content_scale_percent: int = 67,
+        system_gap_percent: int = 92,
+        short_note_gap_percent: int = 90,
+        beat_gap_percent: int = 100,
+        break_beams_at_beat: bool = False,
+        measures_per_system: int = 0,
+        layout: A4LayoutOptions | None = None,
+    ):
+        """Lay out once and keep full pages, for callers that also write files."""
+        mode = measure_number_mode or (
+            "none" if show_measure_numbers is False else "all"
+        )
+        return render_scores_a4_publication_pages(
+            scores,
+            RenderOptions(
+                title=title or (scores[0].title if scores else None),
+                show_measure_numbers=mode != "none",
+                measure_number_mode=mode,
+                initial_measure_number=initial_measure_number,
+            ),
+            _select_layout(
+                layout,
+                content_scale_percent,
+                system_gap_percent,
+                short_note_gap_percent,
+                beat_gap_percent,
+                break_beams_at_beat,
+                measures_per_system,
+            ),
+        )
+
+    def write_a4_publication_pages(
+        self,
+        pages,
+        scores: list[JianpuScore],
+        output_path: str | Path,
+        layout: A4LayoutOptions | None = None,
+    ) -> list[RenderedA4FilePage]:
+        """Write pages produced by ``build_scores_a4_publication_pages``."""
+        return write_rendered_a4_pages_to_files(
+            pages,
+            scores,
+            Path(output_path),
+            layout=layout,
         )
 
     def build_scores_a4_svg_pages(

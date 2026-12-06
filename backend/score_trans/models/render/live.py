@@ -52,3 +52,4 @@ class LiveDocumentSegment:
     tail_text: str
     error: SyntaxDiagnostic | None = None
     measures: list[LiveDocumentMeasure] = field(default_factory=list)
+    score: JianpuScore | None = None

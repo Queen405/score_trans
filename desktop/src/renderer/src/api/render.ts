@@ -11,6 +11,8 @@ import type {
   RenderJianpuSvgResponse,
   RenderJianpuTextSvgRequest,
   RenderJianpuTextSvgResponse,
+  MeasurePreviewRequest,
+  MeasurePreviewResponse,
   NormalizeJianpuTextRequest,
   NormalizeJianpuTextResponse,
   FinalOutputRequest,
@@ -60,6 +62,10 @@ export const renderApi = {
 
   liveJianpuDocument(req: LiveJianpuDocumentRequest, signal?: AbortSignal): Promise<ApiResult<LiveJianpuDocumentResponse>> {
     return apiFetch("/render/jianpu-live-document", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal })
+  },
+
+  measurePreview(req: MeasurePreviewRequest, signal?: AbortSignal): Promise<ApiResult<MeasurePreviewResponse>> {
+    return apiFetch("/render/measure-preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req), signal })
   },
 
   normalizeJianpuText(req: NormalizeJianpuTextRequest): Promise<ApiResult<NormalizeJianpuTextResponse>> {

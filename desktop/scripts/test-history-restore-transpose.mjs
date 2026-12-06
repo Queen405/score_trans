@@ -671,6 +671,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
   })
   const bindings = {
     store, isViewingFinal, finalSvgFileIds, finalRenderPageIndex, watch,
+    finalRenderMeasureBoxes: ref([]),
     isRenderingFinal: ref(false), errorLine: ref(-1),
     editMode: ref(false), deletedEntityIds: ref(new Set()), candidateSelections: ref({}),
     jianpuText: ref(edited), currentBatchLocalIndex: ref(0),

@@ -196,11 +196,6 @@ def _project_ending_to_live_measure(
     return projected
 
 
-def project_live_measure(measures: list[Measure], measure_index: int) -> Measure:
-    """Return the one-measure projection used by the inline editor."""
-    return _project_ending_to_live_measure(measures, measure_index)
-
-
 def _trim_block(source: str, start: int, end: int) -> tuple[int, int, str]:
     """Trim surrounding newlines while keeping UTF-16 replacement offsets exact."""
     while start < end and source[start] in "\r\n":
@@ -315,6 +310,7 @@ def collect_live_document(
                     tail_end=header_end,
                     tail_text="",
                     error=error,
+                    score=None,
                 )
             )
             continue
@@ -422,6 +418,7 @@ def collect_live_document(
                 tail_text=tail_text,
                 error=error,
                 measures=measures,
+                score=score,
             )
         )
     return result

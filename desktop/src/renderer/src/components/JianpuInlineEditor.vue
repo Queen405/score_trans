@@ -150,82 +150,16 @@
           </div>
         </div>
 
-        <div
-          v-if="segment.measures?.length"
-          class="inline-measure-flow"
-        >
-          <div
-            v-for="measure in segment.measures"
-            :key="`${segment.index}-${measure.index}`"
-            class="inline-measure-slot"
-            :class="{
-              'is-error': !!measure.error,
-              'is-editing': isEditing('measure', segment.index, measure.index),
-            }"
-          >
-            <div
-              v-if="isEditing('measure', segment.index, measure.index)"
-              class="inline-code-editor measure-editor"
-              @focusout="handleEditorFocusOut"
-            >
-              <div class="inline-code-editor-head">
-                <span>{{ t('components.jianpuInlineEditor.measureEditorTitle', { n: measure.measure_number }) }}</span>
-                <span class="inline-shortcut">{{ t('components.jianpuInlineEditor.shortcut') }}</span>
-              </div>
-              <textarea
-                v-model="editDraft"
-                class="inline-textarea"
-                :rows="editRows"
-                spellcheck="false"
-                @keydown.esc.prevent="cancelEdit"
-                @keydown.ctrl.enter.prevent="commitEdit"
-                @keydown.meta.enter.prevent="commitEdit"
-              />
-              <div class="inline-editor-actions">
-                <n-button
-                  size="tiny"
-                  quaternary
-                  @click="cancelEdit"
-                >
-                  {{ t('common.action.cancel') }}
-                </n-button>
-                <n-button
-                  size="tiny"
-                  type="primary"
-                  @click="commitEdit"
-                >
-                  {{ t('components.jianpuInlineEditor.done') }}
-                </n-button>
-              </div>
-            </div>
-
-            <button
-              v-else-if="measure.error"
-              type="button"
-              class="inline-measure inline-measure-error"
-              :title="t('components.jianpuInlineEditor.editMeasure', { n: measure.measure_number })"
-              @click="beginEdit('measure', segment, measure)"
-            >
-              <span class="inline-measure-number">#{{ measure.measure_number }}</span>
-              <pre class="inline-measure-source">{{ measure.raw_text }}</pre>
-              <span class="inline-measure-error-copy">{{ measure.error.message }}</span>
-            </button>
-
-            <button
-              v-else
-              type="button"
-              class="inline-measure inline-measure-rendered"
-              :title="t('components.jianpuInlineEditor.editMeasure', { n: measure.measure_number })"
-              @click="beginEdit('measure', segment, measure)"
-            >
-              <span class="inline-measure-number">#{{ measure.measure_number }}</span>
-              <InlineMeasureSvg
-                :svg="measure.svg || ''"
-                :terminal="isTerminalMeasure(segment, measure)"
-              />
-            </button>
-          </div>
-        </div>
+        <InlineSegmentScore
+          v-if="segment.svg && (segment.measures?.length ?? 0)"
+          :segment="segment"
+          :editing-measure-index="editingMeasureIndex(segment)"
+          :draft="editDraft"
+          @edit-measure="beginEdit('measure', segment, $event)"
+          @update:draft="editDraft = $event"
+          @commit="commitEdit"
+          @cancel="cancelEdit"
+        />
 
         <div
           v-if="segment.tail_text.trim()"
@@ -299,7 +233,7 @@ import type {
   LiveJianpuMeasurePreview,
   LiveJianpuSegmentPreview,
 } from '../models/types'
-import InlineMeasureSvg from './InlineMeasureSvg.vue'
+import InlineSegmentScore from './InlineSegmentScore.vue'
 
 type EditKind = 'header' | 'measure' | 'tail'
 
@@ -374,19 +308,12 @@ function firstLine(text: string): string {
   return line.length > 64 ? `${line.slice(0, 64)}…` : line
 }
 
-function isTerminalMeasure(
-  segment: LiveJianpuSegmentPreview,
-  measure: LiveJianpuMeasurePreview,
-): boolean {
-  const count = segment.measures?.length ?? 0
-  if (measure.index !== count - 1) return false
-  // A one-measure preview always ends with a final double barline. Keep it
-  // only at the end of the part; page breaks and interior measures use the
-  // normal single barline.
-  const lastSegment = [...segments.value]
-    .reverse()
-    .find((item) => item.part_name === segment.part_name)
-  return lastSegment?.index === segment.index
+function editingMeasureIndex(segment: LiveJianpuSegmentPreview): number | null {
+  const value = editing.value
+  if (!value || value.kind !== 'measure' || value.segmentIndex !== segment.index) {
+    return null
+  }
+  return value.measureIndex
 }
 
 function showSegmentHeader(segment: LiveJianpuSegmentPreview): boolean {
@@ -768,120 +695,6 @@ onUnmounted(() => {
   word-break: break-word;
 }
 
-.inline-measure-flow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 2px 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
-}
-
-.inline-measure-slot {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.inline-measure-slot.is-editing {
-  flex: 1 1 100%;
-}
-
-.inline-measure-slot.is-error {
-  flex: 1 1 260px;
-}
-
-.inline-measure {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  margin: 0;
-  padding: 3px 2px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: #181818;
-  cursor: text;
-  text-align: left;
-  transition: background-color 0.12s, border-color 0.12s;
-}
-
-.inline-measure:hover {
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
-}
-
-.inline-measure:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.inline-measure-number {
-  position: absolute;
-  top: 1px;
-  left: 2px;
-  padding: 0 3px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--accent) 10%, #fff);
-  color: var(--accent);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-  font-size: 9px;
-  line-height: 1.4;
-  opacity: 0.5;
-  pointer-events: none;
-  transition: opacity 0.12s;
-}
-
-.inline-measure:hover .inline-measure-number,
-.inline-measure:focus-visible .inline-measure-number {
-  opacity: 1;
-}
-
-.inline-measure-error {
-  width: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 8px 10px;
-  border: 1px dashed color-mix(in srgb, var(--danger) 50%, transparent);
-  background: color-mix(in srgb, var(--danger) 5%, #fff);
-}
-
-.inline-measure-error:hover {
-  border-color: color-mix(in srgb, var(--danger) 70%, transparent);
-  background: color-mix(in srgb, var(--danger) 8%, #fff);
-}
-
-.inline-measure-error .inline-measure-number {
-  position: static;
-  margin-bottom: 3px;
-  background: color-mix(in srgb, var(--danger) 10%, #fff);
-  color: var(--danger);
-  opacity: 1;
-}
-
-.inline-measure-source {
-  max-width: 100%;
-  margin: 0;
-  overflow: hidden;
-  color: #a12626;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-  font-size: 12px;
-  line-height: 1.55;
-  text-overflow: ellipsis;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.inline-measure-error-copy {
-  margin-top: 4px;
-  color: #a12626;
-  font-size: 10px;
-  line-height: 1.4;
-}
-
 .inline-code-editor {
   display: flex;
   flex-direction: column;
@@ -892,10 +705,6 @@ onUnmounted(() => {
   border-radius: 8px;
   background: var(--bg-surface);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.measure-editor {
-  min-width: min(100%, 360px);
 }
 
 .inline-code-editor-head {

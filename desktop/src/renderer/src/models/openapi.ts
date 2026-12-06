@@ -770,6 +770,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/render/measure-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render Measure Preview */
+        post: operations["render_measure_preview_render_measure_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/render/normalize-jianpu-text": {
         parameters: {
             query?: never;
@@ -2467,8 +2484,20 @@ export type components = {
             /** Segments */
             segments?: components["schemas"]["LiveJianpuSegmentPreview"][];
         };
+        /** LiveJianpuMeasureBox */
+        LiveJianpuMeasureBox: {
+            /** Height */
+            height: number;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /** LiveJianpuMeasurePreview */
         LiveJianpuMeasurePreview: {
+            box?: components["schemas"]["LiveJianpuMeasureBox"] | null;
             error?: components["schemas"]["SyntaxDiagnostic"] | null;
             /** Index */
             index: number;
@@ -2491,8 +2520,6 @@ export type components = {
             source_end: number;
             /** Source Start */
             source_start: number;
-            /** Svg */
-            svg?: string | null;
             /** Warnings */
             warnings?: components["schemas"]["SyntaxDiagnostic"][];
         };
@@ -2515,6 +2542,8 @@ export type components = {
             header_start: number;
             /** Header Text */
             header_text: string;
+            /** Height */
+            height?: number | null;
             /** Index */
             index: number;
             /** Measures */
@@ -2528,6 +2557,8 @@ export type components = {
              * @default
              */
             part_name?: string;
+            /** Svg */
+            svg?: string | null;
             /** Tail End */
             tail_end: number;
             /** Tail Start */
@@ -2546,6 +2577,8 @@ export type components = {
              * @default
              */
             title?: string;
+            /** Width */
+            width?: number | null;
         };
         /** LiveJianpuSvgRequest */
         LiveJianpuSvgRequest: {
@@ -2615,6 +2648,39 @@ export type components = {
             verse: number;
             /** Words */
             words: number;
+        };
+        /**
+         * MeasurePreviewRequest
+         * @description Render a single measure slice for instant edit feedback.
+         *
+         *     The client already knows a measure's exact source range, so it sends only
+         *     that slice plus the surrounding header context. This avoids parsing the
+         *     whole document, which is what makes the preview instant.
+         */
+        MeasurePreviewRequest: {
+            /**
+             * Context
+             * @default
+             */
+            context?: string;
+            /**
+             * Initial Measure Number
+             * @default 1
+             */
+            initial_measure_number?: number;
+            /**
+             * Jianpu Break Beams At Beat
+             * @default true
+             */
+            jianpu_break_beams_at_beat?: boolean;
+            /** Measure Text */
+            measure_text: string;
+        };
+        /** MeasurePreviewResponse */
+        MeasurePreviewResponse: {
+            error?: components["schemas"]["SyntaxDiagnostic"] | null;
+            /** Svg */
+            svg?: string | null;
         };
         /** MusicXmlToJianpuRequest */
         MusicXmlToJianpuRequest: {
@@ -3314,6 +3380,11 @@ export type components = {
              */
             layout_key?: string;
             /**
+             * Measure Boxes
+             * @default []
+             */
+            measure_boxes?: components["schemas"]["RenderPageMeasureBox"][];
+            /**
              * Measure Ranges
              * @default []
              */
@@ -3721,6 +3792,57 @@ export type components = {
             pages?: components["schemas"]["RenderedSvgPage"][];
             /** Svg File Id */
             svg_file_id: string;
+        };
+        /**
+         * RenderPageMeasureBox
+         * @description A rendered measure's clickable rectangle plus its source range.
+         *
+         *     ``source_start``/``source_end`` are UTF-16 offsets into the *page body*
+         *     text that produced this page, matching the live-preview contract. Clients
+         *     that splice edits back into the whole document must add the page body's
+         *     own offset in the original text (see ``jianpuPageSectionBodyOffset``).
+         *
+         *     ``(part_index, index)`` is the join key: ``index`` restarts per part, so
+         *     ``index`` alone is ambiguous in multi-part scores.
+         */
+        RenderPageMeasureBox: {
+            /** Height */
+            height: number;
+            /** Index */
+            index: number;
+            /**
+             * Measure Number
+             * @default null
+             */
+            measure_number?: number | null;
+            /** Part Index */
+            part_index: number;
+            /**
+             * Raw Text
+             * @default
+             */
+            raw_text?: string;
+            /**
+             * Source End
+             * @default null
+             */
+            source_end?: number | null;
+            /**
+             * Source Page Index
+             * @default null
+             */
+            source_page_index?: number | null;
+            /**
+             * Source Start
+             * @default null
+             */
+            source_start?: number | null;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** RenderPageMeasureRange */
         RenderPageMeasureRange: {
@@ -6004,6 +6126,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RenderJianpuTextSvgResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    render_measure_preview_render_measure_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeasurePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasurePreviewResponse"];
                 };
             };
             /** @description Validation Error */

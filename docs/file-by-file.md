@@ -114,8 +114,10 @@
 | desktop/src/renderer/src/views/RecognizeView.vue | 上传、识别任务、批次渲染和历史同步 |
 | desktop/src/renderer/src/views/SyntaxView.vue | 语法指南和示例 |
 | desktop/src/renderer/src/components/JianpuEditor.vue | 简谱编辑、诊断高亮和分页导航 |
-| desktop/src/renderer/src/components/JianpuInlineEditor.vue | 谱面模式整谱渲染、小节/谱头/歌词内联编辑 |
-| desktop/src/renderer/src/components/InlineMeasureSvg.vue | 单小节 SVG 的安全渲染和内容裁切 |
+| desktop/src/renderer/src/components/JianpuInlineEditor.vue | 错误隔离整谱预览：小节/谱头/歌词内联编辑（备用） |
+| desktop/src/renderer/src/components/InlineSegmentScore.vue | 标准整段 SVG 渲染、小节点击区域和原位源码编辑（备用） |
+| desktop/src/renderer/src/components/PublicationPreview.vue | 最终 A4 谱面预览、小节点击区域和原位源码编辑 |
+| desktop/src/renderer/src/utils/inlineScoreGeometry.ts | 谱面裁切和小节覆盖层坐标换算 |
 | desktop/src/renderer/src/composables/useLiveJianpuDocument.ts | 整谱内联预览的防抖、失效和文档切换 |
 | desktop/src/renderer/src/components/JianpuPlayer.vue | MIDI 生成和播放 |
 | desktop/src/renderer/src/utils/batchRender.ts | 批量分页请求和渲染响应归一化 |

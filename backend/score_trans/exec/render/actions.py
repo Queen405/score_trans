@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...domain.accidentals import score_with_accidental_mode
 from ...domain.jianpu import (
     normalize_jianpu_text,
+    parse_jianpu_score,
 )
 from ...domain.measure_counts import find_measure_count_mismatch
-from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_parts
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -46,9 +47,13 @@ from ...models.render.schemas import (
     LiveJianpuDocumentRequest,
     LiveJianpuDocumentResponse,
     LiveJianpuSvgRequest,
+    MeasurePreviewRequest,
+    MeasurePreviewResponse,
     LiveJianpuSvgResponse,
+    RenderPageMeasureBox,
     RenderPageMeasureRange,
 )
+from ...services.render.main import project_a4_publication_pages
 from ...models.score import JianpuScore, TextBlock
 from ...services.files.image_info import image_dimensions
 from ...services.files.upload_service import UploadService
@@ -58,6 +63,7 @@ from ...services.render.main import (
     render_jianpu_svg,
     render_live_document_preview,
     render_live_measure_preview,
+    render_score_svg,
 )
 from ...services.render.options import A4LayoutOptions, RenderOptions
 from ...services.render.render_service import PublicationRenderService
@@ -432,6 +438,39 @@ class RenderActions:
             jianpu_text=req.jianpu_text,
         )
 
+    def render_measure_preview(
+        self, req: MeasurePreviewRequest
+    ) -> MeasurePreviewResponse:
+        """Render one measure slice for instant edit feedback (~3 ms).
+
+        Only the slice and its header context are parsed, so cost does not grow
+        with document size. A half-typed measure is expected while editing, so
+        syntax errors are returned as a diagnostic instead of raised.
+        """
+        options = RenderOptions(
+            title="",
+            width=800,
+            margin=24,
+            show_measure_numbers=False,
+            show_title=False,
+            show_page_number=False,
+            initial_measure_number=req.initial_measure_number,
+            break_beams_at_beat=req.jianpu_break_beams_at_beat,
+        )
+        source = (
+            f"{req.context}\n{req.measure_text}" if req.context else req.measure_text
+        )
+        try:
+            score = parse_jianpu_score(source, title="")
+        except JianpuSyntaxError as exc:
+            return MeasurePreviewResponse(error=exc.diagnostic())
+        if not score.measures:
+            return MeasurePreviewResponse(svg=None)
+        # Render only the measures the slice produced; trailing context from the
+        # header must not leak extra bars into the preview.
+        score = replace(score, measures=score.measures[:1])
+        return MeasurePreviewResponse(svg=render_score_svg(score, options))
+
     def render_live_jianpu_svg(
         self, req: LiveJianpuSvgRequest
     ) -> LiveJianpuSvgResponse:
@@ -527,15 +566,20 @@ class RenderActions:
     ) -> BatchRenderResponse:
         source_ranges = self._batch_source_ranges(req, scores)
         effective_title = _effective_title(req.title, scores)
-        layout_pages = self.text_renderer.render_service.build_scores_a4_svg_pages(
-            scores,
-            title=effective_title,
-            show_measure_numbers=_request_show_measure_numbers(req),
-            measure_number_mode=_request_measure_number_mode(req),
-            initial_measure_number=None,
-            **_a4_layout_kwargs(req),
-            break_beams_at_beat=req.jianpu_break_beams_at_beat,
+        # Lay out once and reuse the same pages for both the attachment
+        # placement and the file write below.
+        publication_pages = (
+            self.text_renderer.render_service.build_scores_a4_publication_pages(
+                scores,
+                title=effective_title,
+                show_measure_numbers=_request_show_measure_numbers(req),
+                measure_number_mode=_request_measure_number_mode(req),
+                initial_measure_number=None,
+                **_a4_layout_kwargs(req),
+                break_beams_at_beat=req.jianpu_break_beams_at_beat,
+            )
         )
+        layout_pages = project_a4_publication_pages(publication_pages, scores)
         measure_ranges_by_page = [
             _page_measure_ranges(page.measure_ranges, source_ranges)
             for page in layout_pages
@@ -557,17 +601,11 @@ class RenderActions:
             len(layout_pages),
         )
         svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
-        rendered_pages = (
-            self.text_renderer.render_service.render_scores_a4_svg_page_results(
-                scores,
-                svg_path,
-                title=effective_title,
-                show_measure_numbers=_request_show_measure_numbers(req),
-                measure_number_mode=_request_measure_number_mode(req),
-                initial_measure_number=None,
-                **_a4_layout_kwargs(req),
-                break_beams_at_beat=req.jianpu_break_beams_at_beat,
-            )
+        rendered_pages = self.text_renderer.render_service.write_a4_publication_pages(
+            publication_pages,
+            scores,
+            svg_path,
+            layout=_a4_layout_kwargs(req)["layout"],
         )
         pages = self._register_rendered_page_results(
             rendered_pages,
@@ -809,6 +847,22 @@ class RenderActions:
                     measure_ranges=measure_ranges_by_page[index]
                     if index < len(measure_ranges_by_page)
                     else [],
+                    measure_boxes=[
+                        RenderPageMeasureBox(
+                            index=box.index,
+                            part_index=box.part_index,
+                            x=box.x,
+                            y=box.y,
+                            width=box.width,
+                            height=box.height,
+                            measure_number=box.measure_number,
+                            source_start=box.source_start,
+                            source_end=box.source_end,
+                            raw_text=box.raw_text,
+                            source_page_index=box.source_page_index,
+                        )
+                        for box in getattr(rendered_page, "measure_boxes", [])
+                    ],
                     ocr_text=page_ocr_texts.get(index, ""),
                     render_map_file_id=(
                         self.uploads.register(render_map_path)

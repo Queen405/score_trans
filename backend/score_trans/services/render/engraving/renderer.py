@@ -74,7 +74,7 @@ from .spacing import (
 )
 from .mark_graphics import build_mark_graphic
 from .qa import check_scene_geometry
-from .scene import BBox, PublicationScene, SceneNode
+from .scene import BBox, MeasureBox, PublicationScene, SceneNode
 from .style import PublicationStyle
 from .svg_backend import scene_to_svg
 
@@ -272,6 +272,7 @@ class PublicationRenderer:
         show_page_number: bool = True,
         page_index_offset: int = 0,
         fit_content_height: bool = False,
+        verify_geometry: bool = True,
     ) -> list[PublicationPage]:
         style = self._style_for_page(page_width, page_height)
         parts = _normalize_parts(scores)
@@ -496,7 +497,11 @@ class PublicationRenderer:
             note_end = next_note_index - 1 if next_note_index > note_start else None
             scene.note_index_start = note_start if note_end is not None else None
             scene.note_index_end = note_end
-            check_scene_geometry(scene, style)
+            # Geometry QA is pure diagnostics: it feeds scene.geometry_issues
+            # (and the render-map sidecar) but never the SVG. Interactive edit
+            # previews skip it; export and save keep it.
+            if verify_geometry:
+                check_scene_geometry(scene, style)
             result.append(
                 PublicationPage(
                     svg=scene_to_svg(scene, style),
@@ -732,6 +737,7 @@ class PublicationRenderer:
                         or (measure_number_mode == "row_start" and cell_index == 0)
                     )
                 )
+                node_start = len(scene.nodes)
                 note_index = self._draw_measure(
                     scene,
                     style,
@@ -771,6 +777,16 @@ class PublicationRenderer:
                     common_shortest=common_shortest,
                     instrument_profile=parts[part_index][0].instrument_profile,
                     tuplet_lanes=tuplet_lanes,
+                )
+                _register_measure_box(
+                    scene,
+                    index=cell.index,
+                    part_index=part_index,
+                    x=x,
+                    width=width,
+                    bar_top=staff_y + system.parts[part_index].bar_top,
+                    bar_bottom=staff_y + system.parts[part_index].bar_bottom,
+                    nodes=scene.nodes[node_start:],
                 )
             x += width
         for part_index, open_state in enumerate(spanners):
@@ -1457,6 +1473,105 @@ def _assign_score_measure_numbers(score: JianpuScore, start: int) -> int:
 
 def _flatten_measures(score_pages: list[JianpuScore]) -> list[Measure]:
     return [measure for score in score_pages for measure in score.measures]
+
+
+def _register_measure_box(
+    scene: PublicationScene,
+    *,
+    index: int,
+    part_index: int,
+    x: float,
+    width: float,
+    bar_top: float,
+    bar_bottom: float,
+    nodes: list[SceneNode],
+) -> None:
+    """Record the clickable area of the measure just drawn.
+
+    The system layout knows the horizontal span and staff extent; the ink union
+    adds lyrics, annotations and octave dots that extend past the staff.
+    """
+    ink = _nodes_ink_bbox(nodes)
+    top = min(ink.y, bar_top) if ink is not None else bar_top
+    bottom = max(ink.y + ink.height, bar_bottom) if ink is not None else bar_bottom
+    # Ending brackets, tuplets and measure numbers sit above the staff.
+    top -= 26.0
+    bottom += 6.0
+    scene.measure_boxes.append(
+        MeasureBox(
+            index=index,
+            part_index=part_index,
+            x=x,
+            y=top,
+            width=width,
+            height=bottom - top,
+        )
+    )
+
+
+def _nodes_ink_bbox(nodes: list[SceneNode]) -> BBox | None:
+    boxes = [box for node in nodes if (box := _scene_node_bbox(node)) is not None]
+    if not boxes:
+        return None
+    left = min(box.x for box in boxes)
+    top = min(box.y for box in boxes)
+    right = max(box.x + box.width for box in boxes)
+    bottom = max(box.y + box.height for box in boxes)
+    return BBox(left, top, right - left, bottom - top)
+
+
+def _scene_node_bbox(node: SceneNode) -> BBox | None:
+    boxes = list(node.ink_boxes)
+    if node.geometry_bbox is not None:
+        boxes.append(node.geometry_bbox)
+    raw = node.attrs.get("data-bbox")
+    if raw is not None:
+        try:
+            values = [float(value) for value in str(raw).split()]
+        except ValueError:
+            values = []
+        if len(values) == 4:
+            boxes.append(BBox(*values))
+    if node.tag == "line":
+        try:
+            x1 = float(node.attrs["x1"])
+            y1 = float(node.attrs["y1"])
+            x2 = float(node.attrs["x2"])
+            y2 = float(node.attrs["y2"])
+        except (KeyError, ValueError):
+            pass
+        else:
+            boxes.append(BBox(min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1)))
+    elif node.tag == "circle":
+        try:
+            cx = float(node.attrs["cx"])
+            cy = float(node.attrs["cy"])
+            radius = float(node.attrs["r"])
+        except (KeyError, ValueError):
+            pass
+        else:
+            boxes.append(BBox(cx - radius, cy - radius, radius * 2, radius * 2))
+    elif node.tag == "rect":
+        try:
+            rx = float(node.attrs["x"])
+            ry = float(node.attrs["y"])
+            rw = float(node.attrs["width"])
+            rh = float(node.attrs["height"])
+        except (KeyError, ValueError):
+            pass
+        else:
+            boxes.append(BBox(rx, ry, rw, rh))
+    for child in node.children:
+        child_box = _scene_node_bbox(child)
+        if child_box is not None:
+            boxes.append(child_box)
+    if not boxes:
+        return None
+    left = min(box.x for box in boxes)
+    top = min(box.y for box in boxes)
+    right = max(box.x + box.width for box in boxes)
+    bottom = max(box.y + box.height for box in boxes)
+    return BBox(left, top, right - left, bottom - top)
 
 
 def _measure_attribute_labels(measure: Measure) -> tuple[str, str]:

@@ -3527,6 +3527,41 @@ def test_score_carries_no_builtin_title() -> None:
     assert RenderOptions().title is None
 
 
+def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
+    tmp_path: Path,
+) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+
+    pages = [
+        BatchRenderPageRequest(
+            jianpu_text="1=C\n4/4\n1 2 3 4 | 5 6 7 1 |",
+            source_page_index=0,
+        ),
+        BatchRenderPageRequest(
+            jianpu_text="1=C\n4/4\n1' 2' 3' 4' | 5 6 7 1 |",
+            source_page_index=1,
+        ),
+    ]
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    response = RenderActions(uploads=uploads).render_batch_a4(
+        BatchRenderRequest(pages=pages, measure_number_mode="all")
+    )
+
+    boxes = [box for page in response.pages for box in page.measure_boxes]
+    assert len(boxes) == 4
+    assert [box.source_page_index for box in boxes] == [0, 0, 1, 1]
+    assert [box.measure_number for box in boxes] == [1, 2, 3, 4]
+    expected = ["1 2 3 4 |", "5 6 7 1 |", "1' 2' 3' 4' |", "5 6 7 1 |"]
+    for box, raw_expected in zip(boxes, expected, strict=True):
+        assert box.source_start is not None and box.source_end is not None
+        source = pages[box.source_page_index].jianpu_text or ""
+        assert source[box.source_start : box.source_end] == raw_expected
+        assert box.width > 0 and box.height > 0
+
+
 def test_batch_render_uses_jianpu_text_title_when_request_omits_one(
     tmp_path: Path,
 ) -> None:

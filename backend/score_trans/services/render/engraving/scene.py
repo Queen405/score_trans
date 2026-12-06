@@ -73,6 +73,18 @@ class SceneNode:
         return f"{pad}<{self.tag}{attrs}>{''.join(body)}</{self.tag}>"
 
 
+@dataclass(frozen=True, slots=True)
+class MeasureBox:
+    """A measure's clickable rectangle in scene coordinates."""
+
+    index: int
+    part_index: int
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 @dataclass(slots=True)
 class PublicationScene:
     width: float
@@ -82,6 +94,7 @@ class PublicationScene:
     layout_key: str = ""
     nodes: list[SceneNode] = field(default_factory=list)
     source_boxes: dict[str, BBox] = field(default_factory=dict)
+    measure_boxes: list[MeasureBox] = field(default_factory=list)
     geometry_records: list[GeometryRecord] = field(default_factory=list)
     geometry_issues: list[dict[str, object]] = field(default_factory=list)
     note_index_start: int | None = None

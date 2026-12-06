@@ -19,6 +19,31 @@ class RenderPageMeasureRange(BaseModel):
     end_measure_number: int | None = None
 
 
+class RenderPageMeasureBox(BaseModel):
+    """A rendered measure's clickable rectangle plus its source range.
+
+    ``source_start``/``source_end`` are UTF-16 offsets into the *page body*
+    text that produced this page, matching the live-preview contract. Clients
+    that splice edits back into the whole document must add the page body's
+    own offset in the original text (see ``jianpuPageSectionBodyOffset``).
+
+    ``(part_index, index)`` is the join key: ``index`` restarts per part, so
+    ``index`` alone is ambiguous in multi-part scores.
+    """
+
+    index: int
+    part_index: int
+    x: float
+    y: float
+    width: float
+    height: float
+    measure_number: int | None = None
+    source_start: int | None = None
+    source_end: int | None = None
+    raw_text: str = ""
+    source_page_index: int | None = None
+
+
 class RenderPageOcrText(BaseModel):
     page_index: int
     ocr_text: str
@@ -30,6 +55,7 @@ class RenderedSvgPage(BaseModel):
     page_width: float
     page_height: float
     measure_ranges: list[RenderPageMeasureRange] = []
+    measure_boxes: list[RenderPageMeasureBox] = []
     ocr_text: str | None = None
     render_map_file_id: str | None = None
     note_index_start: int | None = None
@@ -74,6 +100,25 @@ class RenderJianpuTextSvgRequest(A4LayoutRequest):
     text_anchors: list[TextAnchor] = []
 
 
+class MeasurePreviewRequest(BaseModel):
+    """Render a single measure slice for instant edit feedback.
+
+    The client already knows a measure's exact source range, so it sends only
+    that slice plus the surrounding header context. This avoids parsing the
+    whole document, which is what makes the preview instant.
+    """
+
+    measure_text: str
+    context: str = ""
+    initial_measure_number: int = Field(default=1, ge=1)
+    jianpu_break_beams_at_beat: bool = True
+
+
+class MeasurePreviewResponse(BaseModel):
+    svg: str | None = None
+    error: SyntaxDiagnostic | None = None
+
+
 class LiveJianpuSvgRequest(BaseModel):
     jianpu_text: str
     cursor_offset: int | None = None
@@ -97,6 +142,13 @@ class LiveJianpuDocumentRequest(BaseModel):
     jianpu_break_beams_at_beat: bool = True
 
 
+class LiveJianpuMeasureBox(BaseModel):
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class LiveJianpuMeasurePreview(BaseModel):
     index: int
     part_index: int
@@ -107,7 +159,7 @@ class LiveJianpuMeasurePreview(BaseModel):
     source_start: int
     source_end: int
     raw_text: str
-    svg: str | None = None
+    box: LiveJianpuMeasureBox | None = None
     error: SyntaxDiagnostic | None = None
     warnings: list[SyntaxDiagnostic] = Field(default_factory=list)
 
@@ -128,6 +180,9 @@ class LiveJianpuSegmentPreview(BaseModel):
     tail_start: int
     tail_end: int
     tail_text: str
+    svg: str | None = None
+    width: float | None = None
+    height: float | None = None
     error: SyntaxDiagnostic | None = None
     measures: list[LiveJianpuMeasurePreview] = Field(default_factory=list)
 
