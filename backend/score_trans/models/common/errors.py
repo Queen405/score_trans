@@ -54,6 +54,12 @@ class JianpuValidationError(CodedValidationError):
     error_code = "jianpu_syntax"
 
 
+class JianpuMeasureCountError(JianpuValidationError):
+    """多声部之间的小节数量不一致，无法按小节对齐排版。"""
+
+    error_code = "jianpu_measure_count"
+
+
 class MultiVoiceNotSupportedError(CodedValidationError):
     """声部内含多个 voice，简谱文本无法无损表达。
 

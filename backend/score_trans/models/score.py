@@ -168,6 +168,9 @@ class Measure:
     source_page_index: int | None = None
     source_start_utf16: int | None = None
     source_end_utf16: int | None = None
+    # 容错渲染：该小节源码有语法错误，需要在小节上标出。整小节无法解析时
+    # 内容被丢弃，只保留占位；严格解析路径始终为 None。
+    syntax_error: str | None = None
 
     def __init__(
         self,
@@ -197,6 +200,7 @@ class Measure:
         source_page_index: int | None = None,
         source_start_utf16: int | None = None,
         source_end_utf16: int | None = None,
+        syntax_error: str | None = None,
     ) -> None:
         if display_measure_number is None:
             display_measure_number = (
@@ -229,6 +233,7 @@ class Measure:
         self.source_page_index = source_page_index
         self.source_start_utf16 = source_start_utf16
         self.source_end_utf16 = source_end_utf16
+        self.syntax_error = syntax_error
 
     @property
     def display_number(self) -> str | int:

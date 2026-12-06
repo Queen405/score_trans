@@ -370,6 +370,10 @@ def collect_live_document(
                 if measure_error is not None
                 else None
             )
+            if diagnostic is not None:
+                # The shared renderer draws the same marker for the final A4
+                # output, so the live preview shows which measure was dropped.
+                measure.syntax_error = diagnostic.message
             measure_score = score
             profile = recovery.profiles.get(measure_index)
             if profile is not None and profile != score.instrument_profile:

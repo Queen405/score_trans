@@ -1108,7 +1108,17 @@ def parse_jianpu_parts(
     text: str,
     *,
     title: str | None = None,
+    recover: bool = False,
 ) -> list[ParsedJianpuPart]:
+    """Parse a Jianpu document into parts.
+
+    ``recover=True`` is for rendering: a measure-level syntax error no longer
+    aborts the whole document. The broken measure is kept as an empty
+    placeholder carrying ``Measure.syntax_error`` so the layout and measure
+    numbering stay intact. Document-structure errors (page/part markers,
+    lyrics blocks) still raise, because there is no reliable measure to anchor
+    them to.
+    """
     text = text.lstrip("\ufeff")
     page_markers = _find_page_markers(text)
     page_marker_lines = list(_PAGE_MARKER_START_RE.finditer(text))
@@ -1134,7 +1144,12 @@ def parse_jianpu_parts(
             '名称中的引号需要写成 \\"',
         )
     if not markers:
-        score = parse_jianpu_score(_strip_page_marker_lines(text), title=title)
+        recovery = _PreviewRecovery() if recover else None
+        score = parse_jianpu_score(
+            _strip_page_marker_lines(text), title=title, _recovery=recovery
+        )
+        if recovery is not None:
+            _attach_recovered_syntax_errors(score, recovery, text, 0)
         if page_markers:
             page = page_markers[0]
             score.page_index = page.number - 1
@@ -1245,6 +1260,7 @@ def parse_jianpu_parts(
             )
         part_text = text[start:end]
         part_text_without_page_markers = _strip_page_marker_lines(part_text)
+        recovery = _PreviewRecovery() if recover else None
         try:
             score = parse_jianpu_score(
                 part_text_without_page_markers,
@@ -1252,9 +1268,12 @@ def parse_jianpu_parts(
                 _initial_key=document_current_key,
                 _initial_beats=document_current_beats,
                 _initial_beat_type=document_current_beat_type,
+                _recovery=recovery,
             )
         except JianpuSyntaxError as exc:
             raise _remap_part_syntax_error(exc, text, start) from exc
+        if recovery is not None:
+            _attach_recovered_syntax_errors(score, recovery, text, start)
         if score.title and resolved_document_title is None:
             resolved_document_title = score.title
         document_current_key = (
@@ -1338,6 +1357,34 @@ def _remap_part_syntax_error(
     )
 
 
+def _attach_recovered_syntax_errors(
+    score: JianpuScore,
+    recovery: _PreviewRecovery,
+    text: str,
+    part_start: int,
+) -> None:
+    """Attach measure-local recovery errors to their placeholder measures.
+
+    ``_parse_score_tokens`` records one error per source measure index and
+    flushes an empty placeholder at that index, so the measure count and
+    numbering stay intact. End-of-input errors (a pending slide/trill with no
+    target note) may point one past the last measure; clamp those onto the
+    final measure instead of adding a phantom bar.
+    """
+    messages: dict[int, list[str]] = {}
+    if not score.measures:
+        return
+    for index, error in sorted(recovery.errors.items()):
+        target = min(max(index, 0), len(score.measures) - 1)
+        messages.setdefault(target, []).append(
+            _remap_part_syntax_error(error, text, part_start).detail
+        )
+    for index, details in messages.items():
+        measure = score.measures[index]
+        existing = [measure.syntax_error] if measure.syntax_error else []
+        measure.syntax_error = "；".join([*existing, *details])
+
+
 @dataclass(slots=True)
 class _PreviewRecovery:
     """Per-request recovery; strict parsing never creates this state."""
@@ -1383,9 +1430,10 @@ def parse_jianpu_score(
     _initial_key: str = "C",
     _initial_beats: int = 4,
     _initial_beat_type: int = 4,
+    _recovery: _PreviewRecovery | None = None,
 ) -> JianpuScore:
     normalized = text.lstrip("\ufeff")
-    options, token_lines, lyrics = _read_new_syntax(normalized)
+    options, token_lines, lyrics = _read_new_syntax(normalized, recovery=_recovery)
     initial_key = options.key if options.key_explicit else _initial_key
     initial_beats = options.beats if options.meter_explicit else _initial_beats
     initial_beat_type = (
@@ -1400,6 +1448,7 @@ def parse_jianpu_score(
         initial_key=initial_key,
         initial_beats=initial_beats,
         initial_beat_type=initial_beat_type,
+        recovery=_recovery,
     )
 
 

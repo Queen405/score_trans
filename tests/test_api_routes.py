@@ -132,7 +132,7 @@ def test_batch_jianpu_syntax_error_keeps_the_page_context_for_editor_jump() -> N
         json={
             "pages": [
                 {"jianpu_text": "1=C\n4/4\n1 2 3 4 |"},
-                {"jianpu_text": "1=C\n4/4\n1 2 45 |"},
+                {"jianpu_text": "// @page 2\n1=C\n4/4\n1 2 3 4 |"},
             ],
         },
     )
@@ -140,7 +140,22 @@ def test_batch_jianpu_syntax_error_keeps_the_page_context_for_editor_jump() -> N
     assert response.status_code == 400
     payload = response.json()
     assert payload["code"] == "jianpu_syntax"
-    assert payload["error"].startswith("第 2 页：第 3 行第 5 列")
+    assert payload["error"].startswith("第 2 页：第 1 行第 1 列")
+
+
+def test_batch_render_tolerates_a_measure_syntax_error() -> None:
+    response = TestClient(create_app()).post(
+        "/render/batch-a4",
+        json={
+            "pages": [
+                {"jianpu_text": "1=C\n4/4\n1 2 3 4 | 5 6 45 | 1 2 3 4 |"},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    boxes = response.json()["pages"][0]["measure_boxes"]
+    assert [box["measure_number"] for box in boxes] == [1, 2, 3]
 
 
 def test_invalid_time_signature_is_a_coded_validation_error_not_500() -> None:
@@ -156,7 +171,7 @@ def test_invalid_time_signature_is_a_coded_validation_error_not_500() -> None:
     assert "拍号无效：4/0" in payload["error"]
 
 
-def test_multi_part_measure_count_mismatch_is_a_coded_jianpu_validation_error() -> None:
+def test_multi_part_measure_count_mismatch_uses_a_dedicated_code() -> None:
     jianpu_text = (
         '// @part 1 name="a"\n1=C\n4/4\n1 2 3 4 | 5 6 7 1 |\n'
         '// @part 2 name="b"\n1=C\n4/4\n1 2 3 4 |'
@@ -169,8 +184,10 @@ def test_multi_part_measure_count_mismatch_is_a_coded_jianpu_validation_error() 
     assert response.status_code == 400
     payload = response.json()
     assert payload["stage"] == "validation"
-    assert payload["code"] == "jianpu_syntax"
+    assert payload["code"] == "jianpu_measure_count"
     assert "各声部小节数量不一致" in payload["error"]
+    assert "a=2" in payload["error"]
+    assert "b=1" in payload["error"]
 
 
 def test_jianpu_svg_request_accepts_page_image_for_ocr_overlay() -> None:

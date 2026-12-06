@@ -15,6 +15,7 @@ from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
     CodedValidationError,
+    JianpuMeasureCountError,
     JianpuValidationError,
     RenderError,
 )
@@ -333,7 +334,7 @@ class RenderJianpuTextAction:
         layout: A4LayoutOptions | None = None,
     ) -> list[RenderedA4FilePage]:
         text = Path(input_path).read_text(encoding="utf-8")
-        parts = parse_jianpu_parts(text, title=title)
+        parts = parse_jianpu_parts(text, title=title, recover=True)
         scores = [part.score for part in parts]
         _validate_multi_part_measure_counts(scores)
         if text_anchors:
@@ -395,11 +396,19 @@ class RenderActions:
     ) -> RenderJianpuTextSvgResponse:
         normalized_text: str | None = None
         if req.jianpu_text:
-            normalized_text = (
-                req.jianpu_text
-                if req.text_anchors
-                else normalize_jianpu_text(req.jianpu_text, title=req.title)
-            )
+            if req.text_anchors:
+                normalized_text = req.jianpu_text
+            else:
+                try:
+                    normalized_text = normalize_jianpu_text(
+                        req.jianpu_text, title=req.title
+                    )
+                except JianpuValidationError:
+                    # Rendering tolerates measure-level syntax errors, but
+                    # normalization rewrites the whole document and cannot.
+                    # Fall back to the raw text so the error measures still
+                    # render with their markers.
+                    normalized_text = req.jianpu_text
             input_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.txt"
             input_path.write_text(normalized_text, encoding="utf-8")
         elif req.jianpu_file_id:
@@ -512,19 +521,20 @@ class RenderActions:
             raise ValueError("至少需要一个待渲染页面")
         page_scores_list: list[list[JianpuScore]] = []
         for index, page in enumerate(req.pages):
+            page_label = f"第 {index + 1} 页"
+            if page.input_file_name:
+                page_label = f"{page_label}（{page.input_file_name}）"
             try:
                 page_scores = self._build_batch_page_scores(req, page)
+            except JianpuMeasureCountError as exc:
+                # Keep the dedicated code so the client can show a
+                # measure-count prompt instead of the generic syntax error.
+                raise JianpuMeasureCountError(f"{page_label}：{exc}") from exc
             except JianpuValidationError as exc:
-                page_label = f"第 {index + 1} 页"
-                if page.input_file_name:
-                    page_label = f"{page_label}（{page.input_file_name}）"
                 raise JianpuValidationError(f"{page_label}：{exc}") from exc
             except CodedValidationError:
                 raise
             except ValueError as exc:
-                page_label = f"第 {index + 1} 页"
-                if page.input_file_name:
-                    page_label = f"{page_label}（{page.input_file_name}）"
                 raise ValueError(f"{page_label}：{exc}") from exc
             source_page_index = _request_source_page_index(page, index)
             for score in page_scores:
@@ -803,7 +813,9 @@ class RenderActions:
                 if not input_path or not input_path.exists():
                     raise FileNotFoundError(f"文件不存在：{page.jianpu_file_id}")
                 text = input_path.read_text(encoding="utf-8")
-            parts = parse_jianpu_parts(text, title=page.title or req.title)
+            parts = parse_jianpu_parts(
+                text, title=page.title or req.title, recover=True
+            )
             if page.text_anchors:
                 apply_text_anchors_to_parts(parts, page.text_anchors)
             scores = [part.score for part in parts]
@@ -1020,7 +1032,7 @@ def _validate_multi_part_measure_counts(scores: list[JianpuScore]) -> None:
     mismatch = find_measure_count_mismatch(scores)
     if mismatch is None:
         return
-    raise JianpuValidationError(mismatch[1])
+    raise JianpuMeasureCountError(mismatch[1])
 
 
 def _parse_ocr_text(payload: str) -> list[TextBlock]:
