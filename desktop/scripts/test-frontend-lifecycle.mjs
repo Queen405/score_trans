@@ -226,8 +226,8 @@ test('convert guards destructive actions and shows the current unsaved state', (
 })
 
 test('final preview toggle reuses the cache-aware render path', () => {
-  const toggleStart = convertSource.indexOf('async function toggleFinalView')
-  const toggleEnd = convertSource.indexOf('async function loadJianpuSnapshots', toggleStart)
+  const toggleStart = convertSource.indexOf('async function showRenderView')
+  const toggleEnd = convertSource.indexOf('async function showSourceView', toggleStart)
   assert.ok(toggleStart >= 0)
   assert.ok(toggleEnd > toggleStart)
   const toggleHandler = convertSource.slice(toggleStart, toggleEnd)

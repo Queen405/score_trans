@@ -710,7 +710,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
   const scope = effectScope()
   t.after(() => scope.stop())
   const toggle = scope.run(() => convertViewFunction(
-    'toggleFinalView', { ...bindings, setFinalSvgFileIds },
+    'showRenderView', { ...bindings, setFinalSvgFileIds },
     ['renderExportSvgIds', 'renderFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
     ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
   ))

@@ -505,7 +505,7 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
   if (!direct) {
     const stack = document.elementsFromPoint(event.clientX, event.clientY)
     for (const element of stack) {
-      const anchor = element.closest?.('.source-anchor') ?? null
+      const anchor = element.closest<SVGGraphicsElement>('.source-anchor') ?? null
       if (anchor && noteSourceId(anchor)) {
         direct = anchor
         break
