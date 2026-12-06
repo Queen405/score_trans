@@ -483,6 +483,7 @@
               v-if="isViewingFinal && finalSvgFileId"
               ref="svgPreviewRef"
               :svg-file-id="finalSvgFileId"
+              :view-state-key="finalRenderViewStateKey"
               recenter-on-resize
               :ocr-text="finalRenderPageOcrText"
               :current-note-index="currentNoteIndex"
@@ -1006,6 +1007,12 @@ const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   : currentPageSvgIds())
 const finalRenderPageIndex = ref(0)
 const finalSvgFileId = computed(() => finalSvgFileIds.value[finalRenderPageIndex.value] ?? '')
+// The render page file id changes on every re-render, so key the zoom/pan
+// state on the batch and page instead. Without this an edit commit resets the
+// view, because the saved state was looked up under the new file id.
+const finalRenderViewStateKey = computed(
+  () => `final-render:${store.currentBatchId}:${finalRenderPageIndex.value}`,
+)
 // Measure hot zones are rebuildable render output, so they stay out of the
 // persisted store. Offsets are relative to the source page body that produced
 // each output page, not to the whole document.
