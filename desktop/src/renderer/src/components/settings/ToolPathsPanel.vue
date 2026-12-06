@@ -31,7 +31,7 @@
         >
           <n-radio-group
             v-model:value="settings.draft.audiverisMaxHeap"
-            class="sv-theme-options"
+            class="sv-theme-options sv-theme-options--fill"
             size="small"
           >
             <n-radio-button

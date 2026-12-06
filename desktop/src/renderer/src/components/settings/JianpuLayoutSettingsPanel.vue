@@ -353,6 +353,9 @@
         <h3>{{ t('settings.appearance.layoutRhythm') }}</h3>
       </div>
       <div class="sv-form-stack">
+        <settings-form-row :label="t('settings.appearance.breakBeamsAtBeat')">
+          <n-switch v-model:value="layout.jianpu_break_beams_at_beat" />
+        </settings-form-row>
         <settings-form-row
           :label="t('settings.appearance.shortNoteGap')"
           :hint="shortNoteGapDisabled ? t(layout.jianpu_measures_per_system
@@ -406,9 +409,6 @@
               </template>
             </n-input-number>
           </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.breakBeamsAtBeat')">
-          <n-switch v-model:value="layout.jianpu_break_beams_at_beat" />
         </settings-form-row>
       </div>
     </section>
