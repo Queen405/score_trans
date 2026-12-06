@@ -1450,11 +1450,17 @@ onUnmounted(() => {
   cursor: pointer;
   font-size: 11px;
   line-height: 1;
+  transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.08s;
 }
 
 .measure-editor-action:hover {
   border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
+}
+
+.measure-editor-action:active {
+  transform: scale(0.9);
 }
 
 .measure-editor-action.is-primary {
@@ -1464,6 +1470,10 @@ onUnmounted(() => {
 }
 
 .measure-editor-action.is-primary:hover {
+  /* The primary button is already filled, so darkening the fill is what reads
+     as hover here; a border-only change is invisible against it. */
+  border-color: color-mix(in srgb, var(--accent) 78%, #000);
+  background: color-mix(in srgb, var(--accent) 78%, #000);
   color: #fff;
 }
 
