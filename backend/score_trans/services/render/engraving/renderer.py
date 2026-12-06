@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -8,7 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from ....config.settings import MIDI_TICKS_PER_BEAT
 from ....domain.endings import (
@@ -44,6 +45,13 @@ from ....models.score import (
     TupletSpan,
 )
 from .fonts import NOTE_LAYOUT_WEIGHT, font_registry, publication_text_weight
+from .incremental import (
+    RenderPlanCache,
+    RowDraw,
+    clone_nodes,
+    layout_signature,
+    row_signature,
+)
 from .geometry import (
     MarkLayout,
     PitchLayout,
@@ -273,6 +281,8 @@ class PublicationRenderer:
         page_index_offset: int = 0,
         fit_content_height: bool = False,
         verify_geometry: bool = True,
+        plan_cache: RenderPlanCache | None = None,
+        out_cache: RenderPlanCache | None = None,
     ) -> list[PublicationPage]:
         style = self._style_for_page(page_width, page_height)
         parts = _normalize_parts(scores)
@@ -333,6 +343,7 @@ class PublicationRenderer:
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
+            layout_cache=plan_cache if plan_cache is not None else out_cache,
         )
         fixed_layout = bool(style.measures_per_system)
         if systems and first_header and not fit_content_height:
@@ -471,23 +482,85 @@ class PublicationRenderer:
                     if fixed_layout and baseline is not None
                     else y
                 )
-                next_note_index = self._draw_system(
-                    scene,
-                    style,
-                    system,
-                    parts,
-                    system_y + system.top_reserve,
-                    next_note_index,
-                    show_measure_numbers=show_measure_numbers,
-                    measure_number_mode=measure_number_mode,
-                    first_system_on_page=system_index == 0,
-                    show_part_names=page_index == 0 and system_index == 0,
+                draw_y = system_y + system.top_reserve
+                row_cells = tuple(cell.index for cell in system.cells)
+                signature = row_signature(
+                    measures=[
+                        m for cell in system.cells for m in cell.measures
+                    ],
+                    widths=tuple(system.widths),
+                    height=system.height,
+                    top_reserve=system.top_reserve,
+                    parts=[
+                        (p.offset, p.height, p.bar_top, p.bar_bottom)
+                        for p in system.parts
+                    ],
+                    draw_y=draw_y,
+                    note_index_in=next_note_index,
                     spanners=document_spanners,
+                    flags={
+                        "show_measure_numbers": show_measure_numbers,
+                        "measure_number_mode": measure_number_mode,
+                        "first_system_on_page": system_index == 0,
+                        "show_part_names": page_index == 0 and system_index == 0,
+                        "playback_tick_offset": playback_tick_offset,
+                    },
+                    part_profiles=[
+                        parts[i][0].instrument_profile
+                        for i in range(len(parts))
+                        if parts[i]
+                    ],
                     ending_spans=ending_spans_by_part,
-                    playback_groups=playback_groups,
-                    playback_boundaries=boundaries,
-                    playback_tick_offset=playback_tick_offset,
+                    playback_slice=(
+                        [playback_groups.get(i) for i in row_cells],
+                        [
+                            boundaries[i]
+                            for i in row_cells
+                            if i < len(boundaries)
+                        ],
+                    ),
                 )
+                node_start = len(scene.nodes)
+                box_start = len(scene.measure_boxes)
+                cached = plan_cache.get(signature) if plan_cache is not None else None
+                if cached is not None:
+                    scene.nodes.extend(clone_nodes(cached.nodes))
+                    scene.measure_boxes.extend(cached.boxes)
+                    next_note_index = cached.note_index_out
+                    document_spanners = [
+                        copy.deepcopy(state) for state in cached.spanners_out
+                    ]
+                else:
+                    next_note_index = self._draw_system(
+                        scene,
+                        style,
+                        system,
+                        parts,
+                        draw_y,
+                        next_note_index,
+                        show_measure_numbers=show_measure_numbers,
+                        measure_number_mode=measure_number_mode,
+                        first_system_on_page=system_index == 0,
+                        show_part_names=page_index == 0 and system_index == 0,
+                        spanners=document_spanners,
+                        ending_spans=ending_spans_by_part,
+                        playback_groups=playback_groups,
+                        playback_boundaries=boundaries,
+                        playback_tick_offset=playback_tick_offset,
+                    )
+                    if out_cache is not None:
+                        out_cache.put(
+                            signature,
+                            RowDraw(
+                                nodes=clone_nodes(scene.nodes[node_start:]),
+                                boxes=list(scene.measure_boxes[box_start:]),
+                                note_index_out=next_note_index,
+                                spanners_out=[
+                                    copy.deepcopy(state)
+                                    for state in document_spanners
+                                ],
+                            ),
+                        )
                 _append_ranges(page_ranges, system.cells)
                 if fixed_layout:
                     if system_index < len(page_pitches):
@@ -2035,6 +2108,35 @@ def _continuing_spanners_by_cell(
     return states
 
 
+def _cached_system_part_layouts(
+    layout_cache: RenderPlanCache | None,
+    row: list[_Cell],
+    widths: Any,
+    style: PublicationStyle,
+    part_keys: Any,
+    **kwargs: Any,
+) -> list[_PartLayout]:
+    """Memoise ``_system_part_layouts``, which dominates row planning.
+
+    Pure function of its arguments, so a signature hit is identical to a fresh
+    call. Layouts are treated as immutable by the caller.
+    """
+    if layout_cache is None:
+        return _system_part_layouts(row, widths, style, part_keys, **kwargs)
+    signature = layout_signature(
+        measures=[m for cell in row for m in cell.measures],
+        widths=tuple(widths),
+        part_keys=part_keys,
+        kwargs=kwargs,
+    )
+    cached = layout_cache.get_layout(signature)
+    if cached is not None:
+        return cached
+    layouts = _system_part_layouts(row, widths, style, part_keys, **kwargs)
+    layout_cache.put_layout(signature, layouts)
+    return layouts
+
+
 def _break_systems(
     cells: list[_Cell],
     style: PublicationStyle,
@@ -2045,6 +2147,7 @@ def _break_systems(
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
     measure_number_mode: MeasureNumberMode = "all",
+    layout_cache: RenderPlanCache | None = None,
 ) -> list[_System]:
     if not cells:
         return []
@@ -2086,7 +2189,8 @@ def _break_systems(
             if measures_per_system
             else _system_widths(row, style, fill=end != len(cells))
         )
-        layouts = _system_part_layouts(
+        layouts = _cached_system_part_layouts(
+            layout_cache,
             row,
             widths,
             style,

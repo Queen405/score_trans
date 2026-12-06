@@ -19,6 +19,8 @@ from .main import (
     write_rendered_a4_pages_to_files,
 )
 from .options import A4LayoutOptions, RenderOptions
+from .engraving.incremental import RenderPlanCache
+from .render_cache import CachedRender, RENDER_PAGE_CACHE, document_hash
 
 
 def _layout(
@@ -225,29 +227,81 @@ class PublicationRenderService:
         break_beams_at_beat: bool = False,
         measures_per_system: int = 0,
         layout: A4LayoutOptions | None = None,
+        cache_key: str | None = None,
+        cache_text: str | None = None,
     ):
-        """Lay out once and keep full pages, for callers that also write files."""
+        """Lay out once and keep full pages, for callers that also write files.
+
+        With ``cache_key`` the result is memoised by document hash: an unchanged
+        document returns the previous pages directly, and a changed one reuses
+        the previous per-row caches so only affected rows are redrawn.
+        """
         mode = measure_number_mode or (
             "none" if show_measure_numbers is False else "all"
         )
-        return render_scores_a4_publication_pages(
-            scores,
-            RenderOptions(
-                title=title or (scores[0].title if scores else None),
-                show_measure_numbers=mode != "none",
-                measure_number_mode=mode,
-                initial_measure_number=initial_measure_number,
-            ),
-            _select_layout(
-                layout,
-                content_scale_percent,
-                system_gap_percent,
-                short_note_gap_percent,
-                beat_gap_percent,
-                break_beams_at_beat,
-                measures_per_system,
+        if cache_key is None or cache_text is None:
+            return render_scores_a4_publication_pages(
+                scores,
+                RenderOptions(
+                    title=title or (scores[0].title if scores else None),
+                    show_measure_numbers=mode != "none",
+                    measure_number_mode=mode,
+                    initial_measure_number=initial_measure_number,
+                ),
+                _select_layout(
+                    layout,
+                    content_scale_percent,
+                    system_gap_percent,
+                    short_note_gap_percent,
+                    beat_gap_percent,
+                    break_beams_at_beat,
+                    measures_per_system,
+                ),
+            )
+        selected_layout = _select_layout(
+            layout,
+            content_scale_percent,
+            system_gap_percent,
+            short_note_gap_percent,
+            beat_gap_percent,
+            break_beams_at_beat,
+            measures_per_system,
+        )
+        render_options = RenderOptions(
+            title=title or (scores[0].title if scores else None),
+            show_measure_numbers=mode != "none",
+            measure_number_mode=mode,
+            initial_measure_number=initial_measure_number,
+        )
+        # Every parameter that can change the output must be in the identity,
+        # otherwise two different requests would share one cached render.
+        text_hash = document_hash(
+            cache_text,
+            repr(
+                (
+                    selected_layout,
+                    render_options.title,
+                    render_options.show_measure_numbers,
+                    render_options.measure_number_mode,
+                    render_options.initial_measure_number,
+                )
             ),
         )
+        previous = RENDER_PAGE_CACHE.get(cache_key)
+        if previous is not None and previous.text_hash == text_hash:
+            return previous.pages
+        plan = previous.plan if previous is not None else RenderPlanCache()
+        pages = render_scores_a4_publication_pages(
+            scores,
+            render_options,
+            selected_layout,
+            plan_cache=plan,
+            out_cache=plan,
+        )
+        RENDER_PAGE_CACHE.put(
+            cache_key, CachedRender(text_hash=text_hash, pages=pages, plan=plan)
+        )
+        return pages
 
     def write_a4_publication_pages(
         self,

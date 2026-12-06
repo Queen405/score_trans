@@ -73,6 +73,21 @@ class _SourcePageRange:
     end_measure_number: int | None
 
 
+def _batch_render_cache_key(req: BatchRenderRequest) -> str:
+    """Identify this render stream so its row caches survive an edit.
+
+    Deliberately independent of the title and the text: those belong in the
+    document hash, while the key only has to keep one edit session's caches
+    together.
+    """
+    return "batch-a4"
+
+
+def _batch_render_cache_text(req: BatchRenderRequest) -> str:
+    """Every page's source text, which is what the layout depends on."""
+    return "\n\x00\n".join(page.jianpu_text or "" for page in req.pages)
+
+
 def _effective_title(
     request_title: str | None, scores: list[JianpuScore]
 ) -> str | None:
@@ -530,7 +545,9 @@ class RenderActions:
         source_ranges = self._batch_source_ranges(req, scores)
         effective_title = _effective_title(req.title, scores)
         # Lay out once and reuse the same pages for both the attachment
-        # placement and the file write below.
+        # placement and the file write below. Keying the render cache on the
+        # request text lets an unchanged document skip layout entirely and a
+        # changed one redraw only the affected rows.
         publication_pages = (
             self.text_renderer.render_service.build_scores_a4_publication_pages(
                 scores,
@@ -540,6 +557,8 @@ class RenderActions:
                 initial_measure_number=None,
                 **_a4_layout_kwargs(req),
                 break_beams_at_beat=req.jianpu_break_beams_at_beat,
+                cache_key=_batch_render_cache_key(req),
+                cache_text=_batch_render_cache_text(req),
             )
         )
         layout_pages = project_a4_publication_pages(publication_pages, scores)

@@ -16,6 +16,7 @@ from ...models.render.schemas import (
 )
 from ...models.common.errors import RenderError
 from ...models.score import JianpuScore
+from .engraving.incremental import RenderPlanCache
 from .engraving.renderer import MeasureRange, PublicationPage, PublicationRenderer
 from .engraving.scene import MeasureBox
 from .engraving.style import PublicationStyle
@@ -339,6 +340,8 @@ def render_scores_a4_publication_pages(
     layout: A4LayoutOptions | None = None,
     *,
     verify_geometry: bool = True,
+    plan_cache: RenderPlanCache | None = None,
+    out_cache: RenderPlanCache | None = None,
 ) -> list[PublicationPage]:
     """Lay out once and keep the full pages, so callers can write them later.
 
@@ -348,6 +351,9 @@ def render_scores_a4_publication_pages(
     ``verify_geometry=False`` skips the geometry QA pass (~21% of layout time).
     It only populates ``scene.geometry_issues``, so it is safe to skip for
     interactive previews but should stay on for export.
+
+    ``plan_cache`` / ``out_cache`` enable row-level reuse across renders: see
+    ``engraving/incremental.py``.
     """
     options = options or RenderOptions(title=(scores[0].title if scores else None))
     layout = layout or A4LayoutOptions()
@@ -359,6 +365,8 @@ def render_scores_a4_publication_pages(
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
         verify_geometry=verify_geometry,
+        plan_cache=plan_cache,
+        out_cache=out_cache,
     )
 
 
