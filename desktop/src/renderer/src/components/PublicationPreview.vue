@@ -383,8 +383,23 @@ function handleMeasureEditorFocusOut(event: FocusEvent): void {
 
 // The editor is a fixed-size box pinned just below its measure, so it does not
 // grow with the page zoom the way an in-SVG overlay would.
-const MEASURE_EDITOR_WIDTH = 320
+const MEASURE_EDITOR_MIN_WIDTH = 200
 const MEASURE_EDITOR_GAP = 6
+// Padding, borders, the gap and the two action buttons: everything in the popup
+// that is not the draft text itself.
+const MEASURE_EDITOR_CHROME = 100
+const MEASURE_EDITOR_HEIGHT = 32
+
+let measureEditorCharWidthCache = 0
+/** Advance of one character in the editor's monospace font, measured once. */
+function measureEditorCharWidth(): number {
+  if (measureEditorCharWidthCache > 0) return measureEditorCharWidthCache
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return 6.6
+  context.font = '11px ui-monospace, SFMono-Regular, Consolas, monospace'
+  measureEditorCharWidthCache = context.measureText('0'.repeat(40)).width / 40
+  return measureEditorCharWidthCache
+}
 
 // Position the editor under the measure, following zoom and pan. The zoom
 // values are read explicitly so the computed re-evaluates when the view moves.
@@ -404,8 +419,12 @@ const measureEditorStyle = computed<CSSProperties>(() => {
   if (!rect) return { display: 'none' }
   const box = rect.getBoundingClientRect()
   const host = container.getBoundingClientRect()
-  const width = Math.min(MEASURE_EDITOR_WIDTH, Math.max(160, host.width - 8))
-  const estimatedHeight = 58
+  // Always one line: size the popup to the draft so it grows sideways, and
+  // only fall back to scrolling once the draft exceeds what the viewport allows.
+  const textWidth = Math.max(8, measureDraft.value.length) * measureEditorCharWidth()
+  const desired = textWidth + MEASURE_EDITOR_CHROME
+  const width = Math.min(desired, Math.max(MEASURE_EDITOR_MIN_WIDTH, host.width - 8))
+  const estimatedHeight = MEASURE_EDITOR_HEIGHT
   // Centre horizontally on the measure, then keep it inside the viewport.
   let left = box.left - host.left + (box.width - width) / 2
   left = Math.max(4, Math.min(left, host.width - width - 4))
@@ -1367,10 +1386,11 @@ onUnmounted(() => {
   position: absolute;
   z-index: 6;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
   box-sizing: border-box;
-  padding: 4px 6px 5px;
+  padding: 3px 5px;
   border: 1.5px solid var(--accent);
   border-radius: 6px;
   background: #fff;
@@ -1380,10 +1400,10 @@ onUnmounted(() => {
 }
 
 .measure-editor-textarea {
-  width: 100%;
-  min-height: 24px;
-  max-height: 72px;
-  padding: 3px 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 2px 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
   outline: none;
@@ -1391,9 +1411,14 @@ onUnmounted(() => {
   color: #181818;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 16px;
+  /* Always one line: grow sideways instead of wrapping, and never scroll
+     vertically. A horizontal scrollbar only appears once the draft is wider
+     than the viewport allows. */
+  white-space: pre;
+  overflow-x: auto;
+  overflow-y: hidden;
   resize: none;
-  overflow-y: auto;
 }
 
 .measure-editor-textarea:focus {
@@ -1404,19 +1429,19 @@ onUnmounted(() => {
 .measure-editor-actions {
   display: flex;
   flex: none;
-  justify-content: flex-end;
-  gap: 4px;
+  gap: 3px;
 }
 
 .measure-editor-action {
-  padding: 1px 7px;
+  padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
   font-size: 10px;
-  line-height: 1.5;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .measure-editor-action:hover {
