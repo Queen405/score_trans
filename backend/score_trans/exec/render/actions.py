@@ -763,21 +763,28 @@ class RenderActions:
     ) -> list[RenderedSvgPage]:
         if not rendered_pages:
             raise RenderError("渲染未生成任何 SVG 页面")
+        paths_to_register: list[Path] = []
+        for rendered_page in rendered_pages:
+            paths_to_register.append(rendered_page.path)
+            if rendered_page.render_map_path is not None:
+                paths_to_register.append(rendered_page.render_map_path)
+        file_ids = self.uploads.register_many(paths_to_register)
+        cursor = 0
         pages: list[RenderedSvgPage] = []
         for index, rendered_page in enumerate(rendered_pages):
-            path = rendered_page.path
-            render_map_path = rendered_page.render_map_path
+            svg_file_id = file_ids[cursor]
+            cursor += 1
+            render_map_file_id: str | None = None
+            if rendered_page.render_map_path is not None:
+                render_map_file_id = file_ids[cursor]
+                cursor += 1
             pages.append(
                 RenderedSvgPage(
-                    svg_file_id=self.uploads.register(path),
+                    svg_file_id=svg_file_id,
                     page_index=index,
                     page_width=1240,
                     page_height=1754,
-                    render_map_file_id=(
-                        self.uploads.register(render_map_path)
-                        if render_map_path is not None
-                        else None
-                    ),
+                    render_map_file_id=render_map_file_id,
                     note_index_start=rendered_page.note_index_start,
                     note_index_end=rendered_page.note_index_end,
                     note_group_start=rendered_page.note_group_start,
@@ -798,12 +805,26 @@ class RenderActions:
     ) -> list[RenderedSvgPage]:
         if not rendered_pages:
             raise RenderError("渲染未生成任何 SVG 页面")
+        # Register every SVG and render-map in one batch: persisting the index
+        # per file costs O(files x index size) and dominated the whole render.
+        paths_to_register: list[Path] = []
+        for rendered_page in rendered_pages:
+            paths_to_register.append(rendered_page.path)
+            if rendered_page.render_map_path is not None:
+                paths_to_register.append(rendered_page.render_map_path)
+        file_ids = self.uploads.register_many(paths_to_register)
+        cursor = 0
         pages: list[RenderedSvgPage] = []
         for index, rendered_page in enumerate(rendered_pages):
-            render_map_path = rendered_page.render_map_path
+            svg_file_id = file_ids[cursor]
+            cursor += 1
+            render_map_file_id: str | None = None
+            if rendered_page.render_map_path is not None:
+                render_map_file_id = file_ids[cursor]
+                cursor += 1
             pages.append(
                 RenderedSvgPage(
-                    svg_file_id=self.uploads.register(rendered_page.path),
+                    svg_file_id=svg_file_id,
                     page_index=index,
                     page_width=1240,
                     page_height=1754,
@@ -827,11 +848,7 @@ class RenderActions:
                         for box in getattr(rendered_page, "measure_boxes", [])
                     ],
                     ocr_text=page_ocr_texts.get(index, ""),
-                    render_map_file_id=(
-                        self.uploads.register(render_map_path)
-                        if render_map_path is not None
-                        else None
-                    ),
+                    render_map_file_id=render_map_file_id,
                     note_index_start=rendered_page.note_index_start,
                     note_index_end=rendered_page.note_index_end,
                     note_group_start=rendered_page.note_group_start,

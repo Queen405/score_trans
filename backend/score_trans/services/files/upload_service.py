@@ -205,6 +205,25 @@ class UploadService:
 
     def register(self, path: Path) -> str:
         """Register an existing local file and return its file_id."""
+        file_id = self._register_one(path)
+        self._persist_index()
+        return file_id
+
+    def register_many(self, paths: list[Path]) -> list[str]:
+        """Register several files, persisting the index only once.
+
+        ``register`` rewrites the whole index per call, so registering a batch
+        of pages costs O(files x index size). A single persist at the end keeps
+        the same on-disk result at O(files + index size).
+        """
+        if not paths:
+            return []
+        file_ids = [self._register_one(path) for path in paths]
+        self._persist_index()
+        return file_ids
+
+    def _register_one(self, path: Path) -> str:
+        """Copy one file into the upload store without touching the index."""
         src_path = self._resolve_index_path(Path(path))
         if not src_path.exists():
             raise FileNotFoundError(f"文件不存在，无法注册：{src_path}")
@@ -224,7 +243,6 @@ class UploadService:
 
         with self._lock:
             self._files[file_id] = target
-        self._persist_index()
         return file_id
 
     def rotate_image(self, file_id: str, direction: str) -> tuple[str, Path]:
