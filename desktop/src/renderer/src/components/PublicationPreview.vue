@@ -59,71 +59,6 @@
             />
           </button>
         </template>
-        <div
-          v-if="measureEditor"
-          class="measure-editor"
-          :style="measureEditorStyle"
-          @mousedown.stop
-          @click.stop
-          @focusout="handleMeasureEditorFocusOut"
-        >
-          <div class="measure-editor-head">
-            <span class="measure-editor-title">
-              {{ measureEditorTitle }}
-            </span>
-            <span class="measure-editor-shortcut">
-              {{ t('components.jianpuInlineEditor.shortcut') }}
-            </span>
-          </div>
-          <div
-            v-if="measurePreviewVisible"
-            class="measure-editor-preview"
-          >
-            <div
-              v-if="measurePreviewSvg"
-              ref="measurePreviewHostRef"
-              class="measure-editor-preview-svg"
-            />
-            <div
-              v-else-if="measurePreviewError"
-              class="measure-editor-preview-error"
-            >
-              {{ measurePreviewError }}
-            </div>
-            <div
-              v-else
-              class="measure-editor-preview-pending"
-            >
-              {{ t('components.jianpuInlineEditor.rendering') }}
-            </div>
-          </div>
-          <textarea
-            ref="measureTextareaRef"
-            v-model="measureDraft"
-            class="measure-editor-textarea"
-            rows="1"
-            spellcheck="false"
-            @keydown.esc.prevent="cancelMeasureEdit"
-            @keydown.ctrl.enter.prevent="commitMeasureEdit"
-            @keydown.meta.enter.prevent="commitMeasureEdit"
-          />
-          <div class="measure-editor-actions">
-            <button
-              type="button"
-              class="measure-editor-action"
-              @click="cancelMeasureEdit"
-            >
-              {{ t('common.action.cancel') }}
-            </button>
-            <button
-              type="button"
-              class="measure-editor-action is-primary"
-              @click="commitMeasureEdit"
-            >
-              {{ t('components.jianpuInlineEditor.done') }}
-            </button>
-          </div>
-        </div>
         <svg
           v-if="svgReady && layoutGuide"
           class="layout-bottom-guides"
@@ -147,6 +82,41 @@
             :y2="Math.min(layoutGuide.footerY, imgH)"
           />
         </svg>
+      </div>
+      <div
+        v-if="measureEditor"
+        class="measure-editor"
+        :style="measureEditorStyle"
+        @mousedown.stop
+        @click.stop
+        @focusout="handleMeasureEditorFocusOut"
+      >
+        <textarea
+          ref="measureTextareaRef"
+          v-model="measureDraft"
+          class="measure-editor-textarea"
+          rows="1"
+          spellcheck="false"
+          @keydown.esc.prevent="cancelMeasureEdit"
+          @keydown.ctrl.enter.prevent="commitMeasureEdit"
+          @keydown.meta.enter.prevent="commitMeasureEdit"
+        />
+        <div class="measure-editor-actions">
+          <button
+            type="button"
+            class="measure-editor-action"
+            @click="cancelMeasureEdit"
+          >
+            {{ t('common.action.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="measure-editor-action is-primary"
+            @click="commitMeasureEdit"
+          >
+            {{ t('components.jianpuInlineEditor.done') }}
+          </button>
+        </div>
       </div>
     </div>
     <div class="zoom-bar">
@@ -194,7 +164,6 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { renderApi } from '../api/render'
 import type { LayoutPagePreview } from '../utils/layoutPreview'
 import type { RenderPageMeasureBox } from '../models/types'
 import { playbackTargets } from '../utils/playbackNavigation'
@@ -312,15 +281,6 @@ const measureEditor = ref<{
 const measureDraft = ref('')
 const measureHotZonesReady = ref(false)
 
-const measureEditorTitle = computed(() => {
-  const editor = measureEditor.value
-  if (!editor) return ''
-  const number = editor.box.measure_number
-  return number === null || number === undefined
-    ? t('components.jianpuInlineEditor.measureEditorTitle', { n: '?' })
-    : t('components.jianpuInlineEditor.measureEditorTitle', { n: number })
-})
-
 function measureOriginalText(box: RenderPageMeasureBox): string {
   const start = box.source_start
   const end = box.source_end
@@ -367,6 +327,9 @@ function mountMeasureHotZones(): void {
     rect.setAttribute('height', String(Math.max(1, box.height)))
     rect.setAttribute('data-measure-key', measureKey(box))
     rect.addEventListener('click', (event) => {
+      // Ctrl/Cmd-click belongs to source linking (locate the original staff
+      // notation), which takes priority over opening the measure editor.
+      if (event.ctrlKey || event.metaKey) return
       event.stopPropagation()
       openMeasureEditor(box)
     })
@@ -379,7 +342,6 @@ function openMeasureEditor(box: RenderPageMeasureBox): void {
   const original = measureOriginalText(box)
   measureEditor.value = { box, original }
   measureDraft.value = original
-  scheduleMeasurePreview()
   void nextTick(() => {
     const element = measureTextareaRef.value
     if (!element) return
@@ -389,7 +351,6 @@ function openMeasureEditor(box: RenderPageMeasureBox): void {
 }
 
 function cancelMeasureEdit(): void {
-  clearMeasurePreview()
   measureEditor.value = null
   measureDraft.value = ''
 }
@@ -400,7 +361,6 @@ function commitMeasureEdit(): void {
   const start = editor.box.source_start
   const end = editor.box.source_end
   const draft = measureDraft.value
-  clearMeasurePreview()
   measureEditor.value = null
   measureDraft.value = ''
   if (start === null || start === undefined || end === null || end === undefined) return
@@ -421,110 +381,20 @@ function handleMeasureEditorFocusOut(event: FocusEvent): void {
   commitMeasureEdit()
 }
 
-// --- Instant measure preview ----------------------------------------------
-// Rendering one measure slice costs ~3 ms server-side, so the preview can
-// follow typing. Requests are debounced and stale ones aborted so a fast
-// typist never sees an older frame land after a newer one.
-const measurePreviewSvg = ref('')
-const measurePreviewHostRef = ref<HTMLElement>()
-const measurePreviewError = ref('')
-let measurePreviewTimer: ReturnType<typeof setTimeout> | null = null
-let measurePreviewController: AbortController | null = null
-let measurePreviewSeq = 0
+// The editor is a fixed-size box pinned just below its measure, so it does not
+// grow with the page zoom the way an in-SVG overlay would.
+const MEASURE_EDITOR_WIDTH = 320
+const MEASURE_EDITOR_GAP = 6
 
-const measurePreviewVisible = computed(() => measureEditor.value !== null)
-
-function clearMeasurePreview(): void {
-  if (measurePreviewTimer !== null) {
-    clearTimeout(measurePreviewTimer)
-    measurePreviewTimer = null
-  }
-  measurePreviewController?.abort()
-  measurePreviewController = null
-  measurePreviewSeq += 1
-  measurePreviewSvg.value = ''
-  measurePreviewError.value = ''
-}
-
-function scheduleMeasurePreview(): void {
-  const editor = measureEditor.value
-  if (!editor) return
-  if (measurePreviewTimer !== null) clearTimeout(measurePreviewTimer)
-  const seq = ++measurePreviewSeq
-  measurePreviewTimer = setTimeout(() => {
-    measurePreviewTimer = null
-    void runMeasurePreview(editor, seq)
-  }, 90)
-}
-
-async function runMeasurePreview(
-  editor: { box: RenderPageMeasureBox },
-  seq: number,
-): Promise<void> {
-  measurePreviewController?.abort()
-  const controller = new AbortController()
-  measurePreviewController = controller
-  const pageIndex = editor.box.source_page_index
-  const context = pageIndex == null ? '' : measurePageContext(pageIndex)
-  const result = await renderApi.measurePreview(
-    {
-      measure_text: measureDraft.value,
-      context,
-      initial_measure_number: editor.box.measure_number ?? 1,
-      jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
-    },
-    controller.signal,
-  )
-  // A newer request superseded this one.
-  if (seq !== measurePreviewSeq) return
-  if (result.data?.svg) {
-    try {
-      const node = sanitizeSvg(result.data.svg)
-      measurePreviewSvg.value = node.outerHTML
-      measurePreviewError.value = ''
-      await nextTick()
-      if (seq !== measurePreviewSeq) return
-      measurePreviewHostRef.value?.replaceChildren(node)
-    } catch {
-      measurePreviewSvg.value = ''
-      measurePreviewError.value = ''
-    }
-    return
-  }
-  measurePreviewSvg.value = ''
-  measurePreviewError.value = result.data?.error?.message ?? result.error?.message ?? ''
-}
-
-// Header context (key/time signature etc.) that precedes the measure in its
-// source page, so the slice parses with the right meter.
-function measurePageContext(pageIndex: number): string {
-  const pageText = props.measurePageTexts[pageIndex]
-  if (typeof pageText !== 'string') return ''
-  const lines: string[] = []
-  for (const line of pageText.split(/\r?\n/)) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    // Stop at the first bar: everything after is measure content.
-    if (trimmed.startsWith('|')) break
-    if (trimmed.startsWith('//')) continue
-    lines.push(line)
-    if (/^\d+\s*\/\s*\d+$/.test(trimmed) || /^1\s*=/.test(trimmed)) {
-      // Key and meter are enough context for a single measure.
-      if (lines.some((item) => /^\d+\s*\/\s*\d+$/.test(item.trim()))) break
-    }
-  }
-  return lines.join('\n')
-}
-
-watch(measureDraft, () => {
-  if (!measureEditor.value) return
-  scheduleMeasurePreview()
-})
-
-// Position the HTML editor over the measure's on-screen rectangle.
+// Position the editor under the measure, following zoom and pan. The zoom
+// values are read explicitly so the computed re-evaluates when the view moves.
 const measureEditorStyle = computed<CSSProperties>(() => {
   const editor = measureEditor.value
   if (!editor) return { display: 'none' }
+  // Reactive dependencies: zoom/pan must reposition the editor.
+  void zp.scale.value
+  void zp.tx.value
+  void zp.ty.value
   const svg = svgRoot()
   const container = containerRef.value
   if (!svg || !container) return { display: 'none' }
@@ -534,20 +404,22 @@ const measureEditorStyle = computed<CSSProperties>(() => {
   if (!rect) return { display: 'none' }
   const box = rect.getBoundingClientRect()
   const host = container.getBoundingClientRect()
-  const minWidth = 168
-  const minHeight = 84
-  let left = box.left - host.left
-  let top = box.top - host.top
-  const width = Math.max(minWidth, box.width)
-  const height = Math.max(minHeight, box.height)
-  // Keep the editor inside the viewport.
+  const width = Math.min(MEASURE_EDITOR_WIDTH, Math.max(160, host.width - 8))
+  const estimatedHeight = 58
+  // Centre horizontally on the measure, then keep it inside the viewport.
+  let left = box.left - host.left + (box.width - width) / 2
   left = Math.max(4, Math.min(left, host.width - width - 4))
-  top = Math.max(4, Math.min(top, host.height - height - 4))
+  let top = box.bottom - host.top + MEASURE_EDITOR_GAP
+  // Flip above the measure when there is no room below it.
+  if (top + estimatedHeight > host.height - 4) {
+    const above = box.top - host.top - MEASURE_EDITOR_GAP - estimatedHeight
+    if (above >= 4) top = above
+    else top = Math.max(4, host.height - estimatedHeight - 4)
+  }
   return {
     left: `${left}px`,
     top: `${top}px`,
-    minWidth: `${width}px`,
-    minHeight: `${height}px`,
+    width: `${width}px`,
   }
 })
 
@@ -626,8 +498,20 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
 
   // Duration lines, octave dots, and accidentals retain their owning event as
   // a fallback even when they lie outside the digit's padded hit box.
+  // Measure hot zones sit above the score, so the raw event target can be a
+  // zone rather than a note; look through the stack for the real anchor.
   const eventTarget = event.target as { closest?: (selector: string) => SVGGraphicsElement | null }
-  const direct = eventTarget.closest?.('.source-anchor') ?? null
+  let direct = eventTarget.closest?.('.source-anchor') ?? null
+  if (!direct) {
+    const stack = document.elementsFromPoint(event.clientX, event.clientY)
+    for (const element of stack) {
+      const anchor = element.closest?.('.source-anchor') ?? null
+      if (anchor && noteSourceId(anchor)) {
+        direct = anchor
+        break
+      }
+    }
+  }
   if (direct && noteSourceId(direct)) {
     const directCandidates = Array.from(
       direct.querySelectorAll<SVGGraphicsElement>('[data-source-role="note"]'),
@@ -880,7 +764,6 @@ async function loadSvg(url: string): Promise<void> {
   svgError.value = ''
   clearSourceLinkHover()
   clearMeasureHotZones()
-  clearMeasurePreview()
   measureEditor.value = null
   measureDraft.value = ''
   lastScorePointer = null
@@ -1261,7 +1144,6 @@ watch(
     // A pending edit's offsets belong to the previous document revision.
     measureEditor.value = null
     measureDraft.value = ''
-    clearMeasurePreview()
     mountMeasureHotZones()
   },
 )
@@ -1292,7 +1174,6 @@ onUnmounted(() => {
   svgLoadGeneration += 1
   svgLoadController?.abort()
   svgLoadController = null
-  clearMeasurePreview()
   svgLoadGate.dispose()
   zp.unbind()
   window.removeEventListener('mousemove', onDragMove)
@@ -1483,7 +1364,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 5px 7px 6px;
+  box-sizing: border-box;
+  padding: 4px 6px 5px;
   border: 1.5px solid var(--accent);
   border-radius: 6px;
   background: #fff;
@@ -1492,33 +1374,10 @@ onUnmounted(() => {
     0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.measure-editor-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  color: var(--text-secondary);
-  font-size: 10px;
-  line-height: 1.2;
-}
-
-.measure-editor-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.measure-editor-shortcut {
-  flex: none;
-  color: var(--text-tertiary);
-  font-size: 9px;
-}
-
 .measure-editor-textarea {
-  flex: 1;
   width: 100%;
-  min-height: 28px;
+  min-height: 24px;
+  max-height: 72px;
   padding: 3px 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -1529,47 +1388,13 @@ onUnmounted(() => {
   font-size: 11px;
   line-height: 1.45;
   resize: none;
-}
-
-.measure-editor-preview {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  padding: 2px 4px;
-  border: 1px dashed var(--border);
-  border-radius: 4px;
-  background: #fff;
-  overflow: hidden;
-}
-
-.measure-editor-preview-svg {
-  width: 100%;
-}
-
-.measure-editor-preview-svg :deep(svg) {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 64px;
-}
-
-.measure-editor-preview-error,
-.measure-editor-preview-pending {
-  color: var(--danger, #ef4444);
-  font-size: 10px;
-  line-height: 1.4;
-  text-align: center;
-}
-
-.measure-editor-preview-pending {
-  color: var(--text-tertiary);
+  overflow-y: auto;
 }
 
 .measure-editor-textarea:focus {
   border-color: var(--accent);
 }
+
 
 .measure-editor-actions {
   display: flex;

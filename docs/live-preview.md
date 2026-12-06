@@ -23,8 +23,8 @@
 UTF-16 `source_start` / `source_end`、`source_page_index`、小节号和声部索引。
 
 - 谱面保持最终渲染的连续系统、小节线、歌词和跳房子排版；悬停小节显示点击区域。
-- 点击小节后，在该小节位置覆盖源码 textarea；输入时通过 `/render/measure-preview` 防抖渲染
-  单小节即时预览，Done/Ctrl+Enter 写回，Esc 取消。
+- 点击小节后，在该小节正下方弹出固定尺寸的源码输入框（不随页面缩放变化）；
+  Done/Ctrl+Enter 写回，Esc 取消。渲染结果直接看上方小节本身，不另附预览。
 - 写回时按 `source_page_index` 把页内偏移换算成全文偏移，并校验原文未变化；随后重新渲染整谱，
   避免在旧偏移上继续编辑。
 - 语法错误会阻止最终渲染，此时切到“源码”模式修复；源码模式保留 `JianpuEditor.vue` 的完整
