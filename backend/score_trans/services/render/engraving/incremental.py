@@ -65,6 +65,7 @@ class RenderPlanCache:
     rows: dict[str, RowDraw] = field(default_factory=dict)
     layouts: dict[str, Any] = field(default_factory=dict)
     page_svgs: dict[str, str] = field(default_factory=dict)
+    spacings: dict[str, Any] = field(default_factory=dict)
 
     def get(self, signature: str) -> RowDraw | None:
         return self.rows.get(signature)
@@ -72,6 +73,13 @@ class RenderPlanCache:
     def put(self, signature: str, draw: RowDraw) -> None:
         _evict(self.rows)
         self.rows[signature] = draw
+
+    def get_spacing(self, signature: str) -> Any:
+        return self.spacings.get(signature)
+
+    def put_spacing(self, signature: str, spacing: Any) -> None:
+        _evict(self.spacings)
+        self.spacings[signature] = spacing
 
     def get_layout(self, signature: str) -> Any:
         return self.layouts.get(signature)
@@ -86,6 +94,26 @@ class RenderPlanCache:
     def put_page_svg(self, signature: str, svg: str) -> None:
         _evict(self.page_svgs)
         self.page_svgs[signature] = svg
+
+
+def spacing_signature(
+    *,
+    measures: list[Any],
+    style_key: str,
+    common_shortest: Any,
+) -> str:
+    """Signature of everything ``_spacing_profile`` reads.
+
+    ``_spacing_profile`` returns an immutable ``MeasureSpacing``, so a cached
+    result can be shared freely. Source offsets are deliberately not excluded:
+    they shift for every measure after an edit, so dropping them would be a
+    correctness risk for an unmeasured gain.
+    """
+    digest = hashlib.sha256()
+    _update(digest, measures)
+    _update(digest, style_key)
+    _update(digest, common_shortest)
+    return digest.hexdigest()[:32]
 
 
 def page_signature(*, parts: tuple[Any, ...]) -> str:

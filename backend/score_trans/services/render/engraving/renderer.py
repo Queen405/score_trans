@@ -52,6 +52,7 @@ from .incremental import (
     layout_signature,
     page_signature,
     row_signature,
+    spacing_signature,
 )
 from .geometry import (
     MarkLayout,
@@ -299,7 +300,11 @@ class PublicationRenderer:
         headers, style = _plan_page_headers(
             style, document_title, score0, show_title=show_title
         )
-        cells = _build_cells(parts, style)
+        cells = _build_cells(
+            parts,
+            style,
+            spacing_cache=plan_cache if plan_cache is not None else out_cache,
+        )
         playback_groups = {
             cell_index: {
                 onset: group + playback_group_offset for onset, group in groups.items()
@@ -1818,8 +1823,34 @@ def _tempo_header_min_width(measure: Measure, style: PublicationStyle) -> float:
     return 14.0 + sum(widths) + 6.0 * (len(widths) - 1)
 
 
+def _cached_spacing_profile(
+    spacing_cache: RenderPlanCache | None,
+    measures: list[Measure | None],
+    style: PublicationStyle,
+    style_key: str,
+    common_shortest: Fraction | None,
+) -> MeasureSpacing:
+    """Memoise ``_spacing_profile``, which dominates cell construction.
+
+    Returns an immutable ``MeasureSpacing``, so a cached result can be shared.
+    """
+    if spacing_cache is None:
+        return _spacing_profile(measures, style, common_shortest=common_shortest)
+    signature = spacing_signature(
+        measures=measures, style_key=style_key, common_shortest=common_shortest
+    )
+    cached = spacing_cache.get_spacing(signature)
+    if cached is not None:
+        return cached
+    profile = _spacing_profile(measures, style, common_shortest=common_shortest)
+    spacing_cache.put_spacing(signature, profile)
+    return profile
+
+
 def _build_cells(
-    parts: list[list[JianpuScore]], style: PublicationStyle
+    parts: list[list[JianpuScore]],
+    style: PublicationStyle,
+    spacing_cache: RenderPlanCache | None = None,
 ) -> list[_Cell]:
     part_measures = [_flatten_measures(part) for part in parts]
     cells = []
@@ -1840,8 +1871,12 @@ def _build_cells(
     shortest = _system_common_shortest_duration(cells)
     grouped = any(end - start > 1 for start, end in _part_groups(parts))
     repeat_x = _opening_geometry(style, len(parts) > 1, grouped, True)[3]
+    # The style is identical for every cell, so hash it once per layout.
+    style_key = repr(style) if spacing_cache is not None else ""
     for cell in cells:
-        profile = _spacing_profile(cell.measures, style, common_shortest=shortest)
+        profile = _cached_spacing_profile(
+            spacing_cache, cell.measures, style, style_key, shortest
+        )
         cell.spacing = profile
         repeat_dot_offset = min(12.0, max(10.0, style.barline_gutter - 3.0))
         if repeat_x > style.margin_left + 1e-6 and any(
