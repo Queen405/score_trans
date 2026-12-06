@@ -50,6 +50,7 @@ from .incremental import (
     RowDraw,
     clone_nodes,
     layout_signature,
+    page_signature,
     row_signature,
 )
 from .geometry import (
@@ -453,6 +454,7 @@ class PublicationRenderer:
             )
             page_ranges: list[MeasureRange] = []
             page_cells = [cell for system in page_systems for cell in system.cells]
+            page_row_signatures: list[str] = []
             scene.playback_start_tick = (
                 (
                     playback_tick_offset
@@ -522,6 +524,7 @@ class PublicationRenderer:
                 )
                 node_start = len(scene.nodes)
                 box_start = len(scene.measure_boxes)
+                page_row_signatures.append(signature)
                 cached = plan_cache.get(signature) if plan_cache is not None else None
                 if cached is not None:
                     scene.nodes.extend(clone_nodes(cached.nodes))
@@ -575,9 +578,31 @@ class PublicationRenderer:
             # previews skip it; export and save keep it.
             if verify_geometry:
                 check_scene_geometry(scene, style)
+            # A page whose rows were all reused is byte-identical to the cached
+            # one, so its SVG can be reused instead of re-serialised.
+            page_key = page_signature(
+                parts=(
+                    page_index + page_index_offset,
+                    page_count,
+                    headers,
+                    show_page_number,
+                    style.page_width,
+                    style.page_height,
+                    tuple(page_row_signatures),
+                )
+            )
+            page_svg = (
+                plan_cache.get_page_svg(page_key)
+                if plan_cache is not None
+                else None
+            )
+            if page_svg is None:
+                page_svg = scene_to_svg(scene, style)
+                if out_cache is not None:
+                    out_cache.put_page_svg(page_key, page_svg)
             result.append(
                 PublicationPage(
-                    svg=scene_to_svg(scene, style),
+                    svg=page_svg,
                     scene=scene,
                     measure_ranges=page_ranges,
                     note_index_start=scene.note_index_start,

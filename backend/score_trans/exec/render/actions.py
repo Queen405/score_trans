@@ -53,6 +53,11 @@ from ...models.render.schemas import (
 from ...services.render.main import project_a4_publication_pages
 from ...models.score import JianpuScore, TextBlock
 from ...services.files.image_info import image_dimensions
+from ...services.render.render_cache import (
+    RENDER_PAGE_CACHE,
+    CachedPageFiles,
+    svg_hash,
+)
 from ...services.files.upload_service import UploadService
 from ...services.ocr.providers import create_configured_ocr_provider
 from ...services.render import A4MeasureRange, RenderedA4FilePage
@@ -583,17 +588,52 @@ class RenderActions:
             len(layout_pages),
         )
         svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
-        rendered_pages = self.text_renderer.render_service.write_a4_publication_pages(
-            publication_pages,
-            scores,
-            svg_path,
-            layout=_a4_layout_kwargs(req)["layout"],
-        )
+        # Pages whose SVG is unchanged keep their previous files, so only the
+        # pages an edit actually touched are written and registered again.
+        cache_key = _batch_render_cache_key(req)
+        previous_files = RENDER_PAGE_CACHE.get_files(cache_key)
+        previous_hashes = previous_files.page_svg_hashes if previous_files else ()
+        previous_ids = previous_files.page_file_ids if previous_files else ()
+        page_hashes = tuple(svg_hash(page.svg) for page in publication_pages)
+        changed_indices = [
+            index
+            for index, digest in enumerate(page_hashes)
+            if index >= len(previous_hashes) or previous_hashes[index] != digest
+        ]
+        reused_ids: dict[int, tuple[str, str | None]] = {}
+        if len(previous_ids) == len(publication_pages):
+            for index in range(len(publication_pages)):
+                if index not in changed_indices:
+                    reused_ids[index] = previous_ids[index]
+        rendered_pages: list[RenderedA4FilePage] = []
+        if changed_indices:
+            rendered_pages = (
+                self.text_renderer.render_service.write_a4_publication_pages(
+                    [publication_pages[index] for index in changed_indices],
+                    scores,
+                    svg_path,
+                    layout=_a4_layout_kwargs(req)["layout"],
+                )
+            )
         pages = self._register_rendered_page_results(
             rendered_pages,
             page_ocr_texts,
             measure_ranges_by_page,
             placement.rendered_blocks_by_page,
+            page_count=len(publication_pages),
+            changed_indices=changed_indices,
+            reused_ids=reused_ids,
+            measure_boxes_by_page=[page.measure_boxes for page in layout_pages],
+            layout_key=_a4_layout_kwargs(req)["layout"].key,
+        )
+        RENDER_PAGE_CACHE.put_files(
+            cache_key,
+            CachedPageFiles(
+                page_svg_hashes=page_hashes,
+                page_file_ids=tuple(
+                    (page.svg_file_id, page.render_map_file_id) for page in pages
+                ),
+            ),
         )
         return BatchRenderResponse(
             svg_file_id=pages[0].svg_file_id,
@@ -821,26 +861,51 @@ class RenderActions:
         page_ocr_texts: dict[int, str],
         measure_ranges_by_page: list[list[RenderPageMeasureRange]],
         rendered_text_blocks: dict[int, list[RenderedTextBlock]] | None = None,
+        *,
+        page_count: int | None = None,
+        changed_indices: list[int] | None = None,
+        reused_ids: dict[int, tuple[str, str | None]] | None = None,
+        measure_boxes_by_page: list[list] | None = None,
+        layout_key: str | None = None,
     ) -> list[RenderedSvgPage]:
-        if not rendered_pages:
+        """Register freshly written pages, keeping the files of unchanged ones.
+
+        ``rendered_pages`` only covers ``changed_indices``; every other page
+        reuses the file ids in ``reused_ids`` and skips writing and registering.
+        """
+        if page_count is None:
+            if not rendered_pages:
+                raise RenderError("渲染未生成任何 SVG 页面")
+            page_count = len(rendered_pages)
+            changed_indices = list(range(page_count))
+        if not page_count:
             raise RenderError("渲染未生成任何 SVG 页面")
+        changed = list(changed_indices or [])
+        reused = dict(reused_ids or {})
+        by_index = dict(zip(changed, rendered_pages, strict=True))
         # Register every SVG and render-map in one batch: persisting the index
         # per file costs O(files x index size) and dominated the whole render.
         paths_to_register: list[Path] = []
-        for rendered_page in rendered_pages:
+        for index in changed:
+            rendered_page = by_index[index]
             paths_to_register.append(rendered_page.path)
             if rendered_page.render_map_path is not None:
                 paths_to_register.append(rendered_page.render_map_path)
-        file_ids = self.uploads.register_many(paths_to_register)
+        file_ids = self.uploads.register_many(paths_to_register) if paths_to_register else []
         cursor = 0
         pages: list[RenderedSvgPage] = []
-        for index, rendered_page in enumerate(rendered_pages):
-            svg_file_id = file_ids[cursor]
-            cursor += 1
-            render_map_file_id: str | None = None
-            if rendered_page.render_map_path is not None:
-                render_map_file_id = file_ids[cursor]
+        for index in range(page_count):
+            if index in reused:
+                svg_file_id, render_map_file_id = reused[index]
+                rendered_page = None
+            else:
+                rendered_page = by_index[index]
+                svg_file_id = file_ids[cursor]
                 cursor += 1
+                render_map_file_id = None
+                if rendered_page.render_map_path is not None:
+                    render_map_file_id = file_ids[cursor]
+                    cursor += 1
             pages.append(
                 RenderedSvgPage(
                     svg_file_id=svg_file_id,
@@ -864,18 +929,55 @@ class RenderActions:
                             raw_text=box.raw_text,
                             source_page_index=box.source_page_index,
                         )
-                        for box in getattr(rendered_page, "measure_boxes", [])
+                        for box in (
+                            measure_boxes_by_page[index]
+                            if measure_boxes_by_page is not None
+                            and index < len(measure_boxes_by_page)
+                            else (
+                                getattr(rendered_page, "measure_boxes", [])
+                                if rendered_page is not None
+                                else []
+                            )
+                        )
                     ],
                     ocr_text=page_ocr_texts.get(index, ""),
                     render_map_file_id=render_map_file_id,
-                    note_index_start=rendered_page.note_index_start,
-                    note_index_end=rendered_page.note_index_end,
-                    note_group_start=rendered_page.note_group_start,
-                    note_group_end=rendered_page.note_group_end,
-                    playback_start_tick=rendered_page.playback_start_tick,
-                    playback_end_tick=rendered_page.playback_end_tick,
+                    note_index_start=(
+                        rendered_page.note_index_start
+                        if rendered_page is not None
+                        else None
+                    ),
+                    note_index_end=(
+                        rendered_page.note_index_end
+                        if rendered_page is not None
+                        else None
+                    ),
+                    note_group_start=(
+                        rendered_page.note_group_start
+                        if rendered_page is not None
+                        else None
+                    ),
+                    note_group_end=(
+                        rendered_page.note_group_end
+                        if rendered_page is not None
+                        else None
+                    ),
+                    playback_start_tick=(
+                        rendered_page.playback_start_tick
+                        if rendered_page is not None
+                        else None
+                    ),
+                    playback_end_tick=(
+                        rendered_page.playback_end_tick
+                        if rendered_page is not None
+                        else None
+                    ),
                     text_blocks=(rendered_text_blocks or {}).get(index, []),
-                    layout_key=rendered_page.layout_key,
+                    layout_key=(
+                        rendered_page.layout_key
+                        if rendered_page is not None
+                        else (layout_key or "")
+                    ),
                 )
             )
         return pages

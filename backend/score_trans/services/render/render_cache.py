@@ -34,10 +34,25 @@ class CachedRender:
 
 
 @dataclass(slots=True)
+class CachedPageFiles:
+    """Files produced by the last render for one cache key.
+
+    Kept apart from ``CachedRender`` because the pages are owned by the render
+    service while the files are owned by the action layer; a page whose SVG is
+    unchanged can then keep its previous files without either layer clobbering
+    the other.
+    """
+
+    page_svg_hashes: tuple[str, ...] = ()
+    page_file_ids: tuple[tuple[str, str | None], ...] = ()
+
+
+@dataclass(slots=True)
 class RenderPageCache:
     """Thread-safe map of cache key to its most recent render."""
 
     entries: dict[str, CachedRender] = field(default_factory=dict)
+    files: dict[str, CachedPageFiles] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def get(self, key: str) -> CachedRender | None:
@@ -52,6 +67,18 @@ class RenderPageCache:
             while len(self.entries) > MAX_ENTRIES:
                 del self.entries[next(iter(self.entries))]
 
+    def get_files(self, key: str) -> CachedPageFiles | None:
+        with self.lock:
+            return self.files.get(key)
+
+    def put_files(self, key: str, entry: CachedPageFiles) -> None:
+        with self.lock:
+            if key in self.files:
+                del self.files[key]
+            self.files[key] = entry
+            while len(self.files) > MAX_ENTRIES:
+                del self.files[next(iter(self.files))]
+
 
 def document_hash(text: str, layout_key: str | None) -> str:
     """Identity of a render request: document text plus layout configuration."""
@@ -60,6 +87,11 @@ def document_hash(text: str, layout_key: str | None) -> str:
     digest.update(b"\x00")
     digest.update((layout_key or "").encode("utf-8", "replace"))
     return digest.hexdigest()
+
+
+def svg_hash(svg: str) -> str:
+    """Cheap identity of one page's SVG, used to skip unchanged pages."""
+    return hashlib.sha256(svg.encode("utf-8", "replace")).hexdigest()[:24]
 
 
 #: Shared by every request in the process.

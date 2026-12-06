@@ -57,10 +57,14 @@ def clone_nodes(nodes: list[SceneNode]) -> list[SceneNode]:
 
 @dataclass(slots=True)
 class RenderPlanCache:
-    """Row draws and row layouts from earlier renders, keyed by input signature."""
+    """Row draws, row layouts and page SVGs from earlier renders.
+
+    Keyed by input signature, so a hit is provably identical to recomputing.
+    """
 
     rows: dict[str, RowDraw] = field(default_factory=dict)
     layouts: dict[str, Any] = field(default_factory=dict)
+    page_svgs: dict[str, str] = field(default_factory=dict)
 
     def get(self, signature: str) -> RowDraw | None:
         return self.rows.get(signature)
@@ -75,6 +79,21 @@ class RenderPlanCache:
     def put_layout(self, signature: str, layouts: Any) -> None:
         _evict(self.layouts)
         self.layouts[signature] = layouts
+
+    def get_page_svg(self, signature: str) -> str | None:
+        return self.page_svgs.get(signature)
+
+    def put_page_svg(self, signature: str, svg: str) -> None:
+        _evict(self.page_svgs)
+        self.page_svgs[signature] = svg
+
+
+def page_signature(*, parts: tuple[Any, ...]) -> str:
+    """Signature of everything that determines one page's SVG."""
+    digest = hashlib.sha256()
+    for part in parts:
+        _update(digest, part)
+    return digest.hexdigest()[:32]
 
 
 def _evict(store: dict[str, Any]) -> None:

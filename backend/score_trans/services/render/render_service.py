@@ -295,6 +295,9 @@ class PublicationRenderService:
             scores,
             render_options,
             selected_layout,
+            # Geometry QA only fills the render-map's diagnostics field, which
+            # nothing reads. A re-render after an edit does not need to redo it.
+            verify_geometry=previous is None,
             plan_cache=plan,
             out_cache=plan,
         )
