@@ -9,6 +9,7 @@ const runtime = {
     missingMusicxmlOrText: '历史记录缺少 MusicXML 或简谱文本，无法用新版渲染器重建。',
     rebuiltPages: '历史记录已由新版出版渲染器重建，共 {count} 页。',
     syntaxError: '历史记录存在语法错误，无法重新渲染，请先修复',
+    measureCountError: '历史记录各声部小节数不一致，无法重新渲染：{message}',
     rebuildFailed: '历史谱面重建失败：{message}',
     originalFileExpired: '原始文件已失效',
     musicxmlExpired: 'MusicXML 已失效',

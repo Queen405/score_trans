@@ -291,6 +291,8 @@ const convert: typeof zhConvert = {
     renderStateSaveFailed: 'Failed to save the continuous A4 render state: {msg}',
     syntaxBlockLog: '{action} failed: syntax errors prevent {action}',
     syntaxBlockMsg: 'Cannot {action} because of syntax errors; please fix them first',
+    measureCountBlockLog: '{action} failed: {detail}',
+    measureCountBlockMsg: 'Cannot {action}: {detail}',
     musicxmlStale: 'The current MusicXML reference is stale. Go back to the Recognize page and recognize again.',
     autoSaved: 'Unsaved changes of the current batch were auto-saved before {action}',
     autoSaveFailedLog: 'Auto-save failed, {action} cancelled: {msg}',

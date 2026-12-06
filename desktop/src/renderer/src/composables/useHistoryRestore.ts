@@ -183,6 +183,12 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       return 'completed'
     } catch (error: unknown) {
       if (isRenderAborted(error) || store.currentBatchId !== workspaceId) return 'aborted'
+      if (error instanceof ApiError && error.code === 'jianpu_measure_count') {
+        const msg = t('runtime.history.measureCountError', { message: error.message })
+        log.addError(msg)
+        message.error(msg)
+        return 'failed'
+      }
       if (error instanceof ApiError && error.code === 'jianpu_syntax') {
         const msg = t('runtime.history.syntaxError')
         log.addError(msg)

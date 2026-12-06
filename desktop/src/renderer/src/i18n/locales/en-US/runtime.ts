@@ -11,6 +11,7 @@ const runtime: typeof zhRuntime = {
     missingMusicxmlOrText: 'The history entry lacks MusicXML or Jianpu text, so it cannot be rebuilt with the new renderer.',
     rebuiltPages: 'The history entry was rebuilt with the new publication renderer: {count} pages.',
     syntaxError: 'The history entry has a syntax error and cannot be re-rendered. Please fix it first.',
+    measureCountError: 'The history entry has parts with different measure counts and cannot be re-rendered: {message}',
     rebuildFailed: 'Failed to rebuild the score layout: {message}',
     originalFileExpired: 'Original file expired',
     musicxmlExpired: 'MusicXML expired',

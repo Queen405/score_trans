@@ -2054,7 +2054,19 @@ function isSyntaxValidationError(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'jianpu_syntax'
 }
 
+function isMeasureCountValidationError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'jianpu_measure_count'
+}
+
 function handleJianpuOutputBlocked(action: ConvertAction, error: unknown): boolean {
+  if (isMeasureCountValidationError(error)) {
+    const detail = error instanceof Error ? error.message : String(error)
+    const label = actionLabel(action)
+    errorLine.value = -1
+    log.addError(t('convert.message.measureCountBlockLog', { action: label, detail }))
+    message.error(t('convert.message.measureCountBlockMsg', { action: label, detail }))
+    return true
+  }
   if (!isSyntaxValidationError(error)) return false
   const raw = error instanceof Error ? error.message : String(error)
   errorLine.value = extractErrorLineFromMessage(raw)

@@ -289,6 +289,8 @@ const convert = {
     renderStateSaveFailed: '保存连续 A4 渲染状态失败：{msg}',
     syntaxBlockLog: '{action}失败：存在语法错误，无法{action}',
     syntaxBlockMsg: '存在语法错误，无法{action}，请先修复',
+    measureCountBlockLog: '{action}失败：{detail}',
+    measureCountBlockMsg: '无法{action}：{detail}',
     musicxmlStale: '当前 MusicXML 引用已失效，请回到"识别"页重新识别。',
     autoSaved: '{action}前已自动保存当前批次的未保存更改',
     autoSaveFailedLog: '自动保存失败，已取消{action}：{msg}',
