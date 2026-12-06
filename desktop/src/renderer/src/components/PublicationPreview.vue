@@ -1229,6 +1229,9 @@ onUnmounted(() => {
 .svg-inline,
 .svg-inline :deep(svg) {
   display: block;
+  /* Without this, hovering the score's own <text> glyphs shows the text
+     cursor even where no hot zone covers them. */
+  user-select: none;
 }
 
 .svg-inline :deep(svg) {
@@ -1349,7 +1352,9 @@ onUnmounted(() => {
   fill: transparent;
   stroke: transparent;
   stroke-width: 1.5;
-  cursor: text;
+  /* A click opens the measure editor, so show the clickable affordance. The
+     text cursor implied the score itself was selectable text. */
+  cursor: pointer;
   transition: fill 0.12s, stroke 0.12s;
 }
 
