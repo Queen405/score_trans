@@ -105,16 +105,20 @@
           <button
             type="button"
             class="measure-editor-action"
+            :title="t('common.action.cancel')"
+            :aria-label="t('common.action.cancel')"
             @click="cancelMeasureEdit"
           >
-            {{ t('common.action.cancel') }}
+            ✕
           </button>
           <button
             type="button"
             class="measure-editor-action is-primary"
+            :title="t('components.jianpuInlineEditor.done')"
+            :aria-label="t('components.jianpuInlineEditor.done')"
             @click="commitMeasureEdit"
           >
-            {{ t('components.jianpuInlineEditor.done') }}
+            ✓
           </button>
         </div>
       </div>
@@ -1433,15 +1437,19 @@ onUnmounted(() => {
 }
 
 .measure-editor-action {
-  padding: 1px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  font-size: 10px;
-  line-height: 1.4;
-  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1;
 }
 
 .measure-editor-action:hover {
