@@ -387,20 +387,20 @@ function handleMeasureEditorFocusOut(event: FocusEvent): void {
 
 // The editor is a fixed-size box pinned just below its measure, so it does not
 // grow with the page zoom the way an in-SVG overlay would.
-const MEASURE_EDITOR_MIN_WIDTH = 200
+const MEASURE_EDITOR_MIN_WIDTH = 260
 const MEASURE_EDITOR_GAP = 6
 // Padding, borders, the gap and the two action buttons: everything in the popup
 // that is not the draft text itself.
-const MEASURE_EDITOR_CHROME = 100
-const MEASURE_EDITOR_HEIGHT = 32
+const MEASURE_EDITOR_CHROME = 130
+const MEASURE_EDITOR_HEIGHT = 40
 
 let measureEditorCharWidthCache = 0
 /** Advance of one character in the editor's monospace font, measured once. */
 function measureEditorCharWidth(): number {
   if (measureEditorCharWidthCache > 0) return measureEditorCharWidthCache
   const context = document.createElement('canvas').getContext('2d')
-  if (!context) return 6.6
-  context.font = '11px ui-monospace, SFMono-Regular, Consolas, monospace'
+  if (!context) return 7.8
+  context.font = '13px ui-monospace, SFMono-Regular, Consolas, monospace'
   measureEditorCharWidthCache = context.measureText('0'.repeat(40)).width / 40
   return measureEditorCharWidthCache
 }
@@ -558,7 +558,8 @@ function handleScoreClick(event: MouseEvent): void {
   event.stopPropagation()
   const hit = scoreTargetAtPoint(event)
   updateSourceLinkHover(event)
-  if (hit) flashBoxes([hit.box])
+  // The destination staff flashes after navigation; flashing the clicked
+  // Jianpu glyph here made both sides pulse at the same time.
 
   // A chord has several note glyphs inside one event anchor. Prefer the
   // actually clicked pitch, but retain the event anchor's source-page scope.
@@ -1392,11 +1393,11 @@ onUnmounted(() => {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   box-sizing: border-box;
-  padding: 3px 5px;
+  padding: 5px 7px;
   border: 1.5px solid var(--accent);
-  border-radius: 6px;
+  border-radius: 7px;
   background: #fff;
   box-shadow:
     0 4px 14px rgba(15, 23, 42, 0.18),
@@ -1406,16 +1407,16 @@ onUnmounted(() => {
 .measure-editor-textarea {
   flex: 1 1 auto;
   min-width: 0;
-  height: 22px;
-  padding: 2px 5px;
+  height: 28px;
+  padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 5px;
   outline: none;
   background: #fff;
   color: #181818;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
   /* Always one line: grow sideways instead of wrapping, and never scroll
      vertically. A horizontal scrollbar only appears once the draft is wider
      than the viewport allows. */
@@ -1440,15 +1441,15 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1;
   transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.08s;
 }
