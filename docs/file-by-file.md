@@ -120,6 +120,7 @@
 | desktop/src/renderer/src/utils/inlineScoreGeometry.ts | 谱面裁切和小节覆盖层坐标换算 |
 | desktop/src/renderer/src/composables/useLiveJianpuDocument.ts | 整谱内联预览的防抖、失效和文档切换 |
 | desktop/src/renderer/src/components/JianpuPlayer.vue | MIDI 生成和播放 |
+| desktop/src/renderer/src/utils/playerVolume.ts | 播放器音量曲线、补偿增益和输出限幅上限 |
 | desktop/src/renderer/src/utils/batchRender.ts | 批量分页请求和渲染响应归一化 |
 | desktop/src/renderer/src/utils/jianpuPageSections.ts | 分页标记、段落恢复和重排 |
 | desktop/src/renderer/src/utils/recognitionHistory.ts | 识别批次历史快照 |

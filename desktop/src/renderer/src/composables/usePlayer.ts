@@ -2,6 +2,11 @@ import { ref, computed, shallowRef, onUnmounted, watch, type Ref } from 'vue'
 import * as Tone from 'tone'
 import { Midi } from '@tonejs/midi'
 import { PIANO_BASE_URL, PIANO_SAMPLER_URLS } from '../utils/pianoSamples'
+import {
+  PLAYER_MAX_BOOST_DB,
+  PLAYER_OUTPUT_CEILING_DB,
+  playerVolumeRatioToDb,
+} from '../utils/playerVolume'
 import { authenticatedFetch } from '../api/client'
 import { readMidiSourceMap, sourcePlaybackPosition, ActivePlaybackEvents, emptyPlaybackHighlight, type MidiSourceMap, type PlaybackHighlight } from '../utils/midiSourceMap'
 import {
@@ -54,7 +59,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   let loadGeneration = 0
   let loadController: AbortController | null = null
   const rate = ref<PlaybackRate>(options.defaultRate ?? 1)
-  const volume = ref(0) // dB, 0 = full, -Infinity = mute
+  const volume = ref(0) // dB, PLAYER_MAX_BOOST_DB = full, -Infinity = mute
   const loop = ref(false)
   const loopStart = ref(0)
   const loopEnd = ref(0)
@@ -65,6 +70,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   // ── Internal ──
   const piano = shallowRef<Tone.Sampler | null>(null)
   let pianoLoadPromise: Promise<Tone.Sampler> | null = null
+  let outputLimiter: Tone.Limiter | null = null
   let audioGeneration = 0
   const notes: PlayerNote[] = []
   const noteGroups: PlayerNoteGroup[] = []
@@ -88,6 +94,13 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     if (Tone.context.state !== 'running') await Tone.start()
   }
 
+  function ensureOutputLimiter(): Tone.Limiter {
+    if (!outputLimiter) {
+      outputLimiter = new Tone.Limiter(PLAYER_OUTPUT_CEILING_DB).toDestination()
+    }
+    return outputLimiter
+  }
+
   function createPiano(): Promise<Tone.Sampler> {
     return new Promise((resolve, reject) => {
       let settled = false
@@ -107,7 +120,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
           sampler.dispose()
           reject(cause)
         },
-      }).toDestination()
+      }).connect(ensureOutputLimiter())
     })
   }
 
@@ -345,14 +358,12 @@ export function usePlayer(options: UsePlayerOptions = {}) {
 
   // ── Volume ──
   function setVolumeDb(db: number): void {
-    volume.value = db
-    if (piano.value) piano.value.volume.value = db
+    volume.value = Number.isFinite(db) ? Math.min(db, PLAYER_MAX_BOOST_DB) : -Infinity
+    if (piano.value) piano.value.volume.value = volume.value
   }
 
   function setVolumeRatio(ratio: number): void {
-    // ratio 0..1 → dB
-    const db = ratio <= 0 ? -Infinity : 20 * Math.log10(ratio)
-    setVolumeDb(db)
+    setVolumeDb(playerVolumeRatioToDb(ratio))
   }
 
   // ── Loop ──
@@ -468,6 +479,8 @@ export function usePlayer(options: UsePlayerOptions = {}) {
       piano.value.dispose()
       piano.value = null
     }
+    outputLimiter?.dispose()
+    outputLimiter = null
     midiData = null
     notes.length = 0
     noteGroups.length = 0

@@ -87,7 +87,7 @@ test('Python MIDI export roundtrips through the actual @tonejs/midi parser', () 
 const vueUrl = urlOf(`export const ref=(value)=>({value}); export const shallowRef=ref; export const computed=(fn)=>({get value(){return fn()}}); export const watch=()=>{}; export const onUnmounted=()=>{};`)
 const transport = { state:'stopped',ticks:0,PPQ:480,bpm:{value:120},position:0,start(){this.state='started'},stop(){this.state='stopped';this.ticks=0},pause(){this.state='paused'},schedule(){return 1},clear(){} }
 globalThis.__repeatTransport = transport
-const toneUrl = urlOf(`export const context={state:'running'}; export const start=async()=>{}; export const getTransport=()=>globalThis.__repeatTransport; export class Sampler {constructor(options){this.volume={value:options.volume??0};queueMicrotask(()=>options.onload())} toDestination(){return this} triggerAttackRelease(){} releaseAll(){} dispose(){}}`)
+const toneUrl = urlOf(`export const context={state:'running'}; export const start=async()=>{}; export const getTransport=()=>globalThis.__repeatTransport; export class Sampler {constructor(options){this.volume={value:options.volume??0};queueMicrotask(()=>options.onload())} toDestination(){return this} connect(){return this} triggerAttackRelease(){} releaseAll(){} dispose(){}}; export class Limiter {constructor(threshold){this.threshold=threshold} toDestination(){return this} dispose(){}}`)
 const clientUrl = urlOf('export const authenticatedFetch=(...args)=>globalThis.__repeatFetch(...args)')
 const cache = new Map()
 async function moduleUrl(file) {
