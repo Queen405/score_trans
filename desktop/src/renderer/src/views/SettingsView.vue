@@ -89,6 +89,19 @@
           <span v-else-if="settings.storageRestartRequired">{{ t('settings.view.statusStorageRestart') }}</span>
           <span v-else>{{ t('settings.view.statusAllSaved') }}</span>
         </div>
+        <p class="sv-footnote">
+          <span class="sv-footnote-version">Score Trans<template v-if="appVersion"> v{{ appVersion }}</template></span>
+          <span class="sv-footnote-dot">·</span>
+          <span class="sv-footnote-summary">{{ t('settings.view.licenseSummary') }}</span>
+          <span class="sv-footnote-dot">·</span>
+          <button
+            type="button"
+            class="sv-footnote-link"
+            @click="openSourceRepo"
+          >
+            {{ t('settings.view.licenseSource') }}
+          </button>
+        </p>
         <div class="sv-footer-actions">
           <n-button
             :disabled="settings.saving"
@@ -137,7 +150,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
 import {
   NAlert,
   NButton,
@@ -150,21 +163,19 @@ import {
   CloudOutline,
   ColorPaletteOutline,
   GridOutline,
-  InformationCircleOutline,
   SettingsOutline,
   SwapHorizontalOutline,
 } from '@vicons/ionicons5'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
 import { t } from '../i18n'
-import AboutSettingsPanel from '../components/settings/AboutSettingsPanel.vue'
 import AppearanceSettingsPanel from '../components/settings/AppearanceSettingsPanel.vue'
 import ConversionSettingsPanel from '../components/settings/ConversionSettingsPanel.vue'
 import JianpuLayoutSettingsPanel from '../components/settings/GlobalJianpuLayoutSettingsPanel.vue'
 import ServiceSettingsPanel from '../components/settings/ServiceSettingsPanel.vue'
 import ToolStorageSettingsPanel from '../components/settings/ToolStorageSettingsPanel.vue'
 
-type SettingsCategory = 'services' | 'tools-storage' | 'conversion' | 'jianpu-layout' | 'appearance' | 'about'
+type SettingsCategory = 'services' | 'tools-storage' | 'conversion' | 'jianpu-layout' | 'appearance'
 
 interface CategoryDefinition {
   key: SettingsCategory
@@ -186,6 +197,19 @@ const log = useLogStore()
 const message = useMessage()
 const activeCategory = ref<SettingsCategory>('services')
 const restartModalVisible = ref(false)
+const appVersion = ref('')
+
+const SOURCE_REPO_URL = 'https://github.com/Queen405/score_trans'
+
+onMounted(() => {
+  void window.api.getVersion().then((version) => {
+    appVersion.value = version
+  })
+})
+
+function openSourceRepo(): void {
+  void window.api.openExternal(SOURCE_REPO_URL)
+}
 
 const categories = computed<CategoryDefinition[]>(() => [
   {
@@ -217,12 +241,6 @@ const categories = computed<CategoryDefinition[]>(() => [
     label: t('settings.category.appearance'),
     icon: ColorPaletteOutline,
     panel: AppearanceSettingsPanel,
-  },
-  {
-    key: 'about',
-    label: t('settings.category.about'),
-    icon: InformationCircleOutline,
-    panel: AboutSettingsPanel,
   },
 ])
 
@@ -495,6 +513,38 @@ async function restartNow(): Promise<void> {
   width: 100%;
 }
 
+.sv-footnote {
+  min-width: 0;
+  margin: 0 0 0 auto;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sv-footnote-dot {
+  margin: 0 4px;
+  opacity: 0.55;
+}
+
+.sv-footnote-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.sv-footnote-link:hover {
+  color: var(--sv-accent);
+}
+
 .sv-section {
   min-width: 0;
 }
@@ -674,6 +724,23 @@ async function restartNow(): Promise<void> {
   width: auto !important;
 }
 
+/* 等分铺满整行，与上下输入框右缘对齐 */
+.sv-theme-options.sv-theme-options--fill {
+  display: flex;
+  width: 100% !important;
+}
+
+.sv-theme-options--fill > .n-radio-button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 10px;
+  text-align: center;
+}
+
+.sv-theme-options--fill > .n-radio-group__splitor {
+  flex: none;
+}
+
 .sv-state-view {
   display: flex;
   flex-direction: column;
@@ -713,7 +780,6 @@ async function restartNow(): Promise<void> {
   display: flex;
   flex-shrink: 0;
   gap: 10px;
-  margin-left: auto;
 }
 
 .sv-modal-card {

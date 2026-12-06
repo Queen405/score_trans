@@ -19,6 +19,8 @@ const settings = {
     restartBody: '存储位置已经保存。重启后，新的用户数据和缓存目录才会生效。',
     restartLater: '稍后重启',
     restartNow: '立即重启',
+    licenseSummary: '桌面端 MIT，后端与 Audiveris 为 AGPL-3.0-or-later',
+    licenseSource: '查看源码',
   },
   category: {
     services: '服务与模型',
@@ -26,7 +28,6 @@ const settings = {
     conversion: '转换与导出',
     appearance: '界面与外观',
     jianpuLayout: '简谱版式',
-    about: '关于与许可',
   },
   service: {
     provider: '服务商',
@@ -142,30 +143,6 @@ const settings = {
     voiceGap: '声线间距',
     lyricLineGap: '歌词行距',
     lyricNoteGap: '歌词与音符间距',
-  },
-  about: {
-    title: '关于 Score Trans',
-    subtitle: '版本信息、开源许可证与对应源码。',
-    version: '版本',
-    copyright: '版权',
-    licenseTitle: '开源许可证',
-    licenseSummary:
-      'Score Trans 采用分目录多许可证：桌面端为 MIT；后端与修改版 Audiveris 为 AGPL-3.0-or-later。安装包同时包含这两类组件，因此不能整体视为 MIT。',
-    desktopLicense: '桌面应用 desktop/',
-    backendLicense: '后端 backend/',
-    audiverisLicense: 'Audiveris（修改版）',
-    mit: 'MIT',
-    agpl: 'AGPL-3.0-or-later',
-    sourceTitle: '获取对应源码',
-    sourceSummary:
-      '每个发布版本都对应一个包含完整源码的 Git 标签，包括 backend/ 与 third_party/audiveris/。',
-    sourceRepo: 'GitHub 仓库',
-    sourceTag: '当前版本的源码',
-    licensingDoc: '许可证说明',
-    noticesDoc: '第三方声明',
-    modificationsDoc: 'Audiveris 修改说明',
-    audiverisUpstream: 'Audiveris 上游项目',
-    openFailed: '无法打开链接：{text}',
   },
 }
 
