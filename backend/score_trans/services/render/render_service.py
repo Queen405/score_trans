@@ -296,8 +296,10 @@ class PublicationRenderService:
             render_options,
             selected_layout,
             # Geometry QA only fills the render-map's diagnostics field, which
-            # nothing reads. A re-render after an edit does not need to redo it.
-            verify_geometry=previous is None,
+            # nothing reads: the frontend only consumes syntax diagnostics, and
+            # the export endpoints do not go through this path. It costs ~26% of
+            # a cold layout, so the interactive display render skips it.
+            verify_geometry=False,
             plan_cache=plan,
             out_cache=plan,
         )

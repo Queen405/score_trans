@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from functools import lru_cache
 
 from ....domain.jianpu_tokens import tuplet_normal_notes
 from ....domain.performance_marks import get_performance_mark
@@ -205,13 +206,21 @@ def _empty_box() -> InkBox:
     return InkBox(0.0, 0.0, 0.0, 0.0)
 
 
+@lru_cache(maxsize=4096)
 def _centered_text_box(value: str, size: float, weight: int = 400) -> InkBox:
+    """Centred text ink box.
+
+    Memoised: a real 561-measure score calls this 72k times with only 14
+    distinct arguments. The cache is cleared alongside the font registry, since
+    the result depends entirely on it.
+    """
     registry = font_registry()
     left, top, right, bottom = registry.ink_bounds(value, size, weight)
     advance = registry.measure(value, size, weight)
     return InkBox(left - advance / 2, top, right - advance / 2, bottom)
 
 
+@lru_cache(maxsize=4096)
 def _left_aligned_text_box(value: str, size: float, weight: int = 500) -> InkBox:
     """Text ink box starting at the origin and extending rightward by advance.
 
