@@ -13,7 +13,7 @@ from score_trans.services.files.upload_service import UploadService
 
 
 @pytest.mark.parametrize("origin", [None, "http://localhost:5173", "null"])
-@pytest.mark.parametrize("method", ["GET", "HEAD", "RANGE"])
+@pytest.mark.parametrize("method", ["GET", "RANGE"])
 def test_file_responses_are_not_cached_across_origins_or_sessions(
     tmp_path: Path, origin: str | None, method: str
 ) -> None:

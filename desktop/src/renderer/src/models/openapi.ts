@@ -291,8 +291,7 @@ export type paths = {
         /** Delete File */
         delete: operations["delete_file_files__file_id__delete"];
         options?: never;
-        /** Head File */
-        head: operations["head_file_files__file_id__head"];
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -467,40 +466,6 @@ export type paths = {
         head?: never;
         /** Reorder Pages */
         patch: operations["reorder_pages_history__batch_id__page_order_patch"];
-        trace?: never;
-    };
-    "/history/{batch_id}/render-page-ocr-texts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Batch Render Page Ocr Texts */
-        patch: operations["update_batch_render_page_ocr_texts_history__batch_id__render_page_ocr_texts_patch"];
-        trace?: never;
-    };
-    "/history/{batch_id}/render-pages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Batch Render Pages */
-        patch: operations["update_batch_render_pages_history__batch_id__render_pages_patch"];
         trace?: never;
     };
     "/history/{batch_id}/render-state": {
@@ -1209,16 +1174,6 @@ export type components = {
             /** Pages */
             pages: components["schemas"]["BatchPageOrderItem"][];
         };
-        /** BatchRenderPageOcrTextsUpdate */
-        BatchRenderPageOcrTextsUpdate: {
-            /** Pages */
-            pages: components["schemas"]["RenderPageOcrText"][];
-            /**
-             * Render Output Stale
-             * @default true
-             */
-            render_output_stale?: boolean;
-        };
         /** BatchRenderPageRequest */
         BatchRenderPageRequest: {
             /**
@@ -1254,21 +1209,6 @@ export type components = {
             text_attachments?: components["schemas"]["SourceTextAttachment"][];
             /** Title */
             title?: string | null;
-        };
-        /** BatchRenderPagesUpdate */
-        BatchRenderPagesUpdate: {
-            /**
-             * Render Layout Key
-             * @default
-             */
-            render_layout_key?: string;
-            /**
-             * Render Output Stale
-             * @default false
-             */
-            render_output_stale?: boolean;
-            /** Render Page File Ids */
-            render_page_file_ids: string[];
         };
         /** BatchRenderRequest */
         BatchRenderRequest: {
@@ -4915,37 +4855,6 @@ export interface operations {
             };
         };
     };
-    head_file_files__file_id__head: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     preview_pdf_page_files__file_id__pdf_page_get: {
         parameters: {
             query: {
@@ -5317,76 +5226,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BatchPageOrderRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_batch_render_page_ocr_texts_history__batch_id__render_page_ocr_texts_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchRenderPageOcrTextsUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_batch_render_pages_history__batch_id__render_pages_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchRenderPagesUpdate"];
             };
         };
         responses: {

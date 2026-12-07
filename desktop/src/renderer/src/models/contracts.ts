@@ -71,10 +71,7 @@ export type HistoryBatchRenderStateResponse = Schemas['BatchRenderStateResponse'
 export type HistoryBatchListItem = Schemas['BatchListItem']
 export type HistoryCreateRequest = Schemas['BatchCreateRequest']
 export type HistoryPageUpdateRequest = Schemas['PageUpdate']
-export type HistoryBatchRenderPagesUpdateRequest = Schemas['BatchRenderPagesUpdate']
 export type HistoryBatchJianpuTextUpdateRequest = Schemas['BatchJianpuTextUpdate']
-export type HistoryBatchRenderPageOcrTextsUpdateRequest =
-  Schemas['BatchRenderPageOcrTextsUpdate']
 export type HistoryBatchPageOrderRequest = Schemas['BatchPageOrderRequest']
 export type HistoryBatchSaveRequest = Schemas['BatchSaveRequest']
 export type HistoryBatchRenderStateUpdateRequest = Schemas['BatchRenderStateUpdate']

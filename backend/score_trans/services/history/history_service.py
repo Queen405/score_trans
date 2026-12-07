@@ -60,20 +60,6 @@ class HistoryService:
             render_layout_override=render_layout_override,
         )
 
-    def update_batch_render_pages(
-        self,
-        batch_id: int,
-        render_page_file_ids: list[str],
-        render_output_stale: bool = False,
-        render_layout_key: str = "",
-    ) -> HistoryBatch | None:
-        return self.dao.update_batch_render_pages(
-            batch_id,
-            render_page_file_ids,
-            render_output_stale=render_output_stale,
-            render_layout_key=render_layout_key,
-        )
-
     def update_batch_jianpu_text(
         self, batch_id: int, jianpu_text: str
     ) -> HistoryBatch | None:
@@ -86,18 +72,6 @@ class HistoryService:
 
     def list_snapshots(self, batch_id: int) -> list[JianpuSnapshot]:
         return self.dao.list_snapshots(batch_id)
-
-    def update_batch_render_page_ocr_texts(
-        self,
-        batch_id: int,
-        render_page_ocr_texts: list[HistoryRenderPageOcrText],
-        render_output_stale: bool = True,
-    ) -> HistoryBatch | None:
-        return self.dao.update_batch_render_page_ocr_texts(
-            batch_id,
-            render_page_ocr_texts,
-            render_output_stale=render_output_stale,
-        )
 
     def save_batch(
         self,

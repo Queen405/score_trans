@@ -49,7 +49,6 @@ def test_render_routes_are_registered() -> None:
     assert "/export/midi" in paths
     assert "/syntax/validate" in paths
     assert "/history/pages/{page_id}" in paths
-    assert "/history/{batch_id}/render-page-ocr-texts" in paths
     assert "/files/{file_id}/rotate" in paths
     assert "/files/{file_id}/pdf-page" in paths
     assert "/tasks/{task_id}" in paths
@@ -1096,7 +1095,6 @@ def test_batch_a4_schema_exposes_page_ranges_and_page_ocr_texts() -> None:
     assert "source_map_file_id" in schemas["BatchRenderPageRequest"]["properties"]
     assert "render_page_ocr_texts" in schemas["BatchCreateRequest"]["properties"]
     assert "render_page_ocr_texts" in schemas["BatchResponse"]["properties"]
-    assert "pages" in schemas["BatchRenderPageOcrTextsUpdate"]["properties"]
 
 
 def test_history_batch_jianpu_text_endpoint_updates_batch_only(tmp_path: Path) -> None:

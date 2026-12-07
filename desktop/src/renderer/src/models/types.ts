@@ -30,8 +30,6 @@ export type {
   HistoryBatchJianpuTextUpdateRequest,
   HistoryBatchListItem,
   HistoryBatchPageOrderRequest,
-  HistoryBatchRenderPageOcrTextsUpdateRequest,
-  HistoryBatchRenderPagesUpdateRequest,
   HistoryBatchRenderStateResponse,
   HistoryBatchRenderStateUpdateRequest,
   HistoryBatchSaveRequest,

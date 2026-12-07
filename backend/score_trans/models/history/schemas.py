@@ -206,12 +206,6 @@ class DeleteAllResponse(BaseModel):
     deleted_count: int
 
 
-class BatchRenderPagesUpdate(BaseModel):
-    render_page_file_ids: list[str]
-    render_output_stale: bool = False
-    render_layout_key: str = ""
-
-
 class BatchJianpuTextUpdate(BaseModel):
     jianpu_text: str
     source: Literal["save", "reset", "auto"] = "save"
@@ -223,11 +217,6 @@ class JianpuSnapshotItem(BaseModel):
     jianpu_text: str
     source: str
     created_at: str
-
-
-class BatchRenderPageOcrTextsUpdate(BaseModel):
-    pages: list[RenderPageOcrText]
-    render_output_stale: bool = True
 
 
 class BatchPageOrderItem(BaseModel):
