@@ -403,7 +403,9 @@ def _read_validation_tokens(
     tokens: list[_Token] = []
     for start, end, _ in _part_bounds_from_markers(text):
         try:
-            _, part_tokens, _ = _read_new_syntax(_strip_page_marker_lines(text[start:end]))
+            _, part_tokens, _ = _read_new_syntax(
+                _strip_page_marker_lines(text[start:end])
+            )
         except JianpuSyntaxError as exc:
             error = _remap_part_syntax_error(exc, text, start)
             diagnostics.append(error.diagnostic())
@@ -437,7 +439,9 @@ def validate_jianpu_lyrics(
     for part in parts:
         start = _utf16_offset_to_codepoint_index(normalized, part.body_start_utf16)
         end = _utf16_offset_to_codepoint_index(normalized, part.body_end_utf16)
-        lines, _ = _extract_lyric_blocks(_strip_page_marker_lines(normalized[start:end]))
+        lines, _ = _extract_lyric_blocks(
+            _strip_page_marker_lines(normalized[start:end])
+        )
         line_offset = normalized.count("\n", 0, start)
         for line in lines:
             line.source_line += line_offset

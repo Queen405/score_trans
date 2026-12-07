@@ -885,7 +885,9 @@ class RenderActions:
             paths_to_register.append(rendered_page.path)
             if rendered_page.render_map_path is not None:
                 paths_to_register.append(rendered_page.render_map_path)
-        file_ids = self.uploads.register_many(paths_to_register) if paths_to_register else []
+        file_ids = (
+            self.uploads.register_many(paths_to_register) if paths_to_register else []
+        )
         cursor = 0
         pages: list[RenderedSvgPage] = []
         for index in range(page_count):

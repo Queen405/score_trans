@@ -37,7 +37,8 @@ class DashScopeVisionProvider(OpenAICompatibleVisionTranscriber):
             model or (profile.model if profile_matches else "") or _DEFAULT_MODEL
         )
         self.api_key = (
-            api_key if api_key is not None
+            api_key
+            if api_key is not None
             else provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
         )
         self.timeout = timeout

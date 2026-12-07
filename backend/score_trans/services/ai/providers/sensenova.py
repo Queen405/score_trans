@@ -46,7 +46,8 @@ class SenseNovaVisionProvider(OpenAICompatibleVisionTranscriber):
             model or (profile.model if profile_matches else "") or _VISION_DEFAULT_MODEL
         )
         self.api_key = (
-            api_key if api_key is not None
+            api_key
+            if api_key is not None
             else provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
         )
         self.timeout = timeout
@@ -61,7 +62,9 @@ class SenseNovaChatProvider(OpenAICompatibleChatProvider):
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
         if enable_thinking is None:
             return {}
-        return {"reasoning_effort": _MAX_REASONING_EFFORT if enable_thinking else "none"}
+        return {
+            "reasoning_effort": _MAX_REASONING_EFFORT if enable_thinking else "none"
+        }
 
 
 register_provider("sensenova", SenseNovaVisionProvider)

@@ -250,6 +250,7 @@ class Measure:
         )
         return max(ends, default=Fraction(0, 1))
 
+
 @dataclass(slots=True)
 class JianpuScore:
     title: str | None = None

@@ -491,9 +491,7 @@ class PublicationRenderer:
                 draw_y = system_y + system.top_reserve
                 row_cells = tuple(cell.index for cell in system.cells)
                 signature = row_signature(
-                    measures=[
-                        m for cell in system.cells for m in cell.measures
-                    ],
+                    measures=[m for cell in system.cells for m in cell.measures],
                     widths=tuple(system.widths),
                     height=system.height,
                     top_reserve=system.top_reserve,
@@ -519,11 +517,7 @@ class PublicationRenderer:
                     ending_spans=ending_spans_by_part,
                     playback_slice=(
                         [playback_groups.get(i) for i in row_cells],
-                        [
-                            boundaries[i]
-                            for i in row_cells
-                            if i < len(boundaries)
-                        ],
+                        [boundaries[i] for i in row_cells if i < len(boundaries)],
                     ),
                 )
                 node_start = len(scene.nodes)
@@ -563,8 +557,7 @@ class PublicationRenderer:
                                 boxes=list(scene.measure_boxes[box_start:]),
                                 note_index_out=next_note_index,
                                 spanners_out=[
-                                    copy.deepcopy(state)
-                                    for state in document_spanners
+                                    copy.deepcopy(state) for state in document_spanners
                                 ],
                             ),
                         )
@@ -596,9 +589,7 @@ class PublicationRenderer:
                 )
             )
             page_svg = (
-                plan_cache.get_page_svg(page_key)
-                if plan_cache is not None
-                else None
+                plan_cache.get_page_svg(page_key) if plan_cache is not None else None
             )
             if page_svg is None:
                 page_svg = scene_to_svg(scene, style)

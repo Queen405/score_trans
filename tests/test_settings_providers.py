@@ -261,7 +261,8 @@ def test_removed_model_settings_cannot_supply_endpoints_or_keys(
         dao.set(f"{kind}_model", "old-model")
         dao.set(f"{kind}_api_key", "old-key")
     monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.configured_settings_dao", lambda: dao
+        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        lambda: dao,
     )
     monkeypatch.setattr("score_trans.services.ai.transcription.service.AI_API_KEY", "")
     monkeypatch.setattr("score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "")
@@ -270,8 +271,10 @@ def test_removed_model_settings_cannot_supply_endpoints_or_keys(
     response = actions.get_settings()
     assert response.ai_provider == response.assistant_provider == "agnes_3_0_flash"
     assert response.ai_model == response.assistant_model == "agnes-3.0-flash"
-    assert response.ai_base_url == response.assistant_base_url == (
-        "https://apihub.agnes-ai.com/v1"
+    assert (
+        response.ai_base_url
+        == response.assistant_base_url
+        == ("https://apihub.agnes-ai.com/v1")
     )
     assert not response.ai_api_key_set and not response.assistant_api_key_set
 
@@ -281,7 +284,9 @@ def test_removed_model_settings_cannot_supply_endpoints_or_keys(
         "agnes-3.0-flash",
         "",
     )
-    actions.update_settings(SettingsUpdateRequest(assistant_provider="sensenova_6_8_flash"))
+    actions.update_settings(
+        SettingsUpdateRequest(assistant_provider="sensenova_6_8_flash")
+    )
     monkeypatch.setattr(
         "score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "agnes-env-key"
     )
@@ -302,7 +307,8 @@ def test_named_vision_profile_only_reads_its_own_api_key(tmp_path, monkeypatch) 
     dao.set("ai_provider", "agnes_3_0_flash")
     dao.set("ai_api_key", "persisted-agnes-key")
     monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.configured_settings_dao", lambda: dao
+        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        lambda: dao,
     )
     monkeypatch.setattr(
         "score_trans.services.ai.transcription.service.AI_API_KEY", "agnes-env-key"

@@ -19,7 +19,10 @@ from score_trans.services.ai.core.prompts import (
     build_jianpu_assistant_system_prompt,
     build_jianpu_prompt,
 )
-from score_trans.services.ai.syntax_context import prepare_question, reply_validation_note
+from score_trans.services.ai.syntax_context import (
+    prepare_question,
+    reply_validation_note,
+)
 
 FIRST_PAGE = (
     'title=曲头🎵\r\n// @page 1 name="PREVIOUS_PAGE_FILE"\r\n'
@@ -64,7 +67,9 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
     assert "完整演奏标记目录" not in vision_prompt
 
 
-def test_chat_checks_current_page_and_validates_complete_replies(tmp_path: Path) -> None:
+def test_chat_checks_current_page_and_validates_complete_replies(
+    tmp_path: Path,
+) -> None:
     answer = _fenced("1=Eb\n3/4\n^xyz 1 2 4 |")
 
     class Provider:
@@ -108,8 +113,9 @@ def test_chat_checks_current_page_and_validates_complete_replies(tmp_path: Path)
     ]
     assert events[-1][0] == "done"
     result = events[-1][1]
-    assert "".join(data["content"] for name, data in events if name == "delta") == (
-        result["message"]["content"]
+    assert (
+        "".join(data["content"] for name, data in events if name == "delta")
+        == (result["message"]["content"])
     )
     assistant_text = result["message"]["content"]
     assert "尚不可直接使用" in assistant_text
@@ -126,7 +132,9 @@ def test_chat_checks_current_page_and_validates_complete_replies(tmp_path: Path)
     assert "PREVIOUS_PAGE" not in attached
 
 
-def test_scoped_diagnostics_keep_document_coordinates_and_attachment_boundaries() -> None:
+def test_scoped_diagnostics_keep_document_coordinates_and_attachment_boundaries() -> (
+    None
+):
     selected = CURRENT_PAGE.replace("^sc", "^xyz")
     report = _report(
         prepare_question("检查", FIRST_PAGE.replace("h7.", "^bad h7.") + selected, 2)
@@ -148,7 +156,9 @@ def test_replies_check_only_complete_score_blocks() -> None:
     assert "第 1 段简谱：通过程序" in reply_validation_note(reply)
     assert "第 2 段" not in reply_validation_note(reply)
     assert reply_validation_note(fragment) == ""
-    assert "尚不可直接使用" in reply_validation_note("jianpu\n" + _fenced("^xyz 1 |", ""))
+    assert "尚不可直接使用" in reply_validation_note(
+        "jianpu\n" + _fenced("^xyz 1 |", "")
+    )
     assert "通过程序" in reply_validation_note(_fenced("1=C\n4/4\nw1 |", "text"))
     assert reply_validation_note(_fenced("1=C\nhint", "text")) == ""
     assert "存在时值" in reply_validation_note(_fenced("1 |"))

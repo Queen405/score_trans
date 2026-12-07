@@ -431,9 +431,7 @@ def test_ai_chat_injects_jianpu_syntax_and_limits_memory(
 
     settings = SettingsDao(tmp_path / "settings.db")
     settings.set("assistant_api_key", "test-key")
-    settings.set(
-        "assistant_base_url", "https://apihub.agnes-ai.com/v1"
-    )
+    settings.set("assistant_base_url", "https://apihub.agnes-ai.com/v1")
     settings.set("assistant_model", "agnes-3.0-flash")
     service = AiChatService(
         dao=AiChatDao(tmp_path / "ai_chat.db"),
@@ -445,11 +443,13 @@ def test_ai_chat_injects_jianpu_syntax_and_limits_memory(
         service.dao.add_message(session.id, "user", f"旧问题 {index}")
         service.dao.add_message(session.id, "assistant", f"旧回答 {index}")
 
-    list(service.stream_message(
-        "帮我检查和弦",
-        session_id=session.id,
-        jianpu_text="1=C\n4/4\n[1,3,5] |",
-    ))
+    list(
+        service.stream_message(
+            "帮我检查和弦",
+            session_id=session.id,
+            jianpu_text="1=C\n4/4\n[1,3,5] |",
+        )
+    )
 
     messages = captured_messages[-1]
     assert messages[0]["role"] == "system"
@@ -671,12 +671,14 @@ def test_stream_accepts_sensenova_reasoning_field(monkeypatch) -> None:
             pass
 
         def iter_lines(self):
-            return iter([
-                'data: {"choices":[{"delta":{"reasoning":"one"}}]}',
-                'data: {"choices":[{"delta":{"reasoning_content":" two","reasoning":" two"}}]}',
-                'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}',
-                "data: [DONE]",
-            ])
+            return iter(
+                [
+                    'data: {"choices":[{"delta":{"reasoning":"one"}}]}',
+                    'data: {"choices":[{"delta":{"reasoning_content":" two","reasoning":" two"}}]}',
+                    'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}',
+                    "data: [DONE]",
+                ]
+            )
 
     monkeypatch.setattr(
         "score_trans.services.ai.providers._http.httpx.stream",
@@ -780,7 +782,9 @@ def test_disabled_sensenova_stream_only_emits_and_saves_the_answer(
         request_bodies.append(kwargs["json"])
         return FakeStreamResponse()
 
-    monkeypatch.setattr("score_trans.services.ai.providers._http.httpx.stream", fake_stream)
+    monkeypatch.setattr(
+        "score_trans.services.ai.providers._http.httpx.stream", fake_stream
+    )
     dao = AiChatDao(tmp_path / "ai_chat.db")
     service = AiChatService(
         dao=dao,
@@ -804,13 +808,20 @@ def test_disabled_sensenova_stream_only_emits_and_saves_the_answer(
     )
 
     assert request_bodies[0]["reasoning_effort"] == "none"
-    assert [data for event, data in events if event == "delta"] == ["7 < 8；", "已检查。"]
+    assert [data for event, data in events if event == "delta"] == [
+        "7 < 8；",
+        "已检查。",
+    ]
     assert [
-        item.content for item in service.get_messages(session.id) if item.role == "assistant"
+        item.content
+        for item in service.get_messages(session.id)
+        if item.role == "assistant"
     ] == [previous, "7 < 8；已检查。"]
 
 
-def test_disabled_chat_suppresses_inline_thinking_in_stream_reply(tmp_path: Path) -> None:
+def test_disabled_chat_suppresses_inline_thinking_in_stream_reply(
+    tmp_path: Path,
+) -> None:
     class Provider:
         def stream_chat(self, messages, *, enable_thinking=None):
             assert enable_thinking is False
@@ -841,7 +852,9 @@ def test_disabled_chat_does_not_save_a_reply_without_an_answer(tmp_path: Path) -
     )
     session = service.create_session()
     with pytest.raises(AITranscriptionError, match="模型未返回正文"):
-        list(service.stream_message("检查", session_id=session.id, enable_thinking=False))
+        list(
+            service.stream_message("检查", session_id=session.id, enable_thinking=False)
+        )
     assert service.get_messages(session.id) == []
 
 

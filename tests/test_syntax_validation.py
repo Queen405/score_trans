@@ -257,9 +257,10 @@ def test_syntax_accepts_valid_grace_notes_and_long_trill(
     check_measure_durations: bool,
 ) -> None:
     text = "1=C\n4/4\n^q{2,#3} 1 ^h{2,3'} 2 ^rl 3 ^re 4 |"
-    assert validate_jianpu_text(
-        text, check_measure_durations=check_measure_durations
-    ) == []
+    assert (
+        validate_jianpu_text(text, check_measure_durations=check_measure_durations)
+        == []
+    )
     bad = validate_jianpu_text(
         text.replace("^q{2,#3}", "^q{2,}"),
         check_measure_durations=check_measure_durations,
