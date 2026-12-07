@@ -643,6 +643,7 @@ import { historyApi } from '../api/history'
 import { ApiError, fetchFileBlob, requireData } from '../api/client'
 import { filesApi } from '../api/files'
 import { renderApi } from '../api/render'
+import type { BatchMeasurePreviewResponse } from '../models/contracts'
 import type {
   BatchRenderRequest,
   BatchRenderResponse,
@@ -2657,7 +2658,7 @@ function buildMeasureEditRequest(text: string): BatchRenderRequest {
 async function previewMeasureEdit(
   edit: PublicationMeasureEdit,
   signal: AbortController['signal'],
-): Promise<string | null> {
+): Promise<BatchMeasurePreviewResponse | null> {
   const text = resolveMeasureEdit(edit)
   const baseFileId = finalSvgFileId.value
   if (text === null || !baseFileId || store.isBusy) return null
@@ -2668,7 +2669,7 @@ async function previewMeasureEdit(
     part_index: edit.box.part_index,
     measure_index: edit.box.index,
   }, signal)
-  return response.data?.svg ?? null
+  return response.data ?? null
 }
 
 async function handleMeasureCommit(payload: PublicationMeasureEdit & {
@@ -2700,16 +2701,14 @@ async function handleMeasureCommit(payload: PublicationMeasureEdit & {
       loadRenderSourcePageLookup(result.pages),
       fetchCachedFileText(visibleId),
     ])
-    if (
-      store.currentBatchId !== batchId || currentLayoutKey.value !== layoutKey
-      || jianpuText.value !== originalText || finalSvgFileId.value !== baseFileId
-      || !isViewingFinal.value
-    ) return
+    if (store.currentBatchId !== batchId || currentLayoutKey.value !== layoutKey
+      || jianpuText.value !== originalText) return
+    const stayOnEditedMeasure = finalSvgFileId.value === baseFileId && isViewingFinal.value
     renderedMeasureEditText = text
     jianpuText.value = text
     await nextTick()
     const saved = applyFinalBatch(result, sourcePageLookup, layoutKey, batchId)
-    if (editedPage >= 0) finalRenderPageIndex.value = editedPage
+    if (editedPage >= 0 && stayOnEditedMeasure) finalRenderPageIndex.value = editedPage
     accepted = true
     payload.onSettled?.(true)
     await saved

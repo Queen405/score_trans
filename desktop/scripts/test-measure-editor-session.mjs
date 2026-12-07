@@ -6,13 +6,13 @@ import ts from 'typescript'
 const source = readFileSync(new URL('../src/renderer/src/components/PublicationPreview.vue', import.meta.url), 'utf8')
 function loadCommit() {
   const start = source.indexOf('function commitMeasureEdit(): void {')
-  const end = source.indexOf('\nfunction handleMeasureEditorFocusOut', start)
+  const end = source.indexOf('\nfunction handleMeasureOutsideClick', start)
   assert.ok(start >= 0 && end > start)
   const compiled = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
   }).outputText
   return new Function('measureEditor', 'measureDraft', 'captureMeasureEditorState', 'emit', `function restoreMeasureEditorState() {}
-function restoreMeasureGroup() {}
+function restoreMeasureDraft() {}
 return ${compiled}`)
 }
 function session() {
@@ -70,6 +70,44 @@ test('SVG loading and measure-box updates preserve active sessions', () => {
   assert.ok(source.includes('const preserveEditor = editor !== null && ('))
   assert.match(source, /isLocalMeasureUpdate\(canonicalSvg, safeSvg, key\)/)
   assert.match(source, /current\.replaceWith\(document\.importNode\(updated, true\)\)/)
+})
+
+test('outside click closes the editor and submits a changed draft once', () => {
+  const start = source.indexOf('function handleMeasureOutsideClick')
+  const end = source.indexOf('\n// The editor is a fixed-size box', start)
+  const compiled = ts.transpileModule(source.slice(start, end), {
+    compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const editor = session()
+  const model = { value: editor }
+  const draft = { value: '2' }
+  let commits = 0
+  let cancels = 0
+  const textarea = { closest: () => ({ contains: (target) => target === inside }) }
+  const inside = {}
+  const outside = {}
+  const click = new Function(
+    'measureEditor', 'measureDraft', 'measureTextareaRef', 'svgHostRef',
+    'Node', 'SVGGraphicsElement', 'commitMeasureEdit', 'cancelMeasureEdit', 'syncMeasureSelection',
+    `return ${compiled}`,
+  )(
+    model, draft, { value: textarea }, {}, Object, class {},
+    () => { commits++; editor.pendingDraft = draft.value },
+    () => { cancels++; model.value = null },
+    () => {},
+  )
+  click({ target: inside })
+  assert.equal(commits, 0)
+  click({ target: outside })
+  assert.equal(editor.dismissed, true)
+  assert.equal(commits, 1)
+  click({ target: outside })
+  assert.equal(commits, 1)
+  assert.equal(cancels, 0)
+  model.value = session()
+  draft.value = model.value.original
+  click({ target: outside })
+  assert.equal(cancels, 1)
 })
 
 test('parent renders the candidate before committing the text or replacing the displayed page', () => {
