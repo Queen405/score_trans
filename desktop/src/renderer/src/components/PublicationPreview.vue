@@ -230,6 +230,7 @@ interface TextAttachmentUpdate {
   deleted?: boolean
 }
 interface MeasureEditCommit extends PublicationMeasureEdit {
+  getSwitchTarget?: () => RenderPageMeasureBox | null
   onSettled?: (accepted: boolean) => void
 }
 const emit = defineEmits<{
@@ -295,19 +296,20 @@ interface MeasureEditorSession {
   restoreFocus: boolean
   preserveOnNextBoxes: boolean
   dismissed: boolean
+  switchTarget: RenderPageMeasureBox | null
 }
 const measureEditor = ref<MeasureEditorSession | null>(null)
 const measureDraft = ref('')
 let canonicalSvg: SVGSVGElement | null = null
 let mountedSvgFileId = ''
 let undoDraftSvg: (() => void) | null = null
-const draftPageBox = ref<RenderPageMeasureBox | null>(null)
+const draftPageBoxes = ref<RenderPageMeasureBox[] | null>(null)
 
 function restoreMeasureDraft(): void {
   if (!undoDraftSvg) return
   undoDraftSvg()
   undoDraftSvg = null
-  draftPageBox.value = null
+  draftPageBoxes.value = null
   applyPlaybackHighlight(false)
 }
 
@@ -323,8 +325,9 @@ function showMeasureDraft(editor: MeasureEditorSession, result: BatchMeasurePrev
     const mounted = document.importNode(safeSvg, true)
     svg.replaceWith(mounted)
     undoDraftSvg = () => mounted.replaceWith(svg)
-    const { x, y, width, height } = result.measure_box ?? editor.box
-    draftPageBox.value = { ...editor.box, x, y, width, height }
+    const boxes = result.measure_boxes ?? []
+    draftPageBoxes.value = boxes.some((box) => measureKey(box) === measureKey(editor.box))
+      ? boxes : [...boxes, editor.box]
     mountMeasureHotZones()
     return
   }
@@ -427,7 +430,7 @@ function mountMeasureHotZones(): void {
     Array.from(content.querySelectorAll<SVGGraphicsElement>('.measure-hot-zone'))
       .map((rect) => [rect.getAttribute('data-measure-key'), rect]),
   )
-  const boxes = draftPageBox.value ? [draftPageBox.value] : props.measureBoxes
+  const boxes = draftPageBoxes.value ?? props.measureBoxes
   for (const box of boxes) {
     // A box without a resolvable source range cannot be edited safely.
     if (!canEditMeasure(box)) continue
@@ -441,12 +444,12 @@ function mountMeasureHotZones(): void {
       rect.setAttribute('data-measure-key', key)
       rect.addEventListener('click', (event) => {
         // Ctrl/Cmd-click takes priority and locates the original staff.
-        if (event.ctrlKey || event.metaKey || draftPageBox.value
-          || mountedSvgFileId !== props.svgFileId) return
-        const current = props.measureBoxes.find((item) => measureKey(item) === key)
+        if (event.ctrlKey || event.metaKey || mountedSvgFileId !== props.svgFileId) return
+        const current = (draftPageBoxes.value ?? props.measureBoxes)
+          .find((item) => measureKey(item) === key)
         if (!current) return
         event.stopPropagation()
-        openMeasureEditor(current)
+        selectMeasure(current)
       })
       content.appendChild(rect)
     }
@@ -458,6 +461,23 @@ function mountMeasureHotZones(): void {
   }
   for (const rect of previous.values()) rect.remove()
   syncMeasureSelection()
+}
+
+function selectMeasure(box: RenderPageMeasureBox): void {
+  const editor = measureEditor.value
+  if (editor && !editor.dismissed) {
+    if (measureKey(editor.box) === measureKey(box)) {
+      editor.switchTarget = null
+      measureTextareaRef.value?.focus({ preventScroll: true })
+      return
+    }
+    if (editor.pendingDraft !== null || editor.preserveOnNextBoxes || measureDraft.value !== editor.original) {
+      editor.switchTarget = box
+      commitMeasureEdit()
+      return
+    }
+  }
+  openMeasureEditor(box)
 }
 
 function openMeasureEditor(box: RenderPageMeasureBox): void {
@@ -477,6 +497,7 @@ function openMeasureEditor(box: RenderPageMeasureBox): void {
     restoreFocus: true,
     preserveOnNextBoxes: false,
     dismissed: false,
+    switchTarget: null,
   }
   measureDraft.value = draft
   void nextTick(() => {
@@ -523,6 +544,17 @@ function refreshMeasureEditorBox(): void {
   const editor = measureEditor.value
   if (!editor?.preserveOnNextBoxes) return
   editor.preserveOnNextBoxes = false
+  const target = editor.switchTarget
+  if (target && !editor.dismissed) {
+    editor.switchTarget = null
+    const next = props.measureBoxes.find((box) =>
+      measureKey(box) === measureKey(target) && box.source_page_index === target.source_page_index,
+    )
+    if (next && canEditMeasure(next)) {
+      openMeasureEditor(next)
+      return
+    }
+  }
   const nextBox = props.measureBoxes.find((box) => measureKey(box) === measureKey(editor.box))
   if (!nextBox || editor.dismissed) {
     cancelMeasureEdit()
@@ -548,11 +580,14 @@ function commitMeasureEdit(): void {
     box: editor.box,
     original: editor.original,
     draft,
+    getSwitchTarget: () => editor.dismissed ? null : editor.switchTarget,
     onSettled: (accepted) => {
       if (measureEditor.value !== editor) return
       if (!accepted) {
         editor.pendingDraft = null
         restoreMeasureDraft()
+        if (editor.switchTarget) editor.restoreFocus = true
+        editor.switchTarget = null
         if (!editor.dismissed) restoreMeasureEditorState()
         return
       }
@@ -572,11 +607,10 @@ function handleMeasureOutsideClick(event: MouseEvent): void {
   const target = event.target
   if (target instanceof Node && wrapper?.contains(target)) return
 
-  // The click that closes the editor must not open another one on the score.
+  // Measure hot zones handle switching in their own click handler.
   if (!event.ctrlKey && !event.metaKey && target instanceof SVGGraphicsElement
-    && target.closest('.measure-hot-zone') && svgHostRef.value?.contains(target)) {
-    event.stopPropagation()
-  }
+    && target.closest('.measure-hot-zone') && svgHostRef.value?.contains(target)
+    && mountedSvgFileId === props.svgFileId) return
   if (measureDraft.value !== editor.original || editor.pendingDraft !== null || editor.preserveOnNextBoxes) {
     editor.dismissed = true
     commitMeasureEdit()
@@ -615,13 +649,12 @@ const measureEditorStyle = computed<CSSProperties>(() => {
   void zp.scale.value
   void zp.tx.value
   void zp.ty.value
-  void draftPageBox.value
+  void draftPageBoxes.value
   const svg = svgRoot()
   const container = containerRef.value
   if (!svg || !container) return { display: 'none' }
-  const rect = svg.querySelector<SVGGraphicsElement>(
-    `.measure-hot-zone[data-measure-key="${measureKey(editor.box)}"]`,
-  )
+  const key = measureKey(editor.box)
+  const rect = svg.querySelector<SVGGraphicsElement>(`.measure-hot-zone[data-measure-key="${key}"]`)
   if (!rect) return { display: 'none' }
   const box = rect.getBoundingClientRect()
   const host = container.getBoundingClientRect()
@@ -754,7 +787,7 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
 }
 
 function handleScoreClick(event: MouseEvent): void {
-  if (!props.sourceInteractionsEnabled || draftPageBox.value) return
+  if (!props.sourceInteractionsEnabled || draftPageBoxes.value) return
   if (!(event.ctrlKey || event.metaKey)) return
   event.preventDefault()
   event.stopPropagation()
@@ -774,7 +807,7 @@ function handleScoreClick(event: MouseEvent): void {
 }
 
 function updateSourceLinkHover(event: MouseEvent, forceEnabled = false): void {
-  if (!props.sourceInteractionsEnabled || draftPageBox.value) {
+  if (!props.sourceInteractionsEnabled || draftPageBoxes.value) {
     clearSourceLinkHover()
     return
   }
@@ -1017,7 +1050,7 @@ async function loadSvg(url: string): Promise<void> {
     if (generation !== svgLoadGeneration) return
     const safeSvg = sanitizeSvg(text)
     const mountedRoot = svgRoot()
-    if (preserveEditor && mountedRoot && canonicalSvg && editor && !draftPageBox.value) {
+    if (preserveEditor && mountedRoot && canonicalSvg && editor && !draftPageBoxes.value) {
       const key = measureKey(editor.box)
       const current = findMeasureGroup(mountedRoot, key)
       const updated = findMeasureGroup(safeSvg, key)
@@ -1048,7 +1081,7 @@ async function loadSvg(url: string): Promise<void> {
     canonicalSvg = safeSvg
     mountedSvgFileId = url
     undoDraftSvg = null
-    draftPageBox.value = null
+    draftPageBoxes.value = null
     mountMeasureHotZones()
     refreshMeasureEditorBox()
     applyPlaybackHighlight(false)
@@ -1116,7 +1149,7 @@ async function highlightSource(sourceId: string): Promise<boolean> {
   await nextTick()
   if (!(await svgLoadGate.waitForLatest())) return false
   const svg = svgRoot()
-  if (!svg || !sourceId || draftPageBox.value) return false
+  if (!svg || !sourceId || draftPageBoxes.value) return false
 
   svg.querySelectorAll(".source-current").forEach((node) => {
     node.classList.remove("source-current")
@@ -1207,7 +1240,7 @@ defineExpose({ highlightSource })
 
 function applyPlaybackHighlight(reveal: boolean): void {
   const svg = svgRoot()
-  if (!svg || draftPageBox.value) return
+  if (!svg || draftPageBoxes.value) return
   svg.querySelectorAll('.playback-current, .playback-group-highlight').forEach((node) => {
     node.classList.remove('playback-current')
     if (node.classList.contains('playback-group-highlight')) node.remove()

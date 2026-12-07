@@ -1188,7 +1188,11 @@ export type components = {
         };
         /** BatchMeasurePreviewResponse */
         BatchMeasurePreviewResponse: {
-            measure_box?: components["schemas"]["RenderPageMeasureBox"] | null;
+            /**
+             * Measure Boxes
+             * @default []
+             */
+            measure_boxes?: components["schemas"]["RenderPageMeasureBox"][];
             /** Scope */
             scope?: ("measure" | "page") | null;
             /** Svg */

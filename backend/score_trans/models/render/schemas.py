@@ -218,4 +218,4 @@ class BatchMeasurePreviewRequest(BaseModel):
 class BatchMeasurePreviewResponse(BaseModel):
     svg: str | None = None
     scope: Literal["measure", "page"] | None = None
-    measure_box: RenderPageMeasureBox | None = None
+    measure_boxes: list[RenderPageMeasureBox] = []

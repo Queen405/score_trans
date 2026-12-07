@@ -86,17 +86,24 @@ test('outside click closes the editor and submits a changed draft once', () => {
   const textarea = { closest: () => ({ contains: (target) => target === inside }) }
   const inside = {}
   const outside = {}
+  class HotZone {
+    closest() { return this }
+  }
+  const hotZone = new HotZone()
   const click = new Function(
     'measureEditor', 'measureDraft', 'measureTextareaRef', 'svgHostRef',
     'Node', 'SVGGraphicsElement', 'commitMeasureEdit', 'cancelMeasureEdit', 'syncMeasureSelection',
+    'mountedSvgFileId', 'props',
     `return ${compiled}`,
   )(
-    model, draft, { value: textarea }, {}, Object, class {},
+    model, draft, { value: textarea }, { value: { contains: (node) => node === hotZone } }, Object, HotZone,
     () => { commits++; editor.pendingDraft = draft.value },
     () => { cancels++; model.value = null },
     () => {},
+    'score', { svgFileId: 'score' },
   )
   click({ target: inside })
+  click({ target: hotZone })
   assert.equal(commits, 0)
   click({ target: outside })
   assert.equal(editor.dismissed, true)
@@ -108,6 +115,46 @@ test('outside click closes the editor and submits a changed draft once', () => {
   draft.value = model.value.original
   click({ target: outside })
   assert.equal(cancels, 1)
+})
+
+test('selecting another measure uses fresh offsets after applying the current draft', () => {
+  const functions = ['selectMeasure', 'refreshMeasureEditorBox'].map((name) => {
+    const start = source.indexOf(`function ${name}(`)
+    return source.slice(start, source.indexOf('\nfunction ', start + 1))
+  })
+  const compiled = ts.transpileModule(functions.join('\n'), {
+    compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const editor = session()
+  const target = { index: 1, part_index: 0, source_page_index: 0, source_start: 20 }
+  const refreshed = { ...target, source_start: 22 }
+  editor.box = { index: 0, part_index: 0, source_page_index: 0 }
+  const model = { value: editor }
+  const draft = { value: editor.original }
+  const opened = []
+  let commits = 0
+  const { select, refresh } = new Function(
+    'measureEditor', 'measureDraft', 'props', 'measureKey', 'commitMeasureEdit',
+    'openMeasureEditor', 'canEditMeasure',
+    `${compiled}\nreturn { select: selectMeasure, refresh: refreshMeasureEditorBox }`,
+  )(
+    model, draft, { measureBoxes: [refreshed] }, (box) => `${box.part_index}:${box.index}`,
+    () => { if (!editor.pendingDraft) { commits++; editor.pendingDraft = draft.value } },
+    (box) => opened.push(box), () => true,
+  )
+  select(target)
+  assert.deepEqual(opened, [target])
+  opened.length = 0
+  draft.value = 'w2'
+  select(target)
+  assert.equal(commits, 1)
+  assert.equal(model.value, editor)
+  assert.deepEqual(opened, [])
+  editor.pendingDraft = null
+  editor.preserveOnNextBoxes = true
+  refresh()
+  assert.deepEqual(opened, [refreshed])
+  assert.equal(editor.switchTarget, null)
 })
 
 test('parent renders the candidate before committing the text or replacing the displayed page', () => {

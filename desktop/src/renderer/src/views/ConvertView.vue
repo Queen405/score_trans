@@ -2673,6 +2673,7 @@ async function previewMeasureEdit(
 }
 
 async function handleMeasureCommit(payload: PublicationMeasureEdit & {
+  getSwitchTarget?: () => RenderPageMeasureBox | null
   onSettled?: (accepted: boolean) => void
 }): Promise<void> {
   const text = resolveMeasureEdit(payload)
@@ -2708,7 +2709,14 @@ async function handleMeasureCommit(payload: PublicationMeasureEdit & {
     jianpuText.value = text
     await nextTick()
     const saved = applyFinalBatch(result, sourcePageLookup, layoutKey, batchId)
-    if (editedPage >= 0 && stayOnEditedMeasure) finalRenderPageIndex.value = editedPage
+    if (stayOnEditedMeasure) {
+      const target = payload.getSwitchTarget?.()
+      const targetPage = target ? result.pages.findIndex((page) =>
+        page.measure_boxes?.some((box) => sameMeasure(box, target)),
+      ) : -1
+      if (targetPage >= 0) finalRenderPageIndex.value = targetPage
+      else if (editedPage >= 0) finalRenderPageIndex.value = editedPage
+    }
     accepted = true
     payload.onSettled?.(true)
     await saved

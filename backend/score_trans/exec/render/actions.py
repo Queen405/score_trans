@@ -584,16 +584,20 @@ class RenderActions:
                 if index == req.render_page_index
                 else None
             )
-            return BatchMeasurePreviewResponse(
-                svg=fragment if fragment is not None else page.svg,
-                scope="measure" if fragment is not None else "page",
-                measure_box=RenderPageMeasureBox(**asdict(box)),
-            )
-
-        # Removing a measure can leave no target box. Keep showing the
-        # current page (or the closest remaining page) while editing.
-        page = pages[min(req.render_page_index, len(pages) - 1)]
-        return BatchMeasurePreviewResponse(svg=page.svg, scope="page")
+            if fragment is not None:
+                return BatchMeasurePreviewResponse(svg=fragment, scope="measure")
+            break
+        else:
+            # If the measure was removed, display the closest remaining page.
+            page = pages[min(req.render_page_index, len(pages) - 1)]
+        rendered = project_a4_publication_pages([page], scores)[0]
+        return BatchMeasurePreviewResponse(
+            svg=rendered.svg,
+            scope="page",
+            measure_boxes=[
+                RenderPageMeasureBox(**asdict(box)) for box in rendered.measure_boxes
+            ],
+        )
 
     def _build_batch_scores(self, req: BatchRenderRequest) -> list[JianpuScore]:
         if not req.pages:

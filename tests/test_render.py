@@ -3623,8 +3623,10 @@ def test_batch_measure_preview_updates_the_page_when_layout_changes(
     assert preview(edited.replace("1 3 3 4", "1  3 3 4")).scope == "measure"
     page = preview(text.replace("1 2 3 4", "2 2 3 4"))
     assert page.scope == "page"
-    assert page.measure_box is not None
-    assert (page.measure_box.part_index, page.measure_box.index) == (0, 0)
+    assert {(box.part_index, box.index) for box in page.measure_boxes} == {
+        (0, 0), (1, 0), (0, 1), (1, 1),
+    }
+    assert all(box.source_start is not None for box in page.measure_boxes)
     assert page.svg is not None
     assert {
         node.attrib["data-measure-key"]
