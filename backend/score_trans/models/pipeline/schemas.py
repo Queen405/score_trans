@@ -10,6 +10,7 @@ from ..common.types import (
     TargetKeyOrAuto,
 )
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
+from ..convert.schemas import MusicXmlNotationOptions
 from ..render.layout import A4LayoutRequest
 from ..render.schemas import RenderedSvgPage
 
@@ -41,3 +42,4 @@ class PipelineResponse(BaseModel):
     text_attachments: list[SourceTextAttachment] = []
     text_hash: str = ""
     warnings: list[str] = []
+    notation_options: MusicXmlNotationOptions | None = None

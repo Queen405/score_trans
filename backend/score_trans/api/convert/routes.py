@@ -9,11 +9,21 @@ from ...exec.convert.actions import ConvertActions
 from ...models.convert.schemas import (
     JianpuToMusicXmlRequest,
     JianpuToMusicXmlResponse,
+    MusicXmlBatchConvertRequest,
+    MusicXmlBatchConvertResponse,
     MusicXmlToJianpuRequest,
     MusicXmlToJianpuResponse,
 )
 
 router = APIRouter(prefix="/convert", tags=["convert"])
+
+
+@router.post("/musicxml-to-jianpu/batch", response_model=MusicXmlBatchConvertResponse)
+async def musicxml_batch_to_jianpu(
+    req: MusicXmlBatchConvertRequest,
+    actions: ConvertActions = Depends(get_convert_actions),
+) -> MusicXmlBatchConvertResponse:
+    return await asyncio.to_thread(actions.musicxml_batch_to_jianpu, req)
 
 
 @router.post("/musicxml-to-jianpu", response_model=MusicXmlToJianpuResponse)

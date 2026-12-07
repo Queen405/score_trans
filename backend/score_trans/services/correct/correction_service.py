@@ -9,7 +9,7 @@ from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.types import normalize_instrument_profile
 from ...models.correct.schemas import ConversionOptionsDTO
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
-from ...models.score import JianpuScore
+from ...models.score import DocumentState, JianpuScore
 from ..render.options import A4LayoutOptions
 from ..render.render_service import PublicationRenderService
 from .entity_service import CorrectableEntity, CorrectableGlyph
@@ -43,6 +43,10 @@ class CorrectionService:
         candidate_selections: dict[str, str] | None = None,
         text_attachments: list[SourceTextAttachment] | None = None,
         glyphs: dict[str, CorrectableGlyph] | None = None,
+        *,
+        document_state: DocumentState | None = None,
+        source_tempos_only: bool = False,
+        reset_source_tempo: bool = False,
     ) -> CorrectionArtifacts:
         working_xml = apply_deletions(
             original_musicxml,
@@ -66,6 +70,7 @@ class CorrectionService:
             musicxml_path,
             target_key=options.target_key,
             instrument_profile=normalize_instrument_profile(options.instrument_profile),
+            document_state=document_state,
         )
         attachments = text_attachments or []
         document_title = _document_title(options, attachments, scores)
@@ -76,6 +81,8 @@ class CorrectionService:
         document = scores_to_jianpu_document(
             scores,
             accidental_mode=options.accidental_mode,
+            source_tempos_only=source_tempos_only,
+            reset_source_tempo=reset_source_tempo,
         )
         render_scores = [
             score_with_accidental_mode(

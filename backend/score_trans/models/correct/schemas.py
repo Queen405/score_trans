@@ -10,6 +10,7 @@ from ..common.types import (
 )
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest
+from ..convert.schemas import MusicXmlBatchPage
 
 
 class CorrectableEntityDTO(BaseModel):
@@ -82,6 +83,7 @@ class CorrectionRequest(BaseModel):
     candidate_selections: dict[str, str] = Field(default_factory=dict)
     text_attachments: list[SourceTextAttachment] = Field(default_factory=list)
     options: ConversionOptionsDTO = Field(default_factory=ConversionOptionsDTO)
+    preceding_pages: list[MusicXmlBatchPage] = Field(default_factory=list)
 
 
 class CorrectionResponse(BaseModel):

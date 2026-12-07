@@ -4,7 +4,7 @@ import json
 import logging
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import cast
@@ -69,6 +69,14 @@ class _InferredTupletNote:
     normal_count: int = 4
 
 
+@dataclass(slots=True)
+class _PageDeclarations:
+    meters: dict[int, tuple[int, int]] = dataclass_field(default_factory=dict)
+    tempos: dict[int, int] = dataclass_field(default_factory=dict)
+    keys: dict[int, str] = dataclass_field(default_factory=dict)
+    divisions: dict[int, int] = dataclass_field(default_factory=dict)
+
+
 def musicxml_path_to_scores(
     path: Path,
     target_key: str = "C",
@@ -123,22 +131,33 @@ def musicxml_to_scores(
 
     raw_scores: list[JianpuScore] = []
     lyric_positions = _extract_lyric_positions(root, ns)
+    declarations = _page_declarations(xml_parts, ns)
+    page_start = replace(document_state)
+    part_divisions = dict(page_start.divisions_by_part)
+    reference_end = page_start
+    reference_length = -1
     for part_index, part_element in enumerate(xml_parts, start=1):
-        part_target_key = target_key
-        if target_key == "auto":
-            source_key = _extract_first_key(part_element, ns)
-            part_target_key = source_key or document_state.key
         part_id = part_element.get("id", "")
         part_name = part_names.get(part_id, "")
+        division_key = part_id or str(part_index)
+        part_state = replace(
+            page_start,
+            divisions=part_divisions.get(division_key, page_start.divisions),
+        )
         score = _parse_single_part(
             part_element,
             ns,
-            part_target_key,
+            target_key,
             extracted_title,
             profile,
-            follow_modulation=target_key == "auto",
-            document_state=document_state,
+            document_state=part_state,
+            declarations=declarations,
+            has_prior_divisions=division_key in page_start.divisions_by_part,
         )
+        part_divisions[division_key] = part_state.divisions
+        if len(score.measures) > reference_length:
+            reference_end = part_state
+            reference_length = len(score.measures)
         matched_position_blocks: dict[int, set[int]] = {}
         for item in lyric_positions:
             if item.get("part") != part_index:
@@ -185,6 +204,14 @@ def musicxml_to_scores(
                 block.duration = duration
         score.part_name = part_name
         raw_scores.append(score)
+
+    document_state.key = reference_end.key
+    document_state.beats = reference_end.beats
+    document_state.beat_type = reference_end.beat_type
+    document_state.tempo = reference_end.tempo
+    document_state.tempo_explicit = reference_end.tempo_explicit
+    document_state.divisions = reference_end.divisions
+    document_state.divisions_by_part = part_divisions
 
     final_scores: list[JianpuScore] = []
     for raw_score in raw_scores:
@@ -235,15 +262,33 @@ def musicxml_to_score(
     return scores[0] if scores else JianpuScore(title=title, target_key=target_key)
 
 
-def _extract_first_key(part: ET.Element, ns: str) -> str | None:
-    for xml_measure in part.findall(_q(ns, "measure")):
-        attrs = xml_measure.find(_q(ns, "attributes"))
-        if attrs is None:
-            continue
-        fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
-        if fifths is not None:
-            return FIFTHS_TO_KEY.get(int(fifths), "C")
-    return None
+def _declared_meter(attrs: ET.Element, ns: str) -> tuple[int, int] | None:
+    beats = _text(attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beats')}"))
+    beat_type = _text(attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beat-type')}"))
+    return (int(beats), int(beat_type)) if beats and beat_type else None
+
+
+def _page_declarations(parts: list[ET.Element], ns: str) -> _PageDeclarations:
+    """Apply shared declarations at their bar, before parsing any part."""
+    result = _PageDeclarations()
+    for part in parts:
+        for index, measure in enumerate(part.findall(_q(ns, "measure")), start=1):
+            tempo = _extract_measure_tempo(measure, ns)
+            if tempo is not None:
+                result.tempos.setdefault(index, tempo)
+            attrs = measure.find(_q(ns, "attributes"))
+            if attrs is None:
+                continue
+            meter = _declared_meter(attrs, ns)
+            if meter is not None:
+                result.meters.setdefault(index, meter)
+            fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
+            if fifths is not None:
+                result.keys.setdefault(index, FIFTHS_TO_KEY.get(int(fifths), "C"))
+            divisions = _text(attrs.find(_q(ns, "divisions")))
+            if divisions:
+                result.divisions.setdefault(index, int(divisions))
+    return result
 
 
 def _parse_single_part(
@@ -253,68 +298,48 @@ def _parse_single_part(
     extracted_title: str,
     instrument_profile: InstrumentProfile,
     *,
-    follow_modulation: bool = False,
-    document_state: DocumentState | None = None,
+    document_state: DocumentState,
+    declarations: _PageDeclarations,
+    has_prior_divisions: bool,
 ) -> JianpuScore:
-    document_state = document_state or DocumentState()
+    follow_modulation = target_key == "auto"
     score = JianpuScore(
         title=extracted_title,
-        target_key=target_key,
+        target_key=document_state.key if follow_modulation else target_key,
         beats=document_state.beats,
         beat_type=document_state.beat_type,
         instrument_profile=instrument_profile,
     )
     if extracted_title:
         score.text_blocks.append(TextBlock(text=extracted_title, role="title"))
-    current_key = target_key
+    current_key = document_state.key
     current_beats = document_state.beats
     current_beat_type = document_state.beat_type
     divisions = document_state.divisions
-    initialized_score_time = False
     current_tempo = document_state.tempo
     active_tuplets: list[tuple[str, str]] = []
 
     for index, xml_measure in enumerate(part.findall(_q(ns, "measure")), start=1):
-        measure_tempo = _extract_measure_tempo(xml_measure, ns)
+        measure_tempo = declarations.tempos.get(index)
         if measure_tempo is not None:
             current_tempo = measure_tempo
             document_state.tempo_explicit = True
-        if index == 1 and measure_tempo is not None:
-            score.tempo = measure_tempo
+        if index == 1 and document_state.tempo_explicit:
+            score.tempo = current_tempo
         attrs = xml_measure.find(_q(ns, "attributes"))
+        meter = declarations.meters.get(index)
+        next_key = declarations.keys.get(index)
+        if not has_prior_divisions:
+            divisions = declarations.divisions.get(index, divisions)
         if attrs is not None:
-            divisions = int(_text(attrs.find(_q(ns, "divisions"))) or divisions)
+            local_divisions = _text(attrs.find(_q(ns, "divisions")))
+            if local_divisions:
+                divisions = int(local_divisions)
+                has_prior_divisions = True
             fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
             if fifths is not None:
                 next_key = FIFTHS_TO_KEY.get(int(fifths), "C")
-                if index > 1 and next_key != current_key:
-                    if follow_modulation:
-                        logger.info(
-                            "小节 %s 跟随曲中转调：%s -> %s",
-                            xml_measure.get("number", str(index)),
-                            current_key,
-                            next_key,
-                        )
-                    else:
-                        logger.warning(
-                            "小节 %s 检测到中途调号变化：%s -> %s；目标简谱调保持 %s",
-                            xml_measure.get("number", str(index)),
-                            current_key,
-                            next_key,
-                            target_key,
-                        )
-                current_key = next_key
-            beats_text = _text(attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beats')}"))
-            beat_type_text = _text(
-                attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beat-type')}")
-            )
-            if beats_text and beat_type_text:
-                current_beats = int(beats_text)
-                current_beat_type = int(beat_type_text)
-                if not initialized_score_time:
-                    score.beats = current_beats
-                    score.beat_type = current_beat_type
-                    initialized_score_time = True
+            meter = _declared_meter(attrs, ns) or meter
             # 读取谱号（首小节生效，用于回写 MusicXML 时还原）
             if index == 1:
                 for clef_el in attrs.findall(_q(ns, "clef")):
@@ -327,7 +352,29 @@ def _parse_single_part(
                         if score.clef_sign is None or number == "1":
                             score.clef_sign = sign
                             score.clef_line = line
-            score.source_key = current_key
+        if next_key is not None:
+            if index > 1 and next_key != current_key:
+                number = xml_measure.get("number", str(index))
+                if follow_modulation:
+                    logger.info(
+                        "小节 %s 跟随曲中转调：%s -> %s", number, current_key, next_key
+                    )
+                else:
+                    logger.warning(
+                        "小节 %s 检测到中途调号变化：%s -> %s；目标简谱调保持 %s",
+                        number,
+                        current_key,
+                        next_key,
+                        target_key,
+                    )
+            current_key = next_key
+        if meter is not None:
+            current_beats, current_beat_type = meter
+        score.source_key = current_key
+        if index == 1:
+            score.beats, score.beat_type = current_beats, current_beat_type
+            if follow_modulation:
+                score.target_key = current_key
 
         display_number = _display_measure_number(xml_measure, index)
         effective_target = current_key if follow_modulation else target_key
@@ -338,6 +385,7 @@ def _parse_single_part(
             beats_per_measure=current_beats,
             beat_type=current_beat_type,
             tempo=current_tempo,
+            tempo_declared=measure_tempo is not None,
             source_key=current_key,
             target_key=effective_target,
         )
@@ -423,6 +471,7 @@ def _split_part_by_staff(score: JianpuScore) -> list[JianpuScore]:
                 beats_per_measure=measure.beats_per_measure,
                 beat_type=measure.beat_type,
                 tempo=measure.tempo,
+                tempo_declared=measure.tempo_declared,
                 source_key=measure.source_key,
                 target_key=measure.target_key,
                 repeat_start=measure.repeat_start,
@@ -1334,6 +1383,7 @@ def _normalize_measure(
                     duration=target - actual,
                     start=actual,
                     generated=True,
+                    measure_rest=True,
                 )
             )
         else:

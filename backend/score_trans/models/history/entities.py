@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 
@@ -18,6 +19,7 @@ class HistoryPage:
     source_rotation: int = 0
     task_id: str = ""
     musicxml_file_id: str = ""
+    notation_options: MusicXmlNotationOptions | None = None
     jianpu_text: str = ""
     ocr_text: str = ""
     text_attachments: list[SourceTextAttachment] = field(default_factory=list)
@@ -55,6 +57,7 @@ class HistoryBatch:
     page_count: int = 0
     status: str = "completed"
     jianpu_text: str = ""
+    pending_jianpu_page_ids: list[int] = field(default_factory=list)
     render_page_file_ids: list[str] = field(default_factory=list)
     engine_version: str = PUBLICATION_ENGINE_VERSION
     render_layout_key: str = ""

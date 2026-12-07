@@ -124,6 +124,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/convert/musicxml-to-jianpu/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Musicxml Batch To Jianpu */
+        post: operations["musicxml_batch_to_jianpu_convert_musicxml_to_jianpu_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/correct/apply": {
         parameters: {
             query?: never;
@@ -1145,6 +1162,23 @@ export type components = {
             /** Render Page Ocr Texts */
             render_page_ocr_texts?: components["schemas"]["RenderPageOcrText"][];
         };
+        /** BatchExpectedPage */
+        BatchExpectedPage: {
+            /** Jianpu Text */
+            jianpu_text: string;
+            /** Musicxml File Id */
+            musicxml_file_id: string;
+            /** Page Id */
+            page_id: number;
+            /** Source Rotation */
+            source_rotation: number;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+            /** Text Hash */
+            text_hash: string;
+        };
         /** BatchJianpuTextUpdate */
         BatchJianpuTextUpdate: {
             /** Jianpu Text */
@@ -1488,6 +1522,8 @@ export type components = {
             page_count: number;
             /** Pages */
             pages: components["schemas"]["PageResponse"][];
+            /** Pending Jianpu Page Ids */
+            pending_jianpu_page_ids?: number[];
             /**
              * Render Layout Key
              * @default
@@ -1506,6 +1542,15 @@ export type components = {
             /** Status */
             status: string;
         };
+        /** BatchSaveExpectation */
+        BatchSaveExpectation: {
+            /** Jianpu Text */
+            jianpu_text: string;
+            /** Pages */
+            pages: components["schemas"]["BatchExpectedPage"][];
+            /** Pending Jianpu Page Ids */
+            pending_jianpu_page_ids?: number[];
+        };
         /** BatchSavePage */
         BatchSavePage: {
             /** Deleted Source Ids */
@@ -1516,6 +1561,7 @@ export type components = {
             jianpu_text: string;
             /** Musicxml File Id */
             musicxml_file_id: string;
+            notation_options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /** Ocr Text */
             ocr_text: string;
             /** Omr File Id */
@@ -1553,10 +1599,13 @@ export type components = {
         };
         /** BatchSaveRequest */
         BatchSaveRequest: {
+            expected?: components["schemas"]["BatchSaveExpectation"] | null;
             /** Jianpu Text */
             jianpu_text: string;
             /** Pages */
             pages: components["schemas"]["BatchSavePage"][];
+            /** Pending Jianpu Page Ids */
+            pending_jianpu_page_ids?: number[] | null;
             /** Render Layout Key */
             render_layout_key: string;
             render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
@@ -1571,7 +1620,7 @@ export type components = {
              * @default save
              * @enum {string}
              */
-            source?: "save" | "reset";
+            source?: "save" | "reset" | "auto";
         };
         /** Body_export_pdf_export_pdf_post */
         Body_export_pdf_export_pdf_post: {
@@ -1986,6 +2035,8 @@ export type components = {
             options?: components["schemas"]["ConversionOptionsDTO"];
             /** Original Musicxml */
             original_musicxml: string;
+            /** Preceding Pages */
+            preceding_pages?: components["schemas"]["MusicXmlBatchPage"][];
             /** Source Map File Id */
             source_map_file_id: string;
             /** Text Attachments */
@@ -2453,6 +2504,93 @@ export type components = {
             /** Words */
             words: number;
         };
+        /** MusicXmlBatchConvertRequest */
+        MusicXmlBatchConvertRequest: {
+            /**
+             * Accidental Mode
+             * @default auto
+             * @enum {string}
+             */
+            accidental_mode?: "auto" | "sharp" | "flat";
+            /** Instrument Profile */
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            /** Pages */
+            pages: components["schemas"]["MusicXmlBatchPage"][];
+            /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
+             * Target Key
+             * @default C
+             */
+            target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+        };
+        /** MusicXmlBatchConvertResponse */
+        MusicXmlBatchConvertResponse: {
+            /** Pages */
+            pages: components["schemas"]["MusicXmlBatchPageResult"][];
+        };
+        /** MusicXmlBatchPage */
+        MusicXmlBatchPage: {
+            /** Jianpu Text */
+            jianpu_text?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "musicxml" | "text" | "gap";
+            /** Musicxml File Id */
+            musicxml_file_id?: string | null;
+            options?: components["schemas"]["MusicXmlNotationOptions"] | null;
+            /** Page Id */
+            page_id: string;
+            /** Working Musicxml */
+            working_musicxml?: string | null;
+        };
+        /** MusicXmlBatchPageResult */
+        MusicXmlBatchPageResult: {
+            /** Jianpu Text */
+            jianpu_text: string;
+            /** Page Id */
+            page_id: string;
+            /** Text Anchors */
+            text_anchors?: components["schemas"]["TextAnchor"][];
+            /**
+             * Text Hash
+             * @default
+             */
+            text_hash?: string;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** MusicXmlNotationOptions */
+        MusicXmlNotationOptions: {
+            /**
+             * Accidental Mode
+             * @default auto
+             * @enum {string}
+             */
+            accidental_mode?: "auto" | "sharp" | "flat";
+            /**
+             * Instrument Profile
+             * @default null
+             */
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
+             * Target Key
+             * @default C
+             */
+            target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+        };
         /** MusicXmlToJianpuRequest */
         MusicXmlToJianpuRequest: {
             /**
@@ -2473,6 +2611,8 @@ export type components = {
              * @enum {string}
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
+            /** Preceding Pages */
+            preceding_pages?: components["schemas"]["MusicXmlBatchPage"][];
             /**
              * Target Key
              * @default C
@@ -2666,6 +2806,7 @@ export type components = {
             jianpu_text: string;
             /** Musicxml File Id */
             musicxml_file_id: string;
+            notation_options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /** Ocr Text */
             ocr_text: string;
             /**
@@ -2988,6 +3129,8 @@ export type components = {
              * @default
              */
             musicxml_text?: string;
+            /** @default null */
+            notation_options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /**
              * Ocr Text
              * @default
@@ -4523,6 +4666,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MusicXmlToJianpuResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    musicxml_batch_to_jianpu_convert_musicxml_to_jianpu_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MusicXmlBatchConvertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicXmlBatchConvertResponse"];
                 };
             };
             /** @description Validation Error */

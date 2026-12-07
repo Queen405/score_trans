@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 from ...domain.jianpu import jianpu_file_to_musicxml, jianpu_to_musicxml
 from ...domain.musicxml import (
     musicxml_path_to_scores,
+    musicxml_to_scores,
+    read_musicxml_text,
 )
+from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.types import (
     IMAGE_SUFFIXES,
@@ -17,6 +21,10 @@ from ...models.common.types import (
 from ...models.convert.schemas import (
     JianpuToMusicXmlRequest,
     JianpuToMusicXmlResponse,
+    MusicXmlBatchConvertRequest,
+    MusicXmlBatchConvertResponse,
+    MusicXmlBatchPage,
+    MusicXmlBatchPageResult,
     MusicXmlToJianpuRequest,
     MusicXmlToJianpuResponse,
 )
@@ -28,6 +36,52 @@ from ...services.ocr.core import OCRProvider
 from ...services.ocr.providers import create_configured_ocr_provider
 from ...services.settings.settings_service import SettingsService
 from ...utils.warnings import collect_warnings, dedupe_preserve_order
+
+
+def _page_musicxml(page: MusicXmlBatchPage, uploads: UploadService) -> str | None:
+    if page.working_musicxml:
+        return page.working_musicxml
+    if page.musicxml_file_id:
+        path = uploads.get_path(page.musicxml_file_id)
+        if path is not None and path.is_file():
+            return read_musicxml_text(path)
+        if page.kind == "musicxml":
+            raise FileNotFoundError(f"找不到第 {page.page_id} 页的 MusicXML")
+    return None
+
+
+def _advance_text_page(
+    page: MusicXmlBatchPage, uploads: UploadService, state: DocumentState
+) -> None:
+    # Editable notation decides meter and tempo. MusicXML supplies duration units
+    # for the next page when it omits its own divisions.
+    xml = _page_musicxml(page, uploads)
+    if xml:
+        xml_state = replace(state)
+        musicxml_to_scores(xml, document_state=xml_state)
+        state.divisions = xml_state.divisions
+        state.divisions_by_part = xml_state.divisions_by_part
+    parts = parse_jianpu_parts(
+        page.jianpu_text or "", recover=True, _document_state=state
+    )
+    if not any(part.score.measures for part in parts):
+        raise ValueError(f"第 {page.page_id} 页的简谱没有小节")
+
+
+def musicxml_preceding_state(
+    pages: list[MusicXmlBatchPage], uploads: UploadService
+) -> tuple[DocumentState, bool]:
+    state = DocumentState()
+    for page in pages:
+        if page.kind == "gap":
+            state = DocumentState()
+        elif page.kind == "text":
+            _advance_text_page(page, uploads, state)
+        elif xml := _page_musicxml(page, uploads):
+            musicxml_to_scores(xml, document_state=state)
+    return state, bool(
+        pages and pages[-1].kind == "gap" and any(page.kind != "gap" for page in pages)
+    )
 
 
 class MusicXmlToJianpuAction:
@@ -88,6 +142,9 @@ class MusicXmlToJianpuAction:
         instrument_profile: InstrumentProfile | None = None,
         image_path: str | Path | None = None,
         ocr_provider: OCRProvider | None = None,
+        document_state: DocumentState | None = None,
+        source_tempos_only: bool = False,
+        reset_source_tempo: bool = False,
     ) -> JianpuDocument:
         return scores_to_jianpu_document(
             self.build_scores(
@@ -96,9 +153,12 @@ class MusicXmlToJianpuAction:
                 instrument_profile=instrument_profile,
                 image_path=image_path,
                 ocr_provider=ocr_provider,
+                document_state=document_state,
             ),
             accidental_mode=accidental_mode,
             polyphony_mode=polyphony_mode,
+            source_tempos_only=source_tempos_only,
+            reset_source_tempo=reset_source_tempo,
         )
 
 
@@ -125,6 +185,59 @@ class ConvertActions:
         self.jianpu_to_musicxml = jianpu_to_musicxml or JianpuToMusicXmlAction()
         self.settings = settings or SettingsService()
 
+    def musicxml_batch_to_jianpu(
+        self, req: MusicXmlBatchConvertRequest
+    ) -> MusicXmlBatchConvertResponse:
+        if len({page.page_id for page in req.pages}) != len(req.pages):
+            raise ValueError("批量转换的页面 ID 必须唯一")
+        state = DocumentState()
+        results: list[MusicXmlBatchPageResult] = []
+        seen_page = False
+        reset_tempo = False
+        for page in req.pages:
+            if page.kind == "gap":
+                state = DocumentState()
+                reset_tempo = seen_page
+                continue
+            seen_page = True
+            if page.kind == "text":
+                _advance_text_page(page, self.uploads, state)
+                reset_tempo = False
+                continue
+            options = page.options or req
+            conversion_state = replace(state) if page.jianpu_text else state
+            with collect_warnings() as captured:
+                scores = musicxml_to_scores(
+                    _page_musicxml(page, self.uploads) or "",
+                    target_key=options.target_key,
+                    instrument_profile=options.instrument_profile,
+                    document_state=conversion_state,
+                )
+                document = scores_to_jianpu_document(
+                    scores,
+                    accidental_mode=options.accidental_mode,
+                    polyphony_mode=options.polyphony_mode,
+                    source_tempos_only=True,
+                    reset_source_tempo=reset_tempo,
+                )
+            reset_tempo = False
+            results.append(
+                MusicXmlBatchPageResult(
+                    page_id=page.page_id,
+                    jianpu_text=document.text,
+                    text_anchors=document.anchors,
+                    text_hash=document.text_hash,
+                    warnings=dedupe_preserve_order(captured),
+                )
+            )
+            if page.jianpu_text:
+                state.divisions = conversion_state.divisions
+                state.divisions_by_part = conversion_state.divisions_by_part
+                parse_jianpu_parts(
+                    page.jianpu_text, recover=True, _document_state=state
+                )
+        return MusicXmlBatchConvertResponse(pages=results)
+
     def musicxml_to_jianpu_response(
         self, req: MusicXmlToJianpuRequest
     ) -> MusicXmlToJianpuResponse:
@@ -141,6 +254,9 @@ class ConvertActions:
                 image_path = None
 
         with collect_warnings() as captured:
+            state, reset_tempo = musicxml_preceding_state(
+                req.preceding_pages, self.uploads
+            )
             document = self.musicxml_to_jianpu.execute_document(
                 path,
                 target_key=req.target_key,
@@ -148,6 +264,9 @@ class ConvertActions:
                 polyphony_mode=req.polyphony_mode,
                 instrument_profile=req.instrument_profile,
                 image_path=image_path,
+                document_state=state,
+                source_tempos_only=bool(req.preceding_pages),
+                reset_source_tempo=reset_tempo,
             )
         return MusicXmlToJianpuResponse(
             jianpu_text=document.text,

@@ -146,6 +146,8 @@ def scores_to_jianpu_document(
     *,
     accidental_mode: AccidentalMode = "auto",
     polyphony_mode: PolyphonyMode = "auto",
+    source_tempos_only: bool = False,
+    reset_source_tempo: bool = False,
 ) -> JianpuDocument:
     if not scores:
         return score_to_jianpu_document(
@@ -156,6 +158,14 @@ def scores_to_jianpu_document(
 
     scores = _resolve_multi_voice(scores, polyphony_mode)
     scores = [_score_with_serializable_slurs(score) for score in scores]
+    if source_tempos_only:
+        for part_index, score in enumerate(scores):
+            for measure in score.measures:
+                if part_index or not measure.tempo_declared:
+                    measure.tempo = None
+            score.tempo = score.measures[0].tempo if score.measures else None
+            if not part_index and score.tempo is None and reset_source_tempo:
+                score.tempo = DEFAULT_TEMPO
 
     has_page_info = any(s.page_input_file_name for s in scores) or (
         scores[0].page_count > 1 if scores else False
@@ -348,10 +358,15 @@ def _measure_lead_info(
     current_beats: int,
     current_beat_type: int,
     current_tempo: int | None,
+    *,
+    tempo_in_header: bool = False,
 ) -> tuple[list[str], str, str, int, int, int | None, str | None]:
     lead_tokens: list[str] = []
     tempo_line: str | None = None
-    if measure.tempo is not None and measure.tempo != current_tempo:
+    if measure.tempo is not None and (
+        measure.tempo != current_tempo
+        or (measure.tempo_declared and not tempo_in_header)
+    ):
         tempo_line = f"tempo={measure.tempo}"
         current_tempo = measure.tempo
     if measure.target_key != current_key:
@@ -389,6 +404,7 @@ def _events_to_tokens(
     lyrics: list[str],
 ) -> list[str]:
     tokens: list[str] = []
+    full_rest = _full_measure_rest(events, measure)
     index = 0
     while index < len(events):
         event = events[index]
@@ -433,6 +449,7 @@ def _events_to_tokens(
                 event,
                 accidental_mode=accidental_mode,
                 duration=_text_event_duration(event, measure),
+                full_measure_rest=event is full_rest,
             )
         )
         index += 1
@@ -487,6 +504,7 @@ def _score_to_jianpu_text(
             current_beats,
             current_beat_type,
             current_tempo,
+            tempo_in_header=measure_index == 0 and score.tempo == measure.tempo,
         )
         if tempo_line is not None:
             measure_lines.append(tempo_line)
@@ -561,7 +579,7 @@ def _score_to_jianpu_text(
             prefix + body + repeat_suffix + barline + explicit_close_suffix
         )
     lines.extend(measure_lines)
-    for measure in score.measures:
+    for measure_index, measure in enumerate(score.measures):
         for event in measure.events:
             if event.kind == "rest":
                 continue
@@ -683,7 +701,7 @@ def _text_anchors_raw(
     lyric_line_count = sum(1 for line in lines if "/L:" in line)
     current_tempo = score.tempo or DEFAULT_TEMPO
     tempo_line_count = 0
-    for measure in score.measures:
+    for measure_index, measure in enumerate(score.measures):
         (
             _lead_tokens,
             _prefix,
@@ -698,6 +716,7 @@ def _text_anchors_raw(
             measure.beats_per_measure,
             measure.beat_type,
             current_tempo,
+            tempo_in_header=measure_index == 0 and score.tempo == measure.tempo,
         )
         tempo_line_count += int(tempo_line is not None)
     first_measure_line = (
@@ -730,6 +749,7 @@ def _text_anchors_raw(
             current_beats,
             current_beat_type,
             current_tempo,
+            tempo_in_header=measure_index == 0 and score.tempo == measure.tempo,
         )
         if tempo_line is not None:
             line_offset += len(lines[line_index])
@@ -774,6 +794,7 @@ def _collect_measure_line_anchors(
     accidental_mode: AccidentalMode,
 ) -> int:
     index = 0
+    full_rest = _full_measure_rest(events, measure)
     while index < len(events):
         event = events[index]
         if event.kind == "rest" and event.hidden and event.tuplet_id is None:
@@ -852,6 +873,7 @@ def _collect_measure_line_anchors(
             event,
             accidental_mode=accidental_mode,
             duration=_text_event_duration(event, measure),
+            full_measure_rest=event is full_rest,
         )
         position = line.find(token, event_cursor)
         if position < 0:
@@ -1156,10 +1178,13 @@ def _event_to_token(
     *,
     accidental_mode: AccidentalMode = "auto",
     duration: Fraction | None = None,
+    full_measure_rest: bool = False,
 ) -> str:
-    if event.measure_rest:
+    if full_measure_rest:
         return "w0"
-    prefix, suffix = safe_duration_affixes(duration or event.duration)
+    prefix, suffix = safe_duration_affixes(
+        duration or event.duration, allow_whole=event.kind != "rest"
+    )
     if event.kind == "rest":
         body = "0"
     else:
@@ -1186,11 +1211,27 @@ def _event_to_token(
     return body
 
 
+def _full_measure_rest(events: list[Event], measure: Measure) -> Event | None:
+    visible = [event for event in events if not event.hidden or event.tuplet_id]
+    if len(visible) != 1:
+        return None
+    event = visible[0]
+    if (
+        event.kind == "rest"
+        and event.measure_rest
+        and not event.hidden
+        and not event.start
+        and event.duration == measure.duration
+        and event.tuplet_id is None
+        and not event.tuplet_start
+    ):
+        return event
+    return None
+
+
 def _text_event_duration(event: Event, measure: Measure) -> Fraction:
     if event.kind != "rest":
         return event.duration
-    if event.measure_rest:
-        return measure.duration
     start = event.start or Fraction(0, 1)
     remaining = measure.duration - start
     if event.duration <= remaining:
@@ -1395,7 +1436,9 @@ def _event_to_tuplet_body(
         )
     if include_duration:
         notated_duration = event.duration * Fraction(actual_count, normal_count)
-        duration_prefix, duration_suffix = safe_duration_affixes(notated_duration)
+        duration_prefix, duration_suffix = safe_duration_affixes(
+            notated_duration, allow_whole=event.kind != "rest"
+        )
         body = duration_prefix + body + duration_suffix
     if event.tie_stop:
         body = "~" + body

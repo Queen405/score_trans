@@ -47,7 +47,7 @@ api  →  exec  →  services  →  dao / domain / models
 |---|---|---|---|
 | health | `/health` | `GET /health` | 健康检查 |
 | files | `/files` | `POST /upload`, `GET /{file_id}`, `DELETE /{file_id}` | 文件上传/下载/删除 |
-| convert | `/convert` | `POST /musicxml-to-jianpu`, `POST /jianpu-to-musicxml` | MusicXML ↔ 简谱互转 |
+| convert | `/convert` | `POST /musicxml-to-jianpu`, `POST /musicxml-to-jianpu/batch`, `POST /jianpu-to-musicxml` | MusicXML ↔ 简谱互转，批次按原谱页序继承状态 |
 | recognize | `/recognize` | `POST /` | 乐谱图片/PDF → MusicXML（OMR） |
 | render | `/render` | 多个端点（jianpu-svg / jianpu-text-svg / batch-a4 / final-output 等） | 简谱 → SVG 渲染 |
 | pipeline | `/pipeline` | `POST /` | 一键全流程 |

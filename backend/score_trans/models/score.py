@@ -20,6 +20,7 @@ class DocumentState:
     tempo_explicit: bool = False
     # MusicXML duration units per quarter note; omitted attributes inherit it.
     divisions: int = 1
+    divisions_by_part: dict[str, int] = field(default_factory=dict)
 
 
 TextRole = Literal[
@@ -166,6 +167,7 @@ class Measure:
     beats_per_measure: int = 4
     beat_type: int = 4
     tempo: int | None = None
+    tempo_declared: bool = False
     source_key: str = "C"
     target_key: str = "C"
     repeat_start: bool = False
@@ -214,6 +216,7 @@ class Measure:
         source_start_utf16: int | None = None,
         source_end_utf16: int | None = None,
         syntax_error: str | None = None,
+        tempo_declared: bool = False,
     ) -> None:
         if display_measure_number is None:
             display_measure_number = (
@@ -231,6 +234,7 @@ class Measure:
         self.beats_per_measure = beats_per_measure
         self.beat_type = beat_type
         self.tempo = tempo
+        self.tempo_declared = tempo_declared
         self.source_key = source_key
         self.target_key = target_key
         self.repeat_start = repeat_start

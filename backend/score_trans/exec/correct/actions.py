@@ -21,6 +21,7 @@ from ...services.correct.entity_service import (
 )
 from ...services.files.upload_service import UploadService
 from ...utils.warnings import collect_warnings, dedupe_preserve_order
+from ..convert.actions import musicxml_preceding_state
 
 
 class CorrectActions:
@@ -59,6 +60,9 @@ class CorrectActions:
         }
         with TemporaryDirectory(prefix="score-trans-correct-") as temp_dir:
             with collect_warnings() as captured:
+                state, reset_tempo = musicxml_preceding_state(
+                    req.preceding_pages, self.uploads
+                )
                 artifacts = self.correction_service.correct(
                     req.original_musicxml,
                     req.deleted_source_ids,
@@ -68,6 +72,9 @@ class CorrectActions:
                     req.candidate_selections,
                     req.text_attachments,
                     glyphs,
+                    document_state=state,
+                    source_tempos_only=bool(req.preceding_pages),
+                    reset_source_tempo=reset_tempo,
                 )
             svg_file_ids = [self.uploads.register(path) for path in artifacts.svg_paths]
         return CorrectionResponse(

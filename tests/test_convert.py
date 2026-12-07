@@ -4,6 +4,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
+from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.musicxml import (
     musicxml_to_score,
     musicxml_to_scores,
@@ -12,6 +13,7 @@ from score_trans.domain.musicxml import (
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
 from score_trans.domain.write.musicxml import scores_to_musicxml
 from score_trans.models.score import (
+    DocumentState,
     Event,
     JianpuEvent,
     JianpuPitch,
@@ -21,7 +23,10 @@ from score_trans.models.score import (
 )
 from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.exec.convert.actions import ConvertActions
-from score_trans.models.convert.schemas import MusicXmlToJianpuRequest
+from score_trans.models.convert.schemas import (
+    MusicXmlBatchConvertRequest,
+    MusicXmlToJianpuRequest,
+)
 from score_trans.models.provenance.entities import JianpuDocument
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.files.file_service import FileService
@@ -1387,7 +1392,135 @@ def test_writer_clamps_overlong_rest_to_current_measure_capacity() -> None:
 
     score = musicxml_to_score(xml)
 
-    assert score_to_jianpu_text(score).splitlines()[-1] == "w0 |"
+    text = score_to_jianpu_text(score)
+    assert text.splitlines()[-1] == "0--- |"
+    rest = parse_jianpu_score(text).measures[0].events[0]
+    assert rest.duration == 4 and not rest.measure_rest
+
+
+def test_musicxml_long_rest_keeps_the_next_note_and_its_anchor() -> None:
+    xml = """<score-partwise><part id="P1"><measure number="1">
+      <attributes><divisions>1</divisions>
+        <time><beats>12</beats><beat-type>8</beat-type></time>
+      </attributes>
+      <note id="st__n-s1-i10"><rest/><duration>4</duration></note>
+      <note id="st__n-s1-i20"><pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration></note>
+    </measure></part></score-partwise>"""
+    document = scores_to_jianpu_document(musicxml_to_scores(xml))
+    assert document.text.splitlines()[-1] == "0--- h1 |"
+    rest, note = parse_jianpu_parts(document.text)[0].score.measures[0].events
+    assert rest.duration == note.start == 4
+    assert not rest.measure_rest
+    encoded = document.text.encode("utf-16-le")
+    for source_id, symbol in (("s1:i10", "0"), ("s1:i20", "1")):
+        anchors = [
+            anchor for anchor in document.anchors if anchor.source_id == source_id
+        ]
+        assert any(
+            encoded[2 * a.start_utf16 : 2 * a.end_utf16].decode("utf-16-le") == symbol
+            for a in anchors
+        )
+
+
+def _page_with_two_parts(*, initial: bool = False, change: bool = False) -> str:
+    parts = []
+    for part_id, divisions in (("P1", 2), ("P2", 3)):
+        measures = []
+        for index, duration in enumerate([6, 4] if change else [6], start=1):
+            attrs = f"<divisions>{divisions}</divisions>" if initial else ""
+            tempo = ""
+            if part_id == "P1" and (initial or index == 2):
+                numerator, denominator, bpm = (12, 8, 115) if initial else (4, 4, 120)
+                attrs += f"<time><beats>{numerator}</beats><beat-type>{denominator}</beat-type></time>"
+                tempo = f'<direction><sound tempo="{bpm}"/></direction>'
+            measures.append(
+                f'<measure number="{index}"><attributes>{attrs}</attributes>{tempo}'
+                "<note><pitch><step>C</step><octave>4</octave></pitch>"
+                f"<duration>{duration * divisions}</duration></note></measure>"
+            )
+        parts.append(f'<part id="{part_id}">{"".join(measures)}</part>')
+    return f"<score-partwise>{''.join(parts)}</score-partwise>"
+
+
+def test_musicxml_page_changes_are_shared_at_the_bar_with_independent_divisions() -> (
+    None
+):
+    state = DocumentState()
+    musicxml_to_scores(_page_with_two_parts(initial=True), document_state=state)
+    scores = musicxml_to_scores(_page_with_two_parts(change=True), document_state=state)
+    assert state.divisions_by_part == {"P1": 2, "P2": 3}
+    assert (state.beats, state.beat_type, state.tempo) == (4, 4, 120)
+    for score in scores:
+        assert (score.beats, score.beat_type, score.tempo) == (12, 8, 115)
+        assert [
+            (m.duration, m.events[0].duration, m.tempo) for m in score.measures
+        ] == [
+            (6, 6, 115),
+            (4, 4, 120),
+        ]
+
+
+def test_ordered_conversion_keeps_explicit_120_and_lets_manual_tempo_continue(
+    tmp_path,
+) -> None:
+    actions = ConvertActions(uploads=UploadService(ToolConfig(work_dir=tmp_path)))
+    start = _page_with_two_parts(initial=True)
+    subsequent = _page_with_two_parts(change=True)
+    manual_text = "1=C\n12/8\ntempo=105\nw0 |"
+    response = actions.musicxml_batch_to_jianpu(
+        MusicXmlBatchConvertRequest(
+            pages=[
+                {
+                    "page_id": "manual",
+                    "kind": "text",
+                    "jianpu_text": manual_text,
+                    "working_musicxml": start,
+                },
+                {
+                    "page_id": "continuation",
+                    "kind": "musicxml",
+                    "working_musicxml": subsequent,
+                },
+                {"page_id": "skipped", "kind": "gap"},
+                {
+                    "page_id": "after-gap",
+                    "kind": "musicxml",
+                    "working_musicxml": subsequent,
+                },
+            ]
+        )
+    )
+    continuation, after_gap = response.pages
+    assert continuation.page_id == "continuation"
+    assert continuation.jianpu_text.count("tempo=") == 1
+    assert "tempo=120" in continuation.jianpu_text
+    assert "tempo=105" not in continuation.jianpu_text
+    state = DocumentState()
+    parse_jianpu_parts(manual_text, _document_state=state)
+    lead = parse_jianpu_parts(continuation.jianpu_text, _document_state=state)[0].score
+    assert [(m.duration, m.tempo) for m in lead.measures] == [(6, 105), (4, 120)]
+    assert parse_jianpu_parts(after_gap.jianpu_text)[0].score.measures[0].tempo == 120
+
+
+def test_resetting_a_page_after_a_gap_writes_the_new_default_tempo(tmp_path) -> None:
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    path = tmp_path / "continuation.musicxml"
+    path.write_text(_page_with_two_parts(), encoding="utf-8")
+    request = MusicXmlToJianpuRequest(
+        musicxml_file_id=uploads.register(path),
+        preceding_pages=[
+            {"page_id": "1", "kind": "text", "jianpu_text": "tempo=115\n12/8\nw0 |"},
+            {"page_id": "2", "kind": "gap"},
+        ],
+    )
+    result = ConvertActions(uploads=uploads).musicxml_to_jianpu_response(request)
+    assert result.jianpu_text.count("tempo=120") == 1
+    state = DocumentState(tempo=115, tempo_explicit=True)
+    assert all(
+        part.score.measures[0].tempo == 120
+        for part in parse_jianpu_parts(result.jianpu_text, _document_state=state)
+    )
 
 
 def test_writer_replaces_pitchless_note_with_parseable_rest() -> None:
@@ -1661,23 +1794,23 @@ def test_split_multi_staff_part_preserves_empty_measure_slots() -> None:
     <measure number="1">
       <attributes>
         <divisions>1</divisions>
-        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <time><beats>12</beats><beat-type>8</beat-type></time>
         <staves>2</staves>
       </attributes>
       <note id="st__n-s1-i10">
         <pitch><step>C</step><octave>4</octave></pitch>
-        <duration>4</duration><staff>1</staff>
+        <duration>6</duration><staff>1</staff>
       </note>
     </measure>
     <measure number="2">
       <note id="st__n-s1-i11">
         <pitch><step>D</step><octave>4</octave></pitch>
-        <duration>4</duration><staff>1</staff>
+        <duration>6</duration><staff>1</staff>
       </note>
-      <backup><duration>4</duration></backup>
+      <backup><duration>6</duration></backup>
       <note id="st__n-s1-i20">
         <pitch><step>G</step><octave>3</octave></pitch>
-        <duration>4</duration><staff>2</staff>
+        <duration>6</duration><staff>2</staff>
       </note>
     </measure>
   </part>
@@ -1695,6 +1828,10 @@ def test_split_multi_staff_part_preserves_empty_measure_slots() -> None:
     assert scores[1].measures[0].events[0].kind == "rest"
     assert scores[1].measures[0].events[0].generated is True
     assert scores[1].measures[1].events[0].source_ids == ["s1:i20"]
+    document = scores_to_jianpu_document(scores)
+    assert "\nw0 |\n" in document.text
+    rest = parse_jianpu_parts(document.text)[1].score.measures[0].events[0]
+    assert rest.measure_rest and rest.duration == 6
 
 
 def test_same_cursor_dynamics_use_last_value_without_leaking_to_next_note() -> None:

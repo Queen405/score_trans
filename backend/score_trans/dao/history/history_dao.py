@@ -6,7 +6,9 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
+from ...models.common.errors import HistoryWriteConflict
 from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
+from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.history.entities import (
     HistoryBatch,
     HistoryBatchSummary,
@@ -15,12 +17,13 @@ from ...models.history.entities import (
     JianpuSnapshot,
 )
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
+from ...models.history.schemas import BatchSaveExpectation
 from ...models.render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
-_SCHEMA_VERSION = 13
+_SCHEMA_VERSION = 14
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
 
@@ -113,6 +116,7 @@ class HistoryDao:
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 page_count INTEGER NOT NULL DEFAULT 0,
                 jianpu_text TEXT NOT NULL DEFAULT '',
+                pending_jianpu_page_ids TEXT NOT NULL DEFAULT '[]',
                 render_page_file_ids TEXT NOT NULL DEFAULT '[]',
                 render_page_ocr_texts TEXT NOT NULL DEFAULT '[]',
                 render_output_stale INTEGER NOT NULL DEFAULT 0,
@@ -137,6 +141,7 @@ class HistoryDao:
                 source_rotation INTEGER NOT NULL DEFAULT 0,
                 task_id TEXT NOT NULL DEFAULT '',
                 musicxml_file_id TEXT NOT NULL DEFAULT '',
+                notation_options TEXT,
                 jianpu_text TEXT NOT NULL DEFAULT '',
                 ocr_text TEXT NOT NULL DEFAULT '',
                 text_attachments TEXT NOT NULL DEFAULT '[]',
@@ -468,10 +473,13 @@ class HistoryDao:
         conn.execute(
             """
             UPDATE history_page
-            SET task_id = ?, musicxml_file_id = ?, jianpu_text = ?, ocr_text = ?,
+            SET task_id = ?, musicxml_file_id = ?,
+                notation_options = COALESCE(?, notation_options), jianpu_text = ?, ocr_text = ?,
                 text_attachments = ?, svg_file_id = ?, overlay_file_id = ?,
                 source_map_file_id = ?, text_hash = ?, text_anchors = ?,
                 text_anchor_baseline_text = ?, text_anchor_baseline_anchors = ?, status = ?,
+                completed_at = CASE WHEN status = 'processing' AND ? = 'completed'
+                    THEN datetime('now', 'localtime') ELSE completed_at END,
                 error_message = ?, omr_file_id = ?,
                 original_musicxml = COALESCE(NULLIF(?, ''), original_musicxml),
                 working_musicxml = COALESCE(NULLIF(?, ''), working_musicxml),
@@ -481,6 +489,9 @@ class HistoryDao:
             (
                 page.task_id,
                 page.musicxml_file_id,
+                page.notation_options.model_dump_json()
+                if page.notation_options
+                else None,
                 page.jianpu_text,
                 page.ocr_text,
                 _dump_text_attachments(page.text_attachments),
@@ -491,6 +502,7 @@ class HistoryDao:
                 _dump_text_anchors(page.text_anchors),
                 page.text_anchor_baseline_text,
                 _dump_text_anchors(page.text_anchor_baseline_anchors),
+                page.status,
                 page.status,
                 page.error_message,
                 page.omr_file_id,
@@ -519,6 +531,8 @@ class HistoryDao:
         render_layout_key: str,
         render_layout_override: A4LayoutRequest | None = None,
         load_batch: bool = True,
+        expected: BatchSaveExpectation | None = None,
+        pending_jianpu_page_ids: list[int] | None = None,
     ) -> HistoryBatch | None:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -529,12 +543,23 @@ class HistoryDao:
                 if not batch_row:
                     conn.rollback()
                     return None
-                expected_ids = {
-                    row["id"]
-                    for row in conn.execute(
-                        "SELECT id FROM history_page WHERE batch_id = ?", (batch_id,)
-                    ).fetchall()
-                }
+                current_pages = conn.execute(
+                    """SELECT id AS page_id, task_id, text_hash, jianpu_text,
+                              musicxml_file_id, status, source_rotation
+                       FROM history_page WHERE batch_id = ? ORDER BY position, id""",
+                    (batch_id,),
+                ).fetchall()
+                expected_ids = {row["page_id"] for row in current_pages}
+                if expected is not None and (
+                    expected.jianpu_text != batch_row["jianpu_text"]
+                    or set(expected.pending_jianpu_page_ids)
+                    != expected_ids.intersection(
+                        json.loads(batch_row["pending_jianpu_page_ids"])
+                    )
+                    or [page.model_dump() for page in expected.pages]
+                    != [dict(row) for row in current_pages]
+                ):
+                    raise HistoryWriteConflict("识别批次已更新，无法应用过期的转换结果")
                 provided_ids = [page.id for page in pages]
                 if len(provided_ids) != len(set(provided_ids)):
                     raise ValueError("Batch save pages contain duplicate page ids")
@@ -542,12 +567,18 @@ class HistoryDao:
                     raise ValueError(
                         "Batch save pages must include exactly the pages belonging to the batch"
                     )
+                if pending_jianpu_page_ids is not None and (
+                    len(set(pending_jianpu_page_ids)) != len(pending_jianpu_page_ids)
+                    or not expected_ids.issuperset(pending_jianpu_page_ids)
+                ):
+                    raise ValueError("待合并页面必须属于当前批次，且不能重复")
                 for page in pages:
                     self._save_page_locked(conn, page)
                 conn.execute(
                     """
                     UPDATE history_batch
                     SET jianpu_text = ?, render_page_file_ids = ?,
+                        pending_jianpu_page_ids = COALESCE(?, pending_jianpu_page_ids),
                         render_page_ocr_texts = ?, render_output_stale = ?,
                         engine_version = ?, render_layout_key = ?,
                         render_layout_override = ?
@@ -556,6 +587,9 @@ class HistoryDao:
                     (
                         jianpu_text,
                         _dump_render_page_file_ids(render_page_file_ids),
+                        json.dumps(pending_jianpu_page_ids)
+                        if pending_jianpu_page_ids is not None
+                        else None,
                         _dump_render_page_ocr_texts(render_page_ocr_texts),
                         int(render_output_stale),
                         PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
@@ -565,7 +599,8 @@ class HistoryDao:
                     ),
                 )
                 self._refresh_batch_status(conn, batch_id)
-                self._push_snapshot_locked(conn, batch_id, jianpu_text, source)
+                if source != "auto":
+                    self._push_snapshot_locked(conn, batch_id, jianpu_text, source)
             except Exception:
                 conn.rollback()
                 raise
@@ -769,10 +804,12 @@ class HistoryDao:
     ) -> HistoryBatch | None:
         with self._connect() as conn:
             batch_row = conn.execute(
-                "SELECT id FROM history_batch WHERE id = ?", (batch_id,)
+                "SELECT pending_jianpu_page_ids FROM history_batch WHERE id = ?",
+                (batch_id,),
             ).fetchone()
             if not batch_row:
                 return None
+            pending_ids = set(json.loads(batch_row["pending_jianpu_page_ids"]))
 
             existing_pages = conn.execute(
                 "SELECT id, status FROM history_page WHERE batch_id = ?",
@@ -806,12 +843,12 @@ class HistoryDao:
                 conn.execute(
                     """
                     UPDATE history_page
-                    SET position = ?, jianpu_text = ?
+                    SET position = ?, jianpu_text = COALESCE(?, jianpu_text)
                     WHERE id = ? AND batch_id = ?
                     """,
                     (
                         position,
-                        page_jianpu_text,
+                        None if page_id in pending_ids else page_jianpu_text,
                         page_id,
                         batch_id,
                     ),
@@ -877,6 +914,8 @@ class HistoryDao:
             conn.execute(
                 "ALTER TABLE history_page ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''"
             )
+        if "notation_options" not in columns:
+            conn.execute("ALTER TABLE history_page ADD COLUMN notation_options TEXT")
         for column, definition in (
             ("source_document_file_id", "TEXT NOT NULL DEFAULT ''"),
             ("source_document_name", "TEXT NOT NULL DEFAULT ''"),
@@ -946,6 +985,10 @@ class HistoryDao:
         if "jianpu_text" not in batch_columns:
             conn.execute(
                 "ALTER TABLE history_batch ADD COLUMN jianpu_text TEXT NOT NULL DEFAULT ''"
+            )
+        if "pending_jianpu_page_ids" not in batch_columns:
+            conn.execute(
+                "ALTER TABLE history_batch ADD COLUMN pending_jianpu_page_ids TEXT NOT NULL DEFAULT '[]'"
             )
         if "render_page_ocr_texts" not in batch_columns:
             conn.execute(
@@ -1124,6 +1167,10 @@ class HistoryDao:
             ),
         )
         batch.pages = [self._row_to_page(pr) for pr in page_rows]
+        pending_ids = set(json.loads(row["pending_jianpu_page_ids"]))
+        batch.pending_jianpu_page_ids = [
+            page.id for page in batch.pages if page.id in pending_ids
+        ]
         return batch
 
     @staticmethod
@@ -1151,6 +1198,11 @@ class HistoryDao:
             ),
             task_id=row["task_id"] if "task_id" in row.keys() else "",
             musicxml_file_id=row["musicxml_file_id"],
+            notation_options=(
+                MusicXmlNotationOptions.model_validate_json(row["notation_options"])
+                if "notation_options" in row.keys() and row["notation_options"]
+                else None
+            ),
             jianpu_text=row["jianpu_text"],
             ocr_text=row["ocr_text"] if "ocr_text" in row.keys() else "",
             text_attachments=_load_text_attachments(

@@ -13,6 +13,7 @@ from ...domain.accidentals import score_with_accidental_mode
 from ...domain.text_attachments import build_source_text_attachments
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.errors import RenderError
+from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.common.protocols import UploadFileLike
 from ...models.common.types import (
     IMAGE_SUFFIXES,
@@ -573,6 +574,12 @@ class PipelineActions:
             text_attachments=outputs.text_attachments or [],
             text_hash=outputs.text_hash,
             warnings=outputs.warnings,
+            notation_options=MusicXmlNotationOptions(
+                target_key=target_key,
+                accidental_mode=accidental_mode,
+                polyphony_mode=polyphony_mode,
+                instrument_profile=instrument_profile,
+            ),
         )
 
 

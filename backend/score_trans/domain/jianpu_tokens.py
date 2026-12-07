@@ -139,12 +139,17 @@ def consume_duration_prefix(token: str) -> tuple[Fraction, str]:
     return Fraction(1, 1), token
 
 
-def duration_affixes(duration: Fraction) -> tuple[str, str]:
+def duration_affixes(
+    duration: Fraction, *, allow_whole: bool = True
+) -> tuple[str, str]:
     if duration <= 0:
         raise ValueError(f"无法用简谱时值语法表示非正时值：{duration}")
-    if duration in _EXACT_DURATION_AFFIXES:
-        return _EXACT_DURATION_AFFIXES[duration]
+    exact = _EXACT_DURATION_AFFIXES.get(duration)
+    if exact is not None and (allow_whole or exact[0] != "w"):
+        return exact
     for base, prefix in _DURATION_BASES:
+        if not allow_whole and prefix == "w":
+            continue
         for dot_count in range(1, _MAX_GENERATED_DOTS + 1):
             if duration == dotted_duration(base, dot_count):
                 return prefix, "." * dot_count
@@ -157,11 +162,13 @@ def duration_affixes(duration: Fraction) -> tuple[str, str]:
     raise ValueError(f"无法用简谱时值语法表示时值：{duration}")
 
 
-def safe_duration_affixes(duration: Fraction) -> tuple[str, str]:
+def safe_duration_affixes(
+    duration: Fraction, *, allow_whole: bool = True
+) -> tuple[str, str]:
     if duration <= 0:
         return "", ""
     try:
-        return duration_affixes(duration)
+        return duration_affixes(duration, allow_whole=allow_whole)
     except ValueError:
         pass
     best_result: tuple[str, str] | None = None
@@ -173,7 +180,7 @@ def safe_duration_affixes(duration: Fraction) -> tuple[str, str]:
             if candidate <= 0:
                 continue
             try:
-                result = duration_affixes(candidate)
+                result = duration_affixes(candidate, allow_whole=allow_whole)
             except ValueError:
                 continue
             diff = abs(candidate - duration)

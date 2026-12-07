@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 
@@ -78,6 +79,7 @@ class PageResponse(BaseModel):
     source_rotation: Literal[0, 90, 180, 270] = 0
     task_id: str
     musicxml_file_id: str
+    notation_options: MusicXmlNotationOptions | None = None
     jianpu_text: str
     ocr_text: str
     text_attachments: list[SourceTextAttachment] = Field(default_factory=list)
@@ -110,6 +112,7 @@ class BatchSavePage(BaseModel):
     page_id: int
     task_id: str
     musicxml_file_id: str
+    notation_options: MusicXmlNotationOptions | None = None
     jianpu_text: str
     ocr_text: str
     text_attachments: list[SourceTextAttachment]
@@ -150,10 +153,34 @@ class BatchRenderStateUpdate(BaseModel):
         return self
 
 
+class BatchExpectedPage(BaseModel):
+    page_id: int
+    task_id: str
+    text_hash: str
+    jianpu_text: str
+    musicxml_file_id: str
+    status: str
+    source_rotation: int
+
+
+class BatchSaveExpectation(BaseModel):
+    jianpu_text: str
+    pages: list[BatchExpectedPage]
+    pending_jianpu_page_ids: list[int] = Field(default_factory=list)
+
+
 class BatchSaveRequest(BatchRenderStateUpdate):
     jianpu_text: str
-    source: Literal["save", "reset"] = "save"
+    source: Literal["save", "reset", "auto"] = "save"
     pages: list[BatchSavePage]
+    expected: BatchSaveExpectation | None = None
+    pending_jianpu_page_ids: list[int] | None = None
+
+    @model_validator(mode="after")
+    def require_auto_expectation(self) -> BatchSaveRequest:
+        if self.source == "auto" and self.expected is None:
+            raise ValueError("自动更新需要识别批次的原始版本")
+        return self
 
 
 class BatchCreateRequest(BaseModel):
@@ -172,6 +199,7 @@ class BatchResponse(BaseModel):
     page_count: int
     status: str
     jianpu_text: str = ""
+    pending_jianpu_page_ids: list[int] = Field(default_factory=list)
     render_page_file_ids: list[str] = Field(default_factory=list)
     engine_version: str = PUBLICATION_ENGINE_VERSION
     current_engine_version: str = PUBLICATION_ENGINE_VERSION

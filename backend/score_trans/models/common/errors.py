@@ -58,3 +58,7 @@ class JianpuMeasureCountError(JianpuValidationError):
     """多声部之间的小节数量不一致，无法按小节对齐排版。"""
 
     error_code = "jianpu_measure_count"
+
+
+class HistoryWriteConflict(CodedValidationError):
+    error_code = "history_write_conflict"

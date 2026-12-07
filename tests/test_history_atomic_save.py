@@ -9,11 +9,16 @@ from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.history.schemas import (
+    BatchExpectedPage,
     BatchRenderStateUpdate,
+    BatchSaveExpectation,
     BatchSavePage,
     BatchSaveRequest,
+    PageUpdate,
     RenderPageOcrText,
 )
+from score_trans.models.common.errors import HistoryWriteConflict
+from score_trans.models.convert.schemas import MusicXmlNotationOptions
 from score_trans.models.provenance.schemas import TextAnchor
 from score_trans.models.render.layout import A4LayoutRequest
 from score_trans.models.settings.config import ToolConfig
@@ -103,6 +108,77 @@ def test_save_batch_persists_complete_snapshot_and_snapshot_record(tmp_path) -> 
     assert [(item.jianpu_text, item.source) for item in snapshots] == [
         ("batch-saved", "reset")
     ]
+
+
+def test_automatic_batch_save_is_atomic_and_checks_late_edits(tmp_path) -> None:
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [
+            HistoryPage(status="processing", task_id="first"),
+            HistoryPage(status="processing", task_id="second"),
+        ],
+        jianpu_text="original",
+    )
+    actions = HistoryActions(service)
+    expected = BatchSaveExpectation(
+        jianpu_text=batch.jianpu_text,
+        pages=[
+            BatchExpectedPage(
+                page_id=page.id,
+                task_id=page.task_id,
+                status=page.status,
+                jianpu_text=page.jianpu_text,
+                musicxml_file_id=page.musicxml_file_id,
+                text_hash=page.text_hash,
+                source_rotation=page.source_rotation,
+            )
+            for page in batch.pages
+        ],
+    )
+    request = BatchSaveRequest(
+        **{
+            **_save_request(batch).model_dump(),
+            "source": "auto",
+            "expected": expected,
+            "pending_jianpu_page_ids": [batch.pages[1].id],
+        },
+    )
+    request.pages[1].notation_options = MusicXmlNotationOptions(
+        target_key="G", polyphony_mode="preserve"
+    )
+    service.update_batch_jianpu_text(batch.id, "edited later")
+    with pytest.raises(HistoryWriteConflict):
+        actions.save_batch(batch.id, request)
+    current = actions.get_history(batch.id)
+    assert current.jianpu_text == "edited later"
+    assert [page.task_id for page in current.pages] == ["first", "second"]
+    updated = actions.save_batch(
+        batch.id,
+        request.model_copy(
+            update={
+                "expected": expected.model_copy(update={"jianpu_text": "edited later"}),
+            }
+        ),
+    )
+    assert updated.jianpu_text == "batch-saved"
+    assert all(page.completed_at for page in updated.pages)
+    assert actions.list_jianpu_snapshots(batch.id) == []
+    reopened = HistoryActions(HistoryService(tmp_path / "history.db")).get_history(
+        batch.id
+    )
+    assert reopened.pending_jianpu_page_ids == [updated.pages[1].id]
+    assert reopened.pages[1].jianpu_text == "page-1-saved"
+    assert reopened.pages[1].notation_options == request.pages[1].notation_options
+    actions.update_history_page(
+        reopened.pages[1].id, PageUpdate(status="failed", error_message="OMR 失败")
+    )
+    failed = actions.get_history_page(reopened.pages[1].id)
+    assert failed.jianpu_text == reopened.pages[1].jianpu_text
+    assert failed.working_musicxml == reopened.pages[1].working_musicxml
+    assert (
+        failed.text_anchor_baseline_anchors
+        == reopened.pages[1].text_anchor_baseline_anchors
+    )
 
 
 def test_slim_restore_and_batch_save_preserve_other_pages_musicxml(tmp_path) -> None:
