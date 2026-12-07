@@ -1350,6 +1350,27 @@ def test_w0_roundtrip_preserves_measure_rest_in_non_quarter_meter() -> None:
     assert score_to_jianpu_text(restored).splitlines()[-1] == "w0 |"
 
 
+def test_measure_rest_backup_uses_the_normalized_timeline() -> None:
+    xml = """
+    <score-partwise version="4.0">
+      <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+      <part id="P1"><measure number="1">
+        <attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+        <note><rest measure="yes"/><duration>5</duration><voice>1</voice></note>
+        <backup><duration>5</duration></backup>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>2</voice></note>
+      </measure></part>
+    </score-partwise>
+    """
+
+    measure = musicxml_to_score(xml).measures[0]
+    rest, note = measure.events
+    assert rest.measure_rest is True
+    assert rest.duration == Fraction(3)
+    assert note.start == Fraction(0)
+    assert note.voice == "2"
+
+
 def test_writer_clamps_overlong_rest_to_current_measure_capacity() -> None:
     xml = """
     <score-partwise version="4.0">

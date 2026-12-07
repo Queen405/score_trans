@@ -583,6 +583,21 @@ def _read_measure_events(
 ) -> None:
     last_event: Event | None = None
     cursor = Fraction(0, 1)
+    raw_cursor = Fraction(0, 1)
+    # (raw start, raw end, normalized start, normalized end)
+    time_map: list[tuple[Fraction, Fraction, Fraction, Fraction]] = []
+
+    def normalized_time(raw_position: Fraction) -> Fraction:
+        for raw_start, raw_end, normal_start, normal_end in time_map:
+            if raw_position == raw_start:
+                return normal_start
+            if raw_position == raw_end:
+                return normal_end
+            if raw_start < raw_position < raw_end:
+                ratio = (raw_position - raw_start) / (raw_end - raw_start)
+                return normal_start + ratio * (normal_end - normal_start)
+        return raw_position
+
     pending_dynamics: list[tuple[Fraction, str]] = []
     parsed_notes: list[tuple[ET.Element, Event]] = []
     pending_grace_pitches: list[JianpuPitch] = []
@@ -599,11 +614,13 @@ def _read_measure_events(
         tag = _local_name(child.tag)
         if tag == "backup":
             duration = _duration_from_child(child, ns, divisions)
-            cursor = max(Fraction(0, 1), cursor - duration)
+            raw_cursor = max(Fraction(0, 1), raw_cursor - duration)
+            cursor = normalized_time(raw_cursor)
             last_event = None
             continue
         if tag == "forward":
-            cursor += _duration_from_child(child, ns, divisions)
+            raw_cursor += _duration_from_child(child, ns, divisions)
+            cursor = normalized_time(raw_cursor)
             last_event = None
             continue
         if tag == "direction":
@@ -638,6 +655,9 @@ def _read_measure_events(
             # Grace notes never advance the ordinary voice cursor.
             last_event = None
             continue
+        raw_duration = _duration_from_child(note, ns, divisions)
+        raw_start = raw_cursor
+        normal_start = cursor
         inferred_tuplet = inferred_tuplets.get(note)
         duration = (
             inferred_tuplet.duration
@@ -686,6 +706,12 @@ def _read_measure_events(
         if rest_element is not None:
             measure_rest = _is_yes(rest_element.get("measure"))
             if measure_rest:
+                if duration != measure.duration:
+                    logger.warning(
+                        "整小节休止符原始时长 %s 与小节 %s 不一致，按当前拍号规范化",
+                        duration,
+                        measure.duration,
+                    )
                 duration = measure.duration
             event = Event(
                 kind="rest",
@@ -858,7 +884,12 @@ def _read_measure_events(
         measure.events.append(event)
         parsed_notes.append((note, event))
         last_event = event
-        cursor += duration
+        raw_end = raw_start + raw_duration
+        normal_end = cursor + duration
+        if raw_end > raw_start:
+            time_map.append((raw_start, raw_end, normal_start, normal_end))
+        raw_cursor = raw_end
+        cursor = normal_end
     if pending_grace_pitches:
         target = next(
             (event for event in reversed(measure.events) if event.kind == "note"),
