@@ -18,11 +18,12 @@ from .normalization import (
     normalize_meter_value,
 )
 from .preparation import prepare_score_pages
-from .service import AiTranscriptionService
+from .service import AiTranscriptionService, previous_page_context
 from .validation import validate_jianpu_text
 
 __all__ = [
     "AiTranscriptionService",
+    "previous_page_context",
     "PreparedScorePage",
     "TranscribedScorePage",
     "AiTranscriptionResult",

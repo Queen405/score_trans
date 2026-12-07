@@ -33,6 +33,31 @@ def _configured_api_key(settings: dict[str, str], provider_id: str) -> str:
     )
 
 
+_TAIL_LINE_COUNT = 6
+
+
+def previous_page_context(text: str) -> str:
+    """下一页转写用的衔接提示：上一页末尾几行 + 续接段不重新编号。
+
+    逐页转写时模型看不到上一页，印刷谱里跨页的房子括号（续接段左端没有
+    数字）很容易被当成新的一栋重新写 ``{N.}``，合并后就成了同号重复。
+    """
+    lines = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.strip().startswith(("// @page", "// @part"))
+    ]
+    if not lines:
+        return ""
+    tail = "\n".join(lines[-_TAIL_LINE_COUNT:])
+    return (
+        "【上一页末尾（仅用于衔接，不要重复转写）】\n"
+        f"{tail}\n"
+        "若本页开头的跳房子括号是从上一页延续过来的（括号左端没有印刷数字），"
+        "不要写 {N.}，直接从本页第一个音符开始写。"
+    )
+
+
 class AiTranscriptionService:
     def __init__(
         self,
@@ -108,12 +133,19 @@ class AiTranscriptionService:
                 start_percent,
                 f"AI 转写第 {prepared.page_index + 1} 页",
             )
+            page_prompt = combined_prompt
+            if index > 0:
+                # 逐页转写看不到上一页，跨页的房子/连线容易被重新起头。
+                # 把上一页末尾几行作为衔接参考，并明确“续接段不写 {N.}”。
+                context = previous_page_context(pages[-1].jianpu_text)
+                if context:
+                    page_prompt = f"{combined_prompt}\n\n{context}"
             result = self.provider.transcribe_page(
                 prepared.image_path,
                 target_key=target_key,
                 title=title,
                 page_index=prepared.page_index,
-                extra_prompt=combined_prompt,
+                extra_prompt=page_prompt,
             )
             page_text = ensure_jianpu_header(
                 clean_jianpu_text(result.jianpu_text),
