@@ -3559,6 +3559,15 @@ def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
 
     boxes = [box for page in response.pages for box in page.measure_boxes]
     assert len(boxes) == 4
+    for page in response.pages:
+        path = uploads.get_path(page.svg_file_id)
+        assert path is not None
+        rendered = ET.parse(path).getroot()
+        assert [
+            node.attrib["data-measure-key"]
+            for node in rendered.iter()
+            if "data-measure-key" in node.attrib
+        ] == [f"{box.part_index}:{box.index}" for box in page.measure_boxes]
     assert [box.source_page_index for box in boxes] == [0, 0, 1, 1]
     assert [box.measure_number for box in boxes] == [1, 2, 3, 4]
     expected = ["1 2 3 4 |", "5 6 7 1 |", "1' 2' 3' 4' |", "5 6 7 1 |"]

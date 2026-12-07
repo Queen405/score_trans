@@ -50,6 +50,7 @@ def clone_nodes(nodes: list[SceneNode]) -> list[SceneNode]:
             children=clone_nodes(node.children) if node.children else [],
             ink_boxes=node.ink_boxes,
             geometry_bbox=node.geometry_bbox,
+            measure_key=node.measure_key,
         )
         for node in nodes
     ]

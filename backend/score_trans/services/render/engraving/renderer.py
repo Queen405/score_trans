@@ -871,6 +871,9 @@ class PublicationRenderer:
                     instrument_profile=parts[part_index][0].instrument_profile,
                     tuplet_lanes=tuplet_lanes,
                 )
+                measure_nodes = scene.nodes[node_start:]
+                for node in measure_nodes:
+                    node.measure_key = f"{part_index}:{cell.index}"
                 _register_measure_box(
                     scene,
                     index=cell.index,
@@ -879,7 +882,7 @@ class PublicationRenderer:
                     width=width,
                     bar_top=staff_y + system.parts[part_index].bar_top,
                     bar_bottom=staff_y + system.parts[part_index].bar_bottom,
-                    nodes=scene.nodes[node_start:],
+                    nodes=measure_nodes,
                 )
             x += width
         for part_index, open_state in enumerate(spanners):

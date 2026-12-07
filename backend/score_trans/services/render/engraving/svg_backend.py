@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
+from itertools import groupby
 import re
 from html import escape
 
@@ -82,7 +83,17 @@ def _inline_class_styles(
 
 def scene_to_svg(scene: PublicationScene, style: PublicationStyle) -> str:
     scale = scene.coordinate_scale
-    body = "\n".join(_node_to_svg(node, 2, scale) for node in scene.nodes)
+    drawings: list[str] = []
+    groups: list[str] = []
+    for key, nodes in groupby(scene.nodes, key=lambda node: node.measure_key):
+        drawing = "\n".join(_node_to_svg(node, 2, scale) for node in nodes)
+        drawings.append(drawing)
+        if key is None:
+            groups.append(drawing)
+        else:
+            indented = "\n".join(f"  {line}" for line in drawing.split("\n"))
+            groups.append(f'    <g data-measure-key="{key}">\n{indented}\n    </g>')
+    body = "\n".join(groups)
     playback_attrs = (
         f' data-playback-version="1" data-playback-ppq="{scene.playback_ppq}"'
     )
@@ -91,7 +102,7 @@ def scene_to_svg(scene: PublicationScene, style: PublicationStyle) -> str:
     layout_attrs = ""
     if scene.layout_bottom_limits is not None:
         margin, footer = scene.layout_bottom_limits
-        geometry = _DRAWING_METADATA_RE.sub("", body)
+        geometry = _DRAWING_METADATA_RE.sub("", "\n".join(drawings))
         fingerprint = sha256(
             f"{scene.width:g}:{scene.height:g}:{scale:g}\n{geometry}".encode()
         ).hexdigest()

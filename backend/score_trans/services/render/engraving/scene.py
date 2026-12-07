@@ -50,6 +50,7 @@ class SceneNode:
     children: list["SceneNode"] = field(default_factory=list)
     ink_boxes: tuple[BBox, ...] = ()
     geometry_bbox: BBox | None = None
+    measure_key: str | None = None
 
     def to_svg(self, indent: int = 0) -> str:
         pad = "  " * indent
