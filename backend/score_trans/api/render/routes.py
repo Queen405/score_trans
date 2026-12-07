@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends
 from ..dependencies import get_render_actions
 from ...exec.render.actions import RenderActions
 from ...models.render.schemas import (
+    BatchMeasurePreviewRequest,
+    BatchMeasurePreviewResponse,
     BatchRenderRequest,
     BatchRenderResponse,
     FinalRenderRequest,
@@ -64,6 +66,14 @@ async def render_batch_a4(
     actions: RenderActions = Depends(get_render_actions),
 ):
     return await asyncio.to_thread(actions.render_batch_a4, req)
+
+
+@router.post("/batch-measure-preview", response_model=BatchMeasurePreviewResponse)
+async def render_batch_measure_preview(
+    req: BatchMeasurePreviewRequest,
+    actions: RenderActions = Depends(get_render_actions),
+):
+    return await asyncio.to_thread(actions.render_batch_measure_preview, req)
 
 
 @router.post("/preserving-layout", response_model=PreservingLayoutResponse)

@@ -633,6 +633,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/render/batch-measure-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render Batch Measure Preview */
+        post: operations["render_batch_measure_preview_render_batch_measure_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/render/final-output": {
         parameters: {
             query?: never;
@@ -1157,6 +1174,23 @@ export type components = {
             /** Status */
             status: string;
         };
+        /** BatchMeasurePreviewRequest */
+        BatchMeasurePreviewRequest: {
+            /** Base Svg File Id */
+            base_svg_file_id: string;
+            batch: components["schemas"]["BatchRenderRequest"];
+            /** Measure Index */
+            measure_index: number;
+            /** Part Index */
+            part_index: number;
+            /** Render Page Index */
+            render_page_index: number;
+        };
+        /** BatchMeasurePreviewResponse */
+        BatchMeasurePreviewResponse: {
+            /** Svg */
+            svg?: string | null;
+        };
         /** BatchPageOrderItem */
         BatchPageOrderItem: {
             /**
@@ -1384,7 +1418,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-62
+             * @default publication-66
              */
             engine_version?: string;
             /** Id */
@@ -1423,7 +1457,7 @@ export type components = {
             created_at: string;
             /**
              * Current Engine Version
-             * @default publication-62
+             * @default publication-66
              */
             current_engine_version?: string;
             /**
@@ -1433,7 +1467,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-62
+             * @default publication-66
              */
             engine_version?: string;
             /** Id */
@@ -2475,7 +2509,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-62
+             * @default publication-66
              */
             engine_version?: string;
             /**
@@ -2610,7 +2644,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-62
+             * @default publication-66
              */
             engine_version?: string;
             /** Error Message */
@@ -3101,7 +3135,7 @@ export type components = {
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-62
+             * @default publication-66
              */
             engine_version?: string;
             /**
@@ -5557,6 +5591,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchRenderResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    render_batch_measure_preview_render_batch_measure_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchMeasurePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchMeasurePreviewResponse"];
                 };
             };
             /** @description Validation Error */

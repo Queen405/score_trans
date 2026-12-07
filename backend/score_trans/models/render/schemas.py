@@ -203,3 +203,15 @@ class BatchRenderResponse(BaseModel):
     pages: list[RenderedSvgPage]
     page_width: float
     page_height: float
+
+
+class BatchMeasurePreviewRequest(BaseModel):
+    batch: BatchRenderRequest
+    base_svg_file_id: str
+    render_page_index: int = Field(ge=0)
+    part_index: int = Field(ge=0)
+    measure_index: int = Field(ge=0)
+
+
+class BatchMeasurePreviewResponse(BaseModel):
+    svg: str | None = None

@@ -30,6 +30,8 @@ from ...models.provenance.schemas import (
     TextAnchor,
 )
 from ...models.render.schemas import (
+    BatchMeasurePreviewRequest,
+    BatchMeasurePreviewResponse,
     BatchRenderPageRequest,
     BatchRenderRequest,
     BatchRenderResponse,
@@ -49,7 +51,8 @@ from ...models.render.schemas import (
     RenderPageMeasureBox,
     RenderPageMeasureRange,
 )
-from ...services.render.main import project_a4_publication_pages
+from ...services.render.engraving.svg_backend import isolated_measure_svg
+from ...services.render.main import PublicationPage, project_a4_publication_pages
 from ...models.score import DocumentState, JianpuScore, TextBlock
 from ...services.files.image_info import image_dimensions
 from ...services.render.render_cache import (
@@ -76,19 +79,27 @@ class _SourcePageRange:
     end_measure_number: int | None
 
 
-def _batch_render_cache_key(req: BatchRenderRequest) -> str:
-    """Identify this render stream so its row caches survive an edit.
-
-    Deliberately independent of the title and the text: those belong in the
-    document hash, while the key only has to keep one edit session's caches
-    together.
-    """
-    return "batch-a4"
-
-
 def _batch_render_cache_text(req: BatchRenderRequest) -> str:
-    """Every page's source text, which is what the layout depends on."""
-    return "\n\x00\n".join(page.jianpu_text or "" for page in req.pages)
+    """Include source links as well as notation in the exact render identity."""
+    return repr(
+        (
+            req.target_key,
+            req.accidental_mode,
+            req.instrument_profile,
+            req.initial_measure_number,
+            [
+                (
+                    page.jianpu_text,
+                    page.jianpu_file_id,
+                    page.musicxml_file_id,
+                    page.title,
+                    page.source_page_index,
+                    page.text_anchors,
+                )
+                for page in req.pages
+            ],
+        )
+    )
 
 
 def _effective_title(
@@ -105,6 +116,36 @@ def _effective_title(
     if scores and scores[0].title:
         return scores[0].title
     return None
+
+
+def _join_batch_parts(
+    page_scores_list: list[list[JianpuScore]],
+    initial_measure_number: int,
+) -> list[JianpuScore]:
+    current_measure = initial_measure_number
+    for page_scores in page_scores_list:
+        max_measure_count = 0
+        for score in page_scores:
+            count = sum(getattr(m, "repeat_count", 1) for m in score.measures)
+            max_measure_count = max(max_measure_count, count)
+        for score in page_scores:
+            _renumber_score(score, current_measure)
+        current_measure += max_measure_count
+
+    # Each request page is parsed independently, with local page indexes.
+    # Give those segments distinct indexes so score_parts joins matching
+    # staves across pages instead of treating them as additional staves.
+    page_offset = 0
+    for page_scores in page_scores_list:
+        local_pages = sorted({score.page_index for score in page_scores})
+        page_indexes = {
+            local: page_offset + index for index, local in enumerate(local_pages)
+        }
+        for score in page_scores:
+            score.page_index = page_indexes[score.page_index]
+        page_offset += len(local_pages)
+
+    return [score for page_scores in page_scores_list for score in page_scores]
 
 
 class RenderMusicXmlJianpuAction:
@@ -501,6 +542,29 @@ class RenderActions:
         return self._render_final_a4(req)
 
     def render_batch_a4(self, req: BatchRenderRequest) -> BatchRenderResponse:
+        return self._render_batch_flat(req, self._build_batch_scores(req))
+
+    def render_batch_measure_preview(
+        self, req: BatchMeasurePreviewRequest
+    ) -> BatchMeasurePreviewResponse:
+        path = self.uploads.get_path(req.base_svg_file_id)
+        if path is None or path.suffix != ".svg" or not path.is_file():
+            return BatchMeasurePreviewResponse()
+        base = path.read_text(encoding="utf-8")
+        pages = self._build_batch_publication_pages(
+            req.batch, self._build_batch_scores(req.batch)
+        )
+        if req.render_page_index >= len(pages):
+            return BatchMeasurePreviewResponse()
+        return BatchMeasurePreviewResponse(
+            svg=isolated_measure_svg(
+                base,
+                pages[req.render_page_index].svg,
+                f"{req.part_index}:{req.measure_index}",
+            )
+        )
+
+    def _build_batch_scores(self, req: BatchRenderRequest) -> list[JianpuScore]:
         if not req.pages:
             raise ValueError("至少需要一个待渲染页面")
         page_scores_list: list[list[JianpuScore]] = []
@@ -535,9 +599,24 @@ class RenderActions:
             _renumber_scores_continuously(
                 scores, initial_measure_number=req.initial_measure_number
             )
-            return self._render_batch_flat(req, scores)
+            return scores
 
-        return self._render_batch_multi_part(req, page_scores_list)
+        return _join_batch_parts(page_scores_list, req.initial_measure_number)
+
+    def _build_batch_publication_pages(
+        self, req: BatchRenderRequest, scores: list[JianpuScore]
+    ) -> list[PublicationPage]:
+        return self.text_renderer.render_service.build_scores_a4_publication_pages(
+            scores,
+            title=_effective_title(req.title, scores),
+            show_measure_numbers=_request_show_measure_numbers(req),
+            measure_number_mode=_request_measure_number_mode(req),
+            initial_measure_number=None,
+            **_a4_layout_kwargs(req),
+            break_beams_at_beat=req.jianpu_break_beams_at_beat,
+            cache_key=f"batch-a4:{self.uploads.base_dir}",
+            cache_text=_batch_render_cache_text(req),
+        )
 
     def _render_batch_flat(
         self,
@@ -550,19 +629,7 @@ class RenderActions:
         # placement and the file write below. Keying the render cache on the
         # request text lets an unchanged document skip layout entirely and a
         # changed one redraw only the affected rows.
-        publication_pages = (
-            self.text_renderer.render_service.build_scores_a4_publication_pages(
-                scores,
-                title=effective_title,
-                show_measure_numbers=_request_show_measure_numbers(req),
-                measure_number_mode=_request_measure_number_mode(req),
-                initial_measure_number=None,
-                **_a4_layout_kwargs(req),
-                break_beams_at_beat=req.jianpu_break_beams_at_beat,
-                cache_key=_batch_render_cache_key(req),
-                cache_text=_batch_render_cache_text(req),
-            )
-        )
+        publication_pages = self._build_batch_publication_pages(req, scores)
         layout_pages = project_a4_publication_pages(publication_pages, scores)
         measure_ranges_by_page = [
             _page_measure_ranges(page.measure_ranges, source_ranges)
@@ -587,7 +654,7 @@ class RenderActions:
         svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
         # Pages whose SVG is unchanged keep their previous files, so only the
         # pages an edit actually touched are written and registered again.
-        cache_key = _batch_render_cache_key(req)
+        cache_key = f"batch-a4:{self.uploads.base_dir}"
         previous_files = RENDER_PAGE_CACHE.get_files(cache_key)
         previous_hashes = previous_files.page_svg_hashes if previous_files else ()
         previous_ids = previous_files.page_file_ids if previous_files else ()
@@ -638,44 +705,6 @@ class RenderActions:
             page_width=pages[0].page_width,
             page_height=pages[0].page_height,
         )
-
-    def _render_batch_multi_part(
-        self,
-        req: BatchRenderRequest,
-        page_scores_list: list[list[JianpuScore]],
-    ) -> BatchRenderResponse:
-        current_measure: int | None = req.initial_measure_number
-        for page_scores in page_scores_list:
-            if current_measure is None:
-                first_score = page_scores[0] if page_scores else None
-                current_measure = (
-                    _first_measure_number(first_score)
-                    if first_score
-                    else req.initial_measure_number
-                )
-            max_measure_count = 0
-            for score in page_scores:
-                count = sum(getattr(m, "repeat_count", 1) for m in score.measures)
-                max_measure_count = max(max_measure_count, count)
-            for score in page_scores:
-                _renumber_score(score, current_measure or 1)
-            current_measure = (current_measure or 1) + max_measure_count
-
-        # Each request page is parsed independently, with local page indexes.
-        # Give those segments distinct indexes so score_parts joins matching
-        # staves across pages instead of treating them as additional staves.
-        page_offset = 0
-        for page_scores in page_scores_list:
-            local_pages = sorted({score.page_index for score in page_scores})
-            page_indexes = {
-                local: page_offset + index for index, local in enumerate(local_pages)
-            }
-            for score in page_scores:
-                score.page_index = page_indexes[score.page_index]
-            page_offset += len(local_pages)
-
-        all_scores = [s for page_scores in page_scores_list for s in page_scores]
-        return self._render_batch_flat(req, all_scores)
 
     def _batch_source_ranges(
         self,

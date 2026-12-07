@@ -3578,6 +3578,49 @@ def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
         assert box.width > 0 and box.height > 0
 
 
+def test_batch_measure_preview_returns_only_the_requested_measure(
+    tmp_path: Path,
+) -> None:
+    from score_trans.models.render.schemas import (
+        BatchMeasurePreviewRequest,
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+
+    actions = RenderActions(
+        uploads=UploadService(ToolConfig(work_dir=tmp_path / "measure-preview"))
+    )
+    text = (
+        '// @part 1 name="Voice"\n1=C\n4/4\n1 2 3 4 | 5 6 7 1 |\n'
+        '// @part 2 name="Bass"\n1=C\n4/4\n1 1 1 1 | 1 1 1 1 |'
+    )
+    base = actions.render_batch_a4(
+        BatchRenderRequest(pages=[BatchRenderPageRequest(jianpu_text=text)])
+    )
+
+    def preview(updated: str) -> str | None:
+        return actions.render_batch_measure_preview(
+            BatchMeasurePreviewRequest(
+                batch=BatchRenderRequest(
+                    pages=[BatchRenderPageRequest(jianpu_text=updated)]
+                ),
+                base_svg_file_id=base.pages[0].svg_file_id,
+                render_page_index=0,
+                part_index=0,
+                measure_index=0,
+            )
+        ).svg
+
+    edited = text.replace("1 2 3 4", "1 3 3 4")
+    fragment = preview(edited)
+    assert fragment is not None
+    assert [node.attrib["data-measure-key"] for node in _root(fragment)] == ["0:0"]
+    assert 'data-note-token="2"' not in fragment
+    assert 'data-note-token="3"' in fragment
+    assert preview(edited.replace("5 6 7 1", "6 6 7 1")) is None
+    assert preview(edited.replace("1 3 3 4", "1 3 3 4 5")) is None
+
+
 class _RecordingRenderActions(RenderActions):
     def __init__(self, uploads: UploadService) -> None:
         super().__init__(uploads=uploads)

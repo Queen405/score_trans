@@ -26,6 +26,7 @@ _CSS = """
 _CSS_RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _SIMPLE_CLASS_SELECTOR_RE = re.compile(r"\.([A-Za-z0-9_-]+)")
 _DRAWING_METADATA_RE = re.compile(r' (?:data|aria)-[\w-]+="[^"]*"')
+_LAYOUT_DRAWING_RE = re.compile(r' data-layout-drawing="[a-f0-9]{64}"')
 
 # MuPDF 不解析 <style> 块，导出 PDF/PNG 时这些绘制属性必须内联到元素上；
 # font-family/font-weight 等排版属性对字形路径无意义（且引擎不引用系统字体），不内联。
@@ -121,6 +122,31 @@ def scene_to_svg(scene: PublicationScene, style: PublicationStyle) -> str:
         f'  <g class="publication-content" transform="scale({scale:g})">\n'
         f"{body}\n  </g>\n</svg>"
     )
+
+
+def isolated_measure_svg(base: str, updated: str, key: str) -> str | None:
+    """Return a fragment only when the canonical page differs inside one group.
+
+    The serializer puts direct measure groups on their own lines and indents
+    their descendants further. Shared marks stay in the page comparison.
+    """
+    opening = f'\n    <g data-measure-key="{key}">\n'
+    closing = "\n    </g>\n"
+    base_prefix, base_match, base_rest = base.partition(opening)
+    prefix, match, rest = updated.partition(opening)
+    if not base_match or not match:
+        return None
+    if _LAYOUT_DRAWING_RE.sub("", base_prefix, count=1) != _LAYOUT_DRAWING_RE.sub(
+        "", prefix, count=1
+    ):
+        return None
+    _, base_end, base_suffix = base_rest.partition(closing)
+    group, end, suffix = rest.partition(closing)
+    if not base_end or not end or base_suffix != suffix:
+        return None
+    if 'data-syntax-error="1"' in group:
+        return None
+    return f'<svg xmlns="http://www.w3.org/2000/svg">{match}{group}{end}</svg>'
 
 
 def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
