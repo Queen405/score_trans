@@ -124,12 +124,36 @@ def test_utf16_offsets_with_crlf_bom_comments_and_parts() -> None:
     )
 
 
-def test_pages_keep_numbering_and_independent_context() -> None:
+def test_pages_keep_numbering_and_inherit_latest_tempo() -> None:
     text = '// @page 1\n// @part 1 name="A"\n1=F\n3/4\ntempo=80\n*3 INVALID |\n// @page 2\n// @part 1 name="A"\n1=C\n4/4\nw5 |'
     result = select(text, "w5", initial_measure_number=10)
     assert result.initial_measure_number == 13
     assert result.score.measures[0].duration == Fraction(4)
-    assert result.score.measures[0].tempo == 120
+    # 第 2 页没有重复 tempo=，沿用上一页最后生效的 80，而不是默认 120。
+    assert result.score.measures[0].tempo == 80
+
+
+def test_selected_later_page_inherits_key_meter_and_tempo() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=G\n6/8\n1 2 3 |\n'
+        '// @page 2\n// @part 1 name="A"\n4 5 6 |'
+    )
+    result = select(text, "4 5", initial_measure_number=2)
+    assert result.score.target_key == "G"
+    assert (result.score.beats, result.score.beat_type) == (6, 8)
+    assert result.score.measures[0].tempo == 75
+
+
+def test_selected_page_inherits_declarations_after_previous_page_last_bar() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=G\n6/8\n1 2 3 |\n'
+        "tempo=90\n4/4\n1=C\n"
+        '// @page 2\n// @part 1 name="A"\n1 2 3 4 |'
+    )
+    result = select(text, "1 2 3 4")
+    assert result.score.target_key == "C"
+    assert (result.score.beats, result.score.beat_type) == (4, 4)
+    assert result.score.measures[0].tempo == 90
 
 
 def test_errors_after_target_do_not_affect_it() -> None:

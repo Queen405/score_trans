@@ -253,6 +253,25 @@ def test_midi_export_writes_measure_level_tempo_map(tmp_path) -> None:
     ]
 
 
+def test_midi_export_inherits_tempo_across_pages(tmp_path) -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=C\n6/8\n1 2 3 |\n'
+        '// @page 2\n// @part 1 name="A"\n1 2 3 |\ntempo=90\n4/4\n1=C\n'
+        '// @page 3\n// @part 1 name="A"\n1 2 3 4 |'
+    )
+    actions = ExportActions(uploads=UploadService())
+    response = actions.export_midi_text(ExportMidiTextRequest(jianpu_text=text))
+    midi_path = actions.uploads.get_path(response.file_id)
+    assert midi_path is not None
+    midi = mido.MidiFile(midi_path)
+
+    # 第 2 页首小节沿用 75 BPM；其页尾 tempo=90 在第 3 页首小节生效。
+    assert _midi_tempo_events(midi) == [
+        (0, pytest.approx(75)),
+        (6 * midi.ticks_per_beat, pytest.approx(90)),
+    ]
+
+
 def test_midi_export_tempo_only_on_track0(tmp_path) -> None:
     """set_tempo 仅写在 track 0，非首 track 不写（符合 MIDI 规范）。"""
     text = (

@@ -69,6 +69,56 @@ def test_document_preview_reports_headers_tails_pages_and_numbers() -> None:
         )
 
 
+def test_document_preview_inherits_key_meter_and_tempo_across_segments() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\n'
+        "tempo=75\n1=G\n6/8\n1 2 3 |\n"
+        '// @part 2 name="B"\n1 2 3 |\n'
+        '// @page 2\n// @part 1 name="A"\n1 2 3 |\n'
+        "tempo=90\n2 3 4 |\n"
+        '// @part 2 name="B"\n5 6 7 |\n'
+        '// @page 3\n// @part 1 name="A"\n1 2 3 |'
+    )
+
+    segments = collect_live_document(text)
+
+    assert [
+        (segment.target_key, segment.beats, segment.beat_type, segment.tempo)
+        for segment in segments
+    ] == [
+        ("G", 6, 8, 75),
+        ("G", 6, 8, 75),
+        ("G", 6, 8, 75),
+        ("G", 6, 8, 90),
+        ("G", 6, 8, 90),
+    ]
+    # 继承值只用于预览/布局，不写进可编辑的页眉源码。
+    assert segments[2].header_text == '// @part 1 name="A"'
+    assert segments[4].header_text == '// @part 1 name="A"'
+
+
+def test_document_preview_uses_page_tail_state_without_rewriting_header() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=G\n6/8\n1 2 3 |\n'
+        "tempo=90\n4/4\n1=C\n"
+        '// @page 2\n// @part 1 name="A"\n1 2 3 4 |'
+    )
+    first, second = collect_live_document(text)
+    assert (first.target_key, first.beats, first.beat_type, first.tempo) == (
+        "G",
+        6,
+        8,
+        75,
+    )
+    assert (second.target_key, second.beats, second.beat_type, second.tempo) == (
+        "C",
+        4,
+        4,
+        90,
+    )
+    assert second.header_text == '// @part 1 name="A"'
+
+
 def test_document_preview_offsets_are_utf16_with_bom_and_crlf() -> None:
     text = (
         '\ufeff// @page 1 name="🎵.png"\r\n'

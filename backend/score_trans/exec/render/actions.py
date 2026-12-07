@@ -10,7 +10,7 @@ from ...domain.jianpu import (
     normalize_jianpu_text,
 )
 from ...domain.measure_counts import find_measure_count_mismatch
-from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.parse.jianpu_text import _DocumentState, parse_jianpu_parts
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -77,6 +77,30 @@ class _SourcePageRange:
     source_page_index: int
     start_measure_number: int | None
     end_measure_number: int | None
+
+
+def _advance_document_state(
+    scores: list[JianpuScore],
+    state: _DocumentState,
+) -> _DocumentState:
+    """Advance state from a self-contained MusicXML page before a text page."""
+    for score in scores:
+        if score.measures:
+            last = score.measures[-1]
+            state.key = last.target_key or state.key
+            state.beats = last.beats_per_measure or state.beats
+            state.beat_type = last.beat_type or state.beat_type
+            if last.tempo is not None:
+                state.tempo = last.tempo
+            elif score.tempo is not None:
+                state.tempo = score.tempo
+        else:
+            state.key = score.target_key or state.key
+            state.beats = score.beats or state.beats
+            state.beat_type = score.beat_type or state.beat_type
+            if score.tempo is not None:
+                state.tempo = score.tempo
+    return state
 
 
 def _batch_render_cache_key(req: BatchRenderRequest) -> str:
@@ -520,12 +544,15 @@ class RenderActions:
         if not req.pages:
             raise ValueError("至少需要一个待渲染页面")
         page_scores_list: list[list[JianpuScore]] = []
+        document_state = _DocumentState()
         for index, page in enumerate(req.pages):
             page_label = f"第 {index + 1} 页"
             if page.input_file_name:
                 page_label = f"{page_label}（{page.input_file_name}）"
             try:
-                page_scores = self._build_batch_page_scores(req, page)
+                page_scores = self._build_batch_page_scores(
+                    req, page, document_state=document_state
+                )
             except JianpuMeasureCountError as exc:
                 # Keep the dedicated code so the client can show a
                 # measure-count prompt instead of the generic syntax error.
@@ -788,7 +815,10 @@ class RenderActions:
         self,
         req: BatchRenderRequest,
         page: BatchRenderPageRequest,
+        *,
+        document_state: _DocumentState | None = None,
     ) -> list[JianpuScore]:
+        state = document_state or _DocumentState()
         if page.musicxml_file_id:
             musicxml_path = self.uploads.get_path(page.musicxml_file_id)
             if not musicxml_path or not musicxml_path.exists():
@@ -804,6 +834,7 @@ class RenderActions:
                 for s in scores
             ]
             _validate_multi_part_measure_counts(rendered_scores)
+            _advance_document_state(rendered_scores, state)
             return rendered_scores
         if page.jianpu_text or page.jianpu_file_id:
             if page.jianpu_text:
@@ -814,7 +845,10 @@ class RenderActions:
                     raise FileNotFoundError(f"文件不存在：{page.jianpu_file_id}")
                 text = input_path.read_text(encoding="utf-8")
             parts = parse_jianpu_parts(
-                text, title=page.title or req.title, recover=True
+                text,
+                title=page.title or req.title,
+                recover=True,
+                _document_state=state,
             )
             if page.text_anchors:
                 apply_text_anchors_to_parts(parts, page.text_anchors)
@@ -903,7 +937,9 @@ class RenderActions:
             paths_to_register.append(rendered_page.path)
             if rendered_page.render_map_path is not None:
                 paths_to_register.append(rendered_page.render_map_path)
-        file_ids = self.uploads.register_many(paths_to_register) if paths_to_register else []
+        file_ids = (
+            self.uploads.register_many(paths_to_register) if paths_to_register else []
+        )
         cursor = 0
         pages: list[RenderedSvgPage] = []
         for index in range(page_count):

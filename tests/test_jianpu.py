@@ -568,22 +568,46 @@ def test_multi_part_marker_names_roundtrip_json_escaping() -> None:
     assert 'name="Violin \\"Solo\\" 🎻"' in normalized
 
 
-def test_measure_tempo_does_not_inherit_across_pages() -> None:
-    """每页独立自足：后续页无 tempo 声明时回退各自默认，不继承上一页。
-
-    逐页识别可能跳页/乱序，跨页继承会引用错误页的状态，故不做跨页继承。
-    """
+def test_measure_tempo_inherits_across_parts_and_pages() -> None:
+    """tempo 与调号/拍号一样按文档顺序继承；显式声明覆盖继承值。"""
     text = (
         '// @page 1\n// @part 1 name="A"\n'
         "tempo=120\n1=C\n4/4\n1 2 3 4 |\ntempo=80\n5 6 7 1 |\n"
-        '// @page 2\n// @part 1 name="A"\n1=C\n4/4\n1 2 3 4 |'
+        '// @part 2 name="B"\n4/4\n1 2 3 4 |\n'
+        '// @page 2\n// @part 1 name="A"\n1=C\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="B"\n4/4\ntempo=100\n1 2 3 4 |\n'
+        '// @page 3\n// @part 1 name="A"\n1=C\n4/4\n1 2 3 4 |'
     )
 
     scores = parse_jianpu_scores(text)
 
     assert [measure.tempo for measure in scores[0].measures] == [120, 80]
-    # 第 2 页无 tempo 声明，回到默认 120，而非继承第 1 页的 80
-    assert scores[1].measures[0].tempo == 120
+    # 同页后续声部、下一页都继承上一个声部最后一小节的速度
+    assert scores[1].measures[0].tempo == 80
+    assert scores[2].measures[0].tempo == 80
+    # 显式声明覆盖继承值，并继续向后传递
+    assert scores[3].measures[0].tempo == 100
+    assert scores[4].measures[0].tempo == 100
+
+
+def test_page_tail_key_meter_and_tempo_apply_to_next_page() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=G\n6/8\n1 2 3 |\n'
+        "tempo=90\n4/4\n1=C\n"
+        '// @page 2\n// @part 1 name="A"\n1 2 3 4 |'
+    )
+
+    first, second = parse_jianpu_scores(text)
+
+    assert (first.target_key, first.beats, first.beat_type) == ("G", 6, 8)
+    assert first.measures[0].tempo == 75
+    assert (second.target_key, second.beats, second.beat_type) == ("C", 4, 4)
+    assert (
+        second.measures[0].target_key,
+        second.measures[0].beats_per_measure,
+        second.measures[0].beat_type,
+        second.measures[0].tempo,
+    ) == ("C", 4, 4, 90)
 
 
 def test_multi_part_jianpu_to_musicxml_preserves_parts() -> None:

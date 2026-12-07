@@ -3562,6 +3562,59 @@ def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
         assert box.width > 0 and box.height > 0
 
 
+def test_batch_render_inherits_page_state_when_header_is_omitted(
+    tmp_path: Path,
+) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+
+    class RecordingRenderActions(RenderActions):
+        def __init__(self, uploads: UploadService) -> None:
+            super().__init__(uploads=uploads)
+            self.page_scores: list[list[JianpuScore]] = []
+
+        def _build_batch_page_scores(self, req, page, **kwargs):
+            scores = super()._build_batch_page_scores(req, page, **kwargs)
+            self.page_scores.append(scores)
+            return scores
+
+    pages = [
+        BatchRenderPageRequest(
+            jianpu_text="tempo=75\n1=G\n6/8\n1 2 3 |",
+            source_page_index=0,
+        ),
+        BatchRenderPageRequest(
+            jianpu_text="1 2 3 |\ntempo=90\n4/4\n1=C\n",
+            source_page_index=1,
+        ),
+        BatchRenderPageRequest(jianpu_text="1 2 3 4 |", source_page_index=2),
+    ]
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    actions = RecordingRenderActions(uploads)
+    response = actions.render_batch_a4(
+        BatchRenderRequest(pages=pages, measure_number_mode="all")
+    )
+
+    assert len(actions.page_scores) == 3
+    first = actions.page_scores[0][0]
+    second = actions.page_scores[1][0]
+    third = actions.page_scores[2][0]
+    assert (first.beats, first.beat_type, first.measures[0].tempo) == (6, 8, 75)
+    # 第二页省略页眉时必须沿用上一页的 6/8 和 75 BPM，不能重新按 4/4/120 解析。
+    assert (second.beats, second.beat_type) == (6, 8)
+    assert (
+        second.measures[0].beats_per_measure,
+        second.measures[0].beat_type,
+        second.measures[0].tempo,
+    ) == (6, 8, 75)
+    # 第 2 页末尾的声明作用于第 3 页，而不是被第 2 页最后的 Measure 覆盖。
+    assert (third.target_key, third.beats, third.beat_type) == ("C", 4, 4)
+    assert third.measures[0].tempo == 90
+    assert response.pages
+
+
 def test_batch_render_uses_jianpu_text_title_when_request_omits_one(
     tmp_path: Path,
 ) -> None:

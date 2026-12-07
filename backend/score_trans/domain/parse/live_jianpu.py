@@ -11,11 +11,12 @@ from ...models.render.live import (
     LiveMeasureSelection,
 )
 from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
-from ...models.score import JianpuScore, Measure
+from ...models.score import DEFAULT_TEMPO, JianpuScore, Measure
 from ...models.syntax.schemas import SyntaxDiagnostic
 from .jianpu_text import (
     JianpuSyntaxError,
     ParsedJianpuPart,
+    _DocumentState,
     _LYRIC_BLOCK_END,
     _LYRIC_BLOCK_START,
     _PAGE_MARKER_RE,
@@ -122,41 +123,94 @@ def _remap_warning(warning: SyntaxDiagnostic, text: str, base: int) -> SyntaxDia
 
 
 def _parse_live_segment(
-    stripped_body: str, block_rel_cp: int | None
+    stripped_body: str,
+    block_rel_cp: int | None,
+    *,
+    initial_key: str = "C",
+    initial_beats: int = 4,
+    initial_beat_type: int = 4,
+    initial_tempo: int = DEFAULT_TEMPO,
+    document_state: _DocumentState | None = None,
 ) -> tuple[JianpuScore, _PreviewRecovery]:
     """解析一个 segment；歌词块错误时容错降级，保证编辑歌词时预览不中断。
 
     两级降级：块未闭合先虚拟补结束符（正在输入的歌词仍可附着到音符）；
     其余歌词错误（内容/`&` 流/溢出谱面等，token 偏移落在块内）则把块起到
     段尾掩码为空格（保留换行），无歌词重解析。歌词块之外的错误照常上抛。
+
+    ``initial_*`` 让逐页/逐声部解析的 segment 继承上一段的最新状态；显式
+    页眉声明仍然优先。
     """
 
-    def _parse(candidate: str) -> tuple[JianpuScore, _PreviewRecovery]:
+    def _parse(candidate: str) -> tuple[JianpuScore, _PreviewRecovery, _DocumentState]:
         recovery = _PreviewRecovery()
-        options, tokens, lyrics = _read_new_syntax(candidate, recovery=recovery)
-        score = _parse_score_tokens(
-            options, tokens, lyrics, title="", recovery=recovery
+        next_state = _DocumentState(
+            tempo_explicit=document_state.tempo_explicit if document_state else False
         )
+        options, tokens, lyrics = _read_new_syntax(candidate, recovery=recovery)
+        key = options.key if options.key_explicit else initial_key
+        beats = options.beats if options.meter_explicit else initial_beats
+        beat_type = options.beat_type if options.meter_explicit else initial_beat_type
+        score = _parse_score_tokens(
+            options,
+            tokens,
+            lyrics,
+            title="",
+            initial_tempo=initial_tempo,
+            initial_key=key,
+            initial_beats=beats,
+            initial_beat_type=beat_type,
+            recovery=recovery,
+            document_state=next_state,
+        )
+        return score, recovery, next_state
+
+    def _commit(
+        result: tuple[JianpuScore, _PreviewRecovery, _DocumentState],
+    ) -> tuple[JianpuScore, _PreviewRecovery]:
+        score, recovery, next_state = result
+        if document_state is not None:
+            document_state.key = next_state.key
+            document_state.beats = next_state.beats
+            document_state.beat_type = next_state.beat_type
+            document_state.tempo = next_state.tempo
+            document_state.tempo_explicit = next_state.tempo_explicit
         return score, recovery
 
     if block_rel_cp is None:
-        return _parse(stripped_body)
+        return _commit(_parse(stripped_body))
     block_rel_utf16 = _utf16_length(stripped_body[:block_rel_cp])
+
+    def _lyric_errors(recovery: _PreviewRecovery) -> list[JianpuSyntaxError]:
+        return [
+            error
+            for error in recovery.errors.values()
+            if error.token.start_utf16 is not None
+            and error.token.start_utf16 >= block_rel_utf16
+        ]
+
     candidates = [stripped_body]
     if _LYRIC_BLOCK_END.search(stripped_body, block_rel_cp + 3) is None:
         candidates.insert(0, stripped_body + " /")
     for candidate in candidates:
         try:
-            return _parse(candidate)
+            result = _parse(candidate)
+            recovery = result[1]
         except JianpuSyntaxError as exc:
             start = exc.token.start_utf16
             if start is None or start < block_rel_utf16:
                 raise
+            continue
+        # The lenient parser records lyric errors instead of raising; the
+        # preview still degrades the whole block so typing in lyrics never
+        # blocks the surrounding score.
+        if not _lyric_errors(recovery):
+            return _commit(result)
     masked = "".join(
         char if char in "\r\n" or index < block_rel_cp else " "
         for index, char in enumerate(stripped_body)
     )
-    return _parse(masked)
+    return _commit(_parse(masked))
 
 
 def _project_ending_to_live_measure(
@@ -232,6 +286,8 @@ def collect_live_document(
     ] = []
     parts: list[ParsedJianpuPart] = []
     part_by_segment: dict[int, ParsedJianpuPart] = {}
+    # 逐段解析会丢失页眉上下文；像整篇解析一样把上一段的最新状态带进下一段。
+    inherited = _DocumentState()
 
     for index, segment in enumerate(segments):
         body = source[segment.start : segment.end]
@@ -241,9 +297,16 @@ def collect_live_document(
             continue
         lyric = _LYRIC_BLOCK_START.search(body)
         block_rel_cp = lyric.start() if lyric is not None else None
+        seed_tempo = inherited.tempo
         try:
             score, recovery = _parse_live_segment(
-                _strip_page_marker_lines(body), block_rel_cp
+                _strip_page_marker_lines(body),
+                block_rel_cp,
+                initial_key=inherited.key,
+                initial_beats=inherited.beats,
+                initial_beat_type=inherited.beat_type,
+                initial_tempo=inherited.tempo,
+                document_state=inherited,
             )
         except JianpuSyntaxError as exc:
             parsed.append(
@@ -257,6 +320,8 @@ def collect_live_document(
             )
             continue
 
+        header_tempo = score.tempo
+
         for measure in score.measures:
             if measure.source_start_utf16 is not None:
                 measure.source_start_utf16 += base_utf16
@@ -267,6 +332,10 @@ def collect_live_document(
                     event.source_start_utf16 += base_utf16
                 if event.source_end_utf16 is not None:
                     event.source_end_utf16 += base_utf16
+
+        if header_tempo is None and inherited.tempo_explicit:
+            # 页面没有重复 tempo= 时，段头仍显示继承来的速度，而不是留空。
+            score.tempo = seed_tempo
 
         score.part_name = segment.name
         score.part_index = index
@@ -460,6 +529,7 @@ def select_live_measure(
     segments = _segments(source)
     parts: list[ParsedJianpuPart] = []
     recoveries: list[_PreviewRecovery] = []
+    inherited = _DocumentState()
     selected = 0
     previous_start = 0
     base = 0
@@ -471,8 +541,15 @@ def select_live_measure(
             and segment.start <= lyric_block_start_cp < segment.end
             else None
         )
+        seed_tempo = inherited.tempo
         score, recovery = _parse_live_segment(
-            _strip_page_marker_lines(body), block_rel_cp
+            _strip_page_marker_lines(body),
+            block_rel_cp,
+            initial_key=inherited.key,
+            initial_beats=inherited.beats,
+            initial_beat_type=inherited.beat_type,
+            initial_tempo=inherited.tempo,
+            document_state=inherited,
         )
         base += _utf16_length(source[previous_start : segment.start])
         previous_start = segment.start
@@ -488,6 +565,9 @@ def select_live_measure(
                     event.source_start_utf16 += base
                 if event.source_end_utf16 is not None:
                     event.source_end_utf16 += base
+        header_tempo = score.tempo
+        if header_tempo is None and inherited.tempo_explicit:
+            score.tempo = seed_tempo
         score.part_name = segment.name
         score.part_index = index
         score.page_index = segment.page_index

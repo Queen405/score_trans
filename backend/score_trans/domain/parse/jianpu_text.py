@@ -151,6 +151,23 @@ class ParsedJianpuPart:
     measure_number_base: int = 1
 
 
+@dataclass(slots=True)
+class _DocumentState:
+    """Mutable parser state carried across pages and parts.
+
+    Unlike reading the last measure, this also preserves declarations written
+    after the final barline for the first measure of the following page.
+    ``tempo_explicit`` lets live previews distinguish a default from an
+    inherited tempo without changing the editable header text.
+    """
+
+    key: str = "C"
+    beats: int = 4
+    beat_type: int = 4
+    tempo: int = DEFAULT_TEMPO
+    tempo_explicit: bool = False
+
+
 def parse_jianpu(text: str) -> tuple[JianpuOptions, list[ParsedToken]]:
     score = parse_jianpu_score(text)
     options = JianpuOptions(
@@ -403,7 +420,9 @@ def _read_validation_tokens(
     tokens: list[_Token] = []
     for start, end, _ in _part_bounds_from_markers(text):
         try:
-            _, part_tokens, _ = _read_new_syntax(_strip_page_marker_lines(text[start:end]))
+            _, part_tokens, _ = _read_new_syntax(
+                _strip_page_marker_lines(text[start:end])
+            )
         except JianpuSyntaxError as exc:
             error = _remap_part_syntax_error(exc, text, start)
             diagnostics.append(error.diagnostic())
@@ -437,7 +456,9 @@ def validate_jianpu_lyrics(
     for part in parts:
         start = _utf16_offset_to_codepoint_index(normalized, part.body_start_utf16)
         end = _utf16_offset_to_codepoint_index(normalized, part.body_end_utf16)
-        lines, _ = _extract_lyric_blocks(_strip_page_marker_lines(normalized[start:end]))
+        lines, _ = _extract_lyric_blocks(
+            _strip_page_marker_lines(normalized[start:end])
+        )
         line_offset = normalized.count("\n", 0, start)
         for line in lines:
             line.source_line += line_offset
@@ -1109,16 +1130,22 @@ def parse_jianpu_parts(
     *,
     title: str | None = None,
     recover: bool = False,
+    _document_state: _DocumentState | None = None,
 ) -> list[ParsedJianpuPart]:
     """Parse a Jianpu document into parts.
 
     ``recover=True`` is for rendering: a measure-level syntax error no longer
     aborts the whole document. The broken measure is kept as an empty
     placeholder carrying ``Measure.syntax_error`` so the layout and measure
-    numbering stay intact. Document-structure errors (page/part markers,
-    lyrics blocks) still raise, because there is no reliable measure to anchor
-    them to.
+    Document-structure errors in page/part markers still raise. Measure-local
+    notation and lyric errors instead keep a marked placeholder so rendering can
+    continue without shifting subsequent measures.
+
+    ``_document_state`` is both the initial state and the final-state output for
+    callers that parse one page at a time. Inside a full document, each part
+    inherits the latest key, meter and tempo from the previous part.
     """
+    document_state = _document_state or _DocumentState()
     text = text.lstrip("\ufeff")
     page_markers = _find_page_markers(text)
     page_marker_lines = list(_PAGE_MARKER_START_RE.finditer(text))
@@ -1146,7 +1173,10 @@ def parse_jianpu_parts(
     if not markers:
         recovery = _PreviewRecovery() if recover else None
         score = parse_jianpu_score(
-            _strip_page_marker_lines(text), title=title, _recovery=recovery
+            _strip_page_marker_lines(text),
+            title=title,
+            _document_state=document_state,
+            _recovery=recovery,
         )
         if recovery is not None:
             _attach_recovered_syntax_errors(score, recovery, text, 0)
@@ -1195,9 +1225,6 @@ def parse_jianpu_parts(
 
     parts: list[ParsedJianpuPart] = []
     page_count = len(page_markers) if page_markers else 1
-    document_current_key = "C"
-    document_current_beats = 4
-    document_current_beat_type = 4
     current_page_start: int = -1
     page_part_index = 0
     resolved_document_title = title
@@ -1270,9 +1297,7 @@ def parse_jianpu_parts(
             score = parse_jianpu_score(
                 part_text_without_page_markers,
                 title=resolved_document_title,
-                _initial_key=document_current_key,
-                _initial_beats=document_current_beats,
-                _initial_beat_type=document_current_beat_type,
+                _document_state=document_state,
                 _recovery=recovery,
                 # 页边不是曲终：房子/反复可以续到下一页，留给
                 # _stitch_cross_page_endings 把同号重开的房子折回一栋。
@@ -1284,15 +1309,6 @@ def parse_jianpu_parts(
             _attach_recovered_syntax_errors(score, recovery, text, start)
         if score.title and resolved_document_title is None:
             resolved_document_title = score.title
-        document_current_key = (
-            score.measures[-1].target_key if score.measures else score.target_key
-        )
-        document_current_beats = (
-            score.measures[-1].beats_per_measure if score.measures else score.beats
-        )
-        document_current_beat_type = (
-            score.measures[-1].beat_type if score.measures else score.beat_type
-        )
         base_utf16 = _utf16_length(text[:start])
         for measure in score.measures:
             if measure.source_start_utf16 is not None:
@@ -1460,31 +1476,30 @@ def parse_jianpu_score(
     text: str,
     *,
     title: str | None = None,
-    _initial_tempo: int = DEFAULT_TEMPO,
-    _initial_key: str = "C",
-    _initial_beats: int = 4,
-    _initial_beat_type: int = 4,
+    _document_state: _DocumentState | None = None,
     _recovery: _PreviewRecovery | None = None,
     _close_open_ending: bool = True,
 ) -> JianpuScore:
     normalized = text.lstrip("\ufeff")
     options, token_lines, lyrics = _read_new_syntax(normalized, recovery=_recovery)
-    initial_key = options.key if options.key_explicit else _initial_key
-    initial_beats = options.beats if options.meter_explicit else _initial_beats
+    document_state = _document_state or _DocumentState()
+    initial_key = options.key if options.key_explicit else document_state.key
+    initial_beats = options.beats if options.meter_explicit else document_state.beats
     initial_beat_type = (
-        options.beat_type if options.meter_explicit else _initial_beat_type
+        options.beat_type if options.meter_explicit else document_state.beat_type
     )
     return _parse_score_tokens(
         options,
         token_lines,
         lyrics,
         title=title,
-        initial_tempo=_initial_tempo,
+        initial_tempo=document_state.tempo,
         initial_key=initial_key,
         initial_beats=initial_beats,
         initial_beat_type=initial_beat_type,
         recovery=_recovery,
         close_open_ending=_close_open_ending,
+        document_state=document_state,
     )
 
 
@@ -1493,8 +1508,20 @@ _LYRIC_BLOCK_START = re.compile(r"/L:")
 _LYRIC_BLOCK_END = re.compile(r"(?<!/)/(?!/)")
 
 
-def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
-    """Parse slash-delimited lyric blocks and mask them without shifting offsets."""
+def _extract_lyric_blocks(
+    text: str,
+    *,
+    recovery: _PreviewRecovery | None = None,
+) -> tuple[list[_LyricLine], str]:
+    """Parse slash-delimited lyric blocks and mask them without shifting offsets.
+
+    ``recovery`` is only passed by the lenient render path. A missing closing
+    slash or a measure-local lyric error then degrades to "no lyrics on the
+    affected measure" instead of aborting the whole score, matching the live
+    preview behaviour. Block-layout errors (not on its own line, multiple
+    blocks, trailing content) still raise because the block boundary itself is
+    unreliable.
+    """
     starts = list(_LYRIC_BLOCK_START.finditer(text))
     legacy_match = re.search(r"(?m)^\s*L\d*:", text)
     if not starts:
@@ -1542,8 +1569,9 @@ def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
     line = text.count("\n", 0, start_match.start()) + 1
     column = start_match.start() - text.rfind("\n", 0, start_match.start())
     end_match = _LYRIC_BLOCK_END.search(text, start_match.end())
+    unterminated_error: JianpuSyntaxError | None = None
     if end_match is None:
-        raise JianpuSyntaxError(
+        unterminated_error = JianpuSyntaxError(
             _Token(
                 "/L:",
                 line,
@@ -1553,10 +1581,18 @@ def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
             ),
             "歌词块缺少结束符 /",
         )
-    end = end_match.start()
-    trailing_text = text[end + 1 :].strip()
+        if recovery is None:
+            raise unterminated_error
+        # The block is still being typed (or an old history entry lost its
+        # closing slash). Treat the rest of the page as the lyric body.
+        end = len(text)
+        block_end = len(text)
+    else:
+        end = end_match.start()
+        block_end = end + 1
+    trailing_text = text[block_end:].strip()
     if trailing_text:
-        trailing = end + 1 + (len(text[end + 1 :]) - len(text[end + 1 :].lstrip()))
+        trailing = block_end + (len(text[block_end:]) - len(text[block_end:].lstrip()))
         trailing_line = text.count("\n", 0, trailing) + 1
         trailing_column = trailing - text.rfind("\n", 0, trailing)
         raise JianpuSyntaxError(
@@ -1574,9 +1610,9 @@ def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
         text[: start_match.start()]
         + "".join(
             char if char in "\r\n" else " "
-            for char in text[start_match.start() : end + 1]
+            for char in text[start_match.start() : block_end]
         )
-        + text[end + 1 :]
+        + text[block_end:]
     )
     legacy_match = re.search(r"(?m)^\s*L\d*:", masked_for_legacy)
     if legacy_match:
@@ -1623,7 +1659,7 @@ def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
     if raw_measures and not raw_measures[-1][0].strip():
         raw_measures.pop()
     if not raw_measures:
-        raise JianpuSyntaxError(
+        error = JianpuSyntaxError(
             _Token(
                 "/L:",
                 line,
@@ -1633,10 +1669,23 @@ def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
             ),
             "歌词块不能为空",
         )
+        if recovery is None:
+            raise error
+        recovery.errors[0] = error
+        masked = list(text)
+        for index in range(start_match.start(), block_end):
+            if masked[index] not in "\r\n":
+                masked[index] = " "
+        return [], "".join(masked)
 
     lane_count: int | None = None
     parsed: list[list[list[tuple[Fraction, Fraction, str]]]] = []
-    for raw_measure, measure_offset in raw_measures:
+
+    def parse_lyric_measure(
+        raw_measure: str,
+        measure_offset: int,
+    ) -> list[list[tuple[Fraction, Fraction, str]]]:
+        nonlocal lane_count
         raw_lanes: list[tuple[str, int]] = []
         lane_pos = measure_offset
         for lane_part in raw_measure.split("&"):
@@ -1729,7 +1778,23 @@ def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
                 entries.append((cursor, duration, word))
                 cursor += duration
             measure_lanes.append(entries)
-        parsed.append(measure_lanes)
+        return measure_lanes
+
+    for raw_measure, measure_offset in raw_measures:
+        try:
+            parsed.append(parse_lyric_measure(raw_measure, measure_offset))
+        except JianpuSyntaxError as exc:
+            if recovery is None:
+                raise
+            # Keep the measures before the error; the shared recovery path
+            # marks the errored measure and drops lyrics only after it.
+            recovery.errors[len(parsed)] = exc
+            break
+
+    if unterminated_error is not None:
+        # Mark the measure where the lyric block stops so the final render
+        # still tells the user why the lyrics end there.
+        recovery.errors.setdefault(len(parsed), unterminated_error)
 
     lyrics = [
         _LyricLine(
@@ -1737,12 +1802,12 @@ def _extract_lyric_blocks(text: str) -> tuple[list[_LyricLine], str]:
             measures=[measure[lane_index] for measure in parsed],
             source_line=line,
             source_start=_utf16_length(text[: start_match.start()]),
-            source_end=_utf16_length(text[: end + 1]),
+            source_end=_utf16_length(text[:block_end]),
         )
         for lane_index in range(lane_count or 0)
     ]
     masked = list(text)
-    for index in range(start_match.start(), end + 1):
+    for index in range(start_match.start(), block_end):
         if masked[index] not in "\r\n":
             masked[index] = " "
     return lyrics, "".join(masked)
@@ -1760,6 +1825,7 @@ def _parse_score_tokens(
     initial_beat_type: int | None = None,
     recovery: _PreviewRecovery | None = None,
     close_open_ending: bool = True,
+    document_state: _DocumentState | None = None,
 ) -> JianpuScore:
     if title is not None and options.title is None:
         options.title = title
@@ -1813,6 +1879,7 @@ def _parse_score_tokens(
     current_beats = initial_beats
     current_beat_type = initial_beat_type
     current_tempo = options.tempo or initial_tempo
+    tempo_explicit = options.tempo is not None
     pending_slide_token: _Token | None = None
     skip_empty_bar_after_repeat_end = False
     measure_source_start_utf16: int | None = None
@@ -2278,6 +2345,7 @@ def _parse_score_tokens(
                 if score.measures and not token.standalone_line:
                     remember_measure_token(token)
                 current_tempo = _parse_tempo_token(token)
+                tempo_explicit = True
                 if recovery is not None:
                     recovery.setting_valid("速度")
                 continue
@@ -2652,6 +2720,12 @@ def _parse_score_tokens(
     for measure in score.measures:
         measure.display_number = current_number
         current_number += measure.repeat_count
+    if document_state is not None:
+        document_state.key = current_key
+        document_state.beats = current_beats
+        document_state.beat_type = current_beat_type
+        document_state.tempo = current_tempo
+        document_state.tempo_explicit = document_state.tempo_explicit or tempo_explicit
     return score
 
 
@@ -2666,7 +2740,7 @@ def _read_new_syntax(
     """
     options = JianpuOptions()
     tokens: list[_Token] = []
-    lyrics, text = _extract_lyric_blocks(text)
+    lyrics, text = _extract_lyric_blocks(text, recovery=recovery)
     saw_key = False
     saw_score_tokens = False
     current_measure = 1

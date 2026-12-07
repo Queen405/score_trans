@@ -155,6 +155,69 @@ def test_history_style_batch_render_tolerates_a_broken_measure(
     ]
 
 
+def test_batch_render_tolerates_a_broken_lyric_block(tmp_path: Path) -> None:
+    """A lyric lane mismatch must not block rendering; the measure is marked."""
+    text = "1=C\n4/4\n1 2 3 4 | 5 6 7 1 | 1 2 3 4 |\n/L: 一 & 二 | 三 /\n"
+    with pytest.raises(JianpuSyntaxError):
+        parse_jianpu_parts(text)
+
+    parts = parse_jianpu_parts(text, recover=True)
+    measures = parts[0].score.measures
+    assert len(measures) == 3
+    assert measures[0].syntax_error is None
+    assert measures[1].syntax_error is not None
+    assert "&" in measures[1].syntax_error
+    assert measures[2].syntax_error is None
+
+    uploads = _uploads(tmp_path)
+    response = RenderActions(uploads=uploads).render_batch_a4(
+        BatchRenderRequest(
+            pages=[BatchRenderPageRequest(jianpu_text=text, source_page_index=0)]
+        )
+    )
+    page = response.pages[0]
+    svg = uploads.get_path(page.svg_file_id)
+    assert svg is not None
+    svg_text = svg.read_text(encoding="utf-8")
+
+    assert 'data-syntax-error="1"' in svg_text
+    assert 'data-syntax-error-over-content="1"' in svg_text
+    # The measures before the error keep their lyrics; the broken measure
+    # keeps its notes instead of disappearing.
+    assert svg_text.count('class="lyric"') == 2
+    assert svg_text.count('class="note"') >= 12
+    assert [box.measure_number for box in page.measure_boxes] == [1, 2, 3]
+
+
+def test_unterminated_lyric_block_renders_with_a_marker(tmp_path: Path) -> None:
+    text = "1=C\n4/4\n1 2 3 4 | 5 6 7 1 |\n/L: 春 眠 | 晓 晓"
+    with pytest.raises(JianpuSyntaxError):
+        parse_jianpu_parts(text)
+
+    parts = parse_jianpu_parts(text, recover=True)
+    measures = parts[0].score.measures
+    assert len(measures) == 2
+    assert measures[1].syntax_error is not None
+    assert "结束符" in measures[1].syntax_error
+
+    uploads = _uploads(tmp_path)
+    response = RenderActions(uploads=uploads).render_batch_a4(
+        BatchRenderRequest(
+            pages=[BatchRenderPageRequest(jianpu_text=text, source_page_index=0)]
+        )
+    )
+    page = response.pages[0]
+    svg = uploads.get_path(page.svg_file_id)
+    assert svg is not None
+    svg_text = svg.read_text(encoding="utf-8")
+
+    assert 'data-syntax-error="1"' in svg_text
+    assert 'data-syntax-error-over-content="1"' in svg_text
+    # The unclosed block is still read as lyrics up to the end of the page.
+    assert svg_text.count('class="lyric"') == 4
+    assert [box.measure_number for box in page.measure_boxes] == [1, 2]
+
+
 def test_multi_part_broken_measure_keeps_parts_aligned(tmp_path: Path) -> None:
     uploads = _uploads(tmp_path)
     response = RenderActions(uploads=uploads).render_batch_a4(
