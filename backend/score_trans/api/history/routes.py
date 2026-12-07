@@ -9,8 +9,6 @@ from ...models.history.schemas import (
     BatchJianpuTextUpdate,
     BatchListItem,
     BatchPageOrderRequest,
-    BatchRenderPageOcrTextsUpdate,
-    BatchRenderPagesUpdate,
     BatchResponse,
     BatchRenderStateResponse,
     BatchRenderStateUpdate,
@@ -63,15 +61,6 @@ def update_history_page(
     return actions.update_history_page(page_id, req)
 
 
-@router.patch("/{batch_id}/render-pages", response_model=BatchResponse)
-def update_batch_render_pages(
-    batch_id: int,
-    req: BatchRenderPagesUpdate,
-    actions: HistoryActions = Depends(get_history_actions),
-):
-    return actions.update_batch_render_pages(batch_id, req)
-
-
 @router.patch("/{batch_id}/jianpu-text", response_model=BatchResponse)
 def update_batch_jianpu_text(
     batch_id: int,
@@ -87,15 +76,6 @@ def list_jianpu_snapshots(
     actions: HistoryActions = Depends(get_history_actions),
 ):
     return actions.list_jianpu_snapshots(batch_id)
-
-
-@router.patch("/{batch_id}/render-page-ocr-texts", response_model=BatchResponse)
-def update_batch_render_page_ocr_texts(
-    batch_id: int,
-    req: BatchRenderPageOcrTextsUpdate,
-    actions: HistoryActions = Depends(get_history_actions),
-):
-    return actions.update_batch_render_page_ocr_texts(batch_id, req)
 
 
 @router.patch("/{batch_id}/save-all", response_model=BatchResponse)

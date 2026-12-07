@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 from collections.abc import Iterator
@@ -13,7 +12,6 @@ from ...models.ai.entities import AiChatMessage, AiChatSession
 from ...models.ai.schemas import (
     AiChatMessageResponse,
     AiChatRequest,
-    AiChatResponse,
     AiChatSessionResponse,
     AiTranscribeRequest,
     AiTranscribeResponse,
@@ -178,42 +176,6 @@ class AiActions:
         if not deleted:
             raise FileNotFoundError(f"AI 会话不存在：{session_id}")
         return {"ok": True}
-
-    def send_chat_message(
-        self,
-        message: str,
-        *,
-        session_id: str | None = None,
-        jianpu_text: str | None = None,
-        workspace_page_number: int | None = None,
-        enable_thinking: bool | None = None,
-    ) -> tuple[str, AiChatMessage, list[AiChatMessage]]:
-        return self._chat().send_message(
-            message,
-            session_id=session_id,
-            jianpu_text=jianpu_text,
-            workspace_page_number=workspace_page_number,
-            enable_thinking=enable_thinking,
-        )
-
-    def send_chat_message_response(self, req: AiChatRequest) -> AiChatResponse:
-        session_id, assistant_message, messages = self.send_chat_message(
-            req.message,
-            session_id=req.session_id,
-            jianpu_text=req.jianpu_text,
-            workspace_page_number=req.workspace_page_number,
-            enable_thinking=req.enable_thinking,
-        )
-        return AiChatResponse(
-            session_id=session_id,
-            message=_message_response(assistant_message),
-            messages=[_message_response(message) for message in messages],
-        )
-
-    async def send_chat_message_response_async(
-        self, req: AiChatRequest
-    ) -> AiChatResponse:
-        return await asyncio.to_thread(self.send_chat_message_response, req)
 
     def stream_chat_message(
         self,

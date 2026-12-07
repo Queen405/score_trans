@@ -43,7 +43,11 @@ export type InstrumentProfileCatalog = Schemas['InstrumentProfileCatalog']
 export type AiChatMessage = Schemas['AiChatMessageResponse']
 export type AiChatSession = Schemas['AiChatSessionResponse']
 export type AiChatRequest = Schemas['AiChatRequest']
-export type AiChatResponse = Schemas['AiChatResponse']
+export type AiChatResponse = {
+  session_id: string
+  message: AiChatMessage
+  messages: AiChatMessage[]
+}
 export type ExportResponse = Schemas['ExportResponse']
 export type SyntaxDiagnostic = Schemas['SyntaxDiagnostic']
 export type LyricLineSummary = Schemas['LyricLineSummary']
@@ -67,10 +71,7 @@ export type HistoryBatchRenderStateResponse = Schemas['BatchRenderStateResponse'
 export type HistoryBatchListItem = Schemas['BatchListItem']
 export type HistoryCreateRequest = Schemas['BatchCreateRequest']
 export type HistoryPageUpdateRequest = Schemas['PageUpdate']
-export type HistoryBatchRenderPagesUpdateRequest = Schemas['BatchRenderPagesUpdate']
 export type HistoryBatchJianpuTextUpdateRequest = Schemas['BatchJianpuTextUpdate']
-export type HistoryBatchRenderPageOcrTextsUpdateRequest =
-  Schemas['BatchRenderPageOcrTextsUpdate']
 export type HistoryBatchPageOrderRequest = Schemas['BatchPageOrderRequest']
 export type HistoryBatchSaveRequest = Schemas['BatchSaveRequest']
 export type HistoryBatchRenderStateUpdateRequest = Schemas['BatchRenderStateUpdate']
@@ -91,8 +92,3 @@ export type TargetKey = NonNullable<AiTranscribeRequest['target_key']>
 
 export type LiveJianpuSvgRequest = Schemas['LiveJianpuSvgRequest']
 export type LiveJianpuSvgResponse = Schemas['LiveJianpuSvgResponse']
-export type LiveJianpuDocumentRequest = Schemas['LiveJianpuDocumentRequest']
-export type LiveJianpuDocumentResponse = Schemas['LiveJianpuDocumentResponse']
-export type LiveJianpuMeasureBox = Schemas['LiveJianpuMeasureBox']
-export type LiveJianpuMeasurePreview = Schemas['LiveJianpuMeasurePreview']
-export type LiveJianpuSegmentPreview = Schemas['LiveJianpuSegmentPreview']

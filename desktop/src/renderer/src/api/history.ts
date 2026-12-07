@@ -4,8 +4,6 @@ import type {
   HistoryBatchJianpuTextUpdateRequest,
   HistoryBatchListItem,
   HistoryBatchPageOrderRequest,
-  HistoryBatchRenderPageOcrTextsUpdateRequest,
-  HistoryBatchRenderPagesUpdateRequest,
   HistoryBatchRenderStateResponse,
   HistoryBatchRenderStateUpdateRequest,
   HistoryBatchSaveRequest,
@@ -49,14 +47,6 @@ export const historyApi = {
     )
   },
 
-  updateBatchRenderPages(id: number, req: HistoryBatchRenderPagesUpdateRequest): Promise<ApiResult<HistoryBatch>> {
-    return apiFetch(`/history/${id}/render-pages`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
-  },
-
   updateBatchJianpuText(id: number, req: HistoryBatchJianpuTextUpdateRequest): Promise<ApiResult<HistoryBatch>> {
     return apiFetch(`/history/${id}/jianpu-text`, {
       method: 'PATCH',
@@ -67,14 +57,6 @@ export const historyApi = {
 
   listJianpuSnapshots(id: number): Promise<ApiResult<JianpuSnapshotItem[]>> {
     return apiFetch(`/history/${id}/jianpu-snapshots`)
-  },
-
-  updateBatchRenderPageOcrTexts(id: number, req: HistoryBatchRenderPageOcrTextsUpdateRequest): Promise<ApiResult<HistoryBatch>> {
-    return apiFetch(`/history/${id}/render-page-ocr-texts`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
   },
 
   saveBatch(id: number, req: HistoryBatchSaveRequest): Promise<ApiResult<HistoryBatch>> {

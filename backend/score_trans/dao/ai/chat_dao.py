@@ -137,18 +137,6 @@ class AiChatDao:
             ).fetchone()
         return self._row_to_session(row) if row else None
 
-    def update_session_title(self, session_id: str, title: str) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                UPDATE ai_chat_session
-                SET title = ?, updated_at = datetime('now', 'localtime')
-                WHERE id = ?
-                """,
-                (title.strip() or "新对话", session_id),
-            )
-            conn.commit()
-
     def delete_session(self, session_id: str) -> bool:
         with self._connect() as conn:
             cursor = conn.execute(

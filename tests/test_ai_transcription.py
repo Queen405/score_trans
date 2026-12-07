@@ -227,7 +227,6 @@ def test_ai_chat_routes_are_registered() -> None:
     paths = set(create_app().openapi()["paths"])
     schema = create_app().openapi()["components"]["schemas"]["AiChatRequest"]
 
-    assert "/ai/chat" in paths
     assert "/ai/chat/stream" in paths
     assert "/ai/chat/sessions" in paths
     assert "/ai/chat/sessions/{session_id}/messages" in paths
@@ -426,18 +425,13 @@ def test_ai_chat_injects_jianpu_syntax_and_limits_memory(
     captured_messages: list[list[dict]] = []
 
     class CapturingChatProvider:
-        def chat(self, messages, *, enable_thinking=None) -> str:
-            captured_messages.append(messages)
-            return "已检查"
-
         def stream_chat(self, messages, *, enable_thinking=None):
+            captured_messages.append(messages)
             yield "已检查"
 
     settings = SettingsDao(tmp_path / "settings.db")
     settings.set("assistant_api_key", "test-key")
-    settings.set(
-        "assistant_base_url", "https://apihub.agnes-ai.com/v1"
-    )
+    settings.set("assistant_base_url", "https://apihub.agnes-ai.com/v1")
     settings.set("assistant_model", "agnes-3.0-flash")
     service = AiChatService(
         dao=AiChatDao(tmp_path / "ai_chat.db"),
@@ -449,10 +443,12 @@ def test_ai_chat_injects_jianpu_syntax_and_limits_memory(
         service.dao.add_message(session.id, "user", f"旧问题 {index}")
         service.dao.add_message(session.id, "assistant", f"旧回答 {index}")
 
-    service.send_message(
-        "帮我检查和弦",
-        session_id=session.id,
-        jianpu_text="1=C\n4/4\n[1,3,5] |",
+    list(
+        service.stream_message(
+            "帮我检查和弦",
+            session_id=session.id,
+            jianpu_text="1=C\n4/4\n[1,3,5] |",
+        )
     )
 
     messages = captured_messages[-1]
@@ -478,6 +474,9 @@ def test_ai_chat_forwards_disabled_thinking_to_provider(
             return "直接回答"
 
         def stream_chat(self, messages, *, enable_thinking=None):
+            self.calls.append(
+                {"messages": messages, "enable_thinking": enable_thinking}
+            )
             yield "直接回答"
 
     fake_provider = FakeChatProvider()
@@ -489,7 +488,7 @@ def test_ai_chat_forwards_disabled_thinking_to_provider(
         provider=fake_provider,  # type: ignore[arg-type]
     )
 
-    service.send_message("帮我检查", enable_thinking=False)
+    list(service.stream_message("帮我检查", enable_thinking=False))
 
     assert fake_provider.calls[-1]["enable_thinking"] is False
 
@@ -672,12 +671,14 @@ def test_stream_accepts_sensenova_reasoning_field(monkeypatch) -> None:
             pass
 
         def iter_lines(self):
-            return iter([
-                'data: {"choices":[{"delta":{"reasoning":"one"}}]}',
-                'data: {"choices":[{"delta":{"reasoning_content":" two","reasoning":" two"}}]}',
-                'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}',
-                "data: [DONE]",
-            ])
+            return iter(
+                [
+                    'data: {"choices":[{"delta":{"reasoning":"one"}}]}',
+                    'data: {"choices":[{"delta":{"reasoning_content":" two","reasoning":" two"}}]}',
+                    'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}',
+                    "data: [DONE]",
+                ]
+            )
 
     monkeypatch.setattr(
         "score_trans.services.ai.providers._http.httpx.stream",
@@ -781,7 +782,9 @@ def test_disabled_sensenova_stream_only_emits_and_saves_the_answer(
         request_bodies.append(kwargs["json"])
         return FakeStreamResponse()
 
-    monkeypatch.setattr("score_trans.services.ai.providers._http.httpx.stream", fake_stream)
+    monkeypatch.setattr(
+        "score_trans.services.ai.providers._http.httpx.stream", fake_stream
+    )
     dao = AiChatDao(tmp_path / "ai_chat.db")
     service = AiChatService(
         dao=dao,
@@ -805,31 +808,36 @@ def test_disabled_sensenova_stream_only_emits_and_saves_the_answer(
     )
 
     assert request_bodies[0]["reasoning_effort"] == "none"
-    assert [data for event, data in events if event == "delta"] == ["7 < 8；", "已检查。"]
+    assert [data for event, data in events if event == "delta"] == [
+        "7 < 8；",
+        "已检查。",
+    ]
     assert [
-        item.content for item in service.get_messages(session.id) if item.role == "assistant"
+        item.content
+        for item in service.get_messages(session.id)
+        if item.role == "assistant"
     ] == [previous, "7 < 8；已检查。"]
 
 
-def test_disabled_chat_suppresses_inline_thinking_in_nonstream_reply(tmp_path: Path) -> None:
+def test_disabled_chat_suppresses_inline_thinking_in_stream_reply(
+    tmp_path: Path,
+) -> None:
     class Provider:
-        def chat(self, messages, *, enable_thinking=None):
+        def stream_chat(self, messages, *, enable_thinking=None):
             assert enable_thinking is False
-            return "正文开头<think>内嵌<think>嵌套</think>思考</think>\n\n正文结尾"
+            yield "正文开头<think>内嵌<think>嵌套</think>思考</think>\n\n正文结尾"
 
     service = AiChatService(
         dao=AiChatDao(tmp_path / "ai_chat.db"),
         settings=SettingsDao(tmp_path / "settings.db"),
         provider=Provider(),  # type: ignore[arg-type]
     )
-    _, message, _ = service.send_message("检查一下", enable_thinking=False)
+    events = list(service.stream_message("检查一下", enable_thinking=False))
+    message = next(payload for event, payload in events if event == "message")
     assert message.content == "正文开头正文结尾"
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-def test_disabled_chat_does_not_save_a_reply_without_an_answer(
-    tmp_path: Path, streaming: bool
-) -> None:
+def test_disabled_chat_does_not_save_a_reply_without_an_answer(tmp_path: Path) -> None:
     class Provider:
         def chat(self, messages, *, enable_thinking=None):
             return "<think>上游仍返回思考</think>\n\n"
@@ -844,10 +852,9 @@ def test_disabled_chat_does_not_save_a_reply_without_an_answer(
     )
     session = service.create_session()
     with pytest.raises(AITranscriptionError, match="模型未返回正文"):
-        if streaming:
-            list(service.stream_message("检查", session_id=session.id, enable_thinking=False))
-        else:
-            service.send_message("检查", session_id=session.id, enable_thinking=False)
+        list(
+            service.stream_message("检查", session_id=session.id, enable_thinking=False)
+        )
     assert service.get_messages(session.id) == []
 
 
@@ -882,7 +889,7 @@ def test_ai_chat_stream_failure_does_not_persist_orphan_user_message(
     assert dao.list_messages(session_id) == []
 
 
-def test_ai_chat_non_stream_failure_does_not_persist_orphan_user_message(
+def test_ai_chat_stream_start_failure_does_not_persist_orphan_user_message(
     tmp_path: Path,
 ) -> None:
     class FailingChatProvider:
@@ -903,7 +910,7 @@ def test_ai_chat_non_stream_failure_does_not_persist_orphan_user_message(
     session = service.create_session("保留标题")
 
     with pytest.raises(AITranscriptionError, match="provider unavailable"):
-        service.send_message("不要落库", session_id=session.id)
+        list(service.stream_message("不要落库", session_id=session.id))
 
     assert dao.list_messages(session.id) == []
     assert dao.get_session(session.id).title == "保留标题"

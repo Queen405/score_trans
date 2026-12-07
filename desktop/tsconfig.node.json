@@ -4,6 +4,8 @@
   "compilerOptions": {
     "composite": true,
     "ignoreDeprecations": "5.0",
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "types": ["electron-vite/node"]
   }
 }

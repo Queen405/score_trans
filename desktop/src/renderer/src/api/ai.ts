@@ -52,14 +52,6 @@ export const aiApi = {
     return apiFetch(`/ai/chat/sessions/${sessionId}`, { method: 'DELETE' })
   },
 
-  chat(req: AiChatRequest): Promise<ApiResult<AiChatResponse>> {
-    return apiFetch('/ai/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
-  },
-
   async streamChat(
     req: AiChatRequest,
     handlers: ChatStreamHandlers,

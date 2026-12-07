@@ -342,16 +342,8 @@ def test_history_render_pages_persist_layout_key(tmp_path) -> None:
 
     assert batch.render_layout_key == "67:92:90"
 
-    updated = service.update_batch_render_pages(
-        batch.id,
-        ["svg-2"],
-        render_layout_key="75:88:85",
-    )
-    assert updated is not None
-    assert updated.render_layout_key == "75:88:85"
 
-
-def test_history_layout_override_round_trips_and_survives_render_page_updates(
+def test_history_layout_override_round_trips(
     tmp_path,
 ) -> None:
     service = HistoryService(tmp_path / "history.db")
@@ -370,14 +362,6 @@ def test_history_layout_override_round_trips_and_survives_render_page_updates(
 
     assert batch.render_layout_override == override
     assert service.get_batch(batch.id).render_layout_override == override
-
-    updated = service.update_batch_render_pages(
-        batch.id,
-        ["svg-2"],
-        render_layout_key="layout-custom-2",
-    )
-    assert updated is not None
-    assert updated.render_layout_override == override
 
 
 def test_v12_migration_adds_nullable_layout_override_and_preserves_history(
@@ -401,26 +385,6 @@ def test_v12_migration_adds_nullable_layout_override_and_preserves_history(
         columns = {row[1] for row in conn.execute("PRAGMA table_info(history_batch)")}
         assert "render_layout_override" in columns
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 13
-
-
-def test_history_render_pages_clear_ocr_stale_only_after_new_svg_ids(tmp_path) -> None:
-    service = HistoryService(tmp_path / "history.db")
-    batch = service.create_batch(
-        [HistoryPage(input_file_name="score.png", svg_file_id="svg-old")],
-        render_page_file_ids=["svg-old"],
-        render_output_stale=True,
-    )
-
-    saved = service.update_batch_render_page_ocr_texts(
-        batch.id,
-        [HistoryRenderPageOcrText(page_index=0, ocr_text="updated")],
-    )
-    assert saved is not None
-    assert saved.render_output_stale is True
-
-    rendered = service.update_batch_render_pages(batch.id, ["svg-new"])
-    assert rendered is not None
-    assert rendered.render_output_stale is False
 
 
 def test_history_rejects_sqlite_older_than_335(tmp_path, monkeypatch) -> None:
@@ -563,7 +527,7 @@ def test_partial_recognition_persists_all_pages_and_reuses_rows(tmp_path) -> Non
     assert [page.id for page in reloaded.pages] == original_page_ids
 
 
-def test_batch_render_page_file_ids_are_saved_and_updated(tmp_path) -> None:
+def test_batch_render_page_file_ids_are_saved(tmp_path) -> None:
     service = HistoryService(tmp_path / "history.db")
     batch = service.create_batch(
         [HistoryPage(input_file_name="score.png", svg_file_id="legacy-svg")],
@@ -572,13 +536,8 @@ def test_batch_render_page_file_ids_are_saved_and_updated(tmp_path) -> None:
 
     assert service.get_batch(batch.id).render_page_file_ids == ["a4-1", "a4-2"]
 
-    updated = service.update_batch_render_pages(batch.id, ["a4-new"])
 
-    assert updated is not None
-    assert updated.render_page_file_ids == ["a4-new"]
-
-
-def test_batch_render_page_ocr_texts_are_saved_and_updated(tmp_path) -> None:
+def test_batch_render_page_ocr_texts_are_saved(tmp_path) -> None:
     service = HistoryService(tmp_path / "history.db")
     batch = service.create_batch(
         [HistoryPage(input_file_name="score.png", svg_file_id="legacy-svg")],
@@ -590,18 +549,6 @@ def test_batch_render_page_ocr_texts_are_saved_and_updated(tmp_path) -> None:
     loaded = service.get_batch(batch.id)
     assert loaded is not None
     assert loaded.render_page_ocr_texts[0].ocr_text == '[{"text":"第一页"}]'
-
-    updated = service.update_batch_render_page_ocr_texts(
-        batch.id,
-        [
-            HistoryRenderPageOcrText(page_index=0, ocr_text='[{"text":"改后"}]'),
-            HistoryRenderPageOcrText(page_index=1, ocr_text='[{"text":"第二页"}]'),
-        ],
-    )
-
-    assert updated is not None
-    assert [item.page_index for item in updated.render_page_ocr_texts] == [0, 1]
-    assert updated.render_page_ocr_texts[0].ocr_text == '[{"text":"改后"}]'
 
 
 def test_batch_jianpu_text_is_saved_and_updated_without_overwriting_pages(

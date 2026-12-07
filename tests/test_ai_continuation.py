@@ -591,7 +591,10 @@ def test_vision_retries_with_compact_prompt_when_truncated(
 
     profile = resolve_provider_profile("ai", provider_id)
     provider = create_provider(
-        profile.provider, base_url=profile.base_url, model=profile.model, api_key="test-key"
+        profile.provider,
+        base_url=profile.base_url,
+        model=profile.model,
+        api_key="test-key",
     )
     result = provider.transcribe_page(score_image)
 

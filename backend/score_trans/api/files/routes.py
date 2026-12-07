@@ -82,22 +82,6 @@ async def download_file(
     )
 
 
-@router.head("/{file_id}")
-async def head_file(
-    file_id: str,
-    actions: FileActions = Depends(get_file_actions),
-):
-    path, media_type = await asyncio.to_thread(actions.download_file, file_id)
-    return Response(
-        status_code=200,
-        headers={
-            "Content-Type": media_type,
-            "Content-Length": str(path.stat().st_size),
-            "Cache-Control": "private, no-store",
-        },
-    )
-
-
 @router.delete("/{file_id}")
 async def delete_file(
     file_id: str,

@@ -4,23 +4,6 @@
  */
 
 export type paths = {
-    "/ai/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send Chat Message */
-        post: operations["send_chat_message_ai_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/ai/chat/sessions": {
         parameters: {
             query?: never;
@@ -308,8 +291,7 @@ export type paths = {
         /** Delete File */
         delete: operations["delete_file_files__file_id__delete"];
         options?: never;
-        /** Head File */
-        head: operations["head_file_files__file_id__head"];
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -484,40 +466,6 @@ export type paths = {
         head?: never;
         /** Reorder Pages */
         patch: operations["reorder_pages_history__batch_id__page_order_patch"];
-        trace?: never;
-    };
-    "/history/{batch_id}/render-page-ocr-texts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Batch Render Page Ocr Texts */
-        patch: operations["update_batch_render_page_ocr_texts_history__batch_id__render_page_ocr_texts_patch"];
-        trace?: never;
-    };
-    "/history/{batch_id}/render-pages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Batch Render Pages */
-        patch: operations["update_batch_render_pages_history__batch_id__render_pages_patch"];
         trace?: never;
     };
     "/history/{batch_id}/render-state": {
@@ -696,23 +644,6 @@ export type paths = {
         put?: never;
         /** Render Final Output */
         post: operations["render_final_output_render_final_output_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/render/jianpu-live-document": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Render Live Jianpu Document */
-        post: operations["render_live_jianpu_document_render_jianpu_live_document_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1059,14 +990,6 @@ export type components = {
             /** Workspace Page Number */
             workspace_page_number?: number | null;
         };
-        /** AiChatResponse */
-        AiChatResponse: {
-            message: components["schemas"]["AiChatMessageResponse"];
-            /** Messages */
-            messages: components["schemas"]["AiChatMessageResponse"][];
-            /** Session Id */
-            session_id: string;
-        };
         /** AiChatSessionCreateRequest */
         AiChatSessionCreateRequest: {
             /** Title */
@@ -1251,16 +1174,6 @@ export type components = {
             /** Pages */
             pages: components["schemas"]["BatchPageOrderItem"][];
         };
-        /** BatchRenderPageOcrTextsUpdate */
-        BatchRenderPageOcrTextsUpdate: {
-            /** Pages */
-            pages: components["schemas"]["RenderPageOcrText"][];
-            /**
-             * Render Output Stale
-             * @default true
-             */
-            render_output_stale?: boolean;
-        };
         /** BatchRenderPageRequest */
         BatchRenderPageRequest: {
             /**
@@ -1296,21 +1209,6 @@ export type components = {
             text_attachments?: components["schemas"]["SourceTextAttachment"][];
             /** Title */
             title?: string | null;
-        };
-        /** BatchRenderPagesUpdate */
-        BatchRenderPagesUpdate: {
-            /**
-             * Render Layout Key
-             * @default
-             */
-            render_layout_key?: string;
-            /**
-             * Render Output Stale
-             * @default false
-             */
-            render_output_stale?: boolean;
-            /** Render Page File Ids */
-            render_page_file_ids: string[];
         };
         /** BatchRenderRequest */
         BatchRenderRequest: {
@@ -2444,124 +2342,6 @@ export type components = {
             musicxml_file_id: string;
             /** Musicxml Text */
             musicxml_text: string;
-        };
-        /** LiveJianpuDocumentRequest */
-        LiveJianpuDocumentRequest: {
-            /**
-             * Initial Measure Number
-             * @default 1
-             */
-            initial_measure_number?: number;
-            /**
-             * Jianpu Break Beams At Beat
-             * @default true
-             */
-            jianpu_break_beams_at_beat?: boolean;
-            /** Jianpu Text */
-            jianpu_text: string;
-        };
-        /** LiveJianpuDocumentResponse */
-        LiveJianpuDocumentResponse: {
-            /** Jianpu Text */
-            jianpu_text: string;
-            /** Segments */
-            segments?: components["schemas"]["LiveJianpuSegmentPreview"][];
-        };
-        /** LiveJianpuMeasureBox */
-        LiveJianpuMeasureBox: {
-            /** Height */
-            height: number;
-            /** Width */
-            width: number;
-            /** X */
-            x: number;
-            /** Y */
-            y: number;
-        };
-        /** LiveJianpuMeasurePreview */
-        LiveJianpuMeasurePreview: {
-            box?: components["schemas"]["LiveJianpuMeasureBox"] | null;
-            error?: components["schemas"]["SyntaxDiagnostic"] | null;
-            /** Index */
-            index: number;
-            /** Measure Index */
-            measure_index: number;
-            /** Measure Number */
-            measure_number: number;
-            /** Page Index */
-            page_index: number;
-            /** Part Index */
-            part_index: number;
-            /**
-             * Part Name
-             * @default
-             */
-            part_name?: string;
-            /** Raw Text */
-            raw_text: string;
-            /** Source End */
-            source_end: number;
-            /** Source Start */
-            source_start: number;
-            /** Warnings */
-            warnings?: components["schemas"]["SyntaxDiagnostic"][];
-        };
-        /** LiveJianpuSegmentPreview */
-        LiveJianpuSegmentPreview: {
-            /**
-             * Beat Type
-             * @default 4
-             */
-            beat_type?: number;
-            /**
-             * Beats
-             * @default 4
-             */
-            beats?: number;
-            error?: components["schemas"]["SyntaxDiagnostic"] | null;
-            /** Header End */
-            header_end: number;
-            /** Header Start */
-            header_start: number;
-            /** Header Text */
-            header_text: string;
-            /** Height */
-            height?: number | null;
-            /** Index */
-            index: number;
-            /** Measures */
-            measures?: components["schemas"]["LiveJianpuMeasurePreview"][];
-            /** Page Index */
-            page_index: number;
-            /** Part Index */
-            part_index: number;
-            /**
-             * Part Name
-             * @default
-             */
-            part_name?: string;
-            /** Svg */
-            svg?: string | null;
-            /** Tail End */
-            tail_end: number;
-            /** Tail Start */
-            tail_start: number;
-            /** Tail Text */
-            tail_text: string;
-            /**
-             * Target Key
-             * @default C
-             */
-            target_key?: string;
-            /** Tempo */
-            tempo?: number | null;
-            /**
-             * Title
-             * @default
-             */
-            title?: string;
-            /** Width */
-            width?: number | null;
         };
         /** LiveJianpuSvgRequest */
         LiveJianpuSvgRequest: {
@@ -4468,39 +4248,6 @@ export type components = {
 };
 export type $defs = Record<string, never>;
 export interface operations {
-    send_chat_message_ai_chat_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AiChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AiChatResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_chat_sessions_ai_chat_sessions_get: {
         parameters: {
             query?: never;
@@ -5108,37 +4855,6 @@ export interface operations {
             };
         };
     };
-    head_file_files__file_id__head: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     preview_pdf_page_files__file_id__pdf_page_get: {
         parameters: {
             query: {
@@ -5533,76 +5249,6 @@ export interface operations {
             };
         };
     };
-    update_batch_render_page_ocr_texts_history__batch_id__render_page_ocr_texts_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchRenderPageOcrTextsUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_batch_render_pages_history__batch_id__render_pages_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchRenderPagesUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     update_batch_render_state_history__batch_id__render_state_patch: {
         parameters: {
             query?: never;
@@ -5944,39 +5590,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FinalRenderResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    render_live_jianpu_document_render_jianpu_live_document_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiveJianpuDocumentRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiveJianpuDocumentResponse"];
                 };
             };
             /** @description Validation Error */

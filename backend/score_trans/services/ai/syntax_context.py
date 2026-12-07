@@ -10,9 +10,7 @@ from ..syntax.validator import SyntaxValidator
 
 MAX_JIANPU_CONTEXT_CHARS = 12000
 _MAX_DIAGNOSTICS = 20
-_FENCE = re.compile(
-    r"^[ \t]{0,3}(\x60{3,})[ \t]*([^\s\x60]*)[ \t]*\r?$", re.MULTILINE
-)
+_FENCE = re.compile(r"^[ \t]{0,3}(\x60{3,})[ \t]*([^\s\x60]*)[ \t]*\r?$", re.MULTILINE)
 _THINK_BLOCK = re.compile(r"<think>[\s\S]*?(</think>(?:\r?\n\r?\n)?|\Z)", re.IGNORECASE)
 _KEY_LINE = re.compile(r"^[ \t]*1[ \t]*=[^\r\n]+\r?$", re.MULTILINE)
 _METER_LINE = re.compile(r"^[ \t]*\d+[ \t]*/[ \t]*\d+[ \t]*\r?$", re.MULTILINE)
@@ -193,7 +191,9 @@ def reply_validation_note(content: str) -> str:
             continue
         errors = sum(item.severity == "error" for item in diagnostics)
         if errors:
-            checks.append(f"第 {index} 段简谱：有 {errors} 个语法错误，尚不可直接使用。")
+            checks.append(
+                f"第 {index} 段简谱：有 {errors} 个语法错误，尚不可直接使用。"
+            )
         else:
             checks.append(f"第 {index} 段简谱：语法通过，存在时值、歌词或播放警告。")
         for item in diagnostics[:_MAX_DIAGNOSTICS]:
@@ -204,5 +204,9 @@ def reply_validation_note(content: str) -> str:
             checks.append(f"另有 {len(diagnostics) - _MAX_DIAGNOSTICS} 条诊断。")
     if not checks:
         return ""
-    closing_thought = "</think>\n\n" if thinking_blocks and not thinking_blocks[-1][1] else ""
-    return closing_thought + closing_fence + "\n\n### 程序校验\n\n" + "\n\n".join(checks)
+    closing_thought = (
+        "</think>\n\n" if thinking_blocks and not thinking_blocks[-1][1] else ""
+    )
+    return (
+        closing_thought + closing_fence + "\n\n### 程序校验\n\n" + "\n\n".join(checks)
+    )

@@ -6,14 +6,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ...domain.jianpu import parse_jianpu_score
-from ...domain.parse.live_jianpu import collect_live_document, select_live_measure
-from ...models.render.schemas import (
-    LiveJianpuDocumentResponse,
-    LiveJianpuMeasureBox,
-    LiveJianpuMeasurePreview,
-    LiveJianpuSegmentPreview,
-    LiveJianpuSvgResponse,
-)
+from ...domain.parse.live_jianpu import select_live_measure
+from ...models.render.schemas import LiveJianpuSvgResponse
 from ...models.common.errors import RenderError
 from ...models.score import JianpuScore
 from .engraving.incremental import RenderPlanCache
@@ -99,14 +93,6 @@ def render_jianpu_svg(
     return render_score_svg(score, options)
 
 
-def render_live_measure_svg(
-    jianpu_text: str,
-    cursor_offset: int,
-    options: RenderOptions | None = None,
-) -> str:
-    return render_live_measure_preview(jianpu_text, cursor_offset, options).svg
-
-
 def render_live_measure_preview(
     jianpu_text: str,
     cursor_offset: int,
@@ -124,91 +110,6 @@ def render_live_measure_preview(
     )
     return LiveJianpuSvgResponse(
         svg=svg, jianpu_text=jianpu_text, warnings=selection.warnings
-    )
-
-
-def render_live_document_preview(
-    jianpu_text: str,
-    options: RenderOptions | None = None,
-) -> LiveJianpuDocumentResponse:
-    options = options or RenderOptions(title="")
-    segments = collect_live_document(
-        jianpu_text,
-        initial_measure_number=options.initial_measure_number or 1,
-    )
-    rendered_segments: list[LiveJianpuSegmentPreview] = []
-    for segment in segments:
-        svg: str | None = None
-        width: float | None = None
-        height: float | None = None
-        boxes: dict[int, LiveJianpuMeasureBox] = {}
-        if segment.score is not None:
-            initial = (
-                segment.measures[0].measure_number
-                if segment.measures
-                else options.initial_measure_number or 1
-            )
-            page = render_score_page(
-                segment.score,
-                replace(options, initial_measure_number=initial),
-            )
-            svg = page.svg
-            width = page.scene.width
-            height = page.scene.height
-            scale = page.scene.coordinate_scale
-            boxes = {
-                box.index: LiveJianpuMeasureBox(
-                    x=box.x * scale,
-                    y=box.y * scale,
-                    width=box.width * scale,
-                    height=box.height * scale,
-                )
-                for box in page.scene.measure_boxes
-            }
-        measures = [
-            LiveJianpuMeasurePreview(
-                index=item.index,
-                part_index=item.part_index,
-                page_index=item.page_index,
-                part_name=item.part_name,
-                measure_index=item.measure_index,
-                measure_number=item.measure_number,
-                source_start=item.source_start,
-                source_end=item.source_end,
-                raw_text=item.raw_text,
-                box=boxes.get(item.measure_index),
-                error=item.error,
-                warnings=item.warnings,
-            )
-            for item in segment.measures
-        ]
-        rendered_segments.append(
-            LiveJianpuSegmentPreview(
-                index=segment.index,
-                part_index=segment.part_index,
-                page_index=segment.page_index,
-                part_name=segment.part_name,
-                title=segment.title,
-                target_key=segment.target_key,
-                beats=segment.beats,
-                beat_type=segment.beat_type,
-                tempo=segment.tempo,
-                header_start=segment.header_start,
-                header_end=segment.header_end,
-                header_text=segment.header_text,
-                tail_start=segment.tail_start,
-                tail_end=segment.tail_end,
-                tail_text=segment.tail_text,
-                svg=svg,
-                width=width,
-                height=height,
-                error=segment.error,
-                measures=measures,
-            )
-        )
-    return LiveJianpuDocumentResponse(
-        segments=rendered_segments,
-        jianpu_text=jianpu_text,
     )
 
 

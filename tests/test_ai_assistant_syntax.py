@@ -4,7 +4,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from score_trans.api.ai.routes import router
@@ -20,7 +19,10 @@ from score_trans.services.ai.core.prompts import (
     build_jianpu_assistant_system_prompt,
     build_jianpu_prompt,
 )
-from score_trans.services.ai.syntax_context import prepare_question, reply_validation_note
+from score_trans.services.ai.syntax_context import (
+    prepare_question,
+    reply_validation_note,
+)
 
 FIRST_PAGE = (
     'title=曲头🎵\r\n// @page 1 name="PREVIOUS_PAGE_FILE"\r\n'
@@ -65,9 +67,8 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
     assert "完整演奏标记目录" not in vision_prompt
 
 
-@pytest.mark.parametrize("streaming", [False, True])
 def test_chat_checks_current_page_and_validates_complete_replies(
-    tmp_path: Path, streaming: bool
+    tmp_path: Path,
 ) -> None:
     answer = _fenced("1=Eb\n3/4\n^xyz 1 2 4 |")
 
@@ -96,7 +97,7 @@ def test_chat_checks_current_page_and_validates_complete_replies(
     app.dependency_overrides[get_ai_actions] = lambda: actions
     with TestClient(app) as client:
         response = client.post(
-            "/api/ai/chat/stream" if streaming else "/api/ai/chat",
+            "/api/ai/chat/stream",
             json={
                 "message": "请检查当前页",
                 "jianpu_text": FIRST_PAGE + CURRENT_PAGE,
@@ -104,20 +105,18 @@ def test_chat_checks_current_page_and_validates_complete_replies(
             },
         )
     assert response.status_code == 200
-    if streaming:
-        events = [
-            (event.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
-            for event, data in (
-                record.splitlines() for record in response.text.strip().split("\n\n")
-            )
-        ]
-        assert events[-1][0] == "done"
-        result = events[-1][1]
-        assert "".join(data["content"] for name, data in events if name == "delta") == (
-            result["message"]["content"]
+    events = [
+        (event.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
+        for event, data in (
+            record.splitlines() for record in response.text.strip().split("\n\n")
         )
-    else:
-        result = response.json()
+    ]
+    assert events[-1][0] == "done"
+    result = events[-1][1]
+    assert (
+        "".join(data["content"] for name, data in events if name == "delta")
+        == (result["message"]["content"])
+    )
     assistant_text = result["message"]["content"]
     assert "尚不可直接使用" in assistant_text
     assert "第 3 行第 1 列" in assistant_text
@@ -133,7 +132,9 @@ def test_chat_checks_current_page_and_validates_complete_replies(
     assert "PREVIOUS_PAGE" not in attached
 
 
-def test_scoped_diagnostics_keep_document_coordinates_and_attachment_boundaries() -> None:
+def test_scoped_diagnostics_keep_document_coordinates_and_attachment_boundaries() -> (
+    None
+):
     selected = CURRENT_PAGE.replace("^sc", "^xyz")
     report = _report(
         prepare_question("检查", FIRST_PAGE.replace("h7.", "^bad h7.") + selected, 2)
@@ -155,7 +156,9 @@ def test_replies_check_only_complete_score_blocks() -> None:
     assert "第 1 段简谱：通过程序" in reply_validation_note(reply)
     assert "第 2 段" not in reply_validation_note(reply)
     assert reply_validation_note(fragment) == ""
-    assert "尚不可直接使用" in reply_validation_note("jianpu\n" + _fenced("^xyz 1 |", ""))
+    assert "尚不可直接使用" in reply_validation_note(
+        "jianpu\n" + _fenced("^xyz 1 |", "")
+    )
     assert "通过程序" in reply_validation_note(_fenced("1=C\n4/4\nw1 |", "text"))
     assert reply_validation_note(_fenced("1=C\nhint", "text")) == ""
     assert "存在时值" in reply_validation_note(_fenced("1 |"))

@@ -15,8 +15,6 @@ from ...models.history.schemas import (
     BatchJianpuTextUpdate,
     BatchListItem,
     BatchPageOrderRequest,
-    BatchRenderPageOcrTextsUpdate,
-    BatchRenderPagesUpdate,
     BatchResponse,
     BatchRenderStateResponse,
     BatchRenderStateUpdate,
@@ -201,19 +199,6 @@ class HistoryActions:
             raise FileNotFoundError("Page not found")
         return _page_to_response(page)
 
-    def update_batch_render_pages(
-        self, batch_id: int, req: BatchRenderPagesUpdate
-    ) -> BatchResponse:
-        batch = self.service.update_batch_render_pages(
-            batch_id,
-            req.render_page_file_ids,
-            render_output_stale=req.render_output_stale,
-            render_layout_key=req.render_layout_key,
-        )
-        if not batch:
-            raise FileNotFoundError("Batch not found")
-        return _batch_to_response(batch)
-
     def update_batch_jianpu_text(
         self, batch_id: int, req: BatchJianpuTextUpdate
     ) -> BatchResponse:
@@ -235,24 +220,6 @@ class HistoryActions:
             )
             for snapshot in self.service.list_snapshots(batch_id)
         ]
-
-    def update_batch_render_page_ocr_texts(
-        self, batch_id: int, req: BatchRenderPageOcrTextsUpdate
-    ) -> BatchResponse:
-        batch = self.service.update_batch_render_page_ocr_texts(
-            batch_id,
-            [
-                HistoryRenderPageOcrText(
-                    page_index=item.page_index,
-                    ocr_text=item.ocr_text,
-                )
-                for item in req.pages
-            ],
-            render_output_stale=req.render_output_stale,
-        )
-        if not batch:
-            raise FileNotFoundError("Batch not found")
-        return _batch_to_response(batch)
 
     def save_batch(self, batch_id: int, req: BatchSaveRequest) -> BatchResponse:
         existing = self.service.get_batch(batch_id)

@@ -7,7 +7,6 @@ from .main import (
     RenderedA4Page,
     render_jianpu_file_to_svg,
     render_jianpu_page_file_to_svg,
-    render_score_a4_pages_to_files,
     render_score_file_to_svg,
     render_score_page_file_to_svg,
     render_scores_a4_page_results_to_files,
@@ -143,40 +142,6 @@ class PublicationRenderService:
             show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
-        )
-
-    def render_score_a4_svg_pages(
-        self,
-        score: JianpuScore,
-        output_path: str | Path,
-        title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
-        initial_measure_number: int | None = 1,
-        content_scale_percent: int = 67,
-        system_gap_percent: int = 92,
-        short_note_gap_percent: int = 90,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
-        measures_per_system: int = 0,
-        layout: A4LayoutOptions | None = None,
-    ) -> list[RenderedA4FilePage]:
-        return render_score_a4_pages_to_files(
-            score,
-            Path(output_path),
-            title=title,
-            show_measure_numbers=show_measure_numbers,
-            measure_number_mode=measure_number_mode,
-            initial_measure_number=initial_measure_number,
-            layout=_select_layout(
-                layout,
-                content_scale_percent,
-                system_gap_percent,
-                short_note_gap_percent,
-                beat_gap_percent,
-                break_beams_at_beat,
-                measures_per_system,
-            ),
         )
 
     def render_scores_a4_svg_pages(

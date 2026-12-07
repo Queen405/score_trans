@@ -65,7 +65,8 @@ class OpenAICompatibleChatProvider:
         self.api_key = (
             api_key
             if api_key is not None
-            else provider_api_key(persisted, "assistant", profile.id) or ASSISTANT_API_KEY
+            else provider_api_key(persisted, "assistant", profile.id)
+            or ASSISTANT_API_KEY
         )
         self.timeout = timeout
         # profile 的 max_tokens 优先，其次环境变量，最后 4096 兼容默认值。

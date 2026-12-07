@@ -8,7 +8,7 @@ import pytest
 from score_trans.domain.parse.live_jianpu import select_live_measure
 
 from score_trans.domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_score
-from score_trans.services.render.main import render_live_measure_svg
+from score_trans.services.render.main import render_live_measure_preview
 
 
 def nine_measures() -> str:
@@ -19,14 +19,14 @@ def nine_measures() -> str:
 
 def test_other_measure_error_does_not_block_cursor_measure() -> None:
     text = nine_measures()
-    svg = render_live_measure_svg(text, text.rindex("1 2 3 4"))
+    svg = render_live_measure_preview(text, text.rindex("1 2 3 4")).svg
     assert "<svg" in svg
 
 
 def test_current_measure_error_still_fails() -> None:
     text = nine_measures()
     with pytest.raises(JianpuSyntaxError, match="INVALID"):
-        render_live_measure_svg(text, text.index("INVALID"))
+        render_live_measure_preview(text, text.index("INVALID"))
 
 
 def select(text: str, needle: str, **kwargs):
@@ -163,7 +163,7 @@ def test_errors_after_target_do_not_affect_it() -> None:
 
 @pytest.mark.parametrize("text", ["1=C\n4/4", "title=测试", "// comment", ""])
 def test_header_only_input_does_not_crash(text: str) -> None:
-    assert "<svg" in render_live_measure_svg(text, len(text))
+    assert "<svg" in render_live_measure_preview(text, len(text)).svg
 
 
 def test_instrument_warning_clears_with_later_valid_setting() -> None:
@@ -330,7 +330,7 @@ def test_live_preview_projects_multimeasure_ending_continuations() -> None:
             measure.ending_stop,
             measure.ending_discontinue,
         ) == (start, resume, stop, discontinue)
-        svg = render_live_measure_svg(text, text.index(needle))
+        svg = render_live_measure_preview(text, text.index(needle)).svg
         assert svg.count('class="ending-line"') == line_count
         assert svg.count('class="ending-hook"') == hook_count
         if line_count:

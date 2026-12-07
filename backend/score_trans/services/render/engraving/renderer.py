@@ -79,7 +79,6 @@ from .spacing import (
     MeasureSpacing,
     SpacingItem,
     SpacingLane,
-    duration_spring,
     measure_spacing,
 )
 from .mark_graphics import build_mark_graphic
@@ -492,9 +491,7 @@ class PublicationRenderer:
                 draw_y = system_y + system.top_reserve
                 row_cells = tuple(cell.index for cell in system.cells)
                 signature = row_signature(
-                    measures=[
-                        m for cell in system.cells for m in cell.measures
-                    ],
+                    measures=[m for cell in system.cells for m in cell.measures],
                     widths=tuple(system.widths),
                     height=system.height,
                     top_reserve=system.top_reserve,
@@ -520,11 +517,7 @@ class PublicationRenderer:
                     ending_spans=ending_spans_by_part,
                     playback_slice=(
                         [playback_groups.get(i) for i in row_cells],
-                        [
-                            boundaries[i]
-                            for i in row_cells
-                            if i < len(boundaries)
-                        ],
+                        [boundaries[i] for i in row_cells if i < len(boundaries)],
                     ),
                 )
                 node_start = len(scene.nodes)
@@ -564,8 +557,7 @@ class PublicationRenderer:
                                 boxes=list(scene.measure_boxes[box_start:]),
                                 note_index_out=next_note_index,
                                 spanners_out=[
-                                    copy.deepcopy(state)
-                                    for state in document_spanners
+                                    copy.deepcopy(state) for state in document_spanners
                                 ],
                             ),
                         )
@@ -597,9 +589,7 @@ class PublicationRenderer:
                 )
             )
             page_svg = (
-                plan_cache.get_page_svg(page_key)
-                if plan_cache is not None
-                else None
+                plan_cache.get_page_svg(page_key) if plan_cache is not None else None
             )
             if page_svg is None:
                 page_svg = scene_to_svg(scene, style)
@@ -2073,13 +2063,6 @@ def _document_chord_layer_style(
     return replace(resolved, chord_layer_gaps=tuple(gaps))
 
 
-def _intrinsic_measure_width(measure: Measure, style: PublicationStyle) -> float:
-    profile = _spacing_profile([measure], style)
-    return max(
-        style.minimum_measure_width, profile.natural_width + 2 * style.barline_gutter
-    )
-
-
 def _spacing_lanes(
     measures: list[Measure | None],
 ) -> list[tuple[Measure, list[Event]]]:
@@ -2210,40 +2193,8 @@ def _system_common_shortest_duration(cells: list[_Cell]) -> Fraction:
     return min(prevailing, Fraction(1, 2))
 
 
-def _duration_spring(
-    duration: Fraction, common_shortest: Fraction, style: PublicationStyle
-) -> float:
-    return duration_spring(duration, common_shortest, style)
-
-
-def _rhythm_edge_padding(
-    events: list[Event], style: PublicationStyle
-) -> tuple[float, float]:
-    """Return the side room the outer events need for their rhythm lines.
-
-    ``measure_event_ink`` no longer reserves the rhythm line's side extent as
-    per-event horizontal ink, so the outermost event centres must stay far
-    enough inside the measure for the shared line to be drawn without being
-    clipped. Positioning uses these paddings; the clip limits stay at the
-    barline gutter so the line may still reach into it.
-    """
-    if not events:
-        return 0.0, 0.0
-    extent = style.rhythm_line_side_extent
-    left = extent if _rhythm_line_count(events[0]) > 0 else 0.0
-    right = extent if _rhythm_line_count(events[-1]) > 0 else 0.0
-    return left, right
-
-
 def _beat_boundaries(measure: Measure) -> list[Fraction]:
     return beat_group_boundaries(measure)
-
-
-def _event_visual_extents(
-    event: Event, style: PublicationStyle
-) -> tuple[float, float, float, float]:
-    box = measure_event_ink(event, style)
-    return box.left, box.right, box.top, box.bottom
 
 
 def _continuing_spanners_by_cell(
@@ -4905,10 +4856,6 @@ def _rhythm_line_offset(event: Event, style: PublicationStyle) -> float:
     rhythm_scale = style.chord_rhythm_scale if len(event.pitches) > 1 else 1.0
     gap = style.chord_rhythm_line_gap if event.is_chord else style.rhythm_line_gap
     return note_bottom + gap * rhythm_scale
-
-
-def _is_tuplet(event: Event) -> bool:
-    return bool(event.tuplet_id or event.tuplet_count or event.tuplet_spans)
 
 
 def _rhythm_events_connect(previous: Event, current: Event) -> bool:

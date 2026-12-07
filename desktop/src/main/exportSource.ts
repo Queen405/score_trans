@@ -1,9 +1,5 @@
 import { t } from './locale'
 
-export interface ExportBufferSource {
-  buffer: ArrayBuffer
-}
-
 export function exportSourceBuffer(source: unknown): Buffer {
   if (
     !source

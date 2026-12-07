@@ -58,10 +58,6 @@ def _pitch_to_midi(pitch: JianpuPitch, key: str) -> int:
     return int(midi)
 
 
-def _duration_to_ticks(duration: Fraction, beat_type: int) -> int:
-    return max(1, to_tick(duration, _TICKS_PER_BEAT))
-
-
 def images_to_pdf(image_pages: list[bytes], output_path: Path) -> Path:
     a4_width = 595.0
     a4_height = 842.0

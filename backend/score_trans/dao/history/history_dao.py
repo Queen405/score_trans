@@ -402,39 +402,6 @@ class HistoryDao:
             ).fetchone()
             return self._row_to_batch(conn, row)
 
-    def update_batch_render_pages(
-        self,
-        batch_id: int,
-        render_page_file_ids: list[str],
-        *,
-        render_output_stale: bool = False,
-        render_layout_key: str = "",
-    ) -> HistoryBatch | None:
-        with self._connect() as conn:
-            exists = conn.execute(
-                "SELECT id FROM history_batch WHERE id = ?", (batch_id,)
-            ).fetchone()
-            if not exists:
-                return None
-            conn.execute(
-                """UPDATE history_batch
-                   SET render_page_file_ids = ?, render_output_stale = ?,
-                       engine_version = ?, render_layout_key = ?
-                   WHERE id = ?""",
-                (
-                    _dump_render_page_file_ids(render_page_file_ids),
-                    int(render_output_stale),
-                    PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
-                    render_layout_key if render_page_file_ids else "",
-                    batch_id,
-                ),
-            )
-            conn.commit()
-            row = conn.execute(
-                "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
-            ).fetchone()
-            return self._row_to_batch(conn, row)
-
     def update_batch_jianpu_text(
         self, batch_id: int, jianpu_text: str
     ) -> HistoryBatch | None:
@@ -681,35 +648,6 @@ class HistoryDao:
             source=row["source"],
             created_at=row["created_at"],
         )
-
-    def update_batch_render_page_ocr_texts(
-        self,
-        batch_id: int,
-        render_page_ocr_texts: list[HistoryRenderPageOcrText],
-        *,
-        render_output_stale: bool = True,
-    ) -> HistoryBatch | None:
-        with self._connect() as conn:
-            exists = conn.execute(
-                "SELECT id FROM history_batch WHERE id = ?", (batch_id,)
-            ).fetchone()
-            if not exists:
-                return None
-            conn.execute(
-                """UPDATE history_batch
-                   SET render_page_ocr_texts = ?, render_output_stale = ?
-                   WHERE id = ?""",
-                (
-                    _dump_render_page_ocr_texts(render_page_ocr_texts),
-                    int(render_output_stale),
-                    batch_id,
-                ),
-            )
-            conn.commit()
-            row = conn.execute(
-                "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
-            ).fetchone()
-            return self._row_to_batch(conn, row)
 
     def update_page(
         self,
