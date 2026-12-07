@@ -1,4 +1,4 @@
-import { isJianpuPageMarker, parseJianpuPageSections } from './jianpuPageSections'
+import { isJianpuPageMarker } from './jianpuPageSections'
 import { maskJianpuLyricBlocks } from './jianpuSyntax'
 
 export interface JianpuNoteSpan {
@@ -26,14 +26,6 @@ export function toPlaybackSeconds(seconds: number, rate: number): number {
 
 export function toNominalSeconds(seconds: number, rate: number): number {
   return seconds * normalizePlaybackRate(rate)
-}
-
-export function rescalePlaybackPosition(
-  seconds: number,
-  fromRate: number,
-  toRate: number,
-): number {
-  return toPlaybackSeconds(toNominalSeconds(seconds, fromRate), toRate)
 }
 
 export function nominalSecondsToTransportTicks(
@@ -553,27 +545,4 @@ function stripEventDecorations(token: string): string {
   while (work.endsWith('-')) work = work.slice(0, -1)
   while (work.endsWith('.')) work = work.slice(0, -1)
   return work
-}
-
-export function findNotePageIndex(text: string, noteIndex: number): number | null {
-  if (!text || noteIndex < 0) return null
-
-  const spans = findJianpuNoteSpans(text)
-  const span = spans.find((s) => s.index === noteIndex)
-  if (!span) return null
-
-  const sections = parseJianpuPageSections(text)
-  if (sections.length <= 1) return 0
-
-  for (const section of sections) {
-    const markerLineIndex = section.markerLineIndex
-    const nextSection = sections.find((s) => s.pageIndex === section.pageIndex + 1)
-    const nextMarkerLineIndex = nextSection?.markerLineIndex ?? Number.MAX_SAFE_INTEGER
-
-    if (span.line >= markerLineIndex && span.line < nextMarkerLineIndex) {
-      return section.pageIndex
-    }
-  }
-
-  return sections[sections.length - 1]?.pageIndex ?? 0
 }

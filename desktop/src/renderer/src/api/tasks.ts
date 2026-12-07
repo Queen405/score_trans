@@ -15,10 +15,6 @@ const TASK_POLL_INTERVAL_MS = 2_000
 const MAX_CONSECUTIVE_POLL_FAILURES = 30
 
 export const tasksApi = {
-  get(taskId: string): Promise<ApiResult<SSEProgressEvent>> {
-    return apiFetch(`/tasks/${taskId}`)
-  },
-
   stream(
     taskId: string,
     onEvent?: (event: SSEProgressEvent) => void,

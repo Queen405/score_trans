@@ -1123,17 +1123,6 @@ def _request_source_page_index(
     return page.source_page_index
 
 
-def _score_source_page_index(
-    scores: list[JianpuScore],
-    fallback: int,
-) -> int:
-    for score in scores:
-        for measure in score.measures:
-            if measure.source_page_index is not None:
-                return measure.source_page_index
-    return fallback
-
-
 def _aligned_source_attachments(
     pages: list[BatchRenderPageRequest],
     *,

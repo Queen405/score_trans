@@ -569,7 +569,7 @@ test('gutter labels show page markers and continuous measure numbers', () => {
 test('lyric block lines show their covered measure numbers and never advance the score', () => {
   const text = '1 2 3 4 | 5 6 7 1 |\n/L: 春 眠 | 晓 闻/\n'
   assert.deepEqual(utils.jianpuGutterLabels(text), ['1-2', '1-2', ''])
-  assert.equal(utils.jianpuMeasureCount(text), 2)
+  assert.equal(utils.jianpuPageSummaries(text).reduce((total, page) => total + page.measureCount, 0), 2)
 })
 
 test('removing a page removes its body and renumbers following markers', () => {
@@ -1275,7 +1275,7 @@ test('multi-line lyric blocks do not advance measure numbers and mask cleanly', 
   const text = '1 2 3 4 | 5 6 7 1 |\n/L: 一 二 三 四 |\n五 六 七 一/\n'
 
   assert.deepEqual(utils.jianpuGutterLabels(text), ['1-2', '1', '2', ''])
-  assert.equal(utils.jianpuMeasureCount(text), 2)
+  assert.equal(utils.jianpuPageSummaries(text).reduce((total, page) => total + page.measureCount, 0), 2)
 
   const syntax = await import(syntaxModuleUrl)
   assert.deepEqual([...syntax.lyricBlockLineIndexes(text)], [1, 2])

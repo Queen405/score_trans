@@ -10,12 +10,6 @@ MeasureNumberMode = Literal["all", "row_start", "none"]
 PolyphonyMode = Literal["auto", "preserve", "flatten"]
 
 
-def normalize_polyphony_mode(mode: str) -> PolyphonyMode:
-    if mode not in ("auto", "preserve", "flatten"):
-        raise ValueError(f"不支持的复调模式：{mode}")
-    return cast(PolyphonyMode, mode)
-
-
 InstrumentProfile = Literal["general", "erhu", "ruan", "guzheng", "zhongruan"]
 SUPPORTED_INSTRUMENT_PROFILES: tuple[InstrumentProfile, ...] = (
     "general",

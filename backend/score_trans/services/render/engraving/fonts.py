@@ -194,19 +194,6 @@ def font_registry() -> FontRegistry:
     return FontRegistry()
 
 
-def reset_font_registry_cache() -> None:
-    """Clear the font registry cache to force reinitialization.
-
-    Used when font loading errors occur due to cached corrupted state. Also
-    clears the geometry caches that depend on the registry's metrics.
-    """
-    from .geometry import _centered_text_box, _left_aligned_text_box
-
-    font_registry.cache_clear()
-    _centered_text_box.cache_clear()
-    _left_aligned_text_box.cache_clear()
-
-
 NOTE_FONT_WEIGHT = 550
 # Keep the established regular-width metrics so optical emboldening never
 # changes measure spacing or pagination.

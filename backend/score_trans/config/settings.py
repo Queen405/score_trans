@@ -37,11 +37,6 @@ def _i_or(name: str, default: int) -> int:
         raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
 
 
-def _b(name: str) -> bool:
-    """Required boolean environment variable."""
-    return os.environ[name].lower() in ("1", "true", "yes", "on")
-
-
 def _b_or(name: str, default: bool = False) -> bool:
     """Optional boolean environment variable."""
     fallback = "1" if default else "0"

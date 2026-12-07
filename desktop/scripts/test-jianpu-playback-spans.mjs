@@ -45,7 +45,6 @@ const {
   findJianpuNoteSpans,
   isPlayableToken,
   nominalSecondsToTransportTicks,
-  rescalePlaybackPosition,
   scaledTransportBpm,
   toNominalSeconds,
   toPlaybackSeconds,
@@ -71,8 +70,8 @@ test('playback rate scales tempo and seconds without changing the score tempo ma
   assert.equal(scaledTransportBpm(120, 0.5), 60)
   assert.equal(scaledTransportBpm(80, 0.5), 40)
   assert.equal(toPlaybackSeconds(10, 2), 5)
-  assert.equal(rescalePlaybackPosition(10, 1, 0.5), 20)
-  assert.equal(rescalePlaybackPosition(10, 1, 2), 5)
+  assert.equal(toPlaybackSeconds(toNominalSeconds(10, 1), 0.5), 20)
+  assert.equal(toPlaybackSeconds(toNominalSeconds(10, 1), 2), 5)
   assert.equal(nominalSecondsToTransportTicks(3, 120, 192), 1152)
   assert.equal(transportTicksToNominalSeconds(1152, 120, 192), 3)
 })

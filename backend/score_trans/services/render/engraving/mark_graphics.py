@@ -292,29 +292,6 @@ def _circle(
     )
 
 
-def _ellipse(
-    cx: float,
-    cy: float,
-    rx: float,
-    ry: float,
-    *,
-    role: str,
-) -> SceneNode:
-    return SceneNode(
-        "ellipse",
-        {
-            "class": f"performance-mark-primitive {role} performance-mark-stroke technique-mark",
-            "cx": cx,
-            "cy": cy,
-            "rx": rx,
-            "ry": ry,
-            "stroke": "#171717",
-            "stroke-width": 1.7,
-            "fill": "none",
-        },
-    )
-
-
 def _text(
     value: str, *, role: str, font_size: float = _BASE_SIZE, music: bool = False
 ) -> SceneNode:

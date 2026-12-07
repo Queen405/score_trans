@@ -324,9 +324,3 @@ export function formatScorePercent(score: number | null | undefined): string {
   const clamped = Math.max(0, Math.min(1, value))
   return `${Math.round(clamped * 100)}%`
 }
-
-/** 低分候选弱化展示，但不把它当作产品阈值。 */
-export function isLowConfidence(score: number | null | undefined): boolean {
-  const value = Number(score)
-  return Number.isFinite(value) && value < 0.5
-}

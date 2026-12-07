@@ -244,20 +244,11 @@ class Measure:
         self.display_measure_number = value
 
     @property
-    def total_duration(self) -> Fraction:
-        return sum((event.duration for event in self.events), Fraction(0, 1))
-
-    @property
     def span_duration(self) -> Fraction:
         ends = (
             (event.start or Fraction(0, 1)) + event.duration for event in self.events
         )
         return max(ends, default=Fraction(0, 1))
-
-    @property
-    def overflow_duration(self) -> Fraction:
-        return max(Fraction(0, 1), self.span_duration - self.duration)
-
 
 @dataclass(slots=True)
 class JianpuScore:
@@ -281,10 +272,6 @@ class JianpuScore:
     page_index: int = 0
     page_count: int = 1
     page_input_file_name: str = ""
-
-    @property
-    def measure_duration(self) -> Fraction:
-        return Fraction(self.beats * 4, self.beat_type)
 
     @property
     def beat_duration(self) -> Fraction:

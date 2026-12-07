@@ -99,14 +99,6 @@ def render_jianpu_svg(
     return render_score_svg(score, options)
 
 
-def render_live_measure_svg(
-    jianpu_text: str,
-    cursor_offset: int,
-    options: RenderOptions | None = None,
-) -> str:
-    return render_live_measure_preview(jianpu_text, cursor_offset, options).svg
-
-
 def render_live_measure_preview(
     jianpu_text: str,
     cursor_offset: int,

@@ -50,22 +50,20 @@ from score_trans.services.render.engraving.renderer import (
     PublicationRenderer,
     _Anchor,
     _Cell,
+    _build_cells,
     _draw_explicit_beam_level,
     _draw_rhythm_lines,
     _draw_rhythm_run,
-    _duration_spring,
     _event_positions,
-    _event_visual_extents,
     _fixed_system_plan,
-    _intrinsic_measure_width,
     _measure_lyric_event_bottom,
     _measure_text_layout,
-    _rhythm_edge_padding,
     _rhythm_line_base,
     _shared_cell_positions,
     _system_common_shortest_duration,
     _system_extra_height,
 )
+from score_trans.services.render.engraving.spacing import duration_spring
 from score_trans.services.render.engraving.scene import (
     BBox,
     PublicationScene,
@@ -1210,6 +1208,10 @@ def test_equal_duration_events_have_balanced_visual_slots() -> None:
     assert max(gaps) - min(gaps) < 15
 
 
+def _intrinsic_measure_width(measure: Measure, style: PublicationStyle) -> float:
+    return _build_cells([[JianpuScore(measures=[measure])]], style)[0].width
+
+
 def test_dense_measure_minimum_width_uses_visual_span_not_token_padding() -> None:
     events = [
         Event(
@@ -1410,7 +1412,7 @@ def test_compound_meter_one_eighth_per_beat_has_no_boundary_gap() -> None:
 
 def test_mixed_duration_spring_keeps_quarter_wider_than_eighth() -> None:
     style = PublicationStyle()
-    assert _duration_spring(Fraction(1), Fraction(1, 2), style) > _duration_spring(
+    assert duration_spring(Fraction(1), Fraction(1, 2), style) > duration_spring(
         Fraction(1, 2), Fraction(1, 2), style
     )
 
@@ -2907,11 +2909,11 @@ def test_expanded_short_note_gap_stays_inside_measure_barlines() -> None:
     left, right = 20.0, 400.0
 
     positions = _event_positions(events, left, right, score.measures[0], style)
-    first_extent = _event_visual_extents(events[0], style)
-    last_extent = _event_visual_extents(events[-1], style)
+    first_box = measure_event_ink(events[0], style)
+    last_box = measure_event_ink(events[-1], style)
 
-    assert positions[0] + first_extent[0] >= left - 1e-6
-    assert positions[-1] + last_extent[1] <= right + 1e-6
+    assert positions[0] + first_box.left >= left - 1e-6
+    assert positions[-1] + last_box.right <= right + 1e-6
 
 
 def test_short_note_control_redistributes_elastic_space_without_collapsing_other_gaps() -> (
@@ -3168,9 +3170,9 @@ def test_expanded_mixed_short_notes_with_wide_ink_stay_inside_measure() -> None:
     positions = _event_positions(events, left, right, measure, style)
 
     for event, position in zip(events, positions, strict=True):
-        extent = _event_visual_extents(event, style)
-        assert position + extent[0] >= left - 1e-6
-        assert position + extent[1] <= right + 1e-6
+        box = measure_event_ink(event, style)
+        assert position + box.left >= left - 1e-6
+        assert position + box.right <= right + 1e-6
 
 
 def test_system_gap_control_reduces_actual_distance_between_rows() -> None:
@@ -3690,7 +3692,6 @@ def test_lyrics_align_with_quarter_note_positions() -> None:
     x, width = 0.0, 440.0
     clip_left = x + style.barline_gutter
     clip_right = x + width - style.barline_gutter
-    pad_left, pad_right = _rhythm_edge_padding(events, style)
     positions = _event_positions(events, clip_left, clip_right, measure, style)
 
     layouts = _measure_text_layout(measure, x, width, 0.0, style)
@@ -3751,8 +3752,6 @@ def test_edge_lyrics_align_with_eighth_notes_at_measure_edges() -> None:
     x, width = 0.0, 440.0
     clip_left = x + style.barline_gutter
     clip_right = x + width - style.barline_gutter
-    pad_left, pad_right = _rhythm_edge_padding(events, style)
-    assert pad_left > 0 and pad_right > 0
     positions = _event_positions(events, clip_left, clip_right, measure, style)
 
     layouts = _measure_text_layout(measure, x, width, 0.0, style)
@@ -3800,7 +3799,6 @@ def test_first_lyric_aligns_when_wide_lyric_pushes_first_note() -> None:
     x, width = 0.0, 440.0
     clip_left = x + style.barline_gutter
     clip_right = x + width - style.barline_gutter
-    pad_left, pad_right = _rhythm_edge_padding(events, style)
     positions = _event_positions(events, clip_left, clip_right, measure, style)
 
     layouts = _measure_text_layout(measure, x, width, 0.0, style)
@@ -4348,7 +4346,7 @@ def test_fixed_mode_full_measure_note_and_rest_begin_at_first_beat() -> None:
         measure = Measure("1", duration=Fraction(4), events=[event])
         position = _event_positions([event], 100, 500, measure, style)[0]
         assert position < 150
-        assert position + _event_visual_extents(event, style)[0] >= 100
+        assert position + measure_event_ink(event, style).left >= 100
 
 
 def test_full_measure_event_uses_same_first_beat_as_other_parts() -> None:

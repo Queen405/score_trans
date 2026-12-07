@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from ..models.score import Event, JianpuScore, Measure
+from ..models.score import Event, Measure
 
 # 声线键：(staff, voice)。voice 缺失时按 "1" 归一，与既有拍平逻辑一致。
 LaneKey = tuple[str | None, str]
@@ -126,7 +126,3 @@ def events_are_polyphonic(events: list[Event]) -> bool:
 
 def measure_is_polyphonic(measure: Measure) -> bool:
     return events_are_polyphonic(measure.events)
-
-
-def score_uses_lanes(score: JianpuScore) -> bool:
-    return any(measure_is_polyphonic(measure) for measure in score.measures)

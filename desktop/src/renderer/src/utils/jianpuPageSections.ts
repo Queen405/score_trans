@@ -606,11 +606,6 @@ function walkWithCache(text: string, initialMeasureNumber: number): MeasureWalkR
   return cachedWalkResult
 }
 
-export function jianpuMeasureCount(text: string, initialMeasureNumber = 1): number {
-  const { pages } = walkWithCache(normalizeLineEndings(text), initialMeasureNumber)
-  return pages.reduce((total, page) => total + page.measureCount, 0)
-}
-
 export function jianpuPageSummaries(
   text: string,
   initialMeasureNumber = 1,

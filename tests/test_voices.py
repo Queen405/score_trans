@@ -8,12 +8,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from score_trans.domain.voices import (
-    measure_is_polyphonic,
-    measure_lanes,
-    score_uses_lanes,
-)
-from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
+from score_trans.domain.voices import measure_is_polyphonic, measure_lanes
+from score_trans.models.score import Event, JianpuPitch, Measure
 
 
 def _note(
@@ -185,20 +181,3 @@ def test_measure_lanes_skip_hidden_and_generated_events() -> None:
     lanes = measure_lanes(measure)
     assert len(lanes) == 1
     assert len(lanes[0][1]) == 1
-
-
-def test_score_uses_lanes() -> None:
-    plain = JianpuScore(
-        measures=[_measure(_note(Fraction(4), start=Fraction(0), voice="1"))]
-    )
-    assert not score_uses_lanes(plain)
-    poly = JianpuScore(
-        measures=[
-            _measure(_note(Fraction(4), start=Fraction(0), voice="1")),
-            _measure(
-                _note(Fraction(4), start=Fraction(0), voice="1"),
-                _note(Fraction(4), start=Fraction(0), voice="2", degree=5),
-            ),
-        ]
-    )
-    assert score_uses_lanes(poly)
