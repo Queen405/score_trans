@@ -229,6 +229,11 @@ def test_explicit_dotted_full_measure_rest_is_rendered() -> None:
     )
 
 
+def test_w0_render_uses_current_meter_capacity() -> None:
+    svg = render_jianpu_svg("1=C\n3/4\nw0 |")
+    assert svg.count('aria-label="0"') == 3
+
+
 def test_long_rests_render_as_repeated_zeros_without_extension_lines() -> None:
     root = _root(render_jianpu_svg("1=C\n4/4\nw0 | h0 3 4 |"))
 

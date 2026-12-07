@@ -1338,6 +1338,18 @@ def test_musicxml_measure_rest_uses_full_measure_duration() -> None:
     assert score_to_jianpu_text(score).splitlines()[-1] == "w0 |"
 
 
+def test_w0_roundtrip_preserves_measure_rest_in_non_quarter_meter() -> None:
+    score = parse_jianpu_score("1=C\n3/4\nw0 |")
+    xml = scores_to_musicxml([score])
+
+    assert '<rest measure="yes"' in xml
+    restored = musicxml_to_score(xml)
+    event = restored.measures[0].events[0]
+    assert event.measure_rest is True
+    assert event.duration == Fraction(3)
+    assert score_to_jianpu_text(restored).splitlines()[-1] == "w0 |"
+
+
 def test_writer_clamps_overlong_rest_to_current_measure_capacity() -> None:
     xml = """
     <score-partwise version="4.0">

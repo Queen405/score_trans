@@ -303,6 +303,19 @@ def test_polyphonic_events_keep_individual_end_ticks(tmp_path: Path) -> None:
     assert all(e["part_index"] == 0 for e in events)
 
 
+def test_w0_does_not_shift_the_following_measure_in_midi(tmp_path: Path) -> None:
+    score = parse_jianpu_score("1=C\n3/4\nw0 | 1 2 3 |")
+    path = ExportService().export_midi(score, tmp_path / "measure-rest.mid")
+
+    tick = 0
+    attacks = []
+    for message in mido.MidiFile(path).tracks[0]:
+        tick += message.time
+        if message.type == "note_on" and message.velocity:
+            attacks.append(tick)
+    assert attacks[0] == 3 * mido.MidiFile(path).ticks_per_beat
+
+
 def test_tied_note_has_one_attack_and_combined_duration(tmp_path: Path) -> None:
     score = parse_jianpu_score("""1=C
 4/4

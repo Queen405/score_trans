@@ -1974,6 +1974,29 @@ def _parse_score_tokens(
                 measure_ornaments = []
                 measure_source_start_utf16 = None
                 return
+        # w0 是全小节休止，不是固定四拍。每条声线可以各自拥有一个
+        # 全小节休止符，但它不能与同一声线的其他内容混排。
+        for lane in range(1, current_lane + 1):
+            indexes = [
+                index
+                for index, event_lane in enumerate(current_event_lanes)
+                if event_lane == lane
+            ]
+            rests = [
+                current_events[index]
+                for index in indexes
+                if current_events[index].measure_rest
+            ]
+            if not rests:
+                continue
+            if len(indexes) != 1:
+                raise _contextual_syntax_error(
+                    lane_error_token(lane, boundary_token),
+                    "全小节休止符 w0 必须独占当前声线，不能与其他音符或休止符混用",
+                )
+            rests[0].start = Fraction(0, 1)
+            rests[0].duration = Fraction(current_beats * 4, current_beat_type)
+
         # 多声线小节：为所有事件打上 voice 标签（声线序号），
         # 并严格校验每条声线不超出小节时值（对齐是 & 语法的前提）。
         if current_lane > 1:
@@ -3390,7 +3413,8 @@ def _parse_event_token(token: _Token) -> Event:
     if slur_stop:
         work = work[:-1]
     inline_marks, work = _consume_tuplet_inline_marks(work)
-    has_duration_prefix = bool(duration_prefix(work))
+    prefix = duration_prefix(work)
+    has_duration_prefix = bool(prefix)
     duration, work = consume_duration_prefix(work)
     if has_duration_prefix and work.startswith("."):
         raise _syntax_error(
@@ -3419,6 +3443,14 @@ def _parse_event_token(token: _Token) -> Event:
     event.tie_stop = tie_stop
     event.slur_start = slur_start
     event.slur_stop = slur_stop
+    event.measure_rest = event.kind == "rest" and prefix == "w"
+    if event.measure_rest and (
+        dotted or tie_start or tie_stop or slur_start or slur_stop
+    ):
+        raise _syntax_error(
+            token,
+            "全小节休止符 w0 必须保持独立，不能加附点、延音线或圆滑线",
+        )
     if inline_marks:
         _apply_inline_marks(event, inline_marks)
     return event

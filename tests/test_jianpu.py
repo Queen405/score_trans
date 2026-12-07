@@ -590,6 +590,38 @@ def test_measure_tempo_inherits_across_parts_and_pages() -> None:
     assert scores[4].measures[0].tempo == 100
 
 
+def test_w0_is_a_full_measure_rest_in_any_meter() -> None:
+    for meter, expected in [
+        ("4/4", Fraction(4)),
+        ("3/4", Fraction(3)),
+        ("6/8", Fraction(3)),
+        ("3/8", Fraction(3, 2)),
+        ("2/2", Fraction(4)),
+    ]:
+        text = f"1=C\n{meter}\nw0 |"
+        score = parse_jianpu_score(text)
+        event = score.measures[0].events[0]
+        assert event.measure_rest is True
+        assert event.duration == expected
+        assert score.measures[0].validation_errors == []
+        assert validate_jianpu_text(text, check_measure_durations=True) == []
+
+
+def test_w0_can_fill_each_voice_lane() -> None:
+    score = parse_jianpu_score("1=C\n3/4\nw0 & w0 |")
+    events = score.measures[0].events
+    assert [(event.voice, event.duration, event.measure_rest) for event in events] == [
+        ("1", Fraction(3), True),
+        ("2", Fraction(3), True),
+    ]
+
+
+@pytest.mark.parametrize("body", ["w0.", "w0~", "~w0", "w0 1"])
+def test_w0_rejects_dots_ties_and_mixed_content(body: str) -> None:
+    with pytest.raises(JianpuSyntaxError, match="全小节休止符"):
+        parse_jianpu_score(f"1=C\n3/4\n{body} |")
+
+
 def test_page_tail_key_meter_and_tempo_apply_to_next_page() -> None:
     text = (
         '// @page 1\n// @part 1 name="A"\ntempo=75\n1=G\n6/8\n1 2 3 |\n'
@@ -1631,7 +1663,7 @@ def test_standard_musicxml_marks_have_jianpu_tokens() -> None:
 
 
 def test_event_token_with_stuck_dynamic_and_duration_prefix_parses() -> None:
-    score = parse_jianpu_score("1=C\n4/4\n\\pph[3'+4+4] w0 |")
+    score = parse_jianpu_score("1=C\n4/4\n\\pph[3'+4+4] h0 |")
     event = score.measures[0].events[0]
 
     assert event.dynamic == "pp"
@@ -1666,7 +1698,7 @@ def test_event_token_with_multiple_stuck_prefixes_parses() -> None:
 
 
 def test_validate_accepts_stuck_dynamic_prefix_token() -> None:
-    diagnostics = validate_jianpu_text("1=C\n4/4\n\\pph[3'+4+4] w0 |")
+    diagnostics = validate_jianpu_text("1=C\n4/4\n\\pph[3'+4+4] h0 |")
 
     assert not diagnostics
 

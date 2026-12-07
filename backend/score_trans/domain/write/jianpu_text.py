@@ -1157,6 +1157,8 @@ def _event_to_token(
     accidental_mode: AccidentalMode = "auto",
     duration: Fraction | None = None,
 ) -> str:
+    if event.measure_rest:
+        return "w0"
     prefix, suffix = safe_duration_affixes(duration or event.duration)
     if event.kind == "rest":
         body = "0"
