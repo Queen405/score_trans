@@ -77,6 +77,28 @@ test('playback rate scales tempo and seconds without changing the score tempo ma
   assert.equal(transportTicksToNominalSeconds(1152, 120, 192), 3)
 })
 
+test('transport ticks are whole numbers even for floating-point note times', () => {
+  // Regression for silent notes from MIDI tempo maps (雨降る窓辺で at 75 BPM,
+  // 春来了 at 106 BPM): @tonejs/midi yields times like 0.6000000000000001,
+  // which used to produce
+  // "144.00000000000003i". Tone's tick regex only accepts /^\d+i$/, so the
+  // unmatched string fell back to parseFloat and was treated as 144 seconds,
+  // scheduling the note tens of thousands of ticks past the end of the song.
+  const cases = [
+    [0.6000000000000001, 75, 192, 144],
+    [1.2000000000000002, 75, 192, 288],
+    [2.8000000000000003, 75, 192, 672],
+    [8.49057, 106, 192, 2880],
+    [1.9811330000000003, 106, 192, 672],
+  ]
+  for (const [seconds, bpm, ppq, expected] of cases) {
+    const ticks = nominalSecondsToTransportTicks(seconds, bpm, ppq)
+    assert.equal(ticks, expected)
+    assert.ok(Number.isInteger(ticks), `${ticks} must be an integer`)
+    assert.match(String(ticks), /^\d+$/)
+  }
+})
+
 // The playback highlight matches `span.index === currentNoteIndex`, where the
 // index comes from the MIDI the backend generated for the same text. So the span
 // count must equal the backend's pitched-event count for every construct, or the

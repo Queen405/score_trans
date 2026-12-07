@@ -36,12 +36,21 @@ export function rescalePlaybackPosition(
   return toPlaybackSeconds(toNominalSeconds(seconds, fromRate), toRate)
 }
 
+/**
+ * Convert nominal seconds to a whole Transport tick position.
+ *
+ * Rounding is required because Tone's tick time strings (`"480i"`) only match
+ * `/^\d+i$/`. A float such as `360.00000000000006i` matches no unit and Tone
+ * falls back to `parseFloat`, treating it as 360 seconds instead of 360 ticks.
+ * MIDI tempo maps routinely produce those tiny floating-point residues, which
+ * used to schedule notes minutes past the end of the song (audible silence).
+ */
 export function nominalSecondsToTransportTicks(
   seconds: number,
   bpm: number,
   ppq: number,
 ): number {
-  return seconds * bpm * ppq / 60
+  return Math.round(seconds * bpm * ppq / 60)
 }
 
 export function transportTicksToNominalSeconds(
