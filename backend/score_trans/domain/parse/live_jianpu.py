@@ -7,12 +7,11 @@ from dataclasses import dataclass, replace
 
 from ...models.render.live import LiveMeasureSelection
 from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
-from ...models.score import DEFAULT_TEMPO, JianpuScore, Measure
+from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore, Measure
 from ...models.syntax.schemas import SyntaxDiagnostic
 from .jianpu_text import (
     JianpuSyntaxError,
     ParsedJianpuPart,
-    _DocumentState,
     _LYRIC_BLOCK_END,
     _LYRIC_BLOCK_START,
     _PAGE_MARKER_RE,
@@ -126,7 +125,7 @@ def _parse_live_segment(
     initial_beats: int = 4,
     initial_beat_type: int = 4,
     initial_tempo: int = DEFAULT_TEMPO,
-    document_state: _DocumentState | None = None,
+    document_state: DocumentState | None = None,
 ) -> tuple[JianpuScore, _PreviewRecovery]:
     """解析一个 segment；歌词块错误时容错降级，保证编辑歌词时预览不中断。
 
@@ -138,9 +137,9 @@ def _parse_live_segment(
     页眉声明仍然优先。
     """
 
-    def _parse(candidate: str) -> tuple[JianpuScore, _PreviewRecovery, _DocumentState]:
+    def _parse(candidate: str) -> tuple[JianpuScore, _PreviewRecovery, DocumentState]:
         recovery = _PreviewRecovery()
-        next_state = _DocumentState(
+        next_state = DocumentState(
             tempo_explicit=document_state.tempo_explicit if document_state else False
         )
         options, tokens, lyrics = _read_new_syntax(candidate, recovery=recovery)
@@ -162,7 +161,7 @@ def _parse_live_segment(
         return score, recovery, next_state
 
     def _commit(
-        result: tuple[JianpuScore, _PreviewRecovery, _DocumentState],
+        result: tuple[JianpuScore, _PreviewRecovery, DocumentState],
     ) -> tuple[JianpuScore, _PreviewRecovery]:
         score, recovery, next_state = result
         if document_state is not None:
@@ -171,6 +170,7 @@ def _parse_live_segment(
             document_state.beat_type = next_state.beat_type
             document_state.tempo = next_state.tempo
             document_state.tempo_explicit = next_state.tempo_explicit
+            document_state.divisions = next_state.divisions
         return score, recovery
 
     if block_rel_cp is None:
@@ -278,7 +278,7 @@ def select_live_measure(
     segments = _segments(source)
     parts: list[ParsedJianpuPart] = []
     recoveries: list[_PreviewRecovery] = []
-    inherited = _DocumentState()
+    inherited = DocumentState()
     selected = 0
     previous_start = 0
     base = 0

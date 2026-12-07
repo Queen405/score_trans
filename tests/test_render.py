@@ -3564,6 +3564,17 @@ def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
         assert box.width > 0 and box.height > 0
 
 
+class _RecordingRenderActions(RenderActions):
+    def __init__(self, uploads: UploadService) -> None:
+        super().__init__(uploads=uploads)
+        self.page_scores: list[list[JianpuScore]] = []
+
+    def _build_batch_page_scores(self, req, page, **kwargs):
+        scores = super()._build_batch_page_scores(req, page, **kwargs)
+        self.page_scores.append(scores)
+        return scores
+
+
 def test_batch_render_inherits_page_state_when_header_is_omitted(
     tmp_path: Path,
 ) -> None:
@@ -3571,16 +3582,6 @@ def test_batch_render_inherits_page_state_when_header_is_omitted(
         BatchRenderPageRequest,
         BatchRenderRequest,
     )
-
-    class RecordingRenderActions(RenderActions):
-        def __init__(self, uploads: UploadService) -> None:
-            super().__init__(uploads=uploads)
-            self.page_scores: list[list[JianpuScore]] = []
-
-        def _build_batch_page_scores(self, req, page, **kwargs):
-            scores = super()._build_batch_page_scores(req, page, **kwargs)
-            self.page_scores.append(scores)
-            return scores
 
     pages = [
         BatchRenderPageRequest(
@@ -3594,7 +3595,7 @@ def test_batch_render_inherits_page_state_when_header_is_omitted(
         BatchRenderPageRequest(jianpu_text="1 2 3 4 |", source_page_index=2),
     ]
     uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
-    actions = RecordingRenderActions(uploads)
+    actions = _RecordingRenderActions(uploads)
     response = actions.render_batch_a4(
         BatchRenderRequest(pages=pages, measure_number_mode="all")
     )
@@ -3615,6 +3616,79 @@ def test_batch_render_inherits_page_state_when_header_is_omitted(
     assert (third.target_key, third.beats, third.beat_type) == ("C", 4, 4)
     assert third.measures[0].tempo == 90
     assert response.pages
+
+
+def test_batch_render_inherits_state_into_multipart_musicxml_pages(
+    tmp_path: Path,
+) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+
+    def page_xml(initial: bool) -> str:
+        parts = []
+        for part_id, step in [("P1", "G"), ("P2", "E")]:
+            attributes = ""
+            direction = ""
+            if initial:
+                attributes = (
+                    "<attributes><divisions>2</divisions>"
+                    "<key><fifths>1</fifths></key>"
+                    "<time><beats>6</beats><beat-type>8</beat-type></time>"
+                    "</attributes>"
+                )
+                if part_id == "P1":
+                    direction = '<direction><sound tempo="75"/></direction>'
+            parts.append(
+                f'<part id="{part_id}"><measure number="1">{attributes}{direction}'
+                f"<note><pitch><step>{step}</step><octave>4</octave></pitch>"
+                "<duration>6</duration><type>half</type><dot/></note>"
+                "</measure></part>"
+            )
+        return (
+            '<score-partwise version="4.0"><part-list>'
+            '<score-part id="P1"><part-name>A</part-name></score-part>'
+            '<score-part id="P2"><part-name>B</part-name></score-part>'
+            "</part-list>" + "".join(parts) + "</score-partwise>"
+        )
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    paths = []
+    for name, initial in [("first.xml", True), ("second.xml", False)]:
+        path = tmp_path / name
+        path.write_text(page_xml(initial), encoding="utf-8")
+        paths.append(path)
+    file_ids = [uploads.register(path) for path in paths]
+    actions = _RecordingRenderActions(uploads)
+
+    response = actions.render_batch_a4(
+        BatchRenderRequest(
+            target_key="auto",
+            pages=[
+                BatchRenderPageRequest(
+                    musicxml_file_id=file_id,
+                    source_page_index=index,
+                )
+                for index, file_id in enumerate(file_ids)
+            ],
+        )
+    )
+
+    assert response.pages
+    assert len(actions.page_scores) == 2
+    for page_scores in actions.page_scores:
+        assert [
+            (
+                score.target_key,
+                score.beats,
+                score.beat_type,
+                score.measures[0].tempo,
+            )
+            for score in page_scores
+        ] == [("G", 6, 8, 75), ("G", 6, 8, 75)]
+    # The second page omits attributes entirely; divisions=2 must also survive.
+    assert actions.page_scores[1][0].measures[0].events[0].duration == Fraction(3)
 
 
 def test_batch_render_uses_jianpu_text_title_when_request_omits_one(

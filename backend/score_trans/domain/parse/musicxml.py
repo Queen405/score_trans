@@ -15,7 +15,7 @@ from ...models.common.types import (
     normalize_instrument_profile,
 )
 from ...models.score import (
-    DEFAULT_TEMPO,
+    DocumentState,
     Beam,
     BeamStatus,
     Beat,
@@ -74,12 +74,15 @@ def musicxml_path_to_scores(
     target_key: str = "C",
     title: str | None = None,
     instrument_profile: InstrumentProfile | None = None,
+    *,
+    document_state: DocumentState | None = None,
 ) -> list[JianpuScore]:
     return musicxml_to_scores(
         _read_musicxml(path),
-        target_key,
-        title,
-        instrument_profile,
+        target_key=target_key,
+        title=title,
+        instrument_profile=instrument_profile,
+        document_state=document_state,
     )
 
 
@@ -92,7 +95,10 @@ def musicxml_to_scores(
     target_key: str = "C",
     title: str | None = None,
     instrument_profile: InstrumentProfile | None = None,
+    *,
+    document_state: DocumentState | None = None,
 ) -> list[JianpuScore]:
+    document_state = document_state or DocumentState()
     if target_key != "auto" and target_key not in KEY_TO_TONIC:
         raise ValueError(f"不支持的简谱调：{target_key}")
 
@@ -121,7 +127,7 @@ def musicxml_to_scores(
         part_target_key = target_key
         if target_key == "auto":
             source_key = _extract_first_key(part_element, ns)
-            part_target_key = source_key or "C"
+            part_target_key = source_key or document_state.key
         part_id = part_element.get("id", "")
         part_name = part_names.get(part_id, "")
         score = _parse_single_part(
@@ -131,6 +137,7 @@ def musicxml_to_scores(
             extracted_title,
             profile,
             follow_modulation=target_key == "auto",
+            document_state=document_state,
         )
         matched_position_blocks: dict[int, set[int]] = {}
         for item in lyric_positions:
@@ -215,12 +222,15 @@ def musicxml_to_score(
     target_key: str = "C",
     title: str | None = None,
     instrument_profile: InstrumentProfile | None = None,
+    *,
+    document_state: DocumentState | None = None,
 ) -> JianpuScore:
     scores = musicxml_to_scores(
         xml_text,
         target_key=target_key,
         title=title,
         instrument_profile=instrument_profile,
+        document_state=document_state,
     )
     return scores[0] if scores else JianpuScore(title=title, target_key=target_key)
 
@@ -244,26 +254,31 @@ def _parse_single_part(
     instrument_profile: InstrumentProfile,
     *,
     follow_modulation: bool = False,
+    document_state: DocumentState | None = None,
 ) -> JianpuScore:
+    document_state = document_state or DocumentState()
     score = JianpuScore(
         title=extracted_title,
         target_key=target_key,
+        beats=document_state.beats,
+        beat_type=document_state.beat_type,
         instrument_profile=instrument_profile,
     )
     if extracted_title:
         score.text_blocks.append(TextBlock(text=extracted_title, role="title"))
     current_key = target_key
-    current_beats = 4
-    current_beat_type = 4
-    divisions = 1
+    current_beats = document_state.beats
+    current_beat_type = document_state.beat_type
+    divisions = document_state.divisions
     initialized_score_time = False
-    current_tempo = DEFAULT_TEMPO
+    current_tempo = document_state.tempo
     active_tuplets: list[tuple[str, str]] = []
 
     for index, xml_measure in enumerate(part.findall(_q(ns, "measure")), start=1):
         measure_tempo = _extract_measure_tempo(xml_measure, ns)
         if measure_tempo is not None:
             current_tempo = measure_tempo
+            document_state.tempo_explicit = True
         if index == 1 and measure_tempo is not None:
             score.tempo = measure_tempo
         attrs = xml_measure.find(_q(ns, "attributes"))
@@ -346,6 +361,11 @@ def _parse_single_part(
         score.measures.append(measure)
 
     _restore_slide_directions(score)
+    document_state.key = current_key
+    document_state.beats = current_beats
+    document_state.beat_type = current_beat_type
+    document_state.tempo = current_tempo
+    document_state.divisions = divisions
     return score
 
 

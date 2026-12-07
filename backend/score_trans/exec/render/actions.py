@@ -10,7 +10,7 @@ from ...domain.jianpu import (
     normalize_jianpu_text,
 )
 from ...domain.measure_counts import find_measure_count_mismatch
-from ...domain.parse.jianpu_text import _DocumentState, parse_jianpu_parts
+from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -50,7 +50,7 @@ from ...models.render.schemas import (
     RenderPageMeasureRange,
 )
 from ...services.render.main import project_a4_publication_pages
-from ...models.score import JianpuScore, TextBlock
+from ...models.score import DocumentState, JianpuScore, TextBlock
 from ...services.files.image_info import image_dimensions
 from ...services.render.render_cache import (
     RENDER_PAGE_CACHE,
@@ -74,30 +74,6 @@ class _SourcePageRange:
     source_page_index: int
     start_measure_number: int | None
     end_measure_number: int | None
-
-
-def _advance_document_state(
-    scores: list[JianpuScore],
-    state: _DocumentState,
-) -> _DocumentState:
-    """Advance state from a self-contained MusicXML page before a text page."""
-    for score in scores:
-        if score.measures:
-            last = score.measures[-1]
-            state.key = last.target_key or state.key
-            state.beats = last.beats_per_measure or state.beats
-            state.beat_type = last.beat_type or state.beat_type
-            if last.tempo is not None:
-                state.tempo = last.tempo
-            elif score.tempo is not None:
-                state.tempo = score.tempo
-        else:
-            state.key = score.target_key or state.key
-            state.beats = score.beats or state.beats
-            state.beat_type = score.beat_type or state.beat_type
-            if score.tempo is not None:
-                state.tempo = score.tempo
-    return state
 
 
 def _batch_render_cache_key(req: BatchRenderRequest) -> str:
@@ -280,11 +256,13 @@ class RenderMusicXmlJianpuAction:
         accidental_mode: AccidentalMode = "auto",
         instrument_profile: InstrumentProfile | None = None,
         title: str | None = None,
+        document_state: DocumentState | None = None,
     ) -> list[JianpuScore]:
         scores = self.converter.build_scores(
             musicxml_path,
             target_key=target_key,
             instrument_profile=instrument_profile,
+            document_state=document_state,
         )
         if title:
             for score in scores:
@@ -526,7 +504,7 @@ class RenderActions:
         if not req.pages:
             raise ValueError("至少需要一个待渲染页面")
         page_scores_list: list[list[JianpuScore]] = []
-        document_state = _DocumentState()
+        document_state = DocumentState()
         for index, page in enumerate(req.pages):
             page_label = f"第 {index + 1} 页"
             if page.input_file_name:
@@ -798,9 +776,9 @@ class RenderActions:
         req: BatchRenderRequest,
         page: BatchRenderPageRequest,
         *,
-        document_state: _DocumentState | None = None,
+        document_state: DocumentState | None = None,
     ) -> list[JianpuScore]:
-        state = document_state or _DocumentState()
+        state = document_state or DocumentState()
         if page.musicxml_file_id:
             musicxml_path = self.uploads.get_path(page.musicxml_file_id)
             if not musicxml_path or not musicxml_path.exists():
@@ -810,13 +788,13 @@ class RenderActions:
                 target_key=req.target_key,
                 instrument_profile=req.instrument_profile,
                 title=page.title or req.title,
+                document_state=state,
             )
             rendered_scores = [
                 score_with_accidental_mode(s, accidental_mode=req.accidental_mode)
                 for s in scores
             ]
             _validate_multi_part_measure_counts(rendered_scores)
-            _advance_document_state(rendered_scores, state)
             return rendered_scores
         if page.jianpu_text or page.jianpu_file_id:
             if page.jianpu_text:

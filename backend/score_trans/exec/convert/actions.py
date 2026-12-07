@@ -21,7 +21,7 @@ from ...models.convert.schemas import (
     MusicXmlToJianpuResponse,
 )
 from ...models.provenance.entities import JianpuDocument
-from ...models.score import JianpuScore
+from ...models.score import DocumentState, JianpuScore
 from ...services.files.file_service import FileService
 from ...services.files.upload_service import UploadService
 from ...services.ocr.core import OCRProvider
@@ -62,11 +62,13 @@ class MusicXmlToJianpuAction:
         instrument_profile: InstrumentProfile | None = None,
         image_path: str | Path | None = None,
         ocr_provider: OCRProvider | None = None,
+        document_state: DocumentState | None = None,
     ) -> list[JianpuScore]:
         scores = musicxml_path_to_scores(
             Path(musicxml_path),
             target_key=target_key,
             instrument_profile=instrument_profile,
+            document_state=document_state,
         )
         if image_path is not None:
             # Text extraction is delegated to the configured Python OCR provider.

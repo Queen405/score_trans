@@ -9,6 +9,19 @@ from .common.types import InstrumentProfile
 DEFAULT_TEMPO = 120
 
 
+@dataclass(slots=True)
+class DocumentState:
+    """Latest notation state shared by text and per-page MusicXML parsing."""
+
+    key: str = "C"
+    beats: int = 4
+    beat_type: int = 4
+    tempo: int = DEFAULT_TEMPO
+    tempo_explicit: bool = False
+    # MusicXML duration units per quarter note; omitted attributes inherit it.
+    divisions: int = 1
+
+
 TextRole = Literal[
     "title", "instrument", "lyric", "expression", "footer", "measure_number", "other"
 ]

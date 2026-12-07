@@ -16,6 +16,7 @@ from ...models.common.types import (
 from ...models.score import (
     Beat,
     DEFAULT_TEMPO,
+    DocumentState,
     Event,
     GracePosition,
     JianpuPitch,
@@ -149,23 +150,6 @@ class ParsedJianpuPart:
     page_index: int = 0
     page_input_file_name: str = ""
     measure_number_base: int = 1
-
-
-@dataclass(slots=True)
-class _DocumentState:
-    """Mutable parser state carried across pages and parts.
-
-    Unlike reading the last measure, this also preserves declarations written
-    after the final barline for the first measure of the following page.
-    ``tempo_explicit`` lets live previews distinguish a default from an
-    inherited tempo without changing the editable header text.
-    """
-
-    key: str = "C"
-    beats: int = 4
-    beat_type: int = 4
-    tempo: int = DEFAULT_TEMPO
-    tempo_explicit: bool = False
 
 
 def parse_jianpu(text: str) -> tuple[JianpuOptions, list[ParsedToken]]:
@@ -1130,7 +1114,7 @@ def parse_jianpu_parts(
     *,
     title: str | None = None,
     recover: bool = False,
-    _document_state: _DocumentState | None = None,
+    _document_state: DocumentState | None = None,
 ) -> list[ParsedJianpuPart]:
     """Parse a Jianpu document into parts.
 
@@ -1145,7 +1129,7 @@ def parse_jianpu_parts(
     callers that parse one page at a time. Inside a full document, each part
     inherits the latest key, meter and tempo from the previous part.
     """
-    document_state = _document_state or _DocumentState()
+    document_state = _document_state or DocumentState()
     text = text.lstrip("\ufeff")
     page_markers = _find_page_markers(text)
     page_marker_lines = list(_PAGE_MARKER_START_RE.finditer(text))
@@ -1476,13 +1460,13 @@ def parse_jianpu_score(
     text: str,
     *,
     title: str | None = None,
-    _document_state: _DocumentState | None = None,
+    _document_state: DocumentState | None = None,
     _recovery: _PreviewRecovery | None = None,
     _close_open_ending: bool = True,
 ) -> JianpuScore:
     normalized = text.lstrip("\ufeff")
     options, token_lines, lyrics = _read_new_syntax(normalized, recovery=_recovery)
-    document_state = _document_state or _DocumentState()
+    document_state = _document_state or DocumentState()
     initial_key = options.key if options.key_explicit else document_state.key
     initial_beats = options.beats if options.meter_explicit else document_state.beats
     initial_beat_type = (
@@ -1825,7 +1809,7 @@ def _parse_score_tokens(
     initial_beat_type: int | None = None,
     recovery: _PreviewRecovery | None = None,
     close_open_ending: bool = True,
-    document_state: _DocumentState | None = None,
+    document_state: DocumentState | None = None,
 ) -> JianpuScore:
     if title is not None and options.title is None:
         options.title = title
