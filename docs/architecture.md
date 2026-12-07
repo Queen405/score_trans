@@ -4,12 +4,8 @@
 
 ## 1. 项目概览
 
-| 指标 | 数值 |
-|---|---|
-| 后端 Python 源文件 | 245 个 |
-| 测试文件 | 42 个 Python 文件，另有 desktop 工具测试 |
-| API 路由声明 | 55 个 |
-| 核心依赖 | FastAPI, Pillow, PyMuPDF, mido, httpx, fonttools, pyyaml |
+核心依赖：FastAPI、Pillow、PyMuPDF、mido、httpx、fonttools、pyyaml。
+文件和路由数量属于易过期的生成指标，不在本文手工维护。
 
 ## 2. 技术栈
 
@@ -23,14 +19,14 @@
 ## 3. 分层架构
 
 ```
-api/         → 15 个路由模块，纯 HTTP 边界
-exec/        → 9 个 Actions 编排类
-services/    → 14 个服务子包（ocr, ai, render, recognize, export, files, history, settings, correct, overlay, tasks, storage, syntax, jianpu）
+api/         → 路由模块，纯 HTTP 边界
+exec/        → Actions 编排类
+services/    → 服务子包（ocr, ai, render, recognize, export, files, history, settings, correct, overlay, tasks, storage, syntax, jianpu）
 domain/      → 纯算法（parse/, write/, accidentals, constants, jianpu, jianpu_tokens, measure_counts, musicxml, performance_marks, pitch_spelling, provenance, reconciliation, rekey, text_attachments, text_placement, xml_utils）
 models/      → Pydantic DTO + dataclass 实体
 dao/         → history、settings、tasks、ai chat 等 SQLite DAO
 config/      → .env 加载 + ai_prompt.yaml
-utils/       → 9 个工具模块（bbox, dict_tools, env, json_parsing, media, openai_response, pdf, safe_xml, text）
+utils/       → 工具模块（bbox, dict_tools, env, json_parsing, media, openai_response, pdf, safe_xml, text）
 ```
 
 ### 依赖方向

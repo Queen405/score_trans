@@ -41,7 +41,7 @@ import { NButton, NIcon, NCode, NInputNumber, useMessage } from 'naive-ui'
 
 ### API 调用
 - 统一通过 `api/` 目录下的封装函数，不要直接 `fetch`
-- `api/client.ts` 提供 `apiFetch<T>()`、`authenticatedFetch()`、`fetchFileBlob()`、`fileExists()`、`uploadFile()`
+- `api/client.ts` 提供 `apiFetch<T>()`、`authenticatedFetch()`、`fetchFileBlob()`、`uploadFile()`
 - `getFileURL()` 只构造内部地址，不能直接交给 `<img>`、`<iframe>`、`Image` 或原生 `fetch`；媒体必须先通过 `fetchFileBlob()` 获取，再使用可回收的 object URL
 - 异步 API wrapper 返回 `ApiResult<T>`（`{ data, error }`），wrapper 本身不得抛异常
 - 页面和 Store 可在现有 `try/catch` 工作流边界使用 `requireData()` 解包，再通过 Naive UI `useMessage()` 展示错误
@@ -55,9 +55,6 @@ import { NButton, NIcon, NCode, NInputNumber, useMessage } from 'naive-ui'
 
 ### 页面导航
 App.vue 用 `activeTab` + `v-show` 切换三个主视图（recognize / convert / settings），不做路由。
-
-### 文件存在检测
-`fileExists(fileId)` 发 HEAD 请求到 `GET /files/{id}`，后端返回 200/404。
 
 ### IPC 通信
 preload 暴露 `window.api`，主进程通过 `ipcMain.handle` 处理。当前只有窗口控制和目录选择。
@@ -73,8 +70,6 @@ preload 暴露 `window.api`，主进程通过 `ipcMain.handle` 处理。当前�
 ## Common Pitfalls
 
 - **`n-input-number` 未注册**：ConvertView 中用到 `NInputNumber` 但忘记 import，会导致组件不渲染且控制台 warn。添加任何 Naive UI 组件都要确认 import。
-- **CORS**：开发模式前端跑在 `localhost:5173`，后端在 `127.0.0.1:19200/19201`。后端已配置 CORS，但 HEAD 请求返回 405 时响应不带 CORS 头会触发浏览器 block。
-- **`fileExists` 竞态**：`UploadService` 每次请求新建实例，`index.json` 并发写入可能导致索引丢失，`fileExists` 返回 false。已在后端修复为原子写入。
 - **窗口控制**：`frame: false` 自定义标题栏，`window.api.minimizeWindow()` 等通过 IPC 调用。
 - **主题**：跟随系统 `prefers-color-scheme`，通过 `prefersDark` ref 切换 `theme-dark` / `theme-light` class。
 
@@ -103,6 +98,8 @@ pnpm check:api-types
 ```
 
 > **Note**: 工具与状态逻辑测试使用 Node `node:test`；CI 通过锁定的 playwright-core 验证实际安装后的 Electron 应用。组件级 Vitest 和完整 UI E2E 尚未配置。
+>
+> `pnpm test:utils` 由 `scripts/run-unit-tests.mjs` 自动发现顶层 `test-*.mjs`。普通新测试不要维护手工文件名单；Electron、发布和真实网络测试使用独立命令，并在 runner 中登记排除原因。
 
 ## Release / 发版流程
 

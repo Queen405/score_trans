@@ -103,6 +103,13 @@ pattern for new code.
 - Frontend utility tests use Node; packaged desktop smoke uses locked playwright-core
   on disposable CI runners. Component-level Vitest tests are not configured.
 
+## 功能替换与清理
+
+- 替换或重写已有功能时，必须在同一变更批次中删除不再需要的旧入口、旧实现、旧请求模型、旧测试、旧文案、旧依赖和旧资源。禁止仅因“备用”“以后可能有用”而保留运行入口不可达的代码。
+- 默认不新增兼容分支或回退路径。确需保留用户数据迁移或外部协议兼容时，必须写明现存数据/调用方、覆盖测试和移除条件；用户数据迁移不得随旧功能一并删除。
+- 完成功能替换前，必须确认新路径已从应用入口接入，并全文搜索旧符号。删除功能时同步更新 OpenAPI 生成类型和当前文档，不得只删 UI 而保留 route/action/service/DAO 链路。
+- 回归测试应验证当前公开行为。不得为已无生产调用的包装函数保留专属测试；有效测试必须加入对应的自动化测试命令。
+
 ## Critical Pitfalls
 
 When modifying specific areas, follow these rules:

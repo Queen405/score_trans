@@ -12,9 +12,9 @@
 
 > **修复执行状态（历史记录）**：2026-08-20 的测试和清理数字只代表当时基线；执行新的删减批次时必须重新运行当前 `.venv` 测试、前端 typecheck 和生产构建。
 
-## 〇、当前待办清单（2026-09-29）
+## 〇、历史待办快照（2026-09-29，非当前工作树状态）
 
-### 进行中：歌词语法重构（未提交）
+### 历史记录：歌词语法重构（当时未提交）
 
 当前工作树有一大批未提交改动（`parse/write/jianpu_text.py`、`rekey.py`、`renderer.py`、前端 `jianpuSyntax.ts`/`jianpuPageSections.ts`/`jianpuPlayback.ts`/`JianpuEditor.vue`/`SyntaxView.vue`、i18n、相关测试与 `docs/jianpu-syntax.md`），是新版 `/L:` 歌词语法特性的主体。
 
@@ -219,7 +219,7 @@
 - **重复与复杂度**：A4 尺寸常量散落在 render/pipeline/text_placement；`domain/parse/jianpu_text.py:287,671` 重复 `_utf16_length`；RecognizeView 2624 行、ConvertView 2603 行、SyntaxView 1236 行。
 - **测试脆弱**：Audiveris 精确参数顺序、真实二进制 OMR fixture、精确浮点值、composition 仅 1 项测试；前端仍无 Vitest/Playwright。
 - **SQLite 配置不一致**：SettingsDao 缺 WAL/busy_timeout；TaskDao 已有 WAL，但仍缺 busy_timeout。旧报告称 TaskDao 也缺 WAL 已过时。
-- **前端性能/生命周期**：AiAssistant 重复解析 markdown；JianpuEditor 全文重算；PublicationPreview 坐标启发式、统一超时报错、静默 getBBox、卸载未恢复 `body.userSelect`；`fileExists` fail-open；MIDI fetch 无取消。
+- **前端性能/生命周期**：AiAssistant 重复解析 markdown；JianpuEditor 全文重算；PublicationPreview 坐标启发式、统一超时报错、静默 getBBox、卸载未恢复 `body.userSelect`；MIDI fetch 无取消。
 - **类型约束**：`desktop/eslint.config.mjs:54` 仍关闭 `no-explicit-any`。
 - **文档**：README 截图仍是 TODO；`pyinstaller_entry.py` 对非法 port 的 `int()` 没有友好诊断。
 - **兼容接口**：`get-backend-url` 仍由 preload 暴露和调用，renderer 已不用；它是遗留 surface，不是“全仓零引用”。
