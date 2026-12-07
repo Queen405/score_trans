@@ -2618,16 +2618,21 @@ async function handleMeasureCommit(payload: {
   sourceEnd: number
   original: string
   draft: string
+  onSettled?: (accepted: boolean) => void
 }): Promise<void> {
   const boxes = currentRenderMeasureBoxes.value
   const box = boxes.find(
     (item) => item.source_start === payload.sourceStart
       && item.source_end === payload.sourceEnd,
   )
-  if (!box) return
+  if (!box) {
+    payload.onSettled?.(false)
+    return
+  }
   const range = resolveMeasureFullRange(box)
   if (!range) {
     message.warning(t('convert.message.measureEditUnavailable'))
+    payload.onSettled?.(false)
     return
   }
   const text = jianpuText.value
@@ -2635,6 +2640,7 @@ async function handleMeasureCommit(payload: {
   if (current !== payload.original) {
     // The document moved under the editor; refuse rather than splice blindly.
     message.warning(t('convert.message.measureEditStale'))
+    payload.onSettled?.(false)
     return
   }
   jianpuText.value = text.slice(0, range.start)
@@ -2644,11 +2650,11 @@ async function handleMeasureCommit(payload: {
   // part of marking the output stale. Rendering before it runs would have the
   // freshly rendered ids wiped immediately afterwards.
   await nextTick()
-  await reRenderAfterMeasureEdit()
+  payload.onSettled?.(await reRenderAfterMeasureEdit())
 }
 
-async function reRenderAfterMeasureEdit(): Promise<void> {
-  if (!isViewingFinal.value) return
+async function reRenderAfterMeasureEdit(): Promise<boolean> {
+  if (!isViewingFinal.value) return false
   isRenderingFinal.value = true
   store.setBusy(true)
   try {
@@ -2656,10 +2662,10 @@ async function reRenderAfterMeasureEdit(): Promise<void> {
   } catch (error: unknown) {
     // An aborted render used to return silently, leaving the panel showing
     // "no render" with no explanation. Only stay quiet when pages survived.
-    if (isRenderAborted(error) && finalSvgFileIds.value.length) return
+    if (isRenderAborted(error) && finalSvgFileIds.value.length) return false
     const raw = error instanceof Error ? error.message : String(error)
     const msg = error instanceof ApiError ? handleMissingMusicxml(raw) : raw
-    if (handleJianpuOutputBlocked('render', error)) return
+    if (handleJianpuOutputBlocked('render', error)) return false
     errorLine.value = extractErrorLineFromMessage(msg)
     log.addError(t('convert.message.renderFailed', { msg }))
     message.error(msg)
@@ -2667,7 +2673,7 @@ async function reRenderAfterMeasureEdit(): Promise<void> {
     isRenderingFinal.value = false
     store.setBusy(false)
   }
-  if (finalSvgFileIds.value.length) return
+  if (finalSvgFileIds.value.length) return true
   // Nothing rendered and nothing reported: retry once, then say so rather than
   // leaving an unexplained empty panel.
   try {
@@ -2676,12 +2682,13 @@ async function reRenderAfterMeasureEdit(): Promise<void> {
     const raw = error instanceof Error ? error.message : String(error)
     log.addError(t('convert.message.renderFailed', { msg: raw }))
     message.error(raw)
-    return
+    return false
   }
   if (!finalSvgFileIds.value.length) {
     log.addError(t('convert.message.renderFailed', { msg: t('convert.panel.noRender') }))
     message.error(t('convert.panel.noRender'))
   }
+  return finalSvgFileIds.value.length > 0
 }
 
 async function resetAll(): Promise<void> {

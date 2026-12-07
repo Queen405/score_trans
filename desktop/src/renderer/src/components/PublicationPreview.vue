@@ -97,6 +97,11 @@
           class="measure-editor-textarea"
           rows="1"
           spellcheck="false"
+          :aria-busy="measureEditor.pendingDraft !== null"
+          @select="captureMeasureEditorState"
+          @keyup="captureMeasureEditorState"
+          @click="captureMeasureEditorState"
+          @input="captureMeasureEditorState"
           @keydown.esc.prevent="cancelMeasureEdit"
           @keydown.ctrl.enter.prevent="commitMeasureEdit"
           @keydown.meta.enter.prevent="commitMeasureEdit"
@@ -224,6 +229,7 @@ interface MeasureEditCommit {
   sourceEnd: number
   original: string
   draft: string
+  onSettled?: (accepted: boolean) => void
 }
 const emit = defineEmits<{
   'update:ocrText': [value: string]
@@ -278,10 +284,17 @@ function selectBlock(id: string): void {
 // inherit the group's scale transform; the editor itself is an HTML overlay
 // positioned from the rect's on-screen box.
 const measureTextareaRef = ref<HTMLTextAreaElement>()
-const measureEditor = ref<{
+interface MeasureEditorSession {
   box: RenderPageMeasureBox
   original: string
-} | null>(null)
+  pendingDraft: string | null
+  selectionStart: number
+  selectionEnd: number
+  selectionDirection: 'forward' | 'backward' | 'none'
+  restoreFocus: boolean
+  preserveOnNextBoxes: boolean
+}
+const measureEditor = ref<MeasureEditorSession | null>(null)
 const measureDraft = ref('')
 const measureHotZonesReady = ref(false)
 
@@ -360,13 +373,47 @@ function mountMeasureHotZones(): void {
 
 function openMeasureEditor(box: RenderPageMeasureBox): void {
   const original = measureOriginalText(box)
-  measureEditor.value = { box, original }
+  measureEditor.value = {
+    box,
+    original,
+    pendingDraft: null,
+    selectionStart: original.length,
+    selectionEnd: original.length,
+    selectionDirection: 'none',
+    restoreFocus: true,
+    preserveOnNextBoxes: false,
+  }
   measureDraft.value = original
   void nextTick(() => {
     const element = measureTextareaRef.value
     if (!element) return
     element.focus()
     element.setSelectionRange(element.value.length, element.value.length)
+  })
+}
+
+function captureMeasureEditorState(): void {
+  const editor = measureEditor.value
+  const element = measureTextareaRef.value
+  if (!editor || !element) return
+  editor.selectionStart = element.selectionStart
+  editor.selectionEnd = element.selectionEnd
+  editor.selectionDirection = element.selectionDirection
+  editor.restoreFocus = document.activeElement === element
+}
+
+function restoreMeasureEditorState(): void {
+  const editor = measureEditor.value
+  if (!editor) return
+  void nextTick(() => {
+    const element = measureTextareaRef.value
+    if (!element || measureEditor.value !== editor) return
+    if (editor.restoreFocus) element.focus({ preventScroll: true })
+    element.setSelectionRange(
+      editor.selectionStart,
+      editor.selectionEnd,
+      editor.selectionDirection,
+    )
   })
 }
 
@@ -381,15 +428,29 @@ function commitMeasureEdit(): void {
   const start = editor.box.source_start
   const end = editor.box.source_end
   const draft = measureDraft.value
-  measureEditor.value = null
-  measureDraft.value = ''
   if (start === null || start === undefined || end === null || end === undefined) return
-  if (draft === editor.original) return
+  if (draft === editor.original || editor.pendingDraft !== null) return
+  captureMeasureEditorState()
+  editor.pendingDraft = draft
   emit('commit-measure', {
     sourceStart: start,
     sourceEnd: end,
     original: editor.original,
     draft,
+    onSettled: (accepted) => {
+      if (measureEditor.value !== editor) return
+      if (!accepted) {
+        // A failed render must not turn into a closed editor or a lost draft.
+        editor.pendingDraft = null
+        restoreMeasureEditorState()
+        return
+      }
+      if (editor.pendingDraft !== null) {
+        editor.original = draft
+        editor.pendingDraft = null
+        editor.preserveOnNextBoxes = true
+      }
+    },
   })
 }
 
@@ -804,8 +865,14 @@ async function loadSvg(url: string): Promise<void> {
   svgError.value = ''
   clearSourceLinkHover()
   clearMeasureHotZones()
-  measureEditor.value = null
-  measureDraft.value = ''
+  const editor = measureEditor.value
+  const preserveEditor = editor !== null && (
+    editor.pendingDraft !== null || editor.preserveOnNextBoxes
+  )
+  if (!preserveEditor) {
+    measureEditor.value = null
+    measureDraft.value = ''
+  }
   lastScorePointer = null
   imgW.value = 0
   imgH.value = 0
@@ -832,6 +899,7 @@ async function loadSvg(url: string): Promise<void> {
     if (generation !== svgLoadGeneration) return
     svgHostRef.value?.replaceChildren(mountedSvg)
     mountMeasureHotZones()
+    restoreMeasureEditorState()
     applyPlaybackHighlight(false)
     zp.bind()
     const savedView = props.persistViewState
@@ -1181,7 +1249,19 @@ watch(
   [() => props.measureBoxes, () => props.editableMeasures],
   () => {
     if (!svgReady.value) return
-    // A pending edit's offsets belong to the previous document revision.
+    const editor = measureEditor.value
+    if (editor && (editor.pendingDraft !== null || editor.preserveOnNextBoxes)) {
+      const nextBox = props.measureBoxes.find(
+        (box) => measureKey(box) === measureKey(editor.box),
+      )
+      if (nextBox) editor.box = nextBox
+      if (editor.pendingDraft !== null) editor.original = editor.pendingDraft
+      editor.pendingDraft = null
+      editor.preserveOnNextBoxes = false
+      mountMeasureHotZones()
+      restoreMeasureEditorState()
+      return
+    }
     measureEditor.value = null
     measureDraft.value = ''
     mountMeasureHotZones()
