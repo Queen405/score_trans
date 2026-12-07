@@ -25,11 +25,15 @@ from ...domain.playback_timeline import (
 from ...domain.constants import KEY_TO_TONIC, MAJOR_SCALE
 from ...domain.write.musicxml import scores_to_musicxml
 from ...models.playback import PlaybackEvent, PlaybackTextSource
-from ...models.score import DEFAULT_TEMPO, JianpuPitch, JianpuScore
+from ...models.score import DEFAULT_TEMPO, Event, JianpuPitch, JianpuScore
 
 _TICKS_PER_BEAT = MIDI_TICKS_PER_BEAT
 _A4_WIDTH_PT = 210.0 / 25.4 * 72.0
 _A4_HEIGHT_PT = 297.0 / 25.4 * 72.0
+
+_TimedMidiMessage = tuple[int, int, mido.Message | mido.MetaMessage]
+# note, staff, voice -> (current note-off tick, message index)
+_ActiveTies = dict[tuple[int, str | None, str], tuple[int, int]]
 
 
 def _midi_time_signature_denominator(beat_type: int) -> int:
@@ -56,6 +60,45 @@ def _pitch_to_midi(pitch: JianpuPitch, key: str) -> int:
     if midi.denominator != 1:
         raise ValueError("MIDI 导出暂不支持微音程：需要 pitch bend 通道分配")
     return int(midi)
+
+
+def _append_midi_event_messages(
+    messages: list[_TimedMidiMessage],
+    *,
+    event: Event,
+    key: str,
+    start: int,
+    end: int,
+    active_ties: _ActiveTies,
+) -> None:
+    """Emit one attack per tie chain while retaining per-event source metadata."""
+    for pitch in event.pitches:
+        note = max(0, min(127, _pitch_to_midi(pitch, key)))
+        tie_key = (note, event.staff, event.voice or "1")
+        pending = active_ties.get(tie_key)
+        if event.tie_stop and pending is not None and pending[0] == start:
+            # The previous note-off was already appended. Move it to the end of
+            # the tie chain instead of emitting another note-on for this event.
+            _previous_end, off_index = pending
+            _tick, priority, off_message = messages[off_index]
+            messages[off_index] = (end, priority, off_message)
+            if event.tie_start:
+                active_ties[tie_key] = (end, off_index)
+            else:
+                del active_ties[tie_key]
+            continue
+
+        active_ties.pop(tie_key, None)
+        messages.append(
+            (
+                start,
+                2,
+                mido.Message("note_on", note=note, velocity=MIDI_DEFAULT_VELOCITY),
+            )
+        )
+        messages.append((end, 1, mido.Message("note_off", note=note, velocity=0)))
+        if event.tie_start:
+            active_ties[tie_key] = (end, len(messages) - 1)
 
 
 def images_to_pdf(image_pages: list[bytes], output_path: Path) -> Path:
@@ -345,6 +388,7 @@ class ExportService:
                         ),
                     )
                 )
+            active_ties: _ActiveTies = {}
             for visit_index, visit in enumerate(visits):
                 measure = cells[visit.source_index][part_index]
                 if measure is None:
@@ -364,22 +408,14 @@ class ExportService:
                         continue
                     interval = event_intervals[visit_index, part_index, event_index]
                     start, end = interval.start_tick, interval.end_tick
-                    for pitch in event.pitches:
-                        note = max(
-                            0, min(127, _pitch_to_midi(pitch, measure.target_key))
-                        )
-                        messages.append(
-                            (
-                                start,
-                                2,
-                                mido.Message(
-                                    "note_on", note=note, velocity=MIDI_DEFAULT_VELOCITY
-                                ),
-                            )
-                        )
-                        messages.append(
-                            (end, 1, mido.Message("note_off", note=note, velocity=0))
-                        )
+                    _append_midi_event_messages(
+                        messages,
+                        event=event,
+                        key=measure.target_key,
+                        start=start,
+                        end=end,
+                        active_ties=active_ties,
+                    )
             cursor = 0
             for tick, _, message in sorted(
                 messages, key=lambda item: (item[0], item[1])
