@@ -3578,11 +3578,12 @@ def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
         assert box.width > 0 and box.height > 0
 
 
-def test_batch_measure_preview_returns_only_the_requested_measure(
+def test_batch_measure_preview_updates_the_page_when_layout_changes(
     tmp_path: Path,
 ) -> None:
     from score_trans.models.render.schemas import (
         BatchMeasurePreviewRequest,
+        BatchMeasurePreviewResponse,
         BatchRenderPageRequest,
         BatchRenderRequest,
     )
@@ -3598,7 +3599,7 @@ def test_batch_measure_preview_returns_only_the_requested_measure(
         BatchRenderRequest(pages=[BatchRenderPageRequest(jianpu_text=text)])
     )
 
-    def preview(updated: str) -> str | None:
+    def preview(updated: str) -> BatchMeasurePreviewResponse:
         return actions.render_batch_measure_preview(
             BatchMeasurePreviewRequest(
                 batch=BatchRenderRequest(
@@ -3609,16 +3610,33 @@ def test_batch_measure_preview_returns_only_the_requested_measure(
                 part_index=0,
                 measure_index=0,
             )
-        ).svg
+        )
 
     edited = text.replace("1 2 3 4", "1 3 3 4")
-    fragment = preview(edited)
+    local = preview(edited)
+    assert local.scope == "measure"
+    fragment = local.svg
     assert fragment is not None
     assert [node.attrib["data-measure-key"] for node in _root(fragment)] == ["0:0"]
     assert 'data-note-token="2"' not in fragment
     assert 'data-note-token="3"' in fragment
-    assert preview(edited.replace("5 6 7 1", "6 6 7 1")) is None
-    assert preview(edited.replace("1 3 3 4", "1 3 3 4 5")) is None
+    assert preview(edited.replace("1 3 3 4", "1  3 3 4")).scope == "measure"
+    page = preview(text.replace("1 2 3 4", "2 2 3 4"))
+    assert page.scope == "page"
+    assert page.measure_box is not None
+    assert (page.measure_box.part_index, page.measure_box.index) == (0, 0)
+    assert page.svg is not None
+    assert {
+        node.attrib["data-measure-key"]
+        for node in _root(page.svg).iter()
+        if "data-measure-key" in node.attrib
+    } == {
+        "0:0",
+        "1:0",
+        "0:1",
+        "1:1",
+    }
+    assert preview(edited.replace("1 3 3 4", "1 3 ^bogus 3 4")).svg is None
 
 
 class _RecordingRenderActions(RenderActions):

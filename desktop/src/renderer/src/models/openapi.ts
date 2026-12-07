@@ -1188,6 +1188,9 @@ export type components = {
         };
         /** BatchMeasurePreviewResponse */
         BatchMeasurePreviewResponse: {
+            measure_box?: components["schemas"]["RenderPageMeasureBox"] | null;
+            /** Scope */
+            scope?: ("measure" | "page") | null;
             /** Svg */
             svg?: string | null;
         };

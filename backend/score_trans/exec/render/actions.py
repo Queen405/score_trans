@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ...domain.accidentals import score_with_accidental_mode
@@ -11,6 +11,7 @@ from ...domain.jianpu import (
 )
 from ...domain.measure_counts import find_measure_count_mismatch
 from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.playback_timeline import score_parts
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -551,18 +552,48 @@ class RenderActions:
         if path is None or path.suffix != ".svg" or not path.is_file():
             return BatchMeasurePreviewResponse()
         base = path.read_text(encoding="utf-8")
-        pages = self._build_batch_publication_pages(
-            req.batch, self._build_batch_scores(req.batch)
-        )
-        if req.render_page_index >= len(pages):
+        scores = self._build_batch_scores(req.batch)
+        parts = score_parts(scores)
+        if req.part_index < len(parts):
+            measures = [
+                measure for score in parts[req.part_index] for measure in score.measures
+            ]
+            if (
+                req.measure_index < len(measures)
+                and measures[req.measure_index].syntax_error
+            ):
+                return BatchMeasurePreviewResponse()
+
+        pages = self._build_batch_publication_pages(req.batch, scores)
+        if not pages:
             return BatchMeasurePreviewResponse()
-        return BatchMeasurePreviewResponse(
-            svg=isolated_measure_svg(
-                base,
-                pages[req.render_page_index].svg,
-                f"{req.part_index}:{req.measure_index}",
+        for index, page in enumerate(pages):
+            box = next(
+                (
+                    box
+                    for box in page.scene.measure_boxes
+                    if box.part_index == req.part_index
+                    and box.index == req.measure_index
+                ),
+                None,
             )
-        )
+            if box is None:
+                continue
+            fragment = (
+                isolated_measure_svg(base, page.svg, f"{box.part_index}:{box.index}")
+                if index == req.render_page_index
+                else None
+            )
+            return BatchMeasurePreviewResponse(
+                svg=fragment if fragment is not None else page.svg,
+                scope="measure" if fragment is not None else "page",
+                measure_box=RenderPageMeasureBox(**asdict(box)),
+            )
+
+        # Removing a measure can leave no target box. Keep showing the
+        # current page (or the closest remaining page) while editing.
+        page = pages[min(req.render_page_index, len(pages) - 1)]
+        return BatchMeasurePreviewResponse(svg=page.svg, scope="page")
 
     def _build_batch_scores(self, req: BatchRenderRequest) -> list[JianpuScore]:
         if not req.pages:

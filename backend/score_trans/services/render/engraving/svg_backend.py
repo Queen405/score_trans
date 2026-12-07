@@ -27,6 +27,7 @@ _CSS_RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _SIMPLE_CLASS_SELECTOR_RE = re.compile(r"\.([A-Za-z0-9_-]+)")
 _DRAWING_METADATA_RE = re.compile(r' (?:data|aria)-[\w-]+="[^"]*"')
 _LAYOUT_DRAWING_RE = re.compile(r' data-layout-drawing="[a-f0-9]{64}"')
+_SOURCE_OFFSET_RE = re.compile(r' data-source-(?:start|end)-utf16="[0-9]+"')
 
 # MuPDF 不解析 <style> 块，导出 PDF/PNG 时这些绘制属性必须内联到元素上；
 # font-family/font-weight 等排版属性对字形路径无意义（且引擎不引用系统字体），不内联。
@@ -129,6 +130,8 @@ def isolated_measure_svg(base: str, updated: str, key: str) -> str | None:
 
     The serializer puts direct measure groups on their own lines and indents
     their descendants further. Shared marks stay in the page comparison.
+    Source text offsets may shift while the surrounding drawing and its
+    source IDs stay unchanged.
     """
     opening = f'\n    <g data-measure-key="{key}">\n'
     closing = "\n    </g>\n"
@@ -136,15 +139,15 @@ def isolated_measure_svg(base: str, updated: str, key: str) -> str | None:
     prefix, match, rest = updated.partition(opening)
     if not base_match or not match:
         return None
-    if _LAYOUT_DRAWING_RE.sub("", base_prefix, count=1) != _LAYOUT_DRAWING_RE.sub(
-        "", prefix, count=1
-    ):
+    base_prefix = _LAYOUT_DRAWING_RE.sub("", base_prefix, count=1)
+    prefix = _LAYOUT_DRAWING_RE.sub("", prefix, count=1)
+    if _SOURCE_OFFSET_RE.sub("", base_prefix) != _SOURCE_OFFSET_RE.sub("", prefix):
         return None
     _, base_end, base_suffix = base_rest.partition(closing)
     group, end, suffix = rest.partition(closing)
-    if not base_end or not end or base_suffix != suffix:
+    if not base_end or not end:
         return None
-    if 'data-syntax-error="1"' in group:
+    if _SOURCE_OFFSET_RE.sub("", base_suffix) != _SOURCE_OFFSET_RE.sub("", suffix):
         return None
     return f'<svg xmlns="http://www.w3.org/2000/svg">{match}{group}{end}</svg>'
 
