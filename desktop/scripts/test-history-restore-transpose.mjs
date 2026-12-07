@@ -711,7 +711,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
   t.after(() => scope.stop())
   const toggle = scope.run(() => convertViewFunction(
     'showRenderView', { ...bindings, setFinalSvgFileIds },
-    ['renderExportSvgIds', 'renderFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
+    ['renderExportSvgIds', 'renderFinalBatch', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
     ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
   ))
 
@@ -782,6 +782,7 @@ function setupSnapshotNavigation(t) {
     let discardConfirmResolver = null;
     let editorSyncGeneration = 0;
     let pendingExternalEditorSync = null;
+    let renderedMeasureEditText = null;
     ${compiled}
     return { restoreJianpuSnapshot, settleDiscardConfirmation };
   `)(...Object.values(bindings)))

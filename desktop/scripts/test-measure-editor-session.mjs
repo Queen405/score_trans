@@ -12,6 +12,7 @@ function loadCommit() {
     compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
   }).outputText
   return new Function('measureEditor', 'measureDraft', 'captureMeasureEditorState', 'emit', `function restoreMeasureEditorState() {}
+function restoreMeasureGroup() {}
 return ${compiled}`)
 }
 function session() {
@@ -67,15 +68,15 @@ test('unchanged or pending edits do not close the editor or emit duplicates', ()
 
 test('SVG loading and measure-box updates preserve active sessions', () => {
   assert.ok(source.includes('const preserveEditor = editor !== null && ('))
-  assert.match(source, /if \(editor && \(editor\.pendingDraft !== null \|\| editor\.preserveOnNextBoxes\)\)/)
-  assert.match(source, /restoreMeasureEditorState\(\)/)
+  assert.match(source, /isLocalMeasureUpdate\(canonicalSvg, safeSvg, key\)/)
+  assert.match(source, /current\.replaceWith\(document\.importNode\(updated, true\)\)/)
 })
 
-test('parent exposes actual render completion to the editor', () => {
+test('parent renders the candidate before committing the text or replacing the displayed page', () => {
   const view = readFileSync(new URL('../src/renderer/src/views/ConvertView.vue', import.meta.url), 'utf8')
-  assert.match(view, /payload\.onSettled\?\.\(await reRenderAfterMeasureEdit\(\)\)/)
-  assert.match(view, /async function reRenderAfterMeasureEdit\(\): Promise<boolean>/)
-  assert.match(view, /payload\.onSettled\?\.\(false\)/)
+  const commit = view.slice(view.indexOf('async function handleMeasureCommit'), view.indexOf('async function resetAll'))
+  assert.match(commit, /await requireData\(publicationRender\.batchA4.*\n[\s\S]+jianpuText.value = text/)
+  assert.match(commit, /if \(!accepted\) payload\.onSettled\?\.\(false\)/)
 })
 
 test('capture and restore preserve the actual textarea focus and selection', async () => {

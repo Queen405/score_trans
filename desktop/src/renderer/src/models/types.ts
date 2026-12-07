@@ -1,3 +1,5 @@
+import type { RenderPageMeasureBox } from './contracts'
+
 export type {
   LiveJianpuSvgRequest,
   LiveJianpuSvgResponse,
@@ -82,6 +84,12 @@ export type {
 } from './contracts'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
+
+export interface PublicationMeasureEdit {
+  box: RenderPageMeasureBox
+  original: string
+  draft: string
+}
 
 export interface StoragePaths {
   dataDir: string

@@ -282,11 +282,8 @@ test('blank workspace treats structural marker comments as plain comments everyw
   assert.match(convertSource, /:jianpu-text="operationalJianpuText"/)
   assert.match(convertSource, /syntaxStore\.schedule\(operationalJianpuText\.value\)/)
   assert.match(convertSource, /jianpuText:\s*operationalJianpuText\.value/)
-  assert.equal(
-    convertSource.match(/jianpuText:\s*operationalJianpuText\.value/g)?.length,
-    3,
-    'export plus both render request builders must use plain-comment semantics',
-  )
+  assert.match(convertSource, /function buildCurrentBatchRenderRequest\([\s\S]*?text = operationalJianpuText\.value,[\s\S]*?jianpuText: text/)
+  assert.match(convertSource, /store\.currentBatchId === null \? maskJianpuStructureMarkers\(text\) : text/)
 })
 
 test('convert distinguishes one external editor sync without a nextTick timing flag', () => {

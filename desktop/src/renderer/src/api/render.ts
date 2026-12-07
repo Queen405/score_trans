@@ -5,6 +5,8 @@ import type {
   LiveJianpuSvgResponse,
   BatchRenderRequest,
   BatchRenderResponse,
+  BatchMeasurePreviewRequest,
+  BatchMeasurePreviewResponse,
   RenderJianpuSvgRequest,
   RenderJianpuSvgResponse,
   RenderJianpuTextSvgRequest,
@@ -13,7 +15,7 @@ import type {
   NormalizeJianpuTextResponse,
   FinalOutputRequest,
   FinalOutputResponse,
-} from '../models/types'
+} from '../models/contracts'
 
 export const renderApi = {
   jianpuSvg(req: RenderJianpuSvgRequest, signal?: AbortSignal): Promise<ApiResult<RenderJianpuSvgResponse>> {
@@ -45,6 +47,15 @@ export const renderApi = {
 
   batchA4(req: BatchRenderRequest, signal?: AbortSignal): Promise<ApiResult<BatchRenderResponse>> {
     return apiFetch('/render/batch-a4', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+      signal,
+    })
+  },
+
+  batchMeasurePreview(req: BatchMeasurePreviewRequest, signal: AbortSignal): Promise<ApiResult<BatchMeasurePreviewResponse>> {
+    return apiFetch('/render/batch-measure-preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(req),

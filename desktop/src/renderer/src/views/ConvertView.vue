@@ -492,7 +492,8 @@
               :editable-ocr="!layoutEditorOpen"
               :measure-boxes="currentRenderMeasureBoxes"
               :measure-page-texts="measurePageTexts"
-              :editable-measures="!layoutEditorOpen && !store.isBusy"
+              :editable-measures="!layoutEditorOpen && (!store.isBusy || isCommittingMeasure)"
+              :preview-measure="previewMeasureEdit"
               @update:ocr-text="handleOcrTextUpdate"
               @update:text-attachment="handleTextAttachmentUpdate"
               @locate-source="handleLocateSourceFromRender"
@@ -641,13 +642,16 @@ import { downloadBlob, exportApi } from '../api/export'
 import { historyApi } from '../api/history'
 import { ApiError, fetchFileBlob, requireData } from '../api/client'
 import { filesApi } from '../api/files'
+import { renderApi } from '../api/render'
 import type {
   BatchRenderRequest,
+  BatchRenderResponse,
   CorrectableEntityDTO,
   HistoryBatchListItem,
   HistoryBatch,
   HistoryPage,
   JianpuSnapshotItem,
+  PublicationMeasureEdit,
   RenderedSvgPage,
   RenderPageMeasureBox,
   RenderPageOcrText,
@@ -1009,6 +1013,8 @@ const canSaveCurrentPage = computed(() =>
 )
 const isViewingFinal = ref(false)
 const isRenderingFinal = ref(false)
+const isCommittingMeasure = ref(false)
+let renderedMeasureEditText: string | null = null
 const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   ? [...store.currentBatchRenderPageFileIds]
   : currentPageSvgIds())
@@ -1160,6 +1166,8 @@ watch(() => store.currentBatchJianpuText, (v) => {
   }
 }, { immediate: true })
 watch(jianpuText, (v, previous) => {
+  const isRenderedMeasureEdit = v === renderedMeasureEditText
+  renderedMeasureEditText = null
   const isExternalSync = pendingExternalEditorSync?.text === v
   if (isExternalSync) pendingExternalEditorSync = null
   if (isExternalSync) pendingRekeyApplied.value = null
@@ -1177,7 +1185,7 @@ watch(jianpuText, (v, previous) => {
       updateTextAnchorsAfterEdit(previous ?? '', v)
     }
     store.setBatchJianpuText(v, shouldMarkDirty)
-    if (isUserEdit || isRekeySync) {
+    if ((isUserEdit || isRekeySync) && !isRenderedMeasureEdit) {
       store.setBatchRenderPageFileIds([])
       setFinalSvgFileIds([])
     }
@@ -1227,7 +1235,14 @@ async function selectSyntaxDiagnostic(diagnostic: SyntaxDiagnostic): Promise<voi
 }
 
 function updateTextAnchorsAfterEdit(previous: string, current: string): void {
-  if (store.currentBatchId === null) return
+  for (const [pageId, anchors] of textAnchorEdits(previous, current)) {
+    store.patchPageById(pageId, { textAnchors: anchors })
+  }
+}
+
+function textAnchorEdits(previous: string, current: string) {
+  const updates = new Map<string, TaskPage['textAnchors']>()
+  if (store.currentBatchId === null) return updates
   let previousSections
   let currentSections
   try {
@@ -1235,11 +1250,9 @@ function updateTextAnchorsAfterEdit(previous: string, current: string): void {
     currentSections = parseJianpuPageSections(current)
   } catch {
     store.currentBatchPages.forEach((page) => {
-      store.patchPageById(page.id, {
-        textAnchors: page.textAnchors.map((anchor) => ({ ...anchor, valid: false })),
-      })
+      updates.set(page.id, page.textAnchors.map((anchor) => ({ ...anchor, valid: false })))
     })
-    return
+    return updates
   }
   store.currentBatchPages.forEach((page, index) => {
     const previousSection = previousSections.find((section) => section.pageIndex === index)
@@ -1247,9 +1260,7 @@ function updateTextAnchorsAfterEdit(previous: string, current: string): void {
     const currentSection = currentSections.find((section) => section.pageIndex === index)
       ?? currentSections[index]
     if (!previousSection || !currentSection) {
-      store.patchPageById(page.id, {
-        textAnchors: page.textAnchors.map((anchor) => ({ ...anchor, valid: false })),
-      })
+      updates.set(page.id, page.textAnchors.map((anchor) => ({ ...anchor, valid: false })))
       return
     }
     if (!page.textAnchorBaselineAnchors.length) return
@@ -1260,8 +1271,9 @@ function updateTextAnchorsAfterEdit(previous: string, current: string): void {
       page.textAnchorBaselineAnchors,
       page.textAnchors,
     )
-    store.patchPageById(page.id, { textAnchors: update.anchors })
+    updates.set(page.id, update.anchors)
   })
+  return updates
 }
 
 function updateTextAnchorsAfterRekey(payload: RekeyAppliedPayload): void {
@@ -2294,10 +2306,14 @@ function mergePendingRecognitionResults(): void {
 
 function buildCurrentBatchRenderRequest(
   layoutConfig: JianpuLayoutConfig,
+  sourcePages = batchRenderSourcePages(),
+  text = operationalJianpuText.value,
 ): BatchRenderRequest {
   return {
-    pages: buildBatchRenderPages(),
-    source_pages: buildBatchRenderSourcePages(),
+    pages: buildBatchRenderRequests(sourcePages, {
+      jianpuText: text,
+      fallbackTitle: t('convert.exportTitle'),
+    }),
     render_page_ocr_texts: currentRenderPageOcrTextsForRequest(),
     target_key: settings.targetKey,
     accidental_mode: settings.accidentalMode,
@@ -2495,12 +2511,21 @@ async function renderFinalBatch(): Promise<string[]> {
   const request = buildCurrentBatchRenderRequest(currentLayoutConfig.value)
   if (!request.pages.length) throw new Error(t('convert.message.noRenderContent'))
   const result = await requireData(publicationRender.batchA4(request))
-  const ids = renderResponsePageIds(result.pages, result.svg_file_id)
-  const layoutKey = result.pages[0]?.layout_key || requestedLayoutKey
   const sourcePageLookup = await loadRenderSourcePageLookup(result.pages)
   if (store.currentBatchId !== batchId || currentLayoutKey.value !== requestedLayoutKey) {
     throw new window.DOMException(t('runtime.render.requestExpired'), 'AbortError')
   }
+  return applyFinalBatch(result, sourcePageLookup, requestedLayoutKey, batchId)
+}
+
+async function applyFinalBatch(
+  result: BatchRenderResponse,
+  sourcePageLookup: Record<string, number>,
+  requestedLayoutKey: string,
+  batchId: string | null,
+): Promise<string[]> {
+  const ids = renderResponsePageIds(result.pages, result.svg_file_id)
+  const layoutKey = result.pages[0]?.layout_key || requestedLayoutKey
   renderSourcePageLookup.value = sourcePageLookup
   finalRenderMeasureBoxes.value = (result.pages ?? []).map(
     (page) => page.measure_boxes ?? [],
@@ -2551,20 +2576,6 @@ async function loadRenderSourcePageLookup(pages: RenderedSvgPage[]): Promise<Rec
   return lookup
 }
 
-function buildBatchRenderPages() {
-  return buildBatchRenderRequests(batchRenderSourcePages(), {
-    jianpuText: operationalJianpuText.value,
-    fallbackTitle: t('convert.exportTitle'),
-  })
-}
-
-function buildBatchRenderSourcePages() {
-  return buildBatchRenderRequests(batchRenderSourcePages(), {
-    jianpuText: operationalJianpuText.value,
-    fallbackTitle: t('convert.exportTitle'),
-  })
-}
-
 function currentRenderPageOcrTextsForRequest() {
   return renderPageOcrTextsForRequest(
     store.currentBatchRenderPageOcrTextEntries(),
@@ -2613,82 +2624,109 @@ function resolveMeasureFullRange(
   return { start, end }
 }
 
-async function handleMeasureCommit(payload: {
-  sourceStart: number
-  sourceEnd: number
-  original: string
-  draft: string
-  onSettled?: (accepted: boolean) => void
-}): Promise<void> {
-  const boxes = currentRenderMeasureBoxes.value
-  const box = boxes.find(
-    (item) => item.source_start === payload.sourceStart
-      && item.source_end === payload.sourceEnd,
-  )
-  if (!box) {
-    payload.onSettled?.(false)
-    return
-  }
-  const range = resolveMeasureFullRange(box)
-  if (!range) {
-    message.warning(t('convert.message.measureEditUnavailable'))
-    payload.onSettled?.(false)
-    return
-  }
-  const text = jianpuText.value
-  const current = text.slice(range.start, range.end)
-  if (current !== payload.original) {
-    // The document moved under the editor; refuse rather than splice blindly.
-    message.warning(t('convert.message.measureEditStale'))
-    payload.onSettled?.(false)
-    return
-  }
-  jianpuText.value = text.slice(0, range.start)
-    + payload.draft
-    + text.slice(range.end)
-  // Let the jianpuText watcher flush first: it clears the render page ids as
-  // part of marking the output stale. Rendering before it runs would have the
-  // freshly rendered ids wiped immediately afterwards.
-  await nextTick()
-  payload.onSettled?.(await reRenderAfterMeasureEdit())
+function sameMeasure(a: RenderPageMeasureBox, b: RenderPageMeasureBox): boolean {
+  return a.part_index === b.part_index && a.index === b.index
+    && a.source_page_index === b.source_page_index
 }
 
-async function reRenderAfterMeasureEdit(): Promise<boolean> {
-  if (!isViewingFinal.value) return false
+function resolveMeasureEdit(edit: PublicationMeasureEdit): string | null {
+  const box = currentRenderMeasureBoxes.value.find((item) =>
+    sameMeasure(item, edit.box)
+    && item.source_start === edit.box.source_start
+    && item.source_end === edit.box.source_end,
+  )
+  const range = box && resolveMeasureFullRange(box)
+  const text = jianpuText.value
+  if (!range || text.slice(range.start, range.end) !== edit.original) return null
+  return text.slice(0, range.start) + edit.draft + text.slice(range.end)
+}
+
+function buildMeasureEditRequest(text: string): BatchRenderRequest {
+  const anchorUpdates = textAnchorEdits(jianpuText.value, text)
+  const sourcePages = batchRenderSourcePages().map((page) => ({
+    ...page,
+    textAnchors: anchorUpdates.get(page.id) ?? page.textAnchors,
+  }))
+  return buildCurrentBatchRenderRequest(
+    currentLayoutConfig.value,
+    sourcePages,
+    store.currentBatchId === null ? maskJianpuStructureMarkers(text) : text,
+  )
+}
+
+async function previewMeasureEdit(
+  edit: PublicationMeasureEdit,
+  signal: AbortController['signal'],
+): Promise<string | null> {
+  const text = resolveMeasureEdit(edit)
+  const baseFileId = finalSvgFileId.value
+  if (text === null || !baseFileId || store.isBusy) return null
+  const response = await renderApi.batchMeasurePreview({
+    batch: buildMeasureEditRequest(text),
+    base_svg_file_id: baseFileId,
+    render_page_index: finalRenderPageIndex.value,
+    part_index: edit.box.part_index,
+    measure_index: edit.box.index,
+  }, signal)
+  return response.data?.svg ?? null
+}
+
+async function handleMeasureCommit(payload: PublicationMeasureEdit & {
+  onSettled?: (accepted: boolean) => void
+}): Promise<void> {
+  const text = resolveMeasureEdit(payload)
+  if (text === null || !isViewingFinal.value || store.isBusy) {
+    if (text === null) message.warning(t('convert.message.measureEditStale'))
+    payload.onSettled?.(false)
+    return
+  }
+  const batchId = store.currentBatchId
+  const layoutKey = currentLayoutKey.value
+  const baseFileId = finalSvgFileId.value
+  const originalText = jianpuText.value
+  let accepted = false
+  isCommittingMeasure.value = true
   isRenderingFinal.value = true
   store.setBusy(true)
   try {
-    await renderExportSvgIds()
+    const result = await requireData(publicationRender.batchA4(buildMeasureEditRequest(text)))
+    const editedPage = result.pages.findIndex((page) =>
+      page.measure_boxes?.some((box) => sameMeasure(box, payload.box)),
+    )
+    const visibleIndex = editedPage >= 0
+      ? editedPage : Math.min(finalRenderPageIndex.value, result.pages.length - 1)
+    const visibleId = result.pages[visibleIndex]?.svg_file_id || result.svg_file_id
+    const [sourcePageLookup] = await Promise.all([
+      loadRenderSourcePageLookup(result.pages),
+      fetchCachedFileText(visibleId),
+    ])
+    if (
+      store.currentBatchId !== batchId || currentLayoutKey.value !== layoutKey
+      || jianpuText.value !== originalText || finalSvgFileId.value !== baseFileId
+      || !isViewingFinal.value
+    ) return
+    renderedMeasureEditText = text
+    jianpuText.value = text
+    await nextTick()
+    const saved = applyFinalBatch(result, sourcePageLookup, layoutKey, batchId)
+    if (editedPage >= 0) finalRenderPageIndex.value = editedPage
+    accepted = true
+    payload.onSettled?.(true)
+    await saved
   } catch (error: unknown) {
-    // An aborted render used to return silently, leaving the panel showing
-    // "no render" with no explanation. Only stay quiet when pages survived.
-    if (isRenderAborted(error) && finalSvgFileIds.value.length) return false
+    if (isRenderAborted(error)) return
     const raw = error instanceof Error ? error.message : String(error)
     const msg = error instanceof ApiError ? handleMissingMusicxml(raw) : raw
-    if (handleJianpuOutputBlocked('render', error)) return false
+    if (handleJianpuOutputBlocked('render', error)) return
     errorLine.value = extractErrorLineFromMessage(msg)
     log.addError(t('convert.message.renderFailed', { msg }))
     message.error(msg)
   } finally {
+    if (!accepted) payload.onSettled?.(false)
+    isCommittingMeasure.value = false
     isRenderingFinal.value = false
     store.setBusy(false)
   }
-  if (finalSvgFileIds.value.length) return true
-  // Nothing rendered and nothing reported: retry once, then say so rather than
-  // leaving an unexplained empty panel.
-  try {
-    await renderFinalBatch()
-  } catch (error: unknown) {
-    const raw = error instanceof Error ? error.message : String(error)
-    log.addError(t('convert.message.renderFailed', { msg: raw }))
-    message.error(raw)
-    return false
-  }
-  if (!finalSvgFileIds.value.length) {
-    log.addError(t('convert.message.renderFailed', { msg: t('convert.panel.noRender') }))
-    message.error(t('convert.panel.noRender'))
-  }
-  return finalSvgFileIds.value.length > 0
 }
 
 async function resetAll(): Promise<void> {

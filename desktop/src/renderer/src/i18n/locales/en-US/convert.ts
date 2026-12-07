@@ -273,7 +273,6 @@ const convert: typeof zhConvert = {
     noPage: 'No page to export',
     noRenderContent: 'No Jianpu content to render',
     renderFailed: 'Render failed: {msg}',
-    measureEditUnavailable: 'This measure has no locatable source. Use the source view to edit it.',
     measureEditStale: 'The score changed. Click the measure again to edit it.',
     measureBoxesUnavailable: 'Could not load editable measure regions; showing a read-only render: {msg}',
     renderStateSaveFailed: 'Failed to save the continuous A4 render state: {msg}',

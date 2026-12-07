@@ -26,6 +26,7 @@ const DATA_ATTRIBUTES = new Set([
   'data-playback-end-tick',
   'data-playback-tick',
   'data-part-index',
+  'data-measure-key',
   'data-note-token',
   'data-source-id',
   'data-source-ids',

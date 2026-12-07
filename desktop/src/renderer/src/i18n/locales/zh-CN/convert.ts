@@ -271,7 +271,6 @@ const convert = {
     noPage: '暂无可导出的页面',
     noRenderContent: '暂无可渲染的简谱内容',
     renderFailed: '渲染失败：{msg}',
-    measureEditUnavailable: '该小节无法定位源码，请切换到源码视图编辑',
     measureEditStale: '谱面已变化，请重新点击该小节再编辑',
     measureBoxesUnavailable: '无法获取小节可编辑区域，已退回只读渲染：{msg}',
     renderStateSaveFailed: '保存连续 A4 渲染状态失败：{msg}',
