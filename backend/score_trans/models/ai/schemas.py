@@ -71,9 +71,3 @@ class AiChatRequest(BaseModel):
     jianpu_text: str | None = None
     workspace_page_number: int | None = Field(default=None, ge=1)
     enable_thinking: bool | None = None
-
-
-class AiChatResponse(BaseModel):
-    session_id: str
-    message: AiChatMessageResponse
-    messages: list[AiChatMessageResponse]

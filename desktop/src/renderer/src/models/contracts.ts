@@ -43,7 +43,11 @@ export type InstrumentProfileCatalog = Schemas['InstrumentProfileCatalog']
 export type AiChatMessage = Schemas['AiChatMessageResponse']
 export type AiChatSession = Schemas['AiChatSessionResponse']
 export type AiChatRequest = Schemas['AiChatRequest']
-export type AiChatResponse = Schemas['AiChatResponse']
+export type AiChatResponse = {
+  session_id: string
+  message: AiChatMessage
+  messages: AiChatMessage[]
+}
 export type ExportResponse = Schemas['ExportResponse']
 export type SyntaxDiagnostic = Schemas['SyntaxDiagnostic']
 export type LyricLineSummary = Schemas['LyricLineSummary']

@@ -4,23 +4,6 @@
  */
 
 export type paths = {
-    "/ai/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send Chat Message */
-        post: operations["send_chat_message_ai_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/ai/chat/sessions": {
         parameters: {
             query?: never;
@@ -1041,14 +1024,6 @@ export type components = {
             session_id?: string | null;
             /** Workspace Page Number */
             workspace_page_number?: number | null;
-        };
-        /** AiChatResponse */
-        AiChatResponse: {
-            message: components["schemas"]["AiChatMessageResponse"];
-            /** Messages */
-            messages: components["schemas"]["AiChatMessageResponse"][];
-            /** Session Id */
-            session_id: string;
         };
         /** AiChatSessionCreateRequest */
         AiChatSessionCreateRequest: {
@@ -4333,39 +4308,6 @@ export type components = {
 };
 export type $defs = Record<string, never>;
 export interface operations {
-    send_chat_message_ai_chat_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AiChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AiChatResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_chat_sessions_ai_chat_sessions_get: {
         parameters: {
             query?: never;

@@ -50,39 +50,6 @@ class AiChatService:
     def delete_session(self, session_id: str) -> bool:
         return self.dao.delete_session(session_id)
 
-    def send_message(
-        self,
-        message: str,
-        *,
-        session_id: str | None = None,
-        jianpu_text: str | None = None,
-        workspace_page_number: int | None = None,
-        enable_thinking: bool | None = None,
-    ) -> tuple[str, AiChatMessage, list[AiChatMessage]]:
-        clean_message = message.strip()
-        if not clean_message:
-            raise ValueError("消息不能为空")
-
-        session = self._ensure_session(session_id)
-        assistant_text = self._call_model(
-            session.id,
-            current_user_message=clean_message,
-            jianpu_text=jianpu_text,
-            workspace_page_number=workspace_page_number,
-            enable_thinking=enable_thinking,
-        )
-        if enable_thinking is False:
-            assistant_text = "".join(answer_only_chunks([assistant_text]))
-            _require_answer(assistant_text)
-        assistant_text += reply_validation_note(assistant_text)
-        _, assistant_msg = self.dao.add_exchange(
-            session.id,
-            user_content=clean_message,
-            assistant_content=assistant_text,
-            title_if_empty=_title_from_message(clean_message),
-        )
-        return session.id, assistant_msg, self.dao.list_messages(session.id)
-
     def stream_message(
         self,
         message: str,
@@ -150,28 +117,6 @@ class AiChatService:
             model=model,
             api_key=api_key,
         )
-
-    def _call_model(
-        self,
-        session_id: str,
-        *,
-        current_user_message: str,
-        jianpu_text: str | None,
-        workspace_page_number: int | None,
-        enable_thinking: bool | None,
-    ) -> str:
-        messages = self._build_messages(
-            session_id,
-            current_user_message=current_user_message,
-            jianpu_text=jianpu_text,
-            workspace_page_number=workspace_page_number,
-        )
-        try:
-            return self.provider.chat(messages, enable_thinking=enable_thinking)
-        except AITranscriptionError:
-            raise
-        except Exception as exc:
-            raise AITranscriptionError(f"工作台 AI 请求失败：{exc}") from exc
 
     def _stream_model(
         self,

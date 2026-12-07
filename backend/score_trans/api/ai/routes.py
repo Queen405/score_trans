@@ -11,7 +11,6 @@ from ...exec.tasks.actions import TaskActions
 from ...models.ai.schemas import (
     AiChatMessageResponse,
     AiChatRequest,
-    AiChatResponse,
     AiChatSessionCreateRequest,
     AiChatSessionResponse,
     AiTranscribeRequest,
@@ -60,14 +59,6 @@ async def delete_chat_session(
     actions: AiActions = Depends(get_ai_actions),
 ):
     return await asyncio.to_thread(actions.delete_chat_session, session_id)
-
-
-@router.post("/chat", response_model=AiChatResponse)
-async def send_chat_message(
-    req: AiChatRequest,
-    actions: AiActions = Depends(get_ai_actions),
-):
-    return await actions.send_chat_message_response_async(req)
 
 
 @router.post("/chat/stream")

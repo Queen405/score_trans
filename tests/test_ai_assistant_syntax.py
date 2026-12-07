@@ -4,7 +4,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from score_trans.api.ai.routes import router
@@ -65,10 +64,7 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
     assert "完整演奏标记目录" not in vision_prompt
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-def test_chat_checks_current_page_and_validates_complete_replies(
-    tmp_path: Path, streaming: bool
-) -> None:
+def test_chat_checks_current_page_and_validates_complete_replies(tmp_path: Path) -> None:
     answer = _fenced("1=Eb\n3/4\n^xyz 1 2 4 |")
 
     class Provider:
@@ -96,7 +92,7 @@ def test_chat_checks_current_page_and_validates_complete_replies(
     app.dependency_overrides[get_ai_actions] = lambda: actions
     with TestClient(app) as client:
         response = client.post(
-            "/api/ai/chat/stream" if streaming else "/api/ai/chat",
+            "/api/ai/chat/stream",
             json={
                 "message": "请检查当前页",
                 "jianpu_text": FIRST_PAGE + CURRENT_PAGE,
@@ -104,20 +100,17 @@ def test_chat_checks_current_page_and_validates_complete_replies(
             },
         )
     assert response.status_code == 200
-    if streaming:
-        events = [
-            (event.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
-            for event, data in (
-                record.splitlines() for record in response.text.strip().split("\n\n")
-            )
-        ]
-        assert events[-1][0] == "done"
-        result = events[-1][1]
-        assert "".join(data["content"] for name, data in events if name == "delta") == (
-            result["message"]["content"]
+    events = [
+        (event.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
+        for event, data in (
+            record.splitlines() for record in response.text.strip().split("\n\n")
         )
-    else:
-        result = response.json()
+    ]
+    assert events[-1][0] == "done"
+    result = events[-1][1]
+    assert "".join(data["content"] for name, data in events if name == "delta") == (
+        result["message"]["content"]
+    )
     assistant_text = result["message"]["content"]
     assert "尚不可直接使用" in assistant_text
     assert "第 3 行第 1 列" in assistant_text
