@@ -124,18 +124,21 @@ def _has_section_end(measures: list[Measure | None]) -> bool:
     return any(measure is not None and measure.section_end for measure in measures)
 
 
-def _next_repeat_end(
-    cells: list[list[Measure | None]], start: int, *, allow_forward: bool
-) -> int | None:
+def _next_repeat_end(cells: list[list[Measure | None]], start: int) -> int | None:
+    """Return the ``:|`` that closes the group starting at ``start``.
+
+    A measure carrying ``|:`` after ``start`` opens the next group, so the scan
+    stops there instead of borrowing that measure's own ``:|``. Without this
+    order, a one-bar repeat (``|: a b :| c |: d e :|``) is mistaken for the end
+    of the previous group, and the two bars between the groups get repeated.
+    """
     for index in range(start, len(cells)):
+        if index > start and _has_repeat_start(cells[index]):
+            # Nested repeats retain the existing unsupported/linear-fallback scope.
+            return None
         if _has_repeat_end(cells[index]):
             return index
         if index > start and _has_section_end(cells[index - 1]):
-            return None
-        if not allow_forward and _has_repeat_start(cells[index]):
-            return None
-        if allow_forward and index > start and _has_repeat_start(cells[index]):
-            # Nested repeats retain the existing unsupported/linear-fallback scope.
             return None
     return None
 
@@ -186,10 +189,8 @@ def playback_visits(cells: list[list[Measure | None]]) -> list[MeasureVisit]:
     while index < len(cells):
         has_forward = _has_repeat_start(cells[index])
         repeat_end = (
-            _next_repeat_end(cells, index, allow_forward=True)
-            if has_forward
-            else _next_repeat_end(cells, index, allow_forward=False)
-            if index == section_start
+            _next_repeat_end(cells, index)
+            if has_forward or index == section_start
             else None
         )
         if repeat_end is None:

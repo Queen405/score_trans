@@ -1194,6 +1194,7 @@ def parse_jianpu_parts(
             )
 
     parts: list[ParsedJianpuPart] = []
+    page_count = len(page_markers) if page_markers else 1
     document_current_key = "C"
     document_current_beats = 4
     document_current_beat_type = 4
@@ -1261,6 +1262,10 @@ def parse_jianpu_parts(
         part_text = text[start:end]
         part_text_without_page_markers = _strip_page_marker_lines(part_text)
         recovery = _PreviewRecovery() if recover else None
+        page_index = preceding_pages[-1].number - 1 if preceding_pages else 0
+        page_input_file_name = (
+            preceding_pages[-1].input_file_name if preceding_pages else ""
+        )
         try:
             score = parse_jianpu_score(
                 part_text_without_page_markers,
@@ -1269,6 +1274,9 @@ def parse_jianpu_parts(
                 _initial_beats=document_current_beats,
                 _initial_beat_type=document_current_beat_type,
                 _recovery=recovery,
+                # 页边不是曲终：房子/反复可以续到下一页，留给
+                # _stitch_cross_page_endings 把同号重开的房子折回一栋。
+                _close_open_ending=page_index >= page_count - 1,
             )
         except JianpuSyntaxError as exc:
             raise _remap_part_syntax_error(exc, text, start) from exc
@@ -1293,12 +1301,6 @@ def parse_jianpu_parts(
                 measure.source_end_utf16 += base_utf16
         score.part_index = len(parts)
         score.part_name = part_name
-        page_index = 0
-        page_input_file_name = ""
-        if preceding_pages:
-            page = preceding_pages[-1]
-            page_index = page.number - 1
-            page_input_file_name = page.input_file_name
         score.page_index = page_index
         score.page_input_file_name = page_input_file_name
         parts.append(
@@ -1313,12 +1315,44 @@ def parse_jianpu_parts(
             )
         )
 
+    _stitch_cross_page_endings(parts)
     part_count = len(parts)
-    page_count = len(page_markers) if page_markers else 1
     for part in parts:
         part.score.part_count = part_count
         part.score.page_count = page_count
     return parts
+
+
+def _stitch_cross_page_endings(parts: list[ParsedJianpuPart]) -> None:
+    """把跨页续接的跳房子折回一栋。
+
+    文本是逐页写的：房子跨页时，下一页开头必须再写一次 ``{N.}``，否则
+    只看单页无法知道括号还在继续。解析因此把同一栋房子拆成两栋（谱面画
+    两个 "1."，播放也可能重复）。这里按页内声部次序串起相邻页：上一页
+    末小节还开着同号房子时，清掉下一页首小节的开房子标记，让跨度自然
+    延伸到下一页的闭合点。
+
+    真正的闭合（``:|``、``{.}``、下一栋房子）会写 ``ending_stop``；页边
+    的假闭合已由 ``parse_jianpu_score(_close_open_ending=False)`` 关掉，
+    所以这里只需看有没有 stop。
+    """
+    page_slots: dict[int, int] = {}
+    chains: dict[int, list[ParsedJianpuPart]] = {}
+    for part in parts:
+        slot = page_slots.get(part.page_index, 0)
+        page_slots[part.page_index] = slot + 1
+        chains.setdefault(slot, []).append(part)
+    for chain in chains.values():
+        for previous, current in zip(chain, chain[1:], strict=False):
+            if not previous.score.measures or not current.score.measures:
+                continue
+            last = previous.score.measures[-1]
+            first = current.score.measures[0]
+            open_number = last.ending_start or last.ending_resume
+            if open_number is None or last.ending_stop is not None:
+                continue
+            if first.ending_start == open_number:
+                first.ending_start = None
 
 
 def _utf16_length(text: str) -> int:
@@ -1431,6 +1465,7 @@ def parse_jianpu_score(
     _initial_beats: int = 4,
     _initial_beat_type: int = 4,
     _recovery: _PreviewRecovery | None = None,
+    _close_open_ending: bool = True,
 ) -> JianpuScore:
     normalized = text.lstrip("\ufeff")
     options, token_lines, lyrics = _read_new_syntax(normalized, recovery=_recovery)
@@ -1449,6 +1484,7 @@ def parse_jianpu_score(
         initial_beats=initial_beats,
         initial_beat_type=initial_beat_type,
         recovery=_recovery,
+        close_open_ending=_close_open_ending,
     )
 
 
@@ -1723,6 +1759,7 @@ def _parse_score_tokens(
     initial_beats: int | None = None,
     initial_beat_type: int | None = None,
     recovery: _PreviewRecovery | None = None,
+    close_open_ending: bool = True,
 ) -> JianpuScore:
     if title is not None and options.title is None:
         options.title = title
@@ -2586,8 +2623,9 @@ def _parse_score_tokens(
         if not current_events and score.measures:
             index -= 1
         recovery.failed(index, error)
-    if open_ending is not None and score.measures:
-        # 曲终自动闭合：最后的房子在最后一个小节结束。
+    if open_ending is not None and score.measures and close_open_ending:
+        # 曲终自动闭合：最后的房子在最后一个小节结束。跨页解析时页边不是
+        # 曲终，房子留给下一页续接（见 _stitch_cross_page_endings）。
         score.measures[-1].ending_stop = open_ending
         open_ending = None
 
