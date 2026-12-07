@@ -114,8 +114,8 @@
           <button
             type="button"
             class="measure-editor-action is-primary"
-            :title="t('components.jianpuInlineEditor.done')"
-            :aria-label="t('components.jianpuInlineEditor.done')"
+            :title="t('components.publicationPreview.done')"
+            :aria-label="t('components.publicationPreview.done')"
             @click="commitMeasureEdit"
           >
             ✓
