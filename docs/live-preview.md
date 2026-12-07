@@ -30,38 +30,20 @@ UTF-16 `source_start` / `source_end`、`source_page_index`、小节号和声部�
 - 语法错误会阻止最终渲染，此时切到“源码”模式修复；源码模式保留 `JianpuEditor.vue` 的完整
   诊断、分页/分谱标记和旧版即时预览。
 
-## 整谱预览 API（错误隔离）
-
-`/render/jianpu-live-document` 接收整篇原文，按分页/分谱切片后逐小节解析，返回每个切片的
-header/tail 原文、每个小节的 UTF-16 原文区间，以及按标准简谱排版渲染的整段 SVG。
-每个小节同时返回它在 SVG 场景坐标中的 `box`，供调用方叠加点击/编辑区域。
-
-- 每个切片只渲染一张标准谱面 SVG，系统、小节线、歌词和跳房子等排版与普通简谱渲染一致。
-- 语法错误的小节仍保留在标准排版中（占位小节），调用方可在对应 `box` 上覆盖 `raw_text` 和
-  `error`，因此错误不会阻断整段谱面，也不会改变其他小节的排版。
-- 同一切片内某小节的错误不会阻断其他小节；切片级标记错误只影响该切片，后续页面仍可恢复。
-- header/tail 的 source 区间允许内联编辑调号、拍号、速度、标题、歌词等；小节区间允许直接替换小节源码。
-- `JianpuInlineEditor.vue` / `InlineSegmentScore.vue` 使用该 API 提供错误隔离的连续谱面编辑；
-  当前主界面以最终渲染路径为主，这组组件保留给需要错误隔离预览的调用方。
-- 源码模式保留原 `JianpuEditor.vue` 工作流，作为修复复杂结构、分谱/分页标记和完整语法诊断的兜底。
-
 ## 前端请求管理
 
 同一文档中，加载或失败都保留成功谱图。加载提示独立显示，错误时标明“显示上次成功预览”。
 文本与光标在同一快照中提交，防抖为 150ms。输入一旦变化就使旧请求失效；过期的成功、错误和结束加载回调都不能修改当前状态。
 清空文本、切换文档、关闭即时预览或卸载组件时清理状态和待执行请求。
 
-整谱错误隔离预览使用独立的 `useLiveJianpuDocument`，防抖 160ms；切换批次或页面时清空旧谱面。
-响应携带 `jianpu_text`，前端只在它等于当前文本时采用其中的偏移量。
 最终渲染路径使用 `/render/batch-a4`；`ConvertView` 保存每个输出页的 `measure_boxes`，编辑提交后重新渲染。
 
 `cursor_offset` 缺省时仍使用严格的整谱渲染；旧调用方可以忽略新增的 `warnings` 字段。
 
 ## 验证
 
-后端回归位于 `tests/test_live_preview.py` 和 `tests/test_live_document.py`；前端请求状态回归位于
-`desktop/scripts/test-live-preview.mjs` 和 `desktop/scripts/test-live-document.mjs`，
-谱面覆盖层几何回归位于 `desktop/scripts/test-inline-score-geometry.mjs`，均已加入 `pnpm test:utils`。
+后端回归位于 `tests/test_live_preview.py`，前端请求状态回归位于
+`desktop/scripts/test-live-preview.mjs`，均已加入 `pnpm test:utils`。
 
 界面验收步骤：先正常预览，在第 7 小节输入错误，确认旧图保留；移动到正常的第 9 小节，确认谱图更新；再返回第 7 小节，确认显示错误并保留刚才的成功预览。
 渲染模式验收：确认正常小节连续显示；点击第 7 小节看到源码；改成合法内容后按 Ctrl+Enter，确认整谱刷新；再制造一个错误小节，确认最终渲染被阻止并提示切到源码模式；切换“源码”模式确认完整编辑器仍可用。

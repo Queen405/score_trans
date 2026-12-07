@@ -44,8 +44,6 @@ from ...models.render.schemas import (
     RenderJianpuSvgResponse,
     RenderJianpuTextSvgRequest,
     RenderJianpuTextSvgResponse,
-    LiveJianpuDocumentRequest,
-    LiveJianpuDocumentResponse,
     LiveJianpuSvgRequest,
     LiveJianpuSvgResponse,
     RenderPageMeasureBox,
@@ -64,7 +62,6 @@ from ...services.ocr.providers import create_configured_ocr_provider
 from ...services.render import A4MeasureRange, RenderedA4FilePage
 from ...services.render.main import (
     render_jianpu_svg,
-    render_live_document_preview,
     render_live_measure_preview,
 )
 from ...services.render.options import A4LayoutOptions, RenderOptions
@@ -484,21 +481,6 @@ class RenderActions:
         else:
             svg = render_jianpu_svg(req.jianpu_text, options)
         return LiveJianpuSvgResponse(svg=svg, jianpu_text=req.jianpu_text)
-
-    def render_live_jianpu_document(
-        self, req: LiveJianpuDocumentRequest
-    ) -> LiveJianpuDocumentResponse:
-        options = RenderOptions(
-            title="",
-            width=800,
-            margin=24,
-            show_measure_numbers=False,
-            show_title=False,
-            show_page_number=False,
-            initial_measure_number=req.initial_measure_number,
-            break_beams_at_beat=req.jianpu_break_beams_at_beat,
-        )
-        return render_live_document_preview(req.jianpu_text, options)
 
     def normalize_jianpu_text(
         self, req: NormalizeJianpuTextRequest

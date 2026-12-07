@@ -702,23 +702,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/render/jianpu-live-document": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Render Live Jianpu Document */
-        post: operations["render_live_jianpu_document_render_jianpu_live_document_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/render/jianpu-live-svg": {
         parameters: {
             query?: never;
@@ -2444,124 +2427,6 @@ export type components = {
             musicxml_file_id: string;
             /** Musicxml Text */
             musicxml_text: string;
-        };
-        /** LiveJianpuDocumentRequest */
-        LiveJianpuDocumentRequest: {
-            /**
-             * Initial Measure Number
-             * @default 1
-             */
-            initial_measure_number?: number;
-            /**
-             * Jianpu Break Beams At Beat
-             * @default true
-             */
-            jianpu_break_beams_at_beat?: boolean;
-            /** Jianpu Text */
-            jianpu_text: string;
-        };
-        /** LiveJianpuDocumentResponse */
-        LiveJianpuDocumentResponse: {
-            /** Jianpu Text */
-            jianpu_text: string;
-            /** Segments */
-            segments?: components["schemas"]["LiveJianpuSegmentPreview"][];
-        };
-        /** LiveJianpuMeasureBox */
-        LiveJianpuMeasureBox: {
-            /** Height */
-            height: number;
-            /** Width */
-            width: number;
-            /** X */
-            x: number;
-            /** Y */
-            y: number;
-        };
-        /** LiveJianpuMeasurePreview */
-        LiveJianpuMeasurePreview: {
-            box?: components["schemas"]["LiveJianpuMeasureBox"] | null;
-            error?: components["schemas"]["SyntaxDiagnostic"] | null;
-            /** Index */
-            index: number;
-            /** Measure Index */
-            measure_index: number;
-            /** Measure Number */
-            measure_number: number;
-            /** Page Index */
-            page_index: number;
-            /** Part Index */
-            part_index: number;
-            /**
-             * Part Name
-             * @default
-             */
-            part_name?: string;
-            /** Raw Text */
-            raw_text: string;
-            /** Source End */
-            source_end: number;
-            /** Source Start */
-            source_start: number;
-            /** Warnings */
-            warnings?: components["schemas"]["SyntaxDiagnostic"][];
-        };
-        /** LiveJianpuSegmentPreview */
-        LiveJianpuSegmentPreview: {
-            /**
-             * Beat Type
-             * @default 4
-             */
-            beat_type?: number;
-            /**
-             * Beats
-             * @default 4
-             */
-            beats?: number;
-            error?: components["schemas"]["SyntaxDiagnostic"] | null;
-            /** Header End */
-            header_end: number;
-            /** Header Start */
-            header_start: number;
-            /** Header Text */
-            header_text: string;
-            /** Height */
-            height?: number | null;
-            /** Index */
-            index: number;
-            /** Measures */
-            measures?: components["schemas"]["LiveJianpuMeasurePreview"][];
-            /** Page Index */
-            page_index: number;
-            /** Part Index */
-            part_index: number;
-            /**
-             * Part Name
-             * @default
-             */
-            part_name?: string;
-            /** Svg */
-            svg?: string | null;
-            /** Tail End */
-            tail_end: number;
-            /** Tail Start */
-            tail_start: number;
-            /** Tail Text */
-            tail_text: string;
-            /**
-             * Target Key
-             * @default C
-             */
-            target_key?: string;
-            /** Tempo */
-            tempo?: number | null;
-            /**
-             * Title
-             * @default
-             */
-            title?: string;
-            /** Width */
-            width?: number | null;
         };
         /** LiveJianpuSvgRequest */
         LiveJianpuSvgRequest: {
@@ -5944,39 +5809,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FinalRenderResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    render_live_jianpu_document_render_jianpu_live_document_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiveJianpuDocumentRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiveJianpuDocumentResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,11 +1,6 @@
 export type {
   LiveJianpuSvgRequest,
   LiveJianpuSvgResponse,
-  LiveJianpuDocumentRequest,
-  LiveJianpuDocumentResponse,
-  LiveJianpuMeasureBox,
-  LiveJianpuMeasurePreview,
-  LiveJianpuSegmentPreview,
   A4LayoutRequest,
   AccidentalMode,
   AiChatMessage,
