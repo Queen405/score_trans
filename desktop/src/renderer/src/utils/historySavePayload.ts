@@ -2,6 +2,7 @@ import type { TaskPage } from '../stores/workspace'
 import type {
   HistoryBatchSaveRequest,
   HistoryCreateRequest,
+  MusicXmlBatchPage,
   RenderPageOcrText,
 } from '../models/types'
 import type { JianpuLayoutConfig } from './jianpuLayout'
@@ -15,7 +16,9 @@ export interface BatchPersistenceSnapshotInput {
   renderOutputStale: boolean
   renderLayoutKey: string
   renderLayoutOverride: JianpuLayoutConfig | null
-  source: 'save' | 'reset'
+  source: 'save' | 'reset' | 'auto'
+  pendingPageIds?: ReadonlySet<string>
+  notationOptions?: ReadonlyMap<string, MusicXmlBatchPage['options']>
 }
 
 export type BatchPersistenceSnapshot =
@@ -78,12 +81,18 @@ export function buildBatchPersistenceSnapshot(
       historyBatchId,
       request: {
         jianpu_text: input.jianpuText,
+        pending_jianpu_page_ids: input.pendingPageIds && input.pages
+          .filter((page) => input.pendingPageIds?.has(page.id))
+          .map((page) => page.historyPageId!),
         source: input.source,
         pages: input.pages.map((page, index) => ({
           page_id: page.historyPageId!,
           task_id: page.taskId,
           musicxml_file_id: page.musicxmlFileId,
-          jianpu_text: pageTextAt(input.jianpuText, input.pages, index),
+          notation_options: input.notationOptions?.get(page.id),
+          jianpu_text: input.source === 'auto' || input.pendingPageIds?.has(page.id)
+            ? page.jianpuText
+            : pageTextAt(input.jianpuText, input.pages, index),
           ocr_text: page.ocrText,
           text_attachments: page.textAttachments,
           svg_file_id: page.svgFileId,

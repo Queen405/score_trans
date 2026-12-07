@@ -295,11 +295,12 @@ test('convert distinguishes one external editor sync without a nextTick timing f
 })
 
 test('recognition aligns and captures an immutable text-anchor baseline', () => {
-  assert.match(recognizeSource, /ensureRecognizedPageTempoHeader\(\s*split\.jianpuText,\s*batchPageIndex/s)
-  assert.match(recognizeSource, /reconcileTextAnchors\(\s*result\.jianpu_text,\s*recognizedJianpuText/s)
-  assert.match(recognizeSource, /await hashJianpuText\(recognizedJianpuText\)/)
-  assert.match(recognizeSource, /textAnchorBaselineText:\s*recognizedJianpuText/)
-  assert.match(recognizeSource, /textAnchorBaselineAnchors[,}]/)
+  assert.match(recognizeSource, /stagePipelineResult\(target, submitted\.task_id, result\)/)
+  assert.match(recognizeSource, /ensureRecognizedPageTempoHeader\(doc\.jianpu_text, index === firstScoreIndex/)
+  assert.match(recognizeSource, /reconcileTextAnchors\(doc\.jianpu_text, text, sourceAnchors\)/)
+  assert.match(recognizeSource, /await hashJianpuText\(text\)/)
+  assert.match(recognizeSource, /textAnchorBaselineText:\s*text,\s*textAnchorBaselineAnchors:\s*anchors/)
+  assert.match(recognizeSource, /expected: musicXmlBatchExpectation\(persisted\)/)
 })
 
 test('editor reconciles only changed page bodies from their baselines', () => {

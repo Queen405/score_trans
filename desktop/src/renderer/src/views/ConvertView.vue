@@ -672,6 +672,7 @@ import { useLiveJianpuPreview } from '../composables/useLiveJianpuPreview'
 import { useBatchLayoutPreview } from '../composables/useBatchLayoutPreview'
 import { loadRenderPageIndex, saveRenderPageIndex } from '../composables/useViewPersistence'
 import { splitJianpuAndOcr } from '../utils/ocrText'
+import { precedingMusicXmlPages } from '../utils/musicXmlBatch'
 import { isRenderAborted } from '../utils/renderAbort'
 import { fetchCachedFileText } from '../utils/fileTextCache'
 import {
@@ -1757,6 +1758,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
   let renderOutputStale = false
   let renderLayoutKey = ''
   let renderLayoutOverride: JianpuLayoutConfig | null = null
+  let pendingHistoryPageIds: number[] = []
   let pageIndex = allPages.findIndex((p) => p.id === page.id)
   if (!settings.loaded) await settings.load()
   try {
@@ -1769,6 +1771,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
       || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
     renderLayoutKey = batch.render_layout_key ?? ''
     renderLayoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
+    pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
     if (expandedBatchId.value === batchId) {
       allPages = batch.pages
       expandedPages.value = batch.pages
@@ -1831,11 +1834,13 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     renderOutputStale,
     renderLayoutKey,
     renderLayoutOverride,
+    pendingHistoryPageIds,
   )
   const workspaceId = store.currentBatchId
   isViewingFinal.value = false
   await nextTick()
   if (store.currentBatchId !== workspaceId) return
+  if (pendingHistoryPageIds.length) return
   if (
     !renderPageFileIds.length
     || renderOutputStale
@@ -2747,6 +2752,9 @@ async function resetAll(): Promise<void> {
     await ensureCurrentMusicXml()
     const result = await requireData(convertApi.musicxmlToJianpu({
       musicxml_file_id: store.musicxmlFileId,
+      preceding_pages: precedingMusicXmlPages(
+        store.currentBatchPages, jianpuText.value, Math.max(0, currentBatchLocalIndex.value),
+      ),
       target_key: settings.targetKey,
       accidental_mode: settings.accidentalMode,
       polyphony_mode: settings.polyphonyMode,
@@ -3028,6 +3036,9 @@ async function applyCorrections(options: {
     )
     const data = await requireData(correctApi.apply({
       original_musicxml: page.originalMusicxml,
+      preceding_pages: precedingMusicXmlPages(
+        store.currentBatchPages, jianpuText.value, Math.max(0, currentBatchLocalIndex.value),
+      ),
       deleted_source_ids: deletedSourceIds,
       candidate_selections: candidateSelectionPayload,
       omr_file_id: page.omrFileId,

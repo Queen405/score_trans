@@ -31,6 +31,7 @@ export interface WorkspacePersistenceStore {
   batchRenderLayoutKeys: Record<string, string>
   batchLayoutOverrides: Record<string, JianpuLayoutConfig | null>
   batchJianpuTextFor(batchId: string): string
+  batchJianpuPendingPageIdsFor?(batchId: string): string[]
   batchRenderPageOcrTextsFor(batchId: string): RenderPageOcrText[]
   captureBatchChangeRevision(batchId: string): ChangeRevision
   acknowledgeBatchChanges(
@@ -136,6 +137,8 @@ export function createWorkspacePersistence(
         ? overrides.renderLayoutOverride
         : store.batchLayoutOverrides[batchId] ?? null,
       source,
+      pendingPageIds: store.batchJianpuPendingPageIdsFor
+        ? new Set(store.batchJianpuPendingPageIdsFor(batchId)) : undefined,
     })
     let saved: HistoryBatch
     if (snapshot.kind === 'update') {

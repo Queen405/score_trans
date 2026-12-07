@@ -687,6 +687,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
     t: load('i18n/index.ts').t,
     ...load('utils/ocrText.ts'),
     ...load('utils/jianpuPageSections.ts'),
+    ...load('utils/musicXmlBatch.ts'),
     ...load('utils/textAnchorTracking.ts'),
     ...load('utils/jianpuTextState.ts'),
     currentLayoutKey: ref(layoutKey),

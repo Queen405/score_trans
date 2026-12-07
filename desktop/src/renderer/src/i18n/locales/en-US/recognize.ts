@@ -46,6 +46,7 @@ const recognize: typeof zhRecognize = {
     processing: 'Processing',
     readInput: 'Reading input file',
     submitOmr: 'Submitting OMR background task',
+    finalizingBatch: 'Waiting to convert the pages in source order',
   },
   status: {
     processing: 'Processing',
@@ -91,6 +92,7 @@ const recognize: typeof zhRecognize = {
     historyPageCountMismatch: 'History page count mismatch: expected {expected}, got {actual}',
     noInputFileId: 'No input file ID; please re-upload the image',
     omrFormat: 'The backend returned an unrecognized OMR result format',
+    batchChanged: 'The recognition batch changed. Reopen it to continue.',
     aiFormat: 'The backend returned an unrecognized AI result format',
     aiNoPage: 'AI returned no pages',
     noResult: 'Task finished but returned no result',
@@ -112,6 +114,7 @@ const recognize: typeof zhRecognize = {
     recognizeDoneWithWarnings: 'Recognition complete, but with {n} warning(s): {name}',
     aiDone: 'AI transcription complete: {name}',
     renderA4Failed: 'Failed to generate continuous A4 numbered notation: {detail}',
+    finalizeBatchFailed: 'Could not convert the recognized pages in order: {detail}',
     clearRenderFailed: 'Failed to clear continuous A4 render pages: {detail}',
     saveBatchJianpuFailed: 'Failed to save batch numbered notation text: {detail}',
   },

@@ -1,0 +1,113 @@
+import type { HistoryBatch, MusicXmlBatchPage, PipelineResponse } from '../models/types'
+import type { TaskPage } from '../stores/workspace'
+import { parseJianpuPageSections } from './jianpuPageSections'
+
+export interface ReadyMusicXmlPage {
+  taskId: string
+  result: PipelineResponse
+}
+
+function pageBodies(pages: readonly TaskPage[], text: string): string[] {
+  const sections = new Map(parseJianpuPageSections(text).map((s) => [s.pageIndex, s.body]))
+  return pages.map((page, index) => sections.get(index) ?? page.jianpuText)
+}
+
+function xmlSource(page: TaskPage) {
+  return {
+    musicxml_file_id: page.musicxmlFileId || undefined,
+    working_musicxml: page.workingMusicxml || undefined,
+  }
+}
+
+function contextPage(page: TaskPage, text: string): MusicXmlBatchPage {
+  return page.status === 'completed' && text.trim()
+    ? { page_id: page.id, kind: 'text', jianpu_text: text, ...xmlSource(page) }
+    : { page_id: page.id, kind: 'gap' }
+}
+
+export function precedingMusicXmlPages(pages: readonly TaskPage[], text: string, index: number): MusicXmlBatchPage[] {
+  const bodies = pageBodies(pages, text)
+  return pages.slice(0, index).map((page, offset) => contextPage(page, bodies[offset]!))
+}
+
+function sameBody(left: string, right: string): boolean {
+  return left.replace(/\r\n?/g, '\n').trim() === right.replace(/\r\n?/g, '\n').trim()
+}
+
+export function planMusicXmlBatch(
+  pages: readonly TaskPage[],
+  text: string,
+  ready: ReadonlyMap<string, ReadyMusicXmlPage>,
+  savedOptions: ReadonlyMap<string, MusicXmlBatchPage['options']> = new Map(),
+) {
+  const activeBodies = pageBodies(pages, text)
+  const retainedIds = new Set<string>()
+  let upstreamChanged = false
+  const inputs = pages.map((page, index): MusicXmlBatchPage => {
+    const current = activeBodies[index]!
+    const completed = ready.get(page.id)
+    const baseline = page.textAnchorBaselineText || page.jianpuText
+    const edited = page.jianpuDirty || !sameBody(current, baseline)
+    if (completed) {
+      if (edited) retainedIds.add(page.id)
+      upstreamChanged = true
+      return {
+        page_id: page.id,
+        kind: 'musicxml',
+        musicxml_file_id: completed.result.musicxml_file_id,
+        working_musicxml: completed.result.musicxml_text || undefined,
+        jianpu_text: edited ? current : undefined,
+        options: completed.result.notation_options ?? undefined,
+      }
+    }
+    if (page.status !== 'completed') upstreamChanged = true
+    if (upstreamChanged && page.status === 'completed' && !edited
+        && page.textAnchorBaselineText && (page.workingMusicxml || page.musicxmlFileId)) {
+      return { page_id: page.id, kind: 'musicxml', options: savedOptions.get(page.id), ...xmlSource(page) }
+    }
+    return contextPage(page, current)
+  })
+  return { inputs, activeBodies, retainedIds }
+}
+
+export function readyMusicXmlBatch(
+  pages: readonly TaskPage[], ready: ReadonlyMap<string, ReadyMusicXmlPage>,
+): Map<string, ReadyMusicXmlPage> | null {
+  const settled = new Map<string, ReadyMusicXmlPage>()
+  for (const page of pages) {
+    const completion = ready.get(page.id)
+    if (page.status === 'failed' && page.taskId) return null
+    if (page.status === 'processing' || page.status === 'pending') {
+      if (!completion || page.taskId !== completion.taskId) return null
+      settled.set(page.id, completion)
+    }
+  }
+  return settled.size ? settled : null
+}
+
+export function sameMusicXmlBatchSources(before: readonly TaskPage[], after: readonly TaskPage[]): boolean {
+  return before.length === after.length && before.every((page, index) => {
+    const current = after[index]!
+    return page.id === current.id && page.historyPageId === current.historyPageId
+      && page.taskId === current.taskId && page.status === current.status
+      && page.sourceRotation === current.sourceRotation && page.inputFileId === current.inputFileId
+      && page.musicxmlFileId === current.musicxmlFileId && page.workingMusicxml === current.workingMusicxml
+      && page.jianpuText === current.jianpuText && page.textHash === current.textHash
+  })
+}
+
+export function musicXmlBatchExpectation(batch: HistoryBatch) {
+  return {
+    jianpu_text: batch.jianpu_text ?? '',
+    pending_jianpu_page_ids: batch.pending_jianpu_page_ids ?? [],
+    pages: batch.pages.map((page) => ({
+      page_id: page.id,
+      task_id: page.task_id,
+      musicxml_file_id: page.musicxml_file_id,
+      jianpu_text: page.jianpu_text,
+      text_hash: page.text_hash ?? '',
+      status: page.status,
+      source_rotation: page.source_rotation ?? 0,
+    })),
+  }
+}

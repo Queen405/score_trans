@@ -336,6 +336,15 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
 import { pipelineApi } from '../api/pipeline'
+import { convertApi } from '../api/convert'
+import { buildBatchPersistenceSnapshot } from '../utils/historySavePayload'
+import {
+  musicXmlBatchExpectation,
+  planMusicXmlBatch,
+  readyMusicXmlBatch,
+  sameMusicXmlBatchSources,
+  type ReadyMusicXmlPage,
+} from '../utils/musicXmlBatch'
 import { usePublicationRender } from '../composables/usePublicationRender'
 import { aiApi } from '../api/ai'
 import { tasksApi } from '../api/tasks'
@@ -361,6 +370,7 @@ import {
   composeJianpuPageText,
   ensureRecognizedPageTempoHeader,
   ensureRecognizedTempoHeader,
+  restoreJianpuPageText,
 } from '../utils/jianpuPageSections'
 import {
   buildBatchRenderRequests,
@@ -483,6 +493,8 @@ const selectedPageIds = ref<Set<string>>(new Set())
 const rotatingPageIds = ref<Set<string>>(new Set())
 const reupload = useFileUpload()
 const batchRenderInFlight = new Map<string, Promise<void>>()
+const readyOmrPages = new Map<string, ReadyMusicXmlPage>()
+const omrFinalizationInFlight = new Map<string, Promise<void>>()
 const ownedTaskIds = new Set<string>()
 const resumingTaskIds = new Set<string>()
 const recognitionWaitControllers = new Set<AbortController>()
@@ -913,12 +925,16 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
         throw new Error(t('recognize.error.pageMissingHistory', { name: target.inputFileName }))
       }
       registerOwnedLiveRecognitionPage(target.pageId, historyPageId)
+      readyOmrPages.delete(target.pageId)
       patchRecognitionPage(target.pageId, {
         historyPageId,
+        status: 'processing',
+        taskId: '',
       })
       if (!history.created) {
         await requireData(historyApi.updatePage(historyPageId, {
           status: 'processing',
+          task_id: '',
           error_message: '',
         }))
         notifyHistoryPagePatched({
@@ -1052,7 +1068,7 @@ async function runPipelineTarget(target: RecognitionTarget, historyPageId: numbe
     if (!isPipelineResponse(result)) {
       throw new Error(t('recognize.error.omrFormat'))
     }
-    await applyPipelineResult(target, result, historyPageId)
+    await stagePipelineResult(target, submitted.task_id, result)
   } catch (error: unknown) {
     if (recognitionUnmounted) return
     await failTarget(target, historyPageId, error, t('recognize.fail.recognize'))
@@ -1138,8 +1154,13 @@ async function persistRecognitionTaskId(
 }
 
 async function resumeInterruptedRecognitionTasks(): Promise<void> {
+  let stagedPageId: string | undefined
   for (const page of store.currentBatchPages) {
     const taskId = page.taskId
+    if (page.status === 'processing' && readyOmrPages.get(page.id)?.taskId === taskId) {
+      stagedPageId = page.id
+      continue
+    }
     if (
       page.status !== 'processing'
       || !taskId
@@ -1155,6 +1176,7 @@ async function resumeInterruptedRecognitionTasks(): Promise<void> {
       store.endBackgroundTask()
     })
   }
+  if (stagedPageId) void finalizeReadyMusicXmlBatch(stagedPageId)
 }
 
 async function resumeInterruptedRecognitionTask(page: TaskPage, taskId: string): Promise<void> {
@@ -1167,7 +1189,7 @@ async function resumeInterruptedRecognitionTask(page: TaskPage, taskId: string):
   try {
     const result = await waitForTaskResult(taskId, page.id)
     if (isPipelineResponse(result)) {
-      await applyPipelineResult(target, result, historyPageId)
+      await stagePipelineResult(target, taskId, result)
       return
     }
     if (isAiTranscribeResponse(result)) {
@@ -1269,26 +1291,24 @@ async function failTarget(
   if (msg === 'Failed to fetch') {
     msg = t('recognize.error.backendDown')
   }
-  patchRecognitionPage(target.pageId, {
-    taskId: '',
-    status: 'failed',
-    progressPercent: 100,
-    progressMessage: msg,
-    errorMessage: msg,
-  })
-  await persistPageResult(target, {
-    input_file_name: target.inputFileName,
-    input_file_id: target.inputFileId,
-    musicxml_file_id: '',
-    jianpu_text: '',
-    ocr_text: '',
-    svg_file_id: '',
-    overlay_svg_file_id: '',
-    status: 'failed',
-    error_message: msg,
-  }, historyPageId)
+  readyOmrPages.delete(target.pageId)
+  if (historyPageId !== null) {
+    try {
+      const updated = await requireData(historyApi.updatePage(historyPageId, {
+        task_id: '', status: 'failed', error_message: msg,
+      }))
+      notifyHistoryPagePatched(historyPagePatchFromPage(updated))
+    } catch (error: unknown) {
+      log.addLog(t('recognize.log.saveHistoryResultFailed', { detail: errorMessage(error) }), 'warn')
+    }
+  }
   await clearBatchRenderPagesForPage(target.pageId)
+  patchRecognitionPage(target.pageId, {
+    taskId: '', status: 'failed', progressPercent: 100,
+    progressMessage: msg, errorMessage: msg,
+  })
   clearOwnedLiveRecognitionPage(target.pageId)
+  void finalizeReadyMusicXmlBatch(target.pageId)
   log.addError(`${prefix}：${target.inputFileName}：${msg}`)
   message.error(`${target.inputFileName}：${msg}`)
 }
@@ -1417,96 +1437,197 @@ function syncStoreFromHistoryPage(pageId: string, page: HistoryPage): void {
   }
 }
 
-async function applyPipelineResult(
+async function stagePipelineResult(
   target: RecognitionTarget,
+  taskId: string,
   result: PipelineResponse,
-  historyPageId: number | null,
 ): Promise<void> {
-    const split = splitJianpuAndOcr(result.jianpu_text)
-    const batchPageIndex = batchPagesForPage(target.pageId)
-      .findIndex((page) => page.id === target.pageId)
-    const recognizedJianpuText = ensureRecognizedPageTempoHeader(
-      split.jianpuText,
-      batchPageIndex,
-    )
-    const warnings = result.warnings ?? []
-    let ocrText = returnedPipelineOcrText(result) || split.ocrText
-    let svgFileId = result.svg_file_id
-    let svgFileIds = renderPageIds(result.render_pages, result.svg_file_id)
-    const sourceTextAnchors = result.text_anchors ?? []
-    const alignment = reconcileTextAnchors(
-      result.jianpu_text,
-      recognizedJianpuText,
-      sourceTextAnchors,
-    )
-    const textAnchorBaselineAnchors = alignment.reconciled
-      ? alignment.anchors
-      : sourceTextAnchors.map((anchor) => ({ ...anchor, valid: false }))
-    let textAnchors = textAnchorBaselineAnchors.map((anchor) => ({ ...anchor }))
-    const textAttachments = result.text_attachments ?? []
-    const textHash = await hashJianpuText(recognizedJianpuText)
-    const pageResult: PageResult = {
-      input_file_name: target.inputFileName,
-      input_file_id: target.inputFileId,
-      musicxml_file_id: result.musicxml_file_id,
-      jianpu_text: recognizedJianpuText,
-      ocr_text: ocrText,
-      svg_file_id: svgFileId,
-      overlay_svg_file_id: result.overlay_svg_file_id ?? '',
-      overlay_file_id: result.overlay_file_id ?? '',
-      source_map_file_id: result.source_map_file_id ?? '',
-      text_hash: textHash,
-      text_anchors: textAnchors,
-      text_anchor_baseline_text: recognizedJianpuText,
-      text_anchor_baseline_anchors: textAnchorBaselineAnchors,
-      text_attachments: textAttachments,
-      status: 'completed',
-      error_message: warnings.join('; '),
-      omr_file_id: result.omr_file_id ?? '',
-      musicxml_text: result.musicxml_text ?? '',
-    }
-    patchRecognitionPage(target.pageId, {
-      musicxmlFileId: result.musicxml_file_id,
-      musicxmlText: '',
-      jianpuText: recognizedJianpuText,
-      ocrText,
-      jianpuDirty: false,
-      svgFileId,
-      svgFileIds,
-      overlayFileId: result.overlay_file_id || result.overlay_svg_file_id || '',
-      sourceMapFileId: result.source_map_file_id ?? '',
-      textHash,
-      textAnchors,
-      textAnchorBaselineText: recognizedJianpuText,
-      textAnchorBaselineAnchors,
-      textAttachments,
-      originalFileName: isPreviewable(target.inputFileName) ? target.inputFileName : '',
-      originalFileId: isPreviewable(target.inputFileName) ? target.inputFileId : '',
-      taskId: '',
-      status: 'completed',
-      progressPercent: 100,
-      progressMessage: t('recognize.progress.done'),
-      errorMessage: warnings.join('; '),
-      omrFileId: result.omr_file_id ?? '',
-      originalMusicxml: result.musicxml_text ?? '',
-      workingMusicxml: result.musicxml_text ?? '',
-      deletedSourceIds: [],
-      recognitionCandidateSelections: {},
-    })
-    await persistPageResult(target, pageResult, historyPageId)
-    await syncBatchJianpuTextForPage(target.pageId)
-    void maybeRenderCompletedBatchForPage(target.pageId)
-    clearOwnedLiveRecognitionPage(target.pageId)
-    if (warnings.length) {
-      for (const warning of warnings) {
-        log.addLog(warning, 'warn')
+  const page = store.pages.find((entry) => entry.id === target.pageId)
+  if (page?.taskId !== taskId || recognitionUnmounted) return
+  readyOmrPages.set(page.id, { taskId, result })
+  markPageProcessing(target, t('recognize.progress.finalizingBatch'), 99)
+  await finalizeReadyMusicXmlBatch(page.id)
+}
+
+async function finalizeReadyMusicXmlBatch(pageId: string): Promise<void> {
+  const batchId = batchPagesForPage(pageId)[0]?.batchId
+  if (!batchId || recognitionUnmounted) return
+  const inFlight = omrFinalizationInFlight.get(batchId)
+  if (inFlight) return inFlight
+  const finalize = (async () => {
+    try {
+      // If the editor changes during conversion, take another current snapshot.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (await finalizeMusicXmlSnapshot(pageId, batchId)) return
       }
-      log.addLog(t('recognize.log.recognizeDoneWithWarnings', { n: warnings.length, name: target.inputFileName }), 'warn')
-    } else {
-      log.addLog(t('recognize.log.recognizeDone', { name: target.inputFileName }))
-      message.success(t('recognize.message.recognizeDone', { name: target.inputFileName }))
+      if (!recognitionUnmounted) throw new Error(t('recognize.error.batchChanged'))
+    } catch (error: unknown) {
+      if (recognitionUnmounted) return
+      const detail = errorMessage(error)
+      log.addLog(t('recognize.log.finalizeBatchFailed', { detail }), 'warn')
+      message.error(t('recognize.log.finalizeBatchFailed', { detail }))
+    }
+  })()
+  omrFinalizationInFlight.set(batchId, finalize)
+  try {
+    await finalize
+  } finally {
+    if (omrFinalizationInFlight.get(batchId) === finalize) {
+      omrFinalizationInFlight.delete(batchId)
     }
   }
+}
+
+async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promise<boolean> {
+  const pages = batchPagesForPage(pageId)
+  const ready = readyMusicXmlBatch(pages, readyOmrPages)
+  if (!ready || recognitionUnmounted) return true
+  const historyBatchId = historyBatchIdForPages(pages)
+  if (historyBatchId === null) return true
+  const batchText = store.batchJianpuTextFor(batchId)
+  const revision = JSON.stringify(store.captureBatchChangeRevision(batchId))
+  const isCurrent = () => !recognitionUnmounted
+    && store.batchJianpuTextFor(batchId) === batchText
+    && JSON.stringify(store.captureBatchChangeRevision(batchId)) === revision
+    && sameMusicXmlBatchSources(pages, batchPagesForPage(pageId))
+  const persisted = await requireData(historyApi.get(historyBatchId))
+  if (!isCurrent()) return false
+  if (persisted.pages.length !== pages.length || persisted.pages.some(
+    (page, index) => page.id !== pages[index]?.historyPageId || page.task_id !== pages[index]?.taskId,
+  )) {
+    throw new Error(t('recognize.error.batchChanged'))
+  }
+
+  const keepDraft = store.isBatchJianpuDirty(batchId)
+  const savedText = persisted.pending_jianpu_page_ids?.length
+    ? persisted.jianpu_text ?? '' : restoreJianpuPageText(persisted.jianpu_text ?? '', pages)
+  if (!keepDraft && savedText !== batchText) throw new Error(t('recognize.error.batchChanged'))
+  const hydrated = pages.map((page, index) => ({
+    ...page,
+    originalMusicxml: page.originalMusicxml || persisted.pages[index]?.original_musicxml || '',
+    workingMusicxml: page.workingMusicxml || persisted.pages[index]?.working_musicxml || '',
+  }))
+  const savedOptions = new Map(hydrated.map((page, index) => [page.id, persisted.pages[index]?.notation_options]))
+  const { inputs, activeBodies, retainedIds } = planMusicXmlBatch(hydrated, batchText, ready, savedOptions)
+  const firstScoreIndex = inputs.findIndex((page) => page.kind !== 'gap')
+  const options = ready.values().next().value?.result.notation_options ?? {
+    target_key: settings.targetKey,
+    accidental_mode: settings.accidentalMode,
+    polyphony_mode: settings.polyphonyMode,
+  }
+  const converted = await requireData(convertApi.musicxmlBatchToJianpu({
+    ...options,
+    pages: inputs,
+  }))
+  if (!isCurrent()) return false
+
+  const convertedById = new Map(converted.pages.map((page) => [page.page_id, page]))
+  if (convertedById.size !== inputs.filter((page) => page.kind === 'musicxml').length
+      || inputs.some((page) => page.kind === 'musicxml' && !convertedById.has(page.page_id))) {
+    throw new Error(t('recognize.error.omrFormat'))
+  }
+  const pending = new Set(store.batchJianpuPendingPageIdsFor(batchId))
+  const nextPages = await Promise.all(hydrated.map(async (page, index) => {
+    const doc = convertedById.get(page.id)
+    if (!doc) return page
+    const result = ready.get(page.id)?.result
+    const text = ensureRecognizedPageTempoHeader(doc.jianpu_text, index === firstScoreIndex ? 0 : 1)
+    const sourceAnchors = doc.text_anchors ?? []
+    const alignment = reconcileTextAnchors(doc.jianpu_text, text, sourceAnchors)
+    const anchors = alignment.reconciled
+      ? alignment.anchors
+      : sourceAnchors.map((anchor) => ({ ...anchor, valid: false }))
+    const textHash = text === doc.jianpu_text && doc.text_hash ? doc.text_hash : await hashJianpuText(text)
+    const warnings = [...new Set([...(result?.warnings ?? []), ...(doc.warnings ?? [])])]
+    const preservePreview = !keepDraft && !retainedIds.has(page.id) && index === firstScoreIndex && (result
+      ? splitJianpuAndOcr(result.jianpu_text).jianpuText.trim() === doc.jianpu_text.trim()
+      : page.jianpuText === text && page.textHash === textHash)
+    const svgFileIds = preservePreview
+      ? (result ? renderPageIds(result.render_pages, result.svg_file_id) : page.svgFileIds)
+      : []
+    if (keepDraft || retainedIds.has(page.id)) {
+      pending.add(page.id)
+    } else {
+      activeBodies[index] = text
+    }
+    return {
+      ...page,
+      ...(result ? {
+        musicxmlFileId: result.musicxml_file_id,
+        musicxmlText: '',
+        originalMusicxml: result.musicxml_text ?? '',
+        workingMusicxml: result.musicxml_text ?? '',
+        overlayFileId: result.overlay_file_id || result.overlay_svg_file_id || '',
+        sourceMapFileId: result.source_map_file_id ?? '',
+        omrFileId: result.omr_file_id ?? '',
+        deletedSourceIds: [],
+        recognitionCandidateSelections: {},
+        textAttachments: result.text_attachments ?? [],
+        ocrText: returnedPipelineOcrText(result) || splitJianpuAndOcr(result.jianpu_text).ocrText,
+        originalFileName: isPreviewable(page.inputFileName) ? page.inputFileName : '',
+        originalFileId: isPreviewable(page.inputFileName) ? page.inputFileId : '',
+        taskId: '',
+        status: 'completed' as const,
+        progressPercent: 100,
+        progressMessage: t('recognize.progress.done'),
+      } : {}),
+      jianpuText: text,
+      jianpuDirty: false,
+      textHash,
+      textAnchors: anchors,
+      textAnchorBaselineText: text,
+      textAnchorBaselineAnchors: anchors,
+      svgFileId: svgFileIds[0] ?? '',
+      svgFileIds,
+      errorMessage: warnings.length ? warnings.join('; ') : (result ? '' : page.errorMessage),
+    }
+  }))
+  if (!isCurrent()) return false
+
+  const nextText = keepDraft ? persisted.jianpu_text ?? '' : composeJianpuPageText(
+    nextPages.map((page, index) => ({ ...page, jianpuText: activeBodies[index] })),
+  )
+  const snapshot = buildBatchPersistenceSnapshot({
+    pages: nextPages,
+    jianpuText: nextText,
+    renderPageFileIds: [],
+    renderPageOcrTexts: store.batchRenderPageOcrTextsFor(batchId),
+    renderOutputStale: true,
+    renderLayoutKey: '',
+    renderLayoutOverride: store.batchLayoutOverrideFor(batchId),
+    source: 'auto',
+    pendingPageIds: pending,
+    notationOptions: new Map(inputs.filter((page) => page.kind === 'musicxml')
+      .map((page) => [page.page_id, page.options ?? options])),
+  })
+  if (snapshot.kind !== 'update') return true
+  const saved = await requireData(historyApi.saveBatch(historyBatchId, {
+    ...snapshot.request,
+    expected: musicXmlBatchExpectation(persisted),
+  }))
+  const draftChanged = !isCurrent()
+  if (recognitionUnmounted) return true
+  for (const page of nextPages) {
+    if (!convertedById.has(page.id)) continue
+    const current = store.pages.find((entry) => entry.id === page.id)
+    const previous = pages.find((entry) => entry.id === page.id)
+    if (current?.taskId !== previous?.taskId || current?.sourceRotation !== previous?.sourceRotation) continue
+    store.patchPageById(page.id, page)
+    readyOmrPages.delete(page.id)
+    clearOwnedLiveRecognitionPage(page.id)
+    if (draftChanged) pending.add(page.id)
+    const savedPage = saved.pages.find((entry) => entry.id === page.historyPageId)
+    if (savedPage) notifyHistoryPagePatched(historyPagePatchFromPage(savedPage))
+    for (const warning of convertedById.get(page.id)?.warnings ?? []) log.addLog(warning, 'warn')
+    if (ready.has(page.id)) log.addLog(t('recognize.log.recognizeDone', { name: page.inputFileName }))
+  }
+  if (!keepDraft && !draftChanged) store.setBatchJianpuText(nextText, false, batchId)
+  for (const id of pending) store.markBatchJianpuPagePending(id, batchId)
+  store.setBatchRenderPageFileIds([], batchId)
+  notifyHistoryUpdated()
+  void maybeRenderCompletedBatchForPage(pageId, true)
+  return true
+}
 
 async function applyAiResult(
   target: RecognitionTarget,
@@ -1559,6 +1680,7 @@ async function applyAiResult(
     }
     await persistPageResult(target, pageResult, historyPageId)
     await syncBatchJianpuTextForPage(target.pageId)
+    void finalizeReadyMusicXmlBatch(target.pageId)
     void maybeRenderCompletedBatchForPage(target.pageId)
     clearOwnedLiveRecognitionPage(target.pageId)
     if (warnings.length) {
@@ -1587,7 +1709,7 @@ function renderPageIds(pages: PipelineResponse['render_pages'], fallback: string
   return ids.length ? ids : (fallback ? [fallback] : [])
 }
 
-async function maybeRenderCompletedBatchForPage(pageId: string): Promise<void> {
+async function maybeRenderCompletedBatchForPage(pageId: string, finalized = false): Promise<void> {
   const batchPages = batchPagesForPage(pageId)
   if (!batchPages.length) return
   const batchId = batchPages[0]?.batchId
@@ -1601,7 +1723,7 @@ async function maybeRenderCompletedBatchForPage(pageId: string): Promise<void> {
   if (currentRender) return currentRender
 
   const render = (async () => {
-    await syncBatchJianpuTextForPage(pageId)
+    if (!finalized) await syncBatchJianpuTextForPage(pageId)
     if (store.batchJianpuPendingPageIdsFor(batchId).length) {
       store.setBatchRenderPageFileIds([], batchId)
       return
@@ -1638,6 +1760,8 @@ async function maybeRenderCompletedBatchForPage(pageId: string): Promise<void> {
         initial_measure_number: 1,
         ...layoutConfig,
       }))
+      if (store.batchJianpuTextFor(batchId) !== batchText
+          || store.batchJianpuPendingPageIdsFor(batchId).length) return
       const ids = result.pages.map((page) => page.svg_file_id).filter(Boolean)
       const layoutKey = result.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
       store.setBatchRenderPageFileIds(ids, batchId, layoutKey)
@@ -1645,10 +1769,6 @@ async function maybeRenderCompletedBatchForPage(pageId: string): Promise<void> {
       store.markBatchRenderPageOcrClean(batchId)
       const historyBatchId = historyBatchIdForPages(batchPages)
       if (historyBatchId) {
-        const batchText = store.batchJianpuTextFor(batchId)
-        if (batchText) {
-          await requireData(historyApi.updateBatchJianpuText(historyBatchId, { jianpu_text: batchText, source: 'auto' }))
-        }
         const updated = await requireData(historyApi.updateRenderState(historyBatchId, {
           render_page_file_ids: ids,
           render_page_ocr_texts: store.batchRenderPageOcrTextsFor(batchId),
@@ -1743,7 +1863,7 @@ async function syncBatchJianpuTextForPage(pageId: string): Promise<void> {
   const batchPages = batchPagesForPage(pageId)
   const batchId = batchPages[0]?.batchId
   if (!batchId) return
-  if (store.isBatchJianpuDirty(batchId)) {
+  if (store.isBatchJianpuDirty(batchId) || store.batchJianpuPendingPageIdsFor(batchId).length) {
     store.markBatchJianpuPagePending(pageId, batchId)
     return
   }

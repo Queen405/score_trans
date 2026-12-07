@@ -102,9 +102,11 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       renderOutputStale,
       batch.render_layout_key ?? '',
       layoutOverride,
+      batch.pending_jianpu_page_ids ?? [],
     )
     await nextTick()
     void validateRestoredBatchFiles(pages, renderPageFileIds)
+    if (batch.pending_jianpu_page_ids?.length) return true
     if (
       !renderPageFileIds.length
       || renderOutputStale

@@ -44,6 +44,7 @@ const recognize = {
     processing: '处理中',
     readInput: '读取输入文件',
     submitOmr: '提交 OMR 后台任务',
+    finalizingBatch: '等待按原谱页序生成简谱',
   },
   status: {
     processing: '处理中',
@@ -89,6 +90,7 @@ const recognize = {
     historyPageCountMismatch: '历史页数量不一致：期望 {expected}，实际 {actual}',
     noInputFileId: '无输入文件 ID，请重新上传图片',
     omrFormat: '后台任务返回了无法识别的 OMR 结果格式',
+    batchChanged: '识别批次已更新，请重新打开批次后继续',
     aiFormat: '后台任务返回了无法识别的 AI 结果格式',
     aiNoPage: 'AI 未返回任何页面',
     noResult: '任务完成但没有返回结果',
@@ -110,6 +112,7 @@ const recognize = {
     recognizeDoneWithWarnings: '识别完成，但有 {n} 条警告：{name}',
     aiDone: 'AI 转写完成：{name}',
     renderA4Failed: '生成连续 A4 简谱失败：{detail}',
+    finalizeBatchFailed: '按页序生成简谱失败：{detail}',
     clearRenderFailed: '清理连续 A4 渲染页失败：{detail}',
     saveBatchJianpuFailed: '保存批次简谱文本失败：{detail}',
   },

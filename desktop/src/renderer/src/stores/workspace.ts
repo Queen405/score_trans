@@ -1172,6 +1172,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const localBatchId = batchPage.batchId
 
     const pageMap = new Map<number, TaskPage>()
+    const pending = batchJianpuPendingPageIdsFor(localBatchId)
     for (const page of pages.value) {
       if (page.historyBatchId === historyBatchId && page.historyPageId) {
         pageMap.set(page.historyPageId, page)
@@ -1186,7 +1187,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const update = pageUpdates[i]
       reordered.push({
         ...page,
-        jianpuText: update?.jianpuText ?? page.jianpuText,
+        jianpuText: pending.includes(page.id) ? page.jianpuText : update?.jianpuText ?? page.jianpuText,
       })
     }
 
@@ -1202,6 +1203,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     ]
 
     setBatchJianpuText(batchJianpuText, false, localBatchId)
+    for (const id of pending) markBatchJianpuPagePending(id, localBatchId)
     setBatchRenderPageFileIds([], localBatchId)
     setBatchRenderPageOcrTexts([], false, localBatchId)
 
@@ -1221,6 +1223,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     renderOutputStale = false,
     renderLayoutKey = '',
     renderLayoutOverride: JianpuLayoutConfig | null = null,
+    pendingHistoryPageIds: readonly number[] = [],
   ) {
     const random = Math.random().toString(36).slice(2, 8)
     const bid = `batch-${Date.now().toString(36)}-${random}`
@@ -1298,9 +1301,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       }
     }
     setBatchRenderPageOcrTexts(renderPageOcrTexts, renderOutputStale, bid)
+    const pending = new Set(pendingHistoryPageIds)
     batchJianpuTexts.value = {
       ...batchJianpuTexts.value,
-      [bid]: restoreJianpuPageText(batchJianpuText, batchPages),
+      [bid]: pending.size ? batchJianpuText : restoreJianpuPageText(batchJianpuText, batchPages),
     }
     batchJianpuDirty.value = {
       ...batchJianpuDirty.value,
@@ -1308,7 +1312,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
     batchJianpuPendingPageIds.value = {
       ...batchJianpuPendingPageIds.value,
-      [bid]: [],
+      [bid]: pages.value.filter((page) => page.historyPageId !== null && pending.has(page.historyPageId))
+        .map((page) => page.id),
     }
     batchUserChangeRevisions.value = {
       ...batchUserChangeRevisions.value,
