@@ -12,6 +12,8 @@ _SUPPORTED_VERSION = 1
 _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "audiveris_max_heap",
     "audiveris_max_pixel_count",
+    "audiveris_scan_extra_candidates",
+    "audiveris_step_timeout_seconds",
     "audiveris_binarization_threshold",
     "pdf_upload_dpi",
     "audiveris_auto_upscale",

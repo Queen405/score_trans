@@ -383,7 +383,9 @@ public class NoteHeadsBuilder
             // Ledger lines that were not recognized still contain visible
             // noteheads. Scan the corresponding virtual pitch rows for
             // correction evidence only; this pass never creates HeadInter data.
-            collectUnmappedLedgerCandidates(staff);
+            if (constants.scanExtraCandidates.isSet()) {
+                collectUnmappedLedgerCandidates(staff);
+            }
 
             // Remove duplicates for current staff
             Collections.sort(ch, Inters.byFullAbscissa);
@@ -1269,6 +1271,10 @@ public class NoteHeadsBuilder
     private static class Constants
             extends ConstantSet
     {
+        private final Constant.Boolean scanExtraCandidates = new Constant.Boolean(
+                true,
+                "Scan extra notehead candidates for Score Trans correction");
+
         private final Constant.Boolean dumpTemplateNotes = new Constant.Boolean(
                 false,
                 "Should we dump the template notes for standard and drum staves?");
@@ -2143,7 +2149,9 @@ public class NoteHeadsBuilder
             // pass that only records weak evidence for the correction editor;
             // it never creates HeadInter instances and therefore cannot change
             // the recognition result.
-            collectDiagnosticRangeCandidates(scanLeft, scanRight);
+            if (constants.scanExtraCandidates.isSet()) {
+                collectDiagnosticRangeCandidates(scanLeft, scanRight);
+            }
             // Aggregate matching inters
             heads = aggregateMatches(heads);
 

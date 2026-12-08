@@ -28,6 +28,8 @@ export interface SettingsDraft {
   javaHome: string
   audiverisMaxHeap: string
   audiverisMaxPixelCount: string
+  audiverisScanExtraCandidates: boolean
+  audiverisStepTimeoutSeconds: number
   audiverisBinarizationThreshold: number
   pdfUploadDpi: number
   audiverisAutoUpscale: boolean
@@ -127,6 +129,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const javaHome = ref('')
   const audiverisMaxHeap = ref('3g')
   const audiverisMaxPixelCount = ref('20000000')
+  const audiverisScanExtraCandidates = ref(true)
+  const audiverisStepTimeoutSeconds = ref(120)
   const audiverisBinarizationThreshold = ref(0)
   const pdfUploadDpi = ref(0)
   const audiverisAutoUpscale = ref(true)
@@ -212,6 +216,8 @@ export const useSettingsStore = defineStore('settings', () => {
     javaHome: '',
     audiverisMaxHeap: '3g',
     audiverisMaxPixelCount: '20000000',
+    audiverisScanExtraCandidates: true,
+    audiverisStepTimeoutSeconds: 120,
     audiverisBinarizationThreshold: 0,
     pdfUploadDpi: 0,
     audiverisAutoUpscale: true,
@@ -338,6 +344,8 @@ export const useSettingsStore = defineStore('settings', () => {
       javaHome: javaHome.value,
       audiverisMaxHeap: audiverisMaxHeap.value,
       audiverisMaxPixelCount: audiverisMaxPixelCount.value,
+      audiverisScanExtraCandidates: audiverisScanExtraCandidates.value,
+      audiverisStepTimeoutSeconds: audiverisStepTimeoutSeconds.value,
       audiverisBinarizationThreshold: audiverisBinarizationThreshold.value,
       pdfUploadDpi: pdfUploadDpi.value,
       audiverisAutoUpscale: audiverisAutoUpscale.value,
@@ -432,6 +440,8 @@ export const useSettingsStore = defineStore('settings', () => {
           java_home: next.javaHome,
           audiveris_max_heap: next.audiverisMaxHeap as '1g' | '2g' | '3g' | '4g',
           audiveris_max_pixel_count: next.audiverisMaxPixelCount,
+          audiveris_scan_extra_candidates: next.audiverisScanExtraCandidates,
+          audiveris_step_timeout_seconds: next.audiverisStepTimeoutSeconds,
           audiveris_binarization_threshold: next.audiverisBinarizationThreshold,
           pdf_upload_dpi: next.pdfUploadDpi,
           audiveris_auto_upscale: next.audiverisAutoUpscale,
@@ -594,6 +604,8 @@ export const useSettingsStore = defineStore('settings', () => {
     javaHome.value = data.java_home
     audiverisMaxHeap.value = data.audiveris_max_heap ?? '3g'
     audiverisMaxPixelCount.value = data.audiveris_max_pixel_count ?? '20000000'
+    audiverisScanExtraCandidates.value = data.audiveris_scan_extra_candidates ?? true
+    audiverisStepTimeoutSeconds.value = data.audiveris_step_timeout_seconds ?? 120
     audiverisBinarizationThreshold.value = data.audiveris_binarization_threshold ?? 0
     pdfUploadDpi.value = data.pdf_upload_dpi ?? 0
     audiverisAutoUpscale.value = data.audiveris_auto_upscale ?? true
@@ -714,6 +726,8 @@ export const useSettingsStore = defineStore('settings', () => {
     draft.javaHome = next.javaHome
     draft.audiverisMaxHeap = next.audiverisMaxHeap
     draft.audiverisMaxPixelCount = next.audiverisMaxPixelCount
+    draft.audiverisScanExtraCandidates = next.audiverisScanExtraCandidates
+    draft.audiverisStepTimeoutSeconds = next.audiverisStepTimeoutSeconds
     draft.audiverisBinarizationThreshold = next.audiverisBinarizationThreshold
     draft.pdfUploadDpi = next.pdfUploadDpi
     draft.audiverisAutoUpscale = next.audiverisAutoUpscale

@@ -72,6 +72,8 @@ _ABSOLUTE_PATH_RE = re.compile(
 _BACKEND_STRING_KEYS = (
     "audiveris_max_heap",
     "audiveris_max_pixel_count",
+    "audiveris_scan_extra_candidates",
+    "audiveris_step_timeout_seconds",
     "audiveris_auto_upscale",
     "audiveris_min_image_edge",
     "target_key",

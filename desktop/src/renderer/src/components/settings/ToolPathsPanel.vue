@@ -56,6 +56,21 @@
         </settings-form-row>
 
         <settings-form-row
+          :label="t('settings.tools.stepTimeout')"
+        >
+          <n-input-number
+            :value="settings.draft.audiverisStepTimeoutSeconds"
+            :min="1"
+            :max="2147483647"
+            :precision="0"
+            :step="30"
+            :input-props="{ 'aria-label': t('settings.tools.stepTimeout') }"
+            size="small"
+            @update:value="updateStepTimeout"
+          />
+        </settings-form-row>
+
+        <settings-form-row
           :label="t('settings.tools.pdfDpiMode')"
         >
           <div class="sv-auto-number">
@@ -92,6 +107,16 @@
         </settings-form-row>
 
         <settings-form-row
+          :label="t('settings.tools.scanExtraCandidates')"
+        >
+          <n-switch
+            v-model:value="settings.draft.audiverisScanExtraCandidates"
+            :aria-label="t('settings.tools.scanExtraCandidates')"
+            size="small"
+          />
+        </settings-form-row>
+
+        <settings-form-row
           :label="t('settings.tools.autoUpscale')"
         >
           <n-switch
@@ -125,6 +150,10 @@ import { t } from '../../i18n'
 import SettingsFormRow from './SettingsFormRow.vue'
 
 const settings = useSettingsStore()
+
+function updateStepTimeout(value: number | null): void {
+  if (value !== null) settings.draft.audiverisStepTimeoutSeconds = value
+}
 
 const heapOptions = [
   { label: '1G', value: '1g' },

@@ -112,6 +112,35 @@ def test_configured_implicit_tuplets_override_is_preserved() -> None:
     assert f"{setting_name}=true" not in constants
 
 
+def test_recognition_arguments_use_saved_scan_and_timeout() -> None:
+    scan = "org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates"
+    timeout = "org.audiveris.omr.Main.sheetStepTimeOut"
+    args = external_tools._audiveris_args(
+        Path("page.png"),
+        Path("output"),
+        ToolConfig(
+            audiveris_constants=f"{scan}=true;{timeout}=120",
+            audiveris_scan_extra_candidates=False,
+            audiveris_step_timeout_seconds=300,
+        ),
+    )
+
+    assert [arg for arg in args if arg.startswith(f"{scan}=")] == [f"{scan}=false"]
+    assert [arg for arg in args if arg.startswith(f"{timeout}=")] == [f"{timeout}=300"]
+
+
+def test_audiveris_failure_reports_step_and_actual_timeout(tmp_path: Path) -> None:
+    summary = external_tools._summarize_audiveris_failure(
+        "Timeout 300 seconds for step HEADS\n"
+        "Could not export since transcription did not complete successfully",
+        "",
+        tmp_path,
+    )
+
+    assert "符头识别（HEADS）" in summary
+    assert "300 秒" in summary
+
+
 def test_recognize_with_audiveris_merges_all_movements_in_order(
     monkeypatch, tmp_path: Path
 ) -> None:
@@ -196,6 +225,10 @@ def test_recognize_with_audiveris_applies_configured_java_omr_args(
         "org.audiveris.omr.sheet.ProcessingSwitches.implicitTuplets=true",
         "-constant",
         "org.audiveris.omr.step.LoadStep.maxPixelCount=20000000",
+        "-constant",
+        "org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates=true",
+        "-constant",
+        "org.audiveris.omr.Main.sheetStepTimeOut=120",
         "-run",
         "org.example.CustomRunner",
         "-export",
@@ -245,6 +278,8 @@ def test_recognize_with_gradle_uses_configured_java_omr_args(
             "-constant,"
             "org.audiveris.omr.sheet.ProcessingSwitches.implicitTuplets=true,"
             "-constant,org.audiveris.omr.step.LoadStep.maxPixelCount=20000000,"
+            "-constant,org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates=true,"
+            "-constant,org.audiveris.omr.Main.sheetStepTimeOut=120,"
             f"-export,-score-trans-overlay,-output,{output_dir.resolve()},{source.resolve()}"
         ),
         "-PaudiverisMaxHeap=3g",

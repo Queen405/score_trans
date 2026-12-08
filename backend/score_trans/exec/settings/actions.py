@@ -75,6 +75,18 @@ class SettingsActions:
         if req.audiveris_max_pixel_count is not None:
             self.service.set("audiveris_max_pixel_count", req.audiveris_max_pixel_count)
 
+        if req.audiveris_scan_extra_candidates is not None:
+            self.service.set(
+                "audiveris_scan_extra_candidates",
+                "1" if req.audiveris_scan_extra_candidates else "0",
+            )
+
+        if req.audiveris_step_timeout_seconds is not None:
+            self.service.set(
+                "audiveris_step_timeout_seconds",
+                str(req.audiveris_step_timeout_seconds),
+            )
+
         if req.audiveris_binarization_threshold is not None:
             self.service.set(
                 "audiveris_binarization_threshold",
@@ -340,6 +352,8 @@ class SettingsActions:
             audiveris_max_pixel_count=all_settings.get(
                 "audiveris_max_pixel_count", "20000000"
             ),
+            audiveris_scan_extra_candidates=config.audiveris_scan_extra_candidates,
+            audiveris_step_timeout_seconds=config.audiveris_step_timeout_seconds,
             audiveris_binarization_threshold=self.service.get_int(
                 "audiveris_binarization_threshold", 0
             ),

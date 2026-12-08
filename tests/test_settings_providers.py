@@ -488,6 +488,28 @@ def test_audiveris_binarization_threshold_defaults_and_persists(tmp_path) -> Non
     assert service.load().audiveris_binarization_threshold == 210
 
 
+def test_audiveris_scan_and_timeout_settings_persist(tmp_path) -> None:
+    db_path = tmp_path / "settings.db"
+    defaults = settings_defaults()
+    actions = SettingsActions(SettingsService(SettingsDao(db_path, defaults=defaults)))
+
+    initial = actions.get_settings()
+    assert initial.audiveris_scan_extra_candidates is True
+    assert initial.audiveris_step_timeout_seconds == 120
+
+    updated = actions.update_settings(
+        SettingsUpdateRequest(
+            audiveris_scan_extra_candidates=False, audiveris_step_timeout_seconds=300
+        )
+    )
+    assert updated.audiveris_scan_extra_candidates is False
+    assert updated.audiveris_step_timeout_seconds == 300
+
+    reopened = SettingsService(SettingsDao(db_path, defaults=defaults)).load()
+    assert reopened.audiveris_scan_extra_candidates is False
+    assert reopened.audiveris_step_timeout_seconds == 300
+
+
 def test_pdf_upload_dpi_defaults_and_persists(tmp_path) -> None:
     dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
     service = SettingsService(dao)

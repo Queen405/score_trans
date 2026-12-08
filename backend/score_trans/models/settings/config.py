@@ -19,6 +19,8 @@ class ToolConfig:
     audiveris_extra_args: str = ""
     audiveris_max_heap: str = "3g"
     audiveris_max_pixel_count: str = "20000000"
+    audiveris_scan_extra_candidates: bool = True
+    audiveris_step_timeout_seconds: int = 120
     audiveris_binarization_threshold: int = 0
     pdf_upload_dpi: int = 0
     audiveris_auto_upscale: bool = True

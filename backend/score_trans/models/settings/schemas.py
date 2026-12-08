@@ -59,6 +59,8 @@ class SettingsResponse(A4VerticalGapRequest):
     java_home: str
     audiveris_max_heap: str = "3g"
     audiveris_max_pixel_count: str = "20000000"
+    audiveris_scan_extra_candidates: bool = True
+    audiveris_step_timeout_seconds: int = Field(default=120, ge=1, le=2_147_483_647)
     audiveris_binarization_threshold: int = 0
     pdf_upload_dpi: int = 0
     audiveris_auto_upscale: bool = True
@@ -123,6 +125,10 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
     java_home: str | None = None
     audiveris_max_heap: Literal["1g", "2g", "3g", "4g"] | None = None
     audiveris_max_pixel_count: str | None = None
+    audiveris_scan_extra_candidates: bool | None = None
+    audiveris_step_timeout_seconds: int | None = Field(
+        default=None, ge=1, le=2_147_483_647
+    )
     audiveris_binarization_threshold: int | None = Field(default=None, ge=0, le=254)
     pdf_upload_dpi: int | None = Field(default=None, ge=0, le=600)
     audiveris_auto_upscale: bool | None = None

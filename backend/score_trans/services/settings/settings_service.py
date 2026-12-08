@@ -120,6 +120,12 @@ class SettingsService:
             audiveris_max_heap=self.dao.get("audiveris_max_heap") or AUDIVERIS_MAX_HEAP,
             audiveris_max_pixel_count=self.dao.get("audiveris_max_pixel_count")
             or AUDIVERIS_MAX_PIXEL_COUNT,
+            audiveris_scan_extra_candidates=self.dao.get_bool(
+                "audiveris_scan_extra_candidates", True
+            ),
+            audiveris_step_timeout_seconds=self.dao.get_int(
+                "audiveris_step_timeout_seconds", 120
+            ),
             audiveris_binarization_threshold=self.dao.get_int(
                 "audiveris_binarization_threshold", AUDIVERIS_BINARIZATION_THRESHOLD
             ),

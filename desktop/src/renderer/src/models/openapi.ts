@@ -3876,6 +3876,16 @@ export type components = {
             audiveris_min_image_edge?: number;
             /** Audiveris Path */
             audiveris_path: string;
+            /**
+             * Audiveris Scan Extra Candidates
+             * @default true
+             */
+            audiveris_scan_extra_candidates?: boolean;
+            /**
+             * Audiveris Step Timeout Seconds
+             * @default 120
+             */
+            audiveris_step_timeout_seconds?: number;
             /** Cache Dir */
             cache_dir: string;
             /**
@@ -4108,6 +4118,10 @@ export type components = {
             audiveris_min_image_edge?: number | null;
             /** Audiveris Path */
             audiveris_path?: string | null;
+            /** Audiveris Scan Extra Candidates */
+            audiveris_scan_extra_candidates?: boolean | null;
+            /** Audiveris Step Timeout Seconds */
+            audiveris_step_timeout_seconds?: number | null;
             /** Enable Omr Ocr */
             enable_omr_ocr?: boolean | null;
             /** Java Home */

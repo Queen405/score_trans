@@ -289,12 +289,13 @@ _AUdiveris_LOW_INTERLINE_RE = re.compile(
     r"too low interline value of\s*(\d+)\s*pixels", re.IGNORECASE
 )
 _AUdiveris_NPE_CLASS_RE = re.compile(r"at org\.audiveris\.omr\..*?\((\w+)\.java:")
+_AUDIVERIS_STEP_TIMEOUT_RE = re.compile(r"Timeout (\d+) seconds for step ([A-Z_]+)")
 
 
 def _summarize_audiveris_failure(stdout: str, stderr: str, output_dir: Path) -> str:
     """把 Audiveris 的原始输出提炼成一句人话。
 
-    优先级：低分辨率 > 内部错误(定位阶段) > 转换未完成 > 通用兜底。
+    优先级：低分辨率 > 阶段超时 > 内部错误(定位阶段) > 转换未完成 > 通用兜底。
     末尾附上 .log 文件路径（若存在）供进阶排查。
     """
     blob = f"{stdout}\n{stderr}"
@@ -313,6 +314,15 @@ def _summarize_audiveris_failure(stdout: str, stderr: str, output_dir: Path) -> 
         return (
             f"谱面分辨率过低（行间距仅 {low.group(1)} 像素），"
             f"请在设置中调高「最小长边像素」后重试。{log_hint}"
+        )
+
+    timeout = _AUDIVERIS_STEP_TIMEOUT_RE.search(blob)
+    if timeout:
+        seconds, step = timeout.groups()
+        stage = "符头识别（HEADS）" if step == "HEADS" else step
+        return (
+            f"Audiveris 在「{stage}」阶段达到 {seconds} 秒时限。"
+            f"可在工具设置中调整「识别超时上限」后重试。{log_hint}"
         )
 
     if "NullPointerException" in blob:
@@ -505,23 +515,32 @@ def _validated_max_pixel_count(config: ToolConfig) -> str:
 
 
 _MAX_PIXEL_COUNT_QNAME = "org.audiveris.omr.step.LoadStep.maxPixelCount"
+_SCAN_EXTRA_CANDIDATES_QNAME = (
+    "org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates"
+)
+_STEP_TIMEOUT_QNAME = "org.audiveris.omr.Main.sheetStepTimeOut"
 _IMPLICIT_TUPLETS_QNAME = "org.audiveris.omr.sheet.ProcessingSwitches.implicitTuplets"
 
 
 def _merged_audiveris_constants(config: ToolConfig) -> list[str]:
-    constants = _split_audiveris_constants(config.audiveris_constants)
-    constants = [c for c in constants if not _is_max_pixel_count_entry(c)]
+    settings = {
+        _MAX_PIXEL_COUNT_QNAME: _validated_max_pixel_count(config),
+        _SCAN_EXTRA_CANDIDATES_QNAME: str(
+            config.audiveris_scan_extra_candidates
+        ).lower(),
+        _STEP_TIMEOUT_QNAME: str(config.audiveris_step_timeout_seconds),
+    }
+    managed_names = {key.rsplit(".", 1)[-1].casefold() for key in settings}
+    constants = [
+        entry
+        for entry in _split_audiveris_constants(config.audiveris_constants)
+        if entry.split("=", 1)[0].strip().rsplit(".", 1)[-1].casefold()
+        not in managed_names
+    ]
     if not any(_is_implicit_tuplets_entry(c) for c in constants):
         constants.append(f"{_IMPLICIT_TUPLETS_QNAME}=true")
-    pixel_count = _validated_max_pixel_count(config)
-    if pixel_count:
-        constants.append(f"{_MAX_PIXEL_COUNT_QNAME}={pixel_count}")
+    constants.extend(f"{key}={value}" for key, value in settings.items() if value)
     return constants
-
-
-def _is_max_pixel_count_entry(entry: str) -> bool:
-    key = entry.split("=", 1)[0].strip().lower()
-    return key == "maxpixelcount" or key.endswith(".maxpixelcount")
 
 
 def _is_implicit_tuplets_entry(entry: str) -> bool:
