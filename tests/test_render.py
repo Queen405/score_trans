@@ -3624,7 +3624,10 @@ def test_batch_measure_preview_updates_the_page_when_layout_changes(
     page = preview(text.replace("1 2 3 4", "2 2 3 4"))
     assert page.scope == "page"
     assert {(box.part_index, box.index) for box in page.measure_boxes} == {
-        (0, 0), (1, 0), (0, 1), (1, 1),
+        (0, 0),
+        (1, 0),
+        (0, 1),
+        (1, 1),
     }
     assert all(box.source_start is not None for box in page.measure_boxes)
     assert page.svg is not None
@@ -3846,7 +3849,19 @@ def test_batch_title_is_native_and_does_not_duplicate_ocr_overlay(
             text="作曲者",
             role="other",
             anchor=TextPlacementAnchor(kind="score_start"),
-        )
+        ),
+        SourceTextAttachment(
+            id="native-tempo",
+            text="♩=84",
+            role="expression",
+            anchor=TextPlacementAnchor(kind="score_start"),
+        ),
+        SourceTextAttachment(
+            id="different-tempo",
+            text="♩=92",
+            role="expression",
+            anchor=TextPlacementAnchor(kind="score_start"),
+        ),
     ]
     if ocr_title:
         attachments.append(
@@ -3859,7 +3874,7 @@ def test_batch_title_is_native_and_does_not_duplicate_ocr_overlay(
         )
     page = BatchRenderPageRequest(
         jianpu_text=(f"title={text_title}\n" if text_title else "")
-        + "1=G\n4/4\n1 2 3 4 |",
+        + "tempo=84\n1=G\n4/4\n1 2 3 4 |",
         title=page_title,
         text_attachments=attachments,
     )
@@ -3873,7 +3888,12 @@ def test_batch_title_is_native_and_does_not_duplicate_ocr_overlay(
     title = next(node for node in root.iter() if node.get("class") == "score-title")
     assert title.get("aria-label") == expected
     assert len([node for node in title if node.tag.endswith("path")]) == len(expected)
-    assert [block.text for block in response.pages[0].text_blocks] == ["作曲者"]
+    assert [
+        node.get("aria-label")
+        for node in root.iter()
+        if node.get("class") == "score-meta"
+    ] == ["1=G    4/4    ♩=84"]
+    assert [block.text for block in response.pages[0].text_blocks] == ["作曲者", "♩=92"]
     # Placement deduplication must not remove source OCR metadata from the request.
     assert page.text_attachments == attachments
 

@@ -8,6 +8,7 @@ from score_trans.models.score import OCRTextBlock
 from score_trans.models.settings.provider_profiles import LlmProviderProfile
 from score_trans.services.ocr import providers as ocr_providers
 from score_trans.services.ocr.core import DEFAULT_OCR_MODEL, is_deepseek_ocr_model
+from score_trans.services.ocr.core.text import normalize_text_role
 from score_trans.services.ocr.parsing import parse_openai_compatible_response
 from score_trans.services.ocr.providers import (
     DashScopeOCRProvider,
@@ -34,6 +35,11 @@ def test_mock_provider_feeds_text_layer(tmp_path) -> None:
     assert layer.plain_text == "Allegro"
     assert layer.blocks[0].bbox == (1, 2, 3, 4)
     assert provider.calls == [image]
+
+
+def test_explicit_ocr_metronome_incorrectly_tagged_as_measure_number_is_kept() -> None:
+    assert normalize_text_role("measure_number", "♩=84") == "expression"
+    assert normalize_text_role("measure_number", "84") == "measure_number"
 
 
 def test_configured_ocr_provider_constructs_mock_explicitly(monkeypatch) -> None:

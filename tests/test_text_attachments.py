@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from score_trans.domain.text_attachments import build_source_text_attachments
+from score_trans.domain.text_attachments import (
+    apply_ocr_score_metadata,
+    build_source_text_attachments,
+)
 from score_trans.domain.text_placement import place_source_text_attachments
 from score_trans.models.provenance.schemas import (
     BoundingBox,
@@ -14,7 +17,14 @@ from score_trans.models.provenance.schemas import (
     TextPlacementAnchor,
 )
 from score_trans.models.render.schemas import RenderPageMeasureRange
-from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure, TextBlock
+from score_trans.models.score import (
+    DocumentState,
+    Event,
+    JianpuPitch,
+    JianpuScore,
+    Measure,
+    TextBlock,
+)
 
 
 def _score() -> JianpuScore:
@@ -81,6 +91,69 @@ def test_build_source_text_attachments_deduplicates_semantic_text_and_anchors() 
     assert attachments[0].anchor.source_id == "s1:i10"
     assert attachments[0].anchor.relative_y == 0.41875
     assert attachments[1].anchor.kind == "score_end"
+
+
+def test_ocr_tempo_uses_measure_start_and_keeps_native_tempo_changes() -> None:
+    score = _score()
+    score.tempo = 96
+    score.measures[0].tempo = 96
+    score.measures[0].tempo_declared = True
+    score.measures.extend(
+        [
+            Measure(
+                "2",
+                events=[
+                    Event("note", Fraction(1), start=Fraction(0), source_ids=["next"])
+                ],
+            ),
+            Measure(
+                "3",
+                events=[
+                    Event("note", Fraction(1), start=Fraction(1), source_ids=["mid"])
+                ],
+            ),
+            Measure("4", tempo=100, tempo_declared=True),
+        ]
+    )
+    state = DocumentState(tempo=100, tempo_explicit=True)
+    attachments = [
+        SourceTextAttachment(
+            id="title",
+            text="OCR 标题",
+            role="title",
+            anchor=TextPlacementAnchor(kind="score_start"),
+        ),
+        SourceTextAttachment(
+            id="opening",
+            text="♩=80",
+            role="expression",
+            anchor=TextPlacementAnchor(kind="score_start"),
+        ),
+        SourceTextAttachment(
+            id="next",
+            text="J=56",
+            role="expression",
+            anchor=TextPlacementAnchor(kind="source_element", source_id="next"),
+        ),
+        SourceTextAttachment(
+            id="mid",
+            text="♩=40",
+            role="expression",
+            anchor=TextPlacementAnchor(kind="source_element", source_id="mid"),
+        ),
+    ]
+
+    apply_ocr_score_metadata([score], attachments, document_state=state)
+
+    assert score.title == "测试曲"
+    assert score.tempo == 96
+    assert [(m.tempo, m.tempo_declared) for m in score.measures] == [
+        (96, True),
+        (56, True),
+        (56, False),
+        (100, True),
+    ]
+    assert state.tempo == 100
 
 
 def test_build_source_text_attachments_uses_relative_y_without_source_map() -> None:

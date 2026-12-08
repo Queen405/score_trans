@@ -10,7 +10,7 @@ from ..common.types import (
     PolyphonyMode,
     TargetKeyOrAuto,
 )
-from ..provenance.schemas import TextAnchor
+from ..provenance.schemas import SourceTextAttachment, TextAnchor
 
 
 class MusicXmlNotationOptions(BaseModel):
@@ -27,6 +27,7 @@ class MusicXmlBatchPage(BaseModel):
     working_musicxml: str | None = None
     jianpu_text: str | None = None
     options: MusicXmlNotationOptions | None = None
+    text_attachments: list[SourceTextAttachment] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_source(self) -> MusicXmlBatchPage:

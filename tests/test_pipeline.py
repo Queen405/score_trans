@@ -378,13 +378,20 @@ def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> Non
     source = tmp_path / "scan.png"
     Image.new("RGB", (320, 480), "white").save(source)
     recognized = tmp_path / "audiveris-output.musicxml"
-    recognized.write_text(jianpu_to_musicxml("1=C\n4/4\n1 2 |"), encoding="utf-8")
+    recognized.write_text(
+        '<score-partwise><part id="P1"><measure number="1">'
+        "<attributes><divisions>1</divisions></attributes>"
+        "<note><pitch><step>C</step><octave>4</octave></pitch>"
+        "<duration>1</duration></note></measure></part></score-partwise>",
+        encoding="utf-8",
+    )
     recognizer = FakeRecognizer(source, recognized)
     provider = MockOCRProvider(
         [
             OCRTextBlock(
                 "原谱标题", bbox=(24, 18, 120, 42), confidence=0.95, role="title"
             ),
+            OCRTextBlock("♩ = 84", bbox=(25, 55, 101, 78), role="expression"),
             OCRTextBlock("42", bbox=(8, 10, 24, 28), role="measure_number"),
         ]
     )
@@ -404,9 +411,13 @@ def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> Non
     assert 'width="1240"' in svg
     assert 'height="1754"' in svg
     assert 'viewBox="0 0 1240 1754"' in svg
+    text = outputs.jianpu_text_path.read_text(encoding="utf-8")
+    assert "title=原谱标题\n" in text
+    assert "tempo=84\n" in text
+    assert "♩=84" in svg
     ocr_blocks = json.loads(outputs.ocr_text)
-    assert [block["text"] for block in ocr_blocks] == ["原谱标题"]
-    assert [item.text for item in outputs.text_attachments] == ["原谱标题"]
+    assert [block["text"] for block in ocr_blocks] == ["原谱标题", "♩ = 84"]
+    assert [item.text for item in outputs.text_attachments] == ["原谱标题", "♩ = 84"]
     assert outputs.text_attachments[0].anchor.kind == "score_start"
     assert "text_attachments" in PipelineResponse.model_json_schema()["properties"]
 

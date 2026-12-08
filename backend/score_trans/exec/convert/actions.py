@@ -11,6 +11,10 @@ from ...domain.musicxml import (
     read_musicxml_text,
 )
 from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.text_attachments import (
+    apply_ocr_score_metadata,
+    build_source_text_attachments,
+)
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.types import (
     IMAGE_SUFFIXES,
@@ -31,6 +35,7 @@ from ...models.convert.schemas import (
 from ...models.provenance.entities import JianpuDocument
 from ...models.score import DocumentState, JianpuScore
 from ...services.files.file_service import FileService
+from ...services.files.image_info import image_dimensions
 from ...services.files.upload_service import UploadService
 from ...services.ocr.core import OCRProvider
 from ...services.ocr.providers import create_configured_ocr_provider
@@ -78,7 +83,10 @@ def musicxml_preceding_state(
         elif page.kind == "text":
             _advance_text_page(page, uploads, state)
         elif xml := _page_musicxml(page, uploads):
-            musicxml_to_scores(xml, document_state=state)
+            scores = musicxml_to_scores(xml, document_state=state)
+            apply_ocr_score_metadata(
+                scores, page.text_attachments, document_state=state
+            )
     return state, bool(
         pages and pages[-1].kind == "gap" and any(page.kind != "gap" for page in pages)
     )
@@ -96,14 +104,12 @@ class MusicXmlToJianpuAction:
         image_path: str | Path | None = None,
         ocr_provider: OCRProvider | None = None,
     ) -> str:
-        return scores_to_jianpu_document(
-            self.build_scores(
-                musicxml_path,
-                target_key=target_key,
-                instrument_profile=instrument_profile,
-                image_path=image_path,
-                ocr_provider=ocr_provider,
-            ),
+        return self.execute_document(
+            musicxml_path,
+            target_key=target_key,
+            instrument_profile=instrument_profile,
+            image_path=image_path,
+            ocr_provider=ocr_provider,
             accidental_mode=accidental_mode,
             polyphony_mode=polyphony_mode,
         ).text
@@ -146,15 +152,26 @@ class MusicXmlToJianpuAction:
         source_tempos_only: bool = False,
         reset_source_tempo: bool = False,
     ) -> JianpuDocument:
+        scores = self.build_scores(
+            musicxml_path,
+            target_key=target_key,
+            instrument_profile=instrument_profile,
+            image_path=image_path,
+            ocr_provider=ocr_provider,
+            document_state=document_state,
+        )
+        if scores and image_path is not None:
+            try:
+                width, height = image_dimensions(image_path)
+                image_size = (int(width), int(height))
+            except OSError:
+                image_size = None
+            attachments = build_source_text_attachments(
+                scores[0].text_blocks, scores[0], None, image_size=image_size
+            )
+            apply_ocr_score_metadata(scores, attachments, document_state=document_state)
         return scores_to_jianpu_document(
-            self.build_scores(
-                musicxml_path,
-                target_key=target_key,
-                instrument_profile=instrument_profile,
-                image_path=image_path,
-                ocr_provider=ocr_provider,
-                document_state=document_state,
-            ),
+            scores,
             accidental_mode=accidental_mode,
             polyphony_mode=polyphony_mode,
             source_tempos_only=source_tempos_only,
@@ -212,6 +229,9 @@ class ConvertActions:
                     target_key=options.target_key,
                     instrument_profile=options.instrument_profile,
                     document_state=conversion_state,
+                )
+                apply_ocr_score_metadata(
+                    scores, page.text_attachments, document_state=conversion_state
                 )
                 document = scores_to_jianpu_document(
                     scores,

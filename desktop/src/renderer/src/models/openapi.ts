@@ -2564,6 +2564,8 @@ export type components = {
             options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /** Page Id */
             page_id: string;
+            /** Text Attachments */
+            text_attachments?: components["schemas"]["SourceTextAttachment"][];
             /** Working Musicxml */
             working_musicxml?: string | null;
         };

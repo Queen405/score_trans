@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ...domain.accidentals import score_with_accidental_mode
 from ...domain.parse.musicxml import musicxml_path_to_scores
+from ...domain.text_attachments import apply_ocr_score_metadata
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.types import normalize_instrument_profile
 from ...models.correct.schemas import ConversionOptionsDTO
@@ -73,6 +74,7 @@ class CorrectionService:
             document_state=document_state,
         )
         attachments = text_attachments or []
+        apply_ocr_score_metadata(scores, attachments, document_state=document_state)
         document_title = _document_title(options, attachments, scores)
         if document_title:
             for score in scores:

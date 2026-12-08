@@ -10,7 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from ...domain.accidentals import score_with_accidental_mode
-from ...domain.text_attachments import build_source_text_attachments
+from ...domain.text_attachments import (
+    apply_ocr_score_metadata,
+    build_source_text_attachments,
+    parse_ocr_tempo,
+)
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.errors import RenderError
 from ...models.convert.schemas import MusicXmlNotationOptions
@@ -212,6 +216,19 @@ class FullPipelineAction:
                 image_path=ocr_image_path,
                 ocr_provider=ocr_provider,
             )
+            source_map = _load_source_map(source_map_path)
+            text_attachments = (
+                build_source_text_attachments(
+                    _visible_ocr_blocks(scores[0].text_blocks),
+                    scores[0],
+                    source_map,
+                    image_size=_source_image_size(source),
+                )
+                if scores
+                else []
+            )
+            if ocr_image_path is not None:
+                apply_ocr_score_metadata(scores, text_attachments)
             if title:
                 for score in scores:
                     score.title = title
@@ -245,23 +262,9 @@ class FullPipelineAction:
             )
             svg_paths = _rendered_page_paths(rendered_pages)
             _require_rendered_pages(svg_paths)
-            first_score = render_scores[0] if render_scores else None
-            source_map = _load_source_map(source_map_path)
             _warn_unanchored_source_elements(source_map, document.anchors)
         omr_warnings = _unmapped_omr_warnings(source_map, document.anchors)
         warnings = dedupe_preserve_order([*captured, *omr_warnings])
-        source_image_size = _source_image_size(source)
-        ocr_blocks = _visible_ocr_blocks(first_score.text_blocks) if first_score else []
-        text_attachments = (
-            build_source_text_attachments(
-                ocr_blocks,
-                first_score,
-                source_map,
-                image_size=source_image_size,
-            )
-            if first_score
-            else []
-        )
         ocr_text = _serialize_text_attachments(text_attachments)
         report_progress(progress_callback, "render", 94, "渲染完成")
         omr_path = _find_omr_file(out_dir / "omr")
@@ -606,7 +609,15 @@ def _visible_ocr_blocks(blocks: list[TextBlock]) -> list[TextBlock]:
         for block in blocks
         if block.text.strip()
         and block.role != "measure_number"
-        and (block.bbox is not None or block.confidence is not None)
+        and (
+            block.bbox is not None
+            or block.confidence is not None
+            or block.role == "title"
+            or (
+                block.role in {"expression", "other"}
+                and parse_ocr_tempo(block.text) is not None
+            )
+        )
     ]
 
 

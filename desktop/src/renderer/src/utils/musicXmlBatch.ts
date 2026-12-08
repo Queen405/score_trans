@@ -58,12 +58,17 @@ export function planMusicXmlBatch(
         working_musicxml: completed.result.musicxml_text || undefined,
         jianpu_text: edited ? current : undefined,
         options: completed.result.notation_options ?? undefined,
+        ...(completed.result.text_attachments?.length
+          ? { text_attachments: completed.result.text_attachments } : {}),
       }
     }
     if (page.status !== 'completed') upstreamChanged = true
     if (upstreamChanged && page.status === 'completed' && !edited
         && page.textAnchorBaselineText && (page.workingMusicxml || page.musicxmlFileId)) {
-      return { page_id: page.id, kind: 'musicxml', options: savedOptions.get(page.id), ...xmlSource(page) }
+      return {
+        page_id: page.id, kind: 'musicxml', options: savedOptions.get(page.id), ...xmlSource(page),
+        ...(page.textAttachments?.length ? { text_attachments: page.textAttachments } : {}),
+      }
     }
     return contextPage(page, current)
   })

@@ -13,6 +13,7 @@ from ...domain.measure_counts import find_measure_count_mismatch
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.playback_timeline import score_parts
 from ...domain.provenance import apply_text_anchors_to_parts
+from ...domain.text_attachments import duplicate_ocr_tempo_ids
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
     CodedValidationError,
@@ -676,7 +677,7 @@ class RenderActions:
         )
         placement = place_source_text_attachments(
             _aligned_source_attachments(
-                req.source_pages or req.pages, native_title=effective_title
+                req.source_pages or req.pages, scores, native_title=effective_title
             ),
             [page.svg for page in layout_pages],
             measure_ranges_by_page,
@@ -1185,6 +1186,7 @@ def _request_source_page_index(
 
 def _aligned_source_attachments(
     pages: list[BatchRenderPageRequest],
+    scores: list[JianpuScore],
     *,
     only_source_page_index: int | None = None,
     native_title: str | None = None,
@@ -1201,14 +1203,27 @@ def _aligned_source_attachments(
         ]
     max_index = max((source_index for source_index, _ in indexed_pages), default=-1)
     aligned: list[list[SourceTextAttachment]] = [[] for _ in range(max_index + 1)]
+    scores_by_source: dict[int, list[JianpuScore]] = {}
+    for score in scores:
+        if (
+            score.measures
+            and (source_index := score.measures[0].source_page_index) is not None
+        ):
+            scores_by_source.setdefault(source_index, []).append(score)
     for source_index, page in indexed_pages:
+        duplicate_tempos = duplicate_ocr_tempo_ids(
+            scores_by_source.get(source_index, []),
+            page.text_attachments,
+            source_prefix=f"p{source_index}|",
+        )
         aligned[source_index].extend(
             item
             for item in page.text_attachments
-            if not (
+            if item.id not in duplicate_tempos
+            and not (
                 native_title
                 and item.role == "title"
-                and item.text.strip() == native_title.strip()
+                and item.text.split() == native_title.split()
             )
         )
     return aligned

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from fractions import Fraction
 
 from ..models.provenance.schemas import (
     BoundingBox,
@@ -9,9 +11,141 @@ from ..models.provenance.schemas import (
     SourceTextAttachment,
     TextPlacementAnchor,
 )
-from ..models.score import JianpuScore, TextBlock
+from ..models.score import DocumentState, Event, JianpuScore, TextBlock
+from .parse.jianpu_text import MAX_TEMPO, MIN_TEMPO
 
 _NORMALIZE_TEXT = re.compile(r"[\s，。、“”‘’：:；;,.!?！？（）()【】\[\]]+")
+_OCR_METRONOME = re.compile(r"(♩|♪|𝅗𝅥|[Jj])([.·]?)\s*=\s*([0-9]{1,3})")
+_OCR_TEMPO_TRANSLATION = str.maketrans("𝅘𝅥𝅘𝅥𝅮＝．０１２３４５６７８９", "♩♪=.0123456789")
+_OCR_BPM = re.compile(r"(?:tempo\s*[:=]\s*([0-9]{1,3})|([0-9]{1,3})\s*bpm)", re.I)
+
+
+def apply_ocr_score_metadata(
+    scores: list[JianpuScore],
+    attachments: list[SourceTextAttachment],
+    *,
+    document_state: DocumentState | None = None,
+) -> None:
+    """Supplement missing score metadata from the OCR text on this page."""
+    if not scores or not attachments:
+        return
+    title = next(
+        (
+            " ".join(item.text.split())
+            for item in attachments
+            if item.role == "title" and item.text.strip()
+        ),
+        None,
+    )
+    if title and not scores[0].title:
+        scores[0].title = title
+
+    parts = [score for score in scores if score.measures]
+    if not parts:
+        return
+    positioned: dict[int, set[int]] = {}
+    for _, index, tempo in _located_tempos(parts, attachments):
+        positioned.setdefault(index, set()).add(tempo)
+    if not positioned:
+        return
+
+    active: int | None = None
+    for index in range(max(len(score.measures) for score in parts)):
+        measures = [
+            score.measures[index] for score in parts if index < len(score.measures)
+        ]
+        candidates = positioned.get(index, set())
+        if any(measure.tempo_declared for measure in measures):
+            active = None
+        elif len(candidates) == 1:
+            (active,) = candidates
+            for measure in measures:
+                measure.tempo_declared = True
+            if index == 0:
+                for score in parts:
+                    score.tempo = active
+        if active is not None:
+            for measure in measures:
+                measure.tempo = active
+    if document_state is not None and active is not None:
+        document_state.tempo = active
+        document_state.tempo_explicit = True
+
+
+def duplicate_ocr_tempo_ids(
+    scores: list[JianpuScore],
+    attachments: list[SourceTextAttachment],
+    *,
+    source_prefix: str = "",
+) -> set[str]:
+    """Find OCR marks already represented by the corresponding score tempo."""
+    return {
+        item.id
+        for item, index, tempo in _located_tempos(scores, attachments, source_prefix)
+        if any(
+            index < len(score.measures) and score.measures[index].tempo == tempo
+            for score in scores
+        )
+    }
+
+
+def _located_tempos(
+    scores: list[JianpuScore],
+    attachments: list[SourceTextAttachment],
+    source_prefix: str = "",
+) -> list[tuple[SourceTextAttachment, int, int]]:
+    measure_starts = {
+        source_id.removeprefix(source_prefix): index
+        for score in scores
+        for index, measure in enumerate(score.measures)
+        for source_id in _event_source_ids(
+            event for event in measure.events if event.start == 0
+        )
+    }
+    located = []
+    unlocated = []
+    for item in attachments:
+        if (
+            item.role not in {"expression", "other"}
+            or (tempo := parse_ocr_tempo(item.text)) is None
+        ):
+            continue
+        anchor = item.anchor
+        if anchor.source_id in measure_starts:
+            located.append((item, measure_starts[anchor.source_id], tempo))
+        elif anchor.kind == "score_start" or (
+            anchor.kind == "source_relative"
+            and anchor.relative_y is not None
+            and anchor.relative_y <= 0.25
+        ):
+            located.append((item, 0, tempo))
+        elif (
+            item.source_bbox is None
+            and anchor.kind == "source_relative"
+            and not item.text.lstrip().lower().startswith("j")
+        ):
+            unlocated.append((item, 0, tempo))
+    return (
+        unlocated
+        if not located and len({tempo for _, _, tempo in unlocated}) == 1
+        else located
+    )
+
+
+def parse_ocr_tempo(text: str) -> int | None:
+    normalized = text.translate(_OCR_TEMPO_TRANSLATION).strip()
+    metronome = _OCR_METRONOME.fullmatch(normalized)
+    if metronome:
+        unit, dotted, rate = metronome.groups()
+        scale = {"♪": Fraction(1, 2), "𝅗𝅥": Fraction(2)}.get(unit, Fraction(1))
+        tempo = int(rate) * scale * (Fraction(3, 2) if dotted else 1)
+    elif bpm := _OCR_BPM.fullmatch(normalized):
+        tempo = Fraction(int(bpm[1] or bpm[2]))
+    else:
+        return None
+    if tempo.denominator == 1 and MIN_TEMPO <= tempo <= MAX_TEMPO:
+        return int(tempo)
+    return None
 
 
 def build_source_text_attachments(
@@ -123,10 +257,15 @@ def _element_distance(
 
 
 def _score_source_ids(score: JianpuScore) -> set[str]:
+    return _event_source_ids(
+        event for measure in score.measures for event in measure.events
+    )
+
+
+def _event_source_ids(events: Iterable[Event]) -> set[str]:
     return {
         source_id
-        for measure in score.measures
-        for event in measure.events
+        for event in events
         for source_id in [
             *event.source_ids,
             *(pitch.source_id for pitch in event.pitches),

@@ -1645,6 +1645,64 @@ def test_ordered_conversion_keeps_explicit_120_and_lets_manual_tempo_continue(
     assert parse_jianpu_parts(after_gap.jianpu_text)[0].score.measures[0].tempo == 120
 
 
+def test_batch_conversion_carries_ocr_title_and_opening_tempo(tmp_path) -> None:
+    actions = ConvertActions(uploads=UploadService(ToolConfig(work_dir=tmp_path)))
+    attachments = [
+        {
+            "id": "title",
+            "text": "原谱标题",
+            "role": "title",
+            "anchor": {"kind": "score_start"},
+        },
+        {
+            "id": "opening",
+            "text": "𝅘𝅥＝８４",
+            "role": "expression",
+            "anchor": {"kind": "score_start"},
+        },
+        {
+            "id": "later",
+            "text": "♩=60",
+            "role": "expression",
+            "anchor": {"kind": "source_relative", "relative_y": 0.8},
+        },
+    ]
+    xml = _page_with_two_parts()
+    response = actions.musicxml_batch_to_jianpu(
+        MusicXmlBatchConvertRequest(
+            pages=[
+                {
+                    "page_id": "1",
+                    "kind": "musicxml",
+                    "working_musicxml": xml,
+                    "text_attachments": attachments,
+                },
+                {"page_id": "2", "kind": "musicxml", "working_musicxml": xml},
+                {
+                    "page_id": "3",
+                    "kind": "musicxml",
+                    "working_musicxml": _page_with_two_parts(initial=True),
+                    "text_attachments": attachments,
+                },
+            ]
+        )
+    )
+
+    opening, continuation, native = response.pages
+    assert "title=原谱标题\n" in opening.jianpu_text
+    assert opening.jianpu_text.count("tempo=84") == 1
+    assert "tempo=60" not in opening.jianpu_text
+    assert "tempo=" not in continuation.jianpu_text
+    assert "tempo=115" in native.jianpu_text
+    assert "tempo=84" not in native.jianpu_text
+    state = DocumentState()
+    parse_jianpu_parts(opening.jianpu_text, _document_state=state)
+    assert all(
+        part.score.measures[0].tempo == 84
+        for part in parse_jianpu_parts(continuation.jianpu_text, _document_state=state)
+    )
+
+
 def test_resetting_a_page_after_a_gap_writes_the_new_default_tempo(tmp_path) -> None:
     uploads = UploadService(ToolConfig(work_dir=tmp_path))
     path = tmp_path / "continuation.musicxml"

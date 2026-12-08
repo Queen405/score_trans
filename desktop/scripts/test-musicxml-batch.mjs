@@ -43,6 +43,20 @@ test('restored OMR results wait for the active tasks and are converted in source
   assert.deepEqual(inputs.map((p) => p.musicxml_file_id), ['xml-1', 'xml-2', 'xml-3'])
 })
 
+test('batch reconversion forwards OCR attachments from new and existing pages', () => {
+  const title = { id: 'title', text: '原谱标题', role: 'title', anchor: { kind: 'score_start' } }
+  const tempo = { id: 'tempo', text: '♩=84', role: 'expression', anchor: { kind: 'score_start' } }
+  const pages = [page(1), page(2, {
+    status: 'completed', taskId: '', jianpuText: score,
+    textAnchorBaselineText: score, workingMusicxml: '<corrected/>', textAttachments: [tempo],
+  })]
+  const finished = result(1)
+  finished.result.text_attachments = [title]
+  const { inputs } = planMusicXmlBatch(pages, composeJianpuPageText(pages), new Map([['1', finished]]))
+
+  assert.deepEqual(inputs.map((input) => input.text_attachments), [[title], [tempo]])
+})
+
 test('a failed page breaks context, replacement regenerates the automatic continuation', () => {
   const pages = [page(1), page(2, { status: 'failed' }), page(3, {
     status: 'completed', taskId: '', jianpuText: score,
