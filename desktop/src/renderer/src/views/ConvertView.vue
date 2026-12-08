@@ -821,6 +821,7 @@ const svgPreviewRef = ref<{
 } | null>(null)
 const selectedSourceId = ref('')
 let jianpuToOriginalNavigationDepth = 0
+let preserveEditorForSourcePageId: string | null = null
 const editMode = ref(false)
 const deletedEntityIds = ref<Set<string>>(new Set())
 const candidateSelections = ref<Record<string, string>>({})
@@ -1443,8 +1444,16 @@ async function handleLocateSourceFromRender(sourceId: string | null): Promise<vo
     return
   }
   if (sourcePageIndex !== currentBatchLocalIndex.value) {
-    store.selectPageById(sourcePage.id)
-    await nextTick()
+    // The source page changes, but the editor is still showing the clicked note.
+    preserveEditorForSourcePageId = sourcePage.id
+    try {
+      store.selectPageById(sourcePage.id)
+      await nextTick()
+    } finally {
+      if (preserveEditorForSourcePageId === sourcePage.id) {
+        preserveEditorForSourcePageId = null
+      }
+    }
   }
   await handleLocateSourceFromText(originalSourceId)
 }
@@ -1480,7 +1489,9 @@ watch(() => store.currentPageIndex, () => {
   currentNoteIndex.value = -1
   errorLine.value = -1
   syncCurrentPageSvgPreview()
-  if (!isViewingFinal.value) flashCurrentPageSection(t('convert.log.sourceSwitchPage'))
+  if (!isViewingFinal.value && store.currentPage?.id !== preserveEditorForSourcePageId) {
+    flashCurrentPageSection(t('convert.log.sourceSwitchPage'))
+  }
 })
 watch(finalRenderPageIndex, (index) => {
   if (isViewingFinal.value && store.currentBatchId) {

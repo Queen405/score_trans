@@ -428,6 +428,17 @@ test('Jianpu-to-original navigation suppresses reverse Jianpu location', () => {
   assert.match(handler, /jianpuToOriginalNavigationDepth -= 1/)
 })
 
+test('source-link page changes preserve the editor viewport while ordinary page changes still flash', () => {
+  assert.match(
+    convertSource,
+    /preserveEditorForSourcePageId = sourcePage\.id\s+try \{\s+store\.selectPageById\(sourcePage\.id\)\s+await nextTick\(\)/,
+  )
+  assert.match(
+    convertSource,
+    /if \(!isViewingFinal\.value && store\.currentPage\?\.id !== preserveEditorForSourcePageId\) \{\s+flashCurrentPageSection\(/,
+  )
+})
+
 test('Jianpu source links use Ctrl-click and only underline the hovered mapped note', () => {
   assert.match(editorSource, /@click="handleEditorClick"/)
   assert.match(editorSource, /@mousemove="handleEditorMouseMove"/)
