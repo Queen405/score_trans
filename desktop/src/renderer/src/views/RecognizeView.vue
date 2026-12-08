@@ -246,9 +246,11 @@
             </button>
             <div class="upload-thumb">
               <img
-                v-if="props.active && isPreviewable(page.inputFileName)"
-                :src="previewUrl(page.inputFileId)"
+                v-if="props.active && previewUrls[page.inputFileId]"
+                :src="previewUrls[page.inputFileId]"
                 :alt="page.inputFileName"
+                loading="lazy"
+                decoding="async"
               >
               <n-icon
                 v-else
@@ -351,7 +353,7 @@ import { tasksApi } from '../api/tasks'
 import { historyApi } from '../api/history'
 import { filesApi, type ImageRotationDirection } from '../api/files'
 import { notationApi } from '../api/notation'
-import { fetchFileBlob, requireData } from '../api/client'
+import { fetchImageThumbnailBlob, fetchPdfPageBlob, requireData } from '../api/client'
 import { isRenderAborted } from '../utils/renderAbort'
 import type {
   AiTranscribeResponse,
@@ -543,54 +545,47 @@ const props = withDefaults(defineProps<{
 
 const previewUrls = ref<Record<string, string>>({})
 
-function previewUrl(fileId: string): string {
-  return previewUrls.value[fileId] ?? ''
-}
-
-function revokePreviewUrls(): void {
-  for (const url of Object.values(previewUrls.value)) {
+function prunePreviewUrls(keep: ReadonlySet<string>): void {
+  for (const [fileId, url] of Object.entries(previewUrls.value)) {
+    if (keep.has(fileId)) continue
     URL.revokeObjectURL(url)
+    delete previewUrls.value[fileId]
   }
-  previewUrls.value = {}
 }
 
 watch(
   () => props.active
     ? [...new Set(
       store.currentBatchPages
-        .filter((page) => isPreviewable(page.inputFileName))
+        .filter((page) => page.inputFileId && isPreviewable(page.inputFileName))
         .map((page) => page.inputFileId),
     )].join('|')
     : '',
   async (joinedFileIds, _previous, onCleanup) => {
     const controller = new AbortController()
-    let active = true
-    onCleanup(() => {
-      active = false
-      controller.abort()
-    })
-    revokePreviewUrls()
+    onCleanup(() => controller.abort())
+    const fileIds = new Set(joinedFileIds ? joinedFileIds.split('|') : [])
+    prunePreviewUrls(fileIds)
     if (!joinedFileIds) return
 
-    const fileIds = joinedFileIds.split('|')
-    const results = await Promise.all(
-      fileIds.map(async (fileId) => ({
-        fileId,
-        result: await fetchFileBlob(fileId, controller.signal),
-      })),
+    const pdfIds = new Set(
+      store.currentBatchPages
+        .filter((page) => /\.pdf$/i.test(page.inputFileName))
+        .map((page) => page.inputFileId),
     )
-    if (!active) return
-
-    const urls: Record<string, string> = {}
-    for (const { fileId, result } of results) {
-      if (!result.error) urls[fileId] = URL.createObjectURL(result.data)
+    for (const fileId of fileIds) {
+      if (previewUrls.value[fileId]) continue
+      const result = pdfIds.has(fileId)
+        ? await fetchPdfPageBlob(fileId, { pageIndex: 0, targetWidth: 480, rotation: 0 }, controller.signal)
+        : await fetchImageThumbnailBlob(fileId, controller.signal)
+      if (controller.signal.aborted) return
+      if (!result.error) previewUrls.value[fileId] = URL.createObjectURL(result.data)
     }
-    previewUrls.value = urls
   },
   { immediate: true },
 )
 
-onUnmounted(revokePreviewUrls)
+onUnmounted(() => prunePreviewUrls(new Set()))
 
 onUnmounted(() => {
   recognitionUnmounted = true

@@ -9,11 +9,33 @@ from types import SimpleNamespace
 import pytest
 import score_trans.services.files.upload_service as upload_service_module
 from fastapi import UploadFile
+from fastapi.testclient import TestClient
 from PIL import Image
+from score_trans.api.app import create_app
+from score_trans.api.dependencies import get_file_actions
 from score_trans.config.settings import UPLOAD_PDF_DPI
 from score_trans.exec.files.actions import FileActions
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.files.upload_service import UploadService
+
+
+def test_image_thumbnail_route_keeps_original_available(tmp_path: Path) -> None:
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    source = tmp_path / "score.png"
+    Image.new("RGB", (1600, 2400), "white").save(source)
+    file_id = uploads.register(source)
+    app = create_app()
+    app.dependency_overrides[get_file_actions] = lambda: FileActions(uploads)
+    client = TestClient(app)
+
+    response = client.get(f"/files/{file_id}/thumbnail")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    with Image.open(BytesIO(response.content)) as thumbnail:
+        assert thumbnail.size == (427, 640)
+    assert client.get(f"/files/{file_id}").content == source.read_bytes()
+    assert client.get("/files/missing/thumbnail").status_code == 404
 
 
 def test_upload_manager_persists_registered_mapping(tmp_path: Path) -> None:

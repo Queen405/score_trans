@@ -229,24 +229,21 @@ export async function fetchPdfPageBlob(
     target_width: String(options.targetWidth),
     rotation: String(options.rotation),
   })
-  const url = `${getFileURL(fileId)}/pdf-page?${query.toString()}`
-  try {
-    const response = await authenticatedFetch(url, { signal })
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({} as Record<string, unknown>))
-      return apiFailure(apiErrorFromResponse(response.status, payload))
-    }
-    return apiSuccess(await response.blob())
-  } catch (error) {
-    return apiFailure(error)
-  }
+  return fetchMediaBlob(`${getFileURL(fileId)}/pdf-page?${query.toString()}`, signal)
 }
 
-export async function fetchFileBlob(
+export function fetchImageThumbnailBlob(
   fileId: string,
   signal?: AbortSignal,
 ): Promise<ApiResult<Blob>> {
-  const url = getFileURL(fileId)
+  return fetchMediaBlob(`${getFileURL(fileId)}/thumbnail`, signal)
+}
+
+export function fetchFileBlob(fileId: string, signal?: AbortSignal): Promise<ApiResult<Blob>> {
+  return fetchMediaBlob(getFileURL(fileId), signal)
+}
+
+async function fetchMediaBlob(url: string, signal?: AbortSignal): Promise<ApiResult<Blob>> {
   try {
     const response = await authenticatedFetch(url, { signal })
     if (!response.ok) {

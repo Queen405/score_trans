@@ -68,6 +68,25 @@ async def rotate_file(
     return await asyncio.to_thread(actions.rotate_file, file_id, req.direction)
 
 
+@router.get(
+    "/{file_id}/thumbnail",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}
+        }
+    },
+)
+async def preview_image_thumbnail(
+    file_id: str,
+    actions: FileActions = Depends(get_file_actions),
+):
+    content = await asyncio.to_thread(actions.render_image_thumbnail, file_id)
+    return Response(
+        content, media_type="image/png", headers={"Cache-Control": "private, no-store"}
+    )
+
+
 @router.get("/{file_id}")
 async def download_file(
     file_id: str,

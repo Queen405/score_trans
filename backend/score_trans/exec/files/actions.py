@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+from io import BytesIO
 from pathlib import Path
 
+from PIL import Image, ImageOps
 from score_trans.config.settings import UPLOAD_PDF_DPI
 
 from ...models.common.protocols import UploadFileLike
@@ -32,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 _PDF_PREVIEW_MAX_PIXELS = 24_000_000
 _PDF_PREVIEW_MAX_DPI = 600
+_THUMBNAIL_EDGE = 640
 
 
 class FileActions:
@@ -149,6 +152,31 @@ class FileActions:
             filename=path.name,
             size=path.stat().st_size,
         )
+
+    def render_image_thumbnail(self, file_id: str) -> bytes:
+        path, media_type = self.download_file(file_id)
+        if not media_type.startswith("image/") or media_type == "image/svg+xml":
+            raise ValueError("仅位图文件支持缩略图")
+
+        try:
+            with Image.open(path) as image:
+                if image.mode == "1":
+                    image = image.convert("L")
+                elif image.mode == "P":
+                    image = image.convert(
+                        "RGBA" if "transparency" in image.info else "RGB"
+                    )
+                image.thumbnail(
+                    (_THUMBNAIL_EDGE, _THUMBNAIL_EDGE), Image.Resampling.LANCZOS
+                )
+                image = ImageOps.exif_transpose(image)
+                if image.mode not in {"L", "LA", "RGB", "RGBA"}:
+                    image = image.convert("RGB")
+                with BytesIO() as output:
+                    image.save(output, format="PNG")
+                    return output.getvalue()
+        except (OSError, Image.DecompressionBombError) as exc:
+            raise ValueError("无法读取图片缩略图") from exc
 
     def download_file(self, file_id: str) -> tuple[Path, str]:
         path = self.uploads.get_path(file_id)
