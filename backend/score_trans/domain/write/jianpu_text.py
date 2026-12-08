@@ -366,14 +366,16 @@ def _measure_event_groups(
     if polyphony_mode == "flatten" and measure_is_polyphonic(measure):
         return [measure.events]
 
-    # A forward/hidden rest can leave a gap even where no & is needed.
-    # Advance the emitted cursor without reordering events or adding tail rests.
+    # Emit unoccupied intervals such as <forward>. Explicit hidden rests still
+    # advance the source cursor so deleting a glyph leaves no visible rest.
     events: list[Event] = []
     cursor = Fraction(0)
     for event in measure.events:
-        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
-            continue
         start = event.start if event.start is not None else cursor
+        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
+            if not event.measure_rest:
+                cursor = max(cursor, start + event.duration)
+            continue
         if start > cursor:
             events.append(Event(kind="rest", duration=start - cursor))
             cursor = start
@@ -1280,7 +1282,7 @@ def _collect_tuplet_events(events: list[Event], start_index: int) -> list[Event]
         if tuplet_id is None:
             if len(group) >= declared_count:
                 break
-            if event.tuplet_id is not None:
+            if event.tuplet_id is not None or event.tuplet_start:
                 break
         elif event.tuplet_id != tuplet_id:
             break
@@ -1291,10 +1293,14 @@ def _collect_tuplet_events(events: list[Event], start_index: int) -> list[Event]
 
 
 def _is_complete_tuplet(events: list[Event]) -> bool:
-    if len(events) < 2 or not events[-1].tuplet_stop:
+    if len(events) < 2:
         return False
     first = events[0]
-    return all(
+    if first.tuplet_id is None:
+        # An in-memory group without span IDs can declare its member count on
+        # the first event. Collection stops at that count or a new group.
+        return len(events) == first.tuplet_count or events[-1].tuplet_stop
+    return events[-1].tuplet_stop and all(
         (event.tuplet_count, event.tuplet_normal_count)
         == (first.tuplet_count, first.tuplet_normal_count)
         for event in events

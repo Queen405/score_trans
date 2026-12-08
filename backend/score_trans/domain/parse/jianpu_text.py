@@ -315,7 +315,9 @@ def validate_jianpu_text(
     if diagnostics and not check_measure_durations:
         return diagnostics
     duration_text = (
-        _mask_diagnostic_ranges(normalized, diagnostics) if diagnostics else normalized
+        _mask_diagnostic_ranges(normalized, diagnostics, token_lines)
+        if diagnostics
+        else normalized
     )
     has_markers = _PART_MARKER_START_RE.search(
         normalized
@@ -359,7 +361,7 @@ def validate_jianpu_text(
         ):
             return diagnostics or [diagnostic]
         diagnostics.append(diagnostic)
-        masked = _mask_diagnostic_ranges(normalized, diagnostics)
+        masked = _mask_diagnostic_ranges(normalized, diagnostics, token_lines)
         if masked == duration_text:
             return diagnostics
         duration_text = masked
@@ -642,6 +644,7 @@ def _relabel_part_error_measure(text: str, token: _Token) -> None:
 def _mask_diagnostic_ranges(
     text: str,
     diagnostics: list[SyntaxDiagnostic],
+    tokens: list[_Token],
 ) -> str:
     characters = list(text)
     for diagnostic in diagnostics:
@@ -652,7 +655,42 @@ def _mask_diagnostic_ranges(
         for index in range(start, min(end, len(characters))):
             if characters[index] not in {"\n", "\r"}:
                 characters[index] = " " * _utf16_length(characters[index])
+        if "声线超拍：" in diagnostic.message:
+            _keep_structure_on_masked_measure(text, characters, diagnostic, tokens)
     return "".join(characters)
+
+
+def _keep_structure_on_masked_measure(
+    text: str, characters: list[str], diagnostic: SyntaxDiagnostic, tokens: list[_Token]
+) -> None:
+    measure_tokens = [
+        token
+        for token in tokens
+        if token.start_utf16 is not None
+        and token.end_utf16 is not None
+        and diagnostic.start <= token.start_utf16 < token.end_utf16 <= diagnostic.end
+    ]
+    # Preserve the bar, settings and repeat structure while masking rhythm.
+    # Dropping a bar would shift the remaining houses against other parts.
+    body_index: int | None = None
+    for token in measure_tokens:
+        assert token.start_utf16 is not None and token.end_utf16 is not None
+        start = _utf16_offset_to_codepoint_index(text, token.start_utf16)
+        raw = token.value
+        if (
+            raw in {"|", "||", "|:", ":|"}
+            or raw in _ENDING_CLOSE_TOKENS
+            or _ENDING_OPEN_PATTERN.fullmatch(raw)
+            or re.fullmatch(r"\*\d+", raw)
+            or _is_key_or_time_token(raw)
+            or _is_tempo_token(raw)
+        ):
+            end = _utf16_offset_to_codepoint_index(text, token.end_utf16)
+            characters[start:end] = list(text[start:end])
+        elif body_index is None:
+            body_index = start
+    if body_index is not None:
+        characters[body_index] = "0".ljust(_utf16_length(text[body_index]))
 
 
 def _utf16_offset_to_codepoint_index(text: str, offset: int) -> int:
@@ -3493,13 +3531,13 @@ def _parse_event_token(token: _Token) -> Event:
         if work.endswith((".", "-")):
             raise _syntax_error(token, "精确时值不能再加附点或延长横线")
     has_duration_prefix = bool(prefix)
-    duration, work = consume_duration_prefix(work)
+    base_duration, work = consume_duration_prefix(work)
     if has_duration_prefix and work.startswith("."):
         raise _syntax_error(
             token,
             f"时值前缀后的附点 `{token.value}` 非法，附点必须写在音级之后，例如 h4'. 而不是 h.4'",
         )
-    duration, work, dotted = consume_duration_suffix(duration, work)
+    duration, work, dotted = consume_duration_suffix(base_duration, work)
     if work.startswith("[") and work.endswith("]"):
         parts = [part.strip() for part in work[1:-1].split("+") if part.strip()]
         if not parts:
@@ -3523,11 +3561,11 @@ def _parse_event_token(token: _Token) -> Event:
     event.slur_stop = slur_stop
     event.measure_rest = event.kind == "rest" and prefix == "w"
     if event.measure_rest and (
-        dotted or tie_start or tie_stop or slur_start or slur_stop
+        duration != base_duration or tie_start or tie_stop or slur_start or slur_stop
     ):
         raise _syntax_error(
             token,
-            "全小节休止符 w0 必须保持独立，不能加附点、延音线或圆滑线",
+            "全小节休止符 w0 必须保持独立，不能加附点、延长线、延音线或圆滑线",
         )
     if inline_marks:
         _apply_inline_marks(event, inline_marks)

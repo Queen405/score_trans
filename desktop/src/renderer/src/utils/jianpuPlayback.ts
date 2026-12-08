@@ -57,7 +57,7 @@ export const TOKEN_PATTERN = /\$[^$]+\$|\|\||\|:|:\||\||&|[^\s|&]+/g
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
-const TUPLET_MARK_PATTERN = /\\(?:sf[zp]?|rfz|f[pz]|f{1,4}|p{1,4}|m[pf])|\^(?:pyx|t'|bz|lh|lg|tg|pg|zr|rg|bx|sh|xh|dh|ds|dx|hx|hs|sc|xc|kx|nx|wx|jx|gx|sy|sx|st|sm|py|bq|zb|sg|xg|cy|zs|zx|[trfl1-4>.!\-])/
+const TUPLET_MARK_PATTERN = /\\(?:sf[zp]?|rfz|f[pz]|f{1,4}|p{1,4}|m[pf])|\^(?:pyx|t'|bz|lh|lg|tg|pg|zr|rg|bx|sh|xh|dh|ds|dx|hx|hs|sc|xc|kx|nx|wx|jx|gx|sy|sx|st|sm|py|bq|zb|sg|xg|cy|zs|zx|[trfl1-4>.!-])/
 const TUPLET_EVENT_PATTERN =
   /\(?~?(?:@[1-9]\d*\/[1-9]\d*:|[whqs]|d+)?(?:\[(?:[^\]\s]+)\]|(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[0-7][',]*(?:bb|x|#|b)?)\.*-*\)?~?/
 const TUPLET_PART_PATTERN = new RegExp(

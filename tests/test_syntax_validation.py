@@ -25,6 +25,27 @@ def test_validate_jianpu_text_returns_all_invalid_tokens() -> None:
     assert "不支持的简谱 token：89" in diagnostics[1].message
 
 
+def test_overfull_lane_at_ending_start_does_not_orphan_the_valid_close() -> None:
+    diagnostics = validate_jianpu_text(
+        "4/4\n{1.} w1 2 & w3 |\nw4 | {~.}\nw5 |",
+        check_measure_durations=True,
+    )
+    errors = [item.message for item in diagnostics if item.severity == "error"]
+    assert len(errors) == 1
+    assert errors[0].startswith("第 1 声线超拍")
+
+
+def test_overfull_lane_before_endings_does_not_shift_part_alignment() -> None:
+    text = (
+        '// @part 1 name="A"\n4/4\nw1 2 & w3 | {1.} w2 | {~.} w3 |\n'
+        '// @part 2 name="B"\n4/4\nw1 | {1.} w2 | {~.} w3 |'
+    )
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+    errors = [item.message for item in diagnostics if item.severity == "error"]
+    assert len(errors) == 1
+    assert errors[0].startswith("第 1 声线超拍")
+
+
 def test_validate_jianpu_text_uses_utf16_offsets_for_selection() -> None:
     text = "title=🎵乐谱\n1=C\n4/4\n45 |"
 

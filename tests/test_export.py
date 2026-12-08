@@ -9,7 +9,11 @@ from score_trans.domain.jianpu import (
     jianpu_to_musicxml,
     parse_jianpu_score,
 )
+from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.exec.convert.actions import ConvertActions
 from score_trans.exec.export.actions import ExportActions
+from score_trans.exec.render.actions import RenderActions
+from score_trans.models.convert.schemas import MusicXmlBatchConvertRequest
 from score_trans.models.export.schemas import (
     ExportMidiTextRequest,
     ExportMusicXmlRequest,
@@ -18,6 +22,8 @@ from score_trans.models.export.schemas import (
     ExportRenderedPdfRequest,
     ExportResponse,
 )
+from score_trans.models.render.schemas import BatchRenderRequest
+from score_trans.models.settings.config import ToolConfig
 from score_trans.services.export.export_service import (
     ExportService,
     svg_page_to_image,
@@ -67,7 +73,7 @@ def test_export_musicxml_text_from_jianpu() -> None:
 def test_musicxml_text_export_joins_same_named_parts_across_pages() -> None:
     source = (
         '// @page 1\n// @part 1 name="Piano"\n1=C\n4/4\ntempo=120\n'
-        '|: [1+3]~ ~[1+3] h5 | {1.} 2 3 4 5 |\n'
+        "|: [1+3]~ ~[1+3] h5 | {1.} 2 3 4 5 |\n"
         '// @part 2 name="Piano"\nw1, | w2, |\n'
         '// @page 2\n// @part 1 name="Piano"\n1=G\n3/4\ntempo=90\n'
         "3 4 5 :| {2.} 7 1' 2' ||\n/L: 春 来 了/\n"
@@ -330,6 +336,110 @@ def test_midi_export_inherits_tempo_across_pages(tmp_path) -> None:
         (0, pytest.approx(75)),
         (6 * midi.ticks_per_beat, pytest.approx(90)),
     ]
+
+
+def test_batch_musicxml_conversion_keeps_multipart_page_timing_through_render_and_midi(
+    tmp_path,
+) -> None:
+    first_xml = """<score-partwise>
+      <part id="P1"><measure number="1">
+        <attributes><divisions>6</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+        <direction><sound tempo="75"/></direction>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>18</duration></note>
+      </measure></part>
+      <part id="P2"><measure number="1">
+        <attributes><divisions>2</divisions></attributes>
+        <note><rest measure="yes"/><duration>6</duration></note>
+      </measure></part>
+    </score-partwise>"""
+    second_xml = """<score-partwise>
+      <part id="P1">
+        <measure number="2">
+          <forward><duration>2</duration></forward>
+          <note id="st__n-s2-i20"><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration></note>
+          <note><pitch><step>E</step><octave>4</octave></pitch><duration>12</duration></note>
+        </measure>
+        <measure number="3">
+          <attributes><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+          <direction><sound tempo="90"/></direction>
+          <note><pitch><step>F</step><octave>4</octave></pitch><duration>12</duration></note>
+        </measure>
+      </part>
+      <part id="P2">
+        <measure number="2">
+          <note><pitch><step>G</step><octave>3</octave></pitch><duration>6</duration></note>
+        </measure>
+        <measure number="3">
+          <note print-object="no"><rest measure="yes"/><duration>4</duration></note>
+        </measure>
+      </part>
+    </score-partwise>"""
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    response = ConvertActions(uploads=uploads).musicxml_batch_to_jianpu(
+        MusicXmlBatchConvertRequest(
+            pages=[
+                {"page_id": str(i), "kind": "musicxml", "working_musicxml": xml}
+                for i, xml in enumerate((first_xml, second_xml), start=1)
+            ]
+        )
+    )
+    text = "\n".join(
+        f"// @page {i}\n{page.jianpu_text}"
+        for i, page in enumerate(response.pages, start=1)
+    )
+    parts = parse_jianpu_parts(text)
+    assert len(parts) == 4
+    for part in parts[2:]:
+        assert [(m.beats_per_measure, m.beat_type) for m in part.score.measures] == [
+            (6, 8),
+            (2, 4),
+        ]
+    # The first part carries the shared tempo map for all playback tracks.
+    assert [m.tempo for m in parts[2].score.measures] == [75, 90]
+    assert "@1/3:0 @2/3:2 h3" in response.pages[1].jianpu_text
+    assert "z0" in response.pages[1].jianpu_text
+
+    rendered = RenderActions(uploads=uploads).render_batch_a4(
+        BatchRenderRequest(
+            pages=[
+                {
+                    "source_page_index": i,
+                    "jianpu_text": page.jianpu_text,
+                    "text_anchors": page.text_anchors,
+                }
+                for i, page in enumerate(response.pages)
+            ]
+        )
+    )
+    svgs = []
+    for page in rendered.pages:
+        path = uploads.get_path(page.svg_file_id)
+        assert path is not None
+        svgs.append(path.read_text(encoding="utf8"))
+    assert sum(svg.count('data-syntax-error="1"') for svg in svgs) == 0
+    assert any('data-source-ids="p1|s2:i20"' in svg for svg in svgs)
+
+    exported = ExportActions(uploads=uploads).export_midi_text(
+        ExportMidiTextRequest(jianpu_text=text)
+    )
+    midi_path = uploads.get_path(exported.file_id)
+    assert midi_path is not None
+    midi = mido.MidiFile(midi_path)
+    ppq = midi.ticks_per_beat
+    assert _midi_tempo_events(midi) == [
+        (0, pytest.approx(75)),
+        (6 * ppq, pytest.approx(90)),
+    ]
+    attacks_by_track = []
+    for track in midi.tracks:
+        tick = 0
+        attacks = []
+        for msg in track:
+            tick += msg.time
+            if msg.type == "note_on" and msg.velocity > 0:
+                attacks.append(tick)
+        attacks_by_track.append(attacks)
+    assert attacks_by_track == [[0, 3 * ppq + ppq // 3, 4 * ppq, 6 * ppq], [3 * ppq]]
 
 
 def test_midi_export_tempo_only_on_track0(tmp_path) -> None:

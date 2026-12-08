@@ -59,7 +59,9 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
     assert "^xc＝二胡：下颤音" in facts
     assert r"\ppp＝极弱（pianississimo）" in facts
     assert "^sc" not in facts
-    assert "{.} 显式闭合" in prompt
+    assert "用 {.} 表示带右竖钩结束，{~.} 表示开口结束" in prompt
+    assert "@2/3:3" in prompt
+    assert "z0 是隐藏全小节休止符" in prompt
     assert "6/8 的目标为 3 个四分音符" in prompt
     vision_prompt = build_jianpu_prompt(
         target_key="C", title=None, page_index=0, extra_prompt=None

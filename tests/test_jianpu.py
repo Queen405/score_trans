@@ -672,8 +672,8 @@ def test_w0_can_fill_each_voice_lane() -> None:
     ]
 
 
-@pytest.mark.parametrize("body", ["w0.", "w0~", "~w0", "w0 1"])
-def test_w0_rejects_dots_ties_and_mixed_content(body: str) -> None:
+@pytest.mark.parametrize("body", ["w0.", "w0-", "w0~", "~w0", "w0 1"])
+def test_w0_rejects_duration_suffixes_ties_and_mixed_content(body: str) -> None:
     with pytest.raises(JianpuSyntaxError, match="全小节休止符"):
         parse_jianpu_score(f"1=C\n3/4\n{body} |")
 
