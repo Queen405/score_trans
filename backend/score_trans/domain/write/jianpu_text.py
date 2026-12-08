@@ -20,7 +20,9 @@ from ..accidentals import pitch_to_token
 from ..constants import DYNAMICS
 from ..jianpu_tokens import (
     DURATION_PREFIXES,
-    safe_duration_affixes,
+    duration_prefix,
+    event_duration_affixes,
+    leading_decoration_length,
     tuplet_normal_notes,
 )
 from ..performance_marks import event_mark_ids, mark_token
@@ -33,6 +35,9 @@ logger = logging.getLogger(__name__)
 
 
 def _lyric_timing_tokens(duration: Fraction, text: str | None = None) -> list[str]:
+    if (duration * DURATION_PREFIXES["ddddd"].denominator).denominator != 1:
+        prefix = f"@{duration.numerator}/{duration.denominator}:"
+        return [prefix + ("0" if text is None else f"{{{text}}}")]
     remaining = duration
     prefixes = sorted(
         [("", Fraction(1)), *DURATION_PREFIXES.items()],
@@ -352,6 +357,31 @@ def _measure_emission_lanes(
     return [_fill_lane_gaps(measure, events) for _key, events in lanes]
 
 
+def _measure_event_groups(
+    measure: Measure, polyphony_mode: PolyphonyMode
+) -> list[list[Event]]:
+    lanes = _measure_emission_lanes(measure, polyphony_mode)
+    if lanes is not None:
+        return lanes
+    if polyphony_mode == "flatten" and measure_is_polyphonic(measure):
+        return [measure.events]
+
+    # A forward/hidden rest can leave a gap even where no & is needed.
+    # Advance the emitted cursor without reordering events or adding tail rests.
+    events: list[Event] = []
+    cursor = Fraction(0)
+    for event in measure.events:
+        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
+            continue
+        start = event.start if event.start is not None else cursor
+        if start > cursor:
+            events.append(Event(kind="rest", duration=start - cursor))
+            cursor = start
+        events.append(event)
+        cursor += event.duration
+    return [events]
+
+
 def _measure_lead_info(
     measure: Measure,
     current_key: str,
@@ -413,9 +443,10 @@ def _events_to_tokens(
             continue
         if event.tuplet_start and event.tuplet_count:
             group = _collect_tuplet_events(events, index)
-            tokens.append(_tuplet_to_token(group, accidental_mode=accidental_mode))
-            index += len(group)
-            continue
+            if _is_complete_tuplet(group):
+                tokens.append(_tuplet_to_token(group, accidental_mode=accidental_mode))
+                index += len(group)
+                continue
         if event.dynamic:
             tokens.append(f"\\{event.dynamic}")
         if event.grace_pitches:
@@ -448,7 +479,6 @@ def _events_to_tokens(
             _event_to_token(
                 event,
                 accidental_mode=accidental_mode,
-                duration=_text_event_duration(event, measure),
                 full_measure_rest=event is full_rest,
             )
         )
@@ -508,29 +538,21 @@ def _score_to_jianpu_text(
         )
         if tempo_line is not None:
             measure_lines.append(tempo_line)
-        lanes = _measure_emission_lanes(measure, polyphony_mode)
-        if lanes is None:
-            tokens = _events_to_tokens(
-                measure,
-                measure.events,
-                accidental_mode=accidental_mode,
-                lyrics=lyrics,
-            )
-            body = " ".join([*lead_tokens, *tokens])
-        else:
-            lane_bodies: list[str] = []
-            for lane_index, lane_events in enumerate(lanes):
-                # 歌词只归属声线 1，其余声线的歌词不进入 L: 行
-                lane_lyrics = lyrics if lane_index == 0 else []
-                tokens = _events_to_tokens(
+        lane_bodies = [
+            " ".join(
+                _events_to_tokens(
                     measure,
                     lane_events,
                     accidental_mode=accidental_mode,
-                    lyrics=lane_lyrics,
+                    lyrics=lyrics if lane_index == 0 else [],
                 )
-                lane_bodies.append(" ".join(tokens))
-            lane_body = f" {_VOICE_LANE_SEPARATOR} ".join(lane_bodies)
-            body = " ".join([*lead_tokens, lane_body])
+            )
+            for lane_index, lane_events in enumerate(
+                _measure_event_groups(measure, polyphony_mode)
+            )
+        ]
+        lane_body = f" {_VOICE_LANE_SEPARATOR} ".join(lane_bodies)
+        body = " ".join([*lead_tokens, lane_body])
         repeat_count = getattr(measure, "repeat_count", 1)
         repeat_suffix = f" *{repeat_count}" if repeat_count > 1 else ""
         next_has_start = (
@@ -758,10 +780,7 @@ def _text_anchors_raw(
         if measure_index == 0 and measure.repeat_start:
             prefix = "|: "
         event_cursor = _lead_skip_length(lead_tokens, prefix)
-        emission_lanes = _measure_emission_lanes(measure, polyphony_mode)
-        event_groups = (
-            emission_lanes if emission_lanes is not None else [measure.events]
-        )
+        event_groups = _measure_event_groups(measure, polyphony_mode)
         for lane_index, events in enumerate(event_groups):
             if lane_index > 0:
                 separator = line.find(_VOICE_LANE_SEPARATOR, event_cursor)
@@ -800,15 +819,17 @@ def _collect_measure_line_anchors(
         if event.kind == "rest" and event.hidden and event.tuplet_id is None:
             index += 1
             continue
-        if event.tuplet_start and event.tuplet_count:
-            group = _collect_tuplet_events(events, index)
+        group = (
+            _collect_tuplet_events(events, index)
+            if event.tuplet_start and event.tuplet_count
+            else []
+        )
+        if _is_complete_tuplet(group):
             plan = _tuplet_emission_plan(group, accidental_mode=accidental_mode)
-            if plan.wrapper:
-                group_open = line.find("$", event_cursor)
-                group_close = line.find("$", group_open + 1) if group_open >= 0 else -1
-            else:
-                group_open = -1
-                group_close = -1
+            group_open = line.find("$", event_cursor)
+            group_close = line.find("$", group_open + 1) if group_open >= 0 else -1
+            if group_close >= 0:
+                event_cursor = group_open + 1 + len(plan.ratio_prefix)
             for group_event, token in zip(group, plan.bodies):
                 position = line.find(
                     token,
@@ -872,7 +893,6 @@ def _collect_measure_line_anchors(
         token = _event_to_token(
             event,
             accidental_mode=accidental_mode,
-            duration=_text_event_duration(event, measure),
             full_measure_rest=event is full_rest,
         )
         position = line.find(token, event_cursor)
@@ -911,8 +931,10 @@ def _append_event_anchors(
     token_start: int,
     accidental_mode: AccidentalMode,
 ) -> None:
+    body_start = leading_decoration_length(token)
+    body_start += len(duration_prefix(token[body_start:]))
     if event.kind == "rest":
-        body_offset = token.find("0")
+        body_offset = token.find("0", body_start)
         for source_id in event.source_roles.get("note", []):
             _append_anchor(
                 anchors,
@@ -923,7 +945,7 @@ def _append_event_anchors(
                 "rest",
             )
     else:
-        pitch_cursor = 0
+        pitch_cursor = body_start
         for pitch in event.pitches:
             pitch_token = pitch_to_token(pitch, accidental_mode=accidental_mode)
             pitch_offset = token.find(pitch_token, pitch_cursor)
@@ -1177,13 +1199,12 @@ def _event_to_token(
     event: Event,
     *,
     accidental_mode: AccidentalMode = "auto",
-    duration: Fraction | None = None,
     full_measure_rest: bool = False,
 ) -> str:
     if full_measure_rest:
         return "w0"
-    prefix, suffix = safe_duration_affixes(
-        duration or event.duration, allow_whole=event.kind != "rest"
+    prefix, suffix = event_duration_affixes(
+        event.duration, allow_whole=event.kind != "rest"
     )
     if event.kind == "rest":
         body = "0"
@@ -1229,23 +1250,6 @@ def _full_measure_rest(events: list[Event], measure: Measure) -> Event | None:
     return None
 
 
-def _text_event_duration(event: Event, measure: Measure) -> Fraction:
-    if event.kind != "rest":
-        return event.duration
-    start = event.start or Fraction(0, 1)
-    remaining = measure.duration - start
-    if event.duration <= remaining:
-        return event.duration
-    clamped = remaining if remaining > 0 else min(event.duration, measure.duration)
-    logger.warning(
-        "小节 %s 的休止时值 %s 超出剩余容量，简谱文本按 %s 输出",
-        measure.source_number,
-        event.duration,
-        clamped,
-    )
-    return clamped
-
-
 def _collect_tuplet_events(events: list[Event], start_index: int) -> list[Event]:
     first = events[start_index]
     group = [first]
@@ -1263,6 +1267,17 @@ def _collect_tuplet_events(events: list[Event], start_index: int) -> list[Event]
         if event.tuplet_stop:
             break
     return group
+
+
+def _is_complete_tuplet(events: list[Event]) -> bool:
+    if len(events) < 2 or not events[-1].tuplet_stop:
+        return False
+    first = events[0]
+    return all(
+        (event.tuplet_count, event.tuplet_normal_count)
+        == (first.tuplet_count, first.tuplet_normal_count)
+        for event in events
+    )
 
 
 def _tuplet_slur_plan(
@@ -1310,13 +1325,8 @@ def _tuplet_slur_plan(
 
 @dataclass(slots=True)
 class _TupletEmission:
-    form: str
     ratio_prefix: str
     bodies: list[str]
-    wrapper: str
-    total: Fraction
-    suppressed_starts: set[int]
-    suppressed_stops: set[int]
     external_start: int | None
     external_stop: int | None
 
@@ -1328,10 +1338,10 @@ def _tuplet_emission_plan(
 ) -> _TupletEmission:
     actual_count = events[0].tuplet_count or len(events)
     normal_count = events[0].tuplet_normal_count or tuplet_normal_notes(actual_count)
-    total = sum((event.duration for event in events), Fraction(0))
-    legacy = all(event.duration == Fraction(1, actual_count) for event in events)
-    uniform = actual_count > 0 and all(
-        event.duration == total / actual_count for event in events
+    implicit_ratio = (
+        len(events) == actual_count
+        and normal_count == tuplet_normal_notes(actual_count)
+        and all(event.duration == Fraction(1, actual_count) for event in events)
     )
     (
         suppressed_starts,
@@ -1339,31 +1349,11 @@ def _tuplet_emission_plan(
         external_start,
         external_stop,
     ) = _tuplet_slur_plan(events)
-    if len(events) < 2:
-        form = "plain"
-        ratio_prefix = ""
-        include_duration = True
-        wrapper = ""
-    elif legacy:
-        form = "default"
-        ratio_prefix = ""
-        include_duration = False
-        wrapper = "$"
-    elif total.denominator == 1 and total >= 1 and uniform:
-        form = "ratio"
-        ratio_prefix = f"{actual_count}:{int(total)};"
-        include_duration = False
-        wrapper = "$"
-    else:
-        form = "degrade"
-        ratio_prefix = ""
-        include_duration = True
-        wrapper = ""
     bodies = [
         _event_to_tuplet_body(
             event,
             accidental_mode=accidental_mode,
-            include_duration=include_duration,
+            include_duration=not implicit_ratio,
             actual_count=actual_count,
             normal_count=normal_count,
             include_slur_start=(
@@ -1376,13 +1366,8 @@ def _tuplet_emission_plan(
         for index, event in enumerate(events)
     ]
     return _TupletEmission(
-        form=form,
-        ratio_prefix=ratio_prefix,
+        ratio_prefix="" if implicit_ratio else f"{actual_count}:{normal_count};",
         bodies=bodies,
-        wrapper=wrapper,
-        total=total,
-        suppressed_starts=suppressed_starts,
-        suppressed_stops=suppressed_stops,
         external_start=external_start,
         external_stop=external_stop,
     )
@@ -1394,20 +1379,13 @@ def _tuplet_to_token(
     accidental_mode: AccidentalMode = "auto",
 ) -> str:
     plan = _tuplet_emission_plan(events, accidental_mode=accidental_mode)
-    if plan.form == "degrade":
-        logger.warning(
-            "连音组无法用 $...$ 或比例表达（总时值 %s 拍），按普通音符降级输出",
-            plan.total,
-        )
-    if plan.wrapper and all(re.fullmatch(r"[0-7][',]*", body) for body in plan.bodies):
+    if all(re.fullmatch(r"[0-7][',]*", body) for body in plan.bodies):
         body = "".join(plan.bodies)
     else:
         body = " ".join(plan.bodies)
     prefix = "(" if plan.external_start is not None else ""
     suffix = ")" if plan.external_stop is not None else ""
-    if plan.wrapper:
-        return f"{prefix}{plan.wrapper}{plan.ratio_prefix}{body}{plan.wrapper}{suffix}"
-    return f"{prefix}{body}{suffix}"
+    return f"{prefix}${plan.ratio_prefix}{body}${suffix}"
 
 
 def _event_to_tuplet_body(
@@ -1436,7 +1414,7 @@ def _event_to_tuplet_body(
         )
     if include_duration:
         notated_duration = event.duration * Fraction(actual_count, normal_count)
-        duration_prefix, duration_suffix = safe_duration_affixes(
+        duration_prefix, duration_suffix = event_duration_affixes(
             notated_duration, allow_whole=event.kind != "rest"
         )
         body = duration_prefix + body + duration_suffix

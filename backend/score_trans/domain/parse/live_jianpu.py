@@ -12,7 +12,6 @@ from ...models.syntax.schemas import SyntaxDiagnostic
 from .jianpu_text import (
     JianpuSyntaxError,
     ParsedJianpuPart,
-    _LYRIC_BLOCK_END,
     _LYRIC_BLOCK_START,
     _PAGE_MARKER_RE,
     _PAGE_MARKER_START_RE,
@@ -20,6 +19,7 @@ from .jianpu_text import (
     _PART_MARKER_START_RE,
     _PreviewRecovery,
     _assign_measure_number_bases,
+    _find_lyric_block_end,
     _line_column_from_utf16_offset,
     _marker_token,
     _parse_score_tokens,
@@ -186,7 +186,7 @@ def _parse_live_segment(
         ]
 
     candidates = [stripped_body]
-    if _LYRIC_BLOCK_END.search(stripped_body, block_rel_cp + 3) is None:
+    if _find_lyric_block_end(stripped_body, block_rel_cp + 3) is None:
         candidates.insert(0, stripped_body + " /")
     for candidate in candidates:
         try:

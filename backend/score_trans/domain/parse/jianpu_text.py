@@ -34,10 +34,10 @@ from ...models.syntax.schemas import (
 from ..constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
 from ..endings import ending_spans, normalize_ending_number
 from ..jianpu_tokens import (
-    DURATION_PREFIXES,
     consume_duration_prefix,
     consume_duration_suffix,
     duration_prefix,
+    EXACT_DURATION_PATTERN,
     tuplet_normal_notes,
 )
 from ..measure_counts import find_measure_count_mismatch
@@ -56,9 +56,12 @@ MAX_TEMPO = 300
 
 # 歌词显式时值语法：h{Twinkle}、q{star} 等。
 # 花括号明确分隔时值前缀和歌词正文，避免英文歌词被保护规则吞掉时值。
-_BRACE_LYRIC_PATTERN = re.compile(r"^(w|h|q|s|d+)\{([^{}]+)\}$")
+_LYRIC_DURATION_PREFIX = rf"(?:{EXACT_DURATION_PATTERN}|[whqs]|d+)"
+_BRACE_LYRIC_PATTERN = re.compile(
+    rf"^(?P<prefix>{_LYRIC_DURATION_PREFIX})\{{(?P<content>[^{{}}]+)\}}$"
+)
 # 仅匹配 "时值前缀 + {" 开头但不构成完整合法花括号语法的词项（用于报错）。
-_MALFORMED_BRACE_LYRIC_PATTERN = re.compile(r"^(w|h|q|s|d+)\{")
+_MALFORMED_BRACE_LYRIC_PATTERN = re.compile(rf"^{_LYRIC_DURATION_PREFIX}\{{")
 
 # 跳房子（反复跳跃房子 / volta endings）：{1.} 开房子（也接受 {1}、{1,2.}、
 # 全角逗号），{.} 显式闭房子（仅用于 stop 落在普通 | 的 MusicXML 往返场景）。
@@ -1488,8 +1491,19 @@ def parse_jianpu_score(
 
 
 _LYRIC_BLOCK_START = re.compile(r"/L:")
-# `/` 是歌词正文保留符号，`/L:` 之后第一个独立 `/`（非 `//` 注释标记）即结束符。
-_LYRIC_BLOCK_END = re.compile(r"(?<!/)/(?!/)")
+# 歌词中的分数时值和 // 注释均不会结束歌词块。
+_LYRIC_SLASH_PATTERN = re.compile(rf"{EXACT_DURATION_PATTERN}|/+")
+
+
+def _find_lyric_block_end(text: str, start: int) -> int | None:
+    return next(
+        (
+            match.start()
+            for match in _LYRIC_SLASH_PATTERN.finditer(text, start)
+            if match[0] == "/"
+        ),
+        None,
+    )
 
 
 def _extract_lyric_blocks(
@@ -1552,9 +1566,9 @@ def _extract_lyric_blocks(
         )
     line = text.count("\n", 0, start_match.start()) + 1
     column = start_match.start() - text.rfind("\n", 0, start_match.start())
-    end_match = _LYRIC_BLOCK_END.search(text, start_match.end())
+    close_offset = _find_lyric_block_end(text, start_match.end())
     unterminated_error: JianpuSyntaxError | None = None
-    if end_match is None:
+    if close_offset is None:
         unterminated_error = JianpuSyntaxError(
             _Token(
                 "/L:",
@@ -1572,7 +1586,7 @@ def _extract_lyric_blocks(
         end = len(text)
         block_end = len(text)
     else:
-        end = end_match.start()
+        end = close_offset
         block_end = end + 1
     trailing_text = text[block_end:].strip()
     if trailing_text:
@@ -1615,8 +1629,12 @@ def _extract_lyric_blocks(
         )
 
     body = text[start_match.end() : end]
-    if "/" in body:
-        slash = body.index("/") + start_match.end()
+    invalid_slash = next(
+        (match for match in _LYRIC_SLASH_PATTERN.finditer(body) if match[0][0] == "/"),
+        None,
+    )
+    if invalid_slash is not None:
+        slash = invalid_slash.start() + start_match.end()
         slash_line = text.count("\n", 0, slash) + 1
         slash_column = slash - text.rfind("\n", 0, slash)
         raise JianpuSyntaxError(
@@ -1705,8 +1723,8 @@ def _extract_lyric_blocks(
                 # 花括号明确分隔时值前缀和歌词正文，绕过英文保护规则。
                 brace_match = _BRACE_LYRIC_PATTERN.match(raw_word)
                 if brace_match:
-                    prefix, content = brace_match.group(1), brace_match.group(2)
-                    if prefix not in DURATION_PREFIXES:
+                    prefix, content = brace_match.group("prefix", "content")
+                    if duration_prefix(prefix) != prefix:
                         error_line, error_column = line_col(word_start)
                         raise JianpuSyntaxError(
                             _Token(
@@ -1718,7 +1736,8 @@ def _extract_lyric_blocks(
                             ),
                             f"无效的歌词时值前缀「{prefix}」",
                         )
-                    duration, word = DURATION_PREFIXES[prefix], content
+                    duration, _ = consume_duration_prefix(prefix)
+                    word = content
                 elif _MALFORMED_BRACE_LYRIC_PATTERN.match(raw_word):
                     error_line, error_column = line_col(word_start)
                     raise JianpuSyntaxError(
@@ -3194,10 +3213,12 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
     has_explicit_duration = any(
         _has_tuplet_duration_prefix(source_token) for _event, source_token in parsed
     )
-    if has_explicit_duration:
+    if any(event.measure_rest for event, _ in parsed):
+        raise _syntax_error(token, "全小节休止符不能写在连音组内")
+    if has_explicit_duration and explicit_ratio is None:
         raise _syntax_error(
             token,
-            "连音组内不允许时值前缀，请用 $实际数:常规数;$ 比例或默认 $...$",
+            "连音组内使用时值前缀时必须声明比例，例如 $3:2;q1 q2 q3$",
         )
     if explicit_ratio is not None:
         actual_count, normal_count = explicit_ratio
@@ -3211,7 +3232,7 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
             event.duration *= Fraction(normal_count, actual_count)
         else:
             event.duration = Fraction(1, actual_count)
-        event.dotted = 0
+            event.dotted = 0
         event.tuplet_id = group_id
         event.tuplet_count = actual_count
         event.tuplet_normal_count = normal_count
@@ -3288,7 +3309,7 @@ _COMPACT_CHORD_PATTERN = (
     rf"(?:\+{_COMPACT_PITCH_PATTERN})+\]"
 )
 _COMPACT_TUPLET_EVENT_PATTERN = (
-    rf"~?\(?(?:[whqs]|d+)?"
+    rf"\(?~?(?:{EXACT_DURATION_PATTERN}|[whqs]|d+)?"
     rf"(?:{_COMPACT_CHORD_PATTERN}|{_COMPACT_NOTE_OR_REST_PATTERN})"
     r"\.*-*\)?~?"
 )
@@ -3414,6 +3435,11 @@ def _parse_event_token(token: _Token) -> Event:
         work = work[:-1]
     inline_marks, work = _consume_tuplet_inline_marks(work)
     prefix = duration_prefix(work)
+    if work.startswith("@"):
+        if not prefix:
+            raise _syntax_error(token, "精确时值必须是正分数，例如 @2/3:3")
+        if work.endswith((".", "-")):
+            raise _syntax_error(token, "精确时值不能再加附点或延长横线")
     has_duration_prefix = bool(prefix)
     duration, work = consume_duration_prefix(work)
     if has_duration_prefix and work.startswith("."):

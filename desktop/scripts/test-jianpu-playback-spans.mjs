@@ -61,6 +61,20 @@ const highlightTypeOf = (token) =>
     .map((span) => span.type)
     .join(',')
 
+test('exact fractions keep highlighting, octave transposition, and onset groups in sync', () => {
+  assert.equal(highlightTypeOf('@2/3:3'), 'note')
+  assert.equal(highlightTypeOf('@1/6:0'), 'rest')
+  assert.equal(transposeOctave('@2/3:3 $3:2;q2 @4/9:3$', 1), "@2/3:3' $3:2;q2' @4/9:3'$")
+  const score = '1=C\n4/4\n$3:2;\\p ^.q1 ^1@1/2:2$ 3 & @2/3:0 4 |'
+  const spans = findJianpuNoteSpans(score)
+  assert.deepEqual(spans.map(({ token, index }) => [token, index]), [
+    ['q1', 0], ['@1/2:2', 1], ['3', 2], ['4', 2],
+  ])
+  assert.ok(spans.every(({ token, startColumn, endColumn }) =>
+    score.split('\n')[2].slice(startColumn, endColumn) === token))
+  assert.deepEqual(tokensOf('1=C\n4/4\n$123$ |\n/L: @1/3:0 @1/3:{la}/'), ['1', '2', '3'])
+})
+
 test('playback rate scales tempo and seconds without changing the score tempo map', () => {
   assert.deepEqual(PLAYBACK_RATES, [0.5, 0.8, 1, 1.5, 2])
   for (const rate of PLAYBACK_RATES) {

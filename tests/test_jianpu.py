@@ -16,7 +16,7 @@ from score_trans.domain.jianpu import (
 from score_trans.domain.endings import normalize_ending_number
 from score_trans.domain.jianpu_tokens import (
     duration_affixes,
-    safe_duration_affixes,
+    event_duration_affixes,
     token_duration,
 )
 from score_trans.domain.musicxml import score_to_jianpu_text
@@ -870,22 +870,32 @@ def test_duration_affixes_reject_unrepresentable_duration() -> None:
         duration_affixes(Fraction(1, 6))
 
 
-def test_safe_duration_affixes_snaps_non_notatable_durations() -> None:
-    assert safe_duration_affixes(Fraction(2, 3)) == ("q", ".")
-    assert safe_duration_affixes(Fraction(1, 3)) == ("s", ".")
-    assert safe_duration_affixes(Fraction(1, 6)) == ("d", ".")
-    assert safe_duration_affixes(Fraction(4, 9)) == ("s", "..")
+def test_exact_duration_roundtrips_without_rounding() -> None:
+    source = "1=C\n4/4\n@2/3:0 @1/6:3 @4/9:[1+3] |"
+    restored = parse_jianpu_score(normalize_jianpu_text(source))
+    assert [event.duration for event in restored.measures[0].events] == [
+        Fraction(2, 3),
+        Fraction(1, 6),
+        Fraction(4, 9),
+    ]
+    assert [event.start for event in restored.measures[0].events] == [
+        Fraction(0),
+        Fraction(2, 3),
+        Fraction(5, 6),
+    ]
 
 
-def test_safe_duration_affixes_preserves_notatable_durations() -> None:
-    assert safe_duration_affixes(Fraction(1, 1)) == ("", "")
-    assert safe_duration_affixes(Fraction(1, 2)) == ("q", "")
-    assert safe_duration_affixes(Fraction(3, 4)) == ("q", ".")
-    assert safe_duration_affixes(Fraction(1, 4)) == ("s", "")
+def test_event_duration_affixes_preserves_notatable_durations() -> None:
+    assert event_duration_affixes(Fraction(1, 1)) == ("", "")
+    assert event_duration_affixes(Fraction(1, 2)) == ("q", "")
+    assert event_duration_affixes(Fraction(3, 4)) == ("q", ".")
+    assert event_duration_affixes(Fraction(1, 4)) == ("s", "")
 
 
-def test_safe_duration_affixes_handles_non_positive() -> None:
-    assert safe_duration_affixes(Fraction(0)) == ("", "")
+@pytest.mark.parametrize("token", ["@0/3:1", "@1/0:1", "@2/3:q1", "@2/3:1.", "@2/3:1-"])
+def test_exact_duration_rejects_invalid_events(token: str) -> None:
+    with pytest.raises(JianpuSyntaxError):
+        parse_jianpu_score(f"1=C\n4/4\n{token} |")
 
 
 def test_parse_repeated_d_duration_prefixes() -> None:
@@ -1367,6 +1377,18 @@ def test_tuplet_group_rejects_duration_prefix_inside_dollar() -> None:
         parse_jianpu_score("1=C\n4/4\n$s1 s2 s3$ 4 5 6 |")
     with pytest.raises(JianpuSyntaxError):
         parse_jianpu_score("1=C\n4/4\n$q1 q2$ 3 4 5 6 |")
+
+
+def test_explicit_tuplet_keeps_mixed_written_values() -> None:
+    text = "1=C\n4/4\n$3:2;s1 q2 @4/9:3$ 4 |"
+    events = parse_jianpu_score(normalize_jianpu_text(text)).measures[0].events
+    assert [event.duration for event in events] == [
+        Fraction(1, 6),
+        Fraction(1, 3),
+        Fraction(8, 27),
+        Fraction(1),
+    ]
+    assert events[-1].start == Fraction(43, 54)
 
 
 def test_tuplet_group_normalizes_back_to_dollar_syntax() -> None:

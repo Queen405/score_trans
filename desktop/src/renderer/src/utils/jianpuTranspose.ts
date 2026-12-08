@@ -8,7 +8,7 @@ import {
 } from './jianpuPlayback'
 import { maskJianpuLyricBlocks } from './jianpuSyntax'
 
-const PITCH_OCTAVE_PATTERN = /([1-7])([',]*)/g
+const PITCH_OCTAVE_PATTERN = /@[1-9]\d*\/[1-9]\d*:|([1-7])([',]*)/g
 
 // 调号 token:1=X(X=[A-G] 后跟至多一个 # 或 b)，须是独立 token(前后为行首/空白/
 // 小节线)，因此能识别独占一行的 1=G、紧跟 | 之后的 1=G，以及多字符调号 1=Bb/1=F#。
@@ -126,7 +126,8 @@ function shiftOctaveChars(octaveChars: string, direction: number): string {
 }
 
 function replacePitches(s: string, direction: number): string {
-  return s.replace(PITCH_OCTAVE_PATTERN, (_match, digit: string, octaveChars: string) => {
+  return s.replace(PITCH_OCTAVE_PATTERN, (match, digit: string | undefined, octaveChars: string) => {
+    if (!digit) return match
     return `${digit}${shiftOctaveChars(octaveChars, direction)}`
   })
 }

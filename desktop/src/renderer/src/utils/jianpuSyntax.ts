@@ -18,15 +18,19 @@ export interface JianpuSyntaxToken {
   type: JianpuSyntaxTokenType
 }
 
-// `/` 是歌词正文保留符号，`/L:` 之后第一个独立 `/`（非 `//` 注释标记）即结束符；
-// 歌词块可跨行，与后端 _extract_lyric_blocks 的结束符规则保持一致。
+export const EXACT_DURATION_PREFIX_PATTERN = /^@([1-9]\d*)\/([1-9]\d*):/
+const LYRIC_SLASH_PATTERN = new RegExp(
+  EXACT_DURATION_PREFIX_PATTERN.source.slice(1) + /|(?<!\/)\/(?!\/)/.source,
+  'g',
+)
+
+// 分数时值和 // 注释内的斜杠不会结束歌词块。
 export function findLyricBlockRange(text: string): { start: number; end: number } {
   const start = text.indexOf('/L:')
   if (start < 0) return { start: -1, end: -1 }
-  for (let index = start + 3; index < text.length; index += 1) {
-    if (text[index] !== '/') continue
-    if (text[index - 1] === '/' || text[index + 1] === '/') continue
-    return { start, end: index }
+  const bodyStart = start + 3
+  for (const match of text.slice(bodyStart).matchAll(LYRIC_SLASH_PATTERN)) {
+    if (match[0] === '/') return { start, end: bodyStart + match.index }
   }
   return { start, end: -1 }
 }
@@ -147,7 +151,8 @@ function stripEventDecorations(token: string): string {
   while (work.endsWith(')')) work = work.slice(0, -1)
   if (work.startsWith('~')) work = work.slice(1)
   if (work.endsWith('~')) work = work.slice(0, -1)
-  const durationPrefix = work.match(DURATION_PREFIX_PATTERN)?.[0]
+  const durationPrefix = work.match(EXACT_DURATION_PREFIX_PATTERN)?.[0]
+    ?? work.match(DURATION_PREFIX_PATTERN)?.[0]
   if (durationPrefix && !MICROTONAL_PREFIX_PATTERN.test(work)) {
     work = work.slice(durationPrefix.length)
   }
