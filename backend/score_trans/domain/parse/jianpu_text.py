@@ -34,11 +34,15 @@ from ...models.syntax.schemas import (
 from ..constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
 from ..endings import ending_spans, normalize_ending_number
 from ..jianpu_tokens import (
+    DURATION_PREFIXES,
+    EXACT_DURATION_PATTERN,
+    TUPLET_OPEN_PATTERN,
+    TUPLET_TOKEN,
     consume_duration_prefix,
     consume_duration_suffix,
     duration_prefix,
-    EXACT_DURATION_PATTERN,
-    tuplet_normal_notes,
+    tuplet_ratio,
+    tuplet_token_pattern,
 )
 from ..measure_counts import find_measure_count_mismatch
 from ..performance_marks import (
@@ -1112,7 +1116,7 @@ def _validate_jianpu_token(token: _Token) -> None:
     if _is_tuplet_token(raw):
         _parse_tuplet_token(token)
         return
-    if raw.startswith(("$", "($")):
+    if re.match(TUPLET_OPEN_PATTERN, raw):
         raise _syntax_error(token, "连音组缺少结束标记 $")
     _parse_event_token(token)
 
@@ -3005,9 +3009,9 @@ def _read_new_syntax(
             continue
         for match in re.finditer(
             (
-                r"\{[^}]*\}|\(?\$[^$|]+\$\)?|\|\||\|:|:\||\||&|[^\s|&]+"
+                rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$|]*')}|\|\||\|:|:\||\||&|[^\s|&]+"
                 if recovery is not None
-                else r"\{[^}]*\}|\(?\$[^$]+\$\)?|\|\||\|:|:\||\||&|[^\s|&]+"
+                else rf"\{{[^}}]*\}}|{TUPLET_TOKEN.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
             ),
             raw_line,
         ):
@@ -3167,25 +3171,32 @@ def _is_key_name(value: str) -> bool:
 
 
 def _is_tuplet_token(value: str) -> bool:
-    return bool(re.fullmatch(r"\(?\$[^$]+\$\)?", value.strip()))
+    return TUPLET_TOKEN.fullmatch(value.strip()) is not None
 
 
 def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
     raw_value = token.value
-    stripped_value = raw_value.strip()
-    outer_slur_start = stripped_value.startswith("($")
-    outer_slur_stop = stripped_value.endswith("$)")
-    if outer_slur_start:
-        stripped_value = stripped_value[1:]
-    if outer_slur_stop:
-        stripped_value = stripped_value[:-1]
-    inner = stripped_value[1:-1]
+    match = TUPLET_TOKEN.fullmatch(raw_value.strip())
+    assert match is not None
+    group_length = match["length"]
+    ratio_tag = match["ratio"]
+    inner = match["body"]
+    try:
+        if group_length is None:
+            total = Fraction(1)
+        elif group_length in DURATION_PREFIXES:
+            total = DURATION_PREFIXES[group_length]
+        else:
+            total = Fraction(group_length)
+    except (ValueError, ZeroDivisionError):
+        raise _syntax_error(token, "连音组总时值必须是正分数，例如 2/3$1 2$") from None
+    if total <= 0:
+        raise _syntax_error(token, "连音组总时值必须大于零")
     # Code-point offset of the tuplet body inside ``raw_value`` so inner tokens
     # can be re-anchored to the outer token's UTF-16 offsets.
     body_offset = (
         (len(raw_value) - len(raw_value.lstrip()))
-        + int(outer_slur_start)
-        + 1
+        + match.start("body")
         + (len(inner) - len(inner.lstrip()))
     )
     body = inner.strip()
@@ -3193,8 +3204,6 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         raise _syntax_error(
             token, "连音组内不允许声线分隔符 &，声线切换只能在小节顶层进行"
         )
-    explicit_ratio, body, ratio_offset = _consume_tuplet_ratio(body, token)
-    body_offset += ratio_offset
     parts = _split_tuplet_body(body)
     pending_dynamic: str | None = None
     pending_articulations: list[str] = []
@@ -3296,31 +3305,22 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         parsed.append((event, event_part))
     if not parsed:
         raise _syntax_error(token, "连音组不能为空")
-    if len(parsed) < 2 and explicit_ratio is None:
+    if len(parsed) < 2 and ratio_tag is None:
         raise _syntax_error(token, "连音组至少需要两个音符，例如 $123$ 或 $1 2 3$")
-    has_explicit_duration = any(
-        _has_tuplet_duration_prefix(source_token) for _event, source_token in parsed
-    )
     if any(event.measure_rest for event, _ in parsed):
         raise _syntax_error(token, "全小节休止符不能写在连音组内")
-    if has_explicit_duration and explicit_ratio is None:
-        raise _syntax_error(
-            token,
-            "连音组内使用时值前缀时必须声明比例，例如 $3:2;q1 q2 q3$",
-        )
-    if explicit_ratio is not None:
-        actual_count, normal_count = explicit_ratio
+    weights = [event.duration for event, _ in parsed]
+    if ratio_tag:
+        actual_count, normal_count = map(int, ratio_tag[1:].split(":"))
+        if min(actual_count, normal_count) <= 0:
+            raise _syntax_error(token, "连音组标记的两个数必须为正整数")
     else:
-        actual_count = len(parsed)
-        normal_count = tuplet_normal_notes(actual_count)
+        actual_count, normal_count = tuplet_ratio(weights, total)
+    scale = total / sum(weights)
     group_id = f"{token.line}:{token.column}"
     events: list[tuple[Event, str]] = []
     for index, (event, source_token) in enumerate(parsed):
-        if explicit_ratio is not None:
-            event.duration *= Fraction(normal_count, actual_count)
-        else:
-            event.duration = Fraction(1, actual_count)
-            event.dotted = 0
+        event.duration *= scale
         event.tuplet_id = group_id
         event.tuplet_count = actual_count
         event.tuplet_normal_count = normal_count
@@ -3335,32 +3335,11 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
             )
         ]
         events.append((event, source_token))
-    if outer_slur_start:
+    if match["slur_start"]:
         events[0][0].slur_start = True
-    if outer_slur_stop:
+    if match["slur_stop"]:
         events[-1][0].slur_stop = True
     return events
-
-
-def _consume_tuplet_ratio(
-    body: str,
-    token: _Token,
-) -> tuple[tuple[int, int] | None, str, int]:
-    match = re.match(r"^(\d+)\s*:\s*(\d+)\s*;", body)
-    if match is None:
-        return None, body, 0
-    actual_count = int(match.group(1))
-    normal_count = int(match.group(2))
-    if actual_count <= 0 or normal_count <= 0:
-        raise _syntax_error(token, "连音组比例必须是正整数，例如 $3:2;q1 q2$")
-    remainder = body[match.end() :]
-    offset = match.end() + (len(remainder) - len(remainder.lstrip()))
-    return (actual_count, normal_count), remainder.strip(), offset
-
-
-def _has_tuplet_duration_prefix(source_token: str) -> bool:
-    work = source_token.strip().lstrip("(~")
-    return bool(duration_prefix(work))
 
 
 def _split_tuplet_body(body: str) -> list[str]:

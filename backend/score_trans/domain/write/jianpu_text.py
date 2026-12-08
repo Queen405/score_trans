@@ -24,6 +24,7 @@ from ..jianpu_tokens import (
     event_duration_affixes,
     leading_decoration_length,
     tuplet_normal_notes,
+    tuplet_ratio,
 )
 from ..performance_marks import event_mark_ids, mark_token
 from ..voices import LaneKey, lane_key, measure_is_polyphonic, measure_lanes
@@ -854,7 +855,9 @@ def _collect_measure_line_anchors(
             group_open = line.find("$", event_cursor)
             group_close = line.find("$", group_open + 1) if group_open >= 0 else -1
             if group_close >= 0:
-                event_cursor = group_open + 1 + len(plan.ratio_prefix)
+                event_cursor = group_open + 1
+            slur_start = group_open - len(plan.length_prefix) - 1
+            slur_end = group_close + len(plan.ratio_tag) + 1
             for group_event, token in zip(group, plan.bodies):
                 position = line.find(
                     token,
@@ -879,8 +882,8 @@ def _collect_measure_line_anchors(
                 event_cursor = position + len(token)
             if (
                 plan.external_start is not None
-                and group_open > 0
-                and line[group_open - 1] == "("
+                and slur_start >= 0
+                and line[slur_start] == "("
             ):
                 for source_id in group[plan.external_start].source_roles.get(
                     "slur_start", []
@@ -889,15 +892,15 @@ def _collect_measure_line_anchors(
                         anchors,
                         seen,
                         source_id,
-                        line_offset + group_open - 1,
-                        line_offset + group_open,
+                        line_offset + slur_start,
+                        line_offset + slur_start + 1,
                         "slur",
                     )
             if (
                 plan.external_stop is not None
                 and group_close >= 0
-                and group_close + 1 < len(line)
-                and line[group_close + 1] == ")"
+                and slur_end < len(line)
+                and line[slur_end] == ")"
             ):
                 for source_id in group[plan.external_stop].source_roles.get(
                     "slur_stop", []
@@ -906,12 +909,12 @@ def _collect_measure_line_anchors(
                         anchors,
                         seen,
                         source_id,
-                        line_offset + group_close + 1,
-                        line_offset + group_close + 2,
+                        line_offset + slur_end,
+                        line_offset + slur_end + 1,
                         "slur",
                     )
             if group_close >= 0:
-                event_cursor = group_close + 1 + int(plan.external_stop is not None)
+                event_cursor = slur_end + int(plan.external_stop is not None)
             index += len(group)
             continue
 
@@ -1294,7 +1297,9 @@ def _collect_tuplet_events(events: list[Event], start_index: int) -> list[Event]
 
 def _is_complete_tuplet(events: list[Event]) -> bool:
     if len(events) < 2:
-        return False
+        return bool(
+            events and events[0].tuplet_stop and (events[0].tuplet_count or 1) > 1
+        )
     first = events[0]
     if first.tuplet_id is None:
         # An in-memory group without span IDs can declare its member count on
@@ -1352,7 +1357,8 @@ def _tuplet_slur_plan(
 
 @dataclass(slots=True)
 class _TupletEmission:
-    ratio_prefix: str
+    length_prefix: str
+    ratio_tag: str
     bodies: list[str]
     external_start: int | None
     external_stop: int | None
@@ -1365,11 +1371,25 @@ def _tuplet_emission_plan(
 ) -> _TupletEmission:
     actual_count = events[0].tuplet_count or len(events)
     normal_count = events[0].tuplet_normal_count or tuplet_normal_notes(actual_count)
-    implicit_ratio = (
+    total = sum((event.duration for event in events), Fraction(0))
+    equal_default = (
         len(events) == actual_count
         and normal_count == tuplet_normal_notes(actual_count)
-        and all(event.duration == Fraction(1, actual_count) for event in events)
+        and all(event.duration == total / actual_count for event in events)
     )
+    weights = [
+        Fraction(1)
+        if equal_default
+        else event.duration * Fraction(actual_count, normal_count)
+        for event in events
+    ]
+    length_prefix = next(
+        (prefix for prefix, value in DURATION_PREFIXES.items() if value == total),
+        "" if total == 1 else f"{total.numerator}/{total.denominator}",
+    )
+    ratio_tag = ""
+    if len(events) == 1 or tuplet_ratio(weights, total) != (actual_count, normal_count):
+        ratio_tag = f"@{actual_count}:{normal_count}"
     (
         suppressed_starts,
         suppressed_stops,
@@ -1380,9 +1400,7 @@ def _tuplet_emission_plan(
         _event_to_tuplet_body(
             event,
             accidental_mode=accidental_mode,
-            include_duration=not implicit_ratio,
-            actual_count=actual_count,
-            normal_count=normal_count,
+            weight=weight,
             include_slur_start=(
                 index not in suppressed_starts and index != external_start
             ),
@@ -1390,10 +1408,11 @@ def _tuplet_emission_plan(
                 index not in suppressed_stops and index != external_stop
             ),
         )
-        for index, event in enumerate(events)
+        for index, (event, weight) in enumerate(zip(events, weights, strict=True))
     ]
     return _TupletEmission(
-        ratio_prefix="" if implicit_ratio else f"{actual_count}:{normal_count};",
+        length_prefix=length_prefix,
+        ratio_tag=ratio_tag,
         bodies=bodies,
         external_start=external_start,
         external_stop=external_stop,
@@ -1412,16 +1431,14 @@ def _tuplet_to_token(
         body = " ".join(plan.bodies)
     prefix = "(" if plan.external_start is not None else ""
     suffix = ")" if plan.external_stop is not None else ""
-    return f"{prefix}${plan.ratio_prefix}{body}${suffix}"
+    return f"{prefix}{plan.length_prefix}${body}${plan.ratio_tag}{suffix}"
 
 
 def _event_to_tuplet_body(
     event: Event,
     *,
     accidental_mode: AccidentalMode = "auto",
-    include_duration: bool = False,
-    actual_count: int = 1,
-    normal_count: int = 1,
+    weight: Fraction,
     include_slur_start: bool = True,
     include_slur_stop: bool = True,
 ) -> str:
@@ -1439,10 +1456,9 @@ def _event_to_tuplet_body(
             if tokens
             else "0"
         )
-    if include_duration:
-        notated_duration = event.duration * Fraction(actual_count, normal_count)
+    if weight != 1:
         duration_prefix, duration_suffix = event_duration_affixes(
-            notated_duration, allow_whole=event.kind != "rest"
+            weight, allow_whole=event.kind != "rest"
         )
         body = duration_prefix + body + duration_suffix
     if event.tie_stop:

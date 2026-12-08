@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .accidentals import pitch_to_token
-from .jianpu_tokens import PITCH_CORE_PATTERN, pitch_core_spans
-from .parse.jianpu_text import parse_jianpu_score
+from .jianpu_tokens import PITCH_CORE_PATTERN, TUPLET_TOKEN, pitch_core_spans
+from .parse.jianpu_text import _split_tuplet_body, parse_jianpu_score
 from .pitch_spelling import (
     jianpu_pitch_to_written,
     written_pitch_to_jianpu_respelled,
@@ -24,10 +24,8 @@ logger = logging.getLogger(__name__)
 _KEY_TOKEN = re.compile(r"1\s*=\s*([A-G](?:#|b)?)")
 # 独占一行的调号，用于 _is_metadata_line。
 _KEY_LINE = re.compile(r"^1\s*=\s*([A-G](?:#|b)?)")
-# 连音组主体开头的可选比例，如 "3:2;"。
-_TUPLET_RATIO = re.compile(r"^\d+\s*:\s*\d+\s*;")
 # token：连音组 $...$、小节线，或一段不含空白与竖线的字符。
-_TOKEN = re.compile(r"\$[^$]+\$|\|\||\|:|:\||\||[^\s|]+")
+_TOKEN = re.compile(rf"{TUPLET_TOKEN.pattern}|\|\||\|:|:\||\||[^\s|&]+|&")
 
 _BARLINES = {"|", "||", "|:", ":|"}
 
@@ -561,9 +559,6 @@ def _rekey_note_line(
 
     def replace(match: re.Match[str]) -> str:
         token = match.group(0)
-        if token.startswith("$") and token.endswith("$") and len(token) > 2:
-            body = _rekey_tuplet_body(token[1:-1], old_key, new_key, accidental_mode)
-            return f"${body}$"
         if token in _BARLINES:
             return token
         return _rekey_event_token(token, old_key, new_key, accidental_mode)
@@ -695,23 +690,19 @@ def _token_pitch_spans(token: str) -> list[tuple[int, int]]:
             (offset + match.start(), offset + match.end())
             for match in PITCH_CORE_PATTERN.finditer(grace.group("body"))
         ]
-    if not (token.startswith("$") and token.endswith("$") and len(token) > 2):
+    group = TUPLET_TOKEN.fullmatch(token)
+    if group is None:
         return pitch_core_spans(token)
-    body = token[1:-1]
-    ratio_match = _TUPLET_RATIO.match(body)
-    body_offset = 1 + (len(ratio_match.group(0)) if ratio_match else 0)
-    rest = body[body_offset - 1 :]
-    if rest.strip() and not re.search(r"\s", rest.strip()):
-        return [
-            (body_offset + match.start(), body_offset + match.end())
-            for match in PITCH_CORE_PATTERN.finditer(rest)
-        ]
+    body = group["body"].strip()
+    cursor = group.start("body")
     spans: list[tuple[int, int]] = []
-    for match in re.finditer(r"\S+", rest):
-        for start, end in pitch_core_spans(match.group(0)):
-            spans.append(
-                (body_offset + match.start() + start, body_offset + match.start() + end)
-            )
+    for member in _split_tuplet_body(body):
+        position = token.index(member, cursor)
+        spans.extend(
+            (position + start, position + end)
+            for start, end in pitch_core_spans(member)
+        )
+        cursor = position + len(member)
     return spans
 
 
@@ -786,32 +777,6 @@ def _utf16_length(value: str) -> int:
     return len(value.encode("utf-16-le")) // 2
 
 
-def _rekey_tuplet_body(
-    body: str,
-    old_key: str,
-    new_key: str,
-    accidental_mode: AccidentalMode,
-) -> str:
-    """转调连音组主体：跳过开头的比例(如 3:2;)，转调其后的音符。
-
-    连音组主体既可空白分隔（$1 2 3$），也可紧排（$123$）。紧排时无法按空白切
-    token，改为直接扫描音高核心；这与解析器 _split_tuplet_body 的两种模式一致。
-    """
-    ratio_match = _TUPLET_RATIO.match(body)
-    ratio = ratio_match.group(0) if ratio_match else ""
-    rest = body[len(ratio) :]
-    if rest.strip() and not re.search(r"\s", rest.strip()):
-        return ratio + _rekey_pitch_cores(rest, old_key, new_key, accidental_mode)
-    parts = re.split(r"(\s+)", rest)
-    rekeyed = [
-        part
-        if not part or part.isspace()
-        else _rekey_event_token(part, old_key, new_key, accidental_mode)
-        for part in parts
-    ]
-    return ratio + "".join(rekeyed)
-
-
 def _rekey_event_token(
     token: str,
     old_key: str,
@@ -836,20 +801,6 @@ def _rekey_event_token(
         cursor = end
     pieces.append(token[cursor:])
     return "".join(pieces)
-
-
-def _rekey_pitch_cores(
-    text: str,
-    old_key: str,
-    new_key: str,
-    accidental_mode: AccidentalMode,
-) -> str:
-    """对一段紧排文本中的每个音高核心做转调替换。"""
-
-    def replace(match: re.Match[str]) -> str:
-        return _rekey_pitch_core(match.group(0), old_key, new_key, accidental_mode)
-
-    return PITCH_CORE_PATTERN.sub(replace, text)
 
 
 def _rekey_pitch_core(

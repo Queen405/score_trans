@@ -17,6 +17,28 @@ DURATION_PREFIXES = {
     **_FINE_DURATION_PREFIXES,
 }
 
+TUPLET_LENGTH_PATTERN = r"(?:[whqs]|d{1,5}|[0-9]+/[0-9]+)"
+TUPLET_OPEN_PATTERN = rf"\(?(?:{TUPLET_LENGTH_PATTERN})?\$"
+
+
+def tuplet_token_pattern(body: str = r"[^$]*") -> str:
+    return (
+        rf"(?P<slur_start>\()?(?P<length>{TUPLET_LENGTH_PATTERN})?"
+        rf"\$(?P<body>{body})\$(?P<ratio>@[0-9]+:[0-9]+)?(?P<slur_stop>\))?"
+    )
+
+
+TUPLET_TOKEN = re.compile(tuplet_token_pattern())
+
+
+def tuplet_ratio(weights: list[Fraction], total: Fraction) -> tuple[int, int]:
+    if all(weight == 1 for weight in weights):
+        count = len(weights)
+        return count, tuplet_normal_notes(count)
+    ratio = sum(weights) / total
+    return ratio.numerator, ratio.denominator
+
+
 _DURATION_BASES = (
     (Fraction(4, 1), "w"),
     (Fraction(2, 1), "h"),

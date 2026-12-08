@@ -19,7 +19,7 @@ from score_trans.domain.jianpu_tokens import (
     event_duration_affixes,
     token_duration,
 )
-from score_trans.domain.musicxml import score_to_jianpu_text
+from score_trans.domain.musicxml import musicxml_to_score, score_to_jianpu_text
 from score_trans.domain.parse.jianpu_text import (
     JianpuSyntaxError,
     parse_jianpu_parts,
@@ -259,7 +259,7 @@ def test_hidden_whole_measure_rest_uses_the_current_meter() -> None:
     assert second.events[0].duration == Fraction(5, 2)
 
 
-@pytest.mark.parametrize("text", ["z0 1 |", "1 z0 |", "$3:2;z0 q1$ |", r"\f z0 |"])
+@pytest.mark.parametrize("text", ["z0 1 |", "1 z0 |", "q$z0 q1$ |", r"\f z0 |"])
 def test_hidden_whole_measure_rest_rejects_other_events_and_decorations(
     text: str,
 ) -> None:
@@ -1411,40 +1411,54 @@ def test_tuplet_group_total_duration_is_one_beat() -> None:
     assert events[0].tuplet_count == 3
 
 
-def test_tuplet_group_total_duration_uses_default_or_ratio() -> None:
-    default_triplet = parse_jianpu_score("1=C\n4/4\n$123$ 4 5 6 |")
-    ratio_triplet = parse_jianpu_score("1=C\n4/4\n$3:4;1 2 3$ |")
-
-    assert [event.duration for event in default_triplet.measures[0].events[:3]] == [
-        Fraction(1, 3)
-    ] * 3
-    assert [event.duration for event in ratio_triplet.measures[0].events[:3]] == [
-        Fraction(4, 3)
-    ] * 3
-    assert sum(
-        (event.duration for event in ratio_triplet.measures[0].events[:3]),
-        Fraction(0, 1),
-    ) == Fraction(4, 1)
-    assert "$3:4;123$" in score_to_jianpu_text(ratio_triplet)
-
-
-def test_tuplet_group_rejects_duration_prefix_inside_dollar() -> None:
-    with pytest.raises(JianpuSyntaxError):
-        parse_jianpu_score("1=C\n4/4\n$s1 s2 s3$ 4 5 6 |")
-    with pytest.raises(JianpuSyntaxError):
-        parse_jianpu_score("1=C\n4/4\n$q1 q2$ 3 4 5 6 |")
-
-
-def test_explicit_tuplet_keeps_mixed_written_values() -> None:
-    text = "1=C\n4/4\n$3:2;s1 q2 @4/9:3$ 4 |"
+@pytest.mark.parametrize(
+    ("group", "durations"),
+    [
+        ("q$123$", [Fraction(1, 6)] * 3),
+        ("h$123$", [Fraction(2, 3)] * 3),
+        ("$q1 s2$", [Fraction(2, 3), Fraction(1, 3)]),
+        ("q$q1 s2$", [Fraction(1, 3), Fraction(1, 6)]),
+        ("2/3$q1. s2$", [Fraction(1, 2), Fraction(1, 6)]),
+        ("1/3$s1 s2$", [Fraction(1, 6)] * 2),
+        ("43/54$s1 q2 @4/9:3$", [Fraction(1, 6), Fraction(1, 3), Fraction(8, 27)]),
+        ("q$1 0 [2+3]$", [Fraction(1, 6)] * 3),
+    ],
+)
+def test_tuplet_group_length_is_distributed_by_written_weights(
+    group: str, durations: list[Fraction]
+) -> None:
+    text = "1=C\n4/4\n" + group + " 4 |"
     events = parse_jianpu_score(normalize_jianpu_text(text)).measures[0].events
-    assert [event.duration for event in events] == [
-        Fraction(1, 6),
-        Fraction(1, 3),
-        Fraction(8, 27),
-        Fraction(1),
+    assert [event.duration for event in events] == [*durations, Fraction(1)]
+    assert events[-1].start == sum(durations)
+
+
+@pytest.mark.parametrize(
+    "group", ["$3:2;s1 s2$", "0/3$12$", "1/0$12$", "q$$", "$1$", "$12$@0:1"]
+)
+def test_invalid_tuplet_is_rejected(group: str) -> None:
+    with pytest.raises(JianpuSyntaxError):
+        parse_jianpu_score(group + " |")
+
+
+def test_tuplet_tag_keeps_unreduced_ratio_without_changing_group_length() -> None:
+    text = "1=C\n4/4\n(q$s1 s2$@6:4) 4 |"
+    normalized = normalize_jianpu_text(text)
+    assert "@6:4" in normalized
+    events = parse_jianpu_score(normalized).measures[0].events
+    assert [
+        (event.tuplet_count, event.tuplet_normal_count) for event in events[:2]
+    ] == [
+        (6, 4),
+        (6, 4),
     ]
-    assert events[-1].start == Fraction(43, 54)
+    assert [event.duration for event in events] == [Fraction(1, 4)] * 2 + [Fraction(1)]
+    assert events[0].slur_start and events[1].slur_stop
+    restored = musicxml_to_score(jianpu_to_musicxml(normalized)).measures[0].events
+    assert [
+        (event.duration, event.tuplet_count, event.tuplet_normal_count)
+        for event in restored[:2]
+    ] == [(Fraction(1, 4), 6, 4)] * 2
 
 
 def test_tuplet_group_normalizes_back_to_dollar_syntax() -> None:

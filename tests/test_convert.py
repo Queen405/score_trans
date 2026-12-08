@@ -605,7 +605,7 @@ def test_musicxml_same_number_nested_tuplets_keep_both_spans() -> None:
     assert span_ids[0][0] != span_ids[1][1]
     # Jianpu has one tuplet level. Keep the representable inner group and
     # preserve exact performed durations on the outer fragments.
-    assert jianpu_text.splitlines()[-1] == "@2/3:1 $3:2;11$ @2/3:1 |"
+    assert jianpu_text.splitlines()[-1] == "@2/3:1 4/3$11$@3:2 @2/3:1 |"
     parsed = parse_jianpu_score(jianpu_text)
     assert [event.duration for event in parsed.measures[0].events] == [
         event.duration for event in events
@@ -727,7 +727,7 @@ def test_musicxml_recovered_subbeat_tuplet_keeps_actual_durations() -> None:
     assert events[1].tuplet_stop is True
 
     text = score_to_jianpu_text(score)
-    assert "$3:2;s1 s2$" in text.splitlines()[-1]
+    assert "1/3$s1 s2$" in text.splitlines()[-1]
     assert [
         event.duration for event in parse_jianpu_score(text).measures[0].events
     ] == [
@@ -774,7 +774,7 @@ def test_musicxml_duplet_with_notated_duration_corrects_to_sounded() -> None:
     assert events[0].tuplet_normal_count == 3
 
     text = score_to_jianpu_text(score)
-    assert "$2:3;" in text
+    assert "3/1$12$@2:3" in text
 
     reparsed = parse_jianpu_score(text)
     assert [event.duration for event in reparsed.measures[0].events] == [
@@ -819,7 +819,7 @@ def test_musicxml_tuplet_corrects_unscaled_quarter_durations_without_dots() -> N
         Fraction(2, 3),
         Fraction(2, 3),
     ]
-    assert "$3:2;123$" in text
+    assert "h$123$" in text
     assert "." not in text.splitlines()[-1]
 
 
@@ -893,7 +893,7 @@ def test_musicxml_non_notatable_duration_in_tuplet_does_not_crash() -> None:
     assert events[0].tuplet_normal_count == 3
 
     text = score_to_jianpu_text(score)
-    assert "$2:3;@4/9:1 @4/9:2$" in text
+    assert "4/3$@4/9:1 @4/9:2$" in text
     reparsed = parse_jianpu_score(text).measures[0]
     assert [event.duration for event in reparsed.events] == [Fraction(2, 3)] * 2
 

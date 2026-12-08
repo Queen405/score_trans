@@ -70,8 +70,8 @@ def test_rekey_mapping_preserves_crlf_utf16_offsets() -> None:
 
 
 def test_rekey_mapping_includes_pitch_cores_inside_tuplets() -> None:
-    previous = "1=C\n$3:2;7 1 2$"
-    text = "1=G\n$3:2;7 1 2$"
+    previous = "1=C\nh$7 1 2$"
+    text = "1=G\nh$7 1 2$"
 
     result = rekey_text(text, previous)
 
@@ -109,12 +109,10 @@ def test_rekey_downward_g_to_c() -> None:
 
 
 def test_rekey_preserves_barlines_time_signature_lyrics_and_tuplets() -> None:
-    previous = "1=C\n4/4\n1 2 3 4 | 5 6 7 1\n$3:2;1 2 3$\n/L: 春 夏 秋 冬/"
-    text = "1=G\n4/4\n1 2 3 4 | 5 6 7 1\n$3:2;1 2 3$\n/L: 春 夏 秋 冬/"
+    previous = "1=C\n4/4\n1 2 3 4 | 5 6 7 1\nh$1 2 3$\n/L: 春 夏 秋 冬/"
+    text = "1=G\n4/4\n1 2 3 4 | 5 6 7 1\nh$1 2 3$\n/L: 春 夏 秋 冬/"
     out = _rekey(text, previous)
-    assert out == (
-        "1=G\n4/4\n4, 5, 6, b7, | 1 2 3 4,\n$3:2;4, 5, 6,$\n/L: 春 夏 秋 冬/"
-    )
+    assert out == ("1=G\n4/4\n4, 5, 6, b7, | 1 2 3 4,\nh$4, 5, 6,$\n/L: 春 夏 秋 冬/")
 
 
 def test_rekey_only_segment_after_changed_key_is_transposed() -> None:
@@ -259,7 +257,7 @@ def test_rekey_tuplet_postfix_accidental_is_not_corrupted() -> None:
 
 
 def test_rekey_tuplet_keeps_ratio_marks_and_dynamics() -> None:
-    assert _rekey("1=G\n$3:2;1 2 3$", "1=C\n$3:2;1 2 3$") == "1=G\n$3:2;4, 5, 6,$"
+    assert _rekey("1=G\nh$1 2 3$", "1=C\nh$1 2 3$") == "1=G\nh$4, 5, 6,$"
     assert _rekey("1=G\n$^t1 2 3$", "1=C\n$^t1 2 3$") == "1=G\n$^t4, 5, 6,$"
     assert _rekey("1=G\n$\\p1 2 3$", "1=C\n$\\p1 2 3$") == "1=G\n$\\p4, 5, 6,$"
 
@@ -645,7 +643,7 @@ def test_rekey_never_changes_absolute_pitch_across_all_key_pairs(
 
 
 def test_rekey_output_is_notatable_and_idempotent() -> None:
-    source = "1=C\n4/4\nq1 q2 h3 | #4 5 [1+3+5] 5# | $3:2;1 2 3$ n7 |"
+    source = "1=C\n4/4\nq1 q2 h3 | #4 5 [1+3+5] 5# | h$1 2 3$ n7 |"
     for key in KEY_TO_FIFTHS:
         text = source.replace("1=C", f"1={key}", 1)
         out = _rekey(text, source)

@@ -226,9 +226,7 @@ def test_subbeat_tuplet_with_prefix_marks_anchors_every_pitch() -> None:
         JianpuScore(measures=[_make_measure(_nonlegacy_chord_sextuplet())])
     )
 
-    assert (
-        "$6:4;d[4+6,] (d[6+4,] d[4+6,] d[6+4,]) \\pd[4+6,] \\pd[6+4,]$" in document.text
-    )
+    assert "q$[4+6,] ([6+4,] [4+6,] [6+4,]) \\p[4+6,] \\p[6+4,]$" in document.text
     anchored = {a.source_id for a in document.anchors if a.role == "note"}
     assert {f"s1:i{200 + n}" for n in range(12)} <= anchored
     first = next(a for a in document.anchors if a.source_id == "s1:i200")
@@ -265,7 +263,7 @@ def test_triplet_articulations_have_their_own_source_anchors() -> None:
     document = score_to_jianpu_document(JianpuScore(measures=[_make_measure(events)]))
 
     assert (
-        "$3:2;^>[5+5,+2,+5,,] ^>[5+5,+2,+5,,] ^>[5+5,+2,+5,,]$ ^> [5+5,+2,+5,,] |"
+        "h$^>[5+5,+2,+5,,] ^>[5+5,+2,+5,,] ^>[5+5,+2,+5,,]$ ^> [5+5,+2,+5,,] |"
     ) in document.text
     accents = [anchor for anchor in document.anchors if anchor.role == "articulation"]
     assert [anchor.source_id for anchor in accents] == [
@@ -288,8 +286,8 @@ def test_nonlegacy_tuplet_prefixed_event_positions_are_exact() -> None:
     text = document.text
 
     slurred = next(a for a in document.anchors if a.source_id == "s1:i202")
-    assert text[slurred.start_utf16 - 3 : slurred.start_utf16] == "(d["
+    assert text[slurred.start_utf16 - 2 : slurred.start_utf16] == "(["
     assert _utf16_slice(text, slurred.start_utf16, slurred.end_utf16) == "6"
     dynamic = next(a for a in document.anchors if a.source_id == "s1:i208")
-    assert text[dynamic.start_utf16 - 4 : dynamic.start_utf16] == "\\pd["
+    assert text[dynamic.start_utf16 - 3 : dynamic.start_utf16] == "\\p["
     assert _utf16_slice(text, dynamic.start_utf16, dynamic.end_utf16) == "4"
