@@ -1,12 +1,11 @@
 import {
   TOKEN_PATTERN,
-  TUPLET_RATIO_PATTERN,
   isMetadataLine,
   stripInlineComment,
   isPlayableToken,
   findJianpuNoteSpans,
 } from './jianpuPlayback'
-import { maskJianpuLyricBlocks } from './jianpuSyntax'
+import { TUPLET_TOKEN, maskJianpuLyricBlocks } from './jianpuSyntax'
 
 const PITCH_OCTAVE_PATTERN = /@[1-9]\d*\/[1-9]\d*:|([1-7])([',]*)/g
 
@@ -133,13 +132,10 @@ function replacePitches(s: string, direction: number): string {
 }
 
 function transformToken(token: string, direction: number): string {
-  if (token.startsWith('$') && token.endsWith('$') && token.length > 2) {
-    const body = token.slice(1, -1)
-    const ratioMatch = body.match(TUPLET_RATIO_PATTERN)
-    const ratioLen = ratioMatch ? ratioMatch[0].length : 0
-    const ratio = body.slice(0, ratioLen)
-    const eventBody = body.slice(ratioLen)
-    return `$${ratio}${replacePitches(eventBody, direction)}$`
+  if (TUPLET_TOKEN.test(token)) {
+    const start = token.indexOf('$') + 1
+    const end = token.indexOf('$', start)
+    return token.slice(0, start) + replacePitches(token.slice(start, end), direction) + token.slice(end)
   }
   if (!isPlayableToken(token)) return token
   return replacePitches(token, direction)

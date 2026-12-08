@@ -56,7 +56,9 @@ export function maskJianpuLyricBlocks(text: string): string {
     + text.slice(limit)
 }
 
-const TOKEN_PATTERN = /(\s+|\{[^}]*\}|\$[^$]*\$|\|\||\|:|:\||\||&|[^\s|&]+)/g
+export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$]*)\$(?:@\d+:\d+)?\)?/.source
+export const TUPLET_TOKEN = new RegExp('^' + TUPLET_TOKEN_SOURCE + '$')
+const TOKEN_PATTERN = new RegExp(/\s+|\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
@@ -118,7 +120,7 @@ function classifyToken(token: string): JianpuSyntaxTokenType {
   if (ENDING_TOKEN_PATTERN.test(token)) return 'ending'
   if (token.startsWith('\\')) return 'dynamic'
   if (token.startsWith('^') || token.startsWith('(^')) return 'ornament'
-  if (token.startsWith('$') && token.endsWith('$') && token.length > 2) return 'tuplet'
+  if (TUPLET_TOKEN.test(token)) return 'tuplet'
   if (token === '0' || token === 'z0' || token === '-') return 'rest'
 
   const work = stripEventDecorations(token)

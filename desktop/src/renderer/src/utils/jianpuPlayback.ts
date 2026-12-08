@@ -1,5 +1,5 @@
 import { isJianpuPageMarker } from './jianpuPageSections'
-import { EXACT_DURATION_PREFIX_PATTERN, maskJianpuLyricBlocks } from './jianpuSyntax'
+import { EXACT_DURATION_PREFIX_PATTERN, TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuLyricBlocks } from './jianpuSyntax'
 
 export interface JianpuNoteSpan {
   index: number
@@ -53,7 +53,7 @@ export function transportTicksToNominalSeconds(
   return bpm > 0 && ppq > 0 ? ticks * 60 / (bpm * ppq) : 0
 }
 
-export const TOKEN_PATTERN = /\$[^$]+\$|\|\||\|:|:\||\||&|[^\s|&]+/g
+export const TOKEN_PATTERN = new RegExp(TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
@@ -64,7 +64,6 @@ const TUPLET_PART_PATTERN = new RegExp(
   TUPLET_MARK_PATTERN.source + '|(' + TUPLET_EVENT_PATTERN.source + ')',
   'g',
 )
-export const TUPLET_RATIO_PATTERN = /^\s*(\d+)\s*:\s*(\d+)\s*;/
 const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+/
 const MEASURE_LABEL_PATTERN = /^(\d+)([.:：])$/
 
@@ -397,26 +396,43 @@ function isRestToken(token: string): boolean {
 }
 
 function isTupletToken(token: string): boolean {
-  return token.startsWith('$') && token.endsWith('$') && token.length > 2
+  return TUPLET_TOKEN.test(token)
 }
 
 function tupletPartSpans(
   token: string,
   tokenStartColumn: number,
 ): Array<{ token: string; startColumn: number; endColumn: number; duration: Frac }> {
-  const body = token.slice(1, -1)
-  const ratio = body.match(TUPLET_RATIO_PATTERN)
-  const ratioLength = ratio?.[0].length ?? 0
-  const events = Array.from(body.slice(ratioLength).matchAll(TUPLET_PART_PATTERN))
-    .filter((match) => match[1])
-  return events.map((match) => {
+  const group = token.match(TUPLET_TOKEN)
+  if (!group) return []
+  const [, length, body] = group
+  const bodyStart = tokenStartColumn + token.indexOf('$') + 1
+  const [numerator, denominator] = (length ?? '').split('/')
+  if (denominator !== undefined && (+numerator <= 0 || +denominator <= 0)) return []
+  const total = denominator === undefined
+    ? consumeDurationPrefix(length ?? '')[0]
+    : frac(Number(numerator), Number(denominator))
+  const events: Array<{ token: string; startColumn: number; endColumn: number; weight: Frac }> = []
+  let cursor = 0
+  for (const match of body.matchAll(TUPLET_PART_PATTERN)) {
+    if (body.slice(cursor, match.index).trim()) return []
     const part = match[1]
-    const startColumn = tokenStartColumn + 1 + ratioLength + match.index
-    const duration = ratio
-      ? fracMul(tokenDuration(part), frac(Number(ratio[2]), Number(ratio[1])))
-      : frac(1, events.length)
-    return { token: part, startColumn, endColumn: startColumn + part.length, duration }
-  })
+    if (part) {
+      const startColumn = bodyStart + match.index
+      events.push({
+        token: part,
+        startColumn,
+        endColumn: startColumn + part.length,
+        weight: tokenDuration(part),
+      })
+    }
+    cursor = match.index + match[0].length
+  }
+  if (body.slice(cursor).trim()) return []
+  const weightSum = events.reduce((sum, event) => fracAdd(sum, event.weight), frac(0))
+  if (weightSum.num <= 0) return []
+  const scale = fracMul(total, frac(weightSum.den, weightSum.num))
+  return events.map(({ weight, ...span }) => ({ ...span, duration: fracMul(weight, scale) }))
 }
 
 export function isMetadataLine(line: string): boolean {
