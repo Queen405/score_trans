@@ -45,7 +45,7 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
     systems = _break_systems(
         _build_cells(parts, style), style, len(parts), part_groups=_part_groups(parts)
     )
-    minimum, pages = _solve_fixed_pagination(systems, style, show_title=True)
+    minimum, pages, _ = _solve_fixed_pagination(systems, style, show_title=True)
     assert sum(len(page) for page in pages) == len(systems)
     assert all(len(system.cells) <= count for system in systems)
     assert len(pages[-1]) >= 2
@@ -103,7 +103,7 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
             assert gaps[0] > gaps[1]
     before = [[id(system) for system in page] for page in pages]
     offsets = [[part.offset for part in system.parts] for system in systems]
-    _floor, repeated = _solve_fixed_pagination(systems, style, show_title=True)
+    _floor, repeated, _ = _solve_fixed_pagination(systems, style, show_title=True)
     assert before == [[id(system) for system in page] for page in repeated]
     for system, previous in zip(systems, offsets, strict=True):
         assert [part.offset for part in system.parts] == pytest.approx(previous)

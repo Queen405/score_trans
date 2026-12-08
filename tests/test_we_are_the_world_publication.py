@@ -63,7 +63,7 @@ def test_piano_paginates_with_the_requested_system_and_part_gaps(
         len(parts),
         part_groups=_part_groups(parts),
     )
-    minimum, paginated = _solve_fixed_pagination(systems, style, show_title=True)
+    minimum, paginated, _ = _solve_fixed_pagination(systems, style, show_title=True)
 
     expected_pages = 1 if part_gap == 0 and (system_gap == 20 or balanced) else 2
     assert len(paginated) == expected_pages
