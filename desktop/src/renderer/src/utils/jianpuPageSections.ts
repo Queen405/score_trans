@@ -1,4 +1,4 @@
-import { findLyricBlockRange, lyricBlockLineIndexes } from './jianpuSyntax'
+import { ENDING_TOKEN_PATTERN, findLyricBlockRange, lyricBlockLineIndexes } from './jianpuSyntax'
 
 export interface JianpuPageSource {
   inputFileName?: string
@@ -317,7 +317,6 @@ const MEASURE_TOKEN_PATTERN = /\{[^}]*\}|\$[^$]*\$|\|\||\|:|:\||\||&|[^\s|&]+/g
 const REPEAT_TOKEN_PATTERN = /^\*(\d+)$/
 // 跳房子记号（{1.}/{2.}/{.}）：结构标注而非小节内容，与后端 `_read_new_syntax`
 // 的非内容 token 豁免对齐——不解除 :| 之后的空小节吞并，也不计为小节内容。
-const ENDING_TOKEN_PATTERN = /^\{(?:[1-9]\d*(?:\s*[,，]\s*[1-9]\d*)*\.?|\.)\}$/
 const MEASURE_LABEL_TOKEN_PATTERN = /^(\d+)([.:：])$/
 const LEADING_MEASURE_LABEL_PATTERN = /^\s*(\d+)([.:：])(?=\s|$)/
 const KEY_TOKEN_PATTERN = /^1\s*=\s*[A-G](?:#|b)?$/

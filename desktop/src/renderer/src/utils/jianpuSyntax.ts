@@ -60,8 +60,7 @@ const TOKEN_PATTERN = /(\s+|\{[^}]*\}|\$[^$]*\$|\|\||\|:|:\||\||&|[^\s|&]+)/g
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
-// 跳房子：{1.} {2.}（也接受 {1,2.}、全角逗号）开房子，{.} 显式闭房子
-const ENDING_PATTERN = /^\{(?:[1-9]\d*(?:\s*[,，]\s*[1-9]\d*)*\.?|\.)\}$/
+export const ENDING_TOKEN_PATTERN = /^\{(?:[1-9]\d*(?:\s*[,，]\s*[1-9]\d*)*\.?|~?\.)\}$/
 
 export function tokenizeJianpuLine(line: string): JianpuSyntaxToken[] {
   if (!line) return []
@@ -116,11 +115,11 @@ function classifyToken(token: string): JianpuSyntaxTokenType {
   if (token === '&') return 'barline'
   if (/^\*\d+$/.test(token)) return 'repeat'
   // 跳房子记号必须在 stripEventDecorations 之前判断（它会剥掉尾部的点）
-  if (ENDING_PATTERN.test(token)) return 'ending'
+  if (ENDING_TOKEN_PATTERN.test(token)) return 'ending'
   if (token.startsWith('\\')) return 'dynamic'
   if (token.startsWith('^') || token.startsWith('(^')) return 'ornament'
   if (token.startsWith('$') && token.endsWith('$') && token.length > 2) return 'tuplet'
-  if (token === '0' || token === '-') return 'rest'
+  if (token === '0' || token === 'z0' || token === '-') return 'rest'
 
   const work = stripEventDecorations(token)
   if (isChordToken(work)) return 'chord'

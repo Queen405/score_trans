@@ -379,6 +379,22 @@ def _measure_event_groups(
             cursor = start
         events.append(event)
         cursor += event.duration
+    if not events:
+        # Give a silent bar a body so :|, |: and *N cannot attach to its neighbour.
+        full_rest = next(
+            (
+                event
+                for event in measure.events
+                if event.hidden and _full_measure_rest([event], measure) is event
+            ),
+            None,
+        )
+        events.append(
+            full_rest
+            or Event(
+                kind="rest", duration=measure.duration, hidden=True, measure_rest=True
+            )
+        )
     return [events]
 
 
@@ -439,6 +455,8 @@ def _events_to_tokens(
     while index < len(events):
         event = events[index]
         if event.kind == "rest" and event.hidden and event.tuplet_id is None:
+            if event is full_rest:
+                tokens.append(_event_to_token(event, full_measure_rest=True))
             index += 1
             continue
         if event.tuplet_start and event.tuplet_count:
@@ -564,42 +582,42 @@ def _score_to_jianpu_text(
             prefix = "|: "
         else:
             prefix = ""
-        if has_end:
-            barline = " :|"
-            if measure.section_end:
-                barline += " ||"
-            if next_has_start:
-                barline += " |:"
-        elif measure.section_end:
-            barline = " ||"
-            if next_has_start:
-                barline += " |:"
-        elif next_has_start:
-            barline = " |:"
-        else:
-            barline = " |"
         # 跳房子：开房子记号 {N.} 写在小节内容之前（恰好落在小节线之后）。
         ending_start = getattr(measure, "ending_start", None)
         if ending_start:
             body = " ".join(part for part in (f"{{{ending_start}.}}", body) if part)
-        # 闭房子：stop/discontinue 落在普通小节线上时自动闭合规则覆盖不到，
-        # 必须显式输出 {.}；:|、下一个 {N.}、曲终都能自动闭合，无需输出。
-        # discontinue 在文本中无对应记号，按 stop 导出（外观的单向降级）。
-        ending_close = getattr(measure, "ending_stop", None) or getattr(
-            measure, "ending_discontinue", None
-        )
-        needs_explicit_close = (
-            ending_close is not None
+        # Keep a real page-end stop explicit. An unclosed house can span pages.
+        ending_suffix = ""
+        if measure.ending_discontinue is not None:
+            ending_suffix = " {~.}"
+        elif (
+            measure.ending_stop is not None
             and not has_end
             and not measure.section_end
-            and not next_has_start
-            and measure_index + 1 < len(score.measures)
-            and not getattr(score.measures[measure_index + 1], "ending_start", None)
+            and (
+                next_has_start
+                or measure_index + 1 == len(score.measures)
+                or not score.measures[measure_index + 1].ending_start
+            )
+        ):
+            ending_suffix = " {.}"
+        starts_next_after_bar = next_has_start and (
+            has_end or measure.section_end or bool(ending_suffix)
         )
-        explicit_close_suffix = " {.}" if needs_explicit_close else ""
-        measure_lines.append(
-            prefix + body + repeat_suffix + barline + explicit_close_suffix
-        )
+        if has_end:
+            barline = " :|"
+        elif measure.section_end:
+            barline = " ||"
+        elif next_has_start and not starts_next_after_bar:
+            barline = " |:"
+        else:
+            barline = " |"
+        barline += ending_suffix
+        if has_end and measure.section_end:
+            barline += " ||"
+        if starts_next_after_bar:
+            barline += " |:"
+        measure_lines.append(prefix + body + repeat_suffix + barline)
     lines.extend(measure_lines)
     for measure_index, measure in enumerate(score.measures):
         for event in measure.events:
@@ -816,7 +834,12 @@ def _collect_measure_line_anchors(
     full_rest = _full_measure_rest(events, measure)
     while index < len(events):
         event = events[index]
-        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
+        if (
+            event is not full_rest
+            and event.kind == "rest"
+            and event.hidden
+            and event.tuplet_id is None
+        ):
             index += 1
             continue
         group = (
@@ -1202,7 +1225,7 @@ def _event_to_token(
     full_measure_rest: bool = False,
 ) -> str:
     if full_measure_rest:
-        return "w0"
+        return "z0" if event.hidden else "w0"
     prefix, suffix = event_duration_affixes(
         event.duration, allow_whole=event.kind != "rest"
     )
@@ -1233,14 +1256,12 @@ def _event_to_token(
 
 
 def _full_measure_rest(events: list[Event], measure: Measure) -> Event | None:
-    visible = [event for event in events if not event.hidden or event.tuplet_id]
-    if len(visible) != 1:
+    if len(events) != 1:
         return None
-    event = visible[0]
+    event = events[0]
     if (
         event.kind == "rest"
         and event.measure_rest
-        and not event.hidden
         and not event.start
         and event.duration == measure.duration
         and event.tuplet_id is None

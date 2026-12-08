@@ -139,6 +139,12 @@ test('dotted and double-dotted rests are still skipped', () => {
   assert.equal(isPlayableToken('0..'), false)
 })
 
+test('hidden bars and ending closures are highlighted without a playback attack', () => {
+  assert.equal(highlightTypeOf('z0'), 'rest')
+  assert.equal(highlightTypeOf('{~.}'), 'ending')
+  assert.deepEqual(tokensOf('3/4\n|: z0 :| {2.} 1 2 3 | {~.}'), ['1', '2', '3'])
+})
+
 test('a double-dotted note counts as a note', () => {
   // The backend consumes every trailing dot (jianpu_tokens.py consume_duration_suffix).
   assert.deepEqual(tokensOf("1=C\n4/4\n6.. s1' |"), ['6..', "s1'"])

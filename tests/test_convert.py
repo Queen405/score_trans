@@ -8,6 +8,7 @@ import pytest
 
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.domain.playback_timeline import playback_visits
 from score_trans.domain.musicxml import (
     musicxml_to_score,
     musicxml_to_scores,
@@ -394,6 +395,74 @@ def test_jianpu_repeat_flags_write_musicxml_repeats() -> None:
     repeats = [repeat.attrib for repeat in root.findall(".//barline/repeat")]
 
     assert repeats == [{"direction": "forward"}, {"direction": "backward"}]
+
+
+def test_musicxml_hidden_bars_keep_repeat_boundaries_and_anchors() -> None:
+    xml = """<score-partwise><part id="P1">
+      <measure number="1">
+        <attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+        <note print-object="no"><rest measure="yes"/><duration>3</duration></note>
+      </measure>
+      <measure number="2">
+        <note id="st__n-s1-i20" print-object="no"><rest measure="yes"/><duration>3</duration></note>
+        <barline location="right"><repeat direction="backward" times="3"/></barline>
+      </measure>
+      <measure number="3">
+        <note print-object="no"><rest measure="yes"/><duration>3</duration></note>
+      </measure>
+      <measure number="4">
+        <barline location="left"><repeat direction="forward"/></barline>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration></note>
+      </measure>
+    </part></score-partwise>"""
+    document = scores_to_jianpu_document(musicxml_to_scores(xml))
+    assert "z0 |\nz0 *3 :|\nz0 |:" in document.text
+    score = parse_jianpu_parts(document.text)[0].score
+    assert len(score.measures) == 4
+    for measure in score.measures[:3]:
+        rest = measure.events[0]
+        assert rest.hidden and rest.measure_rest and rest.duration == 3
+    assert score.measures[1].repeat_end and score.measures[1].repeat_count == 3
+    assert score.measures[3].repeat_start
+    anchor = next(anchor for anchor in document.anchors if anchor.source_id == "s1:i20")
+    assert document.text[anchor.start_utf16 - 1 : anchor.end_utf16] == "z0"
+    root = ET.fromstring(scores_to_musicxml([score]))
+    assert len(root.findall('.//note[@print-object="no"]/rest[@measure="yes"]')) == 3
+
+
+def test_musicxml_same_number_endings_across_backward_repeat_keep_both_boundaries() -> (
+    None
+):
+    note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>"
+    xml = f"""<score-partwise><part id="P1">
+      <measure number="1">
+        <barline location="left"><repeat direction="forward"/></barline>{note}
+      </measure>
+      <measure number="2">
+        <barline location="left"><ending number="2" type="start"/></barline>{note}
+        <barline location="right"><ending number="2" type="stop"/><repeat direction="backward"/></barline>
+      </measure>
+      <measure number="3">
+        <barline location="left"><ending number="2" type="start"/></barline>{note}
+        <barline location="right"><ending number="2" type="discontinue"/></barline>
+      </measure>
+    </part></score-partwise>"""
+    original = musicxml_to_score(xml)
+    text = score_to_jianpu_text(original)
+    assert "{2.} w1 :|\n{2.} w1 | {~.}" in text
+    score = parse_jianpu_score(text)
+    assert score.measures[1].ending_stop == "2"
+    assert score.measures[2].ending_discontinue == "2"
+    assert playback_visits([[m] for m in score.measures]) == playback_visits(
+        [[m] for m in original.measures]
+    )
+    root = ET.fromstring(scores_to_musicxml([score]))
+    assert [ending.get("type") for ending in root.findall(".//ending")] == [
+        "start",
+        "stop",
+        "start",
+        "discontinue",
+    ]
 
 
 def test_jianpu_ending_houses_write_musicxml_endings() -> None:

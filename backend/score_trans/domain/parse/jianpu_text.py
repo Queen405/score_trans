@@ -68,6 +68,8 @@ _MALFORMED_BRACE_LYRIC_PATTERN = re.compile(rf"^{_LYRIC_DURATION_PREFIX}\{{")
 # 自动闭合点：:|、下一个 {N.}、|| 与曲终，手写文本通常不需要 {.}。
 _ENDING_OPEN_PATTERN = re.compile(r"^\{([1-9]\d*(?:\s*[,，]\s*[1-9]\d*)*)\.?\}$")
 _ENDING_CLOSE_TOKEN = "{.}"
+_ENDING_DISCONTINUE_TOKEN = "{~.}"
+_ENDING_CLOSE_TOKENS = {_ENDING_CLOSE_TOKEN, _ENDING_DISCONTINUE_TOKEN}
 
 
 @dataclass(slots=True)
@@ -897,7 +899,7 @@ def _validate_part_ending_houses(
                 and candidate.measure == str(display_measure)
                 and (
                     _ENDING_OPEN_PATTERN.fullmatch(candidate.value)
-                    or candidate.value == _ENDING_CLOSE_TOKEN
+                    or candidate.value in _ENDING_CLOSE_TOKENS
                 )
             ),
             None,
@@ -1017,7 +1019,7 @@ def _validate_jianpu_token(token: _Token) -> None:
         raw in {"|", "||", "|:", ":|", "&"}
         or re.fullmatch(r"\*\d+", raw)
         or _ENDING_OPEN_PATTERN.fullmatch(raw) is not None
-        or raw == _ENDING_CLOSE_TOKEN
+        or raw in _ENDING_CLOSE_TOKENS
         or _key_signature_value(raw) is not None
         or _time_signature_value(raw) is not None
         or (measure_mark is not None and measure_mark[1] is not None)
@@ -1026,7 +1028,7 @@ def _validate_jianpu_token(token: _Token) -> None:
     if raw.startswith("{"):
         raise _syntax_error(
             token,
-            f"房子标记格式无效：{raw}，正确写法如 {{1.}}、{{2.}}；显式闭合用 {{.}}。",
+            f"房子标记格式无效：{raw}，正确写法如 {{1.}}、{{2.}}；显式闭合用 {{.}} 或 {{~.}}。",
         )
     if re.fullmatch(r"\d+/\d+", raw):
         raise _syntax_error(token, f"拍号无效：{raw}，分子分母必须为正整数")
@@ -1335,9 +1337,7 @@ def _stitch_cross_page_endings(parts: list[ParsedJianpuPart]) -> None:
     末小节还开着同号房子时，清掉下一页首小节的开房子标记，让跨度自然
     延伸到下一页的闭合点。
 
-    真正的闭合（``:|``、``{.}``、下一栋房子）会写 ``ending_stop``；页边
-    的假闭合已由 ``parse_jianpu_score(_close_open_ending=False)`` 关掉，
-    所以这里只需看有没有 stop。
+    解析多页文本时，页尾只有明确的闭合边界才会结束当前房子。
     """
     page_slots: dict[int, int] = {}
     chains: dict[int, list[ParsedJianpuPart]] = {}
@@ -1346,16 +1346,29 @@ def _stitch_cross_page_endings(parts: list[ParsedJianpuPart]) -> None:
         page_slots[part.page_index] = slot + 1
         chains.setdefault(slot, []).append(part)
     for chain in chains.values():
-        for previous, current in zip(chain, chain[1:], strict=False):
-            if not previous.score.measures or not current.score.measures:
-                continue
-            last = previous.score.measures[-1]
-            first = current.score.measures[0]
-            open_number = last.ending_start or last.ending_resume
-            if open_number is None or last.ending_stop is not None:
-                continue
-            if first.ending_start == open_number:
-                first.ending_start = None
+        open_number: str | None = None
+        previous_page = -2
+        for part in chain:
+            measures = part.score.measures
+            if (
+                open_number is not None
+                and part.page_index == previous_page + 1
+                and measures
+                and measures[0].ending_start == open_number
+            ):
+                measures[0].ending_start = None
+            else:
+                open_number = None
+            for measure in measures:
+                open_number = (
+                    measure.ending_start or measure.ending_resume or open_number
+                )
+                if (
+                    measure.ending_stop is not None
+                    or measure.ending_discontinue is not None
+                ):
+                    open_number = None
+            previous_page = part.page_index
 
 
 def _utf16_length(text: str) -> int:
@@ -1875,6 +1888,7 @@ def _parse_score_tokens(
     pending_ending_token: _Token | None = None
     open_ending: str | None = None
     used_ending_numbers: set[str] = set()
+    auto_closed_ending_index: int | None = None
     # 嵌套反复 warning 挂到 |: 引入的小节上；flush_measure 在小节落位时写入
     # （warnings 字典在小节追加时被覆盖，提前写入会被清空）。
     pending_nested_repeat_token: _Token | None = None
@@ -1993,7 +2007,7 @@ def _parse_score_tokens(
                 measure_ornaments = []
                 measure_source_start_utf16 = None
                 return
-        # w0 是全小节休止，不是固定四拍。每条声线可以各自拥有一个
+        # w0 和 z0 的时值由当前拍号决定。每条声线可以各自拥有一个
         # 全小节休止符，但它不能与同一声线的其他内容混排。
         for lane in range(1, current_lane + 1):
             indexes = [
@@ -2011,7 +2025,7 @@ def _parse_score_tokens(
             if len(indexes) != 1:
                 raise _contextual_syntax_error(
                     lane_error_token(lane, boundary_token),
-                    "全小节休止符 w0 必须独占当前声线，不能与其他音符或休止符混用",
+                    "全小节休止符 w0 或 z0 必须独占当前声线，不能与其他音符或休止符混用",
                 )
             rests[0].start = Fraction(0, 1)
             rests[0].duration = Fraction(current_beats * 4, current_beat_type)
@@ -2127,6 +2141,20 @@ def _parse_score_tokens(
             measure_source_start_utf16, \
             events_in_current_lane, \
             measure_first_token
+        if (
+            event.hidden
+            and event.measure_rest
+            and (
+                raw != "z0"
+                or pending_dynamic
+                or pending_articulations
+                or pending_ornaments
+                or pending_technical
+                or pending_trill_start
+                or pending_trill_stop
+            )
+        ):
+            raise _contextual_syntax_error(token, "隐藏全小节休止符 z0 不能加演奏标记")
         event.trill_start = event.trill_start or pending_trill_start
         event.trill_stop = event.trill_stop or pending_trill_stop
         if pending_trill_start:
@@ -2307,7 +2335,7 @@ def _parse_score_tokens(
         flush_measure(preserve_empty=True, boundary_token=boundary)
         discarding = False
 
-    for token in token_lines:
+    for token_index, token in enumerate(token_lines):
         raw = token.value
         boundary = raw in {"|", "||", "|:", ":|"}
         if discarding:
@@ -2326,6 +2354,7 @@ def _parse_score_tokens(
                     # 镜像正常路径：:| 闭合跨遮蔽区开着的房子。
                     score.measures[-1].ending_stop = open_ending
                     open_ending = None
+                    auto_closed_ending_index = token_index
                 skip_empty_bar_after_repeat_end = True
             continue
         try:
@@ -2335,7 +2364,7 @@ def _parse_score_tokens(
                 skip_empty_bar_after_repeat_end
                 and raw not in {"|", "||"}
                 and _ENDING_OPEN_PATTERN.fullmatch(raw) is None
-                and raw != _ENDING_CLOSE_TOKEN
+                and raw not in _ENDING_CLOSE_TOKENS
             ):
                 # 房子记号不解除“:| 之后空小节吞并”状态：{2.} | 的空小节
                 # 被吞掉，房子挂到下一个真正产出的小节（复刻 |: 语义，
@@ -2422,6 +2451,7 @@ def _parse_score_tokens(
                     if open_ending is not None and score.measures:
                         score.measures[-1].ending_stop = open_ending
                         open_ending = None
+                        auto_closed_ending_index = token_index
                     used_ending_numbers.clear()
                 continue
             if raw == "|:":
@@ -2444,6 +2474,7 @@ def _parse_score_tokens(
                         # 允许附着在更早的小节上（空小节被吞并），房子闭合同理。
                         score.measures[-1].ending_stop = open_ending
                         open_ending = None
+                        auto_closed_ending_index = token_index
                 skip_empty_bar_after_repeat_end = True
                 continue
             if re.fullmatch(r"\*\d+", raw):
@@ -2482,7 +2513,13 @@ def _parse_score_tokens(
                         "相邻的两栋房子之间至少要有一个小节。",
                     )
                 number = normalize_ending_number(ending_open.group(1))
-                if number in used_ending_numbers:
+                previous = score.measures[-1] if score.measures else None
+                continues_after_repeat = (
+                    previous is not None
+                    and previous.repeat_end
+                    and (previous.ending_stop or previous.ending_discontinue) == number
+                )
+                if number in used_ending_numbers and not continues_after_repeat:
                     raise _syntax_error(
                         token,
                         f"房子编号 {number.replace(',', ', ')} 在同一反复组内重复；"
@@ -2497,16 +2534,28 @@ def _parse_score_tokens(
                 pending_ending_token = token
                 used_ending_numbers.add(number)
                 continue
-            if raw == _ENDING_CLOSE_TOKEN:
+            if raw in _ENDING_CLOSE_TOKENS:
                 if current_events or current_blocks or pending_ending_start is not None:
                     raise _syntax_error(
                         token,
-                        "闭房子标记 {.} 必须紧跟在小节线之后（闭合刚结束的小节），"
+                        f"闭房子标记 {raw} 必须紧跟在小节线之后（闭合刚结束的小节），"
                         "不能写在小节内容中间。",
                     )
-                if open_ending is None or not score.measures:
-                    raise _syntax_error(token, "闭房子标记 {.} 之前没有开着的房子。")
-                score.measures[-1].ending_stop = open_ending
+                previous = score.measures[-1] if score.measures else None
+                number = open_ending
+                if (
+                    raw == _ENDING_DISCONTINUE_TOKEN
+                    and previous is not None
+                    and auto_closed_ending_index == token_index - 1
+                ):
+                    number = previous.ending_stop
+                if number is None or previous is None:
+                    raise _syntax_error(token, f"闭房子标记 {raw} 之前没有开着的房子。")
+                if raw == _ENDING_DISCONTINUE_TOKEN:
+                    previous.ending_stop = None
+                    previous.ending_discontinue = number
+                else:
+                    previous.ending_stop = number
                 open_ending = None
                 used_ending_numbers.clear()
                 remember_measure_token(token)
@@ -2515,7 +2564,7 @@ def _parse_score_tokens(
                 raise _syntax_error(
                     token,
                     f"房子标记格式无效：{raw}，正确写法如 {{1.}}、{{2.}}；"
-                    "显式闭合用 {.}。",
+                    "显式闭合用 {.} 或 {~.}。",
                 )
 
             measure_mark = _measure_level_mark(raw)
@@ -2660,6 +2709,7 @@ def _parse_score_tokens(
                     if open_ending is not None:
                         score.measures[-1].ending_stop = open_ending
                         open_ending = None
+                        auto_closed_ending_index = token_index
                     skip_empty_bar_after_repeat_end = True
 
     if discarding:
@@ -2971,7 +3021,7 @@ def _read_new_syntax(
                     pending_repeat = repeat_n
             elif (
                 _ENDING_OPEN_PATTERN.fullmatch(raw_token)
-                or raw_token == _ENDING_CLOSE_TOKEN
+                or raw_token in _ENDING_CLOSE_TOKENS
             ):
                 # 房子标记不占小节内容（对齐主解析：:| 之后 {1.} | 的空小节同样被吞并）。
                 pass
@@ -3420,6 +3470,8 @@ def _parse_grace_mark(
 
 def _parse_event_token(token: _Token) -> Event:
     raw = token.value
+    if raw == "z0":
+        return Event(kind="rest", duration=Fraction(1), measure_rest=True, hidden=True)
     work = raw.strip()
     slur_start = work.startswith("(")
     if slur_start:
