@@ -88,8 +88,10 @@ test('PDF preview re-renders without changing the OMR coordinate system', () => 
 test('marker candidate maps preserve the native overlay and use contour hit paths', () => {
   assert.match(originalPreviewSource, /\[1, 2, 3\]\.includes\(parsed\.version\)/)
   assert.match(originalPreviewSource, /dimmed: showOverlay && canShowOverlay/)
-  assert.match(originalPreviewSource, /\.scan-img\.dimmed\s*\{[\s\S]*?grayscale\(0\.5\) brightness\(0\.95\)/)
-  assert.doesNotMatch(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*blur/)
+  assert.match(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*opacity:\s*0\.75;/)
+  assert.doesNotMatch(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*filter:/)
+  assert.match(originalPreviewSource, /\.preview-viewport\s*\{[^}]*contain:\s*paint;/)
+  assert.doesNotMatch(originalPreviewSource, /\.zp-inner\s*\{[^}]*will-change:\s*transform/)
   assert.doesNotMatch(originalPreviewSource, /<rect[\s\S]*?entity-box/)
   assert.match(originalPreviewSource, /:d="element\.hit_path"/)
   assert.match(convertSource, /@select-source="handleOriginalSourceClick"/)
@@ -660,8 +662,6 @@ test('marker edit mode keeps the original overlay and clicks semantic hit paths 
   assert.doesNotMatch(originalPreviewSource, /<rect[\s\S]*?class="entity-box"/)
   assert.doesNotMatch(originalPreviewSource, /\.entity-box\s*\{/)
   assert.match(originalPreviewSource, /dimmed: showOverlay && canShowOverlay/)
-  assert.match(originalPreviewSource, /\.scan-img\.dimmed\s*\{[\s\S]*?grayscale\(0\.5\) brightness\(0\.95\)/)
-  assert.doesNotMatch(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*blur/)
 })
 
 test('marker inspector has specific names for dynamics and accidentals', async () => {
@@ -687,12 +687,12 @@ test('marker inspector has specific names for dynamics and accidentals', async (
   }
 })
 
-test('applied deleted source ids render in an independent persistent mark layer', () => {
+test('applied deleted source ids display their marks only with the overlay enabled', () => {
   assert.match(convertSource, /:applied-deleted-source-ids="appliedDeletedSourceIds"/)
   assert.match(convertSource, /const appliedDeletedSourceIds = computed\(\(\) => store\.currentPage\?\.deletedSourceIds \?\? \[\]\)/)
   assert.match(originalPreviewSource, /appliedDeletedSourceIds\?: string\[\]/)
   assert.match(originalPreviewSource, /class="deleted-mark-layer"/)
-  assert.match(originalPreviewSource, /v-if="deletedMarkElements\.length > 0 && isImage"/)
+  assert.match(originalPreviewSource, /v-if="showOverlay && canShowOverlay && deletedMarkElements\.length > 0"\s+class="deleted-mark-layer"/)
   // 待删除标记用主题危险色的虚线覆盖层，且不参与点击
   assert.match(originalPreviewSource, /\.deleted-mark \{[\s\S]*?var\(--danger\)[\s\S]*?stroke-dasharray: 5 3;/)
   assert.match(originalPreviewSource, /\.deleted-mark-layer \{[\s\S]*?pointer-events: none;/)

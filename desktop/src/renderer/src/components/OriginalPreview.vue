@@ -169,7 +169,7 @@
           </g>
         </svg>
         <svg
-          v-if="deletedMarkElements.length > 0 && isImage"
+          v-if="showOverlay && canShowOverlay && deletedMarkElements.length > 0"
           class="deleted-mark-layer"
           :viewBox="`0 0 ${sourceSheet?.width ?? 0} ${sourceSheet?.height ?? 0}`"
           :width="imgW || sourceSheet?.width"
@@ -865,6 +865,7 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  contain: paint;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   cursor: default;
@@ -888,7 +889,6 @@ onUnmounted(() => {
   top: 0;
   left: 0;
   display: inline-block;
-  will-change: transform;
 }
 
 .zp-inner img {
@@ -1093,11 +1093,10 @@ onUnmounted(() => {
 }
 
 .scan-img {
-  transition: filter 0.2s ease, opacity 0.2s ease;
+  transition: opacity 0.2s ease;
 }
 
 .scan-img.dimmed {
-  filter: grayscale(0.5) brightness(0.95);
   opacity: 0.75;
 }
 
