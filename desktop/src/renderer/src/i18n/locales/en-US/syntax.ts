@@ -80,7 +80,7 @@ const syntax: typeof zhSyntax = {
     sectionTitle: 'Quick Start',
     name: 'Quick Start Example',
     description:
-      'Bach two-part invention, with multiple pages (@page), voices (@part), key signature, time signature, tempo, dotted notes, ties, dynamics, and articulation marks.',
+      "Pachelbel's Canon, with multiple pages (@page), voices (@part), key signature, time signature, tempo, dotted notes, dynamics, and articulation marks.",
   },
 
   // Lyric section example titles

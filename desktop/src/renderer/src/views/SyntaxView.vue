@@ -497,127 +497,191 @@ const profileError = ref('')
 const copiedBlock = ref<string | null>(null)
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 
-const quickStartExample = String.raw`// @page 1 name="bach_invention_04_bwv775_a4_page_001.png"
-// @part 1 name="Piano(staff 1)"
-title=Invention4
-tempo=120
-1=F
-3/8
-s6, s7, s1 s2 s3 s4 |
-s#5, s4 s3 s2 s1 s7, |
-q1 q3 q6 |
-q2 q#5 q7 |
-s6 s7 s1' s2' s3' s4' |
-s#5 s4' s3' s2' s1' s7 |
-s1' s6 s7 s1' s2' s3' |
-s4 s3' s2' s1' s7 s6 |
-s7 s5 s6 s7 s1' s2' |
-s3 s2' s1' s7 s6 s5 |
-s6 s7 s1' s6 s7 s1' |
-q2 q0 q0 |
-s5 s6 s7 s5 s6 s7 |
-q1 q0 q4~ |
-~q4 q3 q2 |
-s5 s4 s3 s2 s1 s7, |
-s1 s2 q2. s1 |
-q1 q5 q5 |
-^sc 5. |
-5. |
-5. |
-s5 s4 s3 s2 s1 s7, |
-s5 s6, s7, s#1 s2 s3 |
-s4 s3 s2 s1 s7, s6, |
-s4 s5, s6, s7, s1 s2 |
-s3 sn4 s5 s6 s7 s1' |
-s#2 s1' s7 s6 s5 sn4 |
-s5 sn4 s6 s5 sn4 s3 |
-s#2 s3 s#2 s#1 s7, s6, |
-s5, s6, s7, s#1 s#2 s3 |
-s6, s5 sn4 s3 s#2 s#1 |
-s7, s#1 s#2 s3 sn4 s5 |
-s#1 s7 s6 s5 sn4 s3 |
-s#2 s3 sn4 s5 s6 s7 |
-s3 s1' s7 s6 s5 sn4 |
-s3' s#2' s#1' s7 q3'~ |
-~s3' s6 qn4. s3 |
-q3. s3 s4 s5 |
-0. |
-s4 s2 s3 s4 s5 s6 |
-// @part 2 name="Piano(staff 2)"
-1=F
-3/8
-0. |
-0. |
-s6,, s7,, s1, s2, s3, s4, |
-s#5,, s4, s3, s2, s1, s7,, |
-q1, q3, q6, |
-q7,, q2, q#5, |
-q6,, q6, q1, |
-q2, q3, q4, |
-q5,, q5, q7,, |
-q1, q2, q3, |
-s4, s2, s3, s4, s5, s6, |
-s7,, s6, s5, s4, s3, s2, |
-s3, s1, s2, s3, s4, s5, |
-s6,, s5, s4, s3, s2, s1, |
-s7,, s5,, s6,, s7,, s1, s2, |
-s3,, s2, s1, s7,, s6,, s5,, |
-s6,, s4,, q5,, q5,,, |
-s1,, s2,, s3,, s4,, s5,, s6,, |
-s7,,, s6,, s5,, s4,, s3,, s2,, |
-s3,, s4,, s5,, s6,, s7,, s1, |
-s2,, s1, s7,, s6,, s5,, s4,, |
-s3,, s4,, s5,, s3,, s4,, s5,, |
-q#1,, q0 q0 |
-s2,, s3,, s4,, s2,, s3,, s4,, |
-q7,,, q0 q0 |
-q1,, q1, q6,, |
-qn4,, q#2,, q7,,, |
-s3,, s#2,, s3,, sn4,, s5,, s6,, |
-^sc 7,,. |
-7,,. |
-^> 7,,. |
-7,,. |
-^. 7,,. |
-q7,, q7, q6, |
-q5, qn4, q3, |
-q6, q7, q1 |
-q6, \p q7, \pp q7,, |
-s3, ^. s3,, s4,, s5,, s6,, sb7,, |
-h[3,,+1,,] |
-q2,,. s2,, s3,, s4,, |
-// @page 2 name="bach_invention_04_bwv775_a4_page_002.png"
+const quickStartExample = String.raw`// @page 1 name="卡农1.png"
 // @part 1 name="Piano"
-1=F
-3/8
-s7, s6 s5 s4 s3 s2 |
-q3 s1' s7 q1' |
-q2 q7 q0 |
-s6 s7 s1' s2' s3' s4' |
-s#5 s4' s3' s2' s1' s7 |
-q1' q6 q2~ |
-~s2 s6 s5 s7 s3 s5 |
-s6 sn4 q#5. s6 |
-s6 sn5 s4 s3 s2 s1 |
-s4 s#5, s6, s7, s1 s2 |
-s3 s6 q1 s7, s6, |
-^f 6,. |
+title=卡农
+tempo=82
+1=C
+4/4
+h3 h2 |
+h1 h7, |
+h6, h5, |
+h6, h7, |
+h[3'+5] \p h[2'+5] |
+h[1'+3] h[7+3] |
+h[6+1] h[5+1] |
+h[6+1] h[7+2] |
+h[3'+5] [2'+5] 4 |
+h1' 7 5 |
+h6 5 3 |
+h[6+4] [5+2] 4 |
+q1' q7 q1' q3 5 7 |
+1' 3' q5' q3' q5' q6' |
+q4' q3' q2' q4' q3' q2' q1' q7 |
+q6 q4 1' q7 q5 q1' q7 |
+q1' q7 q1' q3 5 7 |
+1' q3' q1' q5' q3' q5' q6' |
+q4' q3' q2' q4' q3' q2' q1' q7 |
 // @part 2 name="Piano"
-tempo=120
-1=F
-3/8
-q3, q7, q3 |
-s6 s7 s1' sn2' s#3' sn4' |
-s5 sn4' s#3' sn2' s1' s7 |
-q6 q1' qn4' |
-q5 q7 q#3' |
-sn4 s5 s6 s7 s1' s2' |
-s#3 s2' s1' s7 s6 s5 |
-s6 s7 q1' q1 |
-q2. s3 s2 s1 |
-s7, s2' s1' s7 s6 s5 |
-s6 s7 q1' q1 |
-^f n4,. |`
+1=C
+4/4
+h1, h5,, |
+h6,, h3,, |
+h4,, h5,, |
+h4,, h5,, |
+h1, h5,, |
+h6,, h3,, |
+h4,, h1, |
+h4,, h5,, |
+q1, q5, q1 q3 q7,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+// @page 2 name="卡农2.png"
+// @part 1 name="Piano"
+1=C
+tempo=82
+4/4
+q6 q5 4 q1'. s5 q7 s2' s5 |
+q3'. s5 s3' s2' s1' s2' q2'. s3' s4' s3' s2' s3' |
+q1'. s1' q1' s7 s1' q7 s5 s3 q3 q5 |
+6 q7 q1' 5 q3 q5 |
+[6+4] s4 s6 q1' q1'. s7 s7 s1' s2' s5 |
+q3'. s5 s3' s2' s1' s2' q2'. s3' s4' s3' s2' s3' |
+q1'. s1' q1' s7 s1' q7 s5 s3 q3 q5 |
+6 q7 q1' 5 q3 q5 |
+[6+4] s4 s6 q1' q1'. s7 s7 s1' s2' s5 |
+q5' s3' s4' q5' s3' s4' s5' s7 s6 s7 s1' s2' s3' s4' |
+q3' s1' s2' q3' s3 s4 s5 s6 s5 s4 s5 s1' s7 s1' |
+q6 s1' s7 q6 s5 s4 s5 s4 s3 s4 s5 s6 s7 s1' |
+q6 s1' s7 q1' s7 s1' s7 s6 s7 s1' s2' s3' s4' s5' |
+q5' s3' s4' q5' s3' s4' s5' s7 s6 s7 s1' s2' s3' s4' |
+q3' s1' s2' q3' s3 s4 s5 s6 s5 s4 s5 s1' s7 s1' |
+// @part 2 name="Piano"
+1=C
+4/4
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q7,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q5, 1 q5,, q2, 7, |
+q6,, q3, 1 q3,, q3, 5, |
+q4,, q1, 6, q1, q5, 1 |
+q4,, q1, 6, q5,, q2, 7, |
+q1, q5, 1 q5,, q2, 7, |
+q6,, q3, 1 q2,, q3, 5, |
+// @page 3 name="卡农3.png"
+// @part 1 name="Piano"
+1=C
+tempo=82
+4/4
+q6 s1' s7 q6 s5 s4 s5 s4 s3 s4 s5 s6 s7 s1' |
+q6 s1' s7 q1' s7 s1' s7 s6 s7 s1' s2' s3' s4' s5' |
+q3' s1' s2' q3' s2' s1' s2' s7 s1' s2' s3' s2' s1' s7 |
+q1' s6 s7 q1' s2 s2 s3 s4 s3 s2 s3 s1' s7 s1' |
+q6 s1' s7 q6 s5 s4 s5 s4 s3 s4 s5 s6 s7 s1' |
+q6 s1' s7 q1' s7 s6 s7 s1' s2' s1' s7 s1' s6 s7 |
+w1' |
+w0 |
+w0 |
+w0 |
+q0 s3' s4' q5' q3' q0 s2' s3' q4' q2' |
+q0 s1' s2' q3' q1' q0 q1' q7 s3' s2' |
+q0 s6 s7 q1' q6 q0 s5 s6 q1' q5 |
+q0 s6 s7 q1' s7 s6 s0 s5 s6 s7 q2' q7 |
+q0 s3' s4' q5' q3' q0 s2' s3' q4' q2' |
+// @part 2 name="Piano"
+1=C
+4/4
+q4,, q1, 6, q1, q5, 1 |
+q4,, q1, 6, q5,, q2, 7, |
+q1, q5, 1 q5,, q2, 7, |
+q6,, q3, 1 ^. q4,, q3, 5, |
+q4,, q1, 6, q1, q5, 1 |
+q4,, q1, 6, q5,, q2, 7, |
+q1, q5, q1 q3 q5,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q5, q1 q3 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+// @page 4 name="卡农4.png"
+// @part 1 name="Piano"
+1=C
+tempo=82
+4/4
+s0 s6 s1' s2' q3' q1' q0 s5' s4' q3' q5' |
+q6' s6' s5' q4' q6' q5' s5' s4' q3' q5' |
+s6' s5' s4' s6' s5' s4' s6' s5' s7' s6' q5' s7 s1' s2' s5 |
+[3'+5] s3' s2' s1' s2' q2'. s3' s3' s4' s2' s3' |
+s2'. d1' s1' d7 d1' d3 d5 d7 d1' d3' d5' d7' d1'' d7' d6' d5' d4' d5' d4' d3' d2' d3' d2' d1' d7 d1' d7 d6 d5 |
+s6 s5 s4 s5 s6 s4 s6 s1' s7 s6 s5 s1' s1' s5 s2' s5 |
+[3'+1'] q3' q4' q5' q6' q5' q4' |
+[3'+1'] q1' q2' q3' q4' q3' q2' |
+[1'+4] s6 s7 s1' s1' s1' q1' s1' s1' s1' s7 s1' |
+// @part 2 name="Piano"
+1=C
+4/4
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+s6,, s3, s6, s1 s3,, s3, s5, s7, s4,, s1, s4, s6, s1, s3, s5, s1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+// @page 5 name="卡农5.png"
+// @part 1 name="Piano"
+1=C
+tempo=82
+4/4
+[6+4] s4 s6 s1' s2' s1' q7 s7 s7 s1' s2' s5 |
+[3'+1'] q3' q4' q5' q6' q5' q4' |
+[3'+1'] q1' q2' q3' q4' q3' q2' |
+[1'+4] s6 s7 s1' s1' s1' q1' s1' s1' s1' s7 s1' |
+[6+4] s4 s6 s1' s2' s1' q7 s7 s7 s1' s2' s5 |
+h3' h2' |
+h1' h7 |
+h6 h5 |
+h6 h7 |
+h3' h2' |
+h1' h7 |
+h6 h5 |
+h6 h7 |
+w[1'+3] |
+// @part 2 name="Piano"
+1=C
+4/4
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q3, q5, q1 q5,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q5, q1 q3 q7,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+q1, q5, q1 q3 q7,, q2, q5, q7, |
+q6,, q3, q6, q1 q3,, q3, q5, q7, |
+q4,, q1, q4, q6, q1, q3, q5, q1 |
+q4,, q1, q4, q6, q5,, q2, q5, q7, |
+w[5,+1,] |`
 
 const lyricBasicExample = String.raw`1=C
 4/4
@@ -914,7 +978,7 @@ const searchGroups = computed<SearchGroup[]>(() => {
       groupTitle: t('syntax.quickStartExample.groupTitle'),
       sectionId: 'quick-start',
       sectionTitle: t('syntax.quickStartExample.sectionTitle'),
-      syntax: 'title=Invention4 …',
+      syntax: 'title=卡农 …',
       name: t('syntax.quickStartExample.name'),
       description: t('syntax.quickStartExample.description'),
       keywords: [quickStartExample],
