@@ -159,9 +159,9 @@ const syntax = {
         desc: '与紧凑写法等价。',
       },
       quadruplet: { name: '四连音', desc: '组内四个音总共占 1 拍。' },
-      explicitRatio: {
-        name: '显式连音比例',
-        desc: '用 实际数:常规数; 指定比例，适用于组内时值无法推导比例的情况。',
+      tupletDuration: {
+        name: '连音组总时值',
+        desc: '组长为 2/3 拍，组内按 3:1 分配，两个音各占 1/2 和 1/6 拍。',
       },
       slur: {
         name: '连音线',
@@ -277,7 +277,7 @@ const syntax = {
       name: '连音组 / 重复',
       desc: '$ 包裹连音组（紧凑或空格分隔），*N 重复当前小节 N 次。',
     },
-    explicitRatio: { name: '显式连音比例', desc: '实际数:常规数; 指定比例。' },
+    tupletDuration: { name: '连音组总时值', desc: '前缀指定组长，组内写法决定相对长短。' },
     chord: { name: '和弦', desc: '方括号内 + 分隔，可加时值前缀。' },
     barStructure: {
       name: '小节结构',

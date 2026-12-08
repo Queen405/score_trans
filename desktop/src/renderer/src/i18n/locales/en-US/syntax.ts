@@ -188,9 +188,9 @@ const syntax: typeof zhSyntax = {
         name: 'Quadruplet',
         desc: 'The four notes in the group share 1 beat.',
       },
-      explicitRatio: {
-        name: 'Explicit Tuplet Ratio',
-        desc: 'Use actual:regular; to set the ratio when the group’s duration cannot be inferred.',
+      tupletDuration: {
+        name: 'Tuplet Duration',
+        desc: 'The group lasts 2/3 of a beat. The 3:1 weights give the notes 1/2 and 1/6 of a beat.',
       },
       slur: {
         name: 'Slur',
@@ -333,9 +333,9 @@ const syntax: typeof zhSyntax = {
       name: 'Tuplet / Repeat',
       desc: '$ wraps a tuplet group (compact or space-separated); *N repeats the current measure N times.',
     },
-    explicitRatio: {
-      name: 'Explicit Tuplet Ratio',
-      desc: 'actual:regular; sets the ratio.',
+    tupletDuration: {
+      name: 'Tuplet Duration',
+      desc: 'The prefix sets the total duration. The notes carry relative weights.',
     },
     chord: {
       name: 'Chord',
