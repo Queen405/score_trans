@@ -550,6 +550,8 @@ def _append_event_xml(
     pitches = event.pitches or [None]
     for index, pitch in enumerate(pitches):
         note = ET.SubElement(parent, "note")
+        if event.kind == "rest" and event.hidden:
+            note.set("print-object", "no")
         if index > 0:
             ET.SubElement(note, "chord")
         if event.kind == "rest" or pitch is None:
@@ -605,6 +607,8 @@ def _append_event_xml(
             ET.SubElement(note, "staff").text = output_staff
         if index == 0:
             _append_notations(note, event, suppress_dynamic=suppress_dynamic)
+        elif event.tie_stop or event.tie_start:
+            _append_tied(ET.SubElement(note, "notations"), event)
         if index == 0 and event.kind == "note":
             lyrics = dict(event.lyrics)
             if event.lyric and 1 not in lyrics:
@@ -631,6 +635,8 @@ def _append_notations(
     if not any(
         (
             marks,
+            event.tie_start,
+            event.tie_stop,
             event.slur_start,
             event.slur_stop,
             event.slide_start,
@@ -646,6 +652,7 @@ def _append_notations(
         return
 
     notations = ET.SubElement(note, "notations")
+    _append_tied(notations, event)
     if event.slur_stop:
         ET.SubElement(notations, "slur", {"type": "stop"})
     if event.slur_start:
@@ -697,6 +704,13 @@ def _append_notations(
     if event.dynamic and not suppress_dynamic:
         dynamics = ET.SubElement(notations, "dynamics")
         ET.SubElement(dynamics, event.dynamic)
+
+
+def _append_tied(notations: ET.Element, event: Event) -> None:
+    if event.tie_stop:
+        ET.SubElement(notations, "tied", {"type": "stop"})
+    if event.tie_start:
+        ET.SubElement(notations, "tied", {"type": "start"})
 
 
 def _append_mark_xml(parent: ET.Element, mark_id: str) -> None:

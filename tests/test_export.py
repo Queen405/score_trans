@@ -64,6 +64,66 @@ def test_export_musicxml_text_from_jianpu() -> None:
     assert "<fifths>1</fifths>" in written
 
 
+def test_musicxml_text_export_joins_same_named_parts_across_pages() -> None:
+    source = (
+        '// @page 1\n// @part 1 name="Piano"\n1=C\n4/4\ntempo=120\n'
+        '|: [1+3]~ ~[1+3] h5 | {1.} 2 3 4 5 |\n'
+        '// @part 2 name="Piano"\nw1, | w2, |\n'
+        '// @page 2\n// @part 1 name="Piano"\n1=G\n3/4\ntempo=90\n'
+        "3 4 5 :| {2.} 7 1' 2' ||\n/L: 春 来 了/\n"
+        '// @part 2 name="Piano"\nh3, 0 | h4, 0 |'
+    )
+    actions = ExportActions(uploads=UploadService())
+    response = actions.export_musicxml_text(
+        ExportMusicXmlTextRequest(jianpu_text=source)
+    )
+    path = actions.uploads.get_path(response.file_id)
+    assert path is not None
+    xml = ET.parse(path).getroot()
+    assert ET.tostring(xml) == ET.tostring(ET.fromstring(jianpu_to_musicxml(source)))
+    assert [p.text for p in xml.findall("./part-list/score-part/part-name")] == [
+        "Piano",
+        "Piano",
+    ]
+    upper, lower = [part.findall("measure") for part in xml.findall("part")]
+    for measures in (upper, lower):
+        assert [m.get("number") for m in measures] == ["1", "2", "3", "4"]
+        assert measures[2].findtext("attributes/key/fifths") == "1"
+        assert measures[2].findtext("attributes/time/beats") == "3"
+    assert [
+        (m.get("number"), sound.get("tempo"))
+        for m in upper
+        for sound in m.findall("direction/sound")
+    ] == [("1", "120"), ("3", "90")]
+    assert upper[1].find("barline/ending[@number='1'][@type='start']") is not None
+    assert upper[2].find("barline/ending[@number='1'][@type='stop']") is not None
+    assert upper[2].find("barline/repeat[@direction='backward']") is not None
+    assert [lyric.text for lyric in upper[2].findall("note/lyric/text")] == [
+        "春",
+        "来",
+        "了",
+    ]
+    for path in ("note/tie", "note/notations/tied"):
+        assert [tie.get("type") for tie in upper[0].findall(path)] == [
+            "start",
+            "start",
+            "stop",
+            "stop",
+        ]
+
+
+def test_musicxml_text_roundtrip_keeps_padding_rest_hidden() -> None:
+    from score_trans.domain.musicxml import musicxml_to_score
+
+    xml = jianpu_to_musicxml("1=C\n4/4\n| 1 2 3 4 |")
+    root = ET.fromstring(xml)
+    hidden_note = root.find(".//note[@print-object='no']")
+    assert hidden_note is not None and hidden_note.find("rest") is not None
+    rest = musicxml_to_score(xml).measures[0].events[0]
+    assert rest.kind == "rest" and rest.hidden and rest.start == 0
+    assert rest.duration == 4
+
+
 def test_export_musicxml_from_file_id(tmp_path) -> None:
     uploads = UploadService()
     original = tmp_path / "original.musicxml"

@@ -10,7 +10,7 @@ from score_trans.config.settings import (
     MAX_UPLOAD_REQUEST_BYTES,
 )
 
-from ...domain.jianpu import parse_jianpu_scores
+from ...domain.jianpu import parse_jianpu_musicxml_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...models.playback import PlaybackTextSource
 from ...models.common.errors import UploadTooLargeError
@@ -178,7 +178,7 @@ class ExportActions:
         return ExportResponse(file_id=file_id, filename=out_name)
 
     def export_musicxml_text(self, req: ExportMusicXmlTextRequest) -> ExportResponse:
-        scores = parse_jianpu_scores(req.jianpu_text, title=req.title)
+        scores = parse_jianpu_musicxml_scores(req.jianpu_text, title=req.title)
         output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.musicxml"
         first_score = scores[0] if scores else JianpuScore()
         self.export_service.export_musicxml_scores(
