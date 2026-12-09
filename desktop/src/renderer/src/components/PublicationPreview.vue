@@ -177,7 +177,7 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { findMeasureGroup } from '../utils/publicationMeasureSvg'
+import { legacyMeasureGeometry } from '../utils/publicationMeasureSvg'
 import type { MeasureChange } from '../utils/measureEdits'
 import type { LayoutPagePreview } from '../utils/layoutPreview'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
@@ -331,7 +331,7 @@ function renderAcceptedEdits(): void {
 }
 
 function measureGeometry(box: RenderPageMeasureBox, svg: SVGSVGElement) {
-  return box.width > 0 ? box : findMeasureGroup(svg, measureKey(box))?.getBBox()
+  return box.width > 0 ? box : legacyMeasureGeometry(svg, measureKey(box))
 }
 
 function replaceMeasureDrawing(
@@ -1612,8 +1612,9 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.svg-inline :deep(.source-anchor text[opacity="0"]) {
-  pointer-events: none;
+/* The visible glyphs are paths. Exclude their hidden text from legacy measure bounds. */
+.svg-inline :deep(.publication-content text[opacity="0"][aria-hidden="true"]) {
+  display: none;
 }
 
 .svg-inline :deep(.playback-group-highlight) {

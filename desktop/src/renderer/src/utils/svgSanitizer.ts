@@ -31,6 +31,8 @@ const DATA_ATTRIBUTES = new Set([
   'data-source-id',
   'data-source-ids',
   'data-bbox',
+  'data-content-start',
+  'data-content-end',
   'data-number',
   'data-width',
   'data-mark',
