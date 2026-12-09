@@ -11,6 +11,7 @@ import {
   removeJianpuPageSection,
   restoreJianpuPageText,
 } from '../utils/jianpuPageSections'
+import { getLiveRecognitionHistoryPageId } from '../utils/liveRecognitionState'
 import {
   acknowledgeRevision,
   captureEditedRevision,
@@ -1226,32 +1227,41 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     renderLayoutOverride: JianpuLayoutConfig | null = null,
     pendingHistoryPageIds: readonly number[] = [],
   ) {
+    const liveBatchIds = new Set(pages.value
+      .filter((page) => page.batchId && getLiveRecognitionHistoryPageId(page.id) !== null)
+      .map((page) => page.batchId))
     const historyBatchId = batchPages[0]?.historyBatchId
-    const matchingLiveBatch = historyBatchId != null && currentBatchPages.value.some((page) =>
-      page.historyBatchId === historyBatchId && (page.status === 'processing' || page.status === 'pending'),
+    const existingBatch = historyBatchId == null ? undefined : pages.value.find((page) =>
+      page.historyBatchId === historyBatchId && (
+        liveBatchIds.has(page.batchId) || (page.batchId === currentBatchId.value
+          && (page.status === 'processing' || page.status === 'pending'))
+      ),
     )
-    // An in-flight recognition task still refers to the current local batch and page IDs.
-    const existingPageIds = matchingLiveBatch
-      ? new Map(currentBatchPages.value.map((page) => [page.historyPageId, page.id]))
-      : null
-    const bid = (matchingLiveBatch ? currentBatchId.value : null)
+    const existingPageIds = new Map(pages.value
+      .filter((page) => page.batchId === existingBatch?.batchId)
+      .map((page) => [page.historyPageId, page.id]))
+    const bid = existingBatch?.batchId
       ?? `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-    const revision = matchingLiveBatch ? batchUserChangeRevisions.value[bid] : undefined
+    const revision = batchUserChangeRevisions.value[bid]
     const firstLabel = batchPages[0]?.inputFileName ?? t('runtime.history.defaultLabel')
-    // 恢复后只保留目标批次。清除其他批次的修订状态，避免关闭时将已移除的批次判为未保存。
-    batchRenderPageFileIds.value = {}
-    batchRenderPageOcrTexts.value = {}
-    batchRenderPageOcrDirty.value = {}
-    batchRenderOutputStale.value = {}
-    batchRenderLayoutKeys.value = {}
-    batchLayoutOverrides.value = {}
-    batchJianpuTexts.value = {}
-    batchJianpuDirty.value = {}
-    batchJianpuPendingPageIds.value = {}
-    batchUserChangeRevisions.value = {}
-    batchUnpersistable.value = {}
-    pages.value = batchPages.map((p) => createPage({
-      ...(p.historyPageId != null && existingPageIds?.has(p.historyPageId)
+    // Keep the pages and state used by tasks still saving another batch.
+    liveBatchIds.delete(bid)
+    const backgroundPages = pages.value.filter((page) => liveBatchIds.has(page.batchId))
+    const retainBackground = <T>(records: Record<string, T>): Record<string, T> =>
+      Object.fromEntries(Object.entries(records).filter(([id]) => liveBatchIds.has(id)))
+    batchRenderPageFileIds.value = retainBackground(batchRenderPageFileIds.value)
+    batchRenderPageOcrTexts.value = retainBackground(batchRenderPageOcrTexts.value)
+    batchRenderPageOcrDirty.value = retainBackground(batchRenderPageOcrDirty.value)
+    batchRenderOutputStale.value = retainBackground(batchRenderOutputStale.value)
+    batchRenderLayoutKeys.value = retainBackground(batchRenderLayoutKeys.value)
+    batchLayoutOverrides.value = retainBackground(batchLayoutOverrides.value)
+    batchJianpuTexts.value = retainBackground(batchJianpuTexts.value)
+    batchJianpuDirty.value = retainBackground(batchJianpuDirty.value)
+    batchJianpuPendingPageIds.value = retainBackground(batchJianpuPendingPageIds.value)
+    batchUserChangeRevisions.value = retainBackground(batchUserChangeRevisions.value)
+    batchUnpersistable.value = retainBackground(batchUnpersistable.value)
+    const restoredPages = batchPages.map((p) => createPage({
+      ...(p.historyPageId != null && existingPageIds.has(p.historyPageId)
         ? { id: existingPageIds.get(p.historyPageId) }
         : {}),
       batchId: bid,
@@ -1294,6 +1304,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       deletedSourceIds: [...(p.deletedSourceIds ?? [])],
       recognitionCandidateSelections: { ...(p.recognitionCandidateSelections ?? {}) },
     }))
+    pages.value = [...restoredPages, ...backgroundPages]
     currentBatchId.value = bid
     batchLayoutOverrides.value = {
       ...batchLayoutOverrides.value,
@@ -1321,14 +1332,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
     batchJianpuPendingPageIds.value = {
       ...batchJianpuPendingPageIds.value,
-      [bid]: pages.value.filter((page) => page.historyPageId !== null && pending.has(page.historyPageId))
+      [bid]: restoredPages.filter((page) => page.historyPageId !== null && pending.has(page.historyPageId))
         .map((page) => page.id),
     }
     batchUserChangeRevisions.value = {
       ...batchUserChangeRevisions.value,
       [bid]: revision ?? createRevisionState(),
     }
-    const idx = Math.max(0, Math.min(selectIndex, pages.value.length - 1))
+    const idx = restoredPages.length ? Math.max(0, Math.min(selectIndex, restoredPages.length - 1)) : -1
     currentPageIndex.value = idx
     syncCurrentFromPage()
   }

@@ -41,6 +41,10 @@ const unsavedChangeStatePath = path.resolve(
   '../src/renderer/src/utils/unsavedChangeState.ts',
 )
 const unsavedChangeStateUrl = compileModule(unsavedChangeStatePath)
+const liveRecognitionStateUrl = compileModule(path.resolve(
+  here,
+  '../src/renderer/src/utils/liveRecognitionState.ts',
+))
 const workspacePath = path.resolve(
   here,
   '../src/renderer/src/stores/workspace.ts',
@@ -53,6 +57,7 @@ const workspaceUrl = compileModule(workspacePath, [
   ["from 'pinia'", `from '${pathToFileURL(path.resolve(here, '../node_modules/pinia/dist/pinia.mjs')).href}'`],
   ["from 'vue'", `from '${pathToFileURL(path.resolve(here, '../node_modules/vue/dist/vue.runtime.esm-bundler.js')).href}'`],
   ["from '../utils/jianpuPageSections'", `from '${jianpuSectionsUrl}'`],
+  ["from '../utils/liveRecognitionState'", `from '${liveRecognitionStateUrl}'`],
   ["from '../utils/unsavedChangeState'", `from '${unsavedChangeStateUrl}'`],
   ["from '../utils/jianpuLayout'", `from '${jianpuLayoutUrl}'`],
   ["from '../i18n'", `from '${i18nStubUrl}'`],

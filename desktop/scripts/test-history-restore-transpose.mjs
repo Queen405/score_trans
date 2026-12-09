@@ -517,6 +517,47 @@ test('reopening a running history batch keeps the recognition task attached to i
   assert.notEqual(store.currentBatchId, recognitionBatchId)
 })
 
+test('switching history batches retains the whole batch until its recognition result is saved', () => {
+  const load = createLoader({ 'naive-ui': { enUS: {}, zhCN: {}, dateEnUS: {}, dateZhCN: {} } })
+  setActivePinia(createPinia())
+  const store = load('stores/workspace.ts').useWorkspaceStore()
+  const { registerLiveRecognitionPage, clearLiveRecognitionPage } = load('utils/liveRecognitionState.ts')
+  const running = [
+    { inputFileName: 'first.png', historyBatchId: 20, historyPageId: 200, status: 'completed' },
+    { inputFileName: 'second.png', historyBatchId: 20, historyPageId: 201, status: 'processing', taskId: 'omr-2' },
+  ]
+  const other = [{ inputFileName: 'other.png', historyBatchId: 30, historyPageId: 300 }]
+  store.loadBatch(running, 0, [], before)
+  const originalBatchId = store.currentBatchId
+  const recognitionPageId = store.currentBatchPages[1].id
+  const originalText = store.currentBatchJianpuText
+  registerLiveRecognitionPage(recognitionPageId, 201)
+
+  store.loadBatch(other, 0, [], edited)
+  assert.deepEqual(store.currentBatchPages.map((page) => page.historyPageId), [300])
+  assert.deepEqual(store.pages.filter((page) => page.batchId === originalBatchId)
+    .map((page) => page.historyPageId), [200, 201])
+  assert.equal(store.batchJianpuTextFor(originalBatchId), originalText)
+
+  store.loadBatch(running, 1, [], before)
+  assert.equal(store.currentBatchId, originalBatchId)
+  assert.equal(store.currentPage.id, recognitionPageId)
+  assert.equal(store.pages.filter((page) => page.historyPageId === 201).length, 1)
+
+  store.loadBatch(other, 0, [], edited)
+  const viewingPage = store.currentPage
+  const viewingText = store.currentBatchJianpuText
+  store.patchPageById(recognitionPageId, { status: 'completed', taskId: '' })
+  store.setBatchJianpuText(transposed, false, originalBatchId)
+  clearLiveRecognitionPage(recognitionPageId)
+  assert.equal(store.currentPage, viewingPage)
+  assert.equal(store.currentBatchJianpuText, viewingText)
+
+  store.loadBatch(other, 0, [], edited)
+  assert.deepEqual(store.pages.map((page) => page.historyPageId), [300])
+  assert.equal(store.batchJianpuTextFor(originalBatchId), '')
+})
+
 test('quick restore does not wait for file validation', async (t) => {
   const validation = deferred()
   const ctx = setup(t, 'quick', { validationGate: validation.promise })
