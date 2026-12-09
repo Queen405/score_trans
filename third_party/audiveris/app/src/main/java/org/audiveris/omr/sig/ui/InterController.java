@@ -28,7 +28,6 @@ import org.audiveris.omr.glyph.Glyph;
 import org.audiveris.omr.glyph.GlyphFactory;
 import org.audiveris.omr.glyph.Glyphs;
 import org.audiveris.omr.glyph.Shape;
-import static org.audiveris.omr.glyph.Shape.LYRICS;
 import org.audiveris.omr.glyph.ui.NestView;
 import static org.audiveris.omr.image.PixelSource.BACKGROUND;
 import static org.audiveris.omr.image.PixelSource.FOREGROUND;
@@ -99,13 +98,7 @@ import org.audiveris.omr.sig.ui.UITask.OpKind;
 import static org.audiveris.omr.sig.ui.UITask.OpKind.*;
 import org.audiveris.omr.sig.ui.UITaskList.Option;
 import org.audiveris.omr.step.OmrStep;
-import org.audiveris.omr.text.BlockScanner;
-import org.audiveris.omr.text.OCR;
-import org.audiveris.omr.text.OcrUtil;
-import org.audiveris.omr.text.TextBuilder;
-import org.audiveris.omr.text.TextLine;
 import org.audiveris.omr.text.TextRole;
-import org.audiveris.omr.text.TextWord;
 import org.audiveris.omr.ui.action.AdvancedTopics;
 import org.audiveris.omr.ui.selection.LocationEvent;
 import static org.audiveris.omr.ui.selection.MouseMovement.PRESSING;
@@ -285,134 +278,6 @@ public class InterController
         }.execute();
     }
 
-    //---------//
-    // addText //
-    //---------//
-    /**
-     * Special addition of glyph text.
-     *
-     * @param glyph to be OCR'd into text lines and words
-     * @param shape not null, either TEXT, LYRICS or METRONOME
-     */
-    @UIThread
-    private void addText (final Glyph glyph,
-                          final Shape shape)
-    {
-        new CtrlTask(DO, "addText")
-        {
-            // Recognized sentences
-            private final List<Inter> sentences = new ArrayList<>();
-
-            @Override
-            protected void build ()
-            {
-                if (!OcrUtil.getOcr().isAvailable()) {
-                    logger.info(OCR.NO_OCR);
-
-                    return;
-                }
-
-                final Point centroid = glyph.getCentroid();
-                final SystemInfo system = sheet.getSystemManager().getClosestSystem(centroid);
-
-                if (system == null) {
-                    return;
-                }
-
-                final SIGraph sig = system.getSig();
-
-                // Retrieve lines relative to glyph origin
-                final ByteProcessor buffer = glyph.getBuffer();
-                final List<TextLine> relativeLines = new BlockScanner(sheet).scanBuffer(
-                        buffer,
-                        sheet.getStub().getOcrLanguages(),
-                        glyph.getId());
-
-                // Convert to absolute lines (and the underlying word glyphs)
-                final TextBuilder textBuilder = new TextBuilder(system, shape);
-                final List<TextLine> glyphLines = textBuilder.processBuffer(
-                        buffer,
-                        relativeLines,
-                        glyph.getTopLeft());
-
-                // Generate the sequence of word/line Inter additions
-                for (TextLine line : glyphLines) {
-                    logger.debug("line {}", line);
-                    final TextRole role = line.getRole();
-                    final List<WordInter> wordInters = new ArrayList<>();
-
-                    // Allocate the sentence
-                    final SentenceInter sentence =
-                    switch (shape) {
-                        case LYRICS -> {
-                            // In lyrics role, check if we should join an existing lyric line
-                            SentenceInter s = textBuilder.lookupLyricLine(line.getLocation());
-                            yield (s != null) ? s: LyricLineInter.create(line);
-                        }
-                        case METRONOME ->  MetronomeInter.create(line, system, false, wordInters);
-                        case TEXT ->  (role == TextRole.ChordName) //
-                                ? ChordNameInter.create(line)
-                                : SentenceInter.create(line);
-                        default -> throw new IllegalArgumentException();
-                    };
-
-                    sentence.setManual(true);
-                    sentence.assignStaff(system, line.getLocation());
-                    seq.add(
-                            new AdditionTask(
-                                    sig,
-                                    sentence,
-                                    line.getBounds(),
-                                    Collections.emptySet()));
-
-                    // Retrieve the member words (already done for METRONOME)
-                    for (TextWord textWord : line.getWords()) {
-                        logger.debug("word {}", textWord);
-
-                        final WordInter word = switch (shape) {
-                            case LYRICS -> new LyricItemInter(textWord);
-                            case METRONOME -> null;
-                            case TEXT -> (role == TextRole.ChordName)
-                                        ? ChordNameInter.createValid(textWord) // May be null
-                                        : new WordInter(textWord);
-                            default -> throw new IllegalArgumentException();
-                        };
-
-                        if (word != null) {
-                            wordInters.add(word);
-                        }
-                    }
-
-                    // Add and link the member words
-                    wordInters.forEach(w -> {
-                        w.setStaff(sentence.getStaff());
-                        w.setManual(true);
-                        seq.add(
-                                new AdditionTask(
-                                        sig,
-                                        w,
-                                        w.getBounds(),
-                                        Arrays.asList(
-                                                new Link(sentence, new Containment(), false))));
-                    });
-
-                    sentences.add(sentence);
-                }
-            }
-
-            @Override
-            protected void publish ()
-            {
-                sheet.getInterIndex().publish(sentences.isEmpty() ? null : sentences.get(0));
-                sheet.getGlyphIndex().publish(null);
-
-                if (!seq.isCancelled()) {
-                    sheet.getSheetEditor().getShapeBoard().addToHistory(shape);
-                }
-            }
-        }.execute();
-    }
-
     //-------------//
     // assignGlyph //
     //-------------//
@@ -426,12 +291,6 @@ public class InterController
     public void assignGlyph (Glyph aGlyph,
                              final Shape shape)
     {
-        if ((shape == Shape.TEXT) || (shape == Shape.LYRICS) || (shape == Shape.METRONOME)) {
-            addText(aGlyph, shape);
-
-            return;
-        }
-
         final Inter ghost = InterFactory.createManual(shape, sheet);
 
         if (ghost == null) {

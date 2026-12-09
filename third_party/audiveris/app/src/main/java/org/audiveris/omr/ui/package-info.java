@@ -1,4 +1,4 @@
 /**
- * Package for user interaction, mainly the MainGui frame, and other related entities.
+ * Shared drawing, symbol, and sheet interaction classes.
  */
 package org.audiveris.omr.ui;

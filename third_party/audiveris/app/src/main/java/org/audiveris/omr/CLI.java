@@ -34,12 +34,9 @@ import org.audiveris.omr.sheet.Book;
 import org.audiveris.omr.sheet.BookManager;
 import org.audiveris.omr.sheet.PlayList;
 import org.audiveris.omr.sheet.SheetStub;
-import org.audiveris.omr.sheet.ui.BookActions;
-import org.audiveris.omr.sheet.ui.StubsController;
 import org.audiveris.omr.step.OmrStep;
 import org.audiveris.omr.step.ProcessingCancellationException;
 import org.audiveris.omr.step.RunClass;
-import static org.audiveris.omr.ui.action.AdvancedTopics.swapProcessedSheets;
 import org.audiveris.omr.util.Dumping;
 import org.audiveris.omr.util.FileUtil;
 import org.audiveris.omr.util.NaturalSpec;
@@ -571,14 +568,6 @@ public class CLI
         }
 
         @Override
-        protected void openBookDialog (SheetStub stub)
-        {
-            if ((OMR.gui != null) && BookActions.preOpenBookParameters()) {
-                BookActions.applyUserSettings(stub);
-            }
-        }
-
-        @Override
         public String toString ()
         {
             return "Input \"" + path + "\"";
@@ -677,10 +666,6 @@ public class CLI
         @Option(name = "-playlist", usage = "Build a compound book from playlist", metaVar = "<file.xml>")
         Path playListPath;
 
-        /** Should book be printed?. */
-        @Option(name = "-print", usage = "Print out book")
-        boolean print;
-
         /** Should book be saved on every successful batch step?. */
         @Option(name = "-save", usage = "In batch, save book on every successful step")
         boolean save;
@@ -778,21 +763,12 @@ public class CLI
             // To check that playlist file does exist
             super.call();
 
-            if (OMR.gui != null) {
-                // Just display S&M dialog populated by the playlist
-                BookActions.getInstance().splitAndMerge(path);
-            } else {
-                // Build the compound book according to the playlist
-                final PlayList playList = PlayList.load(path);
-
-                if (playList != null) {
-                    playList.injectBooks(); // Ensure books are loaded
-
-                    final String compoundName = FileUtil.getNameSansExtension(path)
-                            + OMR.BOOK_EXTENSION;
-                    final Path targetPath = path.getParent().resolve(compoundName);
-                    playList.buildCompound(targetPath);
-                }
+            final PlayList playList = PlayList.load(path);
+            if (playList != null) {
+                playList.injectBooks();
+                final String compoundName = FileUtil.getNameSansExtension(path) + OMR.BOOK_EXTENSION;
+                final Path targetPath = path.getParent().resolve(compoundName);
+                playList.buildCompound(targetPath);
             }
 
             return null;
@@ -825,16 +801,6 @@ public class CLI
             super(path);
         }
 
-        /**
-         * Opening book parameters dialog.
-         *
-         * @param stub the stub with focus
-         */
-        protected void openBookDialog (SheetStub stub)
-        {
-            // Void by default
-        }
-
         @Override
         protected void processBook (Book book)
             throws Exception
@@ -846,13 +812,9 @@ public class CLI
                     Files.createDirectories(folder);
                 }
 
-                // In batch, log into specific log file within book folder
-                if (OMR.gui == null) {
-                    LogUtil.addAppender(book.getRadix(), folder);
-                }
+                LogUtil.addAppender(book.getRadix(), folder);
                 LogUtil.start(book);
-
-                boolean swap = (OMR.gui == null) || isSwap() || swapProcessedSheets();
+                final boolean swap = true;
 
                 // Make sure stubs are available
                 if (book.getStubs().isEmpty()) {
@@ -861,11 +823,7 @@ public class CLI
                     // Save book to disk immediately (global book info)
                     final Path bookPath = BookManager.getDefaultSavePath(book);
 
-                    if (OMR.gui == null || (swap && BookActions.isTargetConfirmed(bookPath))) {
-                        book.store(bookPath, false);
-                    } else {
-                        swap = false;
-                    }
+                    book.store(bookPath, false);
                 }
 
                 // Specific sheets to process?
@@ -873,21 +831,12 @@ public class CLI
                 final List<SheetStub> validStubs = Book.getValidStubs(book.getStubs(sheetIds));
                 List<Score> scores = book.getScores();
 
-                if (OMR.gui != null) {
-                    Integer focus = (sheetIds != null) ? sheetIds.first() : null;
-                    StubsController.getInstance().displayStubs(book, focus);
-                    openBookDialog(
-                            (focus != null) ? book.getStub(focus) : book.getFirstValidStub());
-                } else {
-                    // Batch: Perform sheets upgrade?
-                    if (Book.batchUpgradeBooks() || params.upgrade) {
-                        book.upgradeStubs();
-                    }
+                if (Book.batchUpgradeBooks() || params.upgrade) {
+                    book.upgradeStubs();
+                }
 
-                    if (sheetIds != null) {
-                        // Use a temporary array of scores
-                        scores = new ArrayList<>();
-                    }
+                if (sheetIds != null) {
+                    scores = new ArrayList<>();
                 }
 
                 // Specific step to reach on valid selected sheets in the book?
@@ -899,11 +848,7 @@ public class CLI
                             swap);
 
                     if (!ok) {
-                        if (OMR.gui == null) {
-                            throw new Exception("Error in reaching step " + params.step);
-                        } else {
-                            return; // Safer
-                        }
+                        throw new Exception("Error in reaching step " + params.step);
                     }
                 }
 
@@ -911,7 +856,7 @@ public class CLI
                 if (params.transcribe) {
                     final boolean ok = book.transcribe(validStubs, scores, swap);
 
-                    if (!ok && (OMR.gui == null)) {
+                    if (!ok) {
                         throw new Exception("Error in transcribing " + book);
                     }
                 }
@@ -936,7 +881,7 @@ public class CLI
                     logger.debug("Export book");
                     final boolean ok = book.export(validStubs, scores);
 
-                    if (!ok && (OMR.gui == null)) {
+                    if (!ok) {
                         throw new Exception("Error in export");
                     }
 
@@ -957,11 +902,6 @@ public class CLI
                     book.annotate(validStubs);
                 }
 
-                // Book print?
-                if (params.print) {
-                    logger.debug("Print book");
-                    book.print(validStubs);
-                }
             } catch (ProcessingCancellationException pce) {
                 logger.warn("Cancelled " + book);
                 cancelled = true;
@@ -970,23 +910,11 @@ public class CLI
                 logger.warn("Exception occurred " + ex, ex);
                 throw ex;
             } finally {
-                // Close (when in batch mode only)
-                if (OMR.gui == null) {
-                    if (cancelled) {
-                        // Make a backup if needed, then save book "in its current status"
-                        book.store(BookManager.getDefaultSavePath(book), true);
-                    } else {
-                        book.store(BookManager.getDefaultSavePath(book), false);
-                    }
-
-                    book.close(null);
-                }
-
+                // Keep a backup if processing was cancelled.
+                book.store(BookManager.getDefaultSavePath(book), cancelled);
+                book.close(null);
                 LogUtil.stopBook();
-
-                if (OMR.gui == null) {
-                    LogUtil.removeAppender(book.getRadix());
-                }
+                LogUtil.removeAppender(book.getRadix());
             }
         }
     }

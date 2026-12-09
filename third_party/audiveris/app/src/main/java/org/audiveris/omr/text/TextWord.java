@@ -24,7 +24,6 @@ package org.audiveris.omr.text;
 import org.audiveris.omr.constant.Constant;
 import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.glyph.Glyph;
-import org.audiveris.omr.math.LineUtil;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.Sheet;
 import org.audiveris.omr.ui.symbol.OmrFont;
@@ -41,7 +40,6 @@ import java.awt.Font;
 import java.awt.Rectangle;
 import java.awt.font.TextLayout;
 import java.awt.geom.Line2D;
-import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -450,69 +448,6 @@ public class TextWord
     public int getLength ()
     {
         return getValue().length();
-    }
-
-    //-------------//
-    // getSubWords //
-    //-------------//
-    /**
-     * Report the potential sub-words of the provided word, based on the provided
-     * scanner to adapt to OCR or Manual values.
-     *
-     * @param line    the containing line
-     * @param scanner how to scan the word
-     * @return the sequence of created (sub)words, perhaps empty
-     */
-    public List<TextWord> getSubWords (TextLine line,
-                                       WordScanner scanner)
-    {
-        final List<TextWord> subWords = new ArrayList<>();
-        final int contentLength = value.length();
-
-        while (scanner.hasNext()) {
-            String subValue = scanner.next();
-
-            if (subValue.length() < contentLength) {
-                // We have a real subword
-                List<TextChar> wordChars = scanner.getWordChars();
-
-                // Compute (sub) baseline parameters
-                Line2D base = getBaseline();
-                int x1 = wordChars.get(0).getBounds().x;
-                Point2D p1 = LineUtil.intersection(
-                        base.getP1(),
-                        base.getP2(),
-                        new Point2D.Double(x1, 0),
-                        new Point2D.Double(x1, 100));
-
-                Rectangle box = wordChars.get(wordChars.size() - 1).getBounds();
-                int x2 = (box.x + box.width) - 1;
-                Point2D p2 = LineUtil.intersection(
-                        base.getP1(),
-                        base.getP2(),
-                        new Point2D.Double(x2, 0),
-                        new Point2D.Double(x2, 100));
-                Line2D subBase = new Line2D.Double(p1, p2);
-
-                // Allocate sub-word
-                TextWord newWord = new TextWord(
-                        sheet,
-                        subBase,
-                        subValue,
-                        getFontInfo(),
-                        getConfidence(),
-                        wordChars,
-                        line);
-
-                if (logger.isDebugEnabled()) {
-                    logger.info("      subWord '{}' out of '{}'", newWord.getValue(), value);
-                }
-
-                subWords.add(newWord);
-            }
-        }
-
-        return subWords;
     }
 
     //-------------//

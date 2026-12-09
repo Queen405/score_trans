@@ -45,7 +45,6 @@ import org.audiveris.omr.sig.ui.AdditionTask;
 import org.audiveris.omr.sig.ui.LinkTask;
 import org.audiveris.omr.sig.ui.UITask;
 import org.audiveris.omr.text.FontInfo;
-import org.audiveris.omr.text.TextBuilder;
 import org.audiveris.omr.text.TextChar;
 import static org.audiveris.omr.text.TextItem.boundsOf;
 import org.audiveris.omr.text.TextWord;
@@ -528,6 +527,35 @@ public class LyricItemInter
         }
     }
 
+    private static LyricLineInter lookupLyricLine (SystemInfo system, Point2D baseLocation)
+    {
+        final var skew = system.getSheet().getSkew();
+        final int maxLineDy = system.getSheet().getScale().getInterline();
+        final double newY = skew.deskewed(baseLocation).getY();
+        final List<LyricLineInter> lines = system.getLyricLines();
+
+        // Find closest line, ordinatewise
+        double bestDy = Double.MAX_VALUE;
+        LyricLineInter bestLine = null;
+
+        for (LyricLineInter line : lines) {
+            final double y = skew.deskewed(line.getLocation()).getY();
+            final double dy = Math.abs(y - newY);
+
+            if (bestDy > dy) {
+                bestDy = dy;
+                bestLine = line;
+            }
+        }
+
+        // Check we are compatible with this closest line
+        if (bestDy <= maxLineDy) {
+            return bestLine;
+        }
+
+        return null;
+    }
+
     //--------//
     // preAdd //
     //--------//
@@ -541,7 +569,7 @@ public class LyricItemInter
         // Look for a containing lyric line
         final Point2D loc = getLocation();
         final SystemInfo system = staff.getSystem();
-        LyricLineInter line = new TextBuilder(system, Shape.LYRICS).lookupLyricLine(loc);
+        LyricLineInter line = lookupLyricLine(system, loc);
 
         if (line == null) {
             // Create a new lyric line

@@ -78,7 +78,7 @@ import javax.swing.JTextPane;
  * It can poll Audiveris project site (GitHub) to check for availability of a more recent release
  * than the current software.
  * <p>
- * The poll can be manual (via interactive GuiActions) or automatic according to a chosen polling
+ * The poll can be manual or automatic according to a chosen polling
  * period.
  * <p>
  * NOTA: Poll is now restricted to interactive mode, to avoid too many connections on Github site.

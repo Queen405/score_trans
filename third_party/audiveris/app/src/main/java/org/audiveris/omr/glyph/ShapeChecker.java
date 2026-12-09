@@ -661,47 +661,6 @@ public class ShapeChecker
                     return false;
                 }
 
-                //                // Simply check the tuplet character via OCR, if available
-                //                // Nota: We should avoid multiple OCR calls on the same glyph
-                //                if (TextBuilder.getOcr().isAvailable()) {
-                //                    logger.info("ocr on glyph#{} eval:{}", glyph, eval);
-                //                    final Sheet sheet = system.getSheet();
-                //
-                //                    if (glyph.isTransient()) {
-                //                        glyph = sheet.getGlyphIndex().registerOriginal(glyph);
-                //                        system.addFreeGlyph(glyph);
-                //                    }
-                //
-                //                    final LiveParam<String> textParam = sheet.getStub().getLanguageParam();
-                //                    final String language = textParam.getTarget();
-                //                    final List<TextLine> lines = TextBuilder.scanGlyph(
-                //                            glyph,
-                //                            language,
-                //                            sheet);
-                //
-                //                    if ((lines != null) && !lines.isEmpty()) {
-                //                        TextLine line = lines.get(0);
-                //                        String str = line.getValue();
-                //                        Shape shape = eval.shape;
-                //
-                //                        if (shape == TUPLET_THREE) {
-                //                            if (str.equals("3")) {
-                //                                return true;
-                //                            }
-                //                        }
-                //
-                //                        if (shape == TUPLET_SIX) {
-                //                            if (str.equals("6")) {
-                //                                return true;
-                //                            }
-                //                        }
-                //
-                //                        eval.failure = new Evaluation.Failure("ocr");
-                //                    }
-                //
-                //                    return false;
-                //                }
-                //
                 return true;
             }
         };

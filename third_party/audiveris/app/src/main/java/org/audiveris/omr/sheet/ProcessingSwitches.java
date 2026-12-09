@@ -246,14 +246,6 @@ public class ProcessingSwitches
                 true,
                 "Multi whole-head chords");
 
-        final Constant.Boolean chordNames = new Constant.Boolean(false, "Chord names");
-
-        final Constant.Boolean lyrics = new Constant.Boolean(true, "Lyrics");
-
-        final Constant.Boolean lyricsAboveStaff = new Constant.Boolean(
-                false,
-                "Lyrics even located above staff");
-
         final Constant.Boolean articulations = new Constant.Boolean(true, "Articulations");
 
         final Constant.Boolean dynamicsAboveStaff = new Constant.Boolean(

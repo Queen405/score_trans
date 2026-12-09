@@ -86,7 +86,7 @@ Exception**. Source and license details: <https://adoptium.net/>.
 ## Audiveris' Java libraries
 
 The Audiveris distribution in `third_party/audiveris/lib/` contains the upstream
-Java dependencies (for example Apache PDFBox, Apache Commons, args4j, EventBus,
+Java dependencies (for example Apache Commons, args4j, EventBus,
 commonmark, BSAF, JFreeChart, JNA, and proxymusic). Each JAR retains its own
 license metadata. The dependency list is declared in
 `third_party/audiveris/app/build.gradle`; upstream license information is at

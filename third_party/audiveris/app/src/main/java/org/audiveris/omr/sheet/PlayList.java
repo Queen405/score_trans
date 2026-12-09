@@ -415,7 +415,7 @@ public class PlayList
          * This mandatory element is the path to the container file (book or image).
          * <ul>
          * <li>A path ending with <code>.omr</code> extension represents a book file.
-         * <li>A path ending with a different extension, like <code>.pdf</code>,
+         * <li>A path ending with a different extension, like <code>.png</code>,
          * <code>.tif</code>, <code>.png</code>, etc, represents an image file.
          * </ul>
          */

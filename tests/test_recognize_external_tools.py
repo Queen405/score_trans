@@ -46,9 +46,9 @@ def _write_mxl(path: Path, measure_numbers: list[int]) -> None:
 def test_recognize_with_audiveris_passes_original_input(
     monkeypatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "scan.pdf"
+    source = tmp_path / "scan.omr"
     output_dir = tmp_path / "omr"
-    source.write_bytes(b"%PDF-1.4")
+    source.write_bytes(b"Audiveris book")
     calls: list[list[str]] = []
 
     def fake_run(args, cwd=None, env=None) -> CommandResult:
@@ -69,6 +69,17 @@ def test_recognize_with_audiveris_passes_original_input(
     assert calls
     assert calls[0][-1] == str(source.resolve())
     assert not (output_dir / "_preprocessed").exists()
+
+
+def test_recognize_with_audiveris_rejects_unsplit_pdf(tmp_path: Path) -> None:
+    source = tmp_path / "scan.pdf"
+    source.write_bytes(b"%PDF-1.4")
+    output_dir = tmp_path / "omr"
+
+    with pytest.raises(ExternalToolError, match="先将 PDF 拆分为图片"):
+        recognize_with_audiveris(source, output_dir, ToolConfig(audiveris_path="audiveris"))
+
+    assert not output_dir.exists()
 
 
 def test_recognize_with_audiveris_enables_implicit_tuplets_by_default(
