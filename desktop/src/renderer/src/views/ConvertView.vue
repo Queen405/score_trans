@@ -535,7 +535,7 @@
           </div>
           <div class="ws-panel-body">
             <publication-preview
-              v-if="isViewingFinal && finalSvgFileId && !store.currentBatchRenderOutputStale"
+              v-if="isViewingFinal && finalSvgFileId && canDisplayFinalRender"
               ref="svgPreviewRef"
               :svg-file-id="finalSvgFileId"
               :view-state-key="finalRenderViewStateKey"
@@ -1110,6 +1110,11 @@ const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   : currentPageSvgIds())
 const finalRenderPageIndex = ref(0)
 const finalSvgFileId = computed(() => finalSvgFileIds.value[finalRenderPageIndex.value] ?? '')
+const ocrEditedRenderIds = ref<readonly string[] | null>(null)
+const canDisplayFinalRender = computed(() => !store.currentBatchRenderOutputStale
+  || (ocrEditedRenderIds.value === finalSvgFileIds.value
+    && store.currentBatchRenderPageFileIds[finalRenderPageIndex.value] === finalSvgFileId.value))
+
 // The render page file id changes on every re-render, so key the zoom/pan
 // state on the batch and page instead. Without this an edit commit resets the
 // view, because the saved state was looked up under the new file id.
@@ -1301,6 +1306,7 @@ function startLiveResize(event: MouseEvent): void {
 }
 
 watch(() => store.currentBatchId, (batchId) => {
+  ocrEditedRenderIds.value = null
   isViewingFinal.value = false
   liveCursorOffset.value = 0
   if (layoutEditorOpen.value) closeLayoutEditor(false)
@@ -3464,6 +3470,7 @@ async function saveJianpu(): Promise<void> {
 }
 
 function handleOcrTextUpdate(value: string): void {
+  ocrEditedRenderIds.value = finalSvgFileIds.value
   store.setBatchRenderPageOcrText(finalRenderPageIndex.value, value, true)
 }
 
@@ -3502,7 +3509,6 @@ function handleTextAttachmentUpdate(update: TextAttachmentUpdate): void {
     })
   store.patchPageById(page.id, { textAttachments })
   store.markBatchAttachmentUserEdited(page.batchId)
-  store.setBatchRenderPageFileIds([])
 }
 
 async function loadJianpuSnapshots(): Promise<void> {

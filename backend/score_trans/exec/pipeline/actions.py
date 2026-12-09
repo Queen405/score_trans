@@ -223,6 +223,11 @@ class FullPipelineAction:
                 instrument_profile=instrument_profile,
                 image_path=ocr_image_path,
                 ocr_provider=ocr_provider,
+                **(
+                    {"progress_callback": progress_callback}
+                    if ocr_image_path is not None and progress_callback is not None
+                    else {}
+                ),
             )
             source_map = _load_source_map(source_map_path)
             text_attachments = (

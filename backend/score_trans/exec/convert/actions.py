@@ -37,6 +37,7 @@ from ...models.score import DocumentState, JianpuScore
 from ...services.files.file_service import FileService
 from ...services.files.image_info import image_dimensions
 from ...services.files.upload_service import UploadService
+from ...models.tasks.entities import ProgressCallback, report_progress
 from ...services.ocr.core import OCRProvider
 from ...services.ocr.providers import create_configured_ocr_provider
 from ...services.settings.settings_service import SettingsService
@@ -123,6 +124,7 @@ class MusicXmlToJianpuAction:
         image_path: str | Path | None = None,
         ocr_provider: OCRProvider | None = None,
         document_state: DocumentState | None = None,
+        progress_callback: ProgressCallback | None = None,
     ) -> list[JianpuScore]:
         scores = musicxml_path_to_scores(
             Path(musicxml_path),
@@ -133,7 +135,9 @@ class MusicXmlToJianpuAction:
         if image_path is not None:
             # Text extraction is delegated to the configured Python OCR provider.
             provider = ocr_provider or create_configured_ocr_provider()
+            report_progress(progress_callback, "ocr", 60, "OCR 识别谱面文字")
             blocks = provider.recognize(Path(image_path))
+            report_progress(progress_callback, "ocr_done", 65, "OCR 文字识别完成")
             for score in scores:
                 score.text_blocks.extend(blocks)
         return scores
