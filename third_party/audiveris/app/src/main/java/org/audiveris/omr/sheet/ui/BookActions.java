@@ -24,12 +24,9 @@ package org.audiveris.omr.sheet.ui;
 import org.audiveris.omr.Main;
 import org.audiveris.omr.OMR;
 import org.audiveris.omr.classifier.SampleRepository;
-import org.audiveris.omr.classifier.ui.SampleBrowser;
 import org.audiveris.omr.constant.Constant;
 import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.log.LogUtil;
-import org.audiveris.omr.plugin.Plugin;
-import org.audiveris.omr.plugin.PluginsManager;
 import org.audiveris.omr.score.Score;
 import org.audiveris.omr.score.ui.BookParameters;
 import org.audiveris.omr.score.ui.LogicalPartsEditor;
@@ -248,39 +245,6 @@ public class BookActions
     public void browseBook (ActionEvent e)
     {
         OmrGui.getApplication().show(StubsController.getCurrentBook().getBrowserFrame());
-    }
-
-    //-------------------//
-    // browseBookSamples //
-    //-------------------//
-    /**
-     * Action to browse the separate sample repository of the current book.
-     *
-     * @param e the event that triggered this action
-     * @return the UI task to perform
-     */
-    @Action(enabledProperty = STUB_AVAILABLE)
-    public Task browseBookSamples (ActionEvent e)
-    {
-        final Book book = StubsController.getCurrentBook();
-
-        if (book != null) {
-            if (book.hasSpecificRepository()) {
-                return new SampleBrowser.Waiter(resources.getString("launchingBookSampleBrowser"))
-                {
-                    @Override
-                    protected SampleBrowser doInBackground ()
-                        throws Exception
-                    {
-                        return SampleBrowser.getInstance(book);
-                    }
-                };
-            } else {
-                logger.info(format(resources.getString("noBookRepo.pattern"), book.getRadix()));
-            }
-        }
-
-        return null;
     }
 
     //-----------//
@@ -696,36 +660,6 @@ public class BookActions
             return false;
         } else {
             return true;
-        }
-    }
-
-    //---------------------//
-    // invokeDefaultPlugin //
-    //---------------------//
-    /**
-     * Action to invoke the default score external editor
-     *
-     * @param e the event that triggered this action
-     * @return the task to launch in background
-     */
-    @Action(enabledProperty = STUB_IDLE)
-    public Task<Void, Void> invokeDefaultPlugin (ActionEvent e)
-    {
-        Plugin defaultPlugin = PluginsManager.getInstance().getDefaultPlugin();
-
-        if (defaultPlugin == null) {
-            logger.warn("No default plugin defined");
-
-            return null;
-        }
-
-        // Current score export file
-        final Book book = StubsController.getCurrentBook();
-
-        if (book == null) {
-            return null;
-        } else {
-            return defaultPlugin.getTask(book);
         }
     }
 

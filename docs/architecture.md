@@ -79,7 +79,8 @@ api  →  exec  →  services  →  dao / domain / models
   → 返回 { musicxml_file_id, jianpu_text, jianpu_file_id, svg_file_id, render_map_file_id }
 ```
 
-Audiveris 执行栅格谱面的 OMR 符号识别。上传 PDF 时，Python 先将它拆成 PNG 再提交给
+Audiveris 以无窗口批处理方式执行栅格谱面的 OMR 符号识别，并导出 MusicXML、透明叠加图和
+来源映射。上传 PDF 时，Python 先将它拆成 PNG 再提交给
 Java。`f`、`mf`、`mp`、`ff` 等标准力度记号继续由 Audiveris 的 `DYNAMICS_*` 符号分类
 识别。歌词、标题、排练号、和弦名和速度文字由 Python OCR 处理。`/recognize` 只返回 OMR
 MusicXML，Python OCR 在 pipeline、convert 和 render 路径中按请求使用。

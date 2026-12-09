@@ -44,10 +44,10 @@ positions in the source image.
 | Text handling | `omr/step/OmrStep.java`, `omr/text/`, `omr/sheet/Params.java` | Removed Java text recognition, OCR-specific scanners, the `TEXTS` step, and language settings. The score model still supports existing text symbols for MusicXML export. Score Trans extracts text with its Python pipeline. |
 | Image input and output | `omr/image/ImageLoading.java`, `omr/CLI.java`, `omr/sheet/` | Raster input uses ImageIO. Removed native PDF decoding, PDF printing, and the font PDF diagnostic tool. Score Trans rasterizes uploaded PDFs before invoking the engine. |
 | Options | `omr/score/ui/BookParameters.java` and resource bundles, `omr/ui/ViewParameters.java` | Removed OCR-related options that no longer apply. |
-| UI | `omr/ui/AboutAction.java`, `GuiActions.java`, `MainGui.java` and resource bundles | Removed Tesseract status and language-install actions from the Audiveris GUI. |
+| Desktop integration | `omr/Main.java`, `omr/CLI.java` | Runs headless and requires `-batch` for score processing. Removed the native application window, menus, desktop log pane, training and sample browser windows, and plugin integration. |
 | Build | `app/build.gradle`, `gradle.properties`, `settings.gradle` | Removed Tesseract, Leptonica, PDFBox, iText, Flatpak, and upstream test dependencies. Made the maximum heap configurable and adjusted the build for a self-contained distribution. |
 
-Removed upstream files include the Tesseract package, text scanners and OCR language table, PDF output classes and their UI resources, and upstream unit tests.
+Removed upstream files include the Tesseract package, text scanners and OCR language table, PDF output classes, desktop window and action resources, trainer and sample browser UI, plugin package, and upstream unit tests. Off-screen music painting and symbol data still produce the Score Trans overlay and source map.
 
 Existing `.omr` books may record the retired `TEXTS` step. The step-list reader
 discards that token and preserves all other completed steps so a previously

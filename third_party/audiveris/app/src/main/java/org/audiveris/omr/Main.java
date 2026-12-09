@@ -33,12 +33,9 @@ import org.audiveris.omr.constant.ConstantManager;
 import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.log.LogUtil;
 import org.audiveris.omr.sheet.BookManager;
-import org.audiveris.omr.ui.MainGui;
 import org.audiveris.omr.ui.symbol.MusicFont;
-import org.audiveris.omr.ui.util.UIUtil;
 import org.audiveris.omr.util.OmrExecutors;
 
-import org.jdesktop.application.Application;
 
 import org.kohsuke.args4j.CmdLineException;
 
@@ -207,16 +204,13 @@ public class Main
      */
     public static void main (String[] args)
     {
+        System.setProperty("java.awt.headless", "true");
+
         // Log files
         LogUtil.addFileAppender();
 
         // Process CLI parameters
         processCli(args);
-
-        if (!cli.isBatchMode()) {
-            // Log all events to LogPane
-            LogUtil.addGuiAppender();
-        }
 
         // Locale to be used in the whole application?
         checkLocale();
@@ -234,70 +228,62 @@ public class Main
             return;
         }
 
+        if (!cli.isBatchMode()) {
+            logger.error("This build requires -batch to process a score.");
+            cli.printUsage();
+            System.exit(1);
+            return;
+        }
+
         // Initialize tool parameters
         initialize();
 
         // Engine
         OMR.engine = BookManager.getInstance();
 
-        if (!cli.isBatchMode()) {
-            logger.debug("Running in interactive mode");
+        logger.info("Running in batch mode");
 
-            // Select proper fonts names and sizes
-            UIUtil.adjustDefaultFonts();
+        // Check MusicFont is loaded
+        MusicFont.checkMusicFont();
 
-            logger.debug("Main. Launching MainGui");
-            Application.launch(MainGui.class, args);
-        } else {
-            ///System.setProperty("java.awt.headless", "true"); //TODO: Useful?
-            logger.info("Running in batch mode");
+        // Run the required tasks, if any (and remember if at least one task failed)
+        final boolean failure = runBatchTasks();
 
-            // Perhaps time to check for a new release?
-            // Fix for issue #562: Disable this check when running in batch mode.
-            ///Versions.considerPolling();
+        // At this point all tasks have completed (except timeout...)
+        // So shutdown gracefully the executors
+        final boolean timeout = !OmrExecutors.shutdown();
 
-            // Check MusicFont is loaded
-            MusicFont.checkMusicFont();
+        // Save global sample repository if modified
+        if (SampleRepository.hasInstance()) {
+            SampleRepository repository = SampleRepository.getGlobalInstance(false);
 
-            // Run the required tasks, if any (and remember if at least one task failed)
-            final boolean failure = runBatchTasks();
+            if (repository.isModified()) {
+                repository.storeRepository();
+            }
+        }
 
-            // At this point all tasks have completed (except timeout...)
-            // So shutdown gracefully the executors
-            final boolean timeout = !OmrExecutors.shutdown();
+        // Store latest constant values on disk?
+        if (constants.persistBatchCliConstants.getValue()) {
+            ConstantManager.getInstance().storeResource();
+        }
 
-            // Save global sample repository if modified
-            if (SampleRepository.hasInstance()) {
-                SampleRepository repository = SampleRepository.getGlobalInstance(false);
+        // Force JVM exit?
+        if (failure || timeout) {
+            String msg = "Exit forced.";
+            int status = 0;
 
-                if (repository.isModified()) {
-                    repository.storeRepository();
-                }
+            if (failure) {
+                status += 1;
+                msg += " Failure";
             }
 
-            // Store latest constant values on disk?
-            if (constants.persistBatchCliConstants.getValue()) {
-                ConstantManager.getInstance().storeResource();
+            if (timeout) {
+                status += 2;
+                msg += " Timeout";
             }
 
-            // Force JVM exit?
-            if (failure || timeout) {
-                String msg = "Exit forced.";
-                int status = 0;
-
-                if (failure) {
-                    status += 1;
-                    msg += " Failure";
-                }
-
-                if (timeout) {
-                    status += 2;
-                    msg += " Timeout";
-                }
-
-                logger.warn(msg);
-                System.exit(status);
-            }
+            logger.warn(msg);
+            System.exit(status);
         }
     }
 

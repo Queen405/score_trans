@@ -31,12 +31,10 @@ import org.audiveris.omr.constant.ConstantSet;
 import static org.audiveris.omr.ui.ViewParameters.PaintingLayer.INPUT;
 import static org.audiveris.omr.ui.ViewParameters.PaintingLayer.INPUT_OUTPUT;
 import static org.audiveris.omr.ui.ViewParameters.PaintingLayer.OUTPUT;
-import org.audiveris.omr.ui.action.ActionManager;
 
 import org.jdesktop.application.AbstractBean;
 import org.jdesktop.application.Action;
 import org.jdesktop.application.Application;
-import org.jdesktop.application.ApplicationAction;
 import org.jdesktop.application.ResourceMap;
 
 import org.slf4j.Logger;
@@ -44,7 +42,6 @@ import org.slf4j.LoggerFactory;
 
 import java.awt.event.ActionEvent;
 
-import javax.swing.AbstractAction;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 
@@ -124,12 +121,6 @@ public class ViewParameters
     public static final String TRANSLUCENT_PAINTING = "translucentPainting";
 
     //~ Instance fields ----------------------------------------------------------------------------
-
-    /** Action for switching layers. (Must be lazily computed) */
-    private ApplicationAction layerAction;
-
-    /** Action for switching entity selection. (Must be lazily computed) */
-    private ApplicationAction selectionAction;
 
     /** Part names painting is chosen to be not persistent. */
     private boolean partNamePainting = false;
@@ -542,64 +533,6 @@ public class ViewParameters
         boolean oldValue = constants.voicePainting.getValue();
         constants.voicePainting.setValue(value);
         firePropertyChange(VOICE_PAINTING, oldValue, value);
-    }
-
-    //--------------//
-    // switchLayers //
-    //--------------//
-    /**
-     * Action that switches among layer combinations in a circular manner.
-     *
-     * @param e the event that triggered this action
-     */
-    @Action
-    public void switchLayers (ActionEvent e)
-    {
-        // Compute next layer
-        int oldOrd = getPaintingLayer().ordinal();
-        int ord = (oldOrd + 1) % PaintingLayer.values().length;
-        PaintingLayer layer = PaintingLayer.values()[ord];
-
-        // Update toolbar/menu icon for this dedicated action
-        if (layerAction == null) {
-            layerAction = ActionManager.getInstance().getActionInstance(this, "switchLayers");
-        }
-
-        layerAction.putValue(AbstractAction.LARGE_ICON_KEY, layer.getLargeIcon()); // For toolbar
-        layerAction.putValue(AbstractAction.SMALL_ICON, layer.getSmallIcon()); // For menu
-
-        // Notify new layer
-        setPaintingLayer(layer);
-    }
-
-    //------------------//
-    // switchSelections //
-    //------------------//
-    /**
-     * Action that switches among selection modes in a circular manner.
-     *
-     * @param e the event that triggered this action
-     */
-    @Action
-    public void switchSelections (ActionEvent e)
-    {
-        // Compute next selection
-        int oldOrd = getSelectionMode().ordinal();
-        int ord = (oldOrd + 1) % SelectionMode.values().length;
-        SelectionMode mode = SelectionMode.values()[ord];
-
-        // Update toolbar/menu icon for this dedicated action
-        if (selectionAction == null) {
-            selectionAction = ActionManager.getInstance().getActionInstance(
-                    this,
-                    "switchSelections");
-        }
-
-        selectionAction.putValue(AbstractAction.LARGE_ICON_KEY, mode.getLargeIcon()); // For toolbar
-        selectionAction.putValue(AbstractAction.SMALL_ICON, mode.getSmallIcon()); // For menu
-
-        // Notify new mode
-        setSelectionMode(mode);
     }
 
     //-------------------//

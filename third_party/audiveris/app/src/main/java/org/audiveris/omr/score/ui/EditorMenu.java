@@ -22,8 +22,6 @@
 package org.audiveris.omr.score.ui;
 
 import org.audiveris.omr.OMR;
-import org.audiveris.omr.classifier.SampleRepository;
-import org.audiveris.omr.classifier.ui.TribesMenu;
 import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.math.GeoUtil;
 import org.audiveris.omr.score.LogicalPart;
@@ -117,10 +115,6 @@ public class EditorMenu
         addMenu(new ChordListMenu(sheet));
         addMenu(new InterListMenu(sheet));
         addMenu(new GlyphListMenu(sheet));
-
-        if (Preferences.Topic.SAMPLES.isSet() && SampleRepository.USE_TRIBES) {
-            addMenu(new TribesMenu(sheet));
-        }
 
         addMenu(new SlotMenu());
         addMenu(new MeasureMenu());
