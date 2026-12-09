@@ -225,7 +225,6 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
       store, log, message, settings, nextTick, watch, renderFinalBatch, isRenderLayoutStale,
       expandedBatchId: ref(20), expandedPages: ref([]), isViewingFinal: ref(false),
       expandedBatchDetail: null, restoreSelection: 0, restoredPages: new Map(),
-      localRestorePending: ref(false), restoredRenderController: null,
       finalRenderPageIndex: ref(0),
       currentLayoutKey: { get value() { return jianpuLayoutConfigKey(settings.jianpuLayoutRequest) } },
       persistUnsavedBeforeReplace: async () => true,
@@ -239,7 +238,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
       ...load('utils/historyPageState.ts'),
       ...load('utils/liveRecognitionState.ts'),
       ...load('i18n/index.ts'),
-    }, ['cancelRestoredRender', 'prepareRestoredRender'])
+    })
     restore = () => restorePage({ id: 200 })
   }
   return {
@@ -572,40 +571,18 @@ test('quick restore does not wait for file validation', async (t) => {
 })
 
 
-test('quick 20-page stale restore shows existing SVGs before background rebuild', async (t) => {
-  const rendering = deferred()
-  const ctx = setup(t, 'quick', {
-    forceRender: true,
-    pageCount: 20,
-    renderGate: rendering.promise,
-  })
-  let settled = false
-  const restoring = ctx.restore().finally(() => { settled = true })
+test('quick 20-page stale restore keeps the cache and starts no publication render', async (t) => {
+  const ctx = setup(t, 'quick', { forceRender: true, pageCount: 20 })
 
+  assert.equal(await ctx.restore(), true)
   await settle()
-  await settle()
-  assert.equal(settled, true)
   assert.equal(ctx.store.currentBatchRenderPageFileIds.length, 20)
   assert.equal(ctx.store.currentBatchRenderPageFileIds[0], 'rendered-0')
-  rendering.resolve({
-    data: {
-      pages: Array.from({ length: 20 }, (_, index) => ({
-        page_index: index,
-        svg_file_id: `new-render-${index}`,
-        layout_key: 'layout',
-      })),
-      svg_file_id: '',
-    },
-    error: null,
-  })
-  await settle()
-  await settle()
-  assert.equal(ctx.store.currentBatchRenderPageFileIds[0], 'new-render-0')
-  assert.equal(ctx.store.currentBatchRenderPageFileIds.length, 20)
-  assert.equal(await restoring, true)
+  assert.equal(ctx.store.currentBatchRenderOutputStale, true)
+  assert.equal(ctx.renderRequests.length, 0)
 })
 
-test('restoring a previous engine version rebuilds cached publication pages', async (t) => {
+test('restoring a previous engine version defers rebuilding publication pages', async (t) => {
   const ctx = setup(t, 'quick', { enabled: false })
   const get = ctx.historyApi.get
   ctx.historyApi.get = async () => {
@@ -616,9 +593,9 @@ test('restoring a previous engine version rebuilds cached publication pages', as
 
   assert.equal(await ctx.restore(), true)
   await settle()
-  await settle()
-  assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['new-render-0'])
-  assert.deepEqual(ctx.errors, [])
+  assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
+  assert.equal(ctx.store.currentBatchRenderOutputStale, true)
+  assert.equal(ctx.renderRequests.length, 0)
 })
 
 for (const entrypoint of ['quick', 'convert-history']) {
@@ -675,11 +652,10 @@ for (const entrypoint of ['quick', 'convert-history']) {
     assert.equal(ctx.renderRequests.length, 0)
   })
 
-  test(`${entrypoint}: a failed automatic render keeps the restored history and cached preview`, async (t) => {
+  test(`${entrypoint}: stale history keeps its cached preview without starting a render`, async (t) => {
     const ctx = setup(t, entrypoint, {
       enabled: false,
       forceRender: true,
-      renderGate: Promise.resolve({ data: null, error: new TypeError('Failed to fetch') }),
     })
 
     await ctx.restore()
@@ -687,14 +663,13 @@ for (const entrypoint of ['quick', 'convert-history']) {
     assert.equal(ctx.store.currentPage.historyBatchId, 20)
     assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
     assert.equal(ctx.store.currentBatchRenderOutputStale, true)
-    assert.equal(ctx.renderRequests.length, 1)
+    assert.equal(ctx.renderRequests.length, 0)
     assert.deepEqual(ctx.errors, [])
     assert.deepEqual(ctx.warnings, [])
-    assert.ok(ctx.renderLogs.some(([value, level]) => level === 'warn' && value.includes('Failed to fetch')))
   })
 }
 
-test('history rebuild uses the complete batch override instead of global layout', async (t) => {
+test('history restores the complete batch override without rendering', async (t) => {
   const override = makeLayoutConfig({
     jianpu_content_scale_percent: 73,
     jianpu_title_size_percent: 140,
@@ -710,30 +685,9 @@ test('history rebuild uses the complete batch override instead of global layout'
   await settle()
   await settle()
 
-  assert.equal(ctx.renderRequests.length, 1)
-  assert.equal(ctx.renderRequests[0].jianpu_content_scale_percent, 73)
-  assert.equal(ctx.renderRequests[0].jianpu_title_size_percent, 140)
-  assert.equal(ctx.renderRequests[0].jianpu_measures_per_system, 8)
+  assert.equal(ctx.renderRequests.length, 0)
   assert.deepEqual(ctx.store.currentBatchLayoutOverride, override)
   assert.notEqual(ctx.store.currentBatchLayoutOverride, override)
-})
-
-test('background rebuild cannot overwrite a workspace replaced during rendering', async (t) => {
-  const rendering = deferred()
-  const ctx = setup(t, 'quick', { forceRender: true, renderGate: rendering.promise })
-  await ctx.restore()
-  ctx.store.loadBatch([{ inputFileName: 'other.png', jianpuText: '1 2 |' }], 0, ['other-render'], '1 2 |')
-
-  rendering.resolve({
-    data: {
-      pages: [{ page_index: 0, svg_file_id: 'new-render-0', layout_key: 'layout' }],
-      svg_file_id: '',
-    },
-    error: null,
-  })
-  await settle()
-  await settle()
-  assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['other-render'])
 })
 
 test('resetting a rendered score returns to editing and renders the reset score on the first click', async (t) => {
@@ -766,10 +720,18 @@ test('resetting a rendered score returns to editing and renders the reset score 
     store, isViewingFinal, finalSvgFileIds, finalRenderPageIndex, watch,
     finalRenderMeasureBoxes: ref([]),
     isRenderingFinal: ref(false), errorLine: ref(-1),
-    restoredRenderPending: ref(false), localRestorePending: ref(false), restoredRenderController: null,
     editMode: ref(false), deletedEntityIds: ref(new Set()), candidateSelections: ref({}),
     jianpuText: ref(edited), currentBatchLocalIndex: ref(0),
     settings: { targetKey: 'C' },
+    operationalJianpuText: { get value() { return store.currentBatchJianpuText } },
+    historyApi: {
+      get: async () => ({ data: {
+        jianpu_text: store.currentBatchJianpuText,
+        pages: [{ id: 100, musicxml_file_id: 'xml', text_hash: store.currentPage.textHash }],
+        render_state_revision: 'revision',
+      } }),
+    },
+    extractErrorLineFromMessage: () => -1,
     confirmDiscardUnsaved: async () => true,
     ensureCurrentMusicXml: async () => {},
     convertApi: { musicxmlToJianpu: async () => ({ data: { jianpu_text: before } }) },
@@ -798,7 +760,6 @@ test('resetting a rendered score returns to editing and renders the reset score 
       },
     },
     renderSourcePageLookup: ref({}),
-    loadRenderSourcePageLookup: async () => ({}),
     flushPendingEdits: async () => {},
     ...load('utils/batchRender.ts'),
   }
@@ -808,7 +769,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
   t.after(() => scope.stop())
   const toggle = scope.run(() => convertViewFunction(
     'showRenderView', { ...bindings, setFinalSvgFileIds },
-    ['renderExportSvgIds', 'hasFreshRenderCache', 'renderFinalBatch', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview', 'cancelRestoredRender'],
+    ['renderExportSvgIds', 'hasFreshRenderCache', 'renderFinalBatch', 'renderInputRevision', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
     ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
   ))
 

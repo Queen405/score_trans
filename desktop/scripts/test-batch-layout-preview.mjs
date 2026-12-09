@@ -23,7 +23,7 @@ const source = compile('composables/useBatchLayoutPreview.ts')
   .replace("'../utils/renderAbort'", JSON.stringify(moduleUrl(compile('utils/renderAbort.ts'))))
   .replace("from '../i18n'", `from '${i18nStubUrl}'`)
 const { useBatchLayoutPreview } = await import(moduleUrl(source))
-const { disabledRhythmGaps, layoutPreviewEffect, readLayoutPagePreview } = await import(
+const { disabledRhythmGaps, layoutPreviewEffect } = await import(
   moduleUrl(compile('utils/layoutPreview.ts'))
 )
 
@@ -44,23 +44,12 @@ test('preview identifies unaffected controls and changes on other pages', () => 
 })
 
 test('preview distinguishes moved page limits from an unchanged drawing', () => {
-  const metadata = {
-    'data-layout-drawing': 'fixed-drawing',
-    'data-layout-margin-y': '1700',
-    'data-layout-footer-y': '1680',
-    'data-layout-features': 'systems parts',
-  }
-  const read = () => readLayoutPagePreview({ getAttribute: (key) => metadata[key] ?? null })
-  const before = read()
-  metadata['data-layout-footer-y'] = '1600'
-  const after = read()
-  assert.equal(after.footerY, 1600)
-  assert.deepEqual(after.features, ['systems', 'parts'])
+  const before = { drawing: 'fixed-drawing', marginY: 1700, footerY: 1680, features: ['systems', 'parts'] }
+  const after = { ...before, footerY: 1600 }
   assert.deepEqual(layoutPreviewEffect('jianpu_footer_protection_mm', 0, [after], [before]), {
     kind: 'unchanged',
   })
-  delete metadata['data-layout-features']
-  assert.equal(read(), null, 'missing metadata is not an empty list of rhythmic features')
+  assert.equal(layoutPreviewEffect('jianpu_footer_protection_mm', 0, [null], [before]), null)
 })
 
 test('disables a rhythm gap only when all preview pages confirm it is inapplicable', () => {

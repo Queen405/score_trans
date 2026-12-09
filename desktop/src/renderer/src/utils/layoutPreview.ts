@@ -7,19 +7,6 @@ export interface LayoutPagePreview {
   features: string[]
 }
 
-export function readLayoutPagePreview(svg: SVGSVGElement): LayoutPagePreview | null {
-  const drawing = svg.getAttribute('data-layout-drawing')
-  const margin = svg.getAttribute('data-layout-margin-y')
-  const footer = svg.getAttribute('data-layout-footer-y')
-  const layoutFeatures = svg.getAttribute('data-layout-features')
-  if (!drawing || margin === null || footer === null || layoutFeatures === null) return null
-  const marginY = Number(margin)
-  const footerY = Number(footer)
-  if (!Number.isFinite(marginY) || !Number.isFinite(footerY)) return null
-  const features = layoutFeatures.split(' ').filter(Boolean)
-  return { drawing, marginY, footerY, features }
-}
-
 const rhythmGapFeatures = {
   jianpu_short_note_gap_percent: 'short-notes',
   jianpu_beat_gap_percent: 'beat-gaps',

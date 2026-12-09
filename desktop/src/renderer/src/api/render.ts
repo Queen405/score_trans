@@ -16,8 +16,20 @@ import type {
   FinalOutputRequest,
   FinalOutputResponse,
 } from '../models/contracts'
+import type { components } from '../models/openapi'
+
+export type PageNavigation = components['schemas']['PageNavigation']
 
 export const renderApi = {
+  pageNavigation(svgFileIds: string[], signal: AbortSignal): Promise<ApiResult<PageNavigation[]>> {
+    return apiFetch('/render/page-navigation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ svg_file_ids: svgFileIds, build_missing: true }),
+      signal,
+    })
+  },
+
   jianpuSvg(req: RenderJianpuSvgRequest, signal?: AbortSignal): Promise<ApiResult<RenderJianpuSvgResponse>> {
     return apiFetch('/render/jianpu-svg', {
       method: 'POST',

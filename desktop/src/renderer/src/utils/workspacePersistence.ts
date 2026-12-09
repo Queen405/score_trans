@@ -60,6 +60,7 @@ export interface WorkspacePersistenceStore {
 }
 
 export interface RenderStateSnapshot {
+  expectedRenderStateRevision?: string
   renderPageFileIds: string[]
   renderPageOcrTexts: RenderPageOcrText[]
   renderOutputStale: boolean
@@ -265,6 +266,9 @@ export function createWorkspacePersistence(
     if (!historyBatchId) return null
     const captured = store.captureBatchChangeRevision(batchId)
     const saved = unwrap(await client.updateRenderState(historyBatchId, {
+      ...(state.expectedRenderStateRevision
+        ? { expected_render_state_revision: state.expectedRenderStateRevision }
+        : {}),
       render_page_file_ids: state.renderPageFileIds,
       render_page_ocr_texts: state.renderPageOcrTexts,
       render_output_stale: state.renderOutputStale,

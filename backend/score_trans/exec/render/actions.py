@@ -31,6 +31,7 @@ from ...models.provenance.schemas import (
     SourceTextAttachment,
     TextAnchor,
 )
+from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
     BatchMeasurePreviewResponse,
@@ -54,6 +55,7 @@ from ...models.render.schemas import (
     RenderPageMeasureRange,
 )
 from ...services.render.engraving.svg_backend import isolated_measure_svg
+from ...services.render.page_navigation import read_page_navigation
 from ...services.render.main import PublicationPage, project_a4_publication_pages
 from ...models.score import DocumentState, JianpuScore, TextBlock
 from ...services.files.image_info import image_dimensions
@@ -407,6 +409,9 @@ class RenderActions:
         self.uploads = uploads or UploadService()
         self.musicxml_renderer = musicxml_renderer or RenderMusicXmlJianpuAction()
         self.text_renderer = text_renderer or RenderJianpuTextAction()
+
+    def page_navigation(self, req: PageNavigationRequest) -> list[PageNavigation]:
+        return read_page_navigation(self.uploads, req)
 
     def render_jianpu_svg(self, req: RenderJianpuSvgRequest) -> RenderJianpuSvgResponse:
         path = self.uploads.get_path(req.musicxml_file_id)
