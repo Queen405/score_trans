@@ -2185,6 +2185,8 @@ function replaceExpandedHistoryPage(page: HistoryPage): void {
 }
 
 function handleHistoryPagePatched(detail: HistoryPagePatchDetail): void {
+  const batchId = store.pages.find((page) => page.historyPageId === detail.id)?.historyBatchId
+  if (batchId != null && batchId !== expandedBatchId.value) return
   expandedBatchDetail = null
   historyDetailEpoch.invalidate()
   if (loadingBatchId.value === expandedBatchId.value) {

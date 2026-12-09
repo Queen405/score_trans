@@ -1282,6 +1282,7 @@ async function failTarget(
         task_id: '', status: 'failed', error_message: msg,
       }))
       notifyHistoryPagePatched(historyPagePatchFromPage(updated))
+      notifyHistoryUpdated()
     } catch (error: unknown) {
       log.addLog(t('recognize.log.saveHistoryResultFailed', { detail: errorMessage(error) }), 'warn')
     }
@@ -1662,8 +1663,9 @@ async function applyAiResult(
       status: 'completed',
       error_message: warnings.join('; '),
     }
-    await persistPageResult(target, pageResult, historyPageId)
+    const savedPage = await persistPageResult(target, pageResult, historyPageId)
     await syncBatchJianpuTextForPage(target.pageId)
+    if (savedPage) notifyHistoryUpdated()
     void finalizeReadyMusicXmlBatch(target.pageId)
     void maybeRenderCompletedBatchForPage(target.pageId)
     clearOwnedLiveRecognitionPage(target.pageId)
