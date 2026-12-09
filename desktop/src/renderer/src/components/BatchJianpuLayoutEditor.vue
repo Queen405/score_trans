@@ -1,5 +1,5 @@
 <template>
-  <teleport to="body">
+  <teleport to=".app-shell">
     <div
       ref="modalRef"
       class="batch-layout-modal"
@@ -455,7 +455,7 @@ onMounted(() => {
 }
 
 .batch-layout-status.error {
-  color: var(--error);
+  color: var(--danger);
 }
 
 .batch-layout-actions {
@@ -463,6 +463,50 @@ onMounted(() => {
   flex-shrink: 0;
   gap: 10px;
   margin-left: auto;
+}
+
+.theme-dark .batch-layout-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.theme-dark .batch-layout-frame {
+  border-color: var(--border);
+  border-radius: 12px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.48);
+}
+
+.theme-dark .batch-layout-content {
+  background: transparent;
+}
+
+.theme-dark .batch-layout-header,
+.theme-dark .batch-layout-footer,
+.theme-dark .batch-layout-settings,
+.theme-dark .batch-layout-preview-panel {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  backdrop-filter: none;
+}
+
+.theme-dark .batch-layout-settings,
+.theme-dark .batch-layout-preview-panel {
+  border-radius: 10px;
+}
+
+.theme-dark .batch-layout-preview-header {
+  border-color: var(--border);
+}
+
+.theme-dark .batch-layout-preview :deep(.preview-viewport),
+.theme-dark .batch-layout-preview-empty {
+  background: var(--bg-surface);
+}
+
+.theme-dark .batch-layout-body :deep(.sv-section-divider) {
+  margin-block: 8px;
 }
 
 @media (max-width: 900px) {
