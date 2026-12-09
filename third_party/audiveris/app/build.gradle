@@ -152,11 +152,6 @@ sourceSets {
         resources {            
             srcDir 'src/main/java'  
             include '**/*.properties'   // For BSAF use of properties files at runtime
-            include '**/icon-*.png'     // For Audiveris specific icons in resources
-        }
-        resources {            
-            srcDir 'dev/icons'          // Crystal icons needed at runtime (in build/resources/main)
-            include '**/*.png'
         }
     }
 

@@ -34,16 +34,12 @@ import static org.audiveris.omr.ui.ViewParameters.PaintingLayer.OUTPUT;
 
 import org.jdesktop.application.AbstractBean;
 import org.jdesktop.application.Action;
-import org.jdesktop.application.Application;
-import org.jdesktop.application.ResourceMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.awt.event.ActionEvent;
 
-import javax.swing.Icon;
-import javax.swing.ImageIcon;
 
 /**
  * Class <code>ViewParameters</code> handles parameters for various views,
@@ -784,18 +780,6 @@ public class ViewParameters
         return LazySingleton.INSTANCE;
     }
 
-    /**
-     * Report UI resources.
-     * <p>
-     * Batch operations can instantiate view parameters without launching the Swing application.
-     *
-     * @return the resource map
-     */
-    private static ResourceMap getResources ()
-    {
-        return Application.getInstance().getContext().getResourceMap(ViewParameters.class);
-    }
-
     //~ Inner Classes ------------------------------------------------------------------------------
 
     //-----------//
@@ -874,44 +858,7 @@ public class ViewParameters
         /** Union of input and output. */
         INPUT_OUTPUT,
         /** Output: score entities. */
-        OUTPUT;
-
-        /** Icons assigned to layer. */
-        private Icon smallIcon;
-
-        private Icon largeIcon;
-
-        /**
-         * Lazy building of layer small icon.
-         *
-         * @return the layer small icon
-         */
-        public Icon getSmallIcon ()
-        {
-            if (smallIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".smallIcon";
-                String resourceName = getResources().getString(key);
-                smallIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return smallIcon;
-        }
-
-        /**
-         * Lazy building of layer large icon.
-         *
-         * @return the layer large icon
-         */
-        public Icon getLargeIcon ()
-        {
-            if (largeIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".largeIcon";
-                String resourceName = getResources().getString(key);
-                largeIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return largeIcon;
-        }
+        OUTPUT
     }
 
     /**
@@ -921,43 +868,6 @@ public class ViewParameters
     {
         MODE_GLYPH,
         MODE_INTER,
-        MODE_SECTION;
-
-        /** Icons assigned to mode. */
-        private Icon smallIcon;
-
-        private Icon largeIcon;
-
-        /**
-         * Lazily building of mode small icon.
-         *
-         * @return the mode small icon
-         */
-        public Icon getSmallIcon ()
-        {
-            if (smallIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".smallIcon";
-                String resourceName = getResources().getString(key);
-                smallIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return smallIcon;
-        }
-
-        /**
-         * Lazily building of mode large icon.
-         *
-         * @return the mode large icon
-         */
-        public Icon getLargeIcon ()
-        {
-            if (largeIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".largeIcon";
-                String resourceName = getResources().getString(key);
-                largeIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return largeIcon;
-        }
+        MODE_SECTION
     }
 }
