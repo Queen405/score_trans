@@ -12,7 +12,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue"
+import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import type { SyntaxDiagnostic } from '../models/types'
 import { sanitizeSvg } from "../utils/svgSanitizer"
 import { t } from '../i18n'
@@ -21,6 +21,7 @@ const props = defineProps<{ svg: string; loading?: boolean; error?: string; warn
 const safeSvg = computed(() => sanitizeSvg(props.svg).outerHTML)
 const rootRef = ref<HTMLDivElement | null>(null)
 const hostRef = ref<HTMLDivElement | null>(null)
+let resizeObserver: ResizeObserver | undefined
 
 const CONTENT_PADDING = 12
 
@@ -54,7 +55,7 @@ function contentBBox(svg: SVGSVGElement): ContentBox | null {
 function fitSvg(): void {
   const root = rootRef.value
   const svg = hostRef.value?.querySelector("svg")
-  if (!root || !svg || svg.hasAttribute("data-live-fit")) return
+  if (!root || !root.clientWidth || !root.clientHeight || !svg || svg.hasAttribute("data-live-fit")) return
   for (const chrome of Array.from(
     svg.querySelectorAll(".page-background, .page-number, text[opacity='0']"),
   )) {
@@ -73,8 +74,14 @@ function fitSvg(): void {
   svg.setAttribute("data-live-fit", "")
 }
 
-watch(() => [props.svg, props.loading], () => { void nextTick(fitSvg) })
-onMounted(() => { void nextTick(fitSvg) })
+watch(() => props.svg, fitSvg, { flush: 'post' })
+onMounted(() => {
+  if (!rootRef.value) return
+  // 工作台隐藏时无法测量 SVG，重新显示后由尺寸变化触发适配。
+  resizeObserver = new ResizeObserver(fitSvg)
+  resizeObserver.observe(rootRef.value)
+})
+onUnmounted(() => resizeObserver?.disconnect())
 </script>
 <style scoped>
 .live-preview {

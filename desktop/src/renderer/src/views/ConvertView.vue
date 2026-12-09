@@ -540,7 +540,7 @@
                   :source-anchors="editorSourceAnchors"
                   @update:initial-measure-number="initialMeasureNumber = $event"
                   @rekey-applied="handleRekeyApplied"
-                  @cursor-change="liveCursorTick++"
+                  @cursor-change="liveCursorOffset = $event"
                   @locate-source="handleLocateSourceFromRender"
                 />
               </div>
@@ -777,7 +777,8 @@ async function showSourceView(): Promise<void> {
   isViewingFinal.value = false
 }
 const liveEditorRatio = ref(Number(localStorage.getItem("score-trans.live-editor-ratio") || 50))
-const liveCursorTick = ref(0)
+// 加载文本时浏览器可能把文本框光标移到末尾，预览仍从首小节开始。
+const liveCursorOffset = ref(0)
 let liveResizeStart: { y: number; ratio: number; height: number } | null = null
 const log = useLogStore()
 const syntaxStore = useSyntaxDiagnosticsStore()
@@ -1105,15 +1106,14 @@ function loadInitialMeasureNumber(batchId: string | null): number {
 }
 
 watch(
-  [jianpuText, liveCursorTick, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen, isViewingFinal],
-  ([text, , enabled, initialNumber, documentId]) => {
-    const cursorOffset = jianpuEditorRef.value?.getSelectionRange()?.start ?? text.length
+  [jianpuText, liveCursorOffset, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen, isViewingFinal],
+  ([text, cursorOffset, enabled, initialNumber, documentId]) => {
     livePreview.update({
       documentId,
       enabled: enabled && !layoutEditorOpen.value && !isViewingFinal.value,
       request: { jianpu_text: text, cursor_offset: cursorOffset, show_measure_numbers: false, initial_measure_number: initialNumber, jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat },
     })
-  },
+  }, { flush: 'post', immediate: true },
 )
 function toggleLiveRender(): void {
   liveRenderEnabled.value = !liveRenderEnabled.value
@@ -1131,6 +1131,7 @@ function startLiveResize(event: MouseEvent): void {
 }
 
 watch(() => store.currentBatchId, (batchId) => {
+  liveCursorOffset.value = 0
   if (layoutEditorOpen.value) closeLayoutEditor(false)
   syntaxStore.clear()
   errorLine.value = -1

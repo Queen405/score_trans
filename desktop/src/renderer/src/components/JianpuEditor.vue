@@ -94,8 +94,8 @@
           @scroll="syncScroll"
           @click="handleEditorClick"
           @keyup="handleEditorKeyUp"
-          @mousedown="emitCursorChange"
-          @select="emitCursorChange"
+          @mouseup="emitCursorChange()"
+          @select="handleEditorSelection"
           @mousemove="handleEditorMouseMove"
           @mouseleave="clearCtrlHover"
         />
@@ -194,7 +194,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   'update:initialMeasureNumber': [value: number]
-  'cursor-change': []
+  'cursor-change': [offset: number]
   'locate-source': [sourceId: string | null]
   'rekey-applied': [payload: {
     before: string
@@ -234,6 +234,7 @@ function selectRange(
   const savedScrollTop = element.scrollTop
   element.focus()
   element.setSelectionRange(start, end)
+  emit('cursor-change', start)
   element.scrollTop = savedScrollTop
   const line = props.modelValue.slice(0, start).split('\n').length - 1
   if (options.flash !== false) triggerPageFlash(line)
@@ -526,7 +527,15 @@ function isCursorInLineComment(value: string, cursor: number): boolean {
   return linePrefix.includes('//')
 }
 
-function emitCursorChange(): void { emit('cursor-change') }
+function emitCursorChange(): void {
+  const element = textareaRef.value
+  if (element) emit('cursor-change', element.selectionStart)
+}
+
+function handleEditorSelection(event: Event): void {
+  const element = event.target as HTMLTextAreaElement
+  if (element.selectionStart !== element.selectionEnd) emit('cursor-change', element.selectionStart)
+}
 
 function onInput(e: Event): void {
   const target = e.target as HTMLTextAreaElement
@@ -547,6 +556,7 @@ function onInput(e: Event): void {
   ) {
     const newValue = value.slice(0, cursor) + '\n' + value.slice(cursor)
     emit('update:modelValue', newValue)
+    emit('cursor-change', cursor + 1)
     nextTick(() => {
       const el = textareaRef.value
       if (el) {
@@ -568,6 +578,7 @@ function onInput(e: Event): void {
   ) {
     const newValue = value.slice(0, cursor) + value.slice(cursor + 1)
     emit('update:modelValue', newValue)
+    emit('cursor-change', cursor)
     nextTick(() => {
       const el = textareaRef.value
       if (el) {
@@ -579,6 +590,7 @@ function onInput(e: Event): void {
   }
 
   emit('update:modelValue', value)
+  emit('cursor-change', cursor)
   scheduleKeyChangeCheck(before, value)
 }
 
@@ -698,6 +710,7 @@ function applyTransposed(before: string, after: string): void {
   if (cursor === null) return
   const nextStart = remapOffset(before, after, cursor)
   const nextEnd = anchor === null ? nextStart : remapOffset(before, after, anchor)
+  emit('cursor-change', nextStart)
   nextTick(() => {
     const current = textareaRef.value
     if (!current) return
