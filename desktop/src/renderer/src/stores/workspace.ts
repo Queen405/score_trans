@@ -1226,14 +1226,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     renderLayoutOverride: JianpuLayoutConfig | null = null,
     pendingHistoryPageIds: readonly number[] = [],
   ) {
-    const random = Math.random().toString(36).slice(2, 8)
-    const bid = `batch-${Date.now().toString(36)}-${random}`
+    const historyBatchId = batchPages[0]?.historyBatchId
+    const matchingLiveBatch = historyBatchId != null && currentBatchPages.value.some((page) =>
+      page.historyBatchId === historyBatchId && (page.status === 'processing' || page.status === 'pending'),
+    )
+    // An in-flight recognition task still refers to the current local batch and page IDs.
+    const existingPageIds = matchingLiveBatch
+      ? new Map(currentBatchPages.value.map((page) => [page.historyPageId, page.id]))
+      : null
+    const bid = (matchingLiveBatch ? currentBatchId.value : null)
+      ?? `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const revision = matchingLiveBatch ? batchUserChangeRevisions.value[bid] : undefined
     const firstLabel = batchPages[0]?.inputFileName ?? t('runtime.history.defaultLabel')
-    // loadBatch 整页替换 pages.value，旧 batchId 的页面全部消失。
-    // 若不在此清空各 per-batch map，下方 spread（...value, [bid]: ...）会保留
-    // 旧 batchId 的脏 revision 条目，形成孤儿 —— 孤儿让 hasUnsavedChanges 永真，
-    // 关闭时 saveAllUnsavedBatches 找不到可保存批次却仍判脏，抛 "New edits were
-    // made while saving"。整页替换意味着只有 bid 存活，直接重置即可。
+    // 恢复后只保留目标批次。清除其他批次的修订状态，避免关闭时将已移除的批次判为未保存。
     batchRenderPageFileIds.value = {}
     batchRenderPageOcrTexts.value = {}
     batchRenderPageOcrDirty.value = {}
@@ -1246,6 +1251,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     batchUserChangeRevisions.value = {}
     batchUnpersistable.value = {}
     pages.value = batchPages.map((p) => createPage({
+      ...(p.historyPageId != null && existingPageIds?.has(p.historyPageId)
+        ? { id: existingPageIds.get(p.historyPageId) }
+        : {}),
       batchId: bid,
       batchLabel: p.batchLabel ?? firstLabel,
       batchSealed: true,
@@ -1318,7 +1326,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
     batchUserChangeRevisions.value = {
       ...batchUserChangeRevisions.value,
-      [bid]: createRevisionState(),
+      [bid]: revision ?? createRevisionState(),
     }
     const idx = Math.max(0, Math.min(selectIndex, pages.value.length - 1))
     currentPageIndex.value = idx

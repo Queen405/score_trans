@@ -495,6 +495,28 @@ test('disabling auto-transpose invalidates an in-flight result without blocking 
   assert.equal(ctx.saved[0].jianpu_text, edited)
 })
 
+test('reopening a running history batch keeps the recognition task attached to its page', (t) => {
+  const { store } = setup(t)
+  const pages = [
+    { inputFileName: 'first.png', historyBatchId: 20, historyPageId: 200, status: 'completed' },
+    { inputFileName: 'second.png', historyBatchId: 20, historyPageId: 201, status: 'processing', taskId: 'omr-2' },
+  ]
+  store.loadBatch(pages, 0)
+  const recognitionBatchId = store.currentBatchId
+  const recognitionPageId = store.currentBatchPages[1].id
+
+  store.loadBatch(pages, 1)
+
+  assert.equal(store.currentBatchId, recognitionBatchId)
+  assert.equal(store.currentPage.id, recognitionPageId)
+  assert.equal(store.currentPage.taskId, 'omr-2')
+  assert.equal(store.patchPageById(recognitionPageId, { status: 'completed' }), true)
+  assert.equal(store.currentPage.status, 'completed')
+
+  store.loadBatch([{ ...pages[0], historyBatchId: 30, historyPageId: 300 }], 0)
+  assert.notEqual(store.currentBatchId, recognitionBatchId)
+})
+
 test('quick restore does not wait for file validation', async (t) => {
   const validation = deferred()
   const ctx = setup(t, 'quick', { validationGate: validation.promise })
