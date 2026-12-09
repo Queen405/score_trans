@@ -3206,7 +3206,6 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
     match = TUPLET_TOKEN.fullmatch(raw_value.strip())
     assert match is not None
     group_length = match["length"]
-    ratio_tag = match["ratio"]
     inner = match["body"]
     try:
         if group_length is None:
@@ -3334,7 +3333,7 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         raise _syntax_error(token, "连音组不能为空")
     if any(event.measure_rest for event, _ in parsed):
         raise _syntax_error(token, "全小节休止符不能写在连音组内")
-    if len(parsed) == 1 and ratio_tag is None:
+    if len(parsed) == 1:
         event = parsed[0][0]
         event.duration = total
         event.dotted = 0
@@ -3342,12 +3341,7 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         event.slur_stop |= bool(match["slur_stop"])
         return parsed
     weights = [event.duration for event, _ in parsed]
-    if ratio_tag:
-        actual_count, normal_count = map(int, ratio_tag.split(":"))
-        if min(actual_count, normal_count) <= 0:
-            raise _syntax_error(token, "连音组标记的两个数必须为正整数")
-    else:
-        actual_count, normal_count = tuplet_ratio(weights, total)
+    actual_count, normal_count = tuplet_ratio(weights, total)
     scale = total / sum(weights)
     group_id = f"{token.line}:{token.column}"
     events: list[tuple[Event, str]] = []

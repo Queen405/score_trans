@@ -193,7 +193,6 @@ const syntax: typeof zhSyntax = {
         desc: 'The group lasts 2/3 of a beat. The 3:1 weights give the notes 1/2 and 1/6 of a beat.',
       },
       fractionalEvent: { name: 'Fractional Note Duration', desc: 'Degree 1 lasts one third of a beat. No tuplet number is shown.' },
-      tupletRatio: { name: 'Original Tuplet Ratio', desc: 'Put ;6:4 at the end of the group to retain the source ratio. The six notes still share half a beat.' },
       slur: {
         name: 'Slur',
         desc: 'Write ( before the previous note for the start and ) after the next note for the end; may cross barlines.',

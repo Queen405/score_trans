@@ -25,7 +25,6 @@ from ..jianpu_tokens import (
     duration_prefix,
     leading_decoration_length,
     tuplet_normal_notes,
-    tuplet_ratio,
 )
 from ..performance_marks import event_mark_ids, mark_token
 from ..voices import LaneKey, lane_key, measure_is_polyphonic, measure_lanes
@@ -1308,13 +1307,9 @@ def _collect_tuplet_events(events: list[Event], start_index: int) -> list[Event]
 
 
 def _is_complete_tuplet(events: list[Event]) -> bool:
-    if not events:
+    if len(events) < 2:
         return False
     first = events[0]
-    if len(events) == 1:
-        return first.tuplet_stop and (
-            first.tuplet_id is not None or (first.tuplet_count or 1) > 1
-        )
     if first.tuplet_id is None:
         # An in-memory group without span IDs can declare its member count on
         # the first event. Collection stops at that count or a new group.
@@ -1329,7 +1324,6 @@ def _is_complete_tuplet(events: list[Event]) -> bool:
 @dataclass(slots=True)
 class _TupletEmission:
     length_prefix: str
-    ratio_tag: str
     bodies: list[str]
     external_start: int | None
     external_stop: int | None
@@ -1374,9 +1368,6 @@ def _tuplet_emission_plan(
         integers = [int(weight * denominator) for weight in weights]
         common = gcd(*integers)
         weights = [Fraction(weight // common) for weight in integers]
-    ratio_tag = ""
-    if len(events) == 1 or tuplet_ratio(weights, total) != (actual_count, normal_count):
-        ratio_tag = f";{actual_count}:{normal_count}"
     external_start = 0 if events[0].slur_start else None
     external_stop = len(events) - 1 if events[-1].slur_stop else None
     bodies = [
@@ -1391,7 +1382,6 @@ def _tuplet_emission_plan(
     ]
     return _TupletEmission(
         length_prefix=length_prefix,
-        ratio_tag=ratio_tag,
         bodies=bodies,
         external_start=external_start,
         external_stop=external_stop,
@@ -1410,7 +1400,7 @@ def _tuplet_to_token(
         body = " ".join(plan.bodies)
     prefix = "(" if plan.external_start is not None else ""
     suffix = ")" if plan.external_stop is not None else ""
-    return f"{prefix}{plan.length_prefix}${body}{plan.ratio_tag}${suffix}"
+    return f"{prefix}{plan.length_prefix}${body}${suffix}"
 
 
 def _event_to_tuplet_body(

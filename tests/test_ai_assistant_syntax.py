@@ -69,6 +69,19 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
     assert "完整演奏标记目录" not in vision_prompt
 
 
+def test_prompts_use_tuplets_without_ratio_suffixes() -> None:
+    prompts = [build_jianpu_assistant_system_prompt()]
+    prompts.extend(
+        build_jianpu_prompt(
+            target_key="C", title=None, page_index=0, extra_prompt=None, compact=compact
+        )
+        for compact in (False, True)
+    )
+    for prompt in prompts:
+        assert "q$123456$" in prompt
+        assert not re.search(r";\d+:\d+\$", prompt)
+
+
 def test_chat_checks_current_page_and_validates_complete_replies(
     tmp_path: Path,
 ) -> None:

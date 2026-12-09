@@ -573,7 +573,7 @@ def test_musicxml_ending_stop_at_plain_barline_uses_explicit_close_marker() -> N
     assert reparsed.measures[2].ending_start is None
 
 
-def test_musicxml_roundtrip_keeps_fractional_events_ratio_and_slurs() -> None:
+def test_musicxml_roundtrip_keeps_fractional_durations_and_slurs() -> None:
     def note(
         step: str,
         octave: int,
@@ -632,8 +632,6 @@ def test_musicxml_roundtrip_keeps_fractional_events_ratio_and_slurs() -> None:
                     ],
                     event.start,
                     event.duration,
-                    event.tuplet_count,
-                    event.tuplet_normal_count,
                     event.tuplet_start,
                     event.tuplet_stop,
                     event.slur_start,
@@ -645,7 +643,7 @@ def test_musicxml_roundtrip_keeps_fractional_events_ratio_and_slurs() -> None:
         ]
 
     assert "7, 1/3$1$ (2/3$5,$ 2/3$6,$) (2/3$6,$ 2/3$4,$)" in text
-    assert ";6:4$" in text
+    assert ";" not in text
     assert notes(restored) == notes(original)
     root = ET.fromstring(exported)
     assert not root.findall('.//measure[@number="1"]//tuplet')
@@ -653,7 +651,7 @@ def test_musicxml_roundtrip_keeps_fractional_events_ratio_and_slurs() -> None:
     assert [
         (element.findtext("actual-notes"), element.findtext("normal-notes"))
         for element in modifications
-    ] == [("6", "4")] * 6
+    ] == [("3", "2")] * 6
     assert [element.get("type") for element in root.findall(".//notations/slur")] == [
         "start",
         "stop",
@@ -700,7 +698,7 @@ def test_musicxml_same_number_nested_tuplets_keep_both_spans() -> None:
     assert span_ids[0][0] != span_ids[1][1]
     # Jianpu has one tuplet level. Keep the representable inner group and
     # preserve exact performed durations on the outer fragments.
-    assert jianpu_text.splitlines()[-1] == "2/3$1$ 4/3$11;3:2$ 2/3$1$ |"
+    assert jianpu_text.splitlines()[-1] == "2/3$1$ 4/3$11$ 2/3$1$ |"
     parsed = parse_jianpu_score(jianpu_text)
     assert [event.duration for event in parsed.measures[0].events] == [
         event.duration for event in events
@@ -869,7 +867,7 @@ def test_musicxml_duplet_with_notated_duration_corrects_to_sounded() -> None:
     assert events[0].tuplet_normal_count == 3
 
     text = score_to_jianpu_text(score)
-    assert "3/1$12;2:3$" in text
+    assert "3/1$12$" in text
 
     reparsed = parse_jianpu_score(text)
     assert [event.duration for event in reparsed.measures[0].events] == [
@@ -988,7 +986,7 @@ def test_musicxml_non_notatable_duration_in_tuplet_does_not_crash() -> None:
     assert events[0].tuplet_normal_count == 3
 
     text = score_to_jianpu_text(score)
-    assert "4/3$12;2:3$" in text
+    assert "4/3$12$" in text
     reparsed = parse_jianpu_score(text).measures[0]
     assert [event.duration for event in reparsed.events] == [Fraction(2, 3)] * 2
 

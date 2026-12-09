@@ -24,7 +24,7 @@ TUPLET_OPEN_PATTERN = rf"\(?(?:{TUPLET_LENGTH_PATTERN})?\$"
 def tuplet_token_pattern(body: str = r"[^$;]*") -> str:
     return (
         rf"(?P<slur_start>\()?(?P<length>{TUPLET_LENGTH_PATTERN})?"
-        rf"\$(?P<body>{body})(?:;(?P<ratio>[0-9]+:[0-9]+))?\$(?P<slur_stop>\))?"
+        rf"\$(?P<body>{body})\$(?P<slur_stop>\))?"
     )
 
 

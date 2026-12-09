@@ -1448,42 +1448,31 @@ def test_tuplet_group_length_is_distributed_by_written_weights(
 
 
 @pytest.mark.parametrize(
-    "group", ["$3:2;s1 s2$", "0/3$12$", "1/0$12$", "q$$", "$12;0:1$", "$12$@3:2"]
+    "group",
+    [
+        "$3:2;s1 s2$",
+        "0/3$12$",
+        "1/0$12$",
+        "q$$",
+        "q$123456;6:4$",
+        "1/3$1;1:2$",
+        "$12$@3:2",
+    ],
 )
 def test_invalid_tuplet_is_rejected(group: str) -> None:
     with pytest.raises(JianpuSyntaxError):
         parse_jianpu_score(group + " |")
 
 
-def test_tuplet_tag_keeps_unreduced_ratio_without_changing_group_length() -> None:
-    text = "1=C\n4/4\n(q$s1 s2;6:4$) 4 |"
-    normalized = normalize_jianpu_text(text)
-    assert ";6:4$" in normalized
-    events = parse_jianpu_score(normalized).measures[0].events
-    assert [
-        (event.tuplet_count, event.tuplet_normal_count) for event in events[:2]
-    ] == [
-        (6, 4),
-        (6, 4),
-    ]
-    assert [event.duration for event in events] == [Fraction(1, 4)] * 2 + [Fraction(1)]
-    assert events[0].slur_start and events[1].slur_stop
-    restored = musicxml_to_score(jianpu_to_musicxml(normalized)).measures[0].events
+def test_six_equal_tuplet_notes_infer_ratio_without_a_tag() -> None:
+    normalized = normalize_jianpu_text("1=C\n4/4\n(q$123456$) |")
+    assert "(q$123456$)" in normalized
+    events = musicxml_to_score(jianpu_to_musicxml(normalized)).measures[0].events
     assert [
         (event.duration, event.tuplet_count, event.tuplet_normal_count)
-        for event in restored[:2]
-    ] == [(Fraction(1, 4), 6, 4)] * 2
-
-
-def test_tagged_singleton_keeps_one_to_two_ratio() -> None:
-    text = normalize_jianpu_text("1=C\n4/4\n1/3$1;1:2$ |")
-    assert "1/3$1;1:2$" in text
-    event = musicxml_to_score(jianpu_to_musicxml(text)).measures[0].events[0]
-    assert (event.duration, event.tuplet_count, event.tuplet_normal_count) == (
-        Fraction(1, 3),
-        1,
-        2,
-    )
+        for event in events
+    ] == [(Fraction(1, 12), 6, 4)] * 6
+    assert events[0].slur_start and events[-1].slur_stop
 
 
 def test_tuplet_group_normalizes_back_to_dollar_syntax() -> None:
@@ -1820,15 +1809,20 @@ def test_validate_accepts_stuck_dynamic_prefix_token() -> None:
     assert not diagnostics
 
 
-def test_single_note_tuplet_group_writes_as_plain_note() -> None:
+@pytest.mark.parametrize(
+    "duration, token", [(Fraction(1), "4"), (Fraction(1, 3), "1/3$4$")]
+)
+def test_single_note_tuplet_group_writes_without_a_ratio(
+    duration: Fraction, token: str
+) -> None:
     event = Event(
         kind="note",
-        duration=Fraction(1),
+        duration=duration,
         pitches=[JianpuPitch(4)],
         tuplet_start=True,
         tuplet_stop=True,
-        tuplet_count=1,
-        tuplet_normal_count=1,
+        tuplet_count=3,
+        tuplet_normal_count=2,
     )
     score = JianpuScore(
         measures=[
@@ -1837,7 +1831,7 @@ def test_single_note_tuplet_group_writes_as_plain_note() -> None:
                 duration=Fraction(4),
                 events=[
                     event,
-                    Event(kind="note", duration=Fraction(3), pitches=[JianpuPitch(5)]),
+                    Event(kind="note", duration=4 - duration, pitches=[JianpuPitch(5)]),
                 ],
             )
         ]
@@ -1845,8 +1839,10 @@ def test_single_note_tuplet_group_writes_as_plain_note() -> None:
 
     text = score_to_jianpu_text(score)
 
-    assert "$" not in text
-    assert "4" in text
+    assert text.splitlines()[-1].split()[0] == token
+    restored = parse_jianpu_score(text).measures[0].events[0]
+    assert restored.duration == duration
+    assert not restored.tuplet_spans
 
 
 def test_stuck_dynamic_takes_precedence_over_pending_dynamic() -> None:

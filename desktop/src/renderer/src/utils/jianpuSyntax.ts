@@ -69,7 +69,7 @@ export function maskJianpuLyricBlocks(text: string): string {
   return segments.join('')
 }
 
-export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$;]*)(?:;\d+:\d+)?\$\)?/.source
+export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$;]*)\$\)?/.source
 export const TUPLET_TOKEN = new RegExp('^' + TUPLET_TOKEN_SOURCE + '$')
 const TOKEN_PATTERN = new RegExp(/\s+|\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
