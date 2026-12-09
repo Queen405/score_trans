@@ -3,7 +3,7 @@
  * around -20 dBFS, so the top of the slider adds makeup gain to reach a normal
  * listening level. The player output limiter keeps boosted peaks below 0 dBFS.
  */
-export const PLAYER_MAX_BOOST_DB = 15
+export const PLAYER_MAX_BOOST_DB = 21
 
 /** Peak ceiling kept by the player's output limiter. */
 export const PLAYER_OUTPUT_CEILING_DB = -1

@@ -27,12 +27,12 @@ const volume = await importVolumeModule()
 
 test('volume slider adds makeup gain for the quiet bundled samples', () => {
   assert.equal(volume.PLAYER_OUTPUT_CEILING_DB, -1)
-  assert.equal(volume.PLAYER_MAX_BOOST_DB, 15)
+  assert.equal(volume.PLAYER_MAX_BOOST_DB, 21)
   assert.equal(volume.playerVolumeRatioToDb(0), -Infinity)
   assert.equal(volume.playerVolumeRatioToDb(-0.1), -Infinity)
-  assert.ok(Math.abs(volume.playerVolumeRatioToDb(1) - 15) < 1e-9)
-  assert.ok(Math.abs(volume.playerVolumeRatioToDb(1.4) - 15) < 1e-9)
-  assert.ok(Math.abs(volume.playerVolumeRatioToDb(0.5) - 8.9794) < 1e-3)
+  assert.equal(volume.playerVolumeRatioToDb(1), 21)
+  assert.equal(volume.playerVolumeRatioToDb(1.4), 21)
+  assert.ok(Math.abs(volume.playerVolumeRatioToDb(0.5) - 14.9794) < 1e-3)
 })
 
 test('volume ratio and dB round-trip so the slider never drifts', () => {
