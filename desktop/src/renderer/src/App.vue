@@ -152,6 +152,7 @@
               :class="{
                 'panel-active': activeTab === 'settings' || activeTab === 'syntax',
                 'workbench-active': activeTab === 'convert',
+                'recognition-active': activeTab === 'recognize',
               }"
             >
               <recognize-view
@@ -1052,6 +1053,10 @@ body {
 
 .main-content.workbench-active {
   overflow: hidden;
+  padding: 0;
+}
+
+.main-content.recognition-active {
   padding: 0;
 }
 

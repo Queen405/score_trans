@@ -1886,10 +1886,8 @@ function errorMessage(error: unknown): string {
 .recognize-view {
   display: flex;
   flex-direction: column;
-  gap: 16px;
   width: 100%;
   height: 100%;
-  padding: 0 24px 8px;
 }
 
 .rv-header {
@@ -1897,6 +1895,10 @@ function errorMessage(error: unknown): string {
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
+  min-height: 46px;
+  padding: 4px 16px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
 }
 
 .rv-title {
@@ -2035,7 +2037,6 @@ function errorMessage(error: unknown): string {
   display: grid;
   grid-template-columns: repeat(2, minmax(420px, 1fr));
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 24px;
   flex: 1;
   min-height: 0;
   align-items: stretch;
@@ -2047,8 +2048,6 @@ function errorMessage(error: unknown): string {
 
 .dashboard-card {
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
   padding: 24px 28px;
   display: flex;
   flex-direction: column;
@@ -2057,6 +2056,16 @@ function errorMessage(error: unknown): string {
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+}
+
+.card-stats,
+.card-activity {
+  border-left: 1px solid var(--border);
+}
+
+.card-uploads,
+.card-activity {
+  border-top: 1px solid var(--border);
 }
 
 .card-recognition,
@@ -2537,7 +2546,6 @@ function errorMessage(error: unknown): string {
 @media (max-height: 840px) and (min-width: 1181px) {
   .dashboard-grid {
     grid-template-rows: auto minmax(0, 1fr);
-    gap: 18px;
   }
 
   .dashboard-grid--busy {
@@ -2615,6 +2623,15 @@ function errorMessage(error: unknown): string {
     height: auto;
   }
 
+  .card-stats,
+  .card-activity {
+    border-left: 0;
+  }
+
+  .dashboard-card + .dashboard-card {
+    border-top: 1px solid var(--border);
+  }
+
   .card-recognition,
   .card-stats {
     min-height: 260px;
@@ -2627,10 +2644,6 @@ function errorMessage(error: unknown): string {
 }
 
 @media (max-width: 720px) {
-  .recognize-view {
-    padding: 0 12px 8px;
-  }
-
   .dashboard-card {
     padding: 18px;
   }
