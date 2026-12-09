@@ -19,11 +19,11 @@ function loadCommit() {
   const events = []
   let restored = 0
   const props = { measureBoxes: [{ ...box, source_end: 25 }] }
-  const commit = new Function(
-    'measureEditor', 'measureDraft', 'props', 'captureMeasureEditorState', 'restoreMeasureEditorState', 'emit',
-    `let pendingCommit = null; const measureKey = (box) => box.index; ${compiled}; return commitMeasureEdit`,
-  )(measureEditor, measureDraft, props, () => {}, () => { restored++ }, (_, payload) => events.push(payload))
-  return { measureEditor, measureDraft, events, commit, restored: () => restored }
+  const actions = new Function(
+    'measureEditor', 'measureDraft', 'props', 'captureMeasureEditorState', 'restoreMeasureEditorState', 'emit', 'cancelMeasureEdit',
+    `let pendingCommit = null; const measureKey = (box) => box.index; ${compiled}; return { commit: commitMeasureEdit, confirm: confirmMeasureEdit }`,
+  )(measureEditor, measureDraft, props, () => {}, () => { restored++ }, (_, payload) => events.push(payload), () => { measureEditor.value = null })
+  return { measureEditor, measureDraft, events, ...actions, restored: () => restored }
 }
 
 test('two component actions share a pending local commit and adopt updated offsets', async () => {
@@ -47,6 +47,29 @@ test('a rejected edit keeps the source input and the original baseline', async (
   assert.equal(measureDraft.value, '2')
   assert.equal(measureEditor.value.original, '1')
   assert.equal(restored(), 1)
+})
+
+test('explicit confirmation closes the editor only after the draft is accepted', async () => {
+  const { measureEditor, measureDraft, events, confirm } = loadCommit()
+  const rejected = confirm()
+  events[0].onSettled(false)
+  await rejected
+  assert.equal(measureDraft.value, '2')
+  assert.equal(measureEditor.value.original, '1')
+
+  const accepted = confirm()
+  assert.ok(measureEditor.value)
+  events[1].onSettled(true)
+  await accepted
+  assert.equal(measureEditor.value, null)
+})
+
+test('explicit confirmation closes an unchanged measure without emitting a commit', async () => {
+  const { measureEditor, measureDraft, events, confirm } = loadCommit()
+  measureDraft.value = measureEditor.value.original
+  await confirm()
+  assert.equal(measureEditor.value, null)
+  assert.equal(events.length, 0)
 })
 
 test('a structural edit rebases later offsets on the same source page only', () => {

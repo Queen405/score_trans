@@ -104,8 +104,8 @@
           @click="captureMeasureEditorState"
           @input="captureMeasureEditorState"
           @keydown.esc.prevent="cancelMeasureEdit"
-          @keydown.ctrl.enter.prevent="commitMeasureEdit"
-          @keydown.meta.enter.prevent="commitMeasureEdit"
+          @keydown.ctrl.enter.prevent="confirmMeasureEdit"
+          @keydown.meta.enter.prevent="confirmMeasureEdit"
         />
         <div v-if="measureDraftError" class="measure-draft-error" role="status">{{ measureDraftError }}</div>
         <div class="measure-editor-actions">
@@ -125,7 +125,7 @@
             :title="t('components.publicationPreview.done')"
             :aria-label="t('components.publicationPreview.done')"
             @mousedown.prevent
-            @click="commitMeasureEdit"
+            @click="confirmMeasureEdit"
           >
             ✓
           </button>
@@ -698,6 +698,13 @@ function flushMeasureEdit(): Promise<boolean> {
   return commitMeasureEdit()
 }
 
+async function confirmMeasureEdit(): Promise<void> {
+  const editor = measureEditor.value
+  if (editor && await flushMeasureEdit() && measureEditor.value === editor) {
+    cancelMeasureEdit()
+  }
+}
+
 function handleMeasureOutsideClick(event: MouseEvent): void {
   if (!measureEditor.value || !measureTextareaRef.value) return
   const target = event.target
@@ -705,7 +712,7 @@ function handleMeasureOutsideClick(event: MouseEvent): void {
   // The measure click handler performs the switch after the edit is accepted.
   if (!event.ctrlKey && !event.metaKey && target instanceof SVGGraphicsElement
     && target.closest('.measure-hot-zone') && svgHostRef.value?.contains(target)) return
-  void flushMeasureEdit().then((accepted) => { if (accepted) cancelMeasureEdit() })
+  void confirmMeasureEdit()
 }
 
 // The editor is a fixed-size box pinned just below its measure, so it does not
