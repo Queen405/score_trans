@@ -25,9 +25,13 @@ const payloadUrl = compileModule(
   path.resolve(here, '../src/renderer/src/utils/historySavePayload.ts'),
   [["from './jianpuPageSections'", `from '${sectionsUrl}'`]],
 )
+const measureEditsUrl = compileModule(path.resolve(here, '../src/renderer/src/utils/measureEdits.ts'))
 const persistenceUrl = compileModule(
   path.resolve(here, '../src/renderer/src/utils/workspacePersistence.ts'),
-  [["from './historySavePayload'", `from '${payloadUrl}'`]],
+  [
+    ["from './historySavePayload'", `from '${payloadUrl}'`],
+    ["from './measureEdits'", `from '${measureEditsUrl}'`],
+  ],
 )
 const { createWorkspacePersistence } = await import(persistenceUrl)
 

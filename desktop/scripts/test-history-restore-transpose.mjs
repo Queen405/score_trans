@@ -206,7 +206,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
   } else if (entrypoint === 'convert') {
     const persist = convertViewFunction('persistUnsavedBeforeReplace', {
       store, log, message, jianpuEditorRef: { value: { flushPendingAutoTranspose: flushPendingEdits } },
-      jianpuInlineEditorRef: { value: null },
+      jianpuInlineEditorRef: { value: null }, svgPreviewRef: { value: null },
       workspacePersistence: load('utils/workspacePersistence.ts').createWorkspacePersistence(historyApi),
       isRenderAborted: () => false,
       t: load('i18n/index.ts').t,
@@ -690,7 +690,7 @@ test('history restores the complete batch override without rendering', async (t)
   assert.notEqual(ctx.store.currentBatchLayoutOverride, override)
 })
 
-test('resetting a rendered score returns to editing and renders the reset score on the first click', async (t) => {
+test('resetting a rendered score requires explicit re-render before rendering the reset score', async (t) => {
   const { effectScope } = require('vue')
   const load = createLoader({ 'naive-ui': { useMessage: () => {}, enUS: {}, zhCN: {}, dateEnUS: {}, dateZhCN: {} } })
   setActivePinia(createPinia())
@@ -718,7 +718,8 @@ test('resetting a rendered score returns to editing and renders the reset score 
   })
   const bindings = {
     store, isViewingFinal, finalSvgFileIds, finalRenderPageIndex, watch,
-    finalRenderMeasureBoxes: ref([]),
+    measureIndexUnavailable: ref(false), visibleRenderMissing: ref(false),
+    requiresFinalRender: ref(true), clearMeasureJournal() {},
     isRenderingFinal: ref(false), errorLine: ref(-1),
     editMode: ref(false), deletedEntityIds: ref(new Set()), candidateSelections: ref({}),
     jianpuText: ref(edited), currentBatchLocalIndex: ref(0),
@@ -760,7 +761,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
       },
     },
     renderSourcePageLookup: ref({}),
-    flushPendingEdits: async () => {},
+    flushPendingEdits: async () => true,
     ...load('utils/batchRender.ts'),
   }
   const setFinalSvgFileIds = convertViewFunction('setFinalSvgFileIds', bindings)
@@ -773,6 +774,11 @@ test('resetting a rendered score returns to editing and renders the reset score 
     ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
   ))
 
+  const rebuild = scope.run(() => convertViewFunction(
+    'rebuildFinalPreview', { ...bindings, setFinalSvgFileIds },
+    ['renderFinalBatch', 'renderInputRevision', 'applyFinalBatch'],
+  ))
+
   await reset()
   assert.deepEqual(errors, [])
   assert.match(store.currentBatchJianpuText, /^1=C/m)
@@ -780,6 +786,8 @@ test('resetting a rendered score returns to editing and renders the reset score 
   assert.deepEqual(finalSvgFileIds.value, [])
 
   await toggle()
+  assert.deepEqual(renderRequests, [])
+  await rebuild()
   assert.deepEqual(renderRequests, [store.currentBatchJianpuText])
   assert.deepEqual(store.currentBatchRenderPageFileIds, ['new-render'])
   assert.equal(isViewingFinal.value, true)
@@ -840,7 +848,9 @@ function setupSnapshotNavigation(t) {
     let discardConfirmResolver = null;
     let editorSyncGeneration = 0;
     let pendingExternalEditorSync = null;
-    let renderedMeasureEditText = null;
+    let inlineMeasureEditText = null;
+    const measureJournal = { value: null };
+    function clearMeasureJournal() {}
     ${compiled}
     return { restoreJianpuSnapshot, settleDiscardConfirmation };
   `)(...Object.values(bindings)))

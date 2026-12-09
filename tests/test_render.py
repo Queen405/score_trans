@@ -3578,70 +3578,101 @@ def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
         assert box.width > 0 and box.height > 0
 
 
-def test_batch_measure_preview_updates_the_page_when_layout_changes(
-    tmp_path: Path,
-) -> None:
+def test_measure_preview_renders_only_the_draft_and_reports_syntax_errors(tmp_path):
+    from score_trans.models.render.schemas import BatchMeasurePreviewRequest
+
+    class IsolatedActions(RenderActions):
+        def _build_batch_scores(self, req):
+            raise AssertionError("A local draft cannot build batch scores")
+
+    actions = IsolatedActions(
+        uploads=UploadService(ToolConfig(work_dir=tmp_path / "measure-preview"))
+    )
+    local = actions.render_batch_measure_preview(
+        BatchMeasurePreviewRequest(draft="1 3 3 4 |")
+    )
+    assert local.error is None
+    assert local.svg is not None
+    assert 'data-note-token="3"' in local.svg
+    assert 'data-note-token="2"' not in local.svg
+    extended = actions.render_batch_measure_preview(
+        BatchMeasurePreviewRequest(draft="3/4\n1 2 3 | 4 5 6 |", beats=4)
+    )
+    assert extended.svg and 'data-measure-key="0:1"' in extended.svg
+    invalid = actions.render_batch_measure_preview(
+        BatchMeasurePreviewRequest(draft="1 ^bogus 3 |")
+    )
+    assert invalid.error and invalid.svg is None
+    for marker in ("// @page 1", '// @part 1 name="Voice"'):
+        with_marker = actions.render_batch_measure_preview(
+            BatchMeasurePreviewRequest(draft=marker + chr(10) + "1 2 3 4 |")
+        )
+        assert with_marker.error and with_marker.svg is None
+
+
+def test_measure_edit_index_reads_embedded_geometry_without_batch_source(tmp_path):
     from score_trans.models.render.schemas import (
-        BatchMeasurePreviewRequest,
-        BatchMeasurePreviewResponse,
         BatchRenderPageRequest,
         BatchRenderRequest,
+        MeasureEditIndexRequest,
     )
 
     actions = RenderActions(
-        uploads=UploadService(ToolConfig(work_dir=tmp_path / "measure-preview"))
+        uploads=UploadService(ToolConfig(work_dir=tmp_path / "measure-index"))
     )
-    text = (
-        '// @part 1 name="Voice"\n1=C\n4/4\n1 2 3 4 | 5 6 7 1 |\n'
-        '// @part 2 name="Bass"\n1=C\n4/4\n1 1 1 1 | 1 1 1 1 |'
-    )
-    base = actions.render_batch_a4(
-        BatchRenderRequest(pages=[BatchRenderPageRequest(jianpu_text=text)])
-    )
-
-    def preview(updated: str) -> BatchMeasurePreviewResponse:
-        return actions.render_batch_measure_preview(
-            BatchMeasurePreviewRequest(
-                batch=BatchRenderRequest(
-                    pages=[BatchRenderPageRequest(jianpu_text=updated)]
-                ),
-                base_svg_file_id=base.pages[0].svg_file_id,
-                render_page_index=0,
-                part_index=0,
-                measure_index=0,
-            )
+    text = "1=C\n4/4\n1 2 3 4 | 5 6 7 1 |"
+    result = actions.render_batch_a4(
+        BatchRenderRequest(
+            pages=[BatchRenderPageRequest(jianpu_text=text, source_page_index=2)]
         )
+    )
+    index = actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=result.pages[0].svg_file_id)
+    )
+    assert not index.needs_source
+    assert len(index.boxes) == 2
+    first = index.boxes[0]
+    assert first.source_page_index == 2 and first.width > 0 and first.height > 0
+    assert first.source_start is not None and first.source_end is not None
+    assert "1 2 3 4" in text[first.source_start : first.source_end]
 
-    edited = text.replace("1 2 3 4", "1 3 3 4")
-    local = preview(edited)
-    assert local.scope == "measure"
-    fragment = local.svg
-    assert fragment is not None
-    assert [node.attrib["data-measure-key"] for node in _root(fragment)] == ["0:0"]
-    assert 'data-note-token="2"' not in fragment
-    assert 'data-note-token="3"' in fragment
-    assert preview(edited.replace("1 3 3 4", "1  3 3 4")).scope == "measure"
-    page = preview(text.replace("1 2 3 4", "2 2 3 4"))
-    assert page.scope == "page"
-    assert {(box.part_index, box.index) for box in page.measure_boxes} == {
-        (0, 0),
-        (1, 0),
-        (0, 1),
-        (1, 1),
-    }
-    assert all(box.source_start is not None for box in page.measure_boxes)
-    assert page.svg is not None
-    assert {
-        node.attrib["data-measure-key"]
-        for node in _root(page.svg).iter()
-        if "data-measure-key" in node.attrib
-    } == {
-        "0:0",
-        "1:0",
-        "0:1",
-        "1:1",
-    }
-    assert preview(edited.replace("1 3 3 4", "1 3 ^bogus 3 4")).svg is None
+
+def test_legacy_index_checks_part_relative_events_but_returns_page_body_offsets(
+    tmp_path,
+):
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+        MeasureEditIndexRequest,
+    )
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "legacy-measure-index"))
+    actions = RenderActions(uploads=uploads)
+    text = """// @part 1 name="Voice"
+1=C
+4/4
+1 2 3 4 |
+// @part 2 name="Bass"
+1=C
+4/4
+1 1 1 1 |"""
+    request = BatchRenderRequest(pages=[BatchRenderPageRequest(jianpu_text=text)])
+    rendered = actions.render_batch_a4(request)
+    svg_path = uploads.get_path(rendered.pages[0].svg_file_id)
+    assert svg_path is not None
+    svg = _root(svg_path.read_text(encoding="utf-8"))
+    svg.attrib.pop("data-measure-edit-boxes")
+    legacy = tmp_path / "legacy.svg"
+    legacy.write_bytes(ET.tostring(svg, encoding="utf-8"))
+    svg_id = uploads.register(legacy)
+    assert actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=svg_id)
+    ).needs_source
+    boxes = actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=svg_id, batch=request)
+    ).boxes
+    bass = next(box for box in boxes if box.part_index == 1)
+    assert "1 1 1 1" in text[bass.source_start : bass.source_end]
 
 
 class _RecordingRenderActions(RenderActions):

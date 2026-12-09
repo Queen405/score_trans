@@ -227,15 +227,15 @@ test('convert guards destructive actions and shows the current unsaved state', (
   assert.match(convertSource, /:mask-closable="false"/)
 })
 
-test('final preview toggle reuses the cache-aware render path', () => {
+test('final preview toggle does not start a formal render', () => {
   const toggleStart = convertSource.indexOf('async function showRenderView')
   const toggleEnd = convertSource.indexOf('async function showSourceView', toggleStart)
   assert.ok(toggleStart >= 0)
   assert.ok(toggleEnd > toggleStart)
   const toggleHandler = convertSource.slice(toggleStart, toggleEnd)
 
-  assert.match(toggleHandler, /await renderExportSvgIds\(\)/)
-  assert.doesNotMatch(toggleHandler, /await renderFinalBatch\(\)/)
+  assert.match(toggleHandler, /setFinalSvgFileIds\(store.currentBatchRenderPageFileIds\)/)
+  assert.doesNotMatch(toggleHandler, /renderFinalBatch|renderExportSvgIds/)
 })
 
 test('assistant store cleans pending temp messages on abort and error paths', () => {
@@ -285,7 +285,6 @@ test('blank workspace treats structural marker comments as plain comments everyw
   assert.match(convertSource, /syntaxStore\.schedule\(operationalJianpuText\.value\)/)
   assert.match(convertSource, /jianpuText:\s*operationalJianpuText\.value/)
   assert.match(convertSource, /function buildCurrentBatchRenderRequest\([\s\S]*?text = operationalJianpuText\.value,[\s\S]*?jianpuText: text/)
-  assert.match(convertSource, /store\.currentBatchId === null \? maskJianpuStructureMarkers\(text\) : text/)
 })
 
 test('convert distinguishes one external editor sync without a nextTick timing flag', () => {
@@ -293,7 +292,7 @@ test('convert distinguishes one external editor sync without a nextTick timing f
   assert.match(convertSource, /let editorSyncGeneration = 0/)
   assert.match(convertSource, /pendingExternalEditorSync = \{ generation, text: v \}/)
   assert.match(convertSource, /const isExternalSync = pendingExternalEditorSync\?\.text === v/)
-  assert.match(convertSource, /if \(isExternalSync\) pendingExternalEditorSync = null/)
+  assert.match(convertSource, /if \(isExternalSync\) \{\s*pendingExternalEditorSync = null/)
 })
 
 test('recognition aligns and captures an immutable text-anchor baseline', () => {

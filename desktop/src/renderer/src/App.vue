@@ -389,10 +389,12 @@ const previousWorkspaceTab = ref<WorkspaceTab>('recognize')
 const discardModalVisible = ref(false)
 const pendingNavigation = ref<PendingNavigation | null>(null)
 const closeRequest = ref<CloseRequest | null>(null)
-const convertViewRef = ref<{ flushPendingEdits: () => Promise<void> } | null>(null)
+const convertViewRef = ref<{ flushPendingEdits: () => Promise<boolean>; hasPendingMeasureEdit: () => boolean } | null>(null)
 
 async function flushPendingEdits(): Promise<void> {
-  await convertViewRef.value?.flushPendingEdits()
+  if (await convertViewRef.value?.flushPendingEdits() === false) {
+    throw new Error(t('convert.editor.measurePreviewFailed'))
+  }
 }
 
 const closeConfirmVisible = ref(false)
@@ -548,7 +550,7 @@ function handleCloseRequested(request: CloseRequest): void {
 }
 
 function processCloseRequest(request: CloseRequest): void {
-  if (!store.hasUnsavedChanges || !store.hasPersistableUnsavedChanges) {
+  if (!convertViewRef.value?.hasPendingMeasureEdit() && (!store.hasUnsavedChanges || !store.hasPersistableUnsavedChanges)) {
     window.api.resolveCloseRequest(request.requestId, 'proceed')
     return
   }
@@ -581,7 +583,7 @@ async function saveAndClose(): Promise<void> {
   try {
     // 先兑现待执行的异步编辑（自动转调），否则它会在保存的 await 窗口里
     // 把批次重新标脏，导致 saveAllUnsavedBatches 报「保存期间又改了」。
-    await convertViewRef.value?.flushPendingEdits()
+    await flushPendingEdits()
     await workspacePersistence.saveAllUnsavedBatches(store, {
       mode: 'discard',
     })
@@ -598,8 +600,9 @@ async function saveAndClose(): Promise<void> {
   }
 }
 
-function selectTab(tab: AppTab): void {
+async function selectTab(tab: AppTab): Promise<void> {
   if (tab === activeTab.value) return
+  if (convertViewRef.value?.hasPendingMeasureEdit() && await convertViewRef.value.flushPendingEdits() === false) return
   if (activeTab.value === 'settings' && settings.draftDirty) {
     pendingNavigation.value = { kind: 'tab', tab }
     discardModalVisible.value = true

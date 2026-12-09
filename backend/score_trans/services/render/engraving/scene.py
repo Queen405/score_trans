@@ -84,6 +84,12 @@ class MeasureBox:
     y: float
     width: float
     height: float
+    source_page_index: int | None = None
+    source_start: int | None = None
+    source_end: int | None = None
+    key: str = "C"
+    beats: int = 4
+    beat_type: int = 4
 
 
 @dataclass(slots=True)

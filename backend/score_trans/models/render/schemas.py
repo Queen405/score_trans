@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -188,6 +187,7 @@ class BatchRenderPageRequest(BaseModel):
 
 
 class BatchRenderRequest(A4LayoutRequest):
+    strict_syntax: bool = False
     pages: list[BatchRenderPageRequest]
     source_pages: list[BatchRenderPageRequest] = []
     render_page_ocr_texts: list[RenderPageOcrText] = []
@@ -207,15 +207,30 @@ class BatchRenderResponse(BaseModel):
     page_height: float
 
 
+class MeasureEditIndexRequest(BaseModel):
+    svg_file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    batch: BatchRenderRequest | None = None
+
+
+class MeasureEditBox(RenderPageMeasureBox):
+    key: str = "C"
+    beats: int = Field(default=4, ge=1)
+    beat_type: int = Field(default=4, ge=1)
+
+
+class MeasureEditIndexResponse(BaseModel):
+    boxes: list[MeasureEditBox] = Field(default_factory=list)
+    needs_source: bool = False
+
+
 class BatchMeasurePreviewRequest(BaseModel):
-    batch: BatchRenderRequest
-    base_svg_file_id: str
-    render_page_index: int = Field(ge=0)
-    part_index: int = Field(ge=0)
-    measure_index: int = Field(ge=0)
+    draft: str = Field(max_length=32000)
+    key: str = "C"
+    beats: int = Field(default=4, ge=1)
+    beat_type: int = Field(default=4, ge=1)
+    break_beams_at_beat: bool = True
 
 
 class BatchMeasurePreviewResponse(BaseModel):
     svg: str | None = None
-    scope: Literal["measure", "page"] | None = None
-    measure_boxes: list[RenderPageMeasureBox] = []
+    error: str | None = None

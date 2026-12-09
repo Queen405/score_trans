@@ -11,6 +11,7 @@ import type { JianpuLayoutConfig } from './jianpuLayout'
 import type { TaskPage } from '../stores/workspace'
 import type { ChangeRevision, UserChangeKind } from './unsavedChangeState'
 import { buildBatchPersistenceSnapshot } from './historySavePayload'
+import { readMeasureJournal, sameRenderFiles, saveMeasureJournal } from './measureEdits'
 
 export interface WorkspacePersistenceClient {
   saveBatch(id: number, request: HistoryBatchSaveRequest): Promise<ApiResult<HistoryBatch>>
@@ -141,6 +142,9 @@ export function createWorkspacePersistence(
       pendingPageIds: store.batchJianpuPendingPageIdsFor
         ? new Set(store.batchJianpuPendingPageIdsFor(batchId)) : undefined,
     })
+    const pendingJournal = snapshot.kind === 'update'
+      ? readMeasureJournal(snapshot.historyBatchId, snapshot.request.render_page_file_ids ?? [], snapshot.request.jianpu_text ?? '')
+      : null
     let saved: HistoryBatch
     if (snapshot.kind === 'update') {
       const result = await client.saveBatch(snapshot.historyBatchId, snapshot.request)
@@ -151,6 +155,13 @@ export function createWorkspacePersistence(
       saved = unwrap(result)
     } else {
       saved = unwrap(await client.create(snapshot.request))
+    }
+
+    if (saved.render_output_stale && pendingJournal && pendingJournal.text === saved.jianpu_text
+      && sameRenderFiles(pendingJournal.fileIds, saved.render_page_file_ids ?? [])) {
+      saveMeasureJournal(saved.id, pendingJournal, 'saved')
+    } else if (!saved.render_output_stale) {
+      saveMeasureJournal(saved.id, null, 'saved')
     }
 
     for (let index = 0; index < localPages.length; index += 1) {

@@ -10,6 +10,8 @@ from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
     BatchMeasurePreviewResponse,
+    MeasureEditIndexRequest,
+    MeasureEditIndexResponse,
     BatchRenderRequest,
     BatchRenderResponse,
     FinalRenderRequest,
@@ -75,6 +77,14 @@ async def render_batch_a4(
     actions: RenderActions = Depends(get_render_actions),
 ):
     return await asyncio.to_thread(actions.render_batch_a4, req)
+
+
+@router.post("/measure-edit-index", response_model=MeasureEditIndexResponse)
+async def measure_edit_index(
+    req: MeasureEditIndexRequest,
+    actions: RenderActions = Depends(get_render_actions),
+):
+    return await asyncio.to_thread(actions.measure_edit_index, req)
 
 
 @router.post("/batch-measure-preview", response_model=BatchMeasurePreviewResponse)

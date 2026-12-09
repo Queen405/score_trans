@@ -859,6 +859,7 @@ class PublicationRenderer:
                     bar_top=staff_y + system.parts[part_index].bar_top,
                     bar_bottom=staff_y + system.parts[part_index].bar_bottom,
                     nodes=measure_nodes,
+                    measure=measure,
                 )
             x += width
         for part_index, open_state in enumerate(spanners):
@@ -1657,6 +1658,7 @@ def _register_measure_box(
     bar_top: float,
     bar_bottom: float,
     nodes: list[SceneNode],
+    measure: Measure,
 ) -> None:
     """Record the clickable area of the measure just drawn.
 
@@ -1677,6 +1679,12 @@ def _register_measure_box(
             y=top,
             width=width,
             height=bottom - top,
+            source_page_index=measure.source_page_index,
+            source_start=measure.source_start_utf16,
+            source_end=measure.source_end_utf16,
+            key=measure.source_key,
+            beats=measure.beats_per_measure,
+            beat_type=measure.beat_type,
         )
     )
 

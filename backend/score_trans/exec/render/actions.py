@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 from ...domain.accidentals import score_with_accidental_mode
@@ -35,6 +35,9 @@ from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
     BatchMeasurePreviewResponse,
+    MeasureEditBox,
+    MeasureEditIndexRequest,
+    MeasureEditIndexResponse,
     BatchRenderPageRequest,
     BatchRenderRequest,
     BatchRenderResponse,
@@ -54,7 +57,7 @@ from ...models.render.schemas import (
     RenderPageMeasureBox,
     RenderPageMeasureRange,
 )
-from ...services.render.engraving.svg_backend import isolated_measure_svg
+from ...utils.safe_xml import safe_xml_file_text, safe_xml_fromstring
 from ...services.render.page_navigation import read_page_navigation
 from ...services.render.main import PublicationPage, project_a4_publication_pages
 from ...models.score import DocumentState, JianpuScore, TextBlock
@@ -551,59 +554,77 @@ class RenderActions:
     def render_batch_a4(self, req: BatchRenderRequest) -> BatchRenderResponse:
         return self._render_batch_flat(req, self._build_batch_scores(req))
 
+    def measure_edit_index(
+        self, req: MeasureEditIndexRequest
+    ) -> MeasureEditIndexResponse:
+        path = self.uploads.get_path(req.svg_file_id)
+        if path is None or path.suffix.lower() != ".svg":
+            return MeasureEditIndexResponse()
+        svg = safe_xml_fromstring(safe_xml_file_text(path))
+        embedded = svg.get("data-measure-edit-boxes")
+        if embedded is not None:
+            return MeasureEditIndexResponse(boxes=json.loads(embedded))
+        keys = {
+            element.get("data-measure-key"): element
+            for element in svg.iter()
+            if element.get("data-measure-key")
+        }
+        if not keys or req.batch is None:
+            return MeasureEditIndexResponse(needs_source=bool(keys))
+        parts = [
+            [measure for score in part for measure in score.measures]
+            for part in score_parts(self._build_batch_scores(req.batch))
+        ]
+        boxes = []
+        for part_index, part in enumerate(parts):
+            for index, measure in enumerate(part):
+                group = keys.get(f"{part_index}:{index}")
+                start, end = measure.source_start_utf16, measure.source_end_utf16
+                if group is None or start is None or end is None:
+                    continue
+                # Event spans are relative to their parsed part. Measure spans
+                # use the source page body, which may contain several parts.
+                expected = {
+                    (event.source_start_utf16, event.source_end_utf16)
+                    for event in measure.events
+                    if event.source_start_utf16 is not None
+                }
+                offsets = {
+                    (
+                        int(node.get("data-source-start-utf16", "-1")),
+                        int(node.get("data-source-end-utf16", "-1")),
+                    )
+                    for node in group.iter()
+                    if node.get("data-source-start-utf16", "").isdigit()
+                    and node.get("data-source-end-utf16", "").isdigit()
+                }
+                if not offsets or not offsets <= expected:
+                    continue
+                boxes.append(
+                    MeasureEditBox(
+                        part_index=part_index,
+                        index=index,
+                        x=0,
+                        y=0,
+                        width=0,
+                        height=0,
+                        source_page_index=measure.source_page_index,
+                        source_start=start,
+                        source_end=end,
+                        key=measure.source_key,
+                        beats=measure.beats_per_measure,
+                        beat_type=measure.beat_type,
+                    )
+                )
+        return MeasureEditIndexResponse(boxes=boxes)
+
     def render_batch_measure_preview(
         self, req: BatchMeasurePreviewRequest
     ) -> BatchMeasurePreviewResponse:
-        path = self.uploads.get_path(req.base_svg_file_id)
-        if path is None or path.suffix != ".svg" or not path.is_file():
-            return BatchMeasurePreviewResponse()
-        base = path.read_text(encoding="utf-8")
-        scores = self._build_batch_scores(req.batch)
-        parts = score_parts(scores)
-        if req.part_index < len(parts):
-            measures = [
-                measure for score in parts[req.part_index] for measure in score.measures
-            ]
-            if (
-                req.measure_index < len(measures)
-                and measures[req.measure_index].syntax_error
-            ):
-                return BatchMeasurePreviewResponse()
+        # The editor sends a bounded source slice, never a document render request.
+        from ...services.render.main import render_measure_edit_draft
 
-        pages = self._build_batch_publication_pages(req.batch, scores)
-        if not pages:
-            return BatchMeasurePreviewResponse()
-        for index, page in enumerate(pages):
-            box = next(
-                (
-                    box
-                    for box in page.scene.measure_boxes
-                    if box.part_index == req.part_index
-                    and box.index == req.measure_index
-                ),
-                None,
-            )
-            if box is None:
-                continue
-            fragment = (
-                isolated_measure_svg(base, page.svg, f"{box.part_index}:{box.index}")
-                if index == req.render_page_index
-                else None
-            )
-            if fragment is not None:
-                return BatchMeasurePreviewResponse(svg=fragment, scope="measure")
-            break
-        else:
-            # If the measure was removed, display the closest remaining page.
-            page = pages[min(req.render_page_index, len(pages) - 1)]
-        rendered = project_a4_publication_pages([page], scores)[0]
-        return BatchMeasurePreviewResponse(
-            svg=rendered.svg,
-            scope="page",
-            measure_boxes=[
-                RenderPageMeasureBox(**asdict(box)) for box in rendered.measure_boxes
-            ],
-        )
+        return render_measure_edit_draft(req)
 
     def _build_batch_scores(self, req: BatchRenderRequest) -> list[JianpuScore]:
         if not req.pages:
@@ -700,16 +721,20 @@ class RenderActions:
         previous_hashes = previous_files.page_svg_hashes if previous_files else ()
         previous_ids = previous_files.page_file_ids if previous_files else ()
         page_hashes = tuple(svg_hash(page.svg) for page in publication_pages)
-        changed_indices = [
-            index
+        reused_ids = {
+            index: previous_ids[index]
             for index, digest in enumerate(page_hashes)
-            if index >= len(previous_hashes) or previous_hashes[index] != digest
+            if index < min(len(previous_hashes), len(previous_ids))
+            and previous_hashes[index] == digest
+            and all(
+                self.uploads.get_path(file_id) is not None
+                for file_id in previous_ids[index]
+                if file_id
+            )
+        }
+        changed_indices = [
+            index for index in range(len(page_hashes)) if index not in reused_ids
         ]
-        reused_ids: dict[int, tuple[str, str | None]] = {}
-        if len(previous_ids) == len(publication_pages):
-            for index in range(len(publication_pages)):
-                if index not in changed_indices:
-                    reused_ids[index] = previous_ids[index]
         rendered_pages: list[RenderedA4FilePage] = []
         if changed_indices:
             rendered_pages = (
@@ -877,7 +902,7 @@ class RenderActions:
             parts = parse_jianpu_parts(
                 text,
                 title=page.title or req.title,
-                recover=True,
+                recover=not req.strict_syntax,
                 _document_state=state,
             )
             if page.text_anchors:

@@ -777,6 +777,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       || Object.values(batchRenderPageOcrDirty.value[batchId] ?? {}).some(Boolean)
   }
 
+  function setBatchRenderOutputStale(stale: boolean, batchId = currentBatchId.value): void {
+    if (!batchId) return
+    batchRenderOutputStale.value = { ...batchRenderOutputStale.value, [batchId]: stale }
+  }
+
   function markBatchRenderPageOcrClean(batchId = currentBatchId.value): void {
     if (!batchId) return
     const entries = batchRenderPageOcrTexts.value[batchId] ?? {}
@@ -1430,6 +1435,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     currentBatchRenderPageOcrTextEntries,
     isBatchRenderPageOcrDirty,
     markBatchRenderPageOcrClean,
+    setBatchRenderOutputStale,
     setBatchJianpuText,
     markBatchJianpuClean,
     markBatchUserEdited,

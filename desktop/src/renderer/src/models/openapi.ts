@@ -752,6 +752,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/render/measure-edit-index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Measure Edit Index */
+        post: operations["measure_edit_index_render_measure_edit_index_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/render/normalize-jianpu-text": {
         parameters: {
             query?: never;
@@ -1261,25 +1278,33 @@ export type components = {
         };
         /** BatchMeasurePreviewRequest */
         BatchMeasurePreviewRequest: {
-            /** Base Svg File Id */
-            base_svg_file_id: string;
-            batch: components["schemas"]["BatchRenderRequest"];
-            /** Measure Index */
-            measure_index: number;
-            /** Part Index */
-            part_index: number;
-            /** Render Page Index */
-            render_page_index: number;
+            /**
+             * Beat Type
+             * @default 4
+             */
+            beat_type?: number;
+            /**
+             * Beats
+             * @default 4
+             */
+            beats?: number;
+            /**
+             * Break Beams At Beat
+             * @default true
+             */
+            break_beams_at_beat?: boolean;
+            /** Draft */
+            draft: string;
+            /**
+             * Key
+             * @default C
+             */
+            key?: string;
         };
         /** BatchMeasurePreviewResponse */
         BatchMeasurePreviewResponse: {
-            /**
-             * Measure Boxes
-             * @default []
-             */
-            measure_boxes?: components["schemas"]["RenderPageMeasureBox"][];
-            /** Scope */
-            scope?: ("measure" | "page") | null;
+            /** Error */
+            error?: string | null;
             /** Svg */
             svg?: string | null;
         };
@@ -1487,6 +1512,11 @@ export type components = {
              * @default []
              */
             source_pages?: components["schemas"]["BatchRenderPageRequest"][];
+            /**
+             * Strict Syntax
+             * @default false
+             */
+            strict_syntax?: boolean;
             /**
              * Target Key
              * @default C
@@ -2566,6 +2596,65 @@ export type components = {
             verse: number;
             /** Words */
             words: number;
+        };
+        /** MeasureEditBox */
+        MeasureEditBox: {
+            /**
+             * Beat Type
+             * @default 4
+             */
+            beat_type?: number;
+            /**
+             * Beats
+             * @default 4
+             */
+            beats?: number;
+            /** Height */
+            height: number;
+            /** Index */
+            index: number;
+            /**
+             * Key
+             * @default C
+             */
+            key?: string;
+            /** Measure Number */
+            measure_number?: number | null;
+            /** Part Index */
+            part_index: number;
+            /**
+             * Raw Text
+             * @default
+             */
+            raw_text?: string;
+            /** Source End */
+            source_end?: number | null;
+            /** Source Page Index */
+            source_page_index?: number | null;
+            /** Source Start */
+            source_start?: number | null;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** MeasureEditIndexRequest */
+        MeasureEditIndexRequest: {
+            batch?: components["schemas"]["BatchRenderRequest"] | null;
+            /** Svg File Id */
+            svg_file_id: string;
+        };
+        /** MeasureEditIndexResponse */
+        MeasureEditIndexResponse: {
+            /** Boxes */
+            boxes?: components["schemas"]["MeasureEditBox"][];
+            /**
+             * Needs Source
+             * @default false
+             */
+            needs_source?: boolean;
         };
         /** MusicXmlBatchConvertRequest */
         MusicXmlBatchConvertRequest: {
@@ -6095,6 +6184,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RenderJianpuTextSvgResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    measure_edit_index_render_measure_edit_index_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeasureEditIndexRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasureEditIndexResponse"];
                 };
             };
             /** @description Validation Error */

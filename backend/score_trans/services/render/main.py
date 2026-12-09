@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+import re
 
 from ...domain.jianpu import parse_jianpu_score
 from ...domain.parse.live_jianpu import select_live_measure
-from ...models.render.schemas import LiveJianpuSvgResponse
-from ...models.common.errors import RenderError
-from ...models.score import JianpuScore
+from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...models.render.schemas import (
+    BatchMeasurePreviewRequest,
+    BatchMeasurePreviewResponse,
+    LiveJianpuSvgResponse,
+)
+from ...models.common.errors import JianpuValidationError, RenderError
+from ...models.score import DocumentState, JianpuScore
 from .engraving.incremental import RenderPlanCache
 from .engraving.renderer import MeasureRange, PublicationPage, PublicationRenderer
 from .engraving.scene import MeasureBox
@@ -111,6 +117,38 @@ def render_live_measure_preview(
     return LiveJianpuSvgResponse(
         svg=svg, jianpu_text=jianpu_text, warnings=selection.warnings
     )
+
+
+def render_measure_edit_draft(
+    req: BatchMeasurePreviewRequest,
+) -> BatchMeasurePreviewResponse:
+    if re.search(r"^\s*//\s*@(?:page|part)\b", req.draft, re.MULTILINE):
+        return BatchMeasurePreviewResponse(error="请在源码中编辑分页和声部标记")
+    if not req.draft.strip():
+        return BatchMeasurePreviewResponse()
+    try:
+        parts = parse_jianpu_parts(
+            req.draft,
+            _document_state=DocumentState(
+                key=req.key,
+                beats=req.beats,
+                beat_type=req.beat_type,
+            ),
+        )
+        scores = [part.score for part in parts]
+        return BatchMeasurePreviewResponse(
+            svg=render_scores_svg(
+                scores,
+                RenderOptions(
+                    show_measure_numbers=False,
+                    show_title=False,
+                    show_page_number=False,
+                    break_beams_at_beat=req.break_beams_at_beat,
+                ),
+            )
+        )
+    except (JianpuValidationError, RenderError, ValueError) as error:
+        return BatchMeasurePreviewResponse(error=str(error))
 
 
 def render_score_page(

@@ -83,7 +83,7 @@
         </svg>
       </div>
       <div
-        v-if="measureEditor && !measureEditor.dismissed"
+        v-if="measureEditor"
         class="measure-editor"
         :style="measureEditorStyle"
         @mousedown.stop
@@ -93,7 +93,9 @@
           ref="measureTextareaRef"
           v-model="measureDraft"
           class="measure-editor-textarea"
-          rows="1"
+          :rows="measureEditorRows"
+          :style="{ height: `${10 + 18 * measureEditorRows}px` }"
+          :aria-label="t('convert.panel.jianpuEdit')"
           spellcheck="false"
           :aria-busy="measureEditor.pendingDraft !== null"
           :readonly="measureEditor.pendingDraft !== null"
@@ -105,6 +107,7 @@
           @keydown.ctrl.enter.prevent="commitMeasureEdit"
           @keydown.meta.enter.prevent="commitMeasureEdit"
         />
+        <div v-if="measureDraftError" class="measure-draft-error" role="status">{{ measureDraftError }}</div>
         <div class="measure-editor-actions">
           <button
             type="button"
@@ -174,7 +177,8 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { findMeasureGroup, isLocalMeasureUpdate } from '../utils/publicationMeasureSvg'
+import { findMeasureGroup } from '../utils/publicationMeasureSvg'
+import type { MeasureChange } from '../utils/measureEdits'
 import type { LayoutPagePreview } from '../utils/layoutPreview'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
 import type { BatchMeasurePreviewResponse } from '../models/contracts'
@@ -201,6 +205,7 @@ const props = withDefaults(defineProps<{
   playbackGroupIndex?: number
   playbackPosition?: { tick: number; onsetTick: number; ppq: number }
   measureBoxes?: RenderPageMeasureBox[]
+  acceptedMeasureEdits?: MeasureChange[]
   measurePageTexts?: Record<number, string>
   editableMeasures?: boolean
   previewMeasure?: (edit: PublicationMeasureEdit, signal: AbortController['signal']) => Promise<BatchMeasurePreviewResponse | null>
@@ -216,6 +221,7 @@ const props = withDefaults(defineProps<{
   playbackGroupIndex: -1,
   playbackPosition: () => ({ tick: -1, onsetTick: -1, ppq: 480 }),
   measureBoxes: () => [],
+  acceptedMeasureEdits: () => [],
   measurePageTexts: () => ({}),
   editableMeasures: false,
   previewMeasure: undefined,
@@ -230,7 +236,6 @@ interface TextAttachmentUpdate {
   deleted?: boolean
 }
 interface MeasureEditCommit extends PublicationMeasureEdit {
-  getSwitchTarget?: () => RenderPageMeasureBox | null
   onSettled?: (accepted: boolean) => void
 }
 const emit = defineEmits<{
@@ -294,79 +299,200 @@ interface MeasureEditorSession {
   selectionEnd: number
   selectionDirection: 'forward' | 'backward' | 'none'
   restoreFocus: boolean
-  preserveOnNextBoxes: boolean
-  dismissed: boolean
-  switchTarget: RenderPageMeasureBox | null
 }
 const measureEditor = ref<MeasureEditorSession | null>(null)
 const measureDraft = ref('')
-let canonicalSvg: SVGSVGElement | null = null
+const measureEditorRows = computed(() => Math.min(6, measureDraft.value.split('\n').length))
 let mountedSvgFileId = ''
+const measureDraftError = ref('')
 let undoDraftSvg: (() => void) | null = null
-const draftPageBoxes = ref<RenderPageMeasureBox[] | null>(null)
+const undoAcceptedEdits = new Map<string, () => void>()
+let pendingCommit: Promise<boolean> | null = null
 
 function restoreMeasureDraft(): void {
-  if (!undoDraftSvg) return
-  undoDraftSvg()
+  const undo = undoDraftSvg
   undoDraftSvg = null
-  draftPageBoxes.value = null
-  applyPlaybackHighlight(false)
+  undo?.()
+}
+
+function renderAcceptedEdit(change: MeasureChange): void {
+  if (!change.previewSvg && change.text.trim()) return
+  const svg = change.previewSvg ? sanitizeSvg(change.previewSvg) : null
+  const undo = replaceMeasureDrawing(change.box, change.original, change.text, svg)
+  if (undo) undoAcceptedEdits.set(measureKey(change.box), undo)
+}
+
+function renderAcceptedEdits(): void {
+  restoreMeasureDraft()
+  for (const undo of undoAcceptedEdits.values()) undo()
+  undoAcceptedEdits.clear()
+  if (mountedSvgFileId !== props.svgFileId) return
+  for (const change of props.acceptedMeasureEdits) renderAcceptedEdit(change)
+}
+
+function measureGeometry(box: RenderPageMeasureBox, svg: SVGSVGElement) {
+  return box.width > 0 ? box : findMeasureGroup(svg, measureKey(box))?.getBBox()
+}
+
+function replaceMeasureDrawing(
+  box: RenderPageMeasureBox, original: string, draft: string, preview: SVGSVGElement | null,
+): (() => void) | null {
+  const svg = svgRoot()
+  if (!svg) return null
+  if (preview) {
+    const undo = patchSimplePitchEdit(box, original, draft, preview)
+    if (undo) return undo
+  }
+  const content = svg.querySelector<SVGGElement>('.publication-content')
+  const originals = Array.from(content?.querySelectorAll<SVGGElement>(':scope > g[data-measure-key]') ?? [])
+    .filter((group) => group.getAttribute('data-measure-key') === measureKey(box))
+  const slot = measureGeometry(box, svg)
+  if (!content || !originals.length || !slot || slot.width <= 0 || slot.height <= 0) return null
+
+  // Leave the surrounding page and its source-link geometry in place. Copy the
+  // original outer barlines and measure label instead of importing a miniature
+  // score's closing double bar into the middle of this system.
+  const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+  overlay.classList.add('measure-inline-preview')
+  overlay.setAttribute('pointer-events', 'none')
+  overlay.setAttribute('aria-hidden', 'true')
+  for (const group of originals) {
+    for (const node of Array.from(group.children)) {
+      if (node.matches('.measure, .measure-no')) overlay.append(node.cloneNode(true))
+    }
+  }
+  const ink = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+  if (preview) {
+    const groups = Array.from(preview.querySelectorAll<SVGGElement>('.publication-content > g[data-measure-key]'))
+    for (const [index, source] of groups.entries()) {
+      const group = document.importNode(source, true)
+      group.removeAttribute('data-measure-key')
+      // The SVG includes transparent text for selection. Its font box is not
+      // ink and would otherwise shrink the entire draft to fit an invisible glyph.
+      group.querySelectorAll('text[opacity="0"]').forEach((text) => text.remove())
+      if (index === groups.length - 1) group.querySelectorAll('.measure').forEach((line) => line.remove())
+      // Retain source locations on the canonical measure, even when a draft
+      // temporarily adds or removes notes.
+      group.querySelectorAll('.source-anchor').forEach((node) => node.classList.remove('source-anchor', 'playback-note'))
+      ink.append(group)
+    }
+  }
+  overlay.append(ink)
+  originals[0]!.before(overlay)
+  if (ink.childElementCount) {
+    const bounds = ink.getBBox()
+    if (bounds.width > 0 && bounds.height > 0) {
+      const inset = Math.min(7, slot.width * .1, slot.height * .1)
+      const scale = Math.min(1, (slot.width - 2 * inset) / bounds.width, (slot.height - 2 * inset) / bounds.height)
+      const left = slot.x + inset
+      const top = slot.y + (slot.height - bounds.height * scale) / 2
+      ink.setAttribute('transform', `translate(${left} ${top}) scale(${scale}) translate(${-bounds.x} ${-bounds.y})`)
+    }
+  }
+  const visibility = originals.map((group) => group.getAttribute('opacity'))
+  originals.forEach((group) => group.setAttribute('opacity', '0'))
+  return () => {
+    overlay.remove()
+    originals.forEach((group, index) => {
+      const value = visibility[index]
+      if (value == null) group.removeAttribute('opacity')
+      else group.setAttribute('opacity', value)
+    })
+  }
+}
+
+function patchSimplePitchEdit(
+  box: RenderPageMeasureBox, original: string, draft: string, preview: SVGSVGElement,
+): (() => void) | null {
+  const svg = svgRoot()
+  if (!svg || !/^[\s0-7qshw'.,|]+$/i.test(original)
+    || original.replace(/[1-7]/g, '#') !== draft.replace(/[1-7]/g, '#')) return null
+  const groups = Array.from(svg.querySelectorAll('g[data-measure-key]'))
+    .filter((group) => group.getAttribute('data-measure-key') === measureKey(box))
+  const group = groups[0]
+  if (groups.length !== 1 || !group || group.querySelector('.tie, .slur, .slide, .accidental')) return null
+  const oldDigits = original.match(/[1-7]/g) ?? []
+  const newDigits = draft.match(/[1-7]/g) ?? []
+  const notes = [...group.querySelectorAll<SVGGElement>('g.playback-note > g.note')]
+  if (!notes.length || notes.length !== oldDigits.length) return null
+  const edits: Array<{
+    note: SVGGElement
+    path: SVGPathElement
+    digit: string
+    next: string
+    before: string
+    transform: string | null
+    index: number
+  }> = []
+  for (const [index, note] of notes.entries()) {
+    if (oldDigits[index] === newDigits[index]) continue
+    const path = note.querySelector<SVGPathElement>('path')
+    const digit = newDigits[index]!
+    const glyph = preview.querySelector<SVGPathElement>(`g.note[aria-label="${digit}"] > path`)
+    const before = path?.getAttribute('d')
+    const next = glyph?.getAttribute('d')
+    if (!path || !before || !next) return null
+    edits.push({ note, path, before, next, digit, index, transform: path.getAttribute('transform') })
+  }
+  const undo = () => edits.forEach(({ note, path, before, index, transform }) => {
+    path.setAttribute('d', before)
+    if (transform === null) path.removeAttribute('transform')
+    else path.setAttribute('transform', transform)
+    note.setAttribute('aria-label', oldDigits[index]!)
+  })
+  for (const { note, path, next, digit, transform } of edits) {
+    const before = path.getBBox()
+    path.setAttribute('d', next)
+    const after = path.getBBox()
+    const scaleX = before.width / after.width
+    const scaleY = before.height / after.height
+    if (scaleX < .65 || scaleX > 1.55 || scaleY < .85 || scaleY > 1.15
+      || !Number.isFinite(scaleX) || !Number.isFinite(scaleY)) {
+      undo()
+      return null
+    }
+    // Fit the new outline inside the old ink slot. Staff positions, stems,
+    // duration marks and the original source hit area remain fixed.
+    const x = before.x - after.x * scaleX
+    const y = before.y - after.y * scaleY
+    path.setAttribute('transform', `${transform ?? ''} translate(${x} ${y}) scale(${scaleX} ${scaleY})`.trim())
+    note.setAttribute('aria-label', digit)
+  }
+  return undo
 }
 
 function showMeasureDraft(editor: MeasureEditorSession, result: BatchMeasurePreviewResponse): void {
-  if (!result.svg || !result.scope || mountedSvgFileId !== props.svgFileId) return
-  const safeSvg = sanitizeSvg(result.svg)
   restoreMeasureDraft()
-  const svg = svgRoot()
-  if (!svg) return
-  clearSourceLinkHover()
-
-  if (result.scope === 'page') {
-    const mounted = document.importNode(safeSvg, true)
-    svg.replaceWith(mounted)
-    undoDraftSvg = () => mounted.replaceWith(svg)
-    const boxes = result.measure_boxes ?? []
-    draftPageBoxes.value = boxes.some((box) => measureKey(box) === measureKey(editor.box))
-      ? boxes : [...boxes, editor.box]
-    mountMeasureHotZones()
-    return
-  }
-
+  measureDraftError.value = result.error ?? ''
+  if (result.error || mountedSvgFileId !== props.svgFileId || (!result.svg && measureDraft.value.trim())) return
   const key = measureKey(editor.box)
-  const original = findMeasureGroup(svg, key)
-  const preview = safeSvg.querySelector<SVGGElement>('g[data-measure-key]')
-  if (!original || preview?.getAttribute('data-measure-key') !== key) return
-  const mounted = document.importNode(preview, true)
-  original.replaceWith(mounted)
-  undoDraftSvg = () => mounted.replaceWith(original)
-  applyPlaybackHighlight(false)
+  const accepted = props.acceptedMeasureEdits.find((change) => measureKey(change.box) === key)
+  undoAcceptedEdits.get(key)?.()
+  undoAcceptedEdits.delete(key)
+  const preview = result.svg ? sanitizeSvg(result.svg) : null
+  const undo = replaceMeasureDrawing(editor.box, accepted?.original ?? editor.original, measureDraft.value, preview)
+  undoDraftSvg = () => {
+    undo?.()
+    if (accepted) renderAcceptedEdit(accepted)
+  }
 }
 
-watch([
-  measureEditor,
-  measureDraft,
-  () => measureEditor.value?.pendingDraft,
-  () => measureEditor.value?.preserveOnNextBoxes,
-  () => measureEditor.value?.dismissed,
-  () => props.svgFileId,
-], ([editor, draft, pending, awaitingSvg, dismissed, fileId], _previous, onCleanup) => {
-  if (pending != null || awaitingSvg || dismissed) return
-  if (!props.previewMeasure || !editor || draft === editor.original) {
+watch([measureEditor, measureDraft, () => props.svgFileId], ([editor, draft, fileId], _previous, onCleanup) => {
+  if (!editor || editor.pendingDraft !== null) return
+  measureDraftError.value = ''
+  if (draft === editor.original) {
     restoreMeasureDraft()
     return
   }
   const controller = new AbortController()
   const timer = window.setTimeout(async () => {
     try {
-      const result = await props.previewMeasure?.({
-        box: editor.box, original: editor.original, draft,
-      }, controller.signal)
-      if (result?.svg && !controller.signal.aborted
-        && !editor.dismissed && editor.pendingDraft === null && props.svgFileId === fileId) {
+      const result = await props.previewMeasure?.({ box: editor.box, original: editor.original, draft }, controller.signal)
+      if (result && !controller.signal.aborted && props.svgFileId === fileId && editor.pendingDraft === null) {
         showMeasureDraft(editor, result)
       }
     } catch {
-      // Incomplete input or a failed request leaves the last valid draft on screen.
+      // The last source edit remains in the textarea while the preview retries.
     }
   }, 100)
   onCleanup(() => {
@@ -400,7 +526,7 @@ function syncMeasureSelection(): void {
   const svg = svgRoot()
   if (!svg) return
   const editor = measureEditor.value
-  const activeKey = editor && !editor.dismissed ? measureKey(editor.box) : null
+  const activeKey = editor ? measureKey(editor.box) : null
   svg.querySelectorAll('.measure-hot-zone').forEach((node) => {
     if (node.getAttribute('data-measure-key') === activeKey) {
       node.classList.add('is-selected')
@@ -430,7 +556,7 @@ function mountMeasureHotZones(): void {
     Array.from(content.querySelectorAll<SVGGraphicsElement>('.measure-hot-zone'))
       .map((rect) => [rect.getAttribute('data-measure-key'), rect]),
   )
-  const boxes = draftPageBoxes.value ?? props.measureBoxes
+  const boxes = props.measureBoxes
   for (const box of boxes) {
     // A box without a resolvable source range cannot be edited safely.
     if (!canEditMeasure(box)) continue
@@ -445,7 +571,7 @@ function mountMeasureHotZones(): void {
       rect.addEventListener('click', (event) => {
         // Ctrl/Cmd-click takes priority and locates the original staff.
         if (event.ctrlKey || event.metaKey || mountedSvgFileId !== props.svgFileId) return
-        const current = (draftPageBoxes.value ?? props.measureBoxes)
+        const current = props.measureBoxes
           .find((item) => measureKey(item) === key)
         if (!current) return
         event.stopPropagation()
@@ -453,8 +579,14 @@ function mountMeasureHotZones(): void {
       })
       content.appendChild(rect)
     }
+    const geometry = measureGeometry(box, svg)
+    if (!geometry || geometry.width <= 0 || geometry.height <= 0) {
+      rect.remove()
+      continue
+    }
+    rect.classList.toggle('has-local-edit', props.acceptedMeasureEdits.some((change) => measureKey(change.box) === key))
     for (const [name, value] of Object.entries({
-      x: box.x, y: box.y, width: Math.max(1, box.width), height: Math.max(1, box.height),
+      x: geometry.x - 2, y: geometry.y - 2, width: geometry.width + 4, height: geometry.height + 4,
     })) {
       if (rect.getAttribute(name) !== String(value)) rect.setAttribute(name, String(value))
     }
@@ -463,30 +595,20 @@ function mountMeasureHotZones(): void {
   syncMeasureSelection()
 }
 
-function selectMeasure(box: RenderPageMeasureBox): void {
+async function selectMeasure(box: RenderPageMeasureBox): Promise<void> {
   const editor = measureEditor.value
-  if (editor && !editor.dismissed) {
-    if (measureKey(editor.box) === measureKey(box)) {
-      editor.switchTarget = null
-      measureTextareaRef.value?.focus({ preventScroll: true })
-      return
-    }
-    if (editor.pendingDraft !== null || editor.preserveOnNextBoxes || measureDraft.value !== editor.original) {
-      editor.switchTarget = box
-      commitMeasureEdit()
-      return
-    }
+  if (editor && measureKey(editor.box) === measureKey(box)) {
+    measureTextareaRef.value?.focus({ preventScroll: true })
+    return
   }
-  openMeasureEditor(box)
+  if (!(await flushMeasureEdit())) return
+  const next = props.measureBoxes.find((item) => measureKey(item) === measureKey(box))
+  if (next && canEditMeasure(next)) openMeasureEditor(next)
 }
 
 function openMeasureEditor(box: RenderPageMeasureBox): void {
-  const previous = measureEditor.value
-  if (previous?.pendingDraft != null || previous?.preserveOnNextBoxes) return
   restoreMeasureDraft()
   const original = measureOriginalText(box)
-  const draft = previous?.dismissed && measureKey(previous.box) === measureKey(box)
-    && previous.original === original ? measureDraft.value : original
   measureEditor.value = {
     box,
     original,
@@ -495,11 +617,8 @@ function openMeasureEditor(box: RenderPageMeasureBox): void {
     selectionEnd: original.length,
     selectionDirection: 'none',
     restoreFocus: true,
-    preserveOnNextBoxes: false,
-    dismissed: false,
-    switchTarget: null,
   }
-  measureDraft.value = draft
+  measureDraft.value = original
   void nextTick(() => {
     const element = measureTextareaRef.value
     if (!element) return
@@ -540,84 +659,53 @@ function cancelMeasureEdit(): void {
   measureDraft.value = ''
 }
 
-function refreshMeasureEditorBox(): void {
+function commitMeasureEdit(): Promise<boolean> {
+  if (pendingCommit) return pendingCommit
   const editor = measureEditor.value
-  if (!editor?.preserveOnNextBoxes) return
-  editor.preserveOnNextBoxes = false
-  const target = editor.switchTarget
-  if (target && !editor.dismissed) {
-    editor.switchTarget = null
-    const next = props.measureBoxes.find((box) =>
-      measureKey(box) === measureKey(target) && box.source_page_index === target.source_page_index,
-    )
-    if (next && canEditMeasure(next)) {
-      openMeasureEditor(next)
-      return
-    }
-  }
-  const nextBox = props.measureBoxes.find((box) => measureKey(box) === measureKey(editor.box))
-  if (!nextBox || editor.dismissed) {
-    cancelMeasureEdit()
-    return
-  }
-  editor.box = nextBox
-  const original = measureOriginalText(nextBox)
-  if (measureDraft.value === editor.original) measureDraft.value = original
-  editor.original = original
-}
-
-function commitMeasureEdit(): void {
-  const editor = measureEditor.value
-  if (!editor) return
-  const start = editor.box.source_start
-  const end = editor.box.source_end
   const draft = measureDraft.value
-  if (start === null || start === undefined || end === null || end === undefined) return
-  if (draft === editor.original || editor.pendingDraft !== null) return
+  if (!editor || draft === editor.original) return Promise.resolve(true)
+  if (editor.box.source_start == null || editor.box.source_end == null) return Promise.resolve(false)
   captureMeasureEditorState()
   editor.pendingDraft = draft
-  emit('commit-measure', {
-    box: editor.box,
-    original: editor.original,
-    draft,
-    getSwitchTarget: () => editor.dismissed ? null : editor.switchTarget,
-    onSettled: (accepted) => {
-      if (measureEditor.value !== editor) return
-      if (!accepted) {
+  const task = new Promise<boolean>((resolve) => {
+    emit('commit-measure', {
+      box: editor.box, original: editor.original, draft,
+      onSettled: (accepted) => {
+        if (measureEditor.value !== editor) {
+          resolve(false)
+          return
+        }
         editor.pendingDraft = null
-        restoreMeasureDraft()
-        if (editor.switchTarget) editor.restoreFocus = true
-        editor.switchTarget = null
-        if (!editor.dismissed) restoreMeasureEditorState()
-        return
-      }
-      if (editor.pendingDraft !== null) {
-        editor.original = draft
-        editor.pendingDraft = null
-        editor.preserveOnNextBoxes = true
-      }
-    },
+        if (accepted) {
+          const box = props.measureBoxes.find((item) => measureKey(item) === measureKey(editor.box))
+          if (box) editor.box = box
+          editor.original = draft
+        } else {
+          restoreMeasureEditorState()
+        }
+        resolve(accepted)
+      },
+    })
   })
+  pendingCommit = task
+  void task.finally(() => {
+    if (pendingCommit === task) pendingCommit = null
+  })
+  return task
+}
+
+function flushMeasureEdit(): Promise<boolean> {
+  return commitMeasureEdit()
 }
 
 function handleMeasureOutsideClick(event: MouseEvent): void {
-  const editor = measureEditor.value
-  if (!editor || editor.dismissed || !measureTextareaRef.value) return
-  const wrapper = measureTextareaRef.value.closest('.measure-editor')
+  if (!measureEditor.value || !measureTextareaRef.value) return
   const target = event.target
-  if (target instanceof Node && wrapper?.contains(target)) return
-
-  // Measure hot zones handle switching in their own click handler.
+  if (target instanceof Node && measureTextareaRef.value.closest('.measure-editor')?.contains(target)) return
+  // The measure click handler performs the switch after the edit is accepted.
   if (!event.ctrlKey && !event.metaKey && target instanceof SVGGraphicsElement
-    && target.closest('.measure-hot-zone') && svgHostRef.value?.contains(target)
-    && mountedSvgFileId === props.svgFileId) return
-  if (measureDraft.value !== editor.original || editor.pendingDraft !== null || editor.preserveOnNextBoxes) {
-    editor.dismissed = true
-    commitMeasureEdit()
-    syncMeasureSelection()
-  } else {
-    cancelMeasureEdit()
-  }
+    && target.closest('.measure-hot-zone') && svgHostRef.value?.contains(target)) return
+  void flushMeasureEdit().then((accepted) => { if (accepted) cancelMeasureEdit() })
 }
 
 // The editor is a fixed-size box pinned just below its measure, so it does not
@@ -649,7 +737,6 @@ const measureEditorStyle = computed<CSSProperties>(() => {
   void zp.scale.value
   void zp.tx.value
   void zp.ty.value
-  void draftPageBoxes.value
   const svg = svgRoot()
   const container = containerRef.value
   if (!svg || !container) return { display: 'none' }
@@ -787,7 +874,7 @@ function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
 }
 
 function handleScoreClick(event: MouseEvent): void {
-  if (!props.sourceInteractionsEnabled || draftPageBoxes.value) return
+  if (!props.sourceInteractionsEnabled) return
   if (!(event.ctrlKey || event.metaKey)) return
   event.preventDefault()
   event.stopPropagation()
@@ -807,7 +894,7 @@ function handleScoreClick(event: MouseEvent): void {
 }
 
 function updateSourceLinkHover(event: MouseEvent, forceEnabled = false): void {
-  if (!props.sourceInteractionsEnabled || draftPageBoxes.value) {
+  if (!props.sourceInteractionsEnabled) {
     clearSourceLinkHover()
     return
   }
@@ -1020,25 +1107,19 @@ async function loadSvg(url: string): Promise<void> {
   svgLoadController?.abort()
   svgLoadController = null
   svgError.value = ''
-  const editor = measureEditor.value
-  const preserveEditor = editor !== null && (
-    editor.preserveOnNextBoxes || (editor.pendingDraft !== null && !editor.dismissed)
-  )
-  if (!preserveEditor) {
-    restoreMeasureDraft()
-    canonicalSvg = null
-    mountedSvgFileId = ''
-    svgReady.value = false
-    clearSourceLinkHover()
-    clearMeasureHotZones()
-    measureEditor.value = null
-    measureDraft.value = ''
-    lastScorePointer = null
-    imgW.value = 0
-    imgH.value = 0
-    clearPlaybackHighlight()
-    zp.unbind()
-  }
+  restoreMeasureDraft()
+  undoAcceptedEdits.clear()
+  mountedSvgFileId = ''
+  svgReady.value = false
+  clearSourceLinkHover()
+  clearMeasureHotZones()
+  measureEditor.value = null
+  measureDraft.value = ''
+  lastScorePointer = null
+  imgW.value = 0
+  imgH.value = 0
+  clearPlaybackHighlight()
+  zp.unbind()
 
   if (!url) return
 
@@ -1049,26 +1130,6 @@ async function loadSvg(url: string): Promise<void> {
     const text = await fetchCachedFileText(url, controller.signal)
     if (generation !== svgLoadGeneration) return
     const safeSvg = sanitizeSvg(text)
-    const mountedRoot = svgRoot()
-    if (preserveEditor && mountedRoot && canonicalSvg && editor && !draftPageBoxes.value) {
-      const key = measureKey(editor.box)
-      const current = findMeasureGroup(mountedRoot, key)
-      const updated = findMeasureGroup(safeSvg, key)
-      if (current && updated && isLocalMeasureUpdate(canonicalSvg, safeSvg, key)) {
-        current.replaceWith(document.importNode(updated, true))
-        const drawing = safeSvg.getAttribute('data-layout-drawing')
-        if (drawing) mountedRoot.setAttribute('data-layout-drawing', drawing)
-        undoDraftSvg = null
-        canonicalSvg = safeSvg
-        mountedSvgFileId = url
-        clearSourceLinkHover()
-        mountMeasureHotZones()
-        refreshMeasureEditorBox()
-        applyPlaybackHighlight(false)
-        return
-      }
-    }
-
     const size = readSvgSize(safeSvg)
     imgW.value = size.width
     imgH.value = size.height
@@ -1078,14 +1139,11 @@ async function loadSvg(url: string): Promise<void> {
     const mountedSvg = document.importNode(safeSvg, true)
     if (generation !== svgLoadGeneration) return
     svgHostRef.value?.replaceChildren(mountedSvg)
-    canonicalSvg = safeSvg
     mountedSvgFileId = url
     undoDraftSvg = null
-    draftPageBoxes.value = null
+    renderAcceptedEdits()
     mountMeasureHotZones()
-    refreshMeasureEditorBox()
     applyPlaybackHighlight(false)
-    if (preserveEditor && mountedRoot) return
     zp.bind()
     const savedView = props.persistViewState
       ? loadViewState(currentViewStateKey(url))
@@ -1106,9 +1164,6 @@ async function loadSvg(url: string): Promise<void> {
     })
   } catch {
     if (generation !== svgLoadGeneration) return
-    if (preserveEditor) {
-      restoreMeasureDraft()
-    }
     svgReady.value = false
     svgError.value = t('components.publicationPreview.svgLoadFailed')
   } finally {
@@ -1149,7 +1204,7 @@ async function highlightSource(sourceId: string): Promise<boolean> {
   await nextTick()
   if (!(await svgLoadGate.waitForLatest())) return false
   const svg = svgRoot()
-  if (!svg || !sourceId || draftPageBoxes.value) return false
+  if (!svg || !sourceId) return false
 
   svg.querySelectorAll(".source-current").forEach((node) => {
     node.classList.remove("source-current")
@@ -1236,11 +1291,15 @@ function coordinateBBox(
   }
 }
 
-defineExpose({ highlightSource })
+function hasPendingMeasureEdit(): boolean {
+  return !!measureEditor.value && measureDraft.value !== measureEditor.value.original
+}
+
+defineExpose({ highlightSource, flushMeasureEdit, hasPendingMeasureEdit })
 
 function applyPlaybackHighlight(reveal: boolean): void {
   const svg = svgRoot()
-  if (!svg || draftPageBoxes.value) return
+  if (!svg) return
   svg.querySelectorAll('.playback-current, .playback-group-highlight').forEach((node) => {
     node.classList.remove('playback-current')
     if (node.classList.contains('playback-group-highlight')) node.remove()
@@ -1433,19 +1492,11 @@ watch(() => props.ocrText, (value) => {
   ocrBlocks.value = parseOcrText(value || '')
 }, { immediate: true })
 
-watch(
-  [() => props.measureBoxes, () => props.editableMeasures],
-  ([boxes], [previousBoxes]) => {
-    if (!svgReady.value || mountedSvgFileId !== props.svgFileId) return
-    const editor = measureEditor.value
-    if (editor && boxes !== previousBoxes && editor.preserveOnNextBoxes) {
-      refreshMeasureEditorBox()
-    } else if (boxes !== previousBoxes && !editor?.pendingDraft) {
-      cancelMeasureEdit()
-    }
-    mountMeasureHotZones()
-  },
-)
+watch([() => props.measureBoxes, () => props.editableMeasures, () => props.acceptedMeasureEdits], () => {
+  if (!svgReady.value || mountedSvgFileId !== props.svgFileId) return
+  renderAcceptedEdits()
+  mountMeasureHotZones()
+})
 
 // Keep the highlighted measure in step with the open editor.
 watch(measureEditor, () => {
@@ -1686,6 +1737,7 @@ onUnmounted(() => {
   z-index: 6;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
@@ -1699,7 +1751,7 @@ onUnmounted(() => {
 }
 
 .measure-editor-textarea {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   height: 28px;
   padding: 4px 8px;
@@ -1711,12 +1763,8 @@ onUnmounted(() => {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   font-size: 13px;
   line-height: 18px;
-  /* Always one line: grow sideways instead of wrapping, and never scroll
-     vertically. A horizontal scrollbar only appears once the draft is wider
-     than the viewport allows. */
   white-space: pre;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
   resize: none;
 }
 
@@ -1891,5 +1939,15 @@ onUnmounted(() => {
 .zoom-btn.active {
   background: var(--accent-light);
   color: var(--accent);
+}
+.measure-draft-error {
+  order: 1;
+  flex-basis: 100%;
+  color: #b42318;
+}
+
+:deep(.measure-hot-zone.has-local-edit) {
+  stroke: #d97706;
+  stroke-dasharray: 4 3;
 }
 </style>

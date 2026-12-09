@@ -18,6 +18,10 @@ import type {
 } from '../models/contracts'
 import type { components } from '../models/openapi'
 
+export type MeasureEditBox = components['schemas']['MeasureEditBox']
+type MeasureEditIndexRequest = components['schemas']['MeasureEditIndexRequest']
+type MeasureEditIndexResponse = components['schemas']['MeasureEditIndexResponse']
+
 export type PageNavigation = components['schemas']['PageNavigation']
 
 export const renderApi = {
@@ -66,7 +70,16 @@ export const renderApi = {
     })
   },
 
-  batchMeasurePreview(req: BatchMeasurePreviewRequest, signal: AbortSignal): Promise<ApiResult<BatchMeasurePreviewResponse>> {
+  measureEditIndex(req: MeasureEditIndexRequest, signal: AbortSignal): Promise<ApiResult<MeasureEditIndexResponse>> {
+    return apiFetch('/render/measure-edit-index', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+      signal,
+    })
+  },
+
+  batchMeasurePreview(req: BatchMeasurePreviewRequest, signal?: AbortSignal): Promise<ApiResult<BatchMeasurePreviewResponse>> {
     return apiFetch('/render/batch-measure-preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
