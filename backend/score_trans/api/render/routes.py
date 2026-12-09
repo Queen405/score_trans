@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 
 from ..dependencies import get_render_actions
 from ...exec.render.actions import RenderActions
+from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
     BatchMeasurePreviewResponse,
@@ -26,6 +27,14 @@ from ...models.render.schemas import (
 )
 
 router = APIRouter(prefix="/render", tags=["render"])
+
+
+@router.post("/page-navigation", response_model=list[PageNavigation])
+async def page_navigation(
+    req: PageNavigationRequest,
+    actions: RenderActions = Depends(get_render_actions),
+):
+    return await asyncio.to_thread(actions.page_navigation, req)
 
 
 @router.post("/jianpu-svg", response_model=RenderJianpuSvgResponse)

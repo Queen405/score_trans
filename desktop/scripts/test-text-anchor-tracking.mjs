@@ -44,7 +44,7 @@ const selectionJavascript = ts.transpileModule(selectionSource, {
   },
 }).outputText
 const selectionModuleUrl = `data:text/javascript;base64,${Buffer.from(selectionJavascript).toString('base64')}`
-const { nearestSourceHitCandidate, pageScopedEditorAnchors, transformSourceHitBox, sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, sourcePageIndexLookup, textOffsetAtLineColumn } = await import(selectionModuleUrl)
+const { nearestSourceHitCandidate, pageScopedEditorAnchors, transformSourceHitBox, sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, textOffsetAtLineColumn } = await import(selectionModuleUrl)
 
 const pageSourceUrl = new URL(
   '../src/renderer/src/utils/jianpuPageSections.ts',
@@ -377,24 +377,4 @@ test('shared source selection never spans different parts', () => {
     ], text),
     { start: first, end: first + 1 },
   )
-})
-
-test('saved SVG elements rebuild original-source to render-page lookup', () => {
-  const elements = [
-    { getAttribute: () => 'p0|note-a p0|chord-high' },
-    { getAttribute: () => 'p1|note-b p0|chord-low' },
-    { getAttribute: () => '' },
-  ]
-  const svg = {
-    querySelectorAll(selector) {
-      assert.equal(selector, '[data-source-ids]')
-      return elements
-    },
-  }
-  assert.deepEqual(sourcePageIndexLookup(svg, 2), {
-    'p0|note-a': 2,
-    'p0|chord-high': 2,
-    'p1|note-b': 2,
-    'p0|chord-low': 2,
-  })
 })

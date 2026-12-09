@@ -23,7 +23,6 @@ const convert: typeof zhConvert = {
     sortFailed: 'Reorder failed: {msg}',
     recognizingRestore: 'A recognition task is in progress. Restore history after it completes.',
     refreshDetailFailed: 'Failed to refresh history details: {msg}',
-    relayoutFailed: 'Failed to re-render history: {detail}',
     restored: 'Restored {count} pages',
     updatingRetry: 'History page state is updating, please retry shortly',
     fileInvalid: 'the original file is no longer valid',
@@ -234,6 +233,7 @@ const convert: typeof zhConvert = {
     octaveDownDone: 'Moved down an octave',
     merged: 'Merged recognition results for {count} pages',
     renderMode: 'Render',
+    prepareMeasureEditing: 'Enable measure editing',
     renderModeTitle: 'Final render: click a measure to edit its source',
     sourceMode: 'Source',
     sourceModeTitle: 'Full source editing',
@@ -249,7 +249,6 @@ const convert: typeof zhConvert = {
     restore: 'restore the history version',
     export: 'export',
     render: 'render',
-    historyRender: 're-render history',
   },
   message: {
     rangeRebuilt: 'The corresponding Jianpu content was rebuilt and cannot be located precisely',

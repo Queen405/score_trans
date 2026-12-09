@@ -201,7 +201,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const currentTaskId = ref<string | null>(null)
   const taskStatus = ref<SSEProgressEvent['status']>('pending')
   const backgroundTaskCount = ref(0)
-  const pendingQuickHistoryPreview = ref<string | null>(null)
   const batchRenderPageFileIds = ref<Record<string, string[]>>({})
   const batchRenderPageOcrTexts = ref<Record<string, Record<number, string>>>({})
   const batchRenderPageOcrDirty = ref<Record<string, Record<number, boolean>>>({})
@@ -1374,7 +1373,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     currentTaskId,
     taskStatus,
     backgroundTaskCount,
-    pendingQuickHistoryPreview,
     batchRenderPageFileIds,
     batchRenderPageOcrTexts,
     batchRenderPageOcrDirty,

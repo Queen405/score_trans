@@ -769,6 +769,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/render/page-navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Page Navigation */
+        post: operations["page_navigation_render_page_navigation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/render/preserving-layout": {
         parameters: {
             query?: never;
@@ -2820,6 +2837,50 @@ export type components = {
              * @default
              */
             working_musicxml?: string;
+        };
+        /** PageNavigation */
+        PageNavigation: {
+            layout?: components["schemas"]["PageNavigationLayout"] | null;
+            playback?: components["schemas"]["PagePlaybackRange"] | null;
+            /** Source Ids */
+            source_ids?: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "uncached" | "missing" | "invalid";
+            /** Svg File Id */
+            svg_file_id: string;
+        };
+        /** PageNavigationLayout */
+        PageNavigationLayout: {
+            /** Drawing */
+            drawing: string;
+            /** Features */
+            features: string[];
+            /** Footer Y */
+            footer_y: number;
+            /** Margin Y */
+            margin_y: number;
+        };
+        /** PageNavigationRequest */
+        PageNavigationRequest: {
+            /**
+             * Build Missing
+             * @default false
+             */
+            build_missing?: boolean;
+            /** Svg File Ids */
+            svg_file_ids: string[];
+        };
+        /** PagePlaybackRange */
+        PagePlaybackRange: {
+            /** End */
+            end: number;
+            /** Ppq */
+            ppq: number;
+            /** Start */
+            start: number;
         };
         /** PageResponse */
         PageResponse: {
@@ -6067,6 +6128,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NormalizeJianpuTextResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    page_navigation_render_page_navigation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageNavigationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageNavigation"][];
                 };
             };
             /** @description Validation Error */

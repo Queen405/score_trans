@@ -2,11 +2,10 @@ import { watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useSettingsStore } from '../stores/settings'
 import { useLogStore } from '../stores/log'
 import { historyApi } from '../api/history'
 import { filesApi } from '../api/files'
-import { ApiError, requireData } from '../api/client'
+import { requireData } from '../api/client'
 import { splitJianpuAndOcr } from '../utils/ocrText'
 import {
   isPreviewableHistoryFile,
@@ -14,30 +13,15 @@ import {
 import { liveRecognitionTaskPatch } from '../utils/liveRecognitionState'
 import type { HistoryBatch, HistoryBatchListItem, HistoryPage } from '../models/types'
 import type { TaskPage } from '../stores/workspace'
-import {
-  buildBatchRenderRequests,
-  renderResponsePageIds,
-  renderResponsePageOcrTexts,
-} from '../utils/batchRender'
-import { usePublicationRender } from './usePublicationRender'
 import { isRenderAborted } from '../utils/renderAbort'
 import { createWorkspacePersistence } from '../utils/workspacePersistence'
 import { notifyHistoryUpdated } from '../utils/historyEvents'
-import {
-  isRenderLayoutStale,
-  jianpuLayoutConfigKey,
-  resolveJianpuLayoutConfig,
-  type JianpuLayoutConfig,
-} from '../utils/jianpuLayout'
-
-type RebuildOutcome = 'completed' | 'aborted' | 'failed'
+import type { JianpuLayoutConfig } from '../utils/jianpuLayout'
 
 export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
   const message = useMessage()
   const store = useWorkspaceStore()
-  const settings = useSettingsStore()
   const log = useLogStore()
-  const publicationRender = usePublicationRender()
   const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
   let restoreCheckSeq = 0
   let restoreSelection = 0
@@ -120,143 +104,8 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       layoutOverride,
       batch.pending_jianpu_page_ids ?? [],
     )
-    if (!batch.pending_jianpu_page_ids?.length) void preparePublicationPages(batch, renderOutputStale)
     message.success(t('runtime.history.restoredPages', { count: pages.length }))
     return true
-  }
-
-  async function preparePublicationPages(batch: HistoryBatch, stale: boolean): Promise<void> {
-    const workspaceId = store.currentBatchId
-    if (!workspaceId) return
-    store.pendingQuickHistoryPreview = workspaceId
-    const revision = () => JSON.stringify([
-      store.captureBatchChangeRevision(workspaceId), store.currentBatchJianpuText,
-      store.currentBatchJianpuPendingPageIds,
-      store.currentBatchPages.map((page) => [page.id, page.musicxmlFileId, page.textHash]),
-    ])
-    const captured = revision()
-    const current = () => store.currentBatchId === workspaceId && revision() === captured
-    const release = () => {
-      if (store.pendingQuickHistoryPreview === workspaceId) store.pendingQuickHistoryPreview = null
-    }
-    const stop = watch([() => store.currentBatchId, revision], () => {
-      if (!current()) {
-        publicationRender.cancel?.()
-        release()
-      }
-    }, { flush: 'sync' })
-    let stopLayout: (() => void) | undefined
-    try {
-      if (!settings.loaded) await settings.load()
-      if (!settings.loaded || !current()) return
-      const layout = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, store.currentBatchLayoutOverride)
-      const key = jianpuLayoutConfigKey(layout)
-      const matches = () => current() && key === jianpuLayoutConfigKey(
-        resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, store.currentBatchLayoutOverride),
-      )
-      stopLayout = watch(matches, (valid) => {
-        if (!valid && store.pendingQuickHistoryPreview === workspaceId) {
-          publicationRender.cancel?.()
-          release()
-        }
-      }, { flush: 'sync' })
-      const first = batch.render_page_file_ids?.[0]
-      if (first && !stale && !isRenderLayoutStale(batch.render_layout_key ?? '', key)) {
-        const exists = await filesApi.existsMany([first])
-        if (!matches() || exists.data?.[first] !== false) return
-        store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
-      }
-      await rebuildPublicationPages(batch, workspaceId, matches)
-    } finally {
-      stop()
-      stopLayout?.()
-      release()
-    }
-  }
-
-  async function rebuildPublicationPages(
-    batch: HistoryBatch,
-    workspaceId: string | null = store.currentBatchId,
-    current = () => store.currentBatchId === workspaceId,
-  ): Promise<RebuildOutcome> {
-    const sourcePages = batch.pages.map((page) => {
-      const split = splitJianpuAndOcr(page.jianpu_text || '')
-      return {
-        inputFileName: page.input_file_name,
-        inputFileId: page.input_file_id,
-        originalFileId: isPreviewableHistoryFile(page.input_file_name) ? page.input_file_id : '',
-        sourceDocumentFileId: page.source_document_file_id ?? '',
-        sourceDocumentName: page.source_document_name ?? '',
-        sourcePageIndex: page.source_page_index ?? -1,
-        sourceRotation: page.source_rotation ?? 0,
-        musicxmlFileId: page.musicxml_file_id,
-        jianpuText: split.jianpuText,
-        ocrText: page.ocr_text || split.ocrText,
-        sourceMapFileId: page.source_map_file_id || '',
-        textAttachments: page.text_attachments || [],
-      }
-    })
-    const requestPages = buildBatchRenderRequests(sourcePages, {
-      jianpuText: batch.jianpu_text || '',
-      fallbackTitle: t('runtime.history.scoreTitle'),
-    })
-    if (!requestPages.length) {
-      log.addLog(t('runtime.history.missingMusicxmlOrText'), 'warn')
-      return 'failed'
-    }
-    try {
-      const layoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
-      const layoutConfig = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, layoutOverride)
-      const rendered = await requireData(publicationRender.batchA4({
-        pages: requestPages,
-        source_pages: buildBatchRenderRequests(sourcePages, { fallbackTitle: t('runtime.history.scoreTitle') }),
-        render_page_ocr_texts: batch.render_page_ocr_texts || [],
-        target_key: settings.targetKey,
-        accidental_mode: settings.accidentalMode,
-        show_measure_numbers: settings.showMeasureNumbers,
-        measure_number_mode: settings.measureNumberMode,
-        initial_measure_number: 1,
-        ...layoutConfig,
-      }))
-      const ids = renderResponsePageIds(rendered.pages, rendered.svg_file_id)
-      if (!current()) return 'aborted'
-      const layoutKey = rendered.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
-      store.setBatchRenderPageFileIds(ids, undefined, layoutKey)
-      store.setBatchRenderPageOcrTexts(
-        renderResponsePageOcrTexts(rendered.pages),
-        false,
-      )
-      if (batch.render_state_revision && workspaceId && !store.isBatchUnsaved(workspaceId)) {
-        await requireData(historyApi.updateRenderState(batch.id, {
-          expected_render_state_revision: batch.render_state_revision,
-          render_page_file_ids: ids,
-          render_page_ocr_texts: store.currentBatchRenderPageOcrTextEntries(),
-          render_output_stale: false,
-          render_layout_key: layoutKey,
-          render_layout_override: layoutOverride,
-        }))
-        if (current()) notifyHistoryUpdated()
-      }
-      log.addLog(t('runtime.history.rebuiltPages', { count: ids.length }))
-      return 'completed'
-    } catch (error: unknown) {
-      if (isRenderAborted(error) || !current() || (error instanceof ApiError && error.code === 'history_write_conflict')) return 'aborted'
-      if (error instanceof ApiError && error.code === 'jianpu_measure_count') {
-        const msg = t('runtime.history.measureCountError', { message: error.message })
-        log.addError(msg)
-        message.error(msg)
-        return 'failed'
-      }
-      if (error instanceof ApiError && error.code === 'jianpu_syntax') {
-        const msg = t('runtime.history.syntaxError')
-        log.addError(msg)
-        message.error(msg)
-        return 'failed'
-      }
-      const detail = error instanceof Error ? error.message : String(error)
-      log.addLog(t('runtime.history.rebuildFailed', { message: detail }), 'warn')
-      return 'failed'
-    }
   }
 
   function buildTaskPageInput(page: HistoryPage, batchId: number) {

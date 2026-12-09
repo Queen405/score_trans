@@ -21,7 +21,6 @@ const convert = {
     sortFailed: '排序失败：{msg}',
     recognizingRestore: '识别任务进行中，完成后再恢复历史记录。',
     refreshDetailFailed: '刷新历史详情失败：{msg}',
-    relayoutFailed: '历史记录重新排版失败：{detail}',
     restored: '已恢复 {count} 页',
     updatingRetry: '历史页面状态正在更新，请稍后重试',
     fileInvalid: '原始文件已失效',
@@ -232,6 +231,7 @@ const convert = {
     octaveDownDone: '已降低八度',
     merged: '已合入 {count} 页识别结果',
     renderMode: '渲染',
+    prepareMeasureEditing: '准备编辑小节',
     renderModeTitle: '最终渲染谱面：点击小节即可编辑源码',
     sourceMode: '源码',
     sourceModeTitle: '完整源码编辑',
@@ -247,7 +247,6 @@ const convert = {
     restore: '恢复历史版本',
     export: '导出',
     render: '渲染',
-    historyRender: '重新渲染历史记录',
   },
   message: {
     rangeRebuilt: '对应简谱内容已被重构，无法精确定位',

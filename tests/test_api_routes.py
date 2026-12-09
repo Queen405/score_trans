@@ -9,6 +9,7 @@ from score_trans.api.app import create_app
 from score_trans.api.dependencies import (
     get_file_actions,
     get_history_actions,
+    get_render_actions,
     get_settings_actions,
     get_syntax_actions,
 )
@@ -19,6 +20,7 @@ from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.exec.export.actions import ExportActions
 from score_trans.exec.files.actions import FileActions
 from score_trans.exec.history.actions import HistoryActions
+from score_trans.exec.render.actions import RenderActions
 from score_trans.exec.settings.actions import SettingsActions
 from score_trans.exec.syntax.actions import (
     MAX_DIAGNOSTICS,
@@ -53,6 +55,56 @@ def test_render_routes_are_registered() -> None:
     assert "/files/{file_id}/pdf-page" in paths
     assert "/tasks/{task_id}" in paths
     assert "/tasks/{task_id}/stream" in paths
+
+
+def test_render_page_navigation_builds_and_reuses_cached_metadata(tmp_path: Path) -> None:
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    svg = tmp_path / "page.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" data-playback-version="1"'
+        ' data-playback-start-tick="0" data-playback-end-tick="480"'
+        ' data-playback-ppq="480" data-layout-drawing="0 10 300 400"'
+        ' data-layout-margin-y="15" data-layout-footer-y="25" data-layout-features="footer">'
+        '<g data-source-ids="p1|n1 p2|n2"><path data-source-ids="p1|n1"/></g></svg>',
+        encoding="utf-8",
+    )
+    invalid = tmp_path / "invalid.svg"
+    invalid.write_text("<html/>", encoding="utf-8")
+    svg_id, invalid_id = uploads.register_many([svg, invalid])
+    app = create_app()
+    app.dependency_overrides[get_render_actions] = lambda: RenderActions(uploads=uploads)
+    client = TestClient(app)
+    url = "/render/page-navigation"
+    ids = [svg_id, "missing", invalid_id]
+
+    assert client.post(url, json={"svg_file_ids": ids}).json()[0]["status"] == "uncached"
+    response = client.post(url, json={"svg_file_ids": ids, "build_missing": True})
+    assert response.status_code == 200
+    ready, missing, invalid_page = response.json()
+    assert ready == {
+        "svg_file_id": svg_id,
+        "status": "ready",
+        "source_ids": ["p1|n1", "p2|n2"],
+        "playback": {"start": 0, "end": 480, "ppq": 480},
+        "layout": {
+            "drawing": "0 10 300 400",
+            "margin_y": 15,
+            "footer_y": 25,
+            "features": ["footer"],
+        },
+    }
+    assert missing["status"] == "missing"
+    assert invalid_page["status"] == "invalid"
+    assert client.post(url, json={"svg_file_ids": [svg_id]}).json() == [ready]
+
+    stored = uploads.get_path(svg_id)
+    assert stored is not None
+    stored.write_text('<svg><path data-source-ids="new-note"/></svg>', encoding="utf-8")
+    assert client.post(url, json={"svg_file_ids": [svg_id]}).json()[0]["status"] == "uncached"
+    fresh = client.post(url, json={"svg_file_ids": [svg_id], "build_missing": True}).json()[0]
+    assert fresh["source_ids"] == ["new-note"]
+    assert fresh["playback"] is None
+    assert client.post(url, json={"svg_file_ids": ["../outside.svg"]}).status_code == 422
 
 
 def test_render_error_uses_structured_api_response() -> None:

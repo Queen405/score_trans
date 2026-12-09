@@ -178,7 +178,7 @@
             size="small"
             type="primary"
             :loading="isRenderingFinal && !layoutEditorOpen"
-            :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode || restoredRenderPending"
+            :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode"
             @click="layoutEditorOpen ? cancelLayoutEditor() : openLayoutEditor()"
           >
             {{ t('convert.toolbar.layout') }}
@@ -251,7 +251,7 @@
             size="small"
             type="primary"
             :loading="store.isBusy"
-            :disabled="!store.hasMusicxml || layoutEditorOpen || (restoredRenderPending && ['pdf', 'png'].includes(exportFormat))"
+            :disabled="!store.hasMusicxml || layoutEditorOpen || isRenderingFinal"
             @click="exportScore"
           >
             <template #icon>
@@ -417,9 +417,6 @@
                 v-if="store.currentBatchHasUnsavedChanges"
                 class="unsaved-hint"
               >{{ t('convert.panel.unsavedHint') }}</span>
-              <span v-if="restoredRenderPending && !isViewingFinal" class="unsaved-hint" role="status">
-                {{ t('convert.panel.rendering') }}
-              </span>
             </span>
             <div class="panel-head-actions">
               <div
@@ -446,6 +443,15 @@
                   {{ t('convert.editor.sourceMode') }}
                 </button>
               </div>
+              <n-button
+                v-if="isViewingFinal && finalSvgFileId && !layoutEditorOpen && !hasMeasureBoxesForAllPages()"
+                size="tiny"
+                quaternary
+                :disabled="store.isBusy || isRenderingFinal"
+                @click="prepareMeasureEditing"
+              >
+                {{ t('convert.editor.prepareMeasureEditing') }}
+              </n-button>
               <n-button
                 size="tiny"
                 quaternary
@@ -519,7 +525,7 @@
           </div>
           <div class="ws-panel-body">
             <publication-preview
-              v-if="isViewingFinal && finalSvgFileId && !restoredRenderPending && !store.currentBatchRenderOutputStale"
+              v-if="isViewingFinal && finalSvgFileId && !store.currentBatchRenderOutputStale"
               ref="svgPreviewRef"
               :svg-file-id="finalSvgFileId"
               :view-state-key="finalRenderViewStateKey"
@@ -539,7 +545,7 @@
               @commit-measure="handleMeasureCommit"
             />
             <div
-              v-else-if="isViewingFinal && (isRenderingFinal || restoredRenderPending)"
+              v-else-if="isViewingFinal && (isRenderingFinal)"
               class="empty-hint"
             >
               <n-spin size="small" />
@@ -693,7 +699,6 @@ import type {
   HistoryPage,
   JianpuSnapshotItem,
   PublicationMeasureEdit,
-  RenderedSvgPage,
   RenderPageMeasureBox,
   RenderPageOcrText,
   SheetEntitiesDTO,
@@ -738,11 +743,10 @@ import {
   reconcileTextAnchors,
   type RekeySpanMapping,
 } from '../utils/textAnchorTracking'
-import { readPlaybackRange, playbackPage, type PlaybackRange } from '../utils/playbackNavigation'
+import { playbackPage, type PlaybackRange } from '../utils/playbackNavigation'
 import { candidateMatchesTag } from '../utils/shapeDescriptor'
-import { sanitizeSvg } from '../utils/svgSanitizer'
-import { readLayoutPagePreview, type LayoutPagePreview } from '../utils/layoutPreview'
-import { pageScopedEditorAnchors, sourceAnchorRange, sourcePageIndexLookup } from '../utils/sourceAnchorSelection'
+import { type LayoutPagePreview } from '../utils/layoutPreview'
+import { pageScopedEditorAnchors, sourceAnchorRange } from '../utils/sourceAnchorSelection'
 import { transposeOctave } from '../utils/jianpuTranspose'
 import {
   buildBatchRenderRequests,
@@ -780,21 +784,31 @@ const liveRenderEnabled = ref(true)
 // The paper render is the primary view; whole-document source is secondary.
 // Measure-level editing lives on the paper itself, so there is no third mode.
 async function showRenderView(): Promise<void> {
-  if (restoredRenderPending.value) {
-    isViewingFinal.value = true
-    return
-  }
-  if (isViewingFinal.value && hasFreshRenderCache() && hasMeasureBoxesForAllPages()) return
-  await flushPendingEdits()
-  if (hasFreshRenderCache()) {
-    setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
-    isViewingFinal.value = true
-  }
+  if (isRenderingFinal.value || store.isBusy) return
+  const batchId = store.currentBatchId
+  let busy = false
   isRenderingFinal.value = true
-  store.setBusy(true)
   errorLine.value = -1
   try {
-    await renderExportSvgIds(true)
+    await flushPendingEdits()
+    if (batchId !== store.currentBatchId) return
+    if (hasFreshRenderCache()) {
+      const ids = store.currentBatchRenderPageFileIds
+      const index = Math.min(Math.max(loadRenderPageIndex(batchId) ?? finalRenderPageIndex.value, 0), ids.length - 1)
+      const { data } = await filesApi.existsMany([ids[index]!])
+      if (batchId !== store.currentBatchId || ids !== store.currentBatchRenderPageFileIds) return
+      if (hasFreshRenderCache() && data?.[ids[index]!] !== false) {
+        setFinalSvgFileIds(ids)
+        finalRenderPageIndex.value = index
+        isViewingFinal.value = true
+        return
+      }
+      store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
+    }
+    busy = true
+    store.setBusy(true)
+    await renderExportSvgIds()
+    if (batchId !== store.currentBatchId) return
     const savedPage = loadRenderPageIndex(store.currentBatchId)
     if (
       savedPage != null
@@ -814,7 +828,7 @@ async function showRenderView(): Promise<void> {
     log.addError(t('convert.message.renderFailed', { msg }))
     message.error(msg)
   } finally {
-    store.setBusy(false)
+    if (busy) store.setBusy(false)
     isRenderingFinal.value = false
   }
 }
@@ -847,7 +861,7 @@ const discardConfirmVisible = ref(false)
 const discardConfirmAction = ref<'reset' | 'restore'>('reset')
 let discardConfirmResolver: ((value: boolean) => void) | null = null
 
-type ConvertAction = 'reset' | 'restore' | 'export' | 'render' | 'historyRender'
+type ConvertAction = 'reset' | 'restore' | 'export' | 'render'
 function actionLabel(action: ConvertAction): string {
   return t(`convert.action.${action}`)
 }
@@ -957,7 +971,8 @@ const canOpenMarkerEditor = computed(() => (
 ))
 
 const renderSourcePageLookup = ref<Record<string, number>>({})
-let renderLookupReady: Promise<unknown> | undefined
+let renderLookupReady: Promise<boolean> | undefined
+let navigationController: AbortController | null = null
 const renderPlaybackRanges = ref<Array<PlaybackRange | null>>([])
 const clickableSourceIds = computed(() => {
   if (isViewingFinal.value && !finalSvgFileId.value) return []
@@ -1077,10 +1092,6 @@ const canSaveCurrentPage = computed(() =>
 )
 const isViewingFinal = ref(false)
 const isRenderingFinal = ref(false)
-const localRestorePending = ref(false)
-const restoredRenderPending = computed(() => localRestorePending.value
-  || (store.pendingQuickHistoryPreview !== null && store.pendingQuickHistoryPreview === store.currentBatchId))
-let restoredRenderController: AbortController | null = null
 const isCommittingMeasure = ref(false)
 let renderedMeasureEditText: string | null = null
 const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
@@ -1252,6 +1263,7 @@ function startLiveResize(event: MouseEvent): void {
 }
 
 watch(() => store.currentBatchId, (batchId) => {
+  isViewingFinal.value = false
   liveCursorOffset.value = 0
   if (layoutEditorOpen.value) closeLayoutEditor(false)
   syntaxStore.clear()
@@ -1328,18 +1340,9 @@ watch(() => settings.jianpuMeasureDurationCheck, () => {
 })
 
 
-watch(() => settings.jianpuLayoutKey, async (_current, previous) => {
-  if (!settings.loaded || previous === undefined || !store.currentBatchPages.length || restoredRenderPending.value) return
-  if (store.currentBatchLayoutOverride || layoutEditorOpen.value) return
-  try {
-    await renderFinalBatch()
-  } catch (error: unknown) {
-    if (isRenderAborted(error)) return
-    if (handleJianpuOutputBlocked('historyRender', error)) return
-    const detail = error instanceof Error ? error.message : String(error)
-    log.addError(t('convert.history.relayoutFailed', { detail }))
-    message.error(t('convert.history.relayoutFailed', { detail }))
-  }
+watch(() => settings.jianpuLayoutKey, () => {
+  if (!settings.loaded || !isViewingFinal.value || layoutEditorOpen.value) return
+  if (!hasFreshRenderCache()) isViewingFinal.value = false
 })
 
 watch(() => syntaxStore.selectionVersion, () => {
@@ -1516,8 +1519,10 @@ async function handleOriginalSourceClick(sourceId: string): Promise<void> {
 
   const scopedSourceId = `p${Math.max(0, currentBatchLocalIndex.value)}|${sourceId}`
   const svgIds = finalSvgFileIds.value
-  if (renderSourcePageLookup.value[scopedSourceId] === undefined) await renderLookupReady
-  if (svgIds !== finalSvgFileIds.value || !isViewingFinal.value) return
+  const sourcePageId = store.currentPage?.id
+  if (renderSourcePageLookup.value[scopedSourceId] === undefined) await ensureRenderNavigation()
+  if (svgIds !== finalSvgFileIds.value || !isViewingFinal.value
+    || sourcePageId !== store.currentPage?.id || selectedSourceId.value !== sourceId || editMode.value) return
   const targetPage = renderSourcePageLookup.value[scopedSourceId]
   if (targetPage !== undefined && targetPage !== finalRenderPageIndex.value) {
     finalRenderPageIndex.value = targetPage
@@ -1639,55 +1644,68 @@ watch([renderPlaybackPosition, renderPlaybackRanges, isViewingFinal], () => {
   }
 })
 
-// Rebuild from the rendered SVGs, including restored history. Ranges are tied
-// to this exact file list; responses for a superseded render cannot replace it.
-watch([finalSvgFileIds, isViewingFinal], async ([ids, viewingFinal], _previous, onCleanup) => {
-  if (!viewingFinal) {
-    renderLookupReady = undefined
-    return
-  }
-  let cancelled = false
-  const controller = new AbortController()
-  onCleanup(() => { cancelled = true; controller.abort() })
+watch([finalSvgFileIds, isViewingFinal, () => store.currentBatchId, () => store.currentBatchRenderOutputStale], () => {
+  navigationController?.abort()
+  navigationController = null
+  renderLookupReady = undefined
   renderPlaybackRanges.value = []
   renderSourcePageLookup.value = {}
-  const lookup: Record<string, number> = {}
-  const loadingPages = Promise.all(ids.map(async (id, index) => {
-    try {
-      const text = await fetchCachedFileText(id, controller.signal)
-      const svg = sanitizeSvg(text)
-      Object.assign(lookup, sourcePageIndexLookup(svg, index))
-      return { range: readPlaybackRange(svg), layout: readLayoutPagePreview(svg) }
-    } catch { return null }
-  }))
-  renderLookupReady = loadingPages
-  const pages = await loadingPages
-  if (!cancelled) {
-    if (layoutEditorOpen.value && (
-      layoutPageFrame.value.ids.length !== ids.length
-      || layoutPageFrame.value.ids.some((id, index) => id !== ids[index])
-    )) {
+  if (layoutEditorOpen.value || playbackPosition.value.tick >= 0) void ensureRenderNavigation()
+}, { flush: 'sync' })
+
+function ensureRenderNavigation(): Promise<boolean> {
+  if (renderLookupReady) return renderLookupReady
+  const ids = finalSvgFileIds.value
+  if (!ids.length || !isViewingFinal.value || (store.currentBatchRenderOutputStale && !layoutEditorOpen.value)) {
+    return Promise.resolve(false)
+  }
+  const controller = new AbortController()
+  navigationController = controller
+  const task = (async () => {
+    const lookup: Record<string, number> = Object.create(null)
+    const ranges: Array<PlaybackRange | null> = []
+    const layouts: Array<LayoutPagePreview | null> = []
+    for (let start = 0; start < ids.length; start += 32) {
+      const { data, error } = await renderApi.pageNavigation(ids.slice(start, start + 32), controller.signal)
+      if (controller.signal.aborted || error || !data) return false
+      data.forEach((page, offset) => {
+        const index = start + offset
+        if (page.svg_file_id !== ids[index]) return
+        for (const id of page.source_ids ?? []) lookup[id] = index
+        ranges[index] = page.playback ?? null
+        layouts[index] = page.layout
+          ? { drawing: page.layout.drawing, marginY: page.layout.margin_y, footerY: page.layout.footer_y, features: page.layout.features }
+          : null
+      })
+    }
+    if (controller.signal.aborted || ids !== finalSvgFileIds.value) return false
+    if (layoutEditorOpen.value && layoutPageFrame.value.ids.join(',') !== ids.join(',')) {
       previousLayoutPages.value = layoutPageFrame.value.pages
     }
-    layoutPageFrame.value = { ids, pages: pages.map((page) => page?.layout ?? null) }
-    renderPlaybackRanges.value = pages.map((page) => page?.range ?? null)
+    renderPlaybackRanges.value = ranges
     renderSourcePageLookup.value = lookup
-  }
-}, { immediate: true })
+    layoutPageFrame.value = { ids, pages: layouts }
+    return true
+  })().catch(() => false)
+  renderLookupReady = task
+  void task.then((ready) => {
+    if (!ready && renderLookupReady === task) renderLookupReady = undefined
+  })
+  return task
+}
 
-watch([isViewingFinal, finalSvgFileId, restoredRenderPending], async ([viewing, fileId, pending], _, onCleanup) => {
-  if (!viewing || !fileId || pending || isRenderingFinal.value || !hasFreshRenderCache()) return
+// The first playback position can come from starting audio or seeking while paused.
+watch(() => playbackPosition.value.tick >= 0, (hasPosition) => {
+  if (hasPosition) void ensureRenderNavigation()
+})
+
+watch([isViewingFinal, finalSvgFileId], async ([viewing, fileId], _, onCleanup) => {
+  if (!viewing || !fileId || isRenderingFinal.value || !hasFreshRenderCache()) return
   let cancelled = false
   onCleanup(() => { cancelled = true })
   const exists = await filesApi.existsMany([fileId])
   if (cancelled || exists.data?.[fileId] !== false) return
   store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
-  await showRenderView()
-})
-
-watch(restoredRenderPending, (pending, wasPending) => {
-  if (wasPending && !pending && isViewingFinal.value && hasFreshRenderCache()
-    && !isRenderingFinal.value && !hasMeasureBoxesForAllPages()) void showRenderView()
 })
 
 onMounted(() => {
@@ -1705,8 +1723,8 @@ onUnmounted(() => {
   if (layoutEditorOpen.value) closeLayoutEditor(false)
   layoutPreview.dispose()
   livePreview.dispose()
+  navigationController?.abort()
   restoreSelection++
-  cancelRestoredRender()
   settleDiscardConfirmation(false)
   stopHistoryUpdatedListener?.()
   stopHistoryUpdatedListener = null
@@ -1949,7 +1967,6 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
   const pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
 
-  cancelRestoredRender()
   restoredPages = new Map(allPages.map((entry) => [entry.id, entry]))
   const migratedPages = allPages.map((p) => {
     const split = splitJianpuAndOcr(p.jianpu_text || '')
@@ -2008,75 +2025,6 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
   isViewingFinal.value = false
   void nextTick(() => flashCurrentPageSection(t('convert.log.sourceHistoryRestore')))
   message.success(t('convert.history.restored', { count: allPages.length }))
-  if (!pendingHistoryPageIds.length) void prepareRestoredRender(batch)
-}
-
-function cancelRestoredRender(): void {
-  restoredRenderController?.abort()
-  restoredRenderController = null
-  localRestorePending.value = false
-}
-
-async function prepareRestoredRender(batch: HistoryBatch): Promise<void> {
-  const workspaceId = store.currentBatchId
-  if (!workspaceId) return
-  const controller = new AbortController()
-  restoredRenderController = controller
-  localRestorePending.value = true
-  const revision = () => JSON.stringify([
-    store.captureBatchChangeRevision(workspaceId), store.currentBatchJianpuText,
-    store.currentBatchJianpuPendingPageIds,
-    store.currentBatchPages.map((page) => [page.id, page.musicxmlFileId, page.textHash]),
-  ])
-  const captured = revision()
-  const current = () => !controller.signal.aborted
-    && store.currentBatchId === workspaceId && revision() === captured
-  const stopInput = watch([() => store.currentBatchId, revision], () => {
-    if (restoredRenderController === controller && !current()) cancelRestoredRender()
-  }, { flush: 'sync' })
-  let stopLayout: (() => void) | undefined
-  try {
-    await nextTick()
-    if (!settings.loaded) await settings.load()
-    if (!settings.loaded || !current()) return
-    const layoutKey = currentLayoutKey.value
-    const matchesLayout = () => current() && currentLayoutKey.value === layoutKey
-    stopLayout = watch(currentLayoutKey, () => {
-      if (restoredRenderController === controller) cancelRestoredRender()
-    }, { flush: 'sync' })
-    const first = store.currentBatchRenderPageFileIds[finalRenderPageIndex.value]
-      ?? store.currentBatchRenderPageFileIds[0]
-    if (first && !store.currentBatchRenderOutputStale
-      && !isRenderLayoutStale(store.currentBatchRenderLayoutKey, layoutKey)) {
-      const exists = await filesApi.existsMany([first])
-      if (!matchesLayout() || exists.data?.[first] !== false) return
-      store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
-    }
-    const ids = await renderFinalBatch({ signal: controller.signal, current: matchesLayout })
-    if (!matchesLayout() || !batch.render_state_revision || store.isBatchUnsaved(workspaceId)) return
-    await requireData(historyApi.updateRenderState(batch.id, {
-      expected_render_state_revision: batch.render_state_revision,
-      render_page_file_ids: ids,
-      render_page_ocr_texts: store.currentBatchRenderPageOcrTextEntries(),
-      render_output_stale: false,
-      render_layout_key: store.currentBatchRenderLayoutKey,
-      render_layout_override: store.currentBatchLayoutOverride,
-    }))
-    if (matchesLayout()) notifyHistoryUpdated()
-  } catch (error: unknown) {
-    if (!current() || isRenderAborted(error)) return
-    if (error instanceof ApiError && error.code === 'history_write_conflict') return
-    if (handleJianpuOutputBlocked('historyRender', error)) return
-    const detail = error instanceof Error ? error.message : String(error)
-    log.addLog(t('convert.history.relayoutFailed', { detail }), 'warn')
-  } finally {
-    stopInput()
-    stopLayout?.()
-    if (restoredRenderController === controller) {
-      restoredRenderController = null
-      localRestorePending.value = false
-    }
-  }
 }
 
 async function fetchStableHistoryBatch(batchId: number): Promise<HistoryBatch | null> {
@@ -2329,7 +2277,7 @@ function handleJianpuOutputBlocked(action: ConvertAction, error: unknown): boole
 }
 
 async function exportScore(): Promise<void> {
-  if (restoredRenderPending.value && ['pdf', 'png'].includes(exportFormat.value)) return
+  if (store.isBusy || isRenderingFinal.value) return
   store.setBusy(true)
   errorLine.value = -1
   try {
@@ -2641,6 +2589,7 @@ async function openLayoutEditor(): Promise<void> {
     layoutEditorSessionId.value = `${store.currentBatchId}:${++layoutEditorSessionCounter}`
     layoutEditorOpen.value = true
     isViewingFinal.value = true
+    void ensureRenderNavigation()
   } catch (error: unknown) {
     if (!isRenderAborted(error)) {
       const detail = error instanceof Error ? error.message : String(error)
@@ -2648,6 +2597,22 @@ async function openLayoutEditor(): Promise<void> {
     }
   } finally {
     isRenderingFinal.value = false
+  }
+}
+
+async function prepareMeasureEditing(): Promise<void> {
+  isRenderingFinal.value = true
+  store.setBusy(true)
+  try {
+    await renderExportSvgIds(true)
+    if (!hasMeasureBoxesForAllPages()) message.warning(t('convert.message.measureBoxesUnavailable', { msg: '' }))
+  } catch (error: unknown) {
+    if (!isRenderAborted(error)) {
+      message.error(t('convert.message.measureBoxesUnavailable', { msg: error instanceof Error ? error.message : String(error) }))
+    }
+  } finally {
+    isRenderingFinal.value = false
+    store.setBusy(false)
   }
 }
 
@@ -2711,30 +2676,34 @@ function hasFreshRenderCache(): boolean {
 }
 
 async function renderExportSvgIds(requireMeasureBoxes = false): Promise<string[]> {
-  if (hasFreshRenderCache()) {
-    // Measure boxes only exist as render output, so a restored cache has no
-    // boxes yet. Re-render once to obtain them; the cached SVGs are kept so a
-    // plain view of the page stays cheap.
-    if (requireMeasureBoxes && !hasMeasureBoxesForAllPages()) {
-      try {
-        return await renderFinalBatch()
-      } catch (error: unknown) {
-        // Fall back to the cached pages: the score is still viewable, only
-        // measure editing is unavailable until the next successful render.
-        log.addLog(
-          t('convert.message.measureBoxesUnavailable', {
-            msg: error instanceof Error ? error.message : String(error),
-          }),
-          'warn',
-        )
-        setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
-        return finalSvgFileIds.value
-      }
-    }
-    setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
-    return finalSvgFileIds.value
+  if (!hasFreshRenderCache()) return renderFinalBatch()
+
+  const batchId = store.currentBatchId
+  const ids = store.currentBatchRenderPageFileIds
+  const { data } = await filesApi.existsMany(ids)
+  if (batchId !== store.currentBatchId || ids !== store.currentBatchRenderPageFileIds) {
+    throw new DOMException('Render input changed', 'AbortError')
   }
-  return renderFinalBatch()
+  if (!hasFreshRenderCache()) return renderFinalBatch()
+  if (ids.some((id) => data?.[id] === false)) {
+    store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
+    return renderFinalBatch()
+  }
+  if (requireMeasureBoxes && !hasMeasureBoxesForAllPages()) {
+    try {
+      return await renderFinalBatch()
+    } catch (error: unknown) {
+      if (isRenderAborted(error)) throw error
+      log.addLog(
+        t('convert.message.measureBoxesUnavailable', {
+          msg: error instanceof Error ? error.message : String(error),
+        }),
+        'warn',
+      )
+    }
+  }
+  setFinalSvgFileIds(ids)
+  return finalSvgFileIds.value
 }
 
 function hasMeasureBoxesForAllPages(): boolean {
@@ -2744,32 +2713,56 @@ function hasMeasureBoxesForAllPages(): boolean {
   return finalRenderMeasureBoxes.value.every((boxes) => boxes.length > 0)
 }
 
-async function renderFinalBatch(restore?: { signal: AbortSignal; current: () => boolean }): Promise<string[]> {
-  if (!restore) cancelRestoredRender()
+function renderInputRevision(): string {
+  const batchId = store.currentBatchId
+  return JSON.stringify([
+    batchId, currentLayoutKey.value, operationalJianpuText.value,
+    store.captureBatchChangeRevision(batchId),
+    store.currentBatchPages.map((page) => [page.id, page.musicxmlFileId, page.textHash, page.ocrText]),
+  ])
+}
+
+async function renderFinalBatch(): Promise<string[]> {
   const batchId = store.currentBatchId
   const requestedLayoutKey = currentLayoutKey.value
   const request = buildCurrentBatchRenderRequest(currentLayoutConfig.value)
   if (!request.pages.length) throw new Error(t('convert.message.noRenderContent'))
-  const result = await requireData(restore
-    ? renderApi.batchA4(request, restore.signal)
-    : publicationRender.batchA4(request))
-  const sourcePageLookup = restore && !isViewingFinal.value ? {} : await loadRenderSourcePageLookup(result.pages)
-  if (store.currentBatchId !== batchId || currentLayoutKey.value !== requestedLayoutKey || (restore && !restore.current())) {
-    throw new window.DOMException(t('runtime.render.requestExpired'), 'AbortError')
+  const captured = renderInputRevision()
+  const stop = watch(renderInputRevision, (revision) => {
+    if (revision !== captured) publicationRender.cancel()
+  }, { flush: 'sync' })
+  try {
+    const historyBatchId = store.currentPage?.historyBatchId
+    const saved = historyBatchId && batchId && !store.isBatchUnsaved(batchId)
+      ? await requireData(historyApi.get(historyBatchId, false))
+      : null
+    const expectedRevision = saved?.jianpu_text === store.currentBatchJianpuText
+      && saved?.pages.every((page, index) => {
+        const local = store.currentBatchPages[index]
+        return local?.historyPageId === page.id && local.musicxmlFileId === page.musicxml_file_id
+          && local.textHash === (page.text_hash ?? '')
+      }) && saved.pages.length === store.currentBatchPages.length
+      ? saved.render_state_revision
+      : undefined
+    if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
+    const result = await requireData(publicationRender.batchA4(request))
+    if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
+    return applyFinalBatch(result, requestedLayoutKey, batchId,
+      !historyBatchId || Boolean(expectedRevision), expectedRevision)
+  } finally {
+    stop()
   }
-  return applyFinalBatch(result, sourcePageLookup, requestedLayoutKey, batchId, !restore)
 }
 
 async function applyFinalBatch(
   result: BatchRenderResponse,
-  sourcePageLookup: Record<string, number>,
   requestedLayoutKey: string,
   batchId: string | null,
   persist = true,
+  expectedRevision?: string,
 ): Promise<string[]> {
   const ids = renderResponsePageIds(result.pages, result.svg_file_id)
   const layoutKey = result.pages[0]?.layout_key || requestedLayoutKey
-  renderSourcePageLookup.value = sourcePageLookup
   finalRenderMeasureBoxes.value = (result.pages ?? []).map(
     (page) => page.measure_boxes ?? [],
   )
@@ -2783,6 +2776,7 @@ async function applyFinalBatch(
   if (batchId && persist) {
     try {
       await workspacePersistence.saveRenderState(store, batchId, {
+        expectedRenderStateRevision: expectedRevision,
         renderPageFileIds: ids,
         renderPageOcrTexts: store.currentBatchRenderPageOcrTextEntries(),
         renderOutputStale: false,
@@ -2797,26 +2791,6 @@ async function applyFinalBatch(
     }
   }
   return ids
-}
-
-async function loadRenderSourcePageLookup(pages: RenderedSvgPage[]): Promise<Record<string, number>> {
-  const lookup: Record<string, number> = {}
-  await Promise.all((pages ?? []).map(async (page, index) => {
-    if (!page.render_map_file_id) return
-    const response = await fetchFileBlob(page.render_map_file_id)
-    if (response.error) return
-    try {
-      const payload = JSON.parse(await response.data.text()) as {
-        anchors?: Array<{ source_id?: string }>
-      }
-      for (const anchor of payload.anchors ?? []) {
-        if (anchor.source_id) lookup[anchor.source_id] = index
-      }
-    } catch {
-      // Invalid sidecars safely degrade to highlighting the current render page.
-    }
-  }))
-  return lookup
 }
 
 function currentRenderPageOcrTextsForRequest() {
@@ -2835,7 +2809,9 @@ function currentHistoryBatchId(): number | null {
 }
 
 function setFinalSvgFileIds(ids: string[]): void {
-  finalSvgFileIds.value = [...ids]
+  if (ids.length !== finalSvgFileIds.value.length || ids.some((id, index) => id !== finalSvgFileIds.value[index])) {
+    finalSvgFileIds.value = [...ids]
+  }
   finalRenderPageIndex.value = Math.max(
     0,
     Math.min(finalRenderPageIndex.value, finalSvgFileIds.value.length - 1),
@@ -2940,17 +2916,14 @@ async function handleMeasureCommit(payload: PublicationMeasureEdit & {
     const visibleIndex = editedPage >= 0
       ? editedPage : Math.min(finalRenderPageIndex.value, result.pages.length - 1)
     const visibleId = result.pages[visibleIndex]?.svg_file_id || result.svg_file_id
-    const [sourcePageLookup] = await Promise.all([
-      loadRenderSourcePageLookup(result.pages),
-      fetchCachedFileText(visibleId),
-    ])
+    await fetchCachedFileText(visibleId)
     if (store.currentBatchId !== batchId || currentLayoutKey.value !== layoutKey
       || jianpuText.value !== originalText) return
     const stayOnEditedMeasure = finalSvgFileId.value === baseFileId && isViewingFinal.value
     renderedMeasureEditText = text
     jianpuText.value = text
     await nextTick()
-    const saved = applyFinalBatch(result, sourcePageLookup, layoutKey, batchId)
+    const saved = applyFinalBatch(result, layoutKey, batchId)
     if (stayOnEditedMeasure) {
       const target = payload.getSwitchTarget?.()
       const targetPage = target ? result.pages.findIndex((page) =>
