@@ -1105,6 +1105,10 @@ onUnmounted(() => {
   opacity: 0.75;
 }
 
+.theme-dark .scan-img.dimmed {
+  opacity: 0.92;
+}
+
 .zp-inner iframe {
   display: block;
   width: 100%;
