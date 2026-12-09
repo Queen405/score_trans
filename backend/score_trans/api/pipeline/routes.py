@@ -51,6 +51,7 @@ async def run_pipeline_by_file_id(
         request.app,
         req.file_id,
         tasks=tasks,
+        history_page_id=req.history_page_id,
         target_key=req.target_key,
         accidental_mode=req.accidental_mode,
         instrument_profile=req.instrument_profile,

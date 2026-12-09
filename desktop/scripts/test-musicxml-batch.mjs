@@ -153,6 +153,7 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
       get: async () => history,
       saveBatch: async (_id, req) => { saved.push(req); return history },
     },
+    recognitionApi: { phase: async () => ({ data: { ok: true } }) },
     convertApi: {
       async musicxmlBatchToJianpu(req) {
         requests.push(req)

@@ -155,7 +155,6 @@
               <recognize-view
                 v-show="activeTab === 'recognize'"
                 :active="activeTab === 'recognize'"
-                :flush-pending-edits="flushPendingEdits"
               />
               <convert-view
                 v-show="activeTab === 'convert'"

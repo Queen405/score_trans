@@ -77,7 +77,9 @@ def test_recognize_with_audiveris_rejects_unsplit_pdf(tmp_path: Path) -> None:
     output_dir = tmp_path / "omr"
 
     with pytest.raises(ExternalToolError, match="先将 PDF 拆分为图片"):
-        recognize_with_audiveris(source, output_dir, ToolConfig(audiveris_path="audiveris"))
+        recognize_with_audiveris(
+            source, output_dir, ToolConfig(audiveris_path="audiveris")
+        )
 
     assert not output_dir.exists()
 
@@ -453,3 +455,18 @@ def test_bundled_jar_resolves_paths_before_changing_working_directory(
         Path("用户 output"),
         ToolConfig(audiveris_path="lib/audiveris.jar", java_home="jdk"),
     )
+
+
+def test_audiveris_stage_events_advance_pipeline_progress(tmp_path: Path) -> None:
+    events = []
+    observe = external_tools._observe_audiveris(tmp_path, events.append)
+
+    observe("INFO StepMonitoring 98 | LOAD")
+    observe("SCORE_TRANS_STEP_DONE BINARY")
+    observe("SCORE_TRANS_OVERLAY HEADERS live-overlay-HEADERS-1.png")
+    observe("SCORE_TRANS_STEP_DONE PAGE")
+
+    values = [event.progress for event in events]
+    assert values[0] == 10
+    assert values[-1] == 45
+    assert values == sorted(set(values))

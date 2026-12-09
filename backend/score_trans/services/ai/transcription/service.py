@@ -150,6 +150,12 @@ class AiTranscriptionService:
                 page_index=prepared.page_index,
                 extra_prompt=page_prompt,
             )
+            report_progress(
+                progress_callback,
+                "ai_validate",
+                start_percent,
+                f"第 {prepared.page_index + 1} 页模型已返回，校验简谱语法",
+            )
             page_text = ensure_jianpu_header(
                 clean_jianpu_text(result.jianpu_text),
                 target_key=result.key or target_key,

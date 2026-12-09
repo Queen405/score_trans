@@ -1,4 +1,12 @@
 const recognize = {
+  timeline: {
+    title: '识别过程',
+    connecting: '正在连接识别进度…',
+    summary: '排队 {queued} · 处理中 {running} · 等待写回 {waiting} · 已保存 {saved} · 失败 {failed}',
+    empty: '暂无识别过程记录',
+    elapsed: '{duration} 秒',
+    currentPageStage: '第 {page} 页 · {stage}',
+  },
   header: {
     title: '智能识别',
     websiteTitle: '访问官网 www.score-trans.com',
@@ -16,9 +24,7 @@ const recognize = {
   },
   card: {
     recognition: '智能识别',
-    history: '历史记录',
     uploads: '最近上传',
-    activity: '处理效率',
   },
   batch: {
     sealed: '批次 {n}：{label}',

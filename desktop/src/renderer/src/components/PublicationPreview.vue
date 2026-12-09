@@ -36,6 +36,7 @@
             :class="['ocr-edit-block', { selected: selectedId === block.id }]"
             :style="ocrBlockStyle(block)"
             type="button"
+            @dragstart.prevent
             @mousedown.stop="startDrag(block, $event)"
             @dblclick.stop="startEditing(block)"
             @click.stop="selectBlock(block.id)"
@@ -780,8 +781,7 @@ function ocrBlockStyle(block: OcrTextBlock): CSSProperties {
   const [x1, y1, x2, y2] = scaleBBoxToImage(bbox)
   const fontSize = block.fontSize ?? Math.max(10, (y2 - y1) * 0.78)
   return {
-    left: `${x1}px`,
-    top: `${y1}px`,
+    transform: `translate3d(${x1}px, ${y1}px, 0)`,
     width: `${Math.max(24, x2 - x1)}px`,
     height: `${Math.max(18, y2 - y1)}px`,
     fontSize: `${fontSize}px`,
@@ -1853,7 +1853,10 @@ onUnmounted(() => {
 
 .ocr-edit-block {
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: 3;
+  user-select: none;
   border: 1px solid transparent;
   background: transparent;
   color: #111827;
@@ -1873,6 +1876,7 @@ onUnmounted(() => {
 
 .ocr-edit-input {
   width: 100%;
+  user-select: text;
   min-width: 80px;
   height: 100%;
   border: 0;

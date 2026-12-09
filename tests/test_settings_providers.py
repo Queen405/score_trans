@@ -820,3 +820,30 @@ def test_empty_seeded_paths_trigger_auto_resolution(tmp_path) -> None:
     # java_home may be empty if no bundled JDK exists in dev — just verify
     # it does not retain the empty seed when a default is available.
     assert config.enable_omr_ocr is False
+
+
+
+def test_audiveris_default_replaces_a_launcher_from_another_checkout(tmp_path, monkeypatch):
+    from score_trans.models.common.paths import gradlew_script_name
+    from score_trans.services.settings import settings_service
+
+    other = tmp_path / "other-checkout"
+    (other / "backend" / "score_trans").mkdir(parents=True)
+    old_launcher = other / "third_party" / "audiveris" / gradlew_script_name()
+    old_launcher.parent.mkdir(parents=True)
+    old_launcher.touch()
+    local = tmp_path / "runtime" / "audiveris.jar"
+    local.parent.mkdir()
+    local.touch()
+    monkeypatch.setattr(settings_service, "AUDIVERIS_PATH", str(local))
+
+    dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
+    dao.set("audiveris_path", str(old_launcher))
+    service = SettingsService(dao)
+    assert service.load().audiveris_path == str(local)
+
+    external = tmp_path / "custom" / gradlew_script_name()
+    external.parent.mkdir()
+    external.touch()
+    dao.set("audiveris_path", str(external))
+    assert service.load().audiveris_path == str(external)

@@ -4,9 +4,21 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 ProgressCallback = Callable[[str, int, str], None]
+
+
+@dataclass(slots=True)
+class OmrObservation:
+    stage: str
+    message: str
+    overlay_path: Path | None = None
+    progress: int | None = None
+
+
+OmrObserver = Callable[[OmrObservation], None]
 
 
 class TaskStatus(str, Enum):

@@ -396,6 +396,7 @@ def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> Non
         ]
     )
 
+    stages: list[str] = []
     outputs = FullPipelineAction(recognizer=recognizer).execute(
         source,
         tmp_path / "out",
@@ -403,9 +404,16 @@ def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> Non
         target_key="C",
         ocr_provider=provider,
         enable_omr_ocr=True,
+        progress_callback=lambda stage, _percent, _message: stages.append(stage),
     )
 
     svg = outputs.jianpu_svg_path.read_text(encoding="utf-8")
+    assert stages[stages.index("ocr") - 1 : stages.index("ocr_done") + 2] == [
+        "convert",
+        "ocr",
+        "ocr_done",
+        "convert",
+    ]
     assert provider.calls == [source.resolve()]
     assert outputs.jianpu_svg_paths == [outputs.jianpu_svg_path]
     assert 'width="1240"' in svg

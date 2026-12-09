@@ -32,7 +32,12 @@ from ...models.render.layout import a4_layout_key
 from ...models.render.schemas import RenderedSvgPage
 from ...models.score import TextBlock
 from ...models.settings.config import ToolConfig
-from ...models.tasks.entities import ProgressCallback, report_progress
+from ...models.tasks.entities import (
+    OmrObservation,
+    OmrObserver,
+    ProgressCallback,
+    report_progress,
+)
 from ...models.tasks.schemas import TaskSubmitResponse
 from ...services.files.file_service import FileService
 from ...services.files.image_info import image_dimensions
@@ -52,6 +57,7 @@ from ..convert.actions import MusicXmlToJianpuAction
 from ..recognize.actions import RecognizeScoreAction
 from ..tasks.actions import TaskActions
 from ..tasks.background import schedule_omr_task
+from ..tasks.recognition import RecognitionTrace
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +184,7 @@ class FullPipelineAction:
         ocr_provider: OCRProvider | None = None,
         enable_omr_ocr: bool = False,
         progress_callback: ProgressCallback | None = None,
+        observer: OmrObserver | None = None,
     ) -> ScorePipelineOutputs:
         source = Path(input_path).resolve()
         out_dir = Path(output_dir).resolve()
@@ -192,7 +199,8 @@ class FullPipelineAction:
             musicxml_path = _copy_musicxml_output(source, out_dir, source.stem)
         else:
             report_progress(progress_callback, "omr", 10, "准备 OMR 识别")
-            recognized = self.recognizer.execute(source, omr_dir, config)
+            options = {"observer": observer} if observer is not None else {}
+            recognized = self.recognizer.execute(source, omr_dir, config, **options)
             report_progress(progress_callback, "omr", 45, "OMR 识别完成")
             musicxml_path = _copy_musicxml_output(
                 Path(recognized), out_dir, source.stem
@@ -215,6 +223,11 @@ class FullPipelineAction:
                 instrument_profile=instrument_profile,
                 image_path=ocr_image_path,
                 ocr_provider=ocr_provider,
+                **(
+                    {"progress_callback": progress_callback}
+                    if ocr_image_path is not None and progress_callback is not None
+                    else {}
+                ),
             )
             source_map = _load_source_map(source_map_path)
             text_attachments = (
@@ -232,7 +245,7 @@ class FullPipelineAction:
             if title:
                 for score in scores:
                     score.title = title
-            report_progress(progress_callback, "convert", 72, "生成简谱文本")
+            report_progress(progress_callback, "convert", 72, "生成单页简谱草稿")
             text_path = out_dir / f"{source.stem}_jianpu.txt"
             document = scores_to_jianpu_document(
                 scores,
@@ -245,7 +258,7 @@ class FullPipelineAction:
                 for score in scores
             ]
             svg_path = out_dir / f"{source.stem}_jianpu.svg"
-            report_progress(progress_callback, "render", 82, "渲染简谱 SVG")
+            report_progress(progress_callback, "render", 82, "渲染单页简谱预览")
             rendered_pages = self.renderer.render_scores_a4_svg_pages(
                 render_scores,
                 svg_path,
@@ -355,6 +368,7 @@ class PipelineActions:
         file_id: str,
         *,
         tasks: TaskActions,
+        history_page_id: int | None = None,
         target_key: str = "C",
         accidental_mode: AccidentalMode = "auto",
         polyphony_mode: PolyphonyMode = "auto",
@@ -377,6 +391,17 @@ class PipelineActions:
         if enable_omr_ocr:
             ensure_ocr_api_key_or_raise()
         task_id = tasks.create_task()
+        trace = (
+            await asyncio.to_thread(
+                RecognitionTrace, task_id, history_page_id, file_id, "omr"
+            )
+            if history_page_id is not None
+            else None
+        )
+
+        def observe(event: OmrObservation) -> None:
+            if trace is not None:
+                trace.observe(event)
 
         def action(progress: ProgressCallback):
             return self.run_pipeline_from_path(
@@ -397,9 +422,10 @@ class PipelineActions:
                 title=title,
                 enable_omr_ocr=enable_omr_ocr,
                 progress_callback=progress,
+                **({"observer": observe} if trace is not None else {}),
             )
 
-        schedule_omr_task(app, task_id, tasks, action, self.settings)
+        schedule_omr_task(app, task_id, tasks, action, self.settings, trace)
         return TaskSubmitResponse(task_id=task_id)
 
     async def submit_pipeline_task(
@@ -473,6 +499,7 @@ class PipelineActions:
         title: str | None = None,
         enable_omr_ocr: bool | None = None,
         progress_callback: ProgressCallback | None = None,
+        observer: OmrObserver | None = None,
     ) -> PipelineResponse:
         config = self.settings.load()
         if enable_omr_ocr is None:
@@ -501,6 +528,7 @@ class PipelineActions:
             title=title,
             enable_omr_ocr=enable_omr_ocr,
             progress_callback=progress_callback,
+            **({"observer": observer} if observer is not None else {}),
         )
         _require_rendered_pages(outputs.jianpu_svg_paths)
 

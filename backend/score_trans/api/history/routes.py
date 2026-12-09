@@ -1,25 +1,68 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response, StreamingResponse
 
-from ..dependencies import get_history_actions
 from ...exec.history.actions import HistoryActions
+from ...models.history.recognition import RecognitionFeed, RecognitionPhaseRequest
 from ...models.history.schemas import (
     BatchCreateRequest,
     BatchJianpuTextUpdate,
     BatchListItem,
     BatchPageOrderRequest,
-    BatchResponse,
     BatchRenderStateResponse,
     BatchRenderStateUpdate,
+    BatchResponse,
     BatchSaveRequest,
     DeleteAllResponse,
     JianpuSnapshotItem,
     PageResponse,
     PageUpdate,
 )
+from ..dependencies import get_history_actions
 
 router = APIRouter(prefix="/history", tags=["history"])
+
+
+@router.get("/recognition", response_model=RecognitionFeed)
+def recognition_feed(actions: HistoryActions = Depends(get_history_actions)):
+    return actions.recognition_feed()
+
+
+@router.get("/recognition/{task_id}/overlay/{event_id}", response_class=Response)
+def recognition_overlay(
+    task_id: str,
+    event_id: int,
+    actions: HistoryActions = Depends(get_history_actions),
+) -> Response:
+    image = actions.recognition_overlay(task_id, event_id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="Recognition overlay unavailable")
+    return Response(
+        image, media_type="image/png", headers={"Cache-Control": "no-store"}
+    )
+
+
+@router.get("/recognition/events")
+async def recognition_events(
+    after: int = Query(default=0, ge=0),
+    actions: HistoryActions = Depends(get_history_actions),
+):
+    return StreamingResponse(
+        actions.recognition_stream(after),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/recognition/{task_id}/phase")
+def record_recognition_phase(
+    task_id: str,
+    req: RecognitionPhaseRequest,
+    actions: HistoryActions = Depends(get_history_actions),
+) -> dict[str, bool]:
+    actions.record_recognition_phase(task_id, req)
+    return {"ok": True}
 
 
 @router.get("", response_model=list[BatchListItem])

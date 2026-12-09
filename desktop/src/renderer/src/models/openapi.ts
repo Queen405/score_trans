@@ -554,6 +554,74 @@ export type paths = {
         patch: operations["update_history_page_history_pages__page_id__patch"];
         trace?: never;
     };
+    "/history/recognition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recognition Feed */
+        get: operations["recognition_feed_history_recognition_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/recognition/{task_id}/overlay/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recognition Overlay */
+        get: operations["recognition_overlay_history_recognition__task_id__overlay__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/recognition/{task_id}/phase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Recognition Phase */
+        post: operations["record_recognition_phase_history_recognition__task_id__phase_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/recognition/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recognition Events */
+        get: operations["recognition_events_history_recognition_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jianpu/rekey": {
         parameters: {
             query?: never;
@@ -1158,6 +1226,8 @@ export type components = {
             accidental_mode?: "auto" | "sharp" | "flat";
             /** File Id */
             file_id: string;
+            /** History Page Id */
+            history_page_id?: number | null;
             /**
              * Instrument Profile
              * @default general
@@ -3170,6 +3240,8 @@ export type components = {
             accidental_mode?: "auto" | "sharp" | "flat";
             /** File Id */
             file_id: string;
+            /** History Page Id */
+            history_page_id?: number | null;
             /**
              * Instrument Profile
              * @default general
@@ -3425,6 +3497,59 @@ export type components = {
             page_width: number;
             /** Svg File Id */
             svg_file_id: string;
+        };
+        /** RecognitionEvent */
+        RecognitionEvent: {
+            /** Batch Id */
+            batch_id: number;
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "omr" | "ai";
+            /** File Name */
+            file_name: string;
+            /**
+             * Has Overlay
+             * @default false
+             */
+            has_overlay?: boolean;
+            /** Id */
+            id: number;
+            /** Message */
+            message: string;
+            /** Page Id */
+            page_id: number;
+            /** Page Number */
+            page_number: number;
+            /** Progress */
+            progress?: number | null;
+            /** Stage */
+            stage: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "waiting" | "saved" | "failed";
+            /** Task Id */
+            task_id: string;
+            /** Time */
+            time: number;
+        };
+        /** RecognitionFeed */
+        RecognitionFeed: {
+            /** Cursor */
+            cursor: number;
+            /** Events */
+            events: components["schemas"]["RecognitionEvent"][];
+        };
+        /** RecognitionPhaseRequest */
+        RecognitionPhaseRequest: {
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "transcribing" | "saving" | "failed";
         };
         /** RecognizeResponse */
         RecognizeResponse: {
@@ -5834,6 +5959,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recognition_feed_history_recognition_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognitionFeed"];
+                };
+            };
+        };
+    };
+    recognition_overlay_history_recognition__task_id__overlay__event_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_recognition_phase_history_recognition__task_id__phase_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecognitionPhaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recognition_events_history_recognition_events_get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

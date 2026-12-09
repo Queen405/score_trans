@@ -19,7 +19,6 @@ const assistantComponentSource = source('../src/renderer/src/components/AiAssist
 const assistantStoreSource = source('../src/renderer/src/stores/assistant.ts')
 const editorSource = source('../src/renderer/src/components/JianpuEditor.vue')
 const convertSource = source('../src/renderer/src/views/ConvertView.vue')
-const historyRestoreSource = source('../src/renderer/src/composables/useHistoryRestore.ts')
 const originalPreviewSource = source('../src/renderer/src/components/OriginalPreview.vue')
 const publicationPreviewSource = source('../src/renderer/src/components/PublicationPreview.vue')
 const toolPathsSource = source('../src/renderer/src/components/settings/ToolPathsPanel.vue')
@@ -463,8 +462,6 @@ test('snapshot restore reconciles page anchors from their canonical baselines', 
 })
 
 test('history restore treats persisted empty baseline anchors as authoritative', () => {
-  assert.match(historyRestoreSource, /text_anchor_baseline_anchors !== undefined/)
-  assert.doesNotMatch(historyRestoreSource, /text_anchor_baseline_anchors\?\.length/)
   assert.match(convertSource, /text_anchor_baseline_anchors !== undefined/)
 })
 

@@ -9,6 +9,7 @@ from typing import Any
 from ...models.tasks.entities import ProgressCallback, TaskStatus
 from ...services.settings.settings_service import SettingsService
 from .actions import TaskActions
+from .recognition import RecognitionTrace
 
 SyncTask = Callable[[ProgressCallback], Any]
 
@@ -43,13 +44,16 @@ def schedule_omr_task(
     tasks: TaskActions,
     action: SyncTask,
     settings: SettingsService,
+    trace: RecognitionTrace | None = None,
 ) -> asyncio.Task[None]:
     limiter = getattr(app.state, "omr_limiter", None)
     if limiter is None:
         limiter = OmrTaskLimiter(settings.omr_max_parallel_pages())
         app.state.omr_limiter = limiter
     return schedule_background_task(
-        app, task_id, run_sync_task(task_id, tasks, action, omr_limiter=limiter)
+        app,
+        task_id,
+        run_sync_task(task_id, tasks, action, omr_limiter=limiter, trace=trace),
     )
 
 
@@ -76,20 +80,24 @@ async def run_sync_task(
     action: SyncTask,
     *,
     omr_limiter: OmrTaskLimiter | None = None,
+    trace: RecognitionTrace | None = None,
 ) -> None:
     loop = asyncio.get_running_loop()
     cancelled = threading.Event()
-    await tasks.start(task_id)
 
     def progress(stage: str, percent: int, message: str) -> None:
         if cancelled.is_set():
             return
+        if trace is not None:
+            trace.record(
+                "running", stage, message, progress=percent if percent >= 0 else None
+            )
         future = asyncio.run_coroutine_threadsafe(
             tasks.update(
                 task_id,
                 status=TaskStatus.RUNNING,
                 stage=stage,
-                percent=max(0, min(99, int(percent))),
+                **({"percent": min(99, int(percent))} if percent >= 0 else {}),
                 message=message,
             ),
             loop,
@@ -99,20 +107,39 @@ async def run_sync_task(
         except Exception:
             return
 
+    async def execute() -> Any:
+        await tasks.start(task_id)
+        if trace is not None:
+            await asyncio.to_thread(trace.record, "running", "start", "开始识别")
+        return await asyncio.to_thread(action, progress)
+
     try:
         if omr_limiter is not None:
             async with omr_limiter.slot():
-                result = await asyncio.to_thread(action, progress)
+                result = await execute()
         else:
-            result = await asyncio.to_thread(action, progress)
+            result = await execute()
     except asyncio.CancelledError:
         cancelled.set()
+        if trace is not None:
+            await asyncio.to_thread(
+                trace.record, "failed", "interrupted", "后端退出，识别中断"
+            )
         await tasks.fail(task_id, "任务被服务关闭中断")
         raise
     except Exception as exc:
+        if trace is not None:
+            await asyncio.to_thread(trace.record, "failed", "failed", "识别失败")
         await tasks.fail(task_id, _error_message(exc))
         return
 
+    if trace is not None:
+        message = (
+            "已取得 MusicXML，等待同批次按页序转写"
+            if trace.engine == "omr"
+            else "AI 已返回简谱，等待写入历史"
+        )
+        await asyncio.to_thread(trace.record, "waiting", "engine_done", message)
     await tasks.complete(task_id, _result_to_dict(result))
 
 

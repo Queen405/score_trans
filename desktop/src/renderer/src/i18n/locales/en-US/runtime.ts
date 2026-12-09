@@ -2,21 +2,6 @@ import type zhRuntime from '../zh-CN/runtime'
 
 const runtime: typeof zhRuntime = {
   history: {
-    autoSavedBeforeRestore: 'Unsaved changes were auto-saved before restoring the history version',
-    autoSaveFailed: 'Auto-save failed; history restore cancelled: {message}',
-    saveFailed: 'Failed to save current changes; history restore cancelled: {message}',
-    recognizingInProgress: 'A recognition task is in progress. Restore the history after it finishes.',
-    loadDetailFailed: 'Failed to load history details: {message}',
-    restoredPages: 'Restored {count} pages',
-    originalFileExpired: 'Original file expired',
-    musicxmlExpired: 'MusicXML expired',
-    svgExpired: 'SVG expired',
-    omrExpired: 'OMR project file expired',
-    sourceMapExpired: 'Source map expired',
-    continuousA4Expired: 'Some continuous A4 render pages expired',
-    partialExpired: 'History restore partially expired: ',
-    rerecognizeOrReupload: ', please re-recognize or re-upload.',
-    validateFailed: 'Failed to validate history files: ',
     defaultLabel: 'History',
   },
   preview: {

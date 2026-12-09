@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..common.types import (
     AccidentalMode,
@@ -16,6 +16,7 @@ from ..render.schemas import RenderedSvgPage
 
 
 class PipelineByFileIdRequest(A4LayoutRequest):
+    history_page_id: int | None = Field(default=None, ge=1)
     file_id: str
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
