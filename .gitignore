@@ -46,7 +46,6 @@ third_party/audiveris/build/
 # OMC 本地状态
 .omc/
 .codex/
-.qoder/
 opencode.json
 .vscode/
 
