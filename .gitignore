@@ -37,6 +37,8 @@ website/dist/
 website/.vite/
 
 # third_party 构建缓存
+# Eclipse Buildship writes workstation-specific JDK and init-script paths.
+third_party/audiveris/.settings/org.eclipse.buildship.core.prefs
 third_party/audiveris/.gradle/
 third_party/audiveris/app/.gradle/
 third_party/audiveris/app/bin/
