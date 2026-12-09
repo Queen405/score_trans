@@ -95,8 +95,8 @@
             </header>
             <div class="batch-layout-preview">
               <publication-preview
-                v-if="svgFileId"
                 :svg-file-id="svgFileId"
+                keep-paper-visible
                 :persist-view-state="false"
                 :ocr-text="ocrText"
                 :editable-ocr="false"
@@ -104,12 +104,6 @@
                 :source-interactions-enabled="false"
                 :layout-guide="bottomGuide"
               />
-              <div
-                v-else
-                class="batch-layout-preview-empty"
-              >
-                {{ t('convert.panel.noRender') }}
-              </div>
             </div>
           </section>
         </div>
@@ -425,13 +419,6 @@ onMounted(() => {
   background: rgba(229, 232, 235, 0.64);
 }
 
-.batch-layout-preview-empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  color: var(--text-tertiary);
-}
-
 .batch-layout-footer {
   display: flex;
   flex-shrink: 0;
@@ -500,8 +487,7 @@ onMounted(() => {
   border-color: var(--border);
 }
 
-.theme-dark .batch-layout-preview :deep(.preview-viewport),
-.theme-dark .batch-layout-preview-empty {
+.theme-dark .batch-layout-preview :deep(.preview-viewport) {
   background: var(--bg-surface);
 }
 

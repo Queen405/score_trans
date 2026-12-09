@@ -1,19 +1,32 @@
 <template>
   <div
-    v-if="svgUrl"
+    v-if="svgUrl || keepPaperVisible"
     class="svg-preview"
   >
     <div
       ref="containerRef"
       class="preview-viewport"
+      :class="{ 'preview-viewport-paper': keepPaperVisible }"
       @click="handleScoreClick"
       @mousemove="handleScoreMouseMove"
       @mouseleave="clearSourceLinkHover"
       @dblclick="addBlockAtCursor"
     >
+      <div
+        v-if="keepPaperVisible && !svgReady"
+        class="preview-paper"
+        aria-hidden="true"
+      />
+      <div
+        v-if="keepPaperVisible && svgError"
+        class="preview-paper-error"
+        role="alert"
+      >
+        {{ svgError }}
+      </div>
       <div class="zp-inner">
         <div
-          v-if="svgReady"
+          v-if="svgReady || keepPaperVisible"
           ref="svgHostRef"
           :class="['svg-inline', { 'source-link-active': sourceLinkHover }]"
         />
@@ -196,6 +209,7 @@ const props = withDefaults(defineProps<{
   svgFileId: string
   viewStateKey?: string
   persistViewState?: boolean
+  keepPaperVisible?: boolean
   recenterOnResize?: boolean
   ocrText?: string
   editableOcr?: boolean
@@ -213,6 +227,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   viewStateKey: undefined,
   persistViewState: true,
+  keepPaperVisible: false,
   recenterOnResize: false,
   ocrText: '',
   editableOcr: false,
@@ -1117,16 +1132,20 @@ async function loadSvg(url: string): Promise<void> {
   restoreMeasureDraft()
   undoAcceptedEdits.clear()
   mountedSvgFileId = ''
-  svgReady.value = false
+  const retainPaper = props.keepPaperVisible && !!url && svgReady.value
+  if (!retainPaper) {
+    svgReady.value = false
+    imgW.value = 0
+    imgH.value = 0
+    svgHostRef.value?.replaceChildren()
+  }
   clearSourceLinkHover()
   clearMeasureHotZones()
   measureEditor.value = null
   measureDraft.value = ''
   lastScorePointer = null
-  imgW.value = 0
-  imgH.value = 0
   clearPlaybackHighlight()
-  zp.unbind()
+  if (!retainPaper) zp.unbind()
 
   if (!url) return
 
@@ -1138,20 +1157,21 @@ async function loadSvg(url: string): Promise<void> {
     if (generation !== svgLoadGeneration) return
     const safeSvg = sanitizeSvg(text)
     const size = readSvgSize(safeSvg)
-    imgW.value = size.width
-    imgH.value = size.height
-    svgReady.value = true
+    if (!props.keepPaperVisible) svgReady.value = true
 
     await nextTick()
     const mountedSvg = document.importNode(safeSvg, true)
     if (generation !== svgLoadGeneration) return
     svgHostRef.value?.replaceChildren(mountedSvg)
+    imgW.value = size.width
+    imgH.value = size.height
+    svgReady.value = true
     mountedSvgFileId = url
     undoDraftSvg = null
     renderAcceptedEdits()
     mountMeasureHotZones()
     applyPlaybackHighlight(false)
-    zp.bind()
+    if (!retainPaper) zp.bind()
     const savedView = props.persistViewState
       ? loadViewState(currentViewStateKey(url))
       : volatileViewState
@@ -1171,7 +1191,7 @@ async function loadSvg(url: string): Promise<void> {
     })
   } catch {
     if (generation !== svgLoadGeneration) return
-    svgReady.value = false
+    if (!retainPaper) svgReady.value = false
     svgError.value = t('components.publicationPreview.svgLoadFailed')
   } finally {
     window.clearTimeout(timeout)
@@ -1563,6 +1583,28 @@ onUnmounted(() => {
   background: var(--bg-surface);
   cursor: default;
   position: relative;
+}
+
+.preview-viewport-paper {
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.preview-paper {
+  width: min(100cqw, calc(100cqh * 210 / 297));
+  aspect-ratio: 210 / 297;
+  background: var(--score-preview-paper, #fff);
+}
+
+.preview-paper-error {
+  position: absolute;
+  inset-inline: 12px;
+  top: 8px;
+  z-index: 1;
+  text-align: center;
+  color: var(--danger, #ef4444);
+  font-size: 12px;
 }
 
 .zp-inner {
