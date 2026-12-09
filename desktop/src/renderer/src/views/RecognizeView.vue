@@ -284,7 +284,7 @@
               v-if="page.status === 'processing'"
               class="upload-mini-progress"
             >
-              <span :style="{ width: `${Math.max(4, page.progressPercent)}%` }" />
+              <span :style="{ width: `${Math.max(4, pageRecognitionPercent(page))}%` }" />
             </div>
           </div>
         </div>
@@ -615,6 +615,17 @@ const recognizeButtonText = computed(() =>
     ? t('recognize.toolbar.recognizeSelected', { n: recognizeTargetPages.value.length || selectedPages.value.length })
     : t('recognize.toolbar.recognize'),
 )
+function latestPageRecognition(page: TaskPage) {
+  if (page.historyPageId === null || !page.taskId) return undefined
+  const event = recognitionTimeline.latestByPage.get(page.historyPageId)
+  return event?.task_id === page.taskId ? event : undefined
+}
+
+function pageRecognitionPercent(page: TaskPage): number {
+  const reported = latestPageRecognition(page)?.progress ?? 0
+  return Math.min(99, Math.max(page.progressPercent, reported))
+}
+
 const overallProgressPercent = computed(() => {
   const pages = store.currentBatchPages
   if (!pages.length) return 0
@@ -623,20 +634,24 @@ const overallProgressPercent = computed(() => {
     if (page.status === 'completed' || page.status === 'failed') {
       progress += 100
     } else if (page.status === 'processing') {
-      const event = page.historyPageId === null
-        ? undefined
-        : recognitionTimeline.latestByPage.get(page.historyPageId)
-      const reported = event?.task_id === page.taskId ? event?.progress ?? 0 : 0
-      progress += Math.min(99, Math.max(page.progressPercent, reported))
+      progress += pageRecognitionPercent(page)
     }
   }
   return progress / pages.length
 })
 const overallProgressText = computed(() => {
-  if (activePages.value.length === 1) {
-    return activePages.value[0].progressMessage || t('recognize.progress.background')
+  const pages = activePages.value
+  const page = pages.find((entry) => entry.id === store.currentPage?.id) ?? pages[0]
+  if (!page) return ''
+  const event = latestPageRecognition(page)
+  if (event?.message) {
+    return pages.length > 1
+      ? t('recognize.timeline.currentPageStage', { page: event.page_number, stage: event.message })
+      : event.message
   }
-  return t('recognize.progress.parallel', { n: activePages.value.length })
+  return pages.length > 1
+    ? t('recognize.progress.parallel', { n: pages.length })
+    : page.progressMessage || t('recognize.progress.background')
 })
 
 watch(
@@ -722,7 +737,8 @@ function isStartablePage(page: TaskPage): boolean {
 
 function statusText(page: TaskPage): string {
   if (page.status === 'processing') {
-    return page.progressPercent > 0 ? `${Math.round(page.progressPercent)}%` : t('recognize.status.processing')
+    const percent = pageRecognitionPercent(page)
+    return percent > 0 ? `${Math.round(percent)}%` : t('recognize.status.processing')
   }
   if (page.status === 'failed' && !page.inputFileId) {
     return t('recognize.status.needReupload')
