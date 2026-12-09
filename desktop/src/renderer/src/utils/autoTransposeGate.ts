@@ -37,7 +37,10 @@ export class AutoTransposeGate {
    * @param after  编辑后的文本
    */
   recordEdit(before: string, after: string): void {
-    if (this.baseline === null) this.baseline = before
+    // 外部换入文本后，第一次输入可能早于 takePending，不能沿用旧稿的基线。
+    if (this.baseline === null || (this.latest !== null && this.latest !== before)) {
+      this.baseline = before
+    }
     this.latest = after
   }
 

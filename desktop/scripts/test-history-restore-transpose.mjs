@@ -254,6 +254,21 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
   }
 }
 
+test('preview keeps the current text after an ambiguous key edit and saving checks it again', async (t) => {
+  const ctx = setup(t)
+  await ctx.edit()
+  const preview = ctx.editor.flushPendingAutoTranspose('preview')
+  ctx.pending.resolve({ data: { skip_reason: 'unresolvable_key_change' }, error: null })
+  await preview
+
+  assert.equal(ctx.model.value, edited)
+  assert.equal(ctx.requests.length, 1)
+  assert.deepEqual(ctx.warnings, [])
+  await assert.rejects(ctx.editor.flushPendingAutoTranspose())
+  assert.equal(ctx.requests.length, 2)
+  assert.equal(ctx.model.value, edited)
+})
+
 test('Backspace removes the trailing newline after the final Jianpu barline', async (t) => {
   const { editor, model } = setup(t, 'quick', { enabled: false })
   const onInput = editor.$.setupState.onInput
@@ -690,7 +705,7 @@ test('history restores the complete batch override without rendering', async (t)
   assert.notEqual(ctx.store.currentBatchLayoutOverride, override)
 })
 
-test('resetting a rendered score requires explicit re-render before rendering the reset score', async (t) => {
+test('opening the render view builds the reset score when cached pages were cleared', async (t) => {
   const { effectScope } = require('vue')
   const load = createLoader({ 'naive-ui': { useMessage: () => {}, enUS: {}, zhCN: {}, dateEnUS: {}, dateZhCN: {} } })
   setActivePinia(createPinia())
@@ -769,14 +784,9 @@ test('resetting a rendered score requires explicit re-render before rendering th
   const scope = effectScope()
   t.after(() => scope.stop())
   const toggle = scope.run(() => convertViewFunction(
-    'showRenderView', { ...bindings, setFinalSvgFileIds },
-    ['renderExportSvgIds', 'hasFreshRenderCache', 'renderFinalBatch', 'renderInputRevision', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
+    'showRenderView', { ...bindings, setFinalSvgFileIds, canRenderCurrentScore: ref(true) },
+    ['generateFinalPreview', 'hasFreshRenderCache', 'renderFinalBatch', 'renderInputRevision', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
     ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
-  ))
-
-  const rebuild = scope.run(() => convertViewFunction(
-    'rebuildFinalPreview', { ...bindings, setFinalSvgFileIds },
-    ['renderFinalBatch', 'renderInputRevision', 'applyFinalBatch'],
   ))
 
   await reset()
@@ -786,12 +796,12 @@ test('resetting a rendered score requires explicit re-render before rendering th
   assert.deepEqual(finalSvgFileIds.value, [])
 
   await toggle()
-  assert.deepEqual(renderRequests, [])
-  await rebuild()
   assert.deepEqual(renderRequests, [store.currentBatchJianpuText])
   assert.deepEqual(store.currentBatchRenderPageFileIds, ['new-render'])
   assert.equal(isViewingFinal.value, true)
   assert.equal(finalSvgFileIds.value[finalRenderPageIndex.value], 'new-render')
+  await toggle()
+  assert.equal(renderRequests.length, 1)
 })
 
 

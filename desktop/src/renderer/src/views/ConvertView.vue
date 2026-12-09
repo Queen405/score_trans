@@ -570,7 +570,7 @@
               <n-button size="small" @click="showRenderView">{{ t('convert.editor.renderMode') }}</n-button>
             </div>
             <div
-              v-else
+              v-show="!isViewingFinal"
               class="jianpu-live-layout"
               :style="liveRenderEnabled ? { gridTemplateRows: `${liveEditorRatio}% 10px minmax(0, 1fr)` } : { gridTemplateRows: '1fr' }"
             >
@@ -791,17 +791,22 @@ const liveRenderEnabled = ref(true)
 async function showRenderView(): Promise<void> {
   if (isRenderingFinal.value || store.isBusy) return
   const batchId = store.currentBatchId
-  if (!(await flushPendingEdits()) || batchId !== store.currentBatchId) return
+  if (!(await flushPendingEdits('preview')) || batchId !== store.currentBatchId) return
   setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
+  isViewingFinal.value = true
+  if (!finalSvgFileIds.value.length && canRenderCurrentScore.value) {
+    await generateFinalPreview()
+    if (batchId !== store.currentBatchId || !isViewingFinal.value) return
+  }
   finalRenderPageIndex.value = Math.min(
     Math.max(loadRenderPageIndex(batchId) ?? finalRenderPageIndex.value, 0),
     Math.max(0, finalSvgFileIds.value.length - 1),
   )
-  isViewingFinal.value = true
 }
 
 async function stepFinalRenderPage(direction: number): Promise<void> {
-  if (!(await flushPendingEdits())) return
+  const batchId = store.currentBatchId
+  if (!(await flushPendingEdits('preview')) || batchId !== store.currentBatchId) return
   finalRenderPageIndex.value = Math.min(finalSvgFileIds.value.length - 1, Math.max(0, finalRenderPageIndex.value + direction))
 }
 
@@ -811,7 +816,8 @@ function hasPendingMeasureEdit(): boolean {
 
 async function showSourceView(): Promise<void> {
   if (!isViewingFinal.value) return
-  if (await flushPendingEdits()) isViewingFinal.value = false
+  const batchId = store.currentBatchId
+  if (await flushPendingEdits('preview') && batchId === store.currentBatchId) isViewingFinal.value = false
 }
 const WORKSPACE_PANE_MIN = 40
 const WORKSPACE_PANE_MAX = 100 - WORKSPACE_PANE_MIN
@@ -852,7 +858,7 @@ const jianpuEditorRef = ref<{
     options?: { flash?: boolean },
   ) => boolean
   getSelectionRange: () => { start: number; end: number } | null
-  flushPendingAutoTranspose: () => Promise<void>
+  flushPendingAutoTranspose: (mode?: 'save' | 'preview') => Promise<void>
   transposing: boolean
 } | null>(null)
 const originalPreviewRef = ref<{
@@ -2643,7 +2649,13 @@ async function openLayoutEditor(): Promise<void> {
 
 async function rebuildFinalPreview(): Promise<void> {
   if (isRenderingFinal.value || store.isBusy) return
-  if (!(await flushPendingEdits()) || !requiresFinalRender.value) return
+  const batchId = store.currentBatchId
+  if (!(await flushPendingEdits('preview')) || batchId !== store.currentBatchId || !requiresFinalRender.value) return
+  await generateFinalPreview()
+}
+
+async function generateFinalPreview(): Promise<void> {
+  if (isRenderingFinal.value || store.isBusy) return
   isRenderingFinal.value = true
   store.setBusy(true)
   try {
@@ -3556,8 +3568,13 @@ function settleDiscardConfirmation(value: boolean): void {
 
 // 保存前把编辑器里待执行的异步写入兑现，避免它们落进 saveBatch 的 await 窗口
 // 而把批次重新标脏。见 App.vue 的 saveAndClose。
-async function flushPendingEdits(): Promise<boolean> {
-  await jianpuEditorRef.value?.flushPendingAutoTranspose()
+async function flushPendingEdits(mode: 'save' | 'preview' = 'save'): Promise<boolean> {
+  try {
+    await jianpuEditorRef.value?.flushPendingAutoTranspose(mode)
+  } catch (error) {
+    if (mode === 'preview') return false
+    throw error
+  }
   return await svgPreviewRef.value?.flushMeasureEdit() ?? true
 }
 

@@ -233,6 +233,26 @@ test('gate discards the edit when the text was replaced externally meanwhile', (
   assert.equal(gate.hasPendingEdit, false)
 })
 
+test('editing page markers after an external text update uses the current score', () => {
+  const gate = newGate()
+  const previousScore = '1=C\n1 2 |\n1=D\n3 4 |'
+  const previousEdit = previousScore.replace('3 4', '3 5')
+  gate.recordEdit(previousScore, previousEdit)
+  assert.equal(gate.takePending(previousEdit), null)
+
+  const recognizedScore = '// @page 1 name="first.png"\n// @page 2 name="second.png"\n1=C\n2/4\n5 6 |'
+  const renamed = recognizedScore.replace('@page 2', '@page 1')
+  gate.recordEdit(recognizedScore, renamed)
+  assert.equal(gate.takePending(renamed), null)
+  const removed = renamed.slice(renamed.indexOf('\n') + 1)
+  gate.recordEdit(renamed, removed)
+  assert.equal(gate.takePending(removed), null)
+
+  const changedKey = removed.replace('1=C', '1=G')
+  gate.recordEdit(removed, changedKey)
+  assert.deepEqual(gate.takePending(changedKey), { baseline: recognizedScore, text: changedKey })
+})
+
 test('gate discards a net no-op edit', () => {
   const gate = newGate()
   gate.recordEdit('1=C\n1 2 3', '1=C\n1 2 3')
