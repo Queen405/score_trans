@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from ..dependencies import get_settings_actions
 from ...exec.settings.actions import SettingsActions
@@ -34,9 +34,18 @@ async def get_settings(
 @router.put("", response_model=SettingsResponse)
 async def update_settings(
     req: SettingsUpdateRequest,
+    request: Request,
     actions: SettingsActions = Depends(get_settings_actions),
 ):
-    return await asyncio.to_thread(actions.update_settings, req)
+    if req.omr_max_parallel_pages is None:
+        return await asyncio.to_thread(actions.update_settings, req)
+
+    async with request.app.state.omr_settings_lock:
+        settings = await asyncio.to_thread(actions.update_settings, req)
+        limiter = getattr(request.app.state, "omr_limiter", None)
+        if limiter is not None:
+            await limiter.set_limit(settings.omr_max_parallel_pages)
+        return settings
 
 
 @router.get("/cache/size", response_model=CacheSizeResponse)

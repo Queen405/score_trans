@@ -51,7 +51,7 @@ from ..api_key_check import ensure_ocr_api_key_or_raise
 from ..convert.actions import MusicXmlToJianpuAction
 from ..recognize.actions import RecognizeScoreAction
 from ..tasks.actions import TaskActions
-from ..tasks.background import OMR_SEMAPHORE, run_sync_task, schedule_background_task
+from ..tasks.background import schedule_omr_task
 
 logger = logging.getLogger(__name__)
 
@@ -399,9 +399,7 @@ class PipelineActions:
                 progress_callback=progress,
             )
 
-        schedule_background_task(
-            app, task_id, run_sync_task(task_id, tasks, action, semaphore=OMR_SEMAPHORE)
-        )
+        schedule_omr_task(app, task_id, tasks, action, self.settings)
         return TaskSubmitResponse(task_id=task_id)
 
     async def submit_pipeline_task(
@@ -452,9 +450,7 @@ class PipelineActions:
                 progress_callback=progress,
             )
 
-        schedule_background_task(
-            app, task_id, run_sync_task(task_id, tasks, action, semaphore=OMR_SEMAPHORE)
-        )
+        schedule_omr_task(app, task_id, tasks, action, self.settings)
         return TaskSubmitResponse(task_id=task_id)
 
     def run_pipeline_from_path(

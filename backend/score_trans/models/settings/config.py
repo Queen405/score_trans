@@ -3,6 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+MIN_OMR_PARALLEL_PAGES = 1
+MAX_OMR_PARALLEL_PAGES = 4
+DEFAULT_OMR_MAX_PARALLEL_PAGES = 2
+
 
 @dataclass(slots=True)
 class ToolConfig:

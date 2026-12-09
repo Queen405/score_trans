@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
@@ -45,6 +45,17 @@ from score_trans.models.render.layout import (
 )
 
 
+from .config import (
+    DEFAULT_OMR_MAX_PARALLEL_PAGES,
+    MAX_OMR_PARALLEL_PAGES,
+    MIN_OMR_PARALLEL_PAGES,
+)
+
+OmrMaxParallelPages = Annotated[
+    int, Field(strict=True, ge=MIN_OMR_PARALLEL_PAGES, le=MAX_OMR_PARALLEL_PAGES)
+]
+
+
 class LlmProviderOption(BaseModel):
     id: str
     label: str
@@ -58,6 +69,7 @@ class SettingsResponse(A4VerticalGapRequest):
     audiveris_path: str
     java_home: str
     audiveris_max_heap: str = "3g"
+    omr_max_parallel_pages: OmrMaxParallelPages = DEFAULT_OMR_MAX_PARALLEL_PAGES
     audiveris_max_pixel_count: str = "20000000"
     audiveris_scan_extra_candidates: bool = True
     audiveris_step_timeout_seconds: int = Field(default=120, ge=1, le=2_147_483_647)
@@ -123,6 +135,7 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
     audiveris_path: str | None = None
     java_home: str | None = None
     audiveris_max_heap: Literal["1g", "2g", "3g", "4g"] | None = None
+    omr_max_parallel_pages: OmrMaxParallelPages | None = None
     audiveris_max_pixel_count: str | None = None
     audiveris_scan_extra_candidates: bool | None = None
     audiveris_step_timeout_seconds: int | None = Field(

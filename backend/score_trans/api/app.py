@@ -190,6 +190,8 @@ def _init_task_state(app: FastAPI) -> None:
         app.state.task_actions = TaskActions()
     if getattr(app.state, "background_tasks", None) is None:
         app.state.background_tasks = set()
+    if getattr(app.state, "omr_settings_lock", None) is None:
+        app.state.omr_settings_lock = asyncio.Lock()
     app.state.accepting_background_tasks = True
 
 

@@ -19,7 +19,7 @@ from ...services.recognize.audiveris_service import (
 )
 from ...services.settings.settings_service import SettingsService
 from ..tasks.actions import TaskActions
-from ..tasks.background import OMR_SEMAPHORE, run_sync_task, schedule_background_task
+from ..tasks.background import schedule_omr_task
 
 logger = logging.getLogger(__name__)
 
@@ -90,9 +90,7 @@ class RecognizeActions:
                 progress_callback=progress,
             )
 
-        schedule_background_task(
-            app, task_id, run_sync_task(task_id, tasks, action, semaphore=OMR_SEMAPHORE)
-        )
+        schedule_omr_task(app, task_id, tasks, action, self.settings)
         return TaskSubmitResponse(task_id=task_id)
 
     def recognize_from_path(

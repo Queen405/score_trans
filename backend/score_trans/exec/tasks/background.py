@@ -2,16 +2,55 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import asynccontextmanager
 from typing import Any
 
 from ...models.tasks.entities import ProgressCallback, TaskStatus
+from ...services.settings.settings_service import SettingsService
 from .actions import TaskActions
 
 SyncTask = Callable[[ProgressCallback], Any]
 
-# Limit concurrent Audiveris OMR tasks to avoid overwhelming system resources.
-OMR_SEMAPHORE = asyncio.Semaphore(2)
+
+class OmrTaskLimiter:
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._active = 0
+        self._capacity_changed = asyncio.Condition()
+
+    async def set_limit(self, limit: int) -> None:
+        async with self._capacity_changed:
+            self._limit = limit
+            self._capacity_changed.notify_all()
+
+    @asynccontextmanager
+    async def slot(self) -> AsyncIterator[None]:
+        async with self._capacity_changed:
+            await self._capacity_changed.wait_for(lambda: self._active < self._limit)
+            self._active += 1
+        try:
+            yield
+        finally:
+            async with self._capacity_changed:
+                self._active -= 1
+                self._capacity_changed.notify_all()
+
+
+def schedule_omr_task(
+    app: Any,
+    task_id: str,
+    tasks: TaskActions,
+    action: SyncTask,
+    settings: SettingsService,
+) -> asyncio.Task[None]:
+    limiter = getattr(app.state, "omr_limiter", None)
+    if limiter is None:
+        limiter = OmrTaskLimiter(settings.omr_max_parallel_pages())
+        app.state.omr_limiter = limiter
+    return schedule_background_task(
+        app, task_id, run_sync_task(task_id, tasks, action, omr_limiter=limiter)
+    )
 
 
 def schedule_background_task(
@@ -36,7 +75,7 @@ async def run_sync_task(
     tasks: TaskActions,
     action: SyncTask,
     *,
-    semaphore: asyncio.Semaphore | None = None,
+    omr_limiter: OmrTaskLimiter | None = None,
 ) -> None:
     loop = asyncio.get_running_loop()
     cancelled = threading.Event()
@@ -61,8 +100,8 @@ async def run_sync_task(
             return
 
     try:
-        if semaphore is not None:
-            async with semaphore:
+        if omr_limiter is not None:
+            async with omr_limiter.slot():
                 result = await asyncio.to_thread(action, progress)
         else:
             result = await asyncio.to_thread(action, progress)

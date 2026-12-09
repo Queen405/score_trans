@@ -235,6 +235,9 @@ class SettingsActions:
                 req.assistant_api_key,
             )
 
+        if req.omr_max_parallel_pages is not None:
+            self.service.set("omr_max_parallel_pages", str(req.omr_max_parallel_pages))
+
         return self._response()
 
     def cache_size(self) -> CacheSizeResponse:
@@ -360,6 +363,7 @@ class SettingsActions:
             audiveris_path=config.audiveris_path,
             java_home=config.java_home,
             audiveris_max_heap=all_settings.get("audiveris_max_heap", "3g"),
+            omr_max_parallel_pages=self.service.omr_max_parallel_pages(),
             audiveris_max_pixel_count=all_settings.get(
                 "audiveris_max_pixel_count", "20000000"
             ),

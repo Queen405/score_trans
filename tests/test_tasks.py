@@ -4,16 +4,31 @@ import asyncio
 import inspect
 import json
 import sqlite3
+from threading import Event
+from typing import Any
 
+import httpx
 from pydantic import BaseModel
 import pytest
 
 import score_trans.api.app as app_module
 from score_trans.api.app import create_app
+from score_trans.api.dependencies import (
+    get_pipeline_actions,
+    get_recognize_actions,
+    get_settings_actions,
+)
+from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.dao.tasks.task_dao import TaskDao
+from score_trans.exec.pipeline.actions import PipelineActions
+from score_trans.exec.recognize.actions import RecognizeActions
+from score_trans.exec.settings.actions import SettingsActions
 from score_trans.exec.tasks.background import run_sync_task, schedule_background_task
 from score_trans.exec.tasks.actions import TaskActions
 from score_trans.models.tasks.entities import TaskProgress, TaskStatus
+from score_trans.models.settings.config import ToolConfig
+from score_trans.services.files.upload_service import UploadService
+from score_trans.services.settings.settings_service import SettingsService
 from score_trans.services.tasks.task_service import TaskManager
 
 
@@ -78,6 +93,113 @@ def test_run_sync_task_updates_task_to_completed() -> None:
     assert event["status"] == "completed"
     assert event["percent"] == 100
     assert event["result"] == {"value": "done"}
+
+
+def test_omr_routes_share_a_live_limit_without_interrupting_active_pages(
+    tmp_path,
+) -> None:
+    async def scenario() -> None:
+        dao = SettingsDao(tmp_path / "settings.db")
+        settings = SettingsService(dao)
+        app = create_app(auth_disabled=True)
+        app.state.task_actions = TaskActions(TaskManager())
+        uploads = UploadService(ToolConfig(work_dir=tmp_path))
+        loop = asyncio.get_running_loop()
+        started: asyncio.Queue[str] = asyncio.Queue()
+        page_names = "abcdef"
+        proceed = {name: Event() for name in page_names}
+
+        def recognize(input_path, **_: Any) -> dict[str, str]:
+            page = input_path.read_text(encoding="utf-8")
+            loop.call_soon_threadsafe(started.put_nowait, page)
+            assert proceed[page].wait(10), f"Timed out waiting to release page {page}"
+            return {"page": page}
+
+        pipeline = PipelineActions(uploads=uploads, settings=settings)
+        pipeline.run_pipeline_from_path = recognize
+        recognize_actions = RecognizeActions(uploads=uploads, settings=settings)
+        recognize_actions.recognize_from_path = recognize
+        dao.set("enable_omr_ocr", "0")
+        app.dependency_overrides[get_pipeline_actions] = lambda: pipeline
+        app.dependency_overrides[get_recognize_actions] = lambda: recognize_actions
+        app.dependency_overrides[get_settings_actions] = lambda: SettingsActions(
+            settings
+        )
+        tasks: dict[str, asyncio.Task] = {}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+
+            async def submit(page: str) -> None:
+                if page in "ac":
+                    file = tmp_path / f"{page}.png"
+                    file.write_text(page, encoding="utf-8")
+                    response = await client.post(
+                        "/pipeline/by-file-id", json={"file_id": uploads.register(file)}
+                    )
+                else:
+                    response = await client.post(
+                        "/recognize", files={"file": (f"{page}.png", page)}
+                    )
+                response.raise_for_status()
+                task_id = response.json()["task_id"]
+                tasks[page] = next(
+                    task
+                    for task in app.state.background_tasks
+                    if task.get_name() == f"score-trans:{task_id}"
+                )
+
+            async def set_limit(limit: int) -> None:
+                response = await client.put(
+                    "/settings", json={"omr_max_parallel_pages": limit}
+                )
+                response.raise_for_status()
+                assert response.json()["omr_max_parallel_pages"] == limit
+
+            async def started_page() -> str:
+                return await asyncio.wait_for(started.get(), 2)
+
+            try:
+                response = await client.get("/settings")
+                assert response.json()["omr_max_parallel_pages"] == 2
+                for invalid in [0, 5, 2.5, True]:
+                    response = await client.put(
+                        "/settings", json={"omr_max_parallel_pages": invalid}
+                    )
+                    assert response.status_code == 422
+                for page in "abcd":
+                    await submit(page)
+                running = {await started_page(), await started_page()}
+                assert running == {"a", "b"}
+                assert started.empty()
+                await set_limit(4)
+                assert {await started_page(), await started_page()} == {"c", "d"}
+
+                await set_limit(1)
+                await submit("e")
+                await submit("f")
+                for page in "abc":
+                    proceed[page].set()
+                    await tasks[page]
+                assert not tasks["d"].done()
+                assert started.empty()
+                proceed["d"].set()
+                first = await started_page()
+                assert first in "ef"
+                assert started.empty()
+                proceed[first].set()
+                second = await started_page()
+                assert {first, second} == {"e", "f"}
+                assert (
+                    SettingsService(SettingsDao(dao.db_path)).omr_max_parallel_pages()
+                    == 1
+                )
+            finally:
+                for event in proceed.values():
+                    event.set()
+                await asyncio.gather(*tasks.values())
+
+    asyncio.run(scenario())
 
 
 def test_task_manager_cleans_expired_terminal_tasks() -> None:

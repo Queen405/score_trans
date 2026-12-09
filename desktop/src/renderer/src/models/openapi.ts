@@ -4084,6 +4084,11 @@ export type components = {
             /** Ocr Provider Options */
             ocr_provider_options?: components["schemas"]["LlmProviderOption"][];
             /**
+             * Omr Max Parallel Pages
+             * @default 2
+             */
+            omr_max_parallel_pages?: number;
+            /**
              * Output Dir
              * @default
              */
@@ -4220,6 +4225,8 @@ export type components = {
             ocr_model?: string | null;
             /** Ocr Provider */
             ocr_provider?: string | null;
+            /** Omr Max Parallel Pages */
+            omr_max_parallel_pages?: number | null;
             /** Output Dir */
             output_dir?: string | null;
             /** Pdf Upload Dpi */

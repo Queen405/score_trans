@@ -30,7 +30,12 @@ from ...models.common.paths import (
     gradlew_script_name,
     java_binary_name,
 )
-from ...models.settings.config import ToolConfig
+from ...models.settings.config import (
+    DEFAULT_OMR_MAX_PARALLEL_PAGES,
+    MAX_OMR_PARALLEL_PAGES,
+    MIN_OMR_PARALLEL_PAGES,
+    ToolConfig,
+)
 from .defaults import configured_settings_dao
 
 
@@ -150,6 +155,12 @@ class SettingsService:
 
     def get_int(self, key: str, default: int = 0) -> int:
         return self.dao.get_int(key, default)
+
+    def omr_max_parallel_pages(self) -> int:
+        value = self.get_int("omr_max_parallel_pages", DEFAULT_OMR_MAX_PARALLEL_PAGES)
+        if MIN_OMR_PARALLEL_PAGES <= value <= MAX_OMR_PARALLEL_PAGES:
+            return value
+        return DEFAULT_OMR_MAX_PARALLEL_PAGES
 
     def get_float(self, key: str, default: float = 0.0) -> float:
         return self.dao.get_float(key, default)
