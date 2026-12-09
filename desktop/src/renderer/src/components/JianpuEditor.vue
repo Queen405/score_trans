@@ -1,11 +1,11 @@
 <template>
   <div class="editor-shell">
     <div
-      v-if="showPageSummary"
+      v-if="showPageSummary || $slots['toolbar-actions']"
       class="editor-pages"
     >
       <button
-        v-for="page in pageSummaries"
+        v-for="page in showPageSummary ? pageSummaries : []"
         :key="`${page.pageNumber}-${page.markerLineIndex}`"
         type="button"
         class="editor-page-link"
@@ -15,18 +15,24 @@
         <span class="editor-page-number">P{{ page.pageNumber }}</span>
         <span class="editor-page-range">{{ pageRangeText(page) }}</span>
       </button>
-      <div class="editor-initial-measure-group">
-        <span class="editor-initial-measure-label">{{ t('components.jianpuEditor.initialMeasureLabel') }}</span>
-        <n-input-number
-          v-model:value="initialMeasureNumberModel"
-          class="editor-initial-measure-number"
-          size="tiny"
-          :min="1"
-          :precision="0"
-          :show-button="false"
-          :placeholder="t('components.jianpuEditor.initialMeasurePlaceholder')"
-          :aria-label="t('components.jianpuEditor.firstPageMeasureAria')"
-        />
+      <div class="editor-page-actions">
+        <slot name="toolbar-actions" />
+        <div
+          v-if="showPageSummary"
+          class="editor-initial-measure-group"
+        >
+          <span class="editor-initial-measure-label">{{ t('components.jianpuEditor.initialMeasureLabel') }}</span>
+          <n-input-number
+            v-model:value="initialMeasureNumberModel"
+            class="editor-initial-measure-number"
+            size="tiny"
+            :min="1"
+            :precision="0"
+            :show-button="false"
+            :placeholder="t('components.jianpuEditor.initialMeasurePlaceholder')"
+            :aria-label="t('components.jianpuEditor.firstPageMeasureAria')"
+          />
+        </div>
       </div>
     </div>
     <div class="editor-body">
@@ -1027,8 +1033,15 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
   color: var(--text-muted, #777);
 }
 
+.editor-page-actions {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .editor-initial-measure-group {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;

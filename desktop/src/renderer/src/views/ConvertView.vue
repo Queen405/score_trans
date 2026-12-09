@@ -125,7 +125,7 @@
       </div>
     </div>
 
-    <div class="ws-main">
+    <div class="ws-main" :style="{ '--workspace-left-width': `${workspaceLeftRatio}%` }">
       <div class="ws-toolbar">
         <div class="ws-toolbar-left">
           <button
@@ -141,6 +141,8 @@
           <div
             v-if="store.pageCount"
             class="page-nav"
+            role="group"
+            :aria-label="t('convert.panel.originalStaff')"
           >
             <n-button
               size="small"
@@ -165,7 +167,35 @@
             </n-button>
           </div>
         </div>
-        <div class="ws-toolbar-right">
+        <div
+          v-if="isViewingFinal && finalSvgFileIds.length"
+          class="page-nav render-page-nav"
+          role="group"
+          :aria-label="t('convert.panel.finalRender')"
+        >
+          <n-button
+            size="small"
+            quaternary
+            :disabled="finalRenderPageIndex <= 0"
+            @click="stepFinalRenderPage(-1)"
+          >
+            <template #icon>
+              <n-icon><ChevronBackOutline /></n-icon>
+            </template>
+          </n-button>
+          <span class="page-indicator">{{ finalRenderPageIndex + 1 }} / {{ finalSvgFileIds.length }}</span>
+          <n-button
+            size="small"
+            quaternary
+            :disabled="finalRenderPageIndex >= finalSvgFileIds.length - 1"
+            @click="stepFinalRenderPage(1)"
+          >
+            <template #icon>
+              <n-icon><ChevronForwardOutline /></n-icon>
+            </template>
+          </n-button>
+        </div>
+        <div class="ws-toolbar-actions">
           <n-button
             size="small"
             :type="liveRenderEnabled ? 'primary' : 'default'"
@@ -247,32 +277,33 @@
           >
             {{ t('convert.toolbar.reset') }}
           </n-button>
-          <n-button
-            size="small"
-            type="primary"
-            :loading="store.isBusy"
-            :disabled="!store.hasMusicxml || layoutEditorOpen || isRenderingFinal"
-            @click="exportScore"
-          >
-            <template #icon>
-              <n-icon><CloudDownloadOutline /></n-icon>
-            </template>
-            {{ t('convert.toolbar.export') }}
-          </n-button>
-          <n-select
-            v-model:value="exportFormat"
-            :options="formatOptions"
-            :disabled="layoutEditorOpen"
-            size="small"
-            style="width: 120px"
-          />
+          <div class="ws-toolbar-export">
+            <n-button
+              size="small"
+              type="primary"
+              :loading="store.isBusy"
+              :disabled="!store.hasMusicxml || layoutEditorOpen || isRenderingFinal"
+              @click="exportScore"
+            >
+              <template #icon>
+                <n-icon><CloudDownloadOutline /></n-icon>
+              </template>
+              {{ t('convert.toolbar.export') }}
+            </n-button>
+            <n-select
+              v-model:value="exportFormat"
+              :options="formatOptions"
+              :disabled="layoutEditorOpen"
+              size="small"
+              class="ws-export-format"
+            />
+          </div>
         </div>
       </div>
 
       <div
         class="ws-layout"
         :class="{ 'ws-layout-resizing': workspaceResize }"
-        :style="{ '--workspace-left-width': `${workspaceLeftRatio}%` }"
       >
         <div
           id="workspace-original-pane"
@@ -405,7 +436,7 @@
 
         <div class="ws-panel ws-right">
           <div class="ws-panel-head">
-            <span class="panel-head-label">
+            <div class="panel-head-label">
               <span>{{ isViewingFinal ? t('convert.panel.finalRender') : t('convert.panel.jianpuEdit') }}</span>
               <span
                 v-if="store.currentBatchLayoutOverride"
@@ -413,16 +444,44 @@
               >
                 {{ t('convert.layout.customBadge') }}
               </span>
-              <span
-                v-if="store.currentBatchHasUnsavedChanges"
-                class="unsaved-hint"
-              >{{ t('convert.panel.unsavedHint') }}</span>
-            </span>
+            </div>
             <div class="panel-head-actions">
-              <span v-if="isViewingFinal && !layoutEditorOpen && finalSvgFileId && !isRenderingFinal" class="unsaved-hint">
-                <template v-if="measureIndexUnavailable">{{ t('convert.editor.editIndexUnavailable') }}</template>
-                <template v-else-if="requiresFinalRender">{{ t('convert.editor.renderPending') }}</template>
-              </span>
+              <n-button
+                v-if="store.currentBatchJianpuPendingPageIds.length"
+                size="tiny"
+                type="warning"
+                secondary
+                @click="mergePendingRecognitionResults"
+              >
+                <template #icon>
+                  <n-icon size="13">
+                    <RefreshOutline />
+                  </n-icon>
+                </template>
+                {{ t('convert.editor.mergeRecognition') }}
+              </n-button>
+              <n-button
+                v-if="isViewingFinal && !layoutEditorOpen"
+                size="tiny"
+                quaternary
+                :class="{ 'panel-action-pending': showRenderPending }"
+                :title="showRenderPending ? t(measureIndexUnavailable ? 'convert.editor.editIndexUnavailable' : 'convert.editor.renderPending') : undefined"
+                :disabled="store.isBusy || isRenderingFinal || !canRenderCurrentScore || !requiresFinalRender"
+                @click="rebuildFinalPreview"
+              >
+                {{ t('convert.editor.rebuildRender') }}
+              </n-button>
+              <n-button
+                size="tiny"
+                quaternary
+                :class="{ 'panel-action-pending': store.currentBatchHasUnsavedChanges }"
+                :title="store.currentBatchHasUnsavedChanges ? t('convert.panel.unsavedHint') : undefined"
+                :loading="store.isBusy"
+                :disabled="store.isBusy || !canSaveCurrentPage || layoutEditorOpen"
+                @click="saveJianpu"
+              >
+                {{ t('common.action.save') }}
+              </n-button>
               <div
                 class="editor-mode-switch"
                 role="group"
@@ -446,84 +505,6 @@
                 >
                   {{ t('convert.editor.sourceMode') }}
                 </button>
-              </div>
-              <n-button
-                v-if="isViewingFinal && !layoutEditorOpen"
-                size="tiny"
-                quaternary
-                :disabled="store.isBusy || isRenderingFinal || !canRenderCurrentScore || !requiresFinalRender"
-                @click="rebuildFinalPreview"
-              >
-                {{ t('convert.editor.rebuildRender') }}
-              </n-button>
-              <n-button
-                size="tiny"
-                quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
-                @click="transposeOctaveShift(1)"
-              >
-                {{ t('convert.editor.octaveUp') }}
-              </n-button>
-              <n-button
-                size="tiny"
-                quaternary
-                :disabled="!hasJianpuText || isViewingFinal || editorTransposing || layoutEditorOpen"
-                @click="transposeOctaveShift(-1)"
-              >
-                {{ t('convert.editor.octaveDown') }}
-              </n-button>
-              <n-button
-                v-if="store.currentBatchJianpuPendingPageIds.length"
-                size="tiny"
-                type="warning"
-                secondary
-                @click="mergePendingRecognitionResults"
-              >
-                <template #icon>
-                  <n-icon size="13">
-                    <RefreshOutline />
-                  </n-icon>
-                </template>
-                {{ t('convert.editor.mergeRecognition') }}
-              </n-button>
-              <n-button
-                size="tiny"
-                quaternary
-                :loading="store.isBusy"
-                :disabled="store.isBusy || !canSaveCurrentPage || layoutEditorOpen"
-                @click="saveJianpu"
-              >
-                {{ t('common.action.save') }}
-              </n-button>
-              <div
-                v-if="isViewingFinal && finalSvgFileIds.length > 1"
-                class="render-page-nav"
-              >
-                <n-button
-                  size="tiny"
-                  quaternary
-                  :disabled="finalRenderPageIndex <= 0"
-                  @click="stepFinalRenderPage(-1)"
-                >
-                  <template #icon>
-                    <n-icon size="12">
-                      <ChevronBackOutline />
-                    </n-icon>
-                  </template>
-                </n-button>
-                <span>{{ finalRenderPageIndex + 1 }} / {{ finalSvgFileIds.length }}</span>
-                <n-button
-                  size="tiny"
-                  quaternary
-                  :disabled="finalRenderPageIndex >= finalSvgFileIds.length - 1"
-                  @click="stepFinalRenderPage(1)"
-                >
-                  <template #icon>
-                    <n-icon size="12">
-                      <ChevronForwardOutline />
-                    </n-icon>
-                  </template>
-                </n-button>
               </div>
             </div>
           </div>
@@ -593,7 +574,28 @@
                   @rekey-applied="handleRekeyApplied"
                   @cursor-change="liveCursorOffset = $event"
                   @locate-source="handleLocateSourceFromRender"
-                />
+                >
+                  <template #toolbar-actions>
+                    <div class="octave-actions">
+                      <n-button
+                        size="tiny"
+                        quaternary
+                        :disabled="!hasJianpuText || editorTransposing || layoutEditorOpen"
+                        @click="transposeOctaveShift(1)"
+                      >
+                        {{ t('convert.editor.octaveUp') }}
+                      </n-button>
+                      <n-button
+                        size="tiny"
+                        quaternary
+                        :disabled="!hasJianpuText || editorTransposing || layoutEditorOpen"
+                        @click="transposeOctaveShift(-1)"
+                      >
+                        {{ t('convert.editor.octaveDown') }}
+                      </n-button>
+                    </div>
+                  </template>
+                </jianpu-editor>
               </div>
               <template v-if="liveRenderEnabled">
                 <div
@@ -1118,6 +1120,7 @@ watch([isViewingFinal, finalSvgFileId, measureJournal], async ([viewing, fileId,
   if (!controller.signal.aborted) previewRevision.value++
 })
 const requiresFinalRender = computed(() => !hasFreshRenderCache() || visibleRenderMissing.value || measureIndexUnavailable.value)
+const showRenderPending = computed(() => canRenderCurrentScore.value && requiresFinalRender.value && !isRenderingFinal.value)
 // Box offsets index into the source page body, so hand the preview that body
 // per source page rather than the whole document.
 const measurePageTexts = computed<Record<number, string>>(() => {
@@ -3850,28 +3853,45 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 
 .ws-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  row-gap: 4px;
   min-height: 36px;
   padding: 3px 6px;
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  flex-wrap: wrap;
 }
 
 .ws-toolbar-left {
+  flex: 0 0 var(--workspace-left-width);
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.ws-toolbar-right {
+.render-page-nav {
+  padding-inline-start: 6px;
+}
+
+.ws-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 0 max-content;
+  max-width: 100%;
+}
+
+.ws-toolbar-export {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+}
+
+.ws-export-format {
+  width: 100px;
 }
 
 .hist-toggle {
@@ -3902,8 +3922,19 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 
 .page-nav {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 2px;
+  min-height: 30px;
+}
+
+.ws-toolbar-actions :deep(.n-button) {
+  padding-inline: 7px;
+}
+
+.page-nav :deep(.n-button) {
+  width: 26px;
+  padding-inline: 0;
 }
 
 .page-indicator {
@@ -3959,6 +3990,7 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   position: relative;
   display: grid;
   grid-template-columns: var(--workspace-left-width) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .ws-layout-resizing {
@@ -4040,8 +4072,9 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 }
 
 .ws-panel {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
   min-width: 0;
   background: var(--bg-elevated);
   overflow: hidden;
@@ -4049,9 +4082,10 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 
 .ws-panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   min-height: 34px;
   padding: 4px 8px 4px 12px;
   border-bottom: 1px solid var(--border);
@@ -4075,13 +4109,36 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 }
 
 .panel-head-label {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 8px;
+  white-space: nowrap;
 }
 
 .panel-head-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.panel-action-pending::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warning);
+  pointer-events: none;
+}
+
+.octave-actions {
+  display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
 }
@@ -4089,13 +4146,13 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 .editor-mode-switch {
   display: inline-flex;
   padding: 1px;
-  margin-right: 4px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-surface);
 }
 
 .editor-mode-button {
+  white-space: nowrap;
   padding: 2px 7px;
   border: 0;
   border-radius: 4px;
@@ -4113,15 +4170,6 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 .editor-mode-button.active {
   background: var(--primary-color, var(--accent));
   color: #fff;
-}
-
-.render-page-nav {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 .snapshot-list {
@@ -4224,23 +4272,6 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   white-space: nowrap;
 }
 
-.unsaved-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--warning);
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.unsaved-hint::before {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  content: '';
-}
-
 .discard-confirm-copy {
   margin: 0;
   color: var(--text-secondary);
@@ -4255,13 +4286,17 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 }
 
 .ws-panel-body {
-  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
 }
 
 .ws-panel-body :deep(.preview-viewport) {
   border-radius: 0;
+}
+
+.ws-right :deep(.svg-preview > .zoom-bar) {
+  right: 36px;
 }
 
 .ws-panel-body > .original-preview {
@@ -4305,6 +4340,12 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 @media (max-width: 900px) {
   .ws-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  .ws-panel {
+    grid-row: auto;
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .ws-divider,
