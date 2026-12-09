@@ -31,6 +31,11 @@ _KIND_LABELS: dict[LlmProviderKind, str] = {
     "ai": "AI 视觉转写",
     "assistant": "工作台 AI 助手",
 }
+_BUILTIN_PROVIDER_NAMES = {
+    "siliconflow_deepseek_ocr": "硅基流动",
+    "agnes_3_0_flash": "Agnes",
+    "sensenova_6_8_flash": "商汤 SenseNova",
+}
 
 
 def _parse_profiles(env_name: str, raw: str) -> tuple[LlmProviderProfile, ...]:
@@ -64,7 +69,7 @@ def _parse_profile(env_name: str, item: Any) -> LlmProviderProfile:
         values[key] = value.strip()
     return LlmProviderProfile(
         id=values["id"],
-        label=values["label"],
+        label=_BUILTIN_PROVIDER_NAMES.get(values["id"], values["label"]),
         provider=values["provider"],
         base_url=values["base_url"].rstrip("/"),
         model=values["model"],
@@ -101,14 +106,14 @@ def _with_deepseek(
     ocr = kind == "ocr"
     official = LlmProviderProfile(
         id=DEEPSEEK_OFFICIAL_IDS[kind],
-        label="DeepSeek 官方 OCR" if ocr else "DeepSeek 官方 V4.1 Flash",
+        label="DeepSeek 官方",
         provider=DEEPSEEK_OFFICIAL_PROVIDER,
         base_url=f"{DEEPSEEK_API_BASE_URL}/v1" if ocr else DEEPSEEK_API_BASE_URL,
-        model="DeepSeek OCR API" if ocr else DEEPSEEK_FLASH_MODEL,
+        model="DeepSeek OCR" if ocr else DEEPSEEK_FLASH_MODEL,
         description="DeepSeek 官方文字识别接口。"
         if ocr
         else "DeepSeek V4.1 Flash 官方接口。",
-        max_tokens=0 if ocr else 8192,
+        max_tokens={"ocr": 0, "ai": 393_216, "assistant": 8192}[kind],
     )
     return (official, *(profile for profile in profiles if profile.id != official.id))
 

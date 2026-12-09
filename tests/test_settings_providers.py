@@ -261,8 +261,15 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
     for kind in DEEPSEEK_OFFICIAL_IDS:
         dao.set(f"{kind}_api_key", "previous-provider-key")
     initial = actions.get_settings()
+    assert [option.label for option in initial.ai_provider_options] == [
+        "DeepSeek 官方",
+        "Agnes",
+        "商汤 SenseNova",
+    ]
+    assert any(option.label == "硅基流动" for option in initial.ocr_provider_options)
     for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
-        assert getattr(initial, f"{kind}_provider_options")[0].id == profile_id
+        first = getattr(initial, f"{kind}_provider_options")[0]
+        assert (first.id, first.label) == (profile_id, "DeepSeek 官方")
         assert (
             getattr(initial, f"{kind}_provider")
             == settings_defaults()[f"{kind}_provider"]
@@ -284,7 +291,7 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
         dao.set(f"{kind}_model", "old-model")
     response = actions.get_settings()
     assert response.ocr_base_url == "https://api.deepseek.com/v1"
-    assert response.ocr_model == "DeepSeek OCR API"
+    assert response.ocr_model == "DeepSeek OCR"
     assert response.ai_model == response.assistant_model == "deepseek-flash"
     for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
         assert getattr(response, f"{kind}_api_key") == f"{kind}-test-key"
@@ -321,17 +328,24 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
         assert url == "https://api.deepseek.com/chat/completions"
         assert json["model"] == "deepseek-flash"
         sent.append(headers["Authorization"])
+        finish_reason = "stop"
         if json.get("response_format"):
+            assert json["max_tokens"] == 393_216
             assert json["messages"][1]["content"][1]["type"] == "image_url"
             content = '{"jianpu_text":"1=C\\n4/4\\n1 2 3 4 |"}'
+            if len(sent) == 1:
+                finish_reason = "length"
         else:
+            assert json["max_tokens"] == 8192
             assert json["thinking"] == {"type": "disabled"}
             content = "确认"
         return httpx.Response(
             200,
             request=httpx.Request("POST", url),
             json={
-                "choices": [{"message": {"content": content}, "finish_reason": "stop"}]
+                "choices": [
+                    {"message": {"content": content}, "finish_reason": finish_reason}
+                ]
             },
         )
 
@@ -341,7 +355,11 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
         assistant.chat([{"role": "user", "content": "测试"}], enable_thinking=False)
         == "确认"
     )
-    assert sent == ["Bearer ai-test-key", "Bearer assistant-test-key"]
+    assert sent == [
+        "Bearer ai-test-key",
+        "Bearer ai-test-key",
+        "Bearer assistant-test-key",
+    ]
 
 
 def test_removed_model_settings_cannot_supply_endpoints_or_keys(
