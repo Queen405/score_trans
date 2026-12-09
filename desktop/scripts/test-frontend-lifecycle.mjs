@@ -234,7 +234,7 @@ test('final preview toggle reuses the cache-aware render path', () => {
   assert.ok(toggleEnd > toggleStart)
   const toggleHandler = convertSource.slice(toggleStart, toggleEnd)
 
-  assert.match(toggleHandler, /await renderExportSvgIds\(\)/)
+  assert.match(toggleHandler, /await renderExportSvgIds\(true\)/)
   assert.doesNotMatch(toggleHandler, /await renderFinalBatch\(\)/)
 })
 
@@ -393,7 +393,8 @@ test('rendered Jianpu supports Ctrl-click source navigation with note-specific i
 })
 
 test('original-score navigation rebuilds cross-page lookup from saved final SVGs', () => {
-  assert.match(convertSource, /watch\(finalSvgFileIds, async \(ids/)
+  assert.match(convertSource, /watch\(\[finalSvgFileIds, isViewingFinal\], async \(\[ids, viewingFinal\]/)
+  assert.match(convertSource, /await renderLookupReady/)
   assert.match(convertSource, /sourcePageIndexLookup\(svg, index\)/)
   assert.match(convertSource, /renderSourcePageLookup\.value = lookup/)
   assert.match(convertSource, /finalRenderPageIndex\.value = targetPage/)

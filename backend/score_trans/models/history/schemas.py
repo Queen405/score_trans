@@ -132,7 +132,7 @@ class BatchSavePage(BaseModel):
     recognition_candidate_selections: dict[str, str] = Field(default_factory=dict)
 
 
-class BatchRenderStateUpdate(BaseModel):
+class BatchRenderState(BaseModel):
     render_page_file_ids: list[str]
     render_page_ocr_texts: list[RenderPageOcrText]
     render_output_stale: bool
@@ -140,7 +140,7 @@ class BatchRenderStateUpdate(BaseModel):
     render_layout_override: A4LayoutRequest | None = None
 
     @model_validator(mode="after")
-    def validate_render_state(self) -> BatchRenderStateUpdate:
+    def validate_render_state(self) -> BatchRenderState:
         if not self.render_output_stale and not self.render_page_file_ids:
             raise ValueError(
                 "render_page_file_ids must not be empty when render output is fresh"
@@ -151,6 +151,10 @@ class BatchRenderStateUpdate(BaseModel):
                 "render_page_ocr_texts page_index values must be unique and non-negative"
             )
         return self
+
+
+class BatchRenderStateUpdate(BatchRenderState):
+    expected_render_state_revision: str | None = None
 
 
 class BatchExpectedPage(BaseModel):
@@ -169,7 +173,7 @@ class BatchSaveExpectation(BaseModel):
     pending_jianpu_page_ids: list[int] = Field(default_factory=list)
 
 
-class BatchSaveRequest(BatchRenderStateUpdate):
+class BatchSaveRequest(BatchRenderState):
     jianpu_text: str
     source: Literal["save", "reset", "auto"] = "save"
     pages: list[BatchSavePage]
@@ -208,6 +212,7 @@ class BatchResponse(BaseModel):
     document_revision: str = ""
     render_page_ocr_texts: list[RenderPageOcrText] = Field(default_factory=list)
     render_output_stale: bool = False
+    render_state_revision: str = ""
     pages: list[PageResponse]
 
 

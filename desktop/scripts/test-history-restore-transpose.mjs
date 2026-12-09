@@ -101,7 +101,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
     jianpuLayoutKey: 'layout',
     jianpuLayoutRequest: makeLayoutConfig(),
   })
-  const message = { error: (value) => errors.push(value), warning: (value) => warnings.push(value), success() {} }
+  const message = { error: (value) => errors.push(value), warning: (value) => warnings.push(value), info() {}, success() {} }
   const log = { addError() {}, addLog: (value, level) => renderLogs.push([value, level]) }
   const historyApi = {
     async saveBatch(id, request) {
@@ -222,18 +222,24 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
       return ids
     }
     const restorePage = convertViewFunction('handleRestorePage', {
-      store, log, message, settings, nextTick, renderFinalBatch, isRenderLayoutStale,
+      store, log, message, settings, nextTick, watch, renderFinalBatch, isRenderLayoutStale,
       expandedBatchId: ref(20), expandedPages: ref([]), isViewingFinal: ref(false),
+      expandedBatchDetail: null, restoreSelection: 0, restoredPages: new Map(),
+      localRestorePending: ref(false), restoredRenderController: null,
+      finalRenderPageIndex: ref(0),
       currentLayoutKey: { get value() { return jianpuLayoutConfigKey(settings.jianpuLayoutRequest) } },
       persistUnsavedBeforeReplace: async () => true,
       fetchStableHistoryBatch: async () => (await historyApi.get()).data,
+      filesApi: mocks[path.join(root, 'api/files.ts')].filesApi,
+      ...mocks[path.join(root, 'api/client.ts')],
+      historyApi,
       isRenderAborted: () => false, handleJianpuOutputBlocked: () => false,
-      validateRestoredBatchFiles() {}, flashCurrentPageSection() {},
+      flashCurrentPageSection() {},
       ...load('utils/ocrText.ts'),
       ...load('utils/historyPageState.ts'),
       ...load('utils/liveRecognitionState.ts'),
       ...load('i18n/index.ts'),
-    })
+    }, ['cancelRestoredRender', 'prepareRestoredRender'])
     restore = () => restorePage({ id: 200 })
   }
   return {
@@ -553,7 +559,30 @@ test('restoring a previous engine version rebuilds cached publication pages', as
 })
 
 for (const entrypoint of ['quick', 'convert-history']) {
-  test(`${entrypoint}: initial settings load finishes before matching a current history render`, async (t) => {
+  test(`${entrypoint}: edits during pending history detail are not replaced`, async (t) => {
+    const ctx = setup(t, entrypoint, { enabled: false })
+    const started = deferred()
+    const ready = deferred()
+    const get = ctx.historyApi.get
+    ctx.historyApi.get = async () => {
+      started.resolve()
+      await ready.promise
+      return get()
+    }
+
+    const restoring = ctx.restore()
+    await started.promise
+    ctx.store.setBatchJianpuText(edited, true)
+    ready.resolve()
+    await restoring
+
+    assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
+    assert.equal(ctx.store.currentBatchJianpuText, edited)
+    assert.equal(ctx.store.hasUnsavedChanges, true)
+    assert.equal(ctx.renderRequests.length, 0)
+  })
+
+  test(`${entrypoint}: workspace restores before settings finish, then reuses the matching render`, async (t) => {
     const ctx = setup(t, entrypoint, { enabled: false })
     const settingsReady = deferred()
     const layout = makeLayoutConfig({ jianpu_content_scale_percent: 77 })
@@ -573,7 +602,8 @@ for (const entrypoint of ['quick', 'convert-history']) {
 
     const restoring = ctx.restore()
     await settle()
-    assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
+    assert.notEqual(ctx.store.currentBatchId, ctx.originalBatchId)
+    assert.equal(ctx.store.currentPage.historyBatchId, 20)
     assert.equal(ctx.renderRequests.length, 0)
     settingsReady.resolve()
     await restoring
@@ -673,6 +703,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
     store, isViewingFinal, finalSvgFileIds, finalRenderPageIndex, watch,
     finalRenderMeasureBoxes: ref([]),
     isRenderingFinal: ref(false), errorLine: ref(-1),
+    restoredRenderPending: ref(false), localRestorePending: ref(false), restoredRenderController: null,
     editMode: ref(false), deletedEntityIds: ref(new Set()), candidateSelections: ref({}),
     jianpuText: ref(edited), currentBatchLocalIndex: ref(0),
     settings: { targetKey: 'C' },
@@ -680,6 +711,8 @@ test('resetting a rendered score returns to editing and renders the reset score 
     ensureCurrentMusicXml: async () => {},
     convertApi: { musicxmlToJianpu: async () => ({ data: { jianpu_text: before } }) },
     requireData: async (result) => (await result).data,
+    isRenderAborted: () => false,
+    handleJianpuOutputBlocked: () => false,
     workspacePersistence,
     ApiError: class ApiError extends Error {},
     message: { error: (value) => errors.push(value), success() {} },
@@ -712,7 +745,7 @@ test('resetting a rendered score returns to editing and renders the reset score 
   t.after(() => scope.stop())
   const toggle = scope.run(() => convertViewFunction(
     'showRenderView', { ...bindings, setFinalSvgFileIds },
-    ['renderExportSvgIds', 'renderFinalBatch', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
+    ['renderExportSvgIds', 'hasFreshRenderCache', 'renderFinalBatch', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview', 'cancelRestoredRender'],
     ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
   ))
 

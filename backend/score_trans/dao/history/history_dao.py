@@ -622,13 +622,19 @@ class HistoryDao:
         render_layout_key: str,
         render_layout_override: A4LayoutRequest | None = None,
         load_batch: bool = True,
+        expected_render_state_revision: str | None = None,
     ) -> HistoryBatch | None:
         with self._connect() as conn:
-            exists = conn.execute(
-                "SELECT id FROM history_batch WHERE id = ?", (batch_id,)
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
             ).fetchone()
-            if not exists:
+            if not row:
                 return None
+            if expected_render_state_revision is not None:
+                current = self._row_to_batch(conn, row, include_musicxml=False)
+                if current.render_state_revision() != expected_render_state_revision:
+                    raise HistoryWriteConflict("批次已更新，无法保存过期的排版结果")
             conn.execute(
                 """
                 UPDATE history_batch

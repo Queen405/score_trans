@@ -419,6 +419,39 @@ def test_update_render_state_writes_files_ocr_layout_and_stale_together(
     assert "pages" not in updated.model_dump()
 
 
+def test_background_render_cannot_replace_newer_history_state(tmp_path: Path) -> None:
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [HistoryPage(jianpu_text="1 2 |")], jianpu_text="1 2 |"
+    )
+    app = create_app(auth_disabled=True)
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "cache"))
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(
+        service=service, uploads=uploads
+    )
+    client = TestClient(app)
+    url = f"/history/{batch.id}"
+    revision = client.get(url, params={"include_musicxml": False}).json()[
+        "render_state_revision"
+    ]
+    request = {
+        "expected_render_state_revision": revision,
+        "render_page_file_ids": ["preview"],
+        "render_page_ocr_texts": [],
+        "render_output_stale": False,
+        "render_layout_key": "layout",
+    }
+    assert client.patch(f"{url}/render-state", json=request).status_code == 200
+    service.update_batch_jianpu_text(batch.id, "3 4 |")
+    response = client.patch(
+        f"{url}/render-state", json={**request, "render_page_file_ids": ["old"]}
+    )
+    assert response.json()["code"] == "history_write_conflict"
+    current = client.get(url).json()
+    assert current["jianpu_text"] == "3 4 |"
+    assert "old" not in current["render_page_file_ids"]
+
+
 def test_fresh_render_state_requires_files_and_unique_ocr_indexes() -> None:
     with pytest.raises(ValueError, match="render_page_file_ids"):
         BatchRenderStateUpdate(

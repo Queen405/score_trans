@@ -301,6 +301,7 @@ class HistoryActions:
             render_layout_key=req.render_layout_key,
             render_layout_override=req.render_layout_override,
             load_batch=False,
+            expected_render_state_revision=req.expected_render_state_revision,
         )
         if not batch:
             raise FileNotFoundError("Batch not found")
@@ -395,6 +396,7 @@ def _batch_to_response(
             for item in batch.render_page_ocr_texts
         ],
         render_output_stale=batch.render_output_stale,
+        render_state_revision=batch.render_state_revision(),
         pages=[
             _page_to_response(p, include_musicxml=include_musicxml) for p in batch.pages
         ],

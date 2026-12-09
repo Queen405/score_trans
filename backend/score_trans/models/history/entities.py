@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 
 from ..convert.schemas import MusicXmlNotationOptions
@@ -66,6 +68,48 @@ class HistoryBatch:
     render_page_ocr_texts: list[HistoryRenderPageOcrText] = field(default_factory=list)
     render_output_stale: bool = False
     pages: list[HistoryPage] = field(default_factory=list)
+
+    def render_state_revision(self) -> str:
+        snapshot = (
+            self.jianpu_text,
+            self.pending_jianpu_page_ids,
+            [
+                (
+                    p.id,
+                    p.task_id,
+                    p.status,
+                    p.jianpu_text,
+                    p.text_hash,
+                    p.musicxml_file_id,
+                    p.source_rotation,
+                    p.document_revision,
+                    p.ocr_text,
+                    p.input_file_id,
+                    p.source_document_file_id,
+                    p.source_page_index,
+                    p.source_map_file_id,
+                    [
+                        attachment.model_dump(mode="json")
+                        for attachment in p.text_attachments
+                    ],
+                    p.notation_options.model_dump(mode="json")
+                    if p.notation_options
+                    else None,
+                )
+                for p in self.pages
+            ],
+            self.engine_version,
+            self.render_page_file_ids,
+            [(item.page_index, item.ocr_text) for item in self.render_page_ocr_texts],
+            self.render_layout_key,
+            self.render_layout_override.model_dump(mode="json")
+            if self.render_layout_override
+            else None,
+            self.render_output_stale,
+        )
+        return hashlib.sha256(
+            json.dumps(snapshot, sort_keys=True).encode("utf-8")
+        ).hexdigest()
 
 
 @dataclass(slots=True)

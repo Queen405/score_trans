@@ -178,7 +178,7 @@
             size="small"
             type="primary"
             :loading="isRenderingFinal && !layoutEditorOpen"
-            :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode"
+            :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode || restoredRenderPending"
             @click="layoutEditorOpen ? cancelLayoutEditor() : openLayoutEditor()"
           >
             {{ t('convert.toolbar.layout') }}
@@ -251,7 +251,7 @@
             size="small"
             type="primary"
             :loading="store.isBusy"
-            :disabled="!store.hasMusicxml || layoutEditorOpen"
+            :disabled="!store.hasMusicxml || layoutEditorOpen || (restoredRenderPending && ['pdf', 'png'].includes(exportFormat))"
             @click="exportScore"
           >
             <template #icon>
@@ -381,6 +381,9 @@
                 v-if="store.currentBatchHasUnsavedChanges"
                 class="unsaved-hint"
               >{{ t('convert.panel.unsavedHint') }}</span>
+              <span v-if="restoredRenderPending && !isViewingFinal" class="unsaved-hint" role="status">
+                {{ t('convert.panel.rendering') }}
+              </span>
             </span>
             <div class="panel-head-actions">
               <div
@@ -480,7 +483,7 @@
           </div>
           <div class="ws-panel-body">
             <publication-preview
-              v-if="isViewingFinal && finalSvgFileId"
+              v-if="isViewingFinal && finalSvgFileId && !restoredRenderPending && !store.currentBatchRenderOutputStale"
               ref="svgPreviewRef"
               :svg-file-id="finalSvgFileId"
               :view-state-key="finalRenderViewStateKey"
@@ -500,7 +503,7 @@
               @commit-measure="handleMeasureCommit"
             />
             <div
-              v-else-if="isViewingFinal && isRenderingFinal"
+              v-else-if="isViewingFinal && (isRenderingFinal || restoredRenderPending)"
               class="empty-hint"
             >
               <n-spin size="small" />
@@ -517,6 +520,7 @@
                 <ImageOutline />
               </n-icon>
               <span>{{ t('convert.panel.noRender') }}</span>
+              <n-button size="small" @click="showRenderView">{{ t('convert.editor.renderMode') }}</n-button>
             </div>
             <div
               v-else
@@ -728,7 +732,7 @@ import {
   RefreshOutline,
   TrashOutline,
 } from '@vicons/ionicons5'
-import { NButton, NPopover, NSelect, NIcon, NModal, NPopconfirm, useMessage } from 'naive-ui'
+import { NButton, NPopover, NSelect, NIcon, NModal, NPopconfirm, NSpin, useMessage } from 'naive-ui'
 import { t } from '../i18n'
 
 const store = useWorkspaceStore()
@@ -740,13 +744,21 @@ const liveRenderEnabled = ref(true)
 // The paper render is the primary view; whole-document source is secondary.
 // Measure-level editing lives on the paper itself, so there is no third mode.
 async function showRenderView(): Promise<void> {
-  if (isViewingFinal.value) return
+  if (restoredRenderPending.value) {
+    isViewingFinal.value = true
+    return
+  }
+  if (isViewingFinal.value && hasFreshRenderCache() && hasMeasureBoxesForAllPages()) return
   await flushPendingEdits()
+  if (hasFreshRenderCache()) {
+    setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
+    isViewingFinal.value = true
+  }
   isRenderingFinal.value = true
   store.setBusy(true)
   errorLine.value = -1
   try {
-    await renderExportSvgIds()
+    await renderExportSvgIds(true)
     const savedPage = loadRenderPageIndex(store.currentBatchId)
     if (
       savedPage != null
@@ -898,6 +910,7 @@ const canOpenMarkerEditor = computed(() => (
 ))
 
 const renderSourcePageLookup = ref<Record<string, number>>({})
+let renderLookupReady: Promise<unknown> | undefined
 const renderPlaybackRanges = ref<Array<PlaybackRange | null>>([])
 const clickableSourceIds = computed(() => {
   if (isViewingFinal.value && !finalSvgFileId.value) return []
@@ -1017,6 +1030,10 @@ const canSaveCurrentPage = computed(() =>
 )
 const isViewingFinal = ref(false)
 const isRenderingFinal = ref(false)
+const localRestorePending = ref(false)
+const restoredRenderPending = computed(() => localRestorePending.value
+  || (store.pendingQuickHistoryPreview !== null && store.pendingQuickHistoryPreview === store.currentBatchId))
+let restoredRenderController: AbortController | null = null
 const isCommittingMeasure = ref(false)
 let renderedMeasureEditText: string | null = null
 const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
@@ -1071,6 +1088,10 @@ let stopHistoryUpdatedListener: (() => void) | null = null
 let stopHistoryPagePatchedListener: (() => void) | null = null
 let historyListRequestSeq = 0
 const historyDetailEpoch = createRequestEpoch()
+let expandedBatchDetail: HistoryBatch | null = null
+let historyDetailVersion = 0
+let restoreSelection = 0
+let restoredPages = new Map<number, HistoryPage>()
 let restoreCheckSeq = 0
 
 const snapshotHistoryOpen = ref(false)
@@ -1208,7 +1229,7 @@ watch(() => settings.jianpuMeasureDurationCheck, () => {
 
 
 watch(() => settings.jianpuLayoutKey, async (_current, previous) => {
-  if (!settings.loaded || previous === undefined || !store.currentBatchPages.length) return
+  if (!settings.loaded || previous === undefined || !store.currentBatchPages.length || restoredRenderPending.value) return
   if (store.currentBatchLayoutOverride || layoutEditorOpen.value) return
   try {
     await renderFinalBatch()
@@ -1394,6 +1415,9 @@ async function handleOriginalSourceClick(sourceId: string): Promise<void> {
   }
 
   const scopedSourceId = `p${Math.max(0, currentBatchLocalIndex.value)}|${sourceId}`
+  const svgIds = finalSvgFileIds.value
+  if (renderSourcePageLookup.value[scopedSourceId] === undefined) await renderLookupReady
+  if (svgIds !== finalSvgFileIds.value || !isViewingFinal.value) return
   const targetPage = renderSourcePageLookup.value[scopedSourceId]
   if (targetPage !== undefined && targetPage !== finalRenderPageIndex.value) {
     finalRenderPageIndex.value = targetPage
@@ -1517,14 +1541,18 @@ watch([renderPlaybackPosition, renderPlaybackRanges, isViewingFinal], () => {
 
 // Rebuild from the rendered SVGs, including restored history. Ranges are tied
 // to this exact file list; responses for a superseded render cannot replace it.
-watch(finalSvgFileIds, async (ids, _previous, onCleanup) => {
+watch([finalSvgFileIds, isViewingFinal], async ([ids, viewingFinal], _previous, onCleanup) => {
+  if (!viewingFinal) {
+    renderLookupReady = undefined
+    return
+  }
   let cancelled = false
   const controller = new AbortController()
   onCleanup(() => { cancelled = true; controller.abort() })
   renderPlaybackRanges.value = []
   renderSourcePageLookup.value = {}
   const lookup: Record<string, number> = {}
-  const pages = await Promise.all(ids.map(async (id, index) => {
+  const loadingPages = Promise.all(ids.map(async (id, index) => {
     try {
       const text = await fetchCachedFileText(id, controller.signal)
       const svg = sanitizeSvg(text)
@@ -1532,6 +1560,8 @@ watch(finalSvgFileIds, async (ids, _previous, onCleanup) => {
       return { range: readPlaybackRange(svg), layout: readLayoutPagePreview(svg) }
     } catch { return null }
   }))
+  renderLookupReady = loadingPages
+  const pages = await loadingPages
   if (!cancelled) {
     if (layoutEditorOpen.value && (
       layoutPageFrame.value.ids.length !== ids.length
@@ -1545,10 +1575,29 @@ watch(finalSvgFileIds, async (ids, _previous, onCleanup) => {
   }
 }, { immediate: true })
 
+watch([isViewingFinal, finalSvgFileId, restoredRenderPending], async ([viewing, fileId, pending], _, onCleanup) => {
+  if (!viewing || !fileId || pending || isRenderingFinal.value || !hasFreshRenderCache()) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  const exists = await filesApi.existsMany([fileId])
+  if (cancelled || exists.data?.[fileId] !== false) return
+  store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
+  await showRenderView()
+})
+
+watch(restoredRenderPending, (pending, wasPending) => {
+  if (wasPending && !pending && isViewingFinal.value && hasFreshRenderCache()
+    && !isRenderingFinal.value && !hasMeasureBoxesForAllPages()) void showRenderView()
+})
+
 onMounted(() => {
   if (!settings.loaded) void settings.load()
   loadHistory()
-  stopHistoryUpdatedListener = listenHistoryUpdated(() => loadHistory(false, { refreshExpanded: false }))
+  stopHistoryUpdatedListener = listenHistoryUpdated(() => {
+    expandedBatchDetail = null
+    historyDetailVersion++
+    void loadHistory(false, { refreshExpanded: false })
+  })
   stopHistoryPagePatchedListener = listenHistoryPagePatched(handleHistoryPagePatched)
 })
 
@@ -1556,6 +1605,8 @@ onUnmounted(() => {
   if (layoutEditorOpen.value) closeLayoutEditor(false)
   layoutPreview.dispose()
   livePreview.dispose()
+  restoreSelection++
+  cancelRestoredRender()
   settleDiscardConfirmation(false)
   stopHistoryUpdatedListener?.()
   stopHistoryUpdatedListener = null
@@ -1630,6 +1681,8 @@ async function handleDeleteBatch(batchId: number): Promise<void> {
 }
 
 async function toggleBatchExpand(batchId: number): Promise<void> {
+  expandedBatchDetail = null
+  restoreSelection++
   if (expandedBatchId.value === batchId) {
     expandedBatchId.value = null
     expandedPages.value = []
@@ -1647,6 +1700,7 @@ async function refreshExpandedBatch(
   options: { clear: boolean; showLoading: boolean },
 ): Promise<void> {
   const requestToken = historyDetailEpoch.begin()
+  const version = historyDetailVersion
   if (options.clear) {
     expandedPages.value = []
   }
@@ -1656,6 +1710,7 @@ async function refreshExpandedBatch(
   try {
     const batch: HistoryBatch = await requireData(historyApi.get(batchId, false))
     if (historyDetailEpoch.isCurrent(requestToken) && expandedBatchId.value === batchId) {
+      expandedBatchDetail = version === historyDetailVersion ? batch : null
       expandedPages.value = batch.pages
       expandedBatchJianpuText.value = batch.jianpu_text ?? ''
       syncExpandedBatchSummary(batchId)
@@ -1738,6 +1793,7 @@ async function handleReorder(fromIndex: number, toIndex: number): Promise<void> 
       })),
     }))
 
+    expandedBatchDetail = result
     expandedPages.value = result.pages
     expandedBatchJianpuText.value = result.jianpu_text ?? newBatchText
     store.reorderBatchPages(batchId, orderedPageIds, pageUpdates, newBatchText)
@@ -1761,39 +1817,40 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
   const batchId = expandedBatchId.value
   if (!batchId) return
 
-  if (!(await persistUnsavedBeforeReplace('restore'))) return
+  const selection = ++restoreSelection
+  const previousWorkspace = store.currentBatchId
+  const current = () => selection === restoreSelection && expandedBatchId.value === batchId
+    && store.currentBatchId === previousWorkspace
+  if (!(await persistUnsavedBeforeReplace('restore')) || !current()) return
+  const revision = () => JSON.stringify(store.captureBatchChangeRevision(previousWorkspace))
+  const captured = revision()
 
-  let allPages = expandedPages.value
-  let renderPageFileIds: string[] = []
-  let batchJianpuText = ''
-  let renderPageOcrTexts: HistoryBatch['render_page_ocr_texts'] = []
-  let renderOutputStale = false
-  let renderLayoutKey = ''
-  let renderLayoutOverride: JianpuLayoutConfig | null = null
-  let pendingHistoryPageIds: number[] = []
-  let pageIndex = allPages.findIndex((p) => p.id === page.id)
-  if (!settings.loaded) await settings.load()
-  try {
-    const batch = await fetchStableHistoryBatch(batchId)
-    if (!batch) return
-    renderPageFileIds = batch.render_page_file_ids ?? []
-    batchJianpuText = batch.jianpu_text || ''
-    renderPageOcrTexts = batch.render_page_ocr_texts || []
-    renderOutputStale = !!batch.render_output_stale
-      || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
-    renderLayoutKey = batch.render_layout_key ?? ''
-    renderLayoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
-    pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
-    if (expandedBatchId.value === batchId) {
-      allPages = batch.pages
-      expandedPages.value = batch.pages
+  let batch = expandedBatchDetail?.id === batchId ? expandedBatchDetail : null
+  if (!batch) {
+    try {
+      batch = await fetchStableHistoryBatch(batchId)
+    } catch (error: unknown) {
+      if (current()) log.addError(t('convert.history.refreshDetailFailed', {
+        msg: error instanceof Error ? error.message : String(error),
+      }))
+      return
     }
-    pageIndex = allPages.findIndex((p) => p.id === page.id)
-  } catch (e: unknown) {
-    log.addError(t('convert.history.refreshDetailFailed', { msg: e instanceof Error ? e.message : String(e) }))
   }
-  if (!allPages.length) return
+  if (!batch || !current()) return
+  if (revision() !== captured) {
+    message.info(t('convert.history.updatingRetry'))
+    return
+  }
 
+  const allPages = batch.pages
+  const pageIndex = allPages.findIndex((entry) => entry.id === page.id)
+  if (pageIndex < 0) return
+  const renderOutputStale = !!batch.render_output_stale
+    || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
+  const pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
+
+  cancelRestoredRender()
+  restoredPages = new Map(allPages.map((entry) => [entry.id, entry]))
   const migratedPages = allPages.map((p) => {
     const split = splitJianpuAndOcr(p.jianpu_text || '')
     const hasTextAnchorBaseline = p.text_anchor_baseline_text !== undefined
@@ -1839,38 +1896,87 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
       recognitionCandidateSelections: r.page.recognition_candidate_selections ?? {},
       ...liveRecognitionTaskPatch(r.page.id, r.page.status),
     })),
-    pageIndex >= 0 ? pageIndex : 0,
-    renderPageFileIds,
-    batchJianpuText,
-    renderPageOcrTexts,
+    pageIndex,
+    batch.render_page_file_ids ?? [],
+    batch.jianpu_text || '',
+    batch.render_page_ocr_texts || [],
     renderOutputStale,
-    renderLayoutKey,
-    renderLayoutOverride,
+    batch.render_layout_key ?? '',
+    (batch.render_layout_override ?? null) as JianpuLayoutConfig | null,
     pendingHistoryPageIds,
   )
-  const workspaceId = store.currentBatchId
   isViewingFinal.value = false
-  await nextTick()
-  if (store.currentBatchId !== workspaceId) return
-  if (pendingHistoryPageIds.length) return
-  if (
-    !renderPageFileIds.length
-    || renderOutputStale
-    || isRenderLayoutStale(renderLayoutKey, currentLayoutKey.value)
-  ) {
-    try {
-      renderPageFileIds = await renderFinalBatch()
-    } catch (e: unknown) {
-      if (isRenderAborted(e) || store.currentBatchId !== workspaceId) return
-      if (handleJianpuOutputBlocked('historyRender', e)) return
-      const detail = e instanceof Error ? e.message : String(e)
-      log.addLog(t('convert.history.relayoutFailed', { detail }), 'warn')
+  void nextTick(() => flashCurrentPageSection(t('convert.log.sourceHistoryRestore')))
+  message.success(t('convert.history.restored', { count: allPages.length }))
+  if (!pendingHistoryPageIds.length) void prepareRestoredRender(batch)
+}
+
+function cancelRestoredRender(): void {
+  restoredRenderController?.abort()
+  restoredRenderController = null
+  localRestorePending.value = false
+}
+
+async function prepareRestoredRender(batch: HistoryBatch): Promise<void> {
+  const workspaceId = store.currentBatchId
+  if (!workspaceId) return
+  const controller = new AbortController()
+  restoredRenderController = controller
+  localRestorePending.value = true
+  const revision = () => JSON.stringify([
+    store.captureBatchChangeRevision(workspaceId), store.currentBatchJianpuText,
+    store.currentBatchJianpuPendingPageIds,
+    store.currentBatchPages.map((page) => [page.id, page.musicxmlFileId, page.textHash]),
+  ])
+  const captured = revision()
+  const current = () => !controller.signal.aborted
+    && store.currentBatchId === workspaceId && revision() === captured
+  const stopInput = watch([() => store.currentBatchId, revision], () => {
+    if (restoredRenderController === controller && !current()) cancelRestoredRender()
+  }, { flush: 'sync' })
+  let stopLayout: (() => void) | undefined
+  try {
+    await nextTick()
+    if (!settings.loaded) await settings.load()
+    if (!settings.loaded || !current()) return
+    const layoutKey = currentLayoutKey.value
+    const matchesLayout = () => current() && currentLayoutKey.value === layoutKey
+    stopLayout = watch(currentLayoutKey, () => {
+      if (restoredRenderController === controller) cancelRestoredRender()
+    }, { flush: 'sync' })
+    const first = store.currentBatchRenderPageFileIds[finalRenderPageIndex.value]
+      ?? store.currentBatchRenderPageFileIds[0]
+    if (first && !store.currentBatchRenderOutputStale
+      && !isRenderLayoutStale(store.currentBatchRenderLayoutKey, layoutKey)) {
+      const exists = await filesApi.existsMany([first])
+      if (!matchesLayout() || exists.data?.[first] !== false) return
+      store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
+    }
+    const ids = await renderFinalBatch({ signal: controller.signal, current: matchesLayout })
+    if (!matchesLayout() || !batch.render_state_revision || store.isBatchUnsaved(workspaceId)) return
+    await requireData(historyApi.updateRenderState(batch.id, {
+      expected_render_state_revision: batch.render_state_revision,
+      render_page_file_ids: ids,
+      render_page_ocr_texts: store.currentBatchRenderPageOcrTextEntries(),
+      render_output_stale: false,
+      render_layout_key: store.currentBatchRenderLayoutKey,
+      render_layout_override: store.currentBatchLayoutOverride,
+    }))
+    if (matchesLayout()) notifyHistoryUpdated()
+  } catch (error: unknown) {
+    if (!current() || isRenderAborted(error)) return
+    if (error instanceof ApiError && error.code === 'history_write_conflict') return
+    if (handleJianpuOutputBlocked('historyRender', error)) return
+    const detail = error instanceof Error ? error.message : String(error)
+    log.addLog(t('convert.history.relayoutFailed', { detail }), 'warn')
+  } finally {
+    stopInput()
+    stopLayout?.()
+    if (restoredRenderController === controller) {
+      restoredRenderController = null
+      localRestorePending.value = false
     }
   }
-  void validateRestoredBatchFiles(allPages, renderPageFileIds)
-  void nextTick(() => flashCurrentPageSection(t('convert.log.sourceHistoryRestore')))
-
-  message.success(t('convert.history.restored', { count: allPages.length }))
 }
 
 async function fetchStableHistoryBatch(batchId: number): Promise<HistoryBatch | null> {
@@ -1880,6 +1986,9 @@ async function fetchStableHistoryBatch(batchId: number): Promise<HistoryBatch | 
     if (expandedBatchId.value !== batchId) return null
     if (historyDetailEpoch.isCurrent(requestToken)) {
       if (loadingBatchId.value === batchId) loadingBatchId.value = null
+      expandedBatchDetail = batch
+      expandedPages.value = batch.pages
+      expandedBatchJianpuText.value = batch.jianpu_text ?? ''
       return batch
     }
   }
@@ -1887,21 +1996,25 @@ async function fetchStableHistoryBatch(batchId: number): Promise<HistoryBatch | 
   return null
 }
 
-async function validateRestoredBatchFiles(
-  pages: HistoryPage[],
-  renderPageFileIds: string[] = [],
-): Promise<void> {
+watch(() => store.currentPage?.id, () => {
+  restoreCheckSeq++
+  const id = store.currentPage?.historyPageId
+  const entry = id == null ? undefined : restoredPages.get(id)
+  if (entry) void validateRestoredBatchFiles([entry])
+}, { flush: 'post' })
+
+async function validateRestoredBatchFiles(pages: HistoryPage[]): Promise<void> {
   const seq = ++restoreCheckSeq
   const fileIds = pages
     .flatMap((entry) => [
       entry.input_file_id,
+      entry.source_document_file_id,
       entry.musicxml_file_id,
       entry.svg_file_id,
       entry.overlay_file_id,
       entry.source_map_file_id,
       entry.omr_file_id,
     ])
-    .concat(renderPageFileIds)
     .filter((id): id is string => Boolean(id))
   if (!fileIds.length) return
 
@@ -1916,6 +2029,12 @@ async function validateRestoredBatchFiles(
         patch.originalFileId = ''
         patch.originalFileName = ''
         warnings.push(`${entry.input_file_name}: ${t('convert.history.fileInvalid')}`)
+      }
+      if (entry.source_document_file_id && !exists[entry.source_document_file_id]) {
+        patch.sourceDocumentFileId = ''
+        patch.sourceDocumentName = ''
+        patch.sourcePageIndex = -1
+        patch.sourceRotation = 0
       }
       if (entry.musicxml_file_id && !exists[entry.musicxml_file_id]) {
         patch.musicxmlFileId = ''
@@ -1966,6 +2085,7 @@ function replaceExpandedHistoryPage(page: HistoryPage): void {
 }
 
 function handleHistoryPagePatched(detail: HistoryPagePatchDetail): void {
+  expandedBatchDetail = null
   historyDetailEpoch.invalidate()
   if (loadingBatchId.value === expandedBatchId.value) {
     loadingBatchId.value = null
@@ -2107,6 +2227,7 @@ function handleJianpuOutputBlocked(action: ConvertAction, error: unknown): boole
 }
 
 async function exportScore(): Promise<void> {
+  if (restoredRenderPending.value && ['pdf', 'png'].includes(exportFormat.value)) return
   store.setBusy(true)
   errorLine.value = -1
   try {
@@ -2402,7 +2523,7 @@ async function openLayoutEditor(): Promise<void> {
   ) return
   isRenderingFinal.value = true
   try {
-    await renderExportSvgIds()
+    await renderExportSvgIds(true)
     layoutEditorBaseline = {
       fileIds: [...finalSvgFileIds.value],
       pageIndex: finalRenderPageIndex.value,
@@ -2482,19 +2603,17 @@ watch(layoutPreviewResponse, (result) => {
   layoutPreviewOcrTexts.value = renderResponsePageOcrTexts(result.pages)
 })
 
-async function renderExportSvgIds(): Promise<string[]> {
-  if (
-    store.currentBatchRenderOutputStale
-    || isRenderLayoutStale(
-      store.currentBatchRenderLayoutKey,
-      currentLayoutKey.value,
-    )
-  ) return renderFinalBatch()
-  if (store.currentBatchRenderPageFileIds.length) {
+function hasFreshRenderCache(): boolean {
+  return !!store.currentBatchRenderPageFileIds.length && !store.currentBatchRenderOutputStale
+    && !isRenderLayoutStale(store.currentBatchRenderLayoutKey, currentLayoutKey.value)
+}
+
+async function renderExportSvgIds(requireMeasureBoxes = false): Promise<string[]> {
+  if (hasFreshRenderCache()) {
     // Measure boxes only exist as render output, so a restored cache has no
     // boxes yet. Re-render once to obtain them; the cached SVGs are kept so a
     // plain view of the page stays cheap.
-    if (!hasMeasureBoxesForAllPages()) {
+    if (requireMeasureBoxes && !hasMeasureBoxesForAllPages()) {
       try {
         return await renderFinalBatch()
       } catch (error: unknown) {
@@ -2523,17 +2642,20 @@ function hasMeasureBoxesForAllPages(): boolean {
   return finalRenderMeasureBoxes.value.every((boxes) => boxes.length > 0)
 }
 
-async function renderFinalBatch(): Promise<string[]> {
+async function renderFinalBatch(restore?: { signal: AbortSignal; current: () => boolean }): Promise<string[]> {
+  if (!restore) cancelRestoredRender()
   const batchId = store.currentBatchId
   const requestedLayoutKey = currentLayoutKey.value
   const request = buildCurrentBatchRenderRequest(currentLayoutConfig.value)
   if (!request.pages.length) throw new Error(t('convert.message.noRenderContent'))
-  const result = await requireData(publicationRender.batchA4(request))
-  const sourcePageLookup = await loadRenderSourcePageLookup(result.pages)
-  if (store.currentBatchId !== batchId || currentLayoutKey.value !== requestedLayoutKey) {
+  const result = await requireData(restore
+    ? renderApi.batchA4(request, restore.signal)
+    : publicationRender.batchA4(request))
+  const sourcePageLookup = restore && !isViewingFinal.value ? {} : await loadRenderSourcePageLookup(result.pages)
+  if (store.currentBatchId !== batchId || currentLayoutKey.value !== requestedLayoutKey || (restore && !restore.current())) {
     throw new window.DOMException(t('runtime.render.requestExpired'), 'AbortError')
   }
-  return applyFinalBatch(result, sourcePageLookup, requestedLayoutKey, batchId)
+  return applyFinalBatch(result, sourcePageLookup, requestedLayoutKey, batchId, !restore)
 }
 
 async function applyFinalBatch(
@@ -2541,6 +2663,7 @@ async function applyFinalBatch(
   sourcePageLookup: Record<string, number>,
   requestedLayoutKey: string,
   batchId: string | null,
+  persist = true,
 ): Promise<string[]> {
   const ids = renderResponsePageIds(result.pages, result.svg_file_id)
   const layoutKey = result.pages[0]?.layout_key || requestedLayoutKey
@@ -2555,7 +2678,7 @@ async function applyFinalBatch(
     false,
   )
   store.markBatchRenderPageOcrClean()
-  if (batchId) {
+  if (batchId && persist) {
     try {
       await workspacePersistence.saveRenderState(store, batchId, {
         renderPageFileIds: ids,

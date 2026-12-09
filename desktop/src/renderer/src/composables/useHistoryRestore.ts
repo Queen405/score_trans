@@ -1,4 +1,4 @@
-import { nextTick } from 'vue'
+import { watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -40,6 +40,15 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
   const publicationRender = usePublicationRender()
   const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
   let restoreCheckSeq = 0
+  let restoreSelection = 0
+  let restorePages = new Map<number, HistoryPage>()
+
+  watch(() => store.currentPage?.id, () => {
+    restoreCheckSeq++
+    const id = store.currentPage?.historyPageId
+    const page = id == null ? undefined : restorePages.get(id)
+    if (page) void validateRestoredBatchFiles([page])
+  }, { flush: 'post' })
 
   // loadBatch 会整页替换当前批次。切走前先保存仍有历史目标的编辑；没有本地批次
   // 或历史目标已被删除时保留现场，等目标成功加载后再随工作区替换一起丢弃。
@@ -72,7 +81,11 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       return false
     }
 
-    if (!(await persistUnsavedBeforeRestore())) return false
+    const selection = ++restoreSelection
+    const previousWorkspace = store.currentBatchId
+    if (!(await persistUnsavedBeforeRestore()) || selection !== restoreSelection) return false
+    const revision = () => JSON.stringify(store.captureBatchChangeRevision(previousWorkspace))
+    const captured = revision()
 
     let batch: HistoryBatch
     try {
@@ -84,15 +97,18 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       return false
     }
 
+    if (selection !== restoreSelection || store.currentBatchId !== previousWorkspace) return false
+    if (revision() !== captured) {
+      message.info(t('convert.history.updatingRetry'))
+      return false
+    }
     const pages = batch.pages
     if (!pages.length) return false
-    if (!settings.loaded) await settings.load()
     const renderPageFileIds = batch.render_page_file_ids ?? []
     const renderOutputStale = !!batch.render_output_stale
       || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
     const layoutOverride = (batch.render_layout_override ?? null) as JianpuLayoutConfig | null
-    const layoutConfig = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, layoutOverride)
-    const layoutKey = jianpuLayoutConfigKey(layoutConfig)
+    restorePages = new Map(pages.map((page) => [page.id, page]))
     store.loadBatch(
       pages.map((page) => buildTaskPageInput(page, batch.id)),
       0,
@@ -104,28 +120,64 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
       layoutOverride,
       batch.pending_jianpu_page_ids ?? [],
     )
-    await nextTick()
-    void validateRestoredBatchFiles(pages, renderPageFileIds)
-    if (batch.pending_jianpu_page_ids?.length) return true
-    if (
-      !renderPageFileIds.length
-      || renderOutputStale
-      || isRenderLayoutStale(batch.render_layout_key ?? '', layoutKey)
-    ) {
-      if (renderPageFileIds.length) {
-        void rebuildPublicationPages(batch, store.currentBatchId)
-      } else {
-        const outcome = await rebuildPublicationPages(batch, store.currentBatchId)
-        if (outcome !== 'completed') return true
-      }
-    }
+    if (!batch.pending_jianpu_page_ids?.length) void preparePublicationPages(batch, renderOutputStale)
     message.success(t('runtime.history.restoredPages', { count: pages.length }))
     return true
+  }
+
+  async function preparePublicationPages(batch: HistoryBatch, stale: boolean): Promise<void> {
+    const workspaceId = store.currentBatchId
+    if (!workspaceId) return
+    store.pendingQuickHistoryPreview = workspaceId
+    const revision = () => JSON.stringify([
+      store.captureBatchChangeRevision(workspaceId), store.currentBatchJianpuText,
+      store.currentBatchJianpuPendingPageIds,
+      store.currentBatchPages.map((page) => [page.id, page.musicxmlFileId, page.textHash]),
+    ])
+    const captured = revision()
+    const current = () => store.currentBatchId === workspaceId && revision() === captured
+    const release = () => {
+      if (store.pendingQuickHistoryPreview === workspaceId) store.pendingQuickHistoryPreview = null
+    }
+    const stop = watch([() => store.currentBatchId, revision], () => {
+      if (!current()) {
+        publicationRender.cancel?.()
+        release()
+      }
+    }, { flush: 'sync' })
+    let stopLayout: (() => void) | undefined
+    try {
+      if (!settings.loaded) await settings.load()
+      if (!settings.loaded || !current()) return
+      const layout = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, store.currentBatchLayoutOverride)
+      const key = jianpuLayoutConfigKey(layout)
+      const matches = () => current() && key === jianpuLayoutConfigKey(
+        resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, store.currentBatchLayoutOverride),
+      )
+      stopLayout = watch(matches, (valid) => {
+        if (!valid && store.pendingQuickHistoryPreview === workspaceId) {
+          publicationRender.cancel?.()
+          release()
+        }
+      }, { flush: 'sync' })
+      const first = batch.render_page_file_ids?.[0]
+      if (first && !stale && !isRenderLayoutStale(batch.render_layout_key ?? '', key)) {
+        const exists = await filesApi.existsMany([first])
+        if (!matches() || exists.data?.[first] !== false) return
+        store.setBatchRenderPageOcrTexts(store.currentBatchRenderPageOcrTextEntries(), true)
+      }
+      await rebuildPublicationPages(batch, workspaceId, matches)
+    } finally {
+      stop()
+      stopLayout?.()
+      release()
+    }
   }
 
   async function rebuildPublicationPages(
     batch: HistoryBatch,
     workspaceId: string | null = store.currentBatchId,
+    current = () => store.currentBatchId === workspaceId,
   ): Promise<RebuildOutcome> {
     const sourcePages = batch.pages.map((page) => {
       const split = splitJianpuAndOcr(page.jianpu_text || '')
@@ -167,24 +219,28 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
         ...layoutConfig,
       }))
       const ids = renderResponsePageIds(rendered.pages, rendered.svg_file_id)
-      if (store.currentBatchId !== workspaceId) return 'aborted'
+      if (!current()) return 'aborted'
       const layoutKey = rendered.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
       store.setBatchRenderPageFileIds(ids, undefined, layoutKey)
       store.setBatchRenderPageOcrTexts(
         renderResponsePageOcrTexts(rendered.pages),
         false,
       )
-      await requireData(historyApi.updateRenderState(batch.id, {
-        render_page_file_ids: ids,
-        render_page_ocr_texts: store.currentBatchRenderPageOcrTextEntries(),
-        render_output_stale: false,
-        render_layout_key: layoutKey,
-        render_layout_override: layoutOverride,
-      }))
+      if (batch.render_state_revision && workspaceId && !store.isBatchUnsaved(workspaceId)) {
+        await requireData(historyApi.updateRenderState(batch.id, {
+          expected_render_state_revision: batch.render_state_revision,
+          render_page_file_ids: ids,
+          render_page_ocr_texts: store.currentBatchRenderPageOcrTextEntries(),
+          render_output_stale: false,
+          render_layout_key: layoutKey,
+          render_layout_override: layoutOverride,
+        }))
+        if (current()) notifyHistoryUpdated()
+      }
       log.addLog(t('runtime.history.rebuiltPages', { count: ids.length }))
       return 'completed'
     } catch (error: unknown) {
-      if (isRenderAborted(error) || store.currentBatchId !== workspaceId) return 'aborted'
+      if (isRenderAborted(error) || !current() || (error instanceof ApiError && error.code === 'history_write_conflict')) return 'aborted'
       if (error instanceof ApiError && error.code === 'jianpu_measure_count') {
         const msg = t('runtime.history.measureCountError', { message: error.message })
         log.addError(msg)
@@ -247,10 +303,7 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
     }
   }
 
-  async function validateRestoredBatchFiles(
-    pages: HistoryPage[],
-    renderPageFileIds: string[] = [],
-  ): Promise<void> {
+  async function validateRestoredBatchFiles(pages: HistoryPage[]): Promise<void> {
     const seq = ++restoreCheckSeq
     const fileIds = pages
       .flatMap((page) => [
@@ -261,7 +314,6 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
         page.omr_file_id || '',
         page.source_map_file_id || '',
       ])
-      .concat(renderPageFileIds)
       .filter(Boolean)
     if (!fileIds.length) return
     try {
@@ -304,11 +356,6 @@ export function useHistoryRestore(flushPendingEdits: () => Promise<void>) {
         if (Object.keys(patch).length) {
           store.patchPageByHistoryPageId(page.id, patch)
         }
-      }
-      const validRenderIds = renderPageFileIds.filter((fileId) => exists[fileId])
-      if (validRenderIds.length !== renderPageFileIds.length) {
-        store.setBatchRenderPageFileIds(validRenderIds)
-        warnings.push(t('runtime.history.continuousA4Expired'))
       }
       if (warnings.length) {
         log.addLog(`${t('runtime.history.partialExpired')}${warnings.join(', ')}`, 'warn')

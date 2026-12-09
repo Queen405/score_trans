@@ -115,6 +115,7 @@ class HistoryService:
         render_layout_key: str,
         render_layout_override: A4LayoutRequest | None = None,
         load_batch: bool = True,
+        expected_render_state_revision: str | None = None,
     ) -> HistoryBatch | None:
         return self.dao.update_batch_render_state(
             batch_id,
@@ -124,6 +125,7 @@ class HistoryService:
             render_layout_key=render_layout_key,
             render_layout_override=render_layout_override,
             load_batch=load_batch,
+            expected_render_state_revision=expected_render_state_revision,
         )
 
     def update_page(

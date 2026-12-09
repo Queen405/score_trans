@@ -1516,6 +1516,8 @@ export type components = {
         };
         /** BatchRenderStateUpdate */
         BatchRenderStateUpdate: {
+            /** Expected Render State Revision */
+            expected_render_state_revision?: string | null;
             /** Render Layout Key */
             render_layout_key: string;
             render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
@@ -1573,6 +1575,11 @@ export type components = {
             render_page_file_ids?: string[];
             /** Render Page Ocr Texts */
             render_page_ocr_texts?: components["schemas"]["RenderPageOcrText"][];
+            /**
+             * Render State Revision
+             * @default
+             */
+            render_state_revision?: string;
             /** Status */
             status: string;
         };
