@@ -82,6 +82,7 @@ const convert = {
     restoredLog: '已恢复历史版本（{label} {time}）',
   },
   panel: {
+    resizeTitle: '调整左右区域宽度',
     originalStaff: '原始五线谱',
     finalRender: '最终渲染',
     jianpuEdit: '简谱编辑',

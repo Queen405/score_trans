@@ -84,6 +84,7 @@ const convert: typeof zhConvert = {
     restoredLog: 'Restored history version ({label} {time})',
   },
   panel: {
+    resizeTitle: 'Resize the left and right panes',
     originalStaff: 'Original staff',
     finalRender: 'Final render',
     jianpuEdit: 'Jianpu editing',

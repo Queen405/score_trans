@@ -269,8 +269,15 @@
         </div>
       </div>
 
-      <div class="ws-layout">
-        <div class="ws-panel ws-left">
+      <div
+        class="ws-layout"
+        :class="{ 'ws-layout-resizing': workspaceResize }"
+        :style="{ '--workspace-left-width': `${workspaceLeftRatio}%` }"
+      >
+        <div
+          id="workspace-original-pane"
+          class="ws-panel ws-left"
+        >
           <div class="ws-panel-head">
             <span class="panel-head-title">{{ t('convert.panel.originalStaff') }}</span>
             <span
@@ -366,6 +373,23 @@
             </original-preview>
           </div>
         </div>
+
+        <div
+          class="ws-divider"
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          aria-controls="workspace-original-pane"
+          :aria-valuemin="WORKSPACE_PANE_MIN"
+          :aria-valuemax="WORKSPACE_PANE_MAX"
+          :aria-valuenow="Math.round(workspaceLeftRatio)"
+          :aria-label="t('convert.panel.resizeTitle')"
+          :title="t('convert.panel.resizeTitle')"
+          @pointerdown="startWorkspaceResize"
+          @pointermove="moveWorkspaceResize"
+          @lostpointercapture="finishWorkspaceResize"
+          @keydown="resizeWorkspaceWithKeyboard"
+        />
 
         <div class="ws-panel ws-right">
           <div class="ws-panel-head">
@@ -788,6 +812,12 @@ async function showSourceView(): Promise<void> {
   await flushPendingEdits()
   isViewingFinal.value = false
 }
+const WORKSPACE_PANE_MIN = 30
+const WORKSPACE_PANE_MAX = 100 - WORKSPACE_PANE_MIN
+const WORKSPACE_RATIO_KEY = 'score-trans.workspace-left-ratio'
+const savedWorkspaceRatio = Number(localStorage.getItem(WORKSPACE_RATIO_KEY) ?? 50)
+const workspaceLeftRatio = ref(Number.isFinite(savedWorkspaceRatio) ? clampWorkspaceRatio(savedWorkspaceRatio) : 50)
+const workspaceResize = ref<{ pointerId: number; grabOffset: number } | null>(null)
 const liveEditorRatio = ref(Number(localStorage.getItem("score-trans.live-editor-ratio") || 50))
 // 加载文本时浏览器可能把文本框光标移到末尾，预览仍从首小节开始。
 const liveCursorOffset = ref(0)
@@ -1139,6 +1169,49 @@ watch(
 function toggleLiveRender(): void {
   liveRenderEnabled.value = !liveRenderEnabled.value
 }
+
+function clampWorkspaceRatio(ratio: number): number {
+  return Math.max(WORKSPACE_PANE_MIN, Math.min(WORKSPACE_PANE_MAX, ratio))
+}
+
+function startWorkspaceResize(event: PointerEvent): void {
+  if (event.button !== 0 || workspaceResize.value) return
+  event.preventDefault()
+  const divider = event.currentTarget as HTMLElement
+  const { left, width } = divider.getBoundingClientRect()
+  divider.setPointerCapture(event.pointerId)
+  workspaceResize.value = { pointerId: event.pointerId, grabOffset: event.clientX - left - width / 2 }
+}
+
+function moveWorkspaceResize(event: PointerEvent): void {
+  const drag = workspaceResize.value
+  if (drag?.pointerId !== event.pointerId) return
+  const layout = (event.currentTarget as HTMLElement).parentElement!
+  const { left, width } = layout.getBoundingClientRect()
+  workspaceLeftRatio.value = clampWorkspaceRatio((event.clientX - left - drag.grabOffset) / width * 100)
+}
+
+function finishWorkspaceResize(event: PointerEvent): void {
+  if (workspaceResize.value?.pointerId !== event.pointerId) return
+  workspaceResize.value = null
+  localStorage.setItem(WORKSPACE_RATIO_KEY, String(workspaceLeftRatio.value))
+}
+
+function resizeWorkspaceWithKeyboard(event: KeyboardEvent): void {
+  const step = 5
+  let ratio: number
+  switch (event.key) {
+    case 'ArrowLeft': ratio = workspaceLeftRatio.value - step; break
+    case 'ArrowRight': ratio = workspaceLeftRatio.value + step; break
+    case 'Home': ratio = WORKSPACE_PANE_MIN; break
+    case 'End': ratio = WORKSPACE_PANE_MAX; break
+    default: return
+  }
+  event.preventDefault()
+  workspaceLeftRatio.value = clampWorkspaceRatio(ratio)
+  localStorage.setItem(WORKSPACE_RATIO_KEY, String(workspaceLeftRatio.value))
+}
+
 function startLiveResize(event: MouseEvent): void {
   event.preventDefault()
   const target = event.currentTarget as HTMLElement
@@ -3862,8 +3935,58 @@ defineExpose({ flushPendingEdits })
 .ws-layout {
   flex: 1;
   min-height: 0;
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: var(--workspace-left-width) minmax(0, 1fr);
+}
+
+.ws-layout-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.ws-divider {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  left: var(--workspace-left-width);
+  width: 10px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ws-divider::before,
+.ws-divider::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--border);
+  transition: background 0.2s;
+}
+
+.ws-divider::before {
+  inset-block: 0;
+  width: 1px;
+}
+
+.ws-divider::after {
+  top: 50%;
+  width: 5px;
+  height: 56px;
+  transform: translate(-50%, -50%);
+  border-radius: 3px;
+  box-shadow: 0 0 0 3px var(--bg-surface);
+}
+
+.ws-divider:hover::before,
+.ws-divider:hover::after,
+.ws-divider:focus-visible::before,
+.ws-divider:focus-visible::after,
+.ws-layout-resizing .ws-divider::before,
+.ws-layout-resizing .ws-divider::after {
+  background: var(--accent);
 }
 
 .ws-panel {
@@ -3872,10 +3995,6 @@ defineExpose({ flushPendingEdits })
   min-width: 0;
   background: var(--bg-elevated);
   overflow: hidden;
-}
-
-.ws-panel + .ws-panel {
-  border-left: 1px solid var(--border);
 }
 
 .ws-panel-head {
@@ -4138,9 +4257,12 @@ defineExpose({ flushPendingEdits })
     grid-template-columns: 1fr;
   }
 
-  .ws-panel + .ws-panel {
+  .ws-divider {
+    display: none;
+  }
+
+  .ws-right {
     border-top: 1px solid var(--border);
-    border-left: 0;
   }
 
   .ws-history.open {
