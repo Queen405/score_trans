@@ -15,6 +15,12 @@ Score Trans is a Windows desktop app for converting between Western staff notati
 
 ## Build and Test
 
+On this Windows machine, keep local Score Trans scratch files under
+`D:/tmp/score_trans`. Put experiment and preview artifacts in `experiments/`,
+and give each pytest run a unique `--basetemp` under `tests/`. Keep application
+data and cache in their configured locations. Other environments can use their
+own project-specific temporary root.
+
 ### Python Backend (uv + setuptools)
 ```bash
 # Setup
