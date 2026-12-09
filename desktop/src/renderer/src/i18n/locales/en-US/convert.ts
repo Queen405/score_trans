@@ -85,6 +85,7 @@ const convert: typeof zhConvert = {
   },
   panel: {
     resizeTitle: 'Resize the left and right panes',
+    centered: 'Centered',
     originalStaff: 'Original staff',
     finalRender: 'Final render',
     jianpuEdit: 'Jianpu editing',

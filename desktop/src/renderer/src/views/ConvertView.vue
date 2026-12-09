@@ -391,6 +391,18 @@
           @keydown="resizeWorkspaceWithKeyboard"
         />
 
+        <div
+          v-if="workspaceResize?.showCenterGuide"
+          class="ws-center-guide"
+          :class="{ 'ws-center-guide-snapped': workspaceLeftRatio === WORKSPACE_CENTER_RATIO }"
+          aria-hidden="true"
+        >
+          <span
+            v-if="workspaceLeftRatio === WORKSPACE_CENTER_RATIO"
+            class="ws-center-guide-label"
+          >{{ t('convert.panel.centered') }}</span>
+        </div>
+
         <div class="ws-panel ws-right">
           <div class="ws-panel-head">
             <span class="panel-head-label">
@@ -812,12 +824,17 @@ async function showSourceView(): Promise<void> {
   await flushPendingEdits()
   isViewingFinal.value = false
 }
-const WORKSPACE_PANE_MIN = 30
+const WORKSPACE_PANE_MIN = 40
 const WORKSPACE_PANE_MAX = 100 - WORKSPACE_PANE_MIN
+const WORKSPACE_CENTER_RATIO = 50
+const WORKSPACE_CENTER_SNAP_PX = 20
+const WORKSPACE_CENTER_GUIDE_PX = 40
 const WORKSPACE_RATIO_KEY = 'score-trans.workspace-left-ratio'
-const savedWorkspaceRatio = Number(localStorage.getItem(WORKSPACE_RATIO_KEY) ?? 50)
-const workspaceLeftRatio = ref(Number.isFinite(savedWorkspaceRatio) ? clampWorkspaceRatio(savedWorkspaceRatio) : 50)
-const workspaceResize = ref<{ pointerId: number; grabOffset: number } | null>(null)
+const savedWorkspaceRatio = Number(localStorage.getItem(WORKSPACE_RATIO_KEY) ?? WORKSPACE_CENTER_RATIO)
+const workspaceLeftRatio = ref(
+  Number.isFinite(savedWorkspaceRatio) ? clampWorkspaceRatio(savedWorkspaceRatio) : WORKSPACE_CENTER_RATIO,
+)
+const workspaceResize = ref<{ pointerId: number; grabOffset: number; showCenterGuide: boolean } | null>(null)
 const liveEditorRatio = ref(Number(localStorage.getItem("score-trans.live-editor-ratio") || 50))
 // 加载文本时浏览器可能把文本框光标移到末尾，预览仍从首小节开始。
 const liveCursorOffset = ref(0)
@@ -1180,7 +1197,11 @@ function startWorkspaceResize(event: PointerEvent): void {
   const divider = event.currentTarget as HTMLElement
   const { left, width } = divider.getBoundingClientRect()
   divider.setPointerCapture(event.pointerId)
-  workspaceResize.value = { pointerId: event.pointerId, grabOffset: event.clientX - left - width / 2 }
+  workspaceResize.value = {
+    pointerId: event.pointerId,
+    grabOffset: event.clientX - left - width / 2,
+    showCenterGuide: false,
+  }
 }
 
 function moveWorkspaceResize(event: PointerEvent): void {
@@ -1188,7 +1209,13 @@ function moveWorkspaceResize(event: PointerEvent): void {
   if (drag?.pointerId !== event.pointerId) return
   const layout = (event.currentTarget as HTMLElement).parentElement!
   const { left, width } = layout.getBoundingClientRect()
-  workspaceLeftRatio.value = clampWorkspaceRatio((event.clientX - left - drag.grabOffset) / width * 100)
+  const position = event.clientX - left - drag.grabOffset
+  const center = width * WORKSPACE_CENTER_RATIO / 100
+  const distanceFromCenter = Math.abs(position - center)
+  drag.showCenterGuide = distanceFromCenter <= WORKSPACE_CENTER_GUIDE_PX
+  workspaceLeftRatio.value = distanceFromCenter <= WORKSPACE_CENTER_SNAP_PX
+    ? WORKSPACE_CENTER_RATIO
+    : clampWorkspaceRatio(position / width * 100)
 }
 
 function finishWorkspaceResize(event: PointerEvent): void {
@@ -3989,6 +4016,35 @@ defineExpose({ flushPendingEdits })
   background: var(--accent);
 }
 
+.ws-center-guide {
+  position: absolute;
+  z-index: 4;
+  inset-block: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 1px dashed var(--accent);
+  pointer-events: none;
+}
+
+.ws-center-guide-snapped {
+  border-left: 2px solid var(--accent);
+}
+
+.ws-center-guide-label {
+  position: absolute;
+  top: 10px;
+  left: -1px;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .ws-panel {
   display: flex;
   flex-direction: column;
@@ -4257,7 +4313,8 @@ defineExpose({ flushPendingEdits })
     grid-template-columns: 1fr;
   }
 
-  .ws-divider {
+  .ws-divider,
+  .ws-center-guide {
     display: none;
   }
 

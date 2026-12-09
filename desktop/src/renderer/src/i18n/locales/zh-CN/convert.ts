@@ -83,6 +83,7 @@ const convert = {
   },
   panel: {
     resizeTitle: '调整左右区域宽度',
+    centered: '居中',
     originalStaff: '原始五线谱',
     finalRender: '最终渲染',
     jianpuEdit: '简谱编辑',
