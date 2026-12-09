@@ -10,10 +10,12 @@ export default tseslint.config(
     languageOptions: {
       globals: {
         AbortController: "readonly",
+        AbortSignal: "readonly",
         Blob: "readonly",
         clearTimeout: "readonly",
         console: "readonly",
         document: "readonly",
+        DOMException: "readonly",
         DOMParser: "readonly",
         DOMRect: "readonly",
         DragEvent: "readonly",
@@ -38,6 +40,7 @@ export default tseslint.config(
         setTimeout: "readonly",
         SVGGElement: "readonly",
         SVGGraphicsElement: "readonly",
+        SVGPathElement: "readonly",
         SVGSVGElement: "readonly",
         URL: "readonly",
         window: "readonly",
