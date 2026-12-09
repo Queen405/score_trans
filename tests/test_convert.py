@@ -259,8 +259,8 @@ def test_musicxml_triplet_lyric_keeps_its_exact_timing() -> None:
     document = scores_to_jianpu_document(musicxml_to_scores(xml))
     text = document.text
     anchor = next(item for item in document.anchors if item.source_id == "s1:i20")
-    assert text[anchor.start_utf16 - 1 : anchor.end_utf16] == ":2"
-    assert text.endswith("/L: @1/3:0 @1/3:{la}/")
+    assert text[anchor.start_utf16 : anchor.end_utf16] == "2"
+    assert text.endswith("/L: 1/3$0$ 1/3${la}$/")
     measure = parse_jianpu_score(text).measures[0]
     lyric = measure.text_blocks[0]
     assert (lyric.text, lyric.start, lyric.duration) == (
@@ -269,6 +269,12 @@ def test_musicxml_triplet_lyric_keeps_its_exact_timing() -> None:
         Fraction(1, 3),
     )
     assert measure.events[1].lyric == "la"
+    restored = musicxml_to_score(jianpu_to_musicxml(text)).measures[0].events[1]
+    assert (restored.lyric, restored.start, restored.duration) == (
+        "la",
+        Fraction(1, 3),
+        Fraction(1, 3),
+    )
 
 
 def test_jianpu_to_musicxml_preserves_accidental_direction_and_magnitude() -> None:
@@ -567,6 +573,95 @@ def test_musicxml_ending_stop_at_plain_barline_uses_explicit_close_marker() -> N
     assert reparsed.measures[2].ending_start is None
 
 
+def test_musicxml_roundtrip_keeps_fractional_events_ratio_and_slurs() -> None:
+    def note(
+        step: str,
+        octave: int,
+        ticks: int,
+        *,
+        ratio: bool = False,
+        marks: str = "",
+    ) -> str:
+        modification = (
+            "<time-modification><actual-notes>6</actual-notes>"
+            "<normal-notes>4</normal-notes></time-modification>"
+            if ratio
+            else ""
+        )
+        return (
+            f"<note><pitch><step>{step}</step><octave>{octave}</octave></pitch>"
+            f"<duration>{ticks}</duration>{modification}"
+            f"{f'<notations>{marks}</notations>' if marks else ''}</note>"
+        )
+
+    solo = [
+        note("B", 3, 3),
+        note("C", 4, 1),
+        note("G", 3, 2, marks='<slur type="start"/>'),
+        note("A", 3, 2, marks='<slur type="stop"/>'),
+        note("A", 3, 2, marks='<slur type="start"/>'),
+        note("F", 3, 2, marks='<slur type="stop"/>'),
+    ]
+    group = [
+        note("C", 4, 1, ratio=True, marks='<tuplet type="start"/><slur type="start"/>'),
+        note("D", 4, 2, ratio=True),
+        note("E", 4, 1, ratio=True, marks='<slur type="stop"/>'),
+        note("F", 4, 1, ratio=True, marks='<slur type="start"/>'),
+        note("G", 4, 1, ratio=True),
+        note("A", 4, 1, ratio=True, marks='<slur type="stop"/><tuplet type="stop"/>'),
+        note("B", 4, 5),
+    ]
+    xml = (
+        '<score-partwise><part id="P1"><measure number="1">'
+        "<attributes><divisions>3</divisions></attributes>"
+        f'{"".join(solo)}</measure><measure number="2">{"".join(group)}</measure>'
+        "</part></score-partwise>"
+    )
+    original = musicxml_to_score(xml)
+    text = score_to_jianpu_text(original)
+    exported = jianpu_to_musicxml(text)
+    restored = musicxml_to_score(exported)
+
+    def notes(score: JianpuScore) -> list[list[tuple]]:
+        return [
+            [
+                (
+                    [
+                        (pitch.degree, pitch.octave, pitch.accidental)
+                        for pitch in event.pitches
+                    ],
+                    event.start,
+                    event.duration,
+                    event.tuplet_count,
+                    event.tuplet_normal_count,
+                    event.tuplet_start,
+                    event.tuplet_stop,
+                    event.slur_start,
+                    event.slur_stop,
+                )
+                for event in measure.events
+            ]
+            for measure in score.measures
+        ]
+
+    assert "7, 1/3$1$ (2/3$5,$ 2/3$6,$) (2/3$6,$ 2/3$4,$)" in text
+    assert ";6:4$" in text
+    assert notes(restored) == notes(original)
+    root = ET.fromstring(exported)
+    assert not root.findall('.//measure[@number="1"]//tuplet')
+    modifications = root.findall('.//measure[@number="2"]//time-modification')
+    assert [
+        (element.findtext("actual-notes"), element.findtext("normal-notes"))
+        for element in modifications
+    ] == [("6", "4")] * 6
+    assert [element.get("type") for element in root.findall(".//notations/slur")] == [
+        "start",
+        "stop",
+        "start",
+        "stop",
+    ] * 2
+
+
 def test_musicxml_same_number_nested_tuplets_keep_both_spans() -> None:
     def note(notations: str) -> str:
         return (
@@ -605,7 +700,7 @@ def test_musicxml_same_number_nested_tuplets_keep_both_spans() -> None:
     assert span_ids[0][0] != span_ids[1][1]
     # Jianpu has one tuplet level. Keep the representable inner group and
     # preserve exact performed durations on the outer fragments.
-    assert jianpu_text.splitlines()[-1] == "@2/3:1 4/3$11$@3:2 @2/3:1 |"
+    assert jianpu_text.splitlines()[-1] == "2/3$1$ 4/3$11;3:2$ 2/3$1$ |"
     parsed = parse_jianpu_score(jianpu_text)
     assert [event.duration for event in parsed.measures[0].events] == [
         event.duration for event in events
@@ -774,7 +869,7 @@ def test_musicxml_duplet_with_notated_duration_corrects_to_sounded() -> None:
     assert events[0].tuplet_normal_count == 3
 
     text = score_to_jianpu_text(score)
-    assert "3/1$12$@2:3" in text
+    assert "3/1$12;2:3$" in text
 
     reparsed = parse_jianpu_score(text)
     assert [event.duration for event in reparsed.measures[0].events] == [
@@ -851,7 +946,7 @@ def test_musicxml_non_notatable_duration_without_tuplet_does_not_crash() -> None
     assert events[1].duration == Fraction(2, 3)
 
     text = score_to_jianpu_text(score)
-    assert text.splitlines()[-1] == "@2/3:1 @2/3:2 |"
+    assert text.splitlines()[-1] == "2/3$1$ 2/3$2$ |"
     reparsed = parse_jianpu_score(text).measures[0]
     assert [event.duration for event in reparsed.events] == [Fraction(2, 3)] * 2
 
@@ -893,7 +988,7 @@ def test_musicxml_non_notatable_duration_in_tuplet_does_not_crash() -> None:
     assert events[0].tuplet_normal_count == 3
 
     text = score_to_jianpu_text(score)
-    assert "4/3$@4/9:1 @4/9:2$" in text
+    assert "4/3$12;2:3$" in text
     reparsed = parse_jianpu_score(text).measures[0]
     assert [event.duration for event in reparsed.events] == [Fraction(2, 3)] * 2
 
@@ -909,7 +1004,7 @@ def test_musicxml_forward_gap_keeps_next_attack_and_anchor(
       <note id="st__n-s1-i20"><pitch><step>G</step><octave>3</octave></pitch><duration>6</duration><voice>6</voice></note>
     </measure></part></score-partwise>"""
     document = scores_to_jianpu_document(musicxml_to_scores(xml), polyphony_mode=mode)
-    assert document.text.splitlines()[-1] == "h1 @5/6:0 5, |"
+    assert document.text.splitlines()[-1] == "h1 5/6$0$ 5, |"
     events = parse_jianpu_score(document.text).measures[0].events
     assert (events[-1].start, events[-1].duration) == (Fraction(17, 6), Fraction(1))
     anchor = next(item for item in document.anchors if item.source_id == "s1:i20")
@@ -932,7 +1027,7 @@ def test_musicxml_unclosed_sextuplet_starts_preserve_the_four_beat_timeline() ->
       <attributes><divisions>6</divisions></attributes>{notes}
     </measure></part></score-partwise>"""
     text = score_to_jianpu_text(musicxml_to_score(xml))
-    assert text.splitlines()[-1] == "@4/3:3 @4/3:3 @4/3:3 |"
+    assert text.splitlines()[-1] == "4/3$3$ 4/3$3$ 4/3$3$ |"
     events = parse_jianpu_score(text).measures[0].events
     assert [event.start for event in events] == [
         Fraction(0),

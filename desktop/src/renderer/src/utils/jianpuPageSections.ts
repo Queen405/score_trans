@@ -1,4 +1,4 @@
-import { ENDING_TOKEN_PATTERN, findLyricBlockRange, lyricBlockLineIndexes } from './jianpuSyntax'
+import { ENDING_TOKEN_PATTERN, TUPLET_TOKEN_SOURCE, findLyricBlockRange, lyricBlockLineIndexes } from './jianpuSyntax'
 
 export interface JianpuPageSource {
   inputFileName?: string
@@ -313,7 +313,7 @@ function splitInlineComment(line: string): string {
  * 刻意不含 `\s+` 分支——`jianpuSyntax.ts` 的 TOKEN_PATTERN 为高亮保留了空白 token，
  * 复用它会把每个空格当成小节内容。
  */
-const MEASURE_TOKEN_PATTERN = /\{[^}]*\}|\$[^$]*\$|\|\||\|:|:\||\||&|[^\s|&]+/g
+const MEASURE_TOKEN_PATTERN = new RegExp(/\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const REPEAT_TOKEN_PATTERN = /^\*(\d+)$/
 // 跳房子记号（{1.}/{2.}/{.}）：结构标注而非小节内容，与后端 `_read_new_syntax`
 // 的非内容 token 豁免对齐——不解除 :| 之后的空小节吞并，也不计为小节内容。

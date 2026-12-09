@@ -35,7 +35,6 @@ from ..constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
 from ..endings import ending_spans, normalize_ending_number
 from ..jianpu_tokens import (
     DURATION_PREFIXES,
-    EXACT_DURATION_PATTERN,
     TUPLET_OPEN_PATTERN,
     TUPLET_TOKEN,
     consume_duration_prefix,
@@ -60,7 +59,11 @@ MAX_TEMPO = 300
 
 # 歌词显式时值语法：h{Twinkle}、q{star} 等。
 # 花括号明确分隔时值前缀和歌词正文，避免英文歌词被保护规则吞掉时值。
-_LYRIC_DURATION_PREFIX = rf"(?:{EXACT_DURATION_PATTERN}|[whqs]|d+)"
+_LYRIC_DURATION_PREFIX = r"(?:[whqs]|d+)"
+_FRACTIONAL_LYRIC_PREFIX = r"[0-9]+/[0-9]+\$"
+_FRACTIONAL_LYRIC_PATTERN = re.compile(
+    r"(?P<length>[0-9]+/[0-9]+)\$(?:0|\{(?P<content>[^{}]+)\})\$"
+)
 _BRACE_LYRIC_PATTERN = re.compile(
     rf"^(?P<prefix>{_LYRIC_DURATION_PREFIX})\{{(?P<content>[^{{}}]+)\}}$"
 )
@@ -1547,7 +1550,7 @@ def parse_jianpu_score(
 
 _LYRIC_BLOCK_START = re.compile(r"/L:")
 # 歌词中的分数时值和 // 注释均不会结束歌词块。
-_LYRIC_SLASH_PATTERN = re.compile(rf"{EXACT_DURATION_PATTERN}|/+")
+_LYRIC_SLASH_PATTERN = re.compile(rf"{_FRACTIONAL_LYRIC_PREFIX}|/+")
 
 
 def _find_lyric_block_end(text: str, start: int) -> int | None:
@@ -1777,7 +1780,31 @@ def _extract_lyric_blocks(
                 # 显式时值花括号语法：h{Twinkle}、q{star} 等。
                 # 花括号明确分隔时值前缀和歌词正文，绕过英文保护规则。
                 brace_match = _BRACE_LYRIC_PATTERN.match(raw_word)
-                if brace_match:
+                if re.match(_FRACTIONAL_LYRIC_PREFIX, raw_word):
+                    fractional = _FRACTIONAL_LYRIC_PATTERN.fullmatch(raw_word)
+                    try:
+                        duration = (
+                            Fraction(fractional["length"])
+                            if fractional
+                            else Fraction(0)
+                        )
+                    except ZeroDivisionError:
+                        duration = Fraction(0)
+                    if duration <= 0:
+                        error_line, error_column = line_col(word_start)
+                        raise JianpuSyntaxError(
+                            _Token(
+                                raw_word,
+                                error_line,
+                                error_column,
+                                _utf16_length(text[:word_start]),
+                                _utf16_length(text[:word_end]),
+                            ),
+                            "歌词分数时值必须是正分数，例如 1/3${la}$ 或 1/3$0$",
+                        )
+                    assert fractional is not None
+                    word = fractional["content"] or "0"
+                elif brace_match:
                     prefix, content = brace_match.group("prefix", "content")
                     if duration_prefix(prefix) != prefix:
                         error_line, error_column = line_col(word_start)
@@ -3009,7 +3036,7 @@ def _read_new_syntax(
             continue
         for match in re.finditer(
             (
-                rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$|]*')}|\|\||\|:|:\||\||&|[^\s|&]+"
+                rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$;|]*')}|\|\||\|:|:\||\||&|[^\s|&]+"
                 if recovery is not None
                 else rf"\{{[^}}]*\}}|{TUPLET_TOKEN.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
             ),
@@ -3305,13 +3332,18 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         parsed.append((event, event_part))
     if not parsed:
         raise _syntax_error(token, "连音组不能为空")
-    if len(parsed) < 2 and ratio_tag is None:
-        raise _syntax_error(token, "连音组至少需要两个音符，例如 $123$ 或 $1 2 3$")
     if any(event.measure_rest for event, _ in parsed):
         raise _syntax_error(token, "全小节休止符不能写在连音组内")
+    if len(parsed) == 1 and ratio_tag is None:
+        event = parsed[0][0]
+        event.duration = total
+        event.dotted = 0
+        event.slur_start |= bool(match["slur_start"])
+        event.slur_stop |= bool(match["slur_stop"])
+        return parsed
     weights = [event.duration for event, _ in parsed]
     if ratio_tag:
-        actual_count, normal_count = map(int, ratio_tag[1:].split(":"))
+        actual_count, normal_count = map(int, ratio_tag.split(":"))
         if min(actual_count, normal_count) <= 0:
             raise _syntax_error(token, "连音组标记的两个数必须为正整数")
     else:
@@ -3376,7 +3408,7 @@ _COMPACT_CHORD_PATTERN = (
     rf"(?:\+{_COMPACT_PITCH_PATTERN})+\]"
 )
 _COMPACT_TUPLET_EVENT_PATTERN = (
-    rf"\(?~?(?:{EXACT_DURATION_PATTERN}|[whqs]|d+)?"
+    rf"\(?~?(?:[whqs]|d+)?"
     rf"(?:{_COMPACT_CHORD_PATTERN}|{_COMPACT_NOTE_OR_REST_PATTERN})"
     r"\.*-*\)?~?"
 )
@@ -3504,11 +3536,6 @@ def _parse_event_token(token: _Token) -> Event:
         work = work[:-1]
     inline_marks, work = _consume_tuplet_inline_marks(work)
     prefix = duration_prefix(work)
-    if work.startswith("@"):
-        if not prefix:
-            raise _syntax_error(token, "精确时值必须是正分数，例如 @2/3:3")
-        if work.endswith((".", "-")):
-            raise _syntax_error(token, "精确时值不能再加附点或延长横线")
     has_duration_prefix = bool(prefix)
     base_duration, work = consume_duration_prefix(work)
     if has_duration_prefix and work.startswith("."):

@@ -62,29 +62,41 @@ const highlightTypeOf = (token) =>
     .join(',')
 
 test('exact fractions keep highlighting, octave transposition, and onset groups in sync', () => {
-  assert.equal(highlightTypeOf('@2/3:3'), 'note')
-  assert.equal(highlightTypeOf('@1/6:0'), 'rest')
-  assert.equal(transposeOctave('@2/3:3 17/27$q2 @4/9:3$@3:2', 1), "@2/3:3' 17/27$q2' @4/9:3'$@3:2")
-  const score = '1=C\n4/4\n2/3$\\p ^.q1 ^1@1/2:2$ 3 & @2/3:0 4 |'
+  assert.equal(highlightTypeOf('2/3$3$'), 'tuplet')
+  assert.equal(highlightTypeOf('1/6$0$'), 'tuplet')
+  assert.equal(transposeOctave('2/3$3$ 17/27$q2 3;3:2$', 1), "2/3$3'$ 17/27$q2' 3';3:2$")
+  const score = '1=C\n4/4\n2/3$\\p ^.q1 ^1q2$ 3 & 2/3$0$ 4 |'
   const spans = findJianpuNoteSpans(score)
   assert.deepEqual(spans.map(({ token, index }) => [token, index]), [
-    ['q1', 0], ['@1/2:2', 1], ['3', 2], ['4', 2],
+    ['q1', 0], ['q2', 1], ['3', 2], ['4', 2],
   ])
   assert.ok(spans.every(({ token, startColumn, endColumn }) =>
     score.split('\n')[2].slice(startColumn, endColumn) === token))
-  assert.deepEqual(tokensOf('1=C\n4/4\n$123$ |\n/L: @1/3:0 @1/3:{la}/'), ['1', '2', '3'])
+  assert.deepEqual(tokensOf('1=C\n4/4\n$123$ |\n/L: 1/3$0$ 1/3${la}$/'), ['1', '2', '3'])
+  assert.equal(transposeOctave('2/3$3$ |\n/L: 1/3$0$\n  1/3${la1}$/', 1),
+    "2/3$3'$ |\n/L: 1/3$0$\n  1/3${la1}$/")
+})
+
+test('fractional lyrics are kept intact in every part during octave transposition', () => {
+  const text = [
+    '// @part 1', '1/3$1$ |', '/L: 1/3${la1}$/',
+    '// @part 2', '// /L: starts a lyric block', '1/3$2$ |', '  /L: 1/3${la2}$/',
+  ].join('\n')
+  const expected = text.replace('1/3$1$', "1/3$1'$").replace('1/3$2$', "1/3$2'$")
+  assert.equal(transposeOctave(text, 1), expected)
+  assert.deepEqual(tokensOf(text), ['1', '2'])
 })
 
 test('weighted tuplets keep group length, source spans, and simultaneous attacks', () => {
-  const measure = '(2/3$q1. s2$@6:4)q$345$ 6 & @1/2:0 7 |'
+  const measure = '(2/3$q1. s2;6:4$)q$345$ 6 & q$0$ 7 |'
   const spans = findJianpuNoteSpans('4/4\n' + measure)
   assert.deepEqual(spans.map(({ token, index }) => [token, index]), [
     ['q1.', 0], ['s2', 1], ['3', 2], ['4', 3], ['5', 4], ['6', 5], ['7', 1],
   ])
   assert.ok(spans.every(({ token, startColumn, endColumn }) =>
     measure.slice(startColumn, endColumn) === token))
-  assert.equal(highlightTypeOf('(2/3$q1. s2$@6:4)'), 'tuplet')
-  assert.equal(transposeOctave('(2/3$q1. s2$@6:4)', 1), "(2/3$q1'. s2'$@6:4)")
+  assert.equal(highlightTypeOf('(2/3$q1. s2;6:4$)'), 'tuplet')
+  assert.equal(transposeOctave('(2/3$q1. s2;6:4$)', 1), "(2/3$q1'. s2';6:4$)")
   assert.deepEqual(tokensOf('$3:2;s1 s2$ |'), [])
 })
 

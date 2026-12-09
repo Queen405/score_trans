@@ -1,5 +1,5 @@
 import { isJianpuPageMarker } from './jianpuPageSections'
-import { EXACT_DURATION_PREFIX_PATTERN, TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuLyricBlocks } from './jianpuSyntax'
+import { TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuLyricBlocks } from './jianpuSyntax'
 
 export interface JianpuNoteSpan {
   index: number
@@ -59,7 +59,7 @@ const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
 const TUPLET_MARK_PATTERN = /\\(?:sf[zp]?|rfz|f[pz]|f{1,4}|p{1,4}|m[pf])|\^(?:pyx|t'|bz|lh|lg|tg|pg|zr|rg|bx|sh|xh|dh|ds|dx|hx|hs|sc|xc|kx|nx|wx|jx|gx|sy|sx|st|sm|py|bq|zb|sg|xg|cy|zs|zx|[trfl1-4>.!-])/
 const TUPLET_EVENT_PATTERN =
-  /\(?~?(?:@[1-9]\d*\/[1-9]\d*:|[whqs]|d+)?(?:\[(?:[^\]\s]+)\]|(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[0-7][',]*(?:bb|x|#|b)?)\.*-*\)?~?/
+  /\(?~?(?:[whqs]|d+)?(?:\[(?:[^\]\s]+)\]|(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[0-7][',]*(?:bb|x|#|b)?)\.*-*\)?~?/
 const TUPLET_PART_PATTERN = new RegExp(
   TUPLET_MARK_PATTERN.source + '|(' + TUPLET_EVENT_PATTERN.source + ')',
   'g',
@@ -128,8 +128,6 @@ const DURATION_PREFIX_MAP: Array<[string, Frac]> = [
 const ACCIDENTAL_PREFIXES_STARTING_WITH_DURATION = ['tqf', 'tqs', 'qf', 'qs']
 
 function consumeDurationPrefix(token: string): [Frac, string] {
-  const exact = token.match(EXACT_DURATION_PREFIX_PATTERN)
-  if (exact) return [frac(Number(exact[1]), Number(exact[2])), token.slice(exact[0].length)]
   if (ACCIDENTAL_PREFIXES_STARTING_WITH_DURATION.some((p) => token.startsWith(p))) {
     return [frac(1), token]
   }
@@ -492,8 +490,7 @@ function stripEventDecorations(token: string): string {
   while (work.endsWith(')')) work = work.slice(0, -1)
   if (work.startsWith('~')) work = work.slice(1)
   if (work.endsWith('~')) work = work.slice(0, -1)
-  const durationPrefix = work.match(EXACT_DURATION_PREFIX_PATTERN)?.[0]
-    ?? work.match(DURATION_PREFIX_PATTERN)?.[0]
+  const durationPrefix = work.match(DURATION_PREFIX_PATTERN)?.[0]
   if (durationPrefix && !MICROTONAL_PREFIX_PATTERN.test(work)) {
     work = work.slice(durationPrefix.length)
   }

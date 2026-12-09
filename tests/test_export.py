@@ -396,7 +396,7 @@ def test_batch_musicxml_conversion_keeps_multipart_page_timing_through_render_an
         ]
     # The first part carries the shared tempo map for all playback tracks.
     assert [m.tempo for m in parts[2].score.measures] == [75, 90]
-    assert "@1/3:0 @2/3:2 h3" in response.pages[1].jianpu_text
+    assert "1/3$0$ 2/3$2$ h3" in response.pages[1].jianpu_text
     assert "z0" in response.pages[1].jianpu_text
 
     rendered = RenderActions(uploads=uploads).render_batch_a4(

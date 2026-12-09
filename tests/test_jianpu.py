@@ -16,7 +16,6 @@ from score_trans.domain.jianpu import (
 from score_trans.domain.endings import normalize_ending_number
 from score_trans.domain.jianpu_tokens import (
     duration_affixes,
-    event_duration_affixes,
     token_duration,
 )
 from score_trans.domain.musicxml import musicxml_to_score, score_to_jianpu_text
@@ -927,7 +926,7 @@ def test_duration_affixes_reject_unrepresentable_duration() -> None:
 
 
 def test_exact_duration_roundtrips_without_rounding() -> None:
-    source = "1=C\n4/4\n@2/3:0 @1/6:3 @4/9:[1+3] |"
+    source = "1=C\n4/4\n2/3$0$ 1/6$3$ 4/9$[1+3]$ |"
     restored = parse_jianpu_score(normalize_jianpu_text(source))
     assert [event.duration for event in restored.measures[0].events] == [
         Fraction(2, 3),
@@ -939,19 +938,31 @@ def test_exact_duration_roundtrips_without_rounding() -> None:
         Fraction(2, 3),
         Fraction(5, 6),
     ]
+    assert not any(event.tuplet_spans for event in restored.measures[0].events)
 
 
-def test_event_duration_affixes_preserves_notatable_durations() -> None:
-    assert event_duration_affixes(Fraction(1, 1)) == ("", "")
-    assert event_duration_affixes(Fraction(1, 2)) == ("q", "")
-    assert event_duration_affixes(Fraction(3, 4)) == ("q", ".")
-    assert event_duration_affixes(Fraction(1, 4)) == ("s", "")
-
-
-@pytest.mark.parametrize("token", ["@0/3:1", "@1/0:1", "@2/3:q1", "@2/3:1.", "@2/3:1-"])
-def test_exact_duration_rejects_invalid_events(token: str) -> None:
+@pytest.mark.parametrize("token", ["@2/3:1", "2/3$@1/2:3$", "0/3$1$", "1/0$1$"])
+def test_exact_duration_rejects_old_and_invalid_events(token: str) -> None:
     with pytest.raises(JianpuSyntaxError):
         parse_jianpu_score(f"1=C\n4/4\n{token} |")
+
+
+@pytest.mark.parametrize(
+    "word", ["@1/3:0", "@1/3:{la}", "1/0$0$", "0/3${la}$", "1/3$la$"]
+)
+def test_fractional_lyrics_reject_old_and_invalid_words(word: str) -> None:
+    with pytest.raises(JianpuSyntaxError):
+        parse_jianpu_score(f"1=C\n4/4\n1 2 3 4 |\n/L: {word} 春/")
+
+
+def test_lyric_dollar_signs_survive_normalization() -> None:
+    source = "1=C\n4/4\n1 1/3$2$ |\n/L: cost$ 1/3${sale$}$/"
+    score = parse_jianpu_score(normalize_jianpu_text(source))
+    lyrics = score.measures[0].text_blocks
+    assert [(lyric.text, lyric.duration) for lyric in lyrics] == [
+        ("cost$", Fraction(1)),
+        ("sale$", Fraction(1, 3)),
+    ]
 
 
 def test_parse_repeated_d_duration_prefixes() -> None:
@@ -1219,8 +1230,8 @@ def test_writer_serializes_invalid_and_nested_slurs_as_one_balanced_span() -> No
     [
         ("$(1 2 3$ 4) |", "($123$ 4) |"),
         ("(1 $2 3 4)$ |", "(1 $234$) |"),
-        ("(1 $2) (3$ 4) |", "(1 $23$ 4) |"),
-        ("(1 $2) (3 4)$ |", "(1 $234$) |"),
+        ("(1 $2) (3$ 4) |", "(1 $2) (3$ 4) |"),
+        ("(1 $2) (3 4)$ |", "(1 $2) (3 4$) |"),
     ],
 )
 def test_writer_moves_cross_tuplet_slur_parentheses_outside_group(
@@ -1420,7 +1431,10 @@ def test_tuplet_group_total_duration_is_one_beat() -> None:
         ("q$q1 s2$", [Fraction(1, 3), Fraction(1, 6)]),
         ("2/3$q1. s2$", [Fraction(1, 2), Fraction(1, 6)]),
         ("1/3$s1 s2$", [Fraction(1, 6)] * 2),
-        ("43/54$s1 q2 @4/9:3$", [Fraction(1, 6), Fraction(1, 3), Fraction(8, 27)]),
+        (
+            "43/54$1-------- 2----------------- 3---------------$",
+            [Fraction(1, 6), Fraction(1, 3), Fraction(8, 27)],
+        ),
         ("q$1 0 [2+3]$", [Fraction(1, 6)] * 3),
     ],
 )
@@ -1434,7 +1448,7 @@ def test_tuplet_group_length_is_distributed_by_written_weights(
 
 
 @pytest.mark.parametrize(
-    "group", ["$3:2;s1 s2$", "0/3$12$", "1/0$12$", "q$$", "$1$", "$12$@0:1"]
+    "group", ["$3:2;s1 s2$", "0/3$12$", "1/0$12$", "q$$", "$12;0:1$", "$12$@3:2"]
 )
 def test_invalid_tuplet_is_rejected(group: str) -> None:
     with pytest.raises(JianpuSyntaxError):
@@ -1442,9 +1456,9 @@ def test_invalid_tuplet_is_rejected(group: str) -> None:
 
 
 def test_tuplet_tag_keeps_unreduced_ratio_without_changing_group_length() -> None:
-    text = "1=C\n4/4\n(q$s1 s2$@6:4) 4 |"
+    text = "1=C\n4/4\n(q$s1 s2;6:4$) 4 |"
     normalized = normalize_jianpu_text(text)
-    assert "@6:4" in normalized
+    assert ";6:4$" in normalized
     events = parse_jianpu_score(normalized).measures[0].events
     assert [
         (event.tuplet_count, event.tuplet_normal_count) for event in events[:2]
@@ -1459,6 +1473,17 @@ def test_tuplet_tag_keeps_unreduced_ratio_without_changing_group_length() -> Non
         (event.duration, event.tuplet_count, event.tuplet_normal_count)
         for event in restored[:2]
     ] == [(Fraction(1, 4), 6, 4)] * 2
+
+
+def test_tagged_singleton_keeps_one_to_two_ratio() -> None:
+    text = normalize_jianpu_text("1=C\n4/4\n1/3$1;1:2$ |")
+    assert "1/3$1;1:2$" in text
+    event = musicxml_to_score(jianpu_to_musicxml(text)).measures[0].events[0]
+    assert (event.duration, event.tuplet_count, event.tuplet_normal_count) == (
+        Fraction(1, 3),
+        1,
+        2,
+    )
 
 
 def test_tuplet_group_normalizes_back_to_dollar_syntax() -> None:

@@ -21,10 +21,10 @@ TUPLET_LENGTH_PATTERN = r"(?:[whqs]|d{1,5}|[0-9]+/[0-9]+)"
 TUPLET_OPEN_PATTERN = rf"\(?(?:{TUPLET_LENGTH_PATTERN})?\$"
 
 
-def tuplet_token_pattern(body: str = r"[^$]*") -> str:
+def tuplet_token_pattern(body: str = r"[^$;]*") -> str:
     return (
         rf"(?P<slur_start>\()?(?P<length>{TUPLET_LENGTH_PATTERN})?"
-        rf"\$(?P<body>{body})\$(?P<ratio>@[0-9]+:[0-9]+)?(?P<slur_stop>\))?"
+        rf"\$(?P<body>{body})(?:;(?P<ratio>[0-9]+:[0-9]+))?\$(?P<slur_stop>\))?"
     )
 
 
@@ -55,8 +55,6 @@ _DURATION_PREFIXES_LONGEST_FIRST = tuple(
 )
 _MAX_GENERATED_DOTS = 3
 _ACCIDENTAL_PREFIXES_STARTING_WITH_DURATION = ("qf", "qs")
-EXACT_DURATION_PATTERN = r"@([1-9]\d*)/([1-9]\d*):"
-_EXACT_DURATION_PREFIX_RE = re.compile(EXACT_DURATION_PATTERN)
 
 # 演奏标记与力度记号的词表，最长优先匹配。
 # `^tr`、`\pp` 这类多字符写法必须整段匹配，否则调用方会把 `^t` 之后的 `r` 当成正文。
@@ -148,9 +146,6 @@ def pitch_core_spans(token: str) -> list[tuple[int, int]]:
 
 
 def duration_prefix(token: str) -> str:
-    exact = _EXACT_DURATION_PREFIX_RE.match(token)
-    if exact:
-        return exact.group(0)
     if token.startswith(_ACCIDENTAL_PREFIXES_STARTING_WITH_DURATION):
         return ""
     for prefix in _DURATION_PREFIXES_LONGEST_FIRST:
@@ -162,13 +157,7 @@ def duration_prefix(token: str) -> str:
 def consume_duration_prefix(token: str) -> tuple[Fraction, str]:
     prefix = duration_prefix(token)
     if prefix:
-        exact = _EXACT_DURATION_PREFIX_RE.fullmatch(prefix)
-        duration = (
-            Fraction(int(exact[1]), int(exact[2]))
-            if exact
-            else DURATION_PREFIXES[prefix]
-        )
-        return duration, token[len(prefix) :]
+        return DURATION_PREFIXES[prefix], token[len(prefix) :]
     return Fraction(1, 1), token
 
 
@@ -193,17 +182,6 @@ def duration_affixes(
         extension_count = whole if remain else max(0, whole - 1)
         return prefix, suffix + "-" * extension_count
     raise ValueError(f"无法用简谱时值语法表示时值：{duration}")
-
-
-def event_duration_affixes(
-    duration: Fraction, *, allow_whole: bool = True
-) -> tuple[str, str]:
-    try:
-        return duration_affixes(duration, allow_whole=allow_whole)
-    except ValueError:
-        if duration <= 0:
-            raise
-        return f"@{duration.numerator}/{duration.denominator}:", ""
 
 
 def dotted_duration(base_duration: Fraction, dot_count: int) -> Fraction:

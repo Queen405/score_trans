@@ -61,10 +61,10 @@ def test_validate_jianpu_text_uses_utf16_offsets_for_selection() -> None:
 
 
 def test_validate_jianpu_text_stops_after_structural_error() -> None:
-    diagnostics = validate_jianpu_text("1=C\n4/4\n$1$ 45 89 |")
+    diagnostics = validate_jianpu_text("1=C\n4/4\n$$ 45 89 |")
 
     assert len(diagnostics) == 1
-    assert "连音组至少需要两个音符" in diagnostics[0].message
+    assert "连音组不能为空" in diagnostics[0].message
 
 
 def test_validate_wrapped_tuplet_reports_missing_closing_dollar() -> None:

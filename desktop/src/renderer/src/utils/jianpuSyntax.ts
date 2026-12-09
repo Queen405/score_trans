@@ -18,16 +18,15 @@ export interface JianpuSyntaxToken {
   type: JianpuSyntaxTokenType
 }
 
-export const EXACT_DURATION_PREFIX_PATTERN = /^@([1-9]\d*)\/([1-9]\d*):/
-const LYRIC_SLASH_PATTERN = new RegExp(
-  EXACT_DURATION_PREFIX_PATTERN.source.slice(1) + /|(?<!\/)\/(?!\/)/.source,
-  'g',
-)
+const LYRIC_SLASH_PATTERN = /\d+\/\d+\$|(?<!\/)\/(?!\/)/g
 
 // 分数时值和 // 注释内的斜杠不会结束歌词块。
-export function findLyricBlockRange(text: string): { start: number; end: number } {
-  const start = text.indexOf('/L:')
-  if (start < 0) return { start: -1, end: -1 }
+export function findLyricBlockRange(text: string, from = 0): { start: number; end: number } {
+  const opener = /^[ \t]*\/L:/gm
+  opener.lastIndex = from
+  const block = opener.exec(text)
+  if (!block) return { start: -1, end: -1 }
+  const start = opener.lastIndex - 3
   const bodyStart = start + 3
   for (const match of text.slice(bodyStart).matchAll(LYRIC_SLASH_PATTERN)) {
     if (match[0] === '/') return { start, end: bodyStart + match.index }
@@ -35,28 +34,42 @@ export function findLyricBlockRange(text: string): { start: number; end: number 
   return { start, end: -1 }
 }
 
+function* lyricBlockRanges(text: string) {
+  let from = 0
+  while (from < text.length) {
+    const { start, end } = findLyricBlockRange(text, from)
+    if (start < 0) return
+    from = end < start ? text.length : end + 1
+    yield { start, limit: from }
+  }
+}
+
 export function lyricBlockLineIndexes(text: string): Set<number> {
-  const { start, end } = findLyricBlockRange(text)
-  if (start < 0) return new Set()
-  const limit = end < start ? text.length : end + 1
-  const before = text.slice(0, start)
-  const block = text.slice(start, limit)
-  const firstLine = before.split('\n').length - 1
   const result = new Set<number>()
-  for (let i = 0; i < block.split('\n').length; i += 1) result.add(firstLine + i)
+  let previousEnd = 0
+  let line = 0
+  for (const { start, limit } of lyricBlockRanges(text)) {
+    line += text.slice(previousEnd, start).split('\n').length - 1
+    const lastLine = line + text.slice(start, limit).split('\n').length - 1
+    for (; line <= lastLine; line += 1) result.add(line)
+    line = lastLine
+    previousEnd = limit
+  }
   return result
 }
 
 export function maskJianpuLyricBlocks(text: string): string {
-  const { start, end } = findLyricBlockRange(text)
-  if (start < 0) return text
-  const limit = end < start ? text.length : end + 1
-  return text.slice(0, start)
-    + text.slice(start, limit).replace(/[^\r\n]/g, ' ')
-    + text.slice(limit)
+  const segments: string[] = []
+  let previousEnd = 0
+  for (const { start, limit } of lyricBlockRanges(text)) {
+    segments.push(text.slice(previousEnd, start), text.slice(start, limit).replace(/[^\r\n]/g, ' '))
+    previousEnd = limit
+  }
+  segments.push(text.slice(previousEnd))
+  return segments.join('')
 }
 
-export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$]*)\$(?:@\d+:\d+)?\)?/.source
+export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$;]*)(?:;\d+:\d+)?\$\)?/.source
 export const TUPLET_TOKEN = new RegExp('^' + TUPLET_TOKEN_SOURCE + '$')
 const TOKEN_PATTERN = new RegExp(/\s+|\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
@@ -152,8 +165,7 @@ function stripEventDecorations(token: string): string {
   while (work.endsWith(')')) work = work.slice(0, -1)
   if (work.startsWith('~')) work = work.slice(1)
   if (work.endsWith('~')) work = work.slice(0, -1)
-  const durationPrefix = work.match(EXACT_DURATION_PREFIX_PATTERN)?.[0]
-    ?? work.match(DURATION_PREFIX_PATTERN)?.[0]
+  const durationPrefix = work.match(DURATION_PREFIX_PATTERN)?.[0]
   if (durationPrefix && !MICROTONAL_PREFIX_PATTERN.test(work)) {
     work = work.slice(durationPrefix.length)
   }
