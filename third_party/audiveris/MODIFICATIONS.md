@@ -46,7 +46,8 @@ positions in the source image.
 | Options | `omr/score/ui/BookParameters.java` and resource bundles, `omr/ui/ViewParameters.java` | Removed OCR-related options that no longer apply. |
 | Desktop integration | `omr/Main.java`, `omr/CLI.java` | Runs headless and requires `-batch` for score processing. Removed the native application window, menus, desktop log pane, training and sample browser windows, and plugin integration. |
 | Batch resources | `app/res/`, `app/dev/icons/`, and Java resource bundles | Removed desktop logos, splash screens, icons, and retired menu resources. The bundled classifier and score fonts still support recognition and overlay rendering. |
-| Build | `app/build.gradle`, `gradle.properties`, `settings.gradle` | Removed Tesseract, Leptonica, PDFBox, iText, Flatpak, and upstream test dependencies. Made the maximum heap configurable and adjusted the build for a self-contained distribution. |
+| Book versions | `omr/sheet/Versions.java` | Removed the online release checker and its GitHub API and Markdown dependencies. Kept local compatibility checks and saved-sheet upgrades. |
+| Build | `app/build.gradle`, `gradle.properties`, `settings.gradle` | Removed Tesseract, Leptonica, PDFBox, iText, Flatpak, and upstream test dependencies. Declared Commons IO directly at the previously resolved version for the classifier and logger. Made the maximum heap configurable and adjusted the build for a self-contained distribution. |
 
 Removed upstream files include the Tesseract package, text scanners and OCR language table, PDF output classes, desktop window and action resources, trainer and sample browser UI, plugin package, and upstream unit tests. Off-screen music painting and symbol data still produce the Score Trans overlay and source map.
 
