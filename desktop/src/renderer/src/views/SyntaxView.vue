@@ -819,6 +819,8 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
       { syntax: '$1 2 3$', name: t('syntax.entries.duration.tripletSpaced.name'), description: t('syntax.entries.duration.tripletSpaced.desc') },
       { syntax: '$1234$', name: t('syntax.entries.duration.quadruplet.name'), description: t('syntax.entries.duration.quadruplet.desc') },
       { syntax: '2/3$q1. s2$', name: t('syntax.entries.duration.tupletDuration.name'), description: t('syntax.entries.duration.tupletDuration.desc') },
+      { syntax: '1/3$1$', name: t('syntax.entries.duration.fractionalEvent.name'), description: t('syntax.entries.duration.fractionalEvent.desc') },
+      { syntax: 'q$123456;6:4$', name: t('syntax.entries.duration.tupletRatio.name'), description: t('syntax.entries.duration.tupletRatio.desc') },
       { syntax: '(1 2', name: t('syntax.entries.duration.slur.name'), description: t('syntax.entries.duration.slur.desc') },
     ],
   },
@@ -910,6 +912,11 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
         name: t('syntax.entries.lyrics.duration.name'),
         description: t('syntax.entries.lyrics.duration.desc'),
         keywords: ['歌词时值', 'duration prefix'],
+      },
+      {
+        syntax: '1/3$0$ 1/3${la}$',
+        name: t('syntax.entries.lyrics.fractionalDuration.name'),
+        description: t('syntax.entries.lyrics.fractionalDuration.desc'),
       },
       {
         syntax: 'q0',

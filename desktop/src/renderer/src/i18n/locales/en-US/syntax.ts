@@ -192,6 +192,8 @@ const syntax: typeof zhSyntax = {
         name: 'Tuplet Duration',
         desc: 'The group lasts 2/3 of a beat. The 3:1 weights give the notes 1/2 and 1/6 of a beat.',
       },
+      fractionalEvent: { name: 'Fractional Note Duration', desc: 'Degree 1 lasts one third of a beat. No tuplet number is shown.' },
+      tupletRatio: { name: 'Original Tuplet Ratio', desc: 'Put ;6:4 at the end of the group to retain the source ratio. The six notes still share half a beat.' },
       slur: {
         name: 'Slur',
         desc: 'Write ( before the previous note for the start and ) after the next note for the end; may cross barlines.',
@@ -290,6 +292,7 @@ const syntax: typeof zhSyntax = {
         name: 'Lyric Duration',
         desc: 'Each word takes one beat by default; the q/s/d/h/w prefixes make it 1/2, 1/4, 1/8, 2, and 4 beats. Latin words starting with these letters are kept whole (e.g. star); to assign a duration to a Latin word, use brace syntax like h{Twinkle}, q{star}.',
       },
+      fractionalDuration: { name: 'Fractional Lyric Duration', desc: 'Skip one third of a beat, then let la occupy one third of a beat.' },
       placeholder: {
         name: 'Duration Placeholder',
         desc: 'Write a rest as 0 with a duration prefix (e.g. q0) to advance the stream without showing a word; a bare prefix is an error.',
