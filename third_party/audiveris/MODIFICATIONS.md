@@ -46,6 +46,7 @@ positions in the source image.
 | Options | `omr/score/ui/BookParameters.java` and resource bundles, `omr/ui/ViewParameters.java` | Removed OCR-related options that no longer apply. |
 | Desktop integration | `omr/Main.java`, `omr/CLI.java` | Runs headless and requires `-batch` for score processing. Removed the native application window, menus, desktop log pane, training and sample browser windows, and plugin integration. |
 | Batch resources | `app/res/`, `app/dev/icons/`, and Java resource bundles | Removed desktop logos, splash screens, icons, and retired menu resources. The bundled classifier and score fonts still support recognition and overlay rendering. |
+| Batch dependencies | `app/build.gradle`, `omr/WellKnowns.java` | Removed the desktop look and feel, the JPEG 2000 ImageIO plugin, and the JNA-based Linux monitor-scaling probe. Retained standard ImageIO support, JFreeChart, and sample repository tools. |
 | Book versions | `omr/sheet/Versions.java` | Removed the online release checker and its GitHub API and Markdown dependencies. Kept local compatibility checks and saved-sheet upgrades. |
 | Build | `app/build.gradle`, `gradle.properties`, `settings.gradle` | Removed Tesseract, Leptonica, PDFBox, iText, Flatpak, and upstream test dependencies. Declared Commons IO directly at the previously resolved version for the classifier and logger. Made the maximum heap configurable and adjusted the build for a self-contained distribution. |
 

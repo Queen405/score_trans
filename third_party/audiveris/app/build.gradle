@@ -110,9 +110,7 @@ dependencies {
         'args4j:args4j:2.33',
         'ch.qos.logback:logback-classic:1.4.14',
         'com.github.jai-imageio:jai-imageio-core:1.4.0',
-        'com.github.jai-imageio:jai-imageio-jpeg2000:1.4.0',
         'com.jgoodies:jgoodies-forms:1.9.0',
-        'com.jgoodies:jgoodies-looks:2.7.0',
         'com.sun.xml.bind:jaxb-core:2.3.0.1',
         'com.sun.xml.bind:jaxb-impl:2.3.1',
         'commons-io:commons-io:2.16.1',
@@ -127,8 +125,7 @@ dependencies {
         'org.jfree:jfreechart:1.5.6',
         'org.jgrapht:jgrapht-core:1.5.2',
         'org.reflections:reflections:0.10.2',
-        'org.slf4j:slf4j-api:2.0.17',
-        'net.java.dev.jna:jna:5.14.0'
+        'org.slf4j:slf4j-api:2.0.17'
     )
 
     testImplementation(
