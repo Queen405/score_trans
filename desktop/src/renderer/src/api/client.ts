@@ -243,7 +243,7 @@ export function fetchFileBlob(fileId: string, signal?: AbortSignal): Promise<Api
   return fetchMediaBlob(getFileURL(fileId), signal)
 }
 
-async function fetchMediaBlob(url: string, signal?: AbortSignal): Promise<ApiResult<Blob>> {
+export async function fetchMediaBlob(url: string, signal?: AbortSignal): Promise<ApiResult<Blob>> {
   try {
     const response = await authenticatedFetch(url, { signal })
     if (!response.ok) {

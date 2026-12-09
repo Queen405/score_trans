@@ -22,7 +22,7 @@
           @load="onImgLoad"
         >
         <img
-          v-if="overlayImgUrl && showOverlay && canShowOverlay && !correctedOverlayEntities.length"
+          v-if="overlayImgUrl && showOverlay && canShowOverlay && (liveOverlay || !correctedOverlayEntities.length)"
           :src="overlayImgUrl"
           class="svg-overlay-img"
           alt=""
@@ -244,6 +244,8 @@ import { useLogStore } from '../stores/log'
 import type { CorrectableEntityDTO } from '../models/types'
 import RecognitionSymbol from './RecognitionSymbol.vue'
 
+import { recognitionApi } from '../api/recognition'
+
 const props = defineProps<{
   fileId: string
   fileName: string
@@ -252,6 +254,7 @@ const props = defineProps<{
   sourcePageIndex?: number
   sourceRotation?: 0 | 90 | 180 | 270
   overlayFileId?: string
+  liveOverlay?: { taskId: string; eventId: number }
   sourceMapFileId?: string
   clickableSourceIds?: string[]
   mappedSourceIds?: string[]
@@ -301,6 +304,8 @@ const imgH = ref(0)
 const fileUrl = ref('')
 const pdfPreviewUrl = ref('')
 const overlayImgUrl = ref('')
+let overlaySourceId = ''
+let overlayTaskId = ''
 const showOverlay = ref(settings.showRecognitionOverlay)
 const sourceMap = ref<SourceMap | null>(null)
 const editorVisible = ref(false)
@@ -322,7 +327,7 @@ const pdfFitUrl = computed(() =>
 const extension = computed(() => props.fileName.split('.').pop()?.toLowerCase() ?? '')
 const isPdf = computed(() => extension.value === 'pdf')
 const isImage = computed(() => ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'webp'].includes(extension.value))
-const hasOverlay = computed(() => !!props.overlayFileId)
+const hasOverlay = computed(() => !!(props.overlayFileId || props.liveOverlay))
 const canShowOverlay = computed(() => hasOverlay.value && isImage.value)
 const hasPdfSource = computed(() => (
   !!props.sourceDocumentFileId
@@ -782,23 +787,30 @@ watch(
 )
 
 watch(
-  () => [props.overlayFileId ?? '', canShowOverlay.value] as const,
-  async ([fileId, enabled], _previous, onCleanup) => {
+  [
+    () => props.overlayFileId ?? '',
+    () => props.liveOverlay?.taskId ?? '',
+    () => props.liveOverlay?.eventId,
+    canShowOverlay,
+    () => props.fileId,
+  ] as const,
+  async ([fileId, taskId, eventId, enabled, sourceId], _previous, onCleanup) => {
     const controller = new AbortController()
-    let active = true
-    onCleanup(() => {
-      active = false
-      controller.abort()
-    })
+    onCleanup(() => controller.abort())
 
-    if (overlayImgUrl.value) {
+    if (overlayImgUrl.value && (!enabled || overlaySourceId !== sourceId || overlayTaskId !== taskId)) {
       URL.revokeObjectURL(overlayImgUrl.value)
       overlayImgUrl.value = ''
     }
-    if (!fileId || !enabled) return
+    if (!enabled) return
 
-    const result = await fetchFileBlob(fileId, controller.signal)
-    if (!active || result.error) return
+    const result = taskId && eventId !== undefined
+      ? await recognitionApi.overlay(taskId, eventId, controller.signal)
+      : await fetchFileBlob(fileId, controller.signal)
+    if (controller.signal.aborted || result.error) return
+    if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
+    overlaySourceId = sourceId
+    overlayTaskId = taskId
     overlayImgUrl.value = URL.createObjectURL(result.data)
   },
   { immediate: true },

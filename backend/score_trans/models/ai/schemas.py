@@ -11,6 +11,7 @@ from score_trans.models.common.types import (
 
 class AiTranscribeRequest(BaseModel):
     file_id: str
+    history_page_id: int | None = Field(default=None, ge=1)
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile = "general"

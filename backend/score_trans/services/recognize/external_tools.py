@@ -6,6 +6,9 @@ import re
 import shlex
 import subprocess
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,12 +19,13 @@ from ...domain.parse.musicxml import read_musicxml_text
 from ...models.common.errors import ExternalToolError
 from ...models.common.paths import java_binary_name
 from ...models.settings.config import ToolConfig
+from ...models.tasks.entities import OmrObservation, OmrObserver
 from ...utils.safe_xml import UnsafeXmlError, safe_xml_fromstring
 from .image_preprocess import (
+    binarize_score_for_omr,
     ensure_max_pixel_count,
     ensure_min_resolution,
     is_pdf,
-    binarize_score_for_omr,
     is_raster_image,
     max_pixel_budget,
     parse_low_interline,
@@ -47,10 +51,16 @@ class CommandResult:
 
 
 def _run(
-    args: list[str], cwd: Path | None = None, env: dict[str, str] | None = None
+    args: list[str],
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+    *,
+    on_line: Callable[[str], None] | None = None,
 ) -> CommandResult:
     try:
-        completed = subprocess.run(
+        runner = subprocess.run if on_line is None else _run_streaming
+        stream_options = {} if on_line is None else {"on_line": on_line}
+        completed = runner(
             args,
             cwd=str(cwd) if cwd else None,
             check=True,
@@ -59,6 +69,7 @@ def _run(
             encoding="utf-8",
             errors="replace",
             env=env,
+            **stream_options,
         )
     except FileNotFoundError as exc:
         raise ExternalToolError(f"找不到外部程序：{args[0]}") from exc
@@ -85,8 +96,126 @@ def _run(
     return CommandResult(args=args, stdout=completed.stdout, stderr=completed.stderr)
 
 
+def _run_streaming(
+    args: list[str],
+    *,
+    check: bool,
+    capture_output: bool,
+    on_line: Callable[[str], None],
+    **kwargs,
+) -> subprocess.CompletedProcess[str]:
+    with subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs
+    ) as proc:
+        assert proc.stdout is not None and proc.stderr is not None
+
+        def read_stdout() -> str:
+            lines = []
+            for line in proc.stdout:
+                lines.append(line)
+                try:
+                    on_line(line.rstrip())
+                except Exception:
+                    _logger.warning(
+                        "Could not process live Audiveris output", exc_info=True
+                    )
+            return "".join(lines)
+
+        with ThreadPoolExecutor(1) as pool:
+            error_output = pool.submit(proc.stderr.read)
+            stdout = read_stdout()
+            result = subprocess.CompletedProcess(
+                args, proc.wait(), stdout, error_output.result()
+            )
+        if check:
+            result.check_returncode()
+        return result
+
+
+_OMR_STAGE_NAMES = {
+    "LOAD": "加载谱面图片",
+    "BINARY": "图像二值化",
+    "SCALE": "计算谱线间距",
+    "GRID": "定位五线和小节线",
+    "HEADERS": "识别谱号、调号和拍号",
+    "STEM_SEEDS": "查找符干候选",
+    "BEAMS": "识别连梁",
+    "LEDGERS": "识别加线",
+    "HEADS": "识别符头",
+    "STEMS": "连接符干和符头",
+    "REDUCTION": "筛除冲突候选",
+    "CUE_BEAMS": "识别小音符连梁",
+    "TEXTS": "识别谱面文字",
+    "MEASURES": "划分小节",
+    "CHORDS": "组合和弦",
+    "CURVES": "识别圆滑线和连结线",
+    "SYMBOLS": "识别其余音乐符号",
+    "LINKS": "关联音乐符号",
+    "RHYTHMS": "计算小节节奏",
+    "PAGE": "连接整页谱面",
+}
+# The pipeline assigns the Audiveris phase 10–45. Advance on observed
+# milestones because the engine does not report a time estimate for each step.
+_OMR_STEPS = tuple(stage for stage in _OMR_STAGE_NAMES if stage != "TEXTS")
+
+
+def _omr_step_progress(stage: str, *, completed: bool = False) -> int | None:
+    if stage not in _OMR_STEPS:
+        return None
+    elapsed_steps = _OMR_STEPS.index(stage) + int(completed)
+    return 10 + round(35 * elapsed_steps / len(_OMR_STEPS))
+
+
+_OVERLAY_EVENT = re.compile(
+    r"^SCORE_TRANS_OVERLAY (GRID|HEADERS|BEAMS|HEADS|STEMS|CURVES|SYMBOLS|RHYTHMS) (live-overlay-\1-\d+\.png)$"
+)
+_STEP_EVENT = re.compile(r"StepMonitoring.*\|\s*([A-Z_]+)\s*$")
+_STEP_DONE_EVENT = re.compile(r"^SCORE_TRANS_STEP_DONE ([A-Z_]+)$")
+
+
+def _observe_audiveris(
+    output_dir: Path, observer: OmrObserver
+) -> Callable[[str], None]:
+    def observe(line: str) -> None:
+        if overlay := _OVERLAY_EVENT.fullmatch(line):
+            observer(
+                OmrObservation(
+                    overlay[1],
+                    _OMR_STAGE_NAMES[overlay[1]] + "完成",
+                    overlay_path=output_dir / overlay[2],
+                    progress=_omr_step_progress(overlay[1], completed=True),
+                )
+            )
+        elif (done := _STEP_DONE_EVENT.fullmatch(line)) and done[1] in _OMR_STAGE_NAMES:
+            observer(
+                OmrObservation(
+                    done[1] + "_done",
+                    _OMR_STAGE_NAMES[done[1]] + "完成",
+                    progress=_omr_step_progress(done[1], completed=True),
+                )
+            )
+        elif (step := _STEP_EVENT.search(line)) and step[1] in _OMR_STAGE_NAMES:
+            observer(
+                OmrObservation(
+                    step[1],
+                    _OMR_STAGE_NAMES[step[1]],
+                    progress=_omr_step_progress(step[1]),
+                )
+            )
+        elif "Loaded image #" in line:
+            observer(OmrObservation("image_loaded", "已加载识别图片"))
+        elif " exported to " in line and "ScoreExporter" in line:
+            observer(OmrObservation("musicxml", "已导出 MusicXML"))
+
+    return observe
+
+
 def recognize_with_audiveris(
-    input_file: Path, output_dir: Path, config: ToolConfig
+    input_file: Path,
+    output_dir: Path,
+    config: ToolConfig,
+    *,
+    observer: OmrObserver | None = None,
 ) -> Path:
     input_file = input_file.resolve()
     if is_pdf(input_file):
@@ -95,12 +224,15 @@ def recognize_with_audiveris(
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    if observer is not None:
+        observer(OmrObservation("preprocessing", "预处理原谱图片"))
     effective_input, _preprocessed_path = _apply_preventive_upscale(
         input_file, output_dir, config
     )
 
+    run_options = {"observer": observer} if observer is not None else {}
     try:
-        _run_audiveris(effective_input, output_dir, config)
+        _run_audiveris(effective_input, output_dir, config, **run_options)
     except ExternalToolError as first_error:
         retry_path = _maybe_retry_after_low_interline(
             first_error, effective_input, output_dir, config
@@ -113,66 +245,90 @@ def recognize_with_audiveris(
                 stdout=first_error.stdout,
                 stderr=first_error.stderr,
             ) from first_error
-        _run_audiveris(retry_path, output_dir, config)
+        if observer is not None:
+            observer(OmrObservation("retry", "调整图像后重新识别"))
+        _run_audiveris(retry_path, output_dir, config, **run_options)
         effective_input = retry_path
 
     return _select_musicxml_output(output_dir, effective_input)
 
 
-def _run_audiveris(input_file: Path, output_dir: Path, config: ToolConfig) -> None:
+def _run_audiveris(
+    input_file: Path,
+    output_dir: Path,
+    config: ToolConfig,
+    *,
+    observer: OmrObserver | None = None,
+) -> None:
     audiveris_path = Path(config.audiveris_path)
     input_file = input_file.resolve()
     output_dir = output_dir.resolve()
     env = _java_env(config)
-    audiveris_args = _audiveris_args(input_file, output_dir, config)
-    if audiveris_path.suffix.lower() == ".jar":
-        if not audiveris_path.is_file():
-            raise ExternalToolError(f"找不到 Audiveris 运行文件：{audiveris_path}")
-        audiveris_path = audiveris_path.resolve()
-        java = (
-            str(Path(config.java_home).resolve() / "bin" / java_binary_name())
-            if config.java_home
-            else java_binary_name()
-        )
-        args = [
-            java,
-            f"-Xmx{_validated_max_heap(config)}",
-            "--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED",
-            "--enable-native-access=ALL-UNNAMED",
-            "-Djava.awt.headless=true",
-            "-Dfile.encoding=UTF-8",
-            "--disable-@files",
-            "-cp",
-            str(audiveris_path.parent / "*"),
-            "Audiveris",
-        ]
-        if any("\n" in arg or "\r" in arg for arg in audiveris_args):
-            raise ExternalToolError("Audiveris 参数不能包含换行符。")
-        output_dir.mkdir(parents=True, exist_ok=True)
-        # Windows' Java launcher can replace non-ACP characters with '?'. Let
-        # args4j read UTF-8 itself, one argument per line (no shell quoting).
-        with TemporaryDirectory(prefix=".audiveris-args-", dir=output_dir) as temporary:
-            argfile = Path(temporary) / "arguments.txt"
-            argfile.write_text("\n".join(audiveris_args) + "\n", encoding="utf-8")
-            # cwd is passed through CreateProcessW, so even a Unicode output
-            # directory needs only an ASCII relative argument-file name here.
-            _run(
-                [*args, f"@{argfile.relative_to(output_dir)}"],
-                cwd=output_dir,
-                env=env,
+    preview_output = (
+        TemporaryDirectory(prefix="score-trans-live-omr-")
+        if observer is not None
+        else nullcontext()
+    )
+    with preview_output as preview_dir:
+        run_options = {}
+        if observer is not None:
+            if env is None:
+                env = os.environ.copy()
+            env["SCORE_TRANS_LIVE_OVERLAY_DIR"] = preview_dir
+            run_options["on_line"] = _observe_audiveris(Path(preview_dir), observer)
+        audiveris_args = _audiveris_args(input_file, output_dir, config)
+        if audiveris_path.suffix.lower() == ".jar":
+            if not audiveris_path.is_file():
+                raise ExternalToolError(f"找不到 Audiveris 运行文件：{audiveris_path}")
+            audiveris_path = audiveris_path.resolve()
+            java = (
+                str(Path(config.java_home).resolve() / "bin" / java_binary_name())
+                if config.java_home
+                else java_binary_name()
             )
-    elif audiveris_path.name.lower() in {"gradlew", "gradlew.bat"}:
-        args = [
-            str(audiveris_path),
-            "--no-daemon",
-            ":app:run",
-            f"-PcmdLineArgs={','.join(audiveris_args)}",
-            f"-PaudiverisMaxHeap={_validated_max_heap(config)}",
-        ]
-        _run(args, cwd=audiveris_path.parent, env=env)
-    else:
-        args = [config.audiveris_path or "audiveris", *audiveris_args]
-        _run(args, env=env)
+            args = [
+                java,
+                f"-Xmx{_validated_max_heap(config)}",
+                "--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED",
+                "--enable-native-access=ALL-UNNAMED",
+                "-Djava.awt.headless=true",
+                "-Dfile.encoding=UTF-8",
+                "--disable-@files",
+                "-cp",
+                str(audiveris_path.parent / "*"),
+                "Audiveris",
+            ]
+            if any("\n" in arg or "\r" in arg for arg in audiveris_args):
+                raise ExternalToolError("Audiveris 参数不能包含换行符。")
+            output_dir.mkdir(parents=True, exist_ok=True)
+            # Windows' Java launcher can replace non-ACP characters with '?'. Let
+            # args4j read UTF-8 itself, one argument per line (no shell quoting).
+            with TemporaryDirectory(
+                prefix=".audiveris-args-", dir=output_dir
+            ) as temporary:
+                argfile = Path(temporary) / "arguments.txt"
+                argfile.write_text("\n".join(audiveris_args) + "\n", encoding="utf-8")
+                # cwd is passed through CreateProcessW, so even a Unicode output
+                # directory needs only an ASCII relative argument-file name here.
+                _run(
+                    [*args, f"@{argfile.relative_to(output_dir)}"],
+                    cwd=output_dir,
+                    env=env,
+                    **run_options,
+                )
+        elif audiveris_path.name.lower() in {"gradlew", "gradlew.bat"}:
+            args = [
+                str(audiveris_path),
+                "--no-daemon",
+                *(["--console=plain"] if observer is not None else []),
+                ":app:run",
+                f"-PcmdLineArgs={','.join(audiveris_args)}",
+                f"-PaudiverisMaxHeap={_validated_max_heap(config)}",
+            ]
+            _run(args, cwd=audiveris_path.parent, env=env, **run_options)
+        else:
+            args = [config.audiveris_path or "audiveris", *audiveris_args]
+            _run(args, env=env, **run_options)
 
 
 def _select_musicxml_output(output_dir: Path, input_file: Path) -> Path:

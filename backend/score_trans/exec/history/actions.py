@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
@@ -10,16 +12,17 @@ from ...models.history.entities import (
     HistoryPage,
     HistoryRenderPageOcrText,
 )
+from ...models.history.recognition import RecognitionFeed, RecognitionPhaseRequest
 from ...models.history.schemas import (
     BatchCreateRequest,
     BatchJianpuTextUpdate,
     BatchListItem,
     BatchPageOrderRequest,
-    BatchResponse,
     BatchRenderStateResponse,
     BatchRenderStateUpdate,
-    BatchSaveRequest,
+    BatchResponse,
     BatchSavePage,
+    BatchSaveRequest,
     DeleteAllResponse,
     JianpuSnapshotItem,
     PageResponse,
@@ -31,11 +34,45 @@ from ...services.files.upload_service import UploadService
 from ...services.history.history_service import HistoryService
 from ...utils.safe_xml import safe_xml_fromstring
 from ..composition import shared_uploads
+from ..tasks.recognition import recognition_session
 
 logger = logging.getLogger(__name__)
 
 
 class HistoryActions:
+    def recognition_feed(self, after: int | None = None) -> RecognitionFeed:
+        return recognition_session.feed(after)
+
+    def recognition_overlay(self, task_id: str, event_id: int) -> bytes | None:
+        return recognition_session.overlay(task_id, event_id)
+
+    async def recognition_stream(self, after: int) -> AsyncIterator[str]:
+        while True:
+            result = self.recognition_feed(after)
+            if result.events:
+                after = result.cursor
+                yield f"data: {result.model_dump_json()}\n\n"
+            else:
+                yield ": keep-alive\n\n"
+                await asyncio.sleep(0.15)
+
+    def record_recognition_phase(
+        self, task_id: str, req: RecognitionPhaseRequest
+    ) -> None:
+        phase = req.phase
+        messages = {
+            "transcribing": "按原谱页序转写简谱",
+            "saving": "保存识别结果",
+            "failed": "识别或保存失败",
+        }
+        status = "failed" if phase == "failed" else "running"
+        recognition_session.record(
+            task_id,
+            status,
+            phase,
+            messages[phase],
+        )
+
     def __init__(
         self,
         service: HistoryService | None = None,
@@ -167,6 +204,11 @@ class HistoryActions:
         baseline_anchors = req.text_anchor_baseline_anchors
         if baseline_anchors is None and req.text_anchors is not None:
             baseline_anchors = req.text_anchors
+        previous = (
+            self.service.get_page(page_id)
+            if req.task_id == "" and req.status in ("completed", "failed")
+            else None
+        )
         page = self.service.update_page(
             page_id,
             input_file_name=req.input_file_name,
@@ -197,6 +239,18 @@ class HistoryActions:
         )
         if not page:
             raise FileNotFoundError("Page not found")
+        if previous is not None and previous.task_id:
+            if req.status == "completed":
+                recognition_session.record(
+                    previous.task_id, "saved", "saved", "本页识别结果已保存"
+                )
+            else:
+                recognition_session.record(
+                    previous.task_id,
+                    "failed",
+                    "failed",
+                    "识别失败",
+                )
         return _page_to_response(page)
 
     def update_batch_jianpu_text(
@@ -282,6 +336,18 @@ class HistoryActions:
         )
         if not batch:
             raise FileNotFoundError("Batch not found")
+        if req.source == "auto":
+            for saved in req.pages:
+                previous = existing_pages.get(saved.page_id)
+                if (
+                    previous
+                    and previous.task_id
+                    and not saved.task_id
+                    and saved.status == "completed"
+                ):
+                    recognition_session.record(
+                        previous.task_id, "saved", "saved", "批次简谱及识别结果已保存"
+                    )
         return _batch_to_response(batch)
 
     def update_batch_render_state(
@@ -328,10 +394,13 @@ class HistoryActions:
     def delete_history(self, batch_id: int) -> dict[str, bool]:
         if not self.service.delete_batch(batch_id):
             raise FileNotFoundError("Batch not found")
+        recognition_session.forget(batch_id)
         return {"ok": True}
 
     def delete_all_history(self) -> DeleteAllResponse:
-        return DeleteAllResponse(deleted_count=self.service.delete_all())
+        deleted = self.service.delete_all()
+        recognition_session.forget()
+        return DeleteAllResponse(deleted_count=deleted)
 
 
 def _page_to_response(

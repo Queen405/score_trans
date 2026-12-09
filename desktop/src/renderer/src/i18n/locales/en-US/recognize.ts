@@ -1,6 +1,14 @@
 import type zhRecognize from '../zh-CN/recognize'
 
 const recognize: typeof zhRecognize = {
+  timeline: {
+    title: 'Recognition progress',
+    connecting: 'Connecting to recognition progress…',
+    summary: 'Queued {queued} · Running {running} · Waiting {waiting} · Saved {saved} · Failed {failed}',
+    empty: 'No recognition events yet',
+    elapsed: '{duration} s',
+    currentPageStage: 'Page {page} · {stage}',
+  },
   header: {
     title: 'Smart Recognition',
     websiteTitle: 'Visit official site www.score-trans.com',
@@ -18,9 +26,7 @@ const recognize: typeof zhRecognize = {
   },
   card: {
     recognition: 'Smart Recognition',
-    history: 'History',
     uploads: 'Recent Uploads',
-    activity: 'Efficiency',
   },
   batch: {
     sealed: 'Batch {n}: {label}',

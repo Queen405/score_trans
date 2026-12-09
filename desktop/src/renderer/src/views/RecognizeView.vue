@@ -181,16 +181,6 @@
         </div>
       </div>
 
-      <!-- 历史记录快速入口 -->
-      <div class="dashboard-card card-stats">
-        <div class="card-title">
-          {{ t('recognize.card.history') }}
-        </div>
-        <div class="card-stats-scroll">
-          <HistoryQuickEntry :flush-pending-edits="props.flushPendingEdits" />
-        </div>
-      </div>
-
       <!-- 最近上传 -->
       <div class="dashboard-card card-uploads">
         <div class="card-title">
@@ -312,12 +302,12 @@
         </div>
       </div>
 
-      <!-- 处理效率仪表盘 -->
-      <div class="dashboard-card card-activity">
-        <div class="card-title">
-          {{ t('recognize.card.activity') }}
-        </div>
-        <EfficiencyDashboard />
+      <div class="dashboard-card card-recognition-log">
+        <RecognitionTimeline
+          :active="props.active"
+          :batch-id="store.currentPage?.historyBatchId ?? null"
+          :page-id="store.currentPage?.historyPageId ?? null"
+        />
       </div>
     </div>
   </div>
@@ -391,8 +381,9 @@ import {
 } from '../utils/jianpuLayout'
 import type { UploadedInputPage } from '../models/types'
 import FileUploader from '../components/FileUploader.vue'
-import HistoryQuickEntry from '../components/HistoryQuickEntry.vue'
-import EfficiencyDashboard from '../components/EfficiencyDashboard.vue'
+import RecognitionTimeline from '../components/RecognitionTimeline.vue'
+import { recognitionApi } from '../api/recognition'
+import { useRecognitionStore } from '../stores/recognition'
 import {
   ScanOutline,
   FlashOutline,
@@ -527,10 +518,13 @@ onMounted(async () => {
 
 const props = withDefaults(defineProps<{
   active?: boolean
-  flushPendingEdits: () => Promise<void>
 }>(), {
   active: true,
 })
+
+const recognitionTimeline = useRecognitionStore()
+onMounted(() => { void recognitionTimeline.start() })
+onUnmounted(() => recognitionTimeline.stop())
 
 const previewUrls = ref<Record<string, string>>({})
 
@@ -622,9 +616,21 @@ const recognizeButtonText = computed(() =>
     : t('recognize.toolbar.recognize'),
 )
 const overallProgressPercent = computed(() => {
-  if (!activePages.value.length) return 0
-  const total = activePages.value.reduce((sum, page) => sum + page.progressPercent, 0)
-  return Math.round(total / activePages.value.length)
+  const pages = store.currentBatchPages
+  if (!pages.length) return 0
+  let progress = 0
+  for (const page of pages) {
+    if (page.status === 'completed' || page.status === 'failed') {
+      progress += 100
+    } else if (page.status === 'processing') {
+      const event = page.historyPageId === null
+        ? undefined
+        : recognitionTimeline.latestByPage.get(page.historyPageId)
+      const reported = event?.task_id === page.taskId ? event?.progress ?? 0 : 0
+      progress += Math.min(99, Math.max(page.progressPercent, reported))
+    }
+  }
+  return progress / pages.length
 })
 const overallProgressText = computed(() => {
   if (activePages.value.length === 1) {
@@ -914,6 +920,10 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
         historyPageId,
         status: 'processing',
         taskId: '',
+        ...(isPreviewable(target.inputFileName) ? {
+          originalFileId: target.inputFileId,
+          originalFileName: target.inputFileName,
+        } : {}),
       })
       if (!history.created) {
         await requireData(historyApi.updatePage(historyPageId, {
@@ -1032,6 +1042,7 @@ async function runPipelineTarget(target: RecognitionTarget, historyPageId: numbe
       // Submit directly by file_id — no need to download and re-upload
       submitted = await requireData(pipelineApi.runByFileId({
         file_id: target.inputFileId,
+        history_page_id: historyPageId,
         target_key: settings.targetKey,
         accidental_mode: settings.accidentalMode,
         polyphony_mode: settings.polyphonyMode,
@@ -1067,6 +1078,7 @@ async function runAiTarget(target: RecognitionTarget, historyPageId: number | nu
   try {
     const submitted = await requireData(aiApi.transcribe({
       file_id: target.inputFileId,
+      history_page_id: historyPageId,
       target_key: settings.targetKey,
       accidental_mode: settings.accidentalMode,
       instrument_profile: target.instrumentProfile,
@@ -1450,6 +1462,10 @@ async function finalizeReadyMusicXmlBatch(pageId: string): Promise<void> {
       if (recognitionUnmounted) return
       const detail = errorMessage(error)
       log.addLog(t('recognize.log.finalizeBatchFailed', { detail }), 'warn')
+      for (const page of batchPagesForPage(pageId)) {
+        const task = readyOmrPages.get(page.id)
+        if (task) void recognitionApi.phase(task.taskId, 'failed')
+      }
       message.error(t('recognize.log.finalizeBatchFailed', { detail }))
     }
   })()
@@ -1494,6 +1510,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promis
   }))
   const savedOptions = new Map(hydrated.map((page, index) => [page.id, persisted.pages[index]?.notation_options]))
   const { inputs, activeBodies, retainedIds } = planMusicXmlBatch(hydrated, batchText, ready, savedOptions)
+  const taskIds = [...ready.values()].map(page => page.taskId)
+  await Promise.all(taskIds.map(id => recognitionApi.phase(id, 'transcribing')))
   const firstScoreIndex = inputs.findIndex((page) => page.kind !== 'gap')
   const options = ready.values().next().value?.result.notation_options ?? {
     target_key: settings.targetKey,
@@ -1586,6 +1604,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promis
       .map((page) => [page.page_id, page.options ?? options])),
   })
   if (snapshot.kind !== 'update') return true
+  await Promise.all(taskIds.map(id => recognitionApi.phase(id, 'saving')))
+  if (!isCurrent()) return false
   const saved = await requireData(historyApi.saveBatch(historyBatchId, {
     ...snapshot.request,
     expected: musicXmlBatchExpectation(persisted),
@@ -1620,6 +1640,7 @@ async function applyAiResult(
   historyPageId: number | null,
   warnings: string[],
 ): Promise<void> {
+    const taskId = store.pages.find(page => page.id === target.pageId)?.taskId
     const batchPageIndex = batchPagesForPage(target.pageId)
       .findIndex((page) => page.id === target.pageId)
     const mergedJianpuText = ensureRecognizedPageTempoHeader(
@@ -1663,8 +1684,10 @@ async function applyAiResult(
       status: 'completed',
       error_message: warnings.join('; '),
     }
+    if (taskId) await recognitionApi.phase(taskId, 'saving')
     const savedPage = await persistPageResult(target, pageResult, historyPageId)
     await syncBatchJianpuTextForPage(target.pageId)
+    if (taskId && !savedPage) await recognitionApi.phase(taskId, 'failed')
     if (savedPage) notifyHistoryUpdated()
     void finalizeReadyMusicXmlBatch(target.pageId)
     void maybeRenderCompletedBatchForPage(target.pageId)
@@ -2049,18 +2072,17 @@ function errorMessage(error: unknown): string {
   overflow: hidden;
 }
 
-.card-stats,
-.card-activity {
+.card-recognition-log {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   border-left: 1px solid var(--border);
 }
 
-.card-uploads,
-.card-activity {
+.card-uploads {
   border-top: 1px solid var(--border);
 }
 
-.card-recognition,
-.card-stats {
+.card-recognition {
   min-height: 280px;
 }
 
@@ -2070,25 +2092,7 @@ function errorMessage(error: unknown): string {
   overflow: hidden;
 }
 
-.card-stats {
-  height: 100%;
-  align-self: stretch;
-  overflow: hidden;
-}
-
-.card-stats-scroll {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-}
-
-.card-stats-scroll :deep(.history-quick) {
-  position: absolute;
-  inset: 0;
-}
-
-.card-uploads,
-.card-activity {
+.card-uploads {
   min-height: 0;
   overflow: hidden;
 }
@@ -2540,8 +2544,7 @@ function errorMessage(error: unknown): string {
     gap: 12px;
   }
 
-  .card-recognition,
-  .card-stats {
+  .card-recognition {
     min-height: 260px;
   }
 
@@ -2599,15 +2602,16 @@ function errorMessage(error: unknown): string {
   .dashboard-grid,
   .dashboard-grid--busy {
     grid-template-columns: 1fr;
-    grid-template-rows: auto;
+    grid-template-rows: max-content 420px minmax(240px, 1fr);
   }
 
   .dashboard-card {
     height: auto;
   }
 
-  .card-stats,
-  .card-activity {
+  .card-recognition-log {
+    grid-column: 1;
+    grid-row: 2;
     border-left: 0;
   }
 
@@ -2615,14 +2619,13 @@ function errorMessage(error: unknown): string {
     border-top: 1px solid var(--border);
   }
 
-  .card-recognition,
-  .card-stats {
+  .card-recognition {
     min-height: 260px;
   }
 
-  .card-uploads,
-  .card-activity {
-    min-height: 420px;
+  .card-uploads {
+    grid-row: 3;
+    min-height: 240px;
   }
 }
 

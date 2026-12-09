@@ -76,6 +76,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -101,6 +102,26 @@ public final class ScoreTransOverlayExporter
 
     private ScoreTransOverlayExporter ()
     {
+    }
+
+    /** Emit an intermediate paint layer without building the final source-map candidates. */
+    public static void exportProgress (Sheet sheet, int sheetNumber, String stage, Path outputDir)
+    {
+        try {
+            final String name = "live-overlay-" + stage + "-" + sheetNumber + ".png";
+            final Path tmp = Files.createTempFile(outputDir, ".live-overlay-", ".png");
+            try {
+                writeOverlay(sheet, tmp);
+                Files.move(tmp, outputDir.resolve(name), StandardCopyOption.ATOMIC_MOVE,
+                           StandardCopyOption.REPLACE_EXISTING);
+                System.out.println("SCORE_TRANS_OVERLAY " + stage + " " + name);
+                System.out.flush();
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+        } catch (Exception ex) {
+            logger.warn("Score Trans live overlay failed at {}: {}", stage, ex.toString());
+        }
     }
 
     /**

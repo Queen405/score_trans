@@ -164,6 +164,15 @@
               </template>
             </n-button>
           </div>
+          <span
+            v-if="recognitionStageText"
+            class="ws-recognition-stage"
+            role="status"
+            :title="recognitionStageText"
+          >
+            <span class="ws-recognition-spinner" aria-hidden="true" />
+            <span class="ws-recognition-label">{{ recognitionStageText }}</span>
+          </span>
         </div>
         <div class="ws-toolbar-right">
           <n-button
@@ -285,7 +294,7 @@
               class="panel-filename"
             >{{ store.originalFileName }}</span>
             <div
-              v-if="canOpenMarkerEditor"
+              v-if="canOpenMarkerEditor && !recognizingCurrentPage"
               class="marker-edit-controls"
             >
               <n-button
@@ -323,13 +332,14 @@
               :source-document-name="store.currentPage?.sourceDocumentName ?? ''"
               :source-page-index="store.currentPage?.sourcePageIndex ?? -1"
               :source-rotation="store.currentPage?.sourceRotation ?? 0"
-              :overlay-file-id="store.overlayFileId"
-              :source-map-file-id="store.sourceMapFileId"
+              :overlay-file-id="recognizingCurrentPage ? '' : store.overlayFileId"
+              :live-overlay="currentLiveOverlay"
+              :source-map-file-id="recognizingCurrentPage ? '' : store.sourceMapFileId"
               :clickable-source-ids="clickableSourceIds"
               :mapped-source-ids="mappedSourceIds"
               :busy="applying"
               :selected-source-id="selectedSourceId"
-              :editable="editMode"
+              :editable="editMode && !recognizingCurrentPage"
               :entities="correctableEntities"
               :applied-candidate-selections="effectiveCandidateSelections"
               :suspicious-glyphs="correctableSheet?.suspicious_glyphs"
@@ -671,6 +681,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
+import { recognitionEventActive, useRecognitionStore } from '../stores/recognition'
 import { useSettingsStore } from '../stores/settings'
 import {
   isRenderLayoutStale,
@@ -1133,6 +1144,33 @@ const formatOptions = [
 ]
 
 const historyOpen = ref(false)
+const recognitionTimeline = useRecognitionStore()
+const recognitionStageText = computed(() => {
+  const batchId = currentHistoryBatchId()
+  if (batchId === null) return ''
+
+  const currentPageId = store.currentPage?.historyPageId
+  const currentEvent = currentPageId ? recognitionTimeline.latestByPage.get(currentPageId) : undefined
+  const event = currentEvent?.batch_id === batchId && recognitionEventActive(currentEvent)
+    ? currentEvent
+    : [...recognitionTimeline.latestByPage.values()].find(
+      (entry) => entry.batch_id === batchId && recognitionEventActive(entry),
+    )
+  if (!event) return ''
+
+  return store.pageCount > 1
+    ? t('recognize.timeline.currentPageStage', { page: event.page_number, stage: event.message })
+    : event.message
+})
+const recognizingCurrentPage = computed(() => store.currentPage?.status === 'processing')
+const currentLiveOverlay = computed(() => {
+  const page = store.currentPage
+  if (!page?.historyPageId || !recognizingCurrentPage.value || !page.taskId) return undefined
+  const event = recognitionTimeline.latestByPage.get(page.historyPageId)
+  if (!event || event.task_id !== page.taskId || !recognitionEventActive(event)) return undefined
+  const eventId = recognitionTimeline.previews.get(page.taskId)
+  return eventId === undefined ? undefined : { taskId: page.taskId, eventId }
+})
 const histBatches = ref<HistoryBatchListItem[]>([])
 const histLoading = ref(false)
 const expandedBatchId = ref<number | null>(null)
@@ -1769,6 +1807,7 @@ async function loadHistory(
 async function handleDeleteAll(): Promise<void> {
   await requireData(historyApi.deleteAll())
   store.markAllHistoryBatchesDeleted()
+  recognitionTimeline.forgetBatch()
   histBatches.value = []
   expandedBatchId.value = null
   expandedPages.value = []
@@ -1782,6 +1821,7 @@ async function handleDeleteBatch(batchId: number): Promise<void> {
   try {
     await requireData(historyApi.deleteOne(batchId))
     store.markHistoryBatchDeleted(batchId)
+    recognitionTimeline.forgetBatch(batchId)
     histBatches.value = histBatches.value.filter((batch) => batch.id !== batchId)
     if (expandedBatchId.value === batchId) {
       expandedBatchId.value = null
@@ -3846,6 +3886,44 @@ defineExpose({ flushPendingEdits })
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.ws-recognition-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(280px, 25vw);
+  margin-inline-start: 8px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.ws-recognition-spinner {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: ws-recognition-spin 0.8s linear infinite;
+}
+
+.ws-recognition-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes ws-recognition-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-recognition-spinner {
+    animation: none;
+  }
 }
 
 .ws-toolbar-right {

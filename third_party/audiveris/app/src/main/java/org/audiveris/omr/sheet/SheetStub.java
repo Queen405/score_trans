@@ -33,6 +33,7 @@ import org.audiveris.omr.log.LogUtil;
 import org.audiveris.omr.run.RunTable;
 import org.audiveris.omr.score.Page;
 import org.audiveris.omr.score.PageRef;
+import org.audiveris.omr.score.ScoreTransOverlayExporter;
 import org.audiveris.omr.sheet.Params.SheetParams;
 import org.audiveris.omr.sheet.Picture.ImageKey;
 import org.audiveris.omr.sheet.Picture.TableKey;
@@ -512,6 +513,16 @@ public class SheetStub
             });
 
             future.get(timeout, TimeUnit.SECONDS);
+
+            final String previewDir = System.getenv("SCORE_TRANS_LIVE_OVERLAY_DIR");
+            if (OMR.gui == null && previewDir != null) {
+                switch (step) {
+                    case GRID, HEADERS, BEAMS, HEADS, STEMS, CURVES, SYMBOLS, RHYTHMS ->
+                            ScoreTransOverlayExporter.exportProgress(
+                                    sheet, getNumber(), step.name(), Path.of(previewDir));
+                    default -> System.out.println("SCORE_TRANS_STEP_DONE " + step.name());
+                }
+            }
 
             // At end of each step, save sheet to disk?
             if ((OMR.gui == null) && Main.getCli().isSave()) {

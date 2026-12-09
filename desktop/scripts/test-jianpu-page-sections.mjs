@@ -275,14 +275,6 @@ const svgPreviewSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/components/PublicationPreview.vue'),
   'utf8',
 )
-const historyQuickEntrySource = fs.readFileSync(
-  path.resolve(here, '../src/renderer/src/components/HistoryQuickEntry.vue'),
-  'utf8',
-)
-const efficiencyDashboardSource = fs.readFileSync(
-  path.resolve(here, '../src/renderer/src/components/EfficiencyDashboard.vue'),
-  'utf8',
-)
 const assistantStoreSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/stores/assistant.ts'),
   'utf8',
@@ -901,25 +893,18 @@ test('recognition dashboard keeps a stable first-row height across window states
   )
   assert.match(
     recognizeViewSource,
-    /\.card-recognition,\s*\.card-stats\s*\{[^}]*min-height:\s*280px/s,
+    /\.card-recognition\s*\{[^}]*min-height:\s*280px/s,
   )
   assert.match(
     recognizeViewSource,
-    /@media \(max-height:\s*840px\)[\s\S]*?\.card-recognition,\s*\.card-stats\s*\{[^}]*min-height:\s*260px/s,
+    /@media \(max-height:\s*840px\)[\s\S]*?\.card-recognition\s*\{[^}]*min-height:\s*260px/s,
   )
   assert.doesNotMatch(recognizeViewSource, /minmax\((?:280|260)px,\s*auto\)/)
   assert.match(
     recognizeViewSource,
     /\.card-title\s*\{[^}]*flex-shrink:\s*0/s,
   )
-  assert.match(
-    recognizeViewSource,
-    /\.card-stats-scroll\s*\{[^}]*min-height:\s*0/s,
-  )
-  assert.match(
-    historyQuickEntrySource,
-    /\.history-quick\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/s,
-  )
+  assert.match(recognizeViewSource, /\.card-recognition-log\s*\{[^}]*grid-row:\s*1 \/ span 2/s)
 })
 
 test('recognition controls stay inside the card while progress is visible', () => {
@@ -939,15 +924,6 @@ test('recognition controls stay inside the card while progress is visible', () =
   assert.match(
     recognizeViewSource,
     /\.card-recognition \.card-footer\s*\{[^}]*flex-wrap:\s*nowrap/s,
-  )
-})
-
-test('efficiency dashboard shows a date label for every day', () => {
-  assert.doesNotMatch(efficiencyDashboardSource, /v-if="day\.showLabel"/)
-  assert.doesNotMatch(efficiencyDashboardSource, /i\s*%\s*2/)
-  assert.match(
-    efficiencyDashboardSource,
-    /shortLabel:\s*`\$\{d\.getMonth\(\) \+ 1\}\/\$\{d\.getDate\(\)\}`/,
   )
 })
 

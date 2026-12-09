@@ -85,7 +85,7 @@ function convertViewFunction(name, bindings, dependencies = [], watcherSources =
   return new Function(...Object.keys(bindings), `${compiled}\nreturn ${name};`)(...Object.values(bindings))
 }
 
-function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null, renderGate = null, forceRender = false, pageCount = 1, layoutOverride = null } = {}) {
+function setup(t, entrypoint = 'convert', { enabled = true, renderGate = null, forceRender = false, pageCount = 1, layoutOverride = null } = {}) {
   const requests = []
   const renderRequests = []
   const saved = []
@@ -157,7 +157,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
         return result.data
       },
     },
-    [path.join(root, 'api/files.ts')]: { filesApi: { existsMany: async (ids) => validationGate || ({ data: Object.fromEntries(ids.map((id) => [id, true])), error: null }) } },
+    [path.join(root, 'api/files.ts')]: { filesApi: { existsMany: async (ids) => ({ data: Object.fromEntries(ids.map((id) => [id, true])), error: null }) } },
     [path.join(root, 'utils/historyEvents.ts')]: { notifyHistoryUpdated() {} },
     [path.join(root, 'composables/usePublicationRender.ts')]: { usePublicationRender: () => ({
       batchA4: async (request) => {
@@ -200,10 +200,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
     await editor.flushPendingAutoTranspose()
   }
   let restore
-  if (entrypoint === 'quick') {
-    const { useHistoryRestore } = load('composables/useHistoryRestore.ts')
-    restore = () => useHistoryRestore(flushPendingEdits).restoreBatch({ id: 20 })
-  } else if (entrypoint === 'convert') {
+  if (entrypoint === 'convert') {
     const persist = convertViewFunction('persistUnsavedBeforeReplace', {
       store, log, message, jianpuEditorRef: { value: { flushPendingAutoTranspose: flushPendingEdits } },
       jianpuInlineEditorRef: { value: null },
@@ -255,7 +252,7 @@ function setup(t, entrypoint = 'quick', { enabled = true, validationGate = null,
 }
 
 test('Backspace removes the trailing newline after the final Jianpu barline', async (t) => {
-  const { editor, model } = setup(t, 'quick', { enabled: false })
+  const { editor, model } = setup(t, 'convert-history', { enabled: false })
   const onInput = editor.$.setupState.onInput
   onInput({ inputType: 'insertLineBreak', target: { value: `${before}\n`, selectionStart: before.length + 1 } })
   await nextTick()
@@ -267,7 +264,7 @@ test('Backspace removes the trailing newline after the final Jianpu barline', as
 })
 
 test('typing a Jianpu barline still inserts a newline and typing a repeat marker removes it', async (t) => {
-  const { editor, model } = setup(t, 'quick', { enabled: false })
+  const { editor, model } = setup(t, 'convert-history', { enabled: false })
   model.value = before.slice(0, -1)
   await nextTick()
   const onInput = editor.$.setupState.onInput
@@ -280,164 +277,130 @@ test('typing a Jianpu barline still inserts a newline and typing a repeat marker
   assert.equal(model.value, `${before}:`)
 })
 
-for (const entrypoint of ['quick', 'convert']) {
-  test(`${entrypoint}: restore saves transposed notes when called during debounce`, async (t) => {
-    const ctx = setup(t, entrypoint)
+test(`convert: restore saves transposed notes when called during debounce`, async (t) => {
+  const ctx = setup(t, 'convert')
+  await ctx.edit()
+  const restoring = ctx.restore()
+  await settle()
+  assert.equal(ctx.requests.length, 1)
+  assert.equal(ctx.saved.length, 0, 'must not save before the transpose response')
+  assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
+  ctx.pending.resolve(success)
+  assert.equal(await restoring, true)
+  assert.equal(ctx.saved[0].jianpu_text, transposed)
+  assert.deepEqual(ctx.requests[0], { text: edited, previous_text: before })
+  assert.equal(ctx.store.isBusy, false)
+})
+
+test(`convert: restore waits for an in-flight transpose without a second request`, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ctx = setup(t, 'convert')
+  await ctx.edit()
+  t.mock.timers.tick(600)
+  assert.equal(ctx.requests.length, 1)
+  const restoring = ctx.restore()
+  await settle()
+  assert.equal(ctx.saved.length, 0)
+  ctx.pending.resolve(success)
+  assert.equal(await restoring, true)
+  assert.equal(ctx.requests.length, 1)
+  assert.equal(ctx.saved[0].jianpu_text, transposed)
+})
+
+test(`convert: flush runs before the dirty check`, async (t) => {
+  const ctx = setup(t, 'convert')
+  await ctx.edit()
+  ctx.store.acknowledgeBatchChanges(ctx.store.captureBatchChangeRevision(ctx.originalBatchId), undefined, ctx.originalBatchId)
+  assert.equal(ctx.store.hasUnsavedChanges, false)
+  const restoring = ctx.restore()
+  await settle()
+  assert.equal(ctx.requests.length, 1)
+  ctx.pending.resolve(success)
+  assert.equal(await restoring, true)
+  assert.equal(ctx.saved[0].jianpu_text, transposed)
+})
+
+for (const result of [
+  { data: null, error: new Error('offline') },
+  { data: { skip_reason: 'parse_error' }, error: null },
+  { data: { transposed_text: '' }, error: null },
+]) {
+  test(`convert: failed or skipped transpose cancels restore (${result.error?.message ?? result.data.skip_reason ?? 'empty result'})`, async (t) => {
+    const ctx = setup(t, 'convert')
     await ctx.edit()
     const restoring = ctx.restore()
-    await settle()
-    assert.equal(ctx.requests.length, 1)
-    assert.equal(ctx.saved.length, 0, 'must not save before the transpose response')
-    assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
-    ctx.pending.resolve(success)
-    assert.equal(await restoring, true)
-    assert.equal(ctx.saved[0].jianpu_text, transposed)
-    assert.deepEqual(ctx.requests[0], { text: edited, previous_text: before })
-    assert.equal(ctx.store.isBusy, false)
-    if (entrypoint === 'quick') assert.deepEqual(ctx.events, ['flush', 'save', 'get'])
-  })
-
-  test(`${entrypoint}: restore waits for an in-flight transpose without a second request`, async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
-    const ctx = setup(t, entrypoint)
-    await ctx.edit()
-    t.mock.timers.tick(600)
-    assert.equal(ctx.requests.length, 1)
-    const restoring = ctx.restore()
-    await settle()
-    assert.equal(ctx.saved.length, 0)
-    ctx.pending.resolve(success)
-    assert.equal(await restoring, true)
-    assert.equal(ctx.requests.length, 1)
-    assert.equal(ctx.saved[0].jianpu_text, transposed)
-  })
-
-  test(`${entrypoint}: flush runs before the dirty check`, async (t) => {
-    const ctx = setup(t, entrypoint)
-    await ctx.edit()
-    ctx.store.acknowledgeBatchChanges(ctx.store.captureBatchChangeRevision(ctx.originalBatchId), undefined, ctx.originalBatchId)
-    assert.equal(ctx.store.hasUnsavedChanges, false)
-    const restoring = ctx.restore()
-    await settle()
-    assert.equal(ctx.requests.length, 1)
-    ctx.pending.resolve(success)
-    assert.equal(await restoring, true)
-    assert.equal(ctx.saved[0].jianpu_text, transposed)
-  })
-
-  for (const result of [
-    { data: null, error: new Error('offline') },
-    { data: { skip_reason: 'parse_error' }, error: null },
-    { data: { transposed_text: '' }, error: null },
-  ]) {
-    test(`${entrypoint}: failed or skipped transpose cancels restore (${result.error?.message ?? result.data.skip_reason ?? 'empty result'})`, async (t) => {
-      const ctx = setup(t, entrypoint)
-      await ctx.edit()
-      const restoring = ctx.restore()
-      ctx.pending.resolve(result)
-      assert.equal(await restoring, false)
-      assert.equal(ctx.saved.length, 0)
-      assert.equal(ctx.events.includes('get'), false)
-      assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
-      assert.equal(ctx.store.currentBatchJianpuText, edited)
-      assert.equal(ctx.store.hasUnsavedChanges, true)
-      assert.equal(ctx.store.isBusy, false)
-      assert.equal(ctx.errors.length, 1)
-      assert.equal(await ctx.restore(), false, 'a second restore must not silently save the failed edit')
-      assert.equal(ctx.saved.length, 0)
-    })
-  }
-
-  test(`${entrypoint}: a save failure keeps the transposed current batch`, async (t) => {
-    const ctx = setup(t, entrypoint)
-    ctx.historyApi.saveBatch = async () => ({ data: null, error: new Error('save failed') })
-    await ctx.edit()
-    const restoring = ctx.restore()
-    ctx.pending.resolve(success)
+    ctx.pending.resolve(result)
     assert.equal(await restoring, false)
+    assert.equal(ctx.saved.length, 0)
+    assert.equal(ctx.events.includes('get'), false)
     assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
-    assert.equal(ctx.store.currentBatchJianpuText, transposed)
+    assert.equal(ctx.store.currentBatchJianpuText, edited)
     assert.equal(ctx.store.hasUnsavedChanges, true)
     assert.equal(ctx.store.isBusy, false)
-  })
-
-  test(`${entrypoint}: restore without pending edits does not transpose or save`, async (t) => {
-    const ctx = setup(t, entrypoint)
-    assert.equal(await ctx.restore(), true)
-    assert.equal(ctx.requests.length, 0)
+    assert.equal(ctx.errors.length, 1)
+    assert.equal(await ctx.restore(), false, 'a second restore must not silently save the failed edit')
     assert.equal(ctx.saved.length, 0)
-    assert.equal(ctx.store.isBusy, false)
   })
-
-  test(`${entrypoint}: disabled auto-transpose preserves explicitly edited notes`, async (t) => {
-    const ctx = setup(t, entrypoint, { enabled: false })
-    await ctx.edit()
-    assert.equal(await ctx.restore(), true)
-    assert.equal(ctx.requests.length, 0)
-    assert.equal(ctx.saved[0].jianpu_text, edited)
-  })
-
-  for (const emptyState of ['no selected batch', 'removed final page']) {
-    test(`${entrypoint}: ${emptyState} edits do not block history replacement`, async (t) => {
-      const ctx = setup(t, entrypoint, { enabled: false })
-      if (emptyState === 'no selected batch') ctx.store.reset()
-      else ctx.store.removePage(0)
-      await ctx.edit('1 2 3 |')
-
-      assert.equal(ctx.store.currentBatchId, null)
-      assert.equal(ctx.store.hasUnsavedChanges, true)
-      assert.equal(await ctx.restore(), true)
-      assert.equal(ctx.saved.length, 0)
-      assert.equal(ctx.errors.length, 0)
-      if (entrypoint === 'quick') {
-        assert.notEqual(ctx.store.currentBatchId, ctx.originalBatchId)
-        assert.equal(ctx.store.hasUnsavedChanges, false)
-      }
-    })
-  }
-
-  for (const deletion of ['single deletion', 'delete-all']) {
-    test(`${entrypoint}: ${deletion} of the source batch does not block replacement`, async (t) => {
-      const ctx = setup(t, entrypoint, { enabled: false })
-      ctx.historyApi.saveBatch = async () => ({
-        data: null,
-        error: Object.assign(new Error('Batch not found'), { status: 404 }),
-      })
-      await ctx.edit()
-
-      assert.equal(await ctx.restore(), true)
-      assert.equal(ctx.store.isBusy, false)
-      assert.equal(ctx.errors.length, 0)
-      if (entrypoint === 'quick') {
-        assert.notEqual(ctx.store.currentBatchId, ctx.originalBatchId)
-        assert.equal(ctx.store.hasUnsavedChanges, false)
-      }
-    })
-  }
 }
 
-test('a missing restore target keeps edits from an already deleted source batch', async (t) => {
-  const ctx = setup(t, 'quick', { enabled: false })
-  ctx.historyApi.saveBatch = async () => ({
-    data: null,
-    error: Object.assign(new Error('Batch not found'), { status: 404 }),
+test(`convert: a save failure keeps the transposed current batch`, async (t) => {
+  const ctx = setup(t, 'convert')
+  ctx.historyApi.saveBatch = async () => ({ data: null, error: new Error('save failed') })
+  await ctx.edit()
+  const restoring = ctx.restore()
+  ctx.pending.resolve(success)
+  assert.equal(await restoring, false)
+  assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
+  assert.equal(ctx.store.currentBatchJianpuText, transposed)
+  assert.equal(ctx.store.hasUnsavedChanges, true)
+  assert.equal(ctx.store.isBusy, false)
+})
+
+test(`convert: restore without pending edits does not transpose or save`, async (t) => {
+  const ctx = setup(t, 'convert')
+  assert.equal(await ctx.restore(), true)
+  assert.equal(ctx.requests.length, 0)
+  assert.equal(ctx.saved.length, 0)
+  assert.equal(ctx.store.isBusy, false)
+})
+
+test(`convert: disabled auto-transpose preserves explicitly edited notes`, async (t) => {
+  const ctx = setup(t, 'convert', { enabled: false })
+  await ctx.edit()
+  assert.equal(await ctx.restore(), true)
+  assert.equal(ctx.requests.length, 0)
+  assert.equal(ctx.saved[0].jianpu_text, edited)
+})
+
+for (const emptyState of ['no selected batch', 'removed final page']) {
+  test(`convert: ${emptyState} edits do not block history replacement`, async (t) => {
+    const ctx = setup(t, 'convert', { enabled: false })
+    if (emptyState === 'no selected batch') ctx.store.reset()
+    else ctx.store.removePage(0)
+    await ctx.edit('1 2 3 |')
+
+    assert.equal(ctx.store.currentBatchId, null)
+    assert.equal(ctx.store.hasUnsavedChanges, true)
+    assert.equal(await ctx.restore(), true)
+    assert.equal(ctx.saved.length, 0)
+    assert.equal(ctx.errors.length, 0)
   })
-  ctx.historyApi.get = async () => {
-    ctx.events.push('get')
-    return {
+}
+
+for (const deletion of ['single deletion', 'delete-all']) {
+  test(`convert: ${deletion} of the source batch does not block replacement`, async (t) => {
+    const ctx = setup(t, 'convert', { enabled: false })
+    ctx.historyApi.saveBatch = async () => ({
       data: null,
       error: Object.assign(new Error('Batch not found'), { status: 404 }),
-    }
-  }
-  await ctx.edit()
+    })
+    await ctx.edit()
 
-  assert.equal(await ctx.restore(), false)
-  assert.equal(ctx.events.includes('get'), true)
-  assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
-  assert.equal(ctx.store.currentBatchJianpuText, edited)
-  assert.equal(ctx.store.hasUnsavedChanges, true)
-  assert.equal(ctx.errors.length, 1)
-})
+    assert.equal(await ctx.restore(), true)
+    assert.equal(ctx.store.isBusy, false)
+    assert.equal(ctx.errors.length, 0)
+  })
+}
 
 test('a stale transpose response cannot authorize history replacement', async (t) => {
   const ctx = setup(t)
@@ -557,33 +520,8 @@ test('switching history batches retains the whole batch until its recognition re
   assert.equal(store.batchJianpuTextFor(originalBatchId), '')
 })
 
-test('quick restore does not wait for file validation', async (t) => {
-  const validation = deferred()
-  const ctx = setup(t, 'quick', { validationGate: validation.promise })
-  let settled = false
-  const restoring = ctx.restore().finally(() => { settled = true })
-
-  await settle()
-  await settle()
-  assert.equal(settled, true)
-  validation.resolve({ data: { rendered: true }, error: null })
-  assert.equal(await restoring, true)
-})
-
-
-test('quick 20-page stale restore keeps the cache and starts no publication render', async (t) => {
-  const ctx = setup(t, 'quick', { forceRender: true, pageCount: 20 })
-
-  assert.equal(await ctx.restore(), true)
-  await settle()
-  assert.equal(ctx.store.currentBatchRenderPageFileIds.length, 20)
-  assert.equal(ctx.store.currentBatchRenderPageFileIds[0], 'rendered-0')
-  assert.equal(ctx.store.currentBatchRenderOutputStale, true)
-  assert.equal(ctx.renderRequests.length, 0)
-})
-
 test('restoring a previous engine version defers rebuilding publication pages', async (t) => {
-  const ctx = setup(t, 'quick', { enabled: false })
+  const ctx = setup(t, 'convert-history', { enabled: false })
   const get = ctx.historyApi.get
   ctx.historyApi.get = async () => {
     const result = await get()
@@ -591,83 +529,81 @@ test('restoring a previous engine version defers rebuilding publication pages', 
     return result
   }
 
-  assert.equal(await ctx.restore(), true)
+  await ctx.restore()
   await settle()
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
   assert.equal(ctx.store.currentBatchRenderOutputStale, true)
   assert.equal(ctx.renderRequests.length, 0)
 })
 
-for (const entrypoint of ['quick', 'convert-history']) {
-  test(`${entrypoint}: edits during pending history detail are not replaced`, async (t) => {
-    const ctx = setup(t, entrypoint, { enabled: false })
-    const started = deferred()
-    const ready = deferred()
-    const get = ctx.historyApi.get
-    ctx.historyApi.get = async () => {
-      started.resolve()
-      await ready.promise
-      return get()
-    }
+test(`convert-history: edits during pending history detail are not replaced`, async (t) => {
+  const ctx = setup(t, 'convert-history', { enabled: false })
+  const started = deferred()
+  const ready = deferred()
+  const get = ctx.historyApi.get
+  ctx.historyApi.get = async () => {
+    started.resolve()
+    await ready.promise
+    return get()
+  }
 
-    const restoring = ctx.restore()
-    await started.promise
-    ctx.store.setBatchJianpuText(edited, true)
-    ready.resolve()
-    await restoring
+  const restoring = ctx.restore()
+  await started.promise
+  ctx.store.setBatchJianpuText(edited, true)
+  ready.resolve()
+  await restoring
 
-    assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
-    assert.equal(ctx.store.currentBatchJianpuText, edited)
-    assert.equal(ctx.store.hasUnsavedChanges, true)
-    assert.equal(ctx.renderRequests.length, 0)
+  assert.equal(ctx.store.currentBatchId, ctx.originalBatchId)
+  assert.equal(ctx.store.currentBatchJianpuText, edited)
+  assert.equal(ctx.store.hasUnsavedChanges, true)
+  assert.equal(ctx.renderRequests.length, 0)
+})
+
+test(`convert-history: workspace restores before settings finish, then reuses the matching render`, async (t) => {
+  const ctx = setup(t, 'convert-history', { enabled: false })
+  const settingsReady = deferred()
+  const layout = makeLayoutConfig({ jianpu_content_scale_percent: 77 })
+  const { jianpuLayoutConfigKey } = createLoader({})('utils/jianpuLayout.ts')
+  const get = ctx.historyApi.get
+  ctx.historyApi.get = async () => {
+    const result = await get()
+    result.data.render_layout_key = jianpuLayoutConfigKey(layout)
+    return result
+  }
+  ctx.settings.loaded = false
+  ctx.settings.load = async () => {
+    await settingsReady.promise
+    ctx.settings.jianpuLayoutRequest = layout
+    ctx.settings.loaded = true
+  }
+
+  const restoring = ctx.restore()
+  await settle()
+  assert.notEqual(ctx.store.currentBatchId, ctx.originalBatchId)
+  assert.equal(ctx.store.currentPage.historyBatchId, 20)
+  assert.equal(ctx.renderRequests.length, 0)
+  settingsReady.resolve()
+  await restoring
+  await settle()
+  assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
+  assert.equal(ctx.renderRequests.length, 0)
+})
+
+test(`convert-history: stale history keeps its cached preview without starting a render`, async (t) => {
+  const ctx = setup(t, 'convert-history', {
+    enabled: false,
+    forceRender: true,
   })
 
-  test(`${entrypoint}: workspace restores before settings finish, then reuses the matching render`, async (t) => {
-    const ctx = setup(t, entrypoint, { enabled: false })
-    const settingsReady = deferred()
-    const layout = makeLayoutConfig({ jianpu_content_scale_percent: 77 })
-    const { jianpuLayoutConfigKey } = createLoader({})('utils/jianpuLayout.ts')
-    const get = ctx.historyApi.get
-    ctx.historyApi.get = async () => {
-      const result = await get()
-      result.data.render_layout_key = jianpuLayoutConfigKey(layout)
-      return result
-    }
-    ctx.settings.loaded = false
-    ctx.settings.load = async () => {
-      await settingsReady.promise
-      ctx.settings.jianpuLayoutRequest = layout
-      ctx.settings.loaded = true
-    }
-
-    const restoring = ctx.restore()
-    await settle()
-    assert.notEqual(ctx.store.currentBatchId, ctx.originalBatchId)
-    assert.equal(ctx.store.currentPage.historyBatchId, 20)
-    assert.equal(ctx.renderRequests.length, 0)
-    settingsReady.resolve()
-    await restoring
-    await settle()
-    assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
-    assert.equal(ctx.renderRequests.length, 0)
-  })
-
-  test(`${entrypoint}: stale history keeps its cached preview without starting a render`, async (t) => {
-    const ctx = setup(t, entrypoint, {
-      enabled: false,
-      forceRender: true,
-    })
-
-    await ctx.restore()
-    await settle()
-    assert.equal(ctx.store.currentPage.historyBatchId, 20)
-    assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
-    assert.equal(ctx.store.currentBatchRenderOutputStale, true)
-    assert.equal(ctx.renderRequests.length, 0)
-    assert.deepEqual(ctx.errors, [])
-    assert.deepEqual(ctx.warnings, [])
-  })
-}
+  await ctx.restore()
+  await settle()
+  assert.equal(ctx.store.currentPage.historyBatchId, 20)
+  assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
+  assert.equal(ctx.store.currentBatchRenderOutputStale, true)
+  assert.equal(ctx.renderRequests.length, 0)
+  assert.deepEqual(ctx.errors, [])
+  assert.deepEqual(ctx.warnings, [])
+})
 
 test('history restores the complete batch override without rendering', async (t) => {
   const override = makeLayoutConfig({
@@ -675,13 +611,13 @@ test('history restores the complete batch override without rendering', async (t)
     jianpu_title_size_percent: 140,
     jianpu_measures_per_system: 8,
   })
-  const ctx = setup(t, 'quick', {
+  const ctx = setup(t, 'convert-history', {
     enabled: false,
     forceRender: true,
     layoutOverride: override,
   })
 
-  assert.equal(await ctx.restore(), true)
+  await ctx.restore()
   await settle()
   await settle()
 
