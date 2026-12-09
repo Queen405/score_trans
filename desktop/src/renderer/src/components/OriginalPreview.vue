@@ -1096,6 +1096,11 @@ onUnmounted(() => {
   transition: opacity 0.2s ease;
 }
 
+.theme-dark .scan-img,
+.theme-dark .scan-iframe {
+  filter: brightness(0.86);
+}
+
 .scan-img.dimmed {
   opacity: 0.75;
 }

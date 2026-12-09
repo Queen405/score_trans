@@ -320,9 +320,7 @@ async function restartNow(): Promise<void> {
 
 <style>
 .settings-view {
-  --sv-accent: #5f739f;
-  --sv-accent-soft: rgba(95, 115, 159, 0.12);
-  --sv-accent-border: rgba(95, 115, 159, 0.28);
+  --sv-accent: var(--accent);
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
   flex: 1;
@@ -334,10 +332,8 @@ async function restartNow(): Promise<void> {
   background: var(--bg-surface);
 }
 
-.theme-dark .settings-view {
-  --sv-accent: #788db8;
-  --sv-accent-soft: rgba(120, 141, 184, 0.14);
-  --sv-accent-border: rgba(120, 141, 184, 0.3);
+.theme-light .settings-view {
+  background: var(--bg-base);
 }
 
 .sv-sidebar {
@@ -405,8 +401,8 @@ async function restartNow(): Promise<void> {
 
 .sv-category-button.active {
   color: var(--text-primary);
-  background: var(--sv-accent-soft);
-  border-color: var(--sv-accent-border);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
+  border-color: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
 }
 
 .sv-category-button.active::before {
@@ -416,7 +412,7 @@ async function restartNow(): Promise<void> {
   bottom: 10px;
   width: 2px;
   border-radius: 0 2px 2px 0;
-  background: var(--sv-accent);
+  background: var(--accent);
   content: '';
 }
 
@@ -425,7 +421,7 @@ async function restartNow(): Promise<void> {
 }
 
 .sv-category-button.active .n-icon {
-  color: var(--sv-accent);
+  color: var(--accent);
 }
 
 .sv-sidebar-note {
@@ -442,7 +438,7 @@ async function restartNow(): Promise<void> {
   grid-template-rows: auto minmax(0, 1fr) 68px;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-surface);
+  background: inherit;
 }
 
 .sv-page-header {

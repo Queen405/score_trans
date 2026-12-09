@@ -1545,6 +1545,10 @@ onUnmounted(() => {
   max-height: none;
 }
 
+.theme-dark .svg-inline :deep(.page-background) {
+  fill: var(--score-preview-paper);
+}
+
 .svg-inline.source-link-active,
 .svg-inline.source-link-active :deep(.source-anchor) {
   cursor: pointer;
@@ -1714,6 +1718,15 @@ onUnmounted(() => {
   overflow-x: auto;
   overflow-y: hidden;
   resize: none;
+}
+
+.theme-dark .measure-editor {
+  background: var(--bg-elevated);
+}
+
+.theme-dark .measure-editor-textarea {
+  background: var(--bg-base);
+  color: var(--text-primary);
 }
 
 .measure-editor-textarea:focus {

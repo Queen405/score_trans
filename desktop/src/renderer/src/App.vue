@@ -662,11 +662,18 @@ const naiveTheme = computed(() => (effectiveDark.value ? darkTheme : null))
 
 const lightThemeOverrides: GlobalThemeOverrides = {
   common: {
-    primaryColor: '#4c6ef5',
-    primaryColorHover: '#5c7aff',
-    primaryColorPressed: '#3b5bdb',
-    primaryColorSuppl: '#4c6ef5',
-    borderColor: '#e9ecef',
+    primaryColor: '#005fb8',
+    primaryColorHover: '#0258a8',
+    primaryColorPressed: '#034984',
+    primaryColorSuppl: '#005fb8',
+    inputColor: '#ffffff',
+    actionColor: '#f8f8f8',
+    borderColor: '#cecece',
+    dividerColor: '#e5e5e5',
+    textColor1: '#1f1f1f',
+    textColor2: '#3b3b3b',
+    textColor3: '#616161',
+    placeholderColor: '#767676',
     borderRadius: '8px',
     borderRadiusSmall: '6px',
     fontFamily: "'Segoe UI Variable Text', 'PingFang SC', 'Microsoft YaHei', sans-serif",
@@ -674,15 +681,12 @@ const lightThemeOverrides: GlobalThemeOverrides = {
   Card: {
     borderRadius: '10px',
     color: '#ffffff',
-    borderColor: '#e9ecef',
+    borderColor: '#e5e5e5',
     boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
   },
   Input: {
     borderRadius: '8px',
-    color: '#f8f9fa',
-    borderHover: '#4c6ef5',
-    borderFocus: '#4c6ef5',
-    boxShadowFocus: '0 0 0 2px rgba(76,110,245,0.15)',
+    boxShadowFocus: '0 0 0 2px rgba(0,95,184,0.16)',
   },
   Button: {
     borderRadiusMedium: '8px',
@@ -692,49 +696,71 @@ const lightThemeOverrides: GlobalThemeOverrides = {
     borderRadius: '6px',
   },
   Tabs: {
-    tabTextColorLine: '#868e96',
-    tabTextColorActiveLine: '#212529',
-    tabTextColorHoverLine: '#4c6ef5',
-    barColor: '#4c6ef5',
+    tabTextColorLine: '#616161',
+    tabTextColorActiveLine: '#1f1f1f',
+    tabTextColorHoverLine: '#005fb8',
+    barColor: '#005fb8',
   },
 }
 
 const darkThemeOverrides: GlobalThemeOverrides = {
   common: {
-    primaryColor: '#748ffc',
-    primaryColorHover: '#91a7ff',
-    primaryColorPressed: '#5c7cfa',
-    primaryColorSuppl: '#748ffc',
-    borderColor: '#363a3f',
+    primaryColor: '#75beff',
+    primaryColorHover: '#9bceff',
+    primaryColorPressed: '#5ca7e8',
+    primaryColorSuppl: '#75beff',
+    bodyColor: '#1f1f1f',
+    cardColor: '#252525',
+    modalColor: '#252525',
+    popoverColor: '#252525',
+    inputColor: '#313131',
+    actionColor: '#2a2a2a',
+    borderColor: '#454545',
+    dividerColor: '#333333',
+    textColor1: '#d4d4d4',
+    textColor2: '#c0c0c0',
+    textColor3: '#9d9d9d',
+    placeholderColor: '#969696',
     borderRadius: '8px',
     borderRadiusSmall: '6px',
     fontFamily: "'Segoe UI Variable Text', 'PingFang SC', 'Microsoft YaHei', sans-serif",
   },
   Card: {
     borderRadius: '10px',
-    color: '#1e2028',
-    borderColor: '#2c2f36',
+    borderColor: '#333333',
     boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
   },
   Input: {
     borderRadius: '8px',
-    color: '#25282e',
-    borderHover: '#748ffc',
-    borderFocus: '#748ffc',
-    boxShadowFocus: '0 0 0 2px rgba(116,143,252,0.2)',
+    boxShadowFocus: '0 0 0 2px rgba(117,190,255,0.18)',
   },
   Button: {
     borderRadiusMedium: '8px',
     borderRadiusSmall: '6px',
+    colorPrimary: '#085e9e',
+    colorHoverPrimary: '#1167a8',
+    colorPressedPrimary: '#064d83',
+    colorFocusPrimary: '#1167a8',
+    colorDisabledPrimary: '#085e9e',
+    borderPrimary: '1px solid #085e9e',
+    borderHoverPrimary: '1px solid #1167a8',
+    borderPressedPrimary: '1px solid #064d83',
+    borderFocusPrimary: '1px solid #75beff',
+    borderDisabledPrimary: '1px solid #085e9e',
+    textColorPrimary: '#f0f0f0',
+    textColorHoverPrimary: '#f0f0f0',
+    textColorPressedPrimary: '#f0f0f0',
+    textColorFocusPrimary: '#f0f0f0',
+    textColorDisabledPrimary: '#f0f0f0',
   },
   Tag: {
     borderRadius: '6px',
   },
   Tabs: {
-    tabTextColorLine: '#868e96',
-    tabTextColorActiveLine: '#e9ecef',
-    tabTextColorHoverLine: '#748ffc',
-    barColor: '#748ffc',
+    tabTextColorLine: '#9d9d9d',
+    tabTextColorActiveLine: '#d4d4d4',
+    tabTextColorHoverLine: '#75beff',
+    barColor: '#75beff',
   },
 }
 
@@ -779,18 +805,20 @@ body {
   flex-direction: column;
   overflow: hidden;
   --bg-base: #ffffff;
-  --bg-surface: #f8f9fa;
-  --bg-elevated: #ffffff;
+  --bg-surface: #f3f3f3;
+  --bg-elevated: #f8f8f8;
   --bg-sidebar: #1a1d23;
-  --border: #e9ecef;
-  --border-light: #f1f3f5;
-  --text-primary: #212529;
-  --text-secondary: #495057;
-  --text-tertiary: #868e96;
+  --border: #e5e5e5;
+  --border-light: #ededed;
+  --text-primary: #1f1f1f;
+  --text-secondary: #3b3b3b;
+  --text-tertiary: #616161;
   --text-sidebar: #adb5bd;
   --text-sidebar-active: #ffffff;
-  --accent: #4c6ef5;
-  --accent-light: rgba(76, 110, 245, 0.08);
+  --accent: #005fb8;
+  --accent-light: rgba(0, 95, 184, 0.09);
+  --primary-color: var(--accent);
+  --primary-color-hover: #0258a8;
   --danger: #fa5252;
   --success: #40c057;
   --warning: #fab005;
@@ -800,19 +828,23 @@ body {
 }
 
 .app-shell.theme-dark {
-  --bg-base: #111318;
-  --bg-surface: #181a20;
-  --bg-elevated: #1e2028;
-  --bg-sidebar: #0e1014;
-  --border: #2c2f36;
-  --border-light: #23262c;
-  --text-primary: #e9ecef;
-  --text-secondary: #adb5bd;
-  --text-tertiary: #6c7278;
-  --text-sidebar: #6c7278;
-  --text-sidebar-active: #e9ecef;
-  --accent: #748ffc;
-  --accent-light: rgba(116, 143, 252, 0.1);
+  color-scheme: dark;
+  --bg-base: #1f1f1f;
+  --bg-surface: #181818;
+  --bg-elevated: #252525;
+  --bg-sidebar: #181818;
+  --border: #333333;
+  --border-light: #292929;
+  --text-primary: #d4d4d4;
+  --text-secondary: #c0c0c0;
+  --text-tertiary: #9d9d9d;
+  --text-sidebar: #9d9d9d;
+  --text-sidebar-active: #e0e0e0;
+  --accent: #75beff;
+  --accent-light: rgba(117, 190, 255, 0.12);
+  --primary-color: #085e9e;
+  --primary-color-hover: #1167a8;
+  --score-preview-paper: #dbdbdb;
   --danger: #ff6b6b;
   --success: #51cf66;
   --warning: #fcc419;
@@ -1010,6 +1042,16 @@ body {
 .nav-btn.active {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-sidebar-active);
+}
+
+.theme-light .app-title {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+.theme-dark .app-title {
+  background: none;
+  -webkit-text-fill-color: var(--text-primary);
 }
 
 .nav-btn.active::before {

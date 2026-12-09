@@ -1324,9 +1324,16 @@ code {
   color: #e9edf2;
 }
 
-:global(.theme-dark) .code-block {
-  border-color: #292d35;
-  background: #0e1014;
+.theme-dark .code-block {
+  border-color: var(--border);
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+.theme-light .code-block {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
 }
 
 .code-toolbar {
@@ -1360,6 +1367,20 @@ code {
 .copy-button:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
+}
+
+.theme-light .code-toolbar {
+  border-color: var(--border);
+  color: var(--text-tertiary);
+}
+
+.theme-light .copy-button {
+  color: var(--text-secondary);
+}
+
+.theme-light .copy-button:hover {
+  background: var(--accent-light);
+  color: var(--accent);
 }
 
 .copy-button:active {

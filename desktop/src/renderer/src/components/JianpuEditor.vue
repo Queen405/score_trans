@@ -963,6 +963,10 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
 
 <style scoped>
 .editor-shell {
+  --bg-soft: var(--bg-elevated);
+  --border-color: var(--border);
+  --text-muted: var(--text-tertiary);
+  --text-placeholder: var(--text-tertiary);
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1099,12 +1103,12 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
 }
 
 .editor-gutter-line.has-number {
-  color: var(--text-primary, #333);
+  color: var(--text-tertiary);
   font-weight: 500;
 }
 
 .editor-gutter-line.page-marker {
-  color: var(--primary-color, #2563eb);
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -1136,7 +1140,7 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
 }
 
 .editor-textarea.syntax-highlight-enabled::selection {
-  background: rgba(76, 110, 245, 0.26);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .editor-textarea.source-note-link-active {
@@ -1287,82 +1291,33 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
   color: var(--text-placeholder, #aaa);
 }
 
-.token-comment { color: #687076; }
-.token-metadata { color: #0550ae; }
-.token-note { color: #0969da; }
-.token-rest { color: #8250df; }
-.token-chord { color: #116329; }
-.token-tuplet { color: #953800; }
-.token-barline { color: #cf222e; }
-.token-repeat { color: #9a6700; }
-.token-ending { color: #0e7c86; }
-.token-dynamic { color: #1a7f37; }
-.token-ornament { color: #bc4c00; }
-.token-lyrics { color: #57606a; }
-
-/* Dark theme support */
-.theme-dark .editor-gutter {
-  background: var(--bg-soft, #2a2a2a);
-  border-color: var(--border-color, #444);
-  color: var(--text-muted, #777);
-}
-
-.theme-dark .editor-gutter-line.has-number {
-  color: var(--text-primary, #ddd);
-}
-
-.theme-dark .editor-pages {
-  background: var(--bg-soft, #2a2a2a);
-  border-color: var(--border-color, #444);
-}
-
-.theme-dark .editor-page-link:hover {
-  background: var(--bg-base, #1e1e1e);
-  border-color: var(--border-color, #555);
-}
-
-.theme-dark .editor-page-number {
-  color: var(--text-primary, #ddd);
-}
-
-.theme-dark .editor-gutter-line.page-marker {
-  color: #7aa2f7;
-}
-
-.theme-dark .editor-textarea {
-  background: var(--bg-base, #1e1e1e);
-  color: var(--text-primary, #ddd);
-}
-
-.theme-dark .editor-highlight {
-  background: var(--bg-base, #1e1e1e);
-  color: var(--text-primary, #ddd);
-}
-
-.theme-dark .editor-textarea.syntax-highlight-enabled {
-  background: transparent;
-  color: transparent;
-  caret-color: var(--text-primary, #ddd);
-}
+.token-comment { color: #426b36; }
+.token-metadata { color: #005fb8; }
+.token-note { color: #243e59; }
+.token-rest { color: #7841a3; }
+.token-chord { color: #14705a; }
+.token-tuplet { color: #8b520e; }
+.token-barline { color: #686868; }
+.token-repeat { color: #875900; }
+.token-ending { color: #126b78; }
+.token-dynamic { color: #8b4c27; }
+.token-ornament { color: #a33d3d; }
+.token-lyrics { color: #505050; }
 
 .theme-dark .editor-textarea.syntax-highlight-enabled::selection {
-  background: rgba(116, 143, 252, 0.32);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-.theme-dark .editor-textarea::placeholder {
-  color: var(--text-placeholder, #666);
-}
-
-.theme-dark .token-comment { color: #6a9955; }
+.theme-dark .token-comment { color: #83a66f; }
 .theme-dark .token-metadata { color: #569cd6; }
-.theme-dark .token-note { color: #9cdcfe; }
+.theme-dark .token-note { color: #b2cde0; }
 .theme-dark .token-rest { color: #c586c0; }
-.theme-dark .token-chord { color: #4ec9b0; }
+.theme-dark .token-chord { color: #83bea9; }
 .theme-dark .token-tuplet { color: #dcdcaa; }
 .theme-dark .token-barline { color: #d7ba7d; }
 .theme-dark .token-repeat { color: #b5cea8; }
-.theme-dark .token-ending { color: #66d9e8; }
+.theme-dark .token-ending { color: #84bac9; }
 .theme-dark .token-dynamic { color: #ce9178; }
-.theme-dark .token-ornament { color: #d16969; }
+.theme-dark .token-ornament { color: #d78b8b; }
 .theme-dark .token-lyrics { color: #c8c8c8; }
 </style>

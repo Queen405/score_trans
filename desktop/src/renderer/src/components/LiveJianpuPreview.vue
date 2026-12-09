@@ -91,6 +91,10 @@ onUnmounted(() => resizeObserver?.disconnect())
   background: var(--panel-bg, #fff);
 }
 
+.theme-dark .live-preview {
+  background: var(--bg-base);
+}
+
 .live-svg {
   position: absolute;
   inset: 0;
@@ -103,6 +107,10 @@ onUnmounted(() => resizeObserver?.disconnect())
 .live-svg:deep(svg) {
   display: block;
   flex: none;
+}
+
+.theme-dark .live-svg {
+  background: var(--score-preview-paper);
 }
 
 .live-svg:deep(svg[data-live-fit]) {

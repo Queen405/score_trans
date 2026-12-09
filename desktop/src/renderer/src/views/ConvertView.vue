@@ -3819,7 +3819,7 @@ defineExpose({ flushPendingEdits })
 }
 
 .editor-mode-button.active {
-  background: var(--accent);
+  background: var(--primary-color, var(--accent));
   color: #fff;
 }
 
