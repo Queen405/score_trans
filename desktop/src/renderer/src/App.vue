@@ -14,6 +14,8 @@
           <div class="titlebar-left">
             <img
               class="app-icon-img"
+              :class="{ 'app-icon-img--busy': hasActiveTasks }"
+              :title="hasActiveTasks ? t('app.log.backgroundProcessing') : undefined"
               src="./assets/icon.png"
               alt="Score Trans"
             >
@@ -130,11 +132,6 @@
               </button>
             </div>
             <div class="sidebar-footer">
-              <div
-                v-if="store.isBusy || store.backgroundTaskCount"
-                class="busy-indicator"
-                :title="t('app.log.backgroundProcessing')"
-              />
               <button
                 class="update-dot"
                 :class="`update-dot--${updateState}`"
@@ -460,9 +457,8 @@ function onUpdateDotClick(): void {
   }
   void performUpdateCheck()
 }
-const saveBeforeCloseBlocked = computed(() =>
-  !closeSaving.value && (store.isBusy || store.backgroundTaskCount > 0),
-)
+const hasActiveTasks = computed(() => store.isBusy || store.backgroundTaskCount > 0)
+const saveBeforeCloseBlocked = computed(() => !closeSaving.value && hasActiveTasks.value)
 
 const navItems = computed(() => [
   { key: 'recognize' as const, label: t('app.nav.recognize'), icon: ScanOutline },
@@ -888,11 +884,20 @@ body {
   object-fit: cover;
 }
 
+.app-icon-img--busy {
+  animation: busy-breathe 1.8s ease-in-out infinite;
+}
+
 .app-title {
-  font-weight: 600;
-  font-size: 12px;
-  color: #ced4da;
-  letter-spacing: -0.2px;
+  margin-left: 6px;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.theme-dark .app-title {
+  color: var(--text-primary);
 }
 
 .titlebar-drag {
@@ -909,8 +914,9 @@ body {
 }
 
 .update-dot {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
+  margin-bottom: 6px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1010,14 +1016,6 @@ body {
   gap: 10px;
 }
 
-.busy-indicator {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--warning);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
 .nav-btn {
   width: 40px;
   height: 40px;
@@ -1042,16 +1040,6 @@ body {
 .nav-btn.active {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-sidebar-active);
-}
-
-.theme-light .app-title {
-  background: none;
-  -webkit-text-fill-color: currentColor;
-}
-
-.theme-dark .app-title {
-  background: none;
-  -webkit-text-fill-color: var(--text-primary);
 }
 
 .nav-btn.active::before {
@@ -1335,9 +1323,24 @@ body {
   height: calc(100% - 28px);
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+@keyframes busy-breathe {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.8;
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+    box-shadow: 0 0 8px 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-icon-img--busy {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--accent);
+  }
 }
 
 @media (max-width: 768px) {
