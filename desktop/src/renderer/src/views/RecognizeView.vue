@@ -78,10 +78,7 @@
       <div class="dashboard-card card-recognition">
         <div class="card-header">
           <div class="card-title">
-            <n-icon size="18">
-              <ScanOutline />
-            </n-icon>
-            <span>{{ t('recognize.card.recognition') }}</span>
+            {{ t('recognize.card.recognition') }}
           </div>
           <div class="card-header-right">
             <n-select
@@ -187,10 +184,7 @@
       <!-- 历史记录快速入口 -->
       <div class="dashboard-card card-stats">
         <div class="card-title">
-          <n-icon size="18">
-            <TimeOutline />
-          </n-icon>
-          <span>{{ t('recognize.card.history') }}</span>
+          {{ t('recognize.card.history') }}
         </div>
         <div class="card-stats-scroll">
           <HistoryQuickEntry :flush-pending-edits="props.flushPendingEdits" />
@@ -321,10 +315,7 @@
       <!-- 处理效率仪表盘 -->
       <div class="dashboard-card card-activity">
         <div class="card-title">
-          <n-icon size="18">
-            <BarChartOutline />
-          </n-icon>
-          <span>{{ t('recognize.card.activity') }}</span>
+          {{ t('recognize.card.activity') }}
         </div>
         <EfficiencyDashboard />
       </div>
@@ -411,8 +402,6 @@ import {
   CheckmarkCircleOutline,
   CloudUploadOutline,
   DocumentOutline,
-  TimeOutline,
-  BarChartOutline,
   GlobeOutline,
   LogoGithub,
   ChatbubblesOutline,
@@ -2112,9 +2101,6 @@ function errorMessage(error: unknown): string {
 }
 
 .card-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
   flex-shrink: 0;
   font-size: 16px;
   font-weight: 600;
@@ -2124,11 +2110,6 @@ function errorMessage(error: unknown): string {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-}
-
-.card-title :deep(.n-icon) {
-  color: var(--accent);
-  flex-shrink: 0;
 }
 
 .card-header-right {
