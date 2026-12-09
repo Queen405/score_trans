@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ...models.common.paths import USER_CACHE_ROOT
 from ...models.correct.schemas import (
     CorrectionRequest,
     CorrectionResponse,
@@ -58,7 +59,9 @@ class CorrectActions:
             for sheet in sheets
             for glyph in sheet.suspicious_glyphs
         }
-        with TemporaryDirectory(prefix="score-trans-correct-") as temp_dir:
+        temp_root = USER_CACHE_ROOT / "tmp"
+        temp_root.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="correct-", dir=temp_root) as temp_dir:
             with collect_warnings() as captured:
                 state, reset_tempo = musicxml_preceding_state(
                     req.preceding_pages, self.uploads
