@@ -69,6 +69,7 @@ const settings = {
     javaHome: 'Java 环境',
     javaHomePlaceholder: 'JDK 25 目录',
     maxHeap: '最大堆内存',
+    omrMaxParallelPages: 'OMR 最大并行页数',
     pixelLimit: '像素上限',
     scanExtraCandidates: '额外候选扫描',
     stepTimeout: '识别超时上限（秒）',

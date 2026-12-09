@@ -45,6 +45,27 @@
         </settings-form-row>
 
         <settings-form-row
+          :label="t('settings.tools.omrMaxParallelPages')"
+        >
+          <n-radio-group
+            v-model:value="settings.draft.omrMaxParallelPages"
+            name="omr-max-parallel-pages"
+            role="radiogroup"
+            :aria-label="t('settings.tools.omrMaxParallelPages')"
+            class="sv-theme-options sv-theme-options--fill"
+            size="small"
+          >
+            <n-radio-button
+              v-for="count in 4"
+              :key="count"
+              :value="count"
+            >
+              {{ count }}
+            </n-radio-button>
+          </n-radio-group>
+        </settings-form-row>
+
+        <settings-form-row
           :label="t('settings.tools.pixelLimit')"
         >
           <n-input-number

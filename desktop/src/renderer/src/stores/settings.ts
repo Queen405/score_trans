@@ -18,6 +18,8 @@ import type {
 
 export type ProviderKind = 'ocr' | 'ai' | 'assistant'
 
+const DEFAULT_OMR_MAX_PARALLEL_PAGES = 2
+
 export interface SettingsDraftProvider {
   provider: string
   apiKey: string
@@ -27,6 +29,7 @@ export interface SettingsDraft {
   audiverisPath: string
   javaHome: string
   audiverisMaxHeap: string
+  omrMaxParallelPages: number
   audiverisMaxPixelCount: string
   audiverisScanExtraCandidates: boolean
   audiverisStepTimeoutSeconds: number
@@ -128,6 +131,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const audiverisPath = ref('')
   const javaHome = ref('')
   const audiverisMaxHeap = ref('3g')
+  const omrMaxParallelPages = ref(DEFAULT_OMR_MAX_PARALLEL_PAGES)
   const audiverisMaxPixelCount = ref('20000000')
   const audiverisScanExtraCandidates = ref(true)
   const audiverisStepTimeoutSeconds = ref(120)
@@ -219,6 +223,7 @@ export const useSettingsStore = defineStore('settings', () => {
     audiverisPath: '',
     javaHome: '',
     audiverisMaxHeap: '3g',
+    omrMaxParallelPages: DEFAULT_OMR_MAX_PARALLEL_PAGES,
     audiverisMaxPixelCount: '20000000',
     audiverisScanExtraCandidates: true,
     audiverisStepTimeoutSeconds: 120,
@@ -347,6 +352,7 @@ export const useSettingsStore = defineStore('settings', () => {
       audiverisPath: audiverisPath.value,
       javaHome: javaHome.value,
       audiverisMaxHeap: audiverisMaxHeap.value,
+      omrMaxParallelPages: omrMaxParallelPages.value,
       audiverisMaxPixelCount: audiverisMaxPixelCount.value,
       audiverisScanExtraCandidates: audiverisScanExtraCandidates.value,
       audiverisStepTimeoutSeconds: audiverisStepTimeoutSeconds.value,
@@ -443,6 +449,7 @@ export const useSettingsStore = defineStore('settings', () => {
           audiveris_path: next.audiverisPath,
           java_home: next.javaHome,
           audiveris_max_heap: next.audiverisMaxHeap as '1g' | '2g' | '3g' | '4g',
+          omr_max_parallel_pages: next.omrMaxParallelPages,
           audiveris_max_pixel_count: next.audiverisMaxPixelCount,
           audiveris_scan_extra_candidates: next.audiverisScanExtraCandidates,
           audiveris_step_timeout_seconds: next.audiverisStepTimeoutSeconds,
@@ -632,6 +639,7 @@ export const useSettingsStore = defineStore('settings', () => {
     audiverisPath.value = data.audiveris_path
     javaHome.value = data.java_home
     audiverisMaxHeap.value = data.audiveris_max_heap ?? '3g'
+    omrMaxParallelPages.value = data.omr_max_parallel_pages ?? DEFAULT_OMR_MAX_PARALLEL_PAGES
     audiverisMaxPixelCount.value = data.audiveris_max_pixel_count ?? '20000000'
     audiverisScanExtraCandidates.value = data.audiveris_scan_extra_candidates ?? true
     audiverisStepTimeoutSeconds.value = data.audiveris_step_timeout_seconds ?? 120
@@ -752,6 +760,7 @@ export const useSettingsStore = defineStore('settings', () => {
     draft.audiverisPath = next.audiverisPath
     draft.javaHome = next.javaHome
     draft.audiverisMaxHeap = next.audiverisMaxHeap
+    draft.omrMaxParallelPages = next.omrMaxParallelPages
     draft.audiverisMaxPixelCount = next.audiverisMaxPixelCount
     draft.audiverisScanExtraCandidates = next.audiverisScanExtraCandidates
     draft.audiverisStepTimeoutSeconds = next.audiverisStepTimeoutSeconds
@@ -811,6 +820,7 @@ export const useSettingsStore = defineStore('settings', () => {
     audiverisPath,
     javaHome,
     audiverisMaxHeap,
+    omrMaxParallelPages,
     audiverisMaxPixelCount,
     audiverisBinarizationThreshold,
     pdfUploadDpi,

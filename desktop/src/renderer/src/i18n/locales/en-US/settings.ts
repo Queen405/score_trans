@@ -72,6 +72,7 @@ const settings: typeof zhSettings = {
     javaHome: 'Java home',
     javaHomePlaceholder: 'JDK 25 directory',
     maxHeap: 'Max heap',
+    omrMaxParallelPages: 'Max concurrent OMR pages',
     pixelLimit: 'Pixel limit',
     scanExtraCandidates: 'Extra candidate scanning',
     stepTimeout: 'Recognition timeout limit (seconds)',
