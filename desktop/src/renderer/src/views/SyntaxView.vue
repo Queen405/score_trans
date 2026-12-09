@@ -712,6 +712,7 @@ const lyricExamples = computed<LyricExample[]>(() => [
   { key: 'lyrics-example-basic', title: t('syntax.lyricExamples.basic'), content: lyricBasicExample },
   { key: 'lyrics-example-streams', title: t('syntax.lyricExamples.streams'), content: lyricStreamsExample },
   { key: 'lyrics-example-brace', title: t('syntax.lyricExamples.brace'), content: lyricBraceExample },
+  { key: 'lyrics-example-fractional', title: t('syntax.entries.lyrics.fractionalDuration.name'), content: ['1=C', '4/4', '1/3$1$ 2/3$2$ 3 h4 |', '/L: 1/3$0$ 1/3${la}$/'].join('\n') },
 ])
 
 const docSections = computed<DocSection[]>(() => [
@@ -944,6 +945,7 @@ const quickReferenceEntries = computed<SyntaxEntry[]>(() => [
   { syntax: '( / )', name: t('syntax.quickRef.slur.name'), description: t('syntax.quickRef.slur.desc') },
   { syntax: '$...$ / *N', name: t('syntax.quickRef.groupRepeat.name'), description: t('syntax.quickRef.groupRepeat.desc') },
   { syntax: 'q$...$', name: t('syntax.quickRef.tupletDuration.name'), description: t('syntax.quickRef.tupletDuration.desc') },
+  { syntax: '1/3$1$', name: t('syntax.entries.duration.fractionalEvent.name'), description: t('syntax.entries.duration.fractionalEvent.desc') },
   { syntax: '[a+b]', name: t('syntax.quickRef.chord.name'), description: t('syntax.quickRef.chord.desc') },
   { syntax: '| / || / |: :|', name: t('syntax.quickRef.barStructure.name'), description: t('syntax.quickRef.barStructure.desc') },
   { syntax: '{1.} / {2.}', name: t('syntax.quickRef.ending.name'), description: t('syntax.quickRef.ending.desc') },
@@ -954,6 +956,7 @@ const quickReferenceEntries = computed<SyntaxEntry[]>(() => [
   { syntax: '(^...)', name: t('syntax.quickRef.measureLevel.name'), description: t('syntax.quickRef.measureLevel.desc') },
   { syntax: 'instrument=...', name: t('syntax.quickRef.instrument.name'), description: t('syntax.quickRef.instrument.desc') },
   { syntax: '/L: .../', name: t('syntax.quickRef.lyricComment.name'), description: t('syntax.quickRef.lyricComment.desc') },
+  { syntax: '1/3$0$ 1/3${la}$', name: t('syntax.entries.lyrics.fractionalDuration.name'), description: t('syntax.entries.lyrics.fractionalDuration.desc') },
   { syntax: '// @part / // @page', name: t('syntax.quickRef.partPage.name'), description: t('syntax.quickRef.partPage.desc') },
 ])
 
