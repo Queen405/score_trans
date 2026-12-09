@@ -59,6 +59,23 @@ def _default_audiveris_path() -> str:
     )
 
 
+def _resolve_audiveris_path(stored: str) -> str:
+    default = _default_audiveris_path()
+    if stored:
+        path = Path(stored).resolve()
+        if (
+            path.name == gradlew_script_name()
+            and path.parent != _LOCAL_AUDIVERIS_DIR.resolve()
+            and path.parent.parts[-2:] == ("third_party", "audiveris")
+            and (path.parents[2] / "backend" / "score_trans").is_dir()
+            and default != "audiveris"
+            and Path(default).is_file()
+        ):
+            # A shared settings database can contain the bundled launcher from another checkout.
+            return default
+    return _resolve_existing_path(stored, default)
+
+
 def _default_java_home() -> str:
     """优先使用环境变量配置，否则自动探测捆绑的 JDK 25。"""
     if JAVA_HOME:
@@ -107,9 +124,7 @@ class SettingsService:
 
     def load(self) -> ToolConfig:
         return ToolConfig(
-            audiveris_path=_resolve_existing_path(
-                self.dao.get("audiveris_path"), _default_audiveris_path()
-            ),
+            audiveris_path=_resolve_audiveris_path(self.dao.get("audiveris_path")),
             java_home=_resolve_existing_path(
                 self.dao.get("java_home"), _default_java_home()
             ),
