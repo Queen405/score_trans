@@ -3416,7 +3416,8 @@ defineExpose({ flushPendingEdits })
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 10px;
+  min-height: 36px;
+  padding: 3px 9px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -3634,7 +3635,10 @@ defineExpose({ flushPendingEdits })
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 10px;
+  min-height: 36px;
+  padding: 3px 6px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -3736,17 +3740,18 @@ defineExpose({ flushPendingEdits })
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
 }
 
 .ws-panel {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   overflow: hidden;
+}
+
+.ws-panel + .ws-panel {
+  border-left: 1px solid var(--border);
 }
 
 .ws-panel-head {
@@ -3960,8 +3965,10 @@ defineExpose({ flushPendingEdits })
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 8px;
-  padding: 6px;
+}
+
+.ws-panel-body :deep(.preview-viewport) {
+  border-radius: 0;
 }
 
 .ws-panel-body > .original-preview {
@@ -4005,6 +4012,11 @@ defineExpose({ flushPendingEdits })
 @media (max-width: 900px) {
   .ws-layout {
     grid-template-columns: 1fr;
+  }
+
+  .ws-panel + .ws-panel {
+    border-top: 1px solid var(--border);
+    border-left: 0;
   }
 
   .ws-history.open {

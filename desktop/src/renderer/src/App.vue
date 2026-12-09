@@ -147,7 +147,13 @@
           </nav>
 
           <main class="main-area">
-            <div :class="['main-content', { 'panel-active': activeTab === 'settings' || activeTab === 'syntax' }]">
+            <div
+              class="main-content"
+              :class="{
+                'panel-active': activeTab === 'settings' || activeTab === 'syntax',
+                'workbench-active': activeTab === 'convert',
+              }"
+            >
               <recognize-view
                 v-show="activeTab === 'recognize'"
                 :active="activeTab === 'recognize'"
@@ -1040,6 +1046,11 @@ body {
 
 .main-content.panel-active {
   display: flex;
+  overflow: hidden;
+  padding: 0;
+}
+
+.main-content.workbench-active {
   overflow: hidden;
   padding: 0;
 }
