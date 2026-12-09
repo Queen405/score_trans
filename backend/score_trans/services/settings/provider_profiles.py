@@ -13,6 +13,10 @@ from score_trans.config.settings import (
     OCR_PROVIDER_PROFILES,
 )
 from score_trans.models.settings.provider_profiles import (
+    DEEPSEEK_API_BASE_URL,
+    DEEPSEEK_FLASH_MODEL,
+    DEEPSEEK_OFFICIAL_IDS,
+    DEEPSEEK_OFFICIAL_PROVIDER,
     LlmProviderKind,
     LlmProviderProfile,
 )
@@ -91,6 +95,24 @@ def _optional_positive_int(env_name: str, item: dict[str, Any], key: str) -> int
     return value
 
 
+def _with_deepseek(
+    kind: LlmProviderKind, profiles: tuple[LlmProviderProfile, ...]
+) -> tuple[LlmProviderProfile, ...]:
+    ocr = kind == "ocr"
+    official = LlmProviderProfile(
+        id=DEEPSEEK_OFFICIAL_IDS[kind],
+        label="DeepSeek 官方 OCR" if ocr else "DeepSeek 官方 V4.1 Flash",
+        provider=DEEPSEEK_OFFICIAL_PROVIDER,
+        base_url=f"{DEEPSEEK_API_BASE_URL}/v1" if ocr else DEEPSEEK_API_BASE_URL,
+        model="DeepSeek OCR API" if ocr else DEEPSEEK_FLASH_MODEL,
+        description="DeepSeek 官方文字识别接口。"
+        if ocr
+        else "DeepSeek V4.1 Flash 官方接口。",
+        max_tokens=0 if ocr else 8192,
+    )
+    return (official, *(profile for profile in profiles if profile.id != official.id))
+
+
 _PROFILES: dict[LlmProviderKind, tuple[LlmProviderProfile, ...]] = {
     "ocr": _parse_profiles("SCORE_TRANS_OCR_PROVIDER_PROFILES", OCR_PROVIDER_PROFILES),
     "ai": _parse_profiles("SCORE_TRANS_AI_PROVIDER_PROFILES", AI_PROVIDER_PROFILES),
@@ -98,6 +120,9 @@ _PROFILES: dict[LlmProviderKind, tuple[LlmProviderProfile, ...]] = {
         "SCORE_TRANS_ASSISTANT_PROVIDER_PROFILES",
         ASSISTANT_PROVIDER_PROFILES,
     ),
+}
+_PROFILES = {
+    kind: _with_deepseek(kind, profiles) for kind, profiles in _PROFILES.items()
 }
 _DEFAULTS: dict[LlmProviderKind, str] = {
     "ocr": OCR_PROVIDER,
@@ -148,7 +173,10 @@ def resolve_provider_profile_or_default(
 def provider_endpoint(
     settings: Mapping[str, str], kind: LlmProviderKind, profile: LlmProviderProfile
 ) -> tuple[str, str]:
-    if settings.get(f"{kind}_provider", profile.id) != profile.id:
+    if (
+        profile.id == DEEPSEEK_OFFICIAL_IDS[kind]
+        or settings.get(f"{kind}_provider", profile.id) != profile.id
+    ):
         return profile.base_url, profile.model
     return (
         settings.get(f"{kind}_base_url") or profile.base_url,

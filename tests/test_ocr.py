@@ -1,8 +1,11 @@
+import json
 import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
+from PIL import Image
 from score_trans.models.common.errors import OCRError
 from score_trans.models.score import OCRTextBlock
 from score_trans.models.settings.provider_profiles import LlmProviderProfile
@@ -16,6 +19,7 @@ from score_trans.services.ocr.providers import (
     OpenAICompatibleOCRProvider,
 )
 from score_trans.services.ocr.providers import dashscope as dashscope_provider
+from score_trans.services.ocr.providers import deepseek as deepseek_provider
 from score_trans.services.ocr.providers._http import (
     chat_completions as ocr_chat_completions,
 )
@@ -40,6 +44,66 @@ def test_mock_provider_feeds_text_layer(tmp_path) -> None:
 def test_explicit_ocr_metronome_incorrectly_tagged_as_measure_number_is_kept() -> None:
     assert normalize_text_role("measure_number", "♩=84") == "expression"
     assert normalize_text_role("measure_number", "84") == "measure_number"
+
+
+def test_deepseek_official_ocr_uploads_image_and_maps_normalized_coordinates(
+    tmp_path, monkeypatch
+) -> None:
+    image = tmp_path / "score.png"
+    Image.new("RGB", (200, 400), "white").save(image)
+    endpoint = "https://api.deepseek.com/v1/tools/ocr"
+
+    def post(url, *, headers, data, files, timeout):
+        assert url == endpoint
+        assert headers == {"Authorization": "Bearer ocr-test-key"}
+        assert data == {"purpose": "rich_layout_recognition"}
+        assert files["file"][0] == image.name
+        assert files["file"][1].read() == image.read_bytes()
+        assert timeout >= 180
+        text = (
+            "<｜ref｜>title<｜/ref｜><｜box｜>[[100, 50, 900, 100]]<｜/box｜>\n# 乐谱标题\n"
+            "<|ref|>♩=84<|/ref|><|det|>[[100, 110, 300, 140]]<|/det|>\n"
+            "<｜ref｜>text<｜/ref｜><｜box｜>[[0, 250, 500, 300]]<｜/box｜>\n慢慢\n"
+            "<｜ref｜>image<｜/ref｜><｜box｜>[[1, 1, 2, 2]]<｜/box｜>\n![](figure.png)"
+        )
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            content="\n\n"
+            + json.dumps(
+                {"pages": [{"text": text, "finish_reason": "stop"}]}
+            ),
+        )
+
+    monkeypatch.setattr(deepseek_provider.httpx, "post", post)
+    blocks = deepseek_provider.DeepSeekOfficialOCRProvider(
+        api_key="ocr-test-key"
+    ).recognize(image)
+    assert [(b.text, b.role, b.bbox) for b in blocks] == [
+        ("乐谱标题", "title", (20.0, 20.0, 180.0, 40.0)),
+        ("♩=84", "expression", (20.0, 44.0, 60.0, 56.0)),
+        ("慢慢", "other", (0.0, 100.0, 100.0, 120.0)),
+    ]
+
+
+def test_deepseek_official_ocr_handles_error_in_successful_http_response(
+    tmp_path, monkeypatch
+) -> None:
+    image = tmp_path / "score.png"
+    Image.new("RGB", (20, 10)).save(image)
+    monkeypatch.setattr(
+        deepseek_provider.httpx,
+        "post",
+        lambda url, **kwargs: httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"error": {"message": "OCR did not finish in time"}},
+        ),
+    )
+    with pytest.raises(OCRError, match="OCR did not finish in time"):
+        deepseek_provider.DeepSeekOfficialOCRProvider(api_key="test-key").recognize(
+            image
+        )
 
 
 def test_configured_ocr_provider_constructs_mock_explicitly(monkeypatch) -> None:

@@ -5,6 +5,15 @@ from typing import Literal
 
 LlmProviderKind = Literal["ocr", "ai", "assistant"]
 
+DEEPSEEK_OFFICIAL_PROVIDER = "deepseek_official"
+DEEPSEEK_OFFICIAL_IDS: dict[LlmProviderKind, str] = {
+    "ocr": "deepseek_official_ocr",
+    "ai": "deepseek_official_vision",
+    "assistant": "deepseek_official_assistant",
+}
+DEEPSEEK_API_BASE_URL = "https://api.deepseek.com"
+DEEPSEEK_FLASH_MODEL = "deepseek-flash"
+
 
 @dataclass(frozen=True, slots=True)
 class LlmProviderProfile:

@@ -5,12 +5,15 @@ import re
 import sqlite3
 from pathlib import Path
 
+import httpx
 import pytest
+from PIL import Image
 from pydantic import ValidationError
 from score_trans.api.app import create_app
 from score_trans.dao.ai.chat_dao import AiChatDao
 from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.exec.settings.actions import SettingsActions
+from score_trans.models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
 from score_trans.models.settings.schemas import SettingsUpdateRequest
 from score_trans.services.ai.chat_service import AiChatService
 from score_trans.services.ai.transcription import AiTranscriptionService
@@ -122,11 +125,9 @@ def test_configured_services_use_saved_endpoint_and_model_overrides(
     monkeypatch,
 ) -> None:
     dao = SettingsDao(tmp_path / "settings.db")
-    ocr_profile = next(
-        profile for profile in provider_profiles("ocr") if profile.provider != "mock"
-    )
-    ai_profile = provider_profiles("ai")[0]
-    assistant_profile = provider_profiles("assistant")[0]
+    ocr_profile = resolve_provider_profile("ocr", "siliconflow_deepseek_ocr")
+    ai_profile = resolve_provider_profile("ai", "agnes_3_0_flash")
+    assistant_profile = resolve_provider_profile("assistant", "agnes_3_0_flash")
     for kind, profile in (
         ("ocr", ocr_profile),
         ("ai", ai_profile),
@@ -220,6 +221,7 @@ def test_settings_rejects_unknown_provider(tmp_path) -> None:
 
 def test_assistant_provider_profiles_include_agnes_and_sensenova() -> None:
     assert [profile.id for profile in provider_profiles("assistant")] == [
+        DEEPSEEK_OFFICIAL_IDS["assistant"],
         "agnes_3_0_flash",
         "sensenova_6_8_flash",
     ]
@@ -236,6 +238,7 @@ def test_assistant_provider_profiles_include_agnes_and_sensenova() -> None:
 
 def test_ai_provider_profiles_include_agnes_and_sensenova() -> None:
     assert [profile.id for profile in provider_profiles("ai")] == [
+        DEEPSEEK_OFFICIAL_IDS["ai"],
         "agnes_3_0_flash",
         "sensenova_6_8_flash",
     ]
@@ -248,6 +251,97 @@ def test_ai_provider_profiles_include_agnes_and_sensenova() -> None:
     assert sensenova.provider == "sensenova"
     assert sensenova.base_url == "https://token.sensenova.cn/v1"
     assert sensenova.model == "sensenova-6.8-flash"
+
+
+def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoints(
+    tmp_path, monkeypatch
+) -> None:
+    dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
+    actions = SettingsActions(SettingsService(dao))
+    for kind in DEEPSEEK_OFFICIAL_IDS:
+        dao.set(f"{kind}_api_key", "previous-provider-key")
+    initial = actions.get_settings()
+    for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
+        assert getattr(initial, f"{kind}_provider_options")[0].id == profile_id
+        assert (
+            getattr(initial, f"{kind}_provider")
+            == settings_defaults()[f"{kind}_provider"]
+        )
+    providers = {
+        f"{kind}_provider": profile_id
+        for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items()
+    }
+    response = actions.update_settings(SettingsUpdateRequest(**providers))
+    for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
+        assert getattr(response, f"{kind}_provider") == profile_id
+        assert not getattr(response, f"{kind}_api_key_set")
+
+    for kind in DEEPSEEK_OFFICIAL_IDS:
+        actions.update_settings(
+            SettingsUpdateRequest(**{f"{kind}_api_key": f"{kind}-test-key"})
+        )
+        dao.set(f"{kind}_base_url", "https://stale.example.test/v1")
+        dao.set(f"{kind}_model", "old-model")
+    response = actions.get_settings()
+    assert response.ocr_base_url == "https://api.deepseek.com/v1"
+    assert response.ocr_model == "DeepSeek OCR API"
+    assert response.ai_model == response.assistant_model == "deepseek-flash"
+    for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
+        assert getattr(response, f"{kind}_api_key") == f"{kind}-test-key"
+        assert dao.get(provider_api_key_name(profile_id)) == f"{kind}-test-key"
+
+    monkeypatch.setattr(
+        "score_trans.services.ocr.providers.configured_settings_dao", lambda: dao
+    )
+    monkeypatch.setattr(
+        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        lambda: dao,
+    )
+    ocr = create_configured_ocr_provider()
+    vision = AiTranscriptionService().provider
+    assistant = AiChatService(
+        dao=AiChatDao(tmp_path / "chat.db"), settings=dao
+    ).provider
+    assert ocr.api_key == "ocr-test-key"
+    assert vision.api_key == "ai-test-key"
+    assert assistant.api_key == "assistant-test-key"
+    assert vision.base_url == assistant.base_url == "https://api.deepseek.com"
+    assert vision.model == assistant.model == "deepseek-flash"
+    assert assistant.thinking_kwargs(False) == {"thinking": {"type": "disabled"}}
+    assert assistant.thinking_kwargs(True) == {
+        "thinking": {"type": "enabled"},
+        "reasoning_effort": "max",
+    }
+
+    image_path = tmp_path / "sheet.png"
+    Image.new("RGB", (12, 12)).save(image_path)
+    sent = []
+
+    def post(url, *, json, headers, timeout):
+        assert url == "https://api.deepseek.com/chat/completions"
+        assert json["model"] == "deepseek-flash"
+        sent.append(headers["Authorization"])
+        if json.get("response_format"):
+            assert json["messages"][1]["content"][1]["type"] == "image_url"
+            content = '{"jianpu_text":"1=C\\n4/4\\n1 2 3 4 |"}'
+        else:
+            assert json["thinking"] == {"type": "disabled"}
+            content = "确认"
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "choices": [{"message": {"content": content}, "finish_reason": "stop"}]
+            },
+        )
+
+    monkeypatch.setattr("score_trans.services.ai.providers._http.httpx.post", post)
+    assert "1 2 3 4 |" in vision.transcribe_page(image_path).jianpu_text
+    assert (
+        assistant.chat([{"role": "user", "content": "测试"}], enable_thinking=False)
+        == "确认"
+    )
+    assert sent == ["Bearer ai-test-key", "Bearer assistant-test-key"]
 
 
 def test_removed_model_settings_cannot_supply_endpoints_or_keys(

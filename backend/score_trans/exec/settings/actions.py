@@ -24,7 +24,11 @@ from ...models.render.layout import (
     MAX_VERTICAL_GAP_PX,
     VERTICAL_GAP_PX_FIELDS,
 )
-from ...models.settings.provider_profiles import LlmProviderKind, LlmProviderProfile
+from ...models.settings.provider_profiles import (
+    DEEPSEEK_OFFICIAL_IDS,
+    LlmProviderKind,
+    LlmProviderProfile,
+)
 from ...models.settings.schemas import (
     CacheCleanupResponse,
     LlmProviderOption,
@@ -247,7 +251,7 @@ class SettingsActions:
         return self.service.get_all().get(f"{kind}_provider", "")
 
     def _migrate_kind_api_key(self, kind: LlmProviderKind, provider_id: str) -> None:
-        if not provider_id:
+        if not provider_id or provider_id == DEEPSEEK_OFFICIAL_IDS[kind]:
             return
         if kind != "ocr" and provider_id not in {
             profile.id for profile in provider_profiles(kind)
@@ -486,7 +490,7 @@ def _provider_endpoint(
     saved_profile: LlmProviderProfile,
     settings: dict[str, str],
 ) -> tuple[str, str]:
-    if profile.id != saved_profile.id:
+    if profile.id == DEEPSEEK_OFFICIAL_IDS[kind] or profile.id != saved_profile.id:
         return profile.base_url, profile.model
     return (
         settings.get(f"{kind}_base_url") or profile.base_url,

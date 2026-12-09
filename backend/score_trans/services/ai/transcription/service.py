@@ -11,6 +11,7 @@ from ....models.common.types import (
     normalize_instrument_profile,
 )
 from ....models.tasks.entities import ProgressCallback, report_progress
+from ....models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
 from ...settings.api_keys import provider_api_key
 from ...settings.provider_profiles import (
     provider_endpoint,
@@ -29,7 +30,9 @@ from .validation import validate_jianpu_text
 
 def _configured_api_key(settings: dict[str, str], provider_id: str) -> str:
     return provider_api_key(settings, "ai", provider_id) or (
-        AI_API_KEY if provider_id == AI_PROVIDER else ""
+        AI_API_KEY
+        if provider_id == AI_PROVIDER and provider_id != DEEPSEEK_OFFICIAL_IDS["ai"]
+        else ""
     )
 
 

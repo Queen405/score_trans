@@ -36,7 +36,10 @@ def normalize_text_role(value: Any, text: str) -> TextRole:
         "unknown": "other",
     }
     normalized = aliases.get(role, role)
-    if normalized == "measure_number" and parse_ocr_tempo(text) is not None:
+    if (
+        normalized in {"", "other", "measure_number"}
+        and parse_ocr_tempo(text) is not None
+    ):
         return "expression"
     if normalized in TextRole.__args__:
         return normalized  # type: ignore[return-value]

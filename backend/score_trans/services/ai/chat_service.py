@@ -9,6 +9,7 @@ from ...dao.ai.chat_dao import AiChatDao
 from ...dao.settings.settings_dao import SettingsDao
 from ...models.ai.entities import AiChatMessage, AiChatSession
 from ...models.common.errors import AITranscriptionError
+from ...models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
 from ..settings.api_keys import provider_api_key
 from ..settings.defaults import configured_settings_dao
 from ..settings.provider_profiles import (
@@ -109,7 +110,11 @@ class AiChatService:
         )
         base_url, model = provider_endpoint(settings, "assistant", profile)
         api_key = provider_api_key(settings, "assistant", profile.id)
-        if not api_key and profile.id == ASSISTANT_PROVIDER:
+        if (
+            not api_key
+            and profile.id == ASSISTANT_PROVIDER
+            and profile.id != DEEPSEEK_OFFICIAL_IDS["assistant"]
+        ):
             api_key = ASSISTANT_API_KEY
         return create_chat_provider(
             profile.provider,
