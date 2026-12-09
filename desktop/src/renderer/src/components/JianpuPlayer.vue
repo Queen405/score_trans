@@ -441,7 +441,7 @@ watch(() => props.jianpuText, () => {
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--text-1, #212529);
+  color: var(--text-primary, #212529);
   cursor: pointer;
   display: flex;
   align-items: center;
