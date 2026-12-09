@@ -23,8 +23,8 @@ from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
-# v14 added pending merge IDs. v15 adds the page's recognition notation options.
-_SCHEMA_VERSION = 15
+# v16 removes the recognition timeline tables used by development builds.
+_SCHEMA_VERSION = 16
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
 
@@ -909,6 +909,8 @@ class HistoryDao:
                 "History database schema is newer than this application "
                 f"(database={version}, supported={_SCHEMA_VERSION})"
             )
+        conn.execute("DROP TABLE IF EXISTS history_recognition_event")
+        conn.execute("DROP TABLE IF EXISTS history_recognition_attempt")
         if version == _SCHEMA_VERSION:
             HistoryDao._ensure_indexes(conn)
             return
