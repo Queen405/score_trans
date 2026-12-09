@@ -31,8 +31,6 @@
     <action domain="BOOK" section="15" class="org.audiveris.omr.sheet.ui.BookActions" method="rebuildScores"/>
     <action domain="BOOK" section="25" class="org.audiveris.omr.sheet.ui.BookActions" method="swapSheets"/>
     <action domain="BOOK" section="25" class="org.audiveris.omr.sheet.ui.BookActions" method="selectSheets"/>
-    <action domain="BOOK" section="30" class="org.audiveris.omr.sheet.ui.BookActions" method="printBook"            button="javax.swing.JButton"/>
-    <action domain="BOOK" section="30" class="org.audiveris.omr.sheet.ui.BookActions" method="printBookAs"/>
     <action domain="BOOK" section="40" class="org.audiveris.omr.sheet.ui.BookActions" method="exportBook"/>
     <action domain="BOOK" section="40" class="org.audiveris.omr.sheet.ui.BookActions" method="exportBookAs"/>
     <action domain="BOOK" section="45" class="org.audiveris.omr.sheet.ui.BookActions" method="sampleBook"         topic="SAMPLES"/>
@@ -58,7 +56,6 @@
     <action domain="SHEET" section="25" class="org.audiveris.omr.sheet.ui.BookActions" method="displayData"/>
     <action domain="SHEET" section="25" class="org.audiveris.omr.sheet.ui.BookActions" method="displayNoStaff"          topic="SPECIFIC_VIEWS"/>
     <action domain="SHEET" section="25" class="org.audiveris.omr.sheet.ui.BookActions" method="displayStaffLineGlyphs"  topic="SPECIFIC_VIEWS"/>
-    <action domain="SHEET" section="30" class="org.audiveris.omr.sheet.ui.BookActions" method="printSheetAs"/>
     <action domain="SHEET" section="40" class="org.audiveris.omr.sheet.ui.BookActions" method="exportSheetAs"/>
     <action domain="SHEET" section="50" class="org.audiveris.omr.sheet.ui.BookActions" method="sampleSheet"             topic="SAMPLES"/>
     <action domain="SHEET" section="50" class="org.audiveris.omr.sheet.ui.BookActions" method="annotateSheet"           topic="ANNOTATIONS"/>
@@ -88,7 +85,6 @@
 <!--    <action domain="VIEW" section="50" class="org.audiveris.omr.ui.ViewParameters"     method="toggleLetters"       topic="SPECIFIC_ITEMS"  item="javax.swing.JCheckBoxMenuItem"/>-->
 <!--    <action domain="VIEW" section="50" class="org.audiveris.omr.ui.ViewParameters"     method="toggleSentences"     topic="SPECIFIC_ITEMS"  item="javax.swing.JCheckBoxMenuItem"/>-->
 
-    <action domain="TOOL" section="5"  class="org.audiveris.omr.ui.GuiActions"        method="installLanguages"/>
     <action domain="TOOL" section="10" class="org.audiveris.omr.ui.GuiActions"        method="browseGlobalSamples"  topic="SAMPLES"/>
     <action domain="TOOL" section="10" class="org.audiveris.omr.ui.GuiActions"        method="saveGlobalSamples"    topic="SAMPLES"/>
     <action domain="TOOL" section="10" class="org.audiveris.omr.ui.GuiActions"        method="browseLocalSamples"   topic="SAMPLES"/>
@@ -102,7 +98,6 @@
 
     <action domain="DEBUG" section="30" class="org.audiveris.omr.sheet.ui.BookActions" method="browseBook"          topic="DEBUG"/>
     <action domain="DEBUG" section="50" class="org.audiveris.omr.ui.GuiActions"        method="clearLog"            topic="DEBUG"   button="javax.swing.JButton"/>
-    <action domain="DEBUG" section="60" class="org.audiveris.omr.ui.GuiActions"        method="launchSymbolRipper"  topic="DEBUG"/>
     <action domain="DEBUG" section="70" class="org.audiveris.omr.sheet.ui.BookActions" method="dumpEventServices"   topic="DEBUG"/>
     
     <action domain="HELP" section="20" class="org.audiveris.omr.ui.GuiActions" method="showManual" />

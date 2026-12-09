@@ -49,9 +49,6 @@ public abstract class OMR
     /** The extension used for playlist files: {@value}. */
     public static final String PLAYLIST_EXTENSION = ".xml";
 
-    /** The extension used for score print files: {@value}. */
-    public static final String PRINT_EXTENSION = "-print.pdf";
-
     /** The extension used for score output files: {@value}. */
     public static final String SCORE_EXTENSION = ".xml";
 

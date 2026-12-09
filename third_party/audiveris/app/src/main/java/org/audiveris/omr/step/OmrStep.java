@@ -39,7 +39,6 @@ import org.audiveris.omr.sheet.symbol.SymbolsStep;
 import org.audiveris.omr.sheet.ui.SheetTab;
 import org.audiveris.omr.sig.ui.UITask.OpKind;
 import org.audiveris.omr.sig.ui.UITaskList;
-import org.audiveris.omr.text.TextsStep;
 
 /**
  * Enum <code>OmrStep</code> describes the sequence of sheet processing steps in the OMR
@@ -63,7 +62,6 @@ public enum OmrStep
     STEMS("Retrieve stems connected to heads & beams", new StemsStep()),
     REDUCTION("Reduce conflicts in heads, stems & beams", new ReductionStep()),
     CUE_BEAMS("Retrieve cue beams", new CueBeamsStep()),
-    TEXTS("Call OCR on textual items", new TextsStep()),
     MEASURES("Retrieve raw measures from groups of barlines", new MeasuresStep()),
     CHORDS("Gather notes heads into chords", new ChordsStep()),
     CURVES("Retrieve slurs, wedges & endings", new CurvesStep()),

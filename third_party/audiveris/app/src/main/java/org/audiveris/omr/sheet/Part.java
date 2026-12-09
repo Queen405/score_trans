@@ -521,7 +521,7 @@ public class Part
      * Report the maximum distance of key classes of Part inters, into the provided
      * vertical direction, with respect to the staff border line.
      * <p>
-     * Implementation notice: This method can be called at TEXTS step, when head chords are not yet
+     * Implementation notice: This method can be called before head chords are
      * available, therefore we use only proper staff heads and their related stems.
      *
      * @param side desired side

@@ -37,7 +37,6 @@ import org.audiveris.omr.sheet.BookManager;
 import org.audiveris.omr.sheet.Releases;
 import org.audiveris.omr.sheet.Versions;
 import org.audiveris.omr.ui.action.Preferences;
-import org.audiveris.omr.ui.symbol.SymbolRipper;
 import org.audiveris.omr.ui.util.CursorController;
 import org.audiveris.omr.ui.util.OmrFileFilter;
 import org.audiveris.omr.ui.util.UIUtil;
@@ -241,18 +240,6 @@ public class GuiActions
     public boolean isBrowserSupported ()
     {
         return WebBrowser.getBrowser().isSupported();
-    }
-
-    //--------------------//
-    // launchSymbolRipper //
-    //--------------------//
-    /**
-     * Launch the utility to rip a symbol.
-     */
-    @Action
-    public void launchSymbolRipper ()
-    {
-        new SymbolRipper();
     }
 
     //---------------//

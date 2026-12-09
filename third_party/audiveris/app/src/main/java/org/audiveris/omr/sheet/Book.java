@@ -43,7 +43,6 @@ import org.audiveris.omr.score.PageRef;
 import org.audiveris.omr.score.Score;
 import org.audiveris.omr.score.ScoreExporter;
 import org.audiveris.omr.score.ScoreReduction;
-import org.audiveris.omr.score.ui.BookPdfOutput;
 import org.audiveris.omr.sheet.Params.BookParams;
 import static org.audiveris.omr.sheet.Sheet.INTERNALS_RADIX;
 import org.audiveris.omr.sheet.SheetStub.SheetInput;
@@ -51,7 +50,6 @@ import org.audiveris.omr.sheet.Versions.CheckResult;
 import org.audiveris.omr.sheet.rhythm.Voices;
 import org.audiveris.omr.sheet.ui.BookActions;
 import org.audiveris.omr.sheet.ui.BookBrowser;
-import org.audiveris.omr.sheet.ui.SheetResultPainter;
 import org.audiveris.omr.sheet.ui.StubsController;
 import org.audiveris.omr.step.OmrStep;
 import org.audiveris.omr.step.ProcessingCancellationException;
@@ -72,7 +70,6 @@ import org.audiveris.omr.util.Version;
 import org.audiveris.omr.util.ZipFileSystem;
 import org.audiveris.omr.util.param.IntegerParam;
 import org.audiveris.omr.util.param.Param;
-import org.audiveris.omr.util.param.StringParam;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -238,9 +235,6 @@ public class Book
     /** File path where the book is kept. */
     private Path bookPath;
 
-    /** File path where the book is printed. */
-    private Path printPath;
-
     /** File path (without extension) where the MusicXML output is stored. */
     private Path exportPathSansExt;
 
@@ -301,11 +295,6 @@ public class Book
     @Deprecated
     @XmlElement(name = "beam-specification")
     private volatile IntegerParam old_beamSpecification;
-
-    /** Deprecated, replaced by book parameters structure. */
-    @Deprecated
-    @XmlElement(name = "ocr-languages")
-    private volatile StringParam old_ocrLanguages;
 
     /** Deprecated, replaced by book parameters structure. */
     @Deprecated
@@ -428,7 +417,7 @@ public class Book
             radix = newRadix;
 
             // We are really changing the radix, so nullify all other paths
-            exportPathSansExt = printPath = null;
+            exportPathSansExt = null;
 
             if (OMR.gui != null) {
                 // Update UI first sheet tab
@@ -867,19 +856,6 @@ public class Book
         return parameters.musicFamily;
     }
 
-    //----------------------//
-    // getOcrLanguagesParam //
-    //----------------------//
-    /**
-     * Report the OCR language(s) specification Param at book level.
-     *
-     * @return the OCR language(s) param
-     */
-    public Param<String> getOcrLanguagesParam ()
-    {
-        return parameters.ocrLanguages;
-    }
-
     //-----------------------//
     // getOldestSheetVersion //
     //-----------------------//
@@ -967,19 +943,6 @@ public class Book
         }
 
         return null;
-    }
-
-    //--------------//
-    // getPrintPath //
-    //--------------//
-    /**
-     * Report the path, if any, where book is to be printed.
-     *
-     * @return the print path, or null
-     */
-    public Path getPrintPath ()
-    {
-        return printPath;
     }
 
     //-----------------------//
@@ -1810,11 +1773,6 @@ public class Book
             old_beamSpecification = null;
         }
 
-        if (old_ocrLanguages != null) {
-            upgradeParameters().ocrLanguages = old_ocrLanguages;
-            old_ocrLanguages = null;
-        }
-
         if (old_binarizationFilter != null) {
             upgradeParameters().binarizationFilter = old_binarizationFilter;
             old_binarizationFilter = null;
@@ -1861,32 +1819,6 @@ public class Book
         Path root = openBookFile();
 
         return root.resolve(INTERNALS_RADIX + number);
-    }
-
-    //-------//
-    // print //
-    //-------//
-    /**
-     * Print this book in PDF format.
-     *
-     * @param theStubs the valid selected stubs
-     */
-    public void print (List<SheetStub> theStubs)
-    {
-        // Path to print file
-        final Path pdfPath = BookManager.getActualPath(
-                getPrintPath(),
-                BookManager.getDefaultPrintPath(this));
-
-        try {
-            new BookPdfOutput(this, pdfPath.toFile()).write(
-                    theStubs,
-                    new SheetResultPainter.PdfResultPainter());
-            setPrintPath(pdfPath);
-            logger.info("Book printed to {}", pdfPath);
-        } catch (Exception ex) {
-            logger.warn("Cannot print to {} {}", pdfPath, ex.toString(), ex);
-        }
     }
 
     //--------------------//
@@ -2341,19 +2273,6 @@ public class Book
     public void setPauseRequired (boolean bool)
     {
         pauseRequired = bool;
-    }
-
-    //--------------//
-    // setPrintPath //
-    //--------------//
-    /**
-     * Remember to which path book print data is to be written.
-     *
-     * @param printPath the print path
-     */
-    public void setPrintPath (Path printPath)
-    {
-        this.printPath = printPath;
     }
 
     //-----------------------//

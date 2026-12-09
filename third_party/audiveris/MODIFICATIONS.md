@@ -40,15 +40,20 @@ positions in the source image.
 | Sheet model | `omr/sheet/Sheet.java`, `omr/sheet/note/NoteHeadsBuilder.java` | Stores candidate locations on the sheet and records candidates while heads are built. |
 | Glyph model | `omr/glyph/Glyph.java`, `omr/glyph/Shape.java` | Exposes glyph identity/bounds needed by the overlay exporter. |
 | Symbol interpreters | `omr/sig/inter/DynamicsInter.java`, `LyricItemInter.java`, `MetronomeInter.java`, `StaffBarlineInter.java` | Small robustness fixes for symbol interpretation. |
-| Sheet builders | `omr/sheet/Book.java`, `beam/MultipleRestsBuilder.java`, `curve/RehearsalsBuilder.java`, `rhythm/MeasureStack.java`, `sheet/ui/SheetPainter.java` | Small fixes and accessors needed by the export pipeline. |
-| Text handling | `omr/text/BlockScanner.java`, `Language.java`, `OcrUtil.java`, `SheetScanner.java`, `TextBuilder.java`, `TextLine.java`, `TextsStep.java`, `package-info.java` | Removed the bundled Tesseract OCR integration; text is left to Score Trans's own OCR pipeline. |
+| Sheet builders | `omr/sheet/Book.java`, `beam/MultipleRestsBuilder.java`, `rhythm/MeasureStack.java`, `sheet/ui/SheetPainter.java` | Small fixes and accessors needed by the export pipeline. |
+| Text handling | `omr/step/OmrStep.java`, `omr/text/`, `omr/sheet/Params.java` | Removed Java text recognition, OCR-specific scanners, the `TEXTS` step, and language settings. The score model still supports existing text symbols for MusicXML export. Score Trans extracts text with its Python pipeline. |
+| Image input and output | `omr/image/ImageLoading.java`, `omr/CLI.java`, `omr/sheet/` | Raster input uses ImageIO. Removed native PDF decoding, PDF printing, and the font PDF diagnostic tool. Score Trans rasterizes uploaded PDFs before invoking the engine. |
 | Options | `omr/score/ui/BookParameters.java` and resource bundles, `omr/ui/ViewParameters.java` | Removed OCR-related options that no longer apply. |
 | UI | `omr/ui/AboutAction.java`, `GuiActions.java`, `MainGui.java` and resource bundles | Removed Tesseract status and language-install actions from the Audiveris GUI. |
-| Build | `app/build.gradle`, `gradle.properties`, `settings.gradle` | Removed Tesseract/Leptonica, Flatpak, and test dependencies; made the maximum heap configurable; adjusted the build for a self-contained distribution. |
+| Build | `app/build.gradle`, `gradle.properties`, `settings.gradle` | Removed Tesseract, Leptonica, PDFBox, iText, Flatpak, and upstream test dependencies. Made the maximum heap configurable and adjusted the build for a self-contained distribution. |
 
-Removed upstream files (not part of the shipped distribution): the
-`omr/text/tesseract/` package, its resource bundles, the `AboutAction`/`GuiActions`
-OCR entries, and the upstream unit tests.
+Removed upstream files include the Tesseract package, text scanners and OCR language table, PDF output classes and their UI resources, and upstream unit tests.
+
+Existing `.omr` books may record the retired `TEXTS` step. The step-list reader
+discards that token and preserves all other completed steps so a previously
+processed sheet remains exportable. The writer stores the current steps only.
+Keep this reader support while Score Trans can open books written before the
+text-stage removal.
 
 ## Per-file modification notices
 

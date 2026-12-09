@@ -34,7 +34,6 @@ import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.Sheet;
 import org.audiveris.omr.sheet.Skew;
 import org.audiveris.omr.sig.inter.ChordNameInter;
-import org.audiveris.omr.text.WordScanner.OcrScanner;
 import org.audiveris.omr.util.VerticalSide;
 
 import org.slf4j.Logger;
@@ -640,63 +639,6 @@ public class TextLine
         return true;
     }
 
-    //--------------------//
-    // mergeStandardWords //
-    //--------------------//
-    public void mergeStandardWords ()
-    {
-        final int minWordDx = (int) Math.rint(
-                getMeanFont().pointSize * constants.minWordDxFontRatio.getValue());
-        final List<TextWord> toAdd = new ArrayList<>();
-        final List<TextWord> toRemove = new ArrayList<>();
-
-        TextWord prevWord = null;
-
-        for (TextWord word : getWords()) {
-            // Look for tiny inter-word gap
-            if (prevWord != null) {
-                final Rectangle prevBounds = prevWord.getBounds();
-
-                if (prevBounds != null) {
-                    final int prevStop = prevBounds.x + prevBounds.width;
-                    final Rectangle wordBounds = word.getBounds();
-
-                    if (wordBounds != null) {
-                        final int gap = wordBounds.x - prevStop;
-
-                        if (gap < minWordDx) {
-                            toRemove.add(prevWord);
-                            toRemove.add(word);
-
-                            TextWord bigWord = TextWord.mergeOf(prevWord, word);
-
-                            if (logger.isDebugEnabled()) {
-                                logger.info("   merged {} & {} into {}", prevWord, word, bigWord);
-                            }
-
-                            toAdd.add(bigWord);
-                            word = bigWord;
-                        }
-                    }
-                }
-            }
-
-            prevWord = word;
-        }
-
-        if (!toAdd.isEmpty()) {
-            // No use to add & remove the same words
-            List<TextWord> common = new ArrayList<>(toAdd);
-            common.retainAll(toRemove);
-            toAdd.removeAll(common);
-            toRemove.removeAll(common);
-
-            // Perform the modifications, without modifying line role
-            addWords(toAdd);
-            removeWords(toRemove);
-        }
-    }
-
     //------------//
     // purgeWords //
     //------------//
@@ -706,18 +648,6 @@ public class TextLine
     private void purgeWords ()
     {
         words.removeIf( (w) -> w.getBounds() == null);
-    }
-
-    //--------------------//
-    // recutStandardWords //
-    //--------------------//
-    /**
-     * Re-cut (merge and split) words within a standard TextLine.
-     */
-    public void recutStandardWords ()
-    {
-        mergeStandardWords();
-        splitWords();
     }
 
     //-------------//
@@ -734,31 +664,6 @@ public class TextLine
             this.words.removeAll(words);
             invalidateCache();
         }
-    }
-
-    //---------------//
-    // selectWordGap //
-    //---------------//
-    /**
-     * Report the maximum acceptable abscissa gap between two consecutive words.
-     * <p>
-     * We use a smaller horizontal gap between chord names than between words of ordinary standard
-     * lines.
-     *
-     * @param scale scale of containing sheet
-     * @return the maximum abscissa gap to use
-     */
-    public int selectWordGap (Scale scale)
-    {
-        // Chord name
-        if (isChordName()) {
-            return scale.toPixels(constants.maxChordDx);
-        }
-
-        // Standard line, adapt inter-word gap to font size
-        int pointSize = getMeanFont().pointSize;
-
-        return (int) Math.rint(constants.maxWordDxFontRatio.getValue() * pointSize);
     }
 
     //--------------//
@@ -785,48 +690,6 @@ public class TextLine
     public void setRole (TextRole role)
     {
         this.role = role;
-    }
-
-    //------------//
-    // splitWords //
-    //------------//
-    /**
-     * Check each word in the provided collection and split it in place according to
-     * separating characters ('-' etc).
-     * <p>
-     * The line sequence of words may get modified, because of the addition of new (sub)words and
-     * the removal of words that got split.
-     * <p>
-     * The line sequence of words remains sorted and the line role is not modified.
-     */
-    public void splitWords ()
-    {
-        // To avoid concurrent modification errors
-        final Collection<TextWord> toAdd = new ArrayList<>();
-        final Collection<TextWord> toRemove = new ArrayList<>();
-
-        for (TextWord word : words) {
-            final int maxCharGap = getMaxCharGap(word); // Max gap depends on word font size
-            final List<TextWord> subWords = word.getSubWords(
-                    this,
-                    new OcrScanner(word.getValue(), isLyrics(), maxCharGap, word.getChars()));
-
-            if (!subWords.isEmpty()) {
-                toRemove.add(word);
-
-                for (TextWord subWord : subWords) {
-                    if (subWord.checkValidity() == null)
-                        toAdd.add(subWord);
-                }
-            }
-        }
-
-        // Now perform modification on the line sequence of words, if so needed
-        // Word modification is done "in situ", this does not modify line role
-        if (!toRemove.isEmpty()) {
-            addWords(toAdd);
-            removeWords(toRemove);
-        }
     }
 
     //-----------//

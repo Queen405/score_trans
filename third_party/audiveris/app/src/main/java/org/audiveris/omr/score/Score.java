@@ -54,7 +54,7 @@ import javax.xml.bind.annotation.adapters.XmlJavaTypeAdapter;
  * and of <code>Sheet</code> vs <code>Page</code>:
  * <p>
  * The book at hand contains 3 sheets
- * (certainly because the input PDF or TIFF file contained 3 images):
+ * (certainly because the input TIFF file contained 3 images):
  * <ol>
  * <li><code>Sheet</code> #1 begins with an indented system, which indicates the start of a movement
  * (named a <code>Score</code> by MusicXML).

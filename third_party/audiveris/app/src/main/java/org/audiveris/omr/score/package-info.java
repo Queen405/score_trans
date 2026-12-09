@@ -1,4 +1,4 @@
 /**
- * Package for logical representation of a score, ant its outputs (MusicXML, PDF).
+ * Package for logical representation of a score, and its MusicXML output.
  */
 package org.audiveris.omr.score;

@@ -677,10 +677,6 @@ public class CLI
         @Option(name = "-playlist", usage = "Build a compound book from playlist", metaVar = "<file.xml>")
         Path playListPath;
 
-        /** Should book be printed?. */
-        @Option(name = "-print", usage = "Print out book")
-        boolean print;
-
         /** Should book be saved on every successful batch step?. */
         @Option(name = "-save", usage = "In batch, save book on every successful step")
         boolean save;
@@ -957,11 +953,6 @@ public class CLI
                     book.annotate(validStubs);
                 }
 
-                // Book print?
-                if (params.print) {
-                    logger.debug("Print book");
-                    book.print(validStubs);
-                }
             } catch (ProcessingCancellationException pce) {
                 logger.warn("Cancelled " + book);
                 cancelled = true;

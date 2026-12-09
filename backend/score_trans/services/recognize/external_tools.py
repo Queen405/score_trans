@@ -89,6 +89,9 @@ def recognize_with_audiveris(
     input_file: Path, output_dir: Path, config: ToolConfig
 ) -> Path:
     input_file = input_file.resolve()
+    if is_pdf(input_file):
+        raise ExternalToolError("请先将 PDF 拆分为图片，再使用 Audiveris 识别。")
+
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -249,7 +252,7 @@ def _maybe_retry_after_low_interline(
 ) -> Path | None:
     if not getattr(config, "audiveris_auto_upscale", True):
         return None
-    if not is_raster_image(input_file) or is_pdf(input_file):
+    if not is_raster_image(input_file):
         return None
     raw_output = (error.stdout or "") + "\n" + (error.stderr or "")
     measured = parse_low_interline(raw_output)

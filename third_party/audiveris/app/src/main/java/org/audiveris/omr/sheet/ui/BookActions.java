@@ -283,51 +283,6 @@ public class BookActions
         return null;
     }
 
-    //-----------------//
-    // choosePrintPath //
-    //-----------------//
-    private Path choosePrintPath (Book book,
-                                  String preExt)
-    {
-        final String ext = preExt + OMR.PRINT_EXTENSION;
-        Path defaultBookPath = BookManager.getDefaultPrintPath(book);
-        Path bookSansExt = FileUtil.avoidExtensions(defaultBookPath, OMR.PRINT_EXTENSION);
-
-        if (!preExt.isEmpty()) {
-            bookSansExt = FileUtil.avoidExtensions(bookSansExt, preExt);
-        }
-
-        defaultBookPath = Paths.get(bookSansExt + ext);
-
-        return UIUtil.pathChooser(
-                true,
-                OMR.gui.getFrame(),
-                defaultBookPath,
-                filter(ext),
-                resources.getString("chooseBookPrint"));
-    }
-
-    //-----------------//
-    // choosePrintPath //
-    //-----------------//
-    private Path choosePrintPath (SheetStub stub,
-                                  String preExt)
-    {
-        final Book book = stub.getBook();
-        final String ext = preExt + OMR.PRINT_EXTENSION;
-        final Path defaultBookPath = BookManager.getDefaultPrintPath(book);
-        final Path bookSansExt = FileUtil.avoidExtensions(defaultBookPath, OMR.PRINT_EXTENSION);
-        final String sheetSuffix = book.isMultiSheet() ? (OMR.SHEET_SUFFIX + stub.getNumber()) : "";
-        final Path defaultSheetPath = Paths.get(bookSansExt + sheetSuffix + ext);
-
-        return UIUtil.pathChooser(
-                true,
-                OMR.gui.getFrame(),
-                defaultSheetPath,
-                filter(ext),
-                resources.getString("chooseSheetPrint"));
-    }
-
     //-----------//
     // closeBook //
     //-----------//
@@ -947,89 +902,6 @@ public class BookActions
         } else {
             logger.info(resources.getString("noStemData"));
         }
-    }
-
-    //-----------//
-    // printBook //
-    //-----------//
-    /**
-     * Print the current book, as a PDF file
-     *
-     * @param e the event that triggered this action
-     * @return the task to launch in background
-     */
-    @Action(enabledProperty = BOOK_IDLE)
-    public Task<Void, Void> printBook (ActionEvent e)
-    {
-        final Book book = StubsController.getCurrentBook();
-
-        if ((book == null) || !hasValidSelectedSheets(book)) {
-            return null;
-        }
-
-        final Path bookPrintPath = BookManager.getDefaultPrintPath(book);
-
-        if ((bookPrintPath != null) && isTargetConfirmed(bookPrintPath)) {
-            return new PrintBookTask(book, bookPrintPath);
-        }
-
-        return printBookAs(e);
-    }
-
-    //-------------//
-    // printBookAs //
-    //-------------//
-    /**
-     * Write the current book, using PDF format, to a user-provided file.
-     *
-     * @param e the event that triggered this action
-     * @return the task to launch in background
-     */
-    @Action(enabledProperty = BOOK_IDLE)
-    public Task<Void, Void> printBookAs (ActionEvent e)
-    {
-        final Book book = StubsController.getCurrentBook();
-
-        if ((book == null) || !hasValidSelectedSheets(book)) {
-            return null;
-        }
-
-        // Select target book print path
-        final Path bookPrintPath = choosePrintPath(book, "");
-
-        if ((bookPrintPath == null) || !isTargetConfirmed(bookPrintPath)) {
-            return null;
-        }
-
-        return new PrintBookTask(book, bookPrintPath);
-    }
-
-    //--------------//
-    // printSheetAs //
-    //--------------//
-    /**
-     * Write the currently selected sheet, using PDF format, to a user-provided location.
-     *
-     * @param e the event that triggered this action
-     * @return the task to launch in background
-     */
-    @Action(enabledProperty = STUB_IDLE)
-    public Task<Void, Void> printSheetAs (ActionEvent e)
-    {
-        final SheetStub stub = StubsController.getCurrentStub();
-
-        if (stub == null) {
-            return null;
-        }
-
-        // Let the user select a PDF output file
-        final Path sheetPrintPath = choosePrintPath(stub, "");
-
-        if ((sheetPrintPath == null) || !isTargetConfirmed(sheetPrintPath)) {
-            return null;
-        }
-
-        return new PrintSheetTask(stub.getSheet(), sheetPrintPath);
     }
 
     //-----------------//
@@ -2128,7 +2000,7 @@ public class BookActions
             extends ConstantSet
     {
         private final Constant.String validImageExtensions = new Constant.String(
-                ".bmp .gif .jpg .jpeg .png .tiff .tif .pdf",
+                ".bmp .gif .jpg .jpeg .png .tiff .tif",
                 "Valid image file extensions, whitespace-separated");
 
         private final Constant.Boolean closeConfirmation = new Constant.Boolean(
@@ -2472,75 +2344,6 @@ public class BookActions
                     logger.warn("Error in {} {}", getClass().getSimpleName(), ex.toString(), ex);
                 }
             }
-        }
-    }
-
-    //---------------//
-    // PrintBookTask //
-    //---------------//
-    public static class PrintBookTask
-            extends VoidTask
-    {
-        final Book book;
-
-        final Path bookPrintPath;
-
-        public PrintBookTask (Book book,
-                              Path bookPrintPath)
-        {
-            this.book = book;
-            this.bookPrintPath = bookPrintPath;
-        }
-
-        @Override
-        protected Void doInBackground ()
-            throws InterruptedException
-        {
-            try {
-                LogUtil.start(book);
-                book.setPrintPath(bookPrintPath);
-                book.print(book.getValidSelectedStubs());
-            } catch (Throwable ex) {
-                logger.warn("Error in PrintBookTask {}", ex.toString(), ex);
-            } finally {
-                LogUtil.stopBook();
-            }
-
-            return null;
-        }
-    }
-
-    //----------------//
-    // PrintSheetTask //
-    //----------------//
-    public static class PrintSheetTask
-            extends VoidTask
-    {
-        final Sheet sheet;
-
-        final Path sheetPrintPath;
-
-        public PrintSheetTask (Sheet sheet,
-                               Path sheetPrintPath)
-        {
-            this.sheet = sheet;
-            this.sheetPrintPath = sheetPrintPath;
-        }
-
-        @Override
-        protected Void doInBackground ()
-            throws InterruptedException
-        {
-            try {
-                LogUtil.start(sheet.getStub());
-                sheet.print(sheetPrintPath);
-            } catch (Throwable ex) {
-                logger.warn("Error in PrintSheetTask {}", ex.toString(), ex);
-            } finally {
-                LogUtil.stopStub();
-            }
-
-            return null;
         }
     }
 
