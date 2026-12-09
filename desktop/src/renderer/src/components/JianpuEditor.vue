@@ -1293,11 +1293,11 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
 
 .token-comment { color: #426b36; }
 .token-metadata { color: #005fb8; }
-.token-note { color: #243e59; }
+.token-note { color: #0969da; }
 .token-rest { color: #7841a3; }
 .token-chord { color: #14705a; }
 .token-tuplet { color: #8b520e; }
-.token-barline { color: #686868; }
+.token-barline { color: #875900; }
 .token-repeat { color: #875900; }
 .token-ending { color: #126b78; }
 .token-dynamic { color: #8b4c27; }
