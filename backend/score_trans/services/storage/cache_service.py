@@ -33,7 +33,7 @@ class CacheService:
             Path(cache_dir) if cache_dir else SettingsService().load().work_dir
         )
         self.history = history
-        self.uploads = uploads or UploadService(ToolConfig(work_dir=self.cache_dir))
+        self.uploads = uploads
 
     def size_bytes(self) -> int:
         return _path_size(self.cache_dir)
@@ -49,7 +49,8 @@ class CacheService:
         uploads_dir = self.cache_dir / "uploads"
         if uploads_dir.is_dir():
             referenced = self._referenced_file_ids()
-            prune_result = self.uploads.prune_unreferenced(referenced)
+            uploads = self.uploads or UploadService(ToolConfig(work_dir=self.cache_dir))
+            prune_result = uploads.prune_unreferenced(referenced)
             removed_items += prune_result.removed_items
             preserved_uploads += prune_result.preserved_uploads
 

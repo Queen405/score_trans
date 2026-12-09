@@ -142,6 +142,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const storageConfigPath = ref('')
   const cacheSizeBytes = ref(0)
   const cacheSizeAvailable = ref(false)
+  const cacheSizeLoading = ref(false)
+  const cacheSizeError = ref(false)
+  let cacheSizeRequest: Promise<void> | null = null
+  let cacheSizeGeneration = 0
   const storageRestartRequired = ref(false)
   const targetKey = ref<TargetKey>('auto')
   const accidentalMode = ref<AccidentalMode>('auto')
@@ -582,13 +586,38 @@ export const useSettingsStore = defineStore('settings', () => {
     pendingSettingsCategory.value = 'services'
   }
 
+  function loadCacheSize(): Promise<void> {
+    if (cacheSizeRequest) return cacheSizeRequest
+    const generation = cacheSizeGeneration
+    cacheSizeLoading.value = true
+    cacheSizeError.value = false
+    cacheSizeRequest = (async () => {
+      try {
+        const result = await requireData(settingsApi.cacheSize())
+        if (generation !== cacheSizeGeneration) return
+        cacheSizeBytes.value = result.cache_size_bytes
+        cacheSizeAvailable.value = true
+      } catch {
+        if (generation === cacheSizeGeneration) cacheSizeError.value = true
+      } finally {
+        cacheSizeLoading.value = false
+        cacheSizeRequest = null
+      }
+    })()
+    return cacheSizeRequest
+  }
+
   async function clearCache(): Promise<CacheCleanupResponse> {
+    cacheSizeGeneration++
     const result = await requireData(settingsApi.clearCache())
+    cacheSizeGeneration++
+    cacheSizeBytes.value = result.after_bytes
+    cacheSizeAvailable.value = true
+    cacheSizeError.value = false
     const api = window.api
     if (typeof api.clearElectronCache === 'function') {
       await api.clearElectronCache()
     }
-    cacheSizeBytes.value = result.after_bytes
     return result
   }
 
@@ -612,8 +641,6 @@ export const useSettingsStore = defineStore('settings', () => {
     audiverisMinImageEdge.value = data.audiveris_min_image_edge ?? 2500
     activeDataDir.value = data.data_dir ?? ''
     activeCacheDir.value = data.cache_dir ?? data.work_dir ?? ''
-    cacheSizeBytes.value = data.cache_size_bytes ?? 0
-    cacheSizeAvailable.value = Object.prototype.hasOwnProperty.call(data, 'cache_size_bytes')
     if (!dataDir.value) dataDir.value = activeDataDir.value
     if (!cacheDir.value) cacheDir.value = activeCacheDir.value
     targetKey.value = data.target_key ?? 'auto'
@@ -796,6 +823,8 @@ export const useSettingsStore = defineStore('settings', () => {
     storageConfigPath,
     cacheSizeBytes,
     cacheSizeAvailable,
+    cacheSizeLoading,
+    cacheSizeError,
     storageRestartRequired,
     targetKey,
     accidentalMode,
@@ -868,6 +897,7 @@ export const useSettingsStore = defineStore('settings', () => {
     applyDraft,
     loadDraftProviderDetails,
     clearCache,
+    loadCacheSize,
     relaunchApp,
     setThemeMode,
     setShowRecognitionOverlay,

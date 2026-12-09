@@ -250,6 +250,12 @@ const activeCategoryMeta = computed(
 const activePanel = computed(() => activeCategoryMeta.value.panel)
 
 watch(
+  () => props.active && settings.loaded && activeCategory.value === 'tools-storage',
+  (visible) => { if (visible) void settings.loadCacheSize() },
+  { immediate: true },
+)
+
+watch(
   () => props.active,
   (active) => {
     if (active) void prepareSettings()

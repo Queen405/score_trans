@@ -37,6 +37,14 @@
         <div>
           <span>{{ t('settings.storage.currentUsage') }}</span>
           <strong>{{ cacheSizeLabel }}</strong>
+          <n-button
+            v-if="settings.cacheSizeError"
+            text
+            size="tiny"
+            @click="settings.loadCacheSize()"
+          >
+            {{ t('settings.view.reload') }}
+          </n-button>
         </div>
         <n-popconfirm @positive-click="clearCache">
           <template #trigger>
@@ -94,9 +102,13 @@ const message = useMessage()
 const clearingCache = ref(false)
 
 const cacheSizeLabel = computed(() =>
-  settings.cacheSizeAvailable
-    ? formatBytes(settings.cacheSizeBytes)
-    : t('settings.storage.usageUnknown'),
+  settings.cacheSizeLoading && !settings.cacheSizeAvailable
+    ? t('settings.view.loading')
+    : settings.cacheSizeError
+      ? t('settings.storage.usageFailed')
+      : settings.cacheSizeAvailable
+        ? formatBytes(settings.cacheSizeBytes)
+        : t('settings.storage.usageUnknown'),
 )
 
 async function clearCache(): Promise<void> {

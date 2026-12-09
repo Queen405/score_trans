@@ -67,7 +67,6 @@ class SettingsResponse(A4VerticalGapRequest):
     audiveris_min_image_edge: int = 2500
     data_dir: str
     cache_dir: str
-    cache_size_bytes: int = 0
     work_dir: str
     target_key: TargetKeyOrAuto = "auto"
     accidental_mode: AccidentalMode = "auto"
@@ -236,6 +235,10 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
         if not cleaned:
             raise ValueError("provider model must not be empty")
         return cleaned
+
+
+class CacheSizeResponse(BaseModel):
+    cache_size_bytes: int = Field(ge=0)
 
 
 class CacheCleanupResponse(BaseModel):

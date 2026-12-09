@@ -31,6 +31,7 @@ from ...models.settings.provider_profiles import (
 )
 from ...models.settings.schemas import (
     CacheCleanupResponse,
+    CacheSizeResponse,
     LlmProviderOption,
     SettingsResponse,
     SettingsUpdateRequest,
@@ -236,8 +237,15 @@ class SettingsActions:
 
         return self._response()
 
+    def cache_size(self) -> CacheSizeResponse:
+        return CacheSizeResponse(
+            cache_size_bytes=CacheService(
+                cache_dir=self.service.load().work_dir
+            ).size_bytes()
+        )
+
     def clear_cache(self) -> CacheCleanupResponse:
-        result = CacheService().clear()
+        result = CacheService(cache_dir=self.service.load().work_dir).clear()
         return CacheCleanupResponse(
             cache_dir=str(result.cache_dir),
             before_bytes=result.before_bytes,
@@ -337,7 +345,6 @@ class SettingsActions:
             all_settings, "assistant", assistant_profile
         )
         config = self.service.load()
-        cache_size_bytes = CacheService(cache_dir=config.work_dir).size_bytes()
         measure_number_mode = _measure_number_mode(
             all_settings.get("measure_number_mode"),
             self.service.get_bool("show_measure_numbers", True),
@@ -370,7 +377,6 @@ class SettingsActions:
             ),
             data_dir=str(USER_DATA_ROOT),
             cache_dir=str(config.work_dir),
-            cache_size_bytes=cache_size_bytes,
             work_dir=str(config.work_dir),
             output_dir=all_settings.get("output_dir", ""),
             target_key=_target_key(all_settings.get("target_key")),

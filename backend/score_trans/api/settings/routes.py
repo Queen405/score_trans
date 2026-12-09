@@ -8,6 +8,7 @@ from ..dependencies import get_settings_actions
 from ...exec.settings.actions import SettingsActions
 from ...models.settings.schemas import (
     CacheCleanupResponse,
+    CacheSizeResponse,
     SettingsResponse,
     SettingsUpdateRequest,
 )
@@ -36,6 +37,11 @@ async def update_settings(
     actions: SettingsActions = Depends(get_settings_actions),
 ):
     return await asyncio.to_thread(actions.update_settings, req)
+
+
+@router.get("/cache/size", response_model=CacheSizeResponse)
+async def cache_size(actions: SettingsActions = Depends(get_settings_actions)):
+    return await asyncio.to_thread(actions.cache_size)
 
 
 @router.delete("/cache", response_model=CacheCleanupResponse)

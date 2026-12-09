@@ -1,5 +1,6 @@
 import { apiFetch, type ApiResult } from './client'
 import type { CacheCleanupResponse, SettingsResponse, SettingsUpdateRequest } from '../models/types'
+import type { CacheSizeResponse } from '../models/contracts'
 
 export interface SettingsQuery {
   ocr_provider?: string
@@ -23,6 +24,10 @@ export const settingsApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(req),
     })
+  },
+
+  cacheSize(): Promise<ApiResult<CacheSizeResponse>> {
+    return apiFetch('/settings/cache/size')
   },
 
   clearCache(): Promise<ApiResult<CacheCleanupResponse>> {

@@ -156,6 +156,24 @@ def test_upload_manager_cleanup_removes_mapping_when_index_is_merged(
     assert file_id_b in index
 
 
+def test_upload_manager_does_not_resave_entries_removed_by_another_instance(
+    tmp_path: Path,
+):
+    config = ToolConfig(work_dir=tmp_path)
+    source = tmp_path / "sample.musicxml"
+    source.write_text("<score/>", encoding="utf-8")
+    writer = UploadService(config)
+    removed = writer.register(source)
+    another_writer = UploadService(config)
+    writer.cleanup(removed)
+    kept = another_writer.register(source)
+
+    index = json.loads(
+        (tmp_path / "uploads" / "index.json").read_text(encoding="utf-8")
+    )
+    assert set(index) == {kept}
+
+
 def test_upload_manager_reuses_index_cache_when_index_is_unchanged(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -177,6 +195,37 @@ def test_upload_manager_reuses_index_cache_when_index_is_unchanged(
 
     assert restored.get_path(file_id) is not None
     assert calls["count"] == 0
+
+
+def test_opening_upload_index_does_not_resolve_unrequested_files(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = ToolConfig(work_dir=tmp_path)
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    source = uploads / "current.svg"
+    source.write_text("<svg/>", encoding="utf-8")
+    (uploads / "index.json").write_text(
+        json.dumps(
+            {
+                "current": str(source),
+                "other": str(uploads / "other.svg"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    original = UploadService._resolve_index_path
+    resolved = []
+
+    def resolve(self, path):
+        resolved.append(path.name)
+        return original(self, path)
+
+    monkeypatch.setattr(UploadService, "_resolve_index_path", resolve)
+    service = UploadService(config)
+    assert resolved == []
+    assert service.get_path("current") == source.resolve()
+    assert resolved == ["current.svg"]
 
 
 def test_upload_manager_exists_many(tmp_path: Path) -> None:

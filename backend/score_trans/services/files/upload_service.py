@@ -73,43 +73,23 @@ class UploadService:
         self._load_index()
 
     def _load_index(self) -> None:
-        if not self._index_path.exists():
-            return
-
-        stat = self._index_path.stat()
-        cache_key = (stat.st_mtime_ns, stat.st_size)
         with _INDEX_LOCK:
+            try:
+                stat = self._index_path.stat()
+            except OSError:
+                return
+            cache_key = (stat.st_mtime_ns, stat.st_size)
             cached = _INDEX_CACHE.get(self._index_path)
             if cached and cached[0] == cache_key[0] and cached[1] == cache_key[1]:
-                with self._lock:
-                    self._files = dict(cached[2])
-                return
-
-        try:
-            raw = json.loads(self._index_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
-
-        if not isinstance(raw, dict):
-            return
-
-        restored: dict[str, Path] = {}
-        for key, value in raw.items():
-            if not isinstance(key, str) or not isinstance(value, str):
-                continue
-            path = self._resolve_index_path(Path(value))
-            if path.exists():
-                restored[key] = path
-
-        with self._lock:
-            self._files = restored
-
-        with _INDEX_LOCK:
-            _INDEX_CACHE[self._index_path] = (
-                cache_key[0],
-                cache_key[1],
-                dict(restored),
-            )
+                self._files = dict(cached[2])
+            else:
+                # Path resolution and validation can hit the filesystem on
+                # Windows. Do them only when the caller requests that ID.
+                self._files = {
+                    key: Path(value)
+                    for key, value in _read_index(self._index_path).items()
+                }
+                _INDEX_CACHE[self._index_path] = (*cache_key, dict(self._files))
 
     def _resolve_index_path(self, path: Path) -> Path:
         if path.is_absolute():
@@ -125,22 +105,24 @@ class UploadService:
 
         return path.resolve()
 
-    def _persist_index(self, *, remove_ids: set[str] | None = None) -> None:
+    def _persist_index(
+        self, *, upsert_ids: set[str] | None = None, remove_ids: set[str] | None = None
+    ) -> None:
         remove_ids = remove_ids or set()
+        upsert_ids = upsert_ids or set()
         # 注意：这里刻意不做 path.exists() 过滤。
         # Windows 上杀毒扫描/句柄占用会让 exists() 瞬时返回 False，
         # 若在落盘时过滤，会把仍然存在的文件永久剔除出 index.json，
         # 导致后续实例启动时索引缺失（历史页面被误判"文件已失效"）。
         # 已删除的条目由 cleanup/prune 的 remove_ids 显式移除，
         # 冗余条目在 get_path 的 exists 检查中自然失效，不会误报存在。
-        with self._lock:
-            current = {
-                file_id: str(path)
-                for file_id, path in self._files.items()
-                if file_id not in remove_ids
-            }
-
         with _INDEX_LOCK:
+            with self._lock:
+                current = {
+                    file_id: str(self._files[file_id])
+                    for file_id in upsert_ids
+                    if file_id in self._files
+                }
             existing = _read_index(self._index_path)
             serializable = {
                 **existing,
@@ -169,10 +151,9 @@ class UploadService:
                 # Persistence is best-effort; runtime behavior still relies on memory and fallback scan.
                 return
 
-        with self._lock:
-            self._files = {
-                file_id: Path(path) for file_id, path in serializable.items()
-            }
+            with self._lock:
+                for file_id, path in serializable.items():
+                    self._files.setdefault(file_id, Path(path))
 
     def save(self, upload_file: UploadFileLike) -> str:
         """Save an uploaded file and return its file_id."""
@@ -200,13 +181,13 @@ class UploadService:
 
         with self._lock:
             self._files[file_id] = target
-        self._persist_index()
+        self._persist_index(upsert_ids={file_id})
         return file_id
 
     def register(self, path: Path) -> str:
         """Register an existing local file and return its file_id."""
         file_id = self._register_one(path)
-        self._persist_index()
+        self._persist_index(upsert_ids={file_id})
         return file_id
 
     def register_many(self, paths: list[Path]) -> list[str]:
@@ -219,7 +200,7 @@ class UploadService:
         if not paths:
             return []
         file_ids = [self._register_one(path) for path in paths]
-        self._persist_index()
+        self._persist_index(upsert_ids=set(file_ids))
         return file_ids
 
     def _register_one(self, path: Path) -> str:
@@ -291,7 +272,7 @@ class UploadService:
 
         with self._lock:
             self._files[file_id_new] = target
-        self._persist_index()
+        self._persist_index(upsert_ids={file_id_new})
         return file_id_new, target
 
     def get_path(self, file_id: str) -> Path | None:
@@ -299,13 +280,10 @@ class UploadService:
         with self._lock:
             path = self._files.get(file_id)
 
-        if path and path.exists():
-            return path
-
-        if path and not path.exists():
-            with self._lock:
-                self._files.pop(file_id, None)
-            self._persist_index()
+        if path is not None:
+            resolved = self._resolve_index_path(path)
+            if resolved.is_file():
+                return resolved
 
         fallback_dir = self.base_dir / file_id
         if not fallback_dir.is_dir():
@@ -320,7 +298,7 @@ class UploadService:
         restored = candidates[0]
         with self._lock:
             self._files[file_id] = restored
-        self._persist_index()
+        self._persist_index(upsert_ids={file_id})
         return restored
 
     def cleanup(self, file_id: str) -> None:
@@ -332,6 +310,7 @@ class UploadService:
         if path is None:
             return
 
+        path = self._resolve_index_path(path)
         # Only delete upload subdirectories, not arbitrary paths
         if path.parent.parent == self.base_dir and path.parent != self.base_dir:
             shutil.rmtree(path.parent, ignore_errors=True)
@@ -362,7 +341,7 @@ class UploadService:
             for file_id in removed_ids:
                 self._files.pop(file_id, None)
             self._files.update(preserved)
-        self._persist_index(remove_ids=removed_ids)
+        self._persist_index(upsert_ids=set(preserved), remove_ids=removed_ids)
         return UploadPruneResult(
             removed_items=len(removed_ids),
             preserved_uploads=len(preserved),

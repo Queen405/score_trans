@@ -821,6 +821,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/settings/cache/size": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cache Size */
+        get: operations["cache_size_settings_cache_size_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/syntax/validate": {
         parameters: {
             query?: never;
@@ -1839,6 +1856,11 @@ export type components = {
             preserved_uploads: number;
             /** Removed Items */
             removed_items: number;
+        };
+        /** CacheSizeResponse */
+        CacheSizeResponse: {
+            /** Cache Size Bytes */
+            cache_size_bytes: number;
         };
         /** CandidateDTO */
         CandidateDTO: {
@@ -3890,11 +3912,6 @@ export type components = {
             audiveris_step_timeout_seconds?: number;
             /** Cache Dir */
             cache_dir: string;
-            /**
-             * Cache Size Bytes
-             * @default 0
-             */
-            cache_size_bytes?: number;
             /** Data Dir */
             data_dir: string;
             /**
@@ -6164,6 +6181,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CacheCleanupResponse"];
+                };
+            };
+        };
+    };
+    cache_size_settings_cache_size_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheSizeResponse"];
                 };
             };
         };

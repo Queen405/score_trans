@@ -270,6 +270,30 @@ class SlowSettingsActions:
         )
 
 
+def test_cache_size_is_separate_from_settings_and_does_not_load_uploads(
+    tmp_path, monkeypatch
+):
+    from score_trans.services.storage import cache_service
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "preview.svg").write_bytes(b"<svg/>")
+    service = SettingsService(SettingsDao(tmp_path / "settings.db"))
+    service.set("work_dir", str(cache))
+
+    def unexpected_upload_service(*args, **kwargs):
+        pytest.fail("Reading cache usage must not initialize the upload index")
+
+    monkeypatch.setattr(cache_service, "UploadService", unexpected_upload_service)
+    app = create_app(auth_disabled=True)
+    app.dependency_overrides[get_settings_actions] = lambda: SettingsActions(service)
+    client = TestClient(app)
+    for response in (client.get("/settings"), client.put("/settings", json={})):
+        assert response.status_code == 200
+        assert "cache_size_bytes" not in response.json()
+    assert client.get("/settings/cache/size").json() == {"cache_size_bytes": 6}
+
+
 def test_clear_cache_route_offloads_blocking_file_deletion() -> None:
     async def scenario() -> tuple[float, bool, int]:
         start = time.perf_counter()
