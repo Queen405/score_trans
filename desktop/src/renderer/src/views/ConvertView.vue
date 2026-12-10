@@ -747,15 +747,15 @@
       :applying="layoutApplying"
       :can-apply="canApplyLayout"
       :error="layoutPreviewError"
-      :svg-file-id="finalSvgFileId"
-      :ocr-text="finalRenderPageOcrText"
-      :page-index="finalRenderPageIndex"
-      :page-count="finalSvgFileIds.length"
+      :svg-file-id="layoutPreviewFileIds[layoutPreviewPageIndex] ?? ''"
+      :ocr-text="layoutPreviewOcrTexts.find(item => item.page_index === layoutPreviewPageIndex)?.ocr_text ?? ''"
+      :page-index="layoutPreviewPageIndex"
+      :page-count="layoutPreviewFileIds.length"
       :layout-pages="visibleLayoutPages"
       :has-current-layout-preview="!layoutPreviewRequired || layoutPreviewSuccessfulKey === layoutDraftKey"
       :previous-layout-pages="previousLayoutPages"
       @update:model-value="handleLayoutDraftUpdate"
-      @update:page-index="finalRenderPageIndex = $event"
+      @update:page-index="layoutPreviewPageIndex = $event"
       @cancel="cancelLayoutEditor"
       @apply="applyLayoutEditor"
       @restore-global="restoreGlobalLayout"
@@ -807,7 +807,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, ref, shallowRef, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { recognitionEventActive, useRecognitionStore } from '../stores/recognition'
 import { useSettingsStore } from '../stores/settings'
@@ -828,7 +828,7 @@ import { historyApi } from '../api/history'
 import { ApiError, fetchFileBlob, requireData } from '../api/client'
 import { syntaxApi } from '../api/syntax'
 import { filesApi } from '../api/files'
-import { renderApi, type MeasureEditBox } from '../api/render'
+import { renderApi, type MeasureEditBox, type PageNavigation } from '../api/render'
 import { diagnosticMeasure, diagnosticMeasureSource } from '../utils/diagnosticMeasure'
 import {
   isPitchOnlyMeasureEdit,
@@ -1190,7 +1190,20 @@ const {
   error: layoutPreviewError,
   loading: layoutPreviewLoading,
 } = layoutPreview
-const layoutPreviewOcrTexts = ref<RenderPageOcrText[]>([])
+const layoutPreviewPageIndex = ref(0)
+const layoutEditorBaseline = shallowRef<{ fileIds: string[]; ocrTexts: RenderPageOcrText[] } | null>(null)
+const layoutPreviewFileIds = computed(() => {
+  const preview = layoutPreviewResponse.value
+  return preview
+    ? renderResponsePageIds(preview.pages, preview.svg_file_id)
+    : (layoutEditorBaseline.value?.fileIds ?? [])
+})
+const layoutPreviewOcrTexts = computed(() => {
+  const preview = layoutPreviewResponse.value
+  return preview
+    ? renderResponsePageOcrTexts(preview.pages)
+    : (layoutEditorBaseline.value?.ocrTexts ?? [])
+})
 const layoutPageFrame = ref<{ ids: string[]; pages: (LayoutPagePreview | null)[] }>({
   ids: [],
   pages: [],
@@ -1198,20 +1211,10 @@ const layoutPageFrame = ref<{ ids: string[]; pages: (LayoutPagePreview | null)[]
 const previousLayoutPages = ref<(LayoutPagePreview | null)[]>([])
 const visibleLayoutPages = computed(() => {
   const frame = layoutPageFrame.value
-  const ids = finalSvgFileIds.value
-  return frame.ids.length === ids.length && frame.ids.every((id, i) => id === ids[i])
-    ? frame.pages
-    : []
+  return sameRenderFiles(frame.ids, layoutPreviewFileIds.value) ? frame.pages : []
 })
 const layoutEditorSessionId = ref<string | null>(null)
 let layoutEditorSessionCounter = 0
-interface LayoutEditorBaseline {
-  fileIds: string[]
-  pageIndex: number
-  ocrTexts: RenderPageOcrText[]
-  isViewingFinal: boolean
-}
-let layoutEditorBaseline: LayoutEditorBaseline | null = null
 const layoutDraftKey = computed(() => layoutDraft.value
   ? jianpuLayoutConfigKey(layoutDraft.value)
   : '')
@@ -1225,14 +1228,7 @@ const canApplyLayout = computed(() => {
     && !!layoutPreviewResponse.value
     && layoutPreviewSuccessfulKey.value === layoutDraftKey.value
 })
-const finalRenderPageOcrText = computed(() => {
-  if (layoutEditorOpen.value) {
-    return layoutPreviewOcrTexts.value.find(
-      (item) => item.page_index === finalRenderPageIndex.value,
-    )?.ocr_text ?? ''
-  }
-  return store.currentBatchRenderPageOcrText(finalRenderPageIndex.value)
-})
+const finalRenderPageOcrText = computed(() => store.currentBatchRenderPageOcrText(finalRenderPageIndex.value))
 const canSaveCurrentPage = computed(() =>
   hasJianpuText.value
   || (isManualJianpu.value && store.currentBatchJianpuDirty)
@@ -1256,7 +1252,7 @@ const finalSvgFileId = computed(() => finalSvgFileIds.value[finalRenderPageIndex
 const ocrEditedRenderIds = ref<readonly string[] | null>(null)
 const previousEngineRender = ref<{ batchId: string | null; text: string } | null>(null)
 const canDisplayFinalRender = computed(() => !store.currentBatchRenderOutputStale
-  || layoutEditorOpen.value || !!measureJournal.value
+  || !!measureJournal.value
   || (previousEngineRender.value?.batchId === store.currentBatchId
     && previousEngineRender.value?.text === jianpuText.value)
   || (ocrEditedRenderIds.value === finalSvgFileIds.value
@@ -1436,12 +1432,12 @@ watch(
     jianpuText, liveCursorOffset, liveRenderEnabled, initialMeasureNumber,
     () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat,
     () => currentLayoutConfig.value.jianpu_note_font, () => currentLayoutConfig.value.jianpu_note_weight,
-    layoutEditorOpen, isViewingFinal,
+    isViewingFinal,
   ],
   ([text, cursorOffset, enabled, initialNumber, documentId]) => {
     livePreview.update({
       documentId,
-      enabled: enabled && !layoutEditorOpen.value && !isViewingFinal.value,
+      enabled: enabled && !isViewingFinal.value,
       request: {
         jianpu_text: text,
         cursor_offset: cursorOffset,
@@ -1527,7 +1523,7 @@ watch(() => store.currentBatchId, (batchId) => {
   isViewingFinal.value = false
   finalRenderPageIndex.value = loadRenderPageIndex(batchId) ?? 0
   liveCursorOffset.value = 0
-  if (layoutEditorOpen.value) closeLayoutEditor(false)
+  if (layoutEditorOpen.value) closeLayoutEditor()
   syntaxStore.clear()
   errorLine.value = -1
   // Boxes belong to the previous batch's render; keeping them would attach hot
@@ -2007,49 +2003,39 @@ watch([finalSvgFileIds, isViewingFinal, () => store.currentBatchId, () => store.
   renderLookupReady = undefined
   renderPlaybackRanges.value = []
   renderSourcePageLookup.value = {}
-  if (layoutEditorOpen.value || playbackPosition.value.tick >= 0) void ensureRenderNavigation()
+  if (playbackPosition.value.tick >= 0) void ensureRenderNavigation()
 }, { flush: 'sync' })
+
+async function readPageNavigation(ids: string[], signal: AbortSignal): Promise<(PageNavigation | null)[] | null> {
+  const pages = ids.map((): PageNavigation | null => null)
+  for (let start = 0; start < ids.length; start += 32) {
+    const { data, error } = await renderApi.pageNavigation(ids.slice(start, start + 32), signal)
+    if (signal.aborted || error || !data) return null
+    data.forEach((page, offset) => {
+      const index = start + offset
+      if (page.svg_file_id === ids[index]) pages[index] = page
+    })
+  }
+  return pages
+}
 
 function ensureRenderNavigation(): Promise<boolean> {
   if (renderLookupReady) return renderLookupReady
   const ids = finalSvgFileIds.value
-  if (!ids.length || !isViewingFinal.value || (store.currentBatchRenderOutputStale && !measureJournal.value && !layoutEditorOpen.value)) {
+  if (!ids.length || !isViewingFinal.value || (store.currentBatchRenderOutputStale && !measureJournal.value)) {
     return Promise.resolve(false)
   }
   const controller = new AbortController()
   navigationController = controller
   const task = (async () => {
+    const pages = await readPageNavigation(ids, controller.signal)
+    if (!pages || controller.signal.aborted || ids !== finalSvgFileIds.value) return false
     const lookup: Record<string, number> = Object.create(null)
-    const ranges: Array<PlaybackRange | null> = []
-    const layouts: Array<LayoutPagePreview | null> = []
-    for (let start = 0; start < ids.length; start += 32) {
-      const { data, error } = await renderApi.pageNavigation(ids.slice(start, start + 32), controller.signal)
-      if (controller.signal.aborted || error || !data) return false
-      data.forEach((page, offset) => {
-        const index = start + offset
-        if (page.svg_file_id !== ids[index]) return
-        for (const id of page.source_ids ?? []) lookup[id] = index
-        ranges[index] = page.playback ?? null
-        layouts[index] = page.layout
-          ? {
-            drawing: page.layout.drawing,
-            footerY: page.layout.footer_y,
-            features: page.layout.features,
-            headerGap: page.layout.header_gap ? {
-              headerBottomY: page.layout.header_gap.header_bottom_y,
-              firstSystemTopY: page.layout.header_gap.first_system_top_y,
-            } : undefined,
-          }
-          : null
-      })
-    }
-    if (controller.signal.aborted || ids !== finalSvgFileIds.value) return false
-    if (layoutEditorOpen.value && layoutPageFrame.value.ids.join(',') !== ids.join(',')) {
-      previousLayoutPages.value = layoutPageFrame.value.pages
-    }
-    renderPlaybackRanges.value = ranges
+    pages.forEach((page, index) => {
+      for (const id of page?.source_ids ?? []) lookup[id] = index
+    })
+    renderPlaybackRanges.value = pages.map(page => page?.playback ?? null)
     renderSourcePageLookup.value = lookup
-    layoutPageFrame.value = { ids, pages: layouts }
     return true
   })().catch(() => false)
   renderLookupReady = task
@@ -2064,9 +2050,9 @@ watch(() => playbackPosition.value.tick >= 0, (hasPosition) => {
   if (hasPosition) void ensureRenderNavigation()
 })
 
-watch([isViewingFinal, finalSvgFileIds, layoutEditorOpen], async ([viewing, ids, editingLayout], _, onCleanup) => {
+watch([isViewingFinal, finalSvgFileIds], async ([viewing, ids], _, onCleanup) => {
   missingRenderIds.value = new Set()
-  if (!viewing || !ids.length || editingLayout) return
+  if (!viewing || !ids.length) return
   let cancelled = false
   onCleanup(() => { cancelled = true })
   const { data: exists } = await filesApi.existsMany(ids)
@@ -2090,9 +2076,9 @@ async function readMeasureIndex(fileId: string, signal: AbortSignal): Promise<Me
   return boxes
 }
 
-watch([isViewingFinal, finalSvgFileId, layoutEditorOpen, visibleRenderMissing, canReadMeasureIndex], async ([viewing, fileId, editingLayout, missing, canRead], _, onCleanup) => {
+watch([isViewingFinal, finalSvgFileId, visibleRenderMissing, canReadMeasureIndex], async ([viewing, fileId, missing, canRead], _, onCleanup) => {
   measureIndexUnavailable.value = false
-  if (!viewing || !fileId || editingLayout || missing || !canRead) {
+  if (!viewing || !fileId || missing || !canRead) {
     measureIndex.value = { fileId, boxes: [] }
     return
   }
@@ -2118,7 +2104,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   cancelHistoryNameClick()
-  if (layoutEditorOpen.value) closeLayoutEditor(false)
+  if (layoutEditorOpen.value) closeLayoutEditor()
   layoutPreview.dispose()
   livePreview.dispose()
   navigationController?.abort()
@@ -3226,28 +3212,20 @@ function buildCurrentBatchRenderRequest(
   }
 }
 
-function closeLayoutEditor(restoreBaseline: boolean): void {
+function closeLayoutEditor(): void {
   layoutPreview.invalidate()
   layoutPreview.clear()
-  const baseline = layoutEditorBaseline
   layoutEditorOpen.value = false
   layoutDraft.value = null
   layoutPreviewRequired.value = false
-  layoutPreviewOcrTexts.value = []
   layoutEditorSessionId.value = null
-  layoutEditorBaseline = null
-  if (restoreBaseline && baseline) {
-    setFinalSvgFileIds(baseline.fileIds)
-    finalRenderPageIndex.value = Math.min(
-      baseline.pageIndex,
-      Math.max(0, baseline.fileIds.length - 1),
-    )
-    isViewingFinal.value = baseline.isViewingFinal
-  }
+  layoutEditorBaseline.value = null
+  layoutPageFrame.value = { ids: [], pages: [] }
+  previousLayoutPages.value = []
 }
 
 function cancelLayoutEditor(): void {
-  closeLayoutEditor(true)
+  if (!layoutApplying.value) closeLayoutEditor()
 }
 
 function handleLayoutDraftUpdate(value: JianpuLayoutConfig): void {
@@ -3276,9 +3254,11 @@ function restoreGlobalLayout(): void {
 }
 
 async function openLayoutEditor(): Promise<void> {
+  const batchId = store.currentBatchId
   if (
     layoutEditorOpen.value
-    || !store.currentBatchId
+    || layoutApplying.value
+    || !batchId
     || !canRenderCurrentScore.value
     || store.isBusy
     || store.backgroundTaskCount > 0
@@ -3286,26 +3266,21 @@ async function openLayoutEditor(): Promise<void> {
   ) return
   isRenderingFinal.value = true
   try {
-    if (!(await flushPendingEdits('preview'))) return
+    if (!(await flushPendingEdits('preview')) || store.currentBatchId !== batchId) return
     if (!hasFreshRenderCache() || visibleRenderMissing.value) {
       message.warning(t('convert.editor.rebuildBeforeLayout'))
       return
     }
-    layoutEditorBaseline = {
-      fileIds: [...finalSvgFileIds.value],
-      pageIndex: finalRenderPageIndex.value,
+    layoutEditorBaseline.value = {
+      fileIds: [...store.currentBatchRenderPageFileIds],
       ocrTexts: store.currentBatchRenderPageOcrTextEntries(),
-      isViewingFinal: isViewingFinal.value,
     }
-    layoutPreviewOcrTexts.value = store.currentBatchRenderPageOcrTextEntries()
-    previousLayoutPages.value = []
+    layoutPreviewPageIndex.value = 0
     layoutDraft.value = cloneJianpuLayoutConfig(currentLayoutConfig.value)
     layoutDraftMode.value = 'override'
     layoutPreviewRequired.value = false
-    layoutEditorSessionId.value = `${store.currentBatchId}:${++layoutEditorSessionCounter}`
+    layoutEditorSessionId.value = `${batchId}:${++layoutEditorSessionCounter}`
     layoutEditorOpen.value = true
-    isViewingFinal.value = true
-    void ensureRenderNavigation()
   } catch (error: unknown) {
     if (!isRenderAborted(error)) {
       const detail = error instanceof Error ? error.message : String(error)
@@ -3343,9 +3318,12 @@ async function generateFinalPreview(): Promise<boolean> {
 }
 
 async function applyLayoutEditor(): Promise<void> {
-  if (!canApplyLayout.value || !layoutDraft.value || !layoutEditorBaseline) return
+  if (!canApplyLayout.value || !layoutDraft.value || !layoutEditorBaseline.value) return
   const batchId = store.currentBatchId
   if (!batchId) return
+  const sessionId = layoutEditorSessionId.value
+  const baseline = layoutEditorBaseline.value
+  const sourceText = jianpuText.value
   layoutApplying.value = true
   const mode = layoutDraftMode.value
   const override = mode === 'global'
@@ -3356,10 +3334,10 @@ async function applyLayoutEditor(): Promise<void> {
     if (layoutPreviewRequired.value && !preview) return
     const ids = preview
       ? renderResponsePageIds(preview.pages, preview.svg_file_id)
-      : [...layoutEditorBaseline.fileIds]
+      : [...baseline.fileIds]
     const ocrTexts = preview
       ? renderResponsePageOcrTexts(preview.pages)
-      : layoutEditorBaseline.ocrTexts.map((item) => ({ ...item }))
+      : baseline.ocrTexts.map((item) => ({ ...item }))
     const layoutKey = preview?.pages[0]?.layout_key || layoutDraftKey.value
     const saved = await workspacePersistence.saveRenderState(store, batchId, {
       renderPageFileIds: ids,
@@ -3368,6 +3346,8 @@ async function applyLayoutEditor(): Promise<void> {
       renderLayoutKey: layoutKey,
       renderLayoutOverride: override,
     })
+    if (batchId !== store.currentBatchId || sessionId !== layoutEditorSessionId.value
+      || sourceText !== jianpuText.value) return
     if (!saved) {
       store.setBatchLayoutOverride(override, batchId, true)
       store.setBatchRenderPageFileIds(ids, batchId, layoutKey)
@@ -3376,7 +3356,7 @@ async function applyLayoutEditor(): Promise<void> {
     }
     setFinalSvgFileIds(ids)
     isViewingFinal.value = true
-    closeLayoutEditor(false)
+    closeLayoutEditor()
     message.success(t(mode === 'global' ? 'convert.layout.globalRestored' : 'convert.layout.applied'))
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error)
@@ -3387,10 +3367,30 @@ async function applyLayoutEditor(): Promise<void> {
   }
 }
 
-watch(layoutPreviewResponse, (result) => {
-  if (!layoutEditorOpen.value || !result) return
-  setFinalSvgFileIds(renderResponsePageIds(result.pages, result.svg_file_id))
-  layoutPreviewOcrTexts.value = renderResponsePageOcrTexts(result.pages)
+watch([layoutEditorSessionId, layoutPreviewFileIds], async ([sessionId, ids], _, onCleanup) => {
+  if (!sessionId || !ids.length) return
+  layoutPreviewPageIndex.value = Math.min(layoutPreviewPageIndex.value, ids.length - 1)
+  if (sameRenderFiles(layoutPageFrame.value.ids, ids)) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  const pages = await readPageNavigation(ids, controller.signal).catch(() => null)
+  if (!pages || controller.signal.aborted) return
+  previousLayoutPages.value = layoutPageFrame.value.pages
+  layoutPageFrame.value = {
+    ids,
+    pages: pages.map((page) => {
+      const layout = page?.layout
+      return layout ? {
+        drawing: layout.drawing,
+        footerY: layout.footer_y,
+        features: layout.features,
+        headerGap: layout.header_gap ? {
+          headerBottomY: layout.header_gap.header_bottom_y,
+          firstSystemTopY: layout.header_gap.first_system_top_y,
+        } : undefined,
+      } : null
+    }),
+  }
 })
 
 function hasFreshRenderCache(): boolean {
