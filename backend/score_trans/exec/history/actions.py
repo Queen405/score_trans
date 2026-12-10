@@ -414,10 +414,15 @@ class HistoryActions:
                     previous
                     and previous.task_id
                     and not saved.task_id
-                    and saved.status == "completed"
+                    and saved.status in {"completed", "transcription_pending"}
                 ):
+                    message = (
+                        "本页识别结果已保存，等待重新转写"
+                        if saved.status == "transcription_pending"
+                        else "批次简谱及识别结果已保存"
+                    )
                     recognition_session.record(
-                        previous.task_id, "saved", "saved", "批次简谱及识别结果已保存"
+                        previous.task_id, "saved", "saved", message
                     )
         return _batch_to_response(batch)
 
@@ -547,6 +552,6 @@ def _batch_to_response(
 
 
 def _batch_render_page_file_ids(batch: HistoryBatch) -> list[str]:
-    if batch.render_page_file_ids:
+    if batch.render_page_file_ids or batch.render_output_stale:
         return batch.render_page_file_ids
     return [page.svg_file_id for page in batch.pages if page.svg_file_id]

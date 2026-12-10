@@ -1353,11 +1353,19 @@ class HistoryDao:
 
 def _batch_status(statuses: list[str]) -> str:
     active_statuses = {"pending", "processing"}
-    known_statuses = {"completed", "failed", "unrecognized", *active_statuses}
+    known_statuses = {
+        "completed",
+        "failed",
+        "unrecognized",
+        "transcription_pending",
+        *active_statuses,
+    }
     if any(status == "failed" or status not in known_statuses for status in statuses):
         return "failed"
     if any(status in active_statuses for status in statuses):
         return "processing"
+    if "transcription_pending" in statuses:
+        return "waiting"
     return "completed"
 
 

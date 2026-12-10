@@ -452,6 +452,53 @@ def test_background_render_cannot_replace_newer_history_state(tmp_path: Path) ->
     assert "old" not in current["render_page_file_ids"]
 
 
+def test_saved_untranscribed_page_is_waiting_without_a_final_render(
+    tmp_path: Path,
+) -> None:
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [HistoryPage(task_id="omr-finished", status="processing")]
+    )
+    page = _saved_page(batch.pages[0].id, "1 2 3 4 |")
+    page.status = "transcription_pending"
+    page.task_id = ""
+    request = BatchSaveRequest(
+        source="auto",
+        jianpu_text="",
+        pages=[page],
+        expected=BatchSaveExpectation(
+            jianpu_text="",
+            pages=[
+                BatchExpectedPage(
+                    page_id=page.page_id,
+                    task_id="omr-finished",
+                    text_hash="",
+                    jianpu_text="",
+                    musicxml_file_id="",
+                    status="processing",
+                    source_rotation=0,
+                ),
+            ],
+        ),
+        render_page_file_ids=[],
+        render_page_ocr_texts=[],
+        render_output_stale=True,
+        render_layout_key="",
+    )
+    app = create_app(auth_disabled=True)
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
+    client = TestClient(app)
+    url = f"/history/{batch.id}"
+    response = client.patch(f"{url}/save-all", json=request.model_dump(mode="json"))
+    assert response.status_code == 200
+    reopened = client.get(url).json()
+    assert reopened["status"] == "waiting"
+    assert reopened["render_page_file_ids"] == []
+    assert reopened["pages"][0]["svg_file_id"] == "svg-saved"
+    assert reopened["pages"][0]["working_musicxml"] == "<working/>"
+    assert reopened["pages"][0]["status"] == "transcription_pending"
+
+
 def test_fresh_render_state_requires_files_and_unique_ocr_indexes() -> None:
     with pytest.raises(ValueError, match="render_page_file_ids"):
         BatchRenderStateUpdate(
