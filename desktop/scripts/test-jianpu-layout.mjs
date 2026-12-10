@@ -57,6 +57,8 @@ const baseConfig = {
   jianpu_margin_right_mm: 10,
   jianpu_header_gap_mm: 3,
   jianpu_footer_protection_mm: 2,
+  jianpu_note_font: 'arimo',
+  jianpu_note_bold: true,
   jianpu_note_size_percent: 100,
   jianpu_lyric_size_percent: 100,
   jianpu_title_size_percent: 100,
@@ -81,6 +83,22 @@ test('complete layout config produces the same key as positional inputs', () => 
     }),
     '76:40:20:100:1:8:12.5:5:10:10:3:2:100:100:100:100:75:80:90:90',
   )
+})
+
+test('changing the note font invalidates cached A4 output', () => {
+  const previousKey = layout.jianpuLayoutConfigKey(baseConfig)
+  const nextKey = layout.jianpuLayoutConfigKey({ ...baseConfig, jianpu_note_font: 'arial' })
+  assert.equal(nextKey, previousKey + ':font-arial')
+  assert.equal(layout.isRenderLayoutStale(previousKey, nextKey), true)
+})
+
+test('switching off note boldness invalidates cached A4 output', () => {
+  const before = layout.jianpuLayoutConfigKey(baseConfig)
+  const regular = { ...baseConfig, jianpu_note_bold: false }
+  const after = layout.jianpuLayoutConfigKey(regular)
+  assert.equal(after, before + ':note-regular')
+  assert.equal(layout.isRenderLayoutStale(before, after), true)
+  assert.equal(layout.cloneJianpuLayoutConfig(regular).jianpu_note_bold, false)
 })
 
 test('batch override wins as a complete cloned config and null follows global', () => {

@@ -6,6 +6,7 @@ from ..common.types import (
     AccidentalMode,
     InstrumentProfile,
     MeasureNumberMode,
+    PolyphonyMode,
     TargetKeyOrAuto,
 )
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
@@ -67,6 +68,7 @@ class EntitiesResponse(BaseModel):
 
 
 class ConversionOptionsDTO(A4LayoutRequest):
+    polyphony_mode: PolyphonyMode = "auto"
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile = "general"

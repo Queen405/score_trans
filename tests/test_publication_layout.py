@@ -96,6 +96,30 @@ def test_zero_side_margins_keep_opening_repeats_and_part_label_on_paper(
     )
 
 
+def test_header_stacks_meter_and_places_tempo_on_second_line() -> None:
+    score = parse_jianpu_score("title=Header\ntempo=84\n1=Bb\n12/8\n1 2 3 4 |")
+    page = PublicationRenderer().render_scores([score])[0]
+    root = ET.fromstring(page.svg)
+    meta = next(node for node in root.iter() if node.get("class") == "score-meta")
+    assert meta.get("aria-label") == "1=Bb    12/8    ♩=84"
+    boxes = {
+        record.kind: record.bbox
+        for record in page.scene.geometry_records
+        if record.kind.startswith("score-")
+    }
+    key, tempo = boxes["score-key"], boxes["score-tempo"]
+    numerator, rule, denominator = (
+        boxes["score-meter-numerator"],
+        boxes["score-meter-rule"],
+        boxes["score-meter-denominator"],
+    )
+    assert key.x + key.width < rule.x
+    assert numerator.y + numerator.height < rule.y
+    assert rule.y + rule.height < denominator.y
+    assert tempo.y > max(key.y + key.height, denominator.y + denominator.height)
+    assert tempo.x == pytest.approx(key.x)
+
+
 def test_large_title_wraps_and_running_header_preserves_full_label() -> None:
     text = "春江花月夜合奏谱 · 第一声部与第二声部的演奏对照 " * 2
     text = text.strip()

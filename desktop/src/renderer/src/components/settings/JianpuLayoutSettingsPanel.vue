@@ -216,6 +216,20 @@
         <h3>{{ t('settings.appearance.layoutTypography') }}</h3>
       </div>
       <div class="sv-form-stack">
+        <settings-form-row :label="t('settings.appearance.noteFont')">
+          <n-select
+            v-model:value="layout.jianpu_note_font"
+            :options="noteFontOptions"
+            :aria-label="t('settings.appearance.noteFont')"
+            size="small"
+          />
+        </settings-form-row>
+        <settings-form-row :label="t('settings.appearance.noteBold')">
+          <n-switch
+            v-model:value="layout.jianpu_note_bold"
+            :aria-label="t('settings.appearance.noteBold')"
+          />
+        </settings-form-row>
         <settings-form-row :label="t('settings.appearance.noteSize')">
           <div class="sv-layout-control">
             <n-slider
@@ -468,6 +482,12 @@ const spacingOptions = computed(() => [
   { value: 'precise', label: t('settings.appearance.preciseSpacing') },
 ])
 
+const noteFontOptions = computed(() => [
+  { label: t('settings.appearance.noteFontArial'), value: 'arial' },
+  { label: 'Arimo', value: 'arimo' },
+  { label: 'Noto Serif SC', value: 'noto-serif' },
+])
+
 const measureOptions = computed(() => [
   { label: t('settings.appearance.measuresAutomatic'), value: 0 },
   ...[3, 4, 5, 6, 7, 8].map((count) => ({
@@ -480,7 +500,7 @@ const layout = new Proxy({} as JianpuLayoutConfig, {
   get(_target, property: string) {
     return props.modelValue[property as keyof JianpuLayoutConfig]
   },
-  set(_target, property: string, value: number | boolean) {
+  set(_target, property: string, value: number | boolean | string) {
     emit('update:modelValue', {
       ...props.modelValue,
       [property]: value,

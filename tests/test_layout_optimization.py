@@ -19,13 +19,11 @@ from score_trans.services.render.engraving.renderer import (
     _build_cells,
     _fixed_page_pitches,
     _fixed_pair_pitch,
+    _minimum_system_pitch,
     _optimal_system_ends,
     _page_system_gap,
-    _page_system_positions,
     _paginate,
-    _paginate_fixed,
     _pagination_bottom,
-    _rebalance_section_tails,
     _solve_fixed_pagination,
 )
 from score_trans.services.render.engraving.style import PublicationStyle
@@ -110,7 +108,7 @@ def test_paginated_systems_respect_footer_and_forced_pages() -> None:
     style = PublicationStyle(page_height=650)
     systems = [_System([], [], 110) for _ in range(9)]
     systems[4].force_page_before = True
-    pages = _paginate(systems, style)
+    pages = _paginate(systems, style, show_title=True)
     assert [s for page in pages for s in page] == systems
     assert any(page[0] is systems[4] for page in pages)
     for index, page in enumerate(pages):
@@ -120,7 +118,7 @@ def test_paginated_systems_respect_footer_and_forced_pages() -> None:
             else style.continuation_system_header_height
         )
         bottom = style.margin_top + header + sum(s.height for s in page)
-        bottom += (len(page) - 1) * style.system_gap
+        bottom += (len(page) - 1) * style.system_clearance
         assert bottom <= _pagination_bottom(style)
 
 
@@ -131,70 +129,7 @@ def test_no_title_uses_continuation_header_for_pagination() -> None:
     assert len(_paginate(systems, style, show_title=True)) == 2
 
 
-@pytest.mark.parametrize("balanced", [False, True])
-def test_free_tail_balancing_preserves_page_count_and_original_page_break(
-    balanced: bool,
-) -> None:
-    style = PublicationStyle(page_height=650, balance_systems=balanced)
-    systems = [_System([], [], 110) for _ in range(10)]
-    systems[5].force_page_before = True
-    pages = _paginate(systems, style, show_title=False)
-
-    assert [len(page) for page in pages] == [4, 1, 4, 1]
-    _rebalance_section_tails(
-        pages,
-        style,
-        show_title=False,
-        fixed_pitch=None,
-        compact=False,
-        minimum_improvement=30.0,
-    )
-
-    assert [len(page) for page in pages] == [3, 2, 3, 2]
-    assert pages[2][0] is systems[5]
-    assert [s for page in pages for s in page] == systems
-
-
-@pytest.mark.parametrize("balanced", [False, True])
-def test_free_tail_balancing_considers_two_systems_above_old_gate(
-    balanced: bool,
-) -> None:
-    style = PublicationStyle(page_height=850, balance_systems=balanced)
-    systems = [_System([], [], height) for height in [105] * 5 + [125, 125]]
-    pages = _paginate(systems, style, show_title=False)
-
-    assert [len(page) for page in pages] == [5, 2]
-    _rebalance_section_tails(
-        pages,
-        style,
-        show_title=False,
-        fixed_pitch=None,
-        compact=False,
-        minimum_improvement=30.0,
-    )
-
-    assert [len(page) for page in pages] == [4, 3]
-
-
-def test_tail_balancing_does_not_move_the_largest_gap_to_previous_page() -> None:
-    style = PublicationStyle(page_height=650)
-    systems = [_System([], [], 140) for _ in range(5)]
-    pages = _paginate(systems, style, show_title=False)
-
-    assert [len(page) for page in pages] == [3, 2]
-    _rebalance_section_tails(
-        pages,
-        style,
-        show_title=False,
-        fixed_pitch=None,
-        compact=False,
-        minimum_improvement=30.0,
-    )
-
-    assert [len(page) for page in pages] == [3, 2]
-
-
-def test_rebalanced_pages_preserve_measure_ranges_and_source_anchors() -> None:
+def test_paginated_pages_preserve_measure_ranges_and_source_anchors() -> None:
     measures = [
         Measure(
             str(number),
@@ -214,7 +149,7 @@ def test_rebalanced_pages_preserve_measure_ranges_and_source_anchors() -> None:
     )
     pages = renderer.render_scores([JianpuScore(measures=measures)], show_title=False)
 
-    ranges = [(1, 4), (5, 7), (8, 9)]
+    ranges = [(1, 4), (5, 8), (9, 9)]
     assert len(pages) == len(ranges)
     for page, (start, end) in zip(pages, ranges, strict=True):
         [measure_range] = page.measure_ranges
@@ -233,50 +168,9 @@ def test_rebalanced_pages_preserve_measure_ranges_and_source_anchors() -> None:
     )
 
 
-@pytest.mark.parametrize("balanced", [False, True])
-def test_fixed_tail_balances_using_drawn_positions_and_first_page_header(
-    balanced: bool,
-) -> None:
-    style = PublicationStyle(
-        page_height=650,
-        title_block_height=60,
-        measures_per_system=4,
-        balance_systems=balanced,
-    )
-    pitch = style.base_staff_height + style.system_gap
-    systems = [_measured_system(40, 55) for _ in range(6)]
-    pages = [systems[:2], systems[2:]]
-
-    _rebalance_section_tails(
-        pages,
-        style,
-        show_title=True,
-        fixed_pitch=pitch,
-        compact=False,
-        minimum_improvement=30.0,
-    )
-
-    assert [len(page) for page in pages] == [3, 3]
-    for index, page in enumerate(pages):
-        positions, bottom = _page_system_positions(
-            page,
-            style,
-            page_index=index,
-            page_count=len(pages),
-            show_title=True,
-            fixed_pitch=pitch,
-        )
-        assert len(positions) == 3
-        assert bottom <= _pagination_bottom(style)
-        if not balanced:
-            assert positions[1] - positions[0] == pytest.approx(
-                _fixed_pair_pitch(page[0], page[1], style, pitch)
-            )
-
-
 def test_oversized_system_fails_instead_of_overflowing_footer() -> None:
     with pytest.raises(RenderError, match="超出页面"):
-        _paginate([_System([], [], 2000)], PublicationStyle())
+        _paginate([_System([], [], 2000)], PublicationStyle(), show_title=True)
 
 
 @pytest.mark.parametrize("count", [3, 4, 5])
@@ -352,9 +246,9 @@ def test_nonlast_page_distributes_slack_evenly_between_systems() -> None:
     )
 
     used = style.margin_top + style.first_system_header_height + 3 * 110
-    used += 2 * style.system_gap
+    used += 2 * style.system_clearance
     per_gap_slack = max(0.0, _pagination_bottom(style) - used) / 2
-    assert style.system_gap < gap < style.system_gap + per_gap_slack
+    assert style.system_clearance < gap < style.system_clearance + per_gap_slack
     exact = replace(style, balance_systems=False)
     assert (
         _page_system_gap(
@@ -365,7 +259,7 @@ def test_nonlast_page_distributes_slack_evenly_between_systems() -> None:
             show_title=True,
             fit_content_height=False,
         )
-        == exact.system_gap
+        == exact.system_clearance
     )
 
 
@@ -382,7 +276,7 @@ def test_sparse_page_does_not_expand_two_systems_across_the_entire_page() -> Non
         fit_content_height=False,
     )
 
-    assert gap == pytest.approx(style.system_gap)
+    assert gap == pytest.approx(style.system_clearance)
 
 
 def test_last_single_and_content_fit_pages_keep_natural_gap() -> None:
@@ -392,7 +286,7 @@ def test_last_single_and_content_fit_pages_keep_natural_gap() -> None:
         dict(page_index=1, page_count=2, show_title=True, fit_content_height=False),
         dict(page_index=0, page_count=1, show_title=True, fit_content_height=True),
     ):
-        assert _page_system_gap(systems, style, **kwargs) == style.system_gap
+        assert _page_system_gap(systems, style, **kwargs) == style.system_clearance
     assert (
         _page_system_gap(
             systems[:1],
@@ -402,7 +296,7 @@ def test_last_single_and_content_fit_pages_keep_natural_gap() -> None:
             show_title=True,
             fit_content_height=False,
         )
-        == style.system_gap
+        == style.system_clearance
     )
 
 
@@ -420,10 +314,10 @@ def test_page_gap_uses_continuation_header_without_title() -> None:
     )
 
     used = style.margin_top + style.continuation_system_header_height + 200
-    used += style.system_gap
+    used += style.system_clearance
     # Two-system pages stay natural; spreading a short excerpt across the
     # whole page makes it harder to relate systems at a glance.
-    expected = style.system_gap
+    expected = style.system_clearance
     assert gap == pytest.approx(expected)
 
 
@@ -445,14 +339,16 @@ def test_fixed_base_pitch_covers_every_same_page_pair_and_stays_stable() -> None
         _measured_system(45, 65),
     ]
 
-    base_pitch, pages, _ = _solve_fixed_pagination(systems, style, show_title=True)
+    base_pitch, pages = _solve_fixed_pagination(systems, style, show_title=True)
 
-    assert base_pitch >= style.base_staff_height + style.system_gap
+    assert base_pitch == _minimum_system_pitch(style)
     for page in pages:
         for left, right in zip(page, page[1:], strict=False):
-            required = left.vertical.below + style.system_gap + right.vertical.above
+            required = (
+                left.vertical.below + style.system_clearance + right.vertical.above
+            )
             assert _fixed_pair_pitch(left, right, style, base_pitch) + 1e-6 >= required
-    repaginated = _paginate_fixed(systems, style, base_pitch, show_title=True)
+    repaginated = _paginate(systems, style, show_title=True, fixed_pitch=base_pitch)
     assert [[id(system) for system in page] for page in repaginated] == [
         [id(system) for system in page] for page in pages
     ]
@@ -461,8 +357,11 @@ def test_fixed_base_pitch_covers_every_same_page_pair_and_stays_stable() -> None
 def test_fixed_sparse_page_gap_stays_the_same_with_extra_page_space() -> None:
     style = PublicationStyle(page_height=1000, measures_per_system=5)
     systems = [_measured_system(40, 50), _measured_system(40, 50)]
-    assert _fixed_page_pitches(systems, style, 100) == [102]
-    assert _fixed_page_pitches(systems, replace(style, page_height=2000), 100) == [102]
+    expected = [90 + style.system_clearance]
+    assert _fixed_page_pitches(systems, style, 100) == pytest.approx(expected)
+    assert _fixed_page_pitches(
+        systems, replace(style, page_height=2000), 100
+    ) == pytest.approx(expected)
     assert _fixed_page_pitches(systems[:1], style, 100) == []
 
 
@@ -477,8 +376,8 @@ def test_fixed_page_pitches_use_pairwise_envelopes() -> None:
     pitches = _fixed_page_pitches(systems, style, 100.0)
 
     assert len(pitches) == 2
-    assert pitches[0] == pytest.approx(162.0)
-    assert pitches[1] == pytest.approx(232.0)
+    assert pitches[0] == pytest.approx(150 + style.system_clearance)
+    assert pitches[1] == pytest.approx(220 + style.system_clearance)
 
 
 def test_fixed_pagination_honors_forced_page_before() -> None:
@@ -486,7 +385,7 @@ def test_fixed_pagination_honors_forced_page_before() -> None:
     systems = [_measured_system(40, 50) for _ in range(4)]
     systems[2].force_page_before = True
 
-    pages = _paginate_fixed(systems, style, 100)
+    pages = _paginate(systems, style, show_title=True, fixed_pitch=100)
 
     assert len(pages) == 2
     assert pages[1][0] is systems[2]

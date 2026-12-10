@@ -32,6 +32,7 @@ def check_scene_geometry(
     virtual_height = scene.height / scene.coordinate_scale
     anchors: list[tuple[tuple[str, ...], BBox, tuple[BBox, ...]]] = []
     records: list[GeometryRecord] = []
+    separated_ink: dict[int, tuple[BBox, ...]] = {}
     for node, _parent_classes, parent_owner in _walk_nodes(scene.nodes):
         classes = tuple(node.attrs.get("class", "").split())
         if "performance-mark-primitive" in classes:
@@ -53,6 +54,8 @@ def check_scene_geometry(
             node.attrs.get("data-span-kind", "")
             or (classes[0] if classes else node.tag)
         )
+        if node.ink_boxes and "source-anchor" not in classes:
+            separated_ink[len(records)] = node.ink_boxes
         records.append(GeometryRecord(owner, kind, bbox, classes, source_ids))
         if (
             bbox.x < 0
@@ -102,7 +105,9 @@ def check_scene_geometry(
                     }
                 )
     for index, left_record in enumerate(records):
-        for right_record in records[index + 1 :]:
+        for right_index, right_record in enumerate(
+            records[index + 1 :], start=index + 1
+        ):
             # Event containers include blank space between digit/mark/lyric
             # bands. Their actual parts are checked above; compare primitives
             # here so a shared rhythm line cannot collide with that blank box.
@@ -118,7 +123,11 @@ def check_scene_geometry(
                 continue
             if left_record.owner == right_record.owner:
                 continue
-            if _overlaps(left_record.bbox, right_record.bbox):
+            if _overlaps(left_record.bbox, right_record.bbox) and any(
+                _overlaps(left, right)
+                for left in separated_ink.get(index, (left_record.bbox,))
+                for right in separated_ink.get(right_index, (right_record.bbox,))
+            ):
                 issues.append(
                     {
                         "kind": "geometry-overlap",

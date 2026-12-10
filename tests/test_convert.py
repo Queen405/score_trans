@@ -1744,6 +1744,85 @@ def test_ordered_conversion_keeps_explicit_120_and_lets_manual_tempo_continue(
     assert parse_jianpu_parts(after_gap.jianpu_text)[0].score.measures[0].tempo == 120
 
 
+def test_ordered_preserve_conversion_reserves_voice_rows_across_pages(tmp_path) -> None:
+    actions = ConvertActions(uploads=UploadService(ToolConfig(work_dir=tmp_path)))
+    first = _page_with_two_parts(initial=True)
+    second = _page_with_two_parts().replace(
+        "</measure>",
+        """<backup><duration>12</duration></backup>
+           <forward><duration>3</duration></forward>
+           <note id="st__n-s2-i20"><pitch><step>E</step><octave>4</octave></pitch>
+           <duration>9</duration><voice>2</voice></note></measure>""",
+        1,
+    )
+    converted = actions.musicxml_batch_to_jianpu(
+        MusicXmlBatchConvertRequest(
+            polyphony_mode="preserve",
+            pages=[
+                {"page_id": "1", "kind": "musicxml", "working_musicxml": first},
+                {"page_id": "2", "kind": "musicxml", "working_musicxml": second},
+            ],
+        )
+    )
+    opening, continuation = [
+        [part.score for part in parse_jianpu_parts(page.jianpu_text)]
+        for page in converted.pages
+    ]
+    assert [s.part_name for s in opening] == [s.part_name for s in continuation]
+    assert len(opening) == len(continuation) == 3
+    assert [event.duration for event in opening[1].measures[0].events] == [
+        Fraction(1, 2)
+    ] * 12
+    event = next(e for e in continuation[1].measures[0].events if e.kind == "note")
+    assert (event.start, event.duration) == (Fraction(3, 2), Fraction(9, 2))
+    text = converted.pages[1].jianpu_text.encode("utf-16-le")
+    assert any(
+        anchor.source_id == "s2:i20"
+        and text[2 * anchor.start_utf16 : 2 * anchor.end_utf16].decode("utf-16-le")
+        == "3"
+        for anchor in converted.pages[1].text_anchors
+    )
+
+
+def test_ordered_preserve_conversion_fills_a_staff_omitted_on_one_page(
+    tmp_path,
+) -> None:
+    actions = ConvertActions(uploads=UploadService(ToolConfig(work_dir=tmp_path)))
+    upper = """<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>
+      <voice>1</voice><staff>1</staff></note><backup><duration>4</duration></backup>"""
+    lower = """<note><pitch><step>E</step><octave>3</octave></pitch><duration>4</duration>
+      <voice>5</voice><staff>2</staff></note>"""
+    request = MusicXmlBatchConvertRequest(
+        polyphony_mode="preserve",
+        pages=[
+            {
+                "page_id": str(index),
+                "kind": "musicxml",
+                "working_musicxml": (
+                    '<score-partwise><part id="P1"><measure number="1">'
+                    f"<attributes><divisions>1</divisions></attributes>{notes}"
+                    "</measure></part></score-partwise>"
+                ),
+            }
+            for index, notes in enumerate((lower, upper + lower))
+        ],
+    )
+
+    result = actions.musicxml_batch_to_jianpu(request)
+    first, second = [
+        [part.score for part in parse_jianpu_parts(page.jianpu_text)]
+        for page in result.pages
+    ]
+    assert [len(first), len(second)] == [2, 2]
+    upper_rests = first[0].measures[0].events
+    assert len(upper_rests) == 4
+    assert all(event.kind == "rest" and not event.hidden for event in upper_rests)
+    assert [
+        scores[1].measures[0].events[0].pitches[0].degree for scores in (first, second)
+    ] == [3, 3]
+    assert second[0].measures[0].events[0].pitches[0].degree == 1
+
+
 def test_batch_conversion_carries_ocr_title_and_opening_tempo(tmp_path) -> None:
     actions = ConvertActions(uploads=UploadService(ToolConfig(work_dir=tmp_path)))
     attachments = [

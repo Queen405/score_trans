@@ -16,6 +16,7 @@ from ...models.render.schemas import (
 )
 from ...models.common.errors import JianpuValidationError, RenderError
 from ...models.score import DocumentState, JianpuScore
+from .engraving.fonts import note_font_profile
 from .engraving.incremental import RenderPlanCache
 from .engraving.renderer import MeasureRange, PublicationPage, PublicationRenderer
 from .engraving.scene import MeasureBox
@@ -144,6 +145,8 @@ def render_measure_edit_draft(
                     show_title=False,
                     show_page_number=False,
                     break_beams_at_beat=req.break_beams_at_beat,
+                    note_font=req.jianpu_note_font,
+                    note_bold=req.jianpu_note_bold,
                 ),
             )
         )
@@ -628,12 +631,16 @@ def _style_from_options(
     base = PublicationStyle(
         page_width=float(page_width), page_height=float(page_height)
     )
+    face, weight, width_scale = note_font_profile(options.note_font, options.note_bold)
     margin = max(8.0, float(options.margin))
     return replace(
         base,
         margin_left=margin if page_width != A4_PAGE_WIDTH else base.margin_left,
         margin_right=margin if page_width != A4_PAGE_WIDTH else base.margin_right,
         note_size=options.note_font_size,
+        note_font_face=face,
+        note_font_weight=weight,
+        note_width_scale=width_scale,
         accidental_size=options.accidental_font_size,
         lyric_size=options.lyric_font_size,
         minimum_measure_width=float(options.min_measure_width),
@@ -647,7 +654,9 @@ def _a4_renderer(
     options: RenderOptions, layout: A4LayoutOptions
 ) -> PublicationRenderer:
     scale = layout.content_scale
-    base = _style_from_options(options)
+    base = _style_from_options(
+        replace(options, note_font=layout.note_font, note_bold=layout.note_bold)
+    )
 
     def page_units(mm: float) -> float:
         return mm * A4_UNITS_PER_MM / scale
@@ -688,6 +697,7 @@ def _a4_renderer(
             if fixed_layout
             else base.system_gap * layout.system_gap_scale,
         ),
+        system_gap_is_absolute=layout.system_gap_px is not None,
         short_note_gap_scale=layout.short_note_gap_scale * density_gap_scale,
         uniform_short_note_gap_scale=DEFAULT_SHORT_NOTE_GAP_PERCENT
         / 100
@@ -716,6 +726,7 @@ def _a4_renderer(
         minimum_measure_width=base.minimum_measure_width * density_gap_scale,
         barline_gutter=base.barline_gutter * density_gap_scale,
         rhythm_line_gap=base.rhythm_line_gap * layout.note_size_scale,
+        chord_rhythm_line_gap=base.chord_rhythm_line_gap * layout.note_size_scale,
         rhythm_line_stroke_width=base.rhythm_line_stroke_width * layout.note_size_scale,
         rhythm_line_side_extent=base.rhythm_line_side_extent * layout.note_size_scale,
         rhythm_line_break_segment_extent=base.rhythm_line_break_segment_extent

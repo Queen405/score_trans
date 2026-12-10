@@ -8,7 +8,7 @@ from functools import lru_cache
 from ....domain.jianpu_tokens import tuplet_normal_notes
 from ....domain.performance_marks import get_performance_mark
 from ....models.score import Event, JianpuPitch
-from .fonts import NOTE_LAYOUT_WEIGHT, font_registry
+from .fonts import ACCIDENTAL_FONT_WEIGHT, DYNAMIC_FONT_WEIGHT, FontFace, font_registry
 from .mark_graphics import mark_graphic_box
 from .style import PublicationStyle
 
@@ -207,7 +207,9 @@ def _empty_box() -> InkBox:
 
 
 @lru_cache(maxsize=4096)
-def _centered_text_box(value: str, size: float, weight: int = 400) -> InkBox:
+def _centered_text_box(
+    value: str, size: float, weight: int = 400, *, font: FontFace = "text"
+) -> InkBox:
     """Centred text ink box.
 
     Memoised: a real 561-measure score calls this 72k times with only 14
@@ -215,9 +217,17 @@ def _centered_text_box(value: str, size: float, weight: int = 400) -> InkBox:
     the result depends entirely on it.
     """
     registry = font_registry()
-    left, top, right, bottom = registry.ink_bounds(value, size, weight)
-    advance = registry.measure(value, size, weight)
+    left, top, right, bottom = registry.ink_bounds(value, size, weight, font=font)
+    advance = registry.measure(value, size, weight, font=font)
     return InkBox(left - advance / 2, top, right - advance / 2, bottom)
+
+
+def _note_box(value: str, style: PublicationStyle) -> InkBox:
+    box = _centered_text_box(
+        value, style.note_size, style.note_font_weight, font=style.note_font_face
+    )
+    width_scale = style.note_width_scale
+    return InkBox(box.left * width_scale, box.top, box.right * width_scale, box.bottom)
 
 
 @lru_cache(maxsize=4096)
@@ -270,6 +280,23 @@ def _translated(box: InkBox, x: float, y: float) -> InkBox:
     return InkBox(box.left + x, box.top + y, box.right + x, box.bottom + y)
 
 
+def _accidental_glyph(
+    accidental: str, style: PublicationStyle, *, chorded: bool
+) -> tuple[InkBox, float, FontFace]:
+    # Bravura's flat has a clearer stem. Its glyph is shorter per em,
+    # so match its ink height to the other accidentals.
+    size = style.accidental_size
+    face: FontFace = "text"
+    if accidental == "♭":
+        size *= 1.45
+        face = "music"
+    box = _centered_text_box(accidental, size, ACCIDENTAL_FONT_WEIGHT, font=face)
+    if chorded:
+        box = _chord_box(box, style)
+    scale = style.accidental_width_scale
+    return InkBox(box.left * scale, box.top, box.right * scale, box.bottom), size, face
+
+
 def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, ...]:
     """Return pitch rows with attachment-aware vertical spacing."""
 
@@ -295,9 +322,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
     def build(row_offsets: list[float]) -> list[PitchLayout]:
         note_boxes = []
         for pitch, row_y in zip(pitches, row_offsets, strict=True):
-            box = _centered_text_box(
-                str(max(0, min(7, pitch.degree))), style.note_size, NOTE_LAYOUT_WEIGHT
-            )
+            box = _note_box(str(max(0, min(7, pitch.degree))), style)
             if chorded:
                 box = _chord_box(box, style)
             note_boxes.append(_translated(box, 0.0, row_y))
@@ -306,27 +331,15 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
         for pitch, row_y, note_box in zip(
             pitches, row_offsets, note_boxes, strict=True
         ):
-            value = str(max(0, min(7, pitch.degree)))
             accidental_box = None
             accidental = _accidental_text(pitch)
             if accidental:
-                accidental_rel = _centered_text_box(accidental, style.accidental_size)
-                if chorded:
-                    accidental_rel = _chord_box(accidental_rel, style)
-                note_advance = font_registry().measure(
-                    value, style.note_size, NOTE_LAYOUT_WEIGHT
-                ) * (style.chord_scale_x if chorded else 1.0)
-                accidental_advance = font_registry().measure(
-                    accidental, style.accidental_size
-                ) * (style.chord_scale_x if chorded else 1.0)
-                accidental_x = min(
-                    note_box.left - style.accidental_clearance - accidental_rel.right,
-                    -note_advance / 2
-                    - style.accidental_clearance
-                    - accidental_advance / 2,
+                glyph_box, _, _ = _accidental_glyph(accidental, style, chorded=chorded)
+                accidental_box = _translated(
+                    glyph_box,
+                    note_box.left - style.accidental_clearance - glyph_box.right,
+                    note_box.top + note_box.height * 0.55 - glyph_box.bottom,
                 )
-                accidental_y = note_box.top + 3.0 - accidental_rel.bottom
-                accidental_box = _translated(accidental_rel, accidental_x, accidental_y)
             octave_boxes: list[InkBox] = []
             if pitch.octave:
                 direction = -1 if pitch.octave > 0 else 1
@@ -440,7 +453,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
     return tuple(layouts)
 
 
-_ACCIDENTAL_RENDER_GLYPH = {"n": "♮"}
+_ACCIDENTAL_RENDER_GLYPH = {"#": "♯", "b": "♭", "n": "♮"}
 
 
 def _accidental_text(pitch: JianpuPitch) -> str:
@@ -470,7 +483,7 @@ def _below_right_anchors(
     """
 
     if not rows:
-        rest_box = _centered_text_box("0", style.note_size, NOTE_LAYOUT_WEIGHT)
+        rest_box = _note_box("0", style)
         anchors = [(rest_box.right, rest_box.bottom)]
     else:
         anchors = []
@@ -644,6 +657,31 @@ def _rhythm_line_count(event: Event) -> int:
     return count
 
 
+def _rhythm_line_gap(event: Event, style: PublicationStyle) -> float:
+    scale = _chord_rhythm_scale(event, style)
+    gap = style.chord_rhythm_line_gap if _chorded(event) else style.rhythm_line_gap
+    # A below-right mark is centred on the digit's lower edge. Reserve room
+    # for its lower half when a beam continues horizontally past that edge.
+    mark_depth = max(
+        (
+            mark_graphic_box(mark_id, style).height / 2
+            for mark_id in (
+                *event.articulations,
+                *event.ornaments,
+                *event.technical,
+                event.articulation,
+            )
+            if mark_id
+            and (spec := get_performance_mark(mark_id))
+            and spec.placement == "below-right"
+        ),
+        default=0.0,
+    )
+    if mark_depth:
+        return max(gap * scale, mark_depth + style.rhythm_line_stroke_width * scale)
+    return gap * scale
+
+
 def _rhythm_bottom_from_note_bottom(
     event: Event, note_bottom: float, style: PublicationStyle
 ) -> float:
@@ -652,8 +690,7 @@ def _rhythm_bottom_from_note_bottom(
         return note_bottom
     return (
         note_bottom
-        + (style.chord_rhythm_line_gap if _chorded(event) else style.rhythm_line_gap)
-        * _chord_rhythm_scale(event, style)
+        + _rhythm_line_gap(event, style)
         + (rhythm_lines - 1)
         * style.rhythm_line_level_step
         * _chord_rhythm_scale(event, style)
@@ -760,7 +797,7 @@ def _dynamic_baseline(
     if not event.dynamic:
         return style.dynamic_baseline_floor
     _left, ink_top, _right, _bottom = font_registry().ink_bounds(
-        event.dynamic, style.annotation_size
+        event.dynamic, style.annotation_size, DYNAMIC_FONT_WEIGHT
     )
     return max(
         style.dynamic_baseline_floor,
@@ -788,7 +825,9 @@ def _lyric_baseline(
         _event_attachment_bottom(event, style, pitch_rows=pitch_rows) + gap - lyric_top,
     )
     if event.dynamic:
-        dynamic_box = _centered_text_box(event.dynamic, style.annotation_size)
+        dynamic_box = _centered_text_box(
+            event.dynamic, style.annotation_size, DYNAMIC_FONT_WEIGHT
+        )
         dynamic_bottom = (
             _dynamic_baseline(event, style, pitch_rows=pitch_rows) + dynamic_box.bottom
         )
@@ -841,7 +880,8 @@ def measure_event_layout(
     else:
         parts.append(
             VisualPart(
-                "note", _centered_text_box("0", style.note_size, NOTE_LAYOUT_WEIGHT)
+                "note",
+                _note_box("0", style),
             )
         )
 
@@ -923,7 +963,9 @@ def measure_event_layout(
             _dynamic_baseline(event, style, pitch_rows=pitch_rows) + subtext_offset
         )
         dynamic_box = _translated(
-            _centered_text_box(event.dynamic, style.annotation_size),
+            _centered_text_box(
+                event.dynamic, style.annotation_size, DYNAMIC_FONT_WEIGHT
+            ),
             0.0,
             dynamic_baseline,
         )

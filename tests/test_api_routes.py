@@ -59,7 +59,9 @@ def test_render_routes_are_registered() -> None:
     assert "/tasks/{task_id}/stream" in paths
 
 
-def test_render_page_navigation_builds_and_reuses_cached_metadata(tmp_path: Path) -> None:
+def test_render_page_navigation_builds_and_reuses_cached_metadata(
+    tmp_path: Path,
+) -> None:
     uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
     svg = tmp_path / "page.svg"
     svg.write_text(
@@ -74,12 +76,16 @@ def test_render_page_navigation_builds_and_reuses_cached_metadata(tmp_path: Path
     invalid.write_text("<html/>", encoding="utf-8")
     svg_id, invalid_id = uploads.register_many([svg, invalid])
     app = create_app()
-    app.dependency_overrides[get_render_actions] = lambda: RenderActions(uploads=uploads)
+    app.dependency_overrides[get_render_actions] = lambda: RenderActions(
+        uploads=uploads
+    )
     client = TestClient(app)
     url = "/render/page-navigation"
     ids = [svg_id, "missing", invalid_id]
 
-    assert client.post(url, json={"svg_file_ids": ids}).json()[0]["status"] == "uncached"
+    assert (
+        client.post(url, json={"svg_file_ids": ids}).json()[0]["status"] == "uncached"
+    )
     response = client.post(url, json={"svg_file_ids": ids, "build_missing": True})
     assert response.status_code == 200
     ready, missing, invalid_page = response.json()
@@ -102,11 +108,18 @@ def test_render_page_navigation_builds_and_reuses_cached_metadata(tmp_path: Path
     stored = uploads.get_path(svg_id)
     assert stored is not None
     stored.write_text('<svg><path data-source-ids="new-note"/></svg>', encoding="utf-8")
-    assert client.post(url, json={"svg_file_ids": [svg_id]}).json()[0]["status"] == "uncached"
-    fresh = client.post(url, json={"svg_file_ids": [svg_id], "build_missing": True}).json()[0]
+    assert (
+        client.post(url, json={"svg_file_ids": [svg_id]}).json()[0]["status"]
+        == "uncached"
+    )
+    fresh = client.post(
+        url, json={"svg_file_ids": [svg_id], "build_missing": True}
+    ).json()[0]
     assert fresh["source_ids"] == ["new-note"]
     assert fresh["playback"] is None
-    assert client.post(url, json={"svg_file_ids": ["../outside.svg"]}).status_code == 422
+    assert (
+        client.post(url, json={"svg_file_ids": ["../outside.svg"]}).status_code == 422
+    )
 
 
 def test_render_error_uses_structured_api_response() -> None:
@@ -868,6 +881,33 @@ def test_all_a4_request_contracts_expose_layout_controls() -> None:
 
     preserving = schemas["PreservingLayoutRequest"]["properties"]
     assert "jianpu_content_scale_percent" not in preserving
+
+
+def test_settings_selects_and_persists_jianpu_note_font(tmp_path: Path) -> None:
+    from score_trans.services.settings.defaults import settings_defaults
+
+    settings = SettingsService(
+        SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
+    )
+    app = create_app()
+    app.dependency_overrides[get_settings_actions] = lambda: SettingsActions(settings)
+    client = TestClient(app)
+    settings_json = client.get("/settings").json()
+    assert settings_json["jianpu_note_font"] == "arial"
+    assert settings_json["jianpu_note_bold"] is True
+    assert (
+        client.put(
+            "/settings",
+            json={"jianpu_note_font": "noto-serif", "jianpu_note_bold": False},
+        ).status_code
+        == 200
+    )
+    saved = client.get("/settings").json()
+    assert saved["jianpu_note_font"] == "noto-serif"
+    assert saved["jianpu_note_bold"] is False
+    assert (
+        client.put("/settings", json={"jianpu_note_font": "unknown"}).status_code == 422
+    )
 
 
 def test_settings_only_initialize_pixels_for_a_new_installation(tmp_path: Path) -> None:

@@ -2,6 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .fonts import FontFace, NOTE_FONT_WEIGHT
+
+NOTATION_STROKE_SCALE = 1.12
+NOTATION_DOT_SCALE = 1.06
+DEFAULT_NOTE_FONT_SIZE = 32.0
+DEFAULT_ACCIDENTAL_FONT_SIZE = 21.0
+
 
 @dataclass(frozen=True, slots=True)
 class PublicationStyle:
@@ -18,10 +25,14 @@ class PublicationStyle:
     # Small tolerance for rounding and dense-system packing at the page edge.
     pagination_bottom_allowance: float = 10.0
     title_size: float = 50.0
-    meta_size: float = 20.0
+    meta_size: float = 26.0
     part_name_size: float = 18.0
-    note_size: float = 30.0
-    accidental_size: float = 20.0
+    note_size: float = DEFAULT_NOTE_FONT_SIZE
+    note_width_scale: float = 0.84
+    note_font_face: FontFace = "sans"
+    note_font_weight: int = NOTE_FONT_WEIGHT
+    accidental_size: float = DEFAULT_ACCIDENTAL_FONT_SIZE
+    accidental_width_scale: float = 0.9
     lyric_size: float = 18.0
     annotation_size: float = 15.0
     measure_number_size: float = 15.0
@@ -34,8 +45,9 @@ class PublicationStyle:
     voice_row_gap: float = 32.0
     part_gap_is_absolute: bool = False
     voice_gap_is_absolute: bool = False
-    voice_clearance: float = 18.0
+    voice_clearance: float = 4.0
     system_gap: float = 12.0
+    system_gap_is_absolute: bool = False
     title_block_height: float = 96.0
     minimum_measure_width: float = 150.0
     minimum_event_gap: float = 28.0
@@ -43,8 +55,7 @@ class PublicationStyle:
     uniform_short_note_gap_scale: float = 1.0
     spacing_increment: float = 8.0
     tuplet_boundary_gap: float = 2.0
-    # Optical beat separation is elastic; regular subdivisions stay uniform
-    # and communicate grouping through rhythm-line breaks.
+    # Elastic optical spacing between beat groups.
     beat_boundary_gap: float = 13.0
     beat_boundary_ratio: float = 0.28
     automatic_beat_gap_scale: float = 1.0
@@ -61,15 +72,15 @@ class PublicationStyle:
     chord_scale_y: float = 0.68
     chord_layer_gap: float = 5.0
     chord_attachment_clearance: float = 4.0
-    chord_rhythm_line_gap: float = 5.0
+    chord_rhythm_line_gap: float = 3.5
     # Document-wide per-chord-size layer gaps, populated by the renderer after
     # inspecting actual chord attachments. Index 0 is a two-note chord.
     chord_layer_gaps: tuple[float, ...] = ()
     chord_octave_dot_scale: float = 0.72
     chord_rhythm_scale: float = 0.82
-    staccato_radius: float = 2.4
-    octave_dot_radius: float = 2.25
-    rhythm_dot_radius: float = 2.1
+    staccato_radius: float = 2.4 * NOTATION_DOT_SCALE
+    octave_dot_radius: float = 2.25 * NOTATION_DOT_SCALE
+    rhythm_dot_radius: float = 2.1 * NOTATION_DOT_SCALE
     rhythm_dot_step: float = 7.0
     duration_dot_clearance: float = 3.0
     dynamic_clearance: float = 6.0
@@ -82,17 +93,16 @@ class PublicationStyle:
     lyric_baseline_clearance: float | None = None
     lyric_verse_gap: float | None = None
     continuation_header_height: float = 18.0
-    system_top_reserve: float = 24.0
     header_system_gap: float = 36.0
-    system_bottom_reserve: float = 18.0
     rhythm_line_side_extent: float = 12.0
-    rhythm_line_gap: float = 12.5
-    rhythm_line_stroke_width: float = 1.8
+    # Distance from the digit ink to the centre of the first beam.
+    rhythm_line_gap: float = 3.25
+    rhythm_line_stroke_width: float = 1.8 * NOTATION_STROKE_SCALE
     duration_mark_offset: float = 17.0
     # Smaller overhang for per-beat segments when beams break at beat
     # boundaries, so adjacent beat groups keep a clearly visible gap.
     rhythm_line_break_segment_extent: float = 6.0
-    rhythm_line_level_step: float = 6.0
+    rhythm_line_level_step: float = 3.75
     beam_hook_length: float = 18.0
     # When true, rhythm/beam lines break at beat boundaries so each beat keeps
     # its own continuous segment with a gap between beats (one line per beat).
@@ -120,9 +130,14 @@ class PublicationStyle:
     lyric_break_penalty: float = 90.0
     singleton_system_penalty: float = 160.0
     footer_clearance: float = 12.0
-    stroke_width: float = 1.7
+    stroke_width: float = 1.7 * NOTATION_STROKE_SCALE
     font_family: str = "ScoreTransNotoSerif"
     music_font_family: str = "ScoreTransBravura"
+
+    @property
+    def score_label_weight(self) -> int:
+        """Weight of pitch, meter, tempo and measure labels."""
+        return 700 if self.note_font_weight > 400 else 500
 
     @property
     def max_event_gap(self) -> float:
@@ -130,9 +145,17 @@ class PublicationStyle:
         return self.minimum_event_gap * 2.0
 
     @property
+    def system_clearance(self) -> float:
+        """Inter-system whitespace plus enough room to separate boundary strokes."""
+        return self.system_gap + 1.5 * self.stroke_width
+
+    @property
     def max_system_fill_extra(self) -> float:
-        """Bound justified whitespace while still filling naturally sparse pages."""
-        return self.note_size * 4.7
+        """Keep page balancing subordinate to the selected system gap."""
+        limit = self.note_size * 0.65
+        return (
+            min(limit, self.system_gap * 0.5) if self.system_gap_is_absolute else limit
+        )
 
     @property
     def first_system_header_height(self) -> float:

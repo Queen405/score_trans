@@ -33,6 +33,8 @@
         "jianpu_margin_right_mm": "10",
         "jianpu_header_gap_mm": "3",
         "jianpu_footer_protection_mm": "2",
+        "jianpu_note_font": "arial",
+        "jianpu_note_bold": "1",
         "jianpu_note_size_percent": "100",
         "jianpu_lyric_size_percent": "100",
         "jianpu_title_size_percent": "100",

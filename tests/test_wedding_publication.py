@@ -45,7 +45,7 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
     systems = _break_systems(
         _build_cells(parts, style), style, len(parts), part_groups=_part_groups(parts)
     )
-    minimum, pages, _ = _solve_fixed_pagination(systems, style, show_title=True)
+    minimum, pages = _solve_fixed_pagination(systems, style, show_title=True)
     assert sum(len(page) for page in pages) == len(systems)
     assert all(len(system.cells) <= count for system in systems)
     assert len(pages[-1]) >= 2
@@ -70,7 +70,10 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
         for distance, left, right in zip(pitches, page[:-1], page[1:], strict=True):
             assert (
                 distance
-                >= left.vertical.below + style.system_gap + right.vertical.above - 1e-6
+                >= left.vertical.below
+                + style.system_clearance
+                + right.vertical.above
+                - 1e-6
             )
             assert (
                 distance
@@ -90,20 +93,17 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
                 - bounds[i][1]
                 for i in range(2)
             ]
-            assert (
-                style.note_size * 0.65 - 1e-6
-                <= gaps[0]
-                <= style.note_size * 0.85 + 1e-6
-            )
-            assert (
-                style.note_size * 0.30 - 1e-6
-                <= gaps[1]
-                <= style.note_size * 0.45 + 1e-6
-            )
-            assert gaps[0] > gaps[1]
+            for index, gap in enumerate(gaps):
+                same_group = any(
+                    start <= index < end - 1 for start, end in _part_groups(parts)
+                )
+                clearance = (
+                    style.stroke_width * 2 if same_group else style.note_size * 0.25
+                )
+                assert clearance - 1e-6 <= gap < style.note_size
     before = [[id(system) for system in page] for page in pages]
     offsets = [[part.offset for part in system.parts] for system in systems]
-    _floor, repeated, _ = _solve_fixed_pagination(systems, style, show_title=True)
+    _floor, repeated = _solve_fixed_pagination(systems, style, show_title=True)
     assert before == [[id(system) for system in page] for page in repeated]
     for system, previous in zip(systems, offsets, strict=True):
         assert [part.offset for part in system.parts] == pytest.approx(previous)

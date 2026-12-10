@@ -63,9 +63,9 @@ def test_piano_paginates_with_the_requested_system_and_part_gaps(
         len(parts),
         part_groups=_part_groups(parts),
     )
-    minimum, paginated, _ = _solve_fixed_pagination(systems, style, show_title=True)
+    minimum, paginated = _solve_fixed_pagination(systems, style, show_title=True)
 
-    expected_pages = 1 if part_gap == 0 and (system_gap == 20 or balanced) else 2
+    expected_pages = 1
     assert len(paginated) == expected_pages
     assert sum(len(page) for page in paginated) == 7
     assert all(len(system.cells) == 5 for system in systems)
@@ -78,7 +78,7 @@ def test_piano_paginates_with_the_requested_system_and_part_gaps(
 
     pages = renderer.render_scores(scores, title=scores[0].title)
     assert len(pages) == expected_pages
-    assert renderer.style.note_size == 30
+    assert renderer.style.note_size == RenderOptions().note_font_size
     for page in pages:
         assert not page.scene.geometry_issues
         root = ET.fromstring(page.svg)

@@ -38,13 +38,17 @@ from ....models.render.layout import PUBLICATION_ENGINE_VERSION
 from ....models.score import (
     DEFAULT_TEMPO,
     Event,
-    JianpuPitch,
     JianpuScore,
     Measure,
     TextBlock,
     TupletSpan,
 )
-from .fonts import NOTE_LAYOUT_WEIGHT, font_registry, publication_text_weight
+from .fonts import (
+    FontFace,
+    font_registry,
+    publication_text_font,
+    publication_text_weight,
+)
 from .incremental import (
     RenderPlanCache,
     RowDraw,
@@ -57,10 +61,13 @@ from .incremental import (
 from .geometry import (
     MarkLayout,
     PitchLayout,
+    _accidental_glyph,
+    _accidental_text,
     _duration_extension_start,
     _dynamic_baseline,
     _event_attachment_bottom,
     _rhythm_line_count,
+    _rhythm_line_gap,
     mark_layouts,
     measure_event_ink,
     lyric_text_box,
@@ -84,13 +91,17 @@ from .spacing import (
 from .mark_graphics import build_mark_graphic
 from .qa import check_scene_geometry
 from .scene import BBox, MeasureBox, PublicationScene, SceneNode
-from .style import PublicationStyle
+from .style import NOTATION_DOT_SCALE, NOTATION_STROKE_SCALE, PublicationStyle
 from .svg_backend import scene_to_svg
 
 
 _PitchOverrides = dict[tuple[LaneKey, Fraction], tuple[PitchLayout, ...]]
 _MEASURE_ATTRIBUTE_INSET = 8.0
-_THICK_BARLINE_STROKE = 4.5
+_THIN_DOUBLE_BARLINE_STROKE = 1.5 * NOTATION_STROKE_SCALE
+_THICK_BARLINE_STROKE = 4.5 * NOTATION_STROKE_SCALE
+_SPANNER_STROKE = 1.8 * NOTATION_STROKE_SCALE
+_TUPLET_STROKE = 1.4 * NOTATION_STROKE_SCALE
+_STAFF_BRACKET_HOOK_RISE = 0.95
 
 
 @dataclass(slots=True)
@@ -122,7 +133,7 @@ class _Cell:
     forced_page: bool = False
     minimum_width: float = 0.0
     spacing: MeasureSpacing | None = None
-    attributes: dict[int, tuple[str, str]] = field(default_factory=dict)
+    attributes: dict[int, tuple[str, ...]] = field(default_factory=dict)
     tempo_change: bool = False
     edge_left: float = 0.0
     edge_right: float = 0.0
@@ -142,6 +153,7 @@ class _PartLayout:
     attributes: dict[int, tuple[tuple[str, float], ...]] = field(default_factory=dict)
     pitch_overrides: dict[int, _PitchOverrides] = field(default_factory=dict)
     name: _PartLabel | None = None
+    end_bar_sections: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -314,19 +326,16 @@ class PublicationRenderer:
         # 跳房子跨度按声部在全局 cell 序列上预算，绘制时按系统切片（跨系统自动续接）。
         part_count = max(1, len(parts))
         part_groups = _part_groups(parts)
-        part_names = (
-            {
-                start: re.sub(
-                    r"\s*\(\s*staff\s*\d+\s*\)\s*$",
-                    "",
-                    _part_name(parts, start),
-                    flags=re.I,
-                ).strip()
-                for start, _ in part_groups
-            }
-            if part_count > 1
-            else {}
-        )
+        part_names = {
+            start: re.sub(
+                r"\s*\(\s*staff\s*\d+\s*\)\s*$",
+                "",
+                _part_name(parts, start),
+                flags=re.I,
+            ).strip()
+            for start, _ in part_groups
+            if part_count > 1 or any(score.part_name for score in parts[start])
+        }
         ending_spans_by_part = [
             ending_spans(
                 [
@@ -347,7 +356,6 @@ class PublicationRenderer:
             part_names=part_names,
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
-            measure_number_mode=measure_number_mode,
             layout_cache=plan_cache if plan_cache is not None else out_cache,
         )
         fixed_layout = bool(style.measures_per_system)
@@ -355,7 +363,7 @@ class PublicationRenderer:
             first_system = systems[0]
             first_height = (
                 _fixed_systems_height(
-                    [first_system], style, style.base_staff_height + style.system_gap
+                    [first_system], style, _minimum_system_pitch(style)
                 )
                 if fixed_layout
                 else first_system.height
@@ -372,11 +380,11 @@ class PublicationRenderer:
             footer_height = style.page_height - _pagination_bottom(style)
             if fixed_layout:
                 content_height = _fixed_systems_height(
-                    systems, style, style.base_staff_height + style.system_gap
+                    systems, style, _minimum_system_pitch(style)
                 )
             else:
                 content_height = sum(system.height for system in systems)
-                content_height += max(0, len(systems) - 1) * style.system_gap
+                content_height += max(0, len(systems) - 1) * style.system_clearance
             header_height = (
                 style.first_system_header_height
                 if first_header
@@ -467,7 +475,16 @@ class PublicationRenderer:
                     height=system.height,
                     top_reserve=system.top_reserve,
                     parts=[
-                        (p.offset, p.height, p.bar_top, p.bar_bottom)
+                        (
+                            p.offset,
+                            p.height,
+                            p.bar_top,
+                            p.bar_bottom,
+                            len(p.lanes),
+                            p.end_bar_sections,
+                            p.attributes,
+                            p.name,
+                        )
                         for p in system.parts
                     ],
                     draw_y=draw_y,
@@ -479,6 +496,7 @@ class PublicationRenderer:
                         "first_system_on_page": system_index == 0,
                         "show_part_names": page_index == 0 and system_index == 0,
                         "playback_tick_offset": playback_tick_offset,
+                        "part_groups": part_groups,
                     },
                     part_profiles=[
                         parts[i][0].instrument_profile
@@ -643,53 +661,50 @@ class PublicationRenderer:
             measure is not None and measure.repeat_start
             for measure in system.cells[0].measures
         )
-        connector_x, brace_x, compact_brace, repeat_x = _opening_geometry(
-            style,
-            part_count > 1,
-            any(end - start > 1 for start, end in part_groups),
-            starts_with_repeat,
+        brackets = _bracket_groups(system.parts, part_groups)
+        connected = part_count > 1 or bool(brackets)
+        connector_x, stem_x, repeat_x = _opening_geometry(
+            style, connected, bool(brackets), starts_with_repeat
         )
-        if part_count > 1:
+        width = _staff_bracket_width(style)
+        # Fit the tapered hooks within the existing vertical barline envelope.
+        stem_inset = max(
+            0.0,
+            width * _STAFF_BRACKET_HOOK_RISE
+            - min(style.stroke_width, _THICK_BARLINE_STROKE / 2),
+        )
+        if connected:
+            inset = stem_inset + width * 0.65
+            top = y + system.parts[0].offset + system.parts[0].bar_top
+            bottom = y + system.parts[-1].offset + system.parts[-1].bar_bottom
+            if brackets and brackets[0][0] == 0:
+                top += inset
+            if brackets and brackets[-1][1] == part_count:
+                bottom -= inset
             scene.add(
                 _line(
                     "system-connector",
                     connector_x,
-                    y + system.parts[0].offset + system.parts[0].bar_top,
+                    top,
                     connector_x,
-                    y + system.parts[-1].offset + system.parts[-1].bar_bottom,
+                    bottom,
                     style.stroke_width,
                 )
             )
-        for group_start, group_end in part_groups:
-            if group_end - group_start < 2:
-                continue
-            group_top = (
-                y + system.parts[group_start].offset + system.parts[group_start].bar_top
-            )
-            group_bottom = (
-                y
-                + system.parts[group_end - 1].offset
-                + system.parts[group_end - 1].bar_bottom
-            )
-            if compact_brace:
-                end_x = brace_x + 2.0
-                path = f"M {end_x:g} {group_top:g} H {brace_x:g} V {group_bottom:g} H {end_x:g}"
-                ink = BBox(
-                    brace_x - 0.7, group_top - 0.7, 3.4, group_bottom - group_top + 1.4
-                )
-            else:
-                path = _brace_path(brace_x, group_top, group_bottom)
-                ink = None
-            scene.add(
-                SceneNode(
-                    "path",
-                    {
-                        "class": "system-bracket group-brace",
-                        "d": path,
-                        "stroke-width": 1.4 if compact_brace else 2.2,
-                    },
-                    geometry_bbox=ink,
-                )
+        outer_tip = stem_x + width * 2.75
+        if starts_with_repeat:
+            outer_tip = min(outer_tip, repeat_x - _THICK_BARLINE_STROKE / 2 - 0.5)
+        inner_tip = connector_x - style.stroke_width / 2 - 0.5
+        for group_start, group_end in brackets:
+            first, last = system.parts[group_start], system.parts[group_end - 1]
+            _draw_staff_bracket(
+                scene,
+                stem_x,
+                y + first.offset + first.bar_top + stem_inset,
+                y + last.offset + last.bar_bottom - stem_inset,
+                width,
+                upper_tip=outer_tip if group_start == 0 else inner_tip,
+                lower_tip=outer_tip if group_end == part_count else inner_tip,
             )
         x = x0
         system_node_start = len(scene.nodes)
@@ -756,37 +771,43 @@ class PublicationRenderer:
                             )
                         )
                     else:
-                        group_end = next(
-                            end for start, end in part_groups if start == part_index
+                        label_edge = (
+                            stem_x
+                            if any(first == part_index for first, _ in brackets)
+                            else connector_x
                         )
-                        name_y = (
-                            staff_y + y + system.parts[group_end - 1].offset
-                        ) / 2 + 30
                         scene.add(
                             _text(
                                 "part-name",
-                                x - 30,
-                                name_y,
+                                label_edge - 6.0,
+                                staff_y
+                                + system.parts[part_index].bar_top
+                                + name.size * 0.78,
                                 name.text,
                                 name.size,
                                 anchor="end",
                             )
                         )
+                part = system.parts[part_index]
+                row_end = cell_index == len(system.cells) - 1
+                bar_sections = part.end_bar_sections if row_end else ()
                 if measure is None:
-                    part = system.parts[part_index]
-                    edge = _inset_barline(
-                        x + width, style.page_width, style.stroke_width
-                    )
-                    scene.add(
-                        _line(
-                            "measure",
-                            edge,
-                            staff_y + part.bar_top,
-                            edge,
-                            staff_y + part.bar_bottom,
-                            style.stroke_width,
+                    for top, bottom in bar_sections or (
+                        (part.bar_top, part.bar_bottom),
+                    ):
+                        _draw_barline(
+                            scene,
+                            x + width,
+                            staff_y + top,
+                            staff_y + bottom,
+                            style,
+                            kind="normal",
+                            note_baseline=(
+                                staff_y + style.event_baseline
+                                if not part.lanes
+                                else None
+                            ),
                         )
-                    )
                     continue
                 draw_number = (
                     part_index == 0
@@ -818,7 +839,8 @@ class PublicationRenderer:
                         cell.index == len(_flatten_measures(parts[part_index])) - 1
                     ),
                     draw_end_bar=(
-                        cell.index + 1 >= len(_flatten_measures(parts[part_index]))
+                        row_end
+                        or cell.index + 1 >= len(_flatten_measures(parts[part_index]))
                         or not _flatten_measures(parts[part_index])[
                             cell.index + 1
                         ].repeat_start
@@ -832,7 +854,8 @@ class PublicationRenderer:
                     ),
                     playback_tick_offset=playback_tick_offset,
                     part_index=part_index,
-                    part_layout=system.parts[part_index],
+                    part_layout=part,
+                    end_bar_sections=bar_sections,
                     common_shortest=common_shortest,
                     instrument_profile=parts[part_index][0].instrument_profile,
                     tuplet_lanes=tuplet_lanes,
@@ -901,7 +924,7 @@ class PublicationRenderer:
                 def add_ending_line(
                     cls: str, x1: float, y1: float, x2: float, y2: float
                 ) -> None:
-                    width = 1.4
+                    width = 1.4 * NOTATION_STROKE_SCALE
                     node = _line(cls, x1, y1, x2, y2, width)
                     node.attrs.update(
                         {
@@ -976,6 +999,7 @@ class PublicationRenderer:
         playback_tick_offset: int = 0,
         part_index: int = 0,
         part_layout: _PartLayout | None = None,
+        end_bar_sections: tuple[tuple[float, float], ...] = (),
         common_shortest: Fraction | None = None,
         instrument_profile: InstrumentProfile = "general",
     ) -> int:
@@ -989,6 +1013,11 @@ class PublicationRenderer:
         bar_top, bar_bottom = _measure_bar_offsets(measure, style)
         if part_layout is not None:
             bar_top, bar_bottom = part_layout.bar_top, part_layout.bar_bottom
+        note_baseline = (
+            y + style.event_baseline
+            if part_layout is None or len(part_layout.lanes) < 2
+            else None
+        )
         start_bar_x = repeat_start_x if repeat_start_x is not None else x
         start_bar_x = _inset_barline(
             start_bar_x, style.page_width, _THICK_BARLINE_STROKE
@@ -1002,6 +1031,7 @@ class PublicationRenderer:
                 y + bar_bottom,
                 style,
                 kind="repeat-start" if measure.repeat_start else "normal",
+                note_baseline=note_baseline,
             )
         if draw_number:
             scene.add(
@@ -1014,6 +1044,7 @@ class PublicationRenderer:
                     ),
                     str(measure.display_number),
                     style.measure_number_size,
+                    weight=style.score_label_weight,
                 )
             )
         repeat_count = max(1, int(getattr(measure, "repeat_count", 1) or 1))
@@ -1026,6 +1057,7 @@ class PublicationRenderer:
                     f"*{repeat_count}",
                     style.measure_number_size,
                     anchor="end",
+                    weight=style.score_label_weight,
                 )
             )
         if draw_tempo and measure.tempo is not None:
@@ -1034,7 +1066,9 @@ class PublicationRenderer:
             if draw_number:
                 left += (
                     font_registry().measure(
-                        str(measure.display_number), style.measure_number_size
+                        str(measure.display_number),
+                        style.measure_number_size,
+                        style.score_label_weight,
                     )
                     + 6
                 )
@@ -1042,7 +1076,9 @@ class PublicationRenderer:
             if repeat_count > 1:
                 right -= (
                     font_registry().measure(
-                        f"*{repeat_count}", style.measure_number_size
+                        f"*{repeat_count}",
+                        style.measure_number_size,
+                        style.score_label_weight,
                     )
                     + 6
                 )
@@ -1054,6 +1090,7 @@ class PublicationRenderer:
                     label,
                     style.annotation_size,
                     anchor="middle",
+                    weight=style.score_label_weight,
                 )
             )
         for label, baseline in attributes:
@@ -1064,6 +1101,7 @@ class PublicationRenderer:
                     y + baseline,
                     label,
                     style.annotation_size,
+                    weight=style.score_label_weight,
                 )
             )
         # 跳房子括号由 _draw_ending_brackets 在系统级统一绘制（跨小节连线、
@@ -1142,8 +1180,8 @@ class PublicationRenderer:
                 instrument_profile=instrument_profile,
             )
         else:
-            # 复调小节：每条声线独立成行，共享小节线；跨声线用 union onset
-            # 对齐（与多声部 shared_positions 同一机制），同一时刻各声线同 x。
+            # 复调小节：每条声线独立成行，跨声线用 union onset 对齐，
+            # 同一时刻各声线同 x。
             lane_probes: list[Measure | None] = [
                 _lane_probe(measure, lane_events) for lane_events in lane_groups
             ]
@@ -1251,58 +1289,29 @@ class PublicationRenderer:
             shared_positions=shared_positions,
             pitch_overrides=pitch_overrides,
         )
-        repeat_center = (bar_top + bar_bottom) / 2
         if measure.repeat_start:
-            scene.add(
-                _circle(
-                    "repeat-dot",
-                    start_bar_x + repeat_dot_offset,
-                    y + repeat_center - 7,
-                    2.3,
-                    fill=True,
+            _draw_repeat_dots(
+                scene, start_bar_x + repeat_dot_offset, y + (bar_top + bar_bottom) / 2
+            )
+        for top, bottom in end_bar_sections or ((bar_top, bar_bottom),):
+            if measure.repeat_end:
+                _draw_repeat_dots(
+                    scene, end_bar_x - repeat_dot_offset, y + (top + bottom) / 2
                 )
-            )
-            scene.add(
-                _circle(
-                    "repeat-dot",
-                    start_bar_x + repeat_dot_offset,
-                    y + repeat_center + 7,
-                    2.3,
-                    fill=True,
+            if draw_end_bar:
+                _draw_barline(
+                    scene,
+                    x + width,
+                    y + top,
+                    y + bottom,
+                    style,
+                    kind=(
+                        "repeat-end"
+                        if measure.repeat_end
+                        else ("terminal" if draw_terminal else "normal")
+                    ),
+                    note_baseline=note_baseline,
                 )
-            )
-        if measure.repeat_end:
-            scene.add(
-                _circle(
-                    "repeat-dot",
-                    end_bar_x - repeat_dot_offset,
-                    y + repeat_center - 7,
-                    2.3,
-                    fill=True,
-                )
-            )
-            scene.add(
-                _circle(
-                    "repeat-dot",
-                    end_bar_x - repeat_dot_offset,
-                    y + repeat_center + 7,
-                    2.3,
-                    fill=True,
-                )
-            )
-        if draw_end_bar:
-            _draw_barline(
-                scene,
-                x + width,
-                y + bar_top,
-                y + bar_bottom,
-                style,
-                kind=(
-                    "repeat-end"
-                    if measure.repeat_end
-                    else ("terminal" if draw_terminal else "normal")
-                ),
-            )
         if measure.syntax_error:
             _draw_syntax_error_mark(
                 scene,
@@ -1546,22 +1555,108 @@ def _inset_barline(x: float, page_width: float, stroke: float) -> float:
     return max(stroke / 2, min(page_width - stroke / 2, x))
 
 
+def _bracket_groups(
+    parts: list[_PartLayout], groups: list[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    return [
+        (start, end)
+        for start, end in groups
+        if end - start > 1 or len(parts[start].lanes) > 1
+    ]
+
+
+def _staff_bracket_width(style: PublicationStyle) -> float:
+    return max(3.6, style.note_size * 0.16) * NOTATION_DOT_SCALE
+
+
 def _opening_geometry(
-    style: PublicationStyle, multipart: bool, grouped: bool, repeat: bool
-) -> tuple[float, float, bool, float]:
+    style: PublicationStyle, connected: bool, grouped: bool, repeat: bool
+) -> tuple[float, float, float]:
     left = style.margin_left
     half_stroke = style.stroke_width / 2
     repeat_shift = _THICK_BARLINE_STROKE / 2 + half_stroke if repeat else 0.0
-    compact = grouped and left < 25.1 + repeat_shift
-    brace = max(1.0, left - 10.0) if compact else left - 12.0 - repeat_shift
-    minimum_connector = brace + 3.4 + half_stroke if compact else half_stroke
-    connector = max(minimum_connector, left - 2.0 - repeat_shift)
+    stem_gap = _staff_bracket_width(style) * 1.8 if grouped else 0.0
+    connector = max(half_stroke + stem_gap, left - 2.0 - repeat_shift)
     repeat_x = max(left, _THICK_BARLINE_STROKE / 2)
-    if repeat and multipart:
+    if repeat and connected:
         repeat_x = max(
             repeat_x, connector + half_stroke + 2.0 + _THICK_BARLINE_STROKE / 2
         )
-    return connector, brace, compact, repeat_x
+    return connector, connector - stem_gap, repeat_x
+
+
+def _draw_staff_bracket(
+    scene: PublicationScene,
+    left: float,
+    top: float,
+    bottom: float,
+    width: float,
+    *,
+    upper_tip: float,
+    lower_tip: float,
+) -> None:
+    right = left + width
+    rise = width * _STAFF_BRACKET_HOOK_RISE
+    shoulder = width * 0.25
+    upper_reach = upper_tip - right
+    lower_reach = lower_tip - right
+    path = (
+        f"M {left:g} {top:g} "
+        f"C {right:g} {top:g} {right + 0.58 * upper_reach:g} {top - 0.23 * rise:g} "
+        f"{upper_tip:g} {top - rise:g} "
+        f"C {upper_tip - 0.18 * upper_reach:g} {top - 0.35 * rise:g} "
+        f"{right + 0.24 * upper_reach:g} {top + 0.12 * shoulder:g} "
+        f"{right:g} {top + shoulder:g} "
+        f"V {bottom - shoulder:g} "
+        f"C {right + 0.24 * lower_reach:g} {bottom - 0.12 * shoulder:g} "
+        f"{lower_tip - 0.18 * lower_reach:g} {bottom + 0.35 * rise:g} "
+        f"{lower_tip:g} {bottom + rise:g} "
+        f"C {right + 0.58 * lower_reach:g} {bottom + 0.23 * rise:g} "
+        f"{right:g} {bottom:g} {left:g} {bottom:g} Z"
+    )
+    scene.add(
+        SceneNode(
+            "path",
+            {"class": "system-bracket group-brace", "d": path, "fill": "#171717"},
+            geometry_bbox=BBox(
+                left,
+                top - rise,
+                max(upper_tip, lower_tip) - left,
+                bottom - top + 2 * rise,
+            ),
+            ink_boxes=(
+                BBox(left, top, width, bottom - top),
+                BBox(left, top - rise, upper_tip - left, rise + shoulder),
+                BBox(left, bottom - shoulder, lower_tip - left, rise + shoulder),
+            ),
+        )
+    )
+
+
+def _row_end_bar_sections(
+    lanes: dict[LaneKey, float], visible: list[Event], style: PublicationStyle
+) -> tuple[tuple[float, float], ...]:
+    if len(lanes) < 2:
+        return ()
+    offsets = list(lanes.values())
+    gap = min(right - left for left, right in zip(offsets, offsets[1:]))
+    half_height = min(style.note_size * 0.5, gap * 0.37)
+    axis = style.event_baseline - style.note_size * 0.32
+    active_lanes = {lane_key(event) for event in visible}
+    return tuple(
+        (axis + offset - half_height, axis + offset + half_height)
+        for key, offset in lanes.items()
+        if key in active_lanes
+    )
+
+
+def _draw_repeat_dots(scene: PublicationScene, x: float, center: float) -> None:
+    for offset in (-7, 7):
+        scene.add(
+            _circle(
+                "repeat-dot", x, center + offset, 2.3 * NOTATION_DOT_SCALE, fill=True
+            )
+        )
 
 
 def _draw_barline(
@@ -1572,14 +1667,33 @@ def _draw_barline(
     style: PublicationStyle,
     *,
     kind: Literal["normal", "terminal", "repeat-start", "repeat-end"],
+    note_baseline: float | None = None,
 ) -> None:
-    stroke = 1.5 if kind == "normal" else _THICK_BARLINE_STROKE
-    x = _inset_barline(x, style.page_width, stroke)
     if kind == "normal":
-        scene.add(_line("measure", x, top, x, bottom, 1.5))
+        nominal_height = 1.25 * style.note_size
+        stroke = max(1.0, nominal_height * 0.065)
+        if note_baseline is not None:
+            height = min(nominal_height, bottom - top)
+            center = note_baseline - style.note_size * 0.30
+            top = max(top, min(bottom - height, center - height / 2))
+            bottom = top + height
+        x = _inset_barline(x, style.page_width, stroke)
+        node = _line("measure", x, top, x, bottom, stroke)
+        node.attrs["stroke-linecap"] = "butt"
+        scene.add(node)
         return
+    x = _inset_barline(x, style.page_width, _THICK_BARLINE_STROKE)
     if kind == "terminal":
-        scene.add(_line("measure terminal-barline", x - 6, top, x - 6, bottom, 1.5))
+        scene.add(
+            _line(
+                "measure terminal-barline",
+                x - 6,
+                top,
+                x - 6,
+                bottom,
+                _THIN_DOUBLE_BARLINE_STROKE,
+            )
+        )
         scene.add(
             _line("measure terminal-barline", x, top, x, bottom, _THICK_BARLINE_STROKE)
         )
@@ -1588,9 +1702,27 @@ def _draw_barline(
         scene.add(
             _line("measure repeat-barline", x, top, x, bottom, _THICK_BARLINE_STROKE)
         )
-        scene.add(_line("measure repeat-barline", x + 6, top, x + 6, bottom, 1.5))
+        scene.add(
+            _line(
+                "measure repeat-barline",
+                x + 6,
+                top,
+                x + 6,
+                bottom,
+                _THIN_DOUBLE_BARLINE_STROKE,
+            )
+        )
         return
-    scene.add(_line("measure repeat-barline", x - 6, top, x - 6, bottom, 1.5))
+    scene.add(
+        _line(
+            "measure repeat-barline",
+            x - 6,
+            top,
+            x - 6,
+            bottom,
+            _THIN_DOUBLE_BARLINE_STROKE,
+        )
+    )
     scene.add(_line("measure repeat-barline", x, top, x, bottom, _THICK_BARLINE_STROKE))
 
 
@@ -1750,143 +1882,92 @@ def _measure_attribute_labels(measure: Measure) -> tuple[str, str]:
 
 def _measure_attribute_box(label: str, style: PublicationStyle) -> InkBox:
     left, top, right, bottom = font_registry().ink_bounds(
-        label, style.annotation_size, publication_text_weight("measure-attribute")
+        label, style.annotation_size, style.score_label_weight
     )
     return InkBox(
         _MEASURE_ATTRIBUTE_INSET + left, top, _MEASURE_ATTRIBUTE_INSET + right, bottom
     )
 
 
-def _place_measure_attributes(
-    cell: _Cell,
-    part_index: int,
-    width: float,
-    style: PublicationStyle,
-    lane_offsets: dict[LaneKey, float],
-    *,
-    number_baseline: float | None,
-    bar_center: float,
-    draw_tempo: bool,
-    continuing: bool,
-    repeat_shift: float = 0.0,
-) -> tuple[tuple[tuple[str, float], ...], float]:
-    measure = cell.measures[part_index]
-    if measure is None:
-        return (), math.inf
-    profile = cell.spacing or _spacing_profile(cell.measures, style)
-    positions = profile.positions(
-        style.barline_gutter + cell.edge_left,
-        width - style.barline_gutter - cell.edge_right,
-    )
-    obstacles: list[InkBox] = []
+def _changed_measure_attributes(
+    current: list[Measure | None], preceding: list[Measure | None]
+) -> dict[int, tuple[str, ...]]:
+    labels = {
+        index: _measure_attribute_labels(measure)
+        for index, measure in enumerate(current)
+        if measure is not None
+    }
+    previous_labels = {
+        index: _measure_attribute_labels(measure)
+        for index, measure in enumerate(preceding)
+        if measure is not None
+    }
+    attributes: dict[int, list[str]] = {}
+    for attribute_index in (0, 1):
+        changed = [
+            index
+            for index, pair in labels.items()
+            if index in previous_labels
+            and pair[attribute_index] != previous_labels[index][attribute_index]
+        ]
+        if not changed:
+            continue
+        # A score-wide change needs one label. Distinct staff settings still
+        # need their own labels at the parts that actually change.
+        if len({pair[attribute_index] for pair in labels.values()}) == 1:
+            changed = [next(iter(labels))]
+        for index in changed:
+            attributes.setdefault(index, []).append(labels[index][attribute_index])
+    return {index: tuple(values) for index, values in attributes.items()}
 
-    def add_label(
-        cls: str,
-        label: str,
-        x: float,
-        y: float,
-        size: float,
-        *,
-        anchor: Literal["start", "middle", "end"] = "start",
-    ) -> None:
-        weight = publication_text_weight(cls)
-        left, top, right, bottom = font_registry().ink_bounds(label, size, weight)
-        if anchor != "start":
-            advance = font_registry().measure(label, size, weight)
-            x -= advance / 2 if anchor == "middle" else advance
-        obstacles.append(InkBox(x + left, y + top, x + right, y + bottom))
 
-    tempo_left, tempo_right = 7.0, width - 7.0
-    if number_baseline is not None:
-        number = str(measure.display_number)
-        add_label("measure-no", number, 7.0, number_baseline, style.measure_number_size)
-        tempo_left += font_registry().measure(number, style.measure_number_size) + 6.0
-    if measure.repeat_count > 1:
-        repeat = f"*{measure.repeat_count}"
-        add_label(
-            "repeat-count",
-            repeat,
-            width - 7.0,
-            -9.0,
-            style.measure_number_size,
-            anchor="end",
+def _system_measure_attribute_rows(
+    system: _System, part_index: int, style: PublicationStyle, content_top: float
+) -> tuple[dict[int, tuple[tuple[str, float], ...]], float]:
+    lines_by_measure = {}
+    for cell, width in zip(system.cells, system.widths, strict=True):
+        labels = cell.attributes.get(part_index)
+        if not labels:
+            continue
+        combined = "  ".join(labels)
+        lines_by_measure[cell.index] = (
+            (combined,)
+            if _measure_attribute_box(combined, style).right <= width - 4.0
+            else labels
         )
-        tempo_right -= font_registry().measure(repeat, style.measure_number_size) + 6.0
-    if draw_tempo and measure.tempo is not None:
-        add_label(
-            "tempo-mark",
-            f"♩={measure.tempo}",
-            (tempo_left + tempo_right) / 2,
-            -9.0,
-            style.annotation_size,
-            anchor="middle",
+    if not lines_by_measure:
+        return {}, content_top
+    boxes = [
+        _measure_attribute_box(label, style)
+        for lines in lines_by_measure.values()
+        for label in lines
+    ]
+    ink_top = min(box.top for box in boxes)
+    ink_bottom = max(box.bottom for box in boxes)
+    step = ink_bottom - ink_top + style.event_clearance
+    max_lines = max(map(len, lines_by_measure.values()))
+    # Keep the first line at a shared baseline above the already measured
+    # numbers, tempo, notes, and ornaments throughout this system.
+    baseline = content_top - style.event_clearance - ink_bottom - (max_lines - 1) * step
+    return {
+        index: tuple(
+            (label, baseline + line * step) for line, label in enumerate(lines)
         )
-    if measure.repeat_start:
-        dot_x = min(12.0, max(10.0, style.barline_gutter - 3.0)) + repeat_shift
-        for dot_y in (bar_center - 7.0, bar_center + 7.0):
-            obstacles.append(InkBox(dot_x - 2.3, dot_y - 2.3, dot_x + 2.3, dot_y + 2.3))
-
-    for event in _visual_events(measure):
-        x = positions[event.start or Fraction(0)]
-        y = style.event_baseline + lane_offsets.get(lane_key(event), 0.0)
-        event_layout = measure_event_layout(event, style)
-        for part in event_layout.parts:
-            box = part.ink_box
-            obstacles.append(
-                InkBox(x + box.left, y + box.top, x + box.right, y + box.bottom)
-            )
-        slur = event.slur_start or event.slur_stop
-        slide = (
-            event.slide_start
-            or event.slide_stop
-            or event.trill_start
-            or event.trill_stop
-        )
-        reserve = _tuplet_reserve(event, style)
-        if slur or continuing:
-            reserve += max(30.0, style.slur_height) + style.spanner_base_clearance
-        if slide:
-            reserve += _slide_above_reserve(style)
-        if reserve:
-            top = y + event_layout.ink_box.top
-            obstacles.append(InkBox(0.0, top - reserve, width, top))
-
-    labels = cell.attributes[part_index]
-    combined = "  ".join(labels)
-    lines = (
-        (combined,)
-        if _measure_attribute_box(combined, style).right <= width - 4.0
-        else labels
-    )
-    placements = []
-    top = math.inf
-    clearance = style.event_clearance
-    for label in reversed(lines):
-        box = _measure_attribute_box(label, style)
-        baseline = 9.0
-        for obstacle in sorted(obstacles, key=lambda item: item.bottom, reverse=True):
-            if (
-                box.left < obstacle.right + clearance
-                and obstacle.left < box.right + clearance
-                and box.top + baseline < obstacle.bottom + clearance
-                and obstacle.top < box.bottom + baseline + clearance
-            ):
-                baseline = obstacle.top - box.bottom - clearance
-        placed = InkBox(box.left, box.top + baseline, box.right, box.bottom + baseline)
-        obstacles.append(placed)
-        placements.append((label, baseline))
-        top = min(top, placed.top)
-    return tuple(reversed(placements)), top
+        for index, lines in lines_by_measure.items()
+    }, baseline + ink_top
 
 
 def _tempo_header_min_width(measure: Measure, style: PublicationStyle) -> float:
     labels = [
-        str(measure.display_number),
-        f"♩={measure.tempo}",
+        (str(measure.display_number), style.measure_number_size),
+        (f"♩={measure.tempo}", style.annotation_size),
     ]
     if measure.repeat_count > 1:
-        labels.append(f"*{measure.repeat_count}")
-    widths = [font_registry().measure(label, style.annotation_size) for label in labels]
+        labels.append((f"*{measure.repeat_count}", style.measure_number_size))
+    widths = [
+        font_registry().measure(label, size, style.score_label_weight)
+        for label, size in labels
+    ]
     return 14.0 + sum(widths) + 6.0 * (len(widths) - 1)
 
 
@@ -1937,7 +2018,12 @@ def _build_cells(
         )
     shortest = _system_common_shortest_duration(cells)
     grouped = any(end - start > 1 for start, end in _part_groups(parts))
-    repeat_x = _opening_geometry(style, len(parts) > 1, grouped, True)[3]
+    if len(parts) == 1 and any(measure.repeat_start for measure in part_measures[0]):
+        grouped = any(
+            _measure_render_lanes(_visual_events(measure)) is not None
+            for measure in part_measures[0]
+        )
+    repeat_x = _opening_geometry(style, len(parts) > 1 or grouped, grouped, True)[2]
     # The style is identical for every cell, so hash it once per layout.
     style_key = repr(style) if spacing_cache is not None else ""
     for cell in cells:
@@ -1964,26 +2050,30 @@ def _build_cells(
                     0.0, end_shift + repeat_dot_offset + 3.0 - style.barline_gutter
                 )
             elif any(cell.index == len(measures) - 1 for measures in part_measures):
-                cell.edge_right = max(0.0, end_shift + 6.75 - style.barline_gutter)
+                cell.edge_right = max(
+                    0.0,
+                    end_shift
+                    + 6.0
+                    + _THIN_DOUBLE_BARLINE_STROKE / 2
+                    - style.barline_gutter,
+                )
         gutters = 2 * style.barline_gutter + cell.edge_left + cell.edge_right
         cell.minimum_width = profile.minimum_width + gutters
         if cell.index:
-            for part_index, measure in enumerate(cell.measures):
-                if measure is None:
-                    continue
-                labels = _measure_attribute_labels(measure)
-                if labels != _measure_attribute_labels(
-                    part_measures[part_index][cell.index - 1]
-                ):
-                    cell.attributes[part_index] = labels
-                    cell.minimum_width = max(
-                        cell.minimum_width,
-                        max(
-                            _measure_attribute_box(label, style).right
-                            for label in labels
-                        )
-                        + 4.0,
-                    )
+            cell.attributes = _changed_measure_attributes(
+                cell.measures, cells[cell.index - 1].measures
+            )
+            cell.minimum_width = max(
+                cell.minimum_width,
+                max(
+                    (
+                        _measure_attribute_box(label, style).right + 4.0
+                        for labels in cell.attributes.values()
+                        for label in labels
+                    ),
+                    default=0.0,
+                ),
+            )
         cell.width = max(
             style.minimum_measure_width,
             cell.minimum_width,
@@ -1994,7 +2084,9 @@ def _build_cells(
             previous = part_measures[0][cell.index - 1]
             cell.tempo_change = current.tempo != previous.tempo
             if cell.tempo_change:
-                cell.width = max(cell.width, _tempo_header_min_width(current, style))
+                header_width = _tempo_header_min_width(current, style)
+                cell.minimum_width = max(cell.minimum_width, header_width)
+                cell.width = max(cell.width, header_width)
     return cells
 
 
@@ -2234,7 +2326,6 @@ def _break_systems(
     part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
-    measure_number_mode: MeasureNumberMode = "all",
     layout_cache: RenderPlanCache | None = None,
 ) -> list[_System]:
     if not cells:
@@ -2287,45 +2378,18 @@ def _break_systems(
             part_names=part_names if row_index == 0 else None,
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
-            measure_number_mode=measure_number_mode,
-            continuing_spanners=continuation_states[start],
-        )
-        top_reserve = max(
-            0.0,
-            -min(
-                (layout.offset + layout.top_ink for layout in layouts),
-                default=0.0,
-            ),
-        )
-        height = (
-            top_reserve + layouts[-1].offset + layouts[-1].height if layouts else 0.0
         )
         system = _System(
             row,
             widths,
-            height,
+            0.0,
             force_page_before=bool(row and row[0].forced_page),
-            parts=layouts,
-            top_reserve=top_reserve,
+            parts=[replace(part) for part in layouts],
             continuing_spanners=continuation_states[start],
         )
-        if measures_per_system and len(layouts) > 1:
-            _compact_fixed_parts(
-                system,
-                style,
-                part_groups or [],
-                show_measure_numbers=show_measure_numbers,
-            )
-        system.vertical = _system_vertical_metrics(
-            system, style, show_measure_numbers=show_measure_numbers
+        _pack_system_parts(
+            system, style, part_groups or [], show_measure_numbers=show_measure_numbers
         )
-        if measures_per_system:
-            system.height = max(
-                system.height,
-                system.vertical.baseline_offset
-                + system.vertical.below
-                + style.system_bottom_reserve,
-            )
         systems.append(system)
         start = end
     return systems
@@ -2341,21 +2405,22 @@ def _system_part_layouts(
     part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
-    measure_number_mode: MeasureNumberMode = "all",
-    continuing_spanners: set[tuple[int, str]] | None = None,
 ) -> list[_PartLayout]:
     layouts: list[_PartLayout] = []
-    cursor = 0.0
     starts_with_repeat = any(
         m is not None and m.repeat_start for m in cells[0].measures
     )
-    connector, _, _, repeat_x = _opening_geometry(
+    bracketed = {
+        start
+        for start, end in part_groups or ()
+        if end - start > 1 or len(part_keys[start]) > 1
+    }
+    connector, stem_x, _ = _opening_geometry(
         style,
-        len(part_keys) > 1,
-        any(end - start > 1 for start, end in part_groups or ()),
+        len(part_keys) > 1 or bool(bracketed),
+        bool(bracketed),
         starts_with_repeat,
     )
-    opening_repeat = repeat_x - style.margin_left
     label_left = max(1.0, style.margin_left, connector + style.stroke_width / 2 + 2.0)
     for index, keys in enumerate(part_keys):
         measures = [
@@ -2464,49 +2529,6 @@ def _system_part_layouts(
                 )
                 bar_top = min(bar_top, top + offset)
                 bar_bottom = max(bar_bottom, bottom + offset)
-        probes = [
-            _Cell(cell.index, [cell.measures[index]], width)
-            for cell, width in zip(cells, widths, strict=True)
-            if index < len(cell.measures)
-        ]
-        extra = _system_extra_height(probes, style)
-        height = style.base_staff_height + extra
-        if offsets:
-            depth = max(
-                (
-                    style.event_baseline
-                    + offsets.get(lane_key(e), 0.0)
-                    + measure_event_ink(
-                        replace(e, lyric=None, lyrics={}, dynamic=None),
-                        style,
-                        pitch_rows=adjusted_pitches.get(id(e)),
-                    ).bottom
-                    for e in visual
-                ),
-                default=bar_bottom,
-            )
-            for e in visual:
-                if e.dynamic:
-                    depth = max(
-                        depth,
-                        style.event_baseline
-                        + text_offset
-                        + measure_event_ink(
-                            replace(e, lyric=None, lyrics={}),
-                            style,
-                            pitch_rows=adjusted_pitches.get(id(e)),
-                        ).bottom,
-                    )
-            for measure, width in measures:
-                for text in _measure_text_layout(
-                    measure, 0.0, width, text_offset, style
-                ):
-                    depth = max(depth, text.bbox.y + text.bbox.height)
-            height = max(
-                height,
-                depth + style.system_bottom_reserve,
-                bar_bottom + style.system_bottom_reserve,
-            )
         top_ink = min(
             (
                 style.event_baseline
@@ -2521,44 +2543,15 @@ def _system_part_layouts(
         number_bottom = max(
             (
                 font_registry().ink_bounds(
-                    str(measure.display_number), style.measure_number_size
+                    str(measure.display_number),
+                    style.measure_number_size,
+                    style.score_label_weight,
                 )[3]
                 for measure, _width in measures
             ),
             default=0.0,
         )
         number_baseline = min(-9.0, top_ink - style.event_clearance - number_bottom)
-        attributes = {}
-        for column, (cell, width) in enumerate(zip(cells, widths, strict=True)):
-            if index not in cell.attributes:
-                continue
-            placements, ink_top = _place_measure_attributes(
-                cell,
-                index,
-                width,
-                style,
-                offsets,
-                number_baseline=(
-                    number_baseline
-                    if show_measure_numbers
-                    and index == 0
-                    and (
-                        measure_number_mode == "all"
-                        or (measure_number_mode == "row_start" and column == 0)
-                    )
-                    else None
-                ),
-                bar_center=(bar_top + bar_bottom) / 2,
-                draw_tempo=index == 0 and cell.tempo_change,
-                continuing=column == 0
-                and any(
-                    (index, kind) in (continuing_spanners or ())
-                    for kind in ("slur", "slide", "trill")
-                ),
-                repeat_shift=opening_repeat if column == 0 else 0.0,
-            )
-            attributes[cell.index] = placements
-            top_ink = min(top_ink, ink_top)
         annotation_labels: list[tuple[str, float]] = []
         if show_measure_numbers and index == 0:
             annotation_labels.extend(
@@ -2581,7 +2574,7 @@ def _system_part_layouts(
             )
         for label, font_size in annotation_labels:
             _left, ink_top, _right, _bottom = font_registry().ink_bounds(
-                label, font_size
+                label, font_size, style.score_label_weight
             )
             baseline = -9.0 if label.startswith(("*", "♩")) else number_baseline
             annotation_top = min(annotation_top, baseline + ink_top)
@@ -2620,13 +2613,8 @@ def _system_part_layouts(
                     event_top -= _slide_above_reserve(style)
                 event_top -= _tuplet_reserve(event, style)
                 content_top = min(content_top, event_top)
-            # Measure numbers, repeat counts and tempo share the y - 9 band.
-            if style.measures_per_system:
-                content_top = min(content_top, annotation_top)
-            elif show_measure_numbers or any(
-                measure.tempo is not None for measure, _width in measures
-            ):
-                content_top = min(content_top, -21.0)
+            # The measure number can move above tall glyphs and decorations.
+            content_top = min(content_top, annotation_top)
             ending_bracket_offset = max(
                 22.0,
                 style.ending_hook_depth + style.ending_clearance - content_top,
@@ -2634,15 +2622,21 @@ def _system_part_layouts(
             label_ink_top = min(
                 font_registry().ink_bounds(
                     ending_display_label(span.number), style.annotation_size
-                )[0]
+                )[1]
                 for span in part_spans
             )
             ending_top = -ending_bracket_offset - style.ending_label_gap + label_ink_top
             top_ink = min(top_ink, ending_top)
         label = None
-        if part_names and (name := part_names.get(index)):
-            name_x = style.margin_left - 30.0
-            advance = font_registry().measure(name, style.part_name_size, 500)
+        if (
+            (len(part_keys) > 1 or len(offsets) > 1)
+            and part_names
+            and (name := part_names.get(index))
+        ):
+            name_x = (stem_x if index in bracketed else connector) - 6.0
+            advance = font_registry().measure(
+                name, style.part_name_size, 500, font="sans"
+            )
             size = style.part_name_size * min(
                 1.0, max(0.0, name_x - 4.0) / max(1.0, advance)
             )
@@ -2671,7 +2665,7 @@ def _system_part_layouts(
                 level = []
                 for line in reversed(lines):
                     _, ink_top, _, ink_bottom = font_registry().ink_bounds(
-                        line, style.part_name_size, 500
+                        line, style.part_name_size, 500, font="sans"
                     )
                     baseline = label_bottom - style.event_clearance - ink_bottom
                     level.append((line, baseline))
@@ -2680,78 +2674,69 @@ def _system_part_layouts(
                 label = _PartLabel(
                     name, style.part_name_size, tuple(reversed(level)), label_left
                 )
-        if index:
-            cursor += max(0.0, -top_ink)
         layouts.append(
             _PartLayout(
-                cursor,
-                offsets,
-                bar_top,
-                bar_bottom,
-                height,
-                text_offset,
-                top_ink,
-                ending_bracket_offset,
-                number_baseline,
-                attributes,
-                pitch_overrides,
-                label,
+                lanes=offsets,
+                bar_top=bar_top,
+                bar_bottom=bar_bottom,
+                text_offset=text_offset,
+                top_ink=top_ink,
+                ending_bracket_offset=ending_bracket_offset,
+                number_baseline=number_baseline,
+                pitch_overrides=pitch_overrides,
+                name=label,
+                end_bar_sections=_row_end_bar_sections(offsets, visual, style),
             )
         )
-        if index + 1 < len(part_keys):
-            same_group = any(
-                group_start <= index < group_end - 1
-                for group_start, group_end in (part_groups or [])
-            )
-            cursor += height + (
-                min(style.part_gap, 8.0)
-                if same_group and not style.part_gap_is_absolute
-                else style.part_gap
-            )
-        else:
-            cursor += height
     return layouts
 
 
-def _compact_fixed_parts(
+def _pack_system_parts(
     system: _System,
     style: PublicationStyle,
     groups: list[tuple[int, int]],
     *,
     show_measure_numbers: bool,
 ) -> None:
-    """Pack visible envelopes, not rectangular rows with duplicated reserves."""
+    """Pack the parts and the system around the same visible envelopes."""
     bounds = [
         _part_vertical_envelope(
             system, index, style, show_measure_numbers=show_measure_numbers
         )
         for index in range(len(system.parts))
     ]
-    for index, (part, (top, bottom)) in enumerate(
-        zip(system.parts, bounds, strict=True)
-    ):
-        if index == 0:
-            part.offset = 0.0
-        else:
+    if not bounds:
+        return
+    for index, part in enumerate(system.parts):
+        top, bottom = bounds[index]
+        part.attributes, top = _system_measure_attribute_rows(system, index, style, top)
+        bounds[index] = (top, bottom)
+        part.offset = 0.0
+        if index:
             previous = system.parts[index - 1]
             same_group = any(start <= index - 1 < end - 1 for start, end in groups)
-            clearance = style.note_size * (0.45 if same_group else 0.85)
-            baseline_floor = style.note_size * (1.8 if same_group else 2.2)
-            safe_distance = max(
-                baseline_floor,
-                bounds[index - 1][1] + clearance - top,
+            clearance = style.stroke_width * 2 if same_group else style.note_size * 0.25
+            gap = style.part_gap
+            if (
+                same_group
+                and not style.part_gap_is_absolute
+                and not style.measures_per_system
+            ):
+                gap = min(gap, 8.0)
+            part.offset = (
+                previous.offset + max(0.0, bounds[index - 1][1] - top) + clearance + gap
             )
-            part.offset = previous.offset + safe_distance + style.part_gap
         part.top_ink = top
         part.height = max(0.0, bottom)
-    system.top_reserve = max(
-        0.0,
-        -min(
-            part.offset + top
-            for part, (top, _bottom) in zip(system.parts, bounds, strict=True)
-        ),
+    top = min(
+        part.offset + box[0] for part, box in zip(system.parts, bounds, strict=True)
     )
-    system.height = system.top_reserve + system.parts[-1].offset + bounds[-1][1]
+    bottom = max(
+        part.offset + box[1] for part, box in zip(system.parts, bounds, strict=True)
+    )
+    system.top_reserve = -top
+    system.height = bottom - top
+    system.vertical = _system_vertical_metrics(system, style, top, bottom)
 
 
 def _part_vertical_envelope(
@@ -2803,14 +2788,13 @@ def _part_vertical_envelope(
     )
     bottom = max(bottom, staff_y + part.bar_bottom + bar_stroke)
 
-    if len(system.parts) > 1:
-        # Part names share the staff_y + 30 baseline. Cover both CJK and
-        # Latin ascenders/descenders without depending on a custom name.
+    if part.name is not None and not part.name.above:
         _left, ink_top, _right, ink_bottom = font_registry().ink_bounds(
-            "声部 1Ag", style.part_name_size
+            part.name.text, part.name.size, 500, font="sans"
         )
-        top = min(top, staff_y + 30 + ink_top)
-        bottom = max(bottom, staff_y + 30 + ink_bottom)
+        baseline = staff_y + part.bar_top + part.name.size * 0.78
+        top = min(top, baseline + ink_top)
+        bottom = max(bottom, baseline + ink_bottom)
 
     for cell, width in zip(system.cells, system.widths, strict=True):
         if part_index >= len(cell.measures):
@@ -2832,7 +2816,7 @@ def _part_vertical_envelope(
             annotation_labels.append((f"♩={measure.tempo}", style.annotation_size))
         for label, font_size in annotation_labels:
             _left, ink_top, _right, ink_bottom = font_registry().ink_bounds(
-                label, font_size
+                label, font_size, style.score_label_weight
             )
             baseline = -9.0 if label.startswith(("*", "♩")) else part.number_baseline
             top = min(top, staff_y + baseline + ink_top)
@@ -2893,60 +2877,21 @@ def _part_vertical_envelope(
 
 
 def _system_vertical_metrics(
-    system: _System,
-    style: PublicationStyle,
-    *,
-    show_measure_numbers: bool,
+    system: _System, style: PublicationStyle, top: float, bottom: float
 ) -> _SystemVerticalMetrics:
-    """Measure a system's complete vertical envelope before page placement."""
-
-    if not system.parts:
-        return _SystemVerticalMetrics(
-            style.event_baseline,
-            style.event_baseline,
-            max(0.0, system.height - style.event_baseline),
-        )
-
     first_part = system.parts[0]
-    first_part_events = [
-        event
+    active_lanes = {
+        lane_key(event)
         for cell in system.cells
         if cell.measures and cell.measures[0] is not None
         for event in _visual_events(cell.measures[0])
-    ]
-    first_lane_key = next(
-        (
-            key
-            for key in first_part.lanes
-            if any(lane_key(event) == key for event in first_part_events)
-        ),
-        None,
+    }
+    first_lane_offset = next(
+        (offset for key, offset in first_part.lanes.items() if key in active_lanes),
+        0.0,
     )
-    first_lane_offset = first_part.lanes.get(first_lane_key, 0.0)
-    baseline_offset = (
-        system.top_reserve
-        + first_part.offset
-        + style.event_baseline
-        + first_lane_offset
-    )
-    top = math.inf
-    bottom = -math.inf
-    for part_index, part in enumerate(system.parts):
-        local_top, local_bottom = _part_vertical_envelope(
-            system, part_index, style, show_measure_numbers=show_measure_numbers
-        )
-        staff_y = system.top_reserve + part.offset
-        top = min(top, staff_y + local_top)
-        bottom = max(bottom, staff_y + local_bottom)
-
-    if not math.isfinite(top) or not math.isfinite(bottom):
-        top = baseline_offset - style.event_baseline
-        bottom = baseline_offset + max(0.0, system.height - style.event_baseline)
-    return _SystemVerticalMetrics(
-        baseline_offset,
-        max(0.0, baseline_offset - top),
-        max(0.0, bottom - baseline_offset),
-    )
+    baseline = first_part.offset + style.event_baseline + first_lane_offset
+    return _SystemVerticalMetrics(baseline - top, baseline - top, bottom - baseline)
 
 
 def _vertical_metrics(
@@ -3228,14 +3173,10 @@ def _fixed_systems_height(
 def _fixed_pair_pitch(
     left: _System, right: _System, style: PublicationStyle, minimum: float
 ) -> float:
-    # A system boundary must remain clearer than a boundary within the piano.
-    clearance = style.system_gap
-    if len(left.parts) > 1 or len(right.parts) > 1:
-        clearance += style.note_size
     return max(
         minimum,
         _vertical_metrics(left, style).below
-        + clearance
+        + style.system_clearance
         + _vertical_metrics(right, style).above,
     )
 
@@ -3255,7 +3196,7 @@ def _paginate(
     reserves: list[float] = []
     if fixed_pitch is None:
         heights = [system.height for system in systems]
-        added_heights = [style.system_gap + height for height in heights[1:]]
+        added_heights = [style.system_clearance + height for height in heights[1:]]
     else:
         metrics = [_vertical_metrics(system, style) for system in systems]
         pitches = _fixed_page_pitches(systems, style, fixed_pitch)
@@ -3307,13 +3248,17 @@ def _paginate(
     return pages
 
 
+def _minimum_system_pitch(style: PublicationStyle) -> float:
+    return 0.0 if style.system_gap_is_absolute else style.note_size * 1.8
+
+
 def _solve_fixed_pagination(
     systems: list[_System], style: PublicationStyle, *, show_title: bool
 ) -> tuple[float, list[list[_System]]]:
     """Paginate with the same local pair distances used by drawing."""
-    minimum = style.base_staff_height + style.system_gap
+    minimum = _minimum_system_pitch(style)
     pages = _paginate(systems, style, show_title=show_title, fixed_pitch=minimum)
-    if style.balance_systems and len(pages) > 1:
+    if style.balance_systems and not style.system_gap_is_absolute and len(pages) > 1:
         compact_pages = _paginate(
             systems, style, show_title=show_title, fixed_pitch=minimum, compact=True
         )
@@ -3344,7 +3289,7 @@ def _fixed_gap_reserves(
                 distance
                 - _vertical_metrics(left, style).below
                 - _vertical_metrics(right, style).above
-                - style.system_gap,
+                - style.system_clearance,
             ),
         )
         for left, right, distance in zip(
@@ -3370,7 +3315,12 @@ def _fixed_draw_pitches(
     fit_content_height: bool,
 ) -> list[float]:
     distances = _fixed_page_pitches(systems, style, pitch)
-    if not distances or not style.balance_systems or fit_content_height:
+    if (
+        not distances
+        or not style.balance_systems
+        or style.max_system_fill_extra == 0
+        or fit_content_height
+    ):
         return distances
     available = _pagination_bottom(style) - _page_system_top(
         style, first_page=first_page
@@ -3416,7 +3366,7 @@ def _page_system_gap(
     fit_content_height: bool,
 ) -> float:
     """Return one justified gap for this page without changing system content."""
-    base_gap = style.system_gap
+    base_gap = style.system_clearance
     if fit_content_height or not style.balance_systems or len(page_systems) <= 1:
         return base_gap
     available = _pagination_bottom(style) - _page_system_top(
@@ -3484,60 +3434,9 @@ def _page_system_positions(
     return origins, origins[-1] + systems[-1].height
 
 
-def _system_extra_height(cells: list[_Cell], style: PublicationStyle) -> float:
-    top_extra = 0.0
-    bottom_extra = 0.0
-    needs_top = False
-    needs_bottom = False
-    for cell in cells:
-        for measure in cell.measures:
-            if measure is None:
-                continue
-            # 复调小节的附加声线占用垂直空间，系统高度按小节级 lane 数加高
-            visual = _visual_events(measure)
-            lane_groups = _measure_render_lanes(visual)
-            if lane_groups is not None:
-                bottom_extra = max(
-                    bottom_extra,
-                    (len(lane_groups) - 1) * style.voice_row_gap,
-                )
-                needs_bottom = True
-            for event in measure.events:
-                box = measure_event_ink(event, style)
-                top_extra = max(top_extra, max(0.0, -box.top - 29.0))
-                bottom_extra = max(bottom_extra, max(0.0, box.bottom - 64.0))
-                needs_top = needs_top or bool(
-                    event.articulations
-                    or event.ornaments
-                    or event.technical
-                    or event.tuplet_count
-                    or event.tuplet_spans
-                    or any(pitch.octave > 0 for pitch in event.pitches)
-                )
-                needs_bottom = needs_bottom or bool(
-                    event.dynamic or any(pitch.octave < 0 for pitch in event.pitches)
-                )
-            text_layouts = _measure_text_layout(measure, 0.0, cell.width, 0.0, style)
-            if text_layouts:
-                needs_bottom = True
-                text_depth = max(
-                    layout.bbox.y + layout.bbox.height for layout in text_layouts
-                )
-                bottom_extra = max(
-                    bottom_extra,
-                    max(0.0, text_depth - style.base_staff_height),
-                )
-    return (
-        (style.system_top_reserve if needs_top else 0.0)
-        + top_extra
-        + (style.system_bottom_reserve if needs_bottom else 0.0)
-        + bottom_extra
-    )
-
-
 def _ink_width(text: str, size: float, cls: str) -> float:
     left, _, right, _ = font_registry().ink_bounds(
-        text, size, publication_text_weight(cls)
+        text, size, publication_text_weight(cls), font=publication_text_font(cls)
     )
     return right - left
 
@@ -3620,14 +3519,110 @@ def _bounded_text(
     *,
     anchor: Literal["start", "middle", "end"] = "start",
     attrs: dict[str, str | float | int] | None = None,
+    weight: int | None = None,
 ) -> SceneNode:
     registry = font_registry()
-    weight = publication_text_weight(cls)
-    ink_left, _, ink_right, _ = registry.ink_bounds(value, size, weight)
-    advance = registry.measure(value, size, weight)
+    weight = weight if weight is not None else publication_text_weight(cls)
+    font = publication_text_font(cls)
+    ink_left, _, ink_right, _ = registry.ink_bounds(value, size, weight, font=font)
+    advance = registry.measure(value, size, weight, font=font)
     offset = advance / 2 if anchor == "middle" else advance if anchor == "end" else 0.0
     x = max(left - ink_left + offset, min(x, right - ink_right + offset))
-    return _text(cls, x, baseline, value, size, anchor=anchor, attrs=attrs)
+    return _text(
+        cls, x, baseline, value, size, anchor=anchor, attrs=attrs, weight=weight
+    )
+
+
+def _score_meta_block(
+    score: JianpuScore,
+    style: PublicationStyle,
+    left: float,
+    right: float,
+    top: float,
+) -> tuple[SceneNode, float]:
+    """Place key and stacked meter on one line and tempo below."""
+    registry = font_registry()
+    font = style.note_font_face
+    weight = style.score_label_weight
+    key = f"1={score.target_key}"
+    numerator = str(score.beats)
+    denominator = str(score.beat_type)
+    tempo = f"♩ = {score.tempo or DEFAULT_TEMPO}"
+    meter_ratio = 0.72
+    key_advance = registry.measure(key, 1.0, weight, font=font)
+    meter_advance = max(
+        registry.measure(value, meter_ratio, weight, font=font)
+        for value in (numerator, denominator)
+    )
+    tempo_advance = registry.measure(tempo, 1.0, weight, font=font)
+    unit_width = max(key_advance + meter_advance + 0.44, tempo_advance)
+    size = min(style.meta_size, max(1.0, right - left - 2.0) / unit_width)
+    meter_size = size * meter_ratio
+    line_width = min(style.stroke_width * 0.65, meter_size * 0.14)
+    gap = meter_size * 0.08
+    num_left, num_top, num_right, num_bottom = registry.ink_bounds(
+        numerator, meter_size, weight, font=font
+    )
+    den_left, den_top, den_right, den_bottom = registry.ink_bounds(
+        denominator, meter_size, weight, font=font
+    )
+    key_left, key_top, key_right, key_bottom = registry.ink_bounds(
+        key, size, weight, font=font
+    )
+    meter_width = max(num_right - num_left, den_right - den_left) + 2 * gap
+    meter_x = left + key_right - key_left + size * 0.26
+    meter_center = meter_x + meter_width / 2
+    bar_y = top + num_bottom - num_top + gap + line_width / 2
+    den_y = bar_y + line_width / 2 + gap - den_top
+    key_y = bar_y - (key_top + key_bottom) / 2
+    tempo_left, tempo_top, _, _ = registry.ink_bounds(tempo, size, weight, font=font)
+    tempo_y = max(key_y + key_bottom, den_y + den_bottom) + size * 0.26 - tempo_top
+    children = [
+        _text("score-key", left - key_left, key_y, key, size, font=font, weight=weight),
+        _text(
+            "score-meter-numerator",
+            meter_center - (num_left + num_right) / 2,
+            top - num_top,
+            numerator,
+            meter_size,
+            font=font,
+            weight=weight,
+        ),
+        _line(
+            "score-meter-rule", meter_x, bar_y, meter_x + meter_width, bar_y, line_width
+        ),
+        _text(
+            "score-meter-denominator",
+            meter_center - (den_left + den_right) / 2,
+            den_y,
+            denominator,
+            meter_size,
+            font=font,
+            weight=weight,
+        ),
+        _text(
+            "score-tempo",
+            left - tempo_left,
+            tempo_y,
+            tempo,
+            size,
+            font=font,
+            weight=weight,
+        ),
+    ]
+    bbox = _nodes_ink_bbox(children)
+    if bbox is None:
+        raise RenderError("无法计算谱首调号、拍号和速度的位置")
+    return SceneNode(
+        "g",
+        {
+            "class": "score-meta",
+            "aria-label": f"{key}    {numerator}/{denominator}    {tempo.replace(' ', '')}",
+            "data-bbox": bbox.as_data(),
+            "data-font-weight": weight,
+        },
+        children=children,
+    ), bbox.y + bbox.height
 
 
 def _plan_page_headers(
@@ -3676,14 +3671,11 @@ def _plan_page_headers(
             "g", {"class": "score-title", "aria-label": title}, children=nodes
         )
     )
-    meta = f"1={score.target_key}    {score.beats}/{score.beat_type}    ♩={score.tempo or DEFAULT_TEMPO}"
-    _, meta_top, _, meta_bottom = font_registry().ink_bounds(meta, style.meta_size, 500)
-    meta_y = max(top + 78.0, title_bottom + 8.0 - meta_top)
-    first = (
-        title_node,
-        _bounded_text("score-meta", left, meta_y, meta, style.meta_size, left, right),
+    meta, meta_bottom = _score_meta_block(
+        score, style, left, right, max(top + 52.0, title_bottom + 8.0)
     )
-    first_height = max(style.title_block_height, meta_y + meta_bottom - top + 5.0)
+    first = (title_node, meta)
+    first_height = max(style.title_block_height, meta_bottom - top + 5.0)
 
     continuation: tuple[SceneNode, ...] = ()
     continuation_height = style.continuation_header_height
@@ -3901,6 +3893,9 @@ def _draw_event(
                 "0",
                 style.note_size,
                 anchor="middle",
+                scale_x=style.note_width_scale,
+                font=style.note_font_face,
+                weight=style.note_font_weight,
                 attrs=_semantic_attrs(
                     "note", event.source_roles.get("note", source_ids)
                 ),
@@ -3909,9 +3904,7 @@ def _draw_event(
     else:
         rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
         for pitch_index, row in enumerate(rows):
-            _draw_pitch(
-                group, style, event, row.pitch, pitch_index, x, y + row.y, row=row
-            )
+            _draw_pitch(group, style, event, row, pitch_index, x, y + row.y)
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=right_limit)
     if event.dynamic:
@@ -4002,13 +3995,12 @@ def _draw_pitch(
     group: SceneNode,
     style: PublicationStyle,
     event: Event,
-    pitch: JianpuPitch,
+    row: PitchLayout,
     pitch_index: int,
     x: float,
     y: float,
-    *,
-    row: PitchLayout | None = None,
 ) -> None:
+    pitch = row.pitch
     role_note_ids = event.source_roles.get("note", [])
     # Text round-trips retain the ordered note-role provenance but not the
     # per-pitch fields. Recover the exact chord-tone mapping when it is complete.
@@ -4028,47 +4020,25 @@ def _draw_pitch(
             else accidental_ids
         )
     )
-    accidental = _accidental_text(pitch)
-    chorded = len(event.pitches) > 1
-    glyph_scale_x = style.chord_scale_x if chorded else 1.0
-    glyph_scale_y = style.chord_scale_y if chorded else 1.0
-    if accidental:
-        registry = font_registry()
-        note_value = str(max(0, min(7, pitch.degree)))
-        note_left, note_top, _note_right, _note_bottom = registry.ink_bounds(
-            note_value, style.note_size, NOTE_LAYOUT_WEIGHT
+    glyph_scale_x = style.chord_scale_x if row.chorded else 1.0
+    glyph_scale_y = style.chord_scale_y if row.chorded else 1.0
+    note_scale_x = glyph_scale_x * style.note_width_scale
+    if row.accidental_box is not None:
+        accidental = _accidental_text(pitch)
+        glyph_box, size, face = _accidental_glyph(
+            accidental, style, chorded=row.chorded
         )
-        note_left = (
-            note_left
-            - registry.measure(note_value, style.note_size, NOTE_LAYOUT_WEIGHT) / 2
-        ) * glyph_scale_x
-        note_top *= glyph_scale_y
-        _acc_left, _acc_top, accidental_right, accidental_bottom = registry.ink_bounds(
-            accidental, style.accidental_size
-        )
-        note_advance = registry.measure(note_value, style.note_size, NOTE_LAYOUT_WEIGHT)
-        accidental_advance = registry.measure(accidental, style.accidental_size)
-        accidental_right = (accidental_right - accidental_advance / 2) * glyph_scale_x
-        accidental_bottom *= glyph_scale_y
-        accidental_bottom_target = y + note_top + 3.0
-        accidental_x = min(
-            x + note_left - style.accidental_clearance - accidental_right,
-            x
-            - note_advance * glyph_scale_x / 2
-            - style.accidental_clearance
-            - accidental_advance * glyph_scale_x / 2,
-        )
-        accidental_y = accidental_bottom_target - accidental_bottom
         group.children.append(
             _text(
                 "accidental",
-                accidental_x,
-                accidental_y,
+                x + row.accidental_box.left - glyph_box.left,
+                y - row.y + row.accidental_box.top - glyph_box.top,
                 accidental,
-                style.accidental_size,
+                size,
                 anchor="middle",
-                scale_x=glyph_scale_x,
+                scale_x=glyph_scale_x * style.accidental_width_scale,
                 scale_y=glyph_scale_y,
+                font=face,
                 attrs=_semantic_attrs("accidental", exact_accidental_ids),
             )
         )
@@ -4080,14 +4050,14 @@ def _draw_pitch(
             str(max(0, min(7, pitch.degree))),
             style.note_size,
             anchor="middle",
-            scale_x=glyph_scale_x,
+            scale_x=note_scale_x,
             scale_y=glyph_scale_y,
+            font=style.note_font_face,
+            weight=style.note_font_weight,
             attrs=_semantic_attrs("note", note_ids),
         )
     )
     if pitch.octave:
-        if row is None:
-            row = next(row for row in pitch_layouts(event, style) if row.pitch is pitch)
         for box in row.octave_boxes:
             group.children.append(
                 _circle(
@@ -4181,7 +4151,7 @@ def _draw_grace_notes(
             grace_group,
             note.style,
             note.event,
-            row.pitch,
+            row,
             0,
             x + note.x,
             y + note.y + row.y,
@@ -4563,7 +4533,9 @@ def _draw_rhythm_segment(
         x2 = min(x2, right_limit)
     if x2 <= x1:
         return
-    stroke_width = (style.rhythm_line_stroke_width if style else 1.8) * rhythm_scale
+    stroke_width = (
+        style.rhythm_line_stroke_width if style else _SPANNER_STROKE
+    ) * rhythm_scale
     source_ids_tuple = tuple(source_ids)
     layout = SpanLayout(
         "rhythm",
@@ -4734,7 +4706,7 @@ def _draw_explicit_beam_level(
             if x2 <= x1:
                 continue
             stroke_width = (
-                style.rhythm_line_stroke_width if style else 1.8
+                style.rhythm_line_stroke_width if style else _SPANNER_STROKE
             ) * rhythm_scale
             source_ids = tuple(
                 anchor.event.source_roles.get("note", []) or anchor.event.source_ids
@@ -4792,11 +4764,10 @@ def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) ->
         rows = pitch_layouts(anchor.event, resolved_style)
         if anchor.rhythm_layer < len(rows):
             row = rows[anchor.rhythm_layer]
-            scale = resolved_style.chord_rhythm_scale
             return (
                 anchor.y
                 + row.note_box.bottom
-                + resolved_style.chord_rhythm_line_gap * scale
+                + _rhythm_line_gap(anchor.event, resolved_style)
             )
     return anchor.y + _rhythm_line_offset(anchor.event, resolved_style)
 
@@ -4804,9 +4775,7 @@ def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) ->
 def _rhythm_line_offset(event: Event, style: PublicationStyle) -> float:
     rows = pitch_layouts(event, style)
     note_bottom = max((row.note_box.bottom for row in rows), default=0.0)
-    rhythm_scale = style.chord_rhythm_scale if len(event.pitches) > 1 else 1.0
-    gap = style.chord_rhythm_line_gap if event.is_chord else style.rhythm_line_gap
-    return note_bottom + gap * rhythm_scale
+    return note_bottom + _rhythm_line_gap(event, style)
 
 
 def _rhythm_events_connect(previous: Event, current: Event) -> bool:
@@ -4967,6 +4936,7 @@ def _spanner(
                 {"class": "chord-ties", **_span_attrs(layout, role="tie")},
                 children=children,
             )
+    ink_width = _SPANNER_STROKE
     if kind == "trill":
         trill_mark = (
             next(
@@ -5086,8 +5056,9 @@ def _spanner(
         end_base = end.y + last.note_box.top - 2.0 if chord_tone is not None else base
         control_left = sx + span * 0.33
         control_right = sx + span * 0.67
-        endpoint = resolved_style.note_size * 0.025
-        midpoint = resolved_style.note_size * 0.06
+        endpoint = resolved_style.note_size * 0.025 * NOTATION_STROKE_SCALE
+        midpoint = resolved_style.note_size * 0.06 * NOTATION_STROKE_SCALE
+        ink_width = midpoint
         # Both ties and slurs are filled, tapered outlines rather than uniform
         # strokes. The signed height also works for upward and downward arches.
         d = (
@@ -5114,6 +5085,7 @@ def _spanner(
         end,
         continuation=continuation,
         continuation_start=continuation_start,
+        ink_width=ink_width,
         path_points=tuple(trill_points)
         if kind == "trill"
         else tuple(slide_points)
@@ -5131,6 +5103,8 @@ def _spanner(
         "d": d,
         **_span_attrs(layout, role=kind),
     }
+    if kind in ("slide", "trill"):
+        attrs["stroke-width"] = ink_width
     if continuation:
         attrs["data-continuation"] = "end"
     elif continuation_start:
@@ -5145,10 +5119,11 @@ def _spanner_layout(
     *,
     continuation: bool,
     continuation_start: bool,
+    ink_width: float,
     path_points: tuple[tuple[float, float], ...],
     source_ids: tuple[str, ...],
 ) -> SpanLayout:
-    stroke = 1.8
+    stroke = ink_width
     xs = [point[0] for point in path_points]
     ys = [point[1] for point in path_points]
     return SpanLayout(
@@ -5268,7 +5243,7 @@ def _draw_system_tuplets(
 
 def _tuplet_rise(count: int, style: PublicationStyle) -> float:
     _, top, _, bottom = font_registry().ink_bounds(str(count), style.annotation_size)
-    return style.tuplet_arc_height + max(0.7, (bottom - top) / 2)
+    return style.tuplet_arc_height + max(_TUPLET_STROKE / 2, (bottom - top) / 2)
 
 
 def _tuplet_reserve(event: Event, style: PublicationStyle) -> float:
@@ -5285,7 +5260,9 @@ def _tuplet_reserve(event: Event, style: PublicationStyle) -> float:
 def _tuplet_layer_gap(count: int, style: PublicationStyle) -> float:
     return max(
         style.tuplet_stack_gap,
-        _tuplet_rise(count, style) + max(2.0, style.event_clearance / 2) + 0.7,
+        _tuplet_rise(count, style)
+        + max(2.0, style.event_clearance / 2)
+        + _TUPLET_STROKE / 2,
     )
 
 
@@ -5297,6 +5274,7 @@ def _position_tuplet_layer(
     style: PublicationStyle,
 ) -> None:
     gap = max(2.0, style.event_clearance / 2)
+    half_stroke = _TUPLET_STROKE / 2
     run: list[_TupletGroup] = []
     low, high, preferred = -math.inf, math.inf, math.inf
 
@@ -5308,7 +5286,7 @@ def _position_tuplet_layer(
 
     for group in groups:
         rise = _tuplet_rise(group.count, style)
-        ceiling = group.top - gap - 0.7
+        ceiling = group.top - gap - half_stroke
         for child in inner:
             if group.left < child.right and child.left < group.right:
                 ceiling = min(
@@ -5318,7 +5296,8 @@ def _position_tuplet_layer(
         blockers = [
             box
             for box in upper_ink
-            if box.x < group.right + 0.7 and group.left - 0.7 < box.x + box.width
+            if box.x < group.right + half_stroke
+            and group.left - half_stroke < box.x + box.width
         ]
         floor = max(
             (box.y + box.height + rise + gap for box in blockers), default=-math.inf
@@ -5331,7 +5310,7 @@ def _position_tuplet_layer(
         ]
         # Keep the shared level outside actual slur ink in the same passage.
         for box in crossing_slurs:
-            above = box.y - gap - 0.7
+            above = box.y - gap - half_stroke
             below = box.y + box.height + rise + gap
             if target <= above or (
                 target < below and (above >= floor or below > ceiling)
@@ -5349,10 +5328,10 @@ def _position_tuplet_layer(
                 reverse=True,
             ):
                 if (
-                    ceiling + gap + 0.7 > box.y
+                    ceiling + gap + half_stroke > box.y
                     and ceiling - rise - gap < box.y + box.height
                 ):
-                    ceiling = box.y - gap - 0.7
+                    ceiling = box.y - gap - half_stroke
             floor = ceiling
         target = max(floor, min(ceiling, group.top - style.tuplet_bracket_offset))
         floor = max(floor, target - style.tuplet_stack_gap / 2)
@@ -5389,7 +5368,7 @@ def _draw_tuplets(
                 for source_id in item.event.source_roles.get("tuplet", [])
             )
         )
-        arc_stroke = 1.4
+        arc_stroke = _TUPLET_STROKE
         sx, ex = placement.left, placement.right
         apex_y = y - style.tuplet_arc_height
         span = ex - sx
@@ -5427,6 +5406,7 @@ def _draw_tuplets(
                 "path",
                 {
                     "class": "tuplet-bracket",
+                    "stroke-width": arc_stroke,
                     "d": (
                         f"M {sx:g} {y:g} "
                         f"C {left_c1:g} {apex_y:g} {left_c2:g} {apex_y:g} "
@@ -5858,21 +5838,6 @@ def _part_groups(parts: list[list[JianpuScore]]) -> list[tuple[int, int]]:
     return groups
 
 
-def _brace_path(x: float, top: float, bottom: float) -> str:
-    """Draw a compact left-facing curly brace for one staff group."""
-    height = max(20.0, bottom - top)
-    middle = top + height / 2
-    upper_control = top + height * 0.32
-    lower_control = bottom - height * 0.32
-    return (
-        f"M {x + 8:g} {top:g} "
-        f"C {x:g} {top:g} {x:g} {upper_control:g} {x:g} {middle - 7:g} "
-        f"C {x - 12:g} {middle - 4:g} {x - 12:g} {middle + 4:g} "
-        f"{x:g} {middle + 7:g} "
-        f"C {x:g} {lower_control:g} {x:g} {bottom:g} {x + 8:g} {bottom:g}"
-    )
-
-
 def _event_token(event: Event) -> str:
     if event.kind == "rest" or not event.pitches:
         return "0"
@@ -6012,25 +5977,6 @@ def _rest_piece_dots(duration: Fraction) -> int:
     return 0
 
 
-_ACCIDENTAL_RENDER_GLYPH = {"n": "♮"}
-
-
-def _accidental_text(pitch: JianpuPitch) -> str:
-    if pitch.accidental_text:
-        return _ACCIDENTAL_RENDER_GLYPH.get(
-            pitch.accidental_text, pitch.accidental_text
-        )
-    value = pitch.accidental
-    return {
-        Fraction(2): "𝄪",
-        Fraction(1): "♯",
-        Fraction(1, 2): "↑",
-        Fraction(-1, 2): "↓",
-        Fraction(-1): "♭",
-        Fraction(-2): "𝄫",
-    }.get(value, "" if value == 0 else f"{float(value):+g}")
-
-
 def _text_width(text: str, font_size: float) -> float:
     return font_registry().measure(text, font_size)
 
@@ -6045,6 +5991,8 @@ def _text(
     anchor: Literal["start", "middle", "end"] = "start",
     scale_x: float = 1.0,
     scale_y: float = 1.0,
+    font: FontFace | None = None,
+    weight: int | None = None,
     attrs: dict[str, str | float | int] | None = None,
     interaction_bbox: BBox | None = None,
 ) -> SceneNode:
@@ -6055,11 +6003,17 @@ def _text(
         "font-size": size,
         "text-anchor": anchor,
     }
-    weight = publication_text_weight(cls)
-    ink_left, ink_top, ink_right, ink_bottom = font_registry().ink_bounds(
-        value, size, weight
+    if font is not None:
+        node_attrs["data-font-face"] = font
+    if weight is not None:
+        node_attrs["data-font-weight"] = weight
+    weight = weight if weight is not None else publication_text_weight(cls)
+    font = font or publication_text_font(cls)
+    registry = font_registry()
+    ink_left, ink_top, ink_right, ink_bottom = registry.ink_bounds(
+        value, size, weight, font=font
     )
-    advance = font_registry().measure(value, size, weight)
+    advance = registry.measure(value, size, weight, font=font)
     offset = (
         -advance * scale_x / 2
         if anchor == "middle"

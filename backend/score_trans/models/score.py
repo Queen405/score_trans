@@ -284,6 +284,7 @@ class JianpuScore:
     part_name: str = ""
     part_count: int = 1
     part_staff: str | None = None
+    musicxml_part_id: str | None = None
     clef_sign: str | None = None
     clef_line: int | None = None
     clefs_by_staff: dict[str, tuple[str, int | None]] = field(default_factory=dict)

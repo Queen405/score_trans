@@ -609,7 +609,7 @@ def test_scene_to_svg_inlines_class_presentation_attributes() -> None:
     assert background.attrib["fill"] == "#fff"
     assert measure.attrib["stroke"] == "#171717"
     assert measure.attrib["fill"] == "none"
-    assert measure.attrib["stroke-linecap"] == "round"
+    assert measure.get("stroke-linecap", "butt") == "butt"
     assert measure.attrib["stroke-width"] == "2.5"  # 内联属性优先，不被 CSS 覆盖
 
 

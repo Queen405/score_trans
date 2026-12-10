@@ -15,6 +15,9 @@ from score_trans.models.render.layout import (
     DEFAULT_HEADER_GAP_MM,
     DEFAULT_FOOTER_PROTECTION_MM,
     DEFAULT_NOTE_SIZE_PERCENT,
+    DEFAULT_RENDER_NOTE_FONT,
+    DEFAULT_NOTE_BOLD,
+    NoteFont,
     DEFAULT_LYRIC_SIZE_PERCENT,
     DEFAULT_TITLE_SIZE_PERCENT,
     DEFAULT_ANNOTATION_SIZE_PERCENT,
@@ -53,6 +56,8 @@ from score_trans.models.render.layout import (
     round_gap_pixels,
 )
 
+from .engraving.style import DEFAULT_ACCIDENTAL_FONT_SIZE, DEFAULT_NOTE_FONT_SIZE
+
 
 @dataclass(slots=True)
 class RenderOptions:
@@ -68,8 +73,8 @@ class RenderOptions:
     font_family: str = "ScoreTransNotoSerif"
     min_measure_width: int = 150
     note_min_gap: float = 28.0
-    note_font_size: float = 30.0
-    accidental_font_size: float = 18.0
+    note_font_size: float = DEFAULT_NOTE_FONT_SIZE
+    accidental_font_size: float = DEFAULT_ACCIDENTAL_FONT_SIZE
     lyric_font_size: float = 18.0
     show_measure_numbers: bool = True
     measure_number_mode: MeasureNumberMode = "all"
@@ -77,6 +82,8 @@ class RenderOptions:
     show_title: bool = True
     show_page_number: bool = True
     break_beams_at_beat: bool = DEFAULT_BREAK_BEAMS_AT_BEAT
+    note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
+    note_bold: bool = DEFAULT_NOTE_BOLD
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +114,8 @@ class A4LayoutOptions:
     voice_gap_px: float | None = None
     lyric_line_gap_px: float | None = None
     lyric_note_gap_px: float | None = None
+    note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
+    note_bold: bool = DEFAULT_NOTE_BOLD
 
     def __post_init__(self) -> None:
         for field in VERTICAL_GAP_PX_FIELDS:
@@ -311,5 +320,11 @@ class A4LayoutOptions:
                     lyric_token(self.lyric_note_gap_px, self.lyric_note_gap_percent),
                 )
             )
-            + ("" if self.balance_systems else ":precise"),
+            + ("" if self.balance_systems else ":precise")
+            + (
+                f":font-{self.note_font}"
+                if self.note_font != DEFAULT_RENDER_NOTE_FONT
+                else ""
+            )
+            + ("" if self.note_bold else ":note-regular"),
         )

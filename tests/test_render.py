@@ -37,19 +37,23 @@ from score_trans.services.render import (
     RenderOptions,
 )
 from score_trans.services.render.engraving.fonts import (
-    NOTE_LAYOUT_WEIGHT,
+    ACCIDENTAL_FONT_WEIGHT,
     font_registry,
+    publication_text_font,
+    publication_text_weight,
 )
 from score_trans.services.render.engraving.geometry import (
     mark_layouts,
     measure_event_ink,
     pitch_layouts,
 )
+from score_trans.services.render.engraving.incremental import RenderPlanCache
 from score_trans.services.render.engraving.renderer import (
     PublicationPage,
     PublicationRenderer,
     _Anchor,
     _Cell,
+    _break_systems,
     _build_cells,
     _draw_explicit_beam_level,
     _draw_rhythm_lines,
@@ -61,7 +65,6 @@ from score_trans.services.render.engraving.renderer import (
     _rhythm_line_base,
     _shared_cell_positions,
     _system_common_shortest_duration,
-    _system_extra_height,
 )
 from score_trans.services.render.engraving.spacing import duration_spring
 from score_trans.services.render.engraving.scene import (
@@ -109,21 +112,18 @@ def _text_box(node: ET.Element) -> tuple[float, float, float, float]:
     horizontal_size = abs(float(match.group(1)))
     vertical_size = abs(float(match.group(2)))
     horizontal_scale = horizontal_size / vertical_size
+    label = node.attrib["aria-label"]
+    classes = node.attrib.get("class", "")
+    font = publication_text_font(classes)
+    weight = publication_text_weight(classes)
     left, top, right, bottom = font_registry().ink_bounds(
-        node.attrib["aria-label"], vertical_size
+        label, vertical_size, weight, font=font
     )
-    center = x
+    half_width = font_registry().measure(label, vertical_size, weight, font=font) / 2
     return (
-        center
-        + (left - font_registry().measure(node.attrib["aria-label"], vertical_size) / 2)
-        * horizontal_scale,
+        x + (left - half_width) * horizontal_scale,
         y + top,
-        center
-        + (
-            right
-            - font_registry().measure(node.attrib["aria-label"], vertical_size) / 2
-        )
-        * horizontal_scale,
+        x + (right - half_width) * horizontal_scale,
         y + bottom,
     )
 
@@ -307,7 +307,8 @@ def test_tremolo_mark_hugs_note_bottom_right() -> None:
     assert mark_box[0] >= note_box[0] + note_box[2]
     note_bottom = note_box[1] + note_box[3]
     assert abs(mark_box[1] + mark_box[3] / 2 - note_bottom) <= 1.0
-    assert mark_box[1] + mark_box[3] < float(beam.attrib["y1"])
+    beam_top = float(beam.attrib["y1"]) - float(beam.attrib["stroke-width"]) / 2
+    assert mark_box[1] + mark_box[3] < beam_top
 
     chord = Event(
         kind="note",
@@ -465,9 +466,12 @@ def test_chord_glyph_profile_is_anisotropically_scaled_and_bbox_matches() -> Non
         node for node in chord_group.iter() if node.attrib.get("class") == "note"
     ]
     assert len(chord_notes) == 3
+    style = PublicationStyle()
     for note in chord_notes:
-        assert float(note.attrib["data-scale-x"]) == pytest.approx(0.90)
-        assert float(note.attrib["data-scale-y"]) == pytest.approx(0.68)
+        assert float(note.attrib["data-scale-x"]) == pytest.approx(
+            style.chord_scale_x * style.note_width_scale
+        )
+        assert float(note.attrib["data-scale-y"]) == pytest.approx(style.chord_scale_y)
         bbox = _bbox(note)
         assert bbox[2] > 0 and bbox[3] > 0
 
@@ -498,12 +502,19 @@ def test_chord_octave_and_rhythm_attachments_follow_compressed_profile() -> None
     rhythm_dots = [
         node for node in root.iter() if node.attrib.get("class") == "rhythm-dot"
     ]
+    style = PublicationStyle()
     assert len(octave_dots) == 2
     assert all(
-        float(node.attrib["r"]) == pytest.approx(2.25 * 0.72) for node in octave_dots
+        float(node.attrib["r"])
+        == pytest.approx(
+            style.octave_dot_radius * style.chord_octave_dot_scale, abs=0.001
+        )
+        for node in octave_dots
     )
     assert len(rhythm_dots) == 3
-    assert float(rhythm_dots[0].attrib["r"]) == pytest.approx(2.1 * 0.82)
+    assert float(rhythm_dots[0].attrib["r"]) == pytest.approx(
+        style.rhythm_dot_radius * style.chord_rhythm_scale, abs=0.001
+    )
     long_chord = Event(
         kind="note",
         duration=Fraction(3),
@@ -519,7 +530,8 @@ def test_chord_octave_and_rhythm_attachments_follow_compressed_profile() -> None
     ]
     assert len(extension_lines) == 2
     assert all(
-        float(node.attrib["stroke-width"]) == pytest.approx(1.7 * 0.82)
+        float(node.attrib["stroke-width"])
+        == pytest.approx(style.stroke_width * style.chord_rhythm_scale, abs=0.001)
         for node in extension_lines
     )
     assert all(
@@ -640,7 +652,7 @@ def test_consecutive_short_notes_break_at_unit_beats_by_default() -> None:
     assert float(beams[0].attrib["x2"]) - float(beams[0].attrib["x1"]) > 20
 
 
-def test_sixteenth_notes_share_both_rhythm_lines() -> None:
+def test_sixteenth_notes_share_two_compact_rhythm_lines() -> None:
     events = [
         Event(
             kind="note",
@@ -658,6 +670,12 @@ def test_sixteenth_notes_share_both_rhythm_lines() -> None:
     ]
 
     assert len(beams) == 2
+    notes = [note for note in root.iter() if note.attrib.get("class") == "note"]
+    note_bottom = max(_text_box(note)[3] for note in notes)
+    first, second = sorted(float(beam.attrib["y1"]) for beam in beams)
+    stroke_width = float(beams[0].attrib["stroke-width"])
+    assert 1.5 < first - stroke_width / 2 - note_bottom < 2.5
+    assert stroke_width + 1 < second - first <= 4
 
 
 def test_break_beams_at_beat_splits_rhythm_lines_per_beat() -> None:
@@ -929,8 +947,11 @@ def test_simultaneous_independent_voices_remain_distinct_and_do_not_overlap() ->
     assert bar_bottom >= v2_box[1]
 
 
-def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets() -> None:
-    """用户场景：休止+和弦线与全音符线渲染为两排，barline 覆盖下排。"""
+@pytest.mark.parametrize("repeat_end", [False, True])
+def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets(
+    repeat_end: bool,
+) -> None:
+    """休止加和弦与低音各占一行，右端保留两条小节线之间的留白。"""
     events = [
         # lane 1：四分休止 + 三个四分音符
         Event(kind="rest", duration=Fraction(1), start=Fraction(0), voice="1"),
@@ -955,7 +976,12 @@ def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets() -> None:
             source_ids=["bass"],
         ),
     ]
-    score = JianpuScore(measures=[Measure("1", duration=Fraction(4), events=events)])
+    score = JianpuScore(
+        part_name="Piano",
+        measures=[
+            Measure("1", duration=Fraction(4), events=events, repeat_end=repeat_end)
+        ],
+    )
 
     root = _root(render_score_svg(score))
     anchors = [
@@ -976,58 +1002,91 @@ def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets() -> None:
     # 全音符的起始 onset（0）与 lane 1 的休止符同 x：休止符没有 source_ids，
     # 用 lane 1 第一个和弦（onset 1）验证 x 单调递增即可
     assert by_source["chord-1"][0] < by_source["chord-2"][0] < by_source["chord-3"][0]
-    # barline 高度覆盖下排
+    barline_class = "repeat-barline" if repeat_end else "terminal-barline"
     barlines = [
+        node for node in root.iter() if barline_class in node.attrib.get("class", "")
+    ]
+    right_x = max(float(node.attrib["x1"]) for node in barlines)
+    segments = sorted(
+        (float(node.attrib["y1"]), float(node.attrib["y2"]))
+        for node in barlines
+        if float(node.attrib["x1"]) == right_x
+    )
+    assert len(segments) == 2
+    assert segments[0][1] < segments[1][0]
+    if repeat_end:
+        dots = [
+            float(node.attrib["cy"])
+            for node in root.iter()
+            if node.attrib.get("class") == "repeat-dot"
+        ]
+        assert len(dots) == 4
+        assert all(
+            sum(top <= dot <= bottom for dot in dots) == 2 for top, bottom in segments
+        )
+    for segment, source in zip(segments, ("chord-1", "bass"), strict=True):
+        anchor = next(
+            node for node in anchors if node.attrib.get("data-source-ids") == source
+        )
+        baseline = max(
+            _translate(note)[1] for note in anchor if note.attrib.get("class") == "note"
+        )
+        assert segment[0] <= baseline <= segment[1]
+    assert any(node.attrib.get("class") == "system-connector" for node in root.iter())
+    bracket = next(
         node
         for node in root.iter()
-        if node.tag.endswith("line") and "measure" in node.attrib.get("class", "")
+        if "system-bracket" in node.attrib.get("class", "").split()
+    )
+    assert bracket.attrib["fill"] == "#171717"
+    assert bracket.attrib["d"].endswith("Z")
+
+
+def test_row_end_omits_barline_segment_for_unused_voice() -> None:
+    def note(voice: str) -> Event:
+        return Event(
+            "note", Fraction(4), [JianpuPitch(3)], start=Fraction(0), voice=voice
+        )
+
+    score = JianpuScore(
+        measures=[
+            Measure("1", events=[note("1"), note("2"), note("3")]),
+            Measure("2", events=[note("1"), note("3")], new_system=True),
+        ]
+    )
+    root = _root(render_score_svg(score))
+    terminal = [
+        node
+        for node in root.iter()
+        if "terminal-barline" in node.attrib.get("class", "")
     ]
-    bar_bottom = max(float(node.attrib["y2"]) for node in barlines)
-    assert bar_bottom >= bass_box[1]
+    assert len(terminal) == 4
+    assert len({(node.get("y1"), node.get("y2")) for node in terminal}) == 2
 
 
-def test_accidental_has_clearance_from_its_note() -> None:
-    event = Event(
-        kind="note",
-        duration=Fraction(1),
-        pitches=[JianpuPitch(3, accidental=Fraction(1))],
-    )
-    root = _root(render_score_svg(JianpuScore(measures=[Measure("1", events=[event])])))
+@pytest.mark.parametrize(("token", "glyph"), [("#", "♯"), ("b", "♭"), ("n", "♮")])
+def test_accidental_tucks_into_the_upper_left_of_its_note(
+    token: str, glyph: str
+) -> None:
+    score = parse_jianpu_score(f"1=C\n4/4\n{token}3 |")
+    root = _root(render_score_svg(score))
     accidental = next(
         node for node in root.iter() if node.attrib.get("class") == "accidental"
     )
     note = next(node for node in root.iter() if node.attrib.get("class") == "note")
-    accidental_x, _ = _translate(accidental)
-    note_x, _ = _translate(note)
-    accidental_width = font_registry().measure(
-        "♯", float(accidental.attrib["data-font-size"])
-    )
-    note_width = font_registry().measure(
-        "3",
-        float(note.attrib["data-font-size"]),
-        NOTE_LAYOUT_WEIGHT,
-    )
+    acc_left, acc_top, acc_width, acc_height = _bbox(accidental)
+    note_left, note_top, _, note_height = _bbox(note)
 
-    clearance = PublicationStyle().accidental_clearance
-    assert accidental_x + accidental_width / 2 + clearance <= note_x - note_width / 2
-
-
-def test_accidental_is_left_and_above_note() -> None:
-    event = Event(
-        kind="note",
-        duration=Fraction(1),
-        pitches=[JianpuPitch(3, accidental=Fraction(1))],
+    assert accidental.get("aria-label") == glyph
+    assert accidental.get("data-font-face") == ("music" if token == "b" else "text")
+    assert int(accidental.attrib["data-font-weight"]) == ACCIDENTAL_FONT_WEIGHT
+    assert note_left - (acc_left + acc_width) == pytest.approx(
+        PublicationStyle().accidental_clearance, abs=0.01
     )
-    root = _root(render_score_svg(JianpuScore(measures=[Measure("1", events=[event])])))
-    accidental = next(
-        node for node in root.iter() if node.attrib.get("class") == "accidental"
+    assert acc_top < note_top
+    assert acc_top + acc_height == pytest.approx(
+        note_top + note_height * 0.55, abs=0.01
     )
-    note = next(node for node in root.iter() if node.attrib.get("class") == "note")
-    _accidental_left, accidental_top, accidental_right, _ = _text_box(accidental)
-    note_left, note_top, _, _ = _text_box(note)
-
-    assert accidental_right <= note_left - 2
-    assert accidental_top <= note_top + 5
 
 
 def test_accidental_does_not_shift_note_baseline() -> None:
@@ -1073,7 +1132,7 @@ def test_chord_attachment_clearance() -> None:
     middle_dot_bottom = float(dots[0].attrib["cy"]) + float(dots[0].attrib["r"])
     bottom_note_top = _text_box(bottom_note)[1]
 
-    assert middle_dot_bottom + 4 <= bottom_note_top
+    assert middle_dot_bottom + 4 <= bottom_note_top + 0.001
 
 
 def test_chord_mark_stack_stays_above_highest_pitch_attachment() -> None:
@@ -1351,20 +1410,18 @@ def _boundary_within_ratio(
     return (sum(boundary) / len(boundary)) / (sum(within) / len(within))
 
 
-def test_uniform_subdivisions_keep_shared_time_midpoints() -> None:
+@pytest.mark.parametrize("right", [640, 900, 1600])
+def test_uniform_sixteenths_have_small_gaps_between_beat_groups(right: float) -> None:
     events, measure = _sixteenth_run()
-    positions = _event_positions(events, 100, 900, measure, PublicationStyle())
+    positions = _event_positions(events, 100, right, measure, PublicationStyle())
     gaps = [b - a for a, b in pairwise(positions)]
-    assert max(gaps) - min(gaps) < 1.0
+    within = [gap for index, gap in enumerate(gaps) if index % 4 != 3]
+    across = gaps[3::4]
+
+    assert within == pytest.approx([within[0]] * 12)
+    assert across == pytest.approx([across[0]] * 3)
+    assert 1.05 < across[0] / within[0] < 1.2
     assert positions[4] == pytest.approx((positions[0] + positions[8]) / 2)
-
-
-def test_uniform_time_grid_is_stable_across_line_density() -> None:
-    events, measure = _sixteenth_run()
-    for right in (640, 900, 1600):
-        positions = _event_positions(events, 100, right, measure, PublicationStyle())
-        gaps = [b - a for a, b in pairwise(positions)]
-        assert max(gaps) - min(gaps) < 1.0
 
 
 def test_infeasible_dense_measure_cannot_silently_compress_past_ink() -> None:
@@ -1394,9 +1451,7 @@ def test_one_note_per_beat_has_no_boundary_gap() -> None:
     assert max(gaps) - min(gaps) < 1.0
 
 
-def test_compound_meter_one_eighth_per_beat_has_no_boundary_gap() -> None:
-    # 6/8 with 6 eighth notes: the parser lays out 6 beats of one eighth each,
-    # so no beat is subdivided and spacing stays even.
+def test_compound_meter_eighths_leave_one_gap_between_dotted_quarter_beats() -> None:
     events = [
         Event(
             kind="note",
@@ -1412,7 +1467,8 @@ def test_compound_meter_one_eighth_per_beat_has_no_boundary_gap() -> None:
     centers = _event_positions(events, 100.0, 900.0, measure, PublicationStyle())
     gaps = [right - left for left, right in pairwise(centers)]
 
-    assert max(gaps) - min(gaps) < 1.0
+    assert [gaps[i] for i in (0, 1, 3, 4)] == pytest.approx([gaps[0]] * 4)
+    assert 1.05 < gaps[2] / gaps[0] < 1.2
 
 
 def test_mixed_duration_spring_keeps_quarter_wider_than_eighth() -> None:
@@ -1833,22 +1889,18 @@ def test_single_part_system_has_one_start_barline_and_terminal_barline() -> None
     assert len(terminal_lines) == 2
 
 
-def test_simple_measure_barlines_do_not_span_the_full_system_height() -> None:
+def test_ordinary_measure_barline_matches_the_note_band() -> None:
     root = _root(render_jianpu_svg("1=C\n4/4\n1 2 3 4 | 5 6 7 1 |"))
-    barlines = [
-        node
-        for node in root.iter()
-        if node.tag.endswith("line") and "measure" in node.attrib.get("class", "")
-    ]
-
-    assert barlines
-    assert (
-        max(
-            abs(float(node.attrib["y2"]) - float(node.attrib["y1"]))
-            for node in barlines
-        )
-        <= 58
-    )
+    bar = next(node for node in root.iter() if node.attrib.get("class") == "measure")
+    top, bottom = (float(bar.attrib[key]) for key in ("y1", "y2"))
+    note = next(node for node in root.iter() if node.attrib.get("class") == "note")
+    _, baseline = _translate(note)
+    note_size = PublicationStyle().note_size
+    height = bottom - top
+    assert height == pytest.approx(note_size * 1.25, abs=0.01)
+    assert float(bar.attrib["stroke-width"]) == pytest.approx(height * 0.065, abs=0.01)
+    assert (top + bottom) / 2 == pytest.approx(baseline - note_size * 0.30, abs=1)
+    assert bar.attrib["stroke-linecap"] == "butt"
 
 
 def test_tuplet_bracket_leaves_a_gap_for_its_number() -> None:
@@ -2093,6 +2145,54 @@ def test_measure_attributes_only_render_when_key_or_meter_changes() -> None:
     assert svg.count('class="measure-attribute"') == 1
 
 
+@pytest.mark.parametrize("different_key", [False, True])
+def test_measure_attribute_rows_are_aligned_and_shared_once(
+    different_key: bool,
+) -> None:
+    scores = [
+        replace(
+            parse_jianpu_score("1=C\n4/4\n1 2 3 4 | 5 6 7 | 1 2 3 4 |"),
+            part_index=index,
+            part_count=3,
+            part_name=f"Part {index + 1}",
+        )
+        for index in range(3)
+    ]
+    for score in scores:
+        score.measures[1].beats_per_measure = 3
+        score.measures[2].target_key = "G"
+    if different_key:
+        scores[2].measures[2].target_key = "F"
+
+    renderer = PublicationRenderer(PublicationStyle(measures_per_system=4))
+    cache = RenderPlanCache()
+    page = renderer.render_scores(scores, out_cache=cache)[0]
+    cached = renderer.render_scores(scores, plan_cache=cache)[0]
+    assert cached.svg == page.svg
+    root = _root(page.svg)
+    attributes = {}
+    for group in root.iter():
+        key = group.get("data-measure-key")
+        if key is not None:
+            for node in group:
+                if node.get("class") == "measure-attribute":
+                    attributes[key] = node
+    expected = {"0:1": "3/4", "0:2": "1=G  4/4"}
+    if different_key:
+        expected.update({"1:2": "1=G", "2:2": "1=F"})
+    assert {key: node.get("aria-label") for key, node in attributes.items()} == expected
+
+    first, second = attributes["0:1"], attributes["0:2"]
+    assert _translate(first)[1] == _translate(second)[1]
+    numbers = [node for node in root.iter() if node.get("class") == "measure-no"]
+    assert max(_bbox(node)[1] + _bbox(node)[3] for node in (first, second)) < min(
+        _bbox(node)[1] for node in numbers
+    )
+    assert not any(
+        "measure-attribute" in issue["classes"] for issue in page.scene.geometry_issues
+    )
+
+
 def test_measure_attribute_does_not_shift_event_slots() -> None:
     plain = parse_jianpu_score("1=C\n4/4\n1 | 2 3 4 5 |")
     changed = parse_jianpu_score("1=C\n4/4\n1 | 2 3 4 5 |")
@@ -2184,6 +2284,16 @@ def test_opening_repeat_clears_the_multi_part_system_connector(
 
     assert len(repeats) == 2
     assert connector.x >= 0
+    bracket = next(
+        node
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-bracket group-brace"
+    )
+    shaft, upper_hook, lower_hook = bracket.ink_boxes
+    assert upper_hook.x + upper_hook.width > connector.x + connector.width
+    assert upper_hook.y + upper_hook.height < connector.y
+    assert lower_hook.y > connector.y + connector.height
+    assert shaft.width > connector.width
     if margin_left == 80:
         assert min(
             box.x for box in repeats
@@ -2503,7 +2613,8 @@ def _ending_nodes(root: ET.Element, class_name: str) -> list[ET.Element]:
 def test_ending_house_bracket_spans_measures_with_hooks() -> None:
     root = _root(
         render_jianpu_svg(
-            "1=C\n4/4\n|: 1 2 3 4 | {1.} 5 6 5 4 | 2 3 4 5 :| {2.} 7 1' 2' 1' |"
+            "1=C\n4/4\n|: 1 2 3 4 | {1.} 5 6 5 4 | 2 3 4 5 :| {2.} 7 1' 2' 1' |",
+            RenderOptions(width=1040),
         )
     )
 
@@ -3020,38 +3131,28 @@ def test_compaction_preserves_clearance_without_artificial_uniform_beat_holes() 
         )
 
 
-def test_beat_gap_control_changes_mixed_rhythms_but_not_uniform_subdivisions() -> None:
-    measure = parse_jianpu_score("1=C\n2/4\ns1 s2 q3 q4 q5 |").measures[0]
-    without = _event_positions(
-        measure.events, 100, 700, measure, PublicationStyle(beat_boundary_gap=0)
-    )
-    with_gap = _event_positions(measure.events, 100, 700, measure, PublicationStyle())
-    assert without != pytest.approx(with_gap)
-    events, uniform = _dense_sixteenth_measure()
-    assert _event_positions(
-        events, 100, 700, uniform, PublicationStyle(beat_boundary_gap=0)
-    ) == pytest.approx(_event_positions(events, 100, 700, uniform, PublicationStyle()))
+def test_zero_beat_gap_or_unsplit_beams_keep_uniform_subdivisions_even() -> None:
+    events, measure = _dense_sixteenth_measure()
+    for style in [
+        PublicationStyle(beat_boundary_gap=0),
+        PublicationStyle(break_beams_at_beat=False),
+    ]:
+        centers = _event_positions(events, 100, 700, measure, style)
+        gaps = [b - a for a, b in pairwise(centers)]
+        assert gaps == pytest.approx([gaps[0]] * 15)
 
 
-def test_automatic_layout_beat_gap_adjusts_past_the_default_on_mixed_rhythms() -> None:
-    def render(body: str, percent: int) -> ET.Element:
-        score = parse_jianpu_score("1=C\n4/4\n" + (body + "\n") * 8)
-        options = A4LayoutOptions(measures_per_system=0, beat_gap_percent=percent)
-        return _root(render_scores_a4_pages([score], layout=options)[0].svg)
-
+@pytest.mark.parametrize("body", ["q1 q2 3 q4 q5 6 |", "q1 q2 q3 q4 q5 q6 q7 q1' |"])
+def test_automatic_layout_beat_gap_adjusts_past_the_default(body: str) -> None:
+    score = parse_jianpu_score("1=C\n4/4\n" + (body + "\n") * 8)
     gaps = []
-    uniform_drawings = set()
     for percent in (25, 100, 200):
-        mixed = render("q1 q2 3 q4 q5 6 |", percent)
-        positions = [
-            _translate(note)[0] for note in mixed.iter() if note.get("class") == "note"
-        ]
+        options = A4LayoutOptions(measures_per_system=0, beat_gap_percent=percent)
+        root = _root(render_scores_a4_pages([score], layout=options)[0].svg)
+        positions = _physical_note_xs(root)
         gaps.append(positions[2] - positions[1])
-        uniform = render("q1 q2 q3 q4 q5 q6 q7 q1' |", percent)
-        uniform_drawings.add(uniform.attrib["data-layout-drawing"])
 
     assert gaps[0] < gaps[1] < gaps[2]
-    assert len(uniform_drawings) == 1
 
 
 def test_rhythm_line_is_not_clipped_in_a_dense_measure() -> None:
@@ -3302,10 +3403,11 @@ def test_system_height_grows_for_multiple_unpositioned_text_rows() -> None:
     )
     style = PublicationStyle()
 
-    plain_height = _system_extra_height([_Cell(0, [plain], 150.0)], style)
-    crowded_height = _system_extra_height([_Cell(0, [crowded], 150.0)], style)
+    def height(measure: Measure) -> float:
+        parts = [[JianpuScore(measures=[measure])]]
+        return _break_systems(_build_cells(parts, style), style, 1)[0].height
 
-    assert crowded_height > plain_height
+    assert height(crowded) > height(plain)
 
 
 def test_measure_text_layout_uses_text_start_for_horizontal_position() -> None:
@@ -4449,42 +4551,29 @@ def test_fixed_mode_uses_shared_optical_grid_for_quarter_and_eighth_notes() -> N
     quarter_gaps = [right - left for left, right in zip(quarter, quarter[1:])]
     eighth_gaps = [right - left for left, right in zip(eighth, eighth[1:])]
     assert quarter_gaps == pytest.approx([quarter_gaps[0]] * 3)
-    # Uniform subdivisions stay uniform, preserving exact beat midpoints.
-    assert eighth_gaps == pytest.approx([eighth_gaps[0]] * 7)
+    assert eighth_gaps[::2] == pytest.approx([eighth_gaps[0]] * 4)
+    assert eighth_gaps[1::2] == pytest.approx([eighth_gaps[1]] * 3)
+    assert 1 < eighth_gaps[1] / eighth_gaps[0] < 1.15
     assert quarter[0] > 100
     assert quarter[-1] < 500
     assert eighth[2] == pytest.approx((eighth[0] + eighth[4]) / 2)
 
 
-def test_fixed_mode_shared_onsets_use_one_optical_grid() -> None:
-    style = PublicationStyle(measures_per_system=4)
-    quarter = Measure(
-        "1",
-        duration=Fraction(4),
-        events=[
-            Event("note", Fraction(1), [JianpuPitch(1)], start=Fraction(start))
-            for start in range(4)
-        ],
+def test_fixed_mode_shared_onsets_align_across_parts_with_beat_gaps() -> None:
+    parts = parse_jianpu_parts(
+        '// @part 1 name="Piano"\n1=C\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="Piano"\n1=C\n4/4\nq5 q6 q7 q1 q2 q3 q4 q5 |'
     )
-    eighth = Measure(
-        "1",
-        duration=Fraction(4),
-        events=[
-            Event("note", Fraction(1, 2), [JianpuPitch(5)], start=Fraction(start, 2))
-            for start in range(8)
-        ],
-    )
-
-    positions = _shared_cell_positions([quarter, eighth], 82, 400, style)
-
-    ordered = [positions[key] for key in sorted(positions)]
-    gaps = [right - left for left, right in zip(ordered, ordered[1:])]
-    assert gaps == pytest.approx([gaps[0]] * len(gaps))
-    assert positions[Fraction(0)] > 102
-    assert positions[Fraction(3)] < 462
-    assert positions[Fraction(1, 2)] == pytest.approx(
-        (positions[Fraction(0)] + positions[Fraction(1)]) / 2
-    )
+    page = render_scores_a4_pages(
+        [part.score for part in parts], layout=A4LayoutOptions(measures_per_system=4)
+    )[0]
+    root = _root(page.svg)
+    xs = _physical_note_xs(root)
+    quarters, eighths = xs[:4], xs[4:]
+    assert len(eighths) == 8
+    assert quarters == pytest.approx(eighths[::2])
+    gaps = [b - a for a, b in pairwise(eighths)]
+    assert gaps[1] > gaps[0]
 
 
 def test_fixed_mode_lyrics_use_shared_optical_positions() -> None:
@@ -4987,6 +5076,62 @@ def test_exact_pixel_gaps_move_svg_ink_by_the_same_distance(
     assert delta_px == pytest.approx(4, abs=0.05)
 
 
+@pytest.mark.parametrize("measures_per_system", [0, 4])
+def test_minimum_system_gap_stays_compact_with_page_balancing(
+    measures_per_system: int,
+) -> None:
+    score = parse_jianpu_score("1=C\n4/4\n" + "1 2 3 4 | " * 24)
+
+    def baselines(balance: bool) -> list[float]:
+        pages = render_scores_a4_pages(
+            [score],
+            layout=A4LayoutOptions(
+                measures_per_system=measures_per_system,
+                system_gap_px=0,
+                balance_systems=balance,
+            ),
+        )
+        return sorted(
+            {
+                _translate(node)[1]
+                for node in _root(pages[0].svg).iter()
+                if node.get("class") == "note"
+            }
+        )
+
+    balanced = baselines(True)
+    assert len(balanced) >= 3
+    assert balanced == baselines(False)
+    assert max(right - left for left, right in pairwise(balanced)) <= 100
+
+
+@pytest.mark.parametrize("measures_per_system", [0, 4])
+def test_zero_piano_part_gap_packs_the_two_staves_around_their_ink(
+    measures_per_system: int,
+) -> None:
+    parts = parse_jianpu_parts(
+        '// @part 1 name="Piano"\n1=C\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="Piano"\n1=C\n4/4\n5 6 7 1 |'
+    )
+    page = render_scores_a4_pages(
+        [part.score for part in parts],
+        layout=A4LayoutOptions(
+            measures_per_system=measures_per_system,
+            part_gap_px=0,
+            system_gap_px=0,
+        ),
+    )[0]
+    rows = sorted(
+        {
+            _translate(node)[1]
+            for node in _root(page.svg).iter()
+            if node.get("class") == "note"
+        }
+    )
+    assert len(rows) == 2
+    assert 25 < rows[1] - rows[0] < 60
+
+
 @pytest.mark.parametrize(
     ("setting", "values"),
     [
@@ -5006,8 +5151,10 @@ def test_fixed_layout_rhythm_controls_use_their_range_on_mixed_subdivisions(
     assert len({drawing("q1 q2 3 q4 q5 6 |\n", value) for value in values}) == len(
         values
     )
+    expected = len(values) if setting == "beat_gap_percent" else 1
     assert (
-        len({drawing("q1 q2 q3 q4 q5 q6 q7 q1' |\n", value) for value in values}) == 1
+        len({drawing("q1 q2 q3 q4 q5 q6 q7 q1' |\n", value) for value in values})
+        == expected
     )
 
 
@@ -5198,7 +5345,13 @@ def test_a4_typography_controls_scale_independent_text_roles() -> None:
         )
         return float(node.attrib["data-font-size"])
 
-    assert font_size("note") == pytest.approx(36)
+    assert font_size("note") == pytest.approx(PublicationStyle().note_size * 1.2)
+    assert (
+        next(node for node in root.iter() if node.attrib.get("class") == "note").get(
+            "data-font-weight"
+        )
+        == "700"
+    )
     assert font_size("lyric") == pytest.approx(14.4)
     assert font_size("score-title") == pytest.approx(65)
     assert font_size("dynamic") == pytest.approx(16.5)

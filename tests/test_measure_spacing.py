@@ -104,7 +104,12 @@ def test_each_chord_tone_has_its_own_duration_dots(tones: int, dots: int) -> Non
     assert len(circles) == tones * dots
     assert len({node.attrib["cy"] for node in circles}) == tones
     assert len({node.attrib["cx"] for node in circles}) == dots
-    assert all(float(node.attrib["r"]) == pytest.approx(2.1 * 0.82) for node in circles)
+    style = PublicationStyle()
+    assert all(
+        float(node.attrib["r"])
+        == pytest.approx(style.rhythm_dot_radius * style.chord_rhythm_scale, abs=0.001)
+        for node in circles
+    )
 
 
 def test_full_measure_long_note_and_chord_start_at_first_beat() -> None:
@@ -468,7 +473,7 @@ def test_note_size_changes_scale_rhythm_lines_and_dashes_with_digits(size: int) 
         if "beam-line" in node.attrib.get("class", "").split()
     )
     assert float(beam.attrib["stroke-width"]) == pytest.approx(
-        1.8 * 0.82 * size / 100, abs=0.001
+        PublicationStyle().rhythm_line_stroke_width * 0.82 * size / 100, abs=0.001
     )
 
 
@@ -525,4 +530,7 @@ def test_short_rest_does_not_create_an_oversized_hole_before_chords() -> None:
     )
     anchors = [positions[Fraction(index, 2)] for index in range(4)]
     gaps = [b - a for a, b in itertools.pairwise(anchors)]
-    assert max(gaps) - min(gaps) < 6
+    # The rest-to-chord gap is inside a beat. Compare it to the other
+    # within-beat gap, and keep the middle beat boundary modest.
+    assert gaps[0] == pytest.approx(gaps[2], abs=6)
+    assert 1 < gaps[1] / max(gaps[0], gaps[2]) < 1.2

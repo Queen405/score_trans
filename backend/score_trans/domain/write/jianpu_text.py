@@ -27,7 +27,14 @@ from ..jianpu_tokens import (
     tuplet_normal_notes,
 )
 from ..performance_marks import event_mark_ids, mark_token
-from ..voices import LaneKey, lane_key, measure_is_polyphonic, measure_lanes
+from ..voices import (
+    LaneKey,
+    VoicePlan,
+    lane_key,
+    measure_is_polyphonic,
+    measure_lanes,
+    preserve_voice_scores,
+)
 
 _VOICE_LANE_SEPARATOR = "&"
 
@@ -83,6 +90,10 @@ def score_to_jianpu_document(
     accidental_mode: AccidentalMode = "auto",
     polyphony_mode: PolyphonyMode = "auto",
 ) -> JianpuDocument:
+    if polyphony_mode == "preserve":
+        return scores_to_jianpu_document(
+            [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
+        )
     serializable_score = _score_with_serializable_slurs(score)
     text = _score_to_jianpu_text(
         serializable_score,
@@ -120,8 +131,7 @@ def _resolve_multi_voice(
     Audiveris 等 OMR 常把单声部旋律伪拆成多个 voice（甚至用 ``<backup>``
     造成时间重叠），硬拦截会阻断整个识别流程，故沿用「拍平」行为：由
     ``_events_grouped_by_voice`` 按 voice 分组排序后输出单声部文本，同时
-    通过警告日志提示真复调可能丢失信息。auto/preserve 模式由
-    ``_measure_emission_lanes`` 以 ``&`` 声线分隔输出，不经过本函数。
+    通过警告日志提示真复调可能丢失信息。auto 模式按小节输出 ``&``；preserve 模式每条声线单独成行。
     """
     if polyphony_mode != "flatten":
         return scores
@@ -154,14 +164,18 @@ def scores_to_jianpu_document(
     polyphony_mode: PolyphonyMode = "auto",
     source_tempos_only: bool = False,
     reset_source_tempo: bool = False,
+    voice_plan: VoicePlan | None = None,
 ) -> JianpuDocument:
     if not scores:
         return score_to_jianpu_document(
             JianpuScore(),
             accidental_mode=accidental_mode,
-            polyphony_mode=polyphony_mode,
+            polyphony_mode="auto",
         )
 
+    if polyphony_mode == "preserve":
+        scores = preserve_voice_scores(scores, voice_plan=voice_plan)
+        polyphony_mode = "auto"
     scores = _resolve_multi_voice(scores, polyphony_mode)
     scores = [_score_with_serializable_slurs(score) for score in scores]
     if source_tempos_only:
@@ -344,7 +358,6 @@ def _measure_emission_lanes(
     """返回按声线拆分的事件列表（含补全休止符）；无需拆分时返回 None。
 
     - flatten：一律不拆分（旧拍平行为）。
-    - preserve：只要存在多个可见声线就拆分。
     - auto：仅当不同 voice 在同一 staff 上时间重叠（真复调）才拆分；
       OMR 伪拆的顺序 voice 仍合并为单线。
     """
@@ -353,7 +366,7 @@ def _measure_emission_lanes(
     lanes = measure_lanes(measure)
     if len(lanes) < 2:
         return None
-    if polyphony_mode == "auto" and not measure_is_polyphonic(measure):
+    if not measure_is_polyphonic(measure):
         return None
     return [_fill_lane_gaps(measure, events) for _key, events in lanes]
 

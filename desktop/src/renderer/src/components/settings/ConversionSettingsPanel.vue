@@ -72,14 +72,20 @@
           />
         </settings-form-row>
 
-        <settings-form-row
-          :label="t('settings.conversion.polyphony')"
-        >
-          <n-switch
-            :value="settings.draft.polyphonyMode !== 'flatten'"
+        <settings-form-row :label="t('settings.conversion.polyphony')">
+          <n-radio-group
+            v-model:value="settings.draft.polyphonyMode"
+            class="sv-theme-options"
             size="small"
-            @update:value="(value: boolean) => (settings.draft.polyphonyMode = value ? 'auto' : 'flatten')"
-          />
+          >
+            <n-radio-button
+              v-for="option in polyphonyModeOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}
+            </n-radio-button>
+          </n-radio-group>
         </settings-form-row>
 
         <settings-form-row
@@ -137,7 +143,7 @@ import { NCheckbox, NRadioButton, NRadioGroup, NSelect, NSwitch } from 'naive-ui
 import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '../../stores/settings'
 import { t } from '../../i18n'
-import type { AccidentalMode, MeasureNumberMode, TargetKey } from '../../models/types'
+import type { AccidentalMode, MeasureNumberMode, PolyphonyMode, TargetKey } from '../../models/types'
 import SettingsFormRow from './SettingsFormRow.vue'
 import DirectorySettingInput from './DirectorySettingInput.vue'
 
@@ -233,6 +239,12 @@ const accidentalModeOptions = computed<{ label: string; value: AccidentalMode }[
   { label: t('settings.conversion.optionAuto'), value: 'auto' },
   { label: t('settings.conversion.optionSharp'), value: 'sharp' },
   { label: t('settings.conversion.optionFlat'), value: 'flat' },
+])
+
+const polyphonyModeOptions = computed<{ label: string; value: PolyphonyMode }[]>(() => [
+  { label: t('settings.conversion.optionAuto'), value: 'auto' },
+  { label: t('settings.conversion.polyphonyPreserve'), value: 'preserve' },
+  { label: t('settings.conversion.polyphonyFlatten'), value: 'flatten' },
 ])
 
 const measureNumberModeOptions = computed<{ label: string; value: MeasureNumberMode }[]>(() => [
