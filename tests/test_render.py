@@ -1889,6 +1889,25 @@ def test_single_part_system_has_one_start_barline_and_terminal_barline() -> None
     assert len(terminal_lines) == 2
 
 
+def test_ordinary_barlines_split_only_across_active_rows_inside_system() -> None:
+    root = _root(render_jianpu_svg("1=C\n4/4\nw1 & w6, | 1 2 3 4 | 5 6 7 1 |"))
+
+    def segments(index: int) -> list[tuple[float, float]]:
+        measure = next(
+            node for node in root.iter() if node.get("data-measure-key") == f"0:{index}"
+        )
+        return sorted(
+            (float(node.attrib["y1"]), float(node.attrib["y2"]))
+            for node in measure.iter()
+            if node.get("class") == "measure"
+        )
+
+    first, second = segments(0), segments(1)
+    assert len(first) == 2 and first[0][1] < first[1][0]
+    assert len(second) == 1
+    assert second[0] == pytest.approx(first[0])
+
+
 def test_ordinary_measure_barline_matches_the_note_band() -> None:
     root = _root(render_jianpu_svg("1=C\n4/4\n1 2 3 4 | 5 6 7 1 |"))
     bar = next(node for node in root.iter() if node.attrib.get("class") == "measure")

@@ -796,7 +796,7 @@ class PublicationRenderer:
                 row_end = cell_index == len(system.cells) - 1
                 bar_sections = part.end_bar_sections if row_end else ()
                 if measure is None:
-                    for top, bottom in bar_sections or (
+                    for top, bottom in part.end_bar_sections or (
                         (part.bar_top, part.bar_bottom),
                     ):
                         _draw_barline(
@@ -1319,7 +1319,17 @@ class PublicationRenderer:
             _draw_repeat_dots(
                 scene, start_bar_x + repeat_dot_offset, y + (bar_top + bar_bottom) / 2
             )
-        for top, bottom in end_bar_sections or ((bar_top, bar_bottom),):
+        bar_sections = end_bar_sections
+        if part_layout is not None and not measure.repeat_end and not draw_terminal:
+            # An ordinary barline belongs to the rows present in this measure,
+            # even when the system reserves additional rows for other bars.
+            bar_sections = (
+                _voice_bar_sections(
+                    part_layout.lanes, visual_events, style, ordinary=True
+                )
+                or bar_sections
+            )
+        for top, bottom in bar_sections or ((bar_top, bar_bottom),):
             if measure.repeat_end:
                 _draw_repeat_dots(
                     scene, end_bar_x - repeat_dot_offset, y + (top + bottom) / 2
@@ -1664,15 +1674,19 @@ def _draw_staff_bracket(
     )
 
 
-def _row_end_bar_sections(
-    lanes: dict[LaneKey, float], visible: list[Event], style: PublicationStyle
+def _voice_bar_sections(
+    lanes: dict[LaneKey, float],
+    visible: list[Event],
+    style: PublicationStyle,
+    *,
+    ordinary: bool = False,
 ) -> tuple[tuple[float, float], ...]:
     if len(lanes) < 2:
         return ()
     offsets = list(lanes.values())
     gap = min(right - left for left, right in zip(offsets, offsets[1:]))
-    half_height = min(style.note_size * 0.5, gap * 0.37)
-    axis = style.event_baseline - style.note_size * 0.32
+    half_height = min(style.note_size * (0.625 if ordinary else 0.5), gap * 0.37)
+    axis = style.event_baseline - style.note_size * (0.30 if ordinary else 0.32)
     active_lanes = {lane_key(event) for event in visible}
     return tuple(
         (axis + offset - half_height, axis + offset + half_height)
@@ -2716,7 +2730,7 @@ def _system_part_layouts(
                 number_baseline=number_baseline,
                 pitch_overrides=pitch_overrides,
                 name=label,
-                end_bar_sections=_row_end_bar_sections(offsets, visual, style),
+                end_bar_sections=_voice_bar_sections(offsets, visual, style),
             )
         )
     return layouts
