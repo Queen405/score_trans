@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 
-from ....domain.jianpu_tokens import tuplet_normal_notes
+from ....domain.jianpu_tokens import dotted_duration, tuplet_normal_notes
 from ....domain.performance_marks import get_performance_mark
 from ....models.score import Event, JianpuPitch
 from .fonts import ACCIDENTAL_FONT_WEIGHT, DYNAMIC_FONT_WEIGHT, FontFace, font_registry
@@ -518,16 +518,15 @@ def mark_layouts(
             + (event.dotted - 1) * style.rhythm_dot_step * rhythm_scale
             + style.rhythm_dot_radius * rhythm_scale,
         )
-    if event.duration > 1:
-        extensions = max(0, math.ceil(float(event.duration)) - 1)
-        if extensions:
-            extension_start = _duration_extension_start(event, style)
-            horizontal_right = max(
-                horizontal_right,
-                extension_start
-                + (extensions - 1) * style.extension_line_step
-                + style.extension_line_length,
-            )
+    extensions = _duration_extension_count(event)
+    if extensions:
+        extension_start = _duration_extension_start(event, style)
+        horizontal_right = max(
+            horizontal_right,
+            extension_start
+            + (extensions - 1) * style.extension_line_step
+            + style.extension_line_length,
+        )
 
     mark_ids = list(
         dict.fromkeys([*event.articulations, *event.ornaments, *event.technical])
@@ -707,6 +706,21 @@ def _low_octave_first_center(
     return base + clearance + dot_radius
 
 
+def _is_dotted_quarter_rest(event: Event) -> bool:
+    return (
+        event.kind == "rest"
+        and not event.measure_rest
+        and event.dotted > 0
+        and event.duration == dotted_duration(Fraction(1), event.dotted)
+    )
+
+
+def _duration_extension_count(event: Event) -> int:
+    return (
+        0 if _is_dotted_quarter_rest(event) else max(0, math.ceil(event.duration) - 1)
+    )
+
+
 def _duration_extension_start(event: Event, style: PublicationStyle) -> float:
     scale = style.chord_rhythm_scale if _chorded(event) else 1.0
     if not event.dotted:
@@ -879,20 +893,19 @@ def measure_event_layout(
         top = min(row.note_box.top for row in pitch_rows)
         box = box.union(InkBox(0, top - 5.0, 0, top))
 
-    if event.duration > 1:
-        extensions = max(0, math.ceil(float(event.duration)) - 1)
-        if extensions:
-            left = _duration_extension_start(event, style)
-            right = (
-                left
-                + (extensions - 1) * style.extension_line_step
-                + style.extension_line_length
-            )
-            cy = duration_extension_y(style)
-            half_height = style.stroke_width / 2
-            dash = InkBox(left, cy - half_height, right, cy + half_height)
-            box = box.union(dash)
-            parts.append(VisualPart("extension-line", dash))
+    extensions = _duration_extension_count(event)
+    if extensions:
+        left = _duration_extension_start(event, style)
+        right = (
+            left
+            + (extensions - 1) * style.extension_line_step
+            + style.extension_line_length
+        )
+        cy = duration_extension_y(style)
+        half_height = style.stroke_width / 2
+        dash = InkBox(left, cy - half_height, right, cy + half_height)
+        box = box.union(dash)
+        parts.append(VisualPart("extension-line", dash))
     for dot_box in duration_dot_boxes(event, style):
         box = box.union(dot_box)
         parts.append(VisualPart("rhythm-dot", dot_box))

@@ -64,9 +64,11 @@ from .geometry import (
     PitchLayout,
     _accidental_glyph,
     _accidental_text,
+    _duration_extension_count,
     _duration_extension_start,
     _dynamic_baseline,
     _event_attachment_bottom,
+    _is_dotted_quarter_rest,
     _rhythm_line_count,
     _rhythm_line_gap,
     mark_layouts,
@@ -4181,10 +4183,9 @@ def _draw_duration(
     *,
     right_limit: float | None = None,
 ) -> None:
-    duration = event.duration
+    extensions = _duration_extension_count(event)
     extension_y = y + duration_extension_y(style)
-    if duration > 1:
-        extensions = max(0, math.ceil(float(duration)) - 1)
+    if extensions:
         extension_start = _duration_extension_start(event, style)
         for index in range(extensions):
             ex1 = x + extension_start + index * style.extension_line_step
@@ -6005,6 +6006,7 @@ def _split_long_rest(event: Event) -> list[Event]:
     if (
         event.kind != "rest"
         or event.duration <= 1
+        or _is_dotted_quarter_rest(event)
         or event.tuplet_id
         or event.tuplet_count
         or event.tuplet_spans

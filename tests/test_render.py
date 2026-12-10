@@ -207,22 +207,23 @@ def test_measure_level_tempo_renders_once_in_the_upper_annotation_band() -> None
     _assert_horizontal_clearance(tempo_box, _text_bbox(repeat_count), 6)
 
 
-def test_explicit_dotted_full_measure_rest_is_rendered() -> None:
-    score = parse_jianpu_score("1=C\n4/4\n0. |")
+@pytest.mark.parametrize("token", ["0.", "0..", "0..."])
+def test_dotted_quarter_rest_renders_as_one_zero(token: str) -> None:
+    score = parse_jianpu_score(f"1=C\n4/4\n{token} |")
 
     assert len(score.measures) == 1
     assert score.measures[0].events[0].kind == "rest"
-    assert score.measures[0].events[0].dotted == 1
+    assert score.measures[0].events[0].dotted == token.count(".")
 
     root = _root(render_score_svg(score))
     rests = [
-        node
-        for node in root.iter()
-        if node.attrib.get("data-note-token") in {"0", "0."}
+        node for node in root.iter() if node.attrib.get("data-note-token") == token
     ]
-    assert len(rests) == 2
+    assert len(rests) == 1
+    assert sum(
+        node.get("class") == "rhythm-dot" for node in rests[0].iter()
+    ) == token.count(".")
     assert not any(node.attrib.get("class") == "extension-line" for node in root.iter())
-    assert any("duration-line" in node.attrib.get("class", "") for node in root.iter())
     assert (
         len([node for node in root.iter() if "measure" in node.attrib.get("class", "")])
         >= 2
