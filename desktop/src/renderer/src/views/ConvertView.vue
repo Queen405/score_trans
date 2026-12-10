@@ -3324,6 +3324,8 @@ async function applyLayoutEditor(): Promise<void> {
   const sessionId = layoutEditorSessionId.value
   const baseline = layoutEditorBaseline.value
   const sourceText = jianpuText.value
+  const anchor = svgPreviewRef.value?.firstVisibleMeasure() ?? currentRenderMeasureBoxes.value[0]
+  const previousPageIndex = finalRenderPageIndex.value
   layoutApplying.value = true
   const mode = layoutDraftMode.value
   const override = mode === 'global'
@@ -3354,9 +3356,21 @@ async function applyLayoutEditor(): Promise<void> {
       store.setBatchRenderPageOcrTexts(ocrTexts, false, batchId)
       store.markBatchRenderPageOcrClean(batchId)
     }
+    const anchorPage = anchor && preview?.pages.findIndex(page =>
+      page.measure_boxes?.some(box => sameMeasure(box, anchor)),
+    )
+    finalRenderPageIndex.value = anchorPage != null && anchorPage >= 0
+      ? anchorPage
+      : previousPageIndex
     setFinalSvgFileIds(ids)
     isViewingFinal.value = true
     closeLayoutEditor()
+    if (anchor && anchorPage != null && anchorPage >= 0 && playbackPosition.value.tick < 0) {
+      await nextTick()
+      if (batchId === store.currentBatchId && finalSvgFileId.value === ids[anchorPage]) {
+        void svgPreviewRef.value?.revealMeasure(ids[anchorPage]!, anchor)
+      }
+    }
     message.success(t(mode === 'global' ? 'convert.layout.globalRestored' : 'convert.layout.applied'))
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : String(error)

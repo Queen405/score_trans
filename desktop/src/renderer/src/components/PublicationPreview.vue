@@ -175,7 +175,7 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { legacyMeasureGeometry, measureNoteBaseline } from '../utils/publicationMeasureSvg'
+import { findMeasureGroup, legacyMeasureGeometry, measureNoteBaseline } from '../utils/publicationMeasureSvg'
 import { isPitchOnlyMeasureEdit, type MeasureChange } from '../utils/measureEdits'
 import type { LayoutPreviewGuides } from '../utils/layoutPreview'
 import LayoutGuideOverlay from './LayoutGuideOverlay.vue'
@@ -1413,7 +1413,31 @@ async function highlightDiagnosticMeasure(
   return true
 }
 
-defineExpose({ highlightSource, highlightDiagnosticMeasure, hasDiagnosticMeasureHighlight, flushMeasureEdit, hasPendingMeasureEdit, isMeasureEditorOpen })
+function firstVisibleMeasure(): RenderPageMeasureBox | undefined {
+  const svg = svgRoot()
+  const viewport = containerRef.value?.getBoundingClientRect()
+  if (!svg || !viewport || mountedSvgFileId.value !== props.svgFileId) return
+  return props.measureBoxes.find((box) => {
+    const bounds = findMeasureGroup(svg, measureKey(box))?.getBoundingClientRect()
+    return bounds && bounds.left < viewport.right && bounds.right > viewport.left
+      && bounds.top < viewport.bottom && bounds.bottom > viewport.top
+  })
+}
+
+async function revealMeasure(fileId: string, box: RenderPageMeasureBox): Promise<void> {
+  await nextTick()
+  if (!(await svgLoadGate.waitForLatest()) || mountedSvgFileId.value !== fileId) return
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  const svg = svgRoot()
+  if (!svg || mountedSvgFileId.value !== fileId) return
+  const group = findMeasureGroup(svg, measureKey(box))
+  if (group) keepTargetVisible(group)
+}
+
+defineExpose({
+  highlightSource, highlightDiagnosticMeasure, hasDiagnosticMeasureHighlight,
+  flushMeasureEdit, hasPendingMeasureEdit, isMeasureEditorOpen, firstVisibleMeasure, revealMeasure,
+})
 
 function applyPlaybackHighlight(reveal: boolean): void {
   const svg = svgRoot()

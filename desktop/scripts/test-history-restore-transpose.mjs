@@ -150,6 +150,68 @@ test('render page selection belongs to the open batch', async (t) => {
   assert.equal(finalSvgFileIds.value[finalRenderPageIndex.value], 'a-2')
 })
 
+test('applying a layout uses the viewed measure instead of the draft page', async () => {
+  const anchor = { part_index: 0, index: 14, source_page_index: 0 }
+  const finalRenderPageIndex = ref(1)
+  const layoutPreviewPageIndex = ref(0)
+  const layoutEditorSessionId = ref('batch-a:1')
+  const preview = {
+    pages: [
+      { svg_file_id: 'new-1', measure_boxes: [{ ...anchor, index: 0 }] },
+      { svg_file_id: 'new-2', measure_boxes: [{ ...anchor, index: 7 }] },
+      { svg_file_id: 'new-3', measure_boxes: [anchor] },
+    ],
+  }
+  const source = ref('1=C\n4/4\n1 2 3 4 |')
+  const saved = []
+  const revealed = []
+  const apply = convertViewFunction('applyLayoutEditor', {
+    store: { currentBatchId: 'batch-a' },
+    canApplyLayout: ref(true),
+    layoutDraft: ref(makeLayoutConfig()),
+    layoutEditorBaseline: ref({ fileIds: ['old-1', 'old-2'], ocrTexts: [] }),
+    layoutEditorSessionId,
+    jianpuText: source,
+    svgPreviewRef: ref({
+      firstVisibleMeasure: () => anchor,
+      revealMeasure: (fileId, box) => revealed.push([fileId, box]),
+    }),
+    currentRenderMeasureBoxes: ref([]),
+    finalRenderPageIndex,
+    layoutApplying: ref(false),
+    layoutDraftMode: ref('override'),
+    cloneJianpuLayoutConfig: (layout) => ({ ...layout }),
+    layoutPreviewRequired: ref(true),
+    layoutPreviewResponse: ref(preview),
+    renderResponsePageIds: (pages) => pages.map((page) => page.svg_file_id),
+    renderResponsePageOcrTexts: () => [],
+    layoutDraftKey: ref('new-layout'),
+    workspacePersistence: {
+      async saveRenderState(_store, batchId, state) {
+        saved.push([batchId, state])
+        return true
+      },
+    },
+    setFinalSvgFileIds: () => {},
+    isViewingFinal: ref(true),
+    closeLayoutEditor: () => { layoutEditorSessionId.value = null },
+    playbackPosition: ref({ tick: -1 }),
+    finalSvgFileId: { get value() { return preview.pages[finalRenderPageIndex.value].svg_file_id } },
+    nextTick,
+    message: { success() {} },
+    t: (key) => key,
+  }, ['sameMeasure'])
+
+  await apply()
+  assert.equal(layoutPreviewPageIndex.value, 0)
+  assert.equal(finalRenderPageIndex.value, 2)
+  assert.deepEqual(revealed, [['new-3', anchor]])
+  assert.deepEqual(saved.map(([batchId, state]) => [batchId, state.renderPageFileIds]), [
+    ['batch-a', ['new-1', 'new-2', 'new-3']],
+  ])
+  assert.equal(source.value, '1=C\n4/4\n1 2 3 4 |')
+})
+
 test('a page name opens immediately when clean and confirms a switch before saving edits', () => {
   let scheduled
   let needsConfirmation = false
