@@ -48,7 +48,7 @@
           :label="t('settings.service.currentModel')"
         >
           <div class="sv-readonly-value">
-            {{ currentModelLabel(service.kind) }}
+            {{ settings.draftProviderDetails[service.kind].model }}
           </div>
         </settings-form-row>
       </div>
@@ -110,11 +110,6 @@ function providerOptions(kind: ProviderKind): { label: string; value: string }[]
     label: option.label,
     value: option.id,
   }))
-}
-
-function currentModelLabel(kind: ProviderKind): string {
-  const model = settings.draftProviderDetails[kind].model
-  return model === 'deepseek-flash' ? 'DeepSeek V4.1 Flash (deepseek-flash)' : model
 }
 
 function providerSource(kind: ProviderKind): LlmProviderOption[] {
