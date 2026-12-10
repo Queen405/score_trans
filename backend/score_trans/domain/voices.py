@@ -15,6 +15,7 @@ from fractions import Fraction
 from itertools import groupby
 
 from ..models.score import Event, JianpuScore, Measure
+from .jianpu_tokens import duration_affixes
 from .playback_timeline import event_onsets, measure_boundaries
 
 # 声线键：(staff, voice)。voice 缺失时按 "1" 归一，与既有拍平逻辑一致。
@@ -170,6 +171,90 @@ def _visible_rests(start: Fraction, end: Fraction, beat: Fraction) -> list[Event
     return rests
 
 
+def _mergeable_rest(event: Event) -> bool:
+    return (
+        event.kind == "rest"
+        and event.duration > 0
+        and not any(
+            (
+                event.hidden,
+                event.measure_rest,
+                event.tuplet_id,
+                event.tuplet_count,
+                event.tuplet_start,
+                event.tuplet_stop,
+                event.tuplet_spans,
+                event.beams,
+                event.dynamic,
+                event.articulation,
+                event.articulations,
+                event.ornaments,
+                event.technical,
+                event.grace_pitches,
+                event.lyric,
+                event.lyrics,
+                event.tie_start,
+                event.tie_stop,
+                event.slur_start,
+                event.slur_stop,
+                event.slide_start,
+                event.slide_stop,
+                event.trill_start,
+                event.trill_stop,
+            )
+        )
+    )
+
+
+def _compact_rests(events: list[Event], text_starts: set[Fraction]) -> list[Event]:
+    """Prefer the longest consecutive rest that prints as a single zero."""
+    result: list[Event] = []
+    index = 0
+    while index < len(events):
+        first = events[index]
+        start = first.start or Fraction(0)
+        end = start + first.duration
+        best_stop = index + 1
+        duration = first.duration
+        dots = first.dotted
+        if _mergeable_rest(first):
+            for following in range(index + 1, len(events)):
+                event = events[following]
+                if not _mergeable_rest(event) or event.start != end:
+                    break
+                end += event.duration
+                total = end - start
+                # Two or more quarters need multiple printed zeros.
+                if total >= 2 or any(start < point < end for point in text_starts):
+                    break
+                try:
+                    _, suffix = duration_affixes(total, allow_whole=False)
+                except ValueError:
+                    continue
+                if "-" not in suffix:
+                    best_stop = following + 1
+                    duration = total
+                    dots = len(suffix)
+        if best_stop > index + 1:
+            source_ids: dict[str, None] = {}
+            source_roles: dict[str, dict[str, None]] = {}
+            for event in events[index:best_stop]:
+                source_ids.update(dict.fromkeys(event.source_ids))
+                for role, ids in event.source_roles.items():
+                    source_roles.setdefault(role, {}).update(dict.fromkeys(ids))
+            first = replace(
+                first,
+                duration=duration,
+                dotted=dots,
+                source_token=None,
+                source_ids=list(source_ids),
+                source_roles={role: list(ids) for role, ids in source_roles.items()},
+            )
+        result.append(first)
+        index = best_stop
+    return result
+
+
 def _fill_voice_measure(
     measure: Measure,
     timed: list[tuple[Fraction, Event]],
@@ -205,6 +290,10 @@ def _fill_voice_measure(
         events.append(replace(event, start=start))
         cursor = max(cursor, start + event.duration)
     events.extend(_visible_rests(cursor, span, beat))
+    events = _compact_rests(
+        events,
+        {block.start for block in measure.text_blocks if block.start is not None},
+    )
     for event in events:
         event.voice = voice
         event.staff = staff

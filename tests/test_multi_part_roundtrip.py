@@ -315,6 +315,44 @@ def test_preserve_mode_keeps_silent_voices_and_fills_empty_beats() -> None:
         ]
 
 
+def test_preserve_mode_merges_rests_without_moving_notes_or_losing_source_ids() -> None:
+    xml = """<score-partwise><part id="P1"><measure number="1">
+      <attributes><divisions>4</divisions><time><beats>3</beats><beat-type>8</beat-type></time></attributes>
+      <note><rest measure="yes"/><duration>6</duration><voice>1</voice></note>
+      </measure><measure number="2">
+      <note id="st__n-s1-i10"><rest/><duration>1</duration><voice>1</voice></note>
+      <note id="st__n-s1-i11"><rest/><duration>2</duration><voice>1</voice></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice></note>
+      </measure><measure number="3">
+      <note><rest/><duration>2</duration><voice>1</voice></note>
+      <note><rest/><duration>2</duration><voice>1</voice>
+      <notations><fermata/></notations></note>
+      <note><rest/><duration>2</duration><voice>1</voice></note>
+      </measure></part></score-partwise>"""
+    document = scores_to_jianpu_document(
+        musicxml_to_scores(xml), polyphony_mode="preserve"
+    )
+    bars = parse_jianpu_parts(document.text)[0].score.measures
+    assert "0. |" in document.text and "q0. q1. |" in document.text
+    assert [[(e.kind, e.start, e.duration) for e in bar.events] for bar in bars] == [
+        [("rest", 0, Fraction(3, 2))],
+        [("rest", 0, Fraction(3, 4)), ("note", Fraction(3, 4), Fraction(3, 4))],
+        [
+            ("rest", 0, Fraction(1, 2)),
+            ("rest", Fraction(1, 2), Fraction(1, 2)),
+            ("rest", 1, Fraction(1, 2)),
+        ],
+    ]
+    assert "fermata" in bars[2].events[1].articulations
+    rest_anchors = [
+        anchor
+        for anchor in document.anchors
+        if anchor.source_id in {"s1:i10", "s1:i11"}
+    ]
+    assert {anchor.source_id for anchor in rest_anchors} == {"s1:i10", "s1:i11"}
+    assert len({(anchor.start_utf16, anchor.end_utf16) for anchor in rest_anchors}) == 1
+
+
 # --------------------------------------------------------------------------
 # flatten 模式：同声部多 voice 拍平为单声部输出 + 警告（旧可用行为，
 # 供明确不需要复调的场景使用）；auto 模式下顺序伪 voice 仍合并、真复调

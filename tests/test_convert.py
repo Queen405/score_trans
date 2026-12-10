@@ -1771,8 +1771,8 @@ def test_ordered_preserve_conversion_reserves_voice_rows_across_pages(tmp_path) 
     assert [s.part_name for s in opening] == [s.part_name for s in continuation]
     assert len(opening) == len(continuation) == 3
     assert [event.duration for event in opening[1].measures[0].events] == [
-        Fraction(1, 2)
-    ] * 12
+        Fraction(3, 2)
+    ] * 4
     event = next(e for e in continuation[1].measures[0].events if e.kind == "note")
     assert (event.start, event.duration) == (Fraction(3, 2), Fraction(9, 2))
     text = converted.pages[1].jianpu_text.encode("utf-16-le")
