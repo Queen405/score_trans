@@ -5600,7 +5600,10 @@ export interface operations {
     };
     list_history_history_get: {
         parameters: {
-            query?: never;
+            query?: {
+                before_id?: number | null;
+                limit?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5614,6 +5617,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

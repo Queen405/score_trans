@@ -81,7 +81,9 @@ class HistoryActions:
         self.service = service or HistoryService()
         self.uploads = uploads
 
-    def list_history(self) -> list[BatchListItem]:
+    def list_history(
+        self, *, limit: int | None = None, before_id: int | None = None
+    ) -> list[BatchListItem]:
         return [
             BatchListItem(
                 id=batch.id,
@@ -91,7 +93,9 @@ class HistoryActions:
                 first_file_name=batch.first_file_name,
                 last_completed_at=batch.last_completed_at,
             )
-            for batch in self.service.list_batch_summaries()
+            for batch in self.service.list_batch_summaries(
+                limit=limit, before_id=before_id
+            )
         ]
 
     def create_batch(self, req: BatchCreateRequest) -> BatchResponse:

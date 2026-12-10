@@ -38,7 +38,7 @@
           </n-popconfirm>
         </div>
       </div>
-      <div class="ws-hist-body">
+      <div class="ws-hist-body" @scroll.passive="onHistoryScroll">
         <div
           v-if="!histLoading && !histBatches.length"
           class="hist-empty"
@@ -121,6 +121,17 @@
               >{{ t('convert.history.unrecognized') }}</span>
             </div>
           </div>
+        </div>
+        <div v-if="historyHasMore" class="hist-pagination">
+          <n-button
+            size="tiny"
+            quaternary
+            :loading="historyLoadingMore"
+            :disabled="historyListPending"
+            @click="loadMoreHistory"
+          >
+            {{ t('convert.history.loadMore') }}
+          </n-button>
         </div>
       </div>
     </div>
@@ -1187,7 +1198,11 @@ const currentLiveOverlay = computed(() => {
   return eventId === undefined ? undefined : { taskId: page.taskId, eventId }
 })
 const histBatches = ref<HistoryBatchListItem[]>([])
+const HISTORY_PAGE_SIZE = 20
 const histLoading = ref(false)
+const historyHasMore = ref(false)
+const historyListPending = ref(false)
+const historyLoadingMore = ref(false)
 const expandedBatchId = ref<number | null>(null)
 const expandedPages = ref<HistoryPage[]>([])
 const expandedBatchJianpuText = ref('')
@@ -1839,10 +1854,14 @@ async function loadHistory(
   if (showLoading) {
     histLoading.value = true
   }
+  historyListPending.value = true
+  historyLoadingMore.value = false
+  const limit = Math.max(HISTORY_PAGE_SIZE, histBatches.value.length)
   try {
-    const batches = await requireData(historyApi.list())
+    const batches = await requireData(historyApi.list(limit))
     if (seq !== historyListRequestSeq) return
     histBatches.value = batches
+    historyHasMore.value = batches.length === limit
     syncExpandedBatchSummary()
     const openId = expandedBatchId.value
     if (openId !== null && refreshExpanded) {
@@ -1855,6 +1874,36 @@ async function loadHistory(
   } finally {
     if (seq === historyListRequestSeq) {
       histLoading.value = false
+      historyListPending.value = false
+    }
+  }
+}
+
+function onHistoryScroll(event: Event): void {
+  const list = event.currentTarget as HTMLElement
+  if (list.scrollHeight - list.clientHeight - list.scrollTop <= 1) void loadMoreHistory()
+}
+
+async function loadMoreHistory(): Promise<void> {
+  const beforeId = histBatches.value.at(-1)?.id
+  if (!historyHasMore.value || historyListPending.value || beforeId === undefined) return
+  const seq = historyListRequestSeq
+  historyListPending.value = true
+  historyLoadingMore.value = true
+  try {
+    const batches = await requireData(historyApi.list(HISTORY_PAGE_SIZE, beforeId))
+    if (seq !== historyListRequestSeq) return
+    histBatches.value = [...histBatches.value, ...batches]
+    historyHasMore.value = batches.length === HISTORY_PAGE_SIZE
+  } catch (e: unknown) {
+    if (seq === historyListRequestSeq) {
+      const msg = e instanceof Error ? e.message : String(e)
+      log.addError(t('convert.history.loadFailed', { msg }))
+    }
+  } finally {
+    if (seq === historyListRequestSeq) {
+      historyListPending.value = false
+      historyLoadingMore.value = false
     }
   }
 }
@@ -1863,6 +1912,11 @@ async function handleDeleteAll(): Promise<void> {
   await requireData(historyApi.deleteAll())
   store.markAllHistoryBatchesDeleted()
   recognitionTimeline.forgetBatch()
+  historyListRequestSeq++
+  histLoading.value = false
+  historyListPending.value = false
+  historyLoadingMore.value = false
+  historyHasMore.value = false
   histBatches.value = []
   expandedBatchId.value = null
   expandedPages.value = []
@@ -1885,6 +1939,7 @@ async function handleDeleteBatch(batchId: number): Promise<void> {
       loadingBatchId.value = null
       historyDetailEpoch.invalidate()
     }
+    void loadHistory(false)
     message.success(t('convert.history.deleted'))
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e)
@@ -3826,6 +3881,12 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 
 .hist-pages {
   padding: 2px 0 4px 20px;
+}
+
+.hist-pagination {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
 }
 
 .hist-loading {

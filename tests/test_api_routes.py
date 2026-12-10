@@ -1108,6 +1108,36 @@ def test_history_list_returns_last_completed_at(tmp_path: Path) -> None:
     assert response.json()[0]["last_completed_at"] == completed_at
 
 
+def test_history_list_paginates_by_batch_id(tmp_path: Path) -> None:
+    app = create_app()
+    service = HistoryService(tmp_path / "history.db")
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
+    client = TestClient(app)
+
+    def create_batch() -> int:
+        response = client.post(
+            "/history", json={"pages": [{"input_file_name": "score.png"}]}
+        )
+        assert response.status_code == 201
+        return response.json()["id"]
+
+    ids = [create_batch() for _ in range(45)][::-1]
+    response = client.get("/history", params={"limit": 20})
+    assert response.status_code == 200
+    assert [batch["id"] for batch in response.json()] == ids[:20]
+
+    create_batch()
+    assert client.delete(f"/history/{ids[19]}").status_code == 200
+
+    second = client.get("/history", params={"limit": 20, "before_id": ids[19]})
+    assert second.status_code == 200
+    assert [batch["id"] for batch in second.json()] == ids[20:40]
+    last = client.get("/history", params={"limit": 20, "before_id": ids[39]})
+    assert last.status_code == 200
+    assert [batch["id"] for batch in last.json()] == ids[40:]
+    assert client.get("/history", params={"limit": 0}).status_code == 422
+
+
 def test_history_page_update_persists_rotated_input(tmp_path: Path) -> None:
     app = create_app()
     service = HistoryService(tmp_path / "history.db")

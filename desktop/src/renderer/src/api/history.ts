@@ -17,8 +17,10 @@ import { createKeyedAsyncQueue } from '../utils/asyncCoordination'
 const pageUpdateQueue = createKeyedAsyncQueue<number>()
 
 export const historyApi = {
-  list(): Promise<ApiResult<HistoryBatchListItem[]>> {
-    return apiFetch('/history')
+  list(limit: number, beforeId?: number): Promise<ApiResult<HistoryBatchListItem[]>> {
+    const query = new URLSearchParams({ limit: String(limit) })
+    if (beforeId !== undefined) query.set('before_id', String(beforeId))
+    return apiFetch('/history?' + query)
   },
 
   get(id: number, includeMusicxml = true): Promise<ApiResult<HistoryBatch>> {

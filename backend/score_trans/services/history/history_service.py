@@ -25,8 +25,10 @@ class HistoryService:
     def list_batches(self) -> list[HistoryBatch]:
         return self.dao.list_batches()
 
-    def list_batch_summaries(self) -> list[HistoryBatchSummary]:
-        return self.dao.list_batch_summaries()
+    def list_batch_summaries(
+        self, *, limit: int | None = None, before_id: int | None = None
+    ) -> list[HistoryBatchSummary]:
+        return self.dao.list_batch_summaries(limit=limit, before_id=before_id)
 
     def get_batch(
         self, batch_id: int, *, include_musicxml: bool = True

@@ -11,6 +11,7 @@ const convert = {
     confirmDeleteBatch: '确定删除这次历史记录？',
     loading: '加载中…',
     unrecognized: '未识别',
+    loadMore: '加载更多',
     loadFailed: '加载历史失败：{msg}',
     cleared: '已清空',
     deleted: '已删除',

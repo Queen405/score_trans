@@ -66,8 +66,12 @@ def record_recognition_phase(
 
 
 @router.get("", response_model=list[BatchListItem])
-def list_history(actions: HistoryActions = Depends(get_history_actions)):
-    return actions.list_history()
+def list_history(
+    limit: int | None = Query(default=None, ge=1, le=2**63 - 1),
+    before_id: int | None = Query(default=None, ge=1, le=2**63 - 1),
+    actions: HistoryActions = Depends(get_history_actions),
+) -> list[BatchListItem]:
+    return actions.list_history(limit=limit, before_id=before_id)
 
 
 @router.post("", response_model=BatchResponse, status_code=201)

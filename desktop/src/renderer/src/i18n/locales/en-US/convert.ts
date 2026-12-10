@@ -13,6 +13,7 @@ const convert: typeof zhConvert = {
     confirmDeleteBatch: 'Delete this history record?',
     loading: 'Loading…',
     unrecognized: 'Unrecognized',
+    loadMore: 'Load more',
     loadFailed: 'Failed to load history: {msg}',
     cleared: 'Cleared',
     deleted: 'Deleted',

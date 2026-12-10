@@ -186,10 +186,16 @@ class HistoryDao:
             """
         )
 
-    def list_batch_summaries(self) -> list[HistoryBatchSummary]:
+    def list_batch_summaries(
+        self, *, limit: int | None = None, before_id: int | None = None
+    ) -> list[HistoryBatchSummary]:
+        cursor_filter = "WHERE b.id < ?" if before_id is not None else ""
+        params = (() if before_id is None else (before_id,)) + (
+            -1 if limit is None else limit,
+        )
         with self._connect() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT
                     b.id,
                     b.created_at,
@@ -214,8 +220,11 @@ class HistoryDao:
                         ''
                     ) AS last_completed_at
                 FROM history_batch b
+                {cursor_filter}
                 ORDER BY b.id DESC
-                """
+                LIMIT ?
+                """,
+                params,
             ).fetchall()
             return [
                 HistoryBatchSummary(
