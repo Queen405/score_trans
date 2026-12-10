@@ -92,29 +92,40 @@ class MarkLayout:
 @dataclass(frozen=True, slots=True)
 class GraceNoteLayout:
     event: Event
-    style: PublicationStyle
+    row: PitchLayout
     x: float
-    y: float
-    ink_box: InkBox
-    note_box: InkBox
 
 
 @dataclass(frozen=True, slots=True)
 class GraceLayout:
     notes: tuple[GraceNoteLayout, ...]
-    rhythm_boxes: tuple[InkBox, InkBox]
+    style: PublicationStyle
+    offset_x: float
+    baseline: float
+    rhythm_box: InkBox
     connector_points: tuple[
-        tuple[float, float], tuple[float, float], tuple[float, float]
+        tuple[float, float],
+        tuple[float, float],
+        tuple[float, float],
+        tuple[float, float],
     ]
+    connector_stroke_width: float
     ink_box: InkBox
 
 
 def grace_style(style: PublicationStyle) -> PublicationStyle:
+    scale = 0.7
+    size = style.note_size * scale
     return replace(
         style,
-        note_size=style.note_size * 0.55,
-        accidental_size=style.accidental_size * 0.55,
-        octave_dot_radius=max(1.0, style.octave_dot_radius * 0.55),
+        note_size=size,
+        accidental_size=style.accidental_size * scale,
+        accidental_clearance=style.accidental_clearance * scale,
+        octave_dot_radius=style.octave_dot_radius * scale,
+        rhythm_dot_step=style.rhythm_dot_step * scale,
+        event_clearance=style.event_clearance * scale,
+        rhythm_line_gap=size * 0.12,
+        rhythm_line_stroke_width=max(0.8, size * 0.08),
     )
 
 
@@ -122,6 +133,7 @@ def grace_layout(event: Event, style: PublicationStyle) -> GraceLayout | None:
     if not event.grace_pitches or event.kind != "note":
         return None
     small_style = grace_style(style)
+    em = small_style.note_size
     main_rows = pitch_layouts(event, style)
     main_left = min(
         (
@@ -133,67 +145,85 @@ def grace_layout(event: Event, style: PublicationStyle) -> GraceLayout | None:
         default=-style.note_size / 2,
     )
     main_right = max((row.note_box.right for row in main_rows), default=0.0)
-    baseline = min((row.note_box.top for row in main_rows), default=-25.0)
-    baseline += small_style.note_size * 0.75
+    shoulder = min((row.note_box.top for row in main_rows), default=-style.note_size)
+    grace_events = [
+        Event(kind="note", duration=Fraction(1, 2), pitches=[pitch])
+        for pitch in event.grace_pitches
+    ]
+    rows = [pitch_layouts(grace_event, small_style)[0] for grace_event in grace_events]
+    beam_top = max(row.note_box.bottom for row in rows) + small_style.rhythm_line_gap
+    beam_bottom = beam_top + small_style.rhythm_line_stroke_width
 
-    prototypes: list[tuple[Event, InkBox, InkBox]] = []
-    for pitch in event.grace_pitches:
-        grace_event = Event(kind="note", duration=Fraction(1), pitches=[pitch])
-        row = pitch_layouts(grace_event, small_style)[0]
-        boxes = [row.note_box, *row.octave_boxes]
-        if row.accidental_box is not None:
-            boxes.append(row.accidental_box)
-        left = min(box.left for box in boxes)
-        top = min(box.top for box in boxes)
-        right = max(box.right for box in boxes)
-        bottom = max(box.bottom for box in boxes)
-        prototypes.append((grace_event, InkBox(left, top, right, bottom), row.note_box))
-
-    gap = max(2.0, small_style.note_size * 0.18)
-    total_width = sum(box.width for _event, box, _note in prototypes)
-    total_width += gap * max(0, len(prototypes) - 1)
-    cursor = (
-        main_left - style.mark_clearance - total_width
-        if event.grace_position != "after"
-        else main_right + style.mark_clearance
-    )
+    cursor = 0.0
     notes: list[GraceNoteLayout] = []
     group_box: InkBox | None = None
     note_left = math.inf
     note_right = -math.inf
-    note_bottom = -math.inf
-    for grace_event, box, raw_note_box in prototypes:
+    for grace_event, row in zip(grace_events, rows, strict=True):
+        # Low octave dots belong below the shared line, even when the lowest
+        # digit edge in the group came from a different grace note.
+        if row.pitch.octave < 0 and row.octave_boxes:
+            shift = max(
+                0.0, beam_bottom + small_style.event_clearance - row.octave_boxes[0].top
+            )
+            row = replace(
+                row,
+                octave_boxes=tuple(
+                    _translated(box, 0.0, shift) for box in row.octave_boxes
+                ),
+            )
+        box = row.note_box
+        if row.accidental_box is not None:
+            box = box.union(row.accidental_box)
+        for dot in row.octave_boxes:
+            box = box.union(dot)
         x = cursor - box.left
-        placed = _translated(box, x, baseline)
-        placed_note = _translated(raw_note_box, x, baseline)
-        notes.append(
-            GraceNoteLayout(grace_event, small_style, x, baseline, placed, placed_note)
-        )
+        placed = _translated(box, x, 0.0)
+        notes.append(GraceNoteLayout(grace_event, row, x))
         group_box = placed if group_box is None else group_box.union(placed)
-        note_left = min(note_left, placed_note.left)
-        note_right = max(note_right, placed_note.right)
-        note_bottom = max(note_bottom, placed.bottom)
-        cursor += box.width + gap
+        note_left = min(note_left, x + row.note_box.left, x - em * 0.28)
+        note_right = max(note_right, x + row.note_box.right, x + em * 0.28)
+        cursor += box.width + em * 0.12
     assert group_box is not None
-    line_width = max(0.9, style.stroke_width * 0.65)
-    first_y = note_bottom + 2.0
-    rhythm_boxes = (
-        InkBox(note_left, first_y, note_right, first_y + line_width),
-        InkBox(note_left, first_y + 3.5, note_right, first_y + 3.5 + line_width),
+    beam = InkBox(note_left, beam_top, note_right, beam_bottom)
+    group_box = group_box.union(beam)
+    is_before = event.grace_position != "after"
+    side_gap = em * 0.2
+    offset_x = (
+        main_left - side_gap - group_box.right
+        if is_before
+        else main_right + side_gap - group_box.left
     )
-    for rhythm in rhythm_boxes:
-        group_box = group_box.union(rhythm)
-    start_x = (note_left + note_right) / 2
-    start_y = rhythm_boxes[1].bottom
-    end_x = main_left - 1.0 if event.grace_position != "after" else main_right + 1.0
-    main_bottom = max((row.note_box.bottom for row in main_rows), default=0.0)
-    end_y = max(start_y + 3.0, main_bottom - 2.0)
-    connector_points = ((start_x, start_y), (start_x, end_y), (end_x, end_y))
+    baseline = shoulder - em * 0.18 - group_box.bottom
+    start_x = offset_x + (notes[-1] if is_before else notes[0]).x
+    start_y = baseline + group_box.bottom
+    direction = 1.0 if is_before else -1.0
+    connector_points = (
+        (start_x, start_y),
+        (start_x - em * 0.01 * direction, start_y + em * 0.26),
+        (start_x + em * 0.14 * direction, start_y + em * 0.42),
+        (start_x + em * 0.29 * direction, start_y + em * 0.36),
+    )
+    connector_width = max(0.8, em * 0.07)
     xs = [point[0] for point in connector_points]
     ys = [point[1] for point in connector_points]
-    connector_box = InkBox(min(xs) - 1, min(ys) - 1, max(xs) + 1, max(ys) + 1)
-    group_box = group_box.union(connector_box)
-    return GraceLayout(tuple(notes), rhythm_boxes, connector_points, group_box)
+    half_stroke = connector_width / 2
+    connector_box = InkBox(
+        min(xs) - half_stroke,
+        min(ys) - half_stroke,
+        max(xs) + half_stroke,
+        max(ys) + half_stroke,
+    )
+    return GraceLayout(
+        tuple(notes),
+        small_style,
+        offset_x,
+        baseline,
+        _translated(beam, offset_x, baseline),
+        connector_points,
+        connector_width,
+        _translated(group_box, offset_x, baseline).union(connector_box),
+    )
 
 
 def _empty_box() -> InkBox:

@@ -113,14 +113,14 @@ def test_grace_text_is_transposed_with_the_principal_note() -> None:
 
 
 @pytest.mark.parametrize("position", ("before", "after"))
-def test_grace_layout_has_small_notes_two_rhythm_lines_and_an_elbow(
+def test_grace_layout_places_a_shared_beam_and_a_short_hook_next_to_the_host(
     position: str,
 ) -> None:
     event = Event(
         kind="note",
         duration=Fraction(1),
         pitches=[JianpuPitch(1)],
-        grace_pitches=[JianpuPitch(2), JianpuPitch(3, octave=1)],
+        grace_pitches=[JianpuPitch(2, octave=-2), JianpuPitch(3, octave=1)],
         grace_position=position,
     )
     style = PublicationStyle()
@@ -129,14 +129,23 @@ def test_grace_layout_has_small_notes_two_rhythm_lines_and_an_elbow(
     main_row = pitch_layouts(event, style)[0]
 
     assert len(layout.notes) == 2
-    assert len(layout.rhythm_boxes) == 2
-    assert all(box.width > 0 for box in layout.rhythm_boxes)
-    assert layout.connector_points[0] != layout.connector_points[-1]
-    assert all(note.style.note_size < style.note_size for note in layout.notes)
+    assert layout.style.note_size == pytest.approx(style.note_size * 0.7)
+    beam = layout.rhythm_box
+    assert beam.width > 0
+    assert beam.bottom < min(
+        layout.baseline + dot.top for dot in layout.notes[0].row.octave_boxes
+    )
+    assert (
+        max(beam.bottom, layout.baseline + layout.notes[0].row.octave_boxes[-1].bottom)
+        < main_row.note_box.top
+    )
+    start, _, _, end = layout.connector_points
+    nearest = layout.notes[-1] if position == "before" else layout.notes[0]
+    assert start[0] == pytest.approx(layout.offset_x + nearest.x)
     if position == "before":
-        assert layout.ink_box.left < main_row.note_box.left
+        assert start[0] < end[0] < main_row.note_box.left
     else:
-        assert layout.ink_box.right > main_row.note_box.right
+        assert start[0] > end[0] > main_row.note_box.right
     measured = measure_event_layout(event, style)
     assert any(part.role == "grace" for part in measured.parts)
 
@@ -145,8 +154,9 @@ def test_grace_svg_contains_numbered_notes_rhythm_lines_and_connectors() -> None
     svg = render_jianpu_svg("1=C\n4/4\n^q{2,#3} 1 ^h{4'} 3 0 0 |")
 
     assert svg.count('class="grace-notes"') == 2
-    assert svg.count('class="duration-line grace-rhythm-line"') == 4
+    assert svg.count('class="duration-line grace-rhythm-line"') == 2
     assert svg.count('class="grace-connector"') == 2
+    assert " C " in svg
     assert 'data-grace-position="before"' in svg
     assert 'data-grace-position="after"' in svg
     assert "□" not in svg

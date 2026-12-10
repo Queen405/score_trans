@@ -4245,17 +4245,16 @@ def _draw_grace_notes(
         },
     )
     for note in layout.notes:
-        row = pitch_layouts(note.event, note.style)[0]
         _draw_pitch(
             grace_group,
-            note.style,
+            layout.style,
             note.event,
-            row,
+            note.row,
             0,
-            x + note.x,
-            y + note.y + row.y,
+            x + layout.offset_x + note.x,
+            y + layout.baseline,
         )
-    start, control, end = layout.connector_points
+    start, first_control, second_control, end = layout.connector_points
     grace_group.children.append(
         SceneNode(
             "path",
@@ -4263,27 +4262,29 @@ def _draw_grace_notes(
                 "class": "grace-connector",
                 "d": (
                     f"M {x + start[0]:g} {y + start[1]:g} "
-                    f"Q {x + control[0]:g} {y + control[1]:g} "
+                    f"C {x + first_control[0]:g} {y + first_control[1]:g} "
+                    f"{x + second_control[0]:g} {y + second_control[1]:g} "
                     f"{x + end[0]:g} {y + end[1]:g}"
                 ),
                 "stroke": "#171717",
-                "stroke-width": max(0.9, style.stroke_width * 0.65),
+                "stroke-width": layout.connector_stroke_width,
                 "fill": "none",
                 "stroke-linecap": "round",
             },
         )
     )
-    for rhythm in layout.rhythm_boxes:
-        grace_group.children.append(
-            _line(
-                "duration-line grace-rhythm-line",
-                x + rhythm.left,
-                y + (rhythm.top + rhythm.bottom) / 2,
-                x + rhythm.right,
-                y + (rhythm.top + rhythm.bottom) / 2,
-                rhythm.height,
-            )
-        )
+    beam = layout.rhythm_box
+    beam_y = y + (beam.top + beam.bottom) / 2
+    line = _line(
+        "duration-line grace-rhythm-line",
+        x + beam.left,
+        beam_y,
+        x + beam.right,
+        beam_y,
+        beam.height,
+    )
+    line.attrs["stroke-linecap"] = "butt"
+    grace_group.children.append(line)
     group.children.append(grace_group)
 
 
