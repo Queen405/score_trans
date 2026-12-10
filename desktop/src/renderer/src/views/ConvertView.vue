@@ -3976,7 +3976,9 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 }
 
 .ws-export-format {
-  width: 100px;
+  width: 128px;
+  min-width: 128px;
+  flex-shrink: 0;
 }
 
 .hist-toggle {
