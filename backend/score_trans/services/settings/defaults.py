@@ -40,7 +40,7 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "jianpu_header_gap_mm",
     "jianpu_footer_protection_mm",
     "jianpu_note_font",
-    "jianpu_note_bold",
+    "jianpu_note_weight",
     "jianpu_note_size_percent",
     "jianpu_lyric_size_percent",
     "jianpu_title_size_percent",

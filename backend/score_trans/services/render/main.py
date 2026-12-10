@@ -146,7 +146,7 @@ def render_measure_edit_draft(
                     show_page_number=False,
                     break_beams_at_beat=req.break_beams_at_beat,
                     note_font=req.jianpu_note_font,
-                    note_bold=req.jianpu_note_bold,
+                    note_weight=req.note_weight,
                 ),
             )
         )
@@ -631,7 +631,9 @@ def _style_from_options(
     base = PublicationStyle(
         page_width=float(page_width), page_height=float(page_height)
     )
-    face, weight, width_scale = note_font_profile(options.note_font, options.note_bold)
+    face, weight, width_scale = note_font_profile(
+        options.note_font, options.note_weight
+    )
     margin = max(8.0, float(options.margin))
     return replace(
         base,
@@ -655,7 +657,7 @@ def _a4_renderer(
 ) -> PublicationRenderer:
     scale = layout.content_scale
     base = _style_from_options(
-        replace(options, note_font=layout.note_font, note_bold=layout.note_bold)
+        replace(options, note_font=layout.note_font, note_weight=layout.note_weight)
     )
 
     def page_units(mm: float) -> float:

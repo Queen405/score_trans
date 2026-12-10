@@ -146,7 +146,7 @@ const settings: typeof zhSettings = {
     footerProtection: 'Last system to footer protection',
     noteFont: 'Note font',
     noteFontArial: 'Arial',
-    noteBold: 'Bold note digits',
+    noteWeight: 'Note digit weight',
     noteSize: 'Note size',
     lyricSize: 'Lyric size',
     titleSize: 'Title size',

@@ -12,19 +12,19 @@ from score_trans.services.render.options import A4LayoutOptions
 
 
 @pytest.mark.parametrize(
-    ("note_font", "note_bold"),
+    ("note_font", "note_weight"),
     [
-        ("arimo", True),
-        ("arial", True),
-        ("arial", False),
+        ("arimo", 550),
+        ("arial", 700),
+        ("arial", 400),
     ],
 )
 def test_a4_pdf_and_png_exports_share_vector_page_geometry(
-    tmp_path, note_font, note_bold
+    tmp_path, note_font, note_weight
 ) -> None:
     score = parse_jianpu_score("title=A4\n1=C\n4/4\n1 2 3 4 |")
     page = render_scores_a4_pages(
-        [score], layout=A4LayoutOptions(note_font=note_font, note_bold=note_bold)
+        [score], layout=A4LayoutOptions(note_font=note_font, note_weight=note_weight)
     )[0]
     pdf_path = svg_pages_to_pdf([page.svg.encode("utf-8")], tmp_path / "score.pdf")
     png_path = svg_page_to_image(

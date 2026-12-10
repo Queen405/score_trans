@@ -14,7 +14,7 @@ export function makeLayoutConfig(overrides = {}) {
     jianpu_header_gap_mm: 3,
     jianpu_footer_protection_mm: 2,
     jianpu_note_font: 'arimo',
-    jianpu_note_bold: true,
+    jianpu_note_weight: 700,
     jianpu_note_size_percent: 100,
     jianpu_lyric_size_percent: 100,
     jianpu_title_size_percent: 100,

@@ -1164,6 +1164,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -1446,6 +1448,8 @@ export type components = {
              * @enum {string}
              */
             jianpu_note_font?: "arial" | "arimo" | "noto-serif";
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Key
              * @default C
@@ -1623,6 +1627,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -2001,6 +2007,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 100
@@ -2212,6 +2220,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -2581,6 +2591,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -2763,6 +2775,8 @@ export type components = {
              * @enum {string}
              */
             jianpu_note_font?: "arial" | "arimo" | "noto-serif";
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /** Jianpu Text */
             jianpu_text: string;
             /**
@@ -3499,6 +3513,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -3980,6 +3996,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -4151,6 +4169,8 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -4498,6 +4518,11 @@ export type components = {
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
@@ -4675,6 +4700,8 @@ export type components = {
             jianpu_note_font?: ("arial" | "arimo" | "noto-serif") | null;
             /** Jianpu Note Size Percent */
             jianpu_note_size_percent?: number | null;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
             /** Jianpu Part Gap Percent */
             jianpu_part_gap_percent?: number | null;
             /** Jianpu Part Gap Px */

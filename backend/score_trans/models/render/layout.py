@@ -47,6 +47,11 @@ NoteFont = Literal["arial", "arimo", "noto-serif"]
 DEFAULT_RENDER_NOTE_FONT: NoteFont = "arimo"
 DEFAULT_DESKTOP_NOTE_FONT: NoteFont = "arial"
 DEFAULT_NOTE_BOLD = True
+MIN_NOTE_WEIGHT = 400
+MAX_NOTE_WEIGHT = 700
+DEFAULT_NOTE_WEIGHT = MAX_NOTE_WEIGHT
+SERIF_LEGACY_BOLD_WEIGHT = 550
+NoteWeight = Annotated[int, Field(ge=MIN_NOTE_WEIGHT, le=MAX_NOTE_WEIGHT)]
 DEFAULT_NOTE_SIZE_PERCENT = 100
 DEFAULT_LYRIC_SIZE_PERCENT = 100
 DEFAULT_TITLE_SIZE_PERCENT = 100
@@ -73,6 +78,24 @@ MAX_FOOTER_PROTECTION_MM = 30.0
 MeasuresPerSystem = Literal[0, 3, 4, 5, 6, 7, 8]
 
 
+def legacy_note_weight(font: str | None, bold: bool) -> int:
+    if not bold:
+        return MIN_NOTE_WEIGHT
+    return SERIF_LEGACY_BOLD_WEIGHT if font == "noto-serif" else DEFAULT_NOTE_WEIGHT
+
+
+class NoteTypographyRequest(BaseModel):
+    jianpu_note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
+    jianpu_note_weight: NoteWeight | None = None
+    jianpu_note_bold: bool = DEFAULT_NOTE_BOLD
+
+    @property
+    def note_weight(self) -> int:
+        return self.jianpu_note_weight or legacy_note_weight(
+            self.jianpu_note_font, self.jianpu_note_bold
+        )
+
+
 class A4VerticalGapRequest(BaseModel):
     jianpu_system_gap_px: GapPixels | None = None
     jianpu_part_gap_px: GapPixels | None = None
@@ -86,7 +109,7 @@ class A4VerticalGapRequest(BaseModel):
         return round_gap_pixels(value) if value is not None else None
 
 
-class A4LayoutRequest(A4VerticalGapRequest):
+class A4LayoutRequest(A4VerticalGapRequest, NoteTypographyRequest):
     jianpu_balance_systems: bool = True
     jianpu_content_scale_percent: int = Field(
         default=DEFAULT_CONTENT_SCALE_PERCENT,
@@ -120,8 +143,6 @@ class A4LayoutRequest(A4VerticalGapRequest):
     jianpu_footer_protection_mm: float = Field(
         default=DEFAULT_FOOTER_PROTECTION_MM, ge=0, le=30
     )
-    jianpu_note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
-    jianpu_note_bold: bool = DEFAULT_NOTE_BOLD
     jianpu_note_size_percent: int = Field(
         default=DEFAULT_NOTE_SIZE_PERCENT, ge=70, le=140
     )

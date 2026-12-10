@@ -14,7 +14,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.ttLib import TTFont, TTLibError
 
-from ....models.render.layout import NoteFont
+from ....models.render.layout import DEFAULT_NOTE_WEIGHT, MIN_NOTE_WEIGHT, NoteFont
 
 logger = logging.getLogger(__name__)
 
@@ -248,21 +248,24 @@ def font_registry() -> FontRegistry:
     return FontRegistry()
 
 
-NOTE_FONT_WEIGHT = 700
+NOTE_FONT_WEIGHT = DEFAULT_NOTE_WEIGHT
 ACCIDENTAL_FONT_WEIGHT = 750
 DYNAMIC_FONT_WEIGHT = 520
 
 
 def note_font_profile(
-    choice: NoteFont, bold: bool = True
+    choice: NoteFont, weight: int = DEFAULT_NOTE_WEIGHT
 ) -> tuple[FontFace, int, float]:
     """Face, weight and optical width for score digits."""
-    weight = NOTE_FONT_WEIGHT if bold else 400
     if choice == "arial":
-        face = "arial" if bold else "arial-regular"
-        return (face if font_registry().has_face(face) else "sans"), weight, 1.0
+        # System Arial comes in two static faces. Arimo supplies intermediate weights.
+        if weight in (MIN_NOTE_WEIGHT, DEFAULT_NOTE_WEIGHT):
+            face = "arial-regular" if weight == MIN_NOTE_WEIGHT else "arial"
+            if font_registry().has_face(face):
+                return face, weight, 1.0
+        return "sans", weight, 1.0
     if choice == "noto-serif":
-        return "text", 550 if bold else 400, 1.0
+        return "text", weight, 1.0
     return "sans", weight, 0.84
 
 

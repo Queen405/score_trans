@@ -28,7 +28,7 @@ from ...models.common.types import (
     PolyphonyMode,
 )
 from ...models.render.layout import (
-    DEFAULT_NOTE_BOLD,
+    DEFAULT_NOTE_WEIGHT,
     DEFAULT_RENDER_NOTE_FONT,
     NoteFont,
 )
@@ -94,7 +94,7 @@ def pipeline_layout_options(
     lyric_note_gap_percent: int,
     balance_systems: bool = True,
     note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT,
-    note_bold: bool = DEFAULT_NOTE_BOLD,
+    note_weight: int = DEFAULT_NOTE_WEIGHT,
     system_gap_px: float | None = None,
     part_gap_px: float | None = None,
     voice_gap_px: float | None = None,
@@ -115,7 +115,7 @@ def pipeline_layout_options(
         header_gap_mm=header_gap_mm,
         footer_protection_mm=footer_protection_mm,
         note_font=note_font,
-        note_bold=note_bold,
+        note_weight=note_weight,
         note_size_percent=note_size_percent,
         lyric_size_percent=lyric_size_percent,
         title_size_percent=title_size_percent,

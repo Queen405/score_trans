@@ -16,7 +16,7 @@ from score_trans.models.render.layout import (
     DEFAULT_FOOTER_PROTECTION_MM,
     DEFAULT_NOTE_SIZE_PERCENT,
     DEFAULT_RENDER_NOTE_FONT,
-    DEFAULT_NOTE_BOLD,
+    DEFAULT_NOTE_WEIGHT,
     NoteFont,
     DEFAULT_LYRIC_SIZE_PERCENT,
     DEFAULT_TITLE_SIZE_PERCENT,
@@ -31,6 +31,7 @@ from score_trans.models.render.layout import (
     MAX_CONTENT_SCALE_PERCENT,
     MAX_MARGIN_MM,
     MAX_NOTE_SIZE_PERCENT,
+    MAX_NOTE_WEIGHT,
     MAX_LYRIC_SIZE_PERCENT,
     MAX_TITLE_SIZE_PERCENT,
     MAX_ANNOTATION_SIZE_PERCENT,
@@ -45,6 +46,7 @@ from score_trans.models.render.layout import (
     MIN_PART_GAP_PERCENT,
     MIN_PAGE_MM,
     MIN_NOTE_SIZE_PERCENT,
+    MIN_NOTE_WEIGHT,
     MIN_LYRIC_SIZE_PERCENT,
     MIN_TITLE_SIZE_PERCENT,
     MIN_ANNOTATION_SIZE_PERCENT,
@@ -53,6 +55,7 @@ from score_trans.models.render.layout import (
     MIN_SYSTEM_GAP_PERCENT,
     VERTICAL_GAP_PX_FIELDS,
     a4_layout_key,
+    legacy_note_weight,
     round_gap_pixels,
 )
 
@@ -83,7 +86,7 @@ class RenderOptions:
     show_page_number: bool = True
     break_beams_at_beat: bool = DEFAULT_BREAK_BEAMS_AT_BEAT
     note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
-    note_bold: bool = DEFAULT_NOTE_BOLD
+    note_weight: int = DEFAULT_NOTE_WEIGHT
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,7 +118,7 @@ class A4LayoutOptions:
     lyric_line_gap_px: float | None = None
     lyric_note_gap_px: float | None = None
     note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
-    note_bold: bool = DEFAULT_NOTE_BOLD
+    note_weight: int = DEFAULT_NOTE_WEIGHT
 
     def __post_init__(self) -> None:
         for field in VERTICAL_GAP_PX_FIELDS:
@@ -177,6 +180,7 @@ class A4LayoutOptions:
             if not MIN_PAGE_MM <= value <= maximum:
                 raise ValueError(f"{field} must be between 0 and {maximum}")
         size_ranges = (
+            ("note_weight", self.note_weight, MIN_NOTE_WEIGHT, MAX_NOTE_WEIGHT),
             (
                 "note_size_percent",
                 self.note_size_percent,
@@ -326,5 +330,11 @@ class A4LayoutOptions:
                 if self.note_font != DEFAULT_RENDER_NOTE_FONT
                 else ""
             )
-            + ("" if self.note_bold else ":note-regular"),
+            + (
+                ""
+                if self.note_weight == legacy_note_weight(self.note_font, True)
+                else ":note-regular"
+                if self.note_weight == MIN_NOTE_WEIGHT
+                else f":note-weight-{self.note_weight}"
+            ),
         )

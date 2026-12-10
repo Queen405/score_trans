@@ -125,7 +125,7 @@ class CorrectionService:
                 header_gap_mm=options.jianpu_header_gap_mm,
                 footer_protection_mm=options.jianpu_footer_protection_mm,
                 note_font=options.jianpu_note_font,
-                note_bold=options.jianpu_note_bold,
+                note_weight=options.note_weight,
                 note_size_percent=options.jianpu_note_size_percent,
                 lyric_size_percent=options.jianpu_lyric_size_percent,
                 title_size_percent=options.jianpu_title_size_percent,

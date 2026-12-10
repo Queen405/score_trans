@@ -143,7 +143,7 @@ const settings = {
     footerProtection: '末行与页脚保护',
     noteFont: '数字字体',
     noteFontArial: 'Arial',
-    noteBold: '数字加粗',
+    noteWeight: '数字粗细',
     noteSize: '数字音符字号',
     lyricSize: '歌词字号',
     titleSize: '标题字号',

@@ -58,7 +58,7 @@ const baseConfig = {
   jianpu_header_gap_mm: 3,
   jianpu_footer_protection_mm: 2,
   jianpu_note_font: 'arimo',
-  jianpu_note_bold: true,
+  jianpu_note_weight: 700,
   jianpu_note_size_percent: 100,
   jianpu_lyric_size_percent: 100,
   jianpu_title_size_percent: 100,
@@ -92,13 +92,19 @@ test('changing the note font invalidates cached A4 output', () => {
   assert.equal(layout.isRenderLayoutStale(previousKey, nextKey), true)
 })
 
-test('switching off note boldness invalidates cached A4 output', () => {
+test('changing digit weight invalidates cached A4 output and old overrides still resolve', () => {
   const before = layout.jianpuLayoutConfigKey(baseConfig)
-  const regular = { ...baseConfig, jianpu_note_bold: false }
+  const regular = { ...baseConfig, jianpu_note_weight: 400 }
   const after = layout.jianpuLayoutConfigKey(regular)
   assert.equal(after, before + ':note-regular')
   assert.equal(layout.isRenderLayoutStale(before, after), true)
-  assert.equal(layout.cloneJianpuLayoutConfig(regular).jianpu_note_bold, false)
+  const custom = { ...baseConfig, jianpu_note_weight: 520 }
+  assert.equal(layout.jianpuLayoutConfigKey(custom), before + ':note-weight-520')
+  const { jianpu_note_weight: _weight, ...legacy } = baseConfig
+  assert.equal(layout.resolveJianpuLayoutConfig(custom, { ...legacy, jianpu_note_bold: false }).jianpu_note_weight, 400)
+  assert.equal(layout.resolveJianpuLayoutConfig(custom, {
+    ...legacy, jianpu_note_font: 'noto-serif', jianpu_note_bold: true,
+  }).jianpu_note_weight, 550)
 })
 
 test('batch override wins as a complete cloned config and null follows global', () => {

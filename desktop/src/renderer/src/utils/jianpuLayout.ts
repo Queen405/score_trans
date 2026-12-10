@@ -12,7 +12,18 @@ export type JianpuGapPixelField = keyof typeof legacyGapPercentFields
 export type JianpuGapPixels = Partial<Record<JianpuGapPixelField, number>>
 export type JianpuNoteFont = NonNullable<A4LayoutRequest['jianpu_note_font']>
 export const defaultJianpuNoteFont: JianpuNoteFont = 'arial'
-export type JianpuLayoutConfig = Required<Omit<A4LayoutRequest, JianpuGapPixelField>> & JianpuGapPixels
+export const minJianpuNoteWeight = 400
+export const maxJianpuNoteWeight = 700
+export const defaultJianpuNoteWeight = maxJianpuNoteWeight
+export type JianpuLayoutConfig = Required<Omit<A4LayoutRequest,
+  JianpuGapPixelField | 'jianpu_note_weight' | 'jianpu_note_bold'>> & JianpuGapPixels & { jianpu_note_weight: number }
+type StoredJianpuLayoutConfig = Omit<JianpuLayoutConfig, 'jianpu_note_font' | 'jianpu_note_weight'>
+  & Pick<A4LayoutRequest, 'jianpu_note_font' | 'jianpu_note_weight' | 'jianpu_note_bold'>
+
+export function legacyJianpuNoteWeight(font: JianpuNoteFont, bold = true): number {
+  if (!bold) return minJianpuNoteWeight
+  return font === 'noto-serif' ? 550 : defaultJianpuNoteWeight
+}
 
 const gapPixelFields = Object.keys(legacyGapPercentFields) as JianpuGapPixelField[]
 export const maxGapPixels = 50
@@ -71,13 +82,15 @@ export function isRenderLayoutStale(renderLayoutKey: string, currentLayoutKey: s
 
 
 export function cloneJianpuLayoutConfig(
-  config: JianpuLayoutConfig,
+  config: StoredJianpuLayoutConfig,
 ): JianpuLayoutConfig {
+  const { jianpu_note_bold: bold, ...layout } = config
+  const font = layout.jianpu_note_font ?? defaultJianpuNoteFont
   const copy = {
-    ...config,
-    jianpu_balance_systems: config.jianpu_balance_systems ?? true,
-    jianpu_note_font: config.jianpu_note_font ?? defaultJianpuNoteFont,
-    jianpu_note_bold: config.jianpu_note_bold ?? true,
+    ...layout,
+    jianpu_balance_systems: layout.jianpu_balance_systems ?? true,
+    jianpu_note_font: font,
+    jianpu_note_weight: layout.jianpu_note_weight ?? legacyJianpuNoteWeight(font, bold),
   }
   for (const field of gapPixelFields) {
     if (copy[field] == null) delete copy[field]
@@ -87,18 +100,25 @@ export function cloneJianpuLayoutConfig(
 
 export function resolveJianpuLayoutConfig(
   globalConfig: JianpuLayoutConfig,
-  override: JianpuLayoutConfig | null | undefined,
+  override: StoredJianpuLayoutConfig | null | undefined,
 ): JianpuLayoutConfig {
-  return cloneJianpuLayoutConfig(override
-    ? {
-        ...override,
-        jianpu_note_font: override.jianpu_note_font ?? globalConfig.jianpu_note_font,
-        jianpu_note_bold: override.jianpu_note_bold ?? globalConfig.jianpu_note_bold,
-      }
-    : globalConfig)
+  if (!override) return cloneJianpuLayoutConfig(globalConfig)
+  const font = override.jianpu_note_font ?? globalConfig.jianpu_note_font
+  return cloneJianpuLayoutConfig({
+    ...override,
+    jianpu_note_font: font,
+    jianpu_note_weight: override.jianpu_note_weight ?? (override.jianpu_note_bold == null
+      ? globalConfig.jianpu_note_weight
+      : legacyJianpuNoteWeight(font, override.jianpu_note_bold)),
+  })
 }
 
 export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
+  const weightSuffix = config.jianpu_note_weight === legacyJianpuNoteWeight(config.jianpu_note_font)
+    ? ''
+    : config.jianpu_note_weight === minJianpuNoteWeight
+      ? ':note-regular'
+      : `:note-weight-${config.jianpu_note_weight}`
   function gapToken(field: JianpuGapPixelField): string | number {
     const pixels = config[field]
     const percent = config[legacyGapPercentFields[field]]
@@ -133,6 +153,6 @@ export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
     ].join(':')
       + (config.jianpu_balance_systems === false ? ':precise' : '')
       + (config.jianpu_note_font && config.jianpu_note_font !== 'arimo' ? ':font-' + config.jianpu_note_font : '')
-      + (config.jianpu_note_bold === false ? ':note-regular' : ''),
+      + weightSuffix,
   )
 }

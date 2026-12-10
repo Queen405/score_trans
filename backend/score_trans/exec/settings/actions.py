@@ -12,7 +12,9 @@ from ...models.render.layout import (
     DEFAULT_CONTENT_SCALE_PERCENT,
     DEFAULT_PART_GAP_PERCENT,
     DEFAULT_DESKTOP_NOTE_FONT,
-    DEFAULT_NOTE_BOLD,
+    MAX_NOTE_WEIGHT,
+    MIN_NOTE_WEIGHT,
+    legacy_note_weight,
     NoteFont,
     DEFAULT_SYSTEM_GAP_PERCENT,
     DEFAULT_VOICE_GAP_PERCENT,
@@ -189,8 +191,16 @@ class SettingsActions:
             if value is not None:
                 self.service.set(key, str(value))
 
-        if req.jianpu_note_bold is not None:
-            self.service.set("jianpu_note_bold", "1" if req.jianpu_note_bold else "0")
+        if req.jianpu_note_weight is not None:
+            self.service.set("jianpu_note_weight", str(req.jianpu_note_weight))
+        elif req.jianpu_note_bold is not None:
+            font = req.jianpu_note_font or _note_font(
+                self.service.get_all().get("jianpu_note_font")
+            )
+            self.service.set(
+                "jianpu_note_weight",
+                str(legacy_note_weight(font, req.jianpu_note_bold)),
+            )
 
         if req.jianpu_balance_systems is not None:
             self.service.set(
@@ -319,6 +329,11 @@ class SettingsActions:
         assistant_provider: str | None = None,
     ) -> SettingsResponse:
         all_settings = self.service.get_all()
+        note_font = _note_font(all_settings.get("jianpu_note_font"))
+        default_weight = legacy_note_weight(note_font, True)
+        note_weight = self.service.get_int("jianpu_note_weight", default_weight)
+        if not MIN_NOTE_WEIGHT <= note_weight <= MAX_NOTE_WEIGHT:
+            note_weight = default_weight
         saved_ocr_profile = resolve_provider_profile_or_default(
             "ocr", all_settings.get("ocr_provider")
         )
@@ -441,10 +456,9 @@ class SettingsActions:
             jianpu_footer_protection_mm=self.service.get_float(
                 "jianpu_footer_protection_mm", DEFAULT_FOOTER_PROTECTION_MM
             ),
-            jianpu_note_font=_note_font(all_settings.get("jianpu_note_font")),
-            jianpu_note_bold=self.service.get_bool(
-                "jianpu_note_bold", DEFAULT_NOTE_BOLD
-            ),
+            jianpu_note_font=note_font,
+            jianpu_note_weight=note_weight,
+            jianpu_note_bold=note_weight > MIN_NOTE_WEIGHT,
             jianpu_note_size_percent=self.service.get_int(
                 "jianpu_note_size_percent", 100
             ),

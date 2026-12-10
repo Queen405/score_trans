@@ -224,11 +224,24 @@
             size="small"
           />
         </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.noteBold')">
-          <n-switch
-            v-model:value="layout.jianpu_note_bold"
-            :aria-label="t('settings.appearance.noteBold')"
-          />
+        <settings-form-row :label="t('settings.appearance.noteWeight')">
+          <div class="sv-layout-control">
+            <n-slider
+              v-model:value="layout.jianpu_note_weight"
+              :min="minJianpuNoteWeight"
+              :max="maxJianpuNoteWeight"
+              :aria-label="t('settings.appearance.noteWeight')"
+            />
+            <n-input-number
+              :value="layout.jianpu_note_weight"
+              :min="minJianpuNoteWeight"
+              :max="maxJianpuNoteWeight"
+              :precision="0"
+              :aria-label="t('settings.appearance.noteWeight')"
+              size="small"
+              @update:value="updateNoteWeight"
+            />
+          </div>
         </settings-form-row>
         <settings-form-row :label="t('settings.appearance.noteSize')">
           <div class="sv-layout-control">
@@ -433,7 +446,7 @@
 import { NInputNumber, NRadioButton, NRadioGroup, NSelect, NSlider, NSwitch } from 'naive-ui'
 import { computed } from 'vue'
 import { t } from '../../i18n'
-import { jianpuGapPixels, maxGapPixels, type JianpuGapPixelField, type JianpuLayoutConfig } from '../../utils/jianpuLayout'
+import { jianpuGapPixels, maxGapPixels, minJianpuNoteWeight, maxJianpuNoteWeight, type JianpuGapPixelField, type JianpuLayoutConfig } from '../../utils/jianpuLayout'
 import type { RhythmGapSetting } from '../../utils/layoutPreview'
 import SettingsFormRow from './SettingsFormRow.vue'
 
@@ -473,6 +486,10 @@ const gapGroups = [
 function updateGapPixels(field: JianpuGapPixelField, value: number | null): void {
   if (value === null || value === jianpuGapPixels(props.modelValue, field)) return
   emit('update:modelValue', { ...props.modelValue, [field]: value })
+}
+
+function updateNoteWeight(value: number | null): void {
+  if (value !== null && value !== layout.jianpu_note_weight) layout.jianpu_note_weight = value
 }
 
 // Keep the existing concise form template while routing every edit through a

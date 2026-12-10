@@ -1306,7 +1306,7 @@ watch([isViewingFinal, finalSvgFileId, measureJournal], async ([viewing, fileId,
       draft: change.text, key: change.box.key, beats: change.box.beats, beat_type: change.box.beat_type,
       break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
       jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
-      jianpu_note_bold: currentLayoutConfig.value.jianpu_note_bold,
+      jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
     }, controller.signal)
     if (!controller.signal.aborted && result.data?.svg) restoredMeasurePreviews.set(key, result.data.svg)
   }
@@ -1436,7 +1436,7 @@ watch(
   [
     jianpuText, liveCursorOffset, liveRenderEnabled, initialMeasureNumber,
     () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat,
-    () => currentLayoutConfig.value.jianpu_note_font, () => currentLayoutConfig.value.jianpu_note_bold,
+    () => currentLayoutConfig.value.jianpu_note_font, () => currentLayoutConfig.value.jianpu_note_weight,
     layoutEditorOpen, isViewingFinal,
   ],
   ([text, cursorOffset, enabled, initialNumber, documentId]) => {
@@ -1450,7 +1450,7 @@ watch(
         initial_measure_number: initialNumber,
         jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
         jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
-        jianpu_note_bold: currentLayoutConfig.value.jianpu_note_bold,
+        jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
       },
     })
   }, { flush: 'post', immediate: true },
@@ -3476,7 +3476,7 @@ function resolveMeasureEdit(edit: PublicationMeasureEdit): string | null {
 function previewKey(fileId: string, box: MeasureEditBox, draft: string): string {
   return JSON.stringify([
     fileId, measureBoxKey(box), settings.jianpuBreakBeamsAtBeat,
-    currentLayoutConfig.value.jianpu_note_font, currentLayoutConfig.value.jianpu_note_bold, draft,
+    currentLayoutConfig.value.jianpu_note_font, currentLayoutConfig.value.jianpu_note_weight, draft,
   ])
 }
 
@@ -3500,7 +3500,7 @@ async function previewMeasureEdit(
     beat_type: box.beat_type,
     break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
     jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
-    jianpu_note_bold: currentLayoutConfig.value.jianpu_note_bold,
+    jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
   }, signal)
   if (response.data && !signal?.aborted) lastMeasurePreview = { key, result: response.data }
   return response.data ?? null

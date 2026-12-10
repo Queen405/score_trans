@@ -2,7 +2,7 @@ import { requireData } from '../api/client'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import { settingsApi, type SettingsQuery } from '../api/settings'
-import { defaultJianpuNoteFont, jianpuLayoutConfigKey, pickJianpuGapPixels, type JianpuGapPixels, type JianpuNoteFont } from '../utils/jianpuLayout'
+import { defaultJianpuNoteFont, defaultJianpuNoteWeight, legacyJianpuNoteWeight, jianpuLayoutConfigKey, pickJianpuGapPixels, type JianpuGapPixels, type JianpuNoteFont } from '../utils/jianpuLayout'
 import type {
   AccidentalMode,
   CacheCleanupResponse,
@@ -60,7 +60,7 @@ export interface SettingsDraft {
   jianpuHeaderGapMm: number
   jianpuFooterProtectionMm: number
   jianpuNoteFont: JianpuNoteFont
-  jianpuNoteBold: boolean
+  jianpuNoteWeight: number
   jianpuNoteSizePercent: number
   jianpuLyricSizePercent: number
   jianpuTitleSizePercent: number
@@ -175,7 +175,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const jianpuHeaderGapMm = ref(3)
   const jianpuFooterProtectionMm = ref(2)
   const jianpuNoteFont = ref<JianpuNoteFont>(defaultJianpuNoteFont)
-  const jianpuNoteBold = ref(true)
+  const jianpuNoteWeight = ref(defaultJianpuNoteWeight)
   const jianpuNoteSizePercent = ref(100)
   const jianpuLyricSizePercent = ref(100)
   const jianpuTitleSizePercent = ref(100)
@@ -258,7 +258,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuHeaderGapMm: 3,
     jianpuFooterProtectionMm: 2,
     jianpuNoteFont: defaultJianpuNoteFont,
-    jianpuNoteBold: true,
+    jianpuNoteWeight: defaultJianpuNoteWeight,
     jianpuNoteSizePercent: 100,
     jianpuLyricSizePercent: 100,
     jianpuTitleSizePercent: 100,
@@ -320,7 +320,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpu_header_gap_mm: jianpuHeaderGapMm.value,
     jianpu_footer_protection_mm: jianpuFooterProtectionMm.value,
     jianpu_note_font: jianpuNoteFont.value,
-    jianpu_note_bold: jianpuNoteBold.value,
+    jianpu_note_weight: jianpuNoteWeight.value,
     jianpu_note_size_percent: jianpuNoteSizePercent.value,
     jianpu_lyric_size_percent: jianpuLyricSizePercent.value,
     jianpu_title_size_percent: jianpuTitleSizePercent.value,
@@ -391,7 +391,7 @@ export const useSettingsStore = defineStore('settings', () => {
       jianpuHeaderGapMm: jianpuHeaderGapMm.value,
       jianpuFooterProtectionMm: jianpuFooterProtectionMm.value,
       jianpuNoteFont: jianpuNoteFont.value,
-      jianpuNoteBold: jianpuNoteBold.value,
+      jianpuNoteWeight: jianpuNoteWeight.value,
       jianpuNoteSizePercent: jianpuNoteSizePercent.value,
       jianpuLyricSizePercent: jianpuLyricSizePercent.value,
       jianpuTitleSizePercent: jianpuTitleSizePercent.value,
@@ -490,7 +490,7 @@ export const useSettingsStore = defineStore('settings', () => {
           jianpu_header_gap_mm: next.jianpuHeaderGapMm,
           jianpu_footer_protection_mm: next.jianpuFooterProtectionMm,
           jianpu_note_font: next.jianpuNoteFont,
-          jianpu_note_bold: next.jianpuNoteBold,
+          jianpu_note_weight: next.jianpuNoteWeight,
           jianpu_note_size_percent: next.jianpuNoteSizePercent,
           jianpu_lyric_size_percent: next.jianpuLyricSizePercent,
           jianpu_title_size_percent: next.jianpuTitleSizePercent,
@@ -686,7 +686,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuHeaderGapMm.value = data.jianpu_header_gap_mm ?? 3
     jianpuFooterProtectionMm.value = data.jianpu_footer_protection_mm ?? 2
     jianpuNoteFont.value = data.jianpu_note_font ?? defaultJianpuNoteFont
-    jianpuNoteBold.value = data.jianpu_note_bold ?? true
+    jianpuNoteWeight.value = data.jianpu_note_weight ?? legacyJianpuNoteWeight(jianpuNoteFont.value, data.jianpu_note_bold)
     jianpuNoteSizePercent.value = data.jianpu_note_size_percent ?? 100
     jianpuLyricSizePercent.value = data.jianpu_lyric_size_percent ?? 100
     jianpuTitleSizePercent.value = data.jianpu_title_size_percent ?? 100
@@ -805,7 +805,7 @@ export const useSettingsStore = defineStore('settings', () => {
     draft.jianpuHeaderGapMm = next.jianpuHeaderGapMm
     draft.jianpuFooterProtectionMm = next.jianpuFooterProtectionMm
     draft.jianpuNoteFont = next.jianpuNoteFont
-    draft.jianpuNoteBold = next.jianpuNoteBold
+    draft.jianpuNoteWeight = next.jianpuNoteWeight
     draft.jianpuNoteSizePercent = next.jianpuNoteSizePercent
     draft.jianpuLyricSizePercent = next.jianpuLyricSizePercent
     draft.jianpuTitleSizePercent = next.jianpuTitleSizePercent
@@ -873,7 +873,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuHeaderGapMm,
     jianpuFooterProtectionMm,
     jianpuNoteFont,
-    jianpuNoteBold,
+    jianpuNoteWeight,
     jianpuNoteSizePercent,
     jianpuLyricSizePercent,
     jianpuTitleSizePercent,

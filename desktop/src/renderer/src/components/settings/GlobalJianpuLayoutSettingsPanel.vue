@@ -26,7 +26,7 @@ const layout = computed<JianpuLayoutConfig>({
     jianpu_header_gap_mm: settings.draft.jianpuHeaderGapMm,
     jianpu_footer_protection_mm: settings.draft.jianpuFooterProtectionMm,
     jianpu_note_font: settings.draft.jianpuNoteFont,
-    jianpu_note_bold: settings.draft.jianpuNoteBold,
+    jianpu_note_weight: settings.draft.jianpuNoteWeight,
     jianpu_note_size_percent: settings.draft.jianpuNoteSizePercent,
     jianpu_lyric_size_percent: settings.draft.jianpuLyricSizePercent,
     jianpu_title_size_percent: settings.draft.jianpuTitleSizePercent,
@@ -52,7 +52,7 @@ const layout = computed<JianpuLayoutConfig>({
     settings.draft.jianpuHeaderGapMm = value.jianpu_header_gap_mm
     settings.draft.jianpuFooterProtectionMm = value.jianpu_footer_protection_mm
     settings.draft.jianpuNoteFont = value.jianpu_note_font
-    settings.draft.jianpuNoteBold = value.jianpu_note_bold
+    settings.draft.jianpuNoteWeight = value.jianpu_note_weight
     settings.draft.jianpuNoteSizePercent = value.jianpu_note_size_percent
     settings.draft.jianpuLyricSizePercent = value.jianpu_lyric_size_percent
     settings.draft.jianpuTitleSizePercent = value.jianpu_title_size_percent

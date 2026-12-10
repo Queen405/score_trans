@@ -7,14 +7,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
-from ...models.render.layout import VERTICAL_GAP_PX_FIELDS
+from ...models.render.layout import VERTICAL_GAP_PX_FIELDS, legacy_note_weight
 from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "settings.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "settings.db"
 
 TABLE_NAME = "settings"
-_OBSOLETE_KEYS = ("confirm_start_measure_number",)
+_OBSOLETE_KEYS = ("confirm_start_measure_number", "jianpu_note_bold")
 _NEW_LAYOUT_SETTING_KEYS = frozenset(f"jianpu_{key}" for key in VERTICAL_GAP_PX_FIELDS)
 _COMPACT_LAYOUT_KEYS = (
     "jianpu_content_scale_percent",
@@ -89,6 +89,7 @@ class SettingsDao:
                 conn.execute(f"SELECT 1 FROM {TABLE_NAME} LIMIT 1").fetchone() is None
             )
             self._migrate_measure_number_mode(conn)
+            self._migrate_note_weight(conn)
             self._insert_defaults(conn, self.defaults, fresh=fresh)
             self._migrate_audiveris_pixel_budget(conn)
             self._migrate_compact_jianpu_layout(conn)
@@ -187,6 +188,29 @@ class SettingsDao:
         conn.execute(
             f"INSERT INTO {TABLE_NAME} (key, value) VALUES (?, ?)",
             ("measure_number_mode", value),
+        )
+
+    @staticmethod
+    def _migrate_note_weight(conn: sqlite3.Connection) -> None:
+        rows = conn.execute(
+            f"SELECT key, value FROM {TABLE_NAME} WHERE key IN (?, ?)",
+            ("jianpu_note_font", "jianpu_note_bold"),
+        )
+        values = {row["key"]: row["value"] for row in rows}
+        bold = values.get("jianpu_note_bold")
+        if bold is None:
+            return
+        enabled = not bold or bold.strip().lower() not in {
+            "0",
+            "false",
+            "no",
+            "off",
+            "",
+        }
+        weight = legacy_note_weight(values.get("jianpu_note_font"), enabled)
+        conn.execute(
+            f"INSERT OR IGNORE INTO {TABLE_NAME} (key, value) VALUES (?, ?)",
+            ("jianpu_note_weight", str(weight)),
         )
 
     @staticmethod

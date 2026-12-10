@@ -8,6 +8,7 @@ from threading import Barrier
 import pytest
 
 from score_trans.domain.jianpu import parse_jianpu_score
+from score_trans.models.render.layout import legacy_note_weight
 from score_trans.services.render.engraving.fonts import (
     NOTE_FONT_WEIGHT,
     font_registry,
@@ -53,14 +54,16 @@ def test_publication_roles_use_real_weight_specific_outlines_and_metrics() -> No
         assert font_registry().measure(text, size, weight, font=face) > 0
 
 
-@pytest.mark.parametrize(("bold", "weight"), [(False, 500), (True, 700)])
-def test_score_labels_follow_note_bold_switch(bold: bool, weight: int) -> None:
+@pytest.mark.parametrize(
+    ("note_weight", "weight"), [(400, 500), (550, 600), (700, 700)]
+)
+def test_score_labels_follow_note_weight(note_weight: int, weight: int) -> None:
     score = parse_jianpu_score("title=标记\n1=C\n4/4\n1 2 3 4 | 1=G 3/4 5 6 7 |")
     changed = score.measures[1]
     changed.tempo = 88
     changed.repeat_count = 2
     pages = render_scores_a4_pages(
-        [score], layout=A4LayoutOptions(note_font="arial", note_bold=bold)
+        [score], layout=A4LayoutOptions(note_font="arial", note_weight=note_weight)
     )
     root = ET.fromstring(pages[0].svg)
     roles = {
@@ -104,17 +107,17 @@ def test_note_layout_bounds_match_the_bundled_sans_outline() -> None:
 
 
 @pytest.mark.parametrize("choice", ["arial", "arimo", "noto-serif"])
-@pytest.mark.parametrize("bold", [True, False])
+@pytest.mark.parametrize("note_weight", [400, 475, 550, 700])
 def test_selected_note_font_matches_drawn_outline_and_layout(
-    choice: str, bold: bool
+    choice: str, note_weight: int
 ) -> None:
     score = parse_jianpu_score("title=Typography\n1=C\n4/4\n1 2 3 4 |")
-    layout = A4LayoutOptions(note_font=choice, note_bold=bold)
+    layout = A4LayoutOptions(note_font=choice, note_weight=note_weight)
     page = render_scores_a4_pages([score], layout=layout)[0]
     note = next(
         node for node in ET.fromstring(page.svg).iter() if node.get("class") == "note"
     )
-    face, weight, width_scale = note_font_profile(choice, bold)
+    face, weight, width_scale = note_font_profile(choice, note_weight)
     assert note.attrib["data-font-face"] == face
     assert note.attrib["data-font-weight"] == str(weight)
     assert float(note.get("data-scale-x", "1")) == width_scale
@@ -129,11 +132,20 @@ def test_selected_note_font_matches_drawn_outline_and_layout(
     assert width == pytest.approx(layout_box.width * layout.content_scale, abs=0.001)
     assert height == pytest.approx(layout_box.height * layout.content_scale, abs=0.001)
     font_key = f":font-{choice}" if choice != "arimo" else ""
-    weight_key = "" if bold else ":note-regular"
+    if weight == legacy_note_weight(choice, True):
+        weight_key = ""
+    elif weight == 400:
+        weight_key = ":note-regular"
+    else:
+        weight_key = f":note-weight-{weight}"
     if font_key or weight_key:
         assert page.layout_key.endswith(font_key + weight_key)
-    bold_weight = 550 if choice == "noto-serif" else 700
-    assert weight == (bold_weight if bold else 400)
+    assert weight == note_weight
+    if choice == "arial" and 400 < weight < 700:
+        assert face == "sans"
+        assert font_registry().paths("1", weight, font=face) != font_registry().paths(
+            "1", 400, font=face
+        )
 
 
 def test_arial_option_falls_back_to_full_width_arimo(
@@ -145,7 +157,7 @@ def test_arial_option_falls_back_to_full_width_arimo(
     monkeypatch.setattr(fonts, "_load_system_arial", lambda **_: None)
     try:
         assert fonts.note_font_profile("arial") == ("sans", 700, 1.0)
-        assert fonts.note_font_profile("arial", False) == ("sans", 400, 1.0)
+        assert fonts.note_font_profile("arial", 400) == ("sans", 400, 1.0)
     finally:
         font_registry.cache_clear()
 
