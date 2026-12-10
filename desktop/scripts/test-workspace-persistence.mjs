@@ -427,7 +427,7 @@ test('save-all gives up after a bounded number of passes', async () => {
   assert.equal(saveCount, 3)
 })
 
-test('new batch save creates once and binds returned history ids', async () => {
+test('new batch save binds returned history IDs and the allocated name', async () => {
   const pages = [page(0, null), page(1, null)]
   const store = fakeStore(pages)
   let createCount = 0
@@ -435,7 +435,7 @@ test('new batch save creates once and binds returned history ids', async () => {
     saveBatch: async () => assert.fail('saveBatch must not be called'),
     create: async () => {
       createCount += 1
-      return { data: response(20, pages), error: null }
+      return { data: { ...response(20, pages), display_name: 'Score (2)' }, error: null }
     },
     updateRenderState: async () => assert.fail('render-state must not be called'),
   })
@@ -447,10 +447,29 @@ test('new batch save creates once and binds returned history ids', async () => {
   assert.deepEqual(store.patches[1][1], {
     historyPageId: 101,
     historyBatchId: 20,
+    batchLabel: 'Score (2)',
     jianpuText: '1 |',
     textAnchorBaselineText: 'baseline-1',
     textAnchorBaselineAnchors: pages[1].textAnchorBaselineAnchors,
   })
+})
+
+test('a score save response leaves a newer batch rename in place', async () => {
+  const draft = { ...page(0), manualJianpu: true, batchLabel: 'Before rename' }
+  const store = fakeStore([draft])
+  store.patchPageById = (_, patch) => Object.assign(draft, patch)
+  let finishSave
+  const pending = new Promise((resolve) => { finishSave = resolve })
+  const persistence = createWorkspacePersistence({
+    saveBatch: () => pending,
+    create: async () => assert.fail('create must not be called'),
+  })
+
+  const saving = persistence.saveBatch(store, draft.batchId)
+  draft.batchLabel = 'After rename (2)'
+  finishSave({ data: { ...response(10, [draft]), display_name: 'Before rename' }, error: null })
+  await saving
+  assert.equal(draft.batchLabel, 'After rename (2)')
 })
 
 test('render-state persistence acknowledges OCR and layout changes', async () => {

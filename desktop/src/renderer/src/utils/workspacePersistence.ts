@@ -217,13 +217,16 @@ export function createWorkspacePersistence(
       if (!localPage || !savedPage) continue
       const hasTextAnchorBaseline = savedPage.text_anchor_baseline_text !== undefined
         && savedPage.text_anchor_baseline_anchors !== undefined
+      const batchLabel = snapshot.kind === 'create'
+        ? saved.display_name ?? (manualJianpu ? savedPage.input_file_name : null)
+        : null
       store.patchPageById(localPage.id, {
         historyPageId: savedPage.id,
         historyBatchId: saved.id,
+        ...(batchLabel ? { batchLabel } : {}),
         jianpuText: savedPage.jianpu_text,
         ...(manualJianpu ? {
           inputFileName: savedPage.input_file_name,
-          batchLabel: savedPage.input_file_name,
           musicxmlFileId: savedPage.musicxml_file_id,
           originalMusicxml: savedPage.original_musicxml ?? '',
           workingMusicxml: savedPage.working_musicxml ?? '',

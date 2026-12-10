@@ -1097,6 +1097,7 @@ async function prepareHistory(targets: RecognitionTarget[]): Promise<PreparedHis
     store.patchPageById(sourcePage.id, {
       historyPageId: historyPage.id,
       historyBatchId: created.id,
+      ...(created.display_name ? { batchLabel: created.display_name } : {}),
       status: selected ? 'processing' : 'unrecognized',
       errorMessage: '',
     })
@@ -1449,6 +1450,7 @@ async function persistPageResult(
         store.patchPageById(target.pageId, {
           historyPageId: pageId,
           historyBatchId: created.id,
+          ...(created.display_name ? { batchLabel: created.display_name } : {}),
         })
       }
       const createdPage = created.pages[0]

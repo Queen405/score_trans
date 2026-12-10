@@ -2378,6 +2378,7 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
   const retainedBatchIds = store.loadBatch(
     migratedPages.map((r) => ({
       manualJianpu: !!batch.manual_jianpu_id,
+      batchLabel: batch.display_name ?? undefined,
       inputFileName: r.page.input_file_name,
       inputFileId: r.page.input_file_id,
       originalFileName: isPreviewableHistoryFile(r.page.input_file_name) ? r.page.input_file_name : '',
@@ -2762,6 +2763,11 @@ async function saveHistoryRename(): Promise<void> {
     const rename = target.kind === 'batch' ? historyApi.renameBatch : historyApi.renamePage
     const { display_name } = await requireData(rename(target.id, { display_name: name || null }))
     if (target.kind === 'batch') {
+      if (display_name) {
+        for (const page of store.pages) {
+          if (page.historyBatchId === target.id) store.patchPageById(page.id, { batchLabel: display_name })
+        }
+      }
       histBatches.value = histBatches.value.map((batch) => (
         batch.id === target.id ? { ...batch, display_name } : batch
       ))
