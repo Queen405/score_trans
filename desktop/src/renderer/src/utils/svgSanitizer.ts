@@ -44,6 +44,8 @@ const DATA_ATTRIBUTES = new Set([
   'data-layout-drawing',
   'data-layout-margin-y',
   'data-layout-footer-y',
+  'data-layout-header-bottom-y',
+  'data-layout-first-system-top-y',
   'data-layout-features',
   'data-note-index-start',
   'data-note-index-end',

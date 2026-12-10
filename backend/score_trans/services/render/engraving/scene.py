@@ -110,6 +110,7 @@ class PublicationScene:
     playback_end_tick: int | None = None
     playback_ppq: int = 480
     layout_bottom_limits: tuple[float, float] | None = None
+    layout_header_gap: tuple[float, float] | None = None
     layout_features: tuple[str, ...] = ()
 
     def add(self, node: SceneNode) -> SceneNode:

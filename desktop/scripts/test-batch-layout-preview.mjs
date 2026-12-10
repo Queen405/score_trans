@@ -23,12 +23,42 @@ const source = compile('composables/useBatchLayoutPreview.ts')
   .replace("'../utils/renderAbort'", JSON.stringify(moduleUrl(compile('utils/renderAbort.ts'))))
   .replace("from '../i18n'", `from '${i18nStubUrl}'`)
 const { useBatchLayoutPreview } = await import(moduleUrl(source))
-const { disabledRhythmGaps, layoutPreviewEffect } = await import(
+const { disabledRhythmGaps, layoutMarginLines, layoutPreviewEffect, layoutPreviewGuides } = await import(
   moduleUrl(compile('utils/layoutPreview.ts'))
 )
 
+test('four page guides use the draft millimetres before a preview has loaded', () => {
+  const config = {
+    jianpu_margin_top_mm: 0, jianpu_margin_bottom_mm: 22.5,
+    jianpu_margin_left_mm: 10, jianpu_margin_right_mm: 20,
+  }
+  const guides = layoutPreviewGuides('jianpu_margin_bottom_mm', config, null, false)
+  assert.equal(guides.margins.active, 'bottom')
+  assert.deepEqual(
+    layoutMarginLines(guides.margins.values, 840, 1188).map(({ side, x1, y1 }) => [side, x1, y1]),
+    [['top', 0, 0], ['bottom', 0, 1098], ['left', 40, 0], ['right', 760, 0]],
+  )
+  const page = { footerY: 1080 }
+  assert.equal(layoutPreviewGuides('jianpu_margin_bottom_mm', config, page, true).footerProtectionY, null)
+  const footerGuides = layoutPreviewGuides('jianpu_footer_protection_mm', config, page, true)
+  assert.equal(footerGuides.margins, null)
+  assert.equal(footerGuides.footerProtectionY, 1080)
+})
+
+test('header guides require the matching frame and optional page coordinates', () => {
+  const field = 'jianpu_header_gap_mm'
+  const config = { jianpu_header_gap_mm: 0, jianpu_margin_left_mm: 20 }
+  const page = { headerGap: { headerBottomY: 170, firstSystemTopY: 170 } }
+  assert.equal(layoutPreviewGuides(field, config, page, false), null)
+  assert.equal(layoutPreviewGuides(field, config, {}, true), null)
+  assert.deepEqual(layoutPreviewGuides(field, config, page, true).headerGap, {
+    headerBottomY: 170, firstSystemTopY: 170, millimetres: 0, leftMargin: 20,
+  })
+  assert.equal(layoutPreviewGuides('jianpu_title_size_percent', config, page, true), null)
+})
+
 test('preview identifies unaffected controls and changes on other pages', () => {
-  const page = (drawing, features = []) => ({ drawing, features, marginY: 1700, footerY: 1720 })
+  const page = (drawing, features = []) => ({ drawing, features, footerY: 1720 })
   const before = [page('first'), page('second', ['voices'])]
   assert.deepEqual(layoutPreviewEffect('jianpu_voice_gap_percent', 0, before, before), {
     kind: 'inapplicable', feature: 'voices',
@@ -44,7 +74,7 @@ test('preview identifies unaffected controls and changes on other pages', () => 
 })
 
 test('preview distinguishes moved page limits from an unchanged drawing', () => {
-  const before = { drawing: 'fixed-drawing', marginY: 1700, footerY: 1680, features: ['systems', 'parts'] }
+  const before = { drawing: 'fixed-drawing', footerY: 1680, features: ['systems', 'parts'] }
   const after = { ...before, footerY: 1600 }
   assert.deepEqual(layoutPreviewEffect('jianpu_footer_protection_mm', 0, [after], [before]), {
     kind: 'unchanged',
@@ -53,7 +83,7 @@ test('preview distinguishes moved page limits from an unchanged drawing', () => 
 })
 
 test('disables a rhythm gap only when all preview pages confirm it is inapplicable', () => {
-  const page = (features = []) => ({ drawing: 'drawing', features, marginY: 1700, footerY: 1720 })
+  const page = (features = []) => ({ drawing: 'drawing', features, footerY: 1720 })
   const short = 'jianpu_short_note_gap_percent'
   const beat = 'jianpu_beat_gap_percent'
   assert.deepEqual(disabledRhythmGaps([], 0), [])

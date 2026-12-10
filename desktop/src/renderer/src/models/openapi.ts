@@ -3176,6 +3176,13 @@ export type components = {
             /** Svg File Id */
             svg_file_id: string;
         };
+        /** PageNavigationHeaderGap */
+        PageNavigationHeaderGap: {
+            /** First System Top Y */
+            first_system_top_y: number;
+            /** Header Bottom Y */
+            header_bottom_y: number;
+        };
         /** PageNavigationLayout */
         PageNavigationLayout: {
             /** Drawing */
@@ -3184,6 +3191,7 @@ export type components = {
             features: string[];
             /** Footer Y */
             footer_y: number;
+            header_gap?: components["schemas"]["PageNavigationHeaderGap"] | null;
             /** Margin Y */
             margin_y: number;
         };

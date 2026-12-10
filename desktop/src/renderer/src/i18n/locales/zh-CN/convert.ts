@@ -60,7 +60,6 @@ const convert = {
     previewNoEffect: '这次调整没有改变绘制结果。',
     previewOtherPages: '这次调整改变了第 {pages} 页。',
     previewPageCount: '这次调整后的页数为 {count}。',
-    bottomMarginLimit: '实线标出下边距限制。',
     footerLimit: '实线标出页脚保护限制。',
     previewFeatures: {
       systems: '本页只有一行谱面时，行间距不产生变化。',

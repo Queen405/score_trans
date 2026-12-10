@@ -2,9 +2,75 @@ import type { JianpuLayoutConfig } from './jianpuLayout'
 
 export interface LayoutPagePreview {
   drawing: string
-  marginY: number
   footerY: number
   features: string[]
+  headerGap?: { headerBottomY: number; firstSystemTopY: number }
+}
+
+const marginFields = {
+  top: 'jianpu_margin_top_mm',
+  bottom: 'jianpu_margin_bottom_mm',
+  left: 'jianpu_margin_left_mm',
+  right: 'jianpu_margin_right_mm',
+} as const
+
+type MarginSide = keyof typeof marginFields
+const marginSides = Object.keys(marginFields) as MarginSide[]
+
+export interface LayoutPreviewGuides {
+  margins: { active: MarginSide; values: Record<MarginSide, number> } | null
+  footerProtectionY: number | null
+  headerGap: (NonNullable<LayoutPagePreview['headerGap']> & { millimetres: number; leftMargin: number }) | null
+}
+
+export function layoutPreviewGuides(
+  field: keyof JianpuLayoutConfig | null,
+  config: JianpuLayoutConfig,
+  page: LayoutPagePreview | null,
+  hasCurrentFrame: boolean,
+): LayoutPreviewGuides | null {
+  const active = marginSides.find(side => marginFields[side] === field)
+  const margins = active ? {
+    active,
+    values: {
+      top: config.jianpu_margin_top_mm,
+      bottom: config.jianpu_margin_bottom_mm,
+      left: config.jianpu_margin_left_mm,
+      right: config.jianpu_margin_right_mm,
+    },
+  } : null
+  const footerProtectionY = field === 'jianpu_footer_protection_mm' ? page?.footerY ?? null : null
+  const headerGap = field === 'jianpu_header_gap_mm' && hasCurrentFrame && page?.headerGap
+    ? { ...page.headerGap, millimetres: config.jianpu_header_gap_mm, leftMargin: config.jianpu_margin_left_mm }
+    : null
+  return margins || footerProtectionY !== null || headerGap ? { margins, footerProtectionY, headerGap } : null
+}
+
+interface MarginGuideLine {
+  side: MarginSide
+  millimetres: number
+  x1: number
+  x2: number
+  y1: number
+  y2: number
+}
+
+export function layoutMarginLines(
+  values: Record<MarginSide, number>, width: number, height: number,
+): MarginGuideLine[] {
+  // The renderer uses the A4 width to define a uniform scale on both axes.
+  const perMillimetre = width / 210
+  return marginSides.flatMap<MarginGuideLine>((side) => {
+    const millimetres = values[side]
+    if (!Number.isFinite(millimetres)) return []
+    const inset = Math.max(0, millimetres * perMillimetre)
+    if (side === 'top' || side === 'bottom') {
+      const y = side === 'top' ? Math.min(inset, height) : Math.max(0, height - inset)
+      return [{ side, millimetres, x1: 0, x2: width, y1: y, y2: y }]
+    }
+    const x = side === 'left' ? Math.min(inset, width) : Math.max(0, width - inset)
+    return [{ side, millimetres, x1: x, x2: x, y1: 0, y2: height }]
+  })
 }
 
 const rhythmGapFeatures = {

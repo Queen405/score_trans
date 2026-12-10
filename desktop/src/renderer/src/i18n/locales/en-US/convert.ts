@@ -62,7 +62,6 @@ const convert: typeof zhConvert = {
     previewNoEffect: 'This adjustment leaves the rendered score unchanged.',
     previewOtherPages: 'This adjustment changed pages {pages}.',
     previewPageCount: 'The adjusted score has {count} pages.',
-    bottomMarginLimit: 'The solid line is the bottom margin limit.',
     footerLimit: 'The solid line is the footer clearance limit.',
     previewFeatures: {
       systems: 'System spacing applies to pages with multiple systems.',

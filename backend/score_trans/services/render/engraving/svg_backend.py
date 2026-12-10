@@ -124,6 +124,12 @@ def scene_to_svg(scene: PublicationScene, style: PublicationStyle) -> str:
             f' data-layout-footer-y="{footer * scale:g}"'
             f' data-layout-features="{escape(" ".join(scene.layout_features), quote=True)}"'
         )
+        if scene.layout_header_gap is not None:
+            header_bottom, first_system_top = scene.layout_header_gap
+            layout_attrs += (
+                f' data-layout-header-bottom-y="{header_bottom * scale:g}"'
+                f' data-layout-first-system-top-y="{first_system_top * scale:g}"'
+            )
     boxes = json.dumps(
         [asdict(box) for box in scene.measure_boxes], separators=(",", ":")
     )

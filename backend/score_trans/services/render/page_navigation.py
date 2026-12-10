@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 from ...models.render.navigation import (
     PageNavigation,
+    PageNavigationHeaderGap,
     PageNavigationLayout,
     PageNavigationRequest,
     PagePlaybackRange,
@@ -121,5 +122,20 @@ def _layout(svg: ET.Element) -> PageNavigationLayout | None:
     if not math.isfinite(margin) or not math.isfinite(footer):
         return None
     return PageNavigationLayout(
-        drawing=drawing, margin_y=margin, footer_y=footer, features=features.split()
+        drawing=drawing,
+        margin_y=margin,
+        footer_y=footer,
+        features=features.split(),
+        header_gap=_header_gap(svg),
     )
+
+
+def _header_gap(svg: ET.Element) -> PageNavigationHeaderGap | None:
+    try:
+        top = float(svg.get("data-layout-header-bottom-y", ""))
+        bottom = float(svg.get("data-layout-first-system-top-y", ""))
+    except ValueError:
+        return None
+    if 0 <= top <= bottom and math.isfinite(bottom):
+        return PageNavigationHeaderGap(header_bottom_y=top, first_system_top_y=bottom)
+    return None

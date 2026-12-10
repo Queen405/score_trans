@@ -61,8 +61,19 @@ def test_render_routes_are_registered() -> None:
     assert "/tasks/{task_id}/stream" in paths
 
 
+@pytest.mark.parametrize(
+    ("header_attributes", "expected_gap"),
+    [
+        ("", None),
+        (
+            ' data-layout-header-bottom-y="7" data-layout-first-system-top-y="12"',
+            {"header_bottom_y": 7, "first_system_top_y": 12},
+        ),
+        (' data-layout-header-bottom-y="nan" data-layout-first-system-top-y="12"', None),
+    ],
+)
 def test_render_page_navigation_builds_and_reuses_cached_metadata(
-    tmp_path: Path,
+    tmp_path: Path, header_attributes: str, expected_gap: dict[str, int] | None,
 ) -> None:
     uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
     svg = tmp_path / "page.svg"
@@ -70,7 +81,8 @@ def test_render_page_navigation_builds_and_reuses_cached_metadata(
         '<svg xmlns="http://www.w3.org/2000/svg" data-playback-version="1"'
         ' data-playback-start-tick="0" data-playback-end-tick="480"'
         ' data-playback-ppq="480" data-layout-drawing="0 10 300 400"'
-        ' data-layout-margin-y="15" data-layout-footer-y="25" data-layout-features="footer">'
+        ' data-layout-margin-y="15" data-layout-footer-y="25" data-layout-features="footer"'
+        f'{header_attributes}>'
         '<g data-source-ids="p1|n1 p2|n2"><path data-source-ids="p1|n1"/></g></svg>',
         encoding="utf-8",
     )
@@ -101,6 +113,7 @@ def test_render_page_navigation_builds_and_reuses_cached_metadata(
             "margin_y": 15,
             "footer_y": 25,
             "features": ["footer"],
+            "header_gap": expected_gap,
         },
     }
     assert missing["status"] == "missing"

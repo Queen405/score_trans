@@ -422,6 +422,14 @@ class PublicationRenderer:
             )
             if self.layout_key:
                 scene.layout_bottom_limits = _pagination_limits(style)
+                if page_systems:
+                    first_system_top = _page_system_top(
+                        style, first_page=page_index == 0 and first_header
+                    )
+                    scene.layout_header_gap = (
+                        first_system_top - style.header_system_gap,
+                        first_system_top,
+                    )
                 scene.layout_features = _page_layout_features(
                     page_systems, fixed_layout=fixed_layout
                 )

@@ -16,11 +16,17 @@ class PagePlaybackRange(BaseModel):
     ppq: int
 
 
+class PageNavigationHeaderGap(BaseModel):
+    header_bottom_y: float
+    first_system_top_y: float
+
+
 class PageNavigationLayout(BaseModel):
     drawing: str
     margin_y: float
     footer_y: float
     features: list[str]
+    header_gap: PageNavigationHeaderGap | None = None
 
 
 class PageNavigation(BaseModel):

@@ -5309,6 +5309,30 @@ def test_sparse_fixed_page_reports_footer_guides_without_changing_the_drawing() 
     assert "systems" not in roots[0].attrib["data-layout-features"].split()
 
 
+@pytest.mark.parametrize("header_gap_mm", [0, 8.5])
+def test_a4_header_gap_uses_each_rendered_pages_header_height(
+    header_gap_mm: float,
+) -> None:
+    title = "很长的谱面标题" * 16
+    score = parse_jianpu_score(f"title={title}\n1=C\n4/4\n" + "1 2 3 4 |\n" * 72)
+    pages = render_scores_a4_pages(
+        [score],
+        layout=A4LayoutOptions(measures_per_system=4, header_gap_mm=header_gap_mm),
+    )
+    assert len(pages) > 1
+    roots = [_root(page.svg) for page in pages]
+    bounds = [
+        (
+            float(root.attrib["data-layout-header-bottom-y"]),
+            float(root.attrib["data-layout-first-system-top-y"]),
+        )
+        for root in roots
+    ]
+    assert bounds[0][0] > bounds[1][0]
+    for top, bottom in bounds:
+        assert bottom - top == pytest.approx(header_gap_mm * A4_UNITS_PER_MM, abs=0.002)
+
+
 @pytest.mark.parametrize("fit_content_height", [False, True])
 def test_fixed_mode_primary_baselines_use_pairwise_safe_distances(
     fit_content_height: bool,

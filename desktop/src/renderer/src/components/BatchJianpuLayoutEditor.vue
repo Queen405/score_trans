@@ -102,7 +102,7 @@
                 :editable-ocr="false"
                 :ocr-overlay-allowed="false"
                 :source-interactions-enabled="false"
-                :layout-guide="bottomGuide"
+                :layout-guide="guides"
               />
             </div>
           </section>
@@ -149,7 +149,7 @@ import { NButton, NIcon, NInputNumber, NSpin } from 'naive-ui'
 import { ChevronBackOutline, ChevronForwardOutline, CloseOutline } from '@vicons/ionicons5'
 import { t } from '../i18n'
 import type { JianpuLayoutConfig } from '../utils/jianpuLayout'
-import { disabledRhythmGaps, layoutPreviewEffect, type LayoutPagePreview } from '../utils/layoutPreview'
+import { disabledRhythmGaps, layoutPreviewEffect, layoutPreviewGuides, type LayoutPagePreview } from '../utils/layoutPreview'
 import JianpuLayoutSettingsPanel from './settings/JianpuLayoutSettingsPanel.vue'
 import PublicationPreview from './PublicationPreview.vue'
 
@@ -186,11 +186,12 @@ watch(() => props.modelValue, (next, previous) => {
   editedField.value = changed.length === 1 ? changed[0]! : null
 })
 
-const bottomGuide = computed(() => {
-  if (editedField.value !== 'jianpu_margin_bottom_mm'
-    && editedField.value !== 'jianpu_footer_protection_mm') return null
-  return props.layoutPages[props.pageIndex] ?? null
-})
+const guides = computed(() => layoutPreviewGuides(
+  editedField.value,
+  props.modelValue,
+  props.layoutPages[props.pageIndex] ?? null,
+  props.hasCurrentLayoutPreview,
+))
 
 const statusText = computed(() => {
   if (props.error) return props.error
@@ -210,9 +211,8 @@ const statusText = computed(() => {
   } else if (effect?.kind === 'unchanged') {
     hint = t('convert.layout.previewNoEffect')
   }
-  if (bottomGuide.value) {
-    const { marginY, footerY } = bottomGuide.value
-    const limit = t(marginY <= footerY ? 'convert.layout.bottomMarginLimit' : 'convert.layout.footerLimit')
+  if (guides.value?.footerProtectionY != null) {
+    const limit = t('convert.layout.footerLimit')
     return hint ? `${hint} · ${limit}` : limit
   }
   return hint

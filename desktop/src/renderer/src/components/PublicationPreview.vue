@@ -72,29 +72,13 @@
             />
           </button>
         </template>
-        <svg
-          v-if="svgReady && layoutGuide"
-          class="layout-bottom-guides"
+        <layout-guide-overlay
+          v-if="svgReady && visibleLayoutGuide"
+          v-bind="visibleLayoutGuide"
           :width="imgW"
           :height="imgH"
-          :viewBox="`0 0 ${imgW} ${imgH}`"
-          aria-hidden="true"
-        >
-          <line
-            :class="{ active: layoutGuide.marginY <= layoutGuide.footerY }"
-            x1="0"
-            :x2="imgW"
-            :y1="Math.min(layoutGuide.marginY, imgH)"
-            :y2="Math.min(layoutGuide.marginY, imgH)"
-          />
-          <line
-            :class="{ active: layoutGuide.footerY < layoutGuide.marginY }"
-            x1="0"
-            :x2="imgW"
-            :y1="Math.min(layoutGuide.footerY, imgH)"
-            :y2="Math.min(layoutGuide.footerY, imgH)"
-          />
-        </svg>
+          :scale="zp.scale.value"
+        />
       </div>
       <div
         v-if="measureEditor"
@@ -193,7 +177,8 @@ import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrT
 import { sanitizeSvg } from '../utils/svgSanitizer'
 import { legacyMeasureGeometry, measureNoteBaseline } from '../utils/publicationMeasureSvg'
 import { isPitchOnlyMeasureEdit, type MeasureChange } from '../utils/measureEdits'
-import type { LayoutPagePreview } from '../utils/layoutPreview'
+import type { LayoutPreviewGuides } from '../utils/layoutPreview'
+import LayoutGuideOverlay from './LayoutGuideOverlay.vue'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
 import type { BatchMeasurePreviewResponse } from '../models/contracts'
 import { playbackTargets } from '../utils/playbackNavigation'
@@ -215,7 +200,7 @@ const props = withDefaults(defineProps<{
   editableOcr?: boolean
   ocrOverlayAllowed?: boolean
   sourceInteractionsEnabled?: boolean
-  layoutGuide?: LayoutPagePreview | null
+  layoutGuide?: LayoutPreviewGuides | null
   currentNoteIndex?: number
   playbackGroupIndex?: number
   playbackPosition?: { tick: number; onsetTick: number; ppq: number }
@@ -319,7 +304,14 @@ interface MeasureEditorSession {
 const measureEditor = ref<MeasureEditorSession | null>(null)
 const measureDraft = ref('')
 const measureEditorRows = computed(() => Math.min(6, measureDraft.value.split('\n').length))
-let mountedSvgFileId = ''
+const mountedSvgFileId = ref('')
+const visibleLayoutGuide = computed(() => {
+  const guide = props.layoutGuide
+  if (!guide) return null
+  if (mountedSvgFileId.value === props.svgFileId) return guide
+  // Keep immediate margin guides on the retained paper; measured guides belong to the new SVG.
+  return guide.margins ? { margins: guide.margins, footerProtectionY: null, headerGap: null } : null
+})
 const measureDraftError = ref('')
 let undoDraftSvg: (() => void) | null = null
 const undoAcceptedEdits = new Map<string, () => void>()
@@ -342,7 +334,7 @@ function renderAcceptedEdits(): void {
   restoreMeasureDraft()
   for (const undo of undoAcceptedEdits.values()) undo()
   undoAcceptedEdits.clear()
-  if (mountedSvgFileId !== props.svgFileId) return
+  if (mountedSvgFileId.value !== props.svgFileId) return
   for (const change of props.acceptedMeasureEdits) renderAcceptedEdit(change)
 }
 
@@ -502,7 +494,7 @@ function patchSimplePitchEdit(
 function showMeasureDraft(editor: MeasureEditorSession, result: BatchMeasurePreviewResponse): void {
   restoreMeasureDraft()
   measureDraftError.value = result.error ?? ''
-  if (result.error || mountedSvgFileId !== props.svgFileId || (!result.svg && measureDraft.value.trim())) return
+  if (result.error || mountedSvgFileId.value !== props.svgFileId || (!result.svg && measureDraft.value.trim())) return
   const key = measureKey(editor.box)
   const accepted = props.acceptedMeasureEdits.find((change) => measureKey(change.box) === key)
   undoAcceptedEdits.get(key)?.()
@@ -608,7 +600,7 @@ function mountMeasureHotZones(): void {
       rect.setAttribute('data-measure-key', key)
       rect.addEventListener('click', (event) => {
         // Ctrl/Cmd-click takes priority and locates the original staff.
-        if (event.ctrlKey || event.metaKey || mountedSvgFileId !== props.svgFileId) return
+        if (event.ctrlKey || event.metaKey || mountedSvgFileId.value !== props.svgFileId) return
         const current = props.measureBoxes
           .find((item) => measureKey(item) === key)
         if (!current) return
@@ -1153,7 +1145,7 @@ async function loadSvg(url: string): Promise<void> {
   svgError.value = ''
   restoreMeasureDraft()
   undoAcceptedEdits.clear()
-  mountedSvgFileId = ''
+  mountedSvgFileId.value = ''
   const retainPaper = props.keepPaperVisible && !!url && svgReady.value
   if (!retainPaper) {
     svgReady.value = false
@@ -1188,7 +1180,7 @@ async function loadSvg(url: string): Promise<void> {
     imgW.value = size.width
     imgH.value = size.height
     svgReady.value = true
-    mountedSvgFileId = url
+    mountedSvgFileId.value = url
     undoDraftSvg = null
     renderAcceptedEdits()
     mountMeasureHotZones()
@@ -1548,7 +1540,7 @@ watch(() => props.ocrText, (value) => {
 }, { immediate: true })
 
 watch([() => props.measureBoxes, () => props.editableMeasures, () => props.acceptedMeasureEdits], () => {
-  if (!svgReady.value || mountedSvgFileId !== props.svgFileId) return
+  if (!svgReady.value || mountedSvgFileId.value !== props.svgFileId) return
   renderAcceptedEdits()
   mountMeasureHotZones()
 })
@@ -1640,24 +1632,6 @@ onUnmounted(() => {
   top: 0;
   left: 0;
   display: inline-block;
-}
-
-.layout-bottom-guides {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.layout-bottom-guides line {
-  stroke: var(--text-tertiary, #94a3b8);
-  stroke-dasharray: 5 5;
-  vector-effect: non-scaling-stroke;
-}
-
-.layout-bottom-guides line.active {
-  stroke: var(--accent, #4c6ef5);
-  stroke-width: 1.5;
-  stroke-dasharray: none;
 }
 
 .svg-inline,

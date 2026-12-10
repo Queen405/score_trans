@@ -1952,7 +1952,15 @@ function ensureRenderNavigation(): Promise<boolean> {
         for (const id of page.source_ids ?? []) lookup[id] = index
         ranges[index] = page.playback ?? null
         layouts[index] = page.layout
-          ? { drawing: page.layout.drawing, marginY: page.layout.margin_y, footerY: page.layout.footer_y, features: page.layout.features }
+          ? {
+            drawing: page.layout.drawing,
+            footerY: page.layout.footer_y,
+            features: page.layout.features,
+            headerGap: page.layout.header_gap ? {
+              headerBottomY: page.layout.header_gap.header_bottom_y,
+              firstSystemTopY: page.layout.header_gap.first_system_top_y,
+            } : undefined,
+          }
           : null
       })
     }
