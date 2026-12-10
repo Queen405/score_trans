@@ -28,6 +28,7 @@
             size="tiny"
             :min="1"
             :precision="0"
+            :disabled="readOnly"
             :show-button="false"
             :placeholder="t('components.jianpuEditor.initialMeasurePlaceholder')"
             :aria-label="t('components.jianpuEditor.firstPageMeasureAria')"
@@ -89,8 +90,9 @@
         <textarea
           ref="textareaRef"
           :value="modelValue"
-          :readonly="transposing"
-          :placeholder="t('components.jianpuEditor.placeholder')"
+          :readonly="readOnly || transposing"
+          :placeholder="readOnly ? undefined : t('components.jianpuEditor.placeholder')"
+          :aria-describedby="readOnly && !modelValue ? 'jianpu-empty-hint' : undefined"
           :class="['editor-textarea', {
             'syntax-highlight-enabled': syntaxHighlight || syntaxDiagnostics.length || ctrlHoverOffset !== null,
             'source-note-link-active': ctrlHoverAnchor !== null,
@@ -137,6 +139,13 @@
           :style="pageFlashStyle"
         />
       </div>
+      <div
+        v-if="readOnly && !modelValue"
+        id="jianpu-empty-hint"
+        class="editor-empty-hint"
+      >
+        {{ t('components.jianpuEditor.noBatchPlaceholder') }}
+      </div>
     </div>
   </div>
 </template>
@@ -171,6 +180,7 @@ const message = useMessage()
 
 const props = withDefaults(defineProps<{
   modelValue: string
+  readOnly?: boolean
   currentNoteIndex?: number
   playbackHighlight?: PlaybackHighlight | null
   syntaxHighlight?: boolean
@@ -541,6 +551,10 @@ function handleEditorSelection(event: Event): void {
 
 function onInput(e: Event): void {
   const target = e.target as HTMLTextAreaElement
+  if (props.readOnly || transposing.value) {
+    target.value = props.modelValue
+    return
+  }
   const value = target.value
   const cursor = target.selectionStart
   const input = e as InstanceType<typeof window.InputEvent>
@@ -657,7 +671,7 @@ function triggerAutoTranspose(mode: 'save' | 'preview' = 'save'): Promise<void> 
 }
 
 async function performAutoTranspose(mode: 'save' | 'preview'): Promise<void> {
-  if (!settings.jianpuAutoTranspose) return
+  if (!settings.jianpuAutoTranspose || props.readOnly) return
   const pending = autoTransposeGate.takePending(props.modelValue)
   if (pending === null) return
   const requestId = autoTransposeGate.beginRequest()
@@ -669,6 +683,7 @@ async function performAutoTranspose(mode: 'save' | 'preview'): Promise<void> {
       text: pending.text,
       previous_text: pending.baseline,
     })
+    if (props.readOnly) return
     if (!autoTransposeGate.acceptResponse(requestId, pending.text, props.modelValue)) {
       throw new Error(t('components.jianpuEditor.sheetChangedDuringTranspose'))
     }
@@ -869,9 +884,9 @@ watch([() => props.playbackHighlight?.focusRange, playbackSourceHash], ([range])
   if (span) nextTick(() => scrollNoteIntoView(span))
 })
 
-// 关闭开关时立刻丢弃待发编辑并让在途响应失效，避免关掉后音符还被改写。
-watch(() => settings.jianpuAutoTranspose, (enabled) => {
-  if (enabled) return
+// 禁用自动转调或退出批次时，取消待发编辑并让在途响应失效。
+watch([() => settings.jianpuAutoTranspose, () => props.readOnly], ([enabled, readOnly]) => {
+  if (enabled && !readOnly) return
   clearKeyChangeTimer()
   autoTransposeGate.reset()
 })
@@ -1062,7 +1077,23 @@ function scrollNoteIntoView(span: { line: number; startColumn: number; endColumn
   min-height: 0;
   display: flex;
   flex-direction: row;
+  position: relative;
   overflow: hidden;
+}
+
+.editor-empty-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 12px 24px;
+  color: var(--text-secondary, #555);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
 }
 
 .editor-main {

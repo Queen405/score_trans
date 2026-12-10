@@ -6,6 +6,7 @@ const components: typeof zhComponents = {
     initialMeasureLabel: 'Starting measure number',
     initialMeasurePlaceholder: 'Start measure',
     firstPageMeasureAria: 'First page starting measure',
+    noBatchPlaceholder: 'Click + to create a score, or open a batch from history.',
     placeholder: `// @page 1 name="japanese_noue_bushi_shamisen_a4"
 // @part 1 name="Voice"
 title = Noue-Bushi

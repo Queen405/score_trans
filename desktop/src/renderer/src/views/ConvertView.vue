@@ -674,6 +674,7 @@
                 <jianpu-editor
                   ref="jianpuEditorRef"
                   v-model="jianpuText"
+                  :read-only="!store.currentBatchId"
                   :playback-highlight="playbackHighlight"
                   :current-note-index="currentNoteIndex"
                   :initial-measure-number="initialMeasureNumber"
@@ -694,7 +695,7 @@
                       <n-button
                         size="tiny"
                         quaternary
-                        :disabled="!hasJianpuText || editorTransposing || layoutEditorOpen"
+                        :disabled="!store.currentBatchId || !hasJianpuText || editorTransposing || layoutEditorOpen"
                         @click="transposeOctaveShift(1)"
                       >
                         {{ t('convert.editor.octaveUp') }}
@@ -702,7 +703,7 @@
                       <n-button
                         size="tiny"
                         quaternary
-                        :disabled="!hasJianpuText || editorTransposing || layoutEditorOpen"
+                        :disabled="!store.currentBatchId || !hasJianpuText || editorTransposing || layoutEditorOpen"
                         @click="transposeOctaveShift(-1)"
                       >
                         {{ t('convert.editor.octaveDown') }}
@@ -1589,7 +1590,7 @@ watch(jianpuText, (v, previous) => {
     && rekey.before === previous
     && rekey.after === v
   if (isRekeySync) pendingRekeyApplied.value = null
-  if (v !== store.currentBatchJianpuText) {
+  if (store.currentBatchId && v !== store.currentBatchJianpuText) {
     const isUserEdit = !isExternalSync && !isRekeySync
     const shouldMarkDirty = !isExternalSync
     if (isRekeySync && rekey) {
@@ -1600,11 +1601,7 @@ watch(jianpuText, (v, previous) => {
         store.markBatchJianpuPagePending(pageId)
       }
     }
-    if (shouldMarkDirty && !store.currentBatchId && v.trim()) {
-      store.startManualJianpu(v, t('convert.editor.untitledManualJianpu'))
-    } else {
-      store.setBatchJianpuText(v, shouldMarkDirty && !!store.currentBatchId)
-    }
+    store.setBatchJianpuText(v, shouldMarkDirty)
     if ((isUserEdit || isRekeySync) && !isInlineMeasureEdit) {
       clearMeasureJournal()
       store.setBatchRenderPageFileIds([])
@@ -3987,6 +3984,7 @@ async function applyCorrections(options: {
 }
 
 function transposeOctaveShift(direction: 1 | -1): void {
+  if (!store.currentBatchId) return
   const sel = jianpuEditorRef.value?.getSelectionRange()
   const hasRange = !!sel && sel.end > sel.start
   let next: string

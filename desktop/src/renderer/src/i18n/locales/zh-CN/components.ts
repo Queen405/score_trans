@@ -4,6 +4,7 @@ const components = {
     initialMeasureLabel: '修改起始小节号',
     initialMeasurePlaceholder: '起始小节号',
     firstPageMeasureAria: '第一页起始小节号',
+    noBatchPlaceholder: '点击左上角「+」新建简谱，或打开历史批次。',
     placeholder: `// @page 1 name="japanese_noue_bushi_shamisen_a4"
 // @part 1 name="Voice"
 title = Noue-Bushi
