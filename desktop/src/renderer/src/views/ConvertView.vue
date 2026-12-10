@@ -141,8 +141,10 @@
               :class="['hist-page-item', {
                 'hist-page-dragging': draggedPageIndex === pi,
                 'hist-page-drag-over': dragOverIndex === pi && draggedPageIndex !== null && draggedPageIndex !== pi,
+                'hist-page-opening': pendingHistoryPageId === page.id,
               }]"
               :draggable="canReorderBatch && !isHistoryRenaming('page', page.id)"
+              :aria-busy="pendingHistoryPageId === page.id"
               @click="handleHistoryPageClick(page)"
               @dragstart="canReorderBatch ? handlePageDragStart($event, pi) : undefined"
               @dragover.prevent="canReorderBatch ? handlePageDragOver(pi) : undefined"
@@ -169,9 +171,9 @@
                 type="button"
                 :title="historyPageName(page, pi)"
                 aria-keyshortcuts="F2"
-                @click.stop="queueHistoryNameClick($event, () => handleHistoryPageClick(page))"
-                @dblclick.stop.prevent="openHistoryRename('page', page.id, historyPageName(page, pi))"
-                @keydown.f2.stop.prevent="openHistoryRename('page', page.id, historyPageName(page, pi))"
+                @click.stop="handleHistoryPageNameClick($event, page)"
+                @dblclick.stop.prevent="renameHistoryPage(page, historyPageName(page, pi))"
+                @keydown.f2.stop.prevent="renameHistoryPage(page, historyPageName(page, pi))"
               >
                 {{ historyPageName(page, pi) }}
               </button>
@@ -956,6 +958,21 @@ const historyRenameText = ref('')
 const historyRenameSaving = ref(false)
 const historyRenameInput = ref<HTMLInputElement | null>(null)
 const HISTORY_NAME_CLICK_DELAY = 500
+interface HistoryPageNameClick {
+  pageId: number
+  previousBatchId: string | null
+  previousPageId: string | null
+  previousRestoredPages: Map<number, HistoryPage>
+  wasViewingFinal: boolean
+  previousRenderPageIndex: number
+  selection: number
+  deferred: boolean
+  openedBatchId: string | null
+  retainedBatchIds: string[]
+  pageCount: number
+}
+const pendingHistoryPageId = ref<number | null>(null)
+let historyPageNameClick: HistoryPageNameClick | null = null
 let historyNameClickTimer: ReturnType<typeof setTimeout> | undefined
 let lastHistoryBatchNameClick: {
   batch: HistoryBatchListItem
@@ -2222,7 +2239,7 @@ async function handleReorder(fromIndex: number, toIndex: number): Promise<void> 
   }
 }
 
-async function handleRestorePage(page: HistoryPage): Promise<void> {
+async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick): Promise<void> {
   if (store.isBusy) {
     message.warning(t('convert.history.recognizingRestore'))
     return
@@ -2232,10 +2249,12 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
   if (!batchId) return
 
   const selection = ++restoreSelection
+  if (click) click.selection = selection
   const previousWorkspace = store.currentBatchId
   const current = () => selection === restoreSelection && expandedBatchId.value === batchId
     && store.currentBatchId === previousWorkspace
-  if (!(await persistUnsavedBeforeReplace('restore')) || !current()) return
+  if (!click && !(await persistUnsavedBeforeReplace('restore'))) return
+  if (!current()) return
   const revision = () => JSON.stringify(store.captureBatchChangeRevision(previousWorkspace))
   const captured = revision()
 
@@ -2255,6 +2274,15 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     message.info(t('convert.history.updatingRetry'))
     return
   }
+  if (click && (store.isBusy || needsConfirmedHistoryPageClick(batch.pages))) {
+    if (historyPageNameClick === click) {
+      click.deferred = true
+      pendingHistoryPageId.value = page.id
+    } else {
+      await handleRestorePage(page)
+    }
+    return
+  }
 
   const allPages = batch.pages
   const pageIndex = allPages.findIndex((entry) => entry.id === page.id)
@@ -2271,7 +2299,8 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     return { page: p, split, jianpu: split.jianpuText, hasTextAnchorBaseline }
   })
 
-  store.loadBatch(
+  const preview = click && historyPageNameClick === click ? click : null
+  const retainedBatchIds = store.loadBatch(
     migratedPages.map((r) => ({
       manualJianpu: !!batch.manual_jianpu_id,
       inputFileName: r.page.input_file_name,
@@ -2318,10 +2347,17 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
     batch.render_layout_key ?? '',
     (batch.render_layout_override ?? null) as JianpuLayoutConfig | null,
     pendingHistoryPageIds,
+    { retainPreviousBatches: !!preview },
   )
   isViewingFinal.value = false
   void nextTick(() => flashCurrentPageSection(t('convert.log.sourceHistoryRestore')))
-  message.success(t('convert.history.restored', { count: allPages.length }))
+  if (preview) {
+    preview.openedBatchId = store.currentBatchId
+    preview.retainedBatchIds = retainedBatchIds
+    preview.pageCount = allPages.length
+  } else {
+    message.success(t('convert.history.restored', { count: allPages.length }))
+  }
 }
 
 async function fetchStableHistoryBatch(batchId: number): Promise<HistoryBatch | null> {
@@ -2503,21 +2539,86 @@ function handleHistoryBatchSecondClick(event: MouseEvent): void {
 }
 
 function cancelHistoryNameClick(): void {
-  if (historyNameClickTimer === undefined) return
-  clearTimeout(historyNameClickTimer)
+  if (historyNameClickTimer !== undefined) clearTimeout(historyNameClickTimer)
   historyNameClickTimer = undefined
+  pendingHistoryPageId.value = null
+  const click = historyPageNameClick
+  historyPageNameClick = null
+  if (click?.retainedBatchIds.length) store.releaseInactiveBatches(click.retainedBatchIds)
 }
 
-function queueHistoryNameClick(event: MouseEvent, activate: () => Promise<void>): void {
+function needsConfirmedHistoryPageClick(pages: readonly HistoryPage[]): boolean {
+  return store.hasUnsavedChanges || hasPendingMeasureEdit() || editorTransposing.value
+    || layoutEditorOpen.value || editMode.value
+    || store.backgroundTaskCount > 0 || store.activePageTaskCount > 0
+    || pages.some((page) => page.status === 'processing' || page.status === 'pending' || page.status === 'waiting')
+}
+
+function handleHistoryPageNameClick(event: MouseEvent, page: HistoryPage): void {
+  if (event.detail > 1) return
   cancelHistoryNameClick()
-  if (event.detail === 0) {
-    void activate()
-  } else if (event.detail === 1) {
-    // Page titles defer loading the score so a double-click only edits the name.
-    historyNameClickTimer = setTimeout(() => {
-      historyNameClickTimer = undefined
-      void activate()
-    }, HISTORY_NAME_CLICK_DELAY)
+  if (event.detail === 0 || store.isBusy) {
+    void handleRestorePage(page)
+    return
+  }
+
+  const click: HistoryPageNameClick = {
+    pageId: page.id,
+    previousBatchId: store.currentBatchId,
+    previousPageId: store.currentPage?.id ?? null,
+    previousRestoredPages: restoredPages,
+    wasViewingFinal: isViewingFinal.value,
+    previousRenderPageIndex: finalRenderPageIndex.value,
+    selection: restoreSelection,
+    deferred: needsConfirmedHistoryPageClick(expandedPages.value),
+    openedBatchId: null,
+    retainedBatchIds: [],
+    pageCount: 0,
+  }
+  historyPageNameClick = click
+  historyNameClickTimer = setTimeout(() => {
+    if (historyPageNameClick !== click) return
+    cancelHistoryNameClick()
+    if (click.deferred && click.selection === restoreSelection) {
+      void handleRestorePage(page)
+    } else if (click.openedBatchId !== null && store.currentBatchId === click.openedBatchId) {
+      message.success(t('convert.history.restored', { count: click.pageCount }))
+    }
+  }, HISTORY_NAME_CLICK_DELAY)
+
+  if (click.deferred) {
+    pendingHistoryPageId.value = page.id
+  } else {
+    void handleRestorePage(page, click)
+  }
+}
+
+async function renameHistoryPage(page: HistoryPage, name: string): Promise<void> {
+  const click = historyPageNameClick
+  let restoredPreviousPage = false
+  if (click?.pageId === page.id && click.selection === restoreSelection) {
+    restoreSelection++
+    if (click.openedBatchId !== null && store.currentBatchId === click.openedBatchId
+      && !store.isBusy && !needsConfirmedHistoryPageClick([])) {
+      restoredPages = click.previousRestoredPages
+      if (click.previousBatchId === null) {
+        store.discardCurrentBatch()
+      } else {
+        store.selectBatch(click.previousBatchId)
+        if (click.previousPageId) store.selectPageById(click.previousPageId)
+        store.releaseInactiveBatches([click.openedBatchId])
+      }
+      // Keep the other retained batches when the first click is being undone.
+      historyPageNameClick = null
+      restoredPreviousPage = true
+    }
+  }
+  await openHistoryRename('page', page.id, name)
+  if (restoredPreviousPage && click?.wasViewingFinal && store.currentBatchId === click.previousBatchId) {
+    const ids = store.currentBatchRenderPageFileIds
+    setFinalSvgFileIds(ids.length ? ids : currentPageSvgIds())
+    finalRenderPageIndex.value = click.previousRenderPageIndex
+    isViewingFinal.value = true
   }
 }
 
@@ -2531,6 +2632,10 @@ function setHistoryRenameInput(element: unknown): void {
 }
 
 async function openHistoryRename(kind: 'batch' | 'page', id: number, name: string): Promise<void> {
+  const click = historyPageNameClick
+  if (click && click.openedBatchId === null && click.selection === restoreSelection) {
+    restoreSelection++
+  }
   cancelHistoryNameClick()
   lastHistoryBatchNameClick = null
   if (isHistoryRenaming(kind, id) || historyRenameSaving.value || (kind === 'page' && isReordering.value)) return
@@ -4223,8 +4328,24 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   transition: background-color 0.12s ease;
 }
 
-.hist-page-item:hover {
+.hist-page-item:hover,
+.hist-page-opening {
   background: var(--accent-light);
+}
+
+.hist-page-opening .hist-dot {
+  position: relative;
+  background: transparent;
+}
+
+.hist-page-opening .hist-dot::after {
+  position: absolute;
+  inset: -3px;
+  border: 1px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  content: '';
+  animation: ws-recognition-spin 0.8s linear infinite;
 }
 
 .hist-page-item[draggable="true"] {

@@ -664,14 +664,29 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     batchUnpersistable.value = omitBatchRecord(batchUnpersistable.value, batchId)
   }
 
-  function discardCurrentBatch(): void {
-    const batchId = currentBatchId.value
-    if (!batchId) return
+  function discardBatch(batchId: string): void {
+    const selectedPageId = pages.value[currentPageIndex.value]?.id
     clearBatchState(batchId)
     pages.value = pages.value.filter((page) => page.batchId !== batchId)
-    currentBatchId.value = null
-    currentPageIndex.value = -1
+    if (currentBatchId.value === batchId) {
+      currentBatchId.value = null
+      currentPageIndex.value = -1
+    } else {
+      currentPageIndex.value = pages.value.findIndex((page) => page.id === selectedPageId)
+    }
     syncCurrentFromPage()
+  }
+
+  function discardCurrentBatch(): void {
+    if (currentBatchId.value) discardBatch(currentBatchId.value)
+  }
+
+  function releaseInactiveBatches(batchIds: readonly string[]): void {
+    for (const batchId of batchIds) {
+      if (currentBatchId.value === batchId || isBatchUnsaved(batchId)) continue
+      if (pages.value.some((page) => page.batchId === batchId && getLiveRecognitionHistoryPageId(page.id) !== null)) continue
+      discardBatch(batchId)
+    }
   }
 
   function removeBatchPageState(
@@ -1263,6 +1278,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     renderLayoutKey = '',
     renderLayoutOverride: JianpuLayoutConfig | null = null,
     pendingHistoryPageIds: readonly number[] = [],
+    options: { retainPreviousBatches?: boolean } = {},
   ) {
     const liveBatchIds = new Set(pages.value
       .filter((page) => page.batchId && getLiveRecognitionHistoryPageId(page.id) !== null)
@@ -1281,6 +1297,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       ?? `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     const revision = batchUserChangeRevisions.value[bid]
     const firstLabel = batchPages[0]?.inputFileName ?? t('runtime.history.defaultLabel')
+    const retainedBatchIds = options.retainPreviousBatches
+      ? [...new Set(pages.value.map((page) => page.batchId))]
+          .filter((id) => id && id !== bid && !liveBatchIds.has(id))
+      : []
+    for (const id of retainedBatchIds) liveBatchIds.add(id)
     // Keep the pages and state used by tasks still saving another batch.
     liveBatchIds.delete(bid)
     const backgroundPages = pages.value.filter((page) => liveBatchIds.has(page.batchId))
@@ -1382,6 +1403,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const idx = restoredPages.length ? Math.max(0, Math.min(selectIndex, restoredPages.length - 1)) : -1
     currentPageIndex.value = idx
     syncCurrentFromPage()
+    return retainedBatchIds
   }
 
   return {
@@ -1449,6 +1471,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     addInputPage,
     startManualJianpu,
     discardCurrentBatch,
+    releaseInactiveBatches,
     selectPage,
     selectPageById,
     nextPage,

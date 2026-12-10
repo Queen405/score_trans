@@ -89,6 +89,31 @@ function createLoadedBatch(pageCount = 3) {
   return store
 }
 
+test('a provisional history load can restore the previous selection and other batches', () => {
+  const store = createLoadedBatch(2)
+  const previousBatchId = store.currentBatchId
+  store.acknowledgeBatchChanges(store.captureBatchChangeRevision(), undefined, previousBatchId)
+  store.selectPage(1)
+  const previousPageId = store.currentPage.id
+  store.startManualJianpu('', 'Other draft')
+  const otherBatchId = store.currentBatchId
+  store.selectBatch(previousBatchId)
+  store.selectPageById(previousPageId)
+
+  const retained = store.loadBatch(
+    [{ inputFileName: 'opened.png', inputFileId: 'opened', jianpuText: '1 |' }],
+    0, [], '', [], false, '', null, [], { retainPreviousBatches: true },
+  )
+  const openedBatchId = store.currentBatchId
+  assert.deepEqual(retained, [previousBatchId, otherBatchId])
+
+  store.selectBatch(previousBatchId)
+  store.selectPageById(previousPageId)
+  store.releaseInactiveBatches([openedBatchId])
+  assert.equal(store.currentPage.id, previousPageId)
+  assert.deepEqual(store.batches.map((batch) => batch.id), [previousBatchId, otherBatchId])
+})
+
 test('new blank Jianpu stays clean and discarding it leaves the previous batch available', () => {
   const store = createLoadedBatch(1)
   const previousBatchId = store.currentBatchId

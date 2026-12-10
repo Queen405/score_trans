@@ -98,27 +98,40 @@ test('single-clicking a batch name starts expansion immediately', () => {
   assert.deepEqual(opened, [8])
 })
 
-test('double-clicking a history page name cancels the pending single-click action', () => {
+test('a page name opens immediately when clean and confirms a switch before saving edits', () => {
   let scheduled
-  const queueClick = convertViewFunction('queueHistoryNameClick', {
+  let needsConfirmation = false
+  const pendingHistoryPageId = ref(null)
+  const opened = []
+  const click = convertViewFunction('handleHistoryPageNameClick', {
     HISTORY_NAME_CLICK_DELAY: 500,
     historyNameClickTimer: undefined,
+    historyPageNameClick: null,
     setTimeout: (callback) => { scheduled = callback; return 1 },
     clearTimeout: () => { scheduled = undefined },
+    pendingHistoryPageId,
+    expandedPages: ref([]),
+    restoredPages: new Map(),
+    store: { currentBatchId: 'current', isBusy: false, currentPage: { id: 'old-page' } },
+    isViewingFinal: ref(false),
+    finalRenderPageIndex: ref(0),
+    restoreSelection: 0,
+    needsConfirmedHistoryPageClick: () => needsConfirmation,
+    handleRestorePage: (page, preview) => { opened.push([page.id, !!preview]) },
   }, ['cancelHistoryNameClick'])
-  let opened = 0
-  const activate = () => { opened++ }
 
-  queueClick({ detail: 1 }, activate)
-  assert.equal(opened, 0)
-  assert.ok(scheduled)
-  queueClick({ detail: 2 }, activate)
-  assert.equal(scheduled, undefined)
-  assert.equal(opened, 0)
+  click({ detail: 1 }, { id: 10 })
+  assert.deepEqual(opened, [[10, true]])
 
-  queueClick({ detail: 1 }, activate)
+  needsConfirmation = true
+  click({ detail: 1 }, { id: 11 })
+  assert.deepEqual(opened, [[10, true]])
+  assert.equal(pendingHistoryPageId.value, 11)
+  click({ detail: 2 }, { id: 11 })
+  assert.deepEqual(opened, [[10, true]])
   scheduled()
-  assert.equal(opened, 1)
+  assert.deepEqual(opened, [[10, true], [11, false]])
+  assert.equal(pendingHistoryPageId.value, null)
 })
 
 test('history list renders before its count and ignores an older count response', async () => {
