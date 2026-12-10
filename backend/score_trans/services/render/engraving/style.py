@@ -31,7 +31,8 @@ class PublicationStyle:
     note_width_scale: float = 0.84
     note_font_face: FontFace = "sans"
     note_font_weight: int = NOTE_FONT_WEIGHT
-    accidental_size: float = 20.0
+    accidental_size: float = DEFAULT_ACCIDENTAL_FONT_SIZE
+    accidental_width_scale: float = 0.9
     lyric_size: float = 18.0
     annotation_size: float = 15.0
     measure_number_size: float = 15.0

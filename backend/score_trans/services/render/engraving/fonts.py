@@ -274,6 +274,7 @@ def publication_text_font(classes: str) -> FontFace:
 
 _ROLE_WEIGHTS = {
     "note": NOTE_FONT_WEIGHT,
+    "accidental": ACCIDENTAL_FONT_WEIGHT,
     "score-title": 700,
     "score-title-line": 700,
     "part-name": 500,

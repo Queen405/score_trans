@@ -38,7 +38,6 @@ from ....models.render.layout import PUBLICATION_ENGINE_VERSION
 from ....models.score import (
     DEFAULT_TEMPO,
     Event,
-    JianpuPitch,
     JianpuScore,
     Measure,
     TextBlock,
@@ -62,6 +61,8 @@ from .incremental import (
 from .geometry import (
     MarkLayout,
     PitchLayout,
+    _accidental_glyph,
+    _accidental_text,
     _duration_extension_start,
     _dynamic_baseline,
     _event_attachment_bottom,
@@ -3903,9 +3904,7 @@ def _draw_event(
     else:
         rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
         for pitch_index, row in enumerate(rows):
-            _draw_pitch(
-                group, style, event, row.pitch, pitch_index, x, y + row.y, row=row
-            )
+            _draw_pitch(group, style, event, row, pitch_index, x, y + row.y)
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=right_limit)
     if event.dynamic:
@@ -3996,13 +3995,12 @@ def _draw_pitch(
     group: SceneNode,
     style: PublicationStyle,
     event: Event,
-    pitch: JianpuPitch,
+    row: PitchLayout,
     pitch_index: int,
     x: float,
     y: float,
-    *,
-    row: PitchLayout | None = None,
 ) -> None:
+    pitch = row.pitch
     role_note_ids = event.source_roles.get("note", [])
     # Text round-trips retain the ordered note-role provenance but not the
     # per-pitch fields. Recover the exact chord-tone mapping when it is complete.
@@ -4022,48 +4020,25 @@ def _draw_pitch(
             else accidental_ids
         )
     )
-    accidental = _accidental_text(pitch)
-    chorded = len(event.pitches) > 1
-    glyph_scale_x = style.chord_scale_x if chorded else 1.0
-    glyph_scale_y = style.chord_scale_y if chorded else 1.0
+    glyph_scale_x = style.chord_scale_x if row.chorded else 1.0
+    glyph_scale_y = style.chord_scale_y if row.chorded else 1.0
     note_scale_x = glyph_scale_x * style.note_width_scale
-    if accidental:
-        registry = font_registry()
-        note_value = str(max(0, min(7, pitch.degree)))
-        note_left, note_top, _note_right, _note_bottom = registry.ink_bounds(
-            note_value, style.note_size, style.note_font_weight, font=style.note_font_face
+    if row.accidental_box is not None:
+        accidental = _accidental_text(pitch)
+        glyph_box, size, face = _accidental_glyph(
+            accidental, style, chorded=row.chorded
         )
-        note_left = (
-            note_left
-            - registry.measure(note_value, style.note_size, style.note_font_weight, font=style.note_font_face) / 2
-        ) * note_scale_x
-        note_top *= glyph_scale_y
-        _acc_left, _acc_top, accidental_right, accidental_bottom = registry.ink_bounds(
-            accidental, style.accidental_size
-        )
-        note_advance = registry.measure(note_value, style.note_size, style.note_font_weight, font=style.note_font_face)
-        accidental_advance = registry.measure(accidental, style.accidental_size)
-        accidental_right = (accidental_right - accidental_advance / 2) * glyph_scale_x
-        accidental_bottom *= glyph_scale_y
-        accidental_bottom_target = y + note_top + 3.0
-        accidental_x = min(
-            x + note_left - style.accidental_clearance - accidental_right,
-            x
-            - note_advance * note_scale_x / 2
-            - style.accidental_clearance
-            - accidental_advance * glyph_scale_x / 2,
-        )
-        accidental_y = accidental_bottom_target - accidental_bottom
         group.children.append(
             _text(
                 "accidental",
-                accidental_x,
-                accidental_y,
+                x + row.accidental_box.left - glyph_box.left,
+                y - row.y + row.accidental_box.top - glyph_box.top,
                 accidental,
-                style.accidental_size,
+                size,
                 anchor="middle",
-                scale_x=glyph_scale_x,
+                scale_x=glyph_scale_x * style.accidental_width_scale,
                 scale_y=glyph_scale_y,
+                font=face,
                 attrs=_semantic_attrs("accidental", exact_accidental_ids),
             )
         )
@@ -4083,8 +4058,6 @@ def _draw_pitch(
         )
     )
     if pitch.octave:
-        if row is None:
-            row = next(row for row in pitch_layouts(event, style) if row.pitch is pitch)
         for box in row.octave_boxes:
             group.children.append(
                 _circle(
@@ -4178,7 +4151,7 @@ def _draw_grace_notes(
             grace_group,
             note.style,
             note.event,
-            row.pitch,
+            row,
             0,
             x + note.x,
             y + note.y + row.y,
@@ -6002,25 +5975,6 @@ def _rest_piece_dots(duration: Fraction) -> int:
         if 0 < base < 1 and is_notatable_duration(base):
             return dots
     return 0
-
-
-_ACCIDENTAL_RENDER_GLYPH = {"n": "♮"}
-
-
-def _accidental_text(pitch: JianpuPitch) -> str:
-    if pitch.accidental_text:
-        return _ACCIDENTAL_RENDER_GLYPH.get(
-            pitch.accidental_text, pitch.accidental_text
-        )
-    value = pitch.accidental
-    return {
-        Fraction(2): "𝄪",
-        Fraction(1): "♯",
-        Fraction(1, 2): "↑",
-        Fraction(-1, 2): "↓",
-        Fraction(-1): "♭",
-        Fraction(-2): "𝄫",
-    }.get(value, "" if value == 0 else f"{float(value):+g}")
 
 
 def _text_width(text: str, font_size: float) -> float:

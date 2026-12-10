@@ -947,8 +947,11 @@ def test_simultaneous_independent_voices_remain_distinct_and_do_not_overlap() ->
     assert bar_bottom >= v2_box[1]
 
 
-def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets() -> None:
-    """用户场景：休止+和弦线与全音符线渲染为两排，barline 覆盖下排。"""
+@pytest.mark.parametrize("repeat_end", [False, True])
+def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets(
+    repeat_end: bool,
+) -> None:
+    """休止加和弦与低音各占一行，右端保留两条小节线之间的留白。"""
     events = [
         # lane 1：四分休止 + 三个四分音符
         Event(kind="rest", duration=Fraction(1), start=Fraction(0), voice="1"),
@@ -973,7 +976,12 @@ def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets() -> None:
             source_ids=["bass"],
         ),
     ]
-    score = JianpuScore(measures=[Measure("1", duration=Fraction(4), events=events)])
+    score = JianpuScore(
+        part_name="Piano",
+        measures=[
+            Measure("1", duration=Fraction(4), events=events, repeat_end=repeat_end)
+        ],
+    )
 
     root = _root(render_score_svg(score))
     anchors = [
@@ -994,58 +1002,91 @@ def test_polyphonic_measure_renders_two_lanes_with_aligned_onsets() -> None:
     # 全音符的起始 onset（0）与 lane 1 的休止符同 x：休止符没有 source_ids，
     # 用 lane 1 第一个和弦（onset 1）验证 x 单调递增即可
     assert by_source["chord-1"][0] < by_source["chord-2"][0] < by_source["chord-3"][0]
-    # barline 高度覆盖下排
+    barline_class = "repeat-barline" if repeat_end else "terminal-barline"
     barlines = [
+        node for node in root.iter() if barline_class in node.attrib.get("class", "")
+    ]
+    right_x = max(float(node.attrib["x1"]) for node in barlines)
+    segments = sorted(
+        (float(node.attrib["y1"]), float(node.attrib["y2"]))
+        for node in barlines
+        if float(node.attrib["x1"]) == right_x
+    )
+    assert len(segments) == 2
+    assert segments[0][1] < segments[1][0]
+    if repeat_end:
+        dots = [
+            float(node.attrib["cy"])
+            for node in root.iter()
+            if node.attrib.get("class") == "repeat-dot"
+        ]
+        assert len(dots) == 4
+        assert all(
+            sum(top <= dot <= bottom for dot in dots) == 2 for top, bottom in segments
+        )
+    for segment, source in zip(segments, ("chord-1", "bass"), strict=True):
+        anchor = next(
+            node for node in anchors if node.attrib.get("data-source-ids") == source
+        )
+        baseline = max(
+            _translate(note)[1] for note in anchor if note.attrib.get("class") == "note"
+        )
+        assert segment[0] <= baseline <= segment[1]
+    assert any(node.attrib.get("class") == "system-connector" for node in root.iter())
+    bracket = next(
         node
         for node in root.iter()
-        if node.tag.endswith("line") and "measure" in node.attrib.get("class", "")
+        if "system-bracket" in node.attrib.get("class", "").split()
+    )
+    assert bracket.attrib["fill"] == "#171717"
+    assert bracket.attrib["d"].endswith("Z")
+
+
+def test_row_end_omits_barline_segment_for_unused_voice() -> None:
+    def note(voice: str) -> Event:
+        return Event(
+            "note", Fraction(4), [JianpuPitch(3)], start=Fraction(0), voice=voice
+        )
+
+    score = JianpuScore(
+        measures=[
+            Measure("1", events=[note("1"), note("2"), note("3")]),
+            Measure("2", events=[note("1"), note("3")], new_system=True),
+        ]
+    )
+    root = _root(render_score_svg(score))
+    terminal = [
+        node
+        for node in root.iter()
+        if "terminal-barline" in node.attrib.get("class", "")
     ]
-    bar_bottom = max(float(node.attrib["y2"]) for node in barlines)
-    assert bar_bottom >= bass_box[1]
+    assert len(terminal) == 4
+    assert len({(node.get("y1"), node.get("y2")) for node in terminal}) == 2
 
 
-def test_accidental_has_clearance_from_its_note() -> None:
-    event = Event(
-        kind="note",
-        duration=Fraction(1),
-        pitches=[JianpuPitch(3, accidental=Fraction(1))],
-    )
-    root = _root(render_score_svg(JianpuScore(measures=[Measure("1", events=[event])])))
+@pytest.mark.parametrize(("token", "glyph"), [("#", "♯"), ("b", "♭"), ("n", "♮")])
+def test_accidental_tucks_into_the_upper_left_of_its_note(
+    token: str, glyph: str
+) -> None:
+    score = parse_jianpu_score(f"1=C\n4/4\n{token}3 |")
+    root = _root(render_score_svg(score))
     accidental = next(
         node for node in root.iter() if node.attrib.get("class") == "accidental"
     )
     note = next(node for node in root.iter() if node.attrib.get("class") == "note")
-    accidental_x, _ = _translate(accidental)
-    note_x, _ = _translate(note)
-    accidental_width = font_registry().measure(
-        "♯", float(accidental.attrib["data-font-size"])
-    )
-    note_width = font_registry().measure(
-        "3",
-        float(note.attrib["data-font-size"]),
-        NOTE_LAYOUT_WEIGHT,
-    )
+    acc_left, acc_top, acc_width, acc_height = _bbox(accidental)
+    note_left, note_top, _, note_height = _bbox(note)
 
-    clearance = PublicationStyle().accidental_clearance
-    assert accidental_x + accidental_width / 2 + clearance <= note_x - note_width / 2
-
-
-def test_accidental_is_left_and_above_note() -> None:
-    event = Event(
-        kind="note",
-        duration=Fraction(1),
-        pitches=[JianpuPitch(3, accidental=Fraction(1))],
+    assert accidental.get("aria-label") == glyph
+    assert accidental.get("data-font-face") == ("music" if token == "b" else "text")
+    assert int(accidental.attrib["data-font-weight"]) == ACCIDENTAL_FONT_WEIGHT
+    assert note_left - (acc_left + acc_width) == pytest.approx(
+        PublicationStyle().accidental_clearance, abs=0.01
     )
-    root = _root(render_score_svg(JianpuScore(measures=[Measure("1", events=[event])])))
-    accidental = next(
-        node for node in root.iter() if node.attrib.get("class") == "accidental"
+    assert acc_top < note_top
+    assert acc_top + acc_height == pytest.approx(
+        note_top + note_height * 0.55, abs=0.01
     )
-    note = next(node for node in root.iter() if node.attrib.get("class") == "note")
-    _accidental_left, accidental_top, accidental_right, _ = _text_box(accidental)
-    note_left, note_top, _, _ = _text_box(note)
-
-    assert accidental_right <= note_left - 2
-    assert accidental_top <= note_top + 5
 
 
 def test_accidental_does_not_shift_note_baseline() -> None:

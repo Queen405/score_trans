@@ -56,7 +56,7 @@ from score_trans.models.render.layout import (
     round_gap_pixels,
 )
 
-from .engraving.style import DEFAULT_NOTE_FONT_SIZE
+from .engraving.style import DEFAULT_ACCIDENTAL_FONT_SIZE, DEFAULT_NOTE_FONT_SIZE
 
 
 @dataclass(slots=True)
@@ -74,7 +74,7 @@ class RenderOptions:
     min_measure_width: int = 150
     note_min_gap: float = 28.0
     note_font_size: float = DEFAULT_NOTE_FONT_SIZE
-    accidental_font_size: float = 18.0
+    accidental_font_size: float = DEFAULT_ACCIDENTAL_FONT_SIZE
     lyric_font_size: float = 18.0
     show_measure_numbers: bool = True
     measure_number_mode: MeasureNumberMode = "all"

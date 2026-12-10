@@ -280,6 +280,23 @@ def _translated(box: InkBox, x: float, y: float) -> InkBox:
     return InkBox(box.left + x, box.top + y, box.right + x, box.bottom + y)
 
 
+def _accidental_glyph(
+    accidental: str, style: PublicationStyle, *, chorded: bool
+) -> tuple[InkBox, float, FontFace]:
+    # Bravura's flat has a clearer stem. Its glyph is shorter per em,
+    # so match its ink height to the other accidentals.
+    size = style.accidental_size
+    face: FontFace = "text"
+    if accidental == "♭":
+        size *= 1.45
+        face = "music"
+    box = _centered_text_box(accidental, size, ACCIDENTAL_FONT_WEIGHT, font=face)
+    if chorded:
+        box = _chord_box(box, style)
+    scale = style.accidental_width_scale
+    return InkBox(box.left * scale, box.top, box.right * scale, box.bottom), size, face
+
+
 def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, ...]:
     """Return pitch rows with attachment-aware vertical spacing."""
 
@@ -314,27 +331,15 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
         for pitch, row_y, note_box in zip(
             pitches, row_offsets, note_boxes, strict=True
         ):
-            value = str(max(0, min(7, pitch.degree)))
             accidental_box = None
             accidental = _accidental_text(pitch)
             if accidental:
-                accidental_rel = _centered_text_box(accidental, style.accidental_size)
-                if chorded:
-                    accidental_rel = _chord_box(accidental_rel, style)
-                note_advance = font_registry().measure(
-                    value, style.note_size, style.note_font_weight, font=style.note_font_face
-                ) * style.note_width_scale * (style.chord_scale_x if chorded else 1.0)
-                accidental_advance = font_registry().measure(
-                    accidental, style.accidental_size
-                ) * (style.chord_scale_x if chorded else 1.0)
-                accidental_x = min(
-                    note_box.left - style.accidental_clearance - accidental_rel.right,
-                    -note_advance / 2
-                    - style.accidental_clearance
-                    - accidental_advance / 2,
+                glyph_box, _, _ = _accidental_glyph(accidental, style, chorded=chorded)
+                accidental_box = _translated(
+                    glyph_box,
+                    note_box.left - style.accidental_clearance - glyph_box.right,
+                    note_box.top + note_box.height * 0.55 - glyph_box.bottom,
                 )
-                accidental_y = note_box.top + 3.0 - accidental_rel.bottom
-                accidental_box = _translated(accidental_rel, accidental_x, accidental_y)
             octave_boxes: list[InkBox] = []
             if pitch.octave:
                 direction = -1 if pitch.octave > 0 else 1
@@ -448,7 +453,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
     return tuple(layouts)
 
 
-_ACCIDENTAL_RENDER_GLYPH = {"n": "♮"}
+_ACCIDENTAL_RENDER_GLYPH = {"#": "♯", "b": "♭", "n": "♮"}
 
 
 def _accidental_text(pitch: JianpuPitch) -> str:
