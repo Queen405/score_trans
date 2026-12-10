@@ -255,6 +255,14 @@ const syntax: typeof zhSyntax = {
         name: 'Trill, Fermata',
         desc: 'Trill and fermata mark.',
       },
+      graceBefore: {
+        name: 'Leading Grace Notes',
+        desc: 'Write ^q{...} before the main note. Separate multiple grace notes with commas. You can use accidentals and apostrophes for higher octaves. Grace notes do not use any of the measure duration.',
+      },
+      graceAfter: {
+        name: 'Trailing Grace Notes',
+        desc: 'Write ^h{...} before the main note. The score shows the grace notes after it. In this example, 2 and upper-octave 3 follow the main note 1.',
+      },
       tremolo: {
         name: 'Tremolo / Roll / Shake',
         desc: 'Tremolo (three slashes); available only for erhu/ruan/guzheng.',
@@ -367,6 +375,10 @@ const syntax: typeof zhSyntax = {
     articulation: {
       name: 'Articulation',
       desc: 'Staccato, accent, trill, etc., ^ followed by the mark.',
+    },
+    grace: {
+      name: 'Leading / Trailing Grace Notes',
+      desc: 'Write both marks before the main note. Separate multiple grace notes inside the braces with commas.',
     },
     folk: {
       name: 'Folk Marks',

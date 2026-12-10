@@ -807,6 +807,16 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
         description: t('syntax.entries.expression.trillFermata.desc'),
       },
       {
+        syntax: '^q{2} 1\n^q{2,#3} 1',
+        name: t('syntax.entries.expression.graceBefore.name'),
+        description: t('syntax.entries.expression.graceBefore.desc'),
+      },
+      {
+        syntax: "^h{2,3'} 1",
+        name: t('syntax.entries.expression.graceAfter.name'),
+        description: t('syntax.entries.expression.graceAfter.desc'),
+      },
+      {
         syntax: '^l',
         name: t('syntax.entries.expression.tremolo.name'),
         description: t('syntax.entries.expression.tremolo.desc'),
@@ -900,6 +910,7 @@ const quickReferenceEntries = computed<SyntaxEntry[]>(() => [
   { syntax: '&', name: t('syntax.quickRef.voice.name'), description: t('syntax.quickRef.voice.desc') },
   { syntax: '\\p / \\f / \\sfz etc.', name: t('syntax.quickRef.dynamics.name'), description: t('syntax.quickRef.dynamics.desc') },
   { syntax: '^. / ^> / ^r etc.', name: t('syntax.quickRef.articulation.name'), description: t('syntax.quickRef.articulation.desc') },
+  { syntax: '^q{2} 1 / ^h{2} 1', name: t('syntax.quickRef.grace.name'), description: t('syntax.quickRef.grace.desc') },
   { syntax: '^l / ^lh', name: t('syntax.quickRef.folk.name'), description: t('syntax.quickRef.folk.desc') },
   { syntax: '(^...)', name: t('syntax.quickRef.measureLevel.name'), description: t('syntax.quickRef.measureLevel.desc') },
   { syntax: 'instrument=...', name: t('syntax.quickRef.instrument.name'), description: t('syntax.quickRef.instrument.desc') },

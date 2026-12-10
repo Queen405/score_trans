@@ -205,6 +205,14 @@ const syntax = {
         name: '颤音、延音',
         desc: '颤音 trill、延音记号 fermata。',
       },
+      graceBefore: {
+        name: '前倚音',
+        desc: '用 ^q{...} 写在主音之前。复倚音用逗号分隔，可带升降号和高八度撇号。倚音不占小节时值。',
+      },
+      graceAfter: {
+        name: '后倚音',
+        desc: '用 ^h{...} 写在主音之前，谱面上显示在主音之后。例中 2 和高八度 3 都是主音 1 的后倚音。',
+      },
       tremolo: {
         name: '颤弓/轮指/摇指',
         desc: 'tremolo（三道斜线），仅 erhu/ruan/guzheng 可用。',
@@ -302,6 +310,10 @@ const syntax = {
     articulation: {
       name: '演奏法',
       desc: '断奏、重音、颤音等，^ 加标记。',
+    },
+    grace: {
+      name: '前倚音 / 后倚音',
+      desc: '两种标记都写在主音前，花括号内用逗号分隔多个倚音。',
     },
     folk: {
       name: '民乐标记',
