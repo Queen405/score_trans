@@ -23,6 +23,7 @@ class SyntaxDiagnostic(BaseModel):
 
 class SyntaxValidateRequest(BaseModel):
     jianpu_text: str
+    purpose: Literal["editor", "publication"] = "editor"
 
 
 class LyricLineSummary(BaseModel):

@@ -32,6 +32,7 @@ from score_trans.exec.syntax.actions import (
 from score_trans.models.common.errors import RenderError
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.history.schemas import PageUpdate
+from score_trans.models.syntax.schemas import SyntaxDiagnostic
 from score_trans.models.export.schemas import ExportMidiRequest, ExportResponse
 from score_trans.models.render.schemas import (
     RenderJianpuSvgRequest,
@@ -42,6 +43,7 @@ from score_trans.models.settings.schemas import CacheCleanupResponse
 from score_trans.services.files.upload_service import UploadService
 from score_trans.services.history.history_service import HistoryService
 from score_trans.services.settings.settings_service import SettingsService
+from score_trans.services.syntax.validator import SyntaxValidator
 
 
 def test_render_routes_are_registered() -> None:
@@ -654,6 +656,20 @@ def test_syntax_measure_duration_warnings_follow_saved_setting(tmp_path: Path) -
         "lyrics": [],
     }
 
+    publication_text = "1=C\n4/4\n1 2 3 4 5 & 1 2 3 4 |\n1 2 3 |"
+    publication = client.post(
+        "/syntax/validate",
+        json={"jianpu_text": publication_text, "purpose": "publication"},
+    )
+    assert publication.status_code == 200
+    publication_diagnostics = publication.json()["diagnostics"]
+    assert [item["severity"] for item in publication_diagnostics] == [
+        "error",
+        "warning",
+    ]
+    assert "声线超拍" in publication_diagnostics[0]["message"]
+    assert "少拍" in publication_diagnostics[1]["message"]
+
     diagnostics = client.post(
         "/syntax/validate",
         json={"jianpu_text": "1=C\n4/4\n45 1 2 | 1 2 3 4 5 |"},
@@ -682,6 +698,37 @@ def test_syntax_validate_truncates_diagnostics_above_limit(tmp_path: Path) -> No
     marker = diagnostics[-1]
     assert marker["id"] == TRUNCATED_MARKER_ID
     assert str(MAX_DIAGNOSTICS - 1) in marker["message"]
+
+
+def test_publication_diagnostic_limit_keeps_blocking_errors() -> None:
+    class FixtureValidator(SyntaxValidator):
+        def validate(
+            self, text: str, *, check_measure_durations: bool = False
+        ) -> list[SyntaxDiagnostic]:
+            warning = SyntaxDiagnostic(
+                id="warning",
+                message="Warning",
+                line=1,
+                column=1,
+                start=0,
+                end=1,
+                severity="warning",
+            )
+            return [warning] * MAX_DIAGNOSTICS + [
+                warning.model_copy(update={"id": "blocking", "severity": "error"})
+            ]
+
+    app = create_app(auth_disabled=True)
+    app.dependency_overrides[get_syntax_actions] = lambda: SyntaxActions(
+        validator=FixtureValidator()
+    )
+    response = TestClient(app).post(
+        "/syntax/validate", json={"jianpu_text": "1 |", "purpose": "publication"}
+    )
+    assert response.status_code == 200
+    diagnostics = response.json()["diagnostics"]
+    assert len(diagnostics) == MAX_DIAGNOSTICS
+    assert diagnostics[0]["id"] == "blocking"
 
 
 def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:

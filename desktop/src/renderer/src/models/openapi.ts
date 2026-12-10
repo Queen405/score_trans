@@ -4861,6 +4861,12 @@ export type components = {
         SyntaxValidateRequest: {
             /** Jianpu Text */
             jianpu_text: string;
+            /**
+             * Purpose
+             * @default editor
+             * @enum {string}
+             */
+            purpose?: "editor" | "publication";
         };
         /** SyntaxValidateResponse */
         SyntaxValidateResponse: {

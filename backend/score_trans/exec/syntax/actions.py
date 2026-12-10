@@ -24,14 +24,17 @@ class SyntaxActions:
     def validate(self, req: SyntaxValidateRequest) -> SyntaxValidateResponse:
         diagnostics = self.validator.validate(
             req.jianpu_text,
-            check_measure_durations=self.settings.get_bool(
-                "jianpu_measure_duration_check", True
+            check_measure_durations=(
+                req.purpose == "publication"
+                or self.settings.get_bool("jianpu_measure_duration_check", True)
             ),
         )
         lyrics, lyric_warnings = self.validator.validate_lyrics(req.jianpu_text)
         known_ids = {item.id for item in diagnostics}
         diagnostics.extend(item for item in lyric_warnings if item.id not in known_ids)
         if len(diagnostics) > MAX_DIAGNOSTICS:
+            if req.purpose == "publication":
+                diagnostics.sort(key=lambda item: item.severity != "error")
             diagnostics = [
                 *diagnostics[: MAX_DIAGNOSTICS - 1],
                 SyntaxDiagnostic(
