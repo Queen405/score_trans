@@ -364,6 +364,7 @@ function replaceMeasureDrawing(
   // score's closing double bar into the middle of this system.
   const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'g')
   overlay.classList.add('measure-inline-preview')
+  overlay.setAttribute('data-preview-measure-key', measureKey(box))
   overlay.setAttribute('pointer-events', 'none')
   overlay.setAttribute('aria-hidden', 'true')
   for (const group of originals) {
@@ -1313,10 +1314,10 @@ function sourceIdsOf(element: SVGGraphicsElement): string[] {
 
 function rootCoordinateBBox(
   target: SVGGraphicsElement,
-  svg: SVGSVGElement,
+  coordinateSpace: SVGGraphicsElement,
 ): SourceHitBox | null {
   try {
-    return coordinateBBox(target.getBBox(), target, svg)
+    return coordinateBBox(target.getBBox(), target, coordinateSpace)
   } catch {
     return null
   }
@@ -1325,13 +1326,13 @@ function rootCoordinateBBox(
 function coordinateBBox(
   box: SourceHitBox,
   coordinateElement: SVGGraphicsElement | SVGSVGElement,
-  svg: SVGSVGElement,
+  coordinateSpace: SVGGraphicsElement,
 ): SourceHitBox | null {
   try {
     const targetMatrix = coordinateElement.getScreenCTM()
-    const svgMatrix = svg.getScreenCTM()
-    if (!targetMatrix || !svgMatrix) return null
-    return transformSourceHitBox(box, svgMatrix.inverse().multiply(targetMatrix))
+    const spaceMatrix = coordinateSpace.getScreenCTM()
+    if (!targetMatrix || !spaceMatrix) return null
+    return transformSourceHitBox(box, spaceMatrix.inverse().multiply(targetMatrix))
   } catch {
     return null
   }
@@ -1356,6 +1357,29 @@ function hasDiagnosticMeasureHighlight(): boolean {
   return diagnosticMeasureFrame !== null
 }
 
+function diagnosticMeasureFrameBounds(content: SVGGElement, key: string, slot: SourceHitBox) {
+  const groups = content.querySelectorAll<SVGGElement>(
+    `:scope > g[data-measure-key="${key}"], :scope > g[data-preview-measure-key="${key}"]`,
+  )
+  const ink = Array.from(groups)
+    .filter(group => group.getAttribute('opacity') !== '0')
+    .flatMap(group => Array.from(group.querySelectorAll<SVGGraphicsElement>(
+      '[data-note-token], .duration-line, .extension-line',
+    )))
+    .map(node => rootCoordinateBBox(node, content))
+    .filter((bounds): bounds is SourceHitBox => !!bounds && bounds.height >= 0)
+  const scale = Math.abs(content.getScreenCTM()?.a ?? 0) || zp.scale.value
+  const unit = 1 / scale
+  const insetX = Math.min(2 * unit, slot.width / 4)
+  // The editable slot extends above the score ink for hit testing. Keep the
+  // flash around the notes and rhythm marks so it stays on the affected voice.
+  const top = Math.max(slot.y, Math.min(...ink.map(bounds => bounds.y)) - 3 * unit)
+  const bottom = Math.min(slot.y + slot.height, Math.max(...ink.map(bounds => bounds.y + bounds.height)) + 3 * unit)
+  const y = top < bottom ? top : slot.y
+  const height = top < bottom ? bottom - top : slot.height
+  return { x: slot.x + insetX, y, width: slot.width - 2 * insetX, height, radius: Math.min(5 * unit, height / 2) }
+}
+
 async function highlightDiagnosticMeasure(
   fileId: string, box: RenderPageMeasureBox, severity: 'warning' | 'error', signal: AbortSignal,
 ): Promise<boolean> {
@@ -1372,13 +1396,16 @@ async function highlightDiagnosticMeasure(
 
   cancelMeasureEdit()
   clearDiagnosticMeasureHighlight()
+  const key = measureKey(box)
+  const bounds = diagnosticMeasureFrameBounds(content, key, geometry)
   const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   frame.setAttribute('class', `measure-diagnostic-highlight ${severity}`)
-  frame.setAttribute('data-measure-key', measureKey(box))
-  frame.setAttribute('x', String(geometry.x))
-  frame.setAttribute('y', String(geometry.y))
-  frame.setAttribute('width', String(geometry.width))
-  frame.setAttribute('height', String(geometry.height))
+  frame.setAttribute('data-measure-key', key)
+  frame.setAttribute('x', String(bounds.x))
+  frame.setAttribute('y', String(bounds.y))
+  frame.setAttribute('width', String(bounds.width))
+  frame.setAttribute('height', String(bounds.height))
+  frame.setAttribute('rx', String(bounds.radius))
   content.appendChild(frame)
   diagnosticMeasureFrame = frame
   diagnosticMeasureTimer = setTimeout(clearDiagnosticMeasureHighlight, 3000)
@@ -1792,22 +1819,23 @@ onUnmounted(() => {
 }
 
 .svg-inline :deep(.measure-diagnostic-highlight) {
-  fill: rgba(217, 119, 6, 0.1);
-  stroke: #d97706;
-  stroke-width: 2;
+  fill: var(--accent-light);
+  stroke: color-mix(in srgb, var(--accent) 60%, #005fb8);
+  stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
-  animation: measure-diagnostic-pulse 0.65s ease-in-out 3 alternate;
+  animation: measure-diagnostic-pulse 3s ease-out both;
 }
 
 .svg-inline :deep(.measure-diagnostic-highlight.error) {
-  fill: rgba(220, 38, 38, 0.1);
-  stroke: #dc2626;
+  fill: color-mix(in srgb, var(--danger) 7%, transparent);
+  stroke: color-mix(in srgb, var(--danger) 75%, #b22b35);
 }
 
 @keyframes measure-diagnostic-pulse {
-  from { opacity: 1; }
-  to { opacity: 0.35; }
+  0% { opacity: 0; }
+  10%, 70% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
