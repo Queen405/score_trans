@@ -23,6 +23,10 @@ export const historyApi = {
     return apiFetch('/history?' + query)
   },
 
+  count(): Promise<ApiResult<number>> {
+    return apiFetch('/history/count')
+  },
+
   get(id: number, includeMusicxml = true): Promise<ApiResult<HistoryBatch>> {
     return apiFetch(`/history/${id}?include_musicxml=${includeMusicxml ? 'true' : 'false'}`)
   },

@@ -186,6 +186,10 @@ class HistoryDao:
             """
         )
 
+    def count_batches(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM history_batch").fetchone()[0])
+
     def list_batch_summaries(
         self, *, limit: int | None = None, before_id: int | None = None
     ) -> list[HistoryBatchSummary]:

@@ -85,6 +85,39 @@ function convertViewFunction(name, bindings, dependencies = [], watcherSources =
   return new Function(...Object.keys(bindings), `${compiled}\nreturn ${name};`)(...Object.values(bindings))
 }
 
+test('history list renders before its count and ignores an older count response', async () => {
+  const counts = [deferred(), deferred()]
+  const batches = [{ id: 1 }]
+  const histBatches = ref([])
+  const histLoading = ref(false)
+  const historyListPending = ref(false)
+  const historyTotal = ref(null)
+  let countRequest = 0
+  const loadHistory = convertViewFunction('loadHistory', {
+    historyListRequestSeq: 0, HISTORY_PAGE_SIZE: 20, histBatches, histLoading,
+    historyListPending, historyTotal, historyLoadingMore: ref(false), historyHasMore: ref(false),
+    expandedBatchId: ref(null), syncExpandedBatchSummary() {},
+    log: { addError: (error) => assert.fail(error) }, t: (_, { msg }) => msg,
+    historyApi: { list: async () => batches, count: () => counts[countRequest++].promise },
+    requireData: (promise) => promise,
+  })
+
+  const firstLoad = loadHistory()
+  await settle()
+  assert.deepEqual(histBatches.value, batches)
+  assert.equal(histLoading.value, false)
+  assert.equal(historyListPending.value, false)
+  assert.equal(historyTotal.value, null)
+
+  await loadHistory()
+  counts[1].resolve({ data: 21, error: null })
+  await settle()
+  assert.equal(historyTotal.value, 21)
+  counts[0].resolve({ data: 20, error: null })
+  await firstLoad
+  assert.equal(historyTotal.value, 21)
+})
+
 function setup(t, entrypoint = 'convert', { enabled = true, renderGate = null, forceRender = false, pageCount = 1, layoutOverride = null } = {}) {
   const requests = []
   const renderRequests = []

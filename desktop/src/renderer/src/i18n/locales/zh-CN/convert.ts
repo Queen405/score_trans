@@ -1,6 +1,7 @@
 const convert = {
   history: {
     title: '历史',
+    total: '共 {count} 条',
     toggleTitle: '历史记录',
     confirmDeleteAll: '确定删除所有历史记录？',
     empty: '暂无记录',

@@ -2,7 +2,13 @@
   <div class="workspace">
     <div :class="['ws-history', { open: historyOpen }]">
       <div class="ws-hist-head">
-        <span class="ws-hist-title">{{ t('convert.history.title') }}</span>
+        <div class="ws-hist-heading">
+          <span class="ws-hist-title">{{ t('convert.history.title') }}</span>
+          <span
+            v-if="historyTotal !== null"
+            class="ws-hist-total"
+          >{{ t('convert.history.total', { count: historyTotal }) }}</span>
+        </div>
         <div class="ws-hist-actions">
           <n-button
             size="tiny"
@@ -1200,6 +1206,7 @@ const currentLiveOverlay = computed(() => {
 const histBatches = ref<HistoryBatchListItem[]>([])
 const HISTORY_PAGE_SIZE = 20
 const histLoading = ref(false)
+const historyTotal = ref<number | null>(null)
 const historyHasMore = ref(false)
 const historyListPending = ref(false)
 const historyLoadingMore = ref(false)
@@ -1858,6 +1865,9 @@ async function loadHistory(
   historyLoadingMore.value = false
   const limit = Math.max(HISTORY_PAGE_SIZE, histBatches.value.length)
   try {
+    void historyApi.count().then(({ data }) => {
+      if (seq === historyListRequestSeq) historyTotal.value = data
+    })
     const batches = await requireData(historyApi.list(limit))
     if (seq !== historyListRequestSeq) return
     histBatches.value = batches
@@ -1917,6 +1927,7 @@ async function handleDeleteAll(): Promise<void> {
   historyListPending.value = false
   historyLoadingMore.value = false
   historyHasMore.value = false
+  historyTotal.value = 0
   histBatches.value = []
   expandedBatchId.value = null
   expandedPages.value = []
@@ -1932,6 +1943,7 @@ async function handleDeleteBatch(batchId: number): Promise<void> {
     store.markHistoryBatchDeleted(batchId)
     recognitionTimeline.forgetBatch(batchId)
     histBatches.value = histBatches.value.filter((batch) => batch.id !== batchId)
+    if (historyTotal.value !== null) historyTotal.value = Math.max(0, historyTotal.value - 1)
     if (expandedBatchId.value === batchId) {
       expandedBatchId.value = null
       expandedPages.value = []
@@ -3743,6 +3755,19 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   padding: 3px 9px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+}
+
+.ws-hist-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.ws-hist-total {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .ws-hist-title {

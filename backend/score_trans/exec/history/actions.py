@@ -81,6 +81,9 @@ class HistoryActions:
         self.service = service or HistoryService()
         self.uploads = uploads
 
+    def count_batches(self) -> int:
+        return self.service.count_batches()
+
     def list_history(
         self, *, limit: int | None = None, before_id: int | None = None
     ) -> list[BatchListItem]:

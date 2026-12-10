@@ -82,6 +82,11 @@ def create_batch(
     return actions.create_batch(req)
 
 
+@router.get("/count")
+def count_history(actions: HistoryActions = Depends(get_history_actions)) -> int:
+    return actions.count_batches()
+
+
 @router.get("/{batch_id}", response_model=BatchResponse)
 def get_history(
     batch_id: int,

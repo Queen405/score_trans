@@ -3,6 +3,7 @@ import type zhConvert from '../zh-CN/convert'
 const convert: typeof zhConvert = {
   history: {
     title: 'History',
+    total: '{count} total',
     toggleTitle: 'History',
     confirmDeleteAll: 'Delete all history records?',
     empty: 'No records yet',

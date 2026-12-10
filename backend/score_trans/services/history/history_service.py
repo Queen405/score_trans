@@ -25,6 +25,9 @@ class HistoryService:
     def list_batches(self) -> list[HistoryBatch]:
         return self.dao.list_batches()
 
+    def count_batches(self) -> int:
+        return self.dao.count_batches()
+
     def list_batch_summaries(
         self, *, limit: int | None = None, before_id: int | None = None
     ) -> list[HistoryBatchSummary]:
