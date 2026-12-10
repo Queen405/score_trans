@@ -183,47 +183,14 @@
                       :data-search-key="`${activeTableSection.id}-${entry.syntax}`"
                       :class="{ 'row-highlight': isHighlighted(`${activeTableSection.id}-${entry.syntax}`) }"
                     >
-                      <td><code>{{ entry.syntax }}</code></td>
+                      <td>
+                        <code :class="{ 'multiline-syntax': entry.syntax.includes('\n') }">{{ entry.syntax }}</code>
+                      </td>
                       <td>{{ entry.name }}</td>
                       <td>{{ entry.description }}</td>
                     </tr>
                   </tbody>
                 </table>
-              </div>
-
-              <div
-                v-if="activeSection === 'lyrics'"
-                class="lyric-examples"
-              >
-                <div
-                  v-for="example in lyricExamples"
-                  :key="example.key"
-                >
-                  <h3>{{ example.title }}</h3>
-                  <div
-                    class="code-block"
-                    :data-search-key="example.key"
-                    :class="{ 'block-highlight': isHighlighted(example.key) }"
-                  >
-                    <div class="code-toolbar">
-                      <span>{{ t('syntax.codeBlock.notation') }}</span>
-                      <n-tooltip>
-                        <template #trigger>
-                          <button
-                            type="button"
-                            class="copy-button"
-                            :aria-label="copiedBlock === example.key ? t('syntax.codeBlock.copied') : t('syntax.codeBlock.copy')"
-                            @click="copyExample(example.key, example.content)"
-                          >
-                            <n-icon :component="copiedBlock === example.key ? CheckmarkOutline : CopyOutline" />
-                          </button>
-                        </template>
-                        {{ copiedBlock === example.key ? t('syntax.codeBlock.copied') : t('syntax.codeBlock.copy') }}
-                      </n-tooltip>
-                    </div>
-                    <pre><code>{{ example.content }}</code></pre>
-                  </div>
-                </div>
               </div>
             </section>
 
@@ -683,38 +650,6 @@ q4,, q1, q4, q6, q1, q3, q5, q1 |
 q4,, q1, q4, q6, q5,, q2, q5, q7, |
 w[5,+1,] |`
 
-const lyricBasicExample = String.raw`1=C
-4/4
-1 1 5 5 | 6 6 h5 |
-/L: 一 闪 一 闪 | 亮 晶 晶/`
-
-const lyricStreamsExample = String.raw`1=C
-4/4
-1 1 5 5 | 6 6 h5 | 4 4 3 3 | 2 2 h1 |
-/L: 一 闪 一 闪 & Twinkle 0 twinkle |
-    亮 晶 晶 & little 0 star |
-    满 天 都 是 & Up a bove the |
-    小 星 星 & world so high/`
-
-interface LyricExample {
-  key: string
-  title: string
-  content: string
-}
-
-const lyricBraceExample = String.raw`1=C
-4/4
-1 1 5 5 | 6 6 h5 |
-/L: h{Twinkle} q{twinkle} & 一 闪 |
-    q{little} q{star} & 一 闪/`
-
-const lyricExamples = computed<LyricExample[]>(() => [
-  { key: 'lyrics-example-basic', title: t('syntax.lyricExamples.basic'), content: lyricBasicExample },
-  { key: 'lyrics-example-streams', title: t('syntax.lyricExamples.streams'), content: lyricStreamsExample },
-  { key: 'lyrics-example-brace', title: t('syntax.lyricExamples.brace'), content: lyricBraceExample },
-  { key: 'lyrics-example-fractional', title: t('syntax.entries.lyrics.fractionalDuration.name'), content: ['1=C', '4/4', '1/3$1$ 2/3$2$ 3 h4 |', '/L: 1/3$0$ 1/3${la}$/'].join('\n') },
-])
-
 const docSections = computed<DocSection[]>(() => [
   {
     id: 'quick-start',
@@ -896,22 +831,40 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
     kicker: t('syntax.sections.lyrics.kicker'),
     entries: [
       {
-        syntax: '/L: 一 闪 一 闪 | 亮 晶 晶/',
+        syntax: '/L: 一 闪 一 闪/',
         name: t('syntax.entries.lyrics.block.name'),
         description: t('syntax.entries.lyrics.block.desc'),
-        keywords: ['歌词', '歌词块', 'lyric', '/L:'],
+        keywords: ['歌词块', 'lyric', '/L:'],
       },
       {
-        syntax: '一 闪 一 闪 & Twinkle twinkle',
+        syntax: '一 闪 | 亮 晶',
+        name: t('syntax.entries.lyrics.measure.name'),
+        description: t('syntax.entries.lyrics.measure.desc'),
+        keywords: ['对齐', '小节线', 'bar', 'alignment'],
+      },
+      {
+        syntax: '一 闪 & Twinkle',
         name: t('syntax.entries.lyrics.streams.name'),
         description: t('syntax.entries.lyrics.streams.desc'),
-        keywords: ['歌词流', '分段歌词', '多段歌词', 'verse', 'stream'],
+        keywords: ['歌词流', '多段歌词', '双语', 'verse', 'stream'],
       },
       {
-        syntax: 'q眠  s闪  d哒  h长  w远',
+        syntax: 'q春 s闪 d哒 h长 w远',
         name: t('syntax.entries.lyrics.duration.name'),
         description: t('syntax.entries.lyrics.duration.desc'),
         keywords: ['歌词时值', 'duration prefix'],
+      },
+      {
+        syntax: 'h{Twinkle} q{star}',
+        name: t('syntax.entries.lyrics.braceDuration.name'),
+        description: t('syntax.entries.lyrics.braceDuration.desc'),
+        keywords: ['英文歌词', '花括号', 'English lyrics', 'brace'],
+      },
+      {
+        syntax: '0 q0',
+        name: t('syntax.entries.lyrics.placeholder.name'),
+        description: t('syntax.entries.lyrics.placeholder.desc'),
+        keywords: ['占位', '空拍', 'placeholder', 'skip'],
       },
       {
         syntax: '1/3$0$ 1/3${la}$',
@@ -919,13 +872,7 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
         description: t('syntax.entries.lyrics.fractionalDuration.desc'),
       },
       {
-        syntax: 'q0',
-        name: t('syntax.entries.lyrics.placeholder.name'),
-        description: t('syntax.entries.lyrics.placeholder.desc'),
-        keywords: ['占位', 'placeholder'],
-      },
-      {
-        syntax: '/L: 一 闪 一 闪 | 亮 晶 晶/',
+        syntax: '/L: 一 闪 |\n    亮 晶/',
         name: t('syntax.entries.lyrics.multiLine.name'),
         description: t('syntax.entries.lyrics.multiLine.desc'),
         keywords: ['多行歌词', '换行', 'multi-line'],
@@ -992,17 +939,6 @@ const searchGroups = computed<SearchGroup[]>(() => {
       description: t('syntax.quickStartExample.description'),
       keywords: [quickStartExample],
     },
-    ...lyricExamples.value.map((example) => ({
-      key: example.key,
-      groupKey: 'lyrics',
-      groupTitle: t('syntax.sections.lyrics.title'),
-      sectionId: 'lyrics' as SectionId,
-      sectionTitle: t('syntax.sections.lyrics.title'),
-      syntax: '/L: …/',
-      name: example.title,
-      description: example.title,
-      keywords: [example.content, '歌词', 'lyric'],
-    })),
     ...syntaxSections.value.flatMap((section) =>
       section.entries.map((entry) => ({
         key: `${section.id}-${entry.syntax}`,
@@ -1237,6 +1173,10 @@ async function copyExample(block: string, content: string): Promise<void> {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+.syntax-main .sv-panel-container {
+  max-width: none;
+}
+
 .syntax-search {
   width: min(280px, 100%);
   flex-shrink: 0;
@@ -1323,6 +1263,10 @@ code {
   font-size: 13px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.syntax-table .multiline-syntax {
+  white-space: pre-wrap;
 }
 
 .code-block {
@@ -1457,14 +1401,7 @@ code {
   margin-top: 24px;
 }
 
-.lyric-examples {
-  display: grid;
-  gap: 20px;
-  margin-top: 24px;
-}
-
 .example-list h3,
-.lyric-examples h3,
 .result-group h4 {
   margin: 0 0 10px;
   color: var(--text-primary);

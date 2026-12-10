@@ -83,13 +83,6 @@ const syntax: typeof zhSyntax = {
       "Pachelbel's Canon, with multiple pages (@page), voices (@part), key signature, time signature, tempo, dotted notes, dynamics, and articulation marks.",
   },
 
-  // Lyric section example titles
-  lyricExamples: {
-    basic: 'Basic Alignment',
-    streams: 'Multiple Verses & Line Breaks',
-    brace: 'English Lyric Duration (Brace Syntax)',
-  },
-
   // Syntax section entries
   entries: {
     metadata: {
@@ -281,24 +274,35 @@ const syntax: typeof zhSyntax = {
     lyrics: {
       block: {
         name: 'Lyric Block',
-        desc: 'Unique per document and written after the score body, /L: starting its own line; | aligns lyric measures with the score — fewer allowed, never more. Words past the measure end are not shown.',
+        desc: 'Start a new line after the score body with /L: and close it with /. Use one block per score. Separate words or syllables with spaces. Each takes one quarter note by default.',
+      },
+      measure: {
+        name: 'Measure Alignment',
+        desc: 'Separate lyric measures with | to match the score in order. Stop at or before the last measure of the score. You can omit trailing measures with no lyrics. Words that exceed the measure duration are hidden.',
       },
       streams: {
-        name: 'Lyric Streams',
-        desc: 'Use & inside a measure to separate lyric streams; each keeps its own timing. Every measure needs the same stream count; slots may be left empty.',
+        name: 'Verses or Translations',
+        desc: 'Separate lyric lines within a measure with &. Each line has its own timing. Keep the same number of lines in each measure, leaving empty slots and keeping their separators.',
       },
       duration: {
-        name: 'Lyric Duration',
-        desc: 'Each word takes one beat by default; the q/s/d/h/w prefixes make it 1/2, 1/4, 1/8, 2, and 4 beats. Latin words starting with these letters are kept whole (e.g. star); to assign a duration to a Latin word, use brace syntax like h{Twinkle}, q{star}.',
+        name: 'Duration Prefixes',
+        desc: 'The prefixes q, s, d, h, and w take 1/2, 1/4, 1/8, 2, and 4 quarter notes respectively.',
       },
-      fractionalDuration: { name: 'Fractional Lyric Duration', desc: 'Skip one third of a beat, then let la occupy one third of a beat.' },
+      braceDuration: {
+        name: 'Timing English Lyrics',
+        desc: 'Write ordinary words such as star directly. To set a word’s duration, wrap it in braces and put the prefix outside.',
+      },
       placeholder: {
-        name: 'Duration Placeholder',
-        desc: 'Write a rest as 0 with a duration prefix (e.g. q0) to advance the stream without showing a word; a bare prefix is an error.',
+        name: 'Silent Placeholder',
+        desc: 'Use 0 to skip one quarter note or q0 to skip half a quarter note. Placeholders advance the lyrics without printing text.',
+      },
+      fractionalDuration: {
+        name: 'Fractional Duration',
+        desc: 'Skip one third of a quarter note, then let la take another third. A fraction of 1 equals one quarter note.',
       },
       multiLine: {
-        name: 'Multi-line Writing',
-        desc: 'Line breaks count as whitespace; one measure per line is recommended. No // comments inside; / | & are reserved.',
+        name: 'Line Breaks',
+        desc: 'You can start each measure on a new line and still separate measures with |. The symbols /, |, and & are reserved inside the block. Put // comments outside it.',
       },
     },
   },
