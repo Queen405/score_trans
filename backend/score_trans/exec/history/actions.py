@@ -225,9 +225,10 @@ class HistoryActions:
     def rename_batch(
         self, batch_id: int, req: HistoryDisplayName
     ) -> HistoryDisplayName:
-        if not self.service.set_batch_display_name(batch_id, req.display_name):
+        name = self.service.set_batch_display_name(batch_id, req.display_name)
+        if name is None:
             raise FileNotFoundError("Batch not found")
-        return req
+        return HistoryDisplayName(display_name=name)
 
     def rename_page(self, page_id: int, req: HistoryDisplayName) -> HistoryDisplayName:
         if not self.service.set_page_display_name(page_id, req.display_name):

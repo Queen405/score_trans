@@ -1344,7 +1344,7 @@ def test_history_display_names_survive_page_order_and_score_save(
     renamed = client.patch(f"{page_url}/name", json={"display_name": "  副歌  "})
     assert renamed.status_code == 200 and renamed.json() == {"display_name": "副歌"}
     (summary,) = client.get("/history").json()
-    assert summary["display_name"] is None
+    assert summary["display_name"] == "page-1.png"
     assert summary["first_file_name"] == "page-1.png"
     assert summary["source_types"] == ["pdf"]
 
@@ -1391,7 +1391,7 @@ def test_history_display_names_survive_page_order_and_score_save(
     assert saved.json()["pages"][1]["display_name"] == "副歌"
 
     assert client.patch(f"{batch_url}/name", json={"display_name": None}).json() == {
-        "display_name": None
+        "display_name": "page-2.png"
     }
     assert client.patch(f"{page_url}/name", json={"display_name": "  "}).json() == {
         "display_name": None
@@ -1400,6 +1400,34 @@ def test_history_display_names_survive_page_order_and_score_save(
     assert client.get(page_url).json()["input_file_name"] == "page-1.png"
     for missing_url in ("/history/pages/999/name", "/history/999/name"):
         assert client.patch(missing_url, json={"display_name": "Missing"}).status_code == 404
+
+
+def test_history_numbered_batch_names_return_the_actual_saved_name(tmp_path: Path) -> None:
+    app = create_app()
+    service = HistoryService(tmp_path / "history.db")
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
+    client = TestClient(app)
+
+    def create(filename: str) -> dict:
+        response = client.post("/history", json={"pages": [{"input_file_name": filename}]})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    first = create("练习.png")
+    second = create("练习.png")
+    third = create("other.png")
+    assert first["display_name"] == "练习.png"
+    assert second["display_name"] == "练习.png (2)"
+    assert second["pages"][0]["input_file_name"] == "练习.png"
+
+    third_url = f"/history/{third['id']}/name"
+    assert client.patch(third_url, json={"display_name": " 练习.png (2) "}).json() == {
+        "display_name": "练习.png (3)"
+    }
+    assert client.patch(third_url, json={"display_name": "练习.png (3)"}).json() == {
+        "display_name": "练习.png (3)"
+    }
+    assert client.get("/history").json()[0]["display_name"] == "练习.png (3)"
 
 
 def test_history_list_classifies_batch_sources(tmp_path: Path) -> None:

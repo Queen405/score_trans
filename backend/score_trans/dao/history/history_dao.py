@@ -28,9 +28,27 @@ from ..storage import migrate_legacy_sqlite
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
 # v16 removes the recognition timeline tables used by development builds.
-_SCHEMA_VERSION = 18
+_SCHEMA_VERSION = 19
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
+_DEFAULT_BATCH_NAME = "未命名批次"
+_BATCH_NAME_CANDIDATES = """
+    SELECT b.id, b.display_name, (
+        SELECT p.input_file_name FROM history_page p WHERE p.batch_id = b.id
+        ORDER BY p.position, p.id LIMIT 1
+    ) AS first_file_name
+    FROM history_batch b
+"""
+
+
+def _available_batch_name(requested: str, occupied: set[str]) -> str:
+    if requested.casefold() not in occupied:
+        return requested
+    base = re.sub(r" \([0-9]+\)$", "", requested) or requested
+    number = 2
+    while f"{base} ({number})".casefold() in occupied:
+        number += 1
+    return f"{base} ({number})"
 
 
 def _history_source_type(filename: str) -> HistorySourceType | None:
@@ -324,13 +342,34 @@ class HistoryDao:
                 return None
             return self._row_to_page(row)
 
-    def set_batch_display_name(self, batch_id: int, name: str | None) -> bool:
+    @staticmethod
+    def _allocate_batch_display_name(
+        conn: sqlite3.Connection, requested: str | None, *, exclude_id: int | None = None
+    ) -> str:
+        rows = conn.execute(
+            "SELECT display_name FROM history_batch WHERE display_name IS NOT NULL AND id IS NOT ?",
+            (exclude_id,),
+        )
+        taken = {row["display_name"].casefold() for row in rows}
+        name = (requested or "").strip() or _DEFAULT_BATCH_NAME
+        return _available_batch_name(name, taken)
+
+    def set_batch_display_name(self, batch_id: int, name: str | None) -> str | None:
         with self._connect() as conn:
-            cursor = conn.execute(
-                "UPDATE history_batch SET display_name = ? WHERE id = ?",
-                (name, batch_id),
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                _BATCH_NAME_CANDIDATES + " WHERE b.id = ?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            allocated = self._allocate_batch_display_name(
+                conn, (name or "").strip() or row["first_file_name"], exclude_id=batch_id
             )
-            return cursor.rowcount == 1
+            conn.execute(
+                "UPDATE history_batch SET display_name = ? WHERE id = ?",
+                (allocated, batch_id),
+            )
+            return allocated
 
     def set_page_display_name(self, page_id: int, name: str | None) -> bool:
         with self._connect() as conn:
@@ -384,16 +423,21 @@ class HistoryDao:
         manual_jianpu_id: str | None = None,
     ) -> HistoryBatch:
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            display_name = self._allocate_batch_display_name(
+                conn, pages[0].input_file_name if pages else None
+            )
             cursor = conn.execute(
                 """
                 INSERT INTO history_batch
-                    (page_count, jianpu_text, render_page_file_ids, render_page_ocr_texts,
+                    (display_name, page_count, jianpu_text, render_page_file_ids, render_page_ocr_texts,
                      render_output_stale, engine_version, document_revision,
                      render_layout_key, render_layout_override, manual_jianpu_id)
-                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                 ON CONFLICT(manual_jianpu_id) DO NOTHING
                 """,
                 (
+                    display_name,
                     len(pages),
                     jianpu_text,
                     _dump_render_page_file_ids(render_page_file_ids or []),
@@ -1173,6 +1217,8 @@ class HistoryDao:
                 ON history_jianpu_snapshot(batch_id, id DESC)
                 """
             )
+        if version < 19:
+            HistoryDao._deduplicate_batch_names(conn)
         HistoryDao._ensure_indexes(conn)
         conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
@@ -1192,12 +1238,38 @@ class HistoryDao:
         HistoryDao._drop_legacy_history_tables(conn)
 
     @staticmethod
+    def _deduplicate_batch_names(conn: sqlite3.Connection) -> None:
+        names = [
+            (
+                row["id"],
+                (row["display_name"] or "").strip()
+                or (row["first_file_name"] or "").strip()
+                or _DEFAULT_BATCH_NAME,
+            )
+            for row in conn.execute(_BATCH_NAME_CANDIDATES + " ORDER BY b.id")
+        ]
+        reserved = {name.casefold() for _, name in names}
+        assigned: set[str] = set()
+        for batch_id, name in names:
+            if name.casefold() in assigned:
+                name = _available_batch_name(name, reserved)
+                reserved.add(name.casefold())
+            assigned.add(name.casefold())
+            conn.execute(
+                "UPDATE history_batch SET display_name = ? WHERE id = ?", (name, batch_id)
+            )
+
+    @staticmethod
     def _drop_legacy_history_tables(conn: sqlite3.Connection) -> None:
         conn.execute("DROP TABLE IF EXISTS history")
         conn.execute("DROP TABLE IF EXISTS history_legacy_backup")
 
     @staticmethod
     def _ensure_indexes(conn: sqlite3.Connection) -> None:
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_history_batch_display_name "
+            "ON history_batch(display_name COLLATE NOCASE)"
+        )
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_history_manual_jianpu_id "
             "ON history_batch(manual_jianpu_id)"

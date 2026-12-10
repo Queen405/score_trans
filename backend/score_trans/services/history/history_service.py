@@ -41,7 +41,7 @@ class HistoryService:
     def get_page(self, page_id: int) -> HistoryPage | None:
         return self.dao.get_page(page_id)
 
-    def set_batch_display_name(self, batch_id: int, name: str | None) -> bool:
+    def set_batch_display_name(self, batch_id: int, name: str | None) -> str | None:
         return self.dao.set_batch_display_name(batch_id, name)
 
     def set_page_display_name(self, page_id: int, name: str | None) -> bool:
