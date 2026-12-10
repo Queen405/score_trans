@@ -116,6 +116,7 @@ const syntax: typeof zhSyntax = {
     notes: {
       scaleDegree: { name: 'Scale Degrees', desc: 'Represent do through si.' },
       rest: { name: 'Rest', desc: 'Holds duration but produces no sound.' },
+      measureRest: { name: 'Full-measure rest', desc: 'Rests for a full measure at the current meter and stands alone in its voice.' },
       octaveUp: {
         name: 'Octave Up',
         desc: 'Add an apostrophe after the digit; displayed with an over-dot.',
@@ -200,7 +201,7 @@ const syntax: typeof zhSyntax = {
         name: 'Chord with Duration',
         desc: 'This chord lasts 1/2 beat.',
       },
-      barline: { name: 'Barline', desc: 'Ends the current measure.' },
+      barline: { name: 'Barline', desc: 'Ends the current measure. A | on its own line leaves a full measure blank.' },
       doubleBarline: {
         name: 'Double Barline',
         desc: 'Equivalent to |; the final measure auto-shows a final barline when rendered.',

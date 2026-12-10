@@ -134,7 +134,7 @@ function classifyToken(token: string): JianpuSyntaxTokenType {
   if (token.startsWith('\\')) return 'dynamic'
   if (token.startsWith('^') || token.startsWith('(^')) return 'ornament'
   if (TUPLET_TOKEN.test(token)) return 'tuplet'
-  if (token === '0' || token === 'z0' || token === '-') return 'rest'
+  if (token === '0' || token === '-') return 'rest'
 
   const work = stripEventDecorations(token)
   if (isChordToken(work)) return 'chord'

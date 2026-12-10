@@ -310,7 +310,6 @@ const LEADING_MEASURE_LABEL_PATTERN = /^\s*(\d+)([.:：])(?=\s|$)/
 const KEY_TOKEN_PATTERN = /^1\s*=\s*[A-G](?:#|b)?$/
 const TIME_TOKEN_PATTERN = /^\d+\/\d+$/
 const METADATA_LINE_PATTERN = /^(?:title|instrument|key|time)\s*=/i
-const TEMPO_LINE_PATTERN = /^tempo\s*=\s*[^\s|]+\s*$/i
 const TEMPO_TOKEN_PATTERN = /^tempo\s*=\s*[^\s|]+$/i
 // 4 字符可容纳 "1-3"、"10-"；gutter 宽度见 JianpuEditor（44px），更长截断为 n+。
 const MAX_GUTTER_LABEL_LENGTH = 4
@@ -336,10 +335,8 @@ function stripLeadingMeasureLabel(line: string): string {
   return line.slice(match[0].length)
 }
 
-function isNonMeasureLine(trimmed: string): boolean {
-  if (!trimmed || trimmed.startsWith('/L:') || trimmed.startsWith('L:')) return true
-  if (METADATA_LINE_PATTERN.test(trimmed) || TEMPO_LINE_PATTERN.test(trimmed)) return true
-  return KEY_TOKEN_PATTERN.test(trimmed) || TIME_TOKEN_PATTERN.test(trimmed)
+function isMeasureDeclaration(text: string): boolean {
+  return KEY_TOKEN_PATTERN.test(text) || TIME_TOKEN_PATTERN.test(text) || TEMPO_TOKEN_PATTERN.test(text)
 }
 
 interface MeasureWalkLine {
@@ -516,7 +513,12 @@ function walkJianpuMeasures(
     }
 
     const code = stripLeadingMeasureLabel(splitInlineComment(line))
-    if (isNonMeasureLine(code.trim())) continue
+    const trimmed = code.trim()
+    if (isMeasureDeclaration(trimmed)) {
+      skipEmpty = false
+      continue
+    }
+    if (!trimmed || trimmed.startsWith('/L:') || trimmed.startsWith('L:') || METADATA_LINE_PATTERN.test(trimmed)) continue
 
     for (const match of code.matchAll(MEASURE_TOKEN_PATTERN)) {
       const raw = match[0]
@@ -565,12 +567,7 @@ function walkJianpuMeasures(
         }
         continue
       }
-      if (
-        KEY_TOKEN_PATTERN.test(raw)
-        || TIME_TOKEN_PATTERN.test(raw)
-        || TEMPO_TOKEN_PATTERN.test(raw)
-        || ENDING_TOKEN_PATTERN.test(raw)
-      ) continue
+      if (isMeasureDeclaration(raw) || ENDING_TOKEN_PATTERN.test(raw)) continue
       hasContent = true
       repeatAppliedBackward = false
       contentLineIndex = lineIndex

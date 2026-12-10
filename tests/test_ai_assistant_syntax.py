@@ -62,7 +62,7 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
     assert "用 {.} 表示带右竖钩结束，{~.} 表示开口结束" in prompt
     assert "2/3$3$" in prompt
     assert "1/3${la}$" in prompt
-    assert "z0 是隐藏全小节休止符" in prompt
+    assert "普通留空小节单独一行写 |" in prompt
     assert "6/8 的目标为 3 个四分音符" in prompt
     for compact in (False, True):
         vision_prompt = build_jianpu_prompt(
@@ -70,6 +70,7 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
         )
         assert "完整演奏标记目录" not in vision_prompt
         assert "1/3${la}$" in vision_prompt
+        assert "普通留空小节单独一行写 |" in vision_prompt
         assert not re.search(r"@\d+/\d+:|\$@\d+:\d+|\$\d+:\d+;", vision_prompt)
 
 

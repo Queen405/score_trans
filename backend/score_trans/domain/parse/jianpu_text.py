@@ -2076,7 +2076,7 @@ def _parse_score_tokens(
                 measure_ornaments = []
                 measure_source_start_utf16 = None
                 return
-        # w0 和 z0 的时值由当前拍号决定。每条声线可以各自拥有一个
+        # 全小节休止的时值由当前拍号决定。每条声线可以各自拥有一个
         # 全小节休止符，但它不能与同一声线的其他内容混排。
         for lane in range(1, current_lane + 1):
             indexes = [
@@ -2094,7 +2094,7 @@ def _parse_score_tokens(
             if len(indexes) != 1:
                 raise _contextual_syntax_error(
                     lane_error_token(lane, boundary_token),
-                    "全小节休止符 w0 或 z0 必须独占当前声线，不能与其他音符或休止符混用",
+                    "全小节休止符 w0 必须独占当前声线，不能与其他音符或休止符混用",
                 )
             rests[0].start = Fraction(0, 1)
             rests[0].duration = Fraction(current_beats * 4, current_beat_type)
@@ -2210,20 +2210,6 @@ def _parse_score_tokens(
             measure_source_start_utf16, \
             events_in_current_lane, \
             measure_first_token
-        if (
-            event.hidden
-            and event.measure_rest
-            and (
-                raw != "z0"
-                or pending_dynamic
-                or pending_articulations
-                or pending_ornaments
-                or pending_technical
-                or pending_trill_start
-                or pending_trill_stop
-            )
-        ):
-            raise _contextual_syntax_error(token, "隐藏全小节休止符 z0 不能加演奏标记")
         event.trill_start = event.trill_start or pending_trill_start
         event.trill_stop = event.trill_stop or pending_trill_stop
         if pending_trill_start:
@@ -2940,7 +2926,7 @@ def _read_new_syntax(
                                 standalone_line=True,
                             )
                         )
-                        saw_token_since_bar = True
+                        skip_empty = False
                     else:
                         options.key = value
                         options.key_explicit = True
@@ -2962,7 +2948,7 @@ def _read_new_syntax(
                     tempo = _parse_tempo_token(tempo_token)
                     if saw_score_tokens:
                         tokens.append(tempo_token)
-                        saw_token_since_bar = True
+                        skip_empty = False
                     else:
                         options.tempo = tempo
                     continue
@@ -3009,7 +2995,7 @@ def _read_new_syntax(
                             standalone_line=True,
                         )
                     )
-                    saw_token_since_bar = True
+                    skip_empty = False
                 else:
                     if int(beats) <= 0 or int(beat_type) <= 0:
                         raise JianpuSyntaxError(
@@ -3056,8 +3042,10 @@ def _read_new_syntax(
                 measure=str(current_measure),
             )
             tokens.append(token)
-            if not _is_key_or_time_token(raw_token):
-                saw_score_tokens = True
+            if _is_key_or_time_token(raw_token) or _is_tempo_token(raw_token):
+                skip_empty = False
+                continue
+            saw_score_tokens = True
             if raw_token in {"|", "||", "|:", ":|"}:
                 # 对齐 flush_measure：有内容才推进 pending_repeat 个号；空小节按规则吞并。
                 if saw_token_since_bar:
@@ -3071,11 +3059,13 @@ def _read_new_syntax(
                     # 非 :| 之后的空小节保留为整小节休止，占 1 个号。
                     current_measure += 1
                     has_measures = True
+                    after_repeat_start = False
                 # |: / :| 自身的空 flush 不产生小节。
                 pending_repeat = 1
                 saw_token_since_bar = False
                 if raw_token == "|:":
                     after_repeat_start = True
+                    skip_empty = False
                 elif raw_token == ":|":
                     skip_empty = True
                 else:
@@ -3513,8 +3503,6 @@ def _parse_grace_mark(
 
 def _parse_event_token(token: _Token) -> Event:
     raw = token.value
-    if raw == "z0":
-        return Event(kind="rest", duration=Fraction(1), measure_rest=True, hidden=True)
     work = raw.strip()
     slur_start = work.startswith("(")
     if slur_start:

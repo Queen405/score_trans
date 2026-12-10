@@ -422,18 +422,24 @@ def test_musicxml_hidden_bars_keep_repeat_boundaries_and_anchors() -> None:
       </measure>
     </part></score-partwise>"""
     document = scores_to_jianpu_document(musicxml_to_scores(xml))
-    assert "z0 |\nz0 *3 :|\nz0 |:" in document.text
+    assert "|\nw0 *3 :|\nw0 |:" in document.text
     score = parse_jianpu_parts(document.text)[0].score
     assert len(score.measures) == 4
     for measure in score.measures[:3]:
         rest = measure.events[0]
-        assert rest.hidden and rest.measure_rest and rest.duration == 3
+        assert rest.measure_rest and rest.duration == 3
+    assert [measure.events[0].hidden for measure in score.measures[:3]] == [
+        True,
+        False,
+        False,
+    ]
     assert score.measures[1].repeat_end and score.measures[1].repeat_count == 3
     assert score.measures[3].repeat_start
     anchor = next(anchor for anchor in document.anchors if anchor.source_id == "s1:i20")
-    assert document.text[anchor.start_utf16 - 1 : anchor.end_utf16] == "z0"
+    assert document.text[anchor.start_utf16 - 1 : anchor.end_utf16] == "w0"
     root = ET.fromstring(scores_to_musicxml([score]))
-    assert len(root.findall('.//note[@print-object="no"]/rest[@measure="yes"]')) == 3
+    assert len(root.findall('.//note/rest[@measure="yes"]')) == 3
+    assert len(root.findall('.//note[@print-object="no"]/rest[@measure="yes"]')) == 1
 
 
 def test_musicxml_same_number_endings_across_backward_repeat_keep_both_boundaries() -> (

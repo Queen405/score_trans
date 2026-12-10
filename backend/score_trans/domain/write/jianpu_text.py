@@ -359,8 +359,13 @@ def _measure_emission_lanes(
 
 
 def _measure_event_groups(
-    measure: Measure, polyphony_mode: PolyphonyMode
+    measures: list[Measure],
+    index: int,
+    polyphony_mode: PolyphonyMode,
+    *,
+    has_leading_declaration: bool,
 ) -> list[list[Event]]:
+    measure = measures[index]
     lanes = _measure_emission_lanes(measure, polyphony_mode)
     if lanes is not None:
         return lanes
@@ -382,8 +387,31 @@ def _measure_event_groups(
             cursor = start
         events.append(event)
         cursor += event.duration
-    if not events:
-        # Give a silent bar a body so :|, |: and *N cannot attach to its neighbour.
+    if events:
+        return [events]
+
+    previous = measures[index - 1] if index > 0 else None
+    follows_bare_repeat_end = (
+        previous is not None
+        and previous.repeat_end
+        and not previous.section_end
+        and not measure.repeat_start
+        and not has_leading_declaration
+    )
+    ends_at_next_repeat_start = (
+        index + 1 < len(measures)
+        and measures[index + 1].repeat_start
+        and not measure.section_end
+        and measure.ending_stop is None
+        and measure.ending_discontinue is None
+    )
+    if (
+        measure.repeat_end
+        or measure.repeat_count > 1
+        or follows_bare_repeat_end
+        or ends_at_next_repeat_start
+    ):
+        # These repeat boundaries can consume a bare barline or attach to the previous measure.
         full_rest = next(
             (
                 event
@@ -569,11 +597,16 @@ def _score_to_jianpu_text(
                 )
             )
             for lane_index, lane_events in enumerate(
-                _measure_event_groups(measure, polyphony_mode)
+                _measure_event_groups(
+                    score.measures,
+                    measure_index,
+                    polyphony_mode,
+                    has_leading_declaration=bool(lead_tokens or tempo_line),
+                )
             )
         ]
         lane_body = f" {_VOICE_LANE_SEPARATOR} ".join(lane_bodies)
-        body = " ".join([*lead_tokens, lane_body])
+        body = " ".join([*lead_tokens, lane_body] if lane_body else lead_tokens)
         repeat_count = getattr(measure, "repeat_count", 1)
         repeat_suffix = f" *{repeat_count}" if repeat_count > 1 else ""
         next_has_start = (
@@ -620,7 +653,7 @@ def _score_to_jianpu_text(
             barline += " ||"
         if starts_next_after_bar:
             barline += " |:"
-        measure_lines.append(prefix + body + repeat_suffix + barline)
+        measure_lines.append((prefix + body + repeat_suffix + barline).lstrip())
     lines.extend(measure_lines)
     for measure_index, measure in enumerate(score.measures):
         for event in measure.events:
@@ -801,7 +834,12 @@ def _text_anchors_raw(
         if measure_index == 0 and measure.repeat_start:
             prefix = "|: "
         event_cursor = _lead_skip_length(lead_tokens, prefix)
-        event_groups = _measure_event_groups(measure, polyphony_mode)
+        event_groups = _measure_event_groups(
+            score.measures,
+            measure_index,
+            polyphony_mode,
+            has_leading_declaration=bool(lead_tokens or tempo_line),
+        )
         for lane_index, events in enumerate(event_groups):
             if lane_index > 0:
                 separator = line.find(_VOICE_LANE_SEPARATOR, event_cursor)
@@ -1231,7 +1269,7 @@ def _event_to_token(
     full_measure_rest: bool = False,
 ) -> str:
     if full_measure_rest:
-        return "z0" if event.hidden else "w0"
+        return "w0"
     if event.kind == "rest":
         body = "0"
     else:

@@ -105,6 +105,7 @@ const syntax = {
     notes: {
       scaleDegree: { name: '音级', desc: '分别表示 do 到 si。' },
       rest: { name: '休止符', desc: '占据时值但不发声。' },
+      measureRest: { name: '全小节休止', desc: '按当前拍号休止一整小节，必须独占当前声线。' },
       octaveUp: { name: '高八度', desc: '在数字后加撇号，谱面显示上加点。' },
       octaveDown: { name: '低八度', desc: '在数字后加逗号，谱面显示下加点。' },
       accidentalSharpFlat: {
@@ -165,7 +166,7 @@ const syntax = {
     measures: {
       chord: { name: '和弦', desc: '多个音高同时发声，并在谱面上纵向排列。' },
       chordDuration: { name: '带时值和弦', desc: '这个和弦持续 1/2 拍。' },
-      barline: { name: '小节线', desc: '结束当前小节。' },
+      barline: { name: '小节线', desc: '结束当前小节。单独一行写 | 可留空一整小节。' },
       doubleBarline: {
         name: '双小节线',
         desc: '与 | 等效；渲染时最后一小节自动显示终止线。',

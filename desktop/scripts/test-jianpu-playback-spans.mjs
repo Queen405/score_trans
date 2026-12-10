@@ -165,10 +165,11 @@ test('dotted and double-dotted rests are still skipped', () => {
   assert.equal(isPlayableToken('0..'), false)
 })
 
-test('hidden bars and ending closures are highlighted without a playback attack', () => {
-  assert.equal(highlightTypeOf('z0'), 'rest')
+test('empty bars, whole-measure rests and ending closures have no playback attack', () => {
+  assert.equal(highlightTypeOf('|'), 'barline')
+  assert.equal(highlightTypeOf('w0'), 'rest')
   assert.equal(highlightTypeOf('{~.}'), 'ending')
-  assert.deepEqual(tokensOf('3/4\n|: z0 :| {2.} 1 2 3 | {~.}'), ['1', '2', '3'])
+  assert.deepEqual(tokensOf('3/4\n|: w0 :| {2.} 1 2 3 | {~.}\n|'), ['1', '2', '3'])
 })
 
 test('a double-dotted note counts as a note', () => {

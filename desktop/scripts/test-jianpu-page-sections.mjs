@@ -1122,6 +1122,12 @@ test('反复结构中 |: 与 :| 不产生空小节', () => {
   assert.deepEqual(goldenLabels('|: 1 2 3 4 :| | 5 6 7 1 |'), ['1-2'])
 })
 
+test('反复之后有新反复或调号、拍号、速度指令时保留空小节编号', () => {
+  for (const separator of ['|:', 'tempo=88', '1=D', '3/4']) {
+    assert.deepEqual(goldenLabels(`|: 1 2 3 4 :|\n${separator}\n|\n1 2 3 |`), ['1', '2', '3'])
+  }
+})
+
 test('backward 反复之后的空小节被吞掉', () => {
   assert.deepEqual(goldenLabels('1 2 3 4 :| *2 |'), ['1-2'])
   assert.deepEqual(goldenLabels('1 2 3 4 :| *2 |\n1 2 3 4 |'), ['1-2', '3'])

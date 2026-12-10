@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
+from score_trans.domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_scores
 
 HEADER = "1=C\n4/4\n"
 
@@ -70,6 +70,15 @@ def measure_rows(text: str) -> list[tuple[int, int]]:
 )
 def test_measure_numbering(text: str, expected: list[tuple[int, int]]) -> None:
     assert measure_rows(text) == expected
+
+
+@pytest.mark.parametrize("separator", ["|:", "tempo=88", "1=D", "3/4"])
+def test_empty_measure_numbering_after_repeat_separator(separator: str) -> None:
+    body = HEADER + f"|: 1 2 3 4 :|\n{separator}\n|\n"
+    assert measure_rows(body + "1 2 3 |") == [(1, 1), (2, 1), (3, 1)]
+    with pytest.raises(JianpuSyntaxError) as exc:
+        parse_jianpu_scores(body + "45 |")
+    assert exc.value.token.measure == "3"
 
 
 def test_measure_numbering_across_pages_and_parts() -> None:

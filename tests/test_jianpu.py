@@ -247,23 +247,50 @@ def test_empty_measure_roundtrips_as_hidden_whole_rest() -> None:
     assert score.measures[1].events[0].kind == "rest"
     assert score.measures[1].events[0].duration == Fraction(4, 1)
     assert score.measures[1].events[0].hidden is True
-    assert score_to_jianpu_text(score).splitlines()[3] == "z0 |"
+    assert score_to_jianpu_text(score).splitlines()[3] == "|"
 
 
-def test_hidden_whole_measure_rest_uses_the_current_meter() -> None:
-    score = parse_jianpu_score("1=C\n3/4\nz0 & 1 2 3 |\n5/8 z0 |")
+def test_measure_rests_and_empty_bars_use_the_current_meter() -> None:
+    score = parse_jianpu_score("1=C\n3/4\nw0 & 1 2 3 |\n5/8 |")
     first, second = score.measures
-    assert first.events[0].hidden and first.events[0].measure_rest
+    assert first.events[0].measure_rest and not first.events[0].hidden
     assert first.events[0].duration == 3
+    assert second.events[0].hidden and second.events[0].measure_rest
     assert second.events[0].duration == Fraction(5, 2)
 
 
-@pytest.mark.parametrize("text", ["z0 1 |", "1 z0 |", "q$z0 q1$ |", r"\f z0 |"])
-def test_hidden_whole_measure_rest_rejects_other_events_and_decorations(
-    text: str,
+@pytest.mark.parametrize(
+    ("body", "blank_line"),
+    [
+        ("w0 || |: 1 2 3 4 :|", "|| |:"),
+        ("|: 1 2 3 4 :| |: w0 |\n1 2 3 4 :|", "|"),
+        ("|: 1 2 3 4 :|\n3/4 w0 |", "3/4 |"),
+        ("|: 1 2 3 4 :|\n1=D w0 |", "1=D |"),
+        ("|: 1 2 3 4 :|\ntempo=88\nw0 |", "|"),
+    ],
+)
+def test_repeat_boundaries_preserve_hidden_bars_when_separated(
+    body: str, blank_line: str
 ) -> None:
-    with pytest.raises(JianpuSyntaxError, match="全小节休止符"):
-        parse_jianpu_score(text)
+    score = parse_jianpu_score(f"1=C\n4/4\n{body}")
+    blank_index = next(
+        index
+        for index, measure in enumerate(score.measures)
+        if measure.events[0].measure_rest
+    )
+    score.measures[blank_index].events[0].hidden = True
+
+    emitted = score_to_jianpu_text(score)
+    assert blank_line in emitted.splitlines()
+    assert "w0" not in emitted
+    reparsed = parse_jianpu_score(emitted)
+    assert len(reparsed.measures) == len(score.measures)
+    assert reparsed.measures[blank_index].events[0].hidden
+    for original, restored in zip(score.measures, reparsed.measures, strict=True):
+        assert restored.duration == original.duration
+        assert restored.repeat_start == original.repeat_start
+        assert restored.repeat_end == original.repeat_end
+        assert restored.section_end == original.section_end
 
 
 def test_repeat_end_roundtrip_does_not_add_hidden_empty_measure() -> None:
