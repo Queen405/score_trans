@@ -1,9 +1,9 @@
 {
     "version": 1,
     "backend": {
-        "audiveris_max_heap": "3g",
+        "audiveris_max_heap": "2g",
         "omr_max_parallel_pages": "2",
-        "audiveris_max_pixel_count": "20000000",
+        "audiveris_max_pixel_count": "15000000",
         "audiveris_scan_extra_candidates": "1",
         "audiveris_step_timeout_seconds": "120",
         "audiveris_binarization_threshold": "0",

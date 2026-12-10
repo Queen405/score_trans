@@ -585,8 +585,8 @@ def test_settings_defaults_seeds_baseline_values() -> None:
     assert defaults["jianpu_lyric_line_gap_percent"] == "90"
     assert defaults["jianpu_lyric_note_gap_percent"] == "90"
     assert defaults["enable_omr_ocr"] == "0"
-    assert defaults["audiveris_max_heap"] == "3g"
-    assert defaults["audiveris_max_pixel_count"] == "20000000"
+    assert defaults["audiveris_max_heap"] == "2g"
+    assert defaults["audiveris_max_pixel_count"] == "15000000"
     assert defaults["audiveris_auto_upscale"] == "1"
     assert defaults["audiveris_min_image_edge"] == "2500"
 

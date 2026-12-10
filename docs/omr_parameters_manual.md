@@ -43,7 +43,7 @@ Score Trans 的 OMR 流程负责把用户上传的**乐谱图片或 PDF** 转换
 - **额外候选扫描**默认开启，为「编辑标记」补扫谱内及谱外可能漏识别的符头。关闭后仍可编辑已识别标记，漏识别候选可能减少。
 - **识别超时上限**默认 120 秒，可输入正整数秒。每张源谱页的每个识别阶段各自计时。
 
-下表列出环境变量。对已有桌面设置的参数，识别时使用保存的配置。
+桌面版的发布默认值为每页 1500 万像素、Audiveris JVM 堆上限 2 GB。下表列出环境变量的默认值。对已有桌面设置的参数，识别时使用保存的配置。
 
 | 参数名 | 默认值 | 类型 | 作用 |
 |---|---|---|---|
@@ -385,7 +385,7 @@ SCORE_TRANS_AUDIVERIS_SAVE=1
 
 **Q1：Score Trans 是否支持上传前自动对图片做预处理？**
 
-A：**支持**。`SCORE_TRANS_AUDIVERIS_AUTO_UPSCALE`（默认 `1`）会在调用 Audiveris 前对低分辨率光栅图自动放大到 `SCORE_TRANS_AUDIVERIS_MIN_IMAGE_EDGE`（默认 `2500`）像素长边；`SCORE_TRANS_AUDIVERIS_MAX_PIXEL_COUNT`（默认 `20000000`）则对超大图先缩放再做大图保护。PDF 输入按 `SCORE_TRANS_PDF_RENDER_DPI` 渲染为 PNG 后同样经过该链路。
+A：**支持**。`SCORE_TRANS_AUDIVERIS_AUTO_UPSCALE`（默认 `1`）会在调用 Audiveris 前对低分辨率光栅图自动放大到 `SCORE_TRANS_AUDIVERIS_MIN_IMAGE_EDGE`（默认 `2500`）像素长边；`SCORE_TRANS_AUDIVERIS_MAX_PIXEL_COUNT`（环境变量默认 `20000000`，桌面版发布默认 `15000000`）则对超大图先缩放再做大图保护。PDF 输入按 `SCORE_TRANS_PDF_RENDER_DPI` 渲染为 PNG 后同样经过该链路。
 
 **Q2：识别总是报错找不到 Java？**
 

@@ -50,6 +50,8 @@ $env:SCORE_TRANS_AUDIVERIS="D:\CODE\MyProjects\score_trans\third_party\audiveris
 
 ## OMR 图像预处理与资源上限
 
+桌面版的发布默认值为每页 1500 万像素、Audiveris JVM 堆上限 2 GB。下表列出环境变量的默认值。
+
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
 | `SCORE_TRANS_AUDIVERIS_BINARIZATION_THRESHOLD` | OMR 固定二值化阈值；0 表示由 Audiveris 自动处理。 | `0` |
