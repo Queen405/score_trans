@@ -26,6 +26,7 @@ from ....domain.playback_timeline import (
     event_onsets,
 )
 from ....domain.jianpu_tokens import is_notatable_duration
+from ....domain.pitch_spelling import jianpu_pitch_to_written
 from ....domain.voices import (
     LaneKey,
     events_are_polyphonic,
@@ -201,6 +202,9 @@ class _Anchor:
     continuation_start: bool = False
     notation_boxes: tuple[BBox, ...] = ()
     attachment_bottom: float | None = None
+    onset: Fraction | None = None
+    tie_end: Fraction | None = None
+    key: str = "C"
 
 
 @dataclass(slots=True)
@@ -877,7 +881,18 @@ class PublicationRenderer:
             x += width
         for part_index, open_state in enumerate(spanners):
             staff_y = y + system.parts[part_index].offset
-            _finish_spanners(scene, open_state, x, staff_y, style)
+            _finish_spanners(
+                scene,
+                open_state,
+                x,
+                staff_y,
+                style,
+                ending_at=(
+                    playback_boundaries[system.cells[-1].index + 1]
+                    if playback_boundaries and system.cells
+                    else None
+                ),
+            )
         self._draw_ending_brackets(scene, style, system, y, ending_spans or [])
         _draw_system_tuplets(scene, tuplet_lanes, style, system_node_start)
         return note_index
@@ -1003,6 +1018,13 @@ class PublicationRenderer:
         common_shortest: Fraction | None = None,
         instrument_profile: InstrumentProfile = "general",
     ) -> int:
+        # The first visual piece of a long note keeps the tie flag, but
+        # its displayed duration excludes the following extension strokes.
+        tie_ends = {
+            (lane_key(event), start): playback_start + start + event.duration
+            for start, event in event_onsets(measure)
+            if event.tie_start
+        }
         visual_events = _visual_events(measure)
         lane_groups = _measure_render_lanes(visual_events)
         if part_layout is not None and part_layout.lanes:
@@ -1168,6 +1190,8 @@ class PublicationRenderer:
                 clip_right=clip_right,
                 note_groups=note_groups,
                 playback_start=playback_start,
+                target_key=measure.target_key,
+                tie_ends=tie_ends,
                 playback_tick_offset=playback_tick_offset,
                 part_index=part_index,
                 spanners=spanners,
@@ -1242,6 +1266,8 @@ class PublicationRenderer:
                     clip_right=clip_right,
                     note_groups=note_groups,
                     playback_start=playback_start,
+                    target_key=measure.target_key,
+                    tie_ends=tie_ends,
                     playback_tick_offset=playback_tick_offset,
                     part_index=part_index,
                     spanners=spanners,
@@ -1463,6 +1489,8 @@ def _draw_event_group(
     clip_right: float,
     note_groups: dict[Fraction, int] | None,
     playback_start: Fraction,
+    target_key: str,
+    tie_ends: dict[tuple[LaneKey, Fraction], Fraction],
     playback_tick_offset: int,
     part_index: int,
     spanners: _OpenSpanners,
@@ -1506,6 +1534,9 @@ def _draw_event_group(
                 )
             ),
         )
+        anchor.onset = playback_start + (event.start or Fraction(0))
+        anchor.key = target_key
+        anchor.tie_end = tie_ends.get((lane_key(event), event.start or Fraction(0)))
         anchors.append(anchor)
         if consumed:
             note_index += 1
@@ -4793,6 +4824,26 @@ def _rhythm_events_connect(previous: Event, current: Event) -> bool:
     return not (previous_spans or current_spans) or bool(previous_spans & current_spans)
 
 
+def _tie_shares_pitch(start: _Anchor, stop: _Anchor) -> bool:
+    def pitches(anchor: _Anchor) -> set[tuple[str, Fraction, int]]:
+        return {
+            jianpu_pitch_to_written(
+                pitch.degree, pitch.accidental, pitch.octave, anchor.key
+            )
+            for pitch in anchor.event.pitches
+        }
+
+    return not pitches(start).isdisjoint(pitches(stop))
+
+
+def _adjacent_tie(start: _Anchor, stop: _Anchor) -> bool:
+    return (
+        start.tie_end is not None
+        and start.tie_end == stop.onset
+        and _tie_shares_pitch(start, stop)
+    )
+
+
 def _route_spanners(
     scene: PublicationScene,
     state: _OpenSpanners,
@@ -4809,18 +4860,55 @@ def _route_spanners(
         start = bool(getattr(event, f"{kind}_start"))
         stop = bool(getattr(event, f"{kind}_stop"))
         current = getattr(lane_state, kind)
+        source_lane = lane
+        if (
+            kind == "tie"
+            and stop
+            and (
+                current is None
+                or not _tie_shares_pitch(current, anchor)
+                or (
+                    current.event.voice != event.voice
+                    and not _adjacent_tie(current, anchor)
+                )
+            )
+        ):
+            # Automatic conversion can collapse a MusicXML voice into the
+            # unnumbered melody row on either side of a barline.
+            matches = [
+                (key, pending.tie)
+                for key, pending in state.lanes.items()
+                if key != lane
+                and pending.tie is not None
+                and ((pending.tie.event.voice is None) != (event.voice is None))
+                and _adjacent_tie(pending.tie, anchor)
+            ]
+            if len(matches) == 1:
+                source_lane, current = matches[0]
+            else:
+                if current is not None and current.event.voice == event.voice:
+                    lane_state.tie = None
+                    state.continuations.discard((lane, "tie"))
+                current = None
         if stop and current is not None:
+            moved = kind == "tie" and source_lane != lane
+            start_anchor = (
+                replace(current, y=anchor.y)
+                if moved and current.continuation_start
+                else current
+            )
             node = _spanner(
                 kind,
-                current,
+                start_anchor,
                 anchor,
                 style=style,
                 continuation_start=current.continuation_start,
+                follow_tie_endpoints=moved,
             )
             scene.add(node)
             _register_span_node(scene, node)
-            setattr(lane_state, kind, None)
-            state.continuations.discard((lane, kind))
+            setattr(state.lane(source_lane), kind, None)
+            state.continuations.discard((source_lane, kind))
         if start:
             setattr(lane_state, kind, anchor)
 
@@ -4848,6 +4936,9 @@ def _start_spanner_continuations(
                 BBox(left + 3.0, lane_baseline - 20.0, 1.0, 40.0),
                 current.event,
                 continuation_start=True,
+                onset=current.onset,
+                tie_end=current.tie_end,
+                key=current.key,
             ),
         )
 
@@ -4858,11 +4949,22 @@ def _finish_spanners(
     right: float,
     staff_y: float,
     style: PublicationStyle,
+    *,
+    ending_at: Fraction | None = None,
 ) -> None:
     for lane, lane_state in state.lanes.items():
         for kind in ("tie", "slur", "slide", "trill"):
             current = getattr(lane_state, kind)
             if current is None:
+                continue
+            if (
+                kind == "tie"
+                and ending_at is not None
+                and current.tie_end is not None
+                and current.tie_end < ending_at
+            ):
+                lane_state.tie = None
+                state.continuations.discard((lane, kind))
                 continue
             end = _Anchor(
                 right - 3, current.y, BBox(right - 3, current.y, 1, 1), current.event
@@ -4885,6 +4987,8 @@ def _spanner(
     continuation: bool = False,
     continuation_start: bool = False,
     chord_tone: tuple[int, int] | None = None,
+    *,
+    follow_tie_endpoints: bool = False,
 ) -> SceneNode:
     resolved_style = style or PublicationStyle()
     if (
@@ -4903,6 +5007,7 @@ def _spanner(
                 continuation,
                 continuation_start,
                 (first_index, last_index),
+                follow_tie_endpoints=follow_tie_endpoints,
             )
             for first_index, first in enumerate(first_rows)
             for last_index, last in enumerate(last_rows)
@@ -5054,6 +5159,9 @@ def _spanner(
                 min(resolved_style.note_size * 0.45, span * 0.12),
             )
         end_base = end.y + last.note_box.top - 2.0 if chord_tone is not None else base
+        if kind == "tie" and chord_tone is None and follow_tie_endpoints:
+            base = start_bottom + resolved_style.tie_below_clearance
+            end_base = end_bottom + resolved_style.tie_below_clearance
         control_left = sx + span * 0.33
         control_right = sx + span * 0.67
         endpoint = resolved_style.note_size * 0.025 * NOTATION_STROKE_SCALE

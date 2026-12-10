@@ -3545,6 +3545,71 @@ def test_tie_and_slur_have_independent_source_targets() -> None:
     assert spans == {"tie": "tie-id", "slur": "slur-id"}
 
 
+@pytest.mark.parametrize("new_system", [False, True])
+def test_tie_follows_voice_that_returns_to_single_row(new_system: bool) -> None:
+    score = parse_jianpu_score("1=C\n4/4\nw1 & h0 0 q0 q6~ | ~q6 q0 0 h0 | 1 2 3 4 |")
+    score.measures[1].new_system = new_system
+    score.measures[2].new_system = True
+    origin = next(event for event in score.measures[0].events if event.tie_start)
+    destination = next(event for event in score.measures[1].events if event.tie_stop)
+    origin.source_roles["tie_start"] = ["start-6"]
+    destination.source_roles["tie_stop"] = ["stop-6"]
+
+    root = _root(render_score_svg(score))
+    ties = [node for node in root.iter() if node.get("class") == "tie"]
+    if new_system:
+        assert [
+            (n.get("data-continuation"), n.get("data-source-ids")) for n in ties
+        ] == [
+            ("end", "start-6"),
+            ("start", "start-6 stop-6"),
+        ]
+    else:
+        assert len(ties) == 1
+        assert ties[0].get("data-source-ids") == "start-6 stop-6"
+        coordinates = [float(v) for v in re.findall(r"[-\d.]+", ties[0].attrib["d"])]
+        assert coordinates[1] > coordinates[7]
+
+
+def test_tie_follows_single_row_into_matching_numbered_voice() -> None:
+    score = parse_jianpu_score("1=C\n4/4\nh0 0 q0 q6~ | w1 & ~q6 q0 0 h0 |")
+    origin = score.measures[0].events[-1]
+    destination = next(
+        event
+        for event in score.measures[1].events
+        if event.tie_stop and event.pitches[0].degree == 6
+    )
+    origin.source_roles["tie_start"] = ["start-6"]
+    destination.source_roles["tie_stop"] = ["stop-6"]
+
+    root = _root(render_score_svg(score))
+    [tie] = [node for node in root.iter() if node.get("class") == "tie"]
+    assert tie.get("data-source-ids") == "start-6 stop-6"
+
+
+def test_split_long_note_keeps_original_tie_end_when_voice_merges() -> None:
+    score = parse_jianpu_score("1=C\n4/4\nw1 & h0 h6~ | ~6 2 3 4 |")
+    origin = next(event for event in score.measures[0].events if event.tie_start)
+    origin.source_roles["tie_start"] = ["half-note-6"]
+    score.measures[1].events[0].source_roles["tie_stop"] = ["quarter-note-6"]
+
+    root = _root(render_score_svg(score))
+    [tie] = [node for node in root.iter() if node.get("class") == "tie"]
+    assert tie.get("data-source-ids") == "half-note-6 quarter-note-6"
+
+
+def test_implicit_tie_never_connects_to_rest_or_different_pitch() -> None:
+    root = _root(render_jianpu_svg("1=C\n4/4\n1~ 0 2 3 | 4~ 5 6 7 |"))
+    assert not any(node.get("class") == "tie" for node in root.iter())
+
+
+def test_tie_does_not_follow_different_pitch_into_single_row() -> None:
+    score = parse_jianpu_score("1=C\n4/4\nw1 & h0 0 q0 q6~ | ~q5 q0 0 h0 | 1 2 3 4 |")
+    score.measures[2].new_system = True
+    root = _root(render_score_svg(score))
+    assert not any(node.get("class") == "tie" for node in root.iter())
+
+
 def test_tie_routes_below_note_while_slur_stays_above() -> None:
     first = Event(
         kind="note",
