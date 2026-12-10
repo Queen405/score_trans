@@ -503,7 +503,7 @@ const selectedPageIds = ref<Set<string>>(new Set())
 const rotatingPageIds = ref<Set<string>>(new Set())
 const reupload = useFileUpload()
 type PublicationStatus =
-  | { phase: 'pending' | 'checking' }
+  | { phase: 'checking' }
   | { phase: 'blocked'; errorCount: number; firstError: SyntaxDiagnostic }
   | { phase: 'failed'; detail: string }
   | { phase: 'done'; warningCount: number }
@@ -560,13 +560,15 @@ const emit = defineEmits<{ 'review-publication': [diagnostic: SyntaxDiagnostic] 
 
 const activePublication = computed<PublicationStatus | null>(() => {
   const batchId = store.currentBatchId
-  if (!batchId || !isRecognitionBatchReadyForRender(store.currentBatchPages.map((page) => page.status))) return null
+  const pages = store.currentBatchPages
+  if (!batchId || pages.some((page) => page.manualJianpu)
+    || !isRecognitionBatchReadyForRender(pages.map((page) => page.status))) return null
   const state = publicationStatuses.get(batchId)
   if (state?.revision === publicationInputRevision(batchId)) return state.status
   if (store.currentBatchRenderPageFileIds.length && !store.currentBatchRenderOutputStale) {
     return { phase: 'done', warningCount: 0 }
   }
-  return { phase: 'pending' }
+  return null
 })
 
 function publicationStatusText(state: PublicationStatus): string {
@@ -577,7 +579,6 @@ function publicationStatusText(state: PublicationStatus): string {
       ? t('recognize.publication.doneWithWarnings', { n: state.warningCount })
       : t('recognize.publication.done')
     case 'checking': return t('recognize.publication.checking')
-    case 'pending': return t('recognize.publication.pending')
   }
 }
 
