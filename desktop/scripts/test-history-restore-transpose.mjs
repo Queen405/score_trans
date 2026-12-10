@@ -419,6 +419,17 @@ test('preview keeps the current text after an ambiguous key edit and saving chec
   assert.equal(ctx.model.value, edited)
 })
 
+test('preview can keep invalid source after the automatic transpose parser skips it', async (t) => {
+  const ctx = setup(t)
+  await ctx.edit()
+  const preview = ctx.editor.flushPendingAutoTranspose('preview')
+  ctx.pending.resolve({ data: { skip_reason: 'parse_error' }, error: null })
+  await preview
+  assert.equal(ctx.model.value, edited)
+  assert.equal(ctx.requests.length, 1)
+  assert.deepEqual(ctx.warnings, [])
+})
+
 test('Backspace removes the trailing newline after the final Jianpu barline', async (t) => {
   const { editor, model } = setup(t, 'convert-history', { enabled: false })
   const onInput = editor.$.setupState.onInput

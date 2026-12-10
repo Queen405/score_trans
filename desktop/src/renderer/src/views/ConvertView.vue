@@ -3204,7 +3204,7 @@ async function openLayoutEditor(): Promise<void> {
   ) return
   isRenderingFinal.value = true
   try {
-    if (!(await flushPendingEdits())) return
+    if (!(await flushPendingEdits('preview'))) return
     if (!hasFreshRenderCache() || visibleRenderMissing.value) {
       message.warning(t('convert.editor.rebuildBeforeLayout'))
       return

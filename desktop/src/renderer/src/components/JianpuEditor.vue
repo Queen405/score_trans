@@ -653,7 +653,7 @@ async function flushPendingAutoTranspose(mode: 'save' | 'preview' | 'persist' = 
     await triggerAutoTranspose(mode === 'persist' ? 'save' : mode)
   } catch (error) {
     const mayKeepSource = (mode === 'preview' && error instanceof UnresolvedKeyChangeError)
-      || (mode === 'persist' && error instanceof InvalidTransposeSourceError)
+      || (mode !== 'save' && error instanceof InvalidTransposeSourceError)
     if (!mayKeepSource) throw error
   }
   await nextTick()
@@ -724,7 +724,7 @@ async function performAutoTranspose(mode: 'save' | 'preview'): Promise<void> {
       // Keep the failed edit retryable even after its debounce timer has fired.
       autoTransposeGate.recordEdit(pending.baseline, pending.text)
     }
-    if (mode === 'preview' && error instanceof UnresolvedKeyChangeError) throw error
+    if (mode === 'preview' && (error instanceof UnresolvedKeyChangeError || error instanceof InvalidTransposeSourceError)) throw error
     const detail = error instanceof Error ? error.message : String(error)
     logStore.addError(t('components.jianpuEditor.transposeFailed', { detail }))
     message.warning(t('components.jianpuEditor.transposeIncomplete', { detail }))
