@@ -7,6 +7,13 @@ const convert = {
     empty: '暂无记录',
     unknown: '未知',
     pageCount: '{count} 页',
+    sourceTypes: {
+      image: '图片',
+      xml: 'XML',
+      pdf: 'PDF',
+      jianpu: '简谱',
+      unknown: '类型未知',
+    },
     pageN: '第{n}页',
     deleteTitle: '删除该历史记录',
     confirmDeleteBatch: '确定删除这次历史记录？',

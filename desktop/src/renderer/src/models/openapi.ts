@@ -1362,6 +1362,8 @@ export type components = {
             last_completed_at?: string;
             /** Page Count */
             page_count: number;
+            /** Source Types */
+            source_types?: ("image" | "xml" | "pdf" | "jianpu")[];
             /** Status */
             status: string;
         };

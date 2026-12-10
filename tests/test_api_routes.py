@@ -1204,6 +1204,56 @@ def test_manual_jianpu_history_saves_continuous_musicxml_and_retries(
     assert reopened.pages[0].working_musicxml == updated_page["working_musicxml"]
 
 
+def test_history_list_classifies_batch_sources(tmp_path: Path) -> None:
+    app = create_app()
+    service = HistoryService(tmp_path / "history.db")
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
+    client = TestClient(app)
+
+    image = service.create_batch(
+        [
+            HistoryPage(input_file_name="scan.TIF", musicxml_file_id="recognized-xml"),
+            HistoryPage(input_file_name="scan-2.TIFF"),
+        ]
+    )
+    imported = service.create_batch([HistoryPage(input_file_name="score.mXL")])
+    manual = service.create_batch(
+        [HistoryPage(input_file_name="Handwritten title")],
+        manual_jianpu_id=str(uuid4()),
+    )
+    pdf = service.create_batch(
+        [HistoryPage(input_file_name="page-1.png", source_document_name="score.PDF")]
+    )
+    mixed = service.create_batch(
+        [
+            HistoryPage(input_file_name="page.jpg"),
+            HistoryPage(input_file_name="page.xml"),
+            HistoryPage(input_file_name="page.txt"),
+            HistoryPage(input_file_name="unknown"),
+        ]
+    )
+
+    response = client.get("/history")
+    assert response.status_code == 200
+    sources = {row["id"]: row["source_types"] for row in response.json()}
+    assert sources == {
+        image.id: ["image"],
+        imported.id: ["xml"],
+        manual.id: ["xml"],
+        pdf.id: ["pdf"],
+        mixed.id: ["image", "xml", "jianpu"],
+    }
+
+    page = client.get("/history", params={"before_id": imported.id, "limit": 1})
+    assert page.status_code == 200
+    (summary,) = page.json()
+    assert (summary["id"], summary["page_count"], summary["source_types"]) == (
+        image.id,
+        2,
+        ["image"],
+    )
+
+
 def test_history_list_paginates_by_batch_id(tmp_path: Path) -> None:
     app = create_app()
     service = HistoryService(tmp_path / "history.db")

@@ -62,10 +62,6 @@
           >
             <span :class="['hist-dot', historyStatusClass(batch.status)]" />
             <span class="hist-batch-name">{{ batch.first_file_name || t('convert.history.unknown') }}</span>
-            <span
-              v-if="batch.page_count > 1"
-              class="hist-batch-count"
-            >{{ t('convert.history.pageCount', { count: batch.page_count }) }}</span>
             <n-popconfirm
               :show-icon="false"
               @positive-click="handleDeleteBatch(batch.id)"
@@ -93,7 +89,13 @@
             </n-icon>
           </div>
           <div class="hist-batch-meta">
-            {{ formatTime(batch.created_at) }}
+            <span>{{ formatTime(batch.created_at) }}</span>
+            <template v-if="batch.page_count > 1">
+              <span aria-hidden="true">·</span>
+              <span>{{ t('convert.history.pageCount', { count: batch.page_count }) }}</span>
+            </template>
+            <span aria-hidden="true">·</span>
+            <span>{{ historySourceLabel(batch) }}</span>
           </div>
           <div
             v-if="expandedBatchId === batch.id"
@@ -2395,6 +2397,11 @@ function syncExpandedBatchSummary(batchId = expandedBatchId.value): void {
   ))
 }
 
+function historySourceLabel(batch: HistoryBatchListItem): string {
+  return batch.source_types?.map((type) => t(`convert.history.sourceTypes.${type}`)).join(' / ')
+    || t('convert.history.sourceTypes.unknown')
+}
+
 function batchStatus(statuses: string[]): string {
   if (statuses.some((status) => status === 'failed')) return 'failed'
   if (statuses.some((status) => status === 'waiting')) return 'waiting'
@@ -3940,15 +3947,6 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   white-space: nowrap;
 }
 
-.hist-batch-count {
-  font-size: 10px;
-  color: var(--text-tertiary);
-  background: var(--bg-surface);
-  padding: 1px 5px;
-  border-radius: 8px;
-  flex-shrink: 0;
-}
-
 .hist-waiting-label {
   font-size: 10px;
   color: #1f2937;
@@ -3970,6 +3968,10 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
 }
 
 .hist-batch-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 5px;
   font-size: 10px;
   color: var(--text-tertiary);
   padding: 0 8px 4px 20px;

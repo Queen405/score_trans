@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
+from typing import Literal
 
 from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
@@ -113,6 +114,9 @@ class HistoryBatch:
         ).hexdigest()
 
 
+HistorySourceType = Literal["image", "xml", "pdf", "jianpu"]
+
+
 @dataclass(slots=True)
 class HistoryBatchSummary:
     id: int = 0
@@ -121,6 +125,7 @@ class HistoryBatchSummary:
     status: str = "completed"
     first_file_name: str = ""
     last_completed_at: str = ""
+    source_types: list[HistorySourceType] = field(default_factory=list)
 
 
 @dataclass(slots=True)

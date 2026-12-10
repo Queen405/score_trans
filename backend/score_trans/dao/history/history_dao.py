@@ -8,12 +8,14 @@ from typing import Literal
 
 from ...models.common.errors import HistoryWriteConflict
 from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
+from ...models.common.types import IMAGE_SUFFIXES
 from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.history.entities import (
     HistoryBatch,
     HistoryBatchSummary,
     HistoryPage,
     HistoryRenderPageOcrText,
+    HistorySourceType,
     JianpuSnapshot,
 )
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
@@ -27,6 +29,20 @@ LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
 _SCHEMA_VERSION = 17
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
+
+
+def _history_source_type(filename: str) -> HistorySourceType | None:
+    suffix = Path(filename).suffix.lower()
+    if suffix in IMAGE_SUFFIXES:
+        return "image"
+    if suffix in {".musicxml", ".xml", ".mxl"}:
+        return "xml"
+    if suffix == ".pdf":
+        return "pdf"
+    if suffix == ".txt":
+        return "jianpu"
+    return None
+
 
 _PAGE_FILE_ID_COLUMNS = (
     "input_file_id",
@@ -198,50 +214,47 @@ class HistoryDao:
         params = (() if before_id is None else (before_id,)) + (
             -1 if limit is None else limit,
         )
+        summaries: dict[int, HistoryBatchSummary] = {}
         with self._connect() as conn:
             rows = conn.execute(
                 f"""
-                SELECT
-                    b.id,
-                    b.created_at,
-                    b.page_count,
-                    b.status,
-                    COALESCE(
-                        (
-                            SELECT p.input_file_name
-                            FROM history_page p
-                            WHERE p.batch_id = b.id
-                            ORDER BY p.position ASC, p.id ASC
-                            LIMIT 1
-                        ),
-                        ''
-                    ) AS first_file_name,
-                    COALESCE(
-                        (
-                            SELECT MAX(p.completed_at)
-                            FROM history_page p
-                            WHERE p.batch_id = b.id AND p.completed_at != ''
-                        ),
-                        ''
-                    ) AS last_completed_at
-                FROM history_batch b
-                {cursor_filter}
-                ORDER BY b.id DESC
-                LIMIT ?
+                WITH batch_slice AS (
+                    SELECT b.id, b.created_at, b.page_count, b.status,
+                           b.manual_jianpu_id
+                    FROM history_batch b
+                    {cursor_filter}
+                    ORDER BY b.id DESC
+                    LIMIT ?
+                )
+                SELECT b.*, p.input_file_name, p.source_document_name, p.completed_at
+                FROM batch_slice b
+                LEFT JOIN history_page p ON p.batch_id = b.id
+                ORDER BY b.id DESC, p.position ASC, p.id ASC
                 """,
                 params,
-            ).fetchall()
-            return [
-                HistoryBatchSummary(
-                    id=row["id"],
-                    created_at=row["created_at"],
-                    page_count=row["page_count"],
-                    status=row["status"],
-                    first_file_name=row["first_file_name"],
-                    last_completed_at=row["last_completed_at"],
+            )
+            for row in rows:
+                batch_id = row["id"]
+                filename = row["input_file_name"] or ""
+                summary = summaries.get(batch_id)
+                if summary is None:
+                    summary = summaries[batch_id] = HistoryBatchSummary(
+                        id=batch_id,
+                        created_at=row["created_at"],
+                        page_count=row["page_count"],
+                        status=row["status"],
+                        first_file_name=filename,
+                    )
+                completed_at = row["completed_at"] or ""
+                summary.last_completed_at = max(summary.last_completed_at, completed_at)
+                source_type = (
+                    "xml"
+                    if row["manual_jianpu_id"]
+                    else _history_source_type(row["source_document_name"] or filename)
                 )
-                for row in rows
-            ]
+                if source_type and source_type not in summary.source_types:
+                    summary.source_types.append(source_type)
+        return list(summaries.values())
 
     def list_batches(self) -> list[HistoryBatch]:
         with self._connect() as conn:

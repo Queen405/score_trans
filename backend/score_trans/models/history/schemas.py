@@ -7,6 +7,7 @@ from pydantic import UUID4, BaseModel, Field, model_validator
 from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
+from .entities import HistorySourceType
 
 
 class PageCreate(BaseModel):
@@ -235,6 +236,7 @@ class BatchListItem(BaseModel):
     status: str
     first_file_name: str
     last_completed_at: str = ""
+    source_types: list[HistorySourceType] = Field(default_factory=list)
 
 
 class DeleteAllResponse(BaseModel):

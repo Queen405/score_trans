@@ -96,6 +96,7 @@ class HistoryActions:
                 status=batch.status,
                 first_file_name=batch.first_file_name,
                 last_completed_at=batch.last_completed_at,
+                source_types=batch.source_types,
             )
             for batch in self.service.list_batch_summaries(
                 limit=limit, before_id=before_id

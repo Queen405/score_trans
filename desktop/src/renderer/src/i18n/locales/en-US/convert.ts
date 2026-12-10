@@ -9,6 +9,13 @@ const convert: typeof zhConvert = {
     empty: 'No records yet',
     unknown: 'Unknown',
     pageCount: '{count} pages',
+    sourceTypes: {
+      image: 'Image',
+      xml: 'XML',
+      pdf: 'PDF',
+      jianpu: 'Jianpu',
+      unknown: 'Unknown type',
+    },
     pageN: 'Page {n}',
     deleteTitle: 'Delete this history record',
     confirmDeleteBatch: 'Delete this history record?',
