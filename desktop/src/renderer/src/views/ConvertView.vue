@@ -564,6 +564,7 @@
                 quaternary
                 :class="{ 'panel-action-pending': showRenderPending }"
                 :title="showRenderPending ? t(measureIndexUnavailable ? 'convert.editor.editIndexUnavailable' : 'convert.editor.renderPending') : undefined"
+                :loading="isRenderingFinal"
                 :disabled="store.isBusy || isRenderingFinal || !canRenderCurrentScore || !requiresFinalRender"
                 @click="rebuildFinalPreview"
               >
@@ -810,7 +811,15 @@ import { historyApi } from '../api/history'
 import { ApiError, fetchFileBlob, requireData } from '../api/client'
 import { filesApi } from '../api/files'
 import { renderApi, type MeasureEditBox } from '../api/render'
-import { measureBoxKey, readMeasureJournal, rebaseMeasureBox, sameRenderFiles, saveMeasureJournal, type MeasureJournal } from '../utils/measureEdits'
+import {
+  isPitchOnlyMeasureEdit,
+  measureBoxKey,
+  readMeasureJournal,
+  rebaseMeasureBox,
+  sameRenderFiles,
+  saveMeasureJournal,
+  type MeasureJournal,
+} from '../utils/measureEdits'
 import type { BatchMeasurePreviewResponse } from '../models/contracts'
 import type {
   BatchRenderRequest,
@@ -908,16 +917,17 @@ async function showRenderView(): Promise<void> {
   if (isRenderingFinal.value || store.isBusy) return
   const batchId = store.currentBatchId
   if (!(await flushPendingEdits('preview')) || batchId !== store.currentBatchId) return
+  activateRenderView()
+}
+
+function activateRenderView(): void {
+  if (!isViewingFinal.value) lastPreviewRenderRevision = null
   setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
-  isViewingFinal.value = true
-  if (!finalSvgFileIds.value.length && canRenderCurrentScore.value) {
-    await generateFinalPreview()
-    if (batchId !== store.currentBatchId || !isViewingFinal.value) return
-  }
   finalRenderPageIndex.value = Math.min(
-    Math.max(loadRenderPageIndex(batchId) ?? finalRenderPageIndex.value, 0),
+    Math.max(loadRenderPageIndex(store.currentBatchId) ?? finalRenderPageIndex.value, 0),
     Math.max(0, finalSvgFileIds.value.length - 1),
   )
+  isViewingFinal.value = true
 }
 
 async function stepFinalRenderPage(direction: number): Promise<void> {
@@ -969,7 +979,7 @@ interface HistoryPageNameClick {
   deferred: boolean
   openedBatchId: string | null
   retainedBatchIds: string[]
-  pageCount: number
+  finishRestore: (() => void) | null
 }
 const pendingHistoryPageId = ref<number | null>(null)
 let historyPageNameClick: HistoryPageNameClick | null = null
@@ -1020,6 +1030,7 @@ const svgPreviewRef = ref<{
   highlightSource: (sourceId: string) => Promise<boolean>
   flushMeasureEdit: () => Promise<boolean>
   hasPendingMeasureEdit: () => boolean
+  isMeasureEditorOpen: () => boolean
 } | null>(null)
 const selectedSourceId = ref('')
 let jianpuToOriginalNavigationDepth = 0
@@ -1140,9 +1151,6 @@ const currentNoteIndex = ref(-1)
 const currentPlaybackGroupIndex = ref(-1)
 const playbackHighlight = ref<PlaybackHighlight>(emptyPlaybackHighlight())
 const playbackPosition = ref({ tick: -1, onsetTick: -1, ppq: 480 })
-const renderPlaybackPosition = computed(() => store.currentBatchRenderOutputStale
-  ? { tick: -1, onsetTick: -1, ppq: 480 }
-  : playbackPosition.value)
 const errorLine = ref(-1)
 const flashLine = ref(-1)
 const canRenderCurrentScore = computed(() => hasJianpuText.value || (!isManualJianpu.value && store.hasMusicxml))
@@ -1219,6 +1227,7 @@ const canSaveCurrentPage = computed(() =>
 )
 const isViewingFinal = ref(false)
 const isRenderingFinal = ref(false)
+let lastPreviewRenderRevision: string | null = null
 let inlineMeasureEditText: string | null = null
 const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   ? [...store.currentBatchRenderPageFileIds]
@@ -1226,8 +1235,11 @@ const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
 const finalRenderPageIndex = ref(0)
 const finalSvgFileId = computed(() => finalSvgFileIds.value[finalRenderPageIndex.value] ?? '')
 const ocrEditedRenderIds = ref<readonly string[] | null>(null)
+const previousEngineRender = ref<{ batchId: string | null; text: string } | null>(null)
 const canDisplayFinalRender = computed(() => !store.currentBatchRenderOutputStale
   || layoutEditorOpen.value || !!measureJournal.value
+  || (previousEngineRender.value?.batchId === store.currentBatchId
+    && previousEngineRender.value?.text === jianpuText.value)
   || (ocrEditedRenderIds.value === finalSvgFileIds.value
     && store.currentBatchRenderPageFileIds[finalRenderPageIndex.value] === finalSvgFileId.value))
 
@@ -1237,11 +1249,21 @@ const canDisplayFinalRender = computed(() => !store.currentBatchRenderOutputStal
 const finalRenderViewStateKey = computed(
   () => `final-render:${store.currentBatchId}:${finalRenderPageIndex.value}`,
 )
-const visibleRenderMissing = ref(false)
+const missingRenderIds = ref(new Set<string>())
+const visibleRenderMissing = computed(() => missingRenderIds.value.has(finalSvgFileId.value))
 const measureIndexUnavailable = ref(false)
 const measureIndex = ref<{ fileId: string; boxes: MeasureEditBox[] }>({ fileId: '', boxes: [] })
 const cachedMeasureIndexes = new Map<string, MeasureEditBox[]>()
 const measureJournal = ref<MeasureJournal | null>(null)
+const activeMeasureJournal = computed(() => {
+  const journal = measureJournal.value
+  return journal?.changes.length && journal.text === jianpuText.value
+    && sameRenderFiles(journal.fileIds, finalSvgFileIds.value) ? journal : null
+})
+const renderPlaybackPosition = computed(() => !store.currentBatchRenderOutputStale
+  || activeMeasureJournal.value?.changes.every(({ original, text }) => isPitchOnlyMeasureEdit(original, text))
+  ? playbackPosition.value
+  : { tick: -1, onsetTick: -1, ppq: 480 })
 const currentRenderMeasureBoxes = computed(() => measureIndex.value.fileId === finalSvgFileId.value
   ? measureIndex.value.boxes.map((box) => rebaseMeasureBox(box, measureJournal.value?.changes ?? []))
   : [])
@@ -1268,8 +1290,22 @@ watch([isViewingFinal, finalSvgFileId, measureJournal], async ([viewing, fileId,
   }
   if (!controller.signal.aborted) previewRevision.value++
 })
-const requiresFinalRender = computed(() => !hasFreshRenderCache() || visibleRenderMissing.value || measureIndexUnavailable.value)
+const requiresFinalRender = computed(() => !hasFreshRenderCache() || missingRenderIds.value.size > 0 || measureIndexUnavailable.value)
 const showRenderPending = computed(() => canRenderCurrentScore.value && requiresFinalRender.value && !isRenderingFinal.value)
+
+function automaticRenderRevision(): string | null {
+  if (!isViewingFinal.value || layoutEditorOpen.value || settings.loading || store.isBusy
+    || isRenderingFinal.value || !canRenderCurrentScore.value || !requiresFinalRender.value
+    || svgPreviewRef.value?.isMeasureEditorOpen()) return null
+  // Accepted edits already draw over the cached pages. The user chooses when to repaginate.
+  if (activeMeasureJournal.value && !missingRenderIds.value.size) return null
+  return renderInputRevision()
+}
+
+watch(automaticRenderRevision, (revision) => {
+  // A failed request or a render with no editable measures must not loop.
+  if (revision !== null && revision !== lastPreviewRenderRevision) void generateFinalPreview()
+}, { flush: 'post' })
 // Box offsets index into the source page body, so hand the preview that body
 // per source page rather than the whole document.
 const measurePageTexts = computed<Record<number, string>>(() => {
@@ -1904,23 +1940,24 @@ watch(() => playbackPosition.value.tick >= 0, (hasPosition) => {
   if (hasPosition) void ensureRenderNavigation()
 })
 
-watch([isViewingFinal, finalSvgFileId, layoutEditorOpen], async ([viewing, fileId, editingLayout], _, onCleanup) => {
-  visibleRenderMissing.value = false
+watch([isViewingFinal, finalSvgFileIds, layoutEditorOpen], async ([viewing, ids, editingLayout], _, onCleanup) => {
+  missingRenderIds.value = new Set()
+  if (!viewing || !ids.length || editingLayout) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  const { data: exists } = await filesApi.existsMany(ids)
+  if (!cancelled && exists) missingRenderIds.value = new Set(ids.filter((id) => exists[id] === false))
+})
+
+const canReadMeasureIndex = computed(() => !store.currentBatchRenderOutputStale || !!measureJournal.value)
+watch([isViewingFinal, finalSvgFileId, layoutEditorOpen, visibleRenderMissing, canReadMeasureIndex], async ([viewing, fileId, editingLayout, missing, canRead], _, onCleanup) => {
   measureIndexUnavailable.value = false
-  if (!viewing || !fileId || editingLayout) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  const { data: exists } = await filesApi.existsMany([fileId])
-  if (controller.signal.aborted || fileId !== finalSvgFileId.value) return
-  if (exists?.[fileId] === false) {
-    visibleRenderMissing.value = true
-    store.setBatchRenderOutputStale(true)
-    return
-  }
-  if (store.currentBatchRenderOutputStale && !measureJournal.value) {
+  if (!viewing || !fileId || editingLayout || missing || !canRead) {
     measureIndex.value = { fileId, boxes: [] }
     return
   }
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
   const cached = cachedMeasureIndexes.get(fileId)
   if (cached) {
     measureIndex.value = { fileId, boxes: cached }
@@ -1936,7 +1973,7 @@ watch([isViewingFinal, finalSvgFileId, layoutEditorOpen], async ([viewing, fileI
   }
   if (controller.signal.aborted || fileId !== finalSvgFileId.value) return
   const boxes = (result.data?.boxes ?? []).filter((box) => box.source_start != null && box.source_end != null)
-  if (!result.error) cachedMeasureIndexes.set(fileId, boxes)
+  if (boxes.length) cachedMeasureIndexes.set(fileId, boxes)
   measureIndex.value = { fileId, boxes }
   measureIndexUnavailable.value = !boxes.length
 })
@@ -2287,8 +2324,8 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
   const allPages = batch.pages
   const pageIndex = allPages.findIndex((entry) => entry.id === page.id)
   if (pageIndex < 0) return
-  const renderOutputStale = !!batch.render_output_stale
-    || (!!batch.current_engine_version && batch.engine_version !== batch.current_engine_version)
+  const engineChanged = !!batch.current_engine_version && batch.engine_version !== batch.current_engine_version
+  const renderOutputStale = !!batch.render_output_stale || engineChanged
   const pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
 
   restoredPages = new Map(allPages.map((entry) => [entry.id, entry]))
@@ -2349,15 +2386,32 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
     pendingHistoryPageIds,
     { retainPreviousBatches: !!preview },
   )
-  isViewingFinal.value = false
-  void nextTick(() => flashCurrentPageSection(t('convert.log.sourceHistoryRestore')))
-  if (preview) {
-    preview.openedBatchId = store.currentBatchId
-    preview.retainedBatchIds = retainedBatchIds
-    preview.pageCount = allPages.length
-  } else {
+  const restoredBatchId = store.currentBatchId
+  const layoutVersionChanged = engineChanged && !batch.render_output_stale
+  const stillRestored = () => selection === restoreSelection && restoredBatchId === store.currentBatchId
+  const flashRestoredPage = () => flashCurrentPageSection(t('convert.log.sourceHistoryRestore'))
+  const finishRestore = () => {
+    if (!stillRestored()) return
+    previousEngineRender.value = layoutVersionChanged
+      ? { batchId: restoredBatchId, text: store.currentBatchJianpuText }
+      : null
+    if (canRenderCurrentScore.value || store.currentBatchRenderPageFileIds.length) activateRenderView()
+    else flashRestoredPage()
     message.success(t('convert.history.restored', { count: allPages.length }))
   }
+  isViewingFinal.value = false
+  if (preview) {
+    // Leave the first click reversible until the single-click timer has elapsed.
+    preview.openedBatchId = restoredBatchId
+    preview.retainedBatchIds = retainedBatchIds
+    preview.finishRestore = finishRestore
+    void nextTick(() => {
+      if (historyPageNameClick === preview && stillRestored()) flashRestoredPage()
+    })
+    return
+  }
+  await nextTick()
+  finishRestore()
 }
 
 async function fetchStableHistoryBatch(batchId: number): Promise<HistoryBatch | null> {
@@ -2573,7 +2627,7 @@ function handleHistoryPageNameClick(event: MouseEvent, page: HistoryPage): void 
     deferred: needsConfirmedHistoryPageClick(expandedPages.value),
     openedBatchId: null,
     retainedBatchIds: [],
-    pageCount: 0,
+    finishRestore: null,
   }
   historyPageNameClick = click
   historyNameClickTimer = setTimeout(() => {
@@ -2581,8 +2635,8 @@ function handleHistoryPageNameClick(event: MouseEvent, page: HistoryPage): void 
     cancelHistoryNameClick()
     if (click.deferred && click.selection === restoreSelection) {
       void handleRestorePage(page)
-    } else if (click.openedBatchId !== null && store.currentBatchId === click.openedBatchId) {
-      message.success(t('convert.history.restored', { count: click.pageCount }))
+    } else {
+      click.finishRestore?.()
     }
   }, HISTORY_NAME_CLICK_DELAY)
 
@@ -3139,6 +3193,7 @@ async function rebuildFinalPreview(): Promise<void> {
 
 async function generateFinalPreview(): Promise<void> {
   if (isRenderingFinal.value || store.isBusy) return
+  lastPreviewRenderRevision = renderInputRevision()
   isRenderingFinal.value = true
   store.setBusy(true)
   try {
@@ -3244,8 +3299,15 @@ async function renderFinalBatch(): Promise<string[]> {
     const saved = historyBatchId && batchId && !store.isBatchUnsaved(batchId)
       ? await requireData(historyApi.get(historyBatchId, false))
       : null
-    const expectedRevision = saved?.jianpu_text === store.currentBatchJianpuText
-      && saved?.pages.every((page, index) => {
+    const savedText = saved && saved.jianpu_text !== undefined
+      && saved.jianpu_text !== store.currentBatchJianpuText && !saved.pending_jianpu_page_ids?.length
+      ? restoreJianpuPageText(saved.jianpu_text, saved.pages.map((page) => ({
+        inputFileName: page.input_file_name,
+        jianpuText: splitJianpuAndOcr(page.jianpu_text).jianpuText,
+      })))
+      : saved?.jianpu_text
+    const expectedRevision = saved && savedText === store.currentBatchJianpuText
+      && saved.pages.every((page, index) => {
         const local = store.currentBatchPages[index]
         return local?.historyPageId === page.id && local.musicxmlFileId === page.musicxml_file_id
           && local.textHash === (page.text_hash ?? '')
@@ -3272,8 +3334,9 @@ async function applyFinalBatch(
   const ids = renderResponsePageIds(result.pages, result.svg_file_id)
   const layoutKey = result.pages[0]?.layout_key || requestedLayoutKey
   clearMeasureJournal()
+  previousEngineRender.value = null
   measureIndexUnavailable.value = false
-  visibleRenderMissing.value = false
+  missingRenderIds.value = new Set()
   setFinalSvgFileIds(ids)
   store.setBatchRenderPageFileIds(ids, undefined, layoutKey)
   store.setBatchRenderPageOcrTexts(

@@ -167,7 +167,9 @@ test('history list renders before its count and ignores an older count response'
   assert.equal(historyTotal.value, 21)
 })
 
-function setup(t, entrypoint = 'convert', { enabled = true, renderGate = null, forceRender = false, pageCount = 1, layoutOverride = null } = {}) {
+function setup(t, entrypoint = 'convert', {
+  enabled = true, renderGate = null, forceRender = false, pageCount = 1, layoutOverride = null, pageNameClick,
+} = {}) {
   const requests = []
   const renderRequests = []
   const saved = []
@@ -175,6 +177,7 @@ function setup(t, entrypoint = 'convert', { enabled = true, renderGate = null, f
   const errors = []
   const warnings = []
   const renderLogs = []
+  const openedRenderViews = []
   const pending = deferred()
   const settings = reactive({
     loaded: true,
@@ -312,16 +315,21 @@ function setup(t, entrypoint = 'convert', { enabled = true, renderGate = null, f
       ...mocks[path.join(root, 'api/client.ts')],
       historyApi,
       isRenderAborted: () => false, handleJianpuOutputBlocked: () => false,
+      needsConfirmedHistoryPageClick: () => false,
+      historyPageNameClick: pageNameClick ?? null,
       flashCurrentPageSection() {},
+      previousEngineRender: ref(null),
+      canRenderCurrentScore: { get value() { return !!store.currentBatchJianpuText } },
+      activateRenderView: () => openedRenderViews.push(store.currentBatchRenderOutputStale),
       ...load('utils/ocrText.ts'),
       ...load('utils/historyPageState.ts'),
       ...load('utils/liveRecognitionState.ts'),
       ...load('i18n/index.ts'),
     })
-    restore = () => restorePage({ id: 200 })
+    restore = () => restorePage({ id: 200 }, pageNameClick)
   }
   return {
-    store, model, editor, settings, requests, renderRequests, saved, events, errors, warnings, renderLogs,
+    store, model, editor, settings, requests, renderRequests, saved, events, errors, warnings, renderLogs, openedRenderViews,
     pending, originalBatchId,
     historyApi, rekeyApi: mocks[path.join(root, 'api/jianpu.ts')].jianpuApi, restore,
     async edit(text = edited) {
@@ -627,7 +635,7 @@ test('switching history batches retains the whole batch until its recognition re
   assert.equal(store.batchJianpuTextFor(originalBatchId), '')
 })
 
-test('restoring a previous engine version defers rebuilding publication pages', async (t) => {
+test('restoring a previous engine version opens the render view with a stale cache', async (t) => {
   const ctx = setup(t, 'convert-history', { enabled: false })
   const get = ctx.historyApi.get
   ctx.historyApi.get = async () => {
@@ -640,7 +648,20 @@ test('restoring a previous engine version defers rebuilding publication pages', 
   await settle()
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
   assert.equal(ctx.store.currentBatchRenderOutputStale, true)
-  assert.equal(ctx.renderRequests.length, 0)
+  assert.deepEqual(ctx.openedRenderViews, [true])
+})
+
+test('a provisional history page stays reversible until the render view opens', async (t) => {
+  const pageNameClick = { openedBatchId: null, retainedBatchIds: [], finishRestore: null }
+  const ctx = setup(t, 'convert-history', { enabled: false, forceRender: true, pageNameClick })
+  await ctx.restore()
+  await settle()
+
+  assert.equal(pageNameClick.openedBatchId, ctx.store.currentBatchId)
+  assert.deepEqual(pageNameClick.retainedBatchIds, [ctx.originalBatchId])
+  assert.deepEqual(ctx.openedRenderViews, [])
+  pageNameClick.finishRestore()
+  assert.deepEqual(ctx.openedRenderViews, [true])
 })
 
 test(`convert-history: edits during pending history detail are not replaced`, async (t) => {
@@ -696,7 +717,7 @@ test(`convert-history: workspace restores before settings finish, then reuses th
   assert.equal(ctx.renderRequests.length, 0)
 })
 
-test(`convert-history: stale history keeps its cached preview without starting a render`, async (t) => {
+test('convert-history: stale history passes its cached render into the render view', async (t) => {
   const ctx = setup(t, 'convert-history', {
     enabled: false,
     forceRender: true,
@@ -707,7 +728,7 @@ test(`convert-history: stale history keeps its cached preview without starting a
   assert.equal(ctx.store.currentPage.historyBatchId, 20)
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
   assert.equal(ctx.store.currentBatchRenderOutputStale, true)
-  assert.equal(ctx.renderRequests.length, 0)
+  assert.deepEqual(ctx.openedRenderViews, [true])
   assert.deepEqual(ctx.errors, [])
   assert.deepEqual(ctx.warnings, [])
 })
@@ -733,8 +754,8 @@ test('history restores the complete batch override without rendering', async (t)
   assert.notEqual(ctx.store.currentBatchLayoutOverride, override)
 })
 
-test('opening the render view builds the reset score when cached pages were cleared', async (t) => {
-  const { effectScope } = require('vue')
+test('opening the render view rebuilds missing pages, including a later cache loss', async (t) => {
+  const { computed, effectScope } = require('vue')
   const load = createLoader({ 'naive-ui': { useMessage: () => {}, enUS: {}, zhCN: {}, dateEnUS: {}, dateZhCN: {} } })
   setActivePinia(createPinia())
   const store = load('stores/workspace.ts').useWorkspaceStore()
@@ -748,7 +769,10 @@ test('opening the render view builds the reset score when cached pages were clea
   const finalRenderPageIndex = ref(0)
   const errors = []
   const renderRequests = []
+  const savedRenders = []
+  const missingRenderIds = ref(new Set())
   const layout = load('utils/jianpuLayout.ts')
+  const { parseJianpuPageSections } = load('utils/jianpuPageSections.ts')
   const layoutConfig = ref(makeLayoutConfig())
   const layoutKey = layout.jianpuLayoutConfigKey(layoutConfig.value)
   const workspacePersistence = load('utils/workspacePersistence.ts').createWorkspacePersistence({
@@ -756,23 +780,30 @@ test('opening the render view builds the reset score when cached pages were clea
       return { data: { ...request, id, pages: request.pages.map((page) => ({ ...page, id: page.page_id })) } }
     },
     async updateRenderState(id, request) {
+      savedRenders.push(request.expected_render_state_revision)
       return { data: { id, ...request } }
     },
   })
   const bindings = {
     store, isViewingFinal, finalSvgFileIds, finalRenderPageIndex, watch,
-    measureIndexUnavailable: ref(false), visibleRenderMissing: ref(false),
-    requiresFinalRender: ref(true), clearMeasureJournal() {},
+    measureIndexUnavailable: ref(false), missingRenderIds, previousEngineRender: ref(null),
+    requiresFinalRender: computed(() => !store.currentBatchRenderPageFileIds.length || missingRenderIds.value.size > 0),
+    clearMeasureJournal() {},
+    activeMeasureJournal: ref(null),
+    lastPreviewRenderRevision: null, layoutEditorOpen: ref(false), svgPreviewRef: ref(null),
     isRenderingFinal: ref(false), errorLine: ref(-1),
     editMode: ref(false), deletedEntityIds: ref(new Set()), candidateSelections: ref({}),
     jianpuText: ref(edited), currentBatchLocalIndex: ref(0),
     settings: { targetKey: 'C' },
     historyApi: {
-      get: async () => ({ data: {
-        jianpu_text: store.currentBatchJianpuText,
-        pages: [{ id: 100, musicxml_file_id: 'xml', text_hash: store.currentPage.textHash }],
-        render_state_revision: 'revision',
-      } }),
+      get: async () => {
+        const body = parseJianpuPageSections(store.currentBatchJianpuText)[0].body
+        return { data: {
+          jianpu_text: body,
+          pages: [{ id: 100, input_file_name: 'score.png', jianpu_text: body, musicxml_file_id: 'xml', text_hash: store.currentPage.textHash }],
+          render_state_revision: 'revision',
+        } }
+      },
     },
     extractErrorLineFromMessage: () => -1,
     confirmDiscardUnsaved: async () => true,
@@ -812,8 +843,8 @@ test('opening the render view builds the reset score when cached pages were clea
   t.after(() => scope.stop())
   const toggle = scope.run(() => convertViewFunction(
     'showRenderView', { ...bindings, setFinalSvgFileIds, canRenderCurrentScore: ref(true) },
-    ['generateFinalPreview', 'hasFreshRenderCache', 'renderFinalBatch', 'renderInputRevision', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
-    ['() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
+    ['activateRenderView', 'automaticRenderRevision', 'generateFinalPreview', 'renderFinalBatch', 'renderInputRevision', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
+    ['automaticRenderRevision', '() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
   ))
 
   await reset()
@@ -823,12 +854,75 @@ test('opening the render view builds the reset score when cached pages were clea
   assert.deepEqual(finalSvgFileIds.value, [])
 
   await toggle()
+  await settle()
   assert.deepEqual(renderRequests, [store.currentBatchJianpuText])
+  assert.deepEqual(savedRenders, ['revision'])
   assert.deepEqual(store.currentBatchRenderPageFileIds, ['new-render'])
   assert.equal(isViewingFinal.value, true)
   assert.equal(finalSvgFileIds.value[finalRenderPageIndex.value], 'new-render')
   await toggle()
+  await settle()
   assert.equal(renderRequests.length, 1)
+
+  isViewingFinal.value = false
+  await settle()
+  await toggle()
+  missingRenderIds.value = new Set(['new-render'])
+  await settle()
+  assert.deepEqual(renderRequests, [store.currentBatchJianpuText, store.currentBatchJianpuText])
+})
+
+test('automatic render retains accepted measure edits and repairs missing pages once per revision', async (t) => {
+  const { effectScope } = require('vue')
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const isViewingFinal = ref(false)
+  const settings = reactive({ loading: true })
+  const editing = ref(true)
+  const activeMeasureJournal = ref(null)
+  const missingRenderIds = ref(new Set())
+  const requiresFinalRender = ref(true)
+  const revision = ref('original')
+  const store = reactive({ isBusy: false, setBusy(value) { this.isBusy = value } })
+  const requests = []
+  const errors = []
+  const firstRender = deferred()
+  scope.run(() => convertViewFunction('automaticRenderRevision', {
+    watch, store, settings, isViewingFinal, requiresFinalRender, activeMeasureJournal, missingRenderIds,
+    layoutEditorOpen: ref(false), isRenderingFinal: ref(false), canRenderCurrentScore: ref(true),
+    svgPreviewRef: ref({ isMeasureEditorOpen: () => editing.value }),
+    lastPreviewRenderRevision: null, renderInputRevision: () => revision.value,
+    renderFinalBatch: async () => {
+      requests.push(revision.value)
+      if (requests.length === 1) throw await firstRender.promise
+    },
+    isRenderAborted: () => false, handleJianpuOutputBlocked: () => false,
+    message: { error: (error) => errors.push(error) },
+  }, ['generateFinalPreview'], ['automaticRenderRevision']))
+
+  isViewingFinal.value = true
+  await settle()
+  settings.loading = false
+  await settle()
+  assert.deepEqual(requests, [])
+
+  activeMeasureJournal.value = { changes: [{ original: '1', text: '2' }] }
+  editing.value = false
+  await settle()
+  assert.deepEqual(requests, [])
+
+  missingRenderIds.value = new Set(['missing-page'])
+  await settle()
+  assert.deepEqual(requests, ['original'])
+  firstRender.resolve(new Error('Render failed'))
+  await settle()
+  assert.deepEqual(errors, ['Render failed'])
+  assert.deepEqual(requests, ['original'])
+
+  revision.value = 'edited'
+  await settle()
+  assert.deepEqual(requests, ['original', 'edited'])
+  assert.equal(store.isBusy, false)
 })
 
 

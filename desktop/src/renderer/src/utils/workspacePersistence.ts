@@ -339,6 +339,7 @@ export function createWorkspacePersistence(
     const historyBatchId = historyBatchIdForPages(pages)
     if (!historyBatchId) return null
     const captured = store.captureBatchChangeRevision(batchId)
+    const previousRenderFiles = store.batchRenderPageFileIds[batchId]
     const saved = unwrap(await client.updateRenderState(historyBatchId, {
       ...(state.expectedRenderStateRevision
         ? { expected_render_state_revision: state.expectedRenderStateRevision }
@@ -351,21 +352,26 @@ export function createWorkspacePersistence(
         ? { ...state.renderLayoutOverride }
         : null,
     }))
-    store.setBatchRenderPageFileIds(
-      saved.render_page_file_ids ?? [],
-      batchId,
-      saved.render_layout_key ?? '',
-    )
-    store.setBatchRenderPageOcrTexts(
-      saved.render_page_ocr_texts ?? [],
-      saved.render_output_stale ?? true,
-      batchId,
-    )
-    store.setBatchLayoutOverride(
-      (saved.render_layout_override ?? null) as JianpuLayoutConfig | null,
-      batchId,
-      false,
-    )
+    const current = store.captureBatchChangeRevision(batchId)
+    // Source edits can invalidate the displayed render while its history update is pending.
+    if (store.batchRenderPageFileIds[batchId] === previousRenderFiles
+      && (Object.keys(captured) as Array<keyof ChangeRevision>).every((kind) => captured[kind] === current[kind])) {
+      store.setBatchRenderPageFileIds(
+        saved.render_page_file_ids ?? [],
+        batchId,
+        saved.render_layout_key ?? '',
+      )
+      store.setBatchRenderPageOcrTexts(
+        saved.render_page_ocr_texts ?? [],
+        saved.render_output_stale ?? true,
+        batchId,
+      )
+      store.setBatchLayoutOverride(
+        (saved.render_layout_override ?? null) as JianpuLayoutConfig | null,
+        batchId,
+        false,
+      )
+    }
     store.acknowledgeBatchChanges(captured, ['ocr', 'layout'], batchId)
     notifyHistoryUpdated()
     return saved
