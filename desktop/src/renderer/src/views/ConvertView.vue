@@ -942,7 +942,7 @@ function activateRenderView(): void {
   if (!isViewingFinal.value) lastPreviewRenderRevision = null
   setFinalSvgFileIds(store.currentBatchRenderPageFileIds)
   finalRenderPageIndex.value = Math.min(
-    Math.max(loadRenderPageIndex(store.currentBatchId) ?? finalRenderPageIndex.value, 0),
+    loadRenderPageIndex(store.currentBatchId) ?? 0,
     Math.max(0, finalSvgFileIds.value.length - 1),
   )
   isViewingFinal.value = true
@@ -1528,6 +1528,7 @@ function startLiveResize(event: MouseEvent): void {
 watch(() => store.currentBatchId, (batchId) => {
   ocrEditedRenderIds.value = null
   isViewingFinal.value = false
+  finalRenderPageIndex.value = loadRenderPageIndex(batchId) ?? 0
   liveCursorOffset.value = 0
   if (layoutEditorOpen.value) closeLayoutEditor(false)
   syntaxStore.clear()

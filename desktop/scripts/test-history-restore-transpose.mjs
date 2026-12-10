@@ -9,7 +9,7 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
 const require = createRequire(import.meta.url)
-const { createRenderer, h, nextTick, reactive, ref, watch } = require('vue')
+const { createRenderer, effectScope, h, nextTick, reactive, ref, watch } = require('vue')
 const { createPinia, setActivePinia } = require('pinia')
 const root = fileURLToPath(new URL('../src/renderer/src/', import.meta.url))
 const before = '1=C\n4/4\n1 2 3 4 |'
@@ -96,6 +96,58 @@ test('single-clicking a batch name starts expansion immediately', () => {
 
   click({ detail: 1 }, { id: 8 })
   assert.deepEqual(opened, [8])
+})
+
+test('render page selection belongs to the open batch', async (t) => {
+  const store = reactive({
+    currentBatchId: 'batch-a',
+    currentBatchRenderPageFileIds: ['a-1', 'a-2'],
+    currentBatchJianpuText: '',
+  })
+  const finalRenderPageIndex = ref(0)
+  const isViewingFinal = ref(false)
+  const finalSvgFileIds = ref([])
+  const savedPages = new Map()
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const openRender = scope.run(() => convertViewFunction('activateRenderView', {
+    store, watch, finalRenderPageIndex, isViewingFinal, finalSvgFileIds,
+    lastPreviewRenderRevision: null,
+    loadRenderPageIndex: (batchId) => savedPages.get(batchId) ?? null,
+    saveRenderPageIndex: (batchId, index) => savedPages.set(batchId, index),
+    ocrEditedRenderIds: ref(null),
+    liveCursorOffset: ref(0),
+    layoutEditorOpen: ref(false),
+    syntaxStore: { clear() {}, schedule() {} },
+    errorLine: ref(-1),
+    cachedMeasureIndexes: new Map(),
+    restoredMeasurePreviews: new Map(),
+    measureIndex: ref(null),
+    currentHistoryBatchId: () => null,
+    measureJournal: ref(null),
+    initialMeasureNumber: ref(1),
+    loadInitialMeasureNumber: () => 1,
+    jianpuText: ref(''),
+  }, ['setFinalSvgFileIds'], ['() => store.currentBatchId', 'finalRenderPageIndex']))
+
+  openRender()
+  finalRenderPageIndex.value = 1
+  await nextTick()
+  assert.equal(savedPages.get('batch-a'), 1)
+
+  store.currentBatchId = 'batch-b'
+  store.currentBatchRenderPageFileIds = ['b-1', 'b-2']
+  await nextTick()
+  assert.equal(finalRenderPageIndex.value, 0)
+  openRender()
+  await nextTick()
+  assert.equal(finalSvgFileIds.value[finalRenderPageIndex.value], 'b-1')
+
+  store.currentBatchId = 'batch-a'
+  store.currentBatchRenderPageFileIds = ['a-1', 'a-2']
+  await nextTick()
+  openRender()
+  assert.equal(finalSvgFileIds.value[finalRenderPageIndex.value], 'a-2')
 })
 
 test('a page name opens immediately when clean and confirms a switch before saving edits', () => {
