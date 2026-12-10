@@ -3314,14 +3314,20 @@ function hasFreshRenderCache(): boolean {
 }
 
 async function renderExportSvgIds(): Promise<string[]> {
-  if (!hasFreshRenderCache()) return renderFinalBatch()
-  const batchId = store.currentBatchId
+  // A cached preview can contain marked placeholders for broken measures.
+  const revision = renderInputRevision()
+  const validation = await requireData(syntaxApi.validate({ jianpu_text: jianpuText.value, purpose: 'publication' }))
+  if (renderInputRevision() !== revision) throw new DOMException('Render input changed', 'AbortError')
+  const firstError = validation.diagnostics.find((item) => item.severity === 'error')
+  if (firstError) throw new ApiError(firstError.message, 'validation', undefined, 'jianpu_syntax')
+
+  if (!hasFreshRenderCache()) return renderFinalBatch(true)
   const ids = store.currentBatchRenderPageFileIds
   const { data } = await filesApi.existsMany(ids)
-  if (batchId !== store.currentBatchId || ids !== store.currentBatchRenderPageFileIds) {
+  if (renderInputRevision() !== revision || ids !== store.currentBatchRenderPageFileIds) {
     throw new DOMException('Render input changed', 'AbortError')
   }
-  if (!hasFreshRenderCache() || ids.some((id) => data?.[id] === false)) return renderFinalBatch()
+  if (!hasFreshRenderCache() || ids.some((id) => data?.[id] === false)) return renderFinalBatch(true)
   setFinalSvgFileIds(ids)
   return finalSvgFileIds.value
 }
@@ -3335,7 +3341,7 @@ function renderInputRevision(): string {
   ])
 }
 
-async function renderFinalBatch(): Promise<string[]> {
+async function renderFinalBatch(strictSyntax = false): Promise<string[]> {
   if (store.currentBatchPages.some((page) => page.status === 'transcription_pending')) {
     throw new Error(t('recognize.transcription.pending'))
   }
@@ -3368,14 +3374,7 @@ async function renderFinalBatch(): Promise<string[]> {
       ? saved.render_state_revision
       : undefined
     if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
-    const validation = await requireData(syntaxApi.validate({ jianpu_text: jianpuText.value, purpose: 'publication' }))
-    if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
-    const firstError = validation.diagnostics.find((item) => item.severity === 'error')
-    if (firstError) {
-      await selectSyntaxDiagnostic(firstError)
-      throw new ApiError(firstError.message, 'validation', undefined, 'jianpu_syntax')
-    }
-    const result = await requireData(publicationRender.batchA4({ ...request, strict_syntax: true }))
+    const result = await requireData(publicationRender.batchA4({ ...request, strict_syntax: strictSyntax }))
     if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
     return applyFinalBatch(result, requestedLayoutKey, batchId,
       !historyBatchId || Boolean(expectedRevision), expectedRevision)

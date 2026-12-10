@@ -876,10 +876,7 @@ test('opening the render view rebuilds missing pages, including a later cache lo
     confirmDiscardUnsaved: async () => true,
     ensureCurrentMusicXml: async () => {},
     convertApi: { musicxmlToJianpu: async () => ({ data: { jianpu_text: before } }) },
-    syntaxApi: { validate: async (request) => {
-      assert.equal(request.purpose, 'publication')
-      return { data: { diagnostics: [] } }
-    } },
+    syntaxApi: { validate: async () => assert.fail('preview must not run publication preflight') },
     requireData: async (result) => (await result).data,
     isRenderAborted: () => false,
     handleJianpuOutputBlocked: () => false,
@@ -900,6 +897,7 @@ test('opening the render view rebuilds missing pages, including a later cache lo
     buildCurrentBatchRenderRequest: () => ({ pages: [{ jianpu_text: store.currentBatchJianpuText }] }),
     publicationRender: {
       async batchA4(request) {
+        assert.equal(request.strict_syntax, false)
         renderRequests.push(request.pages[0].jianpu_text)
         return { data: { pages: [{ svg_file_id: 'new-render', layout_key: layoutKey }] } }
       },
@@ -941,6 +939,30 @@ test('opening the render view rebuilds missing pages, including a later cache lo
   missingRenderIds.value = new Set(['new-render'])
   await settle()
   assert.deepEqual(renderRequests, [store.currentBatchJianpuText, store.currentBatchJianpuText])
+})
+
+test('rendered export checks syntax before reusing a cached preview', async () => {
+  const pages = ['cached-preview']
+  let diagnostics = [{ severity: 'error', message: 'Invalid note' }]
+  const prepareExport = convertViewFunction('renderExportSvgIds', {
+    renderInputRevision: () => 'current',
+    jianpuText: ref('1 2 INVALID |'),
+    syntaxApi: { validate: async (request) => {
+      assert.equal(request.purpose, 'publication')
+      return { data: { diagnostics } }
+    } },
+    requireData: async (result) => (await result).data,
+    ApiError: class ApiError extends Error {},
+    hasFreshRenderCache: () => true,
+    store: { currentBatchRenderPageFileIds: pages },
+    filesApi: { existsMany: async () => ({ data: { 'cached-preview': true } }) },
+    setFinalSvgFileIds: () => {},
+    finalSvgFileIds: ref(pages),
+    renderFinalBatch: () => assert.fail('valid cached pages should be reused'),
+  })
+  await assert.rejects(prepareExport(), /Invalid note/)
+  diagnostics = []
+  assert.deepEqual(await prepareExport(), pages)
 })
 
 test('automatic render retains accepted measure edits and repairs missing pages once per revision', async (t) => {
