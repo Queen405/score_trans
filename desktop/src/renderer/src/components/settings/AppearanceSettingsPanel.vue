@@ -10,7 +10,8 @@
           :label="t('common.language.interface')"
         >
           <n-radio-group
-            :value="locale"
+            :value="settings.draft.locale"
+            :disabled="settings.saving"
             class="sv-theme-options"
             size="small"
             @update:value="onLocaleChange"
@@ -89,13 +90,7 @@
 
 <script setup lang="ts">
 import { NRadioButton, NRadioGroup, NSwitch } from 'naive-ui'
-import {
-  LOCALE_OPTIONS,
-  isLocaleCode,
-  locale,
-  setLocale,
-  t,
-} from '../../i18n'
+import { LOCALE_OPTIONS, isLocaleCode, t } from '../../i18n'
 import { useSettingsStore } from '../../stores/settings'
 import SettingsFormRow from './SettingsFormRow.vue'
 
@@ -104,7 +99,7 @@ const localeOptions = LOCALE_OPTIONS
 
 function onLocaleChange(value: string): void {
   if (isLocaleCode(value)) {
-    setLocale(value)
+    settings.draft.locale = value
   }
 }
 </script>

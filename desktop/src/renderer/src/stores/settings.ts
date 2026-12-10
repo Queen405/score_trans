@@ -2,6 +2,7 @@ import { requireData } from '../api/client'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import { settingsApi, type SettingsQuery } from '../api/settings'
+import { locale, setLocale, type LocaleCode } from '../i18n'
 import { defaultJianpuNoteFont, defaultJianpuNoteWeight, legacyJianpuNoteWeight, jianpuLayoutConfigKey, pickJianpuGapPixels, type JianpuGapPixels, type JianpuNoteFont } from '../utils/jianpuLayout'
 import type {
   AccidentalMode,
@@ -73,6 +74,7 @@ export interface SettingsDraft {
   outputDir: string
   jianpuAutoTranspose: boolean
   providers: Record<ProviderKind, SettingsDraftProvider>
+  locale: LocaleCode
   themeMode: ThemeMode
   showRecognitionOverlay: boolean
   showOcrOverlay: boolean
@@ -275,6 +277,7 @@ export const useSettingsStore = defineStore('settings', () => {
       ai: { provider: 'agnes_3_0_flash', apiKey: '' },
       assistant: { provider: 'agnes_3_0_flash', apiKey: '' },
     },
+    locale: locale.value,
     themeMode: themeMode.value,
     showRecognitionOverlay: showRecognitionOverlay.value,
     showOcrOverlay: showOcrOverlay.value,
@@ -408,6 +411,7 @@ export const useSettingsStore = defineStore('settings', () => {
         ai: { provider: aiProvider.value, apiKey: aiApiKey.value },
         assistant: { provider: assistantProvider.value, apiKey: assistantApiKey.value },
       },
+      locale: locale.value,
       themeMode: themeMode.value,
       showRecognitionOverlay: showRecognitionOverlay.value,
       showOcrOverlay: showOcrOverlay.value,
@@ -523,6 +527,7 @@ export const useSettingsStore = defineStore('settings', () => {
       setThemeMode(next.themeMode)
       setShowRecognitionOverlay(next.showRecognitionOverlay)
       setShowOcrOverlay(next.showOcrOverlay)
+      if (next.locale !== locale.value) setLocale(next.locale)
       beginEdit()
       return storageResult.restartRequired
     } catch (error: unknown) {
@@ -820,6 +825,7 @@ export const useSettingsStore = defineStore('settings', () => {
     draft.providers.ocr = { ...next.providers.ocr }
     draft.providers.ai = { ...next.providers.ai }
     draft.providers.assistant = { ...next.providers.assistant }
+    draft.locale = next.locale
     draft.themeMode = next.themeMode
     draft.showRecognitionOverlay = next.showRecognitionOverlay
     draft.showOcrOverlay = next.showOcrOverlay
