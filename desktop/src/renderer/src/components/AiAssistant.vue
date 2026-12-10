@@ -340,8 +340,8 @@ const fabStyle = computed(() => ({
 const panelStyle = computed((): CSSProperties => ({
   left: `${panelLeft.value}px`,
   top: `${panelTop.value}px`,
-  right: 'auto',
-  bottom: 'auto',
+  width: `${panelSize.value.width}px`,
+  height: `${panelSize.value.height}px`,
 }))
 
 // Transition state — single source of truth
@@ -426,7 +426,7 @@ function closePanel(): void {
 
 /** When closing the panel, move the FAB to the panel's current location so the bubble follows. */
 function anchorFabToPanel(): void {
-  const size = getPanelSize()
+  const size = panelSize.value
   const preferLeftSide = panelLeft.value + size.width / 2 < (SIDEBAR_WIDTH + window.innerWidth) / 2
   const nextLeft = preferLeftSide
     ? panelLeft.value
@@ -447,6 +447,7 @@ const FAB_DOCK_REVEAL = FAB_SIZE / 2 // pixels visible when half-docked
 /** Layout boundaries — FAB must stay inside the main content area (right of sidebar, below titlebar). */
 const SIDEBAR_WIDTH = 52
 const TITLEBAR_HEIGHT = 38
+const panelSize = ref(getPanelSize())
 
 /** Fully inside left boundary. */
 function fabBoundsLeft(): number {
@@ -595,7 +596,7 @@ function handlePanelPointerMove(event: PointerEvent): void {
   const dx = event.clientX - panelDrag.startX
   const dy = event.clientY - panelDrag.startY
   if (Math.abs(dx) > 4 || Math.abs(dy) > 4) panelWasDragged.value = true
-  const size = getPanelSize()
+  const size = panelSize.value
   panelLeft.value = clamp(
     panelDrag.startLeft + dx,
     SIDEBAR_WIDTH + PANEL_GAP,
@@ -677,6 +678,7 @@ function initFabPosition(): void {
 }
 
 function handleWindowResize(): void {
+  panelSize.value = getPanelSize()
   initFabPosition()
   if (open.value) positionPanelNearFab()
 }
@@ -737,7 +739,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function positionPanelNearFab(): void {
-  const size = getPanelSize()
+  const size = panelSize.value
   const anchorCenterX = fabLeft.value + FAB_SIZE / 2
   const preferLeftSide = anchorCenterX < (SIDEBAR_WIDTH + window.innerWidth) / 2
   const nextLeft = preferLeftSide
@@ -749,15 +751,11 @@ function positionPanelNearFab(): void {
 }
 
 function getPanelSize(): { width: number; height: number } {
-  if (window.innerWidth <= 760) {
-    return {
-      width: Math.max(0, window.innerWidth - 28),
-      height: Math.max(0, window.innerHeight - 92),
-    }
-  }
+  const availableWidth = Math.max(0, window.innerWidth - SIDEBAR_WIDTH - 2 * PANEL_GAP)
+  const availableHeight = Math.max(0, window.innerHeight - TITLEBAR_HEIGHT - 2 * PANEL_GAP)
   return {
-    width: Math.min(760, window.innerWidth - 96),
-    height: Math.min(620, window.innerHeight - 116),
+    width: Math.min(availableWidth, clamp(window.innerWidth * 0.54, 340, 760)),
+    height: Math.min(availableHeight, clamp(window.innerHeight * 0.64, 285, 620)),
   }
 }
 
@@ -981,13 +979,10 @@ function stripPartialTag(text: string, tag: string): string {
 
 .ai-panel {
   position: fixed;
-  right: 24px;
-  bottom: 48px;
-  width: min(760px, calc(100vw - 96px));
-  height: min(620px, calc(100vh - 116px));
-  min-height: 420px;
+  box-sizing: border-box;
   display: grid;
-  grid-template-columns: 210px 1fr;
+  grid-template-columns: clamp(100px, 28%, 210px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
@@ -1009,7 +1004,7 @@ function stripPartialTag(text: string, tag: string): string {
 }
 
 .ai-panel.sessions-collapsed {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .ai-sessions-head,
@@ -1456,28 +1451,5 @@ function stripPartialTag(text: string, tag: string): string {
 @keyframes ai-bounce {
   0%, 80%, 100% { transform: scale(0); opacity: 0.5; }
   40% { transform: scale(1); opacity: 1; }
-}
-
-@media (max-width: 760px) {
-  .ai-assistant {
-    inset: 0;
-  }
-
-  .ai-panel {
-    right: 14px;
-    bottom: 42px;
-    width: calc(100vw - 28px);
-    height: calc(100vh - 92px);
-    min-height: 360px;
-    grid-template-columns: 1fr;
-  }
-
-  .ai-sessions {
-    position: absolute;
-    width: min(260px, 82vw);
-    inset: 0 auto 0 0;
-    z-index: 1;
-    box-shadow: 12px 0 24px rgba(20, 27, 45, 0.18);
-  }
 }
 </style>
