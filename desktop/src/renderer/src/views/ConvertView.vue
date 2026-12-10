@@ -1029,7 +1029,7 @@ const jianpuEditorRef = ref<{
     options?: { flash?: boolean },
   ) => boolean
   getSelectionRange: () => { start: number; end: number } | null
-  flushPendingAutoTranspose: (mode?: 'save' | 'preview') => Promise<void>
+  flushPendingAutoTranspose: (mode?: 'save' | 'preview' | 'persist') => Promise<void>
   focus: () => void
   transposing: boolean
 } | null>(null)
@@ -1238,6 +1238,7 @@ const finalRenderPageOcrText = computed(() => {
 })
 const canSaveCurrentPage = computed(() =>
   hasJianpuText.value
+  || (isManualJianpu.value && store.currentBatchJianpuDirty)
   || (!isManualJianpu.value && (
     store.hasMusicxml
     || !!store.ocrText.trim()
@@ -4016,7 +4017,7 @@ async function saveJianpu(): Promise<boolean> {
   store.setBusy(true)
   errorLine.value = -1
   try {
-    if (!(await flushPendingEdits())) return false
+    if (!(await flushPendingEdits('persist'))) return false
     if (!canSaveCurrentPage.value) {
       message.warning(t('convert.message.nothingToSave'))
       return false
@@ -4029,7 +4030,13 @@ async function saveJianpu(): Promise<boolean> {
       && sameRenderFiles(journal.fileIds, saved.render_page_file_ids ?? [])) {
       saveMeasureJournal(saved.id, journal, 'saved')
     }
-    log.addLog(t(saved.manual_jianpu_id ? 'convert.message.savedManualJianpu' : 'convert.message.savedOmr'))
+    if (saved.manual_jianpu_id) {
+      log.addLog(t(saved.pages[0]?.musicxml_file_id
+        ? 'convert.message.savedManualJianpu'
+        : 'convert.message.savedManualJianpuDraft'))
+    } else {
+      log.addLog(t('convert.message.savedOmr'))
+    }
     message.success(t('convert.message.saved'))
     return true
   } catch (e: unknown) {
@@ -4179,7 +4186,7 @@ function settleDiscardConfirmation(value: boolean): void {
 
 // 保存前把编辑器里待执行的异步写入兑现，避免它们落进 saveBatch 的 await 窗口
 // 而把批次重新标脏。见 App.vue 的 saveAndClose。
-async function flushPendingEdits(mode: 'save' | 'preview' = 'save'): Promise<boolean> {
+async function flushPendingEdits(mode: 'save' | 'preview' | 'persist' = 'save'): Promise<boolean> {
   try {
     await jianpuEditorRef.value?.flushPendingAutoTranspose(mode)
   } catch (error) {
@@ -4194,7 +4201,7 @@ async function flushPendingEdits(mode: 'save' | 'preview' = 'save'): Promise<boo
 async function persistUnsavedBeforeReplace(action: ConvertAction): Promise<boolean> {
   store.setBusy(true)
   try {
-    if (!(await flushPendingEdits())) return false
+    if (!(await flushPendingEdits('persist'))) return false
     if (!store.hasUnsavedChanges) return true
     const result = await workspacePersistence.saveAllUnsavedBatches(store, {
       mode: 'discard',

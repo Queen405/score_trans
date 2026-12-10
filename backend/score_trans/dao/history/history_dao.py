@@ -248,7 +248,8 @@ class HistoryDao:
                     ORDER BY b.id DESC
                     LIMIT ?
                 )
-                SELECT b.*, p.input_file_name, p.source_document_name, p.completed_at
+                SELECT b.*, p.input_file_name, p.source_document_name,
+                       p.completed_at, p.musicxml_file_id
                 FROM batch_slice b
                 LEFT JOIN history_page p ON p.batch_id = b.id
                 ORDER BY b.id DESC, p.position ASC, p.id ASC
@@ -271,7 +272,7 @@ class HistoryDao:
                 completed_at = row["completed_at"] or ""
                 summary.last_completed_at = max(summary.last_completed_at, completed_at)
                 source_type = (
-                    "xml"
+                    ("xml" if row["musicxml_file_id"] else "jianpu")
                     if row["manual_jianpu_id"]
                     else _history_source_type(row["source_document_name"] or filename)
                 )
@@ -598,7 +599,9 @@ class HistoryDao:
         )
 
     @staticmethod
-    def _save_page_locked(conn: sqlite3.Connection, page: HistoryPage) -> None:
+    def _save_page_locked(
+        conn: sqlite3.Connection, page: HistoryPage, *, replace_working_musicxml: bool
+    ) -> None:
         conn.execute(
             """
             UPDATE history_page
@@ -611,7 +614,7 @@ class HistoryDao:
                     THEN datetime('now', 'localtime') ELSE completed_at END,
                 error_message = ?, omr_file_id = ?,
                 original_musicxml = COALESCE(NULLIF(?, ''), original_musicxml),
-                working_musicxml = COALESCE(NULLIF(?, ''), working_musicxml),
+                working_musicxml = COALESCE(?, working_musicxml),
                 deleted_source_ids = ?, recognition_candidate_selections = ?
             WHERE id = ?
             """,
@@ -636,7 +639,9 @@ class HistoryDao:
                 page.error_message,
                 page.omr_file_id,
                 page.original_musicxml,
-                page.working_musicxml,
+                page.working_musicxml
+                if replace_working_musicxml
+                else (page.working_musicxml or None),
                 _dump_string_list(page.deleted_source_ids),
                 _dump_string_dict(page.recognition_candidate_selections),
                 page.id,
@@ -707,7 +712,11 @@ class HistoryDao:
                         batch_row, jianpu_text, current_pages, pending_jianpu_page_ids
                     )
                 for page in pages:
-                    self._save_page_locked(conn, page)
+                    self._save_page_locked(
+                        conn,
+                        page,
+                        replace_working_musicxml=bool(batch_row["manual_jianpu_id"]),
+                    )
                 conn.execute(
                     """
                     UPDATE history_batch

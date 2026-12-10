@@ -1239,10 +1239,6 @@ def test_manual_jianpu_history_saves_continuous_musicxml_and_retries(
         '// @part 2 name="Bass"\n5, 6, 7, 1 |'
     )
     request = {"manual_jianpu_id": draft_id, "pages": [{"input_file_name": "Untitled"}]}
-    for invalid in ["", "title=Empty", "// only a comment", "1 INVALID |"]:
-        rejected = client.post("/history", json={**request, "jianpu_text": invalid})
-        assert rejected.status_code == 400, rejected.text
-    assert client.get("/history/count").json() == 0
 
     created = client.post("/history", json={**request, "jianpu_text": text})
     assert created.status_code == 201, created.text
@@ -1276,12 +1272,6 @@ def test_manual_jianpu_history_saves_continuous_musicxml_and_retries(
         "render_output_stale": True,
         "render_layout_key": "",
     }
-    rejected = client.patch(
-        f"{batch_url}/save-all", json={**update, "jianpu_text": "INVALID"}
-    )
-    assert rejected.status_code == 400, rejected.text
-    assert client.get(batch_url).json()["pages"][0]["working_musicxml"] == xml
-    assert client.get(batch_url).json()["jianpu_text"] == text
     edited_text = text.replace("5 6 7 1'", "6 6 7 1'")
 
     def fail_register(_path: Path) -> str:
@@ -1314,6 +1304,65 @@ def test_manual_jianpu_history_saves_continuous_musicxml_and_retries(
     assert reopened.jianpu_text == edited_text
     assert reopened.pages[0].jianpu_text == edited_text
     assert reopened.pages[0].working_musicxml == updated_page["working_musicxml"]
+
+
+def test_manual_jianpu_saves_unparseable_source_and_regenerates_musicxml(
+    tmp_path: Path,
+) -> None:
+    app = create_app()
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    db_path = tmp_path / "history.db"
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(
+        HistoryService(db_path), uploads
+    )
+    client = TestClient(app)
+    invalid = "830b56f3893eeb17f1f15d523ca0417db42d1d3f"
+    created = client.post(
+        "/history",
+        json={
+            "manual_jianpu_id": str(uuid4()),
+            "jianpu_text": invalid,
+            "pages": [{"input_file_name": "Untitled"}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    batch = created.json()
+    batch_url = f"/history/{batch['id']}"
+    (page,) = batch["pages"]
+    assert client.get(batch_url).json()["jianpu_text"] == page["jianpu_text"] == invalid
+    assert page["musicxml_file_id"] == page["working_musicxml"] == ""
+    assert client.get("/history").json()[0]["source_types"] == ["jianpu"]
+
+    def save(text: str, previous_page: dict) -> dict:
+        response = client.patch(
+            f"{batch_url}/save-all",
+            json={
+                "jianpu_text": text,
+                "pages": [{**previous_page, "page_id": page["id"]}],
+                "render_page_file_ids": [],
+                "render_page_ocr_texts": [],
+                "render_output_stale": True,
+                "render_layout_key": "",
+            },
+        )
+        assert response.status_code == 200, response.text
+        saved = client.get(batch_url).json()
+        assert saved["jianpu_text"] == saved["pages"][0]["jianpu_text"] == text
+        return saved["pages"][0]
+
+    valid = "1=C\n4/4\n1 2 3 4 |"
+    repaired = save(valid, page)
+    original_xml = repaired["original_musicxml"]
+    assert original_xml == repaired["working_musicxml"] != ""
+    assert uploads.get_path(repaired["musicxml_file_id"]) is not None
+    assert client.get("/history").json()[0]["source_types"] == ["xml"]
+
+    for text in (invalid, "title=Empty", "// only a comment", ""):
+        repaired = save(text, repaired)
+        assert repaired["musicxml_file_id"] == repaired["working_musicxml"] == ""
+        assert repaired["original_musicxml"] == original_xml
+    assert client.get("/history/count").json() == 1
+    assert client.get(f"{batch_url}/jianpu-snapshots").json()[0]["jianpu_text"] == ""
 
 
 def test_history_display_names_survive_page_order_and_score_save(
@@ -1465,7 +1514,7 @@ def test_history_list_classifies_batch_sources(tmp_path: Path) -> None:
     assert sources == {
         image.id: ["image"],
         imported.id: ["xml"],
-        manual.id: ["xml"],
+        manual.id: ["jianpu"],
         pdf.id: ["pdf"],
         mixed.id: ["image", "xml", "jianpu"],
     }

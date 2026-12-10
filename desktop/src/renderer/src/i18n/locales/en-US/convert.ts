@@ -283,6 +283,7 @@ const convert: typeof zhConvert = {
     noBatch: 'No batch to save',
     savedOmr: 'Saved OMR, Jianpu and OCR information',
     savedManualJianpu: 'Saved handwritten Jianpu and MusicXML',
+    savedManualJianpuDraft: 'Saved handwritten Jianpu source',
     saved: 'Saved',
     saveFailed: 'Save failed: {msg}',
     savedTo: 'Saved to: {path}',

@@ -396,7 +396,7 @@ const convertViewRef = ref<InstanceType<typeof ConvertView> | null>(null)
 const recognizeViewRef = ref<InstanceType<typeof RecognizeView> | null>(null)
 
 async function flushPendingEdits(): Promise<void> {
-  if (await convertViewRef.value?.flushPendingEdits() === false) {
+  if (await convertViewRef.value?.flushPendingEdits('persist') === false) {
     throw new Error(t('convert.editor.measurePreviewFailed'))
   }
 }

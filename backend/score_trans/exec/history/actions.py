@@ -34,7 +34,7 @@ from ...models.history.schemas import (
 from ...services.files.file_service import FileService
 from ...services.files.upload_service import UploadService
 from ...services.history.history_service import HistoryService
-from ...services.jianpu.musicxml_service import save_manual_jianpu_musicxml
+from ...services.jianpu.musicxml_service import try_save_manual_jianpu_musicxml
 from ...utils.safe_xml import safe_xml_fromstring
 from ..composition import shared_uploads
 from ..tasks.recognition import recognition_session
@@ -197,13 +197,16 @@ class HistoryActions:
             fallback_title = (
                 previous.input_file_name if previous else page.input_file_name
             )
-            title, page.working_musicxml, page.musicxml_file_id = (
-                save_manual_jianpu_musicxml(text, fallback_title, uploads)
-            )
-            if previous is None:
-                page.input_file_name = title
+            generated = try_save_manual_jianpu_musicxml(text, fallback_title, uploads)
+            if generated is None:
+                page.working_musicxml = ""
+                page.musicxml_file_id = ""
+            else:
+                title, page.working_musicxml, page.musicxml_file_id = generated
+                if previous is None:
+                    page.input_file_name = title
         page.original_musicxml = (
-            previous.original_musicxml if previous else page.working_musicxml
+            (previous.original_musicxml if previous else "") or page.working_musicxml
         )
 
     def get_history(

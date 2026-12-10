@@ -281,9 +281,9 @@ function setup(t, entrypoint = 'convert', {
   app.mount({})
   const editor = editorRef.value
   t.after(() => { stopWatch(); app.unmount() })
-  const flushPendingEdits = async () => {
+  const flushPendingEdits = async (mode) => {
     events.push('flush')
-    await editor.flushPendingAutoTranspose()
+    await editor.flushPendingAutoTranspose(mode)
   }
   let restore
   if (entrypoint === 'convert') {
@@ -438,7 +438,6 @@ test(`convert: flush runs before the dirty check`, async (t) => {
 
 for (const result of [
   { data: null, error: new Error('offline') },
-  { data: { skip_reason: 'parse_error' }, error: null },
   { data: { transposed_text: '' }, error: null },
 ]) {
   test(`convert: failed or skipped transpose cancels restore (${result.error?.message ?? result.data.skip_reason ?? 'empty result'})`, async (t) => {
@@ -458,6 +457,17 @@ for (const result of [
     assert.equal(ctx.saved.length, 0)
   })
 }
+
+test('convert: a syntax error during automatic transposition still permits source persistence', async (t) => {
+  const ctx = setup(t, 'convert')
+  await ctx.edit()
+  const restoring = ctx.restore()
+  ctx.pending.resolve({ data: { skip_reason: 'parse_error' }, error: null })
+  assert.equal(await restoring, true)
+  assert.equal(ctx.requests.length, 1)
+  assert.equal(ctx.saved[0].jianpu_text, edited)
+  assert.equal(ctx.store.hasUnsavedChanges, false)
+})
 
 test(`convert: a save failure keeps the transposed current batch`, async (t) => {
   const ctx = setup(t, 'convert')

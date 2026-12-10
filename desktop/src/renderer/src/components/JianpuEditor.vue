@@ -624,7 +624,7 @@ function scheduleKeyChangeCheck(before: string, after: string): void {
   }, KEY_CHANGE_DEBOUNCE_MS)
 }
 
-// Backend skip reasons leave the edit unresolved and must block persistence.
+// Keep the reason visible when automatic transposition cannot finish.
 const SKIP_MESSAGES: Record<string, () => string> = {
   parse_error: () => t('components.jianpuEditor.skipSyntaxError'),
   unresolvable_key_change: () => t('components.jianpuEditor.skipUnresolvableKeyChange'),
@@ -632,18 +632,21 @@ const SKIP_MESSAGES: Record<string, () => string> = {
 
 // 保存前调用：把待执行的转调立刻做完并等它落地，避免 debounce 落进保存窗口。
 // 刻意不用 cancel —— 丢掉待发转调会留下「新调号 + 未转调音符」的错谱，比报错更糟。
-async function flushPendingAutoTranspose(mode: 'save' | 'preview' = 'save'): Promise<void> {
+async function flushPendingAutoTranspose(mode: 'save' | 'preview' | 'persist' = 'save'): Promise<void> {
   clearKeyChangeTimer()
   await nextTick()
   try {
-    await triggerAutoTranspose(mode)
+    await triggerAutoTranspose(mode === 'persist' ? 'save' : mode)
   } catch (error) {
-    if (mode !== 'preview' || !(error instanceof UnresolvedKeyChangeError)) throw error
+    const mayKeepSource = (mode === 'preview' && error instanceof UnresolvedKeyChangeError)
+      || (mode === 'persist' && error instanceof InvalidTransposeSourceError)
+    if (!mayKeepSource) throw error
   }
   await nextTick()
 }
 
 class UnresolvedKeyChangeError extends Error {}
+class InvalidTransposeSourceError extends Error {}
 
 function triggerAutoTranspose(mode: 'save' | 'preview' = 'save'): Promise<void> {
   if (autoTransposeTask) return autoTransposeTask
@@ -677,6 +680,7 @@ async function performAutoTranspose(mode: 'save' | 'preview'): Promise<void> {
       const detail = result.data?.skip_detail
       const fallback = t('components.jianpuEditor.skipFallback', { reason: skipReason })
       const reason = SKIP_MESSAGES[skipReason]?.() || detail || fallback
+      if (skipReason === 'parse_error') throw new InvalidTransposeSourceError(reason)
       if (skipReason === 'unresolvable_key_change' || skipReason === 'no_key_token') {
         throw new UnresolvedKeyChangeError(reason)
       }

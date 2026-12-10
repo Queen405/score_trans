@@ -281,6 +281,7 @@ const convert = {
     noBatch: '暂无可保存批次',
     savedOmr: '已保存 OMR、简谱和 OCR 信息',
     savedManualJianpu: '已保存手写简谱及 MusicXML',
+    savedManualJianpuDraft: '已保存手写简谱源码',
     saved: '已保存',
     saveFailed: '保存失败：{msg}',
     savedTo: '已保存到：{path}',
