@@ -2,7 +2,6 @@ const recognize = {
   timeline: {
     title: '识别过程',
     connecting: '正在连接识别进度…',
-    summary: '排队 {queued} · 处理中 {running} · 等待写回 {waiting} · 已保存 {saved} · 失败 {failed}',
     empty: '暂无识别过程记录',
     elapsed: '{duration} 秒',
     currentPageStage: '第 {page} 页 · {stage}',

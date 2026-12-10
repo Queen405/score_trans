@@ -4,7 +4,6 @@ const recognize: typeof zhRecognize = {
   timeline: {
     title: 'Recognition progress',
     connecting: 'Connecting to recognition progress…',
-    summary: 'Queued {queued} · Running {running} · Waiting {waiting} · Saved {saved} · Failed {failed}',
     empty: 'No recognition events yet',
     elapsed: '{duration} s',
     currentPageStage: 'Page {page} · {stage}',

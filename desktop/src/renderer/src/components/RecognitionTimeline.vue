@@ -6,7 +6,6 @@
         {{ t('recognize.timeline.connecting') }}
       </div>
     </header>
-    <div v-if="summary" class="timeline-summary">{{ summary }}</div>
     <div v-if="visibleEvents.length" ref="scroller" class="timeline-scroll" @scroll.passive="onScroll">
       <ol class="timeline-events">
         <li v-for="(event, index) in visibleEvents" :key="event.id" :class="['timeline-row', event.status]">
@@ -53,17 +52,6 @@ const activeEvent = computed(() => {
   const latest = visibleEvents.value.at(-1)
   return props.active && latest && recognitionEventActive(latest) ? latest : undefined
 })
-const summary = computed(() => {
-  if (props.batchId === null) return ''
-  const statuses = [...store.latestByPage.values()].filter(event => event.batch_id === props.batchId)
-  if (!statuses.length) return ''
-  const count = (status: RecognitionEvent['status']) => statuses.filter(event => event.status === status).length
-  return t('recognize.timeline.summary', {
-    queued: count('queued'), running: count('running'), waiting: count('waiting'),
-    saved: count('saved'), failed: count('failed'),
-  })
-})
-
 function formatTime(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString([], { hour12: false })
 }
@@ -102,7 +90,7 @@ watch(activeEvent, (event, _, onCleanup) => {
 .recognition-timeline { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; color: var(--text-primary); }
 header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 h3 { margin: 0; font-size: 16px; }
-.connection-status, .timeline-summary, .timeline-empty { font-size: 12px; color: var(--text-secondary); }
+.connection-status, .timeline-empty { font-size: 12px; color: var(--text-secondary); }
 .timeline-scroll {
   overflow: auto;
   min-height: 0;

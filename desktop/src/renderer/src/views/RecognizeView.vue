@@ -129,31 +129,6 @@
           >
             {{ overallProgressText }}
           </n-progress>
-          <div
-            v-if="store.currentBatchPages.some((page) => page.status === 'transcription_pending')"
-            class="publication-status"
-            role="status"
-          >
-            <span>{{ t('recognize.transcription.pending') }}</span>
-            <n-button size="tiny" text :disabled="store.backgroundTaskCount > 0" @click="retryBatchTranscription">
-              {{ t('recognize.transcription.retry') }}
-            </n-button>
-          </div>
-          <div
-            v-if="activePublication"
-            class="publication-status"
-            role="status"
-          >
-            <span>{{ publicationStatusText(activePublication) }}</span>
-            <n-button
-              v-if="activePublication.phase === 'blocked'"
-              size="tiny"
-              text
-              @click="emit('review-publication', activePublication.firstError)"
-            >
-              {{ t('recognize.publication.review') }}
-            </n-button>
-          </div>
         </div>
         <div class="card-footer">
           <n-button
@@ -199,6 +174,23 @@
               class="instrument-select-control"
             />
           </div>
+          <n-button
+            v-if="store.currentBatchPages.some((page) => page.status === 'transcription_pending')"
+            size="small"
+            secondary
+            :disabled="store.isBusy || store.backgroundTaskCount > 0"
+            @click="retryBatchTranscription"
+          >
+            {{ t('recognize.transcription.retry') }}
+          </n-button>
+          <n-button
+            v-if="activePublicationError"
+            size="small"
+            secondary
+            @click="emit('review-publication', activePublicationError)"
+          >
+            {{ t('recognize.publication.review') }}
+          </n-button>
           <span
             v-if="selectedPageCount"
             class="selection-count"
@@ -558,15 +550,14 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{ 'review-publication': [diagnostic: SyntaxDiagnostic] }>()
 
-const activePublication = computed<PublicationStatus | null>(() => {
+const activePublicationError = computed<SyntaxDiagnostic | null>(() => {
   const batchId = store.currentBatchId
   const pages = store.currentBatchPages
   if (!batchId || pages.some((page) => page.manualJianpu)
     || !isRecognitionBatchReadyForRender(pages.map((page) => page.status))) return null
   const state = publicationStatuses.get(batchId)
-  if (state?.revision === publicationInputRevision(batchId)) return state.status
-  if (store.currentBatchRenderPageFileIds.length && !store.currentBatchRenderOutputStale) {
-    return { phase: 'done', warningCount: 0 }
+  if (state?.status.phase === 'blocked' && state.revision === publicationInputRevision(batchId)) {
+    return state.status.firstError
   }
   return null
 })
@@ -2498,15 +2489,6 @@ defineExpose({ retryBatchTranscription })
 
 .rv-progress {
   margin: 0;
-}
-
-.publication-status {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: 13px;
-  color: var(--text-secondary);
 }
 
 .rv-waiting-banner {
