@@ -6,7 +6,20 @@ const components: typeof zhComponents = {
     initialMeasureLabel: 'Starting measure number',
     initialMeasurePlaceholder: 'Start measure',
     firstPageMeasureAria: 'First page starting measure',
-    placeholder: 'title=Snow in Spring\n1=C\n4/4\n1 2 $345$ 4 |\n1=G\n3/4\nh[1+3+5] \\p 4 |\n/L: spring breeze/',
+    placeholder: `// @page 1 name="japanese_noue_bushi_shamisen_a4"
+// @part 1 name="Voice"
+title = Noue-Bushi
+tempo = 120
+1=C
+4/4
+1' q3' q3' q2' q2' q1' q1' |
+h2' h2' |
+1' q3' q3' q2' q2' q1' q2' |
+6 q1' q6 h5 |
+5 q5. s4 2 2 |
+4 5 6 6 |
+5 1' 5. q4 |
+q2 q2 q2 q1 h2 |`,
     transposing: 'Transposing…',
     skipSyntaxError: 'Jianpu has syntax errors; auto-transpose skipped',
     skipUnresolvableKeyChange: 'Removing the key signature cannot be auto-transposed; rewrite it to the new key directly',

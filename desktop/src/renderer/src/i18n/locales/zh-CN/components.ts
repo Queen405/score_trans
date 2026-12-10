@@ -4,7 +4,20 @@ const components = {
     initialMeasureLabel: '修改起始小节号',
     initialMeasurePlaceholder: '起始小节号',
     firstPageMeasureAria: '第一页起始小节号',
-    placeholder: 'title=瑞雪迎春\n1=C\n4/4\n1 2 $345$ 4 |\n1=G\n3/4\nh[1+3+5] \\p 4 |\n/L: 春 风 又 绿/',
+    placeholder: `// @page 1 name="japanese_noue_bushi_shamisen_a4"
+// @part 1 name="Voice"
+title = Noue-Bushi
+tempo = 120
+1=C
+4/4
+1' q3' q3' q2' q2' q1' q1' |
+h2' h2' |
+1' q3' q3' q2' q2' q1' q2' |
+6 q1' q6 h5 |
+5 q5. s4 2 2 |
+4 5 6 6 |
+5 1' 5. q4 |
+q2 q2 q2 q1 h2 |`,
     transposing: '转调中…',
     skipSyntaxError: '简谱有语法错误，自动转调已跳过',
     skipUnresolvableKeyChange: '删除调号无法自动转调，请直接把调号改写成新调',
