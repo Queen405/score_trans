@@ -64,6 +64,12 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
     assert "1/3${la}$" in prompt
     assert "普通留空小节单独一行写 |" in prompt
     assert "6/8 的目标为 3 个四分音符" in prompt
+    assert r"\mf^.1" in prompt
+    structure_facts = build_jianpu_assistant_system_prompt(
+        "解释 {.}、{~.}、// @part 和 // @page"
+    ).split("【本轮程序查证】")[1]
+    for symbol in ("{.}", "{~.}", "// @part", "// @page"):
+        assert f"{symbol}＝" in structure_facts
     for compact in (False, True):
         vision_prompt = build_jianpu_prompt(
             target_key="C", title=None, page_index=0, extra_prompt=None, compact=compact
@@ -71,6 +77,15 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
         assert "完整演奏标记目录" not in vision_prompt
         assert "1/3${la}$" in vision_prompt
         assert "普通留空小节单独一行写 |" in vision_prompt
+        for example in (
+            "^rl 1 2 ^re 3 0 |",
+            "^q{2,#3}",
+            r"\mf^.1",
+            "{~.}",
+            "// @part 1",
+            "// @page 1",
+        ):
+            assert example in vision_prompt
         assert not re.search(r"@\d+/\d+:|\$@\d+:\d+|\$\d+:\d+;", vision_prompt)
 
 
@@ -143,6 +158,8 @@ def test_chat_checks_current_page_and_validates_complete_replies(
     assert chat.get_messages(result["session_id"])[-1].content == assistant_text
 
     assert "^xc＝二胡：下颤音" in provider.messages[0]["content"]
+    assert r"\mf^.1" in provider.messages[0]["content"]
+    assert "小节线后用 {.} 表示带右竖钩结束，{~.} 表示开口结束" in provider.messages[0]["content"]
     attached = provider.messages[-1]["content"]
     report = _report(attached)
     assert report["页首生效调拍"] == "1=Eb，3/4"
