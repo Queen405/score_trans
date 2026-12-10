@@ -47,11 +47,13 @@ from score_trans.services.render.engraving.geometry import (
     measure_event_ink,
     pitch_layouts,
 )
+from score_trans.services.render.engraving.incremental import RenderPlanCache
 from score_trans.services.render.engraving.renderer import (
     PublicationPage,
     PublicationRenderer,
     _Anchor,
     _Cell,
+    _break_systems,
     _build_cells,
     _draw_explicit_beam_level,
     _draw_rhythm_lines,
@@ -63,7 +65,6 @@ from score_trans.services.render.engraving.renderer import (
     _rhythm_line_base,
     _shared_cell_positions,
     _system_common_shortest_duration,
-    _system_extra_height,
 )
 from score_trans.services.render.engraving.spacing import duration_spring
 from score_trans.services.render.engraving.scene import (
@@ -2095,6 +2096,54 @@ def test_measure_attributes_only_render_when_key_or_meter_changes() -> None:
     assert svg.count('class="measure-attribute"') == 1
 
 
+@pytest.mark.parametrize("different_key", [False, True])
+def test_measure_attribute_rows_are_aligned_and_shared_once(
+    different_key: bool,
+) -> None:
+    scores = [
+        replace(
+            parse_jianpu_score("1=C\n4/4\n1 2 3 4 | 5 6 7 | 1 2 3 4 |"),
+            part_index=index,
+            part_count=3,
+            part_name=f"Part {index + 1}",
+        )
+        for index in range(3)
+    ]
+    for score in scores:
+        score.measures[1].beats_per_measure = 3
+        score.measures[2].target_key = "G"
+    if different_key:
+        scores[2].measures[2].target_key = "F"
+
+    renderer = PublicationRenderer(PublicationStyle(measures_per_system=4))
+    cache = RenderPlanCache()
+    page = renderer.render_scores(scores, out_cache=cache)[0]
+    cached = renderer.render_scores(scores, plan_cache=cache)[0]
+    assert cached.svg == page.svg
+    root = _root(page.svg)
+    attributes = {}
+    for group in root.iter():
+        key = group.get("data-measure-key")
+        if key is not None:
+            for node in group:
+                if node.get("class") == "measure-attribute":
+                    attributes[key] = node
+    expected = {"0:1": "3/4", "0:2": "1=G  4/4"}
+    if different_key:
+        expected.update({"1:2": "1=G", "2:2": "1=F"})
+    assert {key: node.get("aria-label") for key, node in attributes.items()} == expected
+
+    first, second = attributes["0:1"], attributes["0:2"]
+    assert _translate(first)[1] == _translate(second)[1]
+    numbers = [node for node in root.iter() if node.get("class") == "measure-no"]
+    assert max(_bbox(node)[1] + _bbox(node)[3] for node in (first, second)) < min(
+        _bbox(node)[1] for node in numbers
+    )
+    assert not any(
+        "measure-attribute" in issue["classes"] for issue in page.scene.geometry_issues
+    )
+
+
 def test_measure_attribute_does_not_shift_event_slots() -> None:
     plain = parse_jianpu_score("1=C\n4/4\n1 | 2 3 4 5 |")
     changed = parse_jianpu_score("1=C\n4/4\n1 | 2 3 4 5 |")
@@ -2186,6 +2235,16 @@ def test_opening_repeat_clears_the_multi_part_system_connector(
 
     assert len(repeats) == 2
     assert connector.x >= 0
+    bracket = next(
+        node
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-bracket group-brace"
+    )
+    shaft, upper_hook, lower_hook = bracket.ink_boxes
+    assert upper_hook.x + upper_hook.width > connector.x + connector.width
+    assert upper_hook.y + upper_hook.height < connector.y
+    assert lower_hook.y > connector.y + connector.height
+    assert shaft.width > connector.width
     if margin_left == 80:
         assert min(
             box.x for box in repeats
@@ -3304,10 +3363,11 @@ def test_system_height_grows_for_multiple_unpositioned_text_rows() -> None:
     )
     style = PublicationStyle()
 
-    plain_height = _system_extra_height([_Cell(0, [plain], 150.0)], style)
-    crowded_height = _system_extra_height([_Cell(0, [crowded], 150.0)], style)
+    def height(measure: Measure) -> float:
+        parts = [[JianpuScore(measures=[measure])]]
+        return _break_systems(_build_cells(parts, style), style, 1)[0].height
 
-    assert crowded_height > plain_height
+    assert height(crowded) > height(plain)
 
 
 def test_measure_text_layout_uses_text_start_for_horizontal_position() -> None:
@@ -4987,6 +5047,62 @@ def test_exact_pixel_gaps_move_svg_ink_by_the_same_distance(
 
     delta_px = (distance(4) - distance(0)) * CSS_PX_PER_MM / A4_UNITS_PER_MM
     assert delta_px == pytest.approx(4, abs=0.05)
+
+
+@pytest.mark.parametrize("measures_per_system", [0, 4])
+def test_minimum_system_gap_stays_compact_with_page_balancing(
+    measures_per_system: int,
+) -> None:
+    score = parse_jianpu_score("1=C\n4/4\n" + "1 2 3 4 | " * 24)
+
+    def baselines(balance: bool) -> list[float]:
+        pages = render_scores_a4_pages(
+            [score],
+            layout=A4LayoutOptions(
+                measures_per_system=measures_per_system,
+                system_gap_px=0,
+                balance_systems=balance,
+            ),
+        )
+        return sorted(
+            {
+                _translate(node)[1]
+                for node in _root(pages[0].svg).iter()
+                if node.get("class") == "note"
+            }
+        )
+
+    balanced = baselines(True)
+    assert len(balanced) >= 3
+    assert balanced == baselines(False)
+    assert max(right - left for left, right in pairwise(balanced)) <= 100
+
+
+@pytest.mark.parametrize("measures_per_system", [0, 4])
+def test_zero_piano_part_gap_packs_the_two_staves_around_their_ink(
+    measures_per_system: int,
+) -> None:
+    parts = parse_jianpu_parts(
+        '// @part 1 name="Piano"\n1=C\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="Piano"\n1=C\n4/4\n5 6 7 1 |'
+    )
+    page = render_scores_a4_pages(
+        [part.score for part in parts],
+        layout=A4LayoutOptions(
+            measures_per_system=measures_per_system,
+            part_gap_px=0,
+            system_gap_px=0,
+        ),
+    )[0]
+    rows = sorted(
+        {
+            _translate(node)[1]
+            for node in _root(page.svg).iter()
+            if node.get("class") == "note"
+        }
+    )
+    assert len(rows) == 2
+    assert 25 < rows[1] - rows[0] < 60
 
 
 @pytest.mark.parametrize(

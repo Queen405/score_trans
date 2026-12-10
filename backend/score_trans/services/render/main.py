@@ -697,6 +697,7 @@ def _a4_renderer(
             if fixed_layout
             else base.system_gap * layout.system_gap_scale,
         ),
+        system_gap_is_absolute=layout.system_gap_px is not None,
         short_note_gap_scale=layout.short_note_gap_scale * density_gap_scale,
         uniform_short_note_gap_scale=DEFAULT_SHORT_NOTE_GAP_PERCENT
         / 100

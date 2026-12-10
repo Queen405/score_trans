@@ -12,7 +12,10 @@ from score_trans.services.render.engraving.renderer import (
     _spanner,
 )
 from score_trans.services.render.engraving.scene import BBox, PublicationScene
-from score_trans.services.render.engraving.style import PublicationStyle
+from score_trans.services.render.engraving.style import (
+    NOTATION_STROKE_SCALE,
+    PublicationStyle,
+)
 from score_trans.services.render.engraving.svg_backend import scene_to_svg
 
 
@@ -79,3 +82,8 @@ def test_slurs_and_ties_use_tapered_filled_outlines() -> None:
         assert path.attrib["d"].endswith("Z")
         assert path.attrib["fill"] == "#171717"
         assert "stroke-width" not in path.attrib
+        commands = path.attrib["d"].split()
+        thickness = float(commands[-2]) - float(commands[2])
+        assert thickness == pytest.approx(
+            PublicationStyle().note_size * 0.025 * NOTATION_STROKE_SCALE, abs=0.001
+        )

@@ -70,7 +70,7 @@ def test_chord_and_octave_voices_have_clear_ink_gap() -> None:
     chords = [n for n in notes if n.attrib["data-note-token"].startswith("[")]
     bass = next(n for n in notes if n.attrib["data-note-token"] == "w6,")
     chord_bottom = max(_box(n)[1] + _box(n)[3] for n in chords)
-    assert _box(bass)[1] - chord_bottom >= 18 - 0.01
+    assert _box(bass)[1] - chord_bottom >= PublicationStyle().voice_clearance - 0.01
 
 
 def test_polyphonic_upper_part_pushes_next_part_down() -> None:
@@ -257,7 +257,11 @@ def test_sustained_voice_overlaps_later_entry_even_after_visual_split() -> None:
         n.attrib["data-source-id"]: n
         for n in _notes(PublicationRenderer().render_scores([score])[0])
     }
-    assert _baseline(notes["sustain"]) > _baseline(notes["later"]) + 38
+    assert _baseline(notes["sustain"]) - _baseline(notes["later"]) >= (
+        PublicationStyle().voice_row_gap - 0.01
+    )
+    later_top = _box(notes["later"])[1]
+    assert _box(notes["sustain"])[1] > later_top + _box(notes["later"])[3]
     assert _x(notes["sustain"]) < _x(notes["later"])
 
 

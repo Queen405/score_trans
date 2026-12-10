@@ -44,8 +44,9 @@ class PublicationStyle:
     voice_row_gap: float = 32.0
     part_gap_is_absolute: bool = False
     voice_gap_is_absolute: bool = False
-    voice_clearance: float = 18.0
+    voice_clearance: float = 4.0
     system_gap: float = 12.0
+    system_gap_is_absolute: bool = False
     title_block_height: float = 96.0
     minimum_measure_width: float = 150.0
     minimum_event_gap: float = 28.0
@@ -92,9 +93,7 @@ class PublicationStyle:
     lyric_baseline_clearance: float | None = None
     lyric_verse_gap: float | None = None
     continuation_header_height: float = 18.0
-    system_top_reserve: float = 24.0
     header_system_gap: float = 36.0
-    system_bottom_reserve: float = 18.0
     rhythm_line_side_extent: float = 12.0
     rhythm_line_gap: float = 12.5
     rhythm_line_stroke_width: float = 1.8
@@ -145,9 +144,17 @@ class PublicationStyle:
         return self.minimum_event_gap * 2.0
 
     @property
+    def system_clearance(self) -> float:
+        """Inter-system whitespace plus enough room to separate boundary strokes."""
+        return self.system_gap + 1.5 * self.stroke_width
+
+    @property
     def max_system_fill_extra(self) -> float:
-        """Bound justified whitespace while still filling naturally sparse pages."""
-        return self.note_size * 4.7
+        """Keep page balancing subordinate to the selected system gap."""
+        limit = self.note_size * 0.65
+        return (
+            min(limit, self.system_gap * 0.5) if self.system_gap_is_absolute else limit
+        )
 
     @property
     def first_system_header_height(self) -> float:
