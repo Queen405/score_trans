@@ -34,7 +34,7 @@
         <settings-form-row :label="t('settings.conversion.accidentalMode')">
           <n-radio-group
             v-model:value="settings.draft.accidentalMode"
-            class="sv-theme-options"
+            class="sv-theme-options sv-theme-options--fill"
             size="small"
           >
             <n-radio-button
@@ -50,7 +50,7 @@
         <settings-form-row :label="t('settings.conversion.measureNumber')">
           <n-radio-group
             v-model:value="settings.draft.measureNumberMode"
-            class="sv-theme-options"
+            class="sv-theme-options sv-theme-options--fill"
             size="small"
           >
             <n-radio-button
@@ -66,7 +66,7 @@
         <settings-form-row :label="t('settings.conversion.polyphony')">
           <n-radio-group
             v-model:value="settings.draft.polyphonyMode"
-            class="sv-theme-options"
+            class="sv-theme-options sv-theme-options--fill"
             size="small"
           >
             <n-radio-button
