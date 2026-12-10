@@ -69,6 +69,42 @@ const baseConfig = {
   jianpu_lyric_note_gap_percent: 90,
 }
 
+test('layout controls show A4 lengths and typography follows overall scale', () => {
+  const config = { ...baseConfig, jianpu_content_scale_percent: 100 }
+  const distance = (field) => layout.jianpuLayoutDistance(config, field)
+  assert.equal(distance('jianpu_content_scale_percent').value, 15.58)
+  assert.equal(distance('jianpu_content_scale_percent').unit, 'mm')
+  assert.equal(distance('jianpu_note_size_percent').value, 15.36)
+  assert.equal(distance('jianpu_note_size_percent').unit, 'pt')
+  assert.equal(distance('jianpu_short_note_gap_percent').value, 3.58)
+  assert.equal(distance('jianpu_beat_gap_percent').value, 8.32)
+  assert.equal(distance('jianpu_beat_gap_percent').unit, 'px')
+  assert.equal(layout.jianpuLayoutDistance(baseConfig, 'jianpu_note_size_percent').value, 13.52)
+
+  config.jianpu_measures_per_system = 8
+  assert.equal(distance('jianpu_short_note_gap_percent').value, 0.57)
+  assert.equal(distance('jianpu_beat_gap_percent').value, 1.66)
+})
+
+test('displayed lengths round-trip to the original layout percentages', () => {
+  for (const scale of [65, 88, 100]) {
+    for (const measures of [0, 5, 6, 7, 8]) {
+      const config = {
+        ...baseConfig,
+        jianpu_content_scale_percent: scale,
+        jianpu_note_size_percent: 70,
+        jianpu_measures_per_system: measures,
+      }
+      for (const [field, { min, max }] of Object.entries(layout.jianpuDistanceFields)) {
+        for (let percent = min; percent <= max; percent++) {
+          const { value } = layout.jianpuLayoutDistance(config, field, percent)
+          assert.equal(layout.jianpuPercentFromDistance(config, field, value), percent, field)
+        }
+      }
+    }
+  }
+})
+
 test('complete layout config produces the same key as positional inputs', () => {
   assert.equal(
     layout.jianpuLayoutConfigKey(baseConfig),

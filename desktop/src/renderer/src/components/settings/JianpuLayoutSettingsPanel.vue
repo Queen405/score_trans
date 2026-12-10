@@ -65,19 +65,22 @@
           <div class="sv-layout-control">
             <n-slider
               v-model:value="layout.jianpu_content_scale_percent"
-              :min="65"
-              :max="100"
-              :step="1"
+              :min="jianpuDistanceFields.jianpu_content_scale_percent.min"
+              :max="jianpuDistanceFields.jianpu_content_scale_percent.max"
+              :format-tooltip="value => formatDistance('jianpu_content_scale_percent', value)"
             />
             <n-input-number
-              v-model:value="layout.jianpu_content_scale_percent"
-              :min="65"
-              :max="100"
-              :step="1"
+              :value="overallDistance.value"
+              :min="overallDistance.min"
+              :max="overallDistance.max"
+              :step="overallDistance.step"
+              :precision="2"
+              :aria-label="`${t('settings.appearance.contentScale')} (${overallDistance.unit})`"
               size="small"
+              @update:value="updateDistance('jianpu_content_scale_percent', $event)"
             >
               <template #suffix>
-                %
+                {{ overallDistance.unit }}
               </template>
             </n-input-number>
           </div>
@@ -243,86 +246,30 @@
             />
           </div>
         </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.noteSize')">
+        <settings-form-row
+          v-for="control in typographyControls"
+          :key="control.field"
+          :label="t(control.label)"
+        >
           <div class="sv-layout-control">
             <n-slider
-              v-model:value="layout.jianpu_note_size_percent"
-              :min="70"
-              :max="140"
-              :step="1"
+              v-model:value="layout[control.field]"
+              :min="jianpuDistanceFields[control.field].min"
+              :max="jianpuDistanceFields[control.field].max"
+              :format-tooltip="value => formatDistance(control.field, value)"
             />
             <n-input-number
-              v-model:value="layout.jianpu_note_size_percent"
-              :min="70"
-              :max="140"
-              :step="1"
+              :value="control.distance.value"
+              :min="control.distance.min"
+              :max="control.distance.max"
+              :step="control.distance.step"
+              :precision="2"
+              :aria-label="`${t(control.label)} (${control.distance.unit})`"
               size="small"
+              @update:value="updateDistance(control.field, $event)"
             >
               <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.lyricSize')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_lyric_size_percent"
-              :min="60"
-              :max="150"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_lyric_size_percent"
-              :min="60"
-              :max="150"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.titleSize')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_title_size_percent"
-              :min="60"
-              :max="160"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_title_size_percent"
-              :min="60"
-              :max="160"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.annotationSize')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_annotation_size_percent"
-              :min="60"
-              :max="150"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_annotation_size_percent"
-              :min="60"
-              :max="150"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
+                {{ control.distance.unit }}
               </template>
             </n-input-number>
           </div>
@@ -384,55 +331,32 @@
           <n-switch v-model:value="layout.jianpu_break_beams_at_beat" />
         </settings-form-row>
         <settings-form-row
-          :label="t('settings.appearance.shortNoteGap')"
-          :hint="shortNoteGapDisabled ? t(layout.jianpu_measures_per_system
-            ? 'settings.appearance.fixedShortNoteGapUnavailable'
-            : 'settings.appearance.shortNoteGapUnavailable') : undefined"
+          v-for="control in rhythmControls"
+          :key="control.field"
+          :label="t(control.label)"
+          :hint="control.hint ? t(control.hint) : undefined"
         >
           <div class="sv-layout-control">
             <n-slider
-              v-model:value="layout.jianpu_short_note_gap_percent"
-              :disabled="shortNoteGapDisabled"
-              :min="20"
-              :max="180"
-              :step="1"
+              v-model:value="layout[control.field]"
+              :min="jianpuDistanceFields[control.field].min"
+              :max="jianpuDistanceFields[control.field].max"
+              :disabled="control.disabled"
+              :format-tooltip="value => formatDistance(control.field, value)"
             />
             <n-input-number
-              v-model:value="layout.jianpu_short_note_gap_percent"
-              :disabled="shortNoteGapDisabled"
-              :min="20"
-              :max="180"
-              :step="1"
+              :value="control.distance.value"
+              :min="control.distance.min"
+              :max="control.distance.max"
+              :disabled="control.disabled"
+              :step="control.distance.step"
+              :precision="2"
+              :aria-label="`${t(control.label)} (${control.distance.unit})`"
               size="small"
+              @update:value="updateDistance(control.field, $event)"
             >
               <template #suffix>
-                %
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row
-          :label="t('settings.appearance.beatGap')"
-          :hint="beatGapDisabled ? t('settings.appearance.beatGapUnavailable') : undefined"
-        >
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_beat_gap_percent"
-              :disabled="beatGapDisabled"
-              :min="0"
-              :max="200"
-              :step="1"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_beat_gap_percent"
-              :disabled="beatGapDisabled"
-              :min="0"
-              :max="200"
-              :step="1"
-              size="small"
-            >
-              <template #suffix>
-                %
+                {{ control.distance.unit }}
               </template>
             </n-input-number>
           </div>
@@ -446,7 +370,18 @@
 import { NInputNumber, NRadioButton, NRadioGroup, NSelect, NSlider, NSwitch } from 'naive-ui'
 import { computed } from 'vue'
 import { t } from '../../i18n'
-import { jianpuGapPixels, maxGapPixels, minJianpuNoteWeight, maxJianpuNoteWeight, type JianpuGapPixelField, type JianpuLayoutConfig } from '../../utils/jianpuLayout'
+import {
+  jianpuDistanceFields,
+  jianpuGapPixels,
+  jianpuLayoutDistance,
+  jianpuPercentFromDistance,
+  maxGapPixels,
+  minJianpuNoteWeight,
+  maxJianpuNoteWeight,
+  type JianpuDistanceField,
+  type JianpuGapPixelField,
+  type JianpuLayoutConfig,
+} from '../../utils/jianpuLayout'
 import type { RhythmGapSetting } from '../../utils/layoutPreview'
 import SettingsFormRow from './SettingsFormRow.vue'
 
@@ -464,6 +399,51 @@ const emit = defineEmits<{
 
 const shortNoteGapDisabled = computed(() => props.disabledRhythmGaps.includes('jianpu_short_note_gap_percent'))
 const beatGapDisabled = computed(() => props.disabledRhythmGaps.includes('jianpu_beat_gap_percent'))
+
+const overallDistance = computed(() => jianpuLayoutDistance(props.modelValue, 'jianpu_content_scale_percent'))
+
+const typographyFields = [
+  { field: 'jianpu_note_size_percent', label: 'settings.appearance.noteSize' },
+  { field: 'jianpu_lyric_size_percent', label: 'settings.appearance.lyricSize' },
+  { field: 'jianpu_title_size_percent', label: 'settings.appearance.titleSize' },
+  { field: 'jianpu_annotation_size_percent', label: 'settings.appearance.annotationSize' },
+] as const
+
+const typographyControls = computed(() => typographyFields.map((item) => ({
+  ...item, distance: jianpuLayoutDistance(props.modelValue, item.field),
+})))
+
+const rhythmControls = computed(() => [
+  {
+    field: 'jianpu_short_note_gap_percent' as const,
+    label: 'settings.appearance.shortNoteGap',
+    disabled: shortNoteGapDisabled.value,
+    hint: shortNoteGapDisabled.value
+      ? (props.modelValue.jianpu_measures_per_system
+          ? 'settings.appearance.fixedShortNoteGapUnavailable'
+          : 'settings.appearance.shortNoteGapUnavailable')
+      : undefined,
+  },
+  {
+    field: 'jianpu_beat_gap_percent' as const,
+    label: 'settings.appearance.beatGap',
+    disabled: beatGapDisabled.value,
+    hint: beatGapDisabled.value ? 'settings.appearance.beatGapUnavailable' : undefined,
+  },
+].map((item) => ({ ...item, distance: jianpuLayoutDistance(props.modelValue, item.field) })))
+
+function formatDistance(field: JianpuDistanceField, percent: number): string {
+  const { value, unit } = jianpuLayoutDistance(props.modelValue, field, percent)
+  return `${value.toFixed(2)} ${unit}`
+}
+
+function updateDistance(field: JianpuDistanceField, value: number | null): void {
+  if (value === null || !Number.isFinite(value)) return
+  const percent = jianpuPercentFromDistance(props.modelValue, field, value)
+  if (percent !== props.modelValue[field]) {
+    emit('update:modelValue', { ...props.modelValue, [field]: percent })
+  }
+}
 
 const gapGroups = [
   {
