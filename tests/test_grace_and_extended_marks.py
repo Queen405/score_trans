@@ -139,9 +139,12 @@ def test_grace_layout_places_a_shared_beam_and_a_short_hook_next_to_the_host(
         max(beam.bottom, layout.baseline + layout.notes[0].row.octave_boxes[-1].bottom)
         < main_row.note_box.top
     )
-    start, _, _, end = layout.connector_points
+    start, first_control, second_control, end = layout.connector_points
     nearest = layout.notes[-1] if position == "before" else layout.notes[0]
     assert start[0] == pytest.approx(layout.offset_x + nearest.x)
+    assert first_control[0] == start[0]
+    assert second_control[1] == end[1]
+    assert start[1] < first_control[1] < end[1]
     if position == "before":
         assert start[0] < end[0] < main_row.note_box.left
     else:

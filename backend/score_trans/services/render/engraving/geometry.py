@@ -200,9 +200,9 @@ def grace_layout(event: Event, style: PublicationStyle) -> GraceLayout | None:
     direction = 1.0 if is_before else -1.0
     connector_points = (
         (start_x, start_y),
-        (start_x - em * 0.01 * direction, start_y + em * 0.26),
-        (start_x + em * 0.14 * direction, start_y + em * 0.42),
-        (start_x + em * 0.29 * direction, start_y + em * 0.36),
+        (start_x, start_y + em * 0.21),
+        (start_x + em * 0.17 * direction, start_y + em * 0.38),
+        (start_x + em * 0.38 * direction, start_y + em * 0.38),
     )
     connector_width = max(0.8, em * 0.07)
     xs = [point[0] for point in connector_points]
