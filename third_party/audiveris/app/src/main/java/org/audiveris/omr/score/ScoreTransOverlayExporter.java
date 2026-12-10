@@ -214,10 +214,13 @@ public final class ScoreTransOverlayExporter
                 } else if (inter instanceof ClefInter
                         || inter instanceof KeyInter
                         || inter instanceof AbstractTimeInter
-                        || inter instanceof TimePairInter) {
-                    exportedSourceIds.add(ScoreTransProvenance.sourceId(inter));
-                } else if (inter instanceof WedgeInter || inter instanceof PedalInter) {
-                    exportedSourceIds.add(ScoreTransProvenance.sourceId(inter));
+                        || inter instanceof TimePairInter
+                        || inter instanceof WedgeInter
+                        || inter instanceof PedalInter) {
+                    final String id = ScoreTransProvenance.sourceId(inter);
+                    if (id != null) {
+                        exportedSourceIds.add(id);
+                    }
                 }
             }
         }

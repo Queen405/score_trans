@@ -404,7 +404,7 @@ public class PartwiseBuilder
     private Clef buildClef (ClefInter clef)
     {
         Clef pmClef = factory.createClef();
-        pmClef.setId("c-" + ScoreTransProvenance.sourceId(clef).replace(':', '-'));
+        pmClef.setId(ScoreTransProvenance.xmlId("c", clef));
 
         // Staff number (only for multi-staff parts)
         if (current.logicalPart.isMultiStaff()) {
@@ -1745,7 +1745,7 @@ public class PartwiseBuilder
             }
 
             final Key key = factory.createKey();
-            key.setId("k-" + ScoreTransProvenance.sourceId(keySignature).replace(':', '-'));
+            key.setId(ScoreTransProvenance.xmlId("k", keySignature));
             key.setFifths(new BigInteger("" + keySignature.getFifths()));
 
             if (global) {
@@ -2266,7 +2266,7 @@ public class PartwiseBuilder
 
             // For first note in chord
             if (isFirstInChord) {
-                if (!current.measure.isDummy() && !current.repeatCopying) {
+                if (sig != null && !current.measure.isDummy() && !current.repeatCopying) {
                     // Chord events (direction, pedal, dynamics, articulation, pause, ornament, etc)
                     for (Relation rel : sig.edgesOf(chord)) {
                         final Inter other = sig.getOppositeInter(chord, rel);
@@ -2613,7 +2613,7 @@ public class PartwiseBuilder
                 }
             }
 
-            if (!current.measure.isDummy()) {
+            if (sig != null && !current.measure.isDummy()) {
                 // Ties / Slurs
                 for (Relation rel : sig.getRelations(note, SlurHeadRelation.class)) {
                     processSlur((SlurInter) sig.getOppositeInter(note, rel));
@@ -2766,7 +2766,7 @@ public class PartwiseBuilder
             logger.debug("Visiting {}", pedal);
 
             Direction direction = new Direction();
-            direction.setId("pd-" + ScoreTransProvenance.sourceId(pedal).replace(':', '-'));
+            direction.setId(ScoreTransProvenance.xmlId("pd", pedal));
             DirectionType directionType = new DirectionType();
             Pedal pmPedal = new Pedal();
 
@@ -3288,7 +3288,7 @@ public class PartwiseBuilder
                 timeSig.getNumerator(),
                 timeSig.getDenominator(),
                 timeSig.getShape(),
-                "t-" + ScoreTransProvenance.sourceId(timeSig).replace(':', '-'));
+                ScoreTransProvenance.xmlId("t", timeSig));
     }
 
     //-------------//
@@ -3396,8 +3396,10 @@ public class PartwiseBuilder
             logger.debug("Visiting {}", wedge);
 
             Direction direction = factory.createDirection();
-            direction.setId("wg-" + ScoreTransProvenance.sourceId(wedge).replace(':', '-')
-                    + ((side == LEFT) ? "-start" : "-stop"));
+            final String id = ScoreTransProvenance.xmlId("wg", wedge);
+            if (id != null) {
+                direction.setId(id + ((side == LEFT) ? "-start" : "-stop"));
+            }
             DirectionType directionType = factory.createDirectionType();
             Wedge pmWedge = factory.createWedge();
 

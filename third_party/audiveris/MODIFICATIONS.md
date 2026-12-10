@@ -36,7 +36,7 @@ positions in the source image.
 | Overlay export | `omr/score/ScoreTransOverlayExporter.java` (new) | Exports a transparent PNG overlay of recognised symbols and a JSON source map aligned with the MusicXML output. |
 | Candidate registry | `omr/score/ScoreTransCandidateRegistry.java` (new) | Records note-head candidates and persists them per sheet so the desktop app can offer alternative readings. |
 | Provenance | `omr/score/ScoreTransProvenance.java` (new) | Produces deterministic IDs and source locations for MusicXML elements. |
-| MusicXML builder | `omr/score/PartwiseBuilder.java` | Writes the provenance IDs for clefs, keys, notes, time signatures, wedges, and pedals. |
+| MusicXML builder | `omr/score/PartwiseBuilder.java` | Writes provenance IDs for mapped clefs, keys, notes, time signatures, wedges, and pedals. Synthetic signatures and rests retain their MusicXML content without an ID. |
 | Sheet model | `omr/sheet/Sheet.java`, `omr/sheet/note/NoteHeadsBuilder.java` | Stores candidate locations on the sheet and records candidates while heads are built. |
 | Glyph model | `omr/glyph/Glyph.java`, `omr/glyph/Shape.java` | Exposes glyph identity/bounds needed by the overlay exporter. |
 | Symbol interpreters | `omr/sig/inter/DynamicsInter.java`, `LyricItemInter.java`, `MetronomeInter.java`, `StaffBarlineInter.java` | Small robustness fixes for symbol interpretation. |

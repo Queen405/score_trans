@@ -67,12 +67,23 @@ public final class ScoreTransProvenance
      * Build an application-level source key.
      *
      * @param inter source interpretation
-     * @return source key, for example {@code s1:i42}
+     * @return source key, for example {@code s1:i42}, or null for synthetic elements
      */
     public static String sourceId (Inter inter)
     {
-        final int sheet = inter.getSig().getSystem().getSheet().getStub().getNumber();
+        final SIGraph sig = inter.getSig();
+        if (sig == null || inter.getId() <= 0) {
+            return null;
+        }
+        final int sheet = sig.getSystem().getSheet().getStub().getNumber();
         return "s" + sheet + ":i" + inter.getId();
+    }
+
+    public static String xmlId (String role,
+                                Inter inter)
+    {
+        final String id = sourceId(inter);
+        return id == null ? null : role + "-" + id.replace(':', '-');
     }
 
     /**
@@ -80,21 +91,18 @@ public final class ScoreTransProvenance
      * note. A role can occur more than once; a numeric suffix keeps every field unique.
      *
      * @param note source note or rest
-     * @return MusicXML XML-ID
+     * @return MusicXML XML-ID, or null when there is no source to map
      */
     public static String noteXmlId (AbstractNoteInter note)
     {
         final LinkedHashMap<String, Inter> sources = collectSources(note);
+        if (sources.isEmpty()) {
+            return null;
+        }
         final StringBuilder id = new StringBuilder("st");
         for (Map.Entry<String, Inter> entry : sources.entrySet()) {
-            final Inter source = entry.getValue();
-            final int sheet = source.getSig().getSystem().getSheet().getStub().getNumber();
             id.append("__")
-                    .append(entry.getKey())
-                    .append("-s")
-                    .append(sheet)
-                    .append("-i")
-                    .append(source.getId());
+                    .append(xmlId(entry.getKey(), entry.getValue()));
         }
         return id.toString();
     }
@@ -117,6 +125,10 @@ public final class ScoreTransProvenance
     private static LinkedHashMap<String, Inter> collectSources (AbstractNoteInter note)
     {
         final LinkedHashMap<String, Inter> sources = new LinkedHashMap<>();
+        final SIGraph sig = note.getSig();
+        if (sig == null) {
+            return sources;
+        }
         put(sources, "n", note);
 
         if (note instanceof HeadInter head) {
@@ -143,7 +155,6 @@ public final class ScoreTransProvenance
             }
         }
 
-        final SIGraph sig = note.getSig();
         final AbstractChordInter chord = note.getChord();
         // A loose note/rest may not belong to any chord yet. It still has its
         // own source id (and possibly slur relations), so keep exporting it
@@ -197,6 +208,9 @@ public final class ScoreTransProvenance
                              String role,
                              Inter inter)
     {
+        if (sourceId(inter) == null) {
+            return;
+        }
         String key = role;
         int suffix = 2;
         while (sources.containsKey(key)) {

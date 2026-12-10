@@ -120,6 +120,10 @@ public class SheetGradedPainter
                 }
             }
 
+            if (base == null) {
+                base = Color.BLACK;
+            }
+
             final Color color;
 
             // Should we use translucency?
