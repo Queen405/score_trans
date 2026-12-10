@@ -185,8 +185,8 @@ test('the editor colours a token the same way playback and the backend read it',
   assert.equal(highlightTypeOf('6..'), 'note')
   assert.equal(highlightTypeOf('0.'), 'rest')
   assert.equal(highlightTypeOf('0..'), 'rest')
-  assert.equal(highlightTypeOf('10.'), 'plain')
-  assert.equal(highlightTypeOf('12:'), 'plain')
+  assert.equal(highlightTypeOf('10.'), 'metadata')
+  assert.equal(highlightTypeOf('12:'), 'metadata')
 })
 
 test('inline tempo keeps note highlighting and playback spans', () => {

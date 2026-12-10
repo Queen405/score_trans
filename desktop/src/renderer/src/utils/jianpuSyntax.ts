@@ -79,6 +79,9 @@ export const ENDING_TOKEN_PATTERN = /^\{(?:[1-9]\d*(?:\s*[,，]\s*[1-9]\d*)*\.?|
 
 export function tokenizeJianpuLine(line: string): JianpuSyntaxToken[] {
   if (!line) return []
+  if (/^[ \t]*\/\/[ \t]*@(?:part|page)[ \t]+\d+\b/.test(line)) {
+    return [{ text: line, type: 'metadata' }]
+  }
 
   const commentStart = line.indexOf('//')
   const code = commentStart >= 0 ? line.slice(0, commentStart) : line
@@ -131,6 +134,8 @@ function classifyToken(token: string): JianpuSyntaxTokenType {
   if (/^\*\d+$/.test(token)) return 'repeat'
   // 跳房子记号必须在 stripEventDecorations 之前判断（它会剥掉尾部的点）
   if (ENDING_TOKEN_PATTERN.test(token)) return 'ending'
+  const label = /^(\d+)([.:：])$/.exec(token)
+  if (label && (label[2] !== '.' || Number(label[1]) > 7)) return 'metadata'
   if (token.startsWith('\\')) return 'dynamic'
   if (token.startsWith('^') || token.startsWith('(^')) return 'ornament'
   if (TUPLET_TOKEN.test(token)) return 'tuplet'
