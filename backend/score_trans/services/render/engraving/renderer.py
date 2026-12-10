@@ -149,7 +149,7 @@ class _PartLayout:
     text_offset: float = 0.0
     top_ink: float = 14.0
     ending_bracket_offset: float = 22.0
-    number_baseline: float = -9.0
+    repeat_number_baselines: dict[int, float] = field(default_factory=dict)
     attributes: dict[int, tuple[tuple[str, float], ...]] = field(default_factory=dict)
     pitch_overrides: dict[int, _PitchOverrides] = field(default_factory=dict)
     name: _PartLabel | None = None
@@ -487,6 +487,7 @@ class PublicationRenderer:
                             p.end_bar_sections,
                             p.ordinary_bar_span,
                             p.attributes,
+                            p.repeat_number_baselines,
                             p.name,
                         )
                         for p in system.parts
@@ -847,6 +848,10 @@ class PublicationRenderer:
                     note_index,
                     spanners[part_index],
                     draw_number=draw_number,
+                    number_x=connector_x if cell_index == 0 and connected else x,
+                    number_baseline=part.repeat_number_baselines.get(
+                        cell.index, _measure_number_baseline(style)
+                    ),
                     draw_start_bar=False,
                     repeat_start_x=repeat_x if cell_index == 0 else None,
                     attributes=system.parts[part_index].attributes.get(cell.index, ()),
@@ -1015,6 +1020,8 @@ class PublicationRenderer:
         spanners: _OpenSpanners,
         *,
         draw_number: bool,
+        number_x: float,
+        number_baseline: float,
         draw_start_bar: bool,
         repeat_start_x: float | None = None,
         attributes: tuple[tuple[str, float], ...],
@@ -1071,15 +1078,18 @@ class PublicationRenderer:
                 note_baseline=note_baseline,
             )
         if draw_number:
+            if measure.repeat_start:
+                number_x = start_bar_x
+            label = str(measure.display_number)
+            ink_left, _, ink_right, _ = font_registry().ink_bounds(
+                label, style.measure_number_size, style.score_label_weight
+            )
             scene.add(
                 _text(
                     "measure-no",
-                    x + 7,
-                    y
-                    + (
-                        part_layout.number_baseline if part_layout is not None else -9.0
-                    ),
-                    str(measure.display_number),
+                    max(1.0 - ink_left, number_x - (ink_left + ink_right) / 2),
+                    y + number_baseline,
+                    label,
                     style.measure_number_size,
                     weight=style.score_label_weight,
                 )
@@ -1954,6 +1964,11 @@ def _measure_attribute_labels(measure: Measure) -> tuple[str, str]:
     return f"1={measure.target_key}", f"{measure.beats_per_measure}/{measure.beat_type}"
 
 
+def _measure_number_baseline(style: PublicationStyle) -> float:
+    bar_top = style.event_baseline - style.note_size * (0.30 + 1.25 / 2)
+    return bar_top - 2 * style.event_clearance
+
+
 def _measure_attribute_box(label: str, style: PublicationStyle) -> InkBox:
     left, top, right, bottom = font_registry().ink_bounds(
         label, style.annotation_size, style.score_label_weight
@@ -2609,24 +2624,31 @@ def _system_part_layouts(
             default=14.0,
         )
         annotation_top = math.inf
-        number_bottom = max(
-            (
-                font_registry().ink_bounds(
+        repeat_number_baselines: dict[int, float] = {}
+        if show_measure_numbers and index == 0:
+            previous_repeat_end = False
+            for cell in cells:
+                if not cell.measures or (measure := cell.measures[0]) is None:
+                    previous_repeat_end = False
+                    continue
+                _, ink_top, _, ink_bottom = font_registry().ink_bounds(
                     str(measure.display_number),
                     style.measure_number_size,
                     style.score_label_weight,
-                )[3]
-                for measure, _width in measures
-            ),
-            default=0.0,
-        )
-        number_baseline = min(-9.0, top_ink - style.event_clearance - number_bottom)
+                )
+                baseline = _measure_number_baseline(style)
+                if previous_repeat_end or measure.repeat_start:
+                    baseline = min(
+                        baseline,
+                        bar_top
+                        - _THICK_BARLINE_STROKE / 2
+                        - style.event_clearance
+                        - ink_bottom,
+                    )
+                    repeat_number_baselines[cell.index] = baseline
+                previous_repeat_end = measure.repeat_end
+                annotation_top = min(annotation_top, baseline + ink_top)
         annotation_labels: list[tuple[str, float]] = []
-        if show_measure_numbers and index == 0:
-            annotation_labels.extend(
-                (str(measure.display_number), style.measure_number_size)
-                for measure, _width in measures
-            )
         annotation_labels.extend(
             (
                 f"*{max(1, int(getattr(measure, 'repeat_count', 1) or 1))}",
@@ -2645,8 +2667,7 @@ def _system_part_layouts(
             _left, ink_top, _right, _bottom = font_registry().ink_bounds(
                 label, font_size, style.score_label_weight
             )
-            baseline = -9.0 if label.startswith(("*", "♩")) else number_baseline
-            annotation_top = min(annotation_top, baseline + ink_top)
+            annotation_top = min(annotation_top, -9.0 + ink_top)
         if style.measures_per_system:
             top_ink = min(top_ink, annotation_top)
         ending_bracket_offset = 22.0
@@ -2682,7 +2703,6 @@ def _system_part_layouts(
                     event_top -= _slide_above_reserve(style)
                 event_top -= _tuplet_reserve(event, style)
                 content_top = min(content_top, event_top)
-            # The measure number can move above tall glyphs and decorations.
             content_top = min(content_top, annotation_top)
             ending_bracket_offset = max(
                 22.0,
@@ -2757,7 +2777,7 @@ def _system_part_layouts(
                 text_offset=text_offset,
                 top_ink=top_ink,
                 ending_bracket_offset=ending_bracket_offset,
-                number_baseline=number_baseline,
+                repeat_number_baselines=repeat_number_baselines,
                 pitch_overrides=pitch_overrides,
                 name=label,
                 end_bar_sections=_voice_bar_sections(offsets, visual, style),
@@ -2894,7 +2914,13 @@ def _part_vertical_envelope(
             _left, ink_top, _right, ink_bottom = font_registry().ink_bounds(
                 label, font_size, style.score_label_weight
             )
-            baseline = -9.0 if label.startswith(("*", "♩")) else part.number_baseline
+            baseline = (
+                -9.0
+                if label.startswith(("*", "♩"))
+                else part.repeat_number_baselines.get(
+                    cell.index, _measure_number_baseline(style)
+                )
+            )
             top = min(top, staff_y + baseline + ink_top)
             bottom = max(bottom, staff_y + baseline + ink_bottom)
 

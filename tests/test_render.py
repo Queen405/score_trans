@@ -2165,16 +2165,36 @@ def test_dense_tuplet_measures_are_not_overpacked_on_the_same_row() -> None:
     pages = render_scores_a4_pages([JianpuScore(measures=measures)])
     assert len(pages) == 1
     root = _root(pages[0].svg)
-    measure_numbers = [
-        node for node in root.iter() if "measure-no" in node.attrib.get("class", "")
-    ]
-    rows: set[float] = set()
-    for node in measure_numbers:
-        match = re.search(r"translate\([^ ]+ ([^)]+)\)", node.attrib["transform"])
-        assert match is not None
-        rows.add(float(match.group(1)))
+    boxes = sorted(
+        json.loads(root.attrib["data-measure-edit-boxes"]), key=lambda box: box["index"]
+    )
+    rows = 1 + sum(right["x"] <= left["x"] for left, right in pairwise(boxes))
+    assert len(boxes) == 4
+    assert rows <= 2
 
-    assert len(rows) <= 2
+
+def test_measure_numbers_align_over_barlines_beside_tall_chord() -> None:
+    score = parse_jianpu_score(
+        "1=C\n4/4\n1 2 3 4 & w1, | w[7''+5'+3+1,] & w2, | 1 2 3 4 & w3, |"
+    )
+    score.measures[1].events[0].articulations = ["fermata"]
+    root = _root(render_score_svg(score))
+    numbers = [n for n in root.iter() if n.get("class") == "measure-no"]
+    connector = next(n for n in root.iter() if n.get("class") == "system-connector")
+    bars = sorted(
+        {float(n.get("x1")) for n in root.iter() if n.get("class") == "measure"}
+    )
+    baseline = _translate(numbers[0])[1]
+    for number, x in zip(numbers, [float(connector.get("x1")), *bars[:2]], strict=True):
+        left, _, width, _ = _bbox(number)
+        assert left + width / 2 == pytest.approx(x, abs=0.01)
+        assert _translate(number)[1] == pytest.approx(baseline)
+    chord_measure = next(n for n in root.iter() if n.get("data-measure-key") == "0:1")
+    note_left = min(
+        _bbox(n)[0] for n in chord_measure.iter() if n.get("class") == "note"
+    )
+    left, _, width, _ = _bbox(numbers[1])
+    assert left + width < note_left
 
 
 def test_measure_attributes_only_render_when_key_or_meter_changes() -> None:
@@ -5292,15 +5312,17 @@ def test_sparse_fixed_page_reports_footer_guides_without_changing_the_drawing() 
 def test_fixed_mode_primary_baselines_use_pairwise_safe_distances(
     fit_content_height: bool,
 ) -> None:
-    pages = PublicationRenderer(PublicationStyle(measures_per_system=4)).render_scores(
+    style = PublicationStyle(measures_per_system=4)
+    pages = PublicationRenderer(style).render_scores(
         [_vertical_pitch_score()], fit_content_height=fit_content_height
     )
 
     assert len(pages) == 1
     deltas = _baseline_deltas(_primary_note_baselines(pages[0]))
     assert len(deltas) == 3
-    assert all(delta >= 104.0 - 1e-6 for delta in deltas)
+    assert all(delta >= style.note_size * 1.8 - 1e-6 for delta in deltas)
     assert max(deltas) > min(deltas)
+    assert not pages[0].scene.geometry_issues
 
 
 def test_fixed_mode_height_packing_keeps_every_note_and_respects_page_bounds() -> None:
