@@ -129,6 +129,31 @@
           >
             {{ overallProgressText }}
           </n-progress>
+          <div
+            v-if="store.currentBatchPages.some((page) => page.status === 'transcription_pending')"
+            class="publication-status"
+            role="status"
+          >
+            <span>{{ t('recognize.transcription.pending') }}</span>
+            <n-button size="tiny" text :disabled="store.backgroundTaskCount > 0" @click="retryBatchTranscription">
+              {{ t('recognize.transcription.retry') }}
+            </n-button>
+          </div>
+          <div
+            v-if="activePublication"
+            class="publication-status"
+            role="status"
+          >
+            <span>{{ publicationStatusText(activePublication) }}</span>
+            <n-button
+              v-if="activePublication.phase === 'blocked'"
+              size="tiny"
+              text
+              @click="emit('review-publication', activePublication.firstError)"
+            >
+              {{ t('recognize.publication.review') }}
+            </n-button>
+          </div>
         </div>
         <div class="card-footer">
           <n-button
@@ -314,7 +339,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
@@ -328,7 +353,8 @@ import {
   sameMusicXmlBatchSources,
   type ReadyMusicXmlPage,
 } from '../utils/musicXmlBatch'
-import { usePublicationRender } from '../composables/usePublicationRender'
+import { renderApi } from '../api/render'
+import { syntaxApi } from '../api/syntax'
 import { aiApi } from '../api/ai'
 import { tasksApi } from '../api/tasks'
 import { historyApi } from '../api/history'
@@ -339,11 +365,14 @@ import { isRenderAborted } from '../utils/renderAbort'
 import type {
   AiTranscribeResponse,
   AiTranscribedPage,
+  HistoryBatch,
+  HistoryBatchSaveRequest,
   HistoryPage,
   InstrumentProfile,
   InstrumentProfileCatalog,
   PipelineResponse,
   SSEProgressEvent,
+  SyntaxDiagnostic,
 } from '../models/types'
 import type { TaskPage, TaskPageStatus } from '../stores/workspace'
 import { splitJianpuAndOcr } from '../utils/ocrText'
@@ -433,7 +462,6 @@ interface PageResult {
 }
 
 const store = useWorkspaceStore()
-const publicationRender = usePublicationRender()
 const log = useLogStore()
 const settings = useSettingsStore()
 const message = useMessage()
@@ -474,7 +502,14 @@ const instrumentCatalogs = ref<InstrumentProfileCatalog[]>([])
 const selectedPageIds = ref<Set<string>>(new Set())
 const rotatingPageIds = ref<Set<string>>(new Set())
 const reupload = useFileUpload()
+type PublicationStatus =
+  | { phase: 'pending' | 'checking' }
+  | { phase: 'blocked'; errorCount: number; firstError: SyntaxDiagnostic }
+  | { phase: 'failed'; detail: string }
+  | { phase: 'done'; warningCount: number }
+
 const batchRenderInFlight = new Map<string, Promise<void>>()
+const publicationStatuses = reactive(new Map<string, { revision: string; status: PublicationStatus }>())
 const readyOmrPages = new Map<string, ReadyMusicXmlPage>()
 const omrFinalizationInFlight = new Map<string, Promise<void>>()
 const ownedTaskIds = new Set<string>()
@@ -521,6 +556,30 @@ const props = withDefaults(defineProps<{
 }>(), {
   active: true,
 })
+const emit = defineEmits<{ 'review-publication': [diagnostic: SyntaxDiagnostic] }>()
+
+const activePublication = computed<PublicationStatus | null>(() => {
+  const batchId = store.currentBatchId
+  if (!batchId || !isRecognitionBatchReadyForRender(store.currentBatchPages.map((page) => page.status))) return null
+  const state = publicationStatuses.get(batchId)
+  if (state?.revision === publicationInputRevision(batchId)) return state.status
+  if (store.currentBatchRenderPageFileIds.length && !store.currentBatchRenderOutputStale) {
+    return { phase: 'done', warningCount: 0 }
+  }
+  return { phase: 'pending' }
+})
+
+function publicationStatusText(state: PublicationStatus): string {
+  switch (state.phase) {
+    case 'blocked': return t('recognize.publication.blocked', { n: state.errorCount, detail: state.firstError.message })
+    case 'failed': return t('recognize.publication.failed', { detail: state.detail })
+    case 'done': return state.warningCount
+      ? t('recognize.publication.doneWithWarnings', { n: state.warningCount })
+      : t('recognize.publication.done')
+    case 'checking': return t('recognize.publication.checking')
+    case 'pending': return t('recognize.publication.pending')
+  }
+}
 
 const recognitionTimeline = useRecognitionStore()
 onMounted(() => { void recognitionTimeline.start() })
@@ -745,6 +804,7 @@ function statusText(page: TaskPage): string {
   }
   const map: Record<string, string> = {
     completed: t('recognize.status.completed'),
+    transcription_pending: t('recognize.transcription.pagePending'),
     failed: t('recognize.status.failed'),
     pending: t('recognize.status.pending'),
     unrecognized: t('recognize.status.unrecognized'),
@@ -1428,12 +1488,15 @@ function syncStoreFromHistoryPage(pageId: string, page: HistoryPage): void {
       ? page.text_anchor_baseline_anchors
       : (page.text_anchors ?? []),
     textAttachments: page.text_attachments ?? [],
-    svgFileIds: existing?.svgFileIds.length ? existing.svgFileIds : (page.svg_file_id ? [page.svg_file_id] : []),
+    svgFileIds: existing?.svgFileId === page.svg_file_id && existing.svgFileIds.length
+      ? existing.svgFileIds : (page.svg_file_id ? [page.svg_file_id] : []),
     historyBatchId: page.batch_id ?? null,
     status: page.status as TaskPageStatus,
     progressPercent: page.status === 'processing' ? 99 : 100,
     progressMessage: page.status === 'completed'
         ? t('recognize.progress.done')
+      : page.status === 'transcription_pending'
+        ? t('recognize.transcription.pagePending')
         : page.status === 'processing'
           ? (page.error_message || t('recognize.progress.rerendering'))
           : page.error_message,
@@ -1462,7 +1525,7 @@ async function stagePipelineResult(
   await finalizeReadyMusicXmlBatch(page.id)
 }
 
-async function finalizeReadyMusicXmlBatch(pageId: string): Promise<void> {
+async function finalizeReadyMusicXmlBatch(pageId: string, retry = false): Promise<void> {
   const batchId = batchPagesForPage(pageId)[0]?.batchId
   if (!batchId || recognitionUnmounted) return
   const inFlight = omrFinalizationInFlight.get(batchId)
@@ -1471,13 +1534,22 @@ async function finalizeReadyMusicXmlBatch(pageId: string): Promise<void> {
     try {
       // If the editor changes during conversion, take another current snapshot.
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        if (await finalizeMusicXmlSnapshot(pageId, batchId)) return
+        if (await finalizeMusicXmlSnapshot(pageId, batchId, retry)) return
       }
       if (!recognitionUnmounted) throw new Error(t('recognize.error.batchChanged'))
     } catch (error: unknown) {
       if (recognitionUnmounted) return
       const detail = errorMessage(error)
       log.addLog(t('recognize.log.finalizeBatchFailed', { detail }), 'warn')
+      try {
+        const saved = await saveUntranscribedPages(pageId, batchId, detail)
+        if (saved) {
+          message.warning(t('recognize.transcription.savedForRetry', { n: saved }))
+          return
+        }
+      } catch (saveError: unknown) {
+        log.addLog(t('recognize.log.saveHistoryResultFailed', { detail: errorMessage(saveError) }), 'warn')
+      }
       for (const page of batchPagesForPage(pageId)) {
         const task = readyOmrPages.get(page.id)
         if (task) void recognitionApi.phase(task.taskId, 'failed')
@@ -1495,9 +1567,113 @@ async function finalizeReadyMusicXmlBatch(pageId: string): Promise<void> {
   }
 }
 
-async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promise<boolean> {
+async function saveUntranscribedPages(pageId: string, batchId: string, detail: string): Promise<number> {
+  const candidates = batchPagesForPage(pageId)
+  const historyBatchId = historyBatchIdForPages(candidates)
+  if (candidates[0]?.batchId !== batchId || historyBatchId === null) return 0
+  const readyById = new Map(candidates.flatMap((page) => {
+    const ready = readyOmrPages.get(page.id)
+    return page.historyPageId !== null && ready && ready.taskId === page.taskId
+      ? [[page.historyPageId, { page, ready }] as const] : []
+  }))
+  if (!readyById.size) return 0
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const persisted = await requireData(historyApi.get(historyBatchId))
+    const accepted = new Set<number>()
+    const pages: HistoryBatchSaveRequest['pages'] = persisted.pages.map((page) => {
+      const entry = readyById.get(page.id)
+      const stored = {
+        ...page,
+        page_id: page.id,
+        text_attachments: page.text_attachments ?? [],
+        overlay_file_id: page.overlay_file_id || page.overlay_svg_file_id || '',
+        source_map_file_id: page.source_map_file_id ?? '',
+        text_hash: page.text_hash ?? '',
+        text_anchors: page.text_anchors ?? [],
+        omr_file_id: page.omr_file_id ?? '',
+        deleted_source_ids: page.deleted_source_ids ?? [],
+      }
+      if (!entry || page.task_id !== entry.ready.taskId || page.input_file_id !== entry.page.inputFileId
+          || page.source_rotation !== entry.page.sourceRotation) return stored
+      const result = entry.ready.result
+      const split = splitJianpuAndOcr(result.jianpu_text)
+      accepted.add(page.id)
+      return {
+        ...stored,
+        task_id: '',
+        status: 'transcription_pending',
+        error_message: [...new Set([detail, ...(result.warnings ?? [])])].join('; '),
+        musicxml_file_id: result.musicxml_file_id,
+        notation_options: result.notation_options,
+        original_musicxml: result.musicxml_text ?? '',
+        working_musicxml: result.musicxml_text ?? '',
+        jianpu_text: split.jianpuText,
+        text_hash: result.text_hash ?? '',
+        text_anchors: result.text_anchors ?? [],
+        text_anchor_baseline_text: split.jianpuText,
+        text_anchor_baseline_anchors: result.text_anchors ?? [],
+        text_attachments: result.text_attachments ?? [],
+        ocr_text: returnedPipelineOcrText(result) || split.ocrText,
+        svg_file_id: result.svg_file_id,
+        overlay_file_id: result.overlay_file_id || result.overlay_svg_file_id || '',
+        source_map_file_id: result.source_map_file_id ?? '',
+        omr_file_id: result.omr_file_id ?? '',
+        deleted_source_ids: [],
+        recognition_candidate_selections: {},
+      }
+    })
+    if (!accepted.size) return 0
+    const response = await historyApi.saveBatch(historyBatchId, {
+      source: 'auto',
+      expected: musicXmlBatchExpectation(persisted),
+      jianpu_text: persisted.jianpu_text ?? '',
+      pages,
+      render_page_file_ids: [],
+      render_page_ocr_texts: persisted.render_page_ocr_texts ?? [],
+      render_output_stale: true,
+      render_layout_key: '',
+      render_layout_override: persisted.render_layout_override,
+    })
+    if (response.error?.code === 'history_write_conflict' && attempt === 0) continue
+    if (response.error) throw response.error
+    const saved = response.data
+    if (recognitionUnmounted) return accepted.size
+    for (const page of saved.pages) {
+      if (!accepted.has(page.id)) continue
+      const { page: original, ready } = readyById.get(page.id)!
+      const local = store.pages.find((candidate) => candidate.id === original.id)
+      if (local?.taskId === ready.taskId && local.sourceRotation === original.sourceRotation) {
+        syncStoreFromHistoryPage(original.id, page)
+        if (readyOmrPages.get(original.id) === ready) readyOmrPages.delete(original.id)
+        clearOwnedLiveRecognitionPage(original.id)
+      }
+      notifyHistoryPagePatched(historyPagePatchFromPage(page))
+    }
+    store.setBatchRenderPageFileIds([], batchId)
+    notifyHistoryUpdated()
+    return accepted.size
+  }
+  return 0
+}
+
+async function retryBatchTranscription(): Promise<void> {
+  if (store.isBusy || store.backgroundTaskCount > 0) return
+  const page = store.currentBatchPages.find((entry) => entry.status === 'transcription_pending')
+  if (!page) return
+  store.beginBackgroundTask()
+  try {
+    await finalizeReadyMusicXmlBatch(page.id, true)
+  } finally {
+    store.endBackgroundTask()
+  }
+}
+
+async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: boolean): Promise<boolean> {
   const pages = batchPagesForPage(pageId)
-  const ready = readyMusicXmlBatch(pages, readyOmrPages)
+  const hasRetryPages = pages.some((page) => page.status === 'transcription_pending')
+  const canRetry = retry && hasRetryPages && pages.every((page) => page.status !== 'processing' && page.status !== 'pending')
+  const ready = readyMusicXmlBatch(pages, readyOmrPages) ?? (canRetry ? new Map<string, ReadyMusicXmlPage>() : null)
   if (!ready || recognitionUnmounted) return true
   const historyBatchId = historyBatchIdForPages(pages)
   if (historyBatchId === null) return true
@@ -1514,9 +1690,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promis
   )) {
     throw new Error(t('recognize.error.batchChanged'))
   }
-
   const keepDraft = store.isBatchJianpuDirty(batchId)
-  const savedText = persisted.pending_jianpu_page_ids?.length
+  const savedText = hasRetryPages || persisted.pending_jianpu_page_ids?.length
     ? persisted.jianpu_text ?? '' : restoreJianpuPageText(persisted.jianpu_text ?? '', pages)
   if (!keepDraft && savedText !== batchText) throw new Error(t('recognize.error.batchChanged'))
   const hydrated = pages.map((page, index) => ({
@@ -1585,6 +1760,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promis
         ocrText: returnedPipelineOcrText(result) || splitJianpuAndOcr(result.jianpu_text).ocrText,
         originalFileName: isPreviewable(page.inputFileName) ? page.inputFileName : '',
         originalFileId: isPreviewable(page.inputFileName) ? page.inputFileId : '',
+      } : {}),
+      ...(result || page.status === 'transcription_pending' ? {
         taskId: '',
         status: 'completed' as const,
         progressPercent: 100,
@@ -1598,7 +1775,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promis
       textAnchorBaselineAnchors: anchors,
       svgFileId: svgFileIds[0] ?? '',
       svgFileIds,
-      errorMessage: warnings.length ? warnings.join('; ') : (result ? '' : page.errorMessage),
+      errorMessage: warnings.length ? warnings.join('; ')
+        : (result || page.status === 'transcription_pending' ? '' : page.errorMessage),
     }
   }))
   if (!isCurrent()) return false
@@ -1646,7 +1824,7 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string): Promis
   for (const id of pending) store.markBatchJianpuPagePending(id, batchId)
   store.setBatchRenderPageFileIds([], batchId)
   notifyHistoryUpdated()
-  void maybeRenderCompletedBatchForPage(pageId, true)
+  void maybeRenderCompletedBatchForPage(pageId, saved)
   return true
 }
 
@@ -1734,90 +1912,147 @@ function renderPageIds(pages: PipelineResponse['render_pages'], fallback: string
   return ids.length ? ids : (fallback ? [fallback] : [])
 }
 
-async function maybeRenderCompletedBatchForPage(pageId: string, finalized = false): Promise<void> {
+function publicationInputRevision(batchId: string): string {
+  return JSON.stringify([
+    store.batchJianpuTextFor(batchId),
+    store.captureBatchChangeRevision(batchId),
+    store.batchJianpuPendingPageIdsFor(batchId),
+    store.pages.filter((page) => page.batchId === batchId).map((page) => [
+      page.id, page.historyPageId, page.status, page.taskId, page.inputFileId,
+      page.sourceRotation, page.musicxmlFileId, page.jianpuText, page.textHash, page.ocrText,
+    ]),
+    resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, store.batchLayoutOverrideFor(batchId)),
+    settings.targetKey, settings.accidentalMode, settings.measureNumberMode, instrumentProfile.value,
+  ])
+}
+
+async function maybeRenderCompletedBatchForPage(pageId: string, savedBatch?: HistoryBatch): Promise<void> {
   const batchPages = batchPagesForPage(pageId)
-  if (!batchPages.length) return
   const batchId = batchPages[0]?.batchId
-  if (!isRecognitionBatchReadyForRender(batchPages.map((page) => page.status))) {
-    store.setBatchRenderPageFileIds([], batchId)
-    return
-  }
-  if (!batchId) return
+  if (!batchId || !isRecognitionBatchReadyForRender(batchPages.map((page) => page.status))) return
 
   const currentRender = batchRenderInFlight.get(batchId)
   if (currentRender) return currentRender
 
+  const controller = new AbortController()
+  recognitionWaitControllers.add(controller)
   const render = (async () => {
-    if (!finalized) await syncBatchJianpuTextForPage(pageId)
-    if (store.batchJianpuPendingPageIdsFor(batchId).length) {
-      store.setBatchRenderPageFileIds([], batchId)
-      return
+    let revision: string | undefined
+    const isCurrent = () => !recognitionUnmounted && !controller.signal.aborted
+      && revision === publicationInputRevision(batchId)
+    const record = (status: PublicationStatus) => {
+      if (revision !== undefined && isCurrent()) publicationStatuses.set(batchId, { revision, status })
     }
-    const batchText = store.batchJianpuTextFor(batchId)
-    const renderOptions = { jianpuText: batchText, fallbackTitle: t('recognize.render.jianpuTitle') }
-    const pages = buildBatchRenderRequests(batchPages, renderOptions)
-      .map((page, index) => ({
-        ...page,
-        text_anchors: batchPages[index]?.textAnchors ?? [],
-      }))
-    if (!pages.length) {
-      store.setBatchRenderPageFileIds([], batchId)
-      return
-    }
-
     try {
+      if (!savedBatch) await syncBatchJianpuTextForPage(pageId)
+      if (recognitionUnmounted) return
+      const currentPages = batchPagesForPage(pageId)
+      if (currentPages[0]?.batchId !== batchId
+          || !isRecognitionBatchReadyForRender(currentPages.map((page) => page.status))
+          || store.batchJianpuPendingPageIdsFor(batchId).length) return
+
+      const batchText = store.batchJianpuTextFor(batchId)
+      const sourcePages = buildBatchRenderRequests(currentPages, {
+        jianpuText: batchText,
+        fallbackTitle: t('recognize.render.jianpuTitle'),
+      })
+      if (!sourcePages.length) return
+      const pages = sourcePages.map((page, index) => ({
+        ...page,
+        text_anchors: currentPages[index]?.textAnchors ?? [],
+      }))
       const layoutOverride = store.batchLayoutOverrideFor(batchId)
-      const layoutConfig = resolveJianpuLayoutConfig(
-        settings.jianpuLayoutRequest,
-        layoutOverride,
+      const layoutConfig = resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, layoutOverride)
+      const historyBatchId = historyBatchIdForPages(currentPages)
+      revision = publicationInputRevision(batchId)
+      record({ phase: 'checking' })
+      const saved = savedBatch ?? (historyBatchId
+        ? await requireData(historyApi.get(historyBatchId, false))
+        : null)
+      if (!isCurrent()) return
+      if (saved) {
+        const savedText = saved.jianpu_text ?? ''
+        if (!saved.render_state_revision || saved.pending_jianpu_page_ids?.length
+            || (savedText !== batchText && restoreJianpuPageText(savedText, currentPages) !== batchText)
+            || saved.pages.length !== currentPages.length
+            || saved.pages.some((page, index) => {
+              const local = currentPages[index]
+              return local?.historyPageId !== page.id || local.taskId !== page.task_id
+                || local.musicxmlFileId !== page.musicxml_file_id || local.textHash !== (page.text_hash ?? '')
+            })) return
+      }
+
+      const validation = await requireData(
+        syntaxApi.validate({ jianpu_text: batchText, purpose: 'publication' }, controller.signal),
       )
-      const result = await requireData(publicationRender.batchA4({
+      if (!isCurrent()) return
+      const errors = validation.diagnostics.filter((entry) => entry.severity === 'error')
+      const firstError = errors[0]
+      if (firstError) {
+        const status = { phase: 'blocked' as const, errorCount: errors.length, firstError }
+        record(status)
+        log.addLog(publicationStatusText(status), 'warn')
+        return
+      }
+
+      const result = await requireData(renderApi.batchA4({
         pages,
-        source_pages: buildBatchRenderRequests(batchPages, renderOptions),
+        source_pages: sourcePages,
+        strict_syntax: true,
         render_page_ocr_texts: batchRenderPageOcrTextsForRequest(batchId),
         target_key: settings.targetKey,
         accidental_mode: settings.accidentalMode,
-        instrument_profile: batchPages
+        instrument_profile: currentPages
           .map((page) => instrumentProfileFromText(page.jianpuText))
           .find((profile): profile is InstrumentProfile => profile !== null)
           ?? instrumentProfile.value,
         measure_number_mode: settings.measureNumberMode,
         initial_measure_number: 1,
         ...layoutConfig,
-      }))
-      if (store.batchJianpuTextFor(batchId) !== batchText
-          || store.batchJianpuPendingPageIdsFor(batchId).length) return
+      }, controller.signal))
+      if (!isCurrent()) return
       const ids = result.pages.map((page) => page.svg_file_id).filter(Boolean)
+      if (!ids.length) throw new Error(t('recognize.publication.empty'))
       const layoutKey = result.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
-      store.setBatchRenderPageFileIds(ids, batchId, layoutKey)
-      store.setBatchRenderPageOcrTexts(renderResponsePageOcrTexts(result.pages), false, batchId)
-      store.markBatchRenderPageOcrClean(batchId)
-      const historyBatchId = historyBatchIdForPages(batchPages)
-      if (historyBatchId) {
-        const updated = await requireData(historyApi.updateRenderState(historyBatchId, {
+      const ocrTexts = renderResponsePageOcrTexts(result.pages)
+      if (historyBatchId !== null && saved) {
+        await requireData(historyApi.updateRenderState(historyBatchId, {
           render_page_file_ids: ids,
-          render_page_ocr_texts: store.batchRenderPageOcrTextsFor(batchId),
+          render_page_ocr_texts: ocrTexts,
           render_output_stale: false,
           render_layout_key: layoutKey,
           render_layout_override: layoutOverride,
+          expected_render_state_revision: saved.render_state_revision,
         }))
-        store.setBatchRenderPageFileIds(
-          updated.render_page_file_ids ?? [],
-          batchId,
-          updated.render_layout_key ?? '',
-        )
-        store.setBatchRenderPageOcrTexts(updated.render_page_ocr_texts || [], false, batchId)
         notifyHistoryUpdated()
       }
+      if (!isCurrent()) return
+      store.setBatchRenderPageFileIds(ids, batchId, layoutKey)
+      store.setBatchRenderPageOcrTexts(ocrTexts, false, batchId)
+      store.markBatchRenderPageOcrClean(batchId)
+      const status = {
+        phase: 'done' as const,
+        warningCount: validation.diagnostics.filter((entry) => entry.severity === 'warning').length,
+      }
+      record(status)
+      log.addLog(publicationStatusText(status), status.warningCount ? 'warn' : 'info')
     } catch (error: unknown) {
-      if (isRenderAborted(error)) return
-      log.addLog(t('recognize.log.renderA4Failed', { detail: errorMessage(error) }), 'warn')
+      if (isRenderAborted(error) || recognitionUnmounted || (revision !== undefined && !isCurrent())) return
+      const status = { phase: 'failed' as const, detail: errorMessage(error) }
+      record(status)
+      log.addLog(publicationStatusText(status), 'warn')
+    } finally {
+      const state = publicationStatuses.get(batchId)
+      if (state?.revision === revision && state?.status.phase === 'checking') {
+        publicationStatuses.delete(batchId)
+      }
     }
   })()
   batchRenderInFlight.set(batchId, render)
   try {
     await render
   } finally {
+    recognitionWaitControllers.delete(controller)
     if (batchRenderInFlight.get(batchId) === render) {
       batchRenderInFlight.delete(batchId)
     }
@@ -1910,6 +2145,8 @@ function historyBatchIdForPages(batchPages: TaskPage[]): number | null {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
+
+defineExpose({ retryBatchTranscription })
 </script>
 
 <style scoped>
@@ -2233,6 +2470,15 @@ function errorMessage(error: unknown): string {
 
 .rv-progress {
   margin: 0;
+}
+
+.publication-status {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .rv-waiting-banner {

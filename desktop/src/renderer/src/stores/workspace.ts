@@ -31,6 +31,7 @@ import {
 export type TaskPageStatus =
   | 'pending'
   | 'processing'
+  | 'transcription_pending'
   | 'completed'
   | 'failed'
   | 'unrecognized'
@@ -1384,6 +1385,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     batchJianpuTexts.value = {
       ...batchJianpuTexts.value,
       [bid]: pending.size || restoredPages[0]?.manualJianpu
+        || restoredPages.some((page) => page.status === 'transcription_pending')
         ? batchJianpuText
         : restoreJianpuPageText(batchJianpuText, batchPages),
     }

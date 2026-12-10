@@ -91,7 +91,8 @@ export function buildBatchPersistenceSnapshot(
           task_id: page.taskId,
           musicxml_file_id: page.musicxmlFileId,
           notation_options: input.notationOptions?.get(page.id),
-          jianpu_text: input.source === 'auto' || input.pendingPageIds?.has(page.id)
+          jianpu_text: input.source === 'auto' || page.status === 'transcription_pending'
+            || input.pendingPageIds?.has(page.id)
             ? page.jianpuText
             : pageTextAt(input.jianpuText, input.pages, index),
           ocr_text: page.ocrText,

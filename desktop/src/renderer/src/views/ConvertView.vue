@@ -263,6 +263,12 @@
             <span class="ws-recognition-spinner" aria-hidden="true" />
             <span class="ws-recognition-label">{{ recognitionStageText }}</span>
           </span>
+          <span
+            v-else-if="store.currentPage?.historyBatchId && store.currentBatchRenderOutputStale
+              && !store.currentBatchRenderPageFileIds.length"
+            class="ws-recognition-stage"
+            role="status"
+          >{{ t('recognize.publication.pending') }}</span>
         </div>
         <div
           v-if="isViewingFinal && finalSvgFileIds.length"
@@ -545,7 +551,17 @@
             </div>
             <div class="panel-head-actions">
               <n-button
-                v-if="store.currentBatchJianpuPendingPageIds.length"
+                v-if="hasUntranscribedPages"
+                size="tiny"
+                type="warning"
+                secondary
+                :disabled="store.isBusy || store.backgroundTaskCount > 0"
+                @click="emit('retry-transcription')"
+              >
+                {{ t('recognize.transcription.retry') }}
+              </n-button>
+              <n-button
+                v-if="!hasUntranscribedPages && store.currentBatchJianpuPendingPageIds.length"
                 size="tiny"
                 type="warning"
                 secondary
@@ -809,6 +825,7 @@ import { usePublicationRender } from '../composables/usePublicationRender'
 import { downloadBlob, exportApi } from '../api/export'
 import { historyApi } from '../api/history'
 import { ApiError, fetchFileBlob, requireData } from '../api/client'
+import { syntaxApi } from '../api/syntax'
 import { filesApi } from '../api/files'
 import { renderApi, type MeasureEditBox } from '../api/render'
 import {
@@ -1153,7 +1170,10 @@ const playbackHighlight = ref<PlaybackHighlight>(emptyPlaybackHighlight())
 const playbackPosition = ref({ tick: -1, onsetTick: -1, ppq: 480 })
 const errorLine = ref(-1)
 const flashLine = ref(-1)
-const canRenderCurrentScore = computed(() => hasJianpuText.value || (!isManualJianpu.value && store.hasMusicxml))
+const emit = defineEmits<{ 'retry-transcription': [] }>()
+const hasUntranscribedPages = computed(() => store.currentBatchPages.some((page) => page.status === 'transcription_pending'))
+const canRenderCurrentScore = computed(() => !hasUntranscribedPages.value
+  && (hasJianpuText.value || (!isManualJianpu.value && store.hasMusicxml)))
 const currentLayoutConfig = computed(() => resolveJianpuLayoutConfig(
   settings.jianpuLayoutRequest,
   store.currentBatchLayoutOverride,
@@ -2765,8 +2785,8 @@ function historySourceLabel(batch: HistoryBatchListItem): string {
 
 function batchStatus(statuses: string[]): string {
   if (statuses.some((status) => status === 'failed')) return 'failed'
-  if (statuses.some((status) => status === 'waiting')) return 'waiting'
   if (statuses.some((status) => status === 'processing' || status === 'pending')) return 'processing'
+  if (statuses.some((status) => status === 'waiting' || status === 'transcription_pending')) return 'waiting'
   return 'completed'
 }
 
@@ -2780,7 +2800,7 @@ function formatTime(iso: string): string {
 
 function historyStatusClass(status: string): string {
   if (status === 'completed') return 'ok'
-  if (status === 'processing' || status === 'pending' || status === 'waiting') return 'processing'
+  if (status === 'processing' || status === 'pending' || status === 'waiting' || status === 'transcription_pending') return 'processing'
   if (status === 'unrecognized') return 'unrecognized'
   return 'err'
 }
@@ -3300,6 +3320,9 @@ function renderInputRevision(): string {
 }
 
 async function renderFinalBatch(): Promise<string[]> {
+  if (store.currentBatchPages.some((page) => page.status === 'transcription_pending')) {
+    throw new Error(t('recognize.transcription.pending'))
+  }
   const batchId = store.currentBatchId
   const requestedLayoutKey = currentLayoutKey.value
   const request = buildCurrentBatchRenderRequest(currentLayoutConfig.value)
@@ -3329,6 +3352,13 @@ async function renderFinalBatch(): Promise<string[]> {
       ? saved.render_state_revision
       : undefined
     if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
+    const validation = await requireData(syntaxApi.validate({ jianpu_text: jianpuText.value, purpose: 'publication' }))
+    if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
+    const firstError = validation.diagnostics.find((item) => item.severity === 'error')
+    if (firstError) {
+      await selectSyntaxDiagnostic(firstError)
+      throw new ApiError(firstError.message, 'validation', undefined, 'jianpu_syntax')
+    }
     const result = await requireData(publicationRender.batchA4({ ...request, strict_syntax: true }))
     if (renderInputRevision() !== captured) throw new DOMException('Render input changed', 'AbortError')
     return applyFinalBatch(result, requestedLayoutKey, batchId,
@@ -4175,7 +4205,7 @@ async function persistUnsavedBeforeReplace(action: ConvertAction): Promise<boole
   }
 }
 
-defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
+defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic })
 
 </script>
 

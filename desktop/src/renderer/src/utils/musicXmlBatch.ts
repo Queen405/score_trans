@@ -9,7 +9,8 @@ export interface ReadyMusicXmlPage {
 
 function pageBodies(pages: readonly TaskPage[], text: string): string[] {
   const sections = new Map(parseJianpuPageSections(text).map((s) => [s.pageIndex, s.body]))
-  return pages.map((page, index) => sections.get(index) ?? page.jianpuText)
+  return pages.map((page, index) => sections.get(index)
+    ?? (page.status === 'transcription_pending' ? '' : page.jianpuText))
 }
 
 function xmlSource(page: TaskPage) {
@@ -48,6 +49,16 @@ export function planMusicXmlBatch(
     const completed = ready.get(page.id)
     const baseline = page.textAnchorBaselineText || page.jianpuText
     const edited = page.jianpuDirty || !sameBody(current, baseline)
+    if (page.status === 'transcription_pending' && !completed) {
+      const retain = page.jianpuDirty || (!!current.trim() && edited)
+      if (retain) retainedIds.add(page.id)
+      upstreamChanged = true
+      return {
+        page_id: page.id, kind: 'musicxml', ...xmlSource(page),
+        options: savedOptions.get(page.id), jianpu_text: retain ? current || undefined : undefined,
+        ...(page.textAttachments?.length ? { text_attachments: page.textAttachments } : {}),
+      }
+    }
     if (completed) {
       if (edited) retainedIds.add(page.id)
       upstreamChanged = true

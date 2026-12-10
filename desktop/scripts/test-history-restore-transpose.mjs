@@ -814,6 +814,10 @@ test('opening the render view rebuilds missing pages, including a later cache lo
     confirmDiscardUnsaved: async () => true,
     ensureCurrentMusicXml: async () => {},
     convertApi: { musicxmlToJianpu: async () => ({ data: { jianpu_text: before } }) },
+    syntaxApi: { validate: async (request) => {
+      assert.equal(request.purpose, 'publication')
+      return { data: { diagnostics: [] } }
+    } },
     requireData: async (result) => (await result).data,
     isRenderAborted: () => false,
     handleJianpuOutputBlocked: () => false,

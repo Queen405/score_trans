@@ -57,6 +57,30 @@ test('batch reconversion forwards OCR attachments from new and existing pages', 
   assert.deepEqual(inputs.map((input) => input.text_attachments), [[title], [tempo]])
 })
 
+test('retry uses archived MusicXML and keeps earlier source edits as context', () => {
+  const manual = '1=C\n4/4\n1 2 3 4 |'
+  const pages = [
+    page(1, { status: 'transcription_pending', taskId: '', musicxmlFileId: 'xml-1', jianpuText: score }),
+    page(2, { status: 'transcription_pending', taskId: '', workingMusicxml: '<archived/>', jianpuText: score }),
+  ]
+  const text = composeJianpuPageText([{ ...pages[0], jianpuText: manual }, { ...pages[1], jianpuText: '' }])
+  const options = new Map([['2', { polyphony_mode: 'preserve' }]])
+  const { inputs, retainedIds } = planMusicXmlBatch(pages, text, new Map(), options)
+  assert.deepEqual(inputs.map((item) => item.kind), ['musicxml', 'musicxml'])
+  assert.equal(inputs[0].jianpu_text, manual)
+  assert.equal(inputs[1].jianpu_text, undefined)
+  assert.equal(inputs[1].working_musicxml, '<archived/>')
+  assert.deepEqual(inputs[1].options, options.get('2'))
+  assert.deepEqual([...retainedIds], ['1'])
+
+  const snapshot = buildBatchPersistenceSnapshot({
+    pages, jianpuText: text, renderPageFileIds: [], renderPageOcrTexts: [],
+    renderOutputStale: true, renderLayoutKey: '', renderLayoutOverride: null, source: 'save',
+  })
+  assert.equal(snapshot.request.jianpu_text, text)
+  assert.deepEqual(snapshot.request.pages.map((item) => item.jianpu_text), [score, score])
+})
+
 test('a failed page breaks context, replacement regenerates the automatic continuation', () => {
   const pages = [page(1), page(2, { status: 'failed' }), page(3, {
     status: 'completed', taskId: '', jianpuText: score,
@@ -193,4 +217,140 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
   assert.deepEqual(pages.map((p) => p.taskId), ['', ''])
   assert.deepEqual([...pending], ['1', '2'])
   assert.deepEqual(preview, ['1'])
+})
+
+function publicationFixture({ diagnostics = [], validate, save, render } = {}) {
+  const vue = fs.readFileSync(new URL('../src/renderer/src/views/RecognizeView.vue', import.meta.url), 'utf8')
+  const parsed = parse(vue)
+  assert.deepEqual(parsed.errors, [])
+  const source = parsed.descriptor.scriptSetup.content
+  const start = source.indexOf('function publicationInputRevision(')
+  const end = source.indexOf('async function clearBatchRenderPagesForTargets(', start)
+  const { outputText } = ts.transpileModule(source.slice(start, end), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  })
+  const requests = []
+  const saves = []
+  const applied = []
+  const statuses = new Map()
+  const pages = Array.from({ length: 6 }, (_, index) => page(index + 1, {
+    batchId: 'six', status: 'completed', jianpuText: score, taskId: '',
+    musicxmlFileId: 'xml-' + index, textHash: 'hash-' + index,
+  }))
+  let text = composeJianpuPageText(pages)
+  const saved = {
+    jianpu_text: text, render_state_revision: 'saved-43',
+    pages: pages.map((item) => ({
+      id: item.historyPageId, task_id: '', musicxml_file_id: item.musicxmlFileId, text_hash: item.textHash,
+    })),
+  }
+  const store = {
+    pages, currentBatchId: 'six', captureBatchChangeRevision: () => 0,
+    batchJianpuTextFor: () => text,
+    batchJianpuPendingPageIdsFor: () => [], batchLayoutOverrideFor: () => null,
+    setBatchRenderPageFileIds: (ids, batchId) => applied.push({ ids, batchId }),
+    setBatchRenderPageOcrTexts() {}, markBatchRenderPageOcrClean() {},
+  }
+  const inputs = {
+    store, settings: {}, instrumentProfile: { value: 'general' },
+    resolveJianpuLayoutConfig: () => ({}), jianpuLayoutConfigKey: () => 'layout',
+    batchPagesForPage: () => pages, historyBatchIdForPages: () => 43,
+    isRecognitionBatchReadyForRender: (statuses) => statuses.every((status) => status === 'completed'),
+    batchRenderInFlight: new Map(), recognitionWaitControllers: new Set(), recognitionUnmounted: false,
+    publicationStatuses: statuses, syncBatchJianpuTextForPage() {}, restoreJianpuPageText,
+    publicationStatusText: (status) => status.phase,
+    buildBatchRenderRequests: (items) => items.map((item) => ({ jianpu_text: item.jianpuText })),
+    batchRenderPageOcrTextsForRequest: () => [], renderResponsePageOcrTexts: () => [],
+    instrumentProfileFromText: () => null, requireData: (response) => response,
+    syntaxApi: { validate: (request) => {
+      assert.equal(request.purpose, 'publication')
+      return validate?.() ?? { diagnostics }
+    } },
+    renderApi: { batchA4: (request) => {
+      requests.push(request)
+      return render?.() ?? { pages: [{ svg_file_id: 'a4', layout_key: 'layout' }] }
+    } },
+    historyApi: {
+      get: () => saved,
+      updateRenderState: (_id, request) => {
+        saves.push(request)
+        return save?.() ?? {}
+      },
+    },
+    notifyHistoryUpdated() {}, log: { addLog() {} }, t: (key) => key,
+    isRenderAborted: () => false, errorMessage: (error) => error.message,
+  }
+  const generate = new Function(...Object.keys(inputs), outputText + '\nreturn maybeRenderCompletedBatchForPage')(...Object.values(inputs))
+  return {
+    generate: () => generate('1', saved), statuses, requests, saves, applied, store,
+    edit: () => { text += '\n1 2 3 4 |' },
+    persistCorrection: () => {
+      text += '\n1 2 3 4 |'
+      saved.jianpu_text = text
+      saved.render_state_revision = 'corrected-43'
+    },
+  }
+}
+
+test('publication errors preserve the recognition results and a saved correction can be rendered', async () => {
+  const firstError = { severity: 'error', line: 9, message: 'Voice and Piano have different measure counts' }
+  let diagnostics = [firstError, { severity: 'warning' }]
+  const run = publicationFixture({ validate: () => ({ diagnostics }) })
+  await run.generate()
+  assert.deepEqual(run.statuses.get('six').status, { phase: 'blocked', errorCount: 1, firstError })
+  assert.deepEqual(run.requests, [])
+  assert.deepEqual(run.saves, [])
+  assert.deepEqual(run.applied, [])
+  run.persistCorrection()
+  diagnostics = []
+  await run.generate()
+  assert.equal(run.saves[0].expected_render_state_revision, 'corrected-43')
+  assert.equal(run.statuses.get('six').status.phase, 'done')
+})
+
+test('warnings permit strict rendering and completion waits for the saved render state', async () => {
+  let beginSave
+  let finishSave
+  const saving = new Promise((resolve) => { beginSave = resolve })
+  const persisted = new Promise((resolve) => { finishSave = resolve })
+  const run = publicationFixture({
+    diagnostics: [{ severity: 'warning' }],
+    save: () => { beginSave(); return persisted },
+  })
+  const pending = run.generate()
+  await saving
+  assert.equal(run.statuses.get('six').status.phase, 'checking')
+  assert.equal(run.requests[0].strict_syntax, true)
+  assert.equal(run.requests[0].pages.length, 6)
+  assert.equal(run.saves[0].expected_render_state_revision, 'saved-43')
+  assert.deepEqual(run.applied, [])
+  run.store.currentBatchId = 'other'
+  finishSave({})
+  await pending
+  assert.deepEqual(run.applied, [{ ids: ['a4'], batchId: 'six' }])
+  assert.deepEqual(run.statuses.get('six').status, { phase: 'done', warningCount: 1 })
+})
+
+test('changes during validation invalidate automatic publication', async () => {
+  const run = publicationFixture({ validate: () => { run.edit(); return { diagnostics: [] } } })
+  await run.generate()
+  assert.deepEqual(run.requests, [])
+  assert.equal(run.statuses.has('six'), false)
+})
+
+test('an edit during render-state persistence keeps the older response out of the workspace', async () => {
+  const run = publicationFixture({ save: () => { run.edit() } })
+  await run.generate()
+  assert.equal(run.saves.length, 1)
+  assert.deepEqual(run.applied, [])
+  assert.equal(run.statuses.has('six'), false)
+})
+
+test('render or save failure keeps the result out of the final preview', async () => {
+  for (const stage of ['render', 'save']) {
+    const run = publicationFixture({ [stage]: () => { throw new Error(stage + ' failed') } })
+    await run.generate()
+    assert.deepEqual(run.statuses.get('six').status, { phase: 'failed', detail: stage + ' failed' })
+    assert.deepEqual(run.applied, [])
+  }
 })

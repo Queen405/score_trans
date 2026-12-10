@@ -154,11 +154,14 @@
             >
               <recognize-view
                 v-show="activeTab === 'recognize'"
+                ref="recognizeViewRef"
                 :active="activeTab === 'recognize'"
+                @review-publication="reviewPublication"
               />
               <convert-view
                 v-show="activeTab === 'convert'"
                 ref="convertViewRef"
+                @retry-transcription="recognizeViewRef?.retryBatchTranscription()"
               />
               <syntax-view v-show="activeTab === 'syntax'" />
               <settings-view
@@ -335,7 +338,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { GlobalThemeOverrides } from 'naive-ui'
 import { t, naiveDateLocale, naiveLocale } from './i18n'
 import { useWorkspaceStore } from './stores/workspace'
@@ -345,6 +348,7 @@ import { useSettingsStore } from './stores/settings'
 import { historyApi } from './api/history'
 import { notifyHistoryUpdated } from './utils/historyEvents'
 import { createWorkspacePersistence } from './utils/workspacePersistence'
+import type { SyntaxDiagnostic } from './models/types'
 import RecognizeView from './views/RecognizeView.vue'
 import ConvertView from './views/ConvertView.vue'
 import SyntaxView from './views/SyntaxView.vue'
@@ -388,7 +392,8 @@ const previousWorkspaceTab = ref<WorkspaceTab>('recognize')
 const discardModalVisible = ref(false)
 const pendingNavigation = ref<PendingNavigation | null>(null)
 const closeRequest = ref<CloseRequest | null>(null)
-const convertViewRef = ref<{ flushPendingEdits: () => Promise<boolean>; hasPendingMeasureEdit: () => boolean } | null>(null)
+const convertViewRef = ref<InstanceType<typeof ConvertView> | null>(null)
+const recognizeViewRef = ref<InstanceType<typeof RecognizeView> | null>(null)
 
 async function flushPendingEdits(): Promise<void> {
   if (await convertViewRef.value?.flushPendingEdits() === false) {
@@ -608,6 +613,17 @@ async function selectTab(tab: AppTab): Promise<void> {
     return
   }
   activateTab(tab)
+}
+
+async function reviewPublication(diagnostic: SyntaxDiagnostic): Promise<void> {
+  const batchId = store.currentBatchId
+  const text = store.currentBatchJianpuText
+  await selectTab('convert')
+  await nextTick()
+  if (activeTab.value !== 'convert' || store.currentBatchId !== batchId
+      || store.currentBatchJianpuText !== text) return
+  logOpen.value = true
+  await convertViewRef.value?.selectSyntaxDiagnostic(diagnostic)
 }
 
 function activateTab(tab: AppTab): void {
