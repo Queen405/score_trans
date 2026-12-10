@@ -1380,6 +1380,8 @@ export type components = {
             task_id: string;
             /** Text Hash */
             text_hash: string;
+            /** Working Musicxml Sha256 */
+            working_musicxml_sha256: string;
         };
         /** BatchJianpuTextUpdate */
         BatchJianpuTextUpdate: {
@@ -3305,6 +3307,8 @@ export type components = {
              * @default
              */
             working_musicxml?: string;
+            /** Working Musicxml Sha256 */
+            working_musicxml_sha256?: string | null;
         };
         /** PageUpdate */
         PageUpdate: {

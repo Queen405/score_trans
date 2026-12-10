@@ -101,6 +101,7 @@ class PageResponse(BaseModel):
     omr_file_id: str = ""
     original_musicxml: str = ""
     working_musicxml: str = ""
+    working_musicxml_sha256: str | None = None
     deleted_source_ids: list[str] = Field(default_factory=list)
     recognition_candidate_selections: dict[str, str] = Field(default_factory=dict)
 
@@ -165,6 +166,7 @@ class BatchExpectedPage(BaseModel):
     text_hash: str
     jianpu_text: str
     musicxml_file_id: str
+    working_musicxml_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     status: str
     source_rotation: int
 

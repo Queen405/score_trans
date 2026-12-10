@@ -127,14 +127,18 @@ export function musicXmlBatchExpectation(batch: HistoryBatch) {
   return {
     jianpu_text: batch.jianpu_text ?? '',
     pending_jianpu_page_ids: batch.pending_jianpu_page_ids ?? [],
-    pages: batch.pages.map((page) => ({
-      page_id: page.id,
-      task_id: page.task_id,
-      musicxml_file_id: page.musicxml_file_id,
-      jianpu_text: page.jianpu_text,
-      text_hash: page.text_hash ?? '',
-      status: page.status,
-      source_rotation: page.source_rotation ?? 0,
-    })),
+    pages: batch.pages.map((page) => {
+      if (!page.working_musicxml_sha256) throw new Error('历史页缺少工作 MusicXML 摘要')
+      return {
+        page_id: page.id,
+        task_id: page.task_id,
+        musicxml_file_id: page.musicxml_file_id,
+        working_musicxml_sha256: page.working_musicxml_sha256,
+        jianpu_text: page.jianpu_text,
+        text_hash: page.text_hash ?? '',
+        status: page.status,
+        source_rotation: page.source_rotation ?? 0,
+      }
+    }),
   }
 }

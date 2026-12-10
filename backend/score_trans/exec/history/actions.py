@@ -11,6 +11,7 @@ from ...models.history.entities import (
     HistoryBatch,
     HistoryPage,
     HistoryRenderPageOcrText,
+    working_musicxml_sha256,
 )
 from ...models.history.recognition import RecognitionFeed, RecognitionPhaseRequest
 from ...models.history.schemas import (
@@ -516,6 +517,9 @@ def _page_to_response(
         omr_file_id=page.omr_file_id,
         original_musicxml=page.original_musicxml if include_musicxml else "",
         working_musicxml=page.working_musicxml if include_musicxml else "",
+        working_musicxml_sha256=(
+            working_musicxml_sha256(page.working_musicxml) if include_musicxml else None
+        ),
         deleted_source_ids=page.deleted_source_ids,
         recognition_candidate_selections=page.recognition_candidate_selections,
     )

@@ -10,6 +10,10 @@ from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 
 
+def working_musicxml_sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 @dataclass(slots=True)
 class HistoryPage:
     id: int = 0

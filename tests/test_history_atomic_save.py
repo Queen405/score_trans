@@ -11,7 +11,7 @@ from score_trans.api.app import create_app
 from score_trans.api.dependencies import get_history_actions
 from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
-from score_trans.models.history.entities import HistoryPage
+from score_trans.models.history.entities import HistoryPage, working_musicxml_sha256
 from score_trans.models.history.schemas import (
     BatchExpectedPage,
     BatchRenderStateUpdate,
@@ -178,6 +178,7 @@ def test_automatic_batch_save_is_atomic_and_checks_late_edits(tmp_path) -> None:
                 status=page.status,
                 jianpu_text=page.jianpu_text,
                 musicxml_file_id=page.musicxml_file_id,
+                working_musicxml_sha256=working_musicxml_sha256(page.working_musicxml),
                 text_hash=page.text_hash,
                 source_rotation=page.source_rotation,
             )
@@ -452,6 +453,75 @@ def test_background_render_cannot_replace_newer_history_state(tmp_path: Path) ->
     assert "old" not in current["render_page_file_ids"]
 
 
+def test_automatic_save_rejects_a_newer_working_musicxml(tmp_path: Path) -> None:
+    score = "1=C\n4/4\n1 2 3 4 |"
+    old_xml = (
+        "<score-partwise><movement-title>Original</movement-title></score-partwise>"
+    )
+    corrected_xml = (
+        "<score-partwise><movement-title>Corrected</movement-title></score-partwise>"
+    )
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [
+            HistoryPage(
+                status="transcription_pending",
+                jianpu_text=score,
+                working_musicxml=old_xml,
+                text_hash="same-score",
+                musicxml_file_id="same-file",
+            )
+        ],
+        jianpu_text=score,
+        render_output_stale=True,
+    )
+    page = batch.pages[0]
+    app = create_app(auth_disabled=True)
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
+    client = TestClient(app)
+    url = f"/history/{batch.id}"
+    before = client.get(url).json()["pages"][0]
+    assert before["working_musicxml_sha256"] == working_musicxml_sha256(old_xml)
+    compact = client.get(url, params={"include_musicxml": False}).json()
+    assert compact["pages"][0]["working_musicxml_sha256"] is None
+    expected = BatchExpectedPage.model_validate({**before, "page_id": page.id})
+    output = _saved_page(page.id, score)
+    output.task_id = ""
+    output.working_musicxml = old_xml
+    request = BatchSaveRequest(
+        source="auto",
+        expected=BatchSaveExpectation(jianpu_text=score, pages=[expected]),
+        jianpu_text=score,
+        pages=[output],
+        render_page_file_ids=[],
+        render_page_ocr_texts=[],
+        render_output_stale=True,
+        render_layout_key="",
+    )
+
+    correction = client.patch(
+        f"/history/pages/{page.id}", json={"working_musicxml": corrected_xml}
+    )
+    assert correction.status_code == 200
+    corrected = correction.json()
+    assert corrected["text_hash"] == before["text_hash"]
+    assert corrected["working_musicxml_sha256"] == working_musicxml_sha256(
+        corrected_xml
+    )
+    rejected = client.patch(f"{url}/save-all", json=request.model_dump(mode="json"))
+    assert rejected.status_code == 400
+    assert rejected.json()["code"] == "history_write_conflict"
+    reopened = client.get(url).json()["pages"][0]
+    assert reopened["working_musicxml"] == corrected_xml
+    assert reopened["status"] == "transcription_pending"
+
+    expected.working_musicxml_sha256 = reopened["working_musicxml_sha256"]
+    output.working_musicxml = corrected_xml
+    fresh = client.patch(f"{url}/save-all", json=request.model_dump(mode="json"))
+    assert fresh.status_code == 200
+    assert fresh.json()["pages"][0]["working_musicxml"] == corrected_xml
+
+
 def test_saved_untranscribed_page_is_waiting_without_a_final_render(
     tmp_path: Path,
 ) -> None:
@@ -475,6 +545,7 @@ def test_saved_untranscribed_page_is_waiting_without_a_final_render(
                     text_hash="",
                     jianpu_text="",
                     musicxml_file_id="",
+                    working_musicxml_sha256=working_musicxml_sha256(""),
                     status="processing",
                     source_rotation=0,
                 ),

@@ -17,6 +17,7 @@ from ...models.history.entities import (
     HistoryRenderPageOcrText,
     HistorySourceType,
     JianpuSnapshot,
+    working_musicxml_sha256,
 )
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.history.schemas import BatchSaveExpectation
@@ -629,9 +630,10 @@ class HistoryDao:
                     return None
                 current_pages = conn.execute(
                     """SELECT id AS page_id, task_id, text_hash, jianpu_text,
-                              musicxml_file_id, status, source_rotation
+                              musicxml_file_id, status, source_rotation,
+                              CASE WHEN ? THEN working_musicxml END AS working_musicxml
                        FROM history_page WHERE batch_id = ? ORDER BY position, id""",
-                    (batch_id,),
+                    (expected is not None, batch_id),
                 ).fetchall()
                 expected_ids = {row["page_id"] for row in current_pages}
                 if expected is not None and (
@@ -641,7 +643,7 @@ class HistoryDao:
                         json.loads(batch_row["pending_jianpu_page_ids"])
                     )
                     or [page.model_dump() for page in expected.pages]
-                    != [dict(row) for row in current_pages]
+                    != [_page_save_version(row) for row in current_pages]
                 ):
                     raise HistoryWriteConflict("识别批次已更新，无法应用过期的转换结果")
                 provided_ids = [page.id for page in pages]
@@ -1369,6 +1371,14 @@ class HistoryDao:
                 else "{}"
             ),
         )
+
+
+def _page_save_version(row: sqlite3.Row) -> dict[str, object]:
+    version = dict(row)
+    version["working_musicxml_sha256"] = working_musicxml_sha256(
+        version.pop("working_musicxml") or ""
+    )
+    return version
 
 
 def _keep_transcription_edits(

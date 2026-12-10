@@ -360,7 +360,7 @@ import { tasksApi } from '../api/tasks'
 import { historyApi } from '../api/history'
 import { filesApi, type ImageRotationDirection } from '../api/files'
 import { notationApi } from '../api/notation'
-import { fetchImageThumbnailBlob, fetchPdfPageBlob, requireData } from '../api/client'
+import { ApiError, fetchImageThumbnailBlob, fetchPdfPageBlob, requireData } from '../api/client'
 import { isRenderAborted } from '../utils/renderAbort'
 import type {
   AiTranscribeResponse,
@@ -1541,6 +1541,10 @@ async function finalizeReadyMusicXmlBatch(pageId: string, retry = false): Promis
       if (recognitionUnmounted) return
       const detail = errorMessage(error)
       log.addLog(t('recognize.log.finalizeBatchFailed', { detail }), 'warn')
+      if (error instanceof ApiError && error.code === 'history_write_conflict') {
+        message.warning(t('recognize.error.batchChanged'))
+        return
+      }
       try {
         const saved = await saveUntranscribedPages(pageId, batchId, detail)
         if (saved) {
@@ -1578,8 +1582,12 @@ async function saveUntranscribedPages(pageId: string, batchId: string, detail: s
   }))
   if (!readyById.size) return 0
 
+  let originalVersions: Map<number, string | null | undefined> | undefined
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const persisted = await requireData(historyApi.get(historyBatchId))
+    const versions = (originalVersions ??= new Map(
+      persisted.pages.map((page) => [page.id, page.working_musicxml_sha256]),
+    ))
     const accepted = new Set<number>()
     const pages: HistoryBatchSaveRequest['pages'] = persisted.pages.map((page) => {
       const entry = readyById.get(page.id)
@@ -1595,7 +1603,9 @@ async function saveUntranscribedPages(pageId: string, batchId: string, detail: s
         deleted_source_ids: page.deleted_source_ids ?? [],
       }
       if (!entry || page.task_id !== entry.ready.taskId || page.input_file_id !== entry.page.inputFileId
-          || page.source_rotation !== entry.page.sourceRotation) return stored
+          || page.source_rotation !== entry.page.sourceRotation
+          || versions.get(page.id) !== page.working_musicxml_sha256
+          || (entry.page.workingMusicxml && entry.page.workingMusicxml !== page.working_musicxml)) return stored
       const result = entry.ready.result
       const split = splitJianpuAndOcr(result.jianpu_text)
       accepted.add(page.id)
@@ -1643,7 +1653,8 @@ async function saveUntranscribedPages(pageId: string, batchId: string, detail: s
       if (!accepted.has(page.id)) continue
       const { page: original, ready } = readyById.get(page.id)!
       const local = store.pages.find((candidate) => candidate.id === original.id)
-      if (local?.taskId === ready.taskId && local.sourceRotation === original.sourceRotation) {
+      if (local?.taskId === ready.taskId && local.sourceRotation === original.sourceRotation
+          && local.workingMusicxml === original.workingMusicxml) {
         syncStoreFromHistoryPage(original.id, page)
         if (readyOmrPages.get(original.id) === ready) readyOmrPages.delete(original.id)
         clearOwnedLiveRecognitionPage(original.id)
@@ -1690,14 +1701,23 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
   )) {
     throw new Error(t('recognize.error.batchChanged'))
   }
+  const sourceChanged = persisted.pages.some((savedPage, index) => {
+    const local = pages[index]!
+    return local.musicxmlFileId !== (savedPage.musicxml_file_id ?? '')
+      || (!!local.workingMusicxml && local.workingMusicxml !== savedPage.working_musicxml)
+  })
+  if (sourceChanged) {
+    throw new ApiError(t('recognize.error.batchChanged'), 'validation', undefined, 'history_write_conflict')
+  }
+
   const keepDraft = store.isBatchJianpuDirty(batchId)
   const savedText = hasRetryPages || persisted.pending_jianpu_page_ids?.length
     ? persisted.jianpu_text ?? '' : restoreJianpuPageText(persisted.jianpu_text ?? '', pages)
   if (!keepDraft && savedText !== batchText) throw new Error(t('recognize.error.batchChanged'))
   const hydrated = pages.map((page, index) => ({
     ...page,
-    originalMusicxml: page.originalMusicxml || persisted.pages[index]?.original_musicxml || '',
-    workingMusicxml: page.workingMusicxml || persisted.pages[index]?.working_musicxml || '',
+    originalMusicxml: persisted.pages[index]?.original_musicxml ?? page.originalMusicxml,
+    workingMusicxml: persisted.pages[index]?.working_musicxml ?? '',
   }))
   const savedOptions = new Map(hydrated.map((page, index) => [page.id, persisted.pages[index]?.notation_options]))
   const pending = new Set(store.batchJianpuPendingPageIdsFor(batchId))
@@ -1814,7 +1834,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
     if (!convertedById.has(page.id)) continue
     const current = store.pages.find((entry) => entry.id === page.id)
     const previous = pages.find((entry) => entry.id === page.id)
-    if (current?.taskId !== previous?.taskId || current?.sourceRotation !== previous?.sourceRotation) continue
+    if (current?.taskId !== previous?.taskId || current?.sourceRotation !== previous?.sourceRotation
+        || current?.workingMusicxml !== previous?.workingMusicxml || current?.musicxmlFileId !== previous?.musicxmlFileId) continue
     store.patchPageById(page.id, page)
     readyOmrPages.delete(page.id)
     clearOwnedLiveRecognitionPage(page.id)

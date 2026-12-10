@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
@@ -24,6 +25,7 @@ const { buildBatchPersistenceSnapshot } = await import(
 )
 
 const score = '1=C\n12/8\nw0 |'
+const emptyXmlHash = createHash('sha256').update('').digest('hex')
 const page = (id, changes = {}) => ({
   id: String(id), inputFileName: `page-${id}.png`, taskId: `task-${id}`,
   status: 'processing', musicxmlFileId: '', jianpuText: '', jianpuDirty: false,
@@ -168,7 +170,9 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
   const original = composeJianpuPageText(pages)
   const manual = composeJianpuPageText([{ ...pages[0], jianpuText: 'tempo=115\n1=C\n12/8\nw0 |' }, pages[1]])
   const history = {
-    pages: pages.map((p) => ({ id: p.historyPageId, task_id: p.taskId, jianpu_text: '' })),
+    pages: pages.map((p) => ({
+      id: p.historyPageId, task_id: p.taskId, jianpu_text: '', working_musicxml_sha256: emptyXmlHash,
+    })),
     jianpu_text: original,
   }
   let editable = original
