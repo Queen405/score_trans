@@ -448,6 +448,7 @@ async function restartNow(): Promise<void> {
 }
 
 .sv-page-header {
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -486,8 +487,11 @@ async function restartNow(): Promise<void> {
   font-size: 12px;
 }
 
+/* 绝对定位，避免未保存提示出现时撑高页头、把分隔线推下去 */
 .sv-dirty-indicator {
-  margin-top: 28px;
+  position: absolute;
+  top: 60px;
+  right: 48px;
   color: var(--text-secondary);
 }
 
@@ -810,6 +814,11 @@ async function restartNow(): Promise<void> {
     padding: 28px 28px 22px;
   }
 
+  .sv-dirty-indicator {
+    top: 56px;
+    right: 28px;
+  }
+
   .sv-page-body {
     padding: 26px 28px 40px;
   }
@@ -848,6 +857,11 @@ async function restartNow(): Promise<void> {
 
   .sv-page-header {
     padding: 24px 20px 20px;
+  }
+
+  .sv-dirty-indicator {
+    top: 52px;
+    right: 20px;
   }
 
   .sv-page-body {
