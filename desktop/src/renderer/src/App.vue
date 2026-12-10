@@ -842,7 +842,8 @@ body {
   --accent-light: rgba(117, 190, 255, 0.12);
   --primary-color: #085e9e;
   --primary-color-hover: #1167a8;
-  --score-preview-paper: #dbdbdb;
+  --score-preview-paper-level: 219;
+  --score-preview-paper: rgb(var(--score-preview-paper-level) var(--score-preview-paper-level) var(--score-preview-paper-level));
   --danger: #ff6b6b;
   --success: #51cf66;
   --warning: #fcc419;

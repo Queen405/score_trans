@@ -1110,7 +1110,11 @@ onUnmounted(() => {
 
 .theme-dark .scan-img,
 .theme-dark .scan-iframe {
-  filter: brightness(0.86);
+  filter: brightness(calc(var(--score-preview-paper-level) / 255));
+}
+
+.theme-dark .zp-inner:has(> .scan-img) {
+  background: var(--score-preview-paper);
 }
 
 .scan-img.dimmed {
