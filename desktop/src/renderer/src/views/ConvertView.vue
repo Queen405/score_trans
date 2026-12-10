@@ -3381,6 +3381,7 @@ async function applyCorrections(options: {
       options: {
         target_key: settings.targetKey,
         accidental_mode: settings.accidentalMode,
+        polyphony_mode: settings.polyphonyMode,
         instrument_profile: 'general',
         title: page.textAttachments.find((item) => item.role === 'title')?.text || undefined,
         show_measure_numbers: settings.showMeasureNumbers,

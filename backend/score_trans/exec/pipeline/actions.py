@@ -15,6 +15,7 @@ from ...domain.text_attachments import (
     build_source_text_attachments,
     parse_ocr_tempo,
 )
+from ...domain.voices import preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.errors import RenderError
 from ...models.convert.schemas import MusicXmlNotationOptions
@@ -255,7 +256,11 @@ class FullPipelineAction:
             self.file_service.write_text(text_path, document.text)
             render_scores = [
                 score_with_accidental_mode(score, accidental_mode=accidental_mode)
-                for score in scores
+                for score in (
+                    preserve_voice_scores(scores)
+                    if polyphony_mode == "preserve"
+                    else scores
+                )
             ]
             svg_path = out_dir / f"{source.stem}_jianpu.svg"
             report_progress(progress_callback, "render", 82, "渲染单页简谱预览")

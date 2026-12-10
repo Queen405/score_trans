@@ -10,9 +10,12 @@ MusicXML 解析会保留 ``Event.voice`` / ``Event.staff`` / ``Event.start``，
 
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
+from itertools import groupby
 
-from ..models.score import Event, Measure
+from ..models.score import Event, JianpuScore, Measure
+from .playback_timeline import event_onsets, measure_boundaries
 
 # 声线键：(staff, voice)。voice 缺失时按 "1" 归一，与既有拍平逻辑一致。
 LaneKey = tuple[str | None, str]
@@ -126,3 +129,175 @@ def events_are_polyphonic(events: list[Event]) -> bool:
 
 def measure_is_polyphonic(measure: Measure) -> bool:
     return events_are_polyphonic(measure.events)
+
+
+# MusicXML is already split by staff before export. Keep voice order within
+# each staff, including declared voices that contain only visible rests.
+PartKey = str | tuple[int, str]
+StaffKey = tuple[PartKey, str]
+VoicePlan = dict[StaffKey, tuple[str, ...]]
+
+
+def _staff_key(score: JianpuScore) -> StaffKey:
+    return (
+        score.musicxml_part_id or (score.part_index, score.part_name),
+        score.part_staff or "1",
+    )
+
+
+def collect_voice_plan(scores: list[JianpuScore]) -> VoicePlan:
+    voices: dict[StaffKey, set[str]] = {}
+    for score in scores:
+        staff = voices.setdefault(_staff_key(score), set())
+        staff.update(
+            lane_key(event)[1]
+            for measure in score.measures
+            for event in measure.events
+            if not event.generated
+        )
+    return {
+        staff: tuple(sorted(identifiers, key=_text_sort_key))
+        for staff, identifiers in voices.items()
+    }
+
+
+def _visible_rests(start: Fraction, end: Fraction, beat: Fraction) -> list[Event]:
+    rests: list[Event] = []
+    while start < end:
+        stop = min(end, (start // beat + 1) * beat)
+        rests.append(Event(kind="rest", duration=stop - start, start=start))
+        start = stop
+    return rests
+
+
+def _fill_voice_measure(
+    measure: Measure,
+    timed: list[tuple[Fraction, Event]],
+    span: Fraction,
+    voice: str,
+    staff: str | None,
+) -> Measure:
+    beat = Fraction(4, measure.beat_type)
+    if len(timed) == 1:
+        start, event = timed[0]
+        if (
+            start == 0
+            and event.kind == "rest"
+            and not event.hidden
+            and not event.tuplet_id
+            and event.duration >= measure.duration
+        ):
+            timed = [
+                (
+                    start,
+                    replace(
+                        event,
+                        duration=min(event.duration, beat),
+                        dotted=0,
+                        measure_rest=False,
+                    ),
+                )
+            ]
+    events: list[Event] = []
+    cursor = Fraction(0)
+    for start, event in sorted(timed, key=lambda item: item[0]):
+        events.extend(_visible_rests(cursor, start, beat))
+        events.append(replace(event, start=start))
+        cursor = max(cursor, start + event.duration)
+    events.extend(_visible_rests(cursor, span, beat))
+    for event in events:
+        event.voice = voice
+        event.staff = staff
+
+    beats = [replace(item, events=[]) for item in measure.beats]
+    if beats:
+        for event in events:
+            index = min(len(beats) - 1, max(0, (event.start or Fraction(0)) // beat))
+            beats[index].events.append(event)
+    return replace(measure, events=events, beats=beats)
+
+
+def preserve_voice_scores(
+    scores: list[JianpuScore], *, voice_plan: VoicePlan | None = None
+) -> list[JianpuScore]:
+    """Keep a stable row per voice and fill empty time to the shared bar end."""
+    plan = collect_voice_plan(scores) if voice_plan is None else voice_plan
+    return [
+        row
+        for _, page in groupby(scores, key=lambda score: score.page_index)
+        for row in _preserve_voice_page(list(page), plan)
+    ]
+
+
+def _complete_musicxml_staves(
+    scores: list[JianpuScore], plan: VoicePlan
+) -> list[JianpuScore]:
+    result: list[JianpuScore] = []
+    for source_part, group in groupby(scores, key=lambda score: _staff_key(score)[0]):
+        staves = list(group)
+        if not isinstance(source_part, str):
+            result.extend(staves)
+            continue
+        available = {_staff_key(score)[1]: score for score in staves}
+        expected = available.keys() | {
+            staff for part, staff in plan if part == source_part
+        }
+        for staff in sorted(expected, key=_text_sort_key):
+            score = available.get(staff)
+            if score is None:
+                template = staves[0]
+                score = replace(
+                    template,
+                    part_staff=staff,
+                    text_blocks=[],
+                    measures=[
+                        replace(measure, beats=[], events=[], text_blocks=[])
+                        for measure in template.measures
+                    ],
+                )
+            result.append(score)
+    return result
+
+
+def _preserve_voice_page(
+    scores: list[JianpuScore], plan: VoicePlan
+) -> list[JianpuScore]:
+    cells = [
+        [score.measures[i] if i < len(score.measures) else None for score in scores]
+        for i in range(max(len(score.measures) for score in scores))
+    ]
+    edges = measure_boundaries(cells)
+    spans = [end - start for start, end in zip(edges, edges[1:])]
+
+    rows: list[JianpuScore] = []
+    for score in _complete_musicxml_staves(scores, plan):
+        voices = plan.get(_staff_key(score)) or ("1",)
+        staff = score.part_staff or next(
+            (e.staff for m in score.measures for e in m.events if e.staff), None
+        )
+        measures_by_voice: dict[str, list[Measure]] = {voice: [] for voice in voices}
+        for measure, span in zip(score.measures, spans):
+            timed_by_voice: dict[str, list[tuple[Fraction, Event]]] = {
+                voice: [] for voice in voices
+            }
+            for start, event in event_onsets(measure):
+                if not event.generated:
+                    timed_by_voice[lane_key(event)[1]].append((start, event))
+            for index, (voice, timed) in enumerate(timed_by_voice.items()):
+                row_measure = _fill_voice_measure(measure, timed, span, voice, staff)
+                if index:
+                    row_measure.text_blocks = []
+                measures_by_voice[voice].append(row_measure)
+        for index, measures in enumerate(measures_by_voice.values()):
+            rows.append(
+                replace(
+                    score,
+                    measures=measures,
+                    title=score.title if not rows else None,
+                    text_blocks=score.text_blocks if index == 0 else [],
+                    part_index=len(rows),
+                )
+            )
+    for row in rows:
+        row.part_count = len(rows)
+    return rows

@@ -290,11 +290,29 @@ def test_polyphonic_score_auto_mode_uses_voice_lanes() -> None:
     assert "h1 h3 & w5 |" in document.text
 
 
-def test_polyphonic_score_preserve_mode_uses_voice_lanes() -> None:
-    """preserve 模式：只要存在多个 voice 就按声线输出。"""
-    scores = musicxml_to_scores(TWO_VOICES_XML)
+def test_preserve_mode_keeps_silent_voices_and_fills_empty_beats() -> None:
+    xml = TWO_VOICES_XML.replace(
+        "</measure>",
+        """</measure>
+        <measure number="2">
+          <note><pitch><step>G</step><octave>4</octave></pitch>
+            <duration>16</duration><voice>1</voice></note>
+          <backup><duration>16</duration></backup>
+          <forward><duration>4</duration></forward>
+          <note><rest/><duration>4</duration><voice>3</voice></note>
+        </measure>""",
+        1,
+    )
+
+    scores = musicxml_to_scores(xml)
     document = scores_to_jianpu_document(scores, polyphony_mode="preserve")
-    assert "h1 h3 & w5 |" in document.text
+    restored = [part.score for part in parse_jianpu_parts(document.text)]
+    assert _pitches_by_part(restored) == [[(1, 0), (3, 0), (5, 0)], [(5, 0)], []]
+    for row, bar in [(1, 1), (2, 0), (2, 1)]:
+        events = restored[row].measures[bar].events
+        assert [(e.start, e.duration, e.kind, e.hidden) for e in events] == [
+            (Fraction(n), Fraction(1), "rest", False) for n in range(4)
+        ]
 
 
 # --------------------------------------------------------------------------

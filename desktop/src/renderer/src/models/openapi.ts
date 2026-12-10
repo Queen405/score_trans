@@ -2149,6 +2149,12 @@ export type components = {
              */
             measure_number_mode?: "all" | "row_start" | "none";
             /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
              * Show Measure Numbers
              * @default true
              */

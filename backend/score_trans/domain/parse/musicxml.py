@@ -203,6 +203,7 @@ def musicxml_to_scores(
                 block.start = start
                 block.duration = duration
         score.part_name = part_name
+        score.musicxml_part_id = division_key
         raw_scores.append(score)
 
     document_state.key = reference_end.key
@@ -434,6 +435,7 @@ def _split_part_by_staff(score: JianpuScore) -> list[JianpuScore]:
             if event.staff:
                 staff_values.add(event.staff)
     if len(staff_values) <= 1:
+        score.part_staff = next(iter(staff_values), None)
         return [score]
 
     sorted_staffs = sorted(staff_values, key=lambda s: int(s) if s.isdigit() else s)
@@ -448,6 +450,7 @@ def _split_part_by_staff(score: JianpuScore) -> list[JianpuScore]:
             tempo=score.tempo,
             instrument_profile=score.instrument_profile,
             part_name=score.part_name,
+            musicxml_part_id=score.musicxml_part_id,
         )
         # 按 staff 分配谱号；无对应记录时回退到 part 级谱号
         staff_clef = score.clefs_by_staff.get(staff)

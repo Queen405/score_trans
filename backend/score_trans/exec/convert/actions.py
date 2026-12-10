@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...domain.jianpu import jianpu_file_to_musicxml, jianpu_to_musicxml
@@ -15,6 +15,7 @@ from ...domain.text_attachments import (
     apply_ocr_score_metadata,
     build_source_text_attachments,
 )
+from ...domain.voices import collect_voice_plan
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.types import (
     IMAGE_SUFFIXES,
@@ -29,6 +30,7 @@ from ...models.convert.schemas import (
     MusicXmlBatchConvertResponse,
     MusicXmlBatchPage,
     MusicXmlBatchPageResult,
+    MusicXmlNotationOptions,
     MusicXmlToJianpuRequest,
     MusicXmlToJianpuResponse,
 )
@@ -191,6 +193,15 @@ class JianpuToMusicXmlAction:
         return jianpu_file_to_musicxml(Path(input_path), title=title)
 
 
+@dataclass(slots=True)
+class _PendingPage:
+    page_id: str
+    scores: list[JianpuScore]
+    options: MusicXmlNotationOptions
+    reset_tempo: bool
+    warnings: list[str]
+
+
 class ConvertActions:
     def __init__(
         self,
@@ -212,7 +223,7 @@ class ConvertActions:
         if len({page.page_id for page in req.pages}) != len(req.pages):
             raise ValueError("批量转换的页面 ID 必须唯一")
         state = DocumentState()
-        results: list[MusicXmlBatchPageResult] = []
+        pending: list[_PendingPage] = []
         seen_page = False
         reset_tempo = False
         for page in req.pages:
@@ -237,29 +248,44 @@ class ConvertActions:
                 apply_ocr_score_metadata(
                     scores, page.text_attachments, document_state=conversion_state
                 )
-                document = scores_to_jianpu_document(
-                    scores,
-                    accidental_mode=options.accidental_mode,
-                    polyphony_mode=options.polyphony_mode,
-                    source_tempos_only=True,
-                    reset_source_tempo=reset_tempo,
-                )
-            reset_tempo = False
-            results.append(
-                MusicXmlBatchPageResult(
-                    page_id=page.page_id,
-                    jianpu_text=document.text,
-                    text_anchors=document.anchors,
-                    text_hash=document.text_hash,
-                    warnings=dedupe_preserve_order(captured),
-                )
+            pending.append(
+                _PendingPage(page.page_id, scores, options, reset_tempo, captured)
             )
+            reset_tempo = False
             if page.jianpu_text:
                 state.divisions = conversion_state.divisions
                 state.divisions_by_part = conversion_state.divisions_by_part
                 parse_jianpu_parts(
                     page.jianpu_text, recover=True, _document_state=state
                 )
+        plan = collect_voice_plan(
+            [
+                score
+                for item in pending
+                if item.options.polyphony_mode == "preserve"
+                for score in item.scores
+            ]
+        )
+        results: list[MusicXmlBatchPageResult] = []
+        for item in pending:
+            with collect_warnings() as captured:
+                document = scores_to_jianpu_document(
+                    item.scores,
+                    accidental_mode=item.options.accidental_mode,
+                    polyphony_mode=item.options.polyphony_mode,
+                    source_tempos_only=True,
+                    reset_source_tempo=item.reset_tempo,
+                    voice_plan=plan,
+                )
+            results.append(
+                MusicXmlBatchPageResult(
+                    page_id=item.page_id,
+                    jianpu_text=document.text,
+                    text_anchors=document.anchors,
+                    text_hash=document.text_hash,
+                    warnings=dedupe_preserve_order([*item.warnings, *captured]),
+                )
+            )
         return MusicXmlBatchConvertResponse(pages=results)
 
     def musicxml_to_jianpu_response(

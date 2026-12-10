@@ -6,6 +6,7 @@ from pathlib import Path
 from ...domain.accidentals import score_with_accidental_mode
 from ...domain.parse.musicxml import musicxml_path_to_scores
 from ...domain.text_attachments import apply_ocr_score_metadata
+from ...domain.voices import preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.types import normalize_instrument_profile
 from ...models.correct.schemas import ConversionOptionsDTO
@@ -83,6 +84,7 @@ class CorrectionService:
         document = scores_to_jianpu_document(
             scores,
             accidental_mode=options.accidental_mode,
+            polyphony_mode=options.polyphony_mode,
             source_tempos_only=source_tempos_only,
             reset_source_tempo=reset_source_tempo,
         )
@@ -91,7 +93,11 @@ class CorrectionService:
                 score,
                 accidental_mode=options.accidental_mode,
             )
-            for score in scores
+            for score in (
+                preserve_voice_scores(scores)
+                if options.polyphony_mode == "preserve"
+                else scores
+            )
         ]
         rendered_pages = self.render_service.render_scores_a4_svg_page_results(
             render_scores,
