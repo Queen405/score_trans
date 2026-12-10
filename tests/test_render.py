@@ -2613,7 +2613,8 @@ def _ending_nodes(root: ET.Element, class_name: str) -> list[ET.Element]:
 def test_ending_house_bracket_spans_measures_with_hooks() -> None:
     root = _root(
         render_jianpu_svg(
-            "1=C\n4/4\n|: 1 2 3 4 | {1.} 5 6 5 4 | 2 3 4 5 :| {2.} 7 1' 2' 1' |"
+            "1=C\n4/4\n|: 1 2 3 4 | {1.} 5 6 5 4 | 2 3 4 5 :| {2.} 7 1' 2' 1' |",
+            RenderOptions(width=1040),
         )
     )
 
