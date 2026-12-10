@@ -2534,6 +2534,27 @@ def test_dynamic_mark_clears_low_octave_chord_attachments() -> None:
     assert dynamic_box[1] >= lowest_octave_dot_bottom + 5.9
 
 
+def test_dynamic_stays_close_when_lower_lane_is_empty_in_its_measure() -> None:
+    score = parse_jianpu_score("1=C\n4/4\nw1 & w6, | q[2,+6,,] s0 s0 0 h0 |")
+    score.measures[1].events[0].dynamic = "p"
+    root = _root(render_score_svg(score))
+    measure = next(
+        node for node in root.iter() if node.get("data-measure-key") == "0:1"
+    )
+    dynamic = next(node for node in measure.iter() if node.get("class") == "dynamic")
+    event = next(
+        node for node in measure.iter() if node.get("data-note-token") == "q[2,+6,,]"
+    )
+    bottom = max(
+        float(node.attrib["cy"]) + float(node.attrib["r"])
+        for node in event.iter()
+        if node.get("class") == "octave-dot"
+    )
+    assert _bbox(dynamic)[1] - bottom == pytest.approx(
+        PublicationStyle().dynamic_clearance, abs=0.1
+    )
+
+
 def test_event_lyric_clears_low_octave_chord_attachments() -> None:
     event = Event(
         kind="note",

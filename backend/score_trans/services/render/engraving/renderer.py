@@ -1232,7 +1232,7 @@ class PublicationRenderer:
                 common_shortest=common_shortest,
             )
             lane_offsets = part_layout.lanes if part_layout is not None else {}
-            lyric_offset = part_layout.text_offset if part_layout is not None else 0.0
+            active_text_offset = _active_lane_offset(visual_events, lane_offsets)
             for lane_rank, lane_events in enumerate(lane_groups):
                 if not lane_events:
                     continue
@@ -1289,8 +1289,8 @@ class PublicationRenderer:
                     lane=key,
                     measure_left=x,
                     measure_right=x + width,
-                    # lane 1 的歌词/力度移到所有声线之下，避免与 lane 2 数字重叠
-                    subtext_offset=max(0.0, lyric_offset - baseline_offset),
+                    # Clear the lower rows that are present in this measure.
+                    subtext_offset=max(0.0, active_text_offset - baseline_offset),
                     anchors=lane_anchors,
                     pitch_overrides=pitch_overrides,
                     instrument_profile=instrument_profile,
@@ -1686,6 +1686,14 @@ def _draw_staff_bracket(
                 BBox(left, bottom - shoulder, lower_tip - left, rise + shoulder),
             ),
         )
+    )
+
+
+def _active_lane_offset(
+    events: list[Event], lane_offsets: dict[LaneKey, float]
+) -> float:
+    return max(
+        (lane_offsets.get(lane_key(event), 0.0) for event in events), default=0.0
     )
 
 
@@ -2890,11 +2898,11 @@ def _part_vertical_envelope(
             top = min(top, staff_y + baseline + ink_top)
             bottom = max(bottom, staff_y + baseline + ink_bottom)
 
-        for event in _visual_events(measure):
-            lane_offset = part.lanes.get(lane_key(event), 0.0) if part.lanes else 0.0
-            subtext_offset = (
-                max(0.0, part.text_offset - lane_offset) if part.lanes else 0.0
-            )
+        visual_events = _visual_events(measure)
+        active_text_offset = _active_lane_offset(visual_events, part.lanes)
+        for event in visual_events:
+            lane_offset = part.lanes.get(lane_key(event), 0.0)
+            subtext_offset = max(0.0, active_text_offset - lane_offset)
             event_baseline = staff_y + style.event_baseline + lane_offset
             pitch_rows = _event_pitch_override(pitch_overrides, event)
             box = measure_event_ink(
