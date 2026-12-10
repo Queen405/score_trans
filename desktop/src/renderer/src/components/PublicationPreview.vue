@@ -191,7 +191,7 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { legacyMeasureGeometry } from '../utils/publicationMeasureSvg'
+import { legacyMeasureGeometry, measureNoteBaseline } from '../utils/publicationMeasureSvg'
 import type { MeasureChange } from '../utils/measureEdits'
 import type { LayoutPagePreview } from '../utils/layoutPreview'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
@@ -399,10 +399,23 @@ function replaceMeasureDrawing(
     const bounds = ink.getBBox()
     if (bounds.width > 0 && bounds.height > 0) {
       const inset = Math.min(7, slot.width * .1, slot.height * .1)
-      const scale = Math.min(1, (slot.width - 2 * inset) / bounds.width, (slot.height - 2 * inset) / bounds.height)
       const left = slot.x + inset
-      const top = slot.y + (slot.height - bounds.height * scale) / 2
-      ink.setAttribute('transform', `translate(${left} ${top}) scale(${scale}) translate(${-bounds.x} ${-bounds.y})`)
+      let scale = Math.min(1, (slot.width - 2 * inset) / bounds.width, (slot.height - 2 * inset) / bounds.height)
+      let targetY = slot.y + slot.height / 2
+      let draftY = bounds.y + bounds.height / 2
+      const originalBaseline = measureNoteBaseline(originals, content)
+      const draftBaseline = measureNoteBaseline(Array.from(ink.children) as SVGGElement[], ink)
+      if (originalBaseline !== undefined && draftBaseline !== undefined) {
+        targetY = originalBaseline
+        draftY = draftBaseline
+        const above = draftY - bounds.y
+        const below = bounds.y + bounds.height - draftY
+        if (above > 0 && targetY > slot.y) scale = Math.min(scale, (targetY - slot.y) / above)
+        if (below > 0 && targetY < slot.y + slot.height) {
+          scale = Math.min(scale, (slot.y + slot.height - targetY) / below)
+        }
+      }
+      ink.setAttribute('transform', `translate(${left} ${targetY}) scale(${scale}) translate(${-bounds.x} ${-draftY})`)
     }
   }
   const visibility = originals.map((group) => group.getAttribute('opacity'))
