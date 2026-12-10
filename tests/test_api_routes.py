@@ -1,6 +1,8 @@
 import asyncio
 import time
 from pathlib import Path
+from uuid import uuid4
+from xml.etree import ElementTree
 
 import pytest
 
@@ -1106,6 +1108,100 @@ def test_history_list_returns_last_completed_at(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     assert response.json()[0]["last_completed_at"] == completed_at
+
+
+def test_manual_jianpu_history_saves_continuous_musicxml_and_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    app = create_app()
+    db_path = tmp_path / "history.db"
+    actions = HistoryActions(HistoryService(db_path), uploads)
+    app.dependency_overrides[get_history_actions] = lambda: actions
+    client = TestClient(app, raise_server_exceptions=False)
+    draft_id = str(uuid4())
+    text = (
+        '// @page 1\n// @part 1 name="Melody"\ntitle=Draft Score\n1=C\n4/4\n'
+        '1 2 3 4 |\n// @part 2 name="Bass"\n1, 2, 3, 4, |\n'
+        '// @page 2\n// @part 1 name="Melody"\n5 6 7 1\' |\n'
+        '// @part 2 name="Bass"\n5, 6, 7, 1 |'
+    )
+    request = {"manual_jianpu_id": draft_id, "pages": [{"input_file_name": "Untitled"}]}
+    for invalid in ["", "title=Empty", "// only a comment", "1 INVALID |"]:
+        rejected = client.post("/history", json={**request, "jianpu_text": invalid})
+        assert rejected.status_code == 400, rejected.text
+    assert client.get("/history/count").json() == 0
+
+    created = client.post("/history", json={**request, "jianpu_text": text})
+    assert created.status_code == 201, created.text
+    batch = created.json()
+    batch_url = f"/history/{batch['id']}"
+    (first_page,) = batch["pages"]
+    assert batch["manual_jianpu_id"] == draft_id
+    assert first_page["input_file_name"] == "Draft Score"
+    assert first_page["input_file_id"] == ""
+    assert batch["jianpu_text"] == first_page["jianpu_text"] == text
+    xml = first_page["working_musicxml"]
+    root = ElementTree.fromstring(xml)
+    assert root.findtext("work/work-title") == "Draft Score"
+    assert len(root.findall("part")) == 2
+    assert [len(part.findall("measure")) for part in root.findall("part")] == [2, 2]
+    notes = root.findall("part/measure/note")
+    assert [note.findtext("pitch/step") for note in notes[:8]] == list("CDEFGABC")
+    assert len({note.findtext("duration") for note in notes}) == 1
+    xml_path = uploads.get_path(first_page["musicxml_file_id"])
+    assert xml_path is not None and xml_path.read_text(encoding="utf-8") == xml
+
+    retry = client.post("/history", json={**request, "jianpu_text": text})
+    assert retry.json()["id"] == batch["id"]
+    assert client.get("/history/count").json() == 1
+    assert client.get(f"{batch_url}/jianpu-snapshots").json()[0]["jianpu_text"] == text
+
+    update = {
+        "pages": [{**first_page, "page_id": first_page["id"]}],
+        "render_page_file_ids": [],
+        "render_page_ocr_texts": [],
+        "render_output_stale": True,
+        "render_layout_key": "",
+    }
+    rejected = client.patch(
+        f"{batch_url}/save-all", json={**update, "jianpu_text": "INVALID"}
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert client.get(batch_url).json()["pages"][0]["working_musicxml"] == xml
+    assert client.get(batch_url).json()["jianpu_text"] == text
+    edited_text = text.replace("5 6 7 1'", "6 6 7 1'")
+
+    def fail_register(_path: Path) -> str:
+        raise OSError("cannot write MusicXML")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(uploads, "register", fail_register)
+        failed_write = client.patch(
+            f"{batch_url}/save-all", json={**update, "jianpu_text": edited_text}
+        )
+    assert failed_write.status_code == 500
+    persisted = client.get(batch_url).json()
+    assert persisted["jianpu_text"] == text
+    assert persisted["pages"][0]["musicxml_file_id"] == first_page["musicxml_file_id"]
+    assert not list(uploads.base_dir.glob("*.musicxml"))
+
+    edited = client.patch(
+        f"{batch_url}/save-all", json={**update, "jianpu_text": edited_text}
+    )
+    assert edited.status_code == 200, edited.text
+    (updated_page,) = edited.json()["pages"]
+    assert updated_page["id"] == first_page["id"]
+    assert updated_page["musicxml_file_id"] != first_page["musicxml_file_id"]
+    assert updated_page["original_musicxml"] == xml
+    root = ElementTree.fromstring(updated_page["working_musicxml"])
+    assert root.findtext("part/measure[@number='2']/note/pitch/step") == "A"
+    reopened = HistoryService(db_path).get_batch(batch["id"])
+    assert reopened is not None
+    assert reopened.manual_jianpu_id == draft_id
+    assert reopened.jianpu_text == edited_text
+    assert reopened.pages[0].jianpu_text == edited_text
+    assert reopened.pages[0].working_musicxml == updated_page["working_musicxml"]
 
 
 def test_history_list_paginates_by_batch_id(tmp_path: Path) -> None:

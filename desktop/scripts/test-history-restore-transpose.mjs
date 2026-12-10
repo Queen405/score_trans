@@ -284,6 +284,16 @@ function setup(t, entrypoint = 'convert', { enabled = true, renderGate = null, f
   }
 }
 
+test('pasting the first score keeps its written key and allows saving', async (t) => {
+  const ctx = setup(t)
+  ctx.model.value = edited
+  ctx.editor.$.setupState.scheduleKeyChangeCheck('title=Draft\n', edited)
+  await nextTick()
+  await ctx.editor.flushPendingAutoTranspose('save')
+  assert.equal(ctx.model.value, edited)
+  assert.deepEqual(ctx.requests, [])
+})
+
 test('preview keeps the current text after an ambiguous key edit and saving checks it again', async (t) => {
   const ctx = setup(t)
   await ctx.edit()
@@ -708,7 +718,6 @@ test('opening the render view builds the reset score when cached pages were clea
     editMode: ref(false), deletedEntityIds: ref(new Set()), candidateSelections: ref({}),
     jianpuText: ref(edited), currentBatchLocalIndex: ref(0),
     settings: { targetKey: 'C' },
-    operationalJianpuText: { get value() { return store.currentBatchJianpuText } },
     historyApi: {
       get: async () => ({ data: {
         jianpu_text: store.currentBatchJianpuText,
@@ -794,7 +803,6 @@ function setupSnapshotNavigation(t) {
     discardConfirmAction: ref('恢复历史版本'),
     isViewingFinal: ref(true), snapshotHistoryOpen: ref(true),
     pendingRekeyApplied: ref(null), errorLine: ref(-1),
-    operationalJianpuText: computed(() => jianpuText.value),
     syntaxStore: { schedule() {} },
     updateTextAnchorsAfterEdit() {}, updateTextAnchorsAfterRekey() {},
     setFinalSvgFileIds: (ids) => { finalSvgFileIds.value = ids },

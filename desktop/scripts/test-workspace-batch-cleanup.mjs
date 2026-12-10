@@ -89,6 +89,33 @@ function createLoadedBatch(pageCount = 3) {
   return store
 }
 
+test('new blank Jianpu stays clean and discarding it leaves the previous batch available', () => {
+  const store = createLoadedBatch(1)
+  const previousBatchId = store.currentBatchId
+  store.acknowledgeBatchChanges(store.captureBatchChangeRevision(), undefined, previousBatchId)
+  const previousPage = store.currentPage
+
+  store.startManualJianpu('', 'Untitled Jianpu')
+  const draftBatchId = store.currentBatchId
+  assert.notEqual(draftBatchId, previousBatchId)
+  assert.equal(store.currentPage.manualJianpu, true)
+  assert.equal(store.currentPage.historyBatchId, null)
+  assert.equal(store.currentBatchJianpuText, '')
+  assert.equal(store.hasUnsavedChanges, false)
+
+  store.setBatchJianpuText('1 2 3 4 |')
+  assert.equal(store.currentBatchHasUnsavedChanges, true)
+  store.discardCurrentBatch()
+  assert.equal(store.batchJianpuTexts[draftBatchId], undefined)
+  assert.deepEqual(store.pages, [previousPage])
+  assert.equal(store.hasUnsavedChanges, false)
+
+  store.startManualJianpu('', 'Untitled Jianpu')
+  assert.notEqual(store.currentBatchId, draftBatchId)
+  assert.equal(store.currentBatchJianpuText, '')
+  assert.equal(store.currentBatchHasUnsavedChanges, false)
+})
+
 test('removing a middle page reindexes batch OCR state and removes only that page data', () => {
   const store = createLoadedBatch(3)
   const batchId = store.currentBatchId

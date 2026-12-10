@@ -154,7 +154,6 @@ import {
   hasLiveJianpuPageMarkers,
   jianpuGutterLabels,
   jianpuPageSummaries,
-  maskJianpuStructureMarkers,
   type JianpuPageSummary,
 } from '../utils/jianpuPageSections'
 import { loadEditorScroll, saveEditorScroll } from '../composables/useViewPersistence'
@@ -181,7 +180,6 @@ const props = withDefaults(defineProps<{
   flashLine?: number
   initialMeasureNumber?: number
   scrollPersistenceKey?: string | null
-  structureMarkersEnabled?: boolean
   sourceAnchors?: TextAnchor[]
 }>(), {
   currentNoteIndex: -1,
@@ -193,7 +191,6 @@ const props = withDefaults(defineProps<{
   flashLine: -1,
   initialMeasureNumber: 1,
   scrollPersistenceKey: null,
-  structureMarkersEnabled: true,
   sourceAnchors: () => [],
 })
 
@@ -254,14 +251,13 @@ function getSelectionRange(): { start: number; end: number } | null {
   return { start: element.selectionStart ?? 0, end: element.selectionEnd ?? 0 }
 }
 
-defineExpose({ selectRange, getSelectionRange, flushPendingAutoTranspose, transposing })
+function focus(): void {
+  textareaRef.value?.focus()
+}
 
-const analysisText = computed(() => (
-  props.structureMarkersEnabled
-    ? props.modelValue
-    : maskJianpuStructureMarkers(props.modelValue)
-))
-const noteSpans = computed(() => findJianpuNoteSpans(analysisText.value))
+defineExpose({ selectRange, getSelectionRange, flushPendingAutoTranspose, focus, transposing })
+
+const noteSpans = computed(() => findJianpuNoteSpans(props.modelValue))
 interface HighlightToken extends JianpuSyntaxToken {
   syntaxError?: boolean
   syntaxWarning?: boolean
@@ -358,7 +354,7 @@ const highlightScrollStyle = computed(() => ({
   transform: `translate(${-scrollLeft.value}px, ${-scrollTop.value}px)`,
 }))
 const playbackSourceHash = ref('')
-watch(analysisText, async (text, _previous, onCleanup) => {
+watch(() => props.modelValue, async (text, _previous, onCleanup) => {
   let cancelled = false
   onCleanup(() => { cancelled = true })
   playbackSourceHash.value = ''
@@ -616,7 +612,7 @@ function clearKeyChangeTimer(): void {
 
 function scheduleKeyChangeCheck(before: string, after: string): void {
   clearKeyChangeTimer()
-  if (!settings.jianpuAutoTranspose) {
+  if (!settings.jianpuAutoTranspose || !findJianpuNoteSpans(before).length) {
     autoTransposeGate.reset()
     return
   }
@@ -819,13 +815,13 @@ function handleEditorClick(event: MouseEvent): void {
 }
 
 const measureLabels = computed(() =>
-  jianpuGutterLabels(analysisText.value, props.initialMeasureNumber),
+  jianpuGutterLabels(props.modelValue, props.initialMeasureNumber),
 )
 const pageSummaries = computed(() =>
-  jianpuPageSummaries(analysisText.value, props.initialMeasureNumber),
+  jianpuPageSummaries(props.modelValue, props.initialMeasureNumber),
 )
 const showPageSummary = computed(() =>
-  hasLiveJianpuPageMarkers(analysisText.value) && pageSummaries.value.length > 0,
+  hasLiveJianpuPageMarkers(props.modelValue) && pageSummaries.value.length > 0,
 )
 
 function pageRangeText(page: JianpuPageSummary): string {

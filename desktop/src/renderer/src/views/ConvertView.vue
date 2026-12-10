@@ -146,7 +146,7 @@
       <div class="ws-toolbar">
         <div class="ws-toolbar-left">
           <button
-            class="hist-toggle"
+            class="ws-toolbar-icon hist-toggle"
             :disabled="layoutEditorOpen"
             :title="t('convert.history.toggleTitle')"
             @click="toggleHistory"
@@ -155,8 +155,23 @@
               <TimeOutline />
             </n-icon>
           </button>
+          <button
+            class="ws-toolbar-icon"
+            type="button"
+            :disabled="!canStartNewJianpu"
+            :title="t('convert.toolbar.newJianpu')"
+            :aria-label="t('convert.toolbar.newJianpu')"
+            @click="handleNewJianpu"
+          >
+            <n-icon
+              size="16"
+              aria-hidden="true"
+            >
+              <AddOutline />
+            </n-icon>
+          </button>
           <div
-            v-if="store.pageCount"
+            v-if="store.pageCount && !isManualJianpu"
             class="page-nav"
             role="group"
             :aria-label="t('convert.panel.originalStaff')"
@@ -297,7 +312,7 @@
           <n-button
             size="small"
             :loading="store.isBusy"
-            :disabled="!store.hasMusicxml || layoutEditorOpen"
+            :disabled="!store.hasMusicxml || isManualJianpu || layoutEditorOpen"
             type="primary"
             @click="resetAll"
           >
@@ -308,7 +323,7 @@
               size="small"
               type="primary"
               :loading="store.isBusy"
-              :disabled="!store.hasMusicxml || layoutEditorOpen || isRenderingFinal"
+              :disabled="!canRenderCurrentScore || layoutEditorOpen || isRenderingFinal"
               @click="exportScore"
             >
               <template #icon>
@@ -595,7 +610,6 @@
                   :error-line="errorLine"
                   :flash-line="flashLine"
                   :scroll-persistence-key="store.currentBatchId"
-                  :structure-markers-enabled="store.currentBatchId !== null"
                   :source-anchors="editorSourceAnchors"
                   @update:initial-measure-number="initialMeasureNumber = $event"
                   @rekey-applied="handleRekeyApplied"
@@ -642,8 +656,8 @@
         </div>
       </div>
       <jianpu-player
-        :musicxml-file-id="store.musicxmlFileId"
-        :jianpu-text="operationalJianpuText"
+        :musicxml-file-id="isManualJianpu ? '' : store.musicxmlFileId"
+        :jianpu-text="jianpuText"
         :session-key="store.currentBatchId"
         @update:playback-highlight="playbackHighlight = $event"
         @update:current-note-index="currentNoteIndex = $event"
@@ -680,21 +694,37 @@
       :bordered="false"
       :mask-closable="false"
       :closable="false"
-      @esc="settleDiscardConfirmation(false)"
+      @esc="!store.isBusy && settleDiscardConfirmation(false)"
     >
       <p class="discard-confirm-copy">
-        {{ t('convert.discard.body', { action: discardActionLabel }) }}
+        {{ discardConfirmAction === 'newJianpu'
+          ? t('convert.discard.bodyNewJianpu')
+          : t('convert.discard.body', { action: discardActionLabel }) }}
       </p>
       <template #footer>
         <div class="discard-confirm-actions">
-          <n-button @click="settleDiscardConfirmation(false)">
+          <n-button
+            :disabled="store.isBusy"
+            @click="settleDiscardConfirmation(false)"
+          >
             {{ t('common.action.cancel') }}
           </n-button>
           <n-button
             type="warning"
+            :disabled="store.isBusy"
             @click="settleDiscardConfirmation(true)"
           >
-            {{ t('common.action.continue') }}
+            {{ discardConfirmAction === 'newJianpu'
+              ? t('convert.discard.discardAndNew')
+              : t('common.action.continue') }}
+          </n-button>
+          <n-button
+            v-if="discardConfirmAction === 'newJianpu'"
+            type="primary"
+            :loading="store.isBusy"
+            @click="saveBeforeNewJianpu"
+          >
+            {{ t('convert.discard.saveAndNew') }}
           </n-button>
         </div>
       </template>
@@ -761,7 +791,6 @@ import {
   ensureRecognizedTempoHeader,
   parseJianpuPageSections,
   jianpuPageSectionBodyOffset,
-  maskJianpuStructureMarkers,
   replaceJianpuSectionBody,
   restoreJianpuPageText,
   serializeJianpuPageSections,
@@ -798,6 +827,7 @@ import {
 } from '../utils/historyEvents'
 import { createWorkspacePersistence } from '../utils/workspacePersistence'
 import {
+  AddOutline,
   ImageOutline,
   ChevronBackOutline,
   ChevronForwardOutline,
@@ -869,7 +899,8 @@ const syntaxStore = useSyntaxDiagnosticsStore()
 const message = useMessage()
 const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
 const discardConfirmVisible = ref(false)
-const discardConfirmAction = ref<'reset' | 'restore'>('reset')
+type DiscardAction = 'reset' | 'restore' | 'newJianpu'
+const discardConfirmAction = ref<DiscardAction>('reset')
 let discardConfirmResolver: ((value: boolean) => void) | null = null
 
 type ConvertAction = 'reset' | 'restore' | 'export' | 'render'
@@ -889,6 +920,7 @@ const jianpuEditorRef = ref<{
   ) => boolean
   getSelectionRange: () => { start: number; end: number } | null
   flushPendingAutoTranspose: (mode?: 'save' | 'preview') => Promise<void>
+  focus: () => void
   transposing: boolean
 } | null>(null)
 const originalPreviewRef = ref<{
@@ -1019,12 +1051,8 @@ const editorSourceAnchors = computed(() => {
     }]
   }))
 })
-const operationalJianpuText = computed(() => (
-  store.currentBatchId === null
-    ? maskJianpuStructureMarkers(jianpuText.value)
-    : jianpuText.value
-))
 const hasJianpuText = computed(() => jianpuText.value.trim().length > 0)
+const isManualJianpu = computed(() => store.currentPage?.manualJianpu === true)
 const currentNoteIndex = ref(-1)
 const currentPlaybackGroupIndex = ref(-1)
 const playbackHighlight = ref<PlaybackHighlight>(emptyPlaybackHighlight())
@@ -1034,13 +1062,15 @@ const renderPlaybackPosition = computed(() => store.currentBatchRenderOutputStal
   : playbackPosition.value)
 const errorLine = ref(-1)
 const flashLine = ref(-1)
-const canRenderCurrentScore = computed(() => hasJianpuText.value || store.hasMusicxml)
+const canRenderCurrentScore = computed(() => hasJianpuText.value || (!isManualJianpu.value && store.hasMusicxml))
 const currentLayoutConfig = computed(() => resolveJianpuLayoutConfig(
   settings.jianpuLayoutRequest,
   store.currentBatchLayoutOverride,
 ))
 const currentLayoutKey = computed(() => jianpuLayoutConfigKey(currentLayoutConfig.value))
 const layoutEditorOpen = ref(false)
+const canStartNewJianpu = computed(() => !store.isBusy
+  && !layoutEditorOpen.value && store.backgroundTaskCount === 0)
 const layoutDraft = ref<JianpuLayoutConfig | null>(null)
 const layoutDraftMode = ref<'override' | 'global'>('override')
 const layoutPreviewRequired = ref(false)
@@ -1097,10 +1127,12 @@ const finalRenderPageOcrText = computed(() => {
 })
 const canSaveCurrentPage = computed(() =>
   hasJianpuText.value
-  || store.hasMusicxml
-  || !!store.ocrText.trim()
-  || !!finalRenderPageOcrText.value.trim()
-  || !!store.svgFileId,
+  || (!isManualJianpu.value && (
+    store.hasMusicxml
+    || !!store.ocrText.trim()
+    || !!finalRenderPageOcrText.value.trim()
+    || !!store.svgFileId
+  )),
 )
 const isViewingFinal = ref(false)
 const isRenderingFinal = ref(false)
@@ -1354,7 +1386,7 @@ watch(() => store.currentBatchId, (batchId) => {
     ? readMeasureJournal(historyId, store.currentBatchRenderPageFileIds, store.currentBatchJianpuText)
     : null
   initialMeasureNumber.value = loadInitialMeasureNumber(batchId)
-  syntaxStore.schedule(operationalJianpuText.value)
+  syntaxStore.schedule(jianpuText.value)
 }, { immediate: true })
 watch(initialMeasureNumber, (value) => {
   const normalized = typeof value === 'number' && Number.isInteger(value) && value >= 1
@@ -1410,7 +1442,11 @@ watch(jianpuText, (v, previous) => {
     } else if (isUserEdit) {
       updateTextAnchorsAfterEdit(previous ?? '', v)
     }
-    store.setBatchJianpuText(v, shouldMarkDirty)
+    if (shouldMarkDirty && !store.currentBatchId && v.trim()) {
+      store.startManualJianpu(v, t('convert.editor.untitledManualJianpu'))
+    } else {
+      store.setBatchJianpuText(v, shouldMarkDirty && !!store.currentBatchId)
+    }
     if ((isUserEdit || isRekeySync) && !isInlineMeasureEdit) {
       clearMeasureJournal()
       store.setBatchRenderPageFileIds([])
@@ -1418,7 +1454,7 @@ watch(jianpuText, (v, previous) => {
     }
     errorLine.value = -1
   }
-  syntaxStore.schedule(operationalJianpuText.value)
+  syntaxStore.schedule(jianpuText.value)
 }, { immediate: true })
 
 function handleRekeyApplied(payload: RekeyAppliedPayload): void {
@@ -1426,7 +1462,7 @@ function handleRekeyApplied(payload: RekeyAppliedPayload): void {
 }
 
 watch(() => settings.jianpuMeasureDurationCheck, () => {
-  syntaxStore.schedule(operationalJianpuText.value)
+  syntaxStore.schedule(jianpuText.value)
 })
 
 
@@ -1811,7 +1847,7 @@ watch([isViewingFinal, finalSvgFileId, layoutEditorOpen], async ([viewing, fileI
   let result = await renderApi.measureEditIndex({ svg_file_id: fileId }, controller.signal)
   if (!controller.signal.aborted && result.data?.needs_source) {
     const batch = buildCurrentBatchRenderRequest(
-      currentLayoutConfig.value, batchRenderSourcePages(), measureJournal.value?.baselineText ?? operationalJianpuText.value,
+      currentLayoutConfig.value, batchRenderSourcePages(), measureJournal.value?.baselineText ?? jianpuText.value,
     )
     result = await renderApi.measureEditIndex({ svg_file_id: fileId, batch }, controller.signal)
   }
@@ -1850,6 +1886,33 @@ onUnmounted(() => {
 function toggleHistory() {
   historyOpen.value = !historyOpen.value
   if (historyOpen.value) loadHistory(false, { refreshExpanded: false })
+}
+
+async function handleNewJianpu(): Promise<void> {
+  if (!canStartNewJianpu.value || discardConfirmVisible.value) return
+  const previousBatchId = store.currentBatchId
+  restoreSelection++
+  if (!(await confirmDiscardUnsaved('newJianpu'))) return
+  if (!canStartNewJianpu.value || store.currentBatchId !== previousBatchId) return
+
+  if (store.currentBatchHasUnsavedChanges || hasPendingMeasureEdit()) {
+    store.discardCurrentBatch()
+  }
+  if (!store.currentPage?.manualJianpu || store.currentPage.historyBatchId !== null
+    || store.currentBatchJianpuText.trim()) {
+    store.startManualJianpu('', t('convert.editor.untitledManualJianpu'))
+  }
+  isViewingFinal.value = false
+  setFinalSvgFileIds([])
+  await nextTick()
+  jianpuEditorRef.value?.focus()
+}
+
+async function saveBeforeNewJianpu(): Promise<void> {
+  if (!canStartNewJianpu.value) return
+  if (await saveJianpu() && !store.currentBatchHasUnsavedChanges && !hasPendingMeasureEdit()) {
+    settleDiscardConfirmation(true)
+  }
 }
 
 async function loadHistory(
@@ -2139,6 +2202,7 @@ async function handleRestorePage(page: HistoryPage): Promise<void> {
 
   store.loadBatch(
     migratedPages.map((r) => ({
+      manualJianpu: !!batch.manual_jianpu_id,
       inputFileName: r.page.input_file_name,
       inputFileId: r.page.input_file_id,
       originalFileName: isPreviewableHistoryFile(r.page.input_file_name) ? r.page.input_file_name : '',
@@ -2375,7 +2439,7 @@ function extractErrorLineFromMessage(msg: string): number {
   if (!lineMatch) return -1
   const sectionLine = Number(lineMatch[1])
 
-  const sections = parseJianpuPageSections(operationalJianpuText.value)
+  const sections = parseJianpuPageSections(jianpuText.value)
   if (sections.length === 1 && sections[0].markerLineIndex < 0) {
     return sectionLine - 1
   }
@@ -2446,7 +2510,7 @@ async function exportScore(): Promise<void> {
     const format = exportFormat.value
     if (format === 'mid') {
       const filename = getExportFilename('mid')
-      const batchText = operationalJianpuText.value
+      const batchText = jianpuText.value
       const musicxmlFileIds = store.currentBatchPages.map((page) => page.musicxmlFileId).filter(Boolean)
       const result = batchText.trim()
         ? await requireData(exportApi.exportMidiText({ jianpu_text: batchText, filename, title: t('convert.exportTitle') }))
@@ -2463,7 +2527,7 @@ async function exportScore(): Promise<void> {
     }
     if (format === 'musicxml') {
       const filename = getExportFilename('musicxml')
-      const batchText = operationalJianpuText.value
+      const batchText = jianpuText.value
       const musicxmlFileIds = store.currentBatchPages.map((page) => page.musicxmlFileId).filter(Boolean)
       const result = batchText.trim()
         ? await requireData(exportApi.exportMusicXmlText({ jianpu_text: batchText, filename, title: t('convert.exportTitle') }))
@@ -2593,7 +2657,7 @@ function currentExportPage(): TaskPage {
       status: 'completed',
       errorMessage: '',
     }),
-    jianpuText: operationalJianpuText.value,
+    jianpuText: jianpuText.value,
     ocrText: store.ocrText,
     svgFileId: finalSvgFileId.value || store.svgFileId,
     svgFileIds: finalSvgFileIds.value.length ? finalSvgFileIds.value : store.svgFileIds,
@@ -2620,6 +2684,7 @@ function requestEditorFlash(line: number): void {
  * @param source 触发来源，用于告警日志
  */
 function flashCurrentPageSection(source: string): void {
+  if (isManualJianpu.value) return
   const text = store.currentBatchJianpuText
   if (!hasJianpuPageMarkers(text)) return
   const sections = parseJianpuPageSections(text)
@@ -2658,7 +2723,7 @@ function mergePendingRecognitionResults(): void {
 function buildCurrentBatchRenderRequest(
   layoutConfig: JianpuLayoutConfig,
   sourcePages = batchRenderSourcePages(),
-  text = operationalJianpuText.value,
+  text = jianpuText.value,
 ): BatchRenderRequest {
   return {
     pages: buildBatchRenderRequests(sourcePages, {
@@ -2858,7 +2923,7 @@ async function renderExportSvgIds(): Promise<string[]> {
 function renderInputRevision(): string {
   const batchId = store.currentBatchId
   return JSON.stringify([
-    batchId, currentLayoutKey.value, operationalJianpuText.value,
+    batchId, currentLayoutKey.value, jianpuText.value,
     store.captureBatchChangeRevision(batchId),
     store.currentBatchPages.map((page) => [page.id, page.musicxmlFileId, page.textHash, page.ocrText]),
   ])
@@ -3523,15 +3588,16 @@ function transposeOctaveShift(direction: 1 | -1): void {
   message.success(direction > 0 ? t('convert.editor.octaveUpDone') : t('convert.editor.octaveDownDone'))
 }
 
-async function saveJianpu(): Promise<void> {
-  if (!(await flushPendingEdits())) return
-  if (!canSaveCurrentPage.value) {
-    message.warning(t('convert.message.nothingToSave'))
-    return
-  }
+async function saveJianpu(): Promise<boolean> {
+  if (store.isBusy) return false
   store.setBusy(true)
   errorLine.value = -1
   try {
+    if (!(await flushPendingEdits())) return false
+    if (!canSaveCurrentPage.value) {
+      message.warning(t('convert.message.nothingToSave'))
+      return false
+    }
     const batchId = store.currentBatchId
     if (!batchId) throw new Error(t('convert.message.noBatch'))
     const saved = await workspacePersistence.saveBatch(store, batchId)
@@ -3540,14 +3606,16 @@ async function saveJianpu(): Promise<void> {
       && sameRenderFiles(journal.fileIds, saved.render_page_file_ids ?? [])) {
       saveMeasureJournal(saved.id, journal, 'saved')
     }
-    log.addLog(t('convert.message.savedOmr'))
+    log.addLog(t(saved.manual_jianpu_id ? 'convert.message.savedManualJianpu' : 'convert.message.savedOmr'))
     message.success(t('convert.message.saved'))
+    return true
   } catch (e: unknown) {
-    if (isRenderAborted(e)) return
+    if (isRenderAborted(e)) return false
     const raw = e instanceof Error ? e.message : String(e)
     errorLine.value = extractErrorLineFromMessage(raw)
     log.addError(t('convert.message.saveFailed', { msg: raw }))
     message.error(raw)
+    return false
   } finally {
     store.setBusy(false)
   }
@@ -3633,8 +3701,9 @@ function snapshotSourceLabel(source: string): string {
 async function restoreJianpuSnapshot(snapshot: JianpuSnapshotItem): Promise<void> {
   if (!(await confirmDiscardUnsaved('restore'))) return
   const text = snapshot.jianpu_text
+  const manualJianpu = store.currentPage?.manualJianpu === true
   isViewingFinal.value = false
-  store.setBatchJianpuText(text, false)
+  store.setBatchJianpuText(text, manualJianpu)
   const sections = parseJianpuPageSections(text)
   store.currentBatchPages.forEach((page, index) => {
     const section = sections.find((item) => item.pageIndex === index) ?? sections[index]
@@ -3656,7 +3725,7 @@ async function restoreJianpuSnapshot(snapshot: JianpuSnapshotItem): Promise<void
     })
   })
   // 恢复的快照作为当前简谱的干净状态，不清除 OCR 或附件的未保存修改。
-  store.markBatchJianpuClean()
+  if (!manualJianpu) store.markBatchJianpuClean()
   store.setBatchRenderPageFileIds([])
   setFinalSvgFileIds([])
   snapshotHistoryOpen.value = false
@@ -3666,8 +3735,10 @@ async function restoreJianpuSnapshot(snapshot: JianpuSnapshotItem): Promise<void
   message.success(t('convert.snapshot.restored', { label, time }))
 }
 
-function confirmDiscardUnsaved(action: 'reset' | 'restore'): Promise<boolean> {
-  if (!store.currentBatchHasUnsavedChanges) return Promise.resolve(true)
+function confirmDiscardUnsaved(action: DiscardAction): Promise<boolean> {
+  if (!store.currentBatchHasUnsavedChanges && !(action === 'newJianpu' && hasPendingMeasureEdit())) {
+    return Promise.resolve(true)
+  }
   settleDiscardConfirmation(false)
   discardConfirmAction.value = action
   discardConfirmVisible.value = true
@@ -4067,9 +4138,10 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   flex-shrink: 0;
 }
 
-.hist-toggle {
+.ws-toolbar-icon {
   width: 30px;
   height: 30px;
+  flex: none;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -4081,9 +4153,15 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   transition: all 0.15s ease;
 }
 
-.hist-toggle:hover {
+.ws-toolbar-icon:hover:not(:disabled),
+.ws-toolbar-icon:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.ws-toolbar-icon:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .toolbar-sep {

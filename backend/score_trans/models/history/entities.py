@@ -59,6 +59,7 @@ class HistoryBatch:
     page_count: int = 0
     status: str = "completed"
     jianpu_text: str = ""
+    manual_jianpu_id: str | None = None
     pending_jianpu_page_ids: list[int] = field(default_factory=list)
     render_page_file_ids: list[str] = field(default_factory=list)
     engine_version: str = PUBLICATION_ENGINE_VERSION

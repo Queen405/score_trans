@@ -1299,6 +1299,8 @@ export type components = {
              * @default
              */
             jianpu_text?: string;
+            /** Manual Jianpu Id */
+            manual_jianpu_id?: string | null;
             /** Pages */
             pages: components["schemas"]["PageCreate"][];
             /**
@@ -1688,6 +1690,8 @@ export type components = {
              * @default
              */
             jianpu_text?: string;
+            /** Manual Jianpu Id */
+            manual_jianpu_id?: string | null;
             /** Page Count */
             page_count: number;
             /** Pages */

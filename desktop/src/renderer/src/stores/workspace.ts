@@ -40,6 +40,7 @@ export interface TaskPage {
   batchId: string
   batchLabel: string
   batchSealed: boolean
+  manualJianpu?: boolean
   historyPageId: number | null
   historyBatchId: number | null
   taskId: string
@@ -81,6 +82,7 @@ export interface TaskPageInput {
   batchId?: string
   batchLabel?: string
   batchSealed?: boolean
+  manualJianpu?: boolean
   historyPageId?: number | null
   historyBatchId?: number | null
   taskId?: string
@@ -357,6 +359,23 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return currentPageIndex.value
   }
 
+  function startManualJianpu(text: string, label: string): void {
+    const batchId = crypto.randomUUID()
+    pages.value.push(createPage({
+      batchId,
+      batchLabel: label,
+      batchSealed: true,
+      manualJianpu: true,
+      inputFileName: label,
+      jianpuText: text,
+      status: 'completed',
+    }))
+    currentPageIndex.value = pages.value.length - 1
+    currentBatchId.value = batchId
+    setBatchJianpuText(text, !!text.trim(), batchId)
+    syncCurrentFromPage()
+  }
+
   function selectPage(index: number): void {
     if (index < 0 || index >= pages.value.length) return
     currentPageIndex.value = index
@@ -631,6 +650,30 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     ) as Record<string, T>
   }
 
+  function clearBatchState(batchId: string): void {
+    batchRenderPageFileIds.value = omitBatchRecord(batchRenderPageFileIds.value, batchId)
+    batchRenderPageOcrTexts.value = omitBatchRecord(batchRenderPageOcrTexts.value, batchId)
+    batchRenderPageOcrDirty.value = omitBatchRecord(batchRenderPageOcrDirty.value, batchId)
+    batchRenderOutputStale.value = omitBatchRecord(batchRenderOutputStale.value, batchId)
+    batchRenderLayoutKeys.value = omitBatchRecord(batchRenderLayoutKeys.value, batchId)
+    batchLayoutOverrides.value = omitBatchRecord(batchLayoutOverrides.value, batchId)
+    batchJianpuTexts.value = omitBatchRecord(batchJianpuTexts.value, batchId)
+    batchJianpuDirty.value = omitBatchRecord(batchJianpuDirty.value, batchId)
+    batchJianpuPendingPageIds.value = omitBatchRecord(batchJianpuPendingPageIds.value, batchId)
+    batchUserChangeRevisions.value = omitBatchRecord(batchUserChangeRevisions.value, batchId)
+    batchUnpersistable.value = omitBatchRecord(batchUnpersistable.value, batchId)
+  }
+
+  function discardCurrentBatch(): void {
+    const batchId = currentBatchId.value
+    if (!batchId) return
+    clearBatchState(batchId)
+    pages.value = pages.value.filter((page) => page.batchId !== batchId)
+    currentBatchId.value = null
+    currentPageIndex.value = -1
+    syncCurrentFromPage()
+  }
+
   function removeBatchPageState(
     batchId: string,
     removedPageIndex: number,
@@ -638,17 +681,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     batchHasPages: boolean,
   ): void {
     if (!batchHasPages) {
-      batchRenderPageFileIds.value = omitBatchRecord(batchRenderPageFileIds.value, batchId)
-      batchRenderPageOcrTexts.value = omitBatchRecord(batchRenderPageOcrTexts.value, batchId)
-      batchRenderPageOcrDirty.value = omitBatchRecord(batchRenderPageOcrDirty.value, batchId)
-      batchRenderOutputStale.value = omitBatchRecord(batchRenderOutputStale.value, batchId)
-      batchRenderLayoutKeys.value = omitBatchRecord(batchRenderLayoutKeys.value, batchId)
-      batchLayoutOverrides.value = omitBatchRecord(batchLayoutOverrides.value, batchId)
-      batchJianpuTexts.value = omitBatchRecord(batchJianpuTexts.value, batchId)
-      batchJianpuDirty.value = omitBatchRecord(batchJianpuDirty.value, batchId)
-      batchJianpuPendingPageIds.value = omitBatchRecord(batchJianpuPendingPageIds.value, batchId)
-      batchUserChangeRevisions.value = omitBatchRecord(batchUserChangeRevisions.value, batchId)
-      batchUnpersistable.value = omitBatchRecord(batchUnpersistable.value, batchId)
+      clearBatchState(batchId)
       return
     }
 
@@ -1271,6 +1304,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       batchId: bid,
       batchLabel: p.batchLabel ?? firstLabel,
       batchSealed: true,
+      manualJianpu: p.manualJianpu,
       inputFileName: p.inputFileName,
       historyPageId: p.historyPageId ?? null,
       historyBatchId: p.historyBatchId ?? null,
@@ -1328,7 +1362,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const pending = new Set(pendingHistoryPageIds)
     batchJianpuTexts.value = {
       ...batchJianpuTexts.value,
-      [bid]: pending.size ? batchJianpuText : restoreJianpuPageText(batchJianpuText, batchPages),
+      [bid]: pending.size || restoredPages[0]?.manualJianpu
+        ? batchJianpuText
+        : restoreJianpuPageText(batchJianpuText, batchPages),
     }
     batchJianpuDirty.value = {
       ...batchJianpuDirty.value,
@@ -1411,6 +1447,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     currentBatchJianpuDirty,
     currentBatchJianpuPendingPageIds,
     addInputPage,
+    startManualJianpu,
+    discardCurrentBatch,
     selectPage,
     selectPageById,
     nextPage,

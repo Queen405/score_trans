@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import UUID4, BaseModel, Field, model_validator
 
 from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
@@ -190,6 +190,7 @@ class BatchSaveRequest(BatchRenderState):
 class BatchCreateRequest(BaseModel):
     pages: list[PageCreate]
     jianpu_text: str = ""
+    manual_jianpu_id: UUID4 | None = None
     render_page_file_ids: list[str] = Field(default_factory=list)
     render_page_ocr_texts: list[RenderPageOcrText] = Field(default_factory=list)
     render_output_stale: bool = False
@@ -203,6 +204,7 @@ class BatchResponse(BaseModel):
     page_count: int
     status: str
     jianpu_text: str = ""
+    manual_jianpu_id: str | None = None
     pending_jianpu_page_ids: list[int] = Field(default_factory=list)
     render_page_file_ids: list[str] = Field(default_factory=list)
     engine_version: str = PUBLICATION_ENGINE_VERSION

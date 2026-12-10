@@ -316,7 +316,26 @@ def test_new_history_schema_omits_start_measure_number(tmp_path) -> None:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
 
     assert "start_measure_number" not in columns
-    assert version == 16
+    assert version == 17
+
+
+def test_v16_migration_preserves_existing_history(tmp_path) -> None:
+    db_path = tmp_path / "history.db"
+    service = HistoryService(db_path)
+    batch = service.create_batch(
+        [HistoryPage(input_file_id="uploaded-score", input_file_name="score.musicxml")],
+        jianpu_text="1=C\n4/4\n1 2 3 4 |",
+    )
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DROP INDEX idx_history_manual_jianpu_id")
+        conn.execute("ALTER TABLE history_batch DROP COLUMN manual_jianpu_id")
+        conn.execute("PRAGMA user_version = 16")
+
+    loaded = HistoryService(db_path).get_batch(batch.id)
+    assert loaded is not None
+    assert loaded.manual_jianpu_id is None
+    assert loaded.jianpu_text == batch.jianpu_text
+    assert loaded.pages[0].input_file_id == "uploaded-score"
 
 
 def test_v15_migration_removes_only_recognition_timeline(tmp_path) -> None:
@@ -414,7 +433,7 @@ def test_v12_migration_adds_nullable_layout_override_and_preserves_history(
     with sqlite3.connect(db_path) as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(history_batch)")}
         assert "render_layout_override" in columns
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
 
 
 def test_history_rejects_sqlite_older_than_335(tmp_path, monkeypatch) -> None:
@@ -668,7 +687,7 @@ def test_v4_migration_backs_up_and_clears_history(tmp_path) -> None:
         page_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(history_page)")
         }
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
         assert conn.execute("SELECT COUNT(*) FROM history_batch").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM history_page").fetchone()[0] == 0
         assert "start_measure_number" not in page_columns
@@ -708,7 +727,7 @@ def test_v5_migration_adds_ocr_stale_without_clearing_history(tmp_path) -> None:
     assert loaded.render_page_file_ids == ["svg-kept"]
     assert loaded.render_output_stale is False
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
 
 
 def test_schema_migration_rolls_back_all_alter_steps(tmp_path, monkeypatch) -> None:
@@ -780,7 +799,7 @@ def test_legacy_history_rows_are_discarded_after_backup(tmp_path) -> None:
         }
         assert "history" not in tables
         assert "history_legacy_backup" not in tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
     with sqlite3.connect(db_path.with_suffix(".v0.bak")) as conn:
         assert conn.execute("SELECT COUNT(*) FROM history").fetchone()[0] == 2
 

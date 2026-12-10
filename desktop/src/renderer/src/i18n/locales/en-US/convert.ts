@@ -38,6 +38,7 @@ const convert: typeof zhConvert = {
     validateFailed: 'Failed to validate history files: {msg}',
   },
   toolbar: {
+    newJianpu: 'New Jianpu',
     liveRender: 'Live render',
     layout: 'Batch layout',
     snapshots: 'History versions',
@@ -227,6 +228,7 @@ const convert: typeof zhConvert = {
     },
   },
   editor: {
+    untitledManualJianpu: 'Untitled Jianpu',
     octaveUp: 'Octave up',
     octaveDown: 'Octave down',
     mergeRecognition: 'Merge recognition results',
@@ -250,6 +252,9 @@ const convert: typeof zhConvert = {
     body: 'You have unsaved changes. {action} will discard them. Continue?',
     actionReset: 'Resetting',
     actionRestore: 'Restoring this version',
+    bodyNewJianpu: 'The current score has unsaved changes.',
+    discardAndNew: 'Discard and create',
+    saveAndNew: 'Save and create',
   },
   action: {
     reset: 'reset',
@@ -267,6 +272,7 @@ const convert: typeof zhConvert = {
     nothingToSave: 'Nothing to save',
     noBatch: 'No batch to save',
     savedOmr: 'Saved OMR, Jianpu and OCR information',
+    savedManualJianpu: 'Saved handwritten Jianpu and MusicXML',
     saved: 'Saved',
     saveFailed: 'Save failed: {msg}',
     savedTo: 'Saved to: {path}',

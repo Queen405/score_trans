@@ -115,11 +115,55 @@ function historyBatchIdForPages(pages: TaskPage[]): number | null {
     : null
 }
 
+function matchesManualBatchCreate(saved: HistoryBatch, request: HistoryCreateRequest): boolean {
+  const savedLayout = saved.render_layout_override
+  const requestedLayout = request.render_layout_override
+  const savedOcr = saved.render_page_ocr_texts ?? []
+  const requestedOcr = request.render_page_ocr_texts ?? []
+  return saved.jianpu_text === request.jianpu_text
+    && sameRenderFiles(saved.render_page_file_ids ?? [], request.render_page_file_ids ?? [])
+    && saved.render_output_stale === request.render_output_stale
+    && (saved.render_layout_key ?? '') === (request.render_layout_key ?? '')
+    && !!savedLayout === !!requestedLayout
+    && Object.entries(requestedLayout ?? {}).every(([key, value]) =>
+      savedLayout?.[key as keyof NonNullable<typeof requestedLayout>] === value,
+    )
+    && savedOcr.length === requestedOcr.length
+    && requestedOcr.every(({ page_index, ocr_text }, index) =>
+      savedOcr[index]?.page_index === page_index && savedOcr[index]?.ocr_text === ocr_text,
+    )
+}
+
+const manualBatchSaves = new WeakMap<WorkspacePersistenceStore, Map<string, Promise<HistoryBatch>>>()
+
 export function createWorkspacePersistence(
   client: WorkspacePersistenceClient,
   notifyHistoryUpdated: () => void = () => {},
 ) {
-  async function saveBatch(
+  function saveBatch(
+    store: WorkspacePersistenceStore,
+    batchId: string,
+    source: 'save' | 'reset' = 'save',
+    overrides: BatchSaveOverrides = {},
+  ): Promise<HistoryBatch> {
+    if (!store.pages.some((page) => page.batchId === batchId && page.manualJianpu)) {
+      return persistBatch(store, batchId, source, overrides)
+    }
+    let pending = manualBatchSaves.get(store)
+    if (!pending) {
+      pending = new Map()
+      manualBatchSaves.set(store, pending)
+    }
+    const previous = pending.get(batchId)
+    const persist = () => persistBatch(store, batchId, source, overrides)
+    const save = (previous ? previous.then(persist, persist) : persist()).finally(() => {
+      if (pending.get(batchId) === save) pending.delete(batchId)
+    })
+    pending.set(batchId, save)
+    return save
+  }
+
+  async function persistBatch(
     store: WorkspacePersistenceStore,
     batchId: string,
     source: 'save' | 'reset' = 'save',
@@ -127,6 +171,7 @@ export function createWorkspacePersistence(
   ): Promise<HistoryBatch> {
     const localPages = store.pages.filter((page) => page.batchId === batchId)
     const pages = overrides.pages ?? localPages
+    const manualJianpu = pages[0]?.manualJianpu === true
     const captured = store.captureBatchChangeRevision(batchId)
     const snapshot = buildBatchPersistenceSnapshot({
       pages,
@@ -176,6 +221,13 @@ export function createWorkspacePersistence(
         historyPageId: savedPage.id,
         historyBatchId: saved.id,
         jianpuText: savedPage.jianpu_text,
+        ...(manualJianpu ? {
+          inputFileName: savedPage.input_file_name,
+          batchLabel: savedPage.input_file_name,
+          musicxmlFileId: savedPage.musicxml_file_id,
+          originalMusicxml: savedPage.original_musicxml ?? '',
+          workingMusicxml: savedPage.working_musicxml ?? '',
+        } : {}),
         textAnchorBaselineText: hasTextAnchorBaseline
           ? savedPage.text_anchor_baseline_text
           : localPage.textAnchorBaselineText || savedPage.jianpu_text,
@@ -184,21 +236,32 @@ export function createWorkspacePersistence(
           : localPage.textAnchorBaselineAnchors,
       })
     }
-    store.setBatchRenderPageFileIds(
-      saved.render_page_file_ids ?? [],
-      batchId,
-      saved.render_layout_key ?? '',
-    )
-    store.setBatchRenderPageOcrTexts(
-      saved.render_page_ocr_texts ?? [],
-      saved.render_output_stale ?? true,
-      batchId,
-    )
-    store.setBatchLayoutOverride(
-      (saved.render_layout_override ?? null) as JianpuLayoutConfig | null,
-      batchId,
-      false,
-    )
+    if (manualJianpu && snapshot.kind === 'create'
+      && !matchesManualBatchCreate(saved, snapshot.request)) {
+      // A first response may have been lost before the draft acquired history IDs.
+      notifyHistoryUpdated()
+      return persistBatch(store, batchId, source, overrides)
+    }
+    const current = store.captureBatchChangeRevision(batchId)
+    const changed = (Object.keys(captured) as Array<keyof ChangeRevision>)
+      .some((kind) => captured[kind] !== current[kind])
+    if (!manualJianpu || !changed) {
+      store.setBatchRenderPageFileIds(
+        saved.render_page_file_ids ?? [],
+        batchId,
+        saved.render_layout_key ?? '',
+      )
+      store.setBatchRenderPageOcrTexts(
+        saved.render_page_ocr_texts ?? [],
+        saved.render_output_stale ?? true,
+        batchId,
+      )
+      store.setBatchLayoutOverride(
+        (saved.render_layout_override ?? null) as JianpuLayoutConfig | null,
+        batchId,
+        false,
+      )
+    }
     store.acknowledgeBatchChanges(captured, undefined, batchId)
     notifyHistoryUpdated()
     return saved

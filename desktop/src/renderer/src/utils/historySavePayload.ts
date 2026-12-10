@@ -33,6 +33,7 @@ export type BatchPersistenceSnapshot =
   }
 
 function pageTextAt(text: string, pages: TaskPage[], index: number): string {
+  if (pages[index]?.manualJianpu) return text
   const sections = parseJianpuPageSections(text)
   return sections.find((section) => section.pageIndex === index)?.body
     ?? sections[index]?.body
@@ -119,6 +120,7 @@ export function buildBatchPersistenceSnapshot(
     kind: 'create',
     request: {
       jianpu_text: input.jianpuText,
+      ...(input.pages[0]?.manualJianpu ? { manual_jianpu_id: input.pages[0].batchId } : {}),
       pages: input.pages.map((page, index) => ({
         input_file_name: page.inputFileName,
         input_file_id: page.inputFileId,

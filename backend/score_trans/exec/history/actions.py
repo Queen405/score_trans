@@ -32,6 +32,7 @@ from ...models.history.schemas import (
 from ...services.files.file_service import FileService
 from ...services.files.upload_service import UploadService
 from ...services.history.history_service import HistoryService
+from ...services.jianpu.musicxml_service import save_manual_jianpu_musicxml
 from ...utils.safe_xml import safe_xml_fromstring
 from ..composition import shared_uploads
 from ..tasks.recognition import recognition_session
@@ -102,6 +103,14 @@ class HistoryActions:
         ]
 
     def create_batch(self, req: BatchCreateRequest) -> BatchResponse:
+        manual_id = str(req.manual_jianpu_id) if req.manual_jianpu_id else None
+        if manual_id:
+            existing = self.service.get_manual_jianpu_batch(manual_id)
+            if existing:
+                return _batch_to_response(existing)
+            if len(req.pages) != 1 or req.pages[0].input_file_id:
+                raise ValueError("手写简谱批次需要一个没有上传文件的历史页")
+
         pages = [
             HistoryPage(
                 input_file_name=p.input_file_name,
@@ -143,6 +152,10 @@ class HistoryActions:
             )
             for p in req.pages
         ]
+        if manual_id:
+            page = pages[0]
+            self._update_manual_jianpu_page(page, req.jianpu_text)
+
         return _batch_to_response(
             self.service.create_batch(
                 pages,
@@ -158,7 +171,35 @@ class HistoryActions:
                 render_output_stale=req.render_output_stale,
                 render_layout_key=req.render_layout_key,
                 render_layout_override=req.render_layout_override,
+                manual_jianpu_id=manual_id,
             )
+        )
+
+    def _update_manual_jianpu_page(
+        self, page: HistoryPage, text: str, previous: HistoryPage | None = None
+    ) -> None:
+        uploads = self.uploads or shared_uploads()
+        page.jianpu_text = text
+        if (
+            previous
+            and previous.jianpu_text == text
+            and previous.working_musicxml
+            and previous.musicxml_file_id
+            and uploads.get_path(previous.musicxml_file_id) is not None
+        ):
+            page.musicxml_file_id = previous.musicxml_file_id
+            page.working_musicxml = previous.working_musicxml
+        else:
+            fallback_title = (
+                previous.input_file_name if previous else page.input_file_name
+            )
+            title, page.working_musicxml, page.musicxml_file_id = (
+                save_manual_jianpu_musicxml(text, fallback_title, uploads)
+            )
+            if previous is None:
+                page.input_file_name = title
+        page.original_musicxml = (
+            previous.original_musicxml if previous else page.working_musicxml
         )
 
     def get_history(
@@ -322,9 +363,17 @@ class HistoryActions:
                 recognition_candidate_selections=page.recognition_candidate_selections,
             )
 
+        pages = [saved_page(page) for page in req.pages]
+        if existing.manual_jianpu_id:
+            if len(pages) != 1 or pages[0].id != existing.pages[0].id:
+                raise ValueError("手写简谱批次必须保存原有的历史页")
+            self._update_manual_jianpu_page(
+                pages[0], req.jianpu_text, existing.pages[0]
+            )
+
         batch = self.service.save_batch(
             batch_id,
-            [saved_page(page) for page in req.pages],
+            pages,
             jianpu_text=req.jianpu_text,
             source=req.source,
             expected=req.expected,
@@ -458,6 +507,7 @@ def _batch_to_response(
         page_count=batch.page_count,
         status=batch.status,
         jianpu_text=batch.jianpu_text,
+        manual_jianpu_id=batch.manual_jianpu_id,
         pending_jianpu_page_ids=batch.pending_jianpu_page_ids,
         render_page_file_ids=_batch_render_page_file_ids(batch),
         engine_version=batch.engine_version,

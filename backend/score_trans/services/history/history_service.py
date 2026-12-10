@@ -41,6 +41,9 @@ class HistoryService:
     def get_page(self, page_id: int) -> HistoryPage | None:
         return self.dao.get_page(page_id)
 
+    def get_manual_jianpu_batch(self, manual_jianpu_id: str) -> HistoryBatch | None:
+        return self.dao.get_manual_jianpu_batch(manual_jianpu_id)
+
     def restore_page_musicxml(
         self, page_id: int, file_id: str, original: str
     ) -> HistoryPage | None:
@@ -55,6 +58,7 @@ class HistoryService:
         render_output_stale: bool = False,
         render_layout_key: str = "",
         render_layout_override: A4LayoutRequest | None = None,
+        manual_jianpu_id: str | None = None,
     ) -> HistoryBatch:
         return self.dao.create_batch(
             pages,
@@ -64,6 +68,7 @@ class HistoryService:
             render_output_stale=render_output_stale,
             render_layout_key=render_layout_key,
             render_layout_override=render_layout_override,
+            manual_jianpu_id=manual_jianpu_id,
         )
 
     def update_batch_jianpu_text(

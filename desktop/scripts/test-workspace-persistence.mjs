@@ -130,6 +130,90 @@ function fakeStore(pages) {
   }
 }
 
+test('handwritten saves share the first history batch across save entry points', async () => {
+  const draft = {
+    ...page(0, null), manualJianpu: true, inputFileId: '', batchId: 'manual-draft',
+  }
+  const store = fakeStore([draft])
+  const before = "// @page 1\n1 2 3 4 |\n// @page 2\n5 6 7 1' |"
+  const after = before.replace('5 6', '6 6')
+  let text = before
+  let revision = 1
+  const renderFiles = []
+  store.batchRenderPageFileIds[draft.batchId] = ['initial']
+  store.batchJianpuTextFor = () => text
+  store.captureBatchChangeRevision = () => ({ jianpu: revision, ocr: 0, attachments: 0, layout: 0 })
+  store.patchPageById = (_, patch) => Object.assign(draft, patch)
+  store.setBatchRenderPageFileIds = (files) => renderFiles.push(files)
+  let releaseCreate
+  const firstResponse = new Promise((resolve) => { releaseCreate = resolve })
+  const calls = []
+  function saved(jianpuText, fileId) {
+    const result = response(14, [{ ...draft, jianpuText }])
+    result.jianpu_text = jianpuText
+    result.render_page_file_ids = [fileId]
+    result.pages[0].musicxml_file_id = fileId
+    result.pages[0].working_musicxml = `<score-partwise id="${fileId}"/>`
+    return { data: result, error: null }
+  }
+  const client = {
+    create(request) {
+      calls.push('create')
+      assert.equal(request.manual_jianpu_id, 'manual-draft')
+      assert.equal(request.pages[0].jianpu_text, before)
+      return firstResponse
+    },
+    async saveBatch(id, request) {
+      calls.push('update')
+      assert.equal(id, 14)
+      assert.equal(request.pages[0].jianpu_text, after)
+      return saved(after, 'updated')
+    },
+  }
+  const first = createWorkspacePersistence(client).saveBatch(store, draft.batchId)
+  text = after
+  revision++
+  const second = createWorkspacePersistence(client).saveBatch(store, draft.batchId)
+  assert.deepEqual(calls, ['create'])
+  releaseCreate(saved(before, 'initial'))
+
+  await Promise.all([first, second])
+  assert.deepEqual(calls, ['create', 'update'])
+  assert.deepEqual(renderFiles, [['updated']])
+  assert.equal(draft.historyBatchId, 14)
+  assert.equal(draft.musicxmlFileId, 'updated')
+  assert.equal(store.acknowledgements[0][0].jianpu, 1)
+  assert.equal(store.acknowledgements[1][0].jianpu, 2)
+})
+
+test('retrying handwritten creation saves layout edits even when the score text is unchanged', async () => {
+  const draft = { ...page(0, null), manualJianpu: true, inputFileId: '' }
+  const store = fakeStore([draft])
+  const layout = { jianpu_content_scale_percent: 110 }
+  store.batchLayoutOverrides[draft.batchId] = layout
+  store.patchPageById = (_, patch) => Object.assign(draft, patch)
+  const calls = []
+  const persistence = createWorkspacePersistence({
+    async create(request) {
+      calls.push('create')
+      assert.deepEqual(request.render_layout_override, layout)
+      return { data: response(14, [draft]), error: null }
+    },
+    async saveBatch(id, request) {
+      calls.push('update')
+      assert.equal(id, 14)
+      assert.equal(request.jianpu_text, 'batch-text')
+      assert.deepEqual(request.render_layout_override, layout)
+      return { data: { ...response(id, [draft]), render_layout_override: layout }, error: null }
+    },
+  })
+
+  const saved = await persistence.saveBatch(store, draft.batchId)
+  assert.deepEqual(calls, ['create', 'update'])
+  assert.deepEqual(saved.render_layout_override, layout)
+  assert.equal(store.acknowledgements.length, 1)
+})
+
 test('existing batch save uses one atomic request and acknowledges captured revisions', async () => {
   const pages = [page(0), page(1)]
   const store = fakeStore(pages)

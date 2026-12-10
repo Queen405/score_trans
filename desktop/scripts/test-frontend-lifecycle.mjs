@@ -265,25 +265,17 @@ test('assistant streaming replaces the message object', () => {
 test('editor does not rewrite externally restored model text', () => {
   assert.doesNotMatch(editorSource, /function needsFormat/)
   assert.doesNotMatch(editorSource, /function formatMeasures/)
-  assert.doesNotMatch(
-    editorSource,
-    /watch\(\s*\(\) => props\.modelValue[\s\S]*immediate:\s*true/,
-  )
+  const modelWatcher = editorSource.match(/watch\(\(\) => props\.modelValue,[\s\S]*?\}, \{ immediate: true \}\)/)
+  assert.ok(modelWatcher)
+  assert.doesNotMatch(modelWatcher[0], /emit\('update:modelValue'/)
 })
 
-test('blank workspace treats structural marker comments as plain comments everywhere', () => {
-  assert.match(editorSource, /structureMarkersEnabled/)
-  assert.match(editorSource, /maskJianpuStructureMarkers\(props\.modelValue\)/)
-  assert.match(
-    convertSource,
-    /:structure-markers-enabled="store\.currentBatchId !== null"/,
-  )
-  assert.match(convertSource, /const operationalJianpuText = computed/)
-  assert.match(convertSource, /maskJianpuStructureMarkers\(jianpuText\.value\)/)
-  assert.match(convertSource, /:jianpu-text="operationalJianpuText"/)
-  assert.match(convertSource, /syntaxStore\.schedule\(operationalJianpuText\.value\)/)
-  assert.match(convertSource, /jianpuText:\s*operationalJianpuText\.value/)
-  assert.match(convertSource, /function buildCurrentBatchRenderRequest\([\s\S]*?text = operationalJianpuText\.value,[\s\S]*?jianpuText: text/)
+test('handwritten drafts keep page and part markers in editor and output requests', () => {
+  assert.match(convertSource, /if \(shouldMarkDirty && !store\.currentBatchId && v\.trim\(\)\) \{\s*store\.startManualJianpu\(v,/)
+  assert.match(editorSource, /jianpuPageSummaries\(props\.modelValue,/)
+  assert.match(convertSource, /:jianpu-text="jianpuText"/)
+  assert.match(convertSource, /syntaxStore\.schedule\(jianpuText\.value\)/)
+  assert.match(convertSource, /function buildCurrentBatchRenderRequest\([\s\S]*?text = jianpuText\.value,[\s\S]*?jianpuText: text/)
 })
 
 test('convert distinguishes one external editor sync without a nextTick timing flag', () => {

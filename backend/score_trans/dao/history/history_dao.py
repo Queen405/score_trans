@@ -24,7 +24,7 @@ from ..storage import migrate_legacy_sqlite
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
 # v16 removes the recognition timeline tables used by development builds.
-_SCHEMA_VERSION = 16
+_SCHEMA_VERSION = 17
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
 
@@ -117,6 +117,7 @@ class HistoryDao:
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 page_count INTEGER NOT NULL DEFAULT 0,
                 jianpu_text TEXT NOT NULL DEFAULT '',
+                manual_jianpu_id TEXT,
                 pending_jianpu_page_ids TEXT NOT NULL DEFAULT '[]',
                 render_page_file_ids TEXT NOT NULL DEFAULT '[]',
                 render_page_ocr_texts TEXT NOT NULL DEFAULT '[]',
@@ -305,6 +306,14 @@ class HistoryDao:
                 return None
             return self._row_to_page(row)
 
+    def get_manual_jianpu_batch(self, manual_jianpu_id: str) -> HistoryBatch | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM history_batch WHERE manual_jianpu_id = ?",
+                (manual_jianpu_id,),
+            ).fetchone()
+            return self._row_to_batch(conn, row) if row else None
+
     def restore_page_musicxml(
         self, page_id: int, file_id: str, original: str
     ) -> HistoryPage | None:
@@ -338,6 +347,7 @@ class HistoryDao:
         render_output_stale: bool = False,
         render_layout_key: str = "",
         render_layout_override: A4LayoutRequest | None = None,
+        manual_jianpu_id: str | None = None,
     ) -> HistoryBatch:
         with self._connect() as conn:
             cursor = conn.execute(
@@ -345,8 +355,9 @@ class HistoryDao:
                 INSERT INTO history_batch
                     (page_count, jianpu_text, render_page_file_ids, render_page_ocr_texts,
                      render_output_stale, engine_version, document_revision,
-                     render_layout_key, render_layout_override)
-                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)
+                     render_layout_key, render_layout_override, manual_jianpu_id)
+                VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+                ON CONFLICT(manual_jianpu_id) DO NOTHING
                 """,
                 (
                     len(pages),
@@ -357,8 +368,15 @@ class HistoryDao:
                     PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
                     render_layout_key if render_page_file_ids else "",
                     _dump_render_layout_override(render_layout_override),
+                    manual_jianpu_id,
                 ),
             )
+            if not cursor.rowcount:
+                row = conn.execute(
+                    "SELECT * FROM history_batch WHERE manual_jianpu_id = ?",
+                    (manual_jianpu_id,),
+                ).fetchone()
+                return self._row_to_batch(conn, row)
             batch_id = cursor.lastrowid
             for index, page in enumerate(pages):
                 conn.execute(
@@ -415,6 +433,8 @@ class HistoryDao:
                 "UPDATE history_batch SET status = ? WHERE id = ?",
                 (batch_status, batch_id),
             )
+            if manual_jianpu_id is not None:
+                self._push_snapshot_locked(conn, batch_id, jianpu_text, "save")
             conn.commit()
             row = conn.execute(
                 "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
@@ -425,11 +445,13 @@ class HistoryDao:
         self, batch_id: int, jianpu_text: str
     ) -> HistoryBatch | None:
         with self._connect() as conn:
-            exists = conn.execute(
-                "SELECT id FROM history_batch WHERE id = ?", (batch_id,)
+            row = conn.execute(
+                "SELECT manual_jianpu_id FROM history_batch WHERE id = ?", (batch_id,)
             ).fetchone()
-            if not exists:
+            if not row:
                 return None
+            if row["manual_jianpu_id"]:
+                raise ValueError("请使用批次保存接口同步更新手写简谱及其 MusicXML")
             conn.execute(
                 "UPDATE history_batch SET jianpu_text = ?, render_output_stale = 1 WHERE id = ?",
                 (jianpu_text, batch_id),
@@ -1008,6 +1030,8 @@ class HistoryDao:
             conn.execute(
                 "ALTER TABLE history_batch ADD COLUMN jianpu_text TEXT NOT NULL DEFAULT ''"
             )
+        if "manual_jianpu_id" not in batch_columns:
+            conn.execute("ALTER TABLE history_batch ADD COLUMN manual_jianpu_id TEXT")
         if "pending_jianpu_page_ids" not in batch_columns:
             conn.execute(
                 "ALTER TABLE history_batch ADD COLUMN pending_jianpu_page_ids TEXT NOT NULL DEFAULT '[]'"
@@ -1117,6 +1141,10 @@ class HistoryDao:
     @staticmethod
     def _ensure_indexes(conn: sqlite3.Connection) -> None:
         conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_history_manual_jianpu_id "
+            "ON history_batch(manual_jianpu_id)"
+        )
+        conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_history_page_batch_id_id
             ON history_page(batch_id, id)
@@ -1160,6 +1188,7 @@ class HistoryDao:
             page_count=row["page_count"],
             status=row["status"],
             jianpu_text=row["jianpu_text"] if "jianpu_text" in row.keys() else "",
+            manual_jianpu_id=row["manual_jianpu_id"],
             render_page_file_ids=_load_render_page_file_ids(
                 row["render_page_file_ids"]
                 if "render_page_file_ids" in row.keys()

@@ -36,6 +36,7 @@ const convert = {
     validateFailed: '校验历史文件失败：{msg}',
   },
   toolbar: {
+    newJianpu: '新建简谱',
     liveRender: '即时渲染',
     layout: '谱面排版',
     snapshots: '历史版本',
@@ -225,6 +226,7 @@ const convert = {
     },
   },
   editor: {
+    untitledManualJianpu: '未命名简谱',
     octaveUp: '升八度',
     octaveDown: '降八度',
     mergeRecognition: '合入识别结果',
@@ -248,6 +250,9 @@ const convert = {
     body: '当前有更改未保存，{action}将丢弃这些修改，是否继续？',
     actionReset: '重置',
     actionRestore: '恢复历史版本',
+    bodyNewJianpu: '当前简谱有更改未保存。',
+    discardAndNew: '放弃并新建',
+    saveAndNew: '保存并新建',
   },
   action: {
     reset: '重置',
@@ -265,6 +270,7 @@ const convert = {
     nothingToSave: '暂无可保存内容',
     noBatch: '暂无可保存批次',
     savedOmr: '已保存 OMR、简谱和 OCR 信息',
+    savedManualJianpu: '已保存手写简谱及 MusicXML',
     saved: '已保存',
     saveFailed: '保存失败：{msg}',
     savedTo: '已保存到：{path}',

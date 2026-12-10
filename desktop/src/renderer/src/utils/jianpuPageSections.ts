@@ -31,7 +31,6 @@ interface JianpuPageMarker {
 const PAGE_MARKER_PATTERN = /^\s*\/\/\s*@page\s+(\d+)(?:\s+name=("(?:\\.|[^"\\])*"))?\s*$/
 const PAGE_MARKER_PREFIX_PATTERN = /^\s*\/\/\s*@page\b/
 const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+\s+name="(?:\\.|[^"\\])*"\s*$/
-const STRUCTURE_MARKER_COMMENT_PATTERN = /^(\ufeff?[ \t]*\/\/[ \t]*)@(?=(?:page|part)\b)/gm
 
 function normalizeLineEndings(text: string): string {
   return text.replace(/\r\n?/g, '\n')
@@ -77,17 +76,6 @@ function tryParseJianpuPageMarker(line: string): JianpuPageMarker | null {
 
 export function isJianpuPageMarker(line: string): boolean {
   return tryParseJianpuPageMarker(line) !== null
-}
-
-/**
- * Keep page/part-looking comments inert without changing any UTF-16 offsets.
- * The raw editor text remains untouched; only semantic analysis and requests use this copy.
- */
-export function maskJianpuStructureMarkers(text: string): string {
-  return text.replace(
-    STRUCTURE_MARKER_COMMENT_PATTERN,
-    (_match, prefix: string) => `${prefix} `,
-  )
 }
 
 export function formatJianpuPageMarker(
