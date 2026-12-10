@@ -2395,8 +2395,7 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
     previousEngineRender.value = layoutVersionChanged
       ? { batchId: restoredBatchId, text: store.currentBatchJianpuText }
       : null
-    if (canRenderCurrentScore.value || store.currentBatchRenderPageFileIds.length) activateRenderView()
-    else flashRestoredPage()
+    if (!preview) flashRestoredPage()
     message.success(t('convert.history.restored', { count: allPages.length }))
   }
   isViewingFinal.value = false

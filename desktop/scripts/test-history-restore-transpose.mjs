@@ -177,7 +177,8 @@ function setup(t, entrypoint = 'convert', {
   const errors = []
   const warnings = []
   const renderLogs = []
-  const openedRenderViews = []
+  const isViewingFinal = ref(true)
+  const previousEngineRender = ref(null)
   const pending = deferred()
   const settings = reactive({
     loaded: true,
@@ -305,7 +306,7 @@ function setup(t, entrypoint = 'convert', {
     }
     const restorePage = convertViewFunction('handleRestorePage', {
       store, log, message, settings, nextTick, watch, renderFinalBatch, isRenderLayoutStale,
-      expandedBatchId: ref(20), expandedPages: ref([]), isViewingFinal: ref(false),
+      expandedBatchId: ref(20), expandedPages: ref([]), isViewingFinal,
       expandedBatchDetail: null, restoreSelection: 0, restoredPages: new Map(),
       finalRenderPageIndex: ref(0),
       currentLayoutKey: { get value() { return jianpuLayoutConfigKey(settings.jianpuLayoutRequest) } },
@@ -318,9 +319,8 @@ function setup(t, entrypoint = 'convert', {
       needsConfirmedHistoryPageClick: () => false,
       historyPageNameClick: pageNameClick ?? null,
       flashCurrentPageSection() {},
-      previousEngineRender: ref(null),
-      canRenderCurrentScore: { get value() { return !!store.currentBatchJianpuText } },
-      activateRenderView: () => openedRenderViews.push(store.currentBatchRenderOutputStale),
+      previousEngineRender,
+      activateRenderView: () => { isViewingFinal.value = true },
       ...load('utils/ocrText.ts'),
       ...load('utils/historyPageState.ts'),
       ...load('utils/liveRecognitionState.ts'),
@@ -329,7 +329,8 @@ function setup(t, entrypoint = 'convert', {
     restore = () => restorePage({ id: 200 }, pageNameClick)
   }
   return {
-    store, model, editor, settings, requests, renderRequests, saved, events, errors, warnings, renderLogs, openedRenderViews,
+    store, model, editor, settings, requests, renderRequests, saved, events, errors, warnings, renderLogs,
+    isViewingFinal, previousEngineRender,
     pending, originalBatchId,
     historyApi, rekeyApi: mocks[path.join(root, 'api/jianpu.ts')].jianpuApi, restore,
     async edit(text = edited) {
@@ -635,7 +636,7 @@ test('switching history batches retains the whole batch until its recognition re
   assert.equal(store.batchJianpuTextFor(originalBatchId), '')
 })
 
-test('restoring a previous engine version opens the render view with a stale cache', async (t) => {
+test('restoring a previous engine version opens source and retains the stale cache for render mode', async (t) => {
   const ctx = setup(t, 'convert-history', { enabled: false })
   const get = ctx.historyApi.get
   ctx.historyApi.get = async () => {
@@ -648,10 +649,13 @@ test('restoring a previous engine version opens the render view with a stale cac
   await settle()
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
   assert.equal(ctx.store.currentBatchRenderOutputStale, true)
-  assert.deepEqual(ctx.openedRenderViews, [true])
+  assert.equal(ctx.isViewingFinal.value, false)
+  assert.deepEqual(ctx.previousEngineRender.value, {
+    batchId: ctx.store.currentBatchId, text: ctx.store.currentBatchJianpuText,
+  })
 })
 
-test('a provisional history page stays reversible until the render view opens', async (t) => {
+test('a provisional history page stays in source after the click is confirmed', async (t) => {
   const pageNameClick = { openedBatchId: null, retainedBatchIds: [], finishRestore: null }
   const ctx = setup(t, 'convert-history', { enabled: false, forceRender: true, pageNameClick })
   await ctx.restore()
@@ -659,9 +663,9 @@ test('a provisional history page stays reversible until the render view opens', 
 
   assert.equal(pageNameClick.openedBatchId, ctx.store.currentBatchId)
   assert.deepEqual(pageNameClick.retainedBatchIds, [ctx.originalBatchId])
-  assert.deepEqual(ctx.openedRenderViews, [])
+  assert.equal(ctx.isViewingFinal.value, false)
   pageNameClick.finishRestore()
-  assert.deepEqual(ctx.openedRenderViews, [true])
+  assert.equal(ctx.isViewingFinal.value, false)
 })
 
 test(`convert-history: edits during pending history detail are not replaced`, async (t) => {
@@ -710,6 +714,7 @@ test(`convert-history: workspace restores before settings finish, then reuses th
   assert.notEqual(ctx.store.currentBatchId, ctx.originalBatchId)
   assert.equal(ctx.store.currentPage.historyBatchId, 20)
   assert.equal(ctx.renderRequests.length, 0)
+  assert.equal(ctx.isViewingFinal.value, false)
   settingsReady.resolve()
   await restoring
   await settle()
@@ -717,7 +722,7 @@ test(`convert-history: workspace restores before settings finish, then reuses th
   assert.equal(ctx.renderRequests.length, 0)
 })
 
-test('convert-history: stale history passes its cached render into the render view', async (t) => {
+test('convert-history: stale history opens source without rebuilding the cached render', async (t) => {
   const ctx = setup(t, 'convert-history', {
     enabled: false,
     forceRender: true,
@@ -728,7 +733,7 @@ test('convert-history: stale history passes its cached render into the render vi
   assert.equal(ctx.store.currentPage.historyBatchId, 20)
   assert.deepEqual(ctx.store.currentBatchRenderPageFileIds, ['rendered-0'])
   assert.equal(ctx.store.currentBatchRenderOutputStale, true)
-  assert.deepEqual(ctx.openedRenderViews, [true])
+  assert.equal(ctx.isViewingFinal.value, false)
   assert.deepEqual(ctx.errors, [])
   assert.deepEqual(ctx.warnings, [])
 })
