@@ -73,7 +73,7 @@ const convert = {
       beams: '本页没有可按拍组断开的减时线。',
     },
     applyGlobalHint: '点击应用后，本批次将重新跟随全局排版。',
-    customBadge: '该批次采用自定义排版',
+    customBadge: '自定义排版',
     previousPage: '上一页',
     nextPage: '下一页',
     previewFailed: '谱面预览更新失败',

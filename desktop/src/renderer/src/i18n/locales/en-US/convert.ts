@@ -75,7 +75,7 @@ const convert: typeof zhConvert = {
       beams: 'This page has no beams to break at beats.',
     },
     applyGlobalHint: 'Apply to make this batch follow the global layout again.',
-    customBadge: 'Custom layout for this batch',
+    customBadge: 'Custom layout',
     previousPage: 'Previous page',
     nextPage: 'Next page',
     previewFailed: 'Failed to update the score preview',
