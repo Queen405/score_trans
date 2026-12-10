@@ -236,7 +236,6 @@ onMounted(() => {
   z-index: 1000;
   display: grid;
   place-items: center;
-  padding: 24px;
   outline: none;
 }
 
@@ -250,9 +249,8 @@ onMounted(() => {
 
 .batch-layout-frame {
   position: relative;
-  width: min(1440px, calc(100vw - 48px));
-  height: min(920px, calc(100vh - 48px));
-  min-height: 480px;
+  width: min(1440px, 88dvw);
+  height: min(920px, 86dvh);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -496,17 +494,8 @@ onMounted(() => {
 }
 
 @media (max-width: 900px) {
-  .batch-layout-modal {
-    padding: 12px;
-  }
-
-  .batch-layout-frame {
-    width: calc(100vw - 24px);
-    height: calc(100vh - 24px);
-  }
-
   .batch-layout-content {
-    grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+    grid-template-columns: minmax(240px, 0.8fr) minmax(0, 1.2fr);
     gap: 8px;
     padding: 8px;
   }
