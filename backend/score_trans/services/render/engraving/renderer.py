@@ -34,7 +34,7 @@ from ....domain.voices import (
 )
 from ....models.common.errors import RenderError
 from ....models.common.types import InstrumentProfile, MeasureNumberMode
-from ....models.render.layout import A4_UNITS_PER_MM, PUBLICATION_ENGINE_VERSION
+from ....models.render.layout import PUBLICATION_ENGINE_VERSION
 from ....models.score import (
     DEFAULT_TEMPO,
     Event,
@@ -390,22 +390,12 @@ class PublicationRenderer:
                 ),
             )
         fixed_pitch = None
-        compact = False
         if fixed_layout:
-            fixed_pitch, pages, compact = _solve_fixed_pagination(
+            fixed_pitch, pages = _solve_fixed_pagination(
                 systems, style, show_title=first_header
             )
         else:
             pages = _paginate(systems, style, show_title=first_header)
-        if not fit_content_height:
-            _rebalance_section_tails(
-                pages,
-                style,
-                show_title=first_header,
-                fixed_pitch=fixed_pitch,
-                compact=compact,
-                minimum_improvement=5 * A4_UNITS_PER_MM / self.coordinate_scale,
-            )
         next_note_index = 0
         document_spanners = [_OpenSpanners() for _ in range(max(1, len(parts)))]
         result: list[PublicationPage] = []
@@ -3250,66 +3240,68 @@ def _fixed_pair_pitch(
     )
 
 
-def _paginate_fixed(
+def _paginate(
     systems: list[_System],
     style: PublicationStyle,
-    pitch: float,
     *,
-    show_title: bool = True,
+    show_title: bool,
+    fixed_pitch: float | None = None,
     compact: bool = False,
 ) -> list[list[_System]]:
-    """Minimize page count, then balance ink occupancy across those pages."""
-    count = len(systems)
-    if not count:
+    """Minimize page count, breaking ties at the latest feasible row."""
+    if not systems:
         return [[]]
-    first_header = (
-        style.first_system_header_height
-        if show_title
-        else style.continuation_system_header_height
-    )
+
+    reserves: list[float] = []
+    if fixed_pitch is None:
+        heights = [system.height for system in systems]
+        added_heights = [style.system_gap + height for height in heights[1:]]
+    else:
+        metrics = [_vertical_metrics(system, style) for system in systems]
+        pitches = _fixed_page_pitches(systems, style, fixed_pitch)
+        heights = [metric.above + metric.below for metric in metrics]
+        # Appending a row replaces the previous last row's descent.
+        added_heights = [
+            pitch + right.below - left.below
+            for pitch, left, right in zip(
+                pitches, metrics[:-1], metrics[1:], strict=True
+            )
+        ]
+        if compact:
+            reserves = _fixed_gap_reserves(systems, style, pitches)
+
+    count = len(systems)
     bottom = _pagination_bottom(style)
-    distances = _fixed_page_pitches(systems, style, pitch)
-    reserves = _fixed_gap_reserves(systems, style, distances) if compact else []
-    metrics = [_vertical_metrics(system, style) for system in systems]
-    best: list[tuple[int, float, int] | None] = [None] * (count + 1)
-    best[count] = (0, 0.0, count)
+    page_counts = [count + 1] * count + [0]
+    next_breaks = [0] * count
     for start in range(count - 1, -1, -1):
-        header = first_header if start == 0 else style.continuation_system_header_height
-        available = bottom - style.margin_top - header
-        sum_pitches = reserve = 0.0
-        for end in range(start + 1, count + 1):
-            if end > start + 1 and systems[end - 1].force_page_before:
+        available = bottom - _page_system_top(
+            style, first_page=start == 0 and show_title
+        )
+        height = heights[start]
+        reserve = 0.0
+        for last in range(start, count):
+            if last > start:
+                if systems[last].force_page_before:
+                    break
+                height += added_heights[last - 1]
+                if reserves:
+                    reserve += reserves[last - 1]
+            # Only the existing optical spacing reserve can be reclaimed.
+            if height - min(reserve, 0.5 * style.note_size) > available + 1e-6:
                 break
-            if end > start + 1:
-                sum_pitches += distances[end - 2]
-                if compact:
-                    reserve += reserves[end - 2]
-            height = metrics[start].above + sum_pitches + metrics[end - 1].below
-            # Bound the total reclaimed space as well as the amount per gap.
-            page_reserve = min(reserve, 0.5 * style.note_size)
-            if height - page_reserve > available + 1e-6:
-                break
-            tail = best[end]
-            if tail is None:
-                continue
-            slack = max(0.0, available - height)
-            penalty = 1000.0 * (slack / max(1.0, available)) ** 2
-            if height > available and page_reserve:
-                penalty += 5.0 * ((height - available) / page_reserve) ** 2
-            # Sparse pages are permitted when needed, but the former flat
-            # three-system penalty made a one-system first page win over a
-            # balanced split with the same page count.
-            if end == start + 1 and tail[0] == 0:
-                penalty += 80.0
-            option = (tail[0] + 1, penalty + tail[1], end)
-            if best[start] is None or option[:2] < best[start][:2]:
-                best[start] = option
-    if best[0] is None:
+            end = last + 1
+            candidate_count = 1 + page_counts[end]
+            if candidate_count <= page_counts[start]:
+                page_counts[start] = candidate_count
+                next_breaks[start] = end
+
+    if page_counts[0] > count:
         raise RenderError("单个谱表系统超出页面可用高度，请缩小谱面或增大页面")
     pages = []
     start = 0
     while start < count:
-        end = best[start][2]
+        end = next_breaks[start]
         pages.append(systems[start:end])
         start = end
     return pages
@@ -3317,17 +3309,17 @@ def _paginate_fixed(
 
 def _solve_fixed_pagination(
     systems: list[_System], style: PublicationStyle, *, show_title: bool
-) -> tuple[float, list[list[_System]], bool]:
+) -> tuple[float, list[list[_System]]]:
     """Paginate with the same local pair distances used by drawing."""
     minimum = style.base_staff_height + style.system_gap
-    pages = _paginate_fixed(systems, style, minimum, show_title=show_title)
+    pages = _paginate(systems, style, show_title=show_title, fixed_pitch=minimum)
     if style.balance_systems and len(pages) > 1:
-        compact_pages = _paginate_fixed(
-            systems, style, minimum, show_title=show_title, compact=True
+        compact_pages = _paginate(
+            systems, style, show_title=show_title, fixed_pitch=minimum, compact=True
         )
         if len(compact_pages) < len(pages):
-            return minimum, compact_pages, True
-    return minimum, pages, False
+            return minimum, compact_pages
+    return minimum, pages
 
 
 def _fixed_page_pitches(
@@ -3490,104 +3482,6 @@ def _page_system_positions(
         origins.append(top)
         top += system.height + gap
     return origins, origins[-1] + systems[-1].height
-
-
-def _paginate(
-    systems: list[_System],
-    style: PublicationStyle,
-    *,
-    show_title: bool = True,
-) -> list[list[_System]]:
-    pages: list[list[_System]] = []
-    current: list[_System] = []
-    used = _page_system_top(style, first_page=show_title)
-    content_bottom = _pagination_bottom(style)
-    for system in systems:
-        required = system.height + (style.system_gap if current else 0)
-        if current and (used + required > content_bottom or system.force_page_before):
-            pages.append(current)
-            current = []
-            used = _page_system_top(style, first_page=False)
-            required = system.height
-        if used + required > content_bottom + 1e-6:
-            raise RenderError("单个谱表系统超出页面可用高度，请缩小谱面或增大页面")
-        current.append(system)
-        used += required
-    if current or not pages:
-        pages.append(current)
-    return pages
-
-
-def _rebalance_section_tails(
-    pages: list[list[_System]],
-    style: PublicationStyle,
-    *,
-    show_title: bool,
-    fixed_pitch: float | None,
-    compact: bool,
-    minimum_improvement: float,
-) -> None:
-    """Improve the largest gap across the final two pages of each section."""
-    bottom = _pagination_bottom(style)
-
-    def slack(rows: list[_System], index: int) -> float:
-        if fixed_pitch is not None:
-            available = bottom - _page_system_top(
-                style, first_page=index == 0 and show_title
-            )
-            pitches = _fixed_page_pitches(rows, style, fixed_pitch)
-            natural_height = (
-                _vertical_metrics(rows[0], style).above
-                + sum(pitches)
-                + _vertical_metrics(rows[-1], style).below
-            )
-            reserve = (
-                min(
-                    sum(_fixed_gap_reserves(rows, style, pitches)),
-                    0.5 * style.note_size,
-                )
-                if compact
-                else 0.0
-            )
-            if natural_height - reserve > available + 1e-6:
-                return -math.inf
-        _, occupied_bottom = _page_system_positions(
-            rows,
-            style,
-            page_index=index,
-            page_count=len(pages),
-            show_title=show_title,
-            fixed_pitch=fixed_pitch,
-        )
-        return bottom - occupied_bottom
-
-    for index in range(1, len(pages)):
-        left, right = pages[index - 1], pages[index]
-        at_section_end = (
-            index + 1 == len(pages) or pages[index + 1][0].force_page_before
-        )
-        if not at_section_end or right[0].force_page_before:
-            continue
-        current_worst = max(slack(left, index - 1), slack(right, index))
-        best: tuple[float, float, int] | None = None
-        split = len(left)
-        combined = left + right
-        for stop in range(1, len(combined)):
-            if stop == len(left):
-                continue
-            before = slack(combined[:stop], index - 1)
-            after = slack(combined[stop:], index)
-            worst = max(before, after)
-            if (
-                min(before, after) < -1e-6
-                or current_worst - worst < minimum_improvement
-            ):
-                continue
-            candidate = (worst, before**2 + after**2, abs(stop - len(left)))
-            if best is None or candidate < best:
-                best, split = candidate, stop
-        if split != len(left):
-            pages[index - 1], pages[index] = combined[:split], combined[split:]
 
 
 def _system_extra_height(cells: list[_Cell], style: PublicationStyle) -> float:

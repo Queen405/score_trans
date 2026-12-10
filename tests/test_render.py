@@ -5063,6 +5063,30 @@ def test_fixed_mode_height_packing_keeps_every_note_and_respects_page_bounds() -
             )
 
 
+@pytest.mark.parametrize("count", [0, 4])
+@pytest.mark.parametrize("balanced", [False, True])
+@pytest.mark.parametrize("manual_break", [False, True])
+def test_minimum_page_count_fills_earliest_page(
+    count: int, balanced: bool, manual_break: bool
+) -> None:
+    score = _vertical_pitch_score()
+    score.measures[2].new_page = manual_break
+    pages = PublicationRenderer(
+        PublicationStyle(
+            page_height=650, measures_per_system=count, balance_systems=balanced
+        )
+    ).render_scores([score])
+
+    assert [len(_primary_note_baselines(page)) for page in pages] == (
+        [2, 2] if manual_break else [3, 1]
+    )
+    assert not any(
+        issue["kind"] == "page-overflow"
+        for page in pages
+        for issue in page.scene.geometry_issues
+    )
+
+
 def test_fixed_mode_multi_part_reference_baselines_share_document_pitch() -> None:
     melody = _vertical_pitch_score()
     melody.part_index, melody.part_count, melody.part_name = 0, 2, "Voice"
