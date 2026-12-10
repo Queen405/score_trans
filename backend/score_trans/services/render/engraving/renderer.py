@@ -155,6 +155,7 @@ class _PartLayout:
     pitch_overrides: dict[int, _PitchOverrides] = field(default_factory=dict)
     name: _PartLabel | None = None
     end_bar_sections: tuple[tuple[float, float], ...] = ()
+    ordinary_bar_span: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,6 +487,7 @@ class PublicationRenderer:
                             p.bar_bottom,
                             len(p.lanes),
                             p.end_bar_sections,
+                            p.ordinary_bar_span,
                             p.attributes,
                             p.name,
                         )
@@ -677,13 +679,22 @@ class PublicationRenderer:
             width * _STAFF_BRACKET_HOOK_RISE
             - min(style.stroke_width, _THICK_BARLINE_STROKE / 2),
         )
+
+        def opening_span(part: _PartLayout) -> tuple[float, float]:
+            top, bottom = (
+                part.ordinary_bar_span
+                if not starts_with_repeat and part.ordinary_bar_span is not None
+                else (part.bar_top, part.bar_bottom)
+            )
+            return y + part.offset + top, y + part.offset + bottom
+
         if connected:
             inset = stem_inset + width * 0.65
-            top = y + system.parts[0].offset + system.parts[0].bar_top
-            bottom = y + system.parts[-1].offset + system.parts[-1].bar_bottom
-            if brackets and brackets[0][0] == 0:
+            top = opening_span(system.parts[0])[0]
+            bottom = opening_span(system.parts[-1])[1]
+            if starts_with_repeat and brackets and brackets[0][0] == 0:
                 top += inset
-            if brackets and brackets[-1][1] == part_count:
+            if starts_with_repeat and brackets and brackets[-1][1] == part_count:
                 bottom -= inset
             scene.add(
                 _line(
@@ -699,13 +710,19 @@ class PublicationRenderer:
         if starts_with_repeat:
             outer_tip = min(outer_tip, repeat_x - _THICK_BARLINE_STROKE / 2 - 0.5)
         inner_tip = connector_x - style.stroke_width / 2 - 0.5
+        if not starts_with_repeat:
+            outer_tip = min(outer_tip, inner_tip)
         for group_start, group_end in brackets:
             first, last = system.parts[group_start], system.parts[group_end - 1]
+            top, bottom = opening_span(first)[0], opening_span(last)[1]
+            hook_inset = (
+                stem_inset if starts_with_repeat else width * _STAFF_BRACKET_HOOK_RISE
+            )
             _draw_staff_bracket(
                 scene,
                 stem_x,
-                y + first.offset + first.bar_top + stem_inset,
-                y + last.offset + last.bar_bottom - stem_inset,
+                top + hook_inset,
+                bottom - hook_inset,
                 width,
                 upper_tip=outer_tip if group_start == 0 else inner_tip,
                 lower_tip=outer_tip if group_end == part_count else inner_tip,
@@ -1704,6 +1721,15 @@ def _draw_repeat_dots(scene: PublicationScene, x: float, center: float) -> None:
         )
 
 
+def _ordinary_bar_span(
+    top: float, bottom: float, note_baseline: float, style: PublicationStyle
+) -> tuple[float, float]:
+    height = min(1.25 * style.note_size, bottom - top)
+    center = note_baseline - style.note_size * 0.30
+    top = max(top, min(bottom - height, center - height / 2))
+    return top, top + height
+
+
 def _draw_barline(
     scene: PublicationScene,
     x: float,
@@ -1718,10 +1744,7 @@ def _draw_barline(
         nominal_height = 1.25 * style.note_size
         stroke = max(1.0, nominal_height * 0.065)
         if note_baseline is not None:
-            height = min(nominal_height, bottom - top)
-            center = note_baseline - style.note_size * 0.30
-            top = max(top, min(bottom - height, center - height / 2))
-            bottom = top + height
+            top, bottom = _ordinary_bar_span(top, bottom, note_baseline, style)
         x = _inset_barline(x, style.page_width, stroke)
         node = _line("measure", x, top, x, bottom, stroke)
         node.attrs["stroke-linecap"] = "butt"
@@ -2719,6 +2742,12 @@ def _system_part_layouts(
                 label = _PartLabel(
                     name, style.part_name_size, tuple(reversed(level)), label_left
                 )
+        ordinary_sections = _voice_bar_sections(offsets, visual, style, ordinary=True)
+        ordinary_span = (
+            (ordinary_sections[0][0], ordinary_sections[-1][1])
+            if ordinary_sections
+            else _ordinary_bar_span(bar_top, bar_bottom, style.event_baseline, style)
+        )
         layouts.append(
             _PartLayout(
                 lanes=offsets,
@@ -2731,6 +2760,7 @@ def _system_part_layouts(
                 pitch_overrides=pitch_overrides,
                 name=label,
                 end_bar_sections=_voice_bar_sections(offsets, visual, style),
+                ordinary_bar_span=ordinary_span,
             )
         )
     return layouts
