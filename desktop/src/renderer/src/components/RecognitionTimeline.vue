@@ -11,7 +11,14 @@
       <ol class="timeline-events">
         <li v-for="(event, index) in visibleEvents" :key="event.id" :class="['timeline-row', event.status]">
           <time>{{ formatTime(event.time) }}</time>
-          <div class="timeline-message">{{ event.message }}</div>
+          <div class="timeline-message">
+            <span>{{ event.message }}</span>
+            <span
+              v-if="event.id === activeEvent?.id"
+              class="timeline-spinner"
+              aria-hidden="true"
+            />
+          </div>
           <span class="timeline-duration">{{ eventDuration(event, index) }}</span>
         </li>
       </ol>
@@ -21,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { RecognitionEvent } from '../api/recognition'
 import { t } from '../i18n'
 import { recognitionEventActive, useRecognitionStore } from '../stores/recognition'
@@ -34,7 +41,6 @@ const props = withDefaults(defineProps<{
 const store = useRecognitionStore()
 const scroller = ref<HTMLElement>()
 const now = ref(Date.now() / 1000)
-let clock: number | undefined
 let followLatest = true
 
 const selectedAttempt = computed(() => {
@@ -43,6 +49,10 @@ const selectedAttempt = computed(() => {
   return event?.batch_id === props.batchId ? event?.task_id : undefined
 })
 const visibleEvents = computed(() => store.events.filter(event => event.task_id === selectedAttempt.value))
+const activeEvent = computed(() => {
+  const latest = visibleEvents.value.at(-1)
+  return props.active && latest && recognitionEventActive(latest) ? latest : undefined
+})
 const summary = computed(() => {
   if (props.batchId === null) return ''
   const statuses = [...store.latestByPage.values()].filter(event => event.batch_id === props.batchId)
@@ -60,9 +70,8 @@ function formatTime(seconds: number): string {
 
 function eventDuration(event: RecognitionEvent, index: number): string {
   const next = visibleEvents.value[index + 1]
-  if (next && recognitionEventActive(event)) return formatDuration(next.time - event.time)
-  if (recognitionEventActive(event)) return formatDuration(now.value - event.time)
-  return ''
+  if (!recognitionEventActive(event)) return ''
+  return formatDuration((next?.time ?? now.value) - event.time)
 }
 
 function formatDuration(seconds: number): string {
@@ -80,8 +89,13 @@ watch(visibleEvents, async () => {
   await nextTick()
   if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
 })
-onMounted(() => { clock = window.setInterval(() => { now.value = Date.now() / 1000 }, 1000) })
-onUnmounted(() => window.clearInterval(clock))
+watch(activeEvent, (event, _, onCleanup) => {
+  if (!event) return
+  const updateClock = () => { now.value = Date.now() / 1000 }
+  updateClock()
+  const clock = window.setInterval(updateClock, 100)
+  onCleanup(() => window.clearInterval(clock))
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -101,6 +115,22 @@ h3 { margin: 0; font-size: 16px; }
 .timeline-row.failed .timeline-message { color: var(--danger); }
 .timeline-row:last-child.running .timeline-message { color: var(--accent); }
 time, .timeline-duration { color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.timeline-message { overflow-wrap: anywhere; }
+.timeline-message { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.timeline-message > span:first-child { min-width: 0; }
+.timeline-spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  align-self: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: conic-gradient(from 30deg, transparent 12%, var(--accent));
+  mask: radial-gradient(closest-side, transparent calc(100% - 1.7px), #000 calc(100% - 1.2px));
+  animation: timeline-spin 1s linear infinite;
+}
+@keyframes timeline-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .timeline-spinner { animation: none; }
+}
 .timeline-empty { margin: auto; }
 </style>
