@@ -75,12 +75,6 @@ def _chorded(event: Event) -> bool:
     return len(event.pitches) > 1
 
 
-def chord_needs_layered_rhythm(event: Event) -> bool:
-    """Upper chord tones with low-octave dots need their own rhythm lines."""
-    pitches = sorted(event.pitches, key=lambda pitch: pitch.rank, reverse=True)
-    return len(pitches) > 1 and any(pitch.octave < 0 for pitch in pitches[:-1])
-
-
 def _chord_rhythm_scale(event: Event, style: PublicationStyle) -> float:
     return style.chord_rhythm_scale if _chorded(event) else 1.0
 
@@ -349,7 +343,10 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
                     )
                 else:
                     first_center = _low_octave_first_center(
-                        event, row_y, note_box.bottom, note_bottom, style
+                        event,
+                        note_box.bottom,
+                        note_bottom if len(layouts) == len(pitches) - 1 else None,
+                        style,
                     )
                 for dot_index in range(abs(pitch.octave)):
                     cy = (
@@ -655,8 +652,7 @@ def _rhythm_line_count(event: Event) -> int:
 
 
 def _rhythm_line_gap(event: Event, style: PublicationStyle) -> float:
-    scale = _chord_rhythm_scale(event, style)
-    gap = style.chord_rhythm_line_gap if _chorded(event) else style.rhythm_line_gap
+    gap = style.rhythm_line_gap
     # A below-right mark is centred on the digit's lower edge. Reserve room
     # for its lower half when a beam continues horizontally past that edge.
     mark_depth = max(
@@ -675,8 +671,8 @@ def _rhythm_line_gap(event: Event, style: PublicationStyle) -> float:
         default=0.0,
     )
     if mark_depth:
-        return max(gap * scale, mark_depth + style.rhythm_line_stroke_width * scale)
-    return gap * scale
+        return max(gap, mark_depth + style.rhythm_line_stroke_width)
+    return gap
 
 
 def _rhythm_bottom_from_note_bottom(
@@ -688,34 +684,23 @@ def _rhythm_bottom_from_note_bottom(
     return (
         note_bottom
         + _rhythm_line_gap(event, style)
-        + (rhythm_lines - 1)
-        * style.rhythm_line_level_step
-        * _chord_rhythm_scale(event, style)
-        + style.rhythm_line_stroke_width / 2 * _chord_rhythm_scale(event, style)
+        + (rhythm_lines - 1) * style.rhythm_line_level_step
+        + style.rhythm_line_stroke_width / 2
     )
 
 
 def _low_octave_first_center(
     event: Event,
-    row_y: float,
     row_note_bottom: float,
-    note_bottom: float,
+    beam_note_bottom: float | None,
     style: PublicationStyle,
 ) -> float:
     """Place low-octave dots below their note or the shared rhythm lines."""
     dot_scale = style.chord_octave_dot_scale if _chorded(event) else 1.0
     dot_radius = style.octave_dot_radius * dot_scale
-    if _rhythm_line_count(event):
-        base = (
-            (_rhythm_bottom_from_note_bottom(event, row_note_bottom, style))
-            if chord_needs_layered_rhythm(event)
-            else _rhythm_bottom_from_note_bottom(event, note_bottom, style)
-        )
-    else:
-        base = row_note_bottom
-    # Both note_bottom values and octave boxes are event-relative coordinates.
-    # Do not subtract row_y here: drawing converts the event-relative box back
-    # to the pitch-row origin exactly once.
+    base = row_note_bottom
+    if beam_note_bottom is not None and _rhythm_line_count(event):
+        base = _rhythm_bottom_from_note_bottom(event, beam_note_bottom, style)
     clearance = (
         style.chord_attachment_clearance if _chorded(event) else style.event_clearance
     )

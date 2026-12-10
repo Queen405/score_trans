@@ -73,7 +73,6 @@ from .geometry import (
     measure_event_ink,
     lyric_text_box,
     pitch_layouts,
-    chord_needs_layered_rhythm,
     duration_dot_boxes,
     duration_extension_y,
     measure_event_layout,
@@ -199,7 +198,6 @@ class _Anchor:
     y: float
     bbox: BBox
     event: Event
-    rhythm_layer: int | None = None
     continuation_start: bool = False
     notation_boxes: tuple[BBox, ...] = ()
     attachment_bottom: float | None = None
@@ -2246,12 +2244,7 @@ def _spacing_profile(
                     if style.break_beams_at_beat
                     else style.rhythm_line_side_extent
                 )
-                scale = style.chord_rhythm_scale if event.is_chord else 1.0
-                parts.append(
-                    VisualPart(
-                        "rhythm-edge", InkBox(-extent * scale, 0, extent * scale, 0)
-                    )
-                )
+                parts.append(VisualPart("rhythm-edge", InkBox(-extent, 0, extent, 0)))
             items.append(SpacingItem(event, tuple(parts)))
         lanes.append(SpacingLane(tuple(items), tuple(_beat_boundaries(measure))))
     for measure in measures:
@@ -4309,13 +4302,9 @@ def _draw_rhythm_lines(
     style: PublicationStyle | None = None,
     beat_boundaries: list[Fraction] | None = None,
 ) -> None:
-    layered_chords = [
-        anchor for anchor in anchors if chord_needs_layered_rhythm(anchor.event)
-    ]
-    shared_anchors = [anchor for anchor in anchors if anchor not in layered_chords]
     baseline_anchors = [
         anchor
-        for anchor in shared_anchors
+        for anchor in anchors
         if (
             (_rhythm_line_count(anchor.event) > 0 and not anchor.event.beams)
             or any(beam.number.isdigit() for beam in anchor.event.beams)
@@ -4342,13 +4331,13 @@ def _draw_rhythm_lines(
                     default=0,
                 ),
             )
-            for anchor in shared_anchors
+            for anchor in anchors
         ),
         default=0,
     )
     for level in range(1, maximum_level + 1):
         run: list[_Anchor] = []
-        for anchor in [*shared_anchors, None]:
+        for anchor in [*anchors, None]:
             eligible = (
                 anchor is not None
                 and _rhythm_line_count(anchor.event) >= level
@@ -4375,7 +4364,7 @@ def _draw_rhythm_lines(
                 run = [anchor]
         _draw_explicit_beam_level(
             scene,
-            shared_anchors,
+            anchors,
             level,
             left_limit=left_limit,
             right_limit=right_limit,
@@ -4383,51 +4372,6 @@ def _draw_rhythm_lines(
             baseline=shared_baseline,
             beat_boundaries=beat_boundaries,
         )
-    if layered_chords:
-        max_level = max(
-            max(
-                _rhythm_line_count(anchor.event),
-                max(
-                    (
-                        int(beam.number)
-                        for beam in anchor.event.beams
-                        if beam.number.isdigit()
-                    ),
-                    default=0,
-                ),
-            )
-            for anchor in layered_chords
-        )
-        for layer in range(max(len(anchor.event.pitches) for anchor in layered_chords)):
-            layer_anchors = [
-                _Anchor(anchor.x, anchor.y, anchor.bbox, anchor.event, layer)
-                for anchor in layered_chords
-                if layer < len(anchor.event.pitches)
-            ]
-            for level in range(1, max_level + 1):
-                run: list[_Anchor] = []
-                for anchor in [*layer_anchors, None]:
-                    eligible = (
-                        anchor is not None and _rhythm_line_count(anchor.event) >= level
-                    )
-                    if eligible and (
-                        not run or _rhythm_events_connect(run[-1].event, anchor.event)
-                    ):
-                        run.append(anchor)
-                        continue
-                    if run:
-                        _draw_rhythm_run(
-                            scene,
-                            run,
-                            level,
-                            left_limit=left_limit,
-                            right_limit=right_limit,
-                            style=style,
-                            beat_boundaries=beat_boundaries,
-                        )
-                        run = []
-                    if eligible and anchor is not None:
-                        run = [anchor]
 
 
 def _event_pitch_override(
@@ -4486,7 +4430,6 @@ def _measure_low_octave_positions(
                 float(line.attrs["x1"]),
                 float(line.attrs["x2"]),
                 float(line.attrs["y1"]) + float(line.attrs["stroke-width"]) / 2,
-                line.attrs.get("data-rhythm-layer"),
             )
             for line in probe.nodes
         ]
@@ -4498,42 +4441,31 @@ def _measure_low_octave_positions(
                 continue
             original = pitch_layouts(event, style)
             rows = list(original)
-            layered = chord_needs_layered_rhythm(event)
+            lowest = rows[-1]
+            if lowest.pitch.octave >= 0:
+                continue
+            first = lowest.octave_boxes[0]
+            beam_bottom = max(
+                (
+                    bottom
+                    for start, stop, bottom in segments
+                    if start < anchor.x + first.right and anchor.x + first.left < stop
+                ),
+                default=-math.inf,
+            )
             clearance = (
                 style.chord_attachment_clearance
                 if len(rows) > 1
                 else style.event_clearance
             )
-            previous_bottom = -math.inf
-            for index, row in enumerate(rows):
-                if row.pitch.octave >= 0:
-                    continue
-                first = row.octave_boxes[0]
-                beam_bottom = max(
-                    (
-                        bottom
-                        for start, stop, bottom, layer in segments
-                        if start < anchor.x + first.right
-                        and anchor.x + first.left < stop
-                        and ((layer == index) if layered else layer is None)
+            shift = max(0.0, beam_bottom + clearance - first.top)
+            if shift > 0:
+                rows[-1] = replace(
+                    lowest,
+                    octave_boxes=tuple(
+                        InkBox(box.left, box.top + shift, box.right, box.bottom + shift)
+                        for box in lowest.octave_boxes
                     ),
-                    default=-math.inf,
-                )
-                shift = max(
-                    0.0, max(beam_bottom, previous_bottom) + clearance - first.top
-                )
-                if shift > 0:
-                    rows[index] = replace(
-                        row,
-                        octave_boxes=tuple(
-                            InkBox(
-                                box.left, box.top + shift, box.right, box.bottom + shift
-                            )
-                            for box in row.octave_boxes
-                        ),
-                    )
-                previous_bottom = (
-                    rows[index].octave_boxes[-1].bottom if shift else -math.inf
                 )
             if tuple(rows) != original:
                 overrides[(lane_key(event), event.start or Fraction(0))] = tuple(rows)
@@ -4582,20 +4514,8 @@ def _draw_rhythm_segment(
             )
         )
     )
-    rhythm_scale = (
-        max(
-            (
-                style.chord_rhythm_scale if anchor.event.is_chord else 1.0
-                for anchor in anchors
-            ),
-            default=1.0,
-        )
-        if style
-        else 1.0
-    )
     if side_extent is None:
         side_extent = style.rhythm_line_side_extent if style else 12.0
-    side_extent *= rhythm_scale
     x1 = anchors[0].x - side_extent
     x2 = anchors[-1].x + side_extent
     if left_limit is not None:
@@ -4604,9 +4524,7 @@ def _draw_rhythm_segment(
         x2 = min(x2, right_limit)
     if x2 <= x1:
         return
-    stroke_width = (
-        style.rhythm_line_stroke_width if style else _SPANNER_STROKE
-    ) * rhythm_scale
+    stroke_width = style.rhythm_line_stroke_width if style else _SPANNER_STROKE
     source_ids_tuple = tuple(source_ids)
     layout = SpanLayout(
         "rhythm",
@@ -4627,8 +4545,6 @@ def _draw_rhythm_segment(
         stroke_width,
     )
     node.attrs.update(_span_attrs(layout))
-    if anchors[0].rhythm_layer is not None:
-        node.attrs["data-rhythm-layer"] = anchors[0].rhythm_layer
     scene.add(node)
     scene.register_sources(list(layout.source_ids), layout.bbox)
 
@@ -4644,22 +4560,11 @@ def _draw_rhythm_run(
     baseline: float | None = None,
     beat_boundaries: list[Fraction] | None = None,
 ) -> None:
-    rhythm_scale = (
-        max(
-            (
-                style.chord_rhythm_scale if anchor.event.is_chord else 1.0
-                for anchor in anchors
-            ),
-            default=1.0,
-        )
-        if style
-        else 1.0
-    )
     line_baseline = (
         baseline
         if baseline is not None
         else max(_rhythm_line_base(anchor, style) for anchor in anchors)
-    ) + (level - 1) * (style.rhythm_line_level_step if style else 6.0) * rhythm_scale
+    ) + (level - 1) * (style.rhythm_line_level_step if style else 6.0)
     if style is not None and style.break_beams_at_beat and beat_boundaries:
         groups = _split_anchors_by_beat(anchors, beat_boundaries)
         segment_extent: float | None = style.rhythm_line_break_segment_extent
@@ -4730,16 +4635,11 @@ def _draw_explicit_beam_level(
             )
             runs[key] = []
         elif status in {"forward-hook", "backward-hook"}:
-            rhythm_scale = (
-                style.chord_rhythm_scale if style and anchor.event.is_chord else 1.0
-            )
             line_baseline = (
                 baseline if baseline is not None else _rhythm_line_base(anchor, style)
-            ) + (level - 1) * (
-                style.rhythm_line_level_step if style else 6.0
-            ) * rhythm_scale
+            ) + (level - 1) * (style.rhythm_line_level_step if style else 6.0)
             if status == "forward-hook":
-                hook_length = (style.beam_hook_length if style else 18.0) * rhythm_scale
+                hook_length = style.beam_hook_length if style else 18.0
                 following = next((item for item in anchors if item.x > anchor.x), None)
                 if following is not None:
                     hook_length = min(hook_length, (following.x - anchor.x) * 0.45)
@@ -4753,7 +4653,7 @@ def _draw_explicit_beam_level(
                     ),
                 ]
             else:
-                hook_length = (style.beam_hook_length if style else 18.0) * rhythm_scale
+                hook_length = style.beam_hook_length if style else 18.0
                 preceding = next(
                     (item for item in reversed(anchors) if item.x < anchor.x), None
                 )
@@ -4776,9 +4676,7 @@ def _draw_explicit_beam_level(
                 x2 = min(x2, right_limit)
             if x2 <= x1:
                 continue
-            stroke_width = (
-                style.rhythm_line_stroke_width if style else _SPANNER_STROKE
-            ) * rhythm_scale
+            stroke_width = style.rhythm_line_stroke_width if style else _SPANNER_STROKE
             source_ids = tuple(
                 anchor.event.source_roles.get("note", []) or anchor.event.source_ids
             )
@@ -4831,15 +4729,6 @@ def _draw_explicit_beam_level(
 
 def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) -> float:
     resolved_style = style or PublicationStyle()
-    if anchor.rhythm_layer is not None:
-        rows = pitch_layouts(anchor.event, resolved_style)
-        if anchor.rhythm_layer < len(rows):
-            row = rows[anchor.rhythm_layer]
-            return (
-                anchor.y
-                + row.note_box.bottom
-                + _rhythm_line_gap(anchor.event, resolved_style)
-            )
     return anchor.y + _rhythm_line_offset(anchor.event, resolved_style)
 
 

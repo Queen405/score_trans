@@ -155,6 +155,25 @@ def test_chord_and_single_note_extension_lines_share_the_staff_axis() -> None:
     assert dashes == pytest.approx([expected, expected])
 
 
+def test_chord_and_single_note_beams_share_levels_and_stroke() -> None:
+    score = parse_jianpu_score(
+        "1=C\n2/4\ns1 s2 s3 s4 s[5+3+1] s[5+3+1] s[5+3+1] s[5+3+1] |"
+    )
+    style = PublicationStyle()
+    page = PublicationRenderer(style).render_scores([score])[0]
+    root = ET.fromstring(page.svg)
+    lines = [n for n in root.iter() if "beam-line" in n.get("class", "").split()]
+    assert len(lines) == 4
+    assert [float(n.attrib["stroke-width"]) for n in lines] == pytest.approx(
+        [style.rhythm_line_stroke_width] * 4, abs=0.001
+    )
+    levels = sorted(float(n.attrib["y1"]) for n in lines)
+    assert levels[0] == levels[1] and levels[2] == levels[3]
+    assert levels[2] - levels[0] == pytest.approx(
+        style.rhythm_line_level_step, abs=0.01
+    )
+
+
 def test_equal_size_chords_share_document_layer_positions() -> None:
     score = parse_jianpu_score("1=C\n4/4\n[1+5,+3,] q[7,+5,+2,] s[6,+4,+1,] |")
     style = _document_chord_layer_style([[score]], PublicationStyle())
@@ -468,7 +487,7 @@ def test_note_size_changes_scale_rhythm_lines_and_dashes_with_digits(size: int) 
         if "beam-line" in node.attrib.get("class", "").split()
     )
     assert float(beam.attrib["stroke-width"]) == pytest.approx(
-        PublicationStyle().rhythm_line_stroke_width * 0.82 * size / 100, abs=0.001
+        PublicationStyle().rhythm_line_stroke_width * size / 100, abs=0.001
     )
 
 

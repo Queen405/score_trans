@@ -4927,7 +4927,7 @@ def test_fixed_mode_extreme_content_reports_infeasible_measure() -> None:
         )
 
 
-def test_chord_low_octave_dots_stay_below_shared_duration_lines() -> None:
+def test_chord_octave_dots_clear_the_shared_duration_lines() -> None:
     event = Event(
         kind="note",
         duration=Fraction(1, 4),
@@ -4943,20 +4943,14 @@ def test_chord_low_octave_dots_stay_below_shared_duration_lines() -> None:
     lines = [
         node for node in root.iter() if "duration-line" in node.attrib.get("class", "")
     ]
-    dot_centers = sorted(float(node.attrib["cy"]) for node in dots)
     assert len(dots) == 3
-    line_centers = sorted(float(node.attrib["y1"]) for node in lines)
-    style = PublicationStyle()
-    for center in dot_centers:
-        preceding = [line for line in line_centers if line < center]
-        assert preceding
-        line_bottom = (
-            max(preceding)
-            + style.rhythm_line_stroke_width * style.chord_rhythm_scale / 2
-        )
-        dot_top = center - style.octave_dot_radius * style.chord_octave_dot_scale
-        assert dot_top - line_bottom >= style.chord_attachment_clearance - 0.01
-    assert len(set(dot_centers)) == len(dot_centers)
+    assert len(lines) == 2
+    dot_centers = sorted(float(node.attrib["cy"]) for node in dots)
+    first_line, last_line = sorted(float(node.attrib["y1"]) for node in lines)
+    half_stroke = float(lines[0].attrib["stroke-width"]) / 2
+    radius = float(dots[0].attrib["r"])
+    assert dot_centers[0] + radius < first_line - half_stroke
+    assert all(center - radius > last_line + half_stroke for center in dot_centers[1:])
 
 
 def test_low_octave_chord_geometry_does_not_expand_with_shorter_values() -> None:
@@ -4973,18 +4967,6 @@ def test_low_octave_chord_geometry_does_not_expand_with_shorter_values() -> None
         assert all(row.octave_boxes for row in rows)
 
     assert max(heights) <= min(heights) * 1.75
-
-
-def test_chord_with_upper_low_octave_dots_uses_independent_rhythm_lines() -> None:
-    event = parse_jianpu_score("1=C\n4/4\nq[1+5,+3,] | ").measures[0].events[0]
-    assert "duration-line" in render_score_svg(
-        JianpuScore(measures=[Measure("1", events=[event])])
-    )
-    from score_trans.services.render.engraving.geometry import (
-        chord_needs_layered_rhythm,
-    )
-
-    assert chord_needs_layered_rhythm(event)
 
 
 def test_low_octave_dot_without_duration_lines_keeps_original_position() -> None:
