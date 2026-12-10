@@ -192,7 +192,7 @@ import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
 import { legacyMeasureGeometry, measureNoteBaseline } from '../utils/publicationMeasureSvg'
-import type { MeasureChange } from '../utils/measureEdits'
+import { isPitchOnlyMeasureEdit, type MeasureChange } from '../utils/measureEdits'
 import type { LayoutPagePreview } from '../utils/layoutPreview'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
 import type { BatchMeasurePreviewResponse } from '../models/contracts'
@@ -389,9 +389,19 @@ function replaceMeasureDrawing(
       if (index === groups.length - 1) group.querySelectorAll('.measure').forEach((line) => line.remove())
       // Retain source locations on the canonical measure, even when a draft
       // temporarily adds or removes notes.
-      group.querySelectorAll('.source-anchor').forEach((node) => node.classList.remove('source-anchor', 'playback-note'))
+      group.querySelectorAll('.source-anchor').forEach((node) => node.classList.remove('source-anchor'))
       ink.append(group)
     }
+    const originalTicks = isPitchOnlyMeasureEdit(original, draft)
+      ? originals.flatMap((group) => Array.from(group.querySelectorAll('.playback-note'), (note) =>
+        note.getAttribute('data-playback-tick')))
+      : []
+    const draftNotes = [...ink.querySelectorAll('.playback-note')]
+    draftNotes.forEach((note, index) => {
+      const tick = originalTicks.length === draftNotes.length ? originalTicks[index] : null
+      if (tick != null) note.setAttribute('data-playback-tick', tick)
+      else note.classList.remove('playback-note')
+    })
   }
   overlay.append(ink)
   originals[0]!.before(overlay)
@@ -434,8 +444,7 @@ function patchSimplePitchEdit(
   box: RenderPageMeasureBox, original: string, draft: string, preview: SVGSVGElement,
 ): (() => void) | null {
   const svg = svgRoot()
-  if (!svg || !/^[\s0-7qshw'.,|]+$/i.test(original)
-    || original.replace(/[1-7]/g, '#') !== draft.replace(/[1-7]/g, '#')) return null
+  if (!svg || !isPitchOnlyMeasureEdit(original, draft)) return null
   const groups = Array.from(svg.querySelectorAll('g[data-measure-key]'))
     .filter((group) => group.getAttribute('data-measure-key') === measureKey(box))
   const group = groups[0]
@@ -1335,7 +1344,11 @@ function hasPendingMeasureEdit(): boolean {
   return !!measureEditor.value && measureDraft.value !== measureEditor.value.original
 }
 
-defineExpose({ highlightSource, flushMeasureEdit, hasPendingMeasureEdit })
+function isMeasureEditorOpen(): boolean {
+  return measureEditor.value !== null
+}
+
+defineExpose({ highlightSource, flushMeasureEdit, hasPendingMeasureEdit, isMeasureEditorOpen })
 
 function applyPlaybackHighlight(reveal: boolean): void {
   const svg = svgRoot()
@@ -1344,7 +1357,9 @@ function applyPlaybackHighlight(reveal: boolean): void {
     node.classList.remove('playback-current')
     if (node.classList.contains('playback-group-highlight')) node.remove()
   })
-  const targets = playbackTargets(svg, props.playbackPosition)
+  const targets = playbackTargets(svg, props.playbackPosition).filter(
+    (note) => !note.closest('g[data-measure-key][opacity="0"]'),
+  )
   if (!targets.length) return
   targets.forEach((target) => target.classList.add('playback-current'))
   const boxes = targets.map((target) => targetBBox(target, svg)).filter(

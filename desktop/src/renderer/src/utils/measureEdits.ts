@@ -23,6 +23,11 @@ export function sameRenderFiles(a: readonly string[], b: readonly string[]): boo
   return a.length === b.length && a.every((id, index) => id === b[index])
 }
 
+export function isPitchOnlyMeasureEdit(original: string, draft: string): boolean {
+  return /^[\s0-7qshw'.,|]+$/i.test(original)
+    && original.replace(/[1-7]/g, '#') === draft.replace(/[1-7]/g, '#')
+}
+
 export function rebaseMeasureBox(box: MeasureEditBox, changes: readonly MeasureChange[]): MeasureEditBox {
   const start = box.source_start
   const end = box.source_end

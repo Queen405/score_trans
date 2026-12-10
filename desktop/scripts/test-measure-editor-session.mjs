@@ -72,6 +72,19 @@ test('explicit confirmation closes an unchanged measure without emitting a commi
   assert.equal(events.length, 0)
 })
 
+test('local note digit changes preserve the playback timeline without accepting rhythm changes', () => {
+  const start = measureUtils.indexOf('export function isPitchOnlyMeasureEdit')
+  const end = measureUtils.indexOf('export function rebaseMeasureBox', start)
+  const compiled = ts.transpileModule(measureUtils.slice(start, end).replace('export function', 'function'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const canTrack = new Function(`${compiled}; return isPitchOnlyMeasureEdit`)()
+  assert.equal(canTrack('q1 q2 3 4 |', 'q2 q3 1 4 |'), true)
+  assert.equal(canTrack('q1 q2 3 4 |', '1 q2 3 4 |'), false)
+  assert.equal(canTrack('1 2 3 4 |', '0 2 3 4 |'), false)
+  assert.equal(canTrack('4/4\n1 2 3 4 |', '3/4\n1 2 3 4 |'), false)
+})
+
 test('a structural edit rebases later offsets on the same source page only', () => {
   const start = measureUtils.indexOf('export function measureBoxKey')
   const end = measureUtils.indexOf('function storageKey', start)

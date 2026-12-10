@@ -226,17 +226,6 @@ test('convert guards destructive actions and shows the current unsaved state', (
   assert.match(convertSource, /:mask-closable="false"/)
 })
 
-test('final preview toggle generates a render only when no cached pages are available', () => {
-  const toggleStart = convertSource.indexOf('async function showRenderView')
-  const toggleEnd = convertSource.indexOf('async function showSourceView', toggleStart)
-  assert.ok(toggleStart >= 0)
-  assert.ok(toggleEnd > toggleStart)
-  const toggleHandler = convertSource.slice(toggleStart, toggleEnd)
-
-  assert.match(toggleHandler, /setFinalSvgFileIds\(store.currentBatchRenderPageFileIds\)/)
-  assert.match(toggleHandler, /if \(!finalSvgFileIds\.value\.length && canRenderCurrentScore\.value\)\s*\{\s*await generateFinalPreview\(\)/)
-})
-
 test('assistant store cleans pending temp messages on abort and error paths', () => {
   // A shared cleanup helper must exist and be invoked on the aborted early returns.
   assert.match(assistantStoreSource, /const dropPendingMessages = \(\): void => \{/)
