@@ -36,6 +36,7 @@ export type {
   HistoryBatchRenderStateUpdateRequest,
   HistoryBatchSaveRequest,
   HistoryCreateRequest,
+  HistoryDisplayName,
   HistoryPage,
   HistoryPageUpdateRequest,
   InstrumentProfile,

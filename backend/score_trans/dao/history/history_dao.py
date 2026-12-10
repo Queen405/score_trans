@@ -26,7 +26,7 @@ from ..storage import migrate_legacy_sqlite
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
 # v16 removes the recognition timeline tables used by development builds.
-_SCHEMA_VERSION = 17
+_SCHEMA_VERSION = 18
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
 
@@ -130,6 +130,7 @@ class HistoryDao:
             """
             CREATE TABLE history_batch (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                display_name TEXT,
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 page_count INTEGER NOT NULL DEFAULT 0,
                 jianpu_text TEXT NOT NULL DEFAULT '',
@@ -151,6 +152,7 @@ class HistoryDao:
             CREATE TABLE history_page (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 batch_id INTEGER NOT NULL REFERENCES history_batch(id) ON DELETE CASCADE,
+                display_name TEXT,
                 input_file_name TEXT NOT NULL DEFAULT '',
                 input_file_id TEXT NOT NULL DEFAULT '',
                 source_document_file_id TEXT NOT NULL DEFAULT '',
@@ -220,7 +222,7 @@ class HistoryDao:
                 f"""
                 WITH batch_slice AS (
                     SELECT b.id, b.created_at, b.page_count, b.status,
-                           b.manual_jianpu_id
+                           b.manual_jianpu_id, b.display_name
                     FROM history_batch b
                     {cursor_filter}
                     ORDER BY b.id DESC
@@ -244,6 +246,7 @@ class HistoryDao:
                         page_count=row["page_count"],
                         status=row["status"],
                         first_file_name=filename,
+                        display_name=row["display_name"],
                     )
                 completed_at = row["completed_at"] or ""
                 summary.last_completed_at = max(summary.last_completed_at, completed_at)
@@ -318,6 +321,22 @@ class HistoryDao:
             if not row:
                 return None
             return self._row_to_page(row)
+
+    def set_batch_display_name(self, batch_id: int, name: str | None) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE history_batch SET display_name = ? WHERE id = ?",
+                (name, batch_id),
+            )
+            return cursor.rowcount == 1
+
+    def set_page_display_name(self, page_id: int, name: str | None) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE history_page SET display_name = ? WHERE id = ?",
+                (name, page_id),
+            )
+            return cursor.rowcount == 1
 
     def get_manual_jianpu_batch(self, manual_jianpu_id: str) -> HistoryBatch | None:
         with self._connect() as conn:
@@ -967,6 +986,8 @@ class HistoryDao:
             row["name"]
             for row in conn.execute("PRAGMA table_info(history_page)").fetchall()
         }
+        if "display_name" not in columns:
+            conn.execute("ALTER TABLE history_page ADD COLUMN display_name TEXT")
         if "ocr_text" not in columns:
             conn.execute(
                 "ALTER TABLE history_page ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''"
@@ -1035,6 +1056,8 @@ class HistoryDao:
             row["name"]
             for row in conn.execute("PRAGMA table_info(history_batch)").fetchall()
         }
+        if "display_name" not in batch_columns:
+            conn.execute("ALTER TABLE history_batch ADD COLUMN display_name TEXT")
         if "render_page_file_ids" not in batch_columns:
             conn.execute(
                 "ALTER TABLE history_batch ADD COLUMN render_page_file_ids TEXT NOT NULL DEFAULT '[]'"
@@ -1197,6 +1220,7 @@ class HistoryDao:
     ) -> HistoryBatch:
         batch = HistoryBatch(
             id=row["id"],
+            display_name=row["display_name"],
             created_at=row["created_at"],
             page_count=row["page_count"],
             status=row["status"],
@@ -1242,6 +1266,7 @@ class HistoryDao:
         return HistoryPage(
             id=row["id"],
             batch_id=row["batch_id"],
+            display_name=row["display_name"],
             input_file_name=row["input_file_name"],
             input_file_id=row["input_file_id"],
             source_document_file_id=(

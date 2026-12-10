@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import UUID4, BaseModel, Field, model_validator
+from pydantic import UUID4, BaseModel, Field, field_validator, model_validator
 
 from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
@@ -72,6 +72,7 @@ class PageUpdate(BaseModel):
 class PageResponse(BaseModel):
     id: int
     batch_id: int
+    display_name: str | None = None
     input_file_name: str
     input_file_id: str
     source_document_file_id: str = ""
@@ -201,6 +202,7 @@ class BatchCreateRequest(BaseModel):
 
 class BatchResponse(BaseModel):
     id: int
+    display_name: str | None = None
     created_at: str
     page_count: int
     status: str
@@ -231,12 +233,22 @@ class BatchRenderStateResponse(BaseModel):
 
 class BatchListItem(BaseModel):
     id: int
+    display_name: str | None = None
     created_at: str
     page_count: int
     status: str
     first_file_name: str
     last_completed_at: str = ""
     source_types: list[HistorySourceType] = Field(default_factory=list)
+
+
+class HistoryDisplayName(BaseModel):
+    display_name: str | None
+
+    @field_validator("display_name")
+    @classmethod
+    def normalize_display_name(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
 
 
 class DeleteAllResponse(BaseModel):

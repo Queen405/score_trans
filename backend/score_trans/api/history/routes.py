@@ -15,6 +15,7 @@ from ...models.history.schemas import (
     BatchResponse,
     BatchSaveRequest,
     DeleteAllResponse,
+    HistoryDisplayName,
     JianpuSnapshotItem,
     PageResponse,
     PageUpdate,
@@ -111,6 +112,24 @@ def update_history_page(
     actions: HistoryActions = Depends(get_history_actions),
 ):
     return actions.update_history_page(page_id, req)
+
+
+@router.patch("/{batch_id}/name")
+def rename_batch(
+    batch_id: int,
+    req: HistoryDisplayName,
+    actions: HistoryActions = Depends(get_history_actions),
+) -> HistoryDisplayName:
+    return actions.rename_batch(batch_id, req)
+
+
+@router.patch("/pages/{page_id}/name")
+def rename_page(
+    page_id: int,
+    req: HistoryDisplayName,
+    actions: HistoryActions = Depends(get_history_actions),
+) -> HistoryDisplayName:
+    return actions.rename_page(page_id, req)
 
 
 @router.patch("/{batch_id}/jianpu-text", response_model=BatchResponse)

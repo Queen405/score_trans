@@ -45,6 +45,7 @@ class HistoryPage:
     working_musicxml: str = ""
     deleted_source_ids: list[str] = field(default_factory=list)
     recognition_candidate_selections: dict[str, str] = field(default_factory=dict)
+    display_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -70,6 +71,7 @@ class HistoryBatch:
     render_page_ocr_texts: list[HistoryRenderPageOcrText] = field(default_factory=list)
     render_output_stale: bool = False
     pages: list[HistoryPage] = field(default_factory=list)
+    display_name: str | None = None
 
     def render_state_revision(self) -> str:
         snapshot = (
@@ -126,6 +128,7 @@ class HistoryBatchSummary:
     first_file_name: str = ""
     last_completed_at: str = ""
     source_types: list[HistorySourceType] = field(default_factory=list)
+    display_name: str | None = None
 
 
 @dataclass(slots=True)

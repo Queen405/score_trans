@@ -485,6 +485,23 @@ export type paths = {
         patch: operations["update_batch_jianpu_text_history__batch_id__jianpu_text_patch"];
         trace?: never;
     };
+    "/history/{batch_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Batch */
+        patch: operations["rename_batch_history__batch_id__name_patch"];
+        trace?: never;
+    };
     "/history/{batch_id}/page-order": {
         parameters: {
             query?: never;
@@ -569,6 +586,23 @@ export type paths = {
         head?: never;
         /** Update History Page */
         patch: operations["update_history_page_history_pages__page_id__patch"];
+        trace?: never;
+    };
+    "/history/pages/{page_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Page */
+        patch: operations["rename_page_history_pages__page_id__name_patch"];
         trace?: never;
     };
     "/history/recognition": {
@@ -1351,6 +1385,8 @@ export type components = {
         BatchListItem: {
             /** Created At */
             created_at: string;
+            /** Display Name */
+            display_name?: string | null;
             /** First File Name */
             first_file_name: string;
             /** Id */
@@ -1675,6 +1711,8 @@ export type components = {
              * @default publication-68
              */
             current_engine_version?: string;
+            /** Display Name */
+            display_name?: string | null;
             /**
              * Document Revision
              * @default
@@ -2534,6 +2572,11 @@ export type components = {
             /** Svg File Id */
             svg_file_id: string;
         };
+        /** HistoryDisplayName */
+        HistoryDisplayName: {
+            /** Display Name */
+            display_name: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3075,6 +3118,8 @@ export type components = {
             completed_at?: string;
             /** Deleted Source Ids */
             deleted_source_ids?: string[];
+            /** Display Name */
+            display_name?: string | null;
             /**
              * Document Revision
              * @default
@@ -5836,6 +5881,41 @@ export interface operations {
             };
         };
     };
+    rename_batch_history__batch_id__name_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoryDisplayName"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryDisplayName"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reorder_pages_history__batch_id__page_order_patch: {
         parameters: {
             query?: never;
@@ -6014,6 +6094,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_page_history_pages__page_id__name_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoryDisplayName"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryDisplayName"];
                 };
             };
             /** @description Validation Error */

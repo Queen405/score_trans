@@ -44,7 +44,11 @@
           </n-popconfirm>
         </div>
       </div>
-      <div class="ws-hist-body" @scroll.passive="onHistoryScroll">
+      <div
+        class="ws-hist-body"
+        @click.capture="handleHistoryBatchSecondClick"
+        @scroll.passive="onHistoryScroll"
+      >
         <div
           v-if="!histLoading && !histBatches.length"
           class="hist-empty"
@@ -61,7 +65,31 @@
             @click="toggleBatchExpand(batch.id)"
           >
             <span :class="['hist-dot', historyStatusClass(batch.status)]" />
-            <span class="hist-batch-name">{{ batch.first_file_name || t('convert.history.unknown') }}</span>
+            <input
+              v-if="isHistoryRenaming('batch', batch.id)"
+              :ref="setHistoryRenameInput"
+              v-model="historyRenameText"
+              class="hist-name-input"
+              :aria-label="t('convert.history.renameBatch')"
+              :readonly="historyRenameSaving"
+              spellcheck="false"
+              @click.stop
+              @dblclick.stop
+              @keydown="handleHistoryRenameKey"
+              @blur="saveHistoryRename"
+            >
+            <button
+              v-else
+              class="hist-name-control hist-batch-name"
+              type="button"
+              :title="historyBatchName(batch)"
+              aria-keyshortcuts="F2"
+              @click.stop="handleHistoryBatchNameClick($event, batch)"
+              @dblclick.stop.prevent="openHistoryRename('batch', batch.id, historyBatchName(batch))"
+              @keydown.f2.stop.prevent="openHistoryRename('batch', batch.id, historyBatchName(batch))"
+            >
+              {{ historyBatchName(batch) }}
+            </button>
             <n-popconfirm
               :show-icon="false"
               @positive-click="handleDeleteBatch(batch.id)"
@@ -71,7 +99,7 @@
                   class="hist-delete"
                   type="button"
                   :title="t('convert.history.deleteTitle')"
-                  @click.stop
+                  @click.stop="cancelHistoryNameClick"
                 >
                   <n-icon size="12">
                     <TrashOutline />
@@ -114,7 +142,7 @@
                 'hist-page-dragging': draggedPageIndex === pi,
                 'hist-page-drag-over': dragOverIndex === pi && draggedPageIndex !== null && draggedPageIndex !== pi,
               }]"
-              :draggable="canReorderBatch"
+              :draggable="canReorderBatch && !isHistoryRenaming('page', page.id)"
               @click="handleHistoryPageClick(page)"
               @dragstart="canReorderBatch ? handlePageDragStart($event, pi) : undefined"
               @dragover.prevent="canReorderBatch ? handlePageDragOver(pi) : undefined"
@@ -122,7 +150,31 @@
               @dragend="handlePageDragEnd"
             >
               <span :class="['hist-dot small', historyStatusClass(page.status)]" />
-              <span class="hist-page-name">{{ page.input_file_name || t('convert.history.pageN', { n: pi + 1 }) }}</span>
+              <input
+                v-if="isHistoryRenaming('page', page.id)"
+                :ref="setHistoryRenameInput"
+                v-model="historyRenameText"
+                class="hist-name-input"
+                :aria-label="t('convert.history.renamePage')"
+                :readonly="historyRenameSaving"
+                spellcheck="false"
+                @click.stop
+                @dblclick.stop
+                @keydown="handleHistoryRenameKey"
+                @blur="saveHistoryRename"
+              >
+              <button
+                v-else
+                class="hist-name-control hist-page-name"
+                type="button"
+                :title="historyPageName(page, pi)"
+                aria-keyshortcuts="F2"
+                @click.stop="queueHistoryNameClick($event, () => handleHistoryPageClick(page))"
+                @dblclick.stop.prevent="openHistoryRename('page', page.id, historyPageName(page, pi))"
+                @keydown.f2.stop.prevent="openHistoryRename('page', page.id, historyPageName(page, pi))"
+              >
+                {{ historyPageName(page, pi) }}
+              </button>
               <span
                 v-if="page.status === 'unrecognized'"
                 class="hist-unrecognized-label"
@@ -899,6 +951,18 @@ let liveResizeStart: { y: number; ratio: number; height: number } | null = null
 const log = useLogStore()
 const syntaxStore = useSyntaxDiagnosticsStore()
 const message = useMessage()
+const historyRenameTarget = ref<{ kind: 'batch' | 'page'; id: number; initialName: string } | null>(null)
+const historyRenameText = ref('')
+const historyRenameSaving = ref(false)
+const historyRenameInput = ref<HTMLInputElement | null>(null)
+const HISTORY_NAME_CLICK_DELAY = 500
+let historyNameClickTimer: ReturnType<typeof setTimeout> | undefined
+let lastHistoryBatchNameClick: {
+  batch: HistoryBatchListItem
+  previousBatchId: number | null
+  selection: number
+  event: MouseEvent
+} | null = null
 const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
 const discardConfirmVisible = ref(false)
 type DiscardAction = 'reset' | 'restore' | 'newJianpu'
@@ -1873,6 +1937,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  cancelHistoryNameClick()
   if (layoutEditorOpen.value) closeLayoutEditor(false)
   layoutPreview.dispose()
   livePreview.dispose()
@@ -1886,6 +1951,8 @@ onUnmounted(() => {
 })
 
 function toggleHistory() {
+  cancelHistoryNameClick()
+  lastHistoryBatchNameClick = null
   historyOpen.value = !historyOpen.value
   if (historyOpen.value) loadHistory(false, { refreshExpanded: false })
 }
@@ -2026,6 +2093,7 @@ async function handleDeleteBatch(batchId: number): Promise<void> {
 }
 
 async function toggleBatchExpand(batchId: number): Promise<void> {
+  cancelHistoryNameClick()
   expandedBatchDetail = null
   restoreSelection++
   if (expandedBatchId.value === batchId) {
@@ -2073,6 +2141,7 @@ async function refreshExpandedBatch(
 }
 
 function handlePageDragStart(event: DragEvent, index: number): void {
+  cancelHistoryNameClick()
   draggedPageIndex.value = index
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
@@ -2397,6 +2466,125 @@ function syncExpandedBatchSummary(batchId = expandedBatchId.value): void {
   ))
 }
 
+function historyBatchName(batch: HistoryBatchListItem): string {
+  return batch.display_name || batch.first_file_name || t('convert.history.unknown')
+}
+
+function historyPageName(page: HistoryPage, index: number): string {
+  return page.display_name || page.input_file_name || t('convert.history.pageN', { n: index + 1 })
+}
+
+function handleHistoryBatchNameClick(event: MouseEvent, batch: HistoryBatchListItem): void {
+  const previousBatchId = expandedBatchId.value
+  void toggleBatchExpand(batch.id)
+  if (event.detail === 1) {
+    lastHistoryBatchNameClick = { batch, previousBatchId, selection: restoreSelection, event }
+  }
+}
+
+function handleHistoryBatchSecondClick(event: MouseEvent): void {
+  const first = lastHistoryBatchNameClick
+  lastHistoryBatchNameClick = null
+  if (!first || event.detail === 0 || first.selection !== restoreSelection) return
+  const expectedBatchId = first.previousBatchId === first.batch.id ? null : first.batch.id
+  if (expandedBatchId.value !== expectedBatchId) return
+
+  // Switching batches can move the clicked title when the previous batch collapses.
+  const sameSpot = Math.abs(event.clientX - first.event.clientX) <= 4
+    && Math.abs(event.clientY - first.event.clientY) <= 4
+  const movedTitle = event.target !== first.event.target
+    && event.timeStamp - first.event.timeStamp <= HISTORY_NAME_CLICK_DELAY
+  if (!sameSpot || (event.detail < 2 && !movedTitle)) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  void toggleBatchExpand(first.previousBatchId ?? first.batch.id)
+  void openHistoryRename('batch', first.batch.id, historyBatchName(first.batch))
+}
+
+function cancelHistoryNameClick(): void {
+  if (historyNameClickTimer === undefined) return
+  clearTimeout(historyNameClickTimer)
+  historyNameClickTimer = undefined
+}
+
+function queueHistoryNameClick(event: MouseEvent, activate: () => Promise<void>): void {
+  cancelHistoryNameClick()
+  if (event.detail === 0) {
+    void activate()
+  } else if (event.detail === 1) {
+    // Page titles defer loading the score so a double-click only edits the name.
+    historyNameClickTimer = setTimeout(() => {
+      historyNameClickTimer = undefined
+      void activate()
+    }, HISTORY_NAME_CLICK_DELAY)
+  }
+}
+
+function isHistoryRenaming(kind: 'batch' | 'page', id: number): boolean {
+  const target = historyRenameTarget.value
+  return target?.kind === kind && target.id === id
+}
+
+function setHistoryRenameInput(element: unknown): void {
+  historyRenameInput.value = element instanceof HTMLInputElement ? element : null
+}
+
+async function openHistoryRename(kind: 'batch' | 'page', id: number, name: string): Promise<void> {
+  cancelHistoryNameClick()
+  lastHistoryBatchNameClick = null
+  if (isHistoryRenaming(kind, id) || historyRenameSaving.value || (kind === 'page' && isReordering.value)) return
+  historyRenameText.value = name
+  historyRenameTarget.value = { kind, id, initialName: name }
+  await nextTick()
+  if (!isHistoryRenaming(kind, id)) return
+  historyRenameInput.value?.focus()
+  historyRenameInput.value?.select()
+}
+
+function handleHistoryRenameKey(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    void saveHistoryRename()
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    if (!historyRenameSaving.value) historyRenameTarget.value = null
+  }
+}
+
+async function saveHistoryRename(): Promise<void> {
+  const target = historyRenameTarget.value
+  if (!target || historyRenameSaving.value) return
+  const name = historyRenameText.value.trim()
+  if (name === target.initialName.trim()) {
+    historyRenameTarget.value = null
+    return
+  }
+  historyRenameSaving.value = true
+  try {
+    const rename = target.kind === 'batch' ? historyApi.renameBatch : historyApi.renamePage
+    const { display_name } = await requireData(rename(target.id, { display_name: name || null }))
+    if (target.kind === 'batch') {
+      histBatches.value = histBatches.value.map((batch) => (
+        batch.id === target.id ? { ...batch, display_name } : batch
+      ))
+      if (expandedBatchDetail?.id === target.id) {
+        expandedBatchDetail = { ...expandedBatchDetail, display_name }
+      }
+      if (historyListPending.value) void loadHistory(false, { refreshExpanded: false })
+    } else {
+      handleHistoryPagePatched({ id: target.id, patch: { display_name } })
+    }
+    historyRenameTarget.value = null
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : String(error)
+    message.error(t('convert.history.renameFailed', { msg: detail }))
+  } finally {
+    historyRenameSaving.value = false
+  }
+}
+
 function historySourceLabel(batch: HistoryBatchListItem): string {
   return batch.source_types?.map((type) => t(`convert.history.sourceTypes.${type}`)).join(' / ')
     || t('convert.history.sourceTypes.unknown')
@@ -2425,6 +2613,7 @@ function historyStatusClass(status: string): string {
 }
 
 async function handleHistoryPageClick(page: HistoryPage): Promise<void> {
+  cancelHistoryNameClick()
   await handleRestorePage(page)
 }
 
@@ -3937,8 +4126,38 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   50% { opacity: 0.4; transform: scale(1.2); }
 }
 
-.hist-batch-name {
+.hist-name-control,
+.hist-name-input {
   flex: 1;
+  min-width: 0;
+  font: inherit;
+}
+
+.hist-name-control {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: start;
+  cursor: inherit;
+}
+
+.hist-name-input {
+  height: 20px;
+  box-sizing: border-box;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0 3px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.hist-page-item .hist-name-input {
+  font-size: 11px;
+}
+
+.hist-batch-name {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
@@ -3997,6 +4216,7 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit })
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 28px;
   padding: 4px 8px;
   cursor: pointer;
   border-radius: var(--radius-sm);

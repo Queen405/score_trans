@@ -8,6 +8,7 @@ import type {
   HistoryBatchRenderStateUpdateRequest,
   HistoryBatchSaveRequest,
   HistoryCreateRequest,
+  HistoryDisplayName,
   HistoryPage,
   HistoryPageUpdateRequest,
   JianpuSnapshotItem,
@@ -51,6 +52,22 @@ export const historyApi = {
         body: JSON.stringify(req),
       }),
     )
+  },
+
+  renameBatch(id: number, req: HistoryDisplayName): Promise<ApiResult<HistoryDisplayName>> {
+    return apiFetch(`/history/${id}/name`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    })
+  },
+
+  renamePage(id: number, req: HistoryDisplayName): Promise<ApiResult<HistoryDisplayName>> {
+    return apiFetch(`/history/pages/${id}/name`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    })
   },
 
   updateBatchJianpuText(id: number, req: HistoryBatchJianpuTextUpdateRequest): Promise<ApiResult<HistoryBatch>> {

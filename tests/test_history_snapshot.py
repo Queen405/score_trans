@@ -220,7 +220,7 @@ def test_v7_database_migrates_with_snapshots_and_anchor_baselines(
             ).fetchone()
         )
 
-    assert version == 17
+    assert version == 18
     assert table_exists
     with sqlite3.connect(db_path) as conn:
         page_columns = {

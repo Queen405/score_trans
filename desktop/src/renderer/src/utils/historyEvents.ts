@@ -8,6 +8,7 @@ export interface HistoryPagePatchDetail {
   patch: Partial<
     Pick<
       HistoryPage,
+      | 'display_name'
       | 'task_id'
       | 'musicxml_file_id'
       | 'jianpu_text'

@@ -85,6 +85,42 @@ function convertViewFunction(name, bindings, dependencies = [], watcherSources =
   return new Function(...Object.keys(bindings), `${compiled}\nreturn ${name};`)(...Object.values(bindings))
 }
 
+test('single-clicking a batch name starts expansion immediately', () => {
+  const opened = []
+  const click = convertViewFunction('handleHistoryBatchNameClick', {
+    expandedBatchId: ref(null),
+    lastHistoryBatchNameClick: null,
+    restoreSelection: 0,
+    toggleBatchExpand: async (id) => { opened.push(id) },
+  })
+
+  click({ detail: 1 }, { id: 8 })
+  assert.deepEqual(opened, [8])
+})
+
+test('double-clicking a history page name cancels the pending single-click action', () => {
+  let scheduled
+  const queueClick = convertViewFunction('queueHistoryNameClick', {
+    HISTORY_NAME_CLICK_DELAY: 500,
+    historyNameClickTimer: undefined,
+    setTimeout: (callback) => { scheduled = callback; return 1 },
+    clearTimeout: () => { scheduled = undefined },
+  }, ['cancelHistoryNameClick'])
+  let opened = 0
+  const activate = () => { opened++ }
+
+  queueClick({ detail: 1 }, activate)
+  assert.equal(opened, 0)
+  assert.ok(scheduled)
+  queueClick({ detail: 2 }, activate)
+  assert.equal(scheduled, undefined)
+  assert.equal(opened, 0)
+
+  queueClick({ detail: 1 }, activate)
+  scheduled()
+  assert.equal(opened, 1)
+})
+
 test('history list renders before its count and ignores an older count response', async () => {
   const counts = [deferred(), deferred()]
   const batches = [{ id: 1 }]

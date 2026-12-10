@@ -24,6 +24,7 @@ from ...models.history.schemas import (
     BatchSavePage,
     BatchSaveRequest,
     DeleteAllResponse,
+    HistoryDisplayName,
     JianpuSnapshotItem,
     PageResponse,
     PageUpdate,
@@ -97,6 +98,7 @@ class HistoryActions:
                 first_file_name=batch.first_file_name,
                 last_completed_at=batch.last_completed_at,
                 source_types=batch.source_types,
+                display_name=batch.display_name,
             )
             for batch in self.service.list_batch_summaries(
                 limit=limit, before_id=before_id
@@ -218,6 +220,18 @@ class HistoryActions:
         if not page.original_musicxml and page.omr_file_id:
             page = self._restore_original_musicxml(page)
         return _page_to_response(page)
+
+    def rename_batch(
+        self, batch_id: int, req: HistoryDisplayName
+    ) -> HistoryDisplayName:
+        if not self.service.set_batch_display_name(batch_id, req.display_name):
+            raise FileNotFoundError("Batch not found")
+        return req
+
+    def rename_page(self, page_id: int, req: HistoryDisplayName) -> HistoryDisplayName:
+        if not self.service.set_page_display_name(page_id, req.display_name):
+            raise FileNotFoundError("Page not found")
+        return req
 
     def _restore_original_musicxml(self, page: HistoryPage) -> HistoryPage:
         file_id = page.musicxml_file_id
@@ -466,6 +480,7 @@ def _page_to_response(
     return PageResponse(
         id=page.id,
         batch_id=page.batch_id,
+        display_name=page.display_name,
         input_file_name=page.input_file_name,
         input_file_id=page.input_file_id,
         source_document_file_id=page.source_document_file_id,
@@ -504,6 +519,7 @@ def _batch_to_response(
 ) -> BatchResponse:
     return BatchResponse(
         id=batch.id,
+        display_name=batch.display_name,
         created_at=batch.created_at,
         page_count=batch.page_count,
         status=batch.status,

@@ -1204,6 +1204,92 @@ def test_manual_jianpu_history_saves_continuous_musicxml_and_retries(
     assert reopened.pages[0].working_musicxml == updated_page["working_musicxml"]
 
 
+def test_history_display_names_survive_page_order_and_score_save(
+    tmp_path: Path,
+) -> None:
+    app = create_app()
+    service = HistoryService(tmp_path / "history.db")
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
+    client = TestClient(app)
+    text = "1=C\n4/4\n1 2 3 4 |"
+    batch = service.create_batch(
+        [
+            HistoryPage(
+                input_file_name=f"page-{index}.png",
+                input_file_id=f"page-{index}",
+                source_document_name="source.pdf",
+                jianpu_text=text,
+            )
+            for index in (1, 2)
+        ],
+        jianpu_text=text,
+    )
+    first, second = batch.pages
+    batch_url = f"/history/{batch.id}"
+    page_url = f"/history/pages/{first.id}"
+    original = client.get(batch_url).json()
+
+    renamed = client.patch(f"{page_url}/name", json={"display_name": "  副歌  "})
+    assert renamed.status_code == 200 and renamed.json() == {"display_name": "副歌"}
+    (summary,) = client.get("/history").json()
+    assert summary["display_name"] is None
+    assert summary["first_file_name"] == "page-1.png"
+    assert summary["source_types"] == ["pdf"]
+
+    renamed = client.patch(f"{batch_url}/name", json={"display_name": "钢琴练习"})
+    assert renamed.status_code == 200
+    detail = client.get(batch_url).json()
+    assert detail["render_state_revision"] == original["render_state_revision"]
+    assert detail["pages"][0]["source_document_name"] == "source.pdf"
+    assert detail["pages"][0]["input_file_name"] == "page-1.png"
+    assert detail["pages"][0]["display_name"] == "副歌"
+    assert detail["pages"][1]["display_name"] is None
+
+    reordered = client.patch(
+        f"{batch_url}/page-order",
+        json={
+            "jianpu_text": text,
+            "pages": [
+                {"page_id": page.id, "jianpu_text": text} for page in (second, first)
+            ],
+        },
+    )
+    assert reordered.status_code == 200, reordered.text
+    pages = reordered.json()["pages"]
+    assert [(page["id"], page["display_name"]) for page in pages] == [
+        (second.id, None),
+        (first.id, "副歌"),
+    ]
+
+    saved = client.patch(
+        f"{batch_url}/save-all",
+        json={
+            "jianpu_text": text + "\n5 6 7 1' |",
+            "pages": [
+                {**page, "page_id": page["id"], "display_name": None} for page in pages
+            ],
+            "render_page_file_ids": [],
+            "render_page_ocr_texts": [],
+            "render_output_stale": True,
+            "render_layout_key": "",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["display_name"] == "钢琴练习"
+    assert saved.json()["pages"][1]["display_name"] == "副歌"
+
+    assert client.patch(f"{batch_url}/name", json={"display_name": None}).json() == {
+        "display_name": None
+    }
+    assert client.patch(f"{page_url}/name", json={"display_name": "  "}).json() == {
+        "display_name": None
+    }
+    assert client.get("/history").json()[0]["first_file_name"] == "page-2.png"
+    assert client.get(page_url).json()["input_file_name"] == "page-1.png"
+    for missing_url in ("/history/pages/999/name", "/history/999/name"):
+        assert client.patch(missing_url, json={"display_name": "Missing"}).status_code == 404
+
+
 def test_history_list_classifies_batch_sources(tmp_path: Path) -> None:
     app = create_app()
     service = HistoryService(tmp_path / "history.db")
