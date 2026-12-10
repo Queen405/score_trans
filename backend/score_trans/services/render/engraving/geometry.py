@@ -652,6 +652,31 @@ def _rhythm_line_count(event: Event) -> int:
     return count
 
 
+def _rhythm_line_gap(event: Event, style: PublicationStyle) -> float:
+    scale = _chord_rhythm_scale(event, style)
+    gap = style.chord_rhythm_line_gap if _chorded(event) else style.rhythm_line_gap
+    # A below-right mark is centred on the digit's lower edge. Reserve room
+    # for its lower half when a beam continues horizontally past that edge.
+    mark_depth = max(
+        (
+            mark_graphic_box(mark_id, style).height / 2
+            for mark_id in (
+                *event.articulations,
+                *event.ornaments,
+                *event.technical,
+                event.articulation,
+            )
+            if mark_id
+            and (spec := get_performance_mark(mark_id))
+            and spec.placement == "below-right"
+        ),
+        default=0.0,
+    )
+    if mark_depth:
+        return max(gap * scale, mark_depth + style.rhythm_line_stroke_width * scale)
+    return gap * scale
+
+
 def _rhythm_bottom_from_note_bottom(
     event: Event, note_bottom: float, style: PublicationStyle
 ) -> float:
@@ -660,8 +685,7 @@ def _rhythm_bottom_from_note_bottom(
         return note_bottom
     return (
         note_bottom
-        + (style.chord_rhythm_line_gap if _chorded(event) else style.rhythm_line_gap)
-        * _chord_rhythm_scale(event, style)
+        + _rhythm_line_gap(event, style)
         + (rhythm_lines - 1)
         * style.rhythm_line_level_step
         * _chord_rhythm_scale(event, style)

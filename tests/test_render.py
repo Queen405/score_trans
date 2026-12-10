@@ -307,7 +307,8 @@ def test_tremolo_mark_hugs_note_bottom_right() -> None:
     assert mark_box[0] >= note_box[0] + note_box[2]
     note_bottom = note_box[1] + note_box[3]
     assert abs(mark_box[1] + mark_box[3] / 2 - note_bottom) <= 1.0
-    assert mark_box[1] + mark_box[3] < float(beam.attrib["y1"])
+    beam_top = float(beam.attrib["y1"]) - float(beam.attrib["stroke-width"]) / 2
+    assert mark_box[1] + mark_box[3] < beam_top
 
     chord = Event(
         kind="note",
@@ -501,12 +502,19 @@ def test_chord_octave_and_rhythm_attachments_follow_compressed_profile() -> None
     rhythm_dots = [
         node for node in root.iter() if node.attrib.get("class") == "rhythm-dot"
     ]
+    style = PublicationStyle()
     assert len(octave_dots) == 2
     assert all(
-        float(node.attrib["r"]) == pytest.approx(2.25 * 0.72) for node in octave_dots
+        float(node.attrib["r"])
+        == pytest.approx(
+            style.octave_dot_radius * style.chord_octave_dot_scale, abs=0.001
+        )
+        for node in octave_dots
     )
     assert len(rhythm_dots) == 3
-    assert float(rhythm_dots[0].attrib["r"]) == pytest.approx(2.1 * 0.82)
+    assert float(rhythm_dots[0].attrib["r"]) == pytest.approx(
+        style.rhythm_dot_radius * style.chord_rhythm_scale, abs=0.001
+    )
     long_chord = Event(
         kind="note",
         duration=Fraction(3),
@@ -522,7 +530,8 @@ def test_chord_octave_and_rhythm_attachments_follow_compressed_profile() -> None
     ]
     assert len(extension_lines) == 2
     assert all(
-        float(node.attrib["stroke-width"]) == pytest.approx(1.7 * 0.82)
+        float(node.attrib["stroke-width"])
+        == pytest.approx(style.stroke_width * style.chord_rhythm_scale, abs=0.001)
         for node in extension_lines
     )
     assert all(
@@ -643,7 +652,7 @@ def test_consecutive_short_notes_break_at_unit_beats_by_default() -> None:
     assert float(beams[0].attrib["x2"]) - float(beams[0].attrib["x1"]) > 20
 
 
-def test_sixteenth_notes_share_both_rhythm_lines() -> None:
+def test_sixteenth_notes_share_two_compact_rhythm_lines() -> None:
     events = [
         Event(
             kind="note",
@@ -661,6 +670,12 @@ def test_sixteenth_notes_share_both_rhythm_lines() -> None:
     ]
 
     assert len(beams) == 2
+    notes = [note for note in root.iter() if note.attrib.get("class") == "note"]
+    note_bottom = max(_text_box(note)[3] for note in notes)
+    first, second = sorted(float(beam.attrib["y1"]) for beam in beams)
+    stroke_width = float(beams[0].attrib["stroke-width"])
+    assert 1.5 < first - stroke_width / 2 - note_bottom < 2.5
+    assert stroke_width + 1 < second - first <= 4
 
 
 def test_break_beams_at_beat_splits_rhythm_lines_per_beat() -> None:
@@ -1076,7 +1091,7 @@ def test_chord_attachment_clearance() -> None:
     middle_dot_bottom = float(dots[0].attrib["cy"]) + float(dots[0].attrib["r"])
     bottom_note_top = _text_box(bottom_note)[1]
 
-    assert middle_dot_bottom + 4 <= bottom_note_top
+    assert middle_dot_bottom + 4 <= bottom_note_top + 0.001
 
 
 def test_chord_mark_stack_stays_above_highest_pitch_attachment() -> None:

@@ -11,7 +11,7 @@ from ....models.common.errors import RenderError
 from ....models.common.types import InstrumentProfile
 from .fonts import font_registry
 from .scene import BBox, SceneNode
-from .style import PublicationStyle
+from .style import NOTATION_DOT_SCALE, PublicationStyle
 
 
 _BASE_SIZE = 15.0
@@ -86,7 +86,7 @@ def _text_label(mark_id: str, renderer: str) -> str:
 
 def _renderer_font_size(renderer: str) -> float:
     if renderer in _MUSIC_GLYPHS:
-        return _MUSIC_GLYPHS[renderer][1]
+        return _MUSIC_GLYPHS[renderer][1] * 1.08
     return _TEXT_FONT_SIZES.get(renderer, _BASE_SIZE)
 
 
@@ -117,7 +117,7 @@ def _spec(mark_id: str) -> _GraphicSpec:
             BBox(left - advance / 2, top, right - left, bottom - top),
         )
     if renderer == "staccato":
-        radius = 3.2
+        radius = 3.2 * NOTATION_DOT_SCALE
         return _GraphicSpec(renderer, BBox(-radius, -radius, radius * 2, radius * 2))
     return _GraphicSpec(renderer, BBox(0, 0, mark.visual_width, mark.visual_height))
 
@@ -387,7 +387,7 @@ def _primitive_nodes(
             )
         ]
     if renderer == "staccato":
-        radius = 3.2
+        radius = 3.2 * NOTATION_DOT_SCALE
         return [
             _path(
                 f"M {-radius:g} {-radius:g} L {radius:g} {-radius:g} L 0 {radius:g} Z",

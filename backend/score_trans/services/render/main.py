@@ -726,6 +726,7 @@ def _a4_renderer(
         minimum_measure_width=base.minimum_measure_width * density_gap_scale,
         barline_gutter=base.barline_gutter * density_gap_scale,
         rhythm_line_gap=base.rhythm_line_gap * layout.note_size_scale,
+        chord_rhythm_line_gap=base.chord_rhythm_line_gap * layout.note_size_scale,
         rhythm_line_stroke_width=base.rhythm_line_stroke_width * layout.note_size_scale,
         rhythm_line_side_extent=base.rhythm_line_side_extent * layout.note_size_scale,
         rhythm_line_break_segment_extent=base.rhythm_line_break_segment_extent

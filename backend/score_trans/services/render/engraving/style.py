@@ -71,15 +71,15 @@ class PublicationStyle:
     chord_scale_y: float = 0.68
     chord_layer_gap: float = 5.0
     chord_attachment_clearance: float = 4.0
-    chord_rhythm_line_gap: float = 5.0
+    chord_rhythm_line_gap: float = 3.5
     # Document-wide per-chord-size layer gaps, populated by the renderer after
     # inspecting actual chord attachments. Index 0 is a two-note chord.
     chord_layer_gaps: tuple[float, ...] = ()
     chord_octave_dot_scale: float = 0.72
     chord_rhythm_scale: float = 0.82
-    staccato_radius: float = 2.4
-    octave_dot_radius: float = 2.25
-    rhythm_dot_radius: float = 2.1
+    staccato_radius: float = 2.4 * NOTATION_DOT_SCALE
+    octave_dot_radius: float = 2.25 * NOTATION_DOT_SCALE
+    rhythm_dot_radius: float = 2.1 * NOTATION_DOT_SCALE
     rhythm_dot_step: float = 7.0
     duration_dot_clearance: float = 3.0
     dynamic_clearance: float = 6.0
@@ -94,13 +94,14 @@ class PublicationStyle:
     continuation_header_height: float = 18.0
     header_system_gap: float = 36.0
     rhythm_line_side_extent: float = 12.0
-    rhythm_line_gap: float = 12.5
-    rhythm_line_stroke_width: float = 1.8
+    # Distance from the digit ink to the centre of the first beam.
+    rhythm_line_gap: float = 3.25
+    rhythm_line_stroke_width: float = 1.8 * NOTATION_STROKE_SCALE
     duration_mark_offset: float = 17.0
     # Smaller overhang for per-beat segments when beams break at beat
     # boundaries, so adjacent beat groups keep a clearly visible gap.
     rhythm_line_break_segment_extent: float = 6.0
-    rhythm_line_level_step: float = 6.0
+    rhythm_line_level_step: float = 3.75
     beam_hook_length: float = 18.0
     # When true, rhythm/beam lines break at beat boundaries so each beat keeps
     # its own continuous segment with a gap between beats (one line per beat).
@@ -128,7 +129,7 @@ class PublicationStyle:
     lyric_break_penalty: float = 90.0
     singleton_system_penalty: float = 160.0
     footer_clearance: float = 12.0
-    stroke_width: float = 1.7
+    stroke_width: float = 1.7 * NOTATION_STROKE_SCALE
     font_family: str = "ScoreTransNotoSerif"
     music_font_family: str = "ScoreTransBravura"
 

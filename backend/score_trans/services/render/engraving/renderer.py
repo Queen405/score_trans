@@ -66,6 +66,7 @@ from .geometry import (
     _dynamic_baseline,
     _event_attachment_bottom,
     _rhythm_line_count,
+    _rhythm_line_gap,
     mark_layouts,
     measure_event_ink,
     lyric_text_box,
@@ -917,7 +918,7 @@ class PublicationRenderer:
                 def add_ending_line(
                     cls: str, x1: float, y1: float, x2: float, y2: float
                 ) -> None:
-                    width = 1.4
+                    width = 1.4 * NOTATION_STROKE_SCALE
                     node = _line(cls, x1, y1, x2, y2, width)
                     node.attrs.update(
                         {
@@ -4537,7 +4538,9 @@ def _draw_rhythm_segment(
         x2 = min(x2, right_limit)
     if x2 <= x1:
         return
-    stroke_width = (style.rhythm_line_stroke_width if style else 1.8) * rhythm_scale
+    stroke_width = (
+        style.rhythm_line_stroke_width if style else _SPANNER_STROKE
+    ) * rhythm_scale
     source_ids_tuple = tuple(source_ids)
     layout = SpanLayout(
         "rhythm",
@@ -4708,7 +4711,7 @@ def _draw_explicit_beam_level(
             if x2 <= x1:
                 continue
             stroke_width = (
-                style.rhythm_line_stroke_width if style else 1.8
+                style.rhythm_line_stroke_width if style else _SPANNER_STROKE
             ) * rhythm_scale
             source_ids = tuple(
                 anchor.event.source_roles.get("note", []) or anchor.event.source_ids
@@ -4766,11 +4769,10 @@ def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) ->
         rows = pitch_layouts(anchor.event, resolved_style)
         if anchor.rhythm_layer < len(rows):
             row = rows[anchor.rhythm_layer]
-            scale = resolved_style.chord_rhythm_scale
             return (
                 anchor.y
                 + row.note_box.bottom
-                + resolved_style.chord_rhythm_line_gap * scale
+                + _rhythm_line_gap(anchor.event, resolved_style)
             )
     return anchor.y + _rhythm_line_offset(anchor.event, resolved_style)
 
@@ -4778,9 +4780,7 @@ def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) ->
 def _rhythm_line_offset(event: Event, style: PublicationStyle) -> float:
     rows = pitch_layouts(event, style)
     note_bottom = max((row.note_box.bottom for row in rows), default=0.0)
-    rhythm_scale = style.chord_rhythm_scale if len(event.pitches) > 1 else 1.0
-    gap = style.chord_rhythm_line_gap if event.is_chord else style.rhythm_line_gap
-    return note_bottom + gap * rhythm_scale
+    return note_bottom + _rhythm_line_gap(event, style)
 
 
 def _rhythm_events_connect(previous: Event, current: Event) -> bool:
@@ -4941,6 +4941,7 @@ def _spanner(
                 {"class": "chord-ties", **_span_attrs(layout, role="tie")},
                 children=children,
             )
+    ink_width = _SPANNER_STROKE
     if kind == "trill":
         trill_mark = (
             next(
@@ -5060,8 +5061,9 @@ def _spanner(
         end_base = end.y + last.note_box.top - 2.0 if chord_tone is not None else base
         control_left = sx + span * 0.33
         control_right = sx + span * 0.67
-        endpoint = resolved_style.note_size * 0.025
-        midpoint = resolved_style.note_size * 0.06
+        endpoint = resolved_style.note_size * 0.025 * NOTATION_STROKE_SCALE
+        midpoint = resolved_style.note_size * 0.06 * NOTATION_STROKE_SCALE
+        ink_width = midpoint
         # Both ties and slurs are filled, tapered outlines rather than uniform
         # strokes. The signed height also works for upward and downward arches.
         d = (
@@ -5088,6 +5090,7 @@ def _spanner(
         end,
         continuation=continuation,
         continuation_start=continuation_start,
+        ink_width=ink_width,
         path_points=tuple(trill_points)
         if kind == "trill"
         else tuple(slide_points)
@@ -5105,6 +5108,8 @@ def _spanner(
         "d": d,
         **_span_attrs(layout, role=kind),
     }
+    if kind in ("slide", "trill"):
+        attrs["stroke-width"] = ink_width
     if continuation:
         attrs["data-continuation"] = "end"
     elif continuation_start:
@@ -5119,10 +5124,11 @@ def _spanner_layout(
     *,
     continuation: bool,
     continuation_start: bool,
+    ink_width: float,
     path_points: tuple[tuple[float, float], ...],
     source_ids: tuple[str, ...],
 ) -> SpanLayout:
-    stroke = 1.8
+    stroke = ink_width
     xs = [point[0] for point in path_points]
     ys = [point[1] for point in path_points]
     return SpanLayout(
@@ -5242,7 +5248,7 @@ def _draw_system_tuplets(
 
 def _tuplet_rise(count: int, style: PublicationStyle) -> float:
     _, top, _, bottom = font_registry().ink_bounds(str(count), style.annotation_size)
-    return style.tuplet_arc_height + max(0.7, (bottom - top) / 2)
+    return style.tuplet_arc_height + max(_TUPLET_STROKE / 2, (bottom - top) / 2)
 
 
 def _tuplet_reserve(event: Event, style: PublicationStyle) -> float:
@@ -5259,7 +5265,9 @@ def _tuplet_reserve(event: Event, style: PublicationStyle) -> float:
 def _tuplet_layer_gap(count: int, style: PublicationStyle) -> float:
     return max(
         style.tuplet_stack_gap,
-        _tuplet_rise(count, style) + max(2.0, style.event_clearance / 2) + 0.7,
+        _tuplet_rise(count, style)
+        + max(2.0, style.event_clearance / 2)
+        + _TUPLET_STROKE / 2,
     )
 
 
@@ -5271,6 +5279,7 @@ def _position_tuplet_layer(
     style: PublicationStyle,
 ) -> None:
     gap = max(2.0, style.event_clearance / 2)
+    half_stroke = _TUPLET_STROKE / 2
     run: list[_TupletGroup] = []
     low, high, preferred = -math.inf, math.inf, math.inf
 
@@ -5282,7 +5291,7 @@ def _position_tuplet_layer(
 
     for group in groups:
         rise = _tuplet_rise(group.count, style)
-        ceiling = group.top - gap - 0.7
+        ceiling = group.top - gap - half_stroke
         for child in inner:
             if group.left < child.right and child.left < group.right:
                 ceiling = min(
@@ -5292,7 +5301,8 @@ def _position_tuplet_layer(
         blockers = [
             box
             for box in upper_ink
-            if box.x < group.right + 0.7 and group.left - 0.7 < box.x + box.width
+            if box.x < group.right + half_stroke
+            and group.left - half_stroke < box.x + box.width
         ]
         floor = max(
             (box.y + box.height + rise + gap for box in blockers), default=-math.inf
@@ -5305,7 +5315,7 @@ def _position_tuplet_layer(
         ]
         # Keep the shared level outside actual slur ink in the same passage.
         for box in crossing_slurs:
-            above = box.y - gap - 0.7
+            above = box.y - gap - half_stroke
             below = box.y + box.height + rise + gap
             if target <= above or (
                 target < below and (above >= floor or below > ceiling)
@@ -5323,10 +5333,10 @@ def _position_tuplet_layer(
                 reverse=True,
             ):
                 if (
-                    ceiling + gap + 0.7 > box.y
+                    ceiling + gap + half_stroke > box.y
                     and ceiling - rise - gap < box.y + box.height
                 ):
-                    ceiling = box.y - gap - 0.7
+                    ceiling = box.y - gap - half_stroke
             floor = ceiling
         target = max(floor, min(ceiling, group.top - style.tuplet_bracket_offset))
         floor = max(floor, target - style.tuplet_stack_gap / 2)
@@ -5363,7 +5373,7 @@ def _draw_tuplets(
                 for source_id in item.event.source_roles.get("tuplet", [])
             )
         )
-        arc_stroke = 1.4
+        arc_stroke = _TUPLET_STROKE
         sx, ex = placement.left, placement.right
         apex_y = y - style.tuplet_arc_height
         span = ex - sx
@@ -5401,6 +5411,7 @@ def _draw_tuplets(
                 "path",
                 {
                     "class": "tuplet-bracket",
+                    "stroke-width": arc_stroke,
                     "d": (
                         f"M {sx:g} {y:g} "
                         f"C {left_c1:g} {apex_y:g} {left_c2:g} {apex_y:g} "
