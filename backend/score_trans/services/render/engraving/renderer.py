@@ -4040,14 +4040,13 @@ def _draw_extension_event(
 ) -> tuple[_Anchor, bool]:
     """Draw one beat-slot extension dash centered on its beat anchor."""
 
-    scale = style.chord_rhythm_scale if event.chorded_extension else 1.0
-    left = x - style.extension_line_length * scale / 2
-    right = x + style.extension_line_length * scale / 2
+    left = x - style.extension_line_length / 2
+    right = x + style.extension_line_length / 2
     if right_limit is not None:
         right = min(right, right_limit)
-    cy = y + duration_extension_y(event, style)
-    top = cy - style.stroke_width * scale / 2
-    bottom = cy + style.stroke_width * scale / 2
+    cy = y + duration_extension_y(style)
+    top = cy - style.stroke_width / 2
+    bottom = cy + style.stroke_width / 2
     bbox = BBox(left, top, max(0.0, right - left), bottom - top)
     attrs: dict[str, str | float | int] = {
         "class": "source-anchor",
@@ -4060,7 +4059,7 @@ def _draw_extension_event(
     group = SceneNode("g", attrs)
     if right > left:
         group.children.append(
-            _line("extension-line", left, cy, right, cy, style.stroke_width * scale)
+            _line("extension-line", left, cy, right, cy, style.stroke_width)
         )
     scene.add(group)
     return _Anchor(x, y, bbox, event), False
@@ -4156,16 +4155,13 @@ def _draw_duration(
     right_limit: float | None = None,
 ) -> None:
     duration = event.duration
-    chorded = len(event.pitches) > 1
-    scale_x = style.chord_rhythm_scale if chorded else 1.0
-    scale_y = style.chord_rhythm_scale if chorded else 1.0
-    extension_y = y + duration_extension_y(event, style)
+    extension_y = y + duration_extension_y(style)
     if duration > 1:
         extensions = max(0, math.ceil(float(duration)) - 1)
         extension_start = _duration_extension_start(event, style)
         for index in range(extensions):
-            ex1 = x + extension_start + index * style.extension_line_step * scale_x
-            ex2 = ex1 + style.extension_line_length * scale_x
+            ex1 = x + extension_start + index * style.extension_line_step
+            ex2 = ex1 + style.extension_line_length
             if right_limit is not None:
                 ex2 = min(ex2, right_limit)
             if ex2 <= ex1:
@@ -4177,7 +4173,7 @@ def _draw_duration(
                     extension_y,
                     ex2,
                     extension_y,
-                    style.stroke_width * scale_y,
+                    style.stroke_width,
                 )
             )
     for box in duration_dot_boxes(event, style):
@@ -6073,8 +6069,6 @@ def _split_long_note(event: Event) -> list[Event]:
                     voice=event.voice,
                     staff=event.staff,
                     source_token="-",
-                    chorded_extension=event.is_chord,
-                    pitches=list(event.pitches) if event.is_chord else [],
                 )
             )
         if cursor is not None:

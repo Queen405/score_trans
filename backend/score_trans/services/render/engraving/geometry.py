@@ -528,11 +528,8 @@ def mark_layouts(
             horizontal_right = max(
                 horizontal_right,
                 extension_start
-                + (
-                    (extensions - 1) * style.extension_line_step
-                    + style.extension_line_length
-                )
-                * rhythm_scale,
+                + (extensions - 1) * style.extension_line_step
+                + style.extension_line_length,
             )
 
     mark_ids = list(
@@ -728,7 +725,7 @@ def _low_octave_first_center(
 def _duration_extension_start(event: Event, style: PublicationStyle) -> float:
     scale = style.chord_rhythm_scale if _chorded(event) else 1.0
     if not event.dotted:
-        return style.duration_mark_offset * scale
+        return style.duration_mark_offset
     return (
         style.duration_mark_offset * scale
         + max(0, event.dotted - 1) * style.rhythm_dot_step * scale
@@ -737,15 +734,10 @@ def _duration_extension_start(event: Event, style: PublicationStyle) -> float:
     )
 
 
-def duration_extension_y(event: Event, style: PublicationStyle) -> float:
-    """Shared chord dashes sit at the stack centre, independently of its anchor."""
-    rows = pitch_layouts(event, style)
-    if len(rows) > 1:
-        return (
-            min(row.note_box.top for row in rows)
-            + max(row.note_box.bottom for row in rows)
-        ) / 2
-    return -style.note_size * 0.2
+def duration_extension_y(style: PublicationStyle) -> float:
+    """Centre sustain dashes on the ink band of a regular score digit."""
+    digit = _note_box("0", style)
+    return (digit.top + digit.bottom) / 2
 
 
 def duration_dot_boxes(event: Event, style: PublicationStyle) -> tuple[InkBox, ...]:
@@ -864,10 +856,9 @@ def measure_event_layout(
     """Measure every visible event component with one conservative geometry pass."""
 
     if event.kind == "extension":
-        scale = style.chord_rhythm_scale if event.chorded_extension else 1.0
-        cy = duration_extension_y(event, style)
-        half_width = style.extension_line_length * scale / 2
-        half_height = style.stroke_width * scale / 2
+        cy = duration_extension_y(style)
+        half_width = style.extension_line_length / 2
+        half_height = style.stroke_width / 2
         box = InkBox(-half_width, cy - half_height, half_width, cy + half_height)
         return EventLayout(box, (VisualPart("extension-line", box),))
 
@@ -907,17 +898,14 @@ def measure_event_layout(
         extensions = max(0, math.ceil(float(event.duration)) - 1)
         if extensions:
             left = _duration_extension_start(event, style)
-            scale = _chord_rhythm_scale(event, style)
             right = (
                 left
-                + (
-                    (extensions - 1) * style.extension_line_step
-                    + style.extension_line_length
-                )
-                * scale
+                + (extensions - 1) * style.extension_line_step
+                + style.extension_line_length
             )
-            cy = duration_extension_y(event, style)
-            dash = InkBox(left, cy - scale, right, cy + scale)
+            cy = duration_extension_y(style)
+            half_height = style.stroke_width / 2
+            dash = InkBox(left, cy - half_height, right, cy + half_height)
             box = box.union(dash)
             parts.append(VisualPart("extension-line", dash))
     for dot_box in duration_dot_boxes(event, style):

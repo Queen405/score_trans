@@ -10,6 +10,7 @@ import pytest
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.models.common.errors import RenderError
 from score_trans.models.score import Beam, Event, JianpuPitch, Measure
+from score_trans.services.render.engraving.fonts import font_registry
 from score_trans.services.render.engraving.geometry import (
     measure_event_ink,
     pitch_layouts,
@@ -129,35 +130,29 @@ def test_full_measure_long_note_and_chord_start_at_first_beat() -> None:
         )
 
 
-def test_chord_extension_line_is_centred_on_stack_not_bottom_tone() -> None:
-    score = parse_jianpu_score("1=C\n2/4\nh[5+3+1] |")
+def test_chord_and_single_note_extension_lines_share_the_staff_axis() -> None:
+    score = parse_jianpu_score("1=C\n4/4\nh[5+3+1] h4 |")
     style = _document_chord_layer_style(
         [[score]], PublicationStyle(measures_per_system=5)
     )
     page = PublicationRenderer(style).render_scores([score])[0]
-    chord = next(
-        node
-        for node in page.scene.nodes
-        if node.attrs.get("data-note-token") == "h[5+3+1]"
+    single = next(
+        node for node in page.scene.nodes if node.attrs.get("data-note-token") == "h4"
     )
-    digits = [child for child in chord.children if child.attrs.get("class") == "note"]
-    baseline = float(digits[-1].attrs["y"])
-    rows = pitch_layouts(score.measures[0].events[0], style)
-    expected = (
-        baseline
-        + (
-            min(row.note_box.top for row in rows)
-            + max(row.note_box.bottom for row in rows)
-        )
-        / 2
+    note = next(
+        child for child in single.children if child.attrs.get("class") == "note"
     )
-    dash = next(
-        child
+    _, digit_top, _, digit_bottom = font_registry().ink_bounds(
+        "0", style.note_size, style.note_font_weight, font=style.note_font_face
+    )
+    expected = float(note.attrs["y"]) + (digit_top + digit_bottom) / 2
+    dashes = [
+        float(child.attrs["y1"])
         for node in page.scene.nodes
         for child in node.children
         if child.attrs.get("class") == "extension-line"
-    )
-    assert float(dash.attrs["y1"]) == pytest.approx(expected)
+    ]
+    assert dashes == pytest.approx([expected, expected])
 
 
 def test_equal_size_chords_share_document_layer_positions() -> None:
@@ -465,7 +460,7 @@ def test_note_size_changes_scale_rhythm_lines_and_dashes_with_digits(size: int) 
         node for node in root.iter() if node.attrib.get("class") == "extension-line"
     )
     assert float(dash.attrib["x2"]) - float(dash.attrib["x1"]) == pytest.approx(
-        11 * 0.82 * size / 100, abs=0.002
+        11 * size / 100, abs=0.002
     )
     beam = next(
         node

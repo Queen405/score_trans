@@ -487,7 +487,7 @@ def test_chord_glyph_profile_is_anisotropically_scaled_and_bbox_matches() -> Non
     assert max(_bbox(note)[3] for note in chord_notes) < single_box[3]
 
 
-def test_chord_octave_and_rhythm_attachments_follow_compressed_profile() -> None:
+def test_chord_dots_use_compressed_profile_and_dashes_use_normal_stroke() -> None:
     event = Event(
         kind="note",
         duration=Fraction(3, 2),
@@ -531,11 +531,12 @@ def test_chord_octave_and_rhythm_attachments_follow_compressed_profile() -> None
     assert len(extension_lines) == 2
     assert all(
         float(node.attrib["stroke-width"])
-        == pytest.approx(style.stroke_width * style.chord_rhythm_scale, abs=0.001)
+        == pytest.approx(style.stroke_width, abs=0.001)
         for node in extension_lines
     )
     assert all(
-        float(node.attrib["x2"]) - float(node.attrib["x1"]) == pytest.approx(11 * 0.82)
+        float(node.attrib["x2"]) - float(node.attrib["x1"])
+        == pytest.approx(style.extension_line_length)
         for node in extension_lines
     )
 
