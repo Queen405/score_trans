@@ -1848,22 +1848,18 @@ def test_single_part_system_has_one_start_barline_and_terminal_barline() -> None
     assert len(terminal_lines) == 2
 
 
-def test_simple_measure_barlines_do_not_span_the_full_system_height() -> None:
+def test_ordinary_measure_barline_matches_the_note_band() -> None:
     root = _root(render_jianpu_svg("1=C\n4/4\n1 2 3 4 | 5 6 7 1 |"))
-    barlines = [
-        node
-        for node in root.iter()
-        if node.tag.endswith("line") and "measure" in node.attrib.get("class", "")
-    ]
-
-    assert barlines
-    assert (
-        max(
-            abs(float(node.attrib["y2"]) - float(node.attrib["y1"]))
-            for node in barlines
-        )
-        <= 58
-    )
+    bar = next(node for node in root.iter() if node.attrib.get("class") == "measure")
+    top, bottom = (float(bar.attrib[key]) for key in ("y1", "y2"))
+    note = next(node for node in root.iter() if node.attrib.get("class") == "note")
+    _, baseline = _translate(note)
+    note_size = PublicationStyle().note_size
+    height = bottom - top
+    assert height == pytest.approx(note_size * 1.25, abs=0.01)
+    assert float(bar.attrib["stroke-width"]) == pytest.approx(height * 0.065, abs=0.01)
+    assert (top + bottom) / 2 == pytest.approx(baseline - note_size * 0.30, abs=1)
+    assert bar.attrib["stroke-linecap"] == "butt"
 
 
 def test_tuplet_bracket_leaves_a_gap_for_its_number() -> None:

@@ -801,6 +801,11 @@ class PublicationRenderer:
                             staff_y + bottom,
                             style,
                             kind="normal",
+                            note_baseline=(
+                                staff_y + style.event_baseline
+                                if not part.lanes
+                                else None
+                            ),
                         )
                     continue
                 draw_number = (
@@ -1007,6 +1012,11 @@ class PublicationRenderer:
         bar_top, bar_bottom = _measure_bar_offsets(measure, style)
         if part_layout is not None:
             bar_top, bar_bottom = part_layout.bar_top, part_layout.bar_bottom
+        note_baseline = (
+            y + style.event_baseline
+            if part_layout is None or len(part_layout.lanes) < 2
+            else None
+        )
         start_bar_x = repeat_start_x if repeat_start_x is not None else x
         start_bar_x = _inset_barline(
             start_bar_x, style.page_width, _THICK_BARLINE_STROKE
@@ -1020,6 +1030,7 @@ class PublicationRenderer:
                 y + bar_bottom,
                 style,
                 kind="repeat-start" if measure.repeat_start else "normal",
+                note_baseline=note_baseline,
             )
         if draw_number:
             scene.add(
@@ -1298,6 +1309,7 @@ class PublicationRenderer:
                         if measure.repeat_end
                         else ("terminal" if draw_terminal else "normal")
                     ),
+                    note_baseline=note_baseline,
                 )
         if measure.syntax_error:
             _draw_syntax_error_mark(
@@ -1654,12 +1666,22 @@ def _draw_barline(
     style: PublicationStyle,
     *,
     kind: Literal["normal", "terminal", "repeat-start", "repeat-end"],
+    note_baseline: float | None = None,
 ) -> None:
-    stroke = 1.5 if kind == "normal" else _THICK_BARLINE_STROKE
-    x = _inset_barline(x, style.page_width, stroke)
     if kind == "normal":
-        scene.add(_line("measure", x, top, x, bottom, 1.5))
+        nominal_height = 1.25 * style.note_size
+        stroke = max(1.0, nominal_height * 0.065)
+        if note_baseline is not None:
+            height = min(nominal_height, bottom - top)
+            center = note_baseline - style.note_size * 0.30
+            top = max(top, min(bottom - height, center - height / 2))
+            bottom = top + height
+        x = _inset_barline(x, style.page_width, stroke)
+        node = _line("measure", x, top, x, bottom, stroke)
+        node.attrs["stroke-linecap"] = "butt"
+        scene.add(node)
         return
+    x = _inset_barline(x, style.page_width, _THICK_BARLINE_STROKE)
     if kind == "terminal":
         scene.add(
             _line(
