@@ -3504,7 +3504,101 @@ def _bounded_text(
     advance = registry.measure(value, size, weight, font=font)
     offset = advance / 2 if anchor == "middle" else advance if anchor == "end" else 0.0
     x = max(left - ink_left + offset, min(x, right - ink_right + offset))
-    return _text(cls, x, baseline, value, size, anchor=anchor, attrs=attrs)
+    return _text(
+        cls, x, baseline, value, size, anchor=anchor, attrs=attrs, weight=weight
+    )
+
+
+def _score_meta_block(
+    score: JianpuScore,
+    style: PublicationStyle,
+    left: float,
+    right: float,
+    top: float,
+) -> tuple[SceneNode, float]:
+    """Place key and stacked meter on one line and tempo below."""
+    registry = font_registry()
+    font = style.note_font_face
+    weight = style.score_label_weight
+    key = f"1={score.target_key}"
+    numerator = str(score.beats)
+    denominator = str(score.beat_type)
+    tempo = f"♩ = {score.tempo or DEFAULT_TEMPO}"
+    meter_ratio = 0.72
+    key_advance = registry.measure(key, 1.0, weight, font=font)
+    meter_advance = max(
+        registry.measure(value, meter_ratio, weight, font=font)
+        for value in (numerator, denominator)
+    )
+    tempo_advance = registry.measure(tempo, 1.0, weight, font=font)
+    unit_width = max(key_advance + meter_advance + 0.44, tempo_advance)
+    size = min(style.meta_size, max(1.0, right - left - 2.0) / unit_width)
+    meter_size = size * meter_ratio
+    line_width = min(style.stroke_width * 0.65, meter_size * 0.14)
+    gap = meter_size * 0.08
+    num_left, num_top, num_right, num_bottom = registry.ink_bounds(
+        numerator, meter_size, weight, font=font
+    )
+    den_left, den_top, den_right, den_bottom = registry.ink_bounds(
+        denominator, meter_size, weight, font=font
+    )
+    key_left, key_top, key_right, key_bottom = registry.ink_bounds(
+        key, size, weight, font=font
+    )
+    meter_width = max(num_right - num_left, den_right - den_left) + 2 * gap
+    meter_x = left + key_right - key_left + size * 0.26
+    meter_center = meter_x + meter_width / 2
+    bar_y = top + num_bottom - num_top + gap + line_width / 2
+    den_y = bar_y + line_width / 2 + gap - den_top
+    key_y = bar_y - (key_top + key_bottom) / 2
+    tempo_left, tempo_top, _, _ = registry.ink_bounds(tempo, size, weight, font=font)
+    tempo_y = max(key_y + key_bottom, den_y + den_bottom) + size * 0.26 - tempo_top
+    children = [
+        _text("score-key", left - key_left, key_y, key, size, font=font, weight=weight),
+        _text(
+            "score-meter-numerator",
+            meter_center - (num_left + num_right) / 2,
+            top - num_top,
+            numerator,
+            meter_size,
+            font=font,
+            weight=weight,
+        ),
+        _line(
+            "score-meter-rule", meter_x, bar_y, meter_x + meter_width, bar_y, line_width
+        ),
+        _text(
+            "score-meter-denominator",
+            meter_center - (den_left + den_right) / 2,
+            den_y,
+            denominator,
+            meter_size,
+            font=font,
+            weight=weight,
+        ),
+        _text(
+            "score-tempo",
+            left - tempo_left,
+            tempo_y,
+            tempo,
+            size,
+            font=font,
+            weight=weight,
+        ),
+    ]
+    bbox = _nodes_ink_bbox(children)
+    if bbox is None:
+        raise RenderError("无法计算谱首调号、拍号和速度的位置")
+    return SceneNode(
+        "g",
+        {
+            "class": "score-meta",
+            "aria-label": f"{key}    {numerator}/{denominator}    {tempo.replace(' ', '')}",
+            "data-bbox": bbox.as_data(),
+            "data-font-weight": weight,
+        },
+        children=children,
+    ), bbox.y + bbox.height
 
 
 def _plan_page_headers(
@@ -3553,14 +3647,11 @@ def _plan_page_headers(
             "g", {"class": "score-title", "aria-label": title}, children=nodes
         )
     )
-    meta = f"1={score.target_key}    {score.beats}/{score.beat_type}    ♩={score.tempo or DEFAULT_TEMPO}"
-    _, meta_top, _, meta_bottom = font_registry().ink_bounds(meta, style.meta_size, 500)
-    meta_y = max(top + 78.0, title_bottom + 8.0 - meta_top)
-    first = (
-        title_node,
-        _bounded_text("score-meta", left, meta_y, meta, style.meta_size, left, right),
+    meta, meta_bottom = _score_meta_block(
+        score, style, left, right, max(top + 52.0, title_bottom + 8.0)
     )
-    first_height = max(style.title_block_height, meta_y + meta_bottom - top + 5.0)
+    first = (title_node, meta)
+    first_height = max(style.title_block_height, meta_bottom - top + 5.0)
 
     continuation: tuple[SceneNode, ...] = ()
     continuation_height = style.continuation_header_height
