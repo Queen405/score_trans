@@ -396,6 +396,33 @@ test('render-state persistence acknowledges OCR and layout changes', async () =>
   ])
 })
 
+test('a render history response cannot restore SVGs invalidated by a newer edit', async () => {
+  const pages = [page(0)]
+  const store = fakeStore(pages)
+  const renderedFiles = ['render-1']
+  store.batchRenderPageFileIds['local-batch'] = renderedFiles
+  store.setBatchRenderPageFileIds = () => assert.fail('the source edit invalidated the render')
+  const persistence = createWorkspacePersistence({
+    saveBatch: async () => assert.fail('saveBatch must not be called'),
+    create: async () => assert.fail('create must not be called'),
+    updateRenderState: async (id, request) => {
+      // Editing the source clears the displayed render while history is saving it.
+      store.batchRenderPageFileIds['local-batch'] = []
+      return { data: { ...response(id, pages), ...request }, error: null }
+    },
+  })
+
+  await persistence.saveRenderState(store, 'local-batch', {
+    renderPageFileIds: renderedFiles,
+    renderPageOcrTexts: [],
+    renderOutputStale: false,
+    renderLayoutKey: 'layout',
+    renderLayoutOverride: null,
+  })
+
+  assert.deepEqual(store.batchRenderPageFileIds['local-batch'], [])
+})
+
 test('save response keeps an explicitly empty canonical anchor list', async () => {
   const pages = [page(0)]
   pages[0].textAnchorBaselineAnchors = [{
