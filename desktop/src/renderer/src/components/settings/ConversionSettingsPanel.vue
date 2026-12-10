@@ -63,15 +63,6 @@
           </n-radio-group>
         </settings-form-row>
 
-        <settings-form-row
-          :label="t('settings.conversion.enableOmrOcr')"
-        >
-          <n-switch
-            v-model:value="settings.draft.enableOmrOcr"
-            size="small"
-          />
-        </settings-form-row>
-
         <settings-form-row :label="t('settings.conversion.polyphony')">
           <n-radio-group
             v-model:value="settings.draft.polyphonyMode"
@@ -86,6 +77,15 @@
               {{ option.label }}
             </n-radio-button>
           </n-radio-group>
+        </settings-form-row>
+
+        <settings-form-row
+          :label="t('settings.conversion.enableOmrOcr')"
+        >
+          <n-switch
+            v-model:value="settings.draft.enableOmrOcr"
+            size="small"
+          />
         </settings-form-row>
 
         <settings-form-row
