@@ -252,6 +252,8 @@ const convert: typeof zhConvert = {
     rebuildBeforeLayout: 'Re-render the score before changing its layout',
     measureSectionMarker: 'Edit page and part markers in source mode',
     measurePreviewFailed: 'Could not preview this measure. Try again.',
+    finishMeasureBeforeDiagnostic: 'Confirm or cancel the current measure edit before locating another measure.',
+    diagnosticMeasureUnavailable: 'Could not locate the measure for this diagnostic on the rendered score.',
     renderModeTitle: 'Final render: click a measure to edit its source',
     sourceMode: 'Source',
     sourceModeTitle: 'Full source editing',

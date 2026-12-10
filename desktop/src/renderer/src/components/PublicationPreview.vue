@@ -316,6 +316,8 @@ const measureDraftError = ref('')
 let undoDraftSvg: (() => void) | null = null
 const undoAcceptedEdits = new Map<string, () => void>()
 let pendingCommit: Promise<boolean> | null = null
+let diagnosticMeasureFrame: SVGRectElement | null = null
+let diagnosticMeasureTimer: ReturnType<typeof setTimeout> | null = null
 
 function restoreMeasureDraft(): void {
   const undo = undoDraftSvg
@@ -738,6 +740,8 @@ async function confirmMeasureEdit(): Promise<void> {
 function handleMeasureOutsideClick(event: MouseEvent): void {
   if (!measureEditor.value || !measureTextareaRef.value) return
   const target = event.target
+  // Selecting a diagnostic must never confirm an unfinished measure draft.
+  if (target instanceof Element && target.closest('[data-syntax-diagnostic-target]')) return
   if (target instanceof Node && measureTextareaRef.value.closest('.measure-editor')?.contains(target)) return
   // The measure click handler performs the switch after the edit is accepted.
   if (!event.ctrlKey && !event.metaKey && target instanceof SVGGraphicsElement
@@ -1143,6 +1147,7 @@ async function loadSvg(url: string): Promise<void> {
   svgLoadController?.abort()
   svgLoadController = null
   svgError.value = ''
+  clearDiagnosticMeasureHighlight()
   restoreMeasureDraft()
   undoAcceptedEdits.clear()
   mountedSvgFileId.value = ''
@@ -1340,7 +1345,48 @@ function isMeasureEditorOpen(): boolean {
   return measureEditor.value !== null
 }
 
-defineExpose({ highlightSource, flushMeasureEdit, hasPendingMeasureEdit, isMeasureEditorOpen })
+function clearDiagnosticMeasureHighlight(): void {
+  if (diagnosticMeasureTimer !== null) clearTimeout(diagnosticMeasureTimer)
+  diagnosticMeasureTimer = null
+  diagnosticMeasureFrame?.remove()
+  diagnosticMeasureFrame = null
+}
+
+function hasDiagnosticMeasureHighlight(): boolean {
+  return diagnosticMeasureFrame !== null
+}
+
+async function highlightDiagnosticMeasure(
+  fileId: string, box: RenderPageMeasureBox, severity: 'warning' | 'error', signal: AbortSignal,
+): Promise<boolean> {
+  await nextTick()
+  if (!(await svgLoadGate.waitForLatest())) return false
+  // Let the freshly mounted page apply its saved zoom and pan before revealing the measure.
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  if (signal.aborted || mountedSvgFileId.value !== fileId || hasPendingMeasureEdit()) return false
+  const svg = svgRoot()
+  const content = svg?.querySelector<SVGGElement>('.publication-content')
+  if (!svg || !content) return false
+  const geometry = measureGeometry(box, svg)
+  if (!geometry || geometry.width <= 0 || geometry.height <= 0) return false
+
+  cancelMeasureEdit()
+  clearDiagnosticMeasureHighlight()
+  const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  frame.setAttribute('class', `measure-diagnostic-highlight ${severity}`)
+  frame.setAttribute('data-measure-key', measureKey(box))
+  frame.setAttribute('x', String(geometry.x))
+  frame.setAttribute('y', String(geometry.y))
+  frame.setAttribute('width', String(geometry.width))
+  frame.setAttribute('height', String(geometry.height))
+  content.appendChild(frame)
+  diagnosticMeasureFrame = frame
+  diagnosticMeasureTimer = setTimeout(clearDiagnosticMeasureHighlight, 3000)
+  keepTargetVisible(frame, true)
+  return true
+}
+
+defineExpose({ highlightSource, highlightDiagnosticMeasure, hasDiagnosticMeasureHighlight, flushMeasureEdit, hasPendingMeasureEdit, isMeasureEditorOpen })
 
 function applyPlaybackHighlight(reveal: boolean): void {
   const svg = svgRoot()
@@ -1380,9 +1426,9 @@ function applyPlaybackHighlight(reveal: boolean): void {
     frame.setAttribute('height', String(Math.max(1, bottom - top)))
     svg.appendChild(frame)
   }
-  if (reveal) keepTargetVisible(targets[0]!)
+  if (reveal && !hasDiagnosticMeasureHighlight()) keepTargetVisible(targets[0]!)
 }
-function keepTargetVisible(target: SVGGraphicsElement): void {
+function keepTargetVisible(target: SVGGraphicsElement, keepVisiblePosition = false): void {
   const viewport = containerRef.value
   const svg = svgRoot()
   if (!viewport || !svg) return
@@ -1397,6 +1443,7 @@ function keepTargetVisible(target: SVGGraphicsElement): void {
   const right = zp.tx.value + (box.x + box.width) * scale
   const top = zp.ty.value + box.y * scale
   const bottom = zp.ty.value + (box.y + box.height) * scale
+  if (keepVisiblePosition && left >= 0 && top >= 0 && right <= vw && bottom <= vh) return
   const targetW = right - left
   const targetH = bottom - top
   const availW = vw - 2 * margin
@@ -1578,6 +1625,7 @@ onUnmounted(() => {
   svgLoadController?.abort()
   svgLoadController = null
   svgLoadGate.dispose()
+  clearDiagnosticMeasureHighlight()
   zp.unbind()
   window.removeEventListener('mousemove', onDragMove)
   window.removeEventListener('mouseup', endDrag)
@@ -1741,6 +1789,29 @@ onUnmounted(() => {
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
+}
+
+.svg-inline :deep(.measure-diagnostic-highlight) {
+  fill: rgba(217, 119, 6, 0.1);
+  stroke: #d97706;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  animation: measure-diagnostic-pulse 0.65s ease-in-out 3 alternate;
+}
+
+.svg-inline :deep(.measure-diagnostic-highlight.error) {
+  fill: rgba(220, 38, 38, 0.1);
+  stroke: #dc2626;
+}
+
+@keyframes measure-diagnostic-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .svg-inline :deep(.measure-diagnostic-highlight) { animation: none; }
 }
 
 .svg-inline :deep(.source-flash-overlay) {

@@ -829,6 +829,7 @@ import { ApiError, fetchFileBlob, requireData } from '../api/client'
 import { syntaxApi } from '../api/syntax'
 import { filesApi } from '../api/files'
 import { renderApi, type MeasureEditBox } from '../api/render'
+import { diagnosticMeasure, diagnosticMeasureSource } from '../utils/diagnosticMeasure'
 import {
   isPitchOnlyMeasureEdit,
   measureBoxKey,
@@ -1044,12 +1045,7 @@ interface RekeyAppliedPayload {
 }
 const pendingRekeyApplied = ref<RekeyAppliedPayload | null>(null)
 const editorTransposing = computed(() => jianpuEditorRef.value?.transposing ?? false)
-const svgPreviewRef = ref<{
-  highlightSource: (sourceId: string) => Promise<boolean>
-  flushMeasureEdit: () => Promise<boolean>
-  hasPendingMeasureEdit: () => boolean
-  isMeasureEditorOpen: () => boolean
-} | null>(null)
+const svgPreviewRef = ref<InstanceType<typeof PublicationPreview> | null>(null)
 const selectedSourceId = ref('')
 let jianpuToOriginalNavigationDepth = 0
 let preserveEditorForSourcePageId: string | null = null
@@ -1250,6 +1246,7 @@ const canSaveCurrentPage = computed(() =>
 const isViewingFinal = ref(false)
 const isRenderingFinal = ref(false)
 let lastPreviewRenderRevision: string | null = null
+let diagnosticLocateController: AbortController | null = null
 let inlineMeasureEditText: string | null = null
 const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   ? [...store.currentBatchRenderPageFileIds]
@@ -1610,7 +1607,8 @@ watch(jianpuText, (v, previous) => {
     }
     errorLine.value = -1
   }
-  syntaxStore.schedule(jianpuText.value)
+  if (isInlineMeasureEdit) void syntaxStore.validate(v)
+  else syntaxStore.schedule(v)
 }, { immediate: true })
 
 function handleRekeyApplied(payload: RekeyAppliedPayload): void {
@@ -1623,20 +1621,100 @@ watch(() => settings.jianpuMeasureDurationCheck, () => {
 
 
 watch(() => syntaxStore.selectionVersion, () => {
+  diagnosticLocateController?.abort()
   const diagnostic = syntaxStore.activeId
     ? syntaxStore.diagnostics.find((item) => item.id === syntaxStore.activeId)
     : undefined
-  if (diagnostic) void selectSyntaxDiagnostic(diagnostic)
+  if (diagnostic && syntaxStore.validatedText === jianpuText.value) void selectSyntaxDiagnostic(diagnostic)
 })
 
 async function selectSyntaxDiagnostic(diagnostic: SyntaxDiagnostic): Promise<void> {
-  if (isViewingFinal.value) {
-    await showSourceView()
-    await nextTick()
+  diagnosticLocateController?.abort()
+  if (!isViewingFinal.value) {
     jianpuEditorRef.value?.selectRange(diagnostic.start, diagnostic.end)
     return
   }
-  jianpuEditorRef.value?.selectRange(diagnostic.start, diagnostic.end)
+  if (!diagnostic.measure || layoutEditorOpen.value || !store.currentBatchId) return
+  if (hasPendingMeasureEdit()) {
+    message.info(t('convert.editor.finishMeasureBeforeDiagnostic'))
+    return
+  }
+  const controller = new AbortController()
+  const { signal } = controller
+  diagnosticLocateController = controller
+  const batchId = store.currentBatchId
+  const text = jianpuText.value
+  const stillCurrent = () => !signal.aborted && isViewingFinal.value && !layoutEditorOpen.value
+    && store.currentBatchId === batchId && jianpuText.value === text
+  function canNavigate(): boolean {
+    if (!stillCurrent()) return false
+    if (!hasPendingMeasureEdit()) return true
+    message.info(t('convert.editor.finishMeasureBeforeDiagnostic'))
+    return false
+  }
+
+  try {
+    const alreadyRendering = isRenderingFinal.value
+    await waitForFinalPreview(signal)
+    if (!canNavigate()) return
+    let target = await findRenderedDiagnostic(diagnostic, signal)
+    if (!canNavigate()) return
+    if (!target && !alreadyRendering && canRenderCurrentScore.value && !store.isBusy) {
+      if (!(await generateFinalPreview())) return
+      if (!canNavigate()) return
+      target = await findRenderedDiagnostic(diagnostic, signal)
+    }
+    if (!canNavigate()) return
+    if (target && finalSvgFileIds.value[target.pageIndex] === target.fileId) {
+      finalRenderPageIndex.value = target.pageIndex
+      await nextTick()
+      if (canNavigate() && await svgPreviewRef.value?.highlightDiagnosticMeasure(
+        target.fileId, target.box, diagnostic.severity ?? 'error', signal,
+      )) return
+    }
+    if (stillCurrent() && !hasPendingMeasureEdit()) message.info(t('convert.editor.diagnosticMeasureUnavailable'))
+  } finally {
+    if (diagnosticLocateController === controller) diagnosticLocateController = null
+  }
+}
+
+function waitForFinalPreview(signal: AbortSignal): Promise<void> {
+  if (!isRenderingFinal.value || signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      stop()
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const stop = watch(isRenderingFinal, rendering => { if (!rendering) done() })
+    signal.addEventListener('abort', done, { once: true })
+  })
+}
+
+async function findRenderedDiagnostic(diagnostic: SyntaxDiagnostic, signal: AbortSignal) {
+  if (!canDisplayFinalRender.value || (!hasFreshRenderCache() && !activeMeasureJournal.value)) return null
+  const ids = finalSvgFileIds.value
+  const baseline = activeMeasureJournal.value
+  const current = finalRenderPageIndex.value
+  const pageIndexes = ids.map((_, index) => index).filter(index => index !== current)
+  const source = diagnosticMeasureSource(jianpuText.value, store.currentBatchPages.length)
+  const range = { measure: diagnostic.measure, start: source.offset(diagnostic.start), end: source.offset(diagnostic.end) }
+  async function findOnPage(pageIndex: number) {
+    const fileId = ids[pageIndex]
+    if (!fileId || missingRenderIds.value.has(fileId) || signal.aborted) return null
+    const boxes = await readMeasureIndex(fileId, signal)
+    if (signal.aborted || ids !== finalSvgFileIds.value) return null
+    const box = diagnosticMeasure(range, boxes.map(box => rebaseMeasureBox(box, baseline?.changes ?? [])), source.range)
+    return box ? { box, fileId, pageIndex } : null
+  }
+  const onCurrent = await findOnPage(current)
+  if (onCurrent) return onCurrent
+  for (let index = 0; index < pageIndexes.length && !signal.aborted; index += 4) {
+    const matches = await Promise.all(pageIndexes.slice(index, index + 4).map(findOnPage))
+    const target = matches.find(result => result !== null)
+    if (target) return target
+  }
+  return null
 }
 
 function updateTextAnchorsAfterEdit(previous: string, current: string): void {
@@ -1915,7 +1993,8 @@ watch(() => store.currentPage?.id ?? '', () => {
   deletedEntityIds.value = new Set(store.currentPage?.deletedSourceIds ?? [])
 }, { immediate: true })
 watch([renderPlaybackPosition, renderPlaybackRanges, isViewingFinal], () => {
-  if (!isViewingFinal.value || svgPreviewRef.value?.hasPendingMeasureEdit()) return
+  if (!isViewingFinal.value || svgPreviewRef.value?.hasPendingMeasureEdit()
+    || diagnosticLocateController || svgPreviewRef.value?.hasDiagnosticMeasureHighlight()) return
   const target = playbackPage(renderPlaybackRanges.value, renderPlaybackPosition.value)
   if (target !== null && target !== finalRenderPageIndex.value) {
     finalRenderPageIndex.value = target
@@ -1995,6 +2074,22 @@ watch([isViewingFinal, finalSvgFileIds, layoutEditorOpen], async ([viewing, ids,
 })
 
 const canReadMeasureIndex = computed(() => !store.currentBatchRenderOutputStale || !!measureJournal.value)
+async function readMeasureIndex(fileId: string, signal: AbortSignal): Promise<MeasureEditBox[]> {
+  const cached = cachedMeasureIndexes.get(fileId)
+  if (cached) return cached
+  let result = await renderApi.measureEditIndex({ svg_file_id: fileId }, signal)
+  if (!signal.aborted && result.data?.needs_source) {
+    const batch = buildCurrentBatchRenderRequest(
+      currentLayoutConfig.value, batchRenderSourcePages(), measureJournal.value?.baselineText ?? jianpuText.value,
+    )
+    result = await renderApi.measureEditIndex({ svg_file_id: fileId, batch }, signal)
+  }
+  if (signal.aborted) return []
+  const boxes = (result.data?.boxes ?? []).filter((box) => box.source_start != null && box.source_end != null)
+  if (boxes.length && finalSvgFileIds.value.includes(fileId)) cachedMeasureIndexes.set(fileId, boxes)
+  return boxes
+}
+
 watch([isViewingFinal, finalSvgFileId, layoutEditorOpen, visibleRenderMissing, canReadMeasureIndex], async ([viewing, fileId, editingLayout, missing, canRead], _, onCleanup) => {
   measureIndexUnavailable.value = false
   if (!viewing || !fileId || editingLayout || missing || !canRead) {
@@ -2003,22 +2098,8 @@ watch([isViewingFinal, finalSvgFileId, layoutEditorOpen, visibleRenderMissing, c
   }
   const controller = new AbortController()
   onCleanup(() => controller.abort())
-  const cached = cachedMeasureIndexes.get(fileId)
-  if (cached) {
-    measureIndex.value = { fileId, boxes: cached }
-    measureIndexUnavailable.value = !cached.length
-    return
-  }
-  let result = await renderApi.measureEditIndex({ svg_file_id: fileId }, controller.signal)
-  if (!controller.signal.aborted && result.data?.needs_source) {
-    const batch = buildCurrentBatchRenderRequest(
-      currentLayoutConfig.value, batchRenderSourcePages(), measureJournal.value?.baselineText ?? jianpuText.value,
-    )
-    result = await renderApi.measureEditIndex({ svg_file_id: fileId, batch }, controller.signal)
-  }
+  const boxes = await readMeasureIndex(fileId, controller.signal)
   if (controller.signal.aborted || fileId !== finalSvgFileId.value) return
-  const boxes = (result.data?.boxes ?? []).filter((box) => box.source_start != null && box.source_end != null)
-  if (boxes.length) cachedMeasureIndexes.set(fileId, boxes)
   measureIndex.value = { fileId, boxes }
   measureIndexUnavailable.value = !boxes.length
 })
@@ -2041,6 +2122,7 @@ onUnmounted(() => {
   layoutPreview.dispose()
   livePreview.dispose()
   navigationController?.abort()
+  diagnosticLocateController?.abort()
   restoreSelection++
   settleDiscardConfirmation(false)
   stopHistoryUpdatedListener?.()
@@ -3241,16 +3323,19 @@ async function rebuildFinalPreview(): Promise<void> {
   await generateFinalPreview()
 }
 
-async function generateFinalPreview(): Promise<void> {
-  if (isRenderingFinal.value || store.isBusy) return
+async function generateFinalPreview(): Promise<boolean> {
+  if (isRenderingFinal.value || store.isBusy) return false
   lastPreviewRenderRevision = renderInputRevision()
   isRenderingFinal.value = true
   store.setBusy(true)
   try {
     await renderFinalBatch()
+    return true
   } catch (error: unknown) {
-    if (isRenderAborted(error) || handleJianpuOutputBlocked('render', error)) return
-    message.error(error instanceof Error ? error.message : String(error))
+    if (!isRenderAborted(error) && !handleJianpuOutputBlocked('render', error)) {
+      message.error(error instanceof Error ? error.message : String(error))
+    }
+    return false
   } finally {
     isRenderingFinal.value = false
     store.setBusy(false)

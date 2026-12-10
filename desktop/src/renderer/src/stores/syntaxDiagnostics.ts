@@ -9,6 +9,7 @@ const TRUNCATED_MARKER_ID = 'syntax-warning-truncated'
 
 export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => {
   const diagnostics = ref<SyntaxDiagnostic[]>([])
+  const validatedText = ref<string | null>(null)
   const lyrics = ref<LyricLineSummary[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -47,6 +48,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
     controller?.abort()
     controller = null
     diagnostics.value = []
+    validatedText.value = null
     lyrics.value = []
     activeId.value = null
     selectionVersion.value += 1
@@ -55,11 +57,14 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
   }
 
   async function validate(text: string): Promise<void> {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
     const requestSequence = ++sequence
     controller?.abort()
     controller = new AbortController()
     if (!text.trim()) {
       diagnostics.value = []
+      validatedText.value = text
       lyrics.value = []
       activeId.value = null
       error.value = null
@@ -74,12 +79,14 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
     if (result.error) {
       if (result.error.code === 'aborted') return
       diagnostics.value = []
+      validatedText.value = null
       lyrics.value = []
       activeId.value = null
       error.value = result.error.message
       return
     }
     diagnostics.value = result.data.diagnostics
+    validatedText.value = text
     lyrics.value = result.data.lyrics ?? []
     if (!diagnostics.value.some((item) => item.id === activeId.value)) activeId.value = null
   }
@@ -99,6 +106,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
 
   return {
     diagnostics,
+    validatedText,
     lyrics,
     visibleDiagnostics,
     loading,

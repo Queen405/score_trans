@@ -250,6 +250,8 @@ const convert = {
     rebuildBeforeLayout: '请先重渲染当前谱面',
     measureSectionMarker: '请在源码中编辑分页和声部标记',
     measurePreviewFailed: '无法预览该小节，请重试',
+    finishMeasureBeforeDiagnostic: '请先确认或取消当前小节的修改，再定位其他小节。',
+    diagnosticMeasureUnavailable: '当前谱面无法定位这条诊断对应的小节。',
     renderModeTitle: '最终渲染谱面：点击小节即可编辑源码',
     sourceMode: '源码',
     sourceModeTitle: '完整源码编辑',

@@ -37,6 +37,43 @@ const compiled = ts.transpileModule(source, {
 const utilsModuleUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 const utils = await import(utilsModuleUrl)
 
+const diagnosticSource = fs.readFileSync(new URL('../src/renderer/src/utils/diagnosticMeasure.ts', import.meta.url), 'utf8')
+  .replace("from './jianpuPageSections'", `from '${utilsModuleUrl}'`)
+const diagnosticModule = ts.transpileModule(diagnosticSource, {
+  compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { diagnosticMeasure, diagnosticMeasureSource } = await import(
+  `data:text/javascript;base64,${Buffer.from(diagnosticModule).toString('base64')}`
+)
+
+test('diagnostic location distinguishes the same measure number in separate voices and source pages', () => {
+  const text = 'title=🎵\r\n// @page 1\r\n// @part 1\r\n1 2 3 4 |\r\n// @part 2\r\n5 6 7 |\r\n// @page 2\r\n// @part 1\r\n3 3 3 |'
+  const sections = utils.parseJianpuPageSections(text)
+  const sources = diagnosticMeasureSource(text, 1)
+  const measures = ['1 2 3 4 |', '5 6 7 |', '3 3 3 |'].map((notes, index) => {
+    const pageIndex = index === 2 ? 1 : 0
+    const start = sections[pageIndex].body.indexOf(notes)
+    return {
+      source_page_index: pageIndex, source_start: start, source_end: start + notes.length,
+      part_index: index === 1 ? 1 : 0, measure_number: 1,
+    }
+  })
+  for (const [index, notes] of ['1 2 3 4 |', '5 6 7 |', '3 3 3 |'].entries()) {
+    const start = text.indexOf(notes)
+    const range = { measure: '1', start: sources.offset(start), end: sources.offset(start + notes.length) }
+    assert.equal(diagnosticMeasure(range, measures, sources.range), measures[index])
+  }
+  assert.equal(diagnosticMeasure({ measure: null, start: 0, end: 100 }, measures, sources.range), null)
+})
+
+test('diagnostic ranges use exclusive boundaries and avoid ambiguous matches', () => {
+  const before = { start: 8, end: 12 }
+  const after = { start: 12, end: 20 }
+  const range = { measure: '2', start: 12, end: 12 }
+  assert.equal(diagnosticMeasure(range, [before, after], box => box), after)
+  assert.equal(diagnosticMeasure(range, [after, { ...after }], box => box), null)
+})
+
 test('live page-marker helpers tolerate every character-typing intermediate', () => {
   const prefixes = ['/', '//', '// ', '// @', '// @p', '// @pa', '// @pag', '// @page', '// @page ']
   for (const text of prefixes) {

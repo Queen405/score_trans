@@ -23,6 +23,7 @@
         v-for="diagnostic in syntaxStore.visibleDiagnostics"
         :key="diagnostic.id"
         class="syntax-diagnostic"
+        data-syntax-diagnostic-target
         :class="[{ active: diagnostic.id === syntaxStore.activeId }, diagnostic.severity]"
         @click="selectDiagnostic(diagnostic)"
       >
