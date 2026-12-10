@@ -86,6 +86,8 @@ const syntax: typeof zhSyntax = {
   // Syntax section entries
   entries: {
     metadata: {
+      partMarker: { name: 'Part marker', desc: 'Use its own line. Number parts consecutively from 1 on each page and quote the name. Parts on the same page must span the same number of measures.' },
+      pageMarker: { name: 'Page marker', desc: 'Use its own line. Number pages consecutively from 1. The name is optional and measure numbers continue across pages.' },
       keySignature: { name: 'Key Signature', desc: 'Uses C as the tonal center.' },
       timeSignature: {
         name: 'Time Signature',
@@ -193,6 +195,9 @@ const syntax: typeof zhSyntax = {
       },
     },
     measures: {
+      measureLabel: { name: 'Copied measure label', desc: 'Leading labels such as 12: or 10. are ignored. The tokens 1. through 7. are dotted notes.' },
+      endingClose: { name: 'Close a repeat ending with a hook', desc: 'Place {.} immediately after the barline. It closes the ending at the previous measure and draws a right hook.' },
+      endingOpenRight: { name: 'End a repeat ending without a hook', desc: 'Place {~.} immediately after the barline. It ends the bracket at the previous measure with an open right edge.' },
       chord: {
         name: 'Chord',
         desc: 'Multiple pitches sound together, stacked vertically on the staff.',
@@ -204,7 +209,7 @@ const syntax: typeof zhSyntax = {
       barline: { name: 'Barline', desc: 'Ends the current measure. A | on its own line leaves a full measure blank.' },
       doubleBarline: {
         name: 'Double Barline',
-        desc: 'Equivalent to |; the final measure auto-shows a final barline when rendered.',
+        desc: 'Ends the current repeat group and closes an open repeat ending. The final measure automatically shows an end barline.',
       },
       repeat: {
         name: 'Repeat Marks',
@@ -227,6 +232,9 @@ const syntax: typeof zhSyntax = {
       },
     },
     expression: {
+      longTrill: { name: 'Long trill', desc: 'Write ^rl before the starting note and ^re before the stopping note. ^r is a short trill on a single note.' },
+      stackedMarks: { name: 'Stacked marks', desc: 'Add both staccato and an accent to note 1.' },
+      inlineMarks: { name: 'Inline dynamics and articulation', desc: 'Attach mezzo-forte and staccato directly to note 1.' },
       ppp: {
         name: 'Soft Dynamics',
         desc: 'From very soft to soft; p is the base soft mark.',
@@ -256,8 +264,12 @@ const syntax: typeof zhSyntax = {
         desc: 'Trill and fermata mark.',
       },
       graceBefore: {
-        name: 'Leading Grace Notes',
-        desc: 'Write ^q{...} before the main note. Separate multiple grace notes with commas. You can use accidentals and apostrophes for higher octaves. Grace notes do not use any of the measure duration.',
+        name: 'Leading Grace Note',
+        desc: 'Write ^q{2} before the main note 1 to add a leading grace note. Grace notes do not use any of the measure duration.',
+      },
+      graceBeforeGroup: {
+        name: 'Leading Grace Note Group',
+        desc: 'Play 2 and #3 before the main note 1. Separate grace notes with commas. Accidentals and apostrophes for higher octaves are supported.',
       },
       graceAfter: {
         name: 'Trailing Grace Notes',

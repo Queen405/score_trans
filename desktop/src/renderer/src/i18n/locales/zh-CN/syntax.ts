@@ -81,6 +81,8 @@ const syntax = {
   // 语法段落条目
   entries: {
     metadata: {
+      partMarker: { name: '分谱标记', desc: '独占一行。分谱编号每页从 1 连续递增，名称用双引号包裹。同页各分谱的小节跨度要一致。' },
+      pageMarker: { name: '分页标记', desc: '独占一行。页码从 1 连续递增，name 可省略，小节号跨页自动连续。' },
       keySignature: { name: '调号', desc: '以 C 为大调主音。' },
       timeSignature: { name: '拍号', desc: '每小节四拍，以四分音符为一拍。' },
       midwayKeyChange: {
@@ -164,12 +166,15 @@ const syntax = {
       },
     },
     measures: {
+      measureLabel: { name: '粘贴谱面的小节号', desc: '行首的 12: 或 10. 是抄录标签，解析时忽略。1. 到 7. 是附点音符。' },
+      endingClose: { name: '跳房子带竖钩结束', desc: '把 {.} 紧跟在小节线后，闭合刚结束的小节，括号右端画竖钩。' },
+      endingOpenRight: { name: '跳房子开口结束', desc: '把 {~.} 紧跟在小节线后，结束刚结束的小节，括号右端保留开口。' },
       chord: { name: '和弦', desc: '多个音高同时发声，并在谱面上纵向排列。' },
       chordDuration: { name: '带时值和弦', desc: '这个和弦持续 1/2 拍。' },
       barline: { name: '小节线', desc: '结束当前小节。单独一行写 | 可留空一整小节。' },
       doubleBarline: {
         name: '双小节线',
-        desc: '与 | 等效；渲染时最后一小节自动显示终止线。',
+        desc: '结束当前反复组和已打开的跳房子。谱尾自动显示终止线。',
       },
       repeat: { name: '反复记号', desc: '分别表示反复段落的起点和终点。' },
       repeatBar: {
@@ -189,6 +194,9 @@ const syntax = {
       },
     },
     expression: {
+      longTrill: { name: '长颤音', desc: '在起点音前写 ^rl，在停止音前写 ^re。^r 是单个音的短颤音。' },
+      stackedMarks: { name: '叠加演奏标记', desc: '给音符 1 同时加断奏和重音。' },
+      inlineMarks: { name: '力度与演奏标记连写', desc: '把中强与断奏紧贴主音 1 连写。' },
       ppp: { name: '弱力度', desc: '从极弱到弱，p 为基本弱。' },
       mpMf: { name: '中弱与中强', desc: '表示介于弱和强之间的力度。' },
       ff: { name: '强力度', desc: '从强到极强，f 为基本强。' },
@@ -207,7 +215,11 @@ const syntax = {
       },
       graceBefore: {
         name: '前倚音',
-        desc: '用 ^q{...} 写在主音之前。复倚音用逗号分隔，可带升降号和高八度撇号。倚音不占小节时值。',
+        desc: '在主音 1 前写 ^q{2}，让 2 作前倚音。倚音不占小节时值。',
+      },
+      graceBeforeGroup: {
+        name: '前复倚音',
+        desc: '2 和 #3 依次作主音 1 的前倚音。多个倚音用逗号分隔，可带升降号和高八度撇号。',
       },
       graceAfter: {
         name: '后倚音',

@@ -717,6 +717,8 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
       },
       { syntax: 'tempo=120', name: t('syntax.entries.metadata.tempo.name'), description: t('syntax.entries.metadata.tempo.desc') },
       { syntax: 'tempo=80', name: t('syntax.entries.metadata.midwayTempo.name'), description: t('syntax.entries.metadata.midwayTempo.desc') },
+      { syntax: '// @part 1 name="右手"', name: t('syntax.entries.metadata.partMarker.name'), description: t('syntax.entries.metadata.partMarker.desc') },
+      { syntax: '// @page 1 name="p1.png"', name: t('syntax.entries.metadata.pageMarker.name'), description: t('syntax.entries.metadata.pageMarker.desc') },
     ],
   },
   {
@@ -757,7 +759,7 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
       { syntax: '$1234$', name: t('syntax.entries.duration.quadruplet.name'), description: t('syntax.entries.duration.quadruplet.desc') },
       { syntax: '2/3$q1. s2$', name: t('syntax.entries.duration.tupletDuration.name'), description: t('syntax.entries.duration.tupletDuration.desc') },
       { syntax: '1/3$1$', name: t('syntax.entries.duration.fractionalEvent.name'), description: t('syntax.entries.duration.fractionalEvent.desc') },
-      { syntax: '(1 2', name: t('syntax.entries.duration.slur.name'), description: t('syntax.entries.duration.slur.desc') },
+      { syntax: '(1 2)', name: t('syntax.entries.duration.slur.name'), description: t('syntax.entries.duration.slur.desc') },
     ],
   },
   {
@@ -769,6 +771,9 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
       { syntax: 'q[1+3+5]', name: t('syntax.entries.measures.chordDuration.name'), description: t('syntax.entries.measures.chordDuration.desc') },
       { syntax: '|', name: t('syntax.entries.measures.barline.name'), description: t('syntax.entries.measures.barline.desc') },
       { syntax: '||', name: t('syntax.entries.measures.doubleBarline.name'), description: t('syntax.entries.measures.doubleBarline.desc') },
+      { syntax: '12: 1 2 3 4 |', name: t('syntax.entries.measures.measureLabel.name'), description: t('syntax.entries.measures.measureLabel.desc') },
+      { syntax: '{1.} 1 2 3 4 | {.}', name: t('syntax.entries.measures.endingClose.name'), description: t('syntax.entries.measures.endingClose.desc') },
+      { syntax: '{1.} 1 2 3 4 | {~.}', name: t('syntax.entries.measures.endingOpenRight.name'), description: t('syntax.entries.measures.endingOpenRight.desc') },
       { syntax: '|:  :|', name: t('syntax.entries.measures.repeat.name'), description: t('syntax.entries.measures.repeat.desc') },
       { syntax: '*2', name: t('syntax.entries.measures.repeatBar.name'), description: t('syntax.entries.measures.repeatBar.desc') },
       { syntax: '*10', name: t('syntax.entries.measures.multiRepeat.name'), description: t('syntax.entries.measures.multiRepeat.desc') },
@@ -806,10 +811,29 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
         name: t('syntax.entries.expression.trillFermata.name'),
         description: t('syntax.entries.expression.trillFermata.desc'),
       },
+      { syntax: '^rl 1 2 ^re 3 0 |', name: t('syntax.entries.expression.longTrill.name'), description: t('syntax.entries.expression.longTrill.desc') },
       {
-        syntax: '^q{2} 1\n^q{2,#3} 1',
+        syntax: '^. ^> 1',
+        name: t('syntax.entries.expression.stackedMarks.name'),
+        description: t('syntax.entries.expression.stackedMarks.desc'),
+        keywords: ['^>^.', '组合记号', 'combined marks'],
+      },
+      {
+        syntax: '\\mf^.1',
+        name: t('syntax.entries.expression.inlineMarks.name'),
+        description: t('syntax.entries.expression.inlineMarks.desc'),
+        keywords: ['叠加演奏标记', '组合记号', 'stacked marks'],
+      },
+      {
+        syntax: '^q{2} 1',
         name: t('syntax.entries.expression.graceBefore.name'),
         description: t('syntax.entries.expression.graceBefore.desc'),
+      },
+      {
+        syntax: '^q{2,#3} 1',
+        name: t('syntax.entries.expression.graceBeforeGroup.name'),
+        description: t('syntax.entries.expression.graceBeforeGroup.desc'),
+        keywords: ['前倚音', 'leading grace notes'],
       },
       {
         syntax: "^h{2,3'} 1",
@@ -911,12 +935,18 @@ const quickReferenceEntries = computed<SyntaxEntry[]>(() => [
   { syntax: '\\p / \\f / \\sfz etc.', name: t('syntax.quickRef.dynamics.name'), description: t('syntax.quickRef.dynamics.desc') },
   { syntax: '^. / ^> / ^r etc.', name: t('syntax.quickRef.articulation.name'), description: t('syntax.quickRef.articulation.desc') },
   { syntax: '^q{2} 1 / ^h{2} 1', name: t('syntax.quickRef.grace.name'), description: t('syntax.quickRef.grace.desc') },
+  { syntax: '^rl / ^re', name: t('syntax.entries.expression.longTrill.name'), description: t('syntax.entries.expression.longTrill.desc') },
+  { syntax: '^. ^> 1', name: t('syntax.entries.expression.stackedMarks.name'), description: t('syntax.entries.expression.stackedMarks.desc') },
+  { syntax: '\\mf^.1', name: t('syntax.entries.expression.inlineMarks.name'), description: t('syntax.entries.expression.inlineMarks.desc') },
+  { syntax: '| {.}', name: t('syntax.entries.measures.endingClose.name'), description: t('syntax.entries.measures.endingClose.desc') },
+  { syntax: '| {~.}', name: t('syntax.entries.measures.endingOpenRight.name'), description: t('syntax.entries.measures.endingOpenRight.desc') },
+  { syntax: '12: / 10.', name: t('syntax.entries.measures.measureLabel.name'), description: t('syntax.entries.measures.measureLabel.desc') },
   { syntax: '^l / ^lh', name: t('syntax.quickRef.folk.name'), description: t('syntax.quickRef.folk.desc') },
   { syntax: '(^...)', name: t('syntax.quickRef.measureLevel.name'), description: t('syntax.quickRef.measureLevel.desc') },
   { syntax: 'instrument=...', name: t('syntax.quickRef.instrument.name'), description: t('syntax.quickRef.instrument.desc') },
   { syntax: '/L: .../', name: t('syntax.quickRef.lyricComment.name'), description: t('syntax.quickRef.lyricComment.desc') },
   { syntax: '1/3$0$ 1/3${la}$', name: t('syntax.entries.lyrics.fractionalDuration.name'), description: t('syntax.entries.lyrics.fractionalDuration.desc') },
-  { syntax: '// @part / // @page', name: t('syntax.quickRef.partPage.name'), description: t('syntax.quickRef.partPage.desc') },
+  { syntax: '// @part 1 / // @page 1', name: t('syntax.quickRef.partPage.name'), description: t('syntax.quickRef.partPage.desc') },
 ])
 
 const activeMeta = computed(
