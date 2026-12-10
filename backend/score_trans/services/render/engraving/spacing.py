@@ -223,6 +223,16 @@ def measure_spacing(
     weights = [0.0]
     mixed_subdivisions = len({b - a for a, b in zip(times, times[1:])}) > 1
     fixed_layout = bool(style.measures_per_system)
+    uniform_beat_groups = (
+        not mixed_subdivisions
+        and not tuplet_ranges
+        and style.break_beams_at_beat
+        and times[1] <= Fraction(1, 2)
+        and any(stop in beat_crossings for stop in times[1:-1])
+    )
+    beat_gap_scale = (
+        style.fixed_beat_gap_ratio if fixed_layout else style.automatic_beat_gap_scale
+    )
     has_short_note_gaps = False
     has_beat_gaps = False
     for start, stop in zip(times, times[1:]):
@@ -250,31 +260,42 @@ def measure_spacing(
         elif short:
             has_short_note_gaps = True
             spring *= style.short_note_gap_scale
-        # Uniform subdivisions keep exact common beat midpoints. The visible
-        # division is already carried by the beam break; mixed rhythms may ask
-        # for a small optical gap, which remains elastic.
+        # Regular runs use a smaller contrast than mixed rhythms. Only
+        # elastic spacing changes, so dense measures can still fit at minimum width.
         beat_boundary = (
-            mixed_subdivisions
+            (mixed_subdivisions or uniform_beat_groups)
             and stop in beat_crossings
             and stop != end
             and not same_tuplet
         )
+        key = (indices[start], indices[stop])
+        hard_gap = edges.get(key, 0.0)
+        natural_gap = max(hard_gap, spring)
         extra = 0.0
         if beat_boundary:
             has_beat_gaps = True
             beat_spring = reference_spring if fixed_layout else spring
-            extra = min(
-                style.beat_boundary_gap, beat_spring * style.beat_boundary_ratio
+            ratio = 0.08 if uniform_beat_groups else style.beat_boundary_ratio
+            extra = min(style.beat_boundary_gap, beat_spring * ratio) * beat_gap_scale
+            # Keep the regular beat accent independent of short-note compaction.
+            natural_gap += (
+                min(style.beat_boundary_gap, max(hard_gap, reference_spring) * ratio)
+                * beat_gap_scale
+                if uniform_beat_groups
+                else extra
             )
-            # Scale the resulting optical gap so neither bound can flatten the slider.
-            extra *= (
-                style.fixed_beat_gap_ratio
-                if fixed_layout
-                else style.automatic_beat_gap_scale
+        elif uniform_beat_groups and stop != end:
+            reduction = (
+                min(style.beat_boundary_gap * 0.5, spring * 0.04) * beat_gap_scale
             )
-        key = (indices[start], indices[stop])
-        natural_edges[key] = max(edges.get(key, 0.0), spring) + short_extra + extra
-        weight = spring + short_extra + (extra if fixed_layout else 0.0)
+            natural_gap -= min(reduction, (natural_gap - hard_gap) * 0.2)
+            spring -= reduction
+        natural_edges[key] = natural_gap + short_extra
+        weight = (
+            spring
+            + short_extra
+            + (extra if fixed_layout or uniform_beat_groups else 0.0)
+        )
         if same_tuplet:
             # The minimum engraving gap keeps tuplet symbols clear. Use elapsed
             # musical time, rather than that gap, to distribute spare width.

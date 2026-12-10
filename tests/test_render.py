@@ -1354,20 +1354,18 @@ def _boundary_within_ratio(
     return (sum(boundary) / len(boundary)) / (sum(within) / len(within))
 
 
-def test_uniform_subdivisions_keep_shared_time_midpoints() -> None:
+@pytest.mark.parametrize("right", [640, 900, 1600])
+def test_uniform_sixteenths_have_small_gaps_between_beat_groups(right: float) -> None:
     events, measure = _sixteenth_run()
-    positions = _event_positions(events, 100, 900, measure, PublicationStyle())
+    positions = _event_positions(events, 100, right, measure, PublicationStyle())
     gaps = [b - a for a, b in pairwise(positions)]
-    assert max(gaps) - min(gaps) < 1.0
+    within = [gap for index, gap in enumerate(gaps) if index % 4 != 3]
+    across = gaps[3::4]
+
+    assert within == pytest.approx([within[0]] * 12)
+    assert across == pytest.approx([across[0]] * 3)
+    assert 1.05 < across[0] / within[0] < 1.2
     assert positions[4] == pytest.approx((positions[0] + positions[8]) / 2)
-
-
-def test_uniform_time_grid_is_stable_across_line_density() -> None:
-    events, measure = _sixteenth_run()
-    for right in (640, 900, 1600):
-        positions = _event_positions(events, 100, right, measure, PublicationStyle())
-        gaps = [b - a for a, b in pairwise(positions)]
-        assert max(gaps) - min(gaps) < 1.0
 
 
 def test_infeasible_dense_measure_cannot_silently_compress_past_ink() -> None:
@@ -1397,9 +1395,7 @@ def test_one_note_per_beat_has_no_boundary_gap() -> None:
     assert max(gaps) - min(gaps) < 1.0
 
 
-def test_compound_meter_one_eighth_per_beat_has_no_boundary_gap() -> None:
-    # 6/8 with 6 eighth notes: the parser lays out 6 beats of one eighth each,
-    # so no beat is subdivided and spacing stays even.
+def test_compound_meter_eighths_leave_one_gap_between_dotted_quarter_beats() -> None:
     events = [
         Event(
             kind="note",
@@ -1415,7 +1411,8 @@ def test_compound_meter_one_eighth_per_beat_has_no_boundary_gap() -> None:
     centers = _event_positions(events, 100.0, 900.0, measure, PublicationStyle())
     gaps = [right - left for left, right in pairwise(centers)]
 
-    assert max(gaps) - min(gaps) < 1.0
+    assert [gaps[i] for i in (0, 1, 3, 4)] == pytest.approx([gaps[0]] * 4)
+    assert 1.05 < gaps[2] / gaps[0] < 1.2
 
 
 def test_mixed_duration_spring_keeps_quarter_wider_than_eighth() -> None:
@@ -3081,38 +3078,28 @@ def test_compaction_preserves_clearance_without_artificial_uniform_beat_holes() 
         )
 
 
-def test_beat_gap_control_changes_mixed_rhythms_but_not_uniform_subdivisions() -> None:
-    measure = parse_jianpu_score("1=C\n2/4\ns1 s2 q3 q4 q5 |").measures[0]
-    without = _event_positions(
-        measure.events, 100, 700, measure, PublicationStyle(beat_boundary_gap=0)
-    )
-    with_gap = _event_positions(measure.events, 100, 700, measure, PublicationStyle())
-    assert without != pytest.approx(with_gap)
-    events, uniform = _dense_sixteenth_measure()
-    assert _event_positions(
-        events, 100, 700, uniform, PublicationStyle(beat_boundary_gap=0)
-    ) == pytest.approx(_event_positions(events, 100, 700, uniform, PublicationStyle()))
+def test_zero_beat_gap_or_unsplit_beams_keep_uniform_subdivisions_even() -> None:
+    events, measure = _dense_sixteenth_measure()
+    for style in [
+        PublicationStyle(beat_boundary_gap=0),
+        PublicationStyle(break_beams_at_beat=False),
+    ]:
+        centers = _event_positions(events, 100, 700, measure, style)
+        gaps = [b - a for a, b in pairwise(centers)]
+        assert gaps == pytest.approx([gaps[0]] * 15)
 
 
-def test_automatic_layout_beat_gap_adjusts_past_the_default_on_mixed_rhythms() -> None:
-    def render(body: str, percent: int) -> ET.Element:
-        score = parse_jianpu_score("1=C\n4/4\n" + (body + "\n") * 8)
-        options = A4LayoutOptions(measures_per_system=0, beat_gap_percent=percent)
-        return _root(render_scores_a4_pages([score], layout=options)[0].svg)
-
+@pytest.mark.parametrize("body", ["q1 q2 3 q4 q5 6 |", "q1 q2 q3 q4 q5 q6 q7 q1' |"])
+def test_automatic_layout_beat_gap_adjusts_past_the_default(body: str) -> None:
+    score = parse_jianpu_score("1=C\n4/4\n" + (body + "\n") * 8)
     gaps = []
-    uniform_drawings = set()
     for percent in (25, 100, 200):
-        mixed = render("q1 q2 3 q4 q5 6 |", percent)
-        positions = [
-            _translate(note)[0] for note in mixed.iter() if note.get("class") == "note"
-        ]
+        options = A4LayoutOptions(measures_per_system=0, beat_gap_percent=percent)
+        root = _root(render_scores_a4_pages([score], layout=options)[0].svg)
+        positions = _physical_note_xs(root)
         gaps.append(positions[2] - positions[1])
-        uniform = render("q1 q2 q3 q4 q5 q6 q7 q1' |", percent)
-        uniform_drawings.add(uniform.attrib["data-layout-drawing"])
 
     assert gaps[0] < gaps[1] < gaps[2]
-    assert len(uniform_drawings) == 1
 
 
 def test_rhythm_line_is_not_clipped_in_a_dense_measure() -> None:
@@ -4511,42 +4498,29 @@ def test_fixed_mode_uses_shared_optical_grid_for_quarter_and_eighth_notes() -> N
     quarter_gaps = [right - left for left, right in zip(quarter, quarter[1:])]
     eighth_gaps = [right - left for left, right in zip(eighth, eighth[1:])]
     assert quarter_gaps == pytest.approx([quarter_gaps[0]] * 3)
-    # Uniform subdivisions stay uniform, preserving exact beat midpoints.
-    assert eighth_gaps == pytest.approx([eighth_gaps[0]] * 7)
+    assert eighth_gaps[::2] == pytest.approx([eighth_gaps[0]] * 4)
+    assert eighth_gaps[1::2] == pytest.approx([eighth_gaps[1]] * 3)
+    assert 1 < eighth_gaps[1] / eighth_gaps[0] < 1.15
     assert quarter[0] > 100
     assert quarter[-1] < 500
     assert eighth[2] == pytest.approx((eighth[0] + eighth[4]) / 2)
 
 
-def test_fixed_mode_shared_onsets_use_one_optical_grid() -> None:
-    style = PublicationStyle(measures_per_system=4)
-    quarter = Measure(
-        "1",
-        duration=Fraction(4),
-        events=[
-            Event("note", Fraction(1), [JianpuPitch(1)], start=Fraction(start))
-            for start in range(4)
-        ],
+def test_fixed_mode_shared_onsets_align_across_parts_with_beat_gaps() -> None:
+    parts = parse_jianpu_parts(
+        '// @part 1 name="Piano"\n1=C\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="Piano"\n1=C\n4/4\nq5 q6 q7 q1 q2 q3 q4 q5 |'
     )
-    eighth = Measure(
-        "1",
-        duration=Fraction(4),
-        events=[
-            Event("note", Fraction(1, 2), [JianpuPitch(5)], start=Fraction(start, 2))
-            for start in range(8)
-        ],
-    )
-
-    positions = _shared_cell_positions([quarter, eighth], 82, 400, style)
-
-    ordered = [positions[key] for key in sorted(positions)]
-    gaps = [right - left for left, right in zip(ordered, ordered[1:])]
-    assert gaps == pytest.approx([gaps[0]] * len(gaps))
-    assert positions[Fraction(0)] > 102
-    assert positions[Fraction(3)] < 462
-    assert positions[Fraction(1, 2)] == pytest.approx(
-        (positions[Fraction(0)] + positions[Fraction(1)]) / 2
-    )
+    page = render_scores_a4_pages(
+        [part.score for part in parts], layout=A4LayoutOptions(measures_per_system=4)
+    )[0]
+    root = _root(page.svg)
+    xs = _physical_note_xs(root)
+    quarters, eighths = xs[:4], xs[4:]
+    assert len(eighths) == 8
+    assert quarters == pytest.approx(eighths[::2])
+    gaps = [b - a for a, b in pairwise(eighths)]
+    assert gaps[1] > gaps[0]
 
 
 def test_fixed_mode_lyrics_use_shared_optical_positions() -> None:
@@ -5124,8 +5098,10 @@ def test_fixed_layout_rhythm_controls_use_their_range_on_mixed_subdivisions(
     assert len({drawing("q1 q2 3 q4 q5 6 |\n", value) for value in values}) == len(
         values
     )
+    expected = len(values) if setting == "beat_gap_percent" else 1
     assert (
-        len({drawing("q1 q2 q3 q4 q5 q6 q7 q1' |\n", value) for value in values}) == 1
+        len({drawing("q1 q2 q3 q4 q5 q6 q7 q1' |\n", value) for value in values})
+        == expected
     )
 
 

@@ -58,7 +58,7 @@ const convert = {
       lyrics: '本页没有歌词。',
       'lyric-verses': '本页没有多行歌词。',
       'short-notes': '本页没有可重新分配间距的短音符。',
-      'beat-gaps': '本页没有具备可调空间的混合时值拍间间隔。',
+      'beat-gaps': '本页没有具备可调空间的拍组间隔。',
       beams: '本页没有可按拍组断开的减时线。',
     },
     applyGlobalHint: '点击应用后，本批次将重新跟随全局排版。',

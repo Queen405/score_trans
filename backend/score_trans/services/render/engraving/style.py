@@ -54,8 +54,7 @@ class PublicationStyle:
     uniform_short_note_gap_scale: float = 1.0
     spacing_increment: float = 8.0
     tuplet_boundary_gap: float = 2.0
-    # Optical beat separation is elastic; regular subdivisions stay uniform
-    # and communicate grouping through rhythm-line breaks.
+    # Elastic optical spacing between beat groups.
     beat_boundary_gap: float = 13.0
     beat_boundary_ratio: float = 0.28
     automatic_beat_gap_scale: float = 1.0

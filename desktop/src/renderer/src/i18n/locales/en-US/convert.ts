@@ -60,7 +60,7 @@ const convert: typeof zhConvert = {
       lyrics: 'This page has no lyrics.',
       'lyric-verses': 'This page has no stacked lyric verses.',
       'short-notes': 'This page has no short notes with adjustable spacing.',
-      'beat-gaps': 'This page has no adjustable beat gaps in mixed rhythms.',
+      'beat-gaps': 'This page has no adjustable gaps between beat groups.',
       beams: 'This page has no beams to break at beats.',
     },
     applyGlobalHint: 'Apply to make this batch follow the global layout again.',
