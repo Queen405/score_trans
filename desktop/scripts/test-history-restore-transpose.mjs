@@ -957,6 +957,7 @@ function setupSnapshotNavigation(t) {
     pendingRekeyApplied: ref(null), errorLine: ref(-1),
     syntaxStore: { schedule() {} },
     updateTextAnchorsAfterEdit() {}, updateTextAnchorsAfterRekey() {},
+    ...load('utils/musicXmlBatch.ts'),
     setFinalSvgFileIds: (ids) => { finalSvgFileIds.value = ids },
     ...load('utils/jianpuPageSections.ts'),
     ...load('utils/textAnchorTracking.ts'),

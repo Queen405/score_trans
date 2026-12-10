@@ -13,6 +13,16 @@ function pageBodies(pages: readonly TaskPage[], text: string): string[] {
     ?? (page.status === 'transcription_pending' ? '' : page.jianpuText))
 }
 
+export function clearedTranscriptionPageIds(pages: readonly TaskPage[], before: string, after: string): string[] {
+  if (!pages.some((page) => page.status === 'transcription_pending')) return []
+  const beforeBodies = pageBodies(pages, before)
+  const afterBodies = pageBodies(pages, after)
+  return pages.flatMap((page, index) => (
+    page.status === 'transcription_pending' && beforeBodies[index]?.trim() && !afterBodies[index]?.trim()
+      ? [page.id] : []
+  ))
+}
+
 function xmlSource(page: TaskPage) {
   return {
     musicxml_file_id: page.musicxmlFileId || undefined,
@@ -40,6 +50,7 @@ export function planMusicXmlBatch(
   text: string,
   ready: ReadonlyMap<string, ReadyMusicXmlPage>,
   savedOptions: ReadonlyMap<string, MusicXmlBatchPage['options']> = new Map(),
+  pendingPageIds: ReadonlySet<string> = new Set(),
 ) {
   const activeBodies = pageBodies(pages, text)
   const retainedIds = new Set<string>()
@@ -50,7 +61,7 @@ export function planMusicXmlBatch(
     const baseline = page.textAnchorBaselineText || page.jianpuText
     const edited = page.jianpuDirty || !sameBody(current, baseline)
     if (page.status === 'transcription_pending' && !completed) {
-      const retain = page.jianpuDirty || (!!current.trim() && edited)
+      const retain = pendingPageIds.has(page.id) || page.jianpuDirty || (!!current.trim() && edited)
       if (retain) retainedIds.add(page.id)
       upstreamChanged = true
       return {

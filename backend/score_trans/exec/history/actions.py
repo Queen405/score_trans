@@ -319,7 +319,9 @@ class HistoryActions:
     def update_batch_jianpu_text(
         self, batch_id: int, req: BatchJianpuTextUpdate
     ) -> BatchResponse:
-        batch = self.service.update_batch_jianpu_text(batch_id, req.jianpu_text)
+        batch = self.service.update_batch_jianpu_text(
+            batch_id, req.jianpu_text, source=req.source
+        )
         if not batch:
             raise FileNotFoundError("Batch not found")
         if req.source != "auto":

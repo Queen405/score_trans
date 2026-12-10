@@ -78,9 +78,9 @@ class HistoryService:
         )
 
     def update_batch_jianpu_text(
-        self, batch_id: int, jianpu_text: str
+        self, batch_id: int, jianpu_text: str, *, source: str = "save"
     ) -> HistoryBatch | None:
-        return self.dao.update_batch_jianpu_text(batch_id, jianpu_text)
+        return self.dao.update_batch_jianpu_text(batch_id, jianpu_text, source=source)
 
     def push_snapshot(
         self, batch_id: int, jianpu_text: str, source: str = "save"

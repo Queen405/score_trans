@@ -21,6 +21,7 @@ from ...models.history.entities import (
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.history.schemas import BatchSaveExpectation
 from ...models.render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
+from ...utils.jianpu_pages import pages_with_jianpu_body
 from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
@@ -474,19 +475,34 @@ class HistoryDao:
             return self._row_to_batch(conn, row)
 
     def update_batch_jianpu_text(
-        self, batch_id: int, jianpu_text: str
+        self, batch_id: int, jianpu_text: str, *, source: str = "save"
     ) -> HistoryBatch | None:
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
-                "SELECT manual_jianpu_id FROM history_batch WHERE id = ?", (batch_id,)
+                "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
             ).fetchone()
             if not row:
                 return None
             if row["manual_jianpu_id"]:
                 raise ValueError("请使用批次保存接口同步更新手写简谱及其 MusicXML")
+            pending = None
+            if source == "save" and jianpu_text != row["jianpu_text"]:
+                pages = conn.execute(
+                    """SELECT id AS page_id, status FROM history_page
+                       WHERE batch_id = ? ORDER BY position, id""",
+                    (batch_id,),
+                ).fetchall()
+                pending = _keep_transcription_edits(row, jianpu_text, pages, None)
             conn.execute(
-                "UPDATE history_batch SET jianpu_text = ?, render_output_stale = 1 WHERE id = ?",
-                (jianpu_text, batch_id),
+                """UPDATE history_batch SET jianpu_text = ?, render_output_stale = 1,
+                       pending_jianpu_page_ids = COALESCE(?, pending_jianpu_page_ids)
+                   WHERE id = ?""",
+                (
+                    jianpu_text,
+                    json.dumps(pending) if pending is not None else None,
+                    batch_id,
+                ),
             )
             conn.commit()
             row = conn.execute(
@@ -640,6 +656,10 @@ class HistoryDao:
                     or not expected_ids.issuperset(pending_jianpu_page_ids)
                 ):
                     raise ValueError("待合并页面必须属于当前批次，且不能重复")
+                if source == "save":
+                    pending_jianpu_page_ids = _keep_transcription_edits(
+                        batch_row, jianpu_text, current_pages, pending_jianpu_page_ids
+                    )
                 for page in pages:
                     self._save_page_locked(conn, page)
                 conn.execute(
@@ -1349,6 +1369,37 @@ class HistoryDao:
                 else "{}"
             ),
         )
+
+
+def _keep_transcription_edits(
+    batch: sqlite3.Row,
+    text: str,
+    pages: list[sqlite3.Row],
+    pending_ids: list[int] | None,
+) -> list[int] | None:
+    waiting = {
+        index: page["page_id"]
+        for index, page in enumerate(pages, start=1)
+        if page["status"] == "transcription_pending"
+    }
+    if not waiting:
+        return pending_ids
+
+    previously_pending = set(json.loads(batch["pending_jianpu_page_ids"]))
+    retain = previously_pending.intersection(waiting.values())
+    if batch["jianpu_text"] != text:
+        cleared = pages_with_jianpu_body(batch["jianpu_text"]) - pages_with_jianpu_body(
+            text
+        )
+        retain.update(
+            page_id for number, page_id in waiting.items() if number in cleared
+        )
+    if not retain:
+        return pending_ids
+
+    pending = previously_pending if pending_ids is None else set(pending_ids)
+    pending.update(retain)
+    return [page["page_id"] for page in pages if page["page_id"] in pending]
 
 
 def _batch_status(statuses: list[str]) -> str:

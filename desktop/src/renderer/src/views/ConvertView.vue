@@ -865,7 +865,7 @@ import { useLiveJianpuPreview } from '../composables/useLiveJianpuPreview'
 import { useBatchLayoutPreview } from '../composables/useBatchLayoutPreview'
 import { loadRenderPageIndex, saveRenderPageIndex } from '../composables/useViewPersistence'
 import { splitJianpuAndOcr } from '../utils/ocrText'
-import { precedingMusicXmlPages } from '../utils/musicXmlBatch'
+import { clearedTranscriptionPageIds, precedingMusicXmlPages } from '../utils/musicXmlBatch'
 import { isRenderAborted } from '../utils/renderAbort'
 import {
   hasJianpuPageMarkers,
@@ -1595,6 +1595,9 @@ watch(jianpuText, (v, previous) => {
       updateTextAnchorsAfterRekey(rekey)
     } else if (isUserEdit) {
       updateTextAnchorsAfterEdit(previous ?? '', v)
+      for (const pageId of clearedTranscriptionPageIds(store.currentBatchPages, previous ?? '', v)) {
+        store.markBatchJianpuPagePending(pageId)
+      }
     }
     if (shouldMarkDirty && !store.currentBatchId && v.trim()) {
       store.startManualJianpu(v, t('convert.editor.untitledManualJianpu'))

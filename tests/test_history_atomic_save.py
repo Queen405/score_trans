@@ -499,6 +499,44 @@ def test_saved_untranscribed_page_is_waiting_without_a_final_render(
     assert reopened["pages"][0]["status"] == "transcription_pending"
 
 
+@pytest.mark.parametrize("route", ["save-all", "jianpu-text"])
+def test_saving_a_cleared_page_preserves_it_for_transcription_retry(
+    tmp_path: Path, route: str
+) -> None:
+    service = HistoryService(tmp_path / "history.db")
+    before = '// @page 1 name="first.png"\r\n7 6 5 4 |\r\n// @page 2\r\n'
+    cleared = '// @page 1 name="first.png"\n\n// @page 2\n'
+    batch = service.create_batch(
+        [HistoryPage(status="transcription_pending") for _ in range(2)],
+        jianpu_text=before,
+    )
+    app = create_app(auth_disabled=True)
+    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
+    client = TestClient(app)
+    base_url = f"/history/{batch.id}"
+    body: dict[str, object] = {"jianpu_text": cleared, "source": "save"}
+    if route == "save-all":
+        pages = [_saved_page(page.id, "1 2 3 4 |") for page in batch.pages]
+        for page in pages:
+            page.status = "transcription_pending"
+            page.task_id = ""
+        body = BatchSaveRequest(
+            jianpu_text=cleared,
+            pages=pages,
+            pending_jianpu_page_ids=[],
+            render_page_file_ids=[],
+            render_page_ocr_texts=[],
+            render_output_stale=True,
+            render_layout_key="",
+        ).model_dump(mode="json")
+
+    for _ in range(2):
+        assert client.patch(f"{base_url}/{route}", json=body).status_code == 200
+        reopened = client.get(base_url).json()
+        assert reopened["jianpu_text"] == cleared
+        assert reopened["pending_jianpu_page_ids"] == [batch.pages[0].id]
+
+
 def test_fresh_render_state_requires_files_and_unique_ocr_indexes() -> None:
     with pytest.raises(ValueError, match="render_page_file_ids"):
         BatchRenderStateUpdate(

@@ -16,7 +16,7 @@ function compile(name, imports = {}) {
 
 const sections = compile('jianpuPageSections', { './jianpuSyntax': compile('jianpuSyntax') })
 const { composeJianpuPageText, ensureRecognizedPageTempoHeader, restoreJianpuPageText } = await import(sections)
-const { musicXmlBatchExpectation, planMusicXmlBatch, precedingMusicXmlPages, readyMusicXmlBatch, sameMusicXmlBatchSources } = await import(
+const { clearedTranscriptionPageIds, musicXmlBatchExpectation, planMusicXmlBatch, precedingMusicXmlPages, readyMusicXmlBatch, sameMusicXmlBatchSources } = await import(
   compile('musicXmlBatch', { './jianpuPageSections': sections }),
 )
 const { buildBatchPersistenceSnapshot } = await import(
@@ -79,6 +79,22 @@ test('retry uses archived MusicXML and keeps earlier source edits as context', (
   })
   assert.equal(snapshot.request.jianpu_text, text)
   assert.deepEqual(snapshot.request.pages.map((item) => item.jianpu_text), [score, score])
+})
+
+test('retry retains an intentionally blank page while converting the other page', () => {
+  const pages = [1, 2].map((id) => page(id, {
+    status: 'transcription_pending', taskId: '', workingMusicxml: '<archived/>',
+    jianpuText: score, textAnchorBaselineText: score,
+  }))
+  const text = composeJianpuPageText(pages.map((item) => ({ ...item, jianpuText: '' })))
+  const before = composeJianpuPageText([pages[0], { ...pages[1], jianpuText: '' }])
+  assert.deepEqual(clearedTranscriptionPageIds(pages, before, text), ['1'])
+  const { inputs, activeBodies, retainedIds } = planMusicXmlBatch(
+    pages, text, new Map(), new Map(), new Set(['1']),
+  )
+  assert.deepEqual(inputs.map((input) => input.kind), ['musicxml', 'musicxml'])
+  assert.deepEqual([...retainedIds], ['1'])
+  assert.ok(activeBodies.every((body) => body.trim() === ''))
 })
 
 test('a failed page breaks context, replacement regenerates the automatic continuation', () => {

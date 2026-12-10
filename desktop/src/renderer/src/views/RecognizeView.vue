@@ -1700,7 +1700,12 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
     workingMusicxml: page.workingMusicxml || persisted.pages[index]?.working_musicxml || '',
   }))
   const savedOptions = new Map(hydrated.map((page, index) => [page.id, persisted.pages[index]?.notation_options]))
-  const { inputs, activeBodies, retainedIds } = planMusicXmlBatch(hydrated, batchText, ready, savedOptions)
+  const pending = new Set(store.batchJianpuPendingPageIdsFor(batchId))
+  const savedPending = new Set(persisted.pending_jianpu_page_ids ?? [])
+  for (const page of hydrated) {
+    if (page.historyPageId !== null && savedPending.has(page.historyPageId)) pending.add(page.id)
+  }
+  const { inputs, activeBodies, retainedIds } = planMusicXmlBatch(hydrated, batchText, ready, savedOptions, pending)
   const taskIds = [...ready.values()].map(page => page.taskId)
   await Promise.all(taskIds.map(id => recognitionApi.phase(id, 'transcribing')))
   const firstScoreIndex = inputs.findIndex((page) => page.kind !== 'gap')
@@ -1720,7 +1725,6 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
       || inputs.some((page) => page.kind === 'musicxml' && !convertedById.has(page.page_id))) {
     throw new Error(t('recognize.error.omrFormat'))
   }
-  const pending = new Set(store.batchJianpuPendingPageIdsFor(batchId))
   const nextPages = await Promise.all(hydrated.map(async (page, index) => {
     const doc = convertedById.get(page.id)
     if (!doc) return page

@@ -31,6 +31,7 @@ from ...models.syntax.schemas import (
     SyntaxDiagnostic,
     SyntaxSeverity,
 )
+from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
 from ..constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
 from ..endings import ending_spans, normalize_ending_number
 from ..jianpu_tokens import (
@@ -201,11 +202,6 @@ _PART_MARKER_RE = re.compile(
 )
 _PART_MARKER_START_RE = re.compile(
     r"^[ \t]*//[ \t]*@part\b.*$",
-    re.MULTILINE,
-)
-_PAGE_MARKER_RE = re.compile(
-    r"^[ \t]*//[ \t]*@page[ \t]+(?P<number>\d+)"
-    r"(?:[ \t]+name=(?P<name>\"(?:\\.|[^\"\\])*\"))?[ \t]*\r?$",
     re.MULTILINE,
 )
 _PAGE_MARKER_START_RE = re.compile(
