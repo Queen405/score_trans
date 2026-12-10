@@ -10,6 +10,8 @@ const legacyGapPercentFields = {
 
 export type JianpuGapPixelField = keyof typeof legacyGapPercentFields
 export type JianpuGapPixels = Partial<Record<JianpuGapPixelField, number>>
+export type JianpuNoteFont = NonNullable<A4LayoutRequest['jianpu_note_font']>
+export const defaultJianpuNoteFont: JianpuNoteFont = 'arial'
 export type JianpuLayoutConfig = Required<Omit<A4LayoutRequest, JianpuGapPixelField>> & JianpuGapPixels
 
 const gapPixelFields = Object.keys(legacyGapPercentFields) as JianpuGapPixelField[]
@@ -71,7 +73,12 @@ export function isRenderLayoutStale(renderLayoutKey: string, currentLayoutKey: s
 export function cloneJianpuLayoutConfig(
   config: JianpuLayoutConfig,
 ): JianpuLayoutConfig {
-  const copy = { ...config, jianpu_balance_systems: config.jianpu_balance_systems ?? true }
+  const copy = {
+    ...config,
+    jianpu_balance_systems: config.jianpu_balance_systems ?? true,
+    jianpu_note_font: config.jianpu_note_font ?? defaultJianpuNoteFont,
+    jianpu_note_bold: config.jianpu_note_bold ?? true,
+  }
   for (const field of gapPixelFields) {
     if (copy[field] == null) delete copy[field]
   }
@@ -82,7 +89,13 @@ export function resolveJianpuLayoutConfig(
   globalConfig: JianpuLayoutConfig,
   override: JianpuLayoutConfig | null | undefined,
 ): JianpuLayoutConfig {
-  return cloneJianpuLayoutConfig(override ?? globalConfig)
+  return cloneJianpuLayoutConfig(override
+    ? {
+        ...override,
+        jianpu_note_font: override.jianpu_note_font ?? globalConfig.jianpu_note_font,
+        jianpu_note_bold: override.jianpu_note_bold ?? globalConfig.jianpu_note_bold,
+      }
+    : globalConfig)
 }
 
 export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
@@ -117,6 +130,9 @@ export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
       gapToken('jianpu_voice_gap_px'),
       gapToken('jianpu_lyric_line_gap_px'),
       gapToken('jianpu_lyric_note_gap_px'),
-    ].join(':') + (config.jianpu_balance_systems === false ? ':precise' : ''),
+    ].join(':')
+      + (config.jianpu_balance_systems === false ? ':precise' : '')
+      + (config.jianpu_note_font && config.jianpu_note_font !== 'arimo' ? ':font-' + config.jianpu_note_font : '')
+      + (config.jianpu_note_bold === false ? ':note-regular' : ''),
   )
 }

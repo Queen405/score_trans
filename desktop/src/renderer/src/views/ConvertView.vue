@@ -1148,6 +1148,8 @@ watch([isViewingFinal, finalSvgFileId, measureJournal], async ([viewing, fileId,
     const result = await renderApi.batchMeasurePreview({
       draft: change.text, key: change.box.key, beats: change.box.beats, beat_type: change.box.beat_type,
       break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+      jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
+      jianpu_note_bold: currentLayoutConfig.value.jianpu_note_bold,
     }, controller.signal)
     if (!controller.signal.aborted && result.data?.svg) restoredMeasurePreviews.set(key, result.data.svg)
   }
@@ -1260,12 +1262,25 @@ function loadInitialMeasureNumber(batchId: string | null): number {
 }
 
 watch(
-  [jianpuText, liveCursorOffset, liveRenderEnabled, initialMeasureNumber, () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat, layoutEditorOpen, isViewingFinal],
+  [
+    jianpuText, liveCursorOffset, liveRenderEnabled, initialMeasureNumber,
+    () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat,
+    () => currentLayoutConfig.value.jianpu_note_font, () => currentLayoutConfig.value.jianpu_note_bold,
+    layoutEditorOpen, isViewingFinal,
+  ],
   ([text, cursorOffset, enabled, initialNumber, documentId]) => {
     livePreview.update({
       documentId,
       enabled: enabled && !layoutEditorOpen.value && !isViewingFinal.value,
-      request: { jianpu_text: text, cursor_offset: cursorOffset, show_measure_numbers: false, initial_measure_number: initialNumber, jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat },
+      request: {
+        jianpu_text: text,
+        cursor_offset: cursorOffset,
+        show_measure_numbers: false,
+        initial_measure_number: initialNumber,
+        jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+        jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
+        jianpu_note_bold: currentLayoutConfig.value.jianpu_note_bold,
+      },
     })
   }, { flush: 'post', immediate: true },
 )
@@ -2998,7 +3013,10 @@ function resolveMeasureEdit(edit: PublicationMeasureEdit): string | null {
 }
 
 function previewKey(fileId: string, box: MeasureEditBox, draft: string): string {
-  return JSON.stringify([fileId, measureBoxKey(box), settings.jianpuBreakBeamsAtBeat, draft])
+  return JSON.stringify([
+    fileId, measureBoxKey(box), settings.jianpuBreakBeamsAtBeat,
+    currentLayoutConfig.value.jianpu_note_font, currentLayoutConfig.value.jianpu_note_bold, draft,
+  ])
 }
 
 let lastMeasurePreview: { key: string; result: BatchMeasurePreviewResponse } | null = null
@@ -3020,6 +3038,8 @@ async function previewMeasureEdit(
     beats: box.beats,
     beat_type: box.beat_type,
     break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+    jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
+    jianpu_note_bold: currentLayoutConfig.value.jianpu_note_bold,
   }, signal)
   if (response.data && !signal?.aborted) lastMeasurePreview = { key, result: response.data }
   return response.data ?? null

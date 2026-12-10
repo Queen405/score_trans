@@ -11,6 +11,9 @@ from ...models.common.types import (
 from ...models.render.layout import (
     DEFAULT_CONTENT_SCALE_PERCENT,
     DEFAULT_PART_GAP_PERCENT,
+    DEFAULT_DESKTOP_NOTE_FONT,
+    DEFAULT_NOTE_BOLD,
+    NoteFont,
     DEFAULT_SYSTEM_GAP_PERCENT,
     DEFAULT_VOICE_GAP_PERCENT,
     DEFAULT_LYRIC_LINE_GAP_PERCENT,
@@ -171,6 +174,7 @@ class SettingsActions:
             "jianpu_margin_right_mm",
             "jianpu_header_gap_mm",
             "jianpu_footer_protection_mm",
+            "jianpu_note_font",
             "jianpu_note_size_percent",
             "jianpu_lyric_size_percent",
             "jianpu_title_size_percent",
@@ -184,6 +188,9 @@ class SettingsActions:
             value = getattr(req, key)
             if value is not None:
                 self.service.set(key, str(value))
+
+        if req.jianpu_note_bold is not None:
+            self.service.set("jianpu_note_bold", "1" if req.jianpu_note_bold else "0")
 
         if req.jianpu_balance_systems is not None:
             self.service.set(
@@ -434,6 +441,10 @@ class SettingsActions:
             jianpu_footer_protection_mm=self.service.get_float(
                 "jianpu_footer_protection_mm", DEFAULT_FOOTER_PROTECTION_MM
             ),
+            jianpu_note_font=_note_font(all_settings.get("jianpu_note_font")),
+            jianpu_note_bold=self.service.get_bool(
+                "jianpu_note_bold", DEFAULT_NOTE_BOLD
+            ),
             jianpu_note_size_percent=self.service.get_int(
                 "jianpu_note_size_percent", 100
             ),
@@ -512,6 +523,12 @@ def _accidental_mode(value: str | None) -> AccidentalMode:
     if value in {"auto", "sharp", "flat"}:
         return value
     return "auto"
+
+
+def _note_font(value: str | None) -> NoteFont:
+    if value == "arimo" or value == "noto-serif" or value == "arial":
+        return value
+    return DEFAULT_DESKTOP_NOTE_FONT
 
 
 def _polyphony_mode(value: str | None) -> PolyphonyMode:

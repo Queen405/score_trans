@@ -1,21 +1,37 @@
 from __future__ import annotations
 
 import logging
+import os
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.ttLib import TTFont
+from fontTools.ttLib import TTFont, TTLibError
+
+from ....models.render.layout import NoteFont
 
 logger = logging.getLogger(__name__)
 
 
 _FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
+FontFace = Literal["text", "sans", "arial", "arial-regular", "music"]
+_WINDOWS_FONT_DIR = Path(os.getenv("WINDIR", "C:/Windows")) / "Fonts"
+_MAC_ARIAL_DIRS = (
+    Path("/System/Library/Fonts/Supplemental"),
+    Path("/Library/Fonts"),
+)
+
 _FONT_FILES = {
+    "sans": (
+        _FONT_DIR / "Arimo-VF.ttf",
+        "e43898b143ec826ac8cb4034816458a7047fbe0836558de2a1f8c6223ae3e0ca",
+    ),
     "text": (
         _FONT_DIR / "NotoSerifSC-VF.ttf",
         "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9",
@@ -51,6 +67,15 @@ class FontRegistry:
             self._fonts[role] = font
             self._cmaps[role] = font.getBestCmap() or {}
 
+        for face, bold in (("arial", True), ("arial-regular", False)):
+            arial = _load_system_arial(bold=bold)
+            if arial is not None:
+                self._fonts[face] = arial
+                self._cmaps[face] = arial.getBestCmap() or {}
+
+    def has_face(self, face: FontFace) -> bool:
+        return face in self._fonts
+
     @property
     def manifest_hash(self) -> str:
         digest = hashlib.sha256()
@@ -59,13 +84,17 @@ class FontRegistry:
         return digest.hexdigest()
 
     @lru_cache(maxsize=8192)
-    def measure(self, text: str, font_size: float, weight: int = 400) -> float:
+    def measure(
+        self, text: str, font_size: float, weight: int = 400, *, font: FontFace = "text"
+    ) -> float:
         with self._font_lock:
-            return sum(self._advance_em(char, weight) for char in text) * font_size
+            return (
+                sum(self._advance_em(char, weight, font) for char in text) * font_size
+            )
 
     @lru_cache(maxsize=8192)
     def ink_bounds(
-        self, text: str, font_size: float, weight: int = 400
+        self, text: str, font_size: float, weight: int = 400, *, font: FontFace = "text"
     ) -> tuple[float, float, float, float]:
         """Return text ink bounds relative to its start baseline.
 
@@ -82,14 +111,14 @@ class FontRegistry:
             bottom_em: float | None = None
             for char in text:
                 try:
-                    role, glyph_name = self._glyph(char)
-                    font = self._fonts[role]
+                    role, glyph_name = self._glyph(char, font)
+                    ttfont = self._fonts[role]
                     glyph_set = self._glyph_set(role, weight)
                     pen = BoundsPen(glyph_set)
                     glyph_set[glyph_name].draw(pen)
                     if pen.bounds is not None:
                         x_min, y_min, x_max, y_max = pen.bounds
-                        units_per_em = int(font["head"].unitsPerEm)
+                        units_per_em = int(ttfont["head"].unitsPerEm)
                         scale = 1.0 / units_per_em
                         glyph_left = cursor_em + x_min * scale
                         glyph_right = cursor_em + x_max * scale
@@ -114,7 +143,7 @@ class FontRegistry:
                         f"FontTools failed to draw glyph {char!r} (U+{ord(char):04X}), "
                         f"using fallback bounds (0, 0, 0, 0)"
                     )
-                cursor_em += self._advance_em(char, weight)
+                cursor_em += self._advance_em(char, weight, font)
             if left_em is None:
                 return (0.0, 0.0, 0.0, 0.0)
             return (
@@ -126,16 +155,16 @@ class FontRegistry:
 
     @lru_cache(maxsize=8192)
     def paths(
-        self, text: str, weight: int = 400
+        self, text: str, weight: int = 400, *, font: FontFace = "text"
     ) -> tuple[tuple[GlyphPath, ...], float]:
         with self._font_lock:
             cursor = 0.0
             result: list[GlyphPath] = []
             for char in text:
                 try:
-                    role, glyph_name = self._glyph(char)
-                    font = self._fonts[role]
-                    units_per_em = int(font["head"].unitsPerEm)
+                    role, glyph_name = self._glyph(char, font)
+                    ttfont = self._fonts[role]
+                    units_per_em = int(ttfont["head"].unitsPerEm)
                     glyph_set = self._glyph_set(role, weight)
                     advance = glyph_set[glyph_name].width
                     pen = SVGPathPen(glyph_set)
@@ -158,13 +187,13 @@ class FontRegistry:
         if key not in self._glyph_sets:
             font = self._fonts[role]
             self._glyph_sets[key] = font.getGlyphSet(
-                location={"wght": weight} if role == "text" else None
+                location={"wght": weight} if role in ("text", "sans") else None
             )
         return self._glyph_sets[key]
 
-    def _advance_em(self, char: str, weight: int = 400) -> float:
+    def _advance_em(self, char: str, weight: int, face: FontFace) -> float:
         try:
-            role, glyph_name = self._glyph(char)
+            role, glyph_name = self._glyph(char, face)
             font = self._fonts[role]
             advance = self._glyph_set(role, weight)[glyph_name].width
             return advance / int(font["head"].unitsPerEm)
@@ -175,18 +204,43 @@ class FontRegistry:
             )
             return 0.5
 
-    def _glyph(self, char: str) -> tuple[str, str]:
+    def _glyph(self, char: str, face: FontFace) -> tuple[str, str]:
         codepoint = ord(char)
-        for role in ("text", "music"):
-            glyph_name = self._cmaps[role].get(codepoint)
+        roles: tuple[str, ...] = ("text", "music")
+        if face != "text":
+            roles = (face, *roles)
+        for role in roles:
+            glyph_name = self._cmaps.get(role, {}).get(codepoint)
             if glyph_name:
                 return role, glyph_name
-        # Visible tofu is an intentional diagnostic fallback; layout never
-        # delegates to a machine-dependent system font.
+        # A missing glyph has a visible, measured fallback.
         replacement = self._cmaps["text"].get(ord("□"))
         if replacement:
             return "text", replacement
         raise ValueError(f"出版字体不包含字符 U+{codepoint:04X}：{char!r}")
+
+
+def _load_system_arial(*, bold: bool) -> TTFont | None:
+    if sys.platform == "win32":
+        candidates = (_WINDOWS_FONT_DIR / ("arialbd.ttf" if bold else "arial.ttf"),)
+    elif sys.platform == "darwin":
+        candidates = tuple(
+            directory / ("Arial Bold.ttf" if bold else "Arial.ttf")
+            for directory in _MAC_ARIAL_DIRS
+        )
+    else:
+        return None
+    expected = "Arial-BoldMT" if bold else "ArialMT"
+    for path in candidates:
+        try:
+            if path.is_file():
+                font = TTFont(path, lazy=True)
+                if font["name"].getDebugName(6) == expected:
+                    return font
+                font.close()
+        except (OSError, TTLibError):
+            continue
+    return None
 
 
 @lru_cache(maxsize=1)
@@ -194,16 +248,34 @@ def font_registry() -> FontRegistry:
     return FontRegistry()
 
 
-NOTE_FONT_WEIGHT = 550
-# Keep the established regular-width metrics so optical emboldening never
-# changes measure spacing or pagination.
-NOTE_LAYOUT_WEIGHT = 500
+NOTE_FONT_WEIGHT = 700
+ACCIDENTAL_FONT_WEIGHT = 750
+DYNAMIC_FONT_WEIGHT = 520
+
+
+def note_font_profile(
+    choice: NoteFont, bold: bool = True
+) -> tuple[FontFace, int, float]:
+    """Face, weight and optical width for score digits."""
+    weight = NOTE_FONT_WEIGHT if bold else 400
+    if choice == "arial":
+        face = "arial" if bold else "arial-regular"
+        return (face if font_registry().has_face(face) else "sans"), weight, 1.0
+    if choice == "noto-serif":
+        return "text", 550 if bold else 400, 1.0
+    return "sans", weight, 0.84
+
+
+def publication_text_font(classes: str) -> FontFace:
+    if {"note", "part-name", "part-name-line"}.intersection(classes.split()):
+        return "sans"
+    return "text"
+
 
 _ROLE_WEIGHTS = {
     "note": NOTE_FONT_WEIGHT,
     "score-title": 700,
     "score-title-line": 700,
-    "score-meta": 500,
     "part-name": 500,
     "part-name-line": 500,
     "measure-no": 500,
@@ -212,6 +284,7 @@ _ROLE_WEIGHTS = {
     "lyric": 500,
     "annotation": 400,
     "measure-attribute": 500,
+    "dynamic": DYNAMIC_FONT_WEIGHT,
 }
 
 

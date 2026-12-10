@@ -526,6 +526,8 @@ class RenderActions:
             show_title=False,
             show_page_number=False,
             break_beams_at_beat=req.jianpu_break_beams_at_beat,
+            note_font=req.jianpu_note_font,
+            note_bold=req.jianpu_note_bold,
         )
         if req.cursor_offset is not None:
             return render_live_measure_preview(
@@ -1101,6 +1103,8 @@ def _a4_layout_kwargs(req) -> dict[str, object]:
             margin_right_mm=req.jianpu_margin_right_mm,
             header_gap_mm=req.jianpu_header_gap_mm,
             footer_protection_mm=req.jianpu_footer_protection_mm,
+            note_font=req.jianpu_note_font,
+            note_bold=req.jianpu_note_bold,
             note_size_percent=req.jianpu_note_size_percent,
             lyric_size_percent=req.jianpu_lyric_size_percent,
             title_size_percent=req.jianpu_title_size_percent,

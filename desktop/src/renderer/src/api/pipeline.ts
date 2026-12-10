@@ -9,7 +9,7 @@ import type {
   TargetKey,
   TaskSubmitResponse,
 } from '../models/types'
-import type { JianpuGapPixels } from '../utils/jianpuLayout'
+import { defaultJianpuNoteFont, type JianpuGapPixels, type JianpuNoteFont } from '../utils/jianpuLayout'
 
 export const pipelineApi = {
   run(
@@ -42,6 +42,8 @@ export const pipelineApi = {
     lyricNoteGapPercent = 100,
     balanceSystems = true,
     gapPixels: JianpuGapPixels = {},
+    noteFont: JianpuNoteFont = defaultJianpuNoteFont,
+    noteBold = true,
   ): Promise<ApiResult<TaskSubmitResponse>> {
     const formData = new FormData()
     formData.append('file', file)
@@ -65,6 +67,8 @@ export const pipelineApi = {
     formData.append('jianpu_margin_right_mm', String(marginRightMm))
     formData.append('jianpu_header_gap_mm', String(headerGapMm))
     formData.append('jianpu_footer_protection_mm', String(footerProtectionMm))
+    formData.append('jianpu_note_font', noteFont)
+    formData.append('jianpu_note_bold', noteBold ? '1' : '0')
     formData.append('jianpu_note_size_percent', String(noteSizePercent))
     formData.append('jianpu_lyric_size_percent', String(lyricSizePercent))
     formData.append('jianpu_title_size_percent', String(titleSizePercent))

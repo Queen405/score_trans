@@ -6,19 +6,27 @@ from hashlib import sha256
 from itertools import groupby
 import re
 from html import escape
+from typing import cast
 
 from ....models.render.layout import PUBLICATION_ENGINE_VERSION
-from .fonts import font_registry, publication_text_weight
+from .fonts import (
+    FontFace,
+    font_registry,
+    publication_text_font,
+    publication_text_weight,
+)
 from .scene import PublicationScene, SceneNode
 from .style import PublicationStyle
 
 _CSS = """
 .page-background{fill:#fff}.score-title{font-weight:700;letter-spacing:.08em}
 .score-meta,.measure-attribute,.part-name,.measure-no,.repeat-count,.annotation,.lyric{fill:#181818}
-.note,.accidental,.score-title,.score-meta,.part-name,.measure-no,.repeat-count,.annotation,.lyric,.tuplet-number,.dynamic,.technique{font-family:ScoreTransNotoSerif,serif}
-.music-symbol{font-family:ScoreTransBravura,serif}.note{font-weight:550}
-.measure,.system-bracket,.system-connector,.duration-line,.beam-line,.extension-line,.ending-line,.ending-hook,.repeat-dot,.staff-line{stroke:#171717;fill:none;stroke-linecap:round}
-.slide,.trill-wavy{stroke:#171717;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}.tie,.slur{fill:#171717;stroke:none}
+.accidental,.score-title,.measure-no,.repeat-count,.annotation,.lyric,.tuplet-number,.dynamic,.technique{font-family:ScoreTransNotoSerif,serif}
+.music-symbol{font-family:ScoreTransBravura,serif}
+.measure,.duration-line,.beam-line,.extension-line,.ending-line,.ending-hook,.repeat-dot,.staff-line{stroke:#171717;fill:none;stroke-linecap:round}
+.score-meter-rule{stroke:#181818;fill:none;stroke-linecap:butt}
+.system-connector{stroke:#171717;fill:none;stroke-linecap:butt}
+.slide,.trill-wavy{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}.tie,.slur{fill:#171717;stroke:none}
 .performance-mark-stroke{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .performance-mark-fill{fill:#171717;stroke:none}
 .tuplet-bracket{stroke:#171717;stroke-width:1.4;fill:none;stroke-linecap:round}.octave-dot,.rhythm-dot{fill:#171717}
@@ -149,8 +157,12 @@ def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
     scale_x = float(node.attrs.get("data-scale-x", 1.0))
     scale_y = float(node.attrs.get("data-scale-y", 1.0))
     anchor = str(node.attrs.get("text-anchor", "start"))
-    weight = publication_text_weight(str(node.attrs.get("class", "")))
-    glyphs, advance = font_registry().paths(node.text, weight)
+    classes = str(node.attrs.get("class", ""))
+    weight = int(node.attrs.get("data-font-weight", publication_text_weight(classes)))
+    font = cast(
+        FontFace, node.attrs.get("data-font-face", publication_text_font(classes))
+    )
+    glyphs, advance = font_registry().paths(node.text, weight, font=font)
     offset = (
         -advance / 2 if anchor == "middle" else (-advance if anchor == "end" else 0.0)
     )

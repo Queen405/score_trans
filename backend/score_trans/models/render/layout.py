@@ -43,6 +43,10 @@ DEFAULT_MARGIN_LEFT_MM = 10.0
 DEFAULT_MARGIN_RIGHT_MM = 10.0
 DEFAULT_HEADER_GAP_MM = 3.0
 DEFAULT_FOOTER_PROTECTION_MM = 2.0
+NoteFont = Literal["arial", "arimo", "noto-serif"]
+DEFAULT_RENDER_NOTE_FONT: NoteFont = "arimo"
+DEFAULT_DESKTOP_NOTE_FONT: NoteFont = "arial"
+DEFAULT_NOTE_BOLD = True
 DEFAULT_NOTE_SIZE_PERCENT = 100
 DEFAULT_LYRIC_SIZE_PERCENT = 100
 DEFAULT_TITLE_SIZE_PERCENT = 100
@@ -116,6 +120,8 @@ class A4LayoutRequest(A4VerticalGapRequest):
     jianpu_footer_protection_mm: float = Field(
         default=DEFAULT_FOOTER_PROTECTION_MM, ge=0, le=30
     )
+    jianpu_note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
+    jianpu_note_bold: bool = DEFAULT_NOTE_BOLD
     jianpu_note_size_percent: int = Field(
         default=DEFAULT_NOTE_SIZE_PERCENT, ge=70, le=140
     )

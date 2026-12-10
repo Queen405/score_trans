@@ -27,6 +27,11 @@ from ...models.common.types import (
     MeasureNumberMode,
     PolyphonyMode,
 )
+from ...models.render.layout import (
+    DEFAULT_NOTE_BOLD,
+    DEFAULT_RENDER_NOTE_FONT,
+    NoteFont,
+)
 from ...models.pipeline.schemas import PipelineResponse
 from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
 from ...models.render.layout import a4_layout_key
@@ -88,6 +93,8 @@ def pipeline_layout_options(
     lyric_line_gap_percent: int,
     lyric_note_gap_percent: int,
     balance_systems: bool = True,
+    note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT,
+    note_bold: bool = DEFAULT_NOTE_BOLD,
     system_gap_px: float | None = None,
     part_gap_px: float | None = None,
     voice_gap_px: float | None = None,
@@ -107,6 +114,8 @@ def pipeline_layout_options(
         margin_right_mm=margin_right_mm,
         header_gap_mm=header_gap_mm,
         footer_protection_mm=footer_protection_mm,
+        note_font=note_font,
+        note_bold=note_bold,
         note_size_percent=note_size_percent,
         lyric_size_percent=lyric_size_percent,
         title_size_percent=title_size_percent,

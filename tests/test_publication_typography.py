@@ -5,16 +5,22 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
+import pytest
+
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.services.render.engraving.fonts import (
     NOTE_FONT_WEIGHT,
-    NOTE_LAYOUT_WEIGHT,
     font_registry,
+    note_font_profile,
+    publication_text_font,
 )
+from score_trans.services.render.engraving.geometry import pitch_layouts
+from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import (
     render_live_measure_preview,
     render_scores_a4_pages,
 )
+from score_trans.services.render.options import A4LayoutOptions
 
 
 def test_publication_roles_use_real_weight_specific_outlines_and_metrics() -> None:
@@ -26,7 +32,8 @@ def test_publication_roles_use_real_weight_specific_outlines_and_metrics() -> No
         "note": NOTE_FONT_WEIGHT,
         "lyric": 500,
         "score-title": 700,
-        "score-meta": 500,
+        "score-key": PublicationStyle().score_label_weight,
+        "score-tempo": PublicationStyle().score_label_weight,
     }
     for class_name, weight in expected.items():
         node = next(
@@ -37,23 +44,110 @@ def test_publication_roles_use_real_weight_specific_outlines_and_metrics() -> No
         assert int(node.attrib["data-font-weight"]) == weight
         text = node.attrib["aria-label"]
         size = float(node.attrib["data-font-size"])
-        assert font_registry().paths(text, weight)[0]
-        assert font_registry().measure(text, size, weight) > 0
-    assert font_registry().paths("1", 500) != font_registry().paths("1", 700)
+        face = node.get("data-font-face", publication_text_font(class_name))
+        glyphs, _ = font_registry().paths(text, weight, font=face)
+        drawn_paths = [
+            child.attrib["d"] for child in node if child.tag.endswith("path")
+        ]
+        assert drawn_paths == [glyph.path for glyph in glyphs]
+        assert font_registry().measure(text, size, weight, font=face) > 0
 
 
-def test_note_optical_weight_does_not_replace_stable_layout_metrics() -> None:
+@pytest.mark.parametrize(("bold", "weight"), [(False, 500), (True, 700)])
+def test_score_labels_follow_note_bold_switch(bold: bool, weight: int) -> None:
+    score = parse_jianpu_score("title=标记\n1=C\n4/4\n1 2 3 4 | 1=G 3/4 5 6 7 |")
+    changed = score.measures[1]
+    changed.tempo = 88
+    changed.repeat_count = 2
+    pages = render_scores_a4_pages(
+        [score], layout=A4LayoutOptions(note_font="arial", note_bold=bold)
+    )
+    root = ET.fromstring(pages[0].svg)
+    roles = {
+        "score-key",
+        "score-meter-numerator",
+        "score-meter-denominator",
+        "score-tempo",
+        "measure-attribute",
+        "measure-no",
+        "tempo-mark",
+        "repeat-count",
+    }
+    nodes = [node for node in root.iter() if node.get("class") in roles]
+    assert {node.get("class") for node in nodes} == roles
+    for node in nodes:
+        assert int(node.attrib["data-font-weight"]) == weight
+        face = node.get("data-font-face", publication_text_font(node.attrib["class"]))
+        glyphs, _ = font_registry().paths(node.attrib["aria-label"], weight, font=face)
+        assert [path.attrib["d"] for path in node if path.tag.endswith("path")] == [
+            glyph.path for glyph in glyphs
+        ]
+
+
+def test_note_layout_bounds_match_the_bundled_sans_outline() -> None:
     score = parse_jianpu_score("1=C\n4/4\n1 2 3 4 |")
+    event = score.measures[0].events[0]
     page = render_scores_a4_pages([score])[0]
     root = ET.fromstring(page.svg)
     note = next(item for item in root.iter() if item.attrib.get("class") == "note")
-    weight = int(note.attrib["data-font-weight"])
-    assert weight == NOTE_FONT_WEIGHT
-    assert NOTE_LAYOUT_WEIGHT == 500
-    size = float(note.attrib["data-font-size"])
-    assert font_registry().measure("1", size, weight) > font_registry().measure(
-        "1", size, 700
+    assert int(note.attrib["data-font-weight"]) == NOTE_FONT_WEIGHT
+    assert font_registry().paths(
+        "1", NOTE_FONT_WEIGHT, font="sans"
+    ) != font_registry().paths("1", NOTE_FONT_WEIGHT)
+
+    style = PublicationStyle()
+    scale = float(note.attrib["data-font-size"]) / style.note_size
+    _, _, width, height = map(float, note.attrib["data-bbox"].split())
+    box = pitch_layouts(event, style)[0].note_box
+    assert width == pytest.approx(box.width * scale, abs=0.001)
+    assert height == pytest.approx(box.height * scale, abs=0.001)
+
+
+@pytest.mark.parametrize("choice", ["arial", "arimo", "noto-serif"])
+@pytest.mark.parametrize("bold", [True, False])
+def test_selected_note_font_matches_drawn_outline_and_layout(
+    choice: str, bold: bool
+) -> None:
+    score = parse_jianpu_score("title=Typography\n1=C\n4/4\n1 2 3 4 |")
+    layout = A4LayoutOptions(note_font=choice, note_bold=bold)
+    page = render_scores_a4_pages([score], layout=layout)[0]
+    note = next(
+        node for node in ET.fromstring(page.svg).iter() if node.get("class") == "note"
     )
+    face, weight, width_scale = note_font_profile(choice, bold)
+    assert note.attrib["data-font-face"] == face
+    assert note.attrib["data-font-weight"] == str(weight)
+    assert float(note.get("data-scale-x", "1")) == width_scale
+    (glyph,) = font_registry().paths("1", weight, font=face)[0]
+    path = next(child for child in note if child.tag.endswith("path"))
+    assert path.attrib["d"] == glyph.path
+    style = PublicationStyle(
+        note_font_face=face, note_font_weight=weight, note_width_scale=width_scale
+    )
+    layout_box = pitch_layouts(score.measures[0].events[0], style)[0].note_box
+    _, _, width, height = map(float, note.attrib["data-bbox"].split())
+    assert width == pytest.approx(layout_box.width * layout.content_scale, abs=0.001)
+    assert height == pytest.approx(layout_box.height * layout.content_scale, abs=0.001)
+    font_key = f":font-{choice}" if choice != "arimo" else ""
+    weight_key = "" if bold else ":note-regular"
+    if font_key or weight_key:
+        assert page.layout_key.endswith(font_key + weight_key)
+    bold_weight = 550 if choice == "noto-serif" else 700
+    assert weight == (bold_weight if bold else 400)
+
+
+def test_arial_option_falls_back_to_full_width_arimo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from score_trans.services.render.engraving import fonts
+
+    font_registry.cache_clear()
+    monkeypatch.setattr(fonts, "_load_system_arial", lambda **_: None)
+    try:
+        assert fonts.note_font_profile("arial") == ("sans", 700, 1.0)
+        assert fonts.note_font_profile("arial", False) == ("sans", 400, 1.0)
+    finally:
+        font_registry.cache_clear()
 
 
 def test_live_and_a4_render_share_cold_fonts_safely() -> None:

@@ -44,7 +44,12 @@ from ....models.score import (
     TextBlock,
     TupletSpan,
 )
-from .fonts import NOTE_LAYOUT_WEIGHT, font_registry, publication_text_weight
+from .fonts import (
+    FontFace,
+    font_registry,
+    publication_text_font,
+    publication_text_weight,
+)
 from .incremental import (
     RenderPlanCache,
     RowDraw,
@@ -1014,6 +1019,7 @@ class PublicationRenderer:
                     ),
                     str(measure.display_number),
                     style.measure_number_size,
+                    weight=style.score_label_weight,
                 )
             )
         repeat_count = max(1, int(getattr(measure, "repeat_count", 1) or 1))
@@ -1026,6 +1032,7 @@ class PublicationRenderer:
                     f"*{repeat_count}",
                     style.measure_number_size,
                     anchor="end",
+                    weight=style.score_label_weight,
                 )
             )
         if draw_tempo and measure.tempo is not None:
@@ -1034,7 +1041,9 @@ class PublicationRenderer:
             if draw_number:
                 left += (
                     font_registry().measure(
-                        str(measure.display_number), style.measure_number_size
+                        str(measure.display_number),
+                        style.measure_number_size,
+                        style.score_label_weight,
                     )
                     + 6
                 )
@@ -1042,7 +1051,9 @@ class PublicationRenderer:
             if repeat_count > 1:
                 right -= (
                     font_registry().measure(
-                        f"*{repeat_count}", style.measure_number_size
+                        f"*{repeat_count}",
+                        style.measure_number_size,
+                        style.score_label_weight,
                     )
                     + 6
                 )
@@ -1054,6 +1065,7 @@ class PublicationRenderer:
                     label,
                     style.annotation_size,
                     anchor="middle",
+                    weight=style.score_label_weight,
                 )
             )
         for label, baseline in attributes:
@@ -1064,6 +1076,7 @@ class PublicationRenderer:
                     y + baseline,
                     label,
                     style.annotation_size,
+                    weight=style.score_label_weight,
                 )
             )
         # 跳房子括号由 _draw_ending_brackets 在系统级统一绘制（跨小节连线、
@@ -3537,7 +3550,7 @@ def _system_extra_height(cells: list[_Cell], style: PublicationStyle) -> float:
 
 def _ink_width(text: str, size: float, cls: str) -> float:
     left, _, right, _ = font_registry().ink_bounds(
-        text, size, publication_text_weight(cls)
+        text, size, publication_text_weight(cls), font=publication_text_font(cls)
     )
     return right - left
 
@@ -3620,11 +3633,13 @@ def _bounded_text(
     *,
     anchor: Literal["start", "middle", "end"] = "start",
     attrs: dict[str, str | float | int] | None = None,
+    weight: int | None = None,
 ) -> SceneNode:
     registry = font_registry()
-    weight = publication_text_weight(cls)
-    ink_left, _, ink_right, _ = registry.ink_bounds(value, size, weight)
-    advance = registry.measure(value, size, weight)
+    weight = weight if weight is not None else publication_text_weight(cls)
+    font = publication_text_font(cls)
+    ink_left, _, ink_right, _ = registry.ink_bounds(value, size, weight, font=font)
+    advance = registry.measure(value, size, weight, font=font)
     offset = advance / 2 if anchor == "middle" else advance if anchor == "end" else 0.0
     x = max(left - ink_left + offset, min(x, right - ink_right + offset))
     return _text(cls, x, baseline, value, size, anchor=anchor, attrs=attrs)
@@ -3901,6 +3916,9 @@ def _draw_event(
                 "0",
                 style.note_size,
                 anchor="middle",
+                scale_x=style.note_width_scale,
+                font=style.note_font_face,
+                weight=style.note_font_weight,
                 attrs=_semantic_attrs(
                     "note", event.source_roles.get("note", source_ids)
                 ),
@@ -4032,21 +4050,22 @@ def _draw_pitch(
     chorded = len(event.pitches) > 1
     glyph_scale_x = style.chord_scale_x if chorded else 1.0
     glyph_scale_y = style.chord_scale_y if chorded else 1.0
+    note_scale_x = glyph_scale_x * style.note_width_scale
     if accidental:
         registry = font_registry()
         note_value = str(max(0, min(7, pitch.degree)))
         note_left, note_top, _note_right, _note_bottom = registry.ink_bounds(
-            note_value, style.note_size, NOTE_LAYOUT_WEIGHT
+            note_value, style.note_size, style.note_font_weight, font=style.note_font_face
         )
         note_left = (
             note_left
-            - registry.measure(note_value, style.note_size, NOTE_LAYOUT_WEIGHT) / 2
-        ) * glyph_scale_x
+            - registry.measure(note_value, style.note_size, style.note_font_weight, font=style.note_font_face) / 2
+        ) * note_scale_x
         note_top *= glyph_scale_y
         _acc_left, _acc_top, accidental_right, accidental_bottom = registry.ink_bounds(
             accidental, style.accidental_size
         )
-        note_advance = registry.measure(note_value, style.note_size, NOTE_LAYOUT_WEIGHT)
+        note_advance = registry.measure(note_value, style.note_size, style.note_font_weight, font=style.note_font_face)
         accidental_advance = registry.measure(accidental, style.accidental_size)
         accidental_right = (accidental_right - accidental_advance / 2) * glyph_scale_x
         accidental_bottom *= glyph_scale_y
@@ -4054,7 +4073,7 @@ def _draw_pitch(
         accidental_x = min(
             x + note_left - style.accidental_clearance - accidental_right,
             x
-            - note_advance * glyph_scale_x / 2
+            - note_advance * note_scale_x / 2
             - style.accidental_clearance
             - accidental_advance * glyph_scale_x / 2,
         )
@@ -4080,8 +4099,10 @@ def _draw_pitch(
             str(max(0, min(7, pitch.degree))),
             style.note_size,
             anchor="middle",
-            scale_x=glyph_scale_x,
+            scale_x=note_scale_x,
             scale_y=glyph_scale_y,
+            font=style.note_font_face,
+            weight=style.note_font_weight,
             attrs=_semantic_attrs("note", note_ids),
         )
     )
@@ -6045,6 +6066,8 @@ def _text(
     anchor: Literal["start", "middle", "end"] = "start",
     scale_x: float = 1.0,
     scale_y: float = 1.0,
+    font: FontFace | None = None,
+    weight: int | None = None,
     attrs: dict[str, str | float | int] | None = None,
     interaction_bbox: BBox | None = None,
 ) -> SceneNode:
@@ -6055,11 +6078,17 @@ def _text(
         "font-size": size,
         "text-anchor": anchor,
     }
-    weight = publication_text_weight(cls)
-    ink_left, ink_top, ink_right, ink_bottom = font_registry().ink_bounds(
-        value, size, weight
+    if font is not None:
+        node_attrs["data-font-face"] = font
+    if weight is not None:
+        node_attrs["data-font-weight"] = weight
+    weight = weight if weight is not None else publication_text_weight(cls)
+    font = font or publication_text_font(cls)
+    registry = font_registry()
+    ink_left, ink_top, ink_right, ink_bottom = registry.ink_bounds(
+        value, size, weight, font=font
     )
-    advance = font_registry().measure(value, size, weight)
+    advance = registry.measure(value, size, weight, font=font)
     offset = (
         -advance * scale_x / 2
         if anchor == "middle"

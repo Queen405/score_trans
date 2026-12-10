@@ -2,6 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .fonts import FontFace, NOTE_FONT_WEIGHT
+
+NOTATION_STROKE_SCALE = 1.12
+NOTATION_DOT_SCALE = 1.06
+DEFAULT_NOTE_FONT_SIZE = 32.0
+DEFAULT_ACCIDENTAL_FONT_SIZE = 21.0
+
 
 @dataclass(frozen=True, slots=True)
 class PublicationStyle:
@@ -20,7 +27,10 @@ class PublicationStyle:
     title_size: float = 50.0
     meta_size: float = 20.0
     part_name_size: float = 18.0
-    note_size: float = 30.0
+    note_size: float = DEFAULT_NOTE_FONT_SIZE
+    note_width_scale: float = 0.84
+    note_font_face: FontFace = "sans"
+    note_font_weight: int = NOTE_FONT_WEIGHT
     accidental_size: float = 20.0
     lyric_size: float = 18.0
     annotation_size: float = 15.0
@@ -123,6 +133,11 @@ class PublicationStyle:
     stroke_width: float = 1.7
     font_family: str = "ScoreTransNotoSerif"
     music_font_family: str = "ScoreTransBravura"
+
+    @property
+    def score_label_weight(self) -> int:
+        """Weight of pitch, meter, tempo and measure labels."""
+        return 700 if self.note_font_weight > 400 else 500
 
     @property
     def max_event_gap(self) -> float:

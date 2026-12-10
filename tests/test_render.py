@@ -37,8 +37,10 @@ from score_trans.services.render import (
     RenderOptions,
 )
 from score_trans.services.render.engraving.fonts import (
-    NOTE_LAYOUT_WEIGHT,
+    ACCIDENTAL_FONT_WEIGHT,
     font_registry,
+    publication_text_font,
+    publication_text_weight,
 )
 from score_trans.services.render.engraving.geometry import (
     mark_layouts,
@@ -109,21 +111,18 @@ def _text_box(node: ET.Element) -> tuple[float, float, float, float]:
     horizontal_size = abs(float(match.group(1)))
     vertical_size = abs(float(match.group(2)))
     horizontal_scale = horizontal_size / vertical_size
+    label = node.attrib["aria-label"]
+    classes = node.attrib.get("class", "")
+    font = publication_text_font(classes)
+    weight = publication_text_weight(classes)
     left, top, right, bottom = font_registry().ink_bounds(
-        node.attrib["aria-label"], vertical_size
+        label, vertical_size, weight, font=font
     )
-    center = x
+    half_width = font_registry().measure(label, vertical_size, weight, font=font) / 2
     return (
-        center
-        + (left - font_registry().measure(node.attrib["aria-label"], vertical_size) / 2)
-        * horizontal_scale,
+        x + (left - half_width) * horizontal_scale,
         y + top,
-        center
-        + (
-            right
-            - font_registry().measure(node.attrib["aria-label"], vertical_size) / 2
-        )
-        * horizontal_scale,
+        x + (right - half_width) * horizontal_scale,
         y + bottom,
     )
 
@@ -465,9 +464,12 @@ def test_chord_glyph_profile_is_anisotropically_scaled_and_bbox_matches() -> Non
         node for node in chord_group.iter() if node.attrib.get("class") == "note"
     ]
     assert len(chord_notes) == 3
+    style = PublicationStyle()
     for note in chord_notes:
-        assert float(note.attrib["data-scale-x"]) == pytest.approx(0.90)
-        assert float(note.attrib["data-scale-y"]) == pytest.approx(0.68)
+        assert float(note.attrib["data-scale-x"]) == pytest.approx(
+            style.chord_scale_x * style.note_width_scale
+        )
+        assert float(note.attrib["data-scale-y"]) == pytest.approx(style.chord_scale_y)
         bbox = _bbox(note)
         assert bbox[2] > 0 and bbox[3] > 0
 
@@ -5198,7 +5200,13 @@ def test_a4_typography_controls_scale_independent_text_roles() -> None:
         )
         return float(node.attrib["data-font-size"])
 
-    assert font_size("note") == pytest.approx(36)
+    assert font_size("note") == pytest.approx(PublicationStyle().note_size * 1.2)
+    assert (
+        next(node for node in root.iter() if node.attrib.get("class") == "note").get(
+            "data-font-weight"
+        )
+        == "700"
+    )
     assert font_size("lyric") == pytest.approx(14.4)
     assert font_size("score-title") == pytest.approx(65)
     assert font_size("dynamic") == pytest.approx(16.5)

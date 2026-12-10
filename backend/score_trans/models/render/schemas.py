@@ -11,7 +11,13 @@ from ..common.types import (
 )
 from ..provenance.schemas import RenderedTextBlock, SourceTextAttachment, TextAnchor
 from ..syntax.schemas import SyntaxDiagnostic
-from .layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
+from .layout import (
+    DEFAULT_RENDER_NOTE_FONT,
+    DEFAULT_NOTE_BOLD,
+    PUBLICATION_ENGINE_VERSION,
+    A4LayoutRequest,
+    NoteFont,
+)
 
 
 class RenderPageMeasureRange(BaseModel):
@@ -110,6 +116,8 @@ class LiveJianpuSvgRequest(BaseModel):
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     jianpu_break_beams_at_beat: bool = True
+    jianpu_note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
+    jianpu_note_bold: bool = DEFAULT_NOTE_BOLD
 
 
 class LiveJianpuSvgResponse(BaseModel):
@@ -229,6 +237,8 @@ class BatchMeasurePreviewRequest(BaseModel):
     beats: int = Field(default=4, ge=1)
     beat_type: int = Field(default=4, ge=1)
     break_beams_at_beat: bool = True
+    jianpu_note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
+    jianpu_note_bold: bool = DEFAULT_NOTE_BOLD
 
 
 class BatchMeasurePreviewResponse(BaseModel):
