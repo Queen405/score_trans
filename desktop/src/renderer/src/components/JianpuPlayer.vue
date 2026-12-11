@@ -5,7 +5,8 @@
   >
     <div class="player-left">
       <button
-        class="player-btn play-btn"
+        class="player-btn"
+        type="button"
         :disabled="isGenerating || player.isLoading.value"
         :title="isGenerating ? t('components.jianpuPlayer.generatingMidi') : player.isLoading.value ? t('components.jianpuPlayer.loadingAudio') : player.isPlaying.value ? t('common.action.pause') : t('common.action.play')"
         @click="togglePlay"
@@ -29,6 +30,7 @@
       </button>
       <button
         class="player-btn"
+        type="button"
         :disabled="!player.isReady.value"
         :title="t('common.action.stop')"
         @click="stopPlayback"
@@ -87,7 +89,7 @@
           :value="player.rate.value"
           :options="rateOptions"
           size="tiny"
-          style="width: 72px"
+          style="width: 64px"
           :consistent-menu-width="false"
           :aria-label="t('components.jianpuPlayer.playbackRate')"
           @update:value="handleRateChange"
@@ -99,6 +101,9 @@
       >
         <button
           class="player-btn-sm"
+          type="button"
+          :aria-label="t('components.jianpuPlayer.volume')"
+          :aria-pressed="isMuted"
           @click="toggleMute"
         >
           <svg
@@ -124,6 +129,7 @@
           :step="0.01"
           style="width: 80px"
           :tooltip="false"
+          :theme-overrides="{ railHeight: '3px', handleSize: '10px' }"
           @update:value="handleVolumeChange"
         />
       </div>
@@ -416,26 +422,26 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
 .jianpu-player {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 16px;
+  gap: 10px;
+  padding: 4px 12px;
   background: var(--bg-elevated, #fff);
   border-top: 1px solid var(--border, #e9ecef);
-  height: 48px;
+  height: 38px;
   flex-shrink: 0;
 }
 
 .player-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .player-btn {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border: none;
-  border-radius: 50%;
+  border-radius: 3px;
   background: transparent;
   color: var(--text-primary, #212529);
   cursor: pointer;
@@ -447,7 +453,7 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
 }
 
 .player-btn:hover:not(:disabled) {
-  background: var(--hover-color, rgba(0,0,0,0.06));
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 .player-btn:disabled {
@@ -456,32 +462,22 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
 }
 
 .player-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
 }
 
-.play-btn {
-  width: 36px;
-  height: 36px;
-  background: var(--primary-color, #4c6ef5);
-  color: #fff;
-}
-
-.play-btn:hover:not(:disabled) {
-  background: var(--primary-color-hover, #5c7aff);
-}
-
-.play-btn svg {
-  width: 22px;
-  height: 22px;
+.player-btn:focus-visible,
+.player-btn-sm:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .player-time {
   font-size: 12px;
-  color: var(--text-2, #868e96);
+  color: var(--text-secondary, #616161);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  min-width: 80px;
+  min-width: 74px;
 }
 
 .player-center {
@@ -503,8 +499,8 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
 .progress-track {
   position: relative;
   width: 100%;
-  height: 4px;
-  background: var(--border, #e9ecef);
+  height: 3px;
+  background: color-mix(in srgb, var(--text-primary) 15%, transparent);
   border-radius: 2px;
 }
 
@@ -513,7 +509,7 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
   left: 0;
   top: 0;
   height: 100%;
-  background: var(--primary-color, #4c6ef5);
+  background: var(--accent);
   border-radius: 2px;
 }
 
@@ -521,9 +517,9 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
   position: absolute;
   top: 50%;
   right: 0;
-  width: 12px;
-  height: 12px;
-  background: var(--primary-color, #4c6ef5);
+  width: 9px;
+  height: 9px;
+  background: var(--accent);
   border-radius: 50%;
   transform: translate(50%, -50%);
   opacity: 0;
@@ -534,14 +530,10 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
   opacity: 1;
 }
 
-.progress-bar:hover .progress-track {
-  height: 6px;
-}
-
 .player-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-shrink: 0;
 }
 

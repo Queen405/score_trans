@@ -182,7 +182,7 @@
                 :workspace-active="activeTab === 'convert'"
               />
             </div>
-            <div :class="['log-drawer', { open: logOpen }]">
+            <div :class="['log-drawer', { open: logOpen, 'workspace-log-drawer': activeTab === 'convert' }]">
               <button
                 class="log-toggle"
                 @click="logOpen = !logOpen"
@@ -1199,6 +1199,10 @@ body {
   max-height: 240px;
 }
 
+.workspace-log-drawer:not(.open) {
+  max-height: 26px;
+}
+
 .log-toggle {
   display: flex;
   align-items: center;
@@ -1216,6 +1220,12 @@ body {
 
 .log-toggle:hover {
   color: var(--text-secondary);
+}
+
+.workspace-log-drawer .log-toggle {
+  height: 26px;
+  padding-inline: 12px;
+  font-size: 11px;
 }
 
 .log-drawer.open .log-toggle svg {

@@ -481,6 +481,7 @@
             <span
               v-if="store.originalFileName"
               class="panel-filename"
+              :title="store.originalFileName"
             >{{ store.originalFileName }}</span>
             <div
               v-if="canOpenMarkerEditor && !recognizingCurrentPage"
@@ -488,10 +489,16 @@
             >
               <n-button
                 size="tiny"
-                :secondary="!editMode"
+                quaternary
                 :type="editMode ? 'default' : 'primary'"
                 @click="editMode ? cancelEditMode() : enterEditMode()"
               >
+                <template
+                  v-if="!editMode"
+                  #icon
+                >
+                  <n-icon><PencilOutline /></n-icon>
+                </template>
                 {{ editMode ? t('common.action.cancel') : t('convert.marker.deleteMark') }}
               </n-button>
               <template v-if="editMode">
@@ -642,6 +649,7 @@
                 v-if="isViewingFinal && !layoutEditorOpen"
                 size="tiny"
                 quaternary
+                class="panel-head-command"
                 :class="{ 'panel-action-pending': showRenderPending }"
                 :title="showRenderPending ? t(measureIndexUnavailable ? 'convert.editor.editIndexUnavailable' : 'convert.editor.renderPending') : undefined"
                 :loading="isRenderingFinal"
@@ -653,6 +661,7 @@
               <n-button
                 size="tiny"
                 quaternary
+                class="panel-head-command"
                 :class="{ 'panel-action-pending': store.currentBatchHasUnsavedChanges }"
                 :title="store.currentBatchHasUnsavedChanges ? t('convert.panel.unsavedHint') : undefined"
                 :loading="store.isBusy"
@@ -670,6 +679,7 @@
                   type="button"
                   class="editor-mode-button"
                   :class="{ active: isViewingFinal }"
+                  :aria-pressed="isViewingFinal"
                   :title="t('convert.editor.renderModeTitle')"
                   @click="showRenderView"
                 >
@@ -679,6 +689,7 @@
                   type="button"
                   class="editor-mode-button"
                   :class="{ active: !isViewingFinal }"
+                  :aria-pressed="!isViewingFinal"
                   :title="t('convert.editor.sourceModeTitle')"
                   @click="showSourceView"
                 >
@@ -980,6 +991,7 @@ import {
   ChevronBackOutline,
   ChevronForwardOutline,
   CheckmarkOutline,
+  PencilOutline,
   TimeOutline,
   RefreshOutline,
   TrashOutline,
@@ -5052,6 +5064,11 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
   margin-inline-start: auto;
 }
 
+.panel-head-command {
+  padding-inline: 8px;
+  border-radius: 3px;
+}
+
 .panel-action-pending::before {
   content: '';
   position: absolute;
@@ -5073,17 +5090,16 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
 
 .editor-mode-switch {
   display: inline-flex;
-  padding: 1px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-surface);
+  gap: 2px;
 }
 
 .editor-mode-button {
+  position: relative;
   white-space: nowrap;
-  padding: 2px 7px;
+  min-height: 24px;
+  padding: 2px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 3px;
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -5092,12 +5108,26 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
 }
 
 .editor-mode-button:hover {
-  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-primary);
 }
 
 .editor-mode-button.active {
-  background: var(--primary-color, var(--accent));
-  color: #fff;
+  color: var(--accent);
+}
+
+.editor-mode-button.active::after {
+  content: '';
+  position: absolute;
+  inset-inline: 6px;
+  inset-block-end: 0;
+  height: 2px;
+  background: currentColor;
+}
+
+.editor-mode-button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .snapshot-list {
