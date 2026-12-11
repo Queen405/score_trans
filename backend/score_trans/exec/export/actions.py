@@ -13,11 +13,13 @@ from score_trans.config.settings import (
 from ...domain.jianpu import parse_jianpu_musicxml_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...models.playback import PlaybackTextSource
-from ...models.common.errors import UploadTooLargeError
+from ...models.common.errors import JianpuValidationError, UploadTooLargeError
 from ...models.common.protocols import UploadFileLike
 from ...models.export.schemas import (
     ExportMidiRequest,
     ExportMidiTextRequest,
+    ExportMidiTextResponse,
+    MutedPlaybackLane,
     ExportFilesResponse,
     ExportMusicXmlRequest,
     ExportMusicXmlTextRequest,
@@ -33,6 +35,7 @@ from ...services.export.export_service import (
     svg_pages_to_pdf,
 )
 from ...services.files.upload_service import UploadService
+from ...utils.jianpu_pages import PAGE_MARKER_RE
 from ..convert.actions import MusicXmlToJianpuAction
 
 
@@ -115,8 +118,54 @@ class ExportActions:
         file_id = self.uploads.register(output_path)
         return ExportResponse(file_id=file_id, filename=out_name)
 
-    def export_midi_text(self, req: ExportMidiTextRequest) -> ExportResponse:
-        parts = parse_jianpu_parts(req.jianpu_text, title=req.title)
+    def export_midi_text(self, req: ExportMidiTextRequest) -> ExportMidiTextResponse:
+        try:
+            parts = parse_jianpu_parts(req.jianpu_text, title=req.title)
+        except JianpuValidationError:
+            if not req.playback_preview:
+                raise
+            parts = parse_jianpu_parts(
+                req.jianpu_text, title=req.title, recover_playback=True
+            )
+            if not any(part.playback_muted_lanes for part in parts):
+                # A failed strict parse must never become an unreported repair.
+                raise
+        muted: list[MutedPlaybackLane] = []
+        if any(part.playback_muted_lanes for part in parts):
+            normalized = req.jianpu_text.lstrip("﻿")
+            page_offsets = [
+                (
+                    len(normalized[: marker.start()].encode("utf-16-le")) // 2,
+                    int(marker["number"]),
+                )
+                for marker in PAGE_MARKER_RE.finditer(normalized)
+            ]
+            page_parts: dict[int, int] = {}
+            for part in parts:
+                rank = page_parts.get(part.page_index, 0) + 1
+                page_parts[part.page_index] = rank
+                for index, lanes in sorted(part.playback_muted_lanes.items()):
+                    measure = part.score.measures[index]
+                    page = next(
+                        (
+                            number
+                            for offset, number in reversed(page_offsets)
+                            if offset <= (measure.source_start_utf16 or 0)
+                        ),
+                        part.page_index + 1,
+                    )
+                    for lane in sorted(lanes):
+                        muted.append(
+                            MutedPlaybackLane(
+                                page=page,
+                                part=rank,
+                                part_name=part.part_name,
+                                measure=part.measure_number_base
+                                + int(part.score.measures[index].display_number)
+                                - 1,
+                                lane=lane,
+                            )
+                        )
         source = PlaybackTextSource(
             hashlib.sha256(req.jianpu_text.encode("utf-8")).hexdigest()
         )
@@ -135,10 +184,15 @@ class ExportActions:
                         )
         output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.mid"
         self.export_service.export_midi_scores(
-            [part.score for part in parts], output_path, text_source=source
+            [part.score for part in parts],
+            output_path,
+            text_source=source,
+            require_playable_notes=req.playback_preview,
         )
         file_id = self.uploads.register(output_path)
-        return ExportResponse(file_id=file_id, filename=req.filename or "score.mid")
+        return ExportMidiTextResponse(
+            file_id=file_id, filename=req.filename or "score.mid", muted_lanes=muted
+        )
 
     def export_musicxml(self, req: ExportMusicXmlRequest) -> ExportResponse:
         file_ids = list(

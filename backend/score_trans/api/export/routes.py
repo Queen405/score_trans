@@ -9,6 +9,7 @@ from ...exec.export.actions import ExportActions
 from ...models.export.schemas import (
     ExportMidiRequest,
     ExportMidiTextRequest,
+    ExportMidiTextResponse,
     ExportFilesResponse,
     ExportMusicXmlRequest,
     ExportMusicXmlTextRequest,
@@ -28,7 +29,11 @@ async def export_midi(
     return await asyncio.to_thread(actions.export_midi, req)
 
 
-@router.post("/midi-text", response_model=ExportResponse)
+@router.post(
+    "/midi-text",
+    response_model=ExportMidiTextResponse,
+    response_model_exclude_defaults=True,
+)
 async def export_midi_text(
     req: ExportMidiTextRequest,
     actions: ExportActions = Depends(get_export_actions),

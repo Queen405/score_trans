@@ -24,6 +24,7 @@ from ...domain.playback_timeline import (
 )
 from ...domain.constants import KEY_TO_TONIC, MAJOR_SCALE
 from ...domain.write.musicxml import scores_to_musicxml
+from ...models.common.errors import NoPlayableNotesError
 from ...models.playback import PlaybackEvent, PlaybackTextSource
 from ...models.score import DEFAULT_TEMPO, Event, JianpuPitch, JianpuScore
 
@@ -223,6 +224,7 @@ class ExportService:
         output_path: Path,
         *,
         text_source: PlaybackTextSource | None = None,
+        require_playable_notes: bool = False,
     ) -> Path:
         rendered_scores = (
             self._merge_scores_by_part(scores) if scores else [JianpuScore()]
@@ -336,6 +338,8 @@ class ExportService:
                         },
                     )
                 )
+        if require_playable_notes and not event_intervals:
+            raise NoPlayableNotesError("没有可试听的音符")
         mid = mido.MidiFile(ticks_per_beat=_TICKS_PER_BEAT)
         for part_index, score in enumerate(rendered_scores):
             track = mido.MidiTrack()

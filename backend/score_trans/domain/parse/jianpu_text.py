@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from ...models.common.errors import JianpuValidationError
@@ -163,6 +163,7 @@ class ParsedJianpuPart:
     page_index: int = 0
     page_input_file_name: str = ""
     measure_number_base: int = 1
+    playback_muted_lanes: dict[int, set[int]] = field(default_factory=dict)
 
 
 def parse_jianpu(text: str) -> tuple[JianpuOptions, list[ParsedToken]]:
@@ -1160,6 +1161,7 @@ def parse_jianpu_parts(
     *,
     title: str | None = None,
     recover: bool = False,
+    recover_playback: bool = False,
     _document_state: DocumentState | None = None,
 ) -> list[ParsedJianpuPart]:
     """Parse a Jianpu document into parts.
@@ -1171,10 +1173,15 @@ def parse_jianpu_parts(
     notation and lyric errors instead keep a marked placeholder so rendering can
     continue without shifting subsequent measures.
 
+    ``recover_playback=True`` silences only erroneous lanes, refusing structural
+    errors rather than guessing global playback settings.
+
     ``_document_state`` is both the initial state and the final-state output for
     callers that parse one page at a time. Inside a full document, each part
     inherits the latest key, meter and tempo from the previous part.
     """
+    if recover and recover_playback:
+        raise ValueError("渲染与试听容错模式不能同时启用")
     document_state = _document_state or DocumentState()
     text = text.lstrip("\ufeff")
     page_markers = _find_page_markers(text)
@@ -1201,7 +1208,11 @@ def parse_jianpu_parts(
             '名称中的引号需要写成 \\"',
         )
     if not markers:
-        recovery = _PreviewRecovery() if recover else None
+        recovery = (
+            _PreviewRecovery(playback=recover_playback)
+            if recover or recover_playback
+            else None
+        )
         score = parse_jianpu_score(
             _strip_page_marker_lines(text),
             title=title,
@@ -1224,6 +1235,7 @@ def parse_jianpu_parts(
                 body_end_utf16=_utf16_length(text),
                 page_index=score.page_index,
                 page_input_file_name=score.page_input_file_name,
+                playback_muted_lanes=recovery.muted_lanes if recovery else {},
             )
         ]
     prefix = text[: markers[0].start()]
@@ -1318,7 +1330,11 @@ def parse_jianpu_parts(
             )
         part_text = text[start:end]
         part_text_without_page_markers = _strip_page_marker_lines(part_text)
-        recovery = _PreviewRecovery() if recover else None
+        recovery = (
+            _PreviewRecovery(playback=recover_playback)
+            if recover or recover_playback
+            else None
+        )
         page_index = preceding_pages[-1].number - 1 if preceding_pages else 0
         page_input_file_name = (
             preceding_pages[-1].input_file_name if preceding_pages else ""
@@ -1358,10 +1374,14 @@ def parse_jianpu_parts(
                 body_end_utf16=_utf16_length(text[:end]),
                 page_index=page_index,
                 page_input_file_name=page_input_file_name,
+                playback_muted_lanes=recovery.muted_lanes if recovery else {},
             )
         )
 
     _stitch_cross_page_endings(parts)
+    if recover_playback:
+        _assign_measure_number_bases(parts)
+        _validate_part_measure_counts(text, parts)
     part_count = len(parts)
     for part in parts:
         part.score.part_count = part_count
@@ -1474,12 +1494,44 @@ def _attach_recovered_syntax_errors(
         measure = score.measures[index]
         existing = [measure.syntax_error] if measure.syntax_error else []
         measure.syntax_error = "；".join([*existing, *details])
+    if recovery.playback:
+        for index, lanes in recovery.muted_lanes.items():
+            if index >= len(score.measures):
+                raise recovery.errors[index]
+            measure = score.measures[index]
+            for lane in lanes:
+                voice = str(lane)
+                events = [e for e in measure.events if (e.voice or "1") == voice]
+                if (
+                    len(events) == 1
+                    and events[0].generated
+                    and events[0].kind == "rest"
+                ):
+                    continue
+                duration = max(measure.duration, measure.span_duration)
+                measure.events = [
+                    e for e in measure.events if (e.voice or "1") != voice
+                ]
+                measure.events.append(
+                    Event(
+                        kind="rest",
+                        duration=duration,
+                        start=Fraction(0),
+                        voice=events[0].voice if events else voice,
+                        generated=True,
+                        hidden=True,
+                    )
+                )
+            measure.validation_errors.clear()
+            _normalize_parsed_measure(measure)
 
 
 @dataclass(slots=True)
 class _PreviewRecovery:
     """Per-request recovery; strict parsing never creates this state."""
 
+    playback: bool = False
+    muted_lanes: dict[int, set[int]] = field(default_factory=dict)
     errors: dict[int, JianpuSyntaxError] = field(default_factory=dict)
     lexical_errors: dict[int, JianpuSyntaxError] = field(default_factory=dict)
     context_warnings: dict[str, SyntaxDiagnostic] = field(default_factory=dict)
@@ -1490,7 +1542,20 @@ class _PreviewRecovery:
     def setting_valid(self, name: str) -> None:
         self.context_warnings.pop(name, None)
 
-    def failed(self, index: int, error: JianpuSyntaxError) -> None:
+    def failed(
+        self, index: int, error: JianpuSyntaxError, *, local: bool = False
+    ) -> None:
+        if (
+            self.playback
+            and not local
+            and (
+                _playback_structure_token(error.token.value)
+                or "声线超拍" in error.detail
+                or "房子" in error.detail
+                or "反复" in error.detail
+            )
+        ):
+            raise error
         self.errors.setdefault(index, error)
         raw = error.token.value.strip()
         setting = None
@@ -1511,6 +1576,47 @@ class _PreviewRecovery:
                     "message": f"此前{setting}设置无效，当前预览沿用最近有效设置（未设置时使用默认值）。",
                 }
             )
+
+
+def _playback_structure_token(raw: str) -> bool:
+    """Tokens whose corruption could change the subsequent playback timeline."""
+    return bool(
+        raw.startswith(
+            ("{", "}", "*", ":", "tempo", "instrument", "1=", "key=", "time=", "/L:")
+        )
+        or re.match(r"^1\s*=", raw)
+        or re.fullmatch(r"[^\s$]*/[^\s$]*", raw)
+        or raw in {"&", "="}
+    )
+
+
+def _playback_token_duration(token: _Token) -> Fraction | None:
+    """Recover an explicitly known duration without trying to repair the pitch."""
+    raw = token.value
+    group = TUPLET_TOKEN.fullmatch(raw)
+    if group is not None:
+        length = group["length"]
+        try:
+            duration = DURATION_PREFIXES.get(length) or Fraction(length or "1")
+        except (ValueError, ZeroDivisionError):
+            return None
+        return duration if duration > 0 else None
+    if _measure_level_mark(raw) is not None or _tuplet_standalone_mark(raw) is not None:
+        return Fraction(0)
+    try:
+        event = _parse_event_token(token)
+    except JianpuSyntaxError:
+        # A wrong scale degree 8/9 still has an unambiguous rhythmic affix.
+        # Only accept if the rest of the token parses as a normal event.
+        if "$" in raw or not re.search(r"[89]", raw):
+            return None
+        try:
+            event = _parse_event_token(replace(token, value=re.sub(r"[89]", "1", raw)))
+        except JianpuSyntaxError:
+            return None
+    # w0 defines the entire bar, not an additive rhythmic duration. If it
+    # occurs alongside an error we cannot infer the intended longer span.
+    return None if event.measure_rest else event.duration
 
 
 def parse_jianpu_score(
@@ -1633,7 +1739,7 @@ def _extract_lyric_blocks(
             ),
             "歌词块缺少结束符 /",
         )
-        if recovery is None:
+        if recovery is None or recovery.playback:
             raise unterminated_error
         # The block is still being typed (or an old history entry lost its
         # closing slash). Treat the rest of the page as the lyric body.
@@ -1725,7 +1831,7 @@ def _extract_lyric_blocks(
             ),
             "歌词块不能为空",
         )
-        if recovery is None:
+        if recovery is None or recovery.playback:
             raise error
         recovery.errors[0] = error
         masked = list(text)
@@ -1867,6 +1973,14 @@ def _extract_lyric_blocks(
         except JianpuSyntaxError as exc:
             if recovery is None:
                 raise
+            if recovery.playback:
+                # The lyric streams are verses of voice 1, not musical lanes.
+                # Known lyric bar boundaries permit a voice-1 mute without
+                # shifting any of the remaining lyric or score measures.
+                recovery.errors.setdefault(len(parsed), exc)
+                recovery.muted_lanes.setdefault(len(parsed), set()).add(1)
+                parsed.append([[] for _ in range(lane_count or 1)])
+                continue
             # Keep the measures before the error; the shared recovery path
             # marks the errored measure and drops lyrics only after it.
             recovery.errors[len(parsed)] = exc
@@ -1979,6 +2093,8 @@ def _parse_score_tokens(
     lane_separator_tokens: dict[int, _Token] = {}
 
     discarding = False
+    discarded_duration: Fraction | None = None
+    playback_disconnected_lanes: set[int] = set()
     connections_uncertain = False
     slide_undo: list[tuple[Event, bool, SlideDirection | None]] = []
 
@@ -2088,10 +2204,15 @@ def _parse_score_tokens(
             if not rests:
                 continue
             if len(indexes) != 1:
-                raise _contextual_syntax_error(
+                error = _contextual_syntax_error(
                     lane_error_token(lane, boundary_token),
                     "全小节休止符 w0 必须独占当前声线，不能与其他音符或休止符混用",
                 )
+                if recovery is None or not recovery.playback:
+                    raise error
+                recovery.failed(len(score.measures), error, local=True)
+                mute_playback_lane(lane)
+                continue
             rests[0].start = Fraction(0, 1)
             rests[0].duration = Fraction(current_beats * 4, current_beat_type)
 
@@ -2268,11 +2389,17 @@ def _parse_score_tokens(
             event.slide_stop = True
             pending_slide = False
             pending_slide_token = None
+        if event.slide_stop and event.kind != "note":
+            raise _contextual_syntax_error(
+                token, "连线滑音 ^lh 后必须跟随音符，不能跟休止符"
+            )
+        if (
+            event.slide_stop
+            and current_lane in playback_disconnected_lanes
+            and current_lane not in last_pitched_by_lane
+        ):
+            event.slide_stop = False
         if event.slide_stop:
-            if event.kind != "note":
-                raise _contextual_syntax_error(
-                    token, "连线滑音 ^lh 后必须跟随音符，不能跟休止符"
-                )
             lane_last_pitched = last_pitched_by_lane.get(current_lane)
             if lane_last_pitched is None:
                 raise _contextual_syntax_error(
@@ -2344,6 +2471,7 @@ def _parse_score_tokens(
         cursor += event.duration
         if event.kind == "note":
             last_pitched_by_lane[current_lane] = event
+            playback_disconnected_lanes.discard(current_lane)
 
     def remember_measure_token(token: _Token) -> None:
         nonlocal measure_source_start_utf16, measure_first_token
@@ -2386,9 +2514,91 @@ def _parse_score_tokens(
         flush_measure(preserve_empty=True, boundary_token=boundary)
         discarding = False
 
+    def mute_playback_lane(lane: int, *, known_duration: bool = False) -> None:
+        nonlocal current_events, current_event_lanes, cursor, events_in_current_lane
+        nonlocal pending_dynamic, pending_slide, pending_slide_token
+        nonlocal pending_grace_position, pending_grace_token
+        nonlocal pending_trill_start, pending_trill_stop, pending_trill_token
+        assert recovery is not None
+        recovery.muted_lanes.setdefault(len(score.measures), set()).add(lane)
+        # Before flush_measure, w0 still carries its lexical duration (four
+        # quarters), which may not match the current meter.
+        if any(
+            event.measure_rest and number == lane
+            for event, number in zip(current_events, current_event_lanes, strict=True)
+        ):
+            known_duration = False
+        kept = [
+            (event, number)
+            for event, number in zip(current_events, current_event_lanes, strict=True)
+            if number != lane
+        ]
+        current_events = [event for event, _ in kept]
+        current_event_lanes = [number for _, number in kept]
+        duration = Fraction(current_beats * 4, current_beat_type)
+        if known_duration:
+            duration = max(duration, cursor)
+        rest = Event(
+            kind="rest",
+            duration=duration,
+            start=Fraction(0),
+            generated=True,
+            hidden=True,
+            measure_rest=not known_duration,
+        )
+        current_events.append(rest)
+        current_event_lanes.append(lane)
+        open_slur_by_lane.pop(lane, None)
+        open_tie_by_lane.pop(lane, None)
+        last_pitched_by_lane.pop(lane, None)
+        playback_disconnected_lanes.add(lane)
+        if lane == current_lane:
+            cursor = rest.duration
+            events_in_current_lane = 1
+            pending_dynamic = None
+            pending_articulations.clear()
+            pending_ornaments.clear()
+            pending_technical.clear()
+            pending_grace_pitches.clear()
+            pending_grace_position = None
+            pending_grace_token = None
+            pending_trill_start = pending_trill_stop = False
+            pending_trill_token = None
+            pending_slide = False
+            pending_slide_token = None
+
+    def finish_playback_lane() -> None:
+        # The fallback rest already occupies the meter. Preserve a longer span
+        # only when every rhythmic token in the discarded lane was determinate.
+        if discarded_duration is None:
+            return
+        target = Fraction(current_beats * 4, current_beat_type)
+        if discarded_duration > target:
+            rest = current_events[-1]
+            rest.measure_rest = False
+            rest.duration = discarded_duration
+
     for token_index, token in enumerate(token_lines):
         raw = token.value
         boundary = raw in {"|", "||", "|:", ":|"}
+        if discarding and recovery is not None and recovery.playback:
+            if raw == "&" or boundary:
+                finish_playback_lane()
+                discarding = False
+            elif re.fullmatch(r"\*\d+", raw):
+                pending_repeat_count = max(1, int(raw[1:]))
+                continue
+            elif _playback_structure_token(raw):
+                raise JianpuSyntaxError(token, "错误声线中存在无法安全恢复的谱面结构")
+            elif "|" in raw or "&" in raw:
+                raise JianpuSyntaxError(token, "无法确定错误声线的小节边界")
+            else:
+                if discarded_duration is not None:
+                    duration = _playback_token_duration(token)
+                    discarded_duration = (
+                        None if duration is None else discarded_duration + duration
+                    )
+                continue
         if discarding:
             if re.fullmatch(r"\*\d+", raw):
                 pending_repeat_count = max(1, int(raw[1:]))
@@ -2421,7 +2631,11 @@ def _parse_score_tokens(
                 # 被吞掉，房子挂到下一个真正产出的小节（复刻 |: 语义，
                 # 并与小节号估算路径的非内容 token 豁免对齐）。
                 skip_empty_bar_after_repeat_end = False
-            if recovery is not None and raw.startswith("instrument="):
+            if (
+                recovery is not None
+                and not recovery.playback
+                and raw.startswith("instrument=")
+            ):
                 options.instrument_profile = normalize_instrument_profile(
                     raw.split("=", 1)[1]
                 )
@@ -2748,6 +2962,37 @@ def _parse_score_tokens(
                 raise
             recovery.failed(len(score.measures), exc)
             remember_measure_token(token)
+            if recovery.playback:
+                if boundary or "|" in raw or "&" in raw:
+                    raise
+                duration = (
+                    None
+                    if any(
+                        event.measure_rest and lane == current_lane
+                        for event, lane in zip(
+                            current_events, current_event_lanes, strict=True
+                        )
+                    )
+                    else _playback_token_duration(token)
+                )
+                # Tuplets may have appended some notes before a contextual error.
+                partial = sum(
+                    (
+                        event.duration
+                        for event, lane in zip(
+                            current_events, current_event_lanes, strict=True
+                        )
+                        if lane == current_lane
+                        and event.source_start_utf16 == token.start_utf16
+                    ),
+                    Fraction(0),
+                )
+                discarded_duration = (
+                    None if duration is None else cursor - partial + duration
+                )
+                mute_playback_lane(current_lane)
+                discarding = True
+                continue
             discarding = True
             if boundary:
                 recover_measure(token)
@@ -2764,7 +3009,10 @@ def _parse_score_tokens(
                     skip_empty_bar_after_repeat_end = True
 
     if discarding:
-        recover_measure(token_lines[-1] if token_lines else None)
+        if recovery is not None and recovery.playback:
+            finish_playback_lane()
+        else:
+            recover_measure(token_lines[-1] if token_lines else None)
     if pending_slide:
         error = _contextual_syntax_error(
             pending_slide_token, "连线滑音 ^lh 后必须跟随目标音符"
@@ -2775,6 +3023,11 @@ def _parse_score_tokens(
         if not current_events and score.measures:
             index -= 1
         recovery.failed(index, error)
+        if recovery.playback:
+            if index == len(score.measures):
+                mute_playback_lane(current_lane, known_duration=True)
+            else:
+                recovery.muted_lanes.setdefault(index, set()).add(current_lane)
     if pending_trill_start or pending_trill_stop:
         error = _contextual_syntax_error(
             pending_trill_token, "长颤音起止标记后必须跟随一个音符"
@@ -2782,6 +3035,8 @@ def _parse_score_tokens(
         if recovery is None:
             raise error
         recovery.failed(len(score.measures), error)
+        if recovery.playback:
+            mute_playback_lane(current_lane, known_duration=True)
         pending_trill_start = False
         pending_trill_stop = False
         pending_trill_token = None
@@ -2792,6 +3047,8 @@ def _parse_score_tokens(
         if recovery is None:
             raise error
         recovery.failed(len(score.measures), error)
+        if recovery.playback:
+            mute_playback_lane(current_lane, known_duration=True)
         pending_grace_pitches.clear()
         pending_grace_position = None
         pending_grace_token = None
@@ -2799,7 +3056,7 @@ def _parse_score_tokens(
         try:
             flush_measure()
         except JianpuSyntaxError as exc:
-            if recovery is None:
+            if recovery is None or recovery.playback:
                 raise
             recovery.failed(len(score.measures), exc)
             recover_measure(token_lines[-1] if token_lines else None)
@@ -2824,7 +3081,9 @@ def _parse_score_tokens(
         score.measures[-1].ending_stop = open_ending
         open_ending = None
 
-    if recovery is not None and recovery.errors and lyrics:
+    if recovery is not None and recovery.playback:
+        _apply_lyrics(score, lyrics)
+    elif recovery is not None and recovery.errors and lyrics:
         first_error = min(recovery.errors)
         _apply_lyrics(
             JianpuScore(measures=score.measures[:first_error]),
@@ -2961,7 +3220,11 @@ def _read_new_syntax(
                             f"不支持的乐器模式 {value}，"
                             "请使用 " + "、".join(SUPPORTED_INSTRUMENT_PROFILES),
                         )
-                    if recovery is not None and saw_score_tokens:
+                    if (
+                        recovery is not None
+                        and not recovery.playback
+                        and saw_score_tokens
+                    ):
                         tokens.append(
                             _token_with_offsets(
                                 "instrument=" + value,
@@ -3010,6 +3273,8 @@ def _read_new_syntax(
                 continue
         except JianpuSyntaxError as exc:
             if recovery is None:
+                raise
+            if recovery.playback:
                 raise
             recovery.lexical_errors[exc.token.start_utf16 or 0] = exc
             tokens.append(exc.token)

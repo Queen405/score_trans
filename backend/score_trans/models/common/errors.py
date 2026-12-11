@@ -54,6 +54,10 @@ class JianpuValidationError(CodedValidationError):
     error_code = "jianpu_syntax"
 
 
+class NoPlayableNotesError(CodedValidationError):
+    error_code = "no_playable_notes"
+
+
 class JianpuMeasureCountError(JianpuValidationError):
     """多声部之间的小节数量不一致，无法按小节对齐排版。"""
 

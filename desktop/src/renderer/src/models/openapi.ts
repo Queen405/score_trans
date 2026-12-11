@@ -2398,8 +2398,22 @@ export type components = {
             filename?: string;
             /** Jianpu Text */
             jianpu_text: string;
+            /**
+             * Playback Preview
+             * @default false
+             */
+            playback_preview?: boolean;
             /** Title */
             title?: string | null;
+        };
+        /** ExportMidiTextResponse */
+        ExportMidiTextResponse: {
+            /** File Id */
+            file_id: string;
+            /** Filename */
+            filename: string;
+            /** Muted Lanes */
+            muted_lanes?: components["schemas"]["MutedPlaybackLane"][];
         };
         /** ExportMusicXmlRequest */
         ExportMusicXmlRequest: {
@@ -3021,6 +3035,19 @@ export type components = {
             text_hash?: string;
             /** Warnings */
             warnings?: string[];
+        };
+        /** MutedPlaybackLane */
+        MutedPlaybackLane: {
+            /** Lane */
+            lane: number;
+            /** Measure */
+            measure: number;
+            /** Page */
+            page: number;
+            /** Part */
+            part: number;
+            /** Part Name */
+            part_name: string;
         };
         /** NormalizeJianpuTextRequest */
         NormalizeJianpuTextRequest: {
@@ -5412,7 +5439,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportResponse"];
+                    "application/json": components["schemas"]["ExportMidiTextResponse"];
                 };
             };
             /** @description Validation Error */

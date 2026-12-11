@@ -40,6 +40,19 @@ class ExportMidiTextRequest(BaseModel):
     jianpu_text: str
     filename: str = "score.mid"
     title: str | None = None
+    playback_preview: bool = False
+
+
+class MutedPlaybackLane(BaseModel):
+    page: int
+    part: int
+    part_name: str
+    measure: int
+    lane: int
+
+
+class ExportMidiTextResponse(ExportResponse):
+    muted_lanes: list[MutedPlaybackLane] = Field(default_factory=list)
 
 
 class ExportMusicXmlRequest(BaseModel):
