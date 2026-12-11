@@ -107,3 +107,6 @@ MUSICXML_METRONOME_UNIT_TO_SYMBOL = {
 METRONOME_SYMBOL_TO_MUSICXML_UNIT = {
     symbol: unit for unit, symbol in MUSICXML_METRONOME_UNIT_TO_SYMBOL.items()
 }
+
+# Internal MusicXML note-id segment: an explicit correction removed a tuplet.
+MUSICXML_NO_IMPLICIT_TUPLET_ID = "st-no-implicit-tuplet"

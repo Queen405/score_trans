@@ -314,8 +314,8 @@ def test_apply_deletions_empty_list_preserves_every_element() -> None:
     assert _pitch(notes["note-before"]) == ("C", 4)
 
 
-def test_deleted_note_head_is_hidden_from_jianpu() -> None:
-    """删除有音高音符后：MusicXML 用休止符占拍保节奏，但简谱文本不显示 0。"""
+def test_deleted_note_head_is_visible_rest_in_jianpu() -> None:
+    """删除有音高音符后：MusicXML 与简谱均用休止符占拍保节奏。"""
     xml = """<score-partwise><part id="P1"><measure number="1">
       <note id="note-target"><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
       <note id="note-other"><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>
@@ -325,8 +325,7 @@ def test_deleted_note_head_is_hidden_from_jianpu() -> None:
     working = apply_deletions(xml, ["head"], {"head": entity})
     text = musicxml_to_jianpu(working)
 
-    assert "0" not in text
-    assert "5" in text
+    assert "h0 h5 |" in text
 
 
 def test_clef_transform_accounts_for_octave_change() -> None:
@@ -348,8 +347,8 @@ def test_delete_note_head_preserves_rhythm_as_rest() -> None:
     assert note.find("pitch") is None
     assert note.findtext("duration") == "2"
     assert note.findtext("type") == "half"
-    # 删除产生的休止符打上 print-object="no"，解析时置 hidden，简谱/SVG 跳过
-    assert note.get("print-object") == "no"
+    # 删除产生的休止符必须可序列化，保持简谱与 MusicXML 时间轴一致。
+    assert note.get("print-object") != "no"
 
 
 def test_apply_deletions_rejects_unknown_or_ambiguous_locator() -> None:
@@ -384,7 +383,7 @@ def test_apply_deletions_skips_phantom_reference_instead_of_aborting() -> None:
     assert note is not None
     assert note.find("rest") is not None
     assert note.find("pitch") is None
-    assert note.get("print-object") == "no"
+    assert note.get("print-object") != "no"
 
 
 def test_apply_deletions_skips_phantom_note_reference() -> None:
@@ -1087,7 +1086,7 @@ def test_new_note_children_follow_musicxml_schema_order() -> None:
     ]
 
 
-def test_duration_ratio_uses_half_up_rounding() -> None:
+def test_duration_candidate_uses_notated_type_not_incorrect_raw_duration() -> None:
     head = _candidate_entity(
         "head", "head", "note-target", "WHOLE_NOTE", "NOTEHEAD_BLACK"
     )
@@ -1097,7 +1096,7 @@ def test_duration_ratio_uses_half_up_rounding() -> None:
         apply_candidate_selections(xml, {"head": "NOTEHEAD_BLACK"}, {"head": head})
     )
 
-    assert corrected.findtext(".//note/duration") == "3"
+    assert corrected.findtext(".//note/duration") == "1"
     assert corrected.findtext(".//note/type") == "quarter"
 
 

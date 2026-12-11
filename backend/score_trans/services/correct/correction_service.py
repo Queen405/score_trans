@@ -55,6 +55,7 @@ class CorrectionService:
             deleted_source_ids,
             entities,
             glyphs or {},
+            document_state=document_state,
         )
         applied_candidate_selections: dict[str, str] = {}
         working_xml = apply_candidate_selections(
@@ -63,6 +64,7 @@ class CorrectionService:
             entities,
             glyphs or {},
             applied_out=applied_candidate_selections,
+            document_state=document_state,
         )
         output_dir.mkdir(parents=True, exist_ok=True)
         musicxml_path = output_dir / "corrected.musicxml"

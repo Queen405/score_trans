@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 import logging
 import re
@@ -9,8 +10,17 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 
 from ...utils.safe_xml import safe_xml_fromstring
+from ...domain.constants import MUSICXML_NO_IMPLICIT_TUPLET_ID
+from ...models.score import DocumentState
 from .clef_transform import transform_pitch
 from .entity_service import CorrectableEntity, CorrectableGlyph
+from .rhythm_timeline import (
+    effective_divisions,
+    nominal_duration,
+    ratio_of,
+    rhythm_edit,
+    set_duration,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +30,8 @@ def apply_deletions(
     deleted_source_ids: list[str],
     entities: Mapping[str, CorrectableEntity],
     glyphs: Mapping[str, CorrectableGlyph] | None = None,
+    *,
+    document_state: DocumentState | None = None,
 ) -> str:
     root = safe_xml_fromstring(
         original_musicxml.encode("utf-8"),
@@ -36,48 +48,58 @@ def apply_deletions(
     if unknown:
         raise ValueError(f"无法定位待删除标记：{', '.join(unknown)}")
 
-    for source_id in dict.fromkeys(deleted_source_ids):
+    priority = {"tuplet": 0, "augmentation-dot": 1}
+    for source_id in sorted(
+        dict.fromkeys(deleted_source_ids),
+        key=lambda sid: priority.get(entities[sid].tag, 2) if sid in entities else 2,
+    ):
         # A loose glyph has no MusicXML node until a candidate is inserted.
         # Recording its deletion suppresses that candidate insertion in the UI;
         # there is therefore nothing to patch in the base MusicXML here.
         entity = entities.get(source_id)
         if entity is None:
             continue
-        if entity.tag == "clef":
-            _delete_clef_with_pitch_transform(root, ns, entity)
-        elif entity.tag in {"time-whole", "time-custom"}:
-            _delete_attribute_element(root, entity, "time")
-        elif entity.tag == "key":
-            _delete_attribute_element(root, entity, "key")
-        elif entity.tag == "head":
-            _replace_note_head_with_rest(root, ns, entity)
-        elif entity.tag == "rest":
-            _remove_note(root, ns, entity)
-        elif entity.tag == "alter":
-            _remove_accidental(root, ns, entity)
-        elif entity.tag in {
-            "dynamics",
-            "dynamic",
-            "articulation",
-            "ornament",
-            "fermata",
-            "pause",
-            "breath-mark",
-            "caesura",
-            "slur",
-            "tie",
-            "tuplet",
-            "fingering",
-            "plucking",
-            "bow",
-            "arpeggiato",
-            "augmentation-dot",
-            "wedge",
-            "pedal",
-        }:
-            _remove_notation_mark(root, ns, entity)
-        else:  # Defensive: entity_service must never expose unsupported tags.
-            raise ValueError(f"不支持删除的标记类型：{entity.tag}")
+        with rhythm_edit(
+            root,
+            ns,
+            enabled=entity.tag in {"head", "rest", "augmentation-dot", "tuplet"},
+            document_state=document_state,
+        ):
+            if entity.tag == "clef":
+                _delete_clef_with_pitch_transform(root, ns, entity)
+            elif entity.tag in {"time-whole", "time-custom"}:
+                _delete_attribute_element(root, entity, "time")
+            elif entity.tag == "key":
+                _delete_attribute_element(root, entity, "key")
+            elif entity.tag == "head":
+                _replace_note_head_with_rest(root, ns, entity)
+            elif entity.tag == "rest":
+                _remove_note(root, ns, entity)
+            elif entity.tag == "alter":
+                _remove_accidental(root, ns, entity)
+            elif entity.tag in {
+                "dynamics",
+                "dynamic",
+                "articulation",
+                "ornament",
+                "fermata",
+                "pause",
+                "breath-mark",
+                "caesura",
+                "slur",
+                "tie",
+                "tuplet",
+                "fingering",
+                "plucking",
+                "bow",
+                "arpeggiato",
+                "augmentation-dot",
+                "wedge",
+                "pedal",
+            }:
+                _remove_notation_mark(root, ns, entity)
+            else:  # Defensive: entity_service must never expose unsupported tags.
+                raise ValueError(f"不支持删除的标记类型：{entity.tag}")
 
     return _serialize(root, ns)
 
@@ -88,6 +110,8 @@ def apply_candidate_selections(
     entities: Mapping[str, CorrectableEntity],
     glyphs: Mapping[str, CorrectableGlyph] | None = None,
     applied_out: dict[str, str] | None = None,
+    *,
+    document_state: DocumentState | None = None,
 ) -> str:
     """Apply selected classifications and insert notes selected from loose glyphs.
 
@@ -109,45 +133,53 @@ def apply_candidate_selections(
     inserted_anchors: list[tuple[CorrectableEntity, ET.Element, ET.Element]] = []
     for source_id, selected_shape in selections.items():
         entity = entities.get(source_id)
-        if entity is None:
-            glyph = glyph_index.get(source_id)
-            if glyph is None:
-                raise ValueError(f"无法定位待应用候选：{source_id}")
-            candidates = {shape for shape, _score, _kind in glyph.candidates}
+        with rhythm_edit(
+            root,
+            ns,
+            enabled=entity is None or entity.tag in {"head", "rest", "tuplet"},
+            document_state=document_state,
+        ):
+            if entity is None:
+                glyph = glyph_index.get(source_id)
+                if glyph is None:
+                    raise ValueError(f"无法定位待应用候选：{source_id}")
+                candidates = {shape for shape, _score, _kind in glyph.candidates}
+                if selected_shape not in candidates:
+                    raise ValueError(
+                        f"标记 {source_id} 不包含候选形状：{selected_shape}"
+                    )
+                inserted = None
+                if glyph.tag == "rest":
+                    if not _insert_glyph_rest(
+                        root, ns, glyph, selected_shape, entities, inserted_anchors
+                    ):
+                        continue
+                else:
+                    inserted = _insert_glyph_note(
+                        root, ns, glyph, selected_shape, entities, inserted_anchors
+                    )
+                    if inserted is None:
+                        continue
+                    inserted_anchors.append(inserted)
+                applied[source_id] = selected_shape
+                continue
+            candidates = {shape for shape, _score, _kind in entity.candidates}
             if selected_shape not in candidates:
                 raise ValueError(f"标记 {source_id} 不包含候选形状：{selected_shape}")
-            inserted = None
-            if glyph.tag == "rest":
-                if not _insert_glyph_rest(
-                    root, ns, glyph, selected_shape, entities, inserted_anchors
-                ):
-                    continue
-            else:
-                inserted = _insert_glyph_note(
-                    root, ns, glyph, selected_shape, entities, inserted_anchors
+            if entity.tag in {"head", "rest"} and not _matching_elements(root, entity):
+                inserted = _insert_unexported_entity(
+                    root, ns, entity, selected_shape, entities, inserted_anchors
                 )
-                if inserted is None:
+                if isinstance(inserted, tuple):
+                    inserted_anchors.append(inserted)
+                elif inserted is None or inserted is False:
                     continue
-                inserted_anchors.append(inserted)
-            applied[source_id] = selected_shape
-            continue
-        candidates = {shape for shape, _score, _kind in entity.candidates}
-        if selected_shape not in candidates:
-            raise ValueError(f"标记 {source_id} 不包含候选形状：{selected_shape}")
-        if entity.tag in {"head", "rest"} and not _matching_elements(root, entity):
-            inserted = _insert_unexported_entity(
-                root, ns, entity, selected_shape, entities, inserted_anchors
-            )
-            if isinstance(inserted, tuple):
-                inserted_anchors.append(inserted)
-            elif inserted is None or inserted is False:
+                applied[source_id] = selected_shape
                 continue
-            applied[source_id] = selected_shape
-            continue
-        if _apply_entity_candidate(root, ns, entity, selected_shape, entities):
-            applied[source_id] = selected_shape
-        else:
-            logger.warning("候选未写入 MusicXML，计为未应用：%s", source_id)
+            if _apply_entity_candidate(root, ns, entity, selected_shape, entities):
+                applied[source_id] = selected_shape
+            else:
+                logger.warning("候选未写入 MusicXML，计为未应用：%s", source_id)
     if applied_out is not None:
         applied_out.update(applied)
     return _serialize(root, ns)
@@ -245,11 +277,14 @@ def _apply_entity_candidate(
         # MusicXML rhythm when only the head style changes within the same
         # filled/hollow/whole duration family.
         if current_note_type != selected_type:
-            for chord_note in _chord_notes(root, ns, note):
-                existing_type = chord_note.findtext(_q(ns, "type")) or current_note_type
-                _replace_note_type_and_duration(
-                    chord_note, ns, existing_type, selected_type
-                )
+            chord = _chord_notes(root, ns, note)
+            leader = chord[0]
+            existing_type = leader.findtext(_q(ns, "type")) or current_note_type
+            _replace_note_type_and_duration(
+                root, leader, ns, existing_type, selected_type
+            )
+            for chord_note in chord[1:]:
+                _sync_rhythm_from_leader(chord_note, leader, ns)
         return True
     if entity.tag == "rest":
         _replace_rest_candidate(root, ns, target, entity, selected_shape)
@@ -431,84 +466,12 @@ def _replace_slur_candidate(
 
 
 def _replace_tuplet_candidate(
-    root: ET.Element,
-    ns: str,
-    entity: CorrectableEntity,
-    selected_shape: str,
+    root: ET.Element, ns: str, entity: CorrectableEntity, selected_shape: str
 ) -> bool:
     counts = {"TUPLET_THREE": (3, 2), "TUPLET_SIX": (6, 4)}.get(selected_shape.upper())
     if counts is None:
         raise ValueError(f"暂不支持连音候选：{selected_shape}")
-    actual_count, normal_count = counts
-    matched_notes = _matching_notes(root, ns, entity)
-    changed = False
-    measures: list[ET.Element] = []
-    for note in matched_notes:
-        measure = _ancestor(root, note, _q(ns, "measure"))
-        if measure is not None and measure not in measures:
-            measures.append(measure)
-        notations = note.find(_q(ns, "notations"))
-        if notations is None:
-            continue
-        for tuplet in notations.findall(_q(ns, "tuplet")):
-            for number in tuplet.findall(
-                f"{_q(ns, 'tuplet-actual')}/{_q(ns, 'tuplet-number')}"
-            ):
-                number.text = str(actual_count)
-                changed = True
-            for number in tuplet.findall(
-                f"{_q(ns, 'tuplet-normal')}/{_q(ns, 'tuplet-number')}"
-            ):
-                number.text = str(normal_count)
-                changed = True
-
-    # The Jianpu parser reads the ratio from time-modification, not from the
-    # printed tuplet number. Update every encoded note between the matched
-    # start/stop notes so the visual mark and the regenerated rhythm agree.
-    for measure in measures:
-        measure_notes = list(measure.findall(_q(ns, "note")))
-        matched_indices = [
-            index for index, note in enumerate(measure_notes) if note in matched_notes
-        ]
-        if not matched_indices:
-            continue
-        start_indices = [
-            index
-            for index in matched_indices
-            if any(
-                tuplet.get("type") == "start"
-                for tuplet in measure_notes[index].findall(
-                    f"{_q(ns, 'notations')}/{_q(ns, 'tuplet')}"
-                )
-            )
-        ]
-        stop_indices = [
-            index
-            for index in matched_indices
-            if any(
-                tuplet.get("type") == "stop"
-                for tuplet in measure_notes[index].findall(
-                    f"{_q(ns, 'notations')}/{_q(ns, 'tuplet')}"
-                )
-            )
-        ]
-        start = min(start_indices or matched_indices)
-        stop = max(stop_indices or matched_indices)
-        for note in measure_notes[start : stop + 1]:
-            modification = note.find(_q(ns, "time-modification"))
-            if modification is None:
-                continue
-            actual = modification.find(_q(ns, "actual-notes"))
-            normal = modification.find(_q(ns, "normal-notes"))
-            if actual is not None:
-                actual.text = str(actual_count)
-                changed = True
-            if normal is not None:
-                normal.text = str(normal_count)
-                changed = True
-    if not changed:
-        logger.warning("跳过无法定位的连音候选 %s", entity.source_id)
-    return changed
+    return _edit_tuplet(root, ns, entity, counts)
 
 
 def _replace_technical_candidate(
@@ -727,7 +690,7 @@ def _insert_glyph_rest(
     note.set("id", _unique_note_id(root, glyph.glyph_id))
     ET.SubElement(note, _q(ns, "rest"))
     ET.SubElement(note, _q(ns, "duration")).text = str(
-        _rounded_duration(divisions * _duration_value(note_type))
+        divisions * _duration_value(note_type)
     )
     voice = nearest_note.find(_q(ns, "voice"))
     if voice is not None:
@@ -1035,10 +998,10 @@ def _append_chord_member(
             current_type = (chord_note.findtext(_q(ns, "type")) or "").strip()
             if current_type and current_type != selected_type:
                 _replace_note_type_and_duration(
-                    chord_note, ns, current_type, selected_type
+                    root, chord_note, ns, current_type, selected_type
                 )
         head_duration = (head.findtext(_q(ns, "duration")) or "").strip()
-        if head_duration.isdigit() and int(head_duration) > 0:
+        if head_duration and Fraction(head_duration) > 0:
             duration = note.find(_q(ns, "duration"))
             if duration is not None:
                 duration.text = head_duration
@@ -1047,6 +1010,26 @@ def _append_chord_member(
             type_element = ET.Element(_q(ns, "type"))
             note.append(type_element)
         type_element.text = selected_type
+        for tag in ("dot", "time-modification"):
+            for child in list(note.findall(_q(ns, tag))):
+                note.remove(child)
+            for child in head.findall(_q(ns, tag)):
+                clone = deepcopy(child)
+                _insert_note_child(
+                    note,
+                    ns,
+                    clone,
+                    {
+                        "accidental",
+                        "time-modification",
+                        "stem",
+                        "notehead",
+                        "staff",
+                        "beam",
+                        "notations",
+                        "lyric",
+                    },
+                )
 
     _sync_note_text_from(ns, note, head, "voice", _NOTE_VOICE_SUCCESSORS)
     _sync_note_text_from(ns, note, head, "staff", _NOTE_STAFF_SUCCESSORS)
@@ -1131,19 +1114,7 @@ def _shift_diatonic_pitch(step: str, octave: int, delta: int) -> tuple[str, int]
 
 
 def _measure_divisions(root: ET.Element, ns: str, measure: ET.Element) -> int:
-    part = _ancestor(root, measure, _q(ns, "part"))
-    if part is None:
-        return 1
-    measures = list(part.findall(_q(ns, "measure")))
-    current = measures.index(measure)
-    for candidate in reversed(measures[: current + 1]):
-        value = candidate.findtext(f"{_q(ns, 'attributes')}/{_q(ns, 'divisions')}")
-        if value:
-            try:
-                return max(1, int(value))
-            except ValueError:
-                continue
-    return 1
+    return effective_divisions(root, ns, measure)
 
 
 def _unique_note_id(root: ET.Element, glyph_id: str) -> str:
@@ -1188,7 +1159,46 @@ def _notehead_type(shape: str) -> str | None:
     return None
 
 
+def _sync_rhythm_from_leader(note: ET.Element, leader: ET.Element, ns: str) -> None:
+    if note is leader:
+        return
+    for tag, successors in (
+        (
+            "duration",
+            {
+                "tie",
+                "voice",
+                "type",
+                "dot",
+                "time-modification",
+                "stem",
+                "staff",
+                "notations",
+            },
+        ),
+        (
+            "type",
+            {
+                "dot",
+                "accidental",
+                "time-modification",
+                "stem",
+                "staff",
+                "annotations",
+                "notations",
+            },
+        ),
+        ("dot", {"accidental", "time-modification", "stem", "staff", "notations"}),
+        ("time-modification", {"stem", "notehead", "staff", "beam", "notations"}),
+    ):
+        for child in list(note.findall(_q(ns, tag))):
+            note.remove(child)
+        for child in leader.findall(_q(ns, tag)):
+            _insert_note_child(note, ns, deepcopy(child), successors)
+
+
 def _replace_note_type_and_duration(
+    root: ET.Element,
     note: ET.Element,
     ns: str,
     current_type: str | None,
@@ -1218,26 +1228,17 @@ def _replace_note_type_and_duration(
         )
     type_element.text = selected_type
 
-    duration_element = note.find(_q(ns, "duration"))
-    if (
-        duration_element is None
-        or current_type is None
-        or current_type == selected_type
-    ):
+    if note.find(_q(ns, "grace")) is not None or current_type == selected_type:
         return
-    try:
-        duration = int(duration_element.text or "")
-    except ValueError:
-        return
-    if duration <= 0:
-        return
-    ratio = _duration_value(selected_type) / _duration_value(current_type)
-    duration_element.text = str(_rounded_duration(duration * ratio))
-
-
-def _rounded_duration(value: Fraction) -> int:
-    """Round positive durations half-up, consistently across Python versions."""
-    return max(1, int(value + Fraction(1, 2)))
+    measure = _ancestor(root, note, _q(ns, "measure"))
+    if measure is None:
+        raise ValueError("无法定位待修正音符的小节")
+    nominal = nominal_duration(note, ns)
+    if nominal is None:
+        raise ValueError(f"无法确定音符类型 {selected_type} 的时值")
+    set_duration(
+        note, ns, nominal * ratio_of(note, ns) * _measure_divisions(root, ns, measure)
+    )
 
 
 def _insert_note_child(
@@ -1312,7 +1313,9 @@ def _replace_rest_candidate(
     if rest is None:
         rest = ET.Element(_q(ns, "rest"))
         note.insert(0, rest)
-    _replace_note_type_and_duration(note, ns, current_type, note_type)
+    if current_type != note_type:
+        rest.attrib.pop("measure", None)
+    _replace_note_type_and_duration(root, note, ns, current_type, note_type)
 
 
 def _alter_values(shape: str) -> tuple[str, str] | None:
@@ -2020,19 +2023,40 @@ def _replace_note_head_with_rest(
         chord_marker = next_note.find(_q(ns, "chord"))
         if chord_marker is not None:
             next_note.remove(chord_marker)
+        _sync_rhythm_from_leader(next_note, note, ns)
+        old_notations = note.find(_q(ns, "notations"))
+        if old_notations is not None:
+            marks = old_notations.findall(_q(ns, "tuplet"))
+            if marks:
+                new_notations = next_note.find(_q(ns, "notations"))
+                if new_notations is None:
+                    new_notations = ET.SubElement(next_note, _q(ns, "notations"))
+                for mark in marks:
+                    if not any(
+                        t.attrib == mark.attrib
+                        for t in new_notations.findall(_q(ns, "tuplet"))
+                    ):
+                        new_notations.append(mark)
         measure.remove(note)
         return
 
+    if note.find(_q(ns, "grace")) is not None:
+        measure.remove(note)
+        return
     pitch = note.find(_q(ns, "pitch"))
     if pitch is None:
         raise ValueError(f"标记 {entity.source_id} 对应的音符没有音高")
     pitch_index = list(note).index(pitch)
     note.remove(pitch)
-    for child_name in ("accidental", "tie", "notations", "beam", "stem"):
+    for notations in note.findall(_q(ns, "notations")):
+        for child in list(notations):
+            if _local_name(child.tag) != "tuplet":
+                notations.remove(child)
+    for child_name in ("accidental", "tie", "beam", "stem", "notehead", "lyric"):
         for child in list(note.findall(_q(ns, child_name))):
             note.remove(child)
     note.insert(pitch_index, ET.Element(_q(ns, "rest")))
-    note.set("print-object", "no")
+    note.attrib.pop("print-object", None)
 
 
 def _remove_note(root: ET.Element, ns: str, entity: CorrectableEntity) -> None:
@@ -2042,7 +2066,41 @@ def _remove_note(root: ET.Element, ns: str, entity: CorrectableEntity) -> None:
     parent = _parent(root, note)
     if parent is None:
         raise ValueError(f"音符 {entity.source_id} 缺少小节容器")
+    _move_deleted_tuplet_boundaries(root, ns, note)
     parent.remove(note)
+
+
+def _move_deleted_tuplet_boundaries(
+    root: ET.Element, ns: str, note: ET.Element
+) -> None:
+    marks = _tuplet_marks(note, ns)
+    if not marks:
+        return
+    ids = _tuplet_ids(note)
+    if len(ids) != 1:
+        raise ValueError("待删除休止符所在连音组边界无法安全确认")
+    locator = next(iter(ids))
+    members = [n for n in root.iter(_q(ns, "note")) if locator in _tuplet_ids(n)]
+    index = members.index(note)
+    for mark in marks:
+        candidates = (
+            members[index + 1 :]
+            if mark.get("type") == "start"
+            else members[:index][::-1]
+        )
+        if not candidates:
+            # If all members disappear, the spanner disappears with them.
+            if len(members) == 1:
+                continue
+            raise ValueError("删除休止符后无法确认连音组边界")
+        target = candidates[0]
+        notations = target.find(_q(ns, "notations"))
+        if notations is None:
+            notations = ET.SubElement(target, _q(ns, "notations"))
+        if not any(
+            t.attrib == mark.attrib for t in notations.findall(_q(ns, "tuplet"))
+        ):
+            notations.append(mark)
 
 
 def _remove_accidental(root: ET.Element, ns: str, entity: CorrectableEntity) -> None:
@@ -2071,7 +2129,7 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
     if tag in {"slur", "tie", "tuplet"}:
         notes = _matching_notes(root, ns, entity)
         if tag == "tuplet":
-            _remove_tuplet_marks(root, ns, notes)
+            _edit_tuplet(root, ns, entity, None)
             return
         locator_suffix = entity.musicxml_locator[2:]
         is_tie = tag == "tie" or (
@@ -2102,11 +2160,12 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
     if tag == "augmentation-dot":
         notes = _matching_notes(root, ns, entity)
         for note in notes:
-            dot = note.find(_q(ns, "dot"))
-            if dot is not None:
-                note.remove(dot)
-                _rescale_duration_after_dot_removal(root, ns, note)
-                return
+            for member in _chord_notes(root, ns, note):
+                dot = member.find(_q(ns, "dot"))
+                if dot is not None:
+                    member.remove(dot)
+                    _rescale_duration_after_dot_removal(root, ns, member)
+                    return
         logger.warning("跳过无法定位的附点标记：%s", entity.source_id)
         return
 
@@ -2260,65 +2319,313 @@ def _rescale_duration_after_dot_removal(
     still make the Jianpu parser infer a dotted value from the duration.
     Rescale the whole chord column from the old dot multiplier to the new one.
     """
-    old_dots = len(note.findall(_q(ns, "dot"))) + 1
-    old_multiplier = Fraction(2, 1) - Fraction(1, 2**old_dots)
-    new_dots = max(0, old_dots - 1)
-    new_multiplier = (
-        Fraction(1, 1) if new_dots == 0 else Fraction(2, 1) - Fraction(1, 2**new_dots)
-    )
-    if old_multiplier == 0 or new_multiplier == old_multiplier:
-        return
+    measure = _ancestor(root, note, _q(ns, "measure"))
+    if measure is None:
+        raise ValueError("无法定位附点所属小节")
+    nominal = nominal_duration(note, ns)
+    if nominal is None:
+        raise ValueError("无法确定附点音符的记谱时值")
+    duration = nominal * ratio_of(note, ns) * _measure_divisions(root, ns, measure)
+    dots = len(note.findall(_q(ns, "dot")))
     for chord_note in _chord_notes(root, ns, note):
-        duration = chord_note.find(_q(ns, "duration"))
-        if duration is None:
-            continue
-        try:
-            current = Fraction(int((duration.text or "0").strip()), 1)
-        except ValueError:
-            continue
-        base = current / old_multiplier
-        updated = base * new_multiplier
-        duration.text = str(max(1, round(float(updated))))
+        if chord_note is not note:
+            existing = chord_note.findall(_q(ns, "dot"))
+            for dot in existing[dots:]:
+                chord_note.remove(dot)
+            for _ in range(dots - len(existing)):
+                _insert_note_child(
+                    chord_note,
+                    ns,
+                    ET.Element(_q(ns, "dot")),
+                    {
+                        "accidental",
+                        "time-modification",
+                        "stem",
+                        "notehead",
+                        "staff",
+                        "beam",
+                        "notations",
+                    },
+                )
+        set_duration(chord_note, ns, duration)
 
 
-def _remove_tuplet_marks(
+def _tuplet_ids(note: ET.Element) -> set[str]:
+    return {
+        part
+        for part in (note.get("id") or "").split("__")
+        if re.fullmatch(r"tu-s\d+-i\d+", part)
+    }
+
+
+def _tuplet_marks(note: ET.Element, ns: str) -> list[ET.Element]:
+    return note.findall(f"{_q(ns, 'notations')}/{_q(ns, 'tuplet')}")
+
+
+def _edit_tuplet(
     root: ET.Element,
     ns: str,
-    matched_notes: list[ET.Element],
-) -> None:
-    """Remove a tuplet's printed notation and timing modifier as one unit."""
-    changed = False
-    for note in matched_notes:
-        notations = note.find(_q(ns, "notations"))
-        if notations is not None:
-            for mark in list(notations.findall(_q(ns, "tuplet"))):
-                notations.remove(mark)
-                changed = True
+    entity: CorrectableEntity,
+    replacement: tuple[int, int] | None,
+) -> bool:
+    """Edit one identified tuplet, including its sounding duration."""
+    matched = _matching_notes(root, ns, entity)
+    if not matched:
+        raise ValueError(f"无法定位连音标记：{entity.source_id}")
+    matched_columns = {
+        n
+        for member in matched
+        for n in _chord_notes(root, ns, member)
+        if n.find(_q(ns, "grace")) is None
+    }
+    boundaries = [
+        (note, mark)
+        for note in root.iter(_q(ns, "note"))
+        if note in matched_columns
+        for mark in _tuplet_marks(note, ns)
+    ]
+    starts = [(n, m) for n, m in boundaries if m.get("type") == "start"]
+    stops = [(n, m) for n, m in boundaries if m.get("type") == "stop"]
+    pairs = [
+        (a, b)
+        for a in starts
+        for b in stops
+        if (a[1].get("number") or "1") == (b[1].get("number") or "1")
+    ]
+    if len(pairs) > 1:
+        expected = {"TUPLET_THREE": "3", "TUPLET_SIX": "6"}.get(entity.shape.upper())
+        pairs = [
+            (a, b)
+            for a, b in pairs
+            if expected
+            and a[1].findtext(f"{_q(ns, 'tuplet-actual')}/{_q(ns, 'tuplet-number')}")
+            == expected
+        ]
+    if len(pairs) == 1:
+        (first, start_mark), (last, stop_mark) = pairs[0]
+        selected_boundaries = [pairs[0][0], pairs[0][1]]
+    elif (
+        not pairs
+        and len(boundaries) == 1
+        and entity.musicxml_locator.startswith("tu-s")
+        and all(_tuplet_ids(n) == {entity.musicxml_locator} for n in matched)
+    ):
+        # Audiveris sometimes leaves a lone start on a wrongly recognized
+        # tuplet. Its exact provenance still identifies all attached notes.
+        # Do not guess if an adjacent unlabeled ratio might be a missing member.
+        first, last = matched[0], matched[-1]
+        start_mark = boundaries[0][1]
+        selected_boundaries = boundaries
+        for n in (first, last):
+            measure = _ancestor(root, n, _q(ns, "measure"))
+            if measure is None:
+                raise ValueError(f"连音组缺少小节：{entity.source_id}")
+            lane_notes = [
+                item
+                for item in measure.findall(_q(ns, "note"))
+                if (_xml_voice(ns, item), _xml_staff(ns, item))
+                == (_xml_voice(ns, n), _xml_staff(ns, n))
+            ]
+            i = lane_notes.index(n)
+            for adjacent in lane_notes[max(0, i - 1) : i + 2]:
+                if (
+                    adjacent not in matched
+                    and not _tuplet_ids(adjacent)
+                    and adjacent.find(_q(ns, "time-modification")) is not None
+                ):
+                    raise ValueError(f"连音组成员可能不完整：{entity.source_id}")
+    else:
+        raise ValueError(f"无法安全确定连音组边界：{entity.source_id}")
+    members = set(matched_columns)
+    first_measure = _ancestor(root, first, _q(ns, "measure"))
+    last_measure = _ancestor(root, last, _q(ns, "measure"))
+    if first_measure is None or last_measure is None:
+        raise ValueError(f"连音组缺少小节：{entity.source_id}")
+    # Exact provenance supplies cross-voice members. Fill intervening notes
+    # only for a same-lane start/end pair.
+    if first_measure is last_measure and (
+        _xml_voice(ns, first),
+        _xml_staff(ns, first),
+    ) == (_xml_voice(ns, last), _xml_staff(ns, last)):
+        notes = list(first_measure.findall(_q(ns, "note")))
+        lo, hi = sorted((notes.index(first), notes.index(last)))
+        for n in notes[lo : hi + 1]:
+            if (_xml_voice(ns, n), _xml_staff(ns, n)) != (
+                _xml_voice(ns, first),
+                _xml_staff(ns, first),
+            ):
+                continue
+            if n.find(_q(ns, "grace")) is not None:
+                continue
+            if n.find(_q(ns, "chord")) is not None and any(
+                member in members for member in _chord_notes(root, ns, n)
+            ):
+                members.add(n)
+                continue
+            if n not in members and _tuplet_ids(n) - {entity.musicxml_locator}:
+                raise ValueError(f"连音组成员归属冲突：{entity.source_id}")
+            if n not in members and n.find(_q(ns, "time-modification")) is None:
+                raise ValueError(f"连音组中间音符缺少时值比例：{entity.source_id}")
+            members.add(n)
+    elif first_measure is not last_measure and len(matched) <= 2:
+        raise ValueError(f"跨小节连音成员无法完整确认：{entity.source_id}")
+    members.update(
+        n
+        for member in list(members)
+        for n in _chord_notes(root, ns, member)
+        if n.find(_q(ns, "grace")) is None
+    )
+    shape_counts = {"TUPLET_THREE": (3, 2), "TUPLET_SIX": (6, 4)}.get(
+        entity.shape.upper()
+    )
+    try:
+        actual = int(
+            start_mark.findtext(f"{_q(ns, 'tuplet-actual')}/{_q(ns, 'tuplet-number')}")
+            or "0"
+        )
+        normal = int(
+            start_mark.findtext(f"{_q(ns, 'tuplet-normal')}/{_q(ns, 'tuplet-number')}")
+            or "0"
+        )
+    except ValueError as exc:
+        raise ValueError(f"连音比例无效：{entity.source_id}") from exc
+    source_factors = {
+        ratio_of(n, ns)
+        for n in members
+        if n.find(_q(ns, "time-modification")) is not None
+    }
+    if actual > 0 and normal > 0:
+        factor = Fraction(normal, actual)
+    elif shape_counts:
+        factor = Fraction(shape_counts[1], shape_counts[0])
+    elif len(source_factors) == 1:
+        factor = next(iter(source_factors))
+    else:
+        raise ValueError(f"无法确定连音比例：{entity.source_id}")
+    if factor <= 0 or factor == 1:
+        raise ValueError(f"连音比例无效：{entity.source_id}")
 
-    measures: list[ET.Element] = []
-    for note in matched_notes:
-        measure = _ancestor(root, note, _q(ns, "measure"))
-        if measure is not None and measure not in measures:
-            measures.append(measure)
-    for measure in measures:
-        notes = list(measure.findall(_q(ns, "note")))
-        indices = [index for index, note in enumerate(notes) if note in matched_notes]
-        if not indices:
+    selected_marks = {mark for _, mark in selected_boundaries}
+    ordered = [n for n in root.iter(_q(ns, "note")) if n in members]
+    visited: set[ET.Element] = set()
+    for member in ordered:
+        if member in visited:
             continue
-        reference = matched_notes[0]
-        voice = reference.findtext(_q(ns, "voice"))
-        staff = reference.findtext(_q(ns, "staff"))
-        for note in notes[min(indices) : max(indices) + 1]:
-            if note.findtext(_q(ns, "voice")) != voice:
-                continue
-            if note.findtext(_q(ns, "staff")) != staff:
-                continue
-            modifier = note.find(_q(ns, "time-modification"))
-            if modifier is not None:
-                note.remove(modifier)
-                changed = True
-    if not changed:
-        logger.warning("跳过无法定位的连音标记")
+        chord = [n for n in _chord_notes(root, ns, member) if n in members]
+        if not chord:
+            chord = [member]
+        visited.update(chord)
+        note = chord[0]
+        measure = _ancestor(root, note, _q(ns, "measure"))
+        if measure is None:
+            raise ValueError(f"连音音符缺少小节：{entity.source_id}")
+        modifiers = [
+            n for n in chord if n.find(_q(ns, "time-modification")) is not None
+        ]
+        if len({ratio_of(n, ns) for n in modifiers}) > 1:
+            raise ValueError(f"和弦成员连音比例不一致：{entity.source_id}")
+        mod = note.find(_q(ns, "time-modification"))
+        if mod is None and modifiers:
+            mod = deepcopy(modifiers[0].find(_q(ns, "time-modification")))
+            _insert_note_child(
+                note,
+                ns,
+                mod,
+                {"stem", "notehead", "staff", "beam", "notations", "lyric"},
+            )
+        sibling = any(
+            _tuplet_ids(n) - {entity.musicxml_locator}
+            or any(mark not in selected_marks for mark in _tuplet_marks(n, ns))
+            for n in chord
+        )
+        original_ratio = ratio_of(note, ns) if mod is not None else factor
+        if original_ratio != factor and not sibling:
+            raise ValueError(f"连音组比例与来源不一致：{entity.source_id}")
+        remaining = original_ratio / factor if sibling else Fraction(1)
+        if sibling and remaining == 1:
+            raise ValueError(f"无法拆分重叠连音比例：{entity.source_id}")
+        new_ratio = remaining * (
+            Fraction(replacement[1], replacement[0]) if replacement else 1
+        )
+        nominal = nominal_duration(note, ns)
+        if nominal is not None:
+            set_duration(
+                note, ns, nominal * new_ratio * _measure_divisions(root, ns, measure)
+            )
+        elif mod is not None:
+            value = Fraction(note.findtext(_q(ns, "duration")) or "0")
+            set_duration(note, ns, value * new_ratio / original_ratio)
+        elif replacement is None or new_ratio != original_ratio:
+            raise ValueError(f"缺少可确定的音符时值：{entity.source_id}")
+        if new_ratio == 1 and replacement is None:
+            if mod is not None:
+                note.remove(mod)
+        elif mod is not None or nominal is not None:
+            if mod is None:
+                mod = ET.Element(_q(ns, "time-modification"))
+                _insert_note_child(
+                    note,
+                    ns,
+                    mod,
+                    {"stem", "notehead", "staff", "beam", "notations", "lyric"},
+                )
+            if sibling:
+                removed_counts = (
+                    (actual, normal) if actual > 0 and normal > 0 else shape_counts
+                )
+                old_actual = int(mod.findtext(_q(ns, "actual-notes")) or 0)
+                old_normal = int(mod.findtext(_q(ns, "normal-notes")) or 0)
+                if (
+                    removed_counts is None
+                    or old_actual % removed_counts[0]
+                    or old_normal % removed_counts[1]
+                ):
+                    raise ValueError(f"无法精确拆分重叠连音数量：{entity.source_id}")
+                counts = (
+                    old_actual // removed_counts[0],
+                    old_normal // removed_counts[1],
+                )
+                if replacement:
+                    counts = (counts[0] * replacement[0], counts[1] * replacement[1])
+                if Fraction(counts[1], counts[0]) != new_ratio:
+                    raise ValueError(f"重叠连音比例不一致：{entity.source_id}")
+            else:
+                counts = replacement or (new_ratio.denominator, new_ratio.numerator)
+            for tag, value in zip(
+                ("actual-notes", "normal-notes"), counts, strict=True
+            ):
+                child = mod.find(_q(ns, tag))
+                if child is None:
+                    child = ET.SubElement(mod, _q(ns, tag))
+                child.text = str(value)
+        for follower in chord[1:]:
+            _sync_rhythm_from_leader(follower, note, ns)
+        if replacement is None:
+            for item in chord:
+                if not item.get("id"):
+                    continue
+                parts = (item.get("id") or "").split("__")
+                parts = [p for p in parts if p != entity.musicxml_locator]
+                if not parts:
+                    parts = [entity.musicxml_locator]
+                if MUSICXML_NO_IMPLICIT_TUPLET_ID not in parts:
+                    parts.append(MUSICXML_NO_IMPLICIT_TUPLET_ID)
+                item.set("id", "__".join(parts))
+    for note, mark in selected_boundaries:
+        if replacement is None:
+            notations = note.find(_q(ns, "notations"))
+            if notations is not None and mark in notations:
+                notations.remove(mark)
+        else:
+            for tag, value in zip(
+                ("tuplet-actual", "tuplet-normal"), replacement, strict=True
+            ):
+                container = mark.find(_q(ns, tag))
+                if container is not None:
+                    number = container.find(_q(ns, "tuplet-number"))
+                    if number is not None:
+                        number.text = str(value)
+    return True
 
 
 def _delete_attribute_element(

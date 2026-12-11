@@ -35,6 +35,7 @@ from ..constants import (
     MICROTONAL_TOKEN_TO_ALTER,
     MUSICXML_ACCIDENTAL_TO_TOKEN,
     MUSICXML_METRONOME_UNIT_TO_SYMBOL,
+    MUSICXML_NO_IMPLICIT_TUPLET_ID,
     STEP_TO_SEMITONE,
 )
 from ..jianpu_tokens import MAX_MULTI_REST_MEASURES, is_notatable_duration
@@ -1290,7 +1291,8 @@ def _infer_unmarked_sextuplets(
     inferred: dict[ET.Element, _InferredTupletNote] = {}
     for voice, notes in notes_by_voice.items():
         if any(
-            note.find(_q(ns, "time-modification")) is not None
+            MUSICXML_NO_IMPLICIT_TUPLET_ID in (note.get("id") or "").split("__")
+            or note.find(_q(ns, "time-modification")) is not None
             or note.find(f"{_q(ns, 'notations')}/{_q(ns, 'tuplet')}") is not None
             for note in notes
         ):
