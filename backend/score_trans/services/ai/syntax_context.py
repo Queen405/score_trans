@@ -49,8 +49,9 @@ def _jianpu_blocks(
 
 def _diagnostics(text: str) -> list[SyntaxDiagnostic]:
     validator = SyntaxValidator()
-    diagnostics = validator.validate(text, check_measure_durations=True)
-    _, lyric_diagnostics = validator.validate_lyrics(text)
+    diagnostics, _, lyric_diagnostics = validator.validate_document(
+        text, check_measure_durations=True
+    )
     return sorted(
         {item.id: item for item in (*diagnostics, *lyric_diagnostics)}.values(),
         key=lambda item: (item.severity != "error", item.line, item.column),

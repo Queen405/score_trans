@@ -18,16 +18,15 @@ from .jianpu_text import (
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
     _PreviewRecovery,
+    _TextPositionIndex,
     _assign_measure_number_bases,
     _find_lyric_block_end,
-    _line_column_from_utf16_offset,
     _marker_token,
     _parse_score_tokens,
     _read_new_syntax,
     _remap_part_syntax_error,
     _strip_page_marker_lines,
     _utf16_length,
-    _utf16_offset_to_codepoint_index,
 )
 
 
@@ -102,10 +101,12 @@ def _segments(text: str) -> list[_Segment]:
     return sorted(result, key=lambda segment: segment.start)
 
 
-def _remap_warning(warning: SyntaxDiagnostic, text: str, base: int) -> SyntaxDiagnostic:
+def _remap_warning(
+    warning: SyntaxDiagnostic, positions: _TextPositionIndex, base: int
+) -> SyntaxDiagnostic:
     start = base + warning.start
     end = base + warning.end
-    line, column = _line_column_from_utf16_offset(text, start)
+    line, column = positions.line_column(start)
     return warning.model_copy(
         update={
             "start": start,
@@ -252,7 +253,8 @@ def select_live_measure(
     # Mask BOM, rather than removing it, so every offset remains in editor coordinates.
     source = (" " + text[1:]) if text.startswith("\ufeff") else text
     cursor = max(0, min(cursor_offset, _utf16_length(source)))
-    cursor_cp = _utf16_offset_to_codepoint_index(source, cursor)
+    positions = _TextPositionIndex(source)
+    cursor_cp = positions.codepoint(cursor)
     page_before_cursor = None
     for marker in _PAGE_MARKER_START_RE.finditer(source):
         if marker.start() > cursor_cp:
@@ -381,7 +383,7 @@ def select_live_measure(
         ),
         initial_measure_number=number,
         warnings=[
-            _remap_warning(w, source, part.body_start_utf16)
+            _remap_warning(w, positions, part.body_start_utf16)
             for w in recovery.warnings.get(measure_index, [])
         ],
     )

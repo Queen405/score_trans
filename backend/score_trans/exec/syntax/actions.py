@@ -22,14 +22,13 @@ class SyntaxActions:
         self.settings = settings or SettingsService()
 
     def validate(self, req: SyntaxValidateRequest) -> SyntaxValidateResponse:
-        diagnostics = self.validator.validate(
+        diagnostics, lyrics, lyric_warnings = self.validator.validate_document(
             req.jianpu_text,
             check_measure_durations=(
                 req.purpose == "publication"
                 or self.settings.get_bool("jianpu_measure_duration_check", True)
             ),
         )
-        lyrics, lyric_warnings = self.validator.validate_lyrics(req.jianpu_text)
         known_ids = {item.id for item in diagnostics}
         diagnostics.extend(item for item in lyric_warnings if item.id not in known_ids)
         if len(diagnostics) > MAX_DIAGNOSTICS:

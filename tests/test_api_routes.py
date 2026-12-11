@@ -32,7 +32,7 @@ from score_trans.exec.syntax.actions import (
 from score_trans.models.common.errors import RenderError
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.history.schemas import PageUpdate
-from score_trans.models.syntax.schemas import SyntaxDiagnostic
+from score_trans.models.syntax.schemas import LyricLineSummary, SyntaxDiagnostic
 from score_trans.models.export.schemas import ExportMidiRequest, ExportResponse
 from score_trans.models.render.schemas import (
     RenderJianpuSvgRequest,
@@ -722,9 +722,11 @@ def test_syntax_validate_truncates_diagnostics_above_limit(tmp_path: Path) -> No
 
 def test_publication_diagnostic_limit_keeps_blocking_errors() -> None:
     class FixtureValidator(SyntaxValidator):
-        def validate(
+        def validate_document(
             self, text: str, *, check_measure_durations: bool = False
-        ) -> list[SyntaxDiagnostic]:
+        ) -> tuple[
+            list[SyntaxDiagnostic], list[LyricLineSummary], list[SyntaxDiagnostic]
+        ]:
             warning = SyntaxDiagnostic(
                 id="warning",
                 message="Warning",
@@ -734,9 +736,12 @@ def test_publication_diagnostic_limit_keeps_blocking_errors() -> None:
                 end=1,
                 severity="warning",
             )
-            return [warning] * MAX_DIAGNOSTICS + [
-                warning.model_copy(update={"id": "blocking", "severity": "error"})
-            ]
+            return (
+                [warning] * MAX_DIAGNOSTICS
+                + [warning.model_copy(update={"id": "blocking", "severity": "error"})],
+                [],
+                [],
+            )
 
     app = create_app(auth_disabled=True)
     app.dependency_overrides[get_syntax_actions] = lambda: SyntaxActions(

@@ -1041,3 +1041,99 @@ def test_multi_part_matching_endings_do_not_produce_syntax_errors() -> None:
     )
 
     assert validate_jianpu_text(text) == []
+
+
+def test_combined_validation_reuses_parts_for_numbering_and_lyrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from score_trans.domain.parse import jianpu_text as parser
+
+    text = (
+        '// @page 1\n// @part 1 name="A"\n1=C\n3/4\n1 2 3 |\n/L: 一 二 三/\n'
+        '// @page 2\n// @part 1 name="A"\n1 2 3 |\n/L: 四 五 六/\n'
+    )
+    calls = []
+    original = parser.parse_jianpu_score
+
+    def counted(text, **kwargs):
+        calls.append(text)
+        return original(text, **kwargs)
+
+    monkeypatch.setattr(parser, "parse_jianpu_score", counted)
+    diagnostics, lyrics, warnings = parser.validate_jianpu_document(
+        text, check_measure_durations=True
+    )
+    assert diagnostics == warnings == []
+    assert [line.words for line in lyrics] == [3, 3]
+    assert len(calls) == 2  # each source part parsed once, including lyric checks
+
+
+def test_validation_retries_reuse_unchanged_parts_and_keep_coordinates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from score_trans.domain.parse import jianpu_text as parser
+
+    text = (
+        '// @page 1\n// @part 1 name="A"\n4/4\nw1 |\n'
+        '// @page 2\n// @part 1 name="A"\nw1 2 & w3 |\nw2 3 & w4 |\n'
+        '// @page 3\n// @part 1 name="A"\nw1 |\n'
+    )
+    calls = []
+    original = parser.parse_jianpu_score
+
+    def counted(text, **kwargs):
+        calls.append(text)
+        return original(text, **kwargs)
+
+    monkeypatch.setattr(parser, "parse_jianpu_score", counted)
+    diagnostics, _, _ = parser.validate_jianpu_document(
+        text, check_measure_durations=True
+    )
+    assert [(item.line, item.measure, item.severity) for item in diagnostics] == [
+        (7, "2", "error"),
+        (8, "3", "error"),
+    ]
+    assert [
+        text.encode("utf-16-le")[item.start * 2 : item.end * 2].decode("utf-16-le")
+        for item in diagnostics
+    ] == ["w1 2 & w3 |", "w2 3 & w4 |"]
+    assert (
+        sum(part == "4/4\nw1 |\n" for part in calls) == 2
+    )  # strict and standalone count estimation use different ending policies
+
+
+def test_validation_cache_distinguishes_inherited_meter() -> None:
+    from score_trans.domain.parse.jianpu_text import validate_jianpu_document
+
+    text = (
+        '// @page 1\n// @part 1 name="A"\n3/4\n1 2 3 |\n'
+        '// @page 2\n// @part 1 name="A"\n1 2 3 |\n'
+        '// @page 3\n// @part 1 name="A"\n4/4\n1 2 3 4 |\n'
+        '// @page 4\n// @part 1 name="A"\n1 2 3 |\n'
+    )
+    diagnostics, _, _ = validate_jianpu_document(text, check_measure_durations=True)
+    assert [(item.measure, item.message) for item in diagnostics] == [
+        ("4", "少拍：实际 3 拍，目标 4 拍")
+    ]
+
+
+@pytest.mark.parametrize(
+    "offset, codepoint, row_col, line_start",
+    [
+        (0, 0, (1, 1), 0),
+        (3, 3, (2, 1), 3),
+        (4, 4, (2, 2), 3),
+        (5, 4, (2, 2), 3),
+        (7, 6, (3, 1), 7),
+        (100, 7, (3, 2), 7),
+    ],
+)
+def test_validation_position_index_tracks_utf16_and_crlf(
+    offset: int, codepoint: int, row_col: tuple[int, int], line_start: int
+) -> None:
+    from score_trans.domain.parse.jianpu_text import _TextPositionIndex
+
+    index = _TextPositionIndex("a\r\n🎵中\nx")
+    assert index.codepoint(offset) == codepoint
+    assert index.line_column(offset) == row_col
+    assert index.line_start(offset) == line_start

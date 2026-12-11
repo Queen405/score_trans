@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -292,19 +293,160 @@ def parse_jianpu_scores(text: str, *, title: str | None = None) -> list[JianpuSc
     return [part.score for part in parse_jianpu_parts(text, title=title)]
 
 
+class _TextPositionIndex:
+    """Map Python character positions to the editor's UTF-16 offsets once."""
+
+    def __init__(self, text: str) -> None:
+        self.offsets = [0]
+        self.lines = [0]
+        for index, character in enumerate(text):
+            self.offsets.append(
+                self.offsets[-1] + (2 if ord(character) > 0xFFFF else 1)
+            )
+            if character == "\n":
+                self.lines.append(index + 1)
+
+    def codepoint(self, offset: int) -> int:
+        return min(len(self.offsets) - 1, bisect_left(self.offsets, offset))
+
+    def line_start(self, offset: int) -> int:
+        index = self.codepoint(offset)
+        return self.offsets[self.lines[bisect_right(self.lines, index) - 1]]
+
+    def line_column(self, offset: int) -> tuple[int, int]:
+        index = self.codepoint(offset)
+        line = bisect_right(self.lines, index) - 1
+        return line + 1, index - self.lines[line] + 1
+
+
+class _ValidationSession:
+    """Private to one validation request; never shares mutable scores across requests."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.positions = _TextPositionIndex(text)
+        self._scores: dict[
+            tuple[str, str | None, str, int, int, int, bool, bool],
+            tuple[JianpuScore, DocumentState],
+        ] = {}
+        self._original_parts: list[ParsedJianpuPart] | ValueError | None = None
+        self._last_text: str | None = None
+        self._last_parts: list[ParsedJianpuPart] | ValueError | None = None
+        self._counts: dict[str, int | None] = {}
+
+    def parse_score(
+        self,
+        text: str,
+        *,
+        title: str | None,
+        state: DocumentState,
+        close_open_ending: bool = True,
+    ) -> JianpuScore:
+        key = (
+            text,
+            title,
+            state.key,
+            state.beats,
+            state.beat_type,
+            state.tempo,
+            state.tempo_explicit,
+            close_open_ending,
+        )
+        saved = self._scores.get(key)
+        if saved is None:
+            score = parse_jianpu_score(
+                text,
+                title=title,
+                _document_state=state,
+                _close_open_ending=close_open_ending,
+            )
+            self._scores[key] = (score, replace(state))
+        else:
+            score, end_state = saved
+            state.key = end_state.key
+            state.beats = end_state.beats
+            state.beat_type = end_state.beat_type
+            state.tempo = end_state.tempo
+            state.tempo_explicit = end_state.tempo_explicit
+        # Only the score and measure metadata are changed by strict part assembly
+        # (absolute offsets, page metadata, cross-page endings). Events are read-only
+        # in validation, so do not deep-copy the musical event graph on every retry.
+        return replace(score, measures=[replace(measure) for measure in score.measures])
+
+    def parts(self, text: str) -> list[ParsedJianpuPart]:
+        result = (
+            self._original_parts
+            if text == self.text
+            else (self._last_parts if text == self._last_text else None)
+        )
+        if result is None:
+            try:
+                result = parse_jianpu_parts(text, _validation_session=self)
+            except JianpuSyntaxError as exc:
+                result = JianpuSyntaxError(
+                    replace(exc.token), exc.detail, severity=exc.severity
+                )
+            except ValueError as exc:
+                result = ValueError(str(exc))
+            if text == self.text:
+                self._original_parts = result
+            else:
+                self._last_text, self._last_parts = text, result
+        if isinstance(result, JianpuSyntaxError):
+            # The caller may relabel the token with its global measure number.
+            raise JianpuSyntaxError(
+                replace(result.token), result.detail, severity=result.severity
+            )
+        if isinstance(result, ValueError):
+            raise ValueError(str(result))
+        return result
+
+    def estimate_count(self, text: str) -> int | None:
+        if text not in self._counts:
+            try:
+                score = self.parse_score(text, title=None, state=DocumentState())
+                self._counts[text] = sum(
+                    measure.repeat_count for measure in score.measures
+                )
+            except Exception:  # noqa: BLE001 — preserve the malformed-part fallback
+                self._counts[text] = None
+        return self._counts[text]
+
+
+def validate_jianpu_document(
+    text: str, *, check_measure_durations: bool = False
+) -> tuple[list[SyntaxDiagnostic], list[LyricLineSummary], list[SyntaxDiagnostic]]:
+    """Validate notation and lyrics together using one request-local parse session."""
+    session = _ValidationSession(text.lstrip("\ufeff"))
+    diagnostics = _validate_jianpu_text(
+        session, check_measure_durations=check_measure_durations
+    )
+    lyrics, warnings = _validate_jianpu_lyrics(session)
+    return diagnostics, lyrics, warnings
+
+
 def validate_jianpu_text(
     text: str,
     *,
     check_measure_durations: bool = False,
 ) -> list[SyntaxDiagnostic]:
     """Validate token syntax while preserving strict export parsing."""
-    normalized = text.lstrip("\ufeff")
+    return _validate_jianpu_text(
+        _ValidationSession(text.lstrip("\ufeff")),
+        check_measure_durations=check_measure_durations,
+    )
+
+
+def _validate_jianpu_text(
+    session: _ValidationSession, *, check_measure_durations: bool
+) -> list[SyntaxDiagnostic]:
+    normalized = session.text
     diagnostics: list[SyntaxDiagnostic] = []
     try:
         _validate_marker_structure(normalized)
         token_lines = _read_validation_tokens(normalized, diagnostics)
         _relabel_measure_numbers(
-            token_lines, _measure_number_spans(normalized, token_lines)
+            token_lines, _measure_number_spans(normalized, token_lines, session=session)
         )
     except JianpuSyntaxError as exc:
         diagnostics.append(exc.diagnostic())
@@ -321,32 +463,22 @@ def validate_jianpu_text(
                 break
     if diagnostics and not check_measure_durations:
         return diagnostics
-    duration_text = (
-        _mask_diagnostic_ranges(normalized, diagnostics, token_lines)
-        if diagnostics
-        else normalized
-    )
+    mask: _DiagnosticMask | None = None
+    duration_text = normalized
+    if diagnostics:
+        mask = _DiagnosticMask(normalized, token_lines, session.positions)
+        for diagnostic in diagnostics:
+            mask.add(diagnostic)
+        duration_text = mask.text()
     has_markers = _PART_MARKER_START_RE.search(
         normalized
     ) or _PAGE_MARKER_START_RE.search(normalized)
     duration_parts: list[ParsedJianpuPart] = []
     for _attempt in range(100):
         try:
-            if has_markers:
-                duration_parts = parse_jianpu_parts(duration_text)
-            else:
-                score = parse_jianpu_score(duration_text)
-                duration_parts = [
-                    ParsedJianpuPart(
-                        score=score,
-                        part_index=0,
-                        part_name="",
-                        body_start_utf16=0,
-                        body_end_utf16=_utf16_length(normalized),
-                    )
-                ]
+            duration_parts = session.parts(duration_text)
         except JianpuSyntaxError as exc:
-            _relabel_part_error_measure(duration_text, exc.token)
+            _relabel_part_error_measure(duration_text, exc.token, session=session)
             diagnostic = exc.diagnostic()
         except ValueError as exc:
             diagnostic = _document_syntax_diagnostic(normalized, str(exc))
@@ -368,7 +500,10 @@ def validate_jianpu_text(
         ):
             return diagnostics or [diagnostic]
         diagnostics.append(diagnostic)
-        masked = _mask_diagnostic_ranges(normalized, diagnostics, token_lines)
+        if mask is None:
+            mask = _DiagnosticMask(normalized, token_lines, session.positions)
+        mask.add(diagnostic)
+        masked = mask.text()
         if masked == duration_text:
             return diagnostics
         duration_text = masked
@@ -377,7 +512,9 @@ def validate_jianpu_text(
 
     _assign_measure_number_bases(duration_parts)
 
-    diagnostics.extend(_ending_nested_repeat_warnings(normalized, duration_parts))
+    diagnostics.extend(
+        _ending_nested_repeat_warnings(session.positions, duration_parts)
+    )
     if has_markers:
         try:
             _validate_part_ending_houses(duration_text, duration_parts, token_lines)
@@ -400,7 +537,7 @@ def validate_jianpu_text(
     if check_measure_durations:
         diagnostics.extend(
             _measure_duration_diagnostics(
-                normalized,
+                session.positions,
                 duration_parts,
                 excluded_ranges=[(item.start, item.end) for item in diagnostics],
             )
@@ -440,11 +577,17 @@ def _read_validation_tokens(
 def validate_jianpu_lyrics(
     text: str,
 ) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
-    normalized = text.lstrip("\ufeff")
+    return _validate_jianpu_lyrics(_ValidationSession(text.lstrip("\ufeff")))
+
+
+def _validate_jianpu_lyrics(
+    session: _ValidationSession,
+) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
+    normalized = session.text
     if not _LYRIC_BLOCK_START.search(normalized):
         return [], []
     try:
-        parts = parse_jianpu_parts(normalized)
+        parts = session.parts(normalized)
     except ValueError:
         return [], []
 
@@ -452,8 +595,8 @@ def validate_jianpu_lyrics(
     summaries: list[LyricLineSummary] = []
     warnings: list[SyntaxDiagnostic] = []
     for part in parts:
-        start = _utf16_offset_to_codepoint_index(normalized, part.body_start_utf16)
-        end = _utf16_offset_to_codepoint_index(normalized, part.body_end_utf16)
+        start = session.positions.codepoint(part.body_start_utf16)
+        end = session.positions.codepoint(part.body_end_utf16)
         lines, _ = _extract_lyric_blocks(
             _strip_page_marker_lines(normalized[start:end])
         )
@@ -506,6 +649,8 @@ def _part_lyric_diagnostics(
 def _measure_number_spans(
     text: str,
     tokens: list[_Token] | None = None,
+    *,
+    session: _ValidationSession,
 ) -> list[tuple[int, int, int]]:
     """各声部段的 (start_utf16, end_utf16, 连续起始小节号)。
 
@@ -519,7 +664,7 @@ def _measure_number_spans(
     if not bounds:
         return []
     try:
-        parts = parse_jianpu_parts(text)
+        parts = session.parts(text)
     except Exception:  # noqa: BLE001 — 与 validate 第 2 轮解析的兜底对齐
         parts = []
     if len(parts) == len(bounds):
@@ -528,7 +673,7 @@ def _measure_number_spans(
             (part.body_start_utf16, part.body_end_utf16, part.measure_number_base)
             for part in parts
         ]
-    return _estimate_measure_spans(text, bounds, tokens or [])
+    return _estimate_measure_spans(text, bounds, tokens or [], session=session)
 
 
 def _part_bounds_from_markers(text: str) -> list[tuple[int, int, bool]]:
@@ -573,6 +718,8 @@ def _estimate_measure_spans(
     text: str,
     bounds: list[tuple[int, int, bool]],
     tokens: list[_Token],
+    *,
+    session: _ValidationSession,
 ) -> list[tuple[int, int, int]]:
     """解析失败时估算各声部段的连续起始号。
 
@@ -596,10 +743,8 @@ def _estimate_measure_spans(
             cursor += max(page_counts)
             page_counts = []
         segment = _strip_page_marker_lines(text[start_cp:end_cp])
-        try:
-            segment_score = parse_jianpu_score(segment)
-            count = sum(m.repeat_count for m in segment_score.measures)
-        except Exception:  # noqa: BLE001 — 坏段回退到累计号极差
+        count = session.estimate_count(segment)
+        if count is None:
             inside = [
                 value
                 for offset, value in measure_by_offset
@@ -633,7 +778,9 @@ def _relabel_measure_numbers(
             token.measure = str(base + int(token.measure) - first)
 
 
-def _relabel_part_error_measure(text: str, token: _Token) -> None:
+def _relabel_part_error_measure(
+    text: str, token: _Token, *, session: _ValidationSession
+) -> None:
     """把第二轮按声部分段解析抛错的段内局部小节号改写为按页连续显示号。
 
     无标记文档整篇解析，局部号即显示号，直接返回；有标记时用
@@ -642,71 +789,74 @@ def _relabel_part_error_measure(text: str, token: _Token) -> None:
     """
     if token.start_utf16 is None or not (token.measure or "").isdigit():
         return
-    for start, end, base in _measure_number_spans(text, []):
+    for start, end, base in _measure_number_spans(text, [], session=session):
         if start <= token.start_utf16 < end:
             token.measure = str(base + int(token.measure) - 1)
             return
 
 
-def _mask_diagnostic_ranges(
-    text: str,
-    diagnostics: list[SyntaxDiagnostic],
-    tokens: list[_Token],
-) -> str:
-    characters = list(text)
-    for diagnostic in diagnostics:
+class _DiagnosticMask:
+    """Apply diagnostic masks in discovery order, without rescanning old ranges."""
+
+    def __init__(
+        self, text: str, tokens: list[_Token], positions: _TextPositionIndex
+    ) -> None:
+        self.original = text
+        self.characters = list(text)
+        self.positions = positions
+        self.tokens = sorted(
+            (
+                token
+                for token in tokens
+                if token.start_utf16 is not None and token.end_utf16 is not None
+            ),
+            key=lambda token: token.start_utf16 or 0,
+        )
+        self.starts = [token.start_utf16 or 0 for token in self.tokens]
+
+    def text(self) -> str:
+        return "".join(self.characters)
+
+    def add(self, diagnostic: SyntaxDiagnostic) -> None:
         if diagnostic.end <= diagnostic.start:
-            continue
-        start = _utf16_offset_to_codepoint_index(text, diagnostic.start)
-        end = _utf16_offset_to_codepoint_index(text, diagnostic.end)
-        for index in range(start, min(end, len(characters))):
-            if characters[index] not in {"\n", "\r"}:
-                characters[index] = " " * _utf16_length(characters[index])
+            return
+        start = self.positions.codepoint(diagnostic.start)
+        end = self.positions.codepoint(diagnostic.end)
+        for index in range(start, end):
+            if self.characters[index] not in {"\n", "\r"}:
+                self.characters[index] = " " * (
+                    self.positions.offsets[index + 1] - self.positions.offsets[index]
+                )
         if "声线超拍：" in diagnostic.message:
-            _keep_structure_on_masked_measure(text, characters, diagnostic, tokens)
-    return "".join(characters)
+            self._keep_structure(diagnostic)
 
-
-def _keep_structure_on_masked_measure(
-    text: str, characters: list[str], diagnostic: SyntaxDiagnostic, tokens: list[_Token]
-) -> None:
-    measure_tokens = [
-        token
-        for token in tokens
-        if token.start_utf16 is not None
-        and token.end_utf16 is not None
-        and diagnostic.start <= token.start_utf16 < token.end_utf16 <= diagnostic.end
-    ]
-    # Preserve the bar, settings and repeat structure while masking rhythm.
-    # Dropping a bar would shift the remaining houses against other parts.
-    body_index: int | None = None
-    for token in measure_tokens:
-        assert token.start_utf16 is not None and token.end_utf16 is not None
-        start = _utf16_offset_to_codepoint_index(text, token.start_utf16)
-        raw = token.value
-        if (
-            raw in {"|", "||", "|:", ":|"}
-            or raw in _ENDING_CLOSE_TOKENS
-            or _ENDING_OPEN_PATTERN.fullmatch(raw)
-            or re.fullmatch(r"\*\d+", raw)
-            or _is_key_or_time_token(raw)
-            or _is_tempo_token(raw)
-        ):
-            end = _utf16_offset_to_codepoint_index(text, token.end_utf16)
-            characters[start:end] = list(text[start:end])
-        elif body_index is None:
-            body_index = start
-    if body_index is not None:
-        characters[body_index] = "0".ljust(_utf16_length(text[body_index]))
-
-
-def _utf16_offset_to_codepoint_index(text: str, offset: int) -> int:
-    consumed = 0
-    for index, character in enumerate(text):
-        if consumed >= offset:
-            return index
-        consumed += _utf16_length(character)
-    return len(text)
+    def _keep_structure(self, diagnostic: SyntaxDiagnostic) -> None:
+        first = bisect_left(self.starts, diagnostic.start)
+        last = bisect_left(self.starts, diagnostic.end)
+        body_index: int | None = None
+        for token in self.tokens[first:last]:
+            assert token.start_utf16 is not None and token.end_utf16 is not None
+            if token.end_utf16 > diagnostic.end or token.start_utf16 >= token.end_utf16:
+                continue
+            start = self.positions.codepoint(token.start_utf16)
+            raw = token.value
+            if (
+                raw in {"|", "||", "|:", ":|"}
+                or raw in _ENDING_CLOSE_TOKENS
+                or _ENDING_OPEN_PATTERN.fullmatch(raw)
+                or re.fullmatch(r"\*\d+", raw)
+                or _is_key_or_time_token(raw)
+                or _is_tempo_token(raw)
+            ):
+                end = self.positions.codepoint(token.end_utf16)
+                self.characters[start:end] = list(self.original[start:end])
+            elif body_index is None:
+                body_index = start
+        if body_index is not None:
+            self.characters[body_index] = "0".ljust(
+                self.positions.offsets[body_index + 1]
+                - self.positions.offsets[body_index]
+            )
 
 
 def _assign_measure_number_bases(
@@ -736,7 +886,7 @@ def _assign_measure_number_bases(
 
 
 def _measure_duration_diagnostics(
-    text: str,
+    positions: _TextPositionIndex,
     parts: list[ParsedJianpuPart],
     *,
     excluded_ranges: list[tuple[int, int]] | None = None,
@@ -755,14 +905,14 @@ def _measure_duration_diagnostics(
                 scope_start = (
                     measure_scope_start
                     if measure_scope_start is not None
-                    else _line_start_utf16_offset(text, start)
+                    else positions.line_start(start)
                 )
                 if any(
                     scope_start < excluded_end and end > excluded_start
                     for excluded_start, excluded_end in excluded_ranges
                 ):
                     continue
-                line, column = _line_column_from_utf16_offset(text, start)
+                line, column = positions.line_column(start)
                 measure_number = (
                     part.measure_number_base
                     + (measure.display_number or measure_index)
@@ -790,7 +940,7 @@ def _measure_duration_diagnostics(
 
 
 def _ending_nested_repeat_warnings(
-    text: str, parts: list[ParsedJianpuPart]
+    positions: _TextPositionIndex, parts: list[ParsedJianpuPart]
 ) -> list[SyntaxDiagnostic]:
     """跳房子内嵌套反复的 warning（房子起始小节的 |: 不算嵌套）。
 
@@ -808,7 +958,7 @@ def _ending_nested_repeat_warnings(
                 end = measure.source_end_utf16
                 if start is None or end is None:
                     continue
-                line, column = _line_column_from_utf16_offset(text, start)
+                line, column = positions.line_column(start)
                 number = (
                     part.measure_number_base
                     + (measure.display_number or measure_index + 1)
@@ -835,42 +985,12 @@ def _ending_nested_repeat_warnings(
     return warnings
 
 
-def _line_start_utf16_offset(text: str, offset: int) -> int:
-    codepoint_index = _utf16_offset_to_codepoint_index(text, offset)
-    line_start = text.rfind("\n", 0, codepoint_index) + 1
-    return _utf16_length(text[:line_start])
-
-
 def _format_measure_duration_warning(error: str) -> str:
     match = re.fullmatch(r"小节(少拍|超拍)：实际 (.+)，目标 (.+)", error)
     if match is None:
         return error
     kind, actual, target = match.groups()
     return f"{kind}：实际 {actual} 拍，目标 {target} 拍"
-
-
-def _line_column_from_utf16_offset(text: str, offset: int) -> tuple[int, int]:
-    consumed = 0
-    line = 1
-    line_start = 0
-    for index, character in enumerate(text):
-        if consumed >= offset:
-            break
-        if character == "\n":
-            line += 1
-            line_start = index + 1
-        consumed += _utf16_length(character)
-    codepoint_offset = 0
-    for character in text[:line_start]:
-        codepoint_offset += _utf16_length(character)
-    column = 1
-    consumed = codepoint_offset
-    for character in text[line_start:]:
-        if consumed >= offset:
-            break
-        column += 1
-        consumed += _utf16_length(character)
-    return line, column
 
 
 def _iter_page_part_groups(
@@ -1175,6 +1295,7 @@ def parse_jianpu_parts(
     recover: bool = False,
     recover_playback: bool = False,
     _document_state: DocumentState | None = None,
+    _validation_session: _ValidationSession | None = None,
 ) -> list[ParsedJianpuPart]:
     """Parse a Jianpu document into parts.
 
@@ -1192,6 +1313,8 @@ def parse_jianpu_parts(
     callers that parse one page at a time. Inside a full document, each part
     inherits the latest key, meter and tempo from the previous part.
     """
+    if _validation_session is not None and (recover or recover_playback):
+        raise ValueError("语法检查缓存仅用于严格解析")
     if recover and recover_playback:
         raise ValueError("渲染与试听容错模式不能同时启用")
     document_state = _document_state or DocumentState()
@@ -1352,15 +1475,23 @@ def parse_jianpu_parts(
             preceding_pages[-1].input_file_name if preceding_pages else ""
         )
         try:
-            score = parse_jianpu_score(
-                part_text_without_page_markers,
-                title=resolved_document_title,
-                _document_state=document_state,
-                _recovery=recovery,
-                # 页边不是曲终：房子/反复可以续到下一页，留给
-                # _stitch_cross_page_endings 把同号重开的房子折回一栋。
-                _close_open_ending=page_index >= page_count - 1,
-            )
+            if _validation_session is not None:
+                score = _validation_session.parse_score(
+                    part_text_without_page_markers,
+                    title=resolved_document_title,
+                    state=document_state,
+                    close_open_ending=page_index >= page_count - 1,
+                )
+            else:
+                score = parse_jianpu_score(
+                    part_text_without_page_markers,
+                    title=resolved_document_title,
+                    _document_state=document_state,
+                    _recovery=recovery,
+                    # 页边不是曲终：房子/反复可以续到下一页，留给
+                    # _stitch_cross_page_endings 把同号重开的房子折回一栋。
+                    _close_open_ending=page_index >= page_count - 1,
+                )
         except JianpuSyntaxError as exc:
             raise _remap_part_syntax_error(exc, text, start) from exc
         if recovery is not None:
