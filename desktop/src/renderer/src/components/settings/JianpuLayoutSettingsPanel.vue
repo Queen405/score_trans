@@ -334,7 +334,6 @@
           v-for="control in rhythmControls"
           :key="control.field"
           :label="t(control.label)"
-          :hint="control.hint ? t(control.hint) : undefined"
         >
           <div class="sv-layout-control">
             <n-slider
@@ -418,17 +417,11 @@ const rhythmControls = computed(() => [
     field: 'jianpu_short_note_gap_percent' as const,
     label: 'settings.appearance.shortNoteGap',
     disabled: shortNoteGapDisabled.value,
-    hint: shortNoteGapDisabled.value
-      ? (props.modelValue.jianpu_measures_per_system
-          ? 'settings.appearance.fixedShortNoteGapUnavailable'
-          : 'settings.appearance.shortNoteGapUnavailable')
-      : undefined,
   },
   {
     field: 'jianpu_beat_gap_percent' as const,
     label: 'settings.appearance.beatGap',
     disabled: beatGapDisabled.value,
-    hint: beatGapDisabled.value ? 'settings.appearance.beatGapUnavailable' : undefined,
   },
 ].map((item) => ({ ...item, distance: jianpuLayoutDistance(props.modelValue, item.field) })))
 
