@@ -6,7 +6,12 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .accidentals import pitch_to_token
-from .jianpu_tokens import PITCH_CORE_PATTERN, TUPLET_TOKEN, pitch_core_spans
+from .jianpu_tokens import (
+    MULTI_REST_BAR,
+    PITCH_CORE_PATTERN,
+    TUPLET_TOKEN,
+    pitch_core_spans,
+)
 from .parse.jianpu_text import _split_tuplet_body, parse_jianpu_score
 from .pitch_spelling import (
     jianpu_pitch_to_written,
@@ -25,7 +30,9 @@ _KEY_TOKEN = re.compile(r"1\s*=\s*([A-G](?:#|b)?)")
 # 独占一行的调号，用于 _is_metadata_line。
 _KEY_LINE = re.compile(r"^1\s*=\s*([A-G](?:#|b)?)")
 # token：连音组 $...$、小节线，或一段不含空白与竖线的字符。
-_TOKEN = re.compile(rf"{TUPLET_TOKEN.pattern}|\|\||\|:|:\||\||[^\s|&]+|&")
+_TOKEN = re.compile(
+    rf"{TUPLET_TOKEN.pattern}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||[^\s|&]+|&"
+)
 
 _BARLINES = {"|", "||", "|:", ":|"}
 
@@ -559,7 +566,7 @@ def _rekey_note_line(
 
     def replace(match: re.Match[str]) -> str:
         token = match.group(0)
-        if token in _BARLINES:
+        if token in _BARLINES or MULTI_REST_BAR.fullmatch(token):
             return token
         return _rekey_event_token(token, old_key, new_key, accidental_mode)
 
@@ -673,7 +680,7 @@ def _line_pitch_entries(
         ):
             continue
         token = match.group(0)
-        if token in _BARLINES:
+        if token in _BARLINES or MULTI_REST_BAR.fullmatch(token):
             continue
         spans = _token_pitch_spans(token)
         if spans:

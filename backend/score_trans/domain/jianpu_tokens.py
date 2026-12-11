@@ -29,6 +29,17 @@ def tuplet_token_pattern(body: str = r"[^$;]*") -> str:
 
 
 TUPLET_TOKEN = re.compile(tuplet_token_pattern())
+MULTI_REST_BAR = re.compile(r"\|\*\d+(?=$|[\s|&])")
+MAX_MULTI_REST_MEASURES = 1000
+
+
+def multi_rest_count(token: str) -> int:
+    """Return a valid count for the contiguous multi-rest closing bar."""
+    digits = token[2:]
+    if not MULTI_REST_BAR.fullmatch(token) or len(digits) > 4:
+        return 0
+    count = int(digits)
+    return count if 2 <= count <= MAX_MULTI_REST_MEASURES else 0
 
 
 def tuplet_ratio(weights: list[Fraction], total: Fraction) -> tuple[int, int]:

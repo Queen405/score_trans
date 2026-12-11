@@ -172,6 +172,7 @@ class Measure:
     repeat_start: bool = False
     repeat_end: bool = False
     repeat_count: int = 1
+    multi_rest_count: int = 1
     ending_start: str | None = None
     ending_resume: str | None = None
     ending_stop: str | None = None
@@ -216,6 +217,7 @@ class Measure:
         source_end_utf16: int | None = None,
         syntax_error: str | None = None,
         tempo_declared: bool = False,
+        multi_rest_count: int = 1,
     ) -> None:
         if display_measure_number is None:
             display_measure_number = (
@@ -239,6 +241,7 @@ class Measure:
         self.repeat_start = repeat_start
         self.repeat_end = repeat_end
         self.repeat_count = repeat_count
+        self.multi_rest_count = multi_rest_count
         self.ending_start = ending_start
         self.ending_resume = ending_resume
         self.ending_stop = ending_stop

@@ -36,11 +36,14 @@ from ..constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
 from ..endings import ending_spans, normalize_ending_number
 from ..jianpu_tokens import (
     DURATION_PREFIXES,
+    MAX_MULTI_REST_MEASURES,
+    MULTI_REST_BAR,
     TUPLET_OPEN_PATTERN,
     TUPLET_TOKEN,
     consume_duration_prefix,
     consume_duration_suffix,
     duration_prefix,
+    multi_rest_count,
     tuplet_ratio,
     tuplet_token_pattern,
 )
@@ -1056,6 +1059,12 @@ def _document_syntax_diagnostic(text: str, raw_message: str) -> SyntaxDiagnostic
 
 def _validate_jianpu_token(token: _Token) -> None:
     raw = token.value
+    if raw.startswith("|*"):
+        if not multi_rest_count(raw):
+            raise _syntax_error(
+                token, f"多小节休止的小节数须为 2–{MAX_MULTI_REST_MEASURES}"
+            )
+        return
     measure_mark = _measure_level_mark(raw)
     if (
         raw in {"|", "||", "|:", ":|", "&"}
@@ -1122,7 +1131,10 @@ def _validate_jianpu_token(token: _Token) -> None:
 
 
 def _is_structural_syntax_error(error: JianpuSyntaxError) -> bool:
-    return any(marker in error.detail for marker in ("连音组", "和弦", "缺少结束标记"))
+    return any(
+        marker in error.detail
+        for marker in ("连音组", "和弦", "缺少结束标记", "多小节休止")
+    )
 
 
 _CONFIG_ONLY_LINE = re.compile(
@@ -1379,6 +1391,7 @@ def parse_jianpu_parts(
         )
 
     _stitch_cross_page_endings(parts)
+    _validate_multi_rest_parts(text, parts, recover=recover)
     if recover_playback:
         _assign_measure_number_bases(parts)
         _validate_part_measure_counts(text, parts)
@@ -1387,6 +1400,47 @@ def parse_jianpu_parts(
         part.score.part_count = part_count
         part.score.page_count = page_count
     return parts
+
+
+def _validate_multi_rest_parts(
+    text: str, parts: list[ParsedJianpuPart], *, recover: bool
+) -> None:
+    by_page: dict[int, list[ParsedJianpuPart]] = {}
+    for part in parts:
+        by_page.setdefault(part.page_index, []).append(part)
+    for page in by_page.values():
+        ranges = {
+            (index, measure.multi_rest_count)
+            for part in page
+            for index, measure in enumerate(part.score.measures)
+            if measure.multi_rest_count > 1
+        }
+        for index, count in sorted(ranges):
+            heads = [
+                part.score.measures[index] if index < len(part.score.measures) else None
+                for part in page
+            ]
+            first = heads[0]
+            if first is not None and all(
+                head is not None
+                and head.multi_rest_count == count
+                and head.duration == first.duration
+                for head in heads
+            ):
+                continue
+            if recover:
+                for head in heads:
+                    if head is not None:
+                        head.multi_rest_count = 1
+                continue
+            part = next(
+                part
+                for part, head in zip(page, heads, strict=True)
+                if head is not None and head.multi_rest_count == count
+            )
+            token = _part_marker_token(text, part.part_index)
+            token.measure = str(index + part.measure_number_base)
+            raise JianpuSyntaxError(token, "各声部须在相同小节使用相同长度的多小节休止")
 
 
 def _stitch_cross_page_endings(parts: list[ParsedJianpuPart]) -> None:
@@ -2578,9 +2632,10 @@ def _parse_score_tokens(
             rest.measure_rest = False
             rest.duration = discarded_duration
 
+    last_multi_rest_end = 0
     for token_index, token in enumerate(token_lines):
         raw = token.value
-        boundary = raw in {"|", "||", "|:", ":|"}
+        boundary = raw in {"|", "||", "|:", ":|"} or raw.startswith("|*")
         if discarding and recovery is not None and recovery.playback:
             if raw == "&" or boundary:
                 finish_playback_lane()
@@ -2703,6 +2758,67 @@ def _parse_score_tokens(
                 events_in_current_lane = 0
                 cursor = Fraction(0, 1)
                 continue
+            if raw.startswith("|*"):
+                count = multi_rest_count(raw)
+                if not count:
+                    raise _syntax_error(
+                        token, f"多小节休止的小节数须为 2–{MAX_MULTI_REST_MEASURES}"
+                    )
+                if (
+                    not current_events
+                    or any(
+                        event.source_token != "w0"
+                        or not event.measure_rest
+                        or event.dynamic
+                        or event.articulations
+                        or event.ornaments
+                        or event.technical
+                        or event.grace_pitches
+                        for event in current_events
+                    )
+                    or current_blocks
+                    or pending_repeat_count != 1
+                    or next_repeat_start
+                    or pending_ending_start
+                    or open_ending
+                    or measure_articulations
+                    or measure_ornaments
+                    or pending_slide
+                    or pending_grace_pitches
+                    or pending_trill_start
+                    or pending_trill_stop
+                    or pending_dynamic
+                    or pending_articulations
+                    or pending_ornaments
+                    or pending_technical
+                ):
+                    raise _syntax_error(
+                        token, "多小节休止须写成 w0 |*N，各声线须同时全小节休止"
+                    )
+                flush_measure(boundary_token=token)
+                first_rest = score.measures[-1]
+                first_rest.multi_rest_count = count
+                for _ in range(count - 1):
+                    continuation = replace(
+                        first_rest,
+                        source_number=str(measure_number),
+                        display_measure_number=measure_number,
+                        events=[replace(event) for event in first_rest.events],
+                        beats=[],
+                        text_blocks=[],
+                        validation_errors=[],
+                        tempo_declared=False,
+                        multi_rest_count=1,
+                    )
+                    _normalize_parsed_measure(continuation)
+                    if recovery is not None:
+                        recovery.profiles[len(score.measures)] = (
+                            options.instrument_profile
+                        )
+                    score.measures.append(continuation)
+                    measure_number += 1
+                last_multi_rest_end = len(score.measures)
+                continue
             if raw in {"|", "||"}:
                 flush_measure(
                     preserve_empty=not skip_empty_bar_after_repeat_end,
@@ -2732,6 +2848,8 @@ def _parse_score_tokens(
                 continue
             if raw == ":|":
                 flush_measure(boundary_token=token)
+                if score.measures and len(score.measures) == last_multi_rest_end:
+                    raise _syntax_error(token, "多小节休止不能承载反复结束标记")
                 if score.measures:
                     score.measures[-1].repeat_end = True
                     if open_ending is not None:
@@ -2750,6 +2868,8 @@ def _parse_score_tokens(
                     and score.measures
                     and not next_repeat_start
                 ):
+                    if len(score.measures) == last_multi_rest_end:
+                        raise _syntax_error(token, "多小节休止不能叠加小节反复次数")
                     previous = score.measures[-1]
                     previous.repeat_count = repeat_count
                     if token.end_utf16 is not None and (
@@ -3102,6 +3222,28 @@ def _parse_score_tokens(
             recovery.warnings.setdefault(index, []).append(warning)
     else:
         _apply_lyrics(score, lyrics)
+    for index, measure in enumerate(score.measures):
+        if measure.multi_rest_count > 1 and any(
+            block.role == "lyric"
+            for bar in score.measures[index : index + measure.multi_rest_count]
+            for block in bar.text_blocks
+        ):
+            error = _contextual_syntax_error(
+                next(
+                    (
+                        token
+                        for token in token_lines
+                        if token.value.startswith("|*")
+                        and token.end_utf16 == measure.source_end_utf16
+                    ),
+                    None,
+                ),
+                "多小节休止范围内不能有歌词",
+            )
+            if recovery is None or recovery.playback:
+                raise error
+            recovery.failed(index, error)
+            measure.multi_rest_count = 1
     current_number = 1
     for measure in score.measures:
         measure.display_number = current_number
@@ -3283,9 +3425,9 @@ def _read_new_syntax(
             continue
         for match in re.finditer(
             (
-                rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$;|]*')}|\|\||\|:|:\||\||&|[^\s|&]+"
+                rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$;|]*')}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
                 if recovery is not None
-                else rf"\{{[^}}]*\}}|{TUPLET_TOKEN.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
+                else rf"\{{[^}}]*\}}|{TUPLET_TOKEN.pattern}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
             ),
             raw_line,
         ):
@@ -3307,7 +3449,14 @@ def _read_new_syntax(
                 skip_empty = False
                 continue
             saw_score_tokens = True
-            if raw_token in {"|", "||", "|:", ":|"}:
+            if raw_token.startswith("|*"):
+                current_measure += multi_rest_count(raw_token) or 1
+                pending_repeat = 1
+                has_measures = True
+                saw_token_since_bar = skip_empty = after_repeat_start = (
+                    repeat_applied_backward
+                ) = False
+            elif raw_token in {"|", "||", "|:", ":|"}:
                 # 对齐 flush_measure：有内容才推进 pending_repeat 个号；空小节按规则吞并。
                 if saw_token_since_bar:
                     current_measure += pending_repeat
