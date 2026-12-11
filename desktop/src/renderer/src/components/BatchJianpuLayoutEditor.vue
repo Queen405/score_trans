@@ -360,7 +360,6 @@ onMounted(() => {
 }
 
 .batch-layout-body :deep(.sv-layout-control) {
-  grid-template-columns: minmax(60px, 1fr) 112px;
   gap: 10px;
 }
 

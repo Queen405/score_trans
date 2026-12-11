@@ -90,7 +90,7 @@ const settings = {
     enableOmrOcr: '识别五线谱文字',
     polyphony: '声线处理',
     polyphonyPreserve: '保留',
-    polyphonyFlatten: '拍平',
+    polyphonyFlatten: '合并',
     syntaxHighlight: '代码配色',
     measureDurationCheck: '检查小节时值',
     autoTranspose: '修改调号自动转调',

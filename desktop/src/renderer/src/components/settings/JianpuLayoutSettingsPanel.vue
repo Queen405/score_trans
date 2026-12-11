@@ -510,15 +510,9 @@ const layout = new Proxy({} as JianpuLayoutConfig, {
 <style scoped>
 .sv-layout-control {
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) 108px;
+  grid-template-columns: minmax(0, 1fr) min(128px, 70%);
   align-items: center;
   gap: 16px;
   max-width: 560px;
-}
-
-@media (max-width: 720px) {
-  .sv-layout-control {
-    grid-template-columns: minmax(0, 1fr) 96px;
-  }
 }
 </style>
