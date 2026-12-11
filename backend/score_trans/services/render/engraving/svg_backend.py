@@ -163,6 +163,7 @@ def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
     size = float(node.attrs.get("font-size", 16))
     scale_x = float(node.attrs.get("data-scale-x", 1.0))
     scale_y = float(node.attrs.get("data-scale-y", 1.0))
+    shear_x = float(node.attrs.get("data-shear-x", 0.0))
     anchor = str(node.attrs.get("text-anchor", "start"))
     classes = str(node.attrs.get("class", ""))
     weight = int(node.attrs.get("data-font-weight", publication_text_weight(classes)))
@@ -183,8 +184,10 @@ def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
     group_attrs.setdefault("aria-label", node.text)
     group_attrs["data-font-size"] = size * metadata_scale
     group_attrs["data-font-weight"] = weight
+    shear = f" matrix(1 0 {shear_x:g} 1 0 0)" if shear_x else ""
     group_attrs["transform"] = (
-        f"translate({x:g} {y:g}) scale({size * scale_x:g} {-size * scale_y:g}) translate({offset:g} 0)"
+        f"translate({x:g} {y:g}){shear} "
+        f"scale({size * scale_x:g} {-size * scale_y:g}) translate({offset:g} 0)"
     )
     group_attrs = _inline_class_styles(
         _scaled_metadata_attrs(group_attrs, metadata_scale)

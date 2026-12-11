@@ -112,6 +112,7 @@ _REPEAT_START_DOT_OFFSET = 6.7
 _REPEAT_END_DOT_OFFSET = 7.5
 _SPANNER_STROKE = 1.8 * NOTATION_STROKE_SCALE
 _TUPLET_STROKE = 1.4 * NOTATION_STROKE_SCALE
+_TUPLET_NUMBER_SHEAR = -0.2
 _STAFF_BRACKET_HOOK_RISE = 0.83
 _STAFF_BRACKET_HOOK_WIDTH = 2.83
 _STAFF_BRACKET_CONNECTOR_INSET = 0.67
@@ -5447,14 +5448,20 @@ def _draw_system_tuplets(
                     spans.setdefault(span.id, []).append(index)
             for span_id, indices in spans.items():
                 notes = [anchors[index] for index in indices]
+                count = notes[0].event.tuplet_count or len(notes)
+                center = (notes[0].x + notes[-1].x) / 2
+                half_width = max(
+                    (notes[-1].x - notes[0].x) / 2 + style.tuplet_arc_extend,
+                    _tuplet_number_gap_half(count, style) + style.tuplet_arc_height,
+                )
                 groups.append(
                     _TupletGroup(
                         span_id,
                         notes,
                         offset + indices[0],
                         offset + indices[-1],
-                        notes[0].x - style.tuplet_arc_extend,
-                        notes[-1].x + style.tuplet_arc_extend,
+                        center - half_width,
+                        center + half_width,
                         min(
                             (
                                 box.y
@@ -5463,7 +5470,7 @@ def _draw_system_tuplets(
                             ),
                             default=min(anchor.bbox.y for anchor in notes),
                         ),
-                        notes[0].event.tuplet_count or len(notes),
+                        count,
                     )
                 )
             offset += len(anchors)
@@ -5496,6 +5503,17 @@ def _draw_system_tuplets(
             for anchor in anchors
             for box in anchor.notation_boxes
         )
+
+
+def _tuplet_number_ink(count: int, style: PublicationStyle) -> InkBox:
+    left, top, right, bottom = font_registry().ink_bounds(
+        str(count), style.annotation_size
+    )
+    return _sheared_text_ink(InkBox(left, top, right, bottom), _TUPLET_NUMBER_SHEAR)
+
+
+def _tuplet_number_gap_half(count: int, style: PublicationStyle) -> float:
+    return _tuplet_number_ink(count, style).width / 2 + style.tuplet_number_gap
 
 
 def _tuplet_rise(count: int, style: PublicationStyle) -> float:
@@ -5615,9 +5633,9 @@ def _draw_tuplets(
         group = placement.anchors
         first, last = group[0], group[-1]
         count, y = placement.count, placement.y
-        center = (first.x + last.x) / 2
-        number_width = _text_width(str(count), style.annotation_size)
-        gap_half = max(8.0, number_width / 2 + style.tuplet_number_gap)
+        center = (placement.left + placement.right) / 2
+        number_ink = _tuplet_number_ink(count, style)
+        gap_half = number_ink.width / 2 + style.tuplet_number_gap
         source_ids = tuple(
             dict.fromkeys(
                 source_id
@@ -5627,15 +5645,16 @@ def _draw_tuplets(
         )
         arc_stroke = _TUPLET_STROKE
         sx, ex = placement.left, placement.right
-        apex_y = y - style.tuplet_arc_height
+        rise = style.tuplet_arc_height
+        line_y = y - rise
         span = ex - sx
-        gap_half = min(gap_half, span * 0.3)
-        left_x = center - gap_half
-        right_x = center + gap_half
-        left_c1 = sx + (left_x - sx) * 0.35
-        left_c2 = sx + (left_x - sx) * 0.85
-        right_c1 = right_x + (ex - right_x) * 0.15
-        right_c2 = right_x + (ex - right_x) * 0.65
+        left_x, right_x = center - gap_half, center + gap_half
+        # Reserve flat shoulders between the curved ends and the group number.
+        bend = min(rise * 1.55, (left_x - sx) * 0.72)
+        left_bend, right_bend = sx + bend, ex - bend
+        control_y = y - rise * 0.55
+        left_control = left_bend - bend * 0.55
+        right_control = right_bend + bend * 0.55
         first_span = _tuplet_span_for_event(first.event, placement.id)
         last_span = _tuplet_span_for_event(last.event, placement.id)
         first_started = bool(first_span and first_span.start)
@@ -5666,10 +5685,10 @@ def _draw_tuplets(
                     "stroke-width": arc_stroke,
                     "d": (
                         f"M {sx:g} {y:g} "
-                        f"C {left_c1:g} {apex_y:g} {left_c2:g} {apex_y:g} "
-                        f"{left_x:g} {apex_y:g} "
-                        f"M {right_x:g} {apex_y:g} "
-                        f"C {right_c1:g} {apex_y:g} {right_c2:g} {apex_y:g} "
+                        f"C {sx:g} {control_y:g} {left_control:g} {line_y:g} "
+                        f"{left_bend:g} {line_y:g} H {left_x:g} "
+                        f"M {right_x:g} {line_y:g} H {right_bend:g} "
+                        f"C {right_control:g} {line_y:g} {ex:g} {control_y:g} "
                         f"{ex:g} {y:g}"
                     ),
                     **_span_attrs(layout, role="tuplet"),
@@ -5677,18 +5696,15 @@ def _draw_tuplets(
             )
         )
         scene.register_sources(list(layout.source_ids), layout.bbox)
-        _ink_left, ink_top, _ink_right, ink_bottom = font_registry().ink_bounds(
-            str(count), style.annotation_size
-        )
-        number_baseline = apex_y - (ink_top + ink_bottom) / 2
+        number_baseline = line_y - (number_ink.top + number_ink.bottom) / 2
         scene.add(
             _text(
                 "tuplet-number",
-                center,
+                center - (number_ink.left + number_ink.right) / 2,
                 number_baseline,
                 str(count),
                 style.annotation_size,
-                anchor="middle",
+                shear_x=_TUPLET_NUMBER_SHEAR,
                 attrs={
                     **_semantic_attrs("tuplet", list(layout.source_ids)),
                     "data-span-kind": "tuplet-number",
@@ -6291,6 +6307,17 @@ def _text_width(text: str, font_size: float) -> float:
     return font_registry().measure(text, font_size)
 
 
+def _sheared_text_ink(ink: InkBox, shear_x: float) -> InkBox:
+    top_shift = shear_x * ink.top
+    bottom_shift = shear_x * ink.bottom
+    return InkBox(
+        ink.left + min(top_shift, bottom_shift),
+        ink.top,
+        ink.right + max(top_shift, bottom_shift),
+        ink.bottom,
+    )
+
+
 def _text(
     cls: str,
     x: float,
@@ -6301,6 +6328,7 @@ def _text(
     anchor: Literal["start", "middle", "end"] = "start",
     scale_x: float = 1.0,
     scale_y: float = 1.0,
+    shear_x: float = 0.0,
     font: FontFace | None = None,
     weight: int | None = None,
     attrs: dict[str, str | float | int] | None = None,
@@ -6333,12 +6361,16 @@ def _text(
         if anchor == "end"
         else 0.0
     )
-    ink = BBox(
-        x + offset + ink_left * scale_x,
-        y + ink_top * scale_y,
-        (ink_right - ink_left) * scale_x,
-        (ink_bottom - ink_top) * scale_y,
+    local_ink = InkBox(
+        offset + ink_left * scale_x,
+        ink_top * scale_y,
+        offset + ink_right * scale_x,
+        ink_bottom * scale_y,
     )
+    if shear_x:
+        local_ink = _sheared_text_ink(local_ink, shear_x)
+        node_attrs["data-shear-x"] = shear_x
+    ink = BBox(x + local_ink.left, y + local_ink.top, local_ink.width, local_ink.height)
     node_attrs["data-bbox"] = (interaction_bbox or ink).as_data()
     if scale_x != 1.0:
         node_attrs["data-scale-x"] = scale_x

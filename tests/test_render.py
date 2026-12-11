@@ -2058,7 +2058,9 @@ def test_tuplet_bracket_leaves_a_gap_for_its_number() -> None:
     assert bracket.attrib["d"].count("M ") == 2
     assert bracket.attrib["d"].count(" C ") == 2
     assert " V " not in bracket.attrib["d"]
-    assert " H " not in bracket.attrib["d"]
+    assert bracket.attrib["d"].count(" H ") == 2
+    number = next(node for node in root.iter() if node.get("class") == "tuplet-number")
+    assert "matrix(1 0 -0.2 1 0 0)" in number.attrib["transform"]
 
 
 def test_adjacent_triplets_align_across_measures_in_the_same_lane() -> None:
