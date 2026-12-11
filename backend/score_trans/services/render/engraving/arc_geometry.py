@@ -30,6 +30,7 @@ def note_arc(
     *,
     from_previous_row: bool = False,
     to_next_row: bool = False,
+    bow: bool = False,
 ) -> tuple[str, BBox]:
     thickness = max(1.2, em * 0.09)
     if from_previous_row or to_next_row:
@@ -57,6 +58,28 @@ def note_arc(
                 f"H {x2:g} v {thickness:g} H {corner:g} "
                 f"Q {control:g} {top + thickness:g} {x1:g} {y1:g} Z"
             )
+    elif bow:
+        if x1 > x2:
+            x1, y1, x2, y2 = x2, y2, x1, y1
+        span = x2 - x1
+        rise = min(em * 0.24, span * 0.19)
+        run = min(em * 0.36, span * 0.30)
+        top = min(y1, y2) - rise
+        inner_top = top + min(max(1.0, em * 0.055), rise * 0.45)
+        left, right = x1 + run, x2 - run
+        outer_left_y = y1 + (top - y1) * 0.55
+        outer_right_y = y2 + (top - y2) * 0.55
+        inner_left_y = y1 + (inner_top - y1) * 0.55
+        inner_right_y = y2 + (inner_top - y2) * 0.55
+        path = (
+            f"M {x1:g} {y1:g} "
+            f"C {x1:g} {outer_left_y:g} {left - 0.55 * run:g} {top:g} {left:g} {top:g} "
+            f"H {right:g} "
+            f"C {right + 0.55 * run:g} {top:g} {x2:g} {outer_right_y:g} {x2:g} {y2:g} "
+            f"C {x2:g} {inner_right_y:g} {right + 0.55 * run:g} {inner_top:g} {right:g} {inner_top:g} "
+            f"H {left:g} "
+            f"C {left - 0.55 * run:g} {inner_top:g} {x1:g} {inner_left_y:g} {x1:g} {y1:g} Z"
+        )
     else:
         span = abs(x2 - x1)
         ratio = min(1.0, span / (2.5 * em))

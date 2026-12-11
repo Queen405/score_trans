@@ -3880,8 +3880,10 @@ def test_tie_follows_voice_that_returns_to_single_row(new_system: bool) -> None:
     else:
         assert len(ties) == 1
         assert ties[0].get("data-source-ids") == "start-6 stop-6"
-        coordinates = [float(v) for v in re.findall(r"[-\d.]+", ties[0].attrib["d"])]
-        assert coordinates[1] > coordinates[7]
+        path = ties[0].attrib["d"]
+        start_y = float(path.split()[2])
+        end_y = float(path.split(" C ")[2].split()[-1])
+        assert start_y > end_y
 
 
 def test_tie_follows_single_row_into_matching_numbered_voice() -> None:
@@ -3934,7 +3936,7 @@ def test_chord_tie_matches_written_pitches_across_a_key_change(wrap: bool) -> No
     assert len({node.attrib["d"].split()[2] for node in ties}) == len(ties)
 
 
-def test_tie_and_slur_share_an_arc_above_the_note_head() -> None:
+def test_same_row_tie_has_a_flat_top_while_slur_remains_an_arc() -> None:
     first = Event(
         kind="note",
         duration=Fraction(1),
@@ -3965,9 +3967,25 @@ def test_tie_and_slur_share_an_arc_above_the_note_head() -> None:
     _, note_top, _, _ = _bbox(note)
     _, arc_top, _, arc_height = _bbox(tie)
 
-    assert tie.attrib["d"] == slur.attrib["d"]
+    assert tie.attrib["d"].count(" H ") == 2
+    assert " H " not in slur.attrib["d"]
     assert arc_top + arc_height < note_top
     assert float(tie.attrib["d"].split()[1]) == pytest.approx(note_x, abs=0.01)
+
+
+def test_tie_across_systems_retains_two_open_ends() -> None:
+    score = parse_jianpu_score("4/4 1 2 3 5~ | ~5 3 2 1 ||")
+    score.measures[1].new_system = True
+    root = _root(render_score_svg(score))
+    first, second = [node for node in root.iter() if node.get("class") == "tie"]
+    assert [first.get("data-continuation"), second.get("data-continuation")] == [
+        "end",
+        "start",
+    ]
+    for fragment in (first, second):
+        assert " Q " in fragment.attrib["d"]
+        assert " H " in fragment.attrib["d"]
+        assert " C " not in fragment.attrib["d"]
 
 
 def test_slur_continues_as_a_horizontal_band_on_the_middle_system() -> None:

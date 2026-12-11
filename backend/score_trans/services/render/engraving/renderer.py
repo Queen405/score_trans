@@ -5329,6 +5329,7 @@ def _spanner(
             resolved_style.note_size,
             from_previous_row=continuation_start,
             to_next_row=continuation,
+            bow=kind == "tie",
         )
     source_ids = list(
         dict.fromkeys(
