@@ -154,12 +154,28 @@
                         @click="copyExample('quick', quickStartExample)"
                       >
                         <n-icon :component="copiedBlock === 'quick' ? CheckmarkOutline : CopyOutline" />
+                        {{ copiedBlock === 'quick' ? t('common.action.copied') : t('common.action.copy') }}
                       </button>
                     </template>
                     {{ copiedBlock === 'quick' ? t('syntax.codeBlock.copied') : t('syntax.codeBlock.copy') }}
                   </n-tooltip>
                 </div>
-                <pre><code>{{ quickStartExample }}</code></pre>
+                <div class="code-body">
+                  <div
+                    class="code-gutter"
+                    aria-hidden="true"
+                    v-text="quickStartLineNumbers"
+                  />
+                  <pre><code><span
+                    v-for="(line, lineIndex) in quickStartLines"
+                    :key="lineIndex"
+                    class="code-line"
+                  ><span
+                    v-for="(token, tokenIndex) in line"
+                    :key="tokenIndex"
+                    :class="'code-token-' + token.type"
+                  >{{ token.text }}</span></span></code></pre>
+                </div>
               </div>
             </section>
 
@@ -394,6 +410,7 @@ import { requireData } from '../api/client'
 import { notationApi } from '../api/notation'
 import SyntaxHighlightText from '../components/SyntaxHighlightText.vue'
 import MarkPreviewImage from '../components/MarkPreviewImage.vue'
+import { tokenizeJianpuLine } from '../utils/jianpuSyntax'
 import { performanceMarkImage } from '../utils/performanceMarkImages'
 import { t } from '../i18n'
 import type { InstrumentProfileCatalog } from '../models/types'
@@ -649,6 +666,23 @@ q6,, q3, q6, q1 q3,, q3, q5, q7, |
 q4,, q1, q4, q6, q1, q3, q5, q1 |
 q4,, q1, q4, q6, q5,, q2, q5, q7, |
 w[5,+1,] |`
+
+const quickStartLines = quickStartExample.split('\n').map((line) =>
+  tokenizeJianpuLine(line).flatMap((token): Array<{ text: string; type: string }> => {
+    if (token.type !== 'metadata') return [token]
+    if (token.text.trimStart().startsWith('//')) {
+      return token.text.split(/("(?:[^"\\]|\\.)*")/).map((text, index) => ({
+        text,
+        type: index % 2 === 0 ? 'comment' : 'string',
+      }))
+    }
+    const assignment = /^(title|tempo)(=.*)$/.exec(token.text)
+    return assignment
+      ? [{ text: assignment[1], type: 'metadata' }, { text: assignment[2], type: 'plain' }]
+      : [token]
+  }),
+)
+const quickStartLineNumbers = quickStartLines.map((_, index) => index + 1).join('\n')
 
 const docSections = computed<DocSection[]>(() => [
   {
@@ -1320,46 +1354,54 @@ code {
 }
 
 .code-block {
+  --example-toolbar: #edf0f2;
+  --example-gutter: #f3f4f5;
+  --example-border: #cfd4d9;
+  --example-comment: #42733e;
+  --example-metadata: #234ab1;
+  --example-string: #985026;
   overflow: hidden;
-  border: 1px solid #2b3039;
-  border-radius: 7px;
-  background: #1b1f27;
-  color: #e9edf2;
-}
-
-.theme-dark .code-block {
-  border-color: var(--border);
+  border: 1px solid var(--example-border);
+  border-radius: 2px;
   background: var(--bg-base);
   color: var(--text-primary);
 }
 
-.theme-light .code-block {
-  border-color: var(--border);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+.theme-dark .code-block {
+  --example-toolbar: var(--bg-elevated);
+  --example-gutter: var(--bg-elevated);
+  --example-border: var(--border);
+  --example-comment: #93b771;
+  --example-metadata: #8cbaff;
+  --example-string: #e0ab89;
 }
 
 .code-toolbar {
   display: flex;
-  min-height: 34px;
+  min-height: 30px;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px 0 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  color: #9ea6b2;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--example-border);
+  background: var(--example-toolbar);
+  color: var(--text-primary);
   font-size: 13px;
+  font-weight: 600;
 }
 
 .copy-button {
   display: inline-flex;
-  width: 28px;
-  height: 28px;
+  min-height: 24px;
   align-items: center;
   justify-content: center;
+  gap: 5px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 3px;
   background: transparent;
-  color: #c8ced7;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 400;
   cursor: pointer;
   transition:
     color 0.15s ease,
@@ -1368,22 +1410,8 @@ code {
 }
 
 .copy-button:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-}
-
-.theme-light .code-toolbar {
-  border-color: var(--border);
-  color: var(--text-tertiary);
-}
-
-.theme-light .copy-button {
-  color: var(--text-secondary);
-}
-
-.theme-light .copy-button:hover {
-  background: var(--accent-light);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-primary);
 }
 
 .copy-button:active {
@@ -1395,19 +1423,43 @@ code {
   height: 15px;
 }
 
-.code-block pre {
-  margin: 0;
-  padding: 15px 17px 18px;
-  overflow-x: auto;
-  font-size: 14px;
-  line-height: 1.75;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.code-body {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  font: 13px/20px 'Cascadia Code', 'Consolas', monospace;
 }
 
-.code-block pre code {
+.code-gutter {
+  min-width: 4ch;
+  padding: 8px 8px 10px;
+  border-inline-end: 1px solid var(--example-border);
+  background: var(--example-gutter);
+  color: var(--text-tertiary);
+  text-align: end;
+  white-space: pre;
+  user-select: none;
+}
+
+.code-body pre {
+  margin: 0;
+  padding: 8px 10px 10px;
+  overflow-x: auto;
+  font: inherit;
+  white-space: pre;
+}
+
+.code-body code {
   font: inherit;
 }
+
+.code-line {
+  display: block;
+  min-height: 1lh;
+}
+
+.code-token-comment { color: var(--example-comment); }
+.code-token-metadata { color: var(--example-metadata); }
+.code-token-string { color: var(--example-string); }
 
 .profile-loading {
   display: grid;
