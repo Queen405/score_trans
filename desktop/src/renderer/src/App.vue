@@ -125,10 +125,18 @@
                 v-for="item in navItems"
                 :key="item.key"
                 :class="['nav-btn', { active: activeTab === item.key }]"
+                type="button"
                 :title="item.label"
+                :aria-label="item.label"
+                :aria-current="activeTab === item.key ? 'page' : undefined"
                 @click="selectTab(item.key)"
               >
-                <component :is="item.icon" />
+                <svg
+                  viewBox="0 0 20 20"
+                  aria-hidden="true"
+                >
+                  <path :d="item.path" />
+                </svg>
               </button>
             </div>
             <div class="sidebar-footer">
@@ -358,12 +366,6 @@ import LogPanel from './components/LogPanel.vue'
 import SyntaxDiagnosticPanel from './components/SyntaxDiagnosticPanel.vue'
 import ApiKeyMissingDialog from './components/ApiKeyMissingDialog.vue'
 import {
-  BookOutline,
-  ScanOutline,
-  SyncOutline,
-  SettingsOutline,
-} from '@vicons/ionicons5'
-import {
   darkTheme,
   NButton,
   NConfigProvider,
@@ -467,10 +469,26 @@ const hasActiveTasks = computed(() => store.isBusy || store.backgroundTaskCount 
 const saveBeforeCloseBlocked = computed(() => !closeSaving.value && hasActiveTasks.value)
 
 const navItems = computed(() => [
-  { key: 'recognize' as const, label: t('app.nav.recognize'), icon: ScanOutline },
-  { key: 'convert' as const, label: t('app.nav.convert'), icon: SyncOutline },
-  { key: 'syntax' as const, label: t('app.nav.syntax'), icon: BookOutline },
-  { key: 'settings' as const, label: t('app.nav.settings'), icon: SettingsOutline },
+  {
+    key: 'recognize' as const,
+    label: t('app.nav.recognize'),
+    path: 'M3 7V4a1 1 0 0 1 1-1h3m6 0h3a1 1 0 0 1 1 1v3m0 6v3a1 1 0 0 1-1 1h-3m-6 0H4a1 1 0 0 1-1-1v-3m.5-3h13',
+  },
+  {
+    key: 'convert' as const,
+    label: t('app.nav.convert'),
+    path: 'M2.5 6.5h15M14 3l3.5 3.5L14 10m3.5 3.5h-15M6 10l-3.5 3.5L6 17',
+  },
+  {
+    key: 'syntax' as const,
+    label: t('app.nav.syntax'),
+    path: 'M10 5C7.8 3.3 4.7 3 2 4.1v11.4c2.7-1.1 5.8-.8 8 .9 2.2-1.7 5.3-2 8-.9V4.1c-2.7-1.1-5.8-.8-8 .9v11.4M4.8 9h2.4m5.6 0h2.4',
+  },
+  {
+    key: 'settings' as const,
+    label: t('app.nav.settings'),
+    path: 'M2.5 6.5h2m5 0h8m-13 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M2.5 13.5h8m5 0h2m-7 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+  },
 ])
 
 const effectiveDark = computed(() => {
@@ -1046,36 +1064,44 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
   font-size: 18px;
   position: relative;
 }
 
-.nav-btn:hover {
+.nav-btn:hover:not(.active) {
   background: rgba(255, 255, 255, 0.06);
+}
+
+.nav-btn:hover,
+.nav-btn.active {
   color: var(--text-sidebar-active);
 }
 
-.nav-btn.active {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--text-sidebar-active);
+.nav-btn:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .nav-btn.active::before {
   content: '';
   position: absolute;
-  left: -6px;
+  inset-inline-start: -6px;
   top: 50%;
   transform: translateY(-50%);
-  width: 3px;
-  height: 18px;
-  border-radius: 0 3px 3px 0;
+  width: 2px;
+  height: 65%;
   background: var(--accent);
 }
 
 .nav-btn svg {
   width: 20px;
   height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .main-area {
