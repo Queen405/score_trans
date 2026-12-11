@@ -89,11 +89,7 @@ def test_piano_paginates_with_the_requested_system_and_part_gaps(
             if node.get("class") in {"score-title", "continuation-title"}
         )
         assert len(
-            [
-                node
-                for node in root.iter()
-                if node.get("class") == "system-bracket group-brace"
-            ]
+            [node for node in root.iter() if node.get("class") == "system-brace"]
         ) == len(
             [node for node in root.iter() if node.get("class") == "system-connector"]
         )

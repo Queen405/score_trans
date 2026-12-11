@@ -165,7 +165,7 @@ def test_real_score_output_keeps_shared_onsets_and_has_no_staff_collisions() -> 
         braces = [
             node
             for node in page.scene.nodes
-            if node.attrs.get("class") == "system-bracket group-brace"
+            if node.attrs.get("class") == "system-brace"
         ]
         assert len(connectors) == len(braces)
         for node in page.scene.nodes:

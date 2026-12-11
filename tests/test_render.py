@@ -2317,7 +2317,7 @@ def test_opening_repeat_clears_the_multi_part_system_connector(
     scores = [
         JianpuScore(
             part_index=part_index,
-            part_name="Piano",
+            part_name="Voice",
             measures=[
                 Measure(
                     "1",
@@ -2364,6 +2364,54 @@ def test_opening_repeat_clears_the_multi_part_system_connector(
             "system-connector" in issue["classes"]
             for issue in page.scene.geometry_issues
         )
+
+
+@pytest.mark.parametrize("left_margin", [4, 80])
+def test_piano_brace_clears_the_opening_repeat(left_margin: float) -> None:
+    scores = [
+        JianpuScore(
+            part_index=index,
+            part_count=2,
+            part_name="Piano",
+            part_staff=str(index + 1),
+            measures=[
+                Measure(
+                    "1",
+                    repeat_start=True,
+                    events=[Event("note", Fraction(4), [JianpuPitch(3)])],
+                )
+            ],
+        )
+        for index in range(2)
+    ]
+    [page] = PublicationRenderer(
+        PublicationStyle(margin_left=left_margin)
+    ).render_scores(scores)
+    [connector] = [
+        node
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-connector"
+    ]
+    [brace] = [
+        node.geometry_bbox
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-brace"
+    ]
+    repeat_left = min(
+        record.bbox.x
+        for record in page.scene.geometry_records
+        if "repeat-barline" in record.classes
+    )
+    assert brace is not None
+    assert (
+        0
+        <= brace.x
+        < brace.x + brace.width
+        < float(connector.attrs["x1"])
+        < repeat_left
+    )
+    assert brace.y == pytest.approx(float(connector.attrs["y1"]))
+    assert brace.y + brace.height == pytest.approx(float(connector.attrs["y2"]))
 
 
 def test_mark_placement_is_respected() -> None:

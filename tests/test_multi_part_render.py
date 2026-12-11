@@ -309,9 +309,7 @@ def test_contiguous_same_instrument_staves_use_one_brace_and_label() -> None:
     ]
     root = ET.fromstring(PublicationRenderer().render_scores(parts, title="t")[0].svg)
     braces = [
-        node
-        for node in root.iter()
-        if node.attrib.get("class") == "system-bracket group-brace"
+        node for node in root.iter() if node.attrib.get("class") == "system-brace"
     ]
     names = [
         node.attrib.get("aria-label")
@@ -337,6 +335,50 @@ def test_contiguous_same_instrument_staves_use_one_brace_and_label() -> None:
         part = int(note.attrib["data-part-index"])
         note_rows.setdefault(part, float(note.attrib["data-bbox"].split()[1]))
     assert note_rows[1] - note_rows[0] > note_rows[2] - note_rows[1]
+
+
+def test_choir_bracket_and_piano_brace_cover_separate_groups() -> None:
+    names = ("Voice", "Voice", "Piano(staff 1)", "Piano(staff 2)")
+    parts = [
+        _part("1=C 4/4\n1 2 3 4 |", i, len(names), name) for i, name in enumerate(names)
+    ]
+    page = PublicationRenderer().render_scores(parts)[0]
+    [connector] = [
+        node
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-connector"
+    ]
+    [bracket] = [
+        node.geometry_bbox
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-bracket group-brace"
+    ]
+    [brace] = [
+        node.geometry_bbox
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-brace"
+    ]
+    assert bracket is not None and brace is not None
+    assert bracket.y == pytest.approx(float(connector.attrs["y1"]))
+    assert bracket.y + bracket.height < brace.y
+    assert brace.y + brace.height == pytest.approx(float(connector.attrs["y2"]))
+
+
+def test_grand_staff_can_have_different_musicxml_ids_on_separate_pages() -> None:
+    scores = []
+    for page in range(2):
+        for staff in (1, 2):
+            score = _part("1=C 4/4\n1 2 3 4 |", staff - 1, 2, "Piano")
+            score.page_index = page
+            score.musicxml_part_id = f"P{page + 1}"
+            score.part_staff = str(staff)
+            scores.append(score)
+    pages = PublicationRenderer().render_scores(scores)
+    assert any(
+        node.attrs.get("class") == "system-brace"
+        for page in pages
+        for node in page.scene.nodes
+    )
 
 
 def test_non_contiguous_equal_instrument_names_are_not_merged() -> None:

@@ -31,7 +31,9 @@ from ....domain.voices import (
     LaneKey,
     events_are_polyphonic,
     group_event_lanes,
+    is_grand_staff_name,
     lane_key,
+    split_staff_name,
 )
 from ....models.common.errors import RenderError
 from ....models.common.types import InstrumentProfile, MeasureNumberMode
@@ -336,13 +338,9 @@ class PublicationRenderer:
         # 跳房子跨度按声部在全局 cell 序列上预算，绘制时按系统切片（跨系统自动续接）。
         part_count = max(1, len(parts))
         part_groups = _part_groups(parts)
+        brace_groups = _staff_brace_groups(parts, part_groups)
         part_names = {
-            start: re.sub(
-                r"\s*\(\s*staff\s*\d+\s*\)\s*$",
-                "",
-                _part_name(parts, start),
-                flags=re.I,
-            ).strip()
+            start: split_staff_name(_part_name(parts, start))[0].strip()
             for start, _ in part_groups
             if part_count > 1 or any(score.part_name for score in parts[start])
         }
@@ -517,6 +515,7 @@ class PublicationRenderer:
                         "show_part_names": page_index == 0 and system_index == 0,
                         "playback_tick_offset": playback_tick_offset,
                         "part_groups": part_groups,
+                        "staff_brace_groups": sorted(brace_groups),
                     },
                     part_profiles=[
                         parts[i][0].instrument_profile
@@ -549,6 +548,8 @@ class PublicationRenderer:
                         parts,
                         draw_y,
                         next_note_index,
+                        part_groups=part_groups,
+                        brace_groups=brace_groups,
                         show_measure_numbers=show_measure_numbers,
                         measure_number_mode=measure_number_mode,
                         first_system_on_page=system_index == 0,
@@ -665,6 +666,8 @@ class PublicationRenderer:
         y: float,
         note_index: int,
         *,
+        part_groups: list[tuple[int, int]],
+        brace_groups: set[tuple[int, int]],
         show_measure_numbers: bool,
         measure_number_mode: MeasureNumberMode,
         first_system_on_page: bool,
@@ -677,7 +680,6 @@ class PublicationRenderer:
     ) -> int:
         x0 = style.margin_left
         part_count = max(1, len(parts))
-        part_groups = _part_groups(parts)
         starts_with_repeat = bool(system.cells) and any(
             measure is not None and measure.repeat_start
             for measure in system.cells[0].measures
@@ -707,9 +709,19 @@ class PublicationRenderer:
             inset = stem_inset + width * 0.65
             top = opening_span(system.parts[0])[0]
             bottom = opening_span(system.parts[-1])[1]
-            if starts_with_repeat and brackets and brackets[0][0] == 0:
+            if (
+                starts_with_repeat
+                and brackets
+                and brackets[0][0] == 0
+                and brackets[0] not in brace_groups
+            ):
                 top += inset
-            if starts_with_repeat and brackets and brackets[-1][1] == part_count:
+            if (
+                starts_with_repeat
+                and brackets
+                and brackets[-1][1] == part_count
+                and brackets[-1] not in brace_groups
+            ):
                 bottom -= inset
             scene.add(
                 _line(
@@ -730,6 +742,10 @@ class PublicationRenderer:
         for group_start, group_end in brackets:
             first, last = system.parts[group_start], system.parts[group_end - 1]
             top, bottom = opening_span(first)[0], opening_span(last)[1]
+            if (group_start, group_end) in brace_groups:
+                left = max(0.5, stem_x - width * 0.48)
+                _draw_staff_brace(scene, left, top, bottom, inner_tip - left)
+                continue
             hook_inset = (
                 stem_inset if starts_with_repeat else width * _STAFF_BRACKET_HOOK_RISE
             )
@@ -1749,6 +1765,37 @@ def _draw_staff_bracket(
                 BBox(left, top - rise, upper_tip - left, rise + shoulder),
                 BBox(left, bottom - shoulder, lower_tip - left, rise + shoulder),
             ),
+        )
+    )
+
+
+def _draw_staff_brace(
+    scene: PublicationScene, left: float, top: float, bottom: float, width: float
+) -> None:
+    """Draw a pointed flower brace facing the common vertical system line."""
+    if width <= 0 or bottom <= top:
+        return
+    h = bottom - top
+
+    def point(x: float, y: float) -> str:
+        return f"{left + x * width:g} {top + y * h:g}"
+
+    path = (
+        f"M {point(1, 0)} "
+        f"C {point(0.05, 0.10)} {point(0.02, 0.23)} {point(0.35, 0.34)} "
+        f"C {point(0.60, 0.43)} {point(0.38, 0.47)} {point(0, 0.50)} "
+        f"C {point(0.38, 0.53)} {point(0.60, 0.57)} {point(0.35, 0.66)} "
+        f"C {point(0.02, 0.77)} {point(0.05, 0.90)} {point(1, 1)} "
+        f"C {point(0.31, 0.85)} {point(0.33, 0.78)} {point(0.55, 0.67)} "
+        f"C {point(0.82, 0.56)} {point(0.62, 0.52)} {point(0.13, 0.50)} "
+        f"C {point(0.62, 0.48)} {point(0.82, 0.44)} {point(0.55, 0.33)} "
+        f"C {point(0.33, 0.22)} {point(0.31, 0.15)} {point(1, 0)} Z"
+    )
+    scene.add(
+        SceneNode(
+            "path",
+            {"class": "system-brace", "d": path, "fill": "#171717"},
+            geometry_bbox=BBox(left, top, width, h),
         )
     )
 
@@ -6016,7 +6063,7 @@ def _part_name(parts: list[list[JianpuScore]], index: int) -> str:
 
 def _normalized_part_name(name: str) -> str:
     """Normalize common multi-staff suffixes before automatic grouping."""
-    normalized = re.sub(r"\s*\(\s*staff\s*\d+\s*\)\s*$", "", name, flags=re.I)
+    normalized, _ = split_staff_name(name)
     return re.sub(r"\s+", " ", normalized).strip().casefold()
 
 
@@ -6028,14 +6075,55 @@ def _part_groups(parts: list[list[JianpuScore]]) -> list[tuple[int, int]]:
     groups: list[tuple[int, int]] = []
     start = 0
     previous = _normalized_part_name(_part_name(parts, 0))
+    previous_staff = _staff_number(parts[0])
     for index in range(1, count):
         current = _normalized_part_name(_part_name(parts, index))
-        if current != previous:
+        staff = _staff_number(parts[index])
+        if current != previous or (
+            staff == 1
+            and previous_staff is not None
+            and (previous_staff > 1 or is_grand_staff_name(current))
+        ):
             groups.append((start, index))
             start = index
             previous = current
+        previous_staff = staff
     groups.append((start, count))
     return groups
+
+
+def _staff_number(pages: list[JianpuScore]) -> int | None:
+    for score in pages:
+        staff = score.part_staff or split_staff_name(score.part_name)[1]
+        if staff and staff.isdigit():
+            return int(staff)
+    return None
+
+
+def _staff_brace_groups(
+    parts: list[list[JianpuScore]], groups: list[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    braces = set()
+    for start, end in groups:
+        if end - start < 2:
+            continue
+        source_parts_by_page: dict[int, set[str]] = {}
+        for pages in parts[start:end]:
+            for score in pages:
+                if score.musicxml_part_id:
+                    source_parts_by_page.setdefault(score.page_index, set()).add(
+                        score.musicxml_part_id
+                    )
+        if any(len(ids) > 1 for ids in source_parts_by_page.values()):
+            continue
+        staves = [_staff_number(pages) for pages in parts[start:end]]
+        if None not in staves and len(set(staves)) == len(staves):
+            braces.add((start, end))
+        elif not source_parts_by_page and all(staff is None for staff in staves):
+            # Older history stores only the displayed part name.
+            if is_grand_staff_name(_part_name(parts, start)):
+                braces.add((start, end))
+    return braces
 
 
 def _event_token(event: Event) -> str:
