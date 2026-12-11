@@ -6,7 +6,7 @@ from fontTools.svgLib.path import parse_path
 from .scene import BBox
 
 
-TIE_BOW_RISE_RATIO = 0.40
+TIE_BOW_RISE_RATIO = 0.36
 
 
 def _control_lift(height: float, drop: float) -> float:

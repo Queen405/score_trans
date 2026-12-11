@@ -3989,7 +3989,7 @@ def test_tie_across_systems_retains_two_open_ends() -> None:
         assert fragment.attrib["d"].count(" H ") == 2
     assert _bbox(first)[3] == pytest.approx(_bbox(second)[3], abs=0.01)
     assert _bbox(first)[3] == pytest.approx(
-        PublicationStyle().note_size * 0.40, abs=0.01
+        PublicationStyle().note_size * 0.36, abs=0.01
     )
 
 
@@ -4000,7 +4000,7 @@ def test_tie_chain_has_equal_clearance_beside_an_upper_trill_and_across_rows() -
     ties = [n for n in root.iter() if n.get("class") == "tie"]
     assert [n.get("data-continuation") for n in ties] == [None, "end", "start", None]
     assert [_bbox(tie)[3] for tie in ties] == pytest.approx(
-        [PublicationStyle().note_size * 0.40] * 4, abs=0.01
+        [PublicationStyle().note_size * 0.36] * 4, abs=0.01
     )
     assert _bbox(ties[0])[1] == pytest.approx(_bbox(ties[1])[1], abs=0.01)
     assert _bbox(ties[2])[1] == pytest.approx(_bbox(ties[3])[1], abs=0.01)
