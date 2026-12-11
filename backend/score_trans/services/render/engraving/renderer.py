@@ -139,6 +139,11 @@ class _Cell:
     tempo_change: bool = False
     edge_left: float = 0.0
     edge_right: float = 0.0
+    collapsed_before: int = 0
+
+    @property
+    def source_index(self) -> int:
+        return self.index + self.collapsed_before
 
 
 @dataclass(slots=True)
@@ -522,6 +527,7 @@ class PublicationRenderer:
                     playback_slice=(
                         [playback_groups.get(i) for i in row_cells],
                         [boundaries[i] for i in row_cells if i < len(boundaries)],
+                        [cell.source_index for cell in system.cells],
                     ),
                 )
                 node_start = len(scene.nodes)
@@ -870,13 +876,15 @@ class PublicationRenderer:
                     ),
                     draw_tempo=part_index == 0 and cell.tempo_change,
                     draw_terminal=(
-                        cell.index == len(_flatten_measures(parts[part_index])) - 1
+                        cell.source_index + measure.multi_rest_count
+                        == len(_flatten_measures(parts[part_index]))
                     ),
                     draw_end_bar=(
                         row_end
-                        or cell.index + 1 >= len(_flatten_measures(parts[part_index]))
+                        or cell.source_index + measure.multi_rest_count
+                        >= len(_flatten_measures(parts[part_index]))
                         or not _flatten_measures(parts[part_index])[
-                            cell.index + 1
+                            cell.source_index + measure.multi_rest_count
                         ].repeat_start
                     ),
                     shared_positions=shared_positions,
@@ -896,18 +904,19 @@ class PublicationRenderer:
                 )
                 measure_nodes = scene.nodes[node_start:]
                 for node in measure_nodes:
-                    node.measure_key = f"{part_index}:{cell.index}"
-                _register_measure_box(
-                    scene,
-                    index=cell.index,
-                    part_index=part_index,
-                    x=x,
-                    width=width,
-                    bar_top=staff_y + system.parts[part_index].bar_top,
-                    bar_bottom=staff_y + system.parts[part_index].bar_bottom,
-                    nodes=measure_nodes,
-                    measure=measure,
-                )
+                    node.measure_key = f"{part_index}:{cell.source_index}"
+                if measure.multi_rest_count == 1:
+                    _register_measure_box(
+                        scene,
+                        index=cell.source_index,
+                        part_index=part_index,
+                        x=x,
+                        width=width,
+                        bar_top=staff_y + system.parts[part_index].bar_top,
+                        bar_bottom=staff_y + system.parts[part_index].bar_bottom,
+                        nodes=measure_nodes,
+                        measure=measure,
+                    )
             x += width
         for part_index, open_state in enumerate(spanners):
             staff_y = y + system.parts[part_index].offset
@@ -1181,6 +1190,41 @@ class PublicationRenderer:
                 else 0.0,
             )
         )
+        if measure.multi_rest_count > 1:
+            size = style.note_size
+            axis = y + _multi_rest_axis(style)
+            center = (clip_left + clip_right) / 2
+            half = min(size * 1.5, (clip_right - clip_left) / 2)
+            cap = size * 0.325
+            strokes = [
+                _line(
+                    "multi-rest-bar",
+                    center - half,
+                    axis,
+                    center + half,
+                    axis,
+                    size * 0.24,
+                )
+            ]
+            strokes.extend(
+                _line("multi-rest-cap", edge, axis - cap, edge, axis + cap, size * 0.12)
+                for edge in (center - half, center + half)
+            )
+            for stroke in strokes:
+                stroke.attrs["stroke"] = "#171717"
+                scene.add(stroke)
+            scene.add(
+                _text(
+                    "multi-rest-count",
+                    center,
+                    axis - cap - size * 0.07,
+                    str(measure.multi_rest_count),
+                    size,
+                    anchor="middle",
+                    font=style.note_font_face,
+                    weight=style.note_font_weight,
+                )
+            )
         beat_boundaries = (
             _beat_boundaries(measure) if style.break_beams_at_beat else None
         )
@@ -2099,12 +2143,50 @@ def _build_cells(
     style: PublicationStyle,
     spacing_cache: RenderPlanCache | None = None,
 ) -> list[_Cell]:
-    part_measures = [_flatten_measures(part) for part in parts]
-    cells = []
-    for index in range(max((len(items) for items in part_measures), default=0)):
+    source_measures = [_flatten_measures(part) for part in parts]
+    source_count = max((len(items) for items in source_measures), default=0)
+    cells: list[_Cell] = []
+    source_index = 0
+    while source_index < source_count:
         measures = [
-            items[index] if index < len(items) else None for items in part_measures
+            items[source_index] if source_index < len(items) else None
+            for items in source_measures
         ]
+        count = measures[0].multi_rest_count if measures[0] is not None else 1
+        if count > 1 and all(
+            m is not None
+            and m.multi_rest_count == count
+            and len(track) >= source_index + count
+            and not any(
+                child.new_system
+                or child.new_page
+                or child.source_page_index != m.source_page_index
+                for child in track[source_index + 1 : source_index + count]
+            )
+            for m, track in zip(measures, source_measures, strict=True)
+        ):
+            measures = [
+                replace(
+                    m,
+                    duration=sum(
+                        child.duration
+                        for child in track[source_index : source_index + count]
+                    ),
+                    events=[],
+                    beats=[],
+                )
+                for m, track in zip(measures, source_measures, strict=True)
+                if m is not None
+            ]
+        else:
+            count = 1
+            measures = [
+                replace(m, multi_rest_count=1)
+                if m is not None and m.multi_rest_count > 1
+                else m
+                for m in measures
+            ]
+        index = len(cells)
         present = [measure for measure in measures if measure is not None]
         cells.append(
             _Cell(
@@ -2113,14 +2195,16 @@ def _build_cells(
                 style.minimum_measure_width,
                 forced_system=any(measure.new_system for measure in present),
                 forced_page=any(measure.new_page for measure in present),
+                collapsed_before=source_index - index,
             )
         )
+        source_index += count
     shortest = _system_common_shortest_duration(cells)
     grouped = any(end - start > 1 for start, end in _part_groups(parts))
-    if len(parts) == 1 and any(measure.repeat_start for measure in part_measures[0]):
+    if len(parts) == 1 and any(measure.repeat_start for measure in source_measures[0]):
         grouped = any(
             _measure_render_lanes(_visual_events(measure)) is not None
-            for measure in part_measures[0]
+            for measure in source_measures[0]
         )
     repeat_x = _opening_geometry(style, len(parts) > 1 or grouped, grouped, True)[2]
     # The style is identical for every cell, so hash it once per layout.
@@ -2148,7 +2232,11 @@ def _build_cells(
                 cell.edge_right = max(
                     0.0, end_shift + repeat_dot_offset + 3.0 - style.barline_gutter
                 )
-            elif any(cell.index == len(measures) - 1 for measures in part_measures):
+            elif any(
+                cell.source_index + (m.multi_rest_count if m is not None else 1)
+                == len(track)
+                for m, track in zip(cell.measures, source_measures, strict=True)
+            ):
                 cell.edge_right = max(
                     0.0,
                     end_shift
@@ -2158,6 +2246,10 @@ def _build_cells(
                 )
         gutters = 2 * style.barline_gutter + cell.edge_left + cell.edge_right
         cell.minimum_width = profile.minimum_width + gutters
+        if any(m is not None and m.multi_rest_count > 1 for m in cell.measures):
+            cell.minimum_width = max(
+                cell.minimum_width, style.note_size * 3.2 + gutters
+            )
         if cell.index:
             cell.attributes = _changed_measure_attributes(
                 cell.measures, cells[cell.index - 1].measures
@@ -2178,9 +2270,9 @@ def _build_cells(
             cell.minimum_width,
             profile.natural_width + gutters,
         )
-        if 0 < cell.index < len(part_measures[0]):
-            current = part_measures[0][cell.index]
-            previous = part_measures[0][cell.index - 1]
+        current = cell.measures[0]
+        previous = cells[cell.index - 1].measures[0] if cell.index else None
+        if current is not None and previous is not None:
             cell.tempo_change = current.tempo != previous.tempo
             if cell.tempo_change:
                 header_width = _tempo_header_min_width(current, style)
@@ -2678,6 +2770,17 @@ def _system_part_layouts(
                 label, font_size, style.score_label_weight
             )
             annotation_top = min(annotation_top, -9.0 + ink_top)
+        for measure, _width in measures:
+            if measure.multi_rest_count > 1:
+                _, ink_top, _, _ = font_registry().ink_bounds(
+                    str(measure.multi_rest_count),
+                    style.note_size,
+                    style.note_font_weight,
+                    font=style.note_font_face,
+                )
+                top_ink = min(
+                    top_ink, _multi_rest_axis(style) - style.note_size * 0.395 + ink_top
+                )
         if style.measures_per_system:
             top_ink = min(top_ink, annotation_top)
         ending_bracket_offset = 22.0
@@ -5866,11 +5969,20 @@ def _append_ranges(target: list[MeasureRange], cells: list[_Cell]) -> None:
                 continue
             page = measure.source_page_index or 0
             number = _measure_number(measure.display_number)
+            end = (
+                number + max(measure.repeat_count, measure.multi_rest_count) - 1
+                if number is not None
+                else None
+            )
             existing = next(
                 (item for item in target if item.source_page_index == page), None
             )
             if existing is None:
-                target.append(MeasureRange(page, number, number))
+                target.append(
+                    MeasureRange(
+                        page, number, end if measure.multi_rest_count > 1 else number
+                    )
+                )
             else:
                 if number is not None:
                     existing.start_measure_number = min(
@@ -5878,7 +5990,7 @@ def _append_ranges(target: list[MeasureRange], cells: list[_Cell]) -> None:
                     )
                     existing.end_measure_number = max(
                         existing.end_measure_number or number,
-                        number + max(1, measure.repeat_count) - 1,
+                        end or number,
                     )
             break
 
@@ -5886,6 +5998,10 @@ def _append_ranges(target: list[MeasureRange], cells: list[_Cell]) -> None:
 def _measure_number(value: object) -> int | None:
     text = str(value or "").strip()
     return int(text) if text.isdigit() else None
+
+
+def _multi_rest_axis(style: PublicationStyle) -> float:
+    return style.event_baseline - style.note_size * 0.32
 
 
 def _part_name(parts: list[list[JianpuScore]], index: int) -> str:
