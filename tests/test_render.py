@@ -3882,7 +3882,7 @@ def test_tie_follows_voice_that_returns_to_single_row(new_system: bool) -> None:
         assert ties[0].get("data-source-ids") == "start-6 stop-6"
         path = ties[0].attrib["d"]
         start_y = float(path.split()[2])
-        end_y = float(path.split(" C ")[2].split()[-1])
+        end_y = float(path.split(" Q ")[2].split()[-1])
         assert start_y > end_y
 
 
@@ -3968,7 +3968,9 @@ def test_same_row_tie_has_a_flat_top_while_slur_remains_an_arc() -> None:
     _, arc_top, _, arc_height = _bbox(tie)
 
     assert tie.attrib["d"].count(" H ") == 2
+    assert tie.attrib["d"].count(" Q ") == 4
     assert " H " not in slur.attrib["d"]
+    assert slur.attrib["d"].count(" C ") == 2
     assert arc_top + arc_height < note_top
     assert float(tie.attrib["d"].split()[1]) == pytest.approx(note_x, abs=0.01)
 
@@ -3983,9 +3985,12 @@ def test_tie_across_systems_retains_two_open_ends() -> None:
         "start",
     ]
     for fragment in (first, second):
-        assert " Q " in fragment.attrib["d"]
-        assert " H " in fragment.attrib["d"]
-        assert " C " not in fragment.attrib["d"]
+        assert fragment.attrib["d"].count(" Q ") == 2
+        assert fragment.attrib["d"].count(" H ") == 2
+    assert _bbox(first)[3] == pytest.approx(_bbox(second)[3], abs=0.01)
+    assert _bbox(first)[3] == pytest.approx(
+        PublicationStyle().note_size * 0.40, abs=0.01
+    )
 
 
 def test_slur_continues_as_a_horizontal_band_on_the_middle_system() -> None:

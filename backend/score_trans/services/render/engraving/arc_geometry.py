@@ -6,6 +6,9 @@ from fontTools.svgLib.path import parse_path
 from .scene import BBox
 
 
+TIE_BOW_RISE_RATIO = 0.40
+
+
 def _control_lift(height: float, drop: float) -> float:
     """Find the equal lift of the two controls for a given visible arch height."""
     if height <= 0:
@@ -33,7 +36,9 @@ def note_arc(
     bow: bool = False,
 ) -> tuple[str, BBox]:
     thickness = max(1.2, em * 0.09)
-    if from_previous_row or to_next_row:
+    if bow:
+        path = _tie_bow(x1, y1, x2, y2, em, from_previous_row, to_next_row)
+    elif from_previous_row or to_next_row:
         height = em * 0.45
         run = height * 1.2
         if from_previous_row and to_next_row:
@@ -58,28 +63,6 @@ def note_arc(
                 f"H {x2:g} v {thickness:g} H {corner:g} "
                 f"Q {control:g} {top + thickness:g} {x1:g} {y1:g} Z"
             )
-    elif bow:
-        if x1 > x2:
-            x1, y1, x2, y2 = x2, y2, x1, y1
-        span = x2 - x1
-        rise = min(em * 0.24, span * 0.19)
-        run = min(em * 0.36, span * 0.30)
-        top = min(y1, y2) - rise
-        inner_top = top + min(max(1.0, em * 0.055), rise * 0.45)
-        left, right = x1 + run, x2 - run
-        outer_left_y = y1 + (top - y1) * 0.55
-        outer_right_y = y2 + (top - y2) * 0.55
-        inner_left_y = y1 + (inner_top - y1) * 0.55
-        inner_right_y = y2 + (inner_top - y2) * 0.55
-        path = (
-            f"M {x1:g} {y1:g} "
-            f"C {x1:g} {outer_left_y:g} {left - 0.55 * run:g} {top:g} {left:g} {top:g} "
-            f"H {right:g} "
-            f"C {right + 0.55 * run:g} {top:g} {x2:g} {outer_right_y:g} {x2:g} {y2:g} "
-            f"C {x2:g} {inner_right_y:g} {right + 0.55 * run:g} {inner_top:g} {right:g} {inner_top:g} "
-            f"H {left:g} "
-            f"C {left - 0.55 * run:g} {inner_top:g} {x1:g} {inner_left_y:g} {x1:g} {y1:g} Z"
-        )
     else:
         span = abs(x2 - x1)
         ratio = min(1.0, span / (2.5 * em))
@@ -99,3 +82,45 @@ def note_arc(
     assert bounds.bounds is not None
     left, top, right, bottom = bounds.bounds
     return path, BBox(left, top, right - left, bottom - top)
+
+
+def _tie_bow(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    em: float,
+    open_left: bool,
+    open_right: bool,
+) -> str:
+    if x1 > x2:
+        x1, y1, x2, y2 = x2, y2, x1, y1
+        open_left, open_right = open_right, open_left
+    span = x2 - x1
+    continues = open_left or open_right
+    preferred_rise = em * TIE_BOW_RISE_RATIO
+    rise = preferred_rise if continues else min(preferred_rise, span * 0.28)
+    # Match the slope and tangent of jpFun's cross-row bend while retaining
+    # the same horizontal plateau for a complete bow.
+    run = min(rise * 1.2, span * (0.80 if continues else 0.30))
+    anchor_y = y1 if open_right else y2 if open_left else min(y1, y2)
+    top = anchor_y - rise
+    inner_top = top + min(max(1.0, em * 0.09), rise * 0.45)
+    left = x1 if open_left else x1 + run
+    right = x2 if open_right else x2 - run
+    left_control = x1 + 0.45 * run
+    right_control = x2 - 0.45 * run
+
+    if open_left:
+        begin, finish = f"M {x1:g} {top:g}", "Z"
+    else:
+        begin = f"M {x1:g} {y1:g} Q {left_control:g} {top:g} {left:g} {top:g}"
+        finish = f"Q {left_control:g} {inner_top:g} {x1:g} {y1:g} Z"
+    if open_right:
+        turn = f"V {inner_top:g}"
+    else:
+        turn = (
+            f"Q {right_control:g} {top:g} {x2:g} {y2:g} "
+            f"Q {right_control:g} {inner_top:g} {right:g} {inner_top:g}"
+        )
+    return f"{begin} H {right:g} {turn} H {left:g} {finish}"
