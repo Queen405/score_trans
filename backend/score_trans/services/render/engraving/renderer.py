@@ -92,11 +92,12 @@ from .spacing import (
     SpacingLane,
     measure_spacing,
 )
-from .mark_graphics import build_mark_graphic
+from .mark_graphics import build_mark_graphic, mark_graphic_box
 from .qa import check_scene_geometry
 from .scene import BBox, MeasureBox, PublicationScene, SceneNode
 from .style import NOTATION_DOT_SCALE, NOTATION_STROKE_SCALE, PublicationStyle
 from .svg_backend import scene_to_svg
+from .wave_outlines import trill_tail_path
 
 
 _PitchOverrides = dict[tuple[LaneKey, Fraction], tuple[PitchLayout, ...]]
@@ -5208,18 +5209,15 @@ def _spanner(
             sx = start.x + 4.0
             base = min(start.bbox.y, end.bbox.y) + resolved_style.annotation_size / 2
         ex = max(sx + 6.0, end.x - resolved_style.note_size * 0.35)
-        span = ex - sx
-        segment_count = max(1, math.ceil(span / 6.0))
-        segment = span / segment_count
-        commands = [f"M {sx:g} {base:g}"]
-        trill_points = [(sx, base)]
-        for index in range(segment_count):
-            direction = -1 if index % 2 == 0 else 1
-            control = (sx + segment * (index + 0.5), base + direction * 3.0)
-            endpoint = (sx + segment * (index + 1), base)
-            commands.append(f"q {segment / 2:g} {direction * 3:g} {segment:g} 0")
-            trill_points.extend((control, endpoint))
-        d = " ".join(commands)
+        mark_height = (
+            trill_mark.ink_box.bottom - trill_mark.ink_box.top
+            if trill_mark is not None
+            else mark_graphic_box("trill-mark", resolved_style).height
+        )
+        tail_height = mark_height * 0.43
+        d = trill_tail_path(sx, ex, base, tail_height)
+        ink_width = 0.0
+        trill_points = ((sx, base - tail_height / 2), (ex, base + tail_height / 2))
     elif kind == "slide":
         direction = start.event.slide_direction or "up"
         distance = max(0.0, end.x - start.x)
@@ -5357,7 +5355,7 @@ def _spanner(
         "d": d,
         **_span_attrs(layout, role=kind),
     }
-    if kind in ("slide", "trill"):
+    if kind == "slide":
         attrs["stroke-width"] = ink_width
     if continuation:
         attrs["data-continuation"] = "end"

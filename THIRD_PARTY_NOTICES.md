@@ -67,7 +67,7 @@ different terms. Nothing in this repository grants such a license.
   text in `OFL-Bravura.txt`; the same font is also embedded in Audiveris.
 - **Leland** — Copyright © 2021 MuseScore BVBA, with Reserved Font Name
   "Leland". Licensed under the **SIL Open Font License, Version 1.1**.
-  Score Trans engraves arpeggios with two static glyph outlines
+  Score Trans engraves arpeggios and trill tails with two static glyph outlines
   extracted from the copy of Leland bundled in Audiveris, U+EAA9 and U+EAAD.
   The extracted outlines and `OFL-Leland.txt` are in
   `backend/score_trans/assets/fonts/`.

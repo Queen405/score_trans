@@ -36,3 +36,30 @@ def wave_glyphs() -> tuple[WaveGlyph, WaveGlyph]:
         return WaveGlyph(outline, glyph["advance"], (left, bottom, right, top))
 
     return read("wave"), read("arrow")
+
+
+def trill_tail_path(left: float, right: float, center: float, height: float) -> str:
+    wave, _ = wave_glyphs()
+    glyph_left, glyph_bottom, glyph_right, glyph_top = wave.bounds
+    glyph_width = glyph_right - glyph_left
+    scale_y = height / (glyph_top - glyph_bottom)
+    span = right - left
+    overlap = glyph_width - wave.advance
+    count = max(1, round((span / scale_y - overlap) / wave.advance))
+    scale_x = span / (count * wave.advance + overlap)
+    pen = SVGPathPen(None)
+    for index in range(count):
+        wave.outline.replay(
+            TransformPen(
+                pen,
+                (
+                    scale_x,
+                    0,
+                    0,
+                    -scale_y,
+                    left + (index * wave.advance - glyph_left) * scale_x,
+                    center + (glyph_top + glyph_bottom) * scale_y / 2,
+                ),
+            )
+        )
+    return pen.getCommands()

@@ -27,7 +27,7 @@ _CSS = """
 .duration-line,.beam-line,.extension-line,.ending-line,.ending-hook,.staff-line{stroke:#171717;fill:none;stroke-linecap:round}
 .score-meter-rule{stroke:#181818;fill:none;stroke-linecap:butt}
 .system-connector{stroke:#171717;fill:none;stroke-linecap:butt}
-.slide,.trill-wavy{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}.tie,.slur{fill:#171717;stroke:none}
+.slide{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}.tie,.slur,.trill-wavy{fill:#171717;stroke:none}
 .performance-mark-stroke{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .performance-mark-fill{fill:#171717;stroke:none}
 .tuplet-bracket{stroke:#171717;fill:none;stroke-linecap:round}.octave-dot,.rhythm-dot{fill:#171717}

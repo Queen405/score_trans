@@ -267,8 +267,17 @@ def test_long_trill_svg_is_a_real_multi_segment_wavy_spanner() -> None:
     )
 
     assert "trill-wavy" in wavy.attrib["class"]
-    assert wavy.attrib["d"].count("q") >= 2
-    assert float(wavy.attrib["data-bbox"].split()[2]) > 20
+    outline = wavy.attrib["d"]
+    assert outline.count("M") == outline.count("Z") >= 2
+    assert wavy.get("fill") == "#171717"
+    assert wavy.get("stroke") == "none"
+    pen = BoundsPen(None)
+    parse_path(outline, pen)
+    assert pen.bounds is not None
+    left, top, right, bottom = pen.bounds
+    bbox = [float(value) for value in wavy.attrib["data-bbox"].split()]
+    assert bbox == pytest.approx((left, top, right - left, bottom - top), abs=0.002)
+    assert bbox[2] > 20
     assert 'data-mark="trill-mark"' in svg
 
 
