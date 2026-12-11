@@ -300,20 +300,54 @@
         </div>
         <div class="ws-toolbar-actions">
           <n-button
+            class="ws-command"
             size="small"
-            :type="liveRenderEnabled ? 'primary' : 'default'"
+            quaternary
+            :aria-pressed="liveRenderEnabled"
             :disabled="layoutEditorOpen"
             @click="toggleLiveRender"
           >
+            <template #icon>
+              <svg
+                class="ws-command-icon"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8Z" />
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="2"
+                />
+              </svg>
+            </template>
             {{ t('convert.toolbar.liveRender') }}
           </n-button>
           <n-button
+            class="ws-command"
             size="small"
-            type="primary"
+            quaternary
+            :aria-expanded="layoutEditorOpen"
             :loading="isRenderingFinal && !layoutEditorOpen"
             :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode"
             @click="layoutEditorOpen ? cancelLayoutEditor() : openLayoutEditor()"
           >
+            <template #icon>
+              <svg
+                class="ws-command-icon"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <rect
+                  x="3"
+                  y="1.75"
+                  width="10"
+                  height="12.5"
+                  rx="1"
+                />
+                <path d="M5.5 6h5m-5 4h5" />
+              </svg>
+            </template>
             {{ t('convert.toolbar.layout') }}
           </n-button>
           <n-popover
@@ -325,10 +359,21 @@
           >
             <template #trigger>
               <n-button
+                class="ws-command"
                 size="small"
-                type="primary"
+                quaternary
+                :aria-expanded="snapshotHistoryOpen"
                 :disabled="store.isBusy || !canOpenSnapshotHistory || layoutEditorOpen"
               >
+                <template #icon>
+                  <svg
+                    class="ws-command-icon"
+                    viewBox="0 0 16 16"
+                    aria-hidden="true"
+                  >
+                    <path d="M2.1 5.7a6.1 6.1 0 1 1-.2 4.1M2 2.3v3.5h3.5M8 4.7v3.5l2.2 1.5" />
+                  </svg>
+                </template>
                 {{ t('convert.toolbar.snapshots') }}
               </n-button>
             </template>
@@ -372,24 +417,43 @@
             </div>
           </n-popover>
           <n-button
+            class="ws-command"
             size="small"
+            quaternary
+            color="var(--text-secondary)"
             :loading="store.isBusy"
             :disabled="!store.hasMusicxml || isManualJianpu || layoutEditorOpen"
-            type="primary"
             @click="resetAll"
           >
+            <template #icon>
+              <svg
+                class="ws-command-icon"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path d="M5.5 2.5 2 6l3.5 3.5M2 6h7.5a3.5 3.5 0 0 1 0 7H7" />
+              </svg>
+            </template>
             {{ t('convert.toolbar.reset') }}
           </n-button>
           <div class="ws-toolbar-export">
             <n-button
+              class="ws-command"
               size="small"
-              type="primary"
+              quaternary
+              color="var(--accent)"
               :loading="store.isBusy"
               :disabled="!canRenderCurrentScore || layoutEditorOpen || isRenderingFinal"
               @click="exportScore"
             >
               <template #icon>
-                <n-icon><CloudDownloadOutline /></n-icon>
+                <svg
+                  class="ws-command-icon"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                >
+                  <path d="M8 1.5v8m-3.25-3.25L8 9.5l3.25-3.25M2 10v3.5h12V10" />
+                </svg>
               </template>
               {{ t('convert.toolbar.export') }}
             </n-button>
@@ -916,7 +980,6 @@ import {
   ChevronBackOutline,
   ChevronForwardOutline,
   CheckmarkOutline,
-  CloudDownloadOutline,
   TimeOutline,
   RefreshOutline,
   TrashOutline,
@@ -4709,6 +4772,14 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
   gap: 4px;
 }
 
+.ws-toolbar-export::before {
+  content: '';
+  width: 1px;
+  height: 16px;
+  background: var(--border-light);
+  margin-inline: 3px;
+}
+
 .ws-export-format {
   width: 128px;
   min-width: 128px;
@@ -4756,8 +4827,37 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
   min-height: 30px;
 }
 
-.ws-toolbar-actions :deep(.n-button) {
+.ws-command {
+  height: 28px;
   padding-inline: 7px;
+  border-radius: 3px;
+}
+
+.ws-command[aria-pressed='true']:not(:disabled):not(:hover):not(:active) {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.ws-command:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.ws-command :deep(.n-button__icon) {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  margin-inline-end: 5px;
+}
+
+.ws-command-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .page-nav :deep(.n-button) {
