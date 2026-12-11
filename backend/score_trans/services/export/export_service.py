@@ -23,12 +23,14 @@ from ...domain.playback_timeline import (
     to_tick,
 )
 from ...domain.constants import KEY_TO_TONIC, MAJOR_SCALE
+from ...domain.midi_ornaments import midi_note_windows
 from ...domain.write.musicxml import scores_to_musicxml
 from ...models.common.errors import NoPlayableNotesError
-from ...models.playback import PlaybackEvent, PlaybackTextSource
+from ...models.playback import MidiNoteWindow, PlaybackEvent, PlaybackTextSource
 from ...models.score import DEFAULT_TEMPO, Event, JianpuPitch, JianpuScore
 
 _TICKS_PER_BEAT = MIDI_TICKS_PER_BEAT
+_MIDI_GRACE_CHANNEL = 1  # Principal notes use channel 0.
 _A4_WIDTH_PT = 210.0 / 25.4 * 72.0
 _A4_HEIGHT_PT = 297.0 / 25.4 * 72.0
 
@@ -63,20 +65,24 @@ def _pitch_to_midi(pitch: JianpuPitch, key: str) -> int:
     return int(midi)
 
 
+def _midi_pitches(pitches: list[JianpuPitch], key: str) -> list[int]:
+    return [max(0, min(127, _pitch_to_midi(pitch, key))) for pitch in pitches]
+
+
 def _append_midi_event_messages(
     messages: list[_TimedMidiMessage],
+    grace_messages: list[_TimedMidiMessage],
     *,
     event: Event,
-    key: str,
-    start: int,
-    end: int,
+    windows: list[MidiNoteWindow],
     active_ties: _ActiveTies,
 ) -> None:
     """Emit one attack per tie chain while retaining per-event source metadata."""
-    for pitch in event.pitches:
-        note = max(0, min(127, _pitch_to_midi(pitch, key)))
+    for window in windows:
+        note, start, end = window.pitch, window.start_tick, window.end_tick
+        channel = _MIDI_GRACE_CHANNEL if window.grace else 0
         tie_key = (note, event.staff, event.voice or "1")
-        pending = active_ties.get(tie_key)
+        pending = None if window.grace else active_ties.get(tie_key)
         if event.tie_stop and pending is not None and pending[0] == start:
             # The previous note-off was already appended. Move it to the end of
             # the tie chain instead of emitting another note-on for this event.
@@ -89,17 +95,36 @@ def _append_midi_event_messages(
                 del active_ties[tie_key]
             continue
 
-        active_ties.pop(tie_key, None)
-        messages.append(
+        if not window.grace:
+            active_ties.pop(tie_key, None)
+        destination = grace_messages if window.grace else messages
+        destination.append(
             (
                 start,
                 2,
-                mido.Message("note_on", note=note, velocity=MIDI_DEFAULT_VELOCITY),
+                mido.Message(
+                    "note_on",
+                    channel=channel,
+                    note=note,
+                    velocity=MIDI_DEFAULT_VELOCITY,
+                ),
             )
         )
-        messages.append((end, 1, mido.Message("note_off", note=note, velocity=0)))
-        if event.tie_start:
+        destination.append(
+            (end, 1, mido.Message("note_off", channel=channel, note=note, velocity=0))
+        )
+        if event.tie_start and not window.grace:
             active_ties[tie_key] = (end, len(messages) - 1)
+
+
+def _write_midi_track_messages(
+    track: mido.MidiTrack, messages: list[_TimedMidiMessage], end_tick: int
+) -> None:
+    cursor = 0
+    for tick, _, message in sorted(messages, key=lambda item: (item[0], item[1])):
+        track.append(message.copy(time=tick - cursor))
+        cursor = tick
+    track.append(mido.MetaMessage("end_of_track", time=max(0, end_tick - cursor)))
 
 
 def images_to_pdf(image_pages: list[bytes], output_path: Path) -> Path:
@@ -232,7 +257,11 @@ class ExportService:
         for score in rendered_scores:
             for measure in score.measures:
                 for event in measure.events:
-                    for pitch in event.pitches:
+                    for pitch in (
+                        *event.pitches,
+                        *event.grace_before,
+                        *event.grace_after,
+                    ):
                         _pitch_to_midi(
                             pitch,
                             getattr(measure, "target_key", score.target_key),
@@ -264,7 +293,7 @@ class ExportService:
                 },
             )
         ]
-        event_intervals: dict[tuple[int, int, int], PlaybackEvent] = {}
+        event_windows: dict[tuple[int, int, int], list[MidiNoteWindow]] = {}
         for visit_index, visit in enumerate(visits):
             start_tick = to_tick(visit.performance_start, _TICKS_PER_BEAT)
             end_tick = to_tick(
@@ -312,9 +341,28 @@ class ExportService:
                         end,
                         event_ranges,
                     )
-                    event_intervals[visit_index, part_index, event_index] = interval
+                    windows = midi_note_windows(
+                        event,
+                        _midi_pitches(event.pitches, measure.target_key),
+                        _midi_pitches(event.grace_before, measure.target_key),
+                        _midi_pitches(event.grace_after, measure.target_key),
+                        start=start,
+                        end=end,
+                        bpm=source_tempos[visit.source_index],
+                        ppq=_TICKS_PER_BEAT,
+                    )
+                    event_windows[visit_index, part_index, event_index] = windows
                     payload = asdict(interval)
                     payload.pop("start_tick")  # The marker carries the absolute start.
+                    extra_attacks = sorted(
+                        {
+                            window.start_tick
+                            for window in windows
+                            if window.start_tick != start
+                        }
+                    )
+                    if extra_attacks:
+                        payload["attack_ticks"] = extra_attacks
                     payload["ranges"] = [
                         {"start": a, "end": b} for a, b in event_ranges
                     ]
@@ -338,9 +386,15 @@ class ExportService:
                         },
                     )
                 )
-        if require_playable_notes and not event_intervals:
+        if require_playable_notes and not event_windows:
             raise NoPlayableNotesError("没有可试听的音符")
         mid = mido.MidiFile(ticks_per_beat=_TICKS_PER_BEAT)
+        final_tick = (
+            to_tick(visits[-1].performance_start + visits[-1].duration, _TICKS_PER_BEAT)
+            if visits
+            else 0
+        )
+        grace_messages: list[_TimedMidiMessage] = []
         for part_index, score in enumerate(rendered_scores):
             track = mido.MidiTrack()
             mid.tracks.append(track)
@@ -410,39 +464,21 @@ class ExportService:
                 for event_index, (_onset, event) in enumerate(event_onsets(measure)):
                     if event.kind != "note" or not event.pitches:
                         continue
-                    interval = event_intervals[visit_index, part_index, event_index]
-                    start, end = interval.start_tick, interval.end_tick
                     _append_midi_event_messages(
                         messages,
+                        grace_messages,
                         event=event,
-                        key=measure.target_key,
-                        start=start,
-                        end=end,
+                        windows=event_windows[visit_index, part_index, event_index],
                         active_ties=active_ties,
                     )
-            cursor = 0
-            for tick, _, message in sorted(
-                messages, key=lambda item: (item[0], item[1])
-            ):
-                track.append(message.copy(time=tick - cursor))
-                cursor = tick
-            track.append(
-                mido.MetaMessage(
-                    "end_of_track",
-                    time=max(
-                        0,
-                        (
-                            to_tick(
-                                visits[-1].performance_start + visits[-1].duration,
-                                _TICKS_PER_BEAT,
-                            )
-                            if visits
-                            else 0
-                        )
-                        - cursor,
-                    ),
-                )
-            )
+            _write_midi_track_messages(track, messages, final_tick)
+
+        if grace_messages:
+            # Keep each track on one channel. Otherwise the player splits the
+            # first track and its delta-based score markers shift in time.
+            track = mido.MidiTrack([mido.MetaMessage("track_name", name="Grace notes")])
+            _write_midi_track_messages(track, grace_messages, final_tick)
+            mid.tracks.append(track)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         mid.save(str(output_path))

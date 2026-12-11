@@ -15,6 +15,7 @@ from score_trans.exec.export.actions import ExportActions
 from score_trans.exec.render.actions import RenderActions
 from score_trans.models.convert.schemas import MusicXmlBatchConvertRequest
 from score_trans.models.export.schemas import (
+    ExportMidiRequest,
     ExportMidiTextRequest,
     ExportMusicXmlRequest,
     ExportMusicXmlTextRequest,
@@ -34,6 +35,63 @@ from score_trans.services.render.engraving.scene import PublicationScene, SceneN
 from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.engraving.svg_backend import scene_to_svg
 from score_trans.services.render.main import render_scores_a4_pages
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("^q{2} ^h{3} 1 4 0 0 |", [(0, 62), (43, 60), (437, 64), (480, 65)]),
+        ("^pys [1+3+5] 4 0 0 |", [(0, 60), (48, 64), (96, 67), (480, 65)]),
+        ("^pyx [1+3+5] 4 0 0 |", [(0, 67), (48, 64), (96, 60), (480, 65)]),
+        ("^pys s[1+3+5] s4 h0 0 q0 |", [(0, 60), (20, 64), (40, 67), (120, 65)]),
+    ],
+)
+def test_midi_ornaments_play_in_preview_and_musicxml_export(
+    tmp_path, body, expected
+) -> None:
+    text = f"1=C\n4/4\ntempo=120\n{body}"
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    actions = ExportActions(uploads=uploads)
+    xml = tmp_path / "ornaments.musicxml"
+    xml.write_text(jianpu_to_musicxml(text), encoding="utf-8")
+    results = (
+        actions.export_midi_text(
+            ExportMidiTextRequest(jianpu_text=text, playback_preview=True)
+        ),
+        actions.export_midi_text(ExportMidiTextRequest(jianpu_text=text)),
+        actions.export_midi(ExportMidiRequest(musicxml_file_id=uploads.register(xml))),
+    )
+    for result in results:
+        path = uploads.get_path(result.file_id)
+        assert path is not None
+        song = mido.MidiFile(path)
+        assert song.ticks_per_beat == 480
+        attacks = []
+        for track in song.tracks:
+            tick = 0
+            for msg in track:
+                tick += msg.time
+                if msg.type == "note_on" and msg.velocity:
+                    attacks.append((tick, msg.note))
+        assert sorted(attacks, key=lambda onset: onset[0]) == expected
+
+
+def test_after_grace_keeps_the_principal_tie_sounding(tmp_path) -> None:
+    score = parse_jianpu_score("1=C\n4/4\ntempo=120\n^h{1} 1~ ~1 0 0 |")
+    path = ExportService().export_midi(score, tmp_path / "grace-tie.mid")
+    messages = []
+    for track in mido.MidiFile(path).tracks:
+        tick = 0
+        for msg in track:
+            tick += msg.time
+            if msg.type in {"note_on", "note_off"}:
+                messages.append((tick, msg.type, msg.note, msg.channel))
+    assert sorted(messages) == [
+        (0, "note_on", 60, 0),
+        (437, "note_on", 60, 1),
+        (480, "note_off", 60, 1),
+        (960, "note_off", 60, 0),
+    ]
 
 
 def test_export_service_writes_musicxml(tmp_path) -> None:

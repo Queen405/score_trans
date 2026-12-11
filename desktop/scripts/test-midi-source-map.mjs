@@ -110,6 +110,29 @@ globalThis.cancelAnimationFrame=()=>{}
 const {usePlayer}=await import(await moduleUrl(path.join(root,'desktop/src/renderer/src/composables/usePlayer.ts')))
 const response = (bytes=midiBytes) => ({ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)})
 
+test('grace attacks and rolled chord tones map back to the owning score onset', async () => {
+  const text = '1=C\n4/4\n^q{2} ^h{3} 1 ^pyx [1+3+5] 4 0 |'
+  const bytes = exportedMidi(text, true)
+  const midi = new Midi(bytes)
+  const map = readMidiSourceMap(midi.header.meta)
+  assert.ok(map)
+  for (const note of midi.tracks.flatMap(track => track.notes)) {
+    const expected = note.ticks < 480 ? 0 : note.ticks < 960 ? 480 : 960
+    assert.equal(map.onsets.get(note.ticks)?.scoreTick, expected)
+  }
+  globalThis.__repeatFetch = async () => response(bytes)
+  const player = usePlayer()
+  await player.loadMidi('ornaments', await playbackTextHash(text))
+  assert.equal(player.intervalTrackingReady.value, true)
+  player.seekToTime(.47)
+  assert.equal(player.playbackPosition.value.onsetTick, 0)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['1'])
+  player.seekToTime(.56)
+  assert.equal(player.playbackPosition.value.onsetTick, 480)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['[1+3+5]'])
+  player.unload()
+})
+
 test('actual player uses mapped coordinates after seeking and changing rate', async () => {
   globalThis.__repeatFetch=async()=>response()
   const player=usePlayer()

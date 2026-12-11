@@ -38,6 +38,7 @@ export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
   if (!markers.length) return null
   const measures: MeasureVisit[] = []
   const onsets = new Map<number, SourceOnset>()
+  const attackAliases = new Map<number, SourceOnset>()
   const events: PlaybackEvent[] = []
   const eventIds = new Set<string>()
   let version: 1 | 2 | null = null
@@ -58,13 +59,21 @@ export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
         measures.push({ tick: marker.ticks, endTick: data.end_tick, scoreTick: data.score_tick })
       } else if (data.kind === 'onset') {
         if (version === null || !integer(data.score_tick) || !integer(data.score_group) || onsets.has(marker.ticks) || !validRanges(data.ranges)) return null
-        onsets.set(marker.ticks, { scoreTick: data.score_tick, scoreGroup: data.score_group, ranges: data.ranges })
+        const onset = { scoreTick: data.score_tick, scoreGroup: data.score_group, ranges: data.ranges }
+        onsets.set(marker.ticks, onset)
         if (version === 2) {
           if (!Array.isArray(data.events) || !data.events.length) return null
           for (const e of data.events) {
             if (!e || typeof e.event_id !== 'string' || !e.event_id || eventIds.has(e.event_id)) return null
             if (!integer(e.part_index) || (e.staff !== null && typeof e.staff !== 'string') || typeof e.voice !== 'string' || !e.voice) return null
             if (!integer(e.end_tick) || e.end_tick <= marker.ticks || !validRanges(e.ranges)) return null
+            if (e.attack_ticks !== undefined) {
+              if (!Array.isArray(e.attack_ticks) || !e.attack_ticks.every((tick: unknown) =>
+                integer(tick) && tick > marker.ticks && tick < e.end_tick)) return null
+              for (const tick of e.attack_ticks) {
+                if (!attackAliases.has(tick)) attackAliases.set(tick, onset)
+              }
+            }
             eventIds.add(e.event_id)
             events.push({ id: e.event_id, partIndex: e.part_index, staff: e.staff, voice: e.voice, startTick: marker.ticks, endTick: e.end_tick, ranges: e.ranges })
           }
@@ -80,6 +89,11 @@ export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
     if (!visit || Math.abs(onset.scoreTick - (visit.scoreTick + tick - visit.tick)) > 1) return null
   }
   if (events.some((e) => e.endTick > measures.at(-1)!.endTick)) return null
+  // Ornament attacks use the owning score onset; a real score onset at the
+  // same performance tick takes precedence (e.g. in a second voice).
+  for (const [tick, onset] of attackAliases) {
+    if (!onsets.has(tick)) onsets.set(tick, onset)
+  }
   events.sort((a, b) => a.startTick - b.startTick || a.id.localeCompare(b.id))
   return { version, textHash, measures, onsets, events }
 }
