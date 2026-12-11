@@ -603,7 +603,7 @@ def test_whole_note_measure_width_matches_quarter_note_measure() -> None:
         for node in root.iter()
         if "terminal-barline" in node.attrib.get("class", "")
     ]
-    barlines = sorted([36.0, *normal_barlines, *terminal_barlines])
+    barlines = sorted([36.0, *normal_barlines, max(terminal_barlines)])
     widths = [b - a for a, b in pairwise(barlines)]
 
     assert len(widths) >= 2
@@ -1959,6 +1959,28 @@ def test_adjacent_repeat_groups_draw_a_shared_boundary_only_within_a_row(
     css = next(node.text for node in root.iter() if node.tag.endswith("style"))
     assert ".repeat-dot" not in css
     assert ".repeat-barline" not in css
+
+
+def test_terminal_double_bar_matches_the_ordinary_note_band() -> None:
+    root = _root(render_jianpu_svg("4/4 w1 | w2 ||"))
+    ordinary = next(node for node in root.iter() if node.get("class") == "measure")
+    lines = [
+        node for node in root.iter() if node.get("class") == "measure terminal-barline"
+    ]
+    [left, right] = sorted(lines, key=lambda node: float(node.attrib["x1"]))
+    thin = float(ordinary.attrib["stroke-width"])
+    assert float(left.attrib["stroke-width"]) == pytest.approx(thin)
+    assert float(right.attrib["stroke-width"]) == pytest.approx(2.6 * thin)
+    assert float(right.attrib["x1"]) - float(left.attrib["x1"]) == pytest.approx(
+        3.6 * thin, abs=0.002
+    )
+    for line in lines:
+        assert line.get("stroke-linecap") == "butt"
+        assert float(line.attrib["y2"]) - float(line.attrib["y1"]) == pytest.approx(
+            float(ordinary.attrib["y2"]) - float(ordinary.attrib["y1"]), abs=0.002
+        )
+    css = next(node.text for node in root.iter() if node.tag.endswith("style"))
+    assert ".terminal-barline" not in css
 
 
 def test_ordinary_barlines_split_only_across_active_rows_inside_system() -> None:

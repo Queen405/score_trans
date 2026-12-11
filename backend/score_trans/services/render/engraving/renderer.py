@@ -102,8 +102,6 @@ from .svg_backend import scene_to_svg
 _PitchOverrides = dict[tuple[LaneKey, Fraction], tuple[PitchLayout, ...]]
 _MEASURE_ATTRIBUTE_INSET = 8.0
 # jpFun proportions, in units of the thin barline stroke.
-_LEGACY_TERMINAL_THIN = 1.5 * NOTATION_STROKE_SCALE
-_LEGACY_TERMINAL_THICK = 4.5 * NOTATION_STROKE_SCALE
 _BARLINE_THICK_RATIO = 2.6
 _BARLINE_GAP_RATIO = 1.8
 _REPEAT_DOT_RADIUS_RATIO = 0.8
@@ -1468,14 +1466,12 @@ class PublicationRenderer:
                     style,
                 )
             sections = (
-                end_bar_sections
-                if draw_terminal and not measure.repeat_end
-                else active_bar_sections or end_bar_sections
-            ) or ((bar_top, bar_bottom),)
+                active_bar_sections or end_bar_sections or ((bar_top, bar_bottom),)
+            )
             for top, bottom in sections:
                 _draw_barline(
                     scene,
-                    end_bar_x if measure.repeat_end else x + width,
+                    end_bar_x if measure.repeat_end or draw_terminal else x + width,
                     y + top,
                     y + bottom,
                     style,
@@ -1867,15 +1863,13 @@ def _voice_bar_sections(
     lanes: dict[LaneKey, float],
     visible: list[Event],
     style: PublicationStyle,
-    *,
-    terminal: bool = False,
 ) -> tuple[tuple[float, float], ...]:
     if len(lanes) < 2:
         return ()
     offsets = list(lanes.values())
     gap = min(right - left for left, right in zip(offsets, offsets[1:]))
-    half_height = min(style.note_size * (0.5 if terminal else 0.625), gap * 0.37)
-    axis = style.event_baseline - style.note_size * (0.32 if terminal else 0.30)
+    half_height = min(style.note_size * 0.625, gap * 0.37)
+    axis = style.event_baseline - style.note_size * 0.30
     active_lanes = {lane_key(event) for event in visible}
     return tuple(
         (axis + offset - half_height, axis + offset + half_height)
@@ -1907,22 +1901,6 @@ def _draw_barline(
     kind: Literal["normal", "terminal", "repeat-start", "repeat-end", "repeat-both"],
     note_baseline: float | None = None,
 ) -> None:
-    if kind == "terminal":
-        x = _inset_barline(x, style.page_width, _LEGACY_TERMINAL_THICK)
-        scene.add(
-            _line(
-                "measure terminal-barline",
-                x - 6,
-                top,
-                x - 6,
-                bottom,
-                _LEGACY_TERMINAL_THIN,
-            )
-        )
-        scene.add(
-            _line("measure terminal-barline", x, top, x, bottom, _LEGACY_TERMINAL_THICK)
-        )
-        return
     thin = _barline_stroke(style)
     if note_baseline is not None:
         top, bottom = _ordinary_bar_span(top, bottom, note_baseline, style)
@@ -1937,7 +1915,11 @@ def _draw_barline(
         gap = _BARLINE_GAP_RATIO * thin + (thin + thick) / 2
         direction = 1 if kind == "repeat-start" else -1
         lines = ((x, thick), (x + direction * gap, thin))
-        cls = "measure repeat-barline"
+        cls = (
+            "measure terminal-barline"
+            if kind == "terminal"
+            else "measure repeat-barline"
+        )
         dot_offsets = {
             "repeat-start": (_REPEAT_START_DOT_OFFSET,),
             "repeat-end": (-_REPEAT_END_DOT_OFFSET,),
@@ -2344,11 +2326,7 @@ def _build_cells(
             ):
                 cell.edge_right = max(
                     0.0,
-                    _LEGACY_TERMINAL_THICK / 2
-                    - style.margin_right
-                    + 6.0
-                    + _LEGACY_TERMINAL_THIN / 2
-                    - style.barline_gutter,
+                    end_shift + 4.1 * barline_stroke - style.barline_gutter,
                 )
         gutters = 2 * style.barline_gutter + cell.edge_left + cell.edge_right
         cell.minimum_width = profile.minimum_width + gutters
@@ -3004,9 +2982,7 @@ def _system_part_layouts(
                 repeat_number_baselines=repeat_number_baselines,
                 pitch_overrides=pitch_overrides,
                 name=label,
-                end_bar_sections=_voice_bar_sections(
-                    offsets, visual, style, terminal=True
-                ),
+                end_bar_sections=ordinary_sections,
                 ordinary_bar_span=ordinary_span,
             )
         )

@@ -25,7 +25,6 @@ _CSS = """
 .music-symbol{font-family:ScoreTransBravura,serif}
 .measure{stroke:#171717;fill:none}
 .duration-line,.beam-line,.extension-line,.ending-line,.ending-hook,.staff-line{stroke:#171717;fill:none;stroke-linecap:round}
-.terminal-barline{stroke-linecap:round}
 .score-meter-rule{stroke:#181818;fill:none;stroke-linecap:butt}
 .system-connector{stroke:#171717;fill:none;stroke-linecap:butt}
 .slide,.trill-wavy{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}.tie,.slur{fill:#171717;stroke:none}
