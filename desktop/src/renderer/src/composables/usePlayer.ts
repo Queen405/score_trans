@@ -1,10 +1,10 @@
 import { ref, computed, shallowRef, onUnmounted, watch, type Ref } from 'vue'
 import * as Tone from 'tone'
 import { Midi } from '@tonejs/midi'
+import { createPlayerOutputLimiter, disposePlayerOutputLimiter } from '../audio/playerOutputLimiter'
 import { PIANO_BASE_URL, PIANO_SAMPLER_URLS } from '../utils/pianoSamples'
 import {
   PLAYER_MAX_BOOST_DB,
-  PLAYER_OUTPUT_CEILING_DB,
   playerVolumeRatioToDb,
 } from '../utils/playerVolume'
 import { authenticatedFetch } from '../api/client'
@@ -70,7 +70,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   // ── Internal ──
   const piano = shallowRef<Tone.Sampler | null>(null)
   let pianoLoadPromise: Promise<Tone.Sampler> | null = null
-  let outputLimiter: Tone.Limiter | null = null
+  let outputLimiter: AudioWorkletNode | null = null
   let audioGeneration = 0
   const notes: PlayerNote[] = []
   const noteGroups: PlayerNoteGroup[] = []
@@ -94,14 +94,20 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     if (Tone.context.state !== 'running') await Tone.start()
   }
 
-  function ensureOutputLimiter(): Tone.Limiter {
+  async function ensureOutputLimiter(generation: number): Promise<AudioWorkletNode> {
     if (!outputLimiter) {
-      outputLimiter = new Tone.Limiter(PLAYER_OUTPUT_CEILING_DB).toDestination()
+      const limiter = await createPlayerOutputLimiter(Tone.getContext())
+      if (generation !== audioGeneration) {
+        disposePlayerOutputLimiter(limiter)
+        throw new DOMException('Player disposed', 'AbortError')
+      }
+      outputLimiter = limiter
     }
     return outputLimiter
   }
 
-  function createPiano(): Promise<Tone.Sampler> {
+  async function createPiano(generation: number): Promise<Tone.Sampler> {
+    const limiter = await ensureOutputLimiter(generation)
     return new Promise((resolve, reject) => {
       let settled = false
       const sampler = new Tone.Sampler({
@@ -120,7 +126,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
           sampler.dispose()
           reject(cause)
         },
-      }).connect(ensureOutputLimiter())
+      }).connect(limiter)
     })
   }
 
@@ -128,7 +134,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     if (piano.value) return Promise.resolve(piano.value)
     if (!pianoLoadPromise) {
       const generation = audioGeneration
-      pianoLoadPromise = createPiano().then((instance) => {
+      pianoLoadPromise = createPiano(generation).then((instance) => {
         if (generation !== audioGeneration) {
           instance.dispose()
           throw new DOMException('Player disposed', 'AbortError')
@@ -136,7 +142,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
         piano.value = instance
         return instance
       }).catch((cause: unknown) => {
-        pianoLoadPromise = null
+        if (generation === audioGeneration) pianoLoadPromise = null
         throw cause
       })
     }
@@ -358,7 +364,9 @@ export function usePlayer(options: UsePlayerOptions = {}) {
 
   // ── Volume ──
   function setVolumeDb(db: number): void {
-    volume.value = Number.isFinite(db) ? Math.min(db, PLAYER_MAX_BOOST_DB) : -Infinity
+    const nextVolume = Number.isFinite(db) ? Math.min(db, PLAYER_MAX_BOOST_DB) : -Infinity
+    if (nextVolume !== volume.value) outputLimiter?.port.postMessage('reset-makeup')
+    volume.value = nextVolume
     if (piano.value) piano.value.volume.value = volume.value
   }
 
@@ -479,7 +487,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
       piano.value.dispose()
       piano.value = null
     }
-    outputLimiter?.dispose()
+    if (outputLimiter) disposePlayerOutputLimiter(outputLimiter)
     outputLimiter = null
     midiData = null
     notes.length = 0

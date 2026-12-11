@@ -1,12 +1,12 @@
 /**
  * The bundled Salamander samples are a single soft velocity layer that peaks
  * around -20 dBFS, so the top of the slider adds makeup gain to reach a normal
- * listening level. The player output limiter keeps boosted peaks below 0 dBFS.
+ * listening level. The player separately limits peaks after summing the voices.
  */
 export const PLAYER_MAX_BOOST_DB = 21
 
-/** Peak ceiling kept by the player's output limiter. */
-export const PLAYER_OUTPUT_CEILING_DB = -1
+/** Sample-peak ceiling with headroom for reconstruction between samples. */
+export const PLAYER_OUTPUT_CEILING_DB = -1.5
 
 export function playerVolumeRatioToDb(ratio: number): number {
   if (!Number.isFinite(ratio) || ratio <= 0) return -Infinity

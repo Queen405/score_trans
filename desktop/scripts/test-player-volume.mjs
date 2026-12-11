@@ -26,7 +26,7 @@ async function importVolumeModule() {
 const volume = await importVolumeModule()
 
 test('volume slider adds makeup gain for the quiet bundled samples', () => {
-  assert.equal(volume.PLAYER_OUTPUT_CEILING_DB, -1)
+  assert.equal(volume.PLAYER_OUTPUT_CEILING_DB, -1.5)
   assert.equal(volume.PLAYER_MAX_BOOST_DB, 21)
   assert.equal(volume.playerVolumeRatioToDb(0), -Infinity)
   assert.equal(volume.playerVolumeRatioToDb(-0.1), -Infinity)
@@ -47,9 +47,9 @@ test('volume ratio and dB round-trip so the slider never drifts', () => {
 
 test('player routes the sampler through the output limiter', () => {
   const player = fs.readFileSync(playerPath, 'utf8')
-  assert.match(player, /new Tone\.Limiter\(PLAYER_OUTPUT_CEILING_DB\)\.toDestination\(\)/)
-  assert.match(player, /\.connect\(ensureOutputLimiter\(\)\)/)
-  assert.match(player, /outputLimiter\?\.dispose\(\)/)
+  assert.match(player, /createPlayerOutputLimiter\(Tone\.getContext\(\)\)/)
+  assert.match(player, /\.connect\(limiter\)/)
+  assert.match(player, /disposePlayerOutputLimiter\(outputLimiter\)/)
 
   const component = fs.readFileSync(componentPath, 'utf8')
   assert.match(component, /playerVolumeDbToRatio\(player\.volume\.value\)/)
