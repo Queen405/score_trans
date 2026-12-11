@@ -119,7 +119,7 @@
 | 编号 | 当前结论 | 当前证据与影响 | 修复与验收要求 |
 |---|---|---|---|
 | N10 | **已修复** | assistant store 已公开 `abortStream()`；发送中显示停止图标，组件卸载同样调用该动作。 | 新行为测试验证 store 暴露、停止按钮和卸载均连到同一取消动作。 |
-| N11 | **已修复** | `tasksApi.stream(taskId, onEvent?, signal?)` 接受外部 AbortSignal，取消会终止 SSE reader、在途轮询和 interval，返回已取消的 ApiResult，且不会回退轮询。 | 新测试注入挂起 reader 与 polling fetch，验证取消后 reader cancel 一次、轮询不新增、结果为取消错误。 |
+| N11 | **已修复** | `tasksApi.waitForResult(taskId, onEvent?, signal?)` 共享任务状态 SSE，取消单个等待者不会影响其他任务；最后一个等待者离开后释放 reader、批量查询和重连定时器。 | 回归测试覆盖百任务共享连接、串行结果下载、单任务取消和断线恢复。 |
 | N12 | **已修复** | 设置面板、settings store 和 ConvertView 均改用类型化 `window.api`，保留 desktop capability 检查但移除 `globalThis/window as any` API 逃逸。 | 新回归检查四个原问题文件不再出现这两种 API cast；typecheck 和目标测试通过。 |
 | N13 | **已修复** | `waitForTaskResult()` 现只返回 `unknown`；OMR 与 AI 主提交路径在读取字段前分别调用既有 `isPipelineResponse` / `isAiTranscribeResponse` 守卫，错误结构会进入现有失败处理。 | 新回归断言禁止恢复泛型强转，验证两条主路径均先 guard；专项测试和 typecheck 通过。 |
 | N14 | **已修复** | 播放加载键已提取为 `playerLoadId`，使用 MIDI file ID、MusicXML file ID 与完整 Jianpu 文本的稳定 JSON 元组，不再截断 50 字符。 | 新增回归测试：两份前 50 字符相同、后缀不同的简谱生成不同键；同一输入保持相同键。目标脚本 8 项通过，typecheck 通过。 |

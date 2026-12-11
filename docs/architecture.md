@@ -59,11 +59,15 @@ api  →  exec  →  services  →  dao / domain / models
 | jianpu | `/jianpu` | `POST /rekey` | 换调重记谱 |
 | correct | `/correct` | 实体查询与修正提交 | 结构元素修正与 MusicXML patch |
 | notation | `/notation` | 乐器画像目录 | erhu/ruan/guzheng 等乐器画像 |
-| tasks | `/tasks` | SSE 进度流 | 后台任务进度推送 |
+| tasks | `/tasks` | 共享 SSE、批量状态、单任务结果 | 后台任务进度推送 |
 
 ### 编辑标记的节奏修正
 
 `/correct/apply` 每次从原始 MusicXML 应用删除及候选选择，再生成简谱、来源映射和渲染。连音删除不仅移除对应标记和时值比例，还按剩余记谱结构恢复实际时值；附点、符头和休止符的节奏变化共用精确的 MusicXML 时间轴修正。删除单个有音高的独立音符时，改为等长可见休止符，删除普通休止符则移除其时值。和弦成员共用起拍，同声线后续音符按修改量移动，其他声线保持原有起拍。必要时精确扩展 divisions，并同步 backup/forward；小节少拍、超拍仍交由现有诊断处理，不自动调整节奏。无法确认连音成员或比例时拒绝应用，不做部分修改。
+
+### 后台任务通信
+
+桌面端通过一条共享的 `/tasks/events` SSE 接收 OMR、AI 和恢复任务的轻量状态；详细识别过程仍使用独立的 `/history/recognition/events`。每个任务的完整结果在收到完成状态后通过 `/tasks/{task_id}` 单独读取，最多一个结果请求同时进行。断线或遗漏事件通过 `POST /tasks/status` 批量核对，最多 200 个任务一批，不逐页轮询。没有等待任务时关闭共享连接。任务提交和阶段通知限制短请求并发，但不占用后端 OMR 并行识别名额。
 
 ## 5. 核心数据流
 
