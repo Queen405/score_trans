@@ -55,7 +55,6 @@ from score_trans.models.render.layout import (
     MIN_SYSTEM_GAP_PERCENT,
     VERTICAL_GAP_PX_FIELDS,
     a4_layout_key,
-    legacy_note_weight,
     round_gap_pixels,
 )
 
@@ -332,7 +331,8 @@ class A4LayoutOptions:
             )
             + (
                 ""
-                if self.note_weight == legacy_note_weight(self.note_font, True)
+                if self.note_weight == DEFAULT_NOTE_WEIGHT
+                and self.note_font != "noto-serif"
                 else ":note-regular"
                 if self.note_weight == MIN_NOTE_WEIGHT
                 else f":note-weight-{self.note_weight}"

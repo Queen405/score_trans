@@ -1149,11 +1149,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -1164,8 +1159,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -1438,18 +1436,16 @@ export type components = {
             /** Draft */
             draft: string;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
              */
             jianpu_note_font?: "arial" | "arimo" | "noto-serif";
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Key
              * @default C
@@ -1612,11 +1608,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -1627,8 +1618,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -1992,11 +1986,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -2007,8 +1996,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 100
@@ -2205,11 +2197,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -2220,8 +2207,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -2590,11 +2580,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -2605,8 +2590,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -2779,18 +2767,16 @@ export type components = {
              */
             jianpu_break_beams_at_beat?: boolean;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
              */
             jianpu_note_font?: "arial" | "arimo" | "noto-serif";
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /** Jianpu Text */
             jianpu_text: string;
             /**
@@ -3533,11 +3519,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -3548,8 +3529,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -4016,11 +4000,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -4031,8 +4010,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -4189,11 +4171,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arimo
              * @enum {string}
@@ -4204,8 +4181,11 @@ export type components = {
              * @default 100
              */
             jianpu_note_size_percent?: number;
-            /** Jianpu Note Weight */
-            jianpu_note_weight?: number | null;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -4537,11 +4517,6 @@ export type components = {
              */
             jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
             /**
-             * Jianpu Note Bold
-             * @default true
-             */
-            jianpu_note_bold?: boolean;
-            /**
              * Jianpu Note Font
              * @default arial
              * @enum {string}
@@ -4729,8 +4704,6 @@ export type components = {
             jianpu_measure_duration_check?: boolean | null;
             /** Jianpu Measures Per System */
             jianpu_measures_per_system?: (0 | 3 | 4 | 5 | 6 | 7 | 8) | null;
-            /** Jianpu Note Bold */
-            jianpu_note_bold?: boolean | null;
             /** Jianpu Note Font */
             jianpu_note_font?: ("arial" | "arimo" | "noto-serif") | null;
             /** Jianpu Note Size Percent */

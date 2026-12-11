@@ -19,7 +19,6 @@ from score_trans.models.render.layout import (
     DEFAULT_FOOTER_PROTECTION_MM,
     DEFAULT_NOTE_SIZE_PERCENT,
     DEFAULT_DESKTOP_NOTE_FONT,
-    DEFAULT_NOTE_BOLD,
     DEFAULT_NOTE_WEIGHT,
     NoteFont,
     NoteWeight,
@@ -108,7 +107,6 @@ class SettingsResponse(A4VerticalGapRequest):
     jianpu_footer_protection_mm: float = DEFAULT_FOOTER_PROTECTION_MM
     jianpu_note_font: NoteFont = DEFAULT_DESKTOP_NOTE_FONT
     jianpu_note_weight: NoteWeight = DEFAULT_NOTE_WEIGHT
-    jianpu_note_bold: bool = DEFAULT_NOTE_BOLD
     jianpu_note_size_percent: int = DEFAULT_NOTE_SIZE_PERCENT
     jianpu_lyric_size_percent: int = DEFAULT_LYRIC_SIZE_PERCENT
     jianpu_title_size_percent: int = DEFAULT_TITLE_SIZE_PERCENT
@@ -193,7 +191,6 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
     jianpu_footer_protection_mm: float | None = Field(default=None, ge=0, le=30)
     jianpu_note_font: NoteFont | None = None
     jianpu_note_weight: NoteWeight | None = None
-    jianpu_note_bold: bool | None = None
     jianpu_note_size_percent: int | None = Field(default=None, ge=70, le=140)
     jianpu_lyric_size_percent: int | None = Field(default=None, ge=60, le=150)
     jianpu_title_size_percent: int | None = Field(default=None, ge=60, le=160)

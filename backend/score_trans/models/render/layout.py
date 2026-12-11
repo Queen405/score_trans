@@ -46,11 +46,9 @@ DEFAULT_FOOTER_PROTECTION_MM = 2.0
 NoteFont = Literal["arial", "arimo", "noto-serif"]
 DEFAULT_RENDER_NOTE_FONT: NoteFont = "arimo"
 DEFAULT_DESKTOP_NOTE_FONT: NoteFont = "arial"
-DEFAULT_NOTE_BOLD = True
 MIN_NOTE_WEIGHT = 400
 MAX_NOTE_WEIGHT = 700
 DEFAULT_NOTE_WEIGHT = MAX_NOTE_WEIGHT
-SERIF_LEGACY_BOLD_WEIGHT = 550
 NoteWeight = Annotated[int, Field(ge=MIN_NOTE_WEIGHT, le=MAX_NOTE_WEIGHT)]
 DEFAULT_NOTE_SIZE_PERCENT = 100
 DEFAULT_LYRIC_SIZE_PERCENT = 100
@@ -78,22 +76,9 @@ MAX_FOOTER_PROTECTION_MM = 30.0
 MeasuresPerSystem = Literal[0, 3, 4, 5, 6, 7, 8]
 
 
-def legacy_note_weight(font: str | None, bold: bool) -> int:
-    if not bold:
-        return MIN_NOTE_WEIGHT
-    return SERIF_LEGACY_BOLD_WEIGHT if font == "noto-serif" else DEFAULT_NOTE_WEIGHT
-
-
 class NoteTypographyRequest(BaseModel):
     jianpu_note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
-    jianpu_note_weight: NoteWeight | None = None
-    jianpu_note_bold: bool = DEFAULT_NOTE_BOLD
-
-    @property
-    def note_weight(self) -> int:
-        return self.jianpu_note_weight or legacy_note_weight(
-            self.jianpu_note_font, self.jianpu_note_bold
-        )
+    jianpu_note_weight: NoteWeight = DEFAULT_NOTE_WEIGHT
 
 
 class A4VerticalGapRequest(BaseModel):

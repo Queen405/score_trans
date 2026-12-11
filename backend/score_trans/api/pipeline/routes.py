@@ -23,10 +23,9 @@ from ...models.render.layout import (
     DEFAULT_MARGIN_TOP_MM,
     DEFAULT_SHORT_NOTE_GAP_PERCENT,
     DEFAULT_RENDER_NOTE_FONT,
-    DEFAULT_NOTE_BOLD,
+    DEFAULT_NOTE_WEIGHT,
     MIN_NOTE_WEIGHT,
     MAX_NOTE_WEIGHT,
-    legacy_note_weight,
     NoteFont,
     DEFAULT_SYSTEM_GAP_PERCENT,
     MAX_BEAT_GAP_PERCENT,
@@ -84,7 +83,7 @@ async def run_pipeline_by_file_id(
             header_gap_mm=req.jianpu_header_gap_mm,
             footer_protection_mm=req.jianpu_footer_protection_mm,
             note_font=req.jianpu_note_font,
-            note_weight=req.note_weight,
+            note_weight=req.jianpu_note_weight,
             note_size_percent=req.jianpu_note_size_percent,
             lyric_size_percent=req.jianpu_lyric_size_percent,
             title_size_percent=req.jianpu_title_size_percent,
@@ -146,8 +145,9 @@ async def run_pipeline(
         DEFAULT_FOOTER_PROTECTION_MM, ge=0, le=30
     ),
     jianpu_note_font: NoteFont = Form(DEFAULT_RENDER_NOTE_FONT),
-    jianpu_note_weight: int | None = Form(None, ge=MIN_NOTE_WEIGHT, le=MAX_NOTE_WEIGHT),
-    jianpu_note_bold: bool = Form(DEFAULT_NOTE_BOLD),
+    jianpu_note_weight: int = Form(
+        DEFAULT_NOTE_WEIGHT, ge=MIN_NOTE_WEIGHT, le=MAX_NOTE_WEIGHT
+    ),
     jianpu_note_size_percent: int = Form(100, ge=70, le=140),
     jianpu_lyric_size_percent: int = Form(100, ge=60, le=150),
     jianpu_title_size_percent: int = Form(100, ge=60, le=160),
@@ -195,8 +195,7 @@ async def run_pipeline(
             header_gap_mm=jianpu_header_gap_mm,
             footer_protection_mm=jianpu_footer_protection_mm,
             note_font=jianpu_note_font,
-            note_weight=jianpu_note_weight
-            or legacy_note_weight(jianpu_note_font, jianpu_note_bold),
+            note_weight=jianpu_note_weight,
             note_size_percent=jianpu_note_size_percent,
             lyric_size_percent=jianpu_lyric_size_percent,
             title_size_percent=jianpu_title_size_percent,

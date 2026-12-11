@@ -16,14 +16,9 @@ export const minJianpuNoteWeight = 400
 export const maxJianpuNoteWeight = 700
 export const defaultJianpuNoteWeight = maxJianpuNoteWeight
 export type JianpuLayoutConfig = Required<Omit<A4LayoutRequest,
-  JianpuGapPixelField | 'jianpu_note_weight' | 'jianpu_note_bold'>> & JianpuGapPixels & { jianpu_note_weight: number }
+  JianpuGapPixelField | 'jianpu_note_weight'>> & JianpuGapPixels & { jianpu_note_weight: number }
 type StoredJianpuLayoutConfig = Omit<JianpuLayoutConfig, 'jianpu_note_font' | 'jianpu_note_weight'>
-  & Pick<A4LayoutRequest, 'jianpu_note_font' | 'jianpu_note_weight' | 'jianpu_note_bold'>
-
-export function legacyJianpuNoteWeight(font: JianpuNoteFont, bold = true): number {
-  if (!bold) return minJianpuNoteWeight
-  return font === 'noto-serif' ? 550 : defaultJianpuNoteWeight
-}
+  & Pick<A4LayoutRequest, 'jianpu_note_font' | 'jianpu_note_weight'>
 
 const gapPixelFields = Object.keys(legacyGapPercentFields) as JianpuGapPixelField[]
 export const maxGapPixels = 50
@@ -137,13 +132,12 @@ export function isRenderLayoutStale(renderLayoutKey: string, currentLayoutKey: s
 export function cloneJianpuLayoutConfig(
   config: StoredJianpuLayoutConfig,
 ): JianpuLayoutConfig {
-  const { jianpu_note_bold: bold, ...layout } = config
-  const font = layout.jianpu_note_font ?? defaultJianpuNoteFont
+  const font = config.jianpu_note_font ?? defaultJianpuNoteFont
   const copy = {
-    ...layout,
-    jianpu_balance_systems: layout.jianpu_balance_systems ?? true,
+    ...config,
+    jianpu_balance_systems: config.jianpu_balance_systems ?? true,
     jianpu_note_font: font,
-    jianpu_note_weight: layout.jianpu_note_weight ?? legacyJianpuNoteWeight(font, bold),
+    jianpu_note_weight: config.jianpu_note_weight ?? defaultJianpuNoteWeight,
   }
   for (const field of gapPixelFields) {
     if (copy[field] == null) delete copy[field]
@@ -160,14 +154,12 @@ export function resolveJianpuLayoutConfig(
   return cloneJianpuLayoutConfig({
     ...override,
     jianpu_note_font: font,
-    jianpu_note_weight: override.jianpu_note_weight ?? (override.jianpu_note_bold == null
-      ? globalConfig.jianpu_note_weight
-      : legacyJianpuNoteWeight(font, override.jianpu_note_bold)),
+    jianpu_note_weight: override.jianpu_note_weight ?? globalConfig.jianpu_note_weight,
   })
 }
 
 export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
-  const weightSuffix = config.jianpu_note_weight === legacyJianpuNoteWeight(config.jianpu_note_font)
+  const weightSuffix = config.jianpu_note_weight === defaultJianpuNoteWeight && config.jianpu_note_font !== 'noto-serif'
     ? ''
     : config.jianpu_note_weight === minJianpuNoteWeight
       ? ':note-regular'

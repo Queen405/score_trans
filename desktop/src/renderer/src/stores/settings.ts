@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import { settingsApi, type SettingsQuery } from '../api/settings'
 import { locale, setLocale, type LocaleCode } from '../i18n'
-import { defaultJianpuNoteFont, defaultJianpuNoteWeight, legacyJianpuNoteWeight, jianpuLayoutConfigKey, pickJianpuGapPixels, type JianpuGapPixels, type JianpuNoteFont } from '../utils/jianpuLayout'
+import { defaultJianpuNoteFont, defaultJianpuNoteWeight, jianpuLayoutConfigKey, pickJianpuGapPixels, type JianpuGapPixels, type JianpuNoteFont } from '../utils/jianpuLayout'
 import type {
   AccidentalMode,
   CacheCleanupResponse,
@@ -691,7 +691,7 @@ export const useSettingsStore = defineStore('settings', () => {
     jianpuHeaderGapMm.value = data.jianpu_header_gap_mm ?? 3
     jianpuFooterProtectionMm.value = data.jianpu_footer_protection_mm ?? 2
     jianpuNoteFont.value = data.jianpu_note_font ?? defaultJianpuNoteFont
-    jianpuNoteWeight.value = data.jianpu_note_weight ?? legacyJianpuNoteWeight(jianpuNoteFont.value, data.jianpu_note_bold)
+    jianpuNoteWeight.value = data.jianpu_note_weight ?? defaultJianpuNoteWeight
     jianpuNoteSizePercent.value = data.jianpu_note_size_percent ?? 100
     jianpuLyricSizePercent.value = data.jianpu_lyric_size_percent ?? 100
     jianpuTitleSizePercent.value = data.jianpu_title_size_percent ?? 100

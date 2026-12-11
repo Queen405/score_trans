@@ -14,7 +14,7 @@ from ...models.render.layout import (
     DEFAULT_DESKTOP_NOTE_FONT,
     MAX_NOTE_WEIGHT,
     MIN_NOTE_WEIGHT,
-    legacy_note_weight,
+    DEFAULT_NOTE_WEIGHT,
     NoteFont,
     DEFAULT_SYSTEM_GAP_PERCENT,
     DEFAULT_VOICE_GAP_PERCENT,
@@ -193,15 +193,6 @@ class SettingsActions:
 
         if req.jianpu_note_weight is not None:
             self.service.set("jianpu_note_weight", str(req.jianpu_note_weight))
-        elif req.jianpu_note_bold is not None:
-            font = req.jianpu_note_font or _note_font(
-                self.service.get_all().get("jianpu_note_font")
-            )
-            self.service.set(
-                "jianpu_note_weight",
-                str(legacy_note_weight(font, req.jianpu_note_bold)),
-            )
-
         if req.jianpu_balance_systems is not None:
             self.service.set(
                 "jianpu_balance_systems", "1" if req.jianpu_balance_systems else "0"
@@ -330,7 +321,7 @@ class SettingsActions:
     ) -> SettingsResponse:
         all_settings = self.service.get_all()
         note_font = _note_font(all_settings.get("jianpu_note_font"))
-        default_weight = legacy_note_weight(note_font, True)
+        default_weight = DEFAULT_NOTE_WEIGHT
         note_weight = self.service.get_int("jianpu_note_weight", default_weight)
         if not MIN_NOTE_WEIGHT <= note_weight <= MAX_NOTE_WEIGHT:
             note_weight = default_weight
@@ -458,7 +449,6 @@ class SettingsActions:
             ),
             jianpu_note_font=note_font,
             jianpu_note_weight=note_weight,
-            jianpu_note_bold=note_weight > MIN_NOTE_WEIGHT,
             jianpu_note_size_percent=self.service.get_int(
                 "jianpu_note_size_percent", 100
             ),

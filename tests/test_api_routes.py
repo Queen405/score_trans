@@ -966,45 +966,24 @@ def test_settings_selects_and_persists_jianpu_note_font(tmp_path: Path) -> None:
     client = TestClient(app)
     settings_json = client.get("/settings").json()
     assert settings_json["jianpu_note_font"] == "arial"
-    assert settings_json["jianpu_note_bold"] is True
     assert settings_json["jianpu_note_weight"] == 700
     assert (
         client.put(
             "/settings",
-            json={"jianpu_note_font": "noto-serif", "jianpu_note_bold": False},
+            json={"jianpu_note_font": "noto-serif", "jianpu_note_weight": 400},
         ).status_code
         == 200
     )
     saved = client.get("/settings").json()
     assert saved["jianpu_note_font"] == "noto-serif"
-    assert saved["jianpu_note_bold"] is False
     assert saved["jianpu_note_weight"] == 400
-    weighted = client.put(
-        "/settings", json={"jianpu_note_weight": 520, "jianpu_note_bold": False}
-    )
+    weighted = client.put("/settings", json={"jianpu_note_weight": 520})
     assert weighted.status_code == 200
     assert client.get("/settings").json()["jianpu_note_weight"] == 520
     assert client.put("/settings", json={"jianpu_note_weight": 701}).status_code == 422
     assert (
         client.put("/settings", json={"jianpu_note_font": "unknown"}).status_code == 422
     )
-
-
-@pytest.mark.parametrize(
-    ("font", "bold", "weight"), [("arial", "0", "400"), ("noto-serif", "1", "550")]
-)
-def test_migrate_legacy_jianpu_note_bold_setting(
-    tmp_path: Path, font: str, bold: str, weight: str
-) -> None:
-    from score_trans.services.settings.defaults import settings_defaults
-
-    path = tmp_path / "settings.db"
-    legacy = SettingsDao(path)
-    legacy.set("jianpu_note_font", font)
-    legacy.set("jianpu_note_bold", bold)
-
-    migrated = SettingsDao(path, defaults=settings_defaults())
-    assert migrated.get("jianpu_note_weight") == weight
 
 
 def test_settings_only_initialize_pixels_for_a_new_installation(tmp_path: Path) -> None:

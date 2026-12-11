@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ....models.render.layout import MIN_NOTE_WEIGHT, legacy_note_weight
+from ....models.render.layout import MAX_NOTE_WEIGHT, MIN_NOTE_WEIGHT
 from .fonts import FontFace, NOTE_FONT_WEIGHT
 
 NOTATION_STROKE_SCALE = 1.12
@@ -137,10 +137,11 @@ class PublicationStyle:
     @property
     def score_label_weight(self) -> int:
         """Weight of pitch, meter, tempo and measure labels."""
-        bold = legacy_note_weight(
-            "noto-serif" if self.note_font_face == "text" else None, True
+        # Serif label weight reaches its maximum at a lighter digit weight.
+        saturation_weight = 550 if self.note_font_face == "text" else MAX_NOTE_WEIGHT
+        progress = (self.note_font_weight - MIN_NOTE_WEIGHT) / (
+            saturation_weight - MIN_NOTE_WEIGHT
         )
-        progress = (self.note_font_weight - MIN_NOTE_WEIGHT) / (bold - MIN_NOTE_WEIGHT)
         return round(500 + 200 * min(1.0, max(0.0, progress)))
 
     @property

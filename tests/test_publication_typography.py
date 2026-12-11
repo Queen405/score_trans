@@ -8,7 +8,7 @@ from threading import Barrier
 import pytest
 
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.models.render.layout import legacy_note_weight
+from score_trans.models.render.layout import NoteTypographyRequest
 from score_trans.services.render.engraving.fonts import (
     NOTE_FONT_WEIGHT,
     font_registry,
@@ -132,7 +132,7 @@ def test_selected_note_font_matches_drawn_outline_and_layout(
     assert width == pytest.approx(layout_box.width * layout.content_scale, abs=0.001)
     assert height == pytest.approx(layout_box.height * layout.content_scale, abs=0.001)
     font_key = f":font-{choice}" if choice != "arimo" else ""
-    if weight == legacy_note_weight(choice, True):
+    if weight == 700 and choice != "noto-serif":
         weight_key = ""
     elif weight == 400:
         weight_key = ":note-regular"
@@ -186,3 +186,18 @@ def test_live_and_a4_render_share_cold_fonts_safely() -> None:
     finally:
         sys.setswitchinterval(previous_interval)
         font_registry.cache_clear()
+
+
+def test_note_typography_uses_only_numeric_weight_for_all_fonts() -> None:
+    assert set(NoteTypographyRequest.model_fields) == {
+        "jianpu_note_font",
+        "jianpu_note_weight",
+    }
+    for font in ("arial", "arimo", "noto-serif"):
+        assert NoteTypographyRequest(jianpu_note_font=font).jianpu_note_weight == 700
+        assert (
+            NoteTypographyRequest(
+                jianpu_note_font=font, jianpu_note_weight=520
+            ).jianpu_note_weight
+            == 520
+        )

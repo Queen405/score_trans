@@ -1308,6 +1308,8 @@ def test_correction_forwards_a4_layout_controls(tmp_path: Path) -> None:
         jianpu_margin_top_mm=15.5,
         jianpu_header_gap_mm=7.5,
         jianpu_footer_protection_mm=4,
+        jianpu_note_font="noto-serif",
+        jianpu_note_weight=520,
         jianpu_note_size_percent=120,
         jianpu_lyric_size_percent=85,
         jianpu_title_size_percent=130,
@@ -1336,6 +1338,8 @@ def test_correction_forwards_a4_layout_controls(tmp_path: Path) -> None:
     assert layout.margin_top_mm == 15.5
     assert layout.header_gap_mm == 7.5
     assert layout.footer_protection_mm == 4
+    assert layout.note_font == "noto-serif"
+    assert layout.note_weight == 520
     assert layout.note_size_percent == 120
     assert layout.lyric_size_percent == 85
     assert layout.title_size_percent == 130

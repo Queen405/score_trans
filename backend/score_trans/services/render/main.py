@@ -146,7 +146,7 @@ def render_measure_edit_draft(
                     show_page_number=False,
                     break_beams_at_beat=req.break_beams_at_beat,
                     note_font=req.jianpu_note_font,
-                    note_weight=req.note_weight,
+                    note_weight=req.jianpu_note_weight,
                 ),
             )
         )
