@@ -66,8 +66,8 @@ from .geometry import (
     _accidental_text,
     _duration_extension_count,
     _duration_extension_start,
-    _dynamic_baseline,
-    _event_attachment_bottom,
+    dynamic_layout,
+    tie_attachment_bottom,
     _is_dotted_quarter_rest,
     _rhythm_line_count,
     _rhythm_line_gap,
@@ -2641,7 +2641,7 @@ def _system_part_layouts(
             events = [event for event in visual if lane_key(event) == key]
             boxes = [
                 measure_event_ink(
-                    replace(event, lyric=None, dynamic=None),
+                    replace(event, lyric=None),
                     style,
                     pitch_rows=adjusted_pitches.get(id(event)),
                 )
@@ -3076,7 +3076,7 @@ def _part_vertical_envelope(
             if event.tie_start or event.tie_stop:
                 tie_bottom = (
                     event_baseline
-                    + _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
+                    + tie_attachment_bottom(event, style, pitch_rows=pitch_rows)
                     + style.tie_below_clearance
                     + max(4.0, min(12.0, style.tie_height))
                 )
@@ -4122,18 +4122,20 @@ def _draw_event(
             _draw_pitch(group, style, event, row, pitch_index, x, y + row.y)
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=right_limit)
-    if event.dynamic:
-        dynamic_baseline = (
-            _dynamic_baseline(event, style, pitch_rows=pitch_rows) + subtext_offset
-        )
+    if event.dynamic and (
+        dynamic := dynamic_layout(event, style, pitch_rows=pitch_rows)
+    ):
         group.children.append(
             _text(
                 "dynamic",
-                x,
-                y + dynamic_baseline,
+                x + dynamic.x_offset,
+                y + dynamic.baseline,
                 event.dynamic,
-                style.annotation_size,
+                dynamic.size,
                 anchor="middle",
+                scale_x=dynamic.scale_x,
+                font=dynamic.font,
+                glyph_text=dynamic.glyph,
                 attrs=_semantic_attrs("dynamic", event.source_roles.get("dynamic", [])),
             )
         )
@@ -4154,8 +4156,8 @@ def _draw_event(
         if part.role not in {"dynamic", "lyric"}
     )
     attachment_bottom = (
-        _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
-        if pitch_rows is not None
+        tie_attachment_bottom(event, style, pitch_rows=pitch_rows)
+        if pitch_rows is not None or event.tie_start or event.tie_stop
         else None
     )
     return _Anchor(
@@ -5223,12 +5225,12 @@ def _spanner(
             start_bottom = start.y + (
                 start.attachment_bottom
                 if start.attachment_bottom is not None
-                else _event_attachment_bottom(start.event, resolved_style)
+                else tie_attachment_bottom(start.event, resolved_style)
             )
             end_bottom = end.y + (
                 end.attachment_bottom
                 if end.attachment_bottom is not None
-                else _event_attachment_bottom(end.event, resolved_style)
+                else tie_attachment_bottom(end.event, resolved_style)
             )
             base = max(start_bottom, end_bottom) + resolved_style.tie_below_clearance
             height = max(
@@ -6192,6 +6194,7 @@ def _text(
     weight: int | None = None,
     attrs: dict[str, str | float | int] | None = None,
     interaction_bbox: BBox | None = None,
+    glyph_text: str | None = None,
 ) -> SceneNode:
     node_attrs: dict[str, str | float | int] = {
         "class": cls,
@@ -6207,10 +6210,11 @@ def _text(
     weight = weight if weight is not None else publication_text_weight(cls)
     font = font or publication_text_font(cls)
     registry = font_registry()
+    ink_value = glyph_text or value
     ink_left, ink_top, ink_right, ink_bottom = registry.ink_bounds(
-        value, size, weight, font=font
+        ink_value, size, weight, font=font
     )
-    advance = registry.measure(value, size, weight, font=font)
+    advance = registry.measure(ink_value, size, weight, font=font)
     offset = (
         -advance * scale_x / 2
         if anchor == "middle"
@@ -6235,6 +6239,7 @@ def _text(
         node_attrs,
         value,
         geometry_bbox=ink if interaction_bbox is not None else None,
+        glyph_text=glyph_text,
     )
 
 

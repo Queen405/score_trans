@@ -2545,14 +2545,73 @@ def test_dynamic_mark_clears_low_octave_chord_attachments() -> None:
     dynamic = next(
         node for node in root.iter() if node.attrib.get("class") == "dynamic"
     )
-    dynamic_box = _text_box(dynamic)
+    dynamic_box = _bbox(dynamic)
     lowest_octave_dot_bottom = max(
         float(node.attrib["cy"]) + float(node.attrib["r"])
         for node in root.iter()
         if node.attrib.get("class") == "octave-dot"
     )
 
-    assert dynamic_box[1] >= lowest_octave_dot_bottom + 5.9
+    assert (
+        dynamic_box[1] - lowest_octave_dot_bottom
+        >= PublicationStyle().dynamic_clearance - 0.1
+    )
+
+
+def test_dynamic_uses_engraved_glyph_and_clears_digit_ink() -> None:
+    score = parse_jianpu_score("4/4\n\\p 1 \\f 2 \\pp 3 \\ff 4 |")
+    renderer = PublicationRenderer(PublicationStyle())
+    cache = RenderPlanCache()
+    page = renderer.render_scores([score], out_cache=cache)[0]
+    cache.page_svgs.clear()
+    assert renderer.render_scores([score], plan_cache=cache)[0].svg == page.svg
+    root = _root(page.svg)
+    for mark, expected in zip(
+        (node for node in root.iter() if node.get("class") == "dynamic"),
+        ("p", "f", "pp", "ff"),
+        strict=True,
+    ):
+        assert mark.get("aria-label") == expected
+        assert mark.get("data-font-face") == "music"
+        assert len(mark.findall("svg:path", {"svg": "http://www.w3.org/2000/svg"})) == 1
+        assert mark.findtext("{http://www.w3.org/2000/svg}text") == expected
+        parent = next(node for node in root.iter() if mark in list(node))
+        note = next(node for node in parent if node.get("class") == "note")
+        left, top, width, _height = _bbox(mark)
+        _note_left, note_top, _note_width, note_height = _bbox(note)
+        assert top - note_top - note_height == pytest.approx(
+            PublicationStyle().dynamic_digit_clearance, abs=0.1
+        )
+        assert left + width / 2 == pytest.approx(_translate(note)[0], abs=0.1)
+
+
+def test_tie_clears_wide_dynamic_at_its_start() -> None:
+    root = _root(render_jianpu_svg("4/4\n\\fff q1~ ~q1 2 3 4 |"))
+    mark = next(node for node in root.iter() if node.get("class") == "dynamic")
+    tie = next(node for node in root.iter() if node.get("class") == "tie")
+    _left, top, _width, height = _bbox(mark)
+    start_y = float(re.findall(r"[-\d.]+", tie.attrib["d"])[1])
+    assert start_y > top + height
+
+
+def test_dynamic_stays_next_to_beamed_note_in_upper_voice() -> None:
+    score = parse_jianpu_score("4/4\n\\p q1 q2 3 4 5 & w6, |")
+    root = _root(render_score_svg(score))
+    mark = next(node for node in root.iter() if node.get("class") == "dynamic")
+    parent = next(node for node in root.iter() if mark in list(node))
+    note = next(node for node in parent if node.get("class") == "note")
+    note_x = _translate(note)[0]
+    beam = next(
+        node
+        for node in root.iter()
+        if "beam-line" in node.get("class", "").split()
+        and float(node.get("x1", 0)) <= note_x <= float(node.get("x2", 0))
+    )
+    beam_bottom = float(beam.attrib["y1"]) + float(beam.attrib["stroke-width"]) / 2
+    mark_top = _bbox(mark)[1]
+    assert mark_top - beam_bottom == pytest.approx(
+        PublicationStyle().dynamic_clearance, abs=0.15
+    )
 
 
 def test_dynamic_stays_close_when_lower_lane_is_empty_in_its_measure() -> None:
@@ -5510,7 +5569,7 @@ def test_a4_typography_controls_scale_independent_text_roles() -> None:
     )
     assert font_size("lyric") == pytest.approx(14.4)
     assert font_size("score-title") == pytest.approx(65)
-    assert font_size("dynamic") == pytest.approx(16.5)
+    assert font_size("dynamic") == pytest.approx(16.5 * 1.8)
     assert font_size("measure-no") == pytest.approx(16.5)
 
     default_title = PublicationRenderService().build_scores_a4_svg_pages(

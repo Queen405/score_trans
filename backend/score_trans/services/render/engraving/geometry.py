@@ -13,6 +13,27 @@ from .mark_graphics import mark_graphic_box
 from .style import PublicationStyle
 
 
+# SMuFL dynamics, drawn with the Bravura face already bundled with the renderer.
+_DYNAMIC_GLYPHS = {
+    "p": "\ue520",
+    "pp": "\ue52b",
+    "ppp": "\ue52a",
+    "pppp": "\ue529",
+    "mp": "\ue52c",
+    "mf": "\ue52d",
+    "f": "\ue522",
+    "ff": "\ue52f",
+    "fff": "\ue530",
+    "ffff": "\ue531",
+    "fp": "\ue534",
+    "fz": "\ue535",
+    "sf": "\ue536",
+    "sfp": "\ue537",
+    "sfz": "\ue539",
+    "rfz": "\ue53c",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class InkBox:
     """A rectangle in coordinates relative to an event anchor."""
@@ -49,6 +70,17 @@ class VisualPart:
 class EventLayout:
     ink_box: InkBox
     parts: tuple[VisualPart, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DynamicLayout:
+    glyph: str
+    size: float
+    font: FontFace
+    scale_x: float
+    x_offset: float
+    baseline: float
+    ink_box: InkBox
 
 
 @dataclass(frozen=True, slots=True)
@@ -812,23 +844,67 @@ def _event_attachment_bottom(
     return attachment_bottom
 
 
-def _dynamic_baseline(
+def dynamic_layout(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> DynamicLayout | None:
+    mark = event.dynamic
+    if not mark:
+        return None
+    glyph = _DYNAMIC_GLYPHS.get(mark)
+    font: FontFace = "music" if glyph is not None else "text"
+    size = style.annotation_size
+    scale_x = 1.0
+    if glyph is not None:
+        if "f" in mark:
+            size *= 1.8
+            if all(letter == "f" for letter in mark):
+                scale_x = 1.05
+        else:
+            size *= 2.0
+            scale_x = 0.93
+    else:
+        glyph = mark
+    ink = _centered_text_box(glyph, size, DYNAMIC_FONT_WEIGHT, font=font)
+    x_offset = -(ink.left + ink.right) * scale_x / 2
+    rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
+    digit_bottom = max((row.note_box.bottom for row in rows), default=0.0)
+    attachment_bottom = _event_attachment_bottom(event, style, pitch_rows=rows)
+    top = attachment_bottom + (
+        style.dynamic_clearance
+        if attachment_bottom > digit_bottom
+        else style.dynamic_digit_clearance
+    )
+    return DynamicLayout(
+        glyph,
+        size,
+        font,
+        scale_x,
+        x_offset,
+        top - ink.top,
+        InkBox(
+            ink.left * scale_x + x_offset,
+            top,
+            ink.right * scale_x + x_offset,
+            top + ink.height,
+        ),
+    )
+
+
+def tie_attachment_bottom(
     event: Event,
     style: PublicationStyle,
     *,
     pitch_rows: tuple[PitchLayout, ...] | None = None,
 ) -> float:
-    if not event.dynamic:
-        return style.dynamic_baseline_floor
-    _left, ink_top, _right, _bottom = font_registry().ink_bounds(
-        event.dynamic, style.annotation_size, DYNAMIC_FONT_WEIGHT
-    )
-    return max(
-        style.dynamic_baseline_floor,
-        _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
-        + style.dynamic_clearance
-        - ink_top,
-    )
+    bottom = _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
+    dynamic = dynamic_layout(event, style, pitch_rows=pitch_rows)
+    if dynamic is not None and dynamic.ink_box.right > 5.0:
+        # Short ties can tighten their endpoint inset to five units.
+        bottom = max(bottom, dynamic.ink_box.bottom)
+    return bottom
 
 
 def _lyric_baseline(
@@ -848,16 +924,10 @@ def _lyric_baseline(
         44.0,
         _event_attachment_bottom(event, style, pitch_rows=pitch_rows) + gap - lyric_top,
     )
-    if event.dynamic:
-        dynamic_box = _centered_text_box(
-            event.dynamic, style.annotation_size, DYNAMIC_FONT_WEIGHT
-        )
-        dynamic_bottom = (
-            _dynamic_baseline(event, style, pitch_rows=pitch_rows) + dynamic_box.bottom
-        )
+    if dynamic := dynamic_layout(event, style, pitch_rows=pitch_rows):
         baseline = max(
             baseline,
-            dynamic_bottom + gap - lyric_top,
+            dynamic.ink_box.bottom + gap - lyric_top,
         )
     return baseline + style.lyric_clearance if absolute_gap else baseline
 
@@ -977,19 +1047,9 @@ def measure_event_layout(
         if verse == 1 or not text:
             continue
         box = box.union(lyric_text_box(text, style.lyric_size, melisma=event.tie_start))
-    if event.dynamic:
-        dynamic_baseline = (
-            _dynamic_baseline(event, style, pitch_rows=pitch_rows) + subtext_offset
-        )
-        dynamic_box = _translated(
-            _centered_text_box(
-                event.dynamic, style.annotation_size, DYNAMIC_FONT_WEIGHT
-            ),
-            0.0,
-            dynamic_baseline,
-        )
-        parts.append(VisualPart("dynamic", dynamic_box))
-        box = box.union(dynamic_box)
+    if dynamic := dynamic_layout(event, style, pitch_rows=pitch_rows):
+        parts.append(VisualPart("dynamic", dynamic.ink_box))
+        box = box.union(dynamic.ink_box)
 
     for position in ("before", "after"):
         grace = grace_layout(event, style, position)
