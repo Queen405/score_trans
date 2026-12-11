@@ -105,7 +105,7 @@ def _tie_bow(
     run = min(rise * 1.2, span * (0.80 if continues else 0.30))
     anchor_y = y1 if open_right else y2 if open_left else min(y1, y2)
     top = anchor_y - rise
-    inner_top = top + min(max(1.0, em * 0.09), rise * 0.45)
+    inner_top = top + min(max(1.0, em * 0.07), rise * 0.45)
     left = x1 if open_left else x1 + run
     right = x2 if open_right else x2 - run
     left_control = x1 + 0.45 * run
