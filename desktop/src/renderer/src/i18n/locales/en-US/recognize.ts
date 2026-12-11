@@ -43,7 +43,7 @@ const recognize: typeof zhRecognize = {
   },
   progress: {
     background: 'Processing in background',
-    parallel: '{n} background tasks running in parallel',
+    parallel: '{n} background tasks (including queued)',
     done: 'Page recognition result saved',
     aiDone: 'AI transcription complete',
     rerendering: 'Re-rendering',
@@ -70,6 +70,7 @@ const recognize: typeof zhRecognize = {
     savedForRetry: 'Saved recognition results for {n} pages. You can retry transcription.',
   },
   status: {
+    queued: 'Queued',
     processing: 'Processing',
     needReupload: 'Re-upload needed',
     completed: 'Completed',
@@ -104,6 +105,7 @@ const recognize: typeof zhRecognize = {
     resume: 'Failed to resume background recognition',
   },
   error: {
+    submitInterrupted: 'Task submission was interrupted. Please recognize it again.',
     pageMissingHistory: 'Page {name} is missing its history record number',
     historyIncomplete: 'Current batch history is incomplete; please re-upload before recognizing',
     noPageToRecognize: 'No page available to recognize',

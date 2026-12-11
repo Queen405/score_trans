@@ -41,7 +41,7 @@ const recognize = {
   },
   progress: {
     background: '后台处理中',
-    parallel: '{n} 个后台任务并行处理中',
+    parallel: '{n} 个后台任务处理中（含排队）',
     done: '本页识别结果已保存',
     aiDone: 'AI 转写完成',
     rerendering: '正在重新渲染',
@@ -68,6 +68,7 @@ const recognize = {
     savedForRetry: '已保存 {n} 页识别结果，可以重试转写',
   },
   status: {
+    queued: '排队中',
     processing: '处理中',
     needReupload: '需重新上传',
     completed: '完成',
@@ -102,6 +103,7 @@ const recognize = {
     resume: '恢复后台识别失败',
   },
   error: {
+    submitInterrupted: '识别任务提交中断，请重新识别',
     pageMissingHistory: '页面 {name} 缺少历史记录编号',
     historyIncomplete: '当前批次历史记录不完整，请重新上传后再识别',
     noPageToRecognize: '没有可识别的页面',

@@ -68,6 +68,7 @@ export interface TaskPage {
   textAttachments: SourceTextAttachment[]
   textHash: string
   status: TaskPageStatus
+  taskProgressStatus?: string
   progressPercent: number
   progressMessage: string
   errorMessage: string
@@ -109,6 +110,7 @@ export interface TaskPageInput {
   textAttachments?: SourceTextAttachment[]
   textHash?: string
   status?: TaskPageStatus
+  taskProgressStatus?: string
   progressPercent?: number
   progressMessage?: string
   errorMessage?: string
@@ -1109,6 +1111,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       textAttachments: cloneTextAttachments(p.textAttachments ?? []),
       textHash: p.textHash ?? '',
       status: (p.status ?? 'completed') as TaskPageStatus,
+      taskProgressStatus: p.taskProgressStatus,
       progressPercent: p.progressPercent ?? 0,
       progressMessage: p.progressMessage ?? '',
       errorMessage: p.errorMessage ?? '',
@@ -1355,6 +1358,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       textAttachments: cloneTextAttachments(p.textAttachments ?? []),
       textHash: p.textHash ?? '',
       status: (p.status ?? 'completed') as TaskPageStatus,
+      taskProgressStatus: p.taskProgressStatus,
       progressPercent: p.progressPercent ?? 0,
       progressMessage: p.progressMessage ?? '',
       errorMessage: p.errorMessage ?? '',

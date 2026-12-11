@@ -23,6 +23,62 @@ const { clearedTranscriptionPageIds, musicXmlBatchExpectation, planMusicXmlBatch
 const { buildBatchPersistenceSnapshot } = await import(
   compile('historySavePayload', { './jianpuPageSections': sections }),
 )
+const { isLiveRecognitionSubmitting, trackLiveRecognitionSubmission } = await import(
+  compile('liveRecognitionState'),
+)
+
+test('a reopened recognition page waits for an in-flight submission to become recoverable', async () => {
+  const view = new URL('../src/renderer/src/views/RecognizeView.vue', import.meta.url)
+  const script = parse(fs.readFileSync(view, 'utf8')).descriptor.scriptSetup.content
+  const ast = ts.createSourceFile('RecognizeView.ts', script, ts.ScriptTarget.Latest, true)
+  const names = new Set(['submitRecognitionTask', 'resumeInterruptedRecognitionTasks'])
+  const bodies = ast.statements
+    .filter(node => ts.isFunctionDeclaration(node) && names.has(node.name?.text))
+    .map(node => node.getText(ast)).join('\n')
+  const { outputText } = ts.transpileModule(bodies, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  })
+  let finishRequest, finishSave
+  const request = new Promise(resolve => { finishRequest = resolve })
+  const saving = new Promise(resolve => { finishSave = resolve })
+  const stale = { id: 'restored', historyPageId: 91, status: 'processing', taskId: '' }
+  const resumed = []
+  const store = {
+    currentBatchPages: [stale],
+    beginBackgroundTask() {},
+    endBackgroundTask() {},
+    patchPageByHistoryPageId(id, patch) {
+      if (id !== stale.historyPageId) return false
+      Object.assign(stale, patch)
+      return true
+    },
+  }
+  const bind = (ownedTaskIds) => {
+    const bindings = {
+      store, ownedTaskIds, ownedLiveRecognitionPageIds: new Set(), resumingTaskIds: new Set(),
+      readyOmrPages: new Map(), recognitionControl: action => action(),
+      liveRecognitionTaskPatch: () => ({}), isLiveRecognitionSubmitting, trackLiveRecognitionSubmission,
+      recognitionUnmounted: false, persistRecognitionTaskId: () => saving,
+      updateLiveRecognitionPage() {},
+      failInterruptedSubmission() { assert.fail('in-flight submission marked interrupted') },
+      resumeInterruptedRecognitionTask: async (_page, id) => { resumed.push(id) },
+    }
+    return new Function(...Object.keys(bindings),
+      outputText + '\nreturn { submitRecognitionTask, resumeInterruptedRecognitionTasks }')(...Object.values(bindings))
+  }
+  const original = bind(new Set())
+  const reopened = bind(new Set())
+  const pending = original.submitRecognitionTask({ pageId: 'original' }, 91, () => request)
+  await reopened.resumeInterruptedRecognitionTasks()
+  finishRequest({ task_id: 'task-91' })
+  await Promise.resolve()
+  await reopened.resumeInterruptedRecognitionTasks()
+  assert.equal(stale.taskId, '')
+  finishSave()
+  await pending
+  await reopened.resumeInterruptedRecognitionTasks()
+  assert.deepEqual(resumed, ['task-91'])
+})
 
 const score = '1=C\n12/8\nw0 |'
 const emptyXmlHash = createHash('sha256').update('').digest('hex')
@@ -198,6 +254,7 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
       saveBatch: async (_id, req) => { saved.push(req); return history },
     },
     recognitionApi: { phase: async () => ({ data: { ok: true } }) },
+    recognitionControl: (action) => action(),
     convertApi: {
       async musicxmlBatchToJianpu(req) {
         requests.push(req)

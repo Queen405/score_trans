@@ -4,6 +4,7 @@ interface LiveRecognitionState {
   historyPageId: number
   taskId: string
   status: TaskPageStatus
+  taskProgressStatus?: string
   progressPercent: number
   progressMessage: string
   errorMessage: string
@@ -11,6 +12,24 @@ interface LiveRecognitionState {
 
 const pageToHistory = new Map<string, number>()
 const statesByHistory = new Map<number, LiveRecognitionState>()
+const submittingHistoryPages = new Set<number>()
+
+export function isLiveRecognitionSubmitting(historyPageId: number): boolean {
+  return submittingHistoryPages.has(historyPageId)
+}
+
+export async function trackLiveRecognitionSubmission<T>(
+  historyPageId: number | null,
+  submit: () => Promise<T>,
+): Promise<T> {
+  if (!historyPageId) return submit()
+  submittingHistoryPages.add(historyPageId)
+  try {
+    return await submit()
+  } finally {
+    submittingHistoryPages.delete(historyPageId)
+  }
+}
 
 export function registerLiveRecognitionPage(pageId: string, historyPageId: number | null): void {
   if (!historyPageId) return
@@ -59,16 +78,17 @@ export function clearLiveRecognitionPage(pageId: string): void {
 export function liveRecognitionTaskPatch(
   historyPageId: number,
   historyStatus: string,
-): Partial<Pick<TaskPageInput, 'taskId' | 'status' | 'progressPercent' | 'progressMessage' | 'errorMessage'>> {
+): Partial<Pick<TaskPageInput, 'taskId' | 'status' | 'taskProgressStatus' | 'progressPercent' | 'progressMessage' | 'errorMessage'>> {
   if (historyStatus !== 'processing' && historyStatus !== 'pending') return {}
   const state = statesByHistory.get(historyPageId)
   if (!state) return {}
-  const patch: Partial<Pick<TaskPageInput, 'taskId' | 'status' | 'progressPercent' | 'progressMessage' | 'errorMessage'>> = {
+  const patch: Partial<Pick<TaskPageInput, 'taskId' | 'status' | 'taskProgressStatus' | 'progressPercent' | 'progressMessage' | 'errorMessage'>> = {
     status: state.status,
     progressPercent: state.progressPercent,
     progressMessage: state.progressMessage,
     errorMessage: state.errorMessage,
   }
+  if (state.taskProgressStatus !== undefined) patch.taskProgressStatus = state.taskProgressStatus
   if (state.taskId) patch.taskId = state.taskId
   return patch
 }
