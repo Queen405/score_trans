@@ -1891,6 +1891,76 @@ def test_single_part_system_has_one_start_barline_and_terminal_barline() -> None
     assert len(terminal_lines) == 2
 
 
+@pytest.mark.parametrize("columns", [3, 6])
+def test_repeat_start_owns_the_boundary_after_wrapping(columns: int) -> None:
+    score = parse_jianpu_score(
+        """1=C
+4/4
+1 2 3 4 | 2 3 4 5 | 3 4 5 6 |: 5 6 5 4 | 4 3 2 1 :| 3 2 1 0 ||"""
+    )
+    [page] = PublicationRenderer(
+        PublicationStyle(measures_per_system=columns)
+    ).render_scores([score])
+    root = _root(page.svg)
+    ordinary = [node for node in root.iter() if node.get("class") == "measure"]
+    repeats = [
+        node for node in root.iter() if node.get("class") == "measure repeat-barline"
+    ]
+    dots = [node for node in root.iter() if node.get("class") == "repeat-dot"]
+
+    assert len(ordinary) == 3
+    assert len(repeats) == 4
+    assert len(dots) == 4
+    first_y = float(ordinary[0].attrib["y1"])
+    assert sum(float(node.attrib["y1"]) == first_y for node in ordinary) == (
+        2 if columns == 3 else 3
+    )
+    start_thick, start_thin, end_thick, end_thin = repeats
+    assert (float(start_thick.attrib["y1"]) > first_y) == (columns == 3)
+    assert float(dots[0].attrib["cx"]) > float(start_thin.attrib["x1"])
+    assert float(dots[2].attrib["cx"]) < float(end_thin.attrib["x1"])
+    assert float(start_thick.attrib["x1"]) < float(start_thin.attrib["x1"])
+    assert float(end_thin.attrib["x1"]) < float(end_thick.attrib["x1"])
+    thin = float(ordinary[0].attrib["stroke-width"])
+    for thick_line, thin_line in (
+        (start_thick, start_thin),
+        (end_thick, end_thin),
+    ):
+        assert float(thick_line.attrib["stroke-width"]) == pytest.approx(2.6 * thin)
+        assert float(thin_line.attrib["stroke-width"]) == pytest.approx(thin)
+        assert abs(float(thick_line.attrib["x1"]) - float(thin_line.attrib["x1"])) == (
+            pytest.approx(3.6 * thin, abs=0.002)
+        )
+        for line in (thick_line, thin_line):
+            assert line.attrib["stroke-linecap"] == "butt"
+            assert float(line.attrib["y2"]) - float(line.attrib["y1"]) == (
+                pytest.approx(float(ordinary[0].attrib["y2"]) - first_y, abs=0.002)
+            )
+
+
+@pytest.mark.parametrize("wrap", [False, True])
+def test_adjacent_repeat_groups_draw_a_shared_boundary_only_within_a_row(
+    wrap: bool,
+) -> None:
+    score = parse_jianpu_score("4/4 |: w1 :| |: w2 :| w3 ||")
+    score.measures[1].new_system = wrap
+    root = _root(render_score_svg(score))
+    repeats = [
+        node for node in root.iter() if node.get("class") == "measure repeat-barline"
+    ]
+    dots = [node for node in root.iter() if node.get("class") == "repeat-dot"]
+    assert len(repeats) == (8 if wrap else 6)
+    assert len(dots) == 8
+    if not wrap:
+        left, right = sorted(float(line.attrib["x1"]) for line in repeats[2:4])
+        assert sum(float(dot.attrib["cx"]) < left for dot in dots[2:6]) == 2
+        assert sum(float(dot.attrib["cx"]) > right for dot in dots[2:6]) == 2
+    assert all(dot.get("fill") == "#171717" for dot in dots)
+    css = next(node.text for node in root.iter() if node.tag.endswith("style"))
+    assert ".repeat-dot" not in css
+    assert ".repeat-barline" not in css
+
+
 def test_ordinary_barlines_split_only_across_active_rows_inside_system() -> None:
     root = _root(render_jianpu_svg("1=C\n4/4\nw1 & w6, | 1 2 3 4 | 5 6 7 1 |"))
 

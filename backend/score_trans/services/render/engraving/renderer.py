@@ -101,8 +101,14 @@ from .svg_backend import scene_to_svg
 
 _PitchOverrides = dict[tuple[LaneKey, Fraction], tuple[PitchLayout, ...]]
 _MEASURE_ATTRIBUTE_INSET = 8.0
-_THIN_DOUBLE_BARLINE_STROKE = 1.5 * NOTATION_STROKE_SCALE
-_THICK_BARLINE_STROKE = 4.5 * NOTATION_STROKE_SCALE
+# jpFun proportions, in units of the thin barline stroke.
+_LEGACY_TERMINAL_THIN = 1.5 * NOTATION_STROKE_SCALE
+_LEGACY_TERMINAL_THICK = 4.5 * NOTATION_STROKE_SCALE
+_BARLINE_THICK_RATIO = 2.6
+_BARLINE_GAP_RATIO = 1.8
+_REPEAT_DOT_RADIUS_RATIO = 0.8
+_REPEAT_START_DOT_OFFSET = 6.7
+_REPEAT_END_DOT_OFFSET = 7.5
 _SPANNER_STROKE = 1.8 * NOTATION_STROKE_SCALE
 _TUPLET_STROKE = 1.4 * NOTATION_STROKE_SCALE
 _STAFF_BRACKET_HOOK_RISE = 0.95
@@ -694,7 +700,9 @@ class PublicationRenderer:
         stem_inset = max(
             0.0,
             width * _STAFF_BRACKET_HOOK_RISE
-            - min(style.stroke_width, _THICK_BARLINE_STROKE / 2),
+            - min(
+                style.stroke_width, (_barline_stroke(style) * _BARLINE_THICK_RATIO) / 2
+            ),
         )
 
         def opening_span(part: _PartLayout) -> tuple[float, float]:
@@ -735,7 +743,10 @@ class PublicationRenderer:
             )
         outer_tip = stem_x + width * 2.75
         if starts_with_repeat:
-            outer_tip = min(outer_tip, repeat_x - _THICK_BARLINE_STROKE / 2 - 0.5)
+            outer_tip = min(
+                outer_tip,
+                repeat_x - (_barline_stroke(style) * _BARLINE_THICK_RATIO) / 2 - 0.5,
+            )
         inner_tip = connector_x - style.stroke_width / 2 - 0.5
         if not starts_with_repeat:
             outer_tip = min(outer_tip, inner_tip)
@@ -869,6 +880,16 @@ class PublicationRenderer:
                         or (measure_number_mode == "row_start" and cell_index == 0)
                     )
                 )
+                previous_measure = (
+                    system.cells[cell_index - 1].measures[part_index]
+                    if cell_index
+                    else None
+                )
+                next_measure = (
+                    system.cells[cell_index + 1].measures[part_index]
+                    if not row_end
+                    else None
+                )
                 node_start = len(scene.nodes)
                 note_index = self._draw_measure(
                     scene,
@@ -884,7 +905,16 @@ class PublicationRenderer:
                     number_baseline=part.repeat_number_baselines.get(
                         cell.index, _measure_number_baseline(style)
                     ),
-                    draw_start_bar=False,
+                    start_repeat_joined=(
+                        previous_measure is not None and previous_measure.repeat_end
+                    ),
+                    joined_repeat_start=(
+                        next_measure
+                        if measure.repeat_end
+                        and next_measure is not None
+                        and next_measure.repeat_start
+                        else None
+                    ),
                     repeat_start_x=repeat_x if cell_index == 0 else None,
                     attributes=system.parts[part_index].attributes.get(cell.index, ()),
                     pitch_overrides=system.parts[part_index].pitch_overrides.get(
@@ -895,8 +925,10 @@ class PublicationRenderer:
                         cell.source_index + measure.multi_rest_count
                         == len(_flatten_measures(parts[part_index]))
                     ),
+                    # A following |: owns the boundary even across a system break.
                     draw_end_bar=(
-                        row_end
+                        measure.repeat_end
+                        or measure.section_end
                         or cell.source_index + measure.multi_rest_count
                         >= len(_flatten_measures(parts[part_index]))
                         or not _flatten_measures(parts[part_index])[
@@ -1057,7 +1089,8 @@ class PublicationRenderer:
         draw_number: bool,
         number_x: float,
         number_baseline: float,
-        draw_start_bar: bool,
+        start_repeat_joined: bool,
+        joined_repeat_start: Measure | None,
         repeat_start_x: float | None = None,
         attributes: tuple[tuple[str, float], ...],
         pitch_overrides: _PitchOverrides | None = None,
@@ -1099,19 +1132,27 @@ class PublicationRenderer:
         )
         start_bar_x = repeat_start_x if repeat_start_x is not None else x
         start_bar_x = _inset_barline(
-            start_bar_x, style.page_width, _THICK_BARLINE_STROKE
+            start_bar_x, style.page_width, _barline_stroke(style) * _BARLINE_THICK_RATIO
         )
-        end_bar_x = _inset_barline(x + width, style.page_width, _THICK_BARLINE_STROKE)
-        if draw_start_bar or measure.repeat_start:
-            _draw_barline(
-                scene,
-                start_bar_x if measure.repeat_start else x,
-                y + bar_top,
-                y + bar_bottom,
-                style,
-                kind="repeat-start" if measure.repeat_start else "normal",
-                note_baseline=note_baseline,
-            )
+        end_bar_x = _inset_barline(
+            x + width, style.page_width, _barline_stroke(style) * _BARLINE_THICK_RATIO
+        )
+        active_bar_sections = (
+            _voice_bar_sections(part_layout.lanes, visual_events, style)
+            if part_layout is not None
+            else ()
+        )
+        if measure.repeat_start and not start_repeat_joined:
+            for top, bottom in active_bar_sections or ((bar_top, bar_bottom),):
+                _draw_barline(
+                    scene,
+                    start_bar_x,
+                    y + top,
+                    y + bottom,
+                    style,
+                    kind="repeat-start",
+                    note_baseline=note_baseline,
+                )
         if draw_number:
             if measure.repeat_start:
                 number_x = start_bar_x
@@ -1191,17 +1232,26 @@ class PublicationRenderer:
         anchors: list[_Anchor] = []
         # The shared profile reserves notation/attachment ink once. Derived
         # rhythm spans are clipped to these same measure boundaries.
-        repeat_dot_offset = min(12.0, max(10.0, style.barline_gutter - 3.0))
+        barline_stroke = _barline_stroke(style)
         clip_left = x + max(
             style.barline_gutter,
-            start_bar_x - x + repeat_dot_offset + 3.0 if measure.repeat_start else 0.0,
+            start_bar_x
+            - x
+            + (_REPEAT_START_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
+            + style.accidental_clearance
+            if measure.repeat_start
+            else 0.0,
         )
         clip_right = (
             x
             + width
             - max(
                 style.barline_gutter,
-                x + width - end_bar_x + repeat_dot_offset + 3.0
+                x
+                + width
+                - end_bar_x
+                + (_REPEAT_END_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
+                + style.accidental_clearance
                 if measure.repeat_end
                 else 0.0,
             )
@@ -1410,36 +1460,33 @@ class PublicationRenderer:
             shared_positions=shared_positions,
             pitch_overrides=pitch_overrides,
         )
-        if measure.repeat_start:
-            _draw_repeat_dots(
-                scene, start_bar_x + repeat_dot_offset, y + (bar_top + bar_bottom) / 2
-            )
-        bar_sections = end_bar_sections
-        if part_layout is not None and not measure.repeat_end and not draw_terminal:
-            # An ordinary barline belongs to the rows present in this measure,
-            # even when the system reserves additional rows for other bars.
-            bar_sections = (
-                _voice_bar_sections(
-                    part_layout.lanes, visual_events, style, ordinary=True
+        if draw_end_bar:
+            if joined_repeat_start is not None and part_layout is not None:
+                active_bar_sections = _voice_bar_sections(
+                    part_layout.lanes,
+                    [*visual_events, *_visual_events(joined_repeat_start)],
+                    style,
                 )
-                or bar_sections
-            )
-        for top, bottom in bar_sections or ((bar_top, bar_bottom),):
-            if measure.repeat_end:
-                _draw_repeat_dots(
-                    scene, end_bar_x - repeat_dot_offset, y + (top + bottom) / 2
-                )
-            if draw_end_bar:
+            sections = (
+                end_bar_sections
+                if draw_terminal and not measure.repeat_end
+                else active_bar_sections or end_bar_sections
+            ) or ((bar_top, bar_bottom),)
+            for top, bottom in sections:
                 _draw_barline(
                     scene,
-                    x + width,
+                    end_bar_x if measure.repeat_end else x + width,
                     y + top,
                     y + bottom,
                     style,
                     kind=(
-                        "repeat-end"
+                        "repeat-both"
+                        if joined_repeat_start is not None
+                        else "repeat-end"
                         if measure.repeat_end
-                        else ("terminal" if draw_terminal else "normal")
+                        else "terminal"
+                        if draw_terminal
+                        else "normal"
                     ),
                     note_baseline=note_baseline,
                 )
@@ -1710,13 +1757,21 @@ def _opening_geometry(
 ) -> tuple[float, float, float]:
     left = style.margin_left
     half_stroke = style.stroke_width / 2
-    repeat_shift = _THICK_BARLINE_STROKE / 2 + half_stroke if repeat else 0.0
+    repeat_shift = (
+        _barline_stroke(style) * _BARLINE_THICK_RATIO / 2 + half_stroke
+        if repeat
+        else 0.0
+    )
     stem_gap = _staff_bracket_width(style) * 1.8 if grouped else 0.0
     connector = max(half_stroke + stem_gap, left - 2.0 - repeat_shift)
-    repeat_x = max(left, _THICK_BARLINE_STROKE / 2)
+    repeat_x = max(left, _barline_stroke(style) * _BARLINE_THICK_RATIO / 2)
     if repeat and connected:
         repeat_x = max(
-            repeat_x, connector + half_stroke + 2.0 + _THICK_BARLINE_STROKE / 2
+            repeat_x,
+            connector
+            + half_stroke
+            + 2.0
+            + _barline_stroke(style) * _BARLINE_THICK_RATIO / 2,
         )
     return connector, connector - stem_gap, repeat_x
 
@@ -1813,14 +1868,14 @@ def _voice_bar_sections(
     visible: list[Event],
     style: PublicationStyle,
     *,
-    ordinary: bool = False,
+    terminal: bool = False,
 ) -> tuple[tuple[float, float], ...]:
     if len(lanes) < 2:
         return ()
     offsets = list(lanes.values())
     gap = min(right - left for left, right in zip(offsets, offsets[1:]))
-    half_height = min(style.note_size * (0.625 if ordinary else 0.5), gap * 0.37)
-    axis = style.event_baseline - style.note_size * (0.30 if ordinary else 0.32)
+    half_height = min(style.note_size * (0.5 if terminal else 0.625), gap * 0.37)
+    axis = style.event_baseline - style.note_size * (0.32 if terminal else 0.30)
     active_lanes = {lane_key(event) for event in visible}
     return tuple(
         (axis + offset - half_height, axis + offset + half_height)
@@ -1829,13 +1884,8 @@ def _voice_bar_sections(
     )
 
 
-def _draw_repeat_dots(scene: PublicationScene, x: float, center: float) -> None:
-    for offset in (-7, 7):
-        scene.add(
-            _circle(
-                "repeat-dot", x, center + offset, 2.3 * NOTATION_DOT_SCALE, fill=True
-            )
-        )
+def _barline_stroke(style: PublicationStyle) -> float:
+    return max(1.0, 1.25 * style.note_size * 0.065)
 
 
 def _ordinary_bar_span(
@@ -1854,21 +1904,11 @@ def _draw_barline(
     bottom: float,
     style: PublicationStyle,
     *,
-    kind: Literal["normal", "terminal", "repeat-start", "repeat-end"],
+    kind: Literal["normal", "terminal", "repeat-start", "repeat-end", "repeat-both"],
     note_baseline: float | None = None,
 ) -> None:
-    if kind == "normal":
-        nominal_height = 1.25 * style.note_size
-        stroke = max(1.0, nominal_height * 0.065)
-        if note_baseline is not None:
-            top, bottom = _ordinary_bar_span(top, bottom, note_baseline, style)
-        x = _inset_barline(x, style.page_width, stroke)
-        node = _line("measure", x, top, x, bottom, stroke)
-        node.attrs["stroke-linecap"] = "butt"
-        scene.add(node)
-        return
-    x = _inset_barline(x, style.page_width, _THICK_BARLINE_STROKE)
     if kind == "terminal":
+        x = _inset_barline(x, style.page_width, _LEGACY_TERMINAL_THICK)
         scene.add(
             _line(
                 "measure terminal-barline",
@@ -1876,39 +1916,50 @@ def _draw_barline(
                 top,
                 x - 6,
                 bottom,
-                _THIN_DOUBLE_BARLINE_STROKE,
+                _LEGACY_TERMINAL_THIN,
             )
         )
         scene.add(
-            _line("measure terminal-barline", x, top, x, bottom, _THICK_BARLINE_STROKE)
+            _line("measure terminal-barline", x, top, x, bottom, _LEGACY_TERMINAL_THICK)
         )
         return
-    if kind == "repeat-start":
-        scene.add(
-            _line("measure repeat-barline", x, top, x, bottom, _THICK_BARLINE_STROKE)
-        )
-        scene.add(
-            _line(
-                "measure repeat-barline",
-                x + 6,
-                top,
-                x + 6,
-                bottom,
-                _THIN_DOUBLE_BARLINE_STROKE,
-            )
-        )
-        return
-    scene.add(
-        _line(
-            "measure repeat-barline",
-            x - 6,
-            top,
-            x - 6,
-            bottom,
-            _THIN_DOUBLE_BARLINE_STROKE,
-        )
-    )
-    scene.add(_line("measure repeat-barline", x, top, x, bottom, _THICK_BARLINE_STROKE))
+    thin = _barline_stroke(style)
+    if note_baseline is not None:
+        top, bottom = _ordinary_bar_span(top, bottom, note_baseline, style)
+
+    if kind == "normal":
+        x = _inset_barline(x, style.page_width, thin)
+        lines = ((x, thin),)
+        cls = "measure"
+    else:
+        thick = _BARLINE_THICK_RATIO * thin
+        x = _inset_barline(x, style.page_width, thick)
+        gap = _BARLINE_GAP_RATIO * thin + (thin + thick) / 2
+        direction = 1 if kind == "repeat-start" else -1
+        lines = ((x, thick), (x + direction * gap, thin))
+        cls = "measure repeat-barline"
+        dot_offsets = {
+            "repeat-start": (_REPEAT_START_DOT_OFFSET,),
+            "repeat-end": (-_REPEAT_END_DOT_OFFSET,),
+            "repeat-both": (-_REPEAT_END_DOT_OFFSET, 3.9),
+        }
+        for offset in dot_offsets.get(kind, ()):
+            dot_x = x + offset * thin
+            for position in (0.38, 0.62):
+                scene.add(
+                    _circle(
+                        "repeat-dot",
+                        dot_x,
+                        top + (bottom - top) * position,
+                        _REPEAT_DOT_RADIUS_RATIO * thin,
+                        fill=True,
+                    )
+                )
+
+    for line_x, stroke in lines:
+        node = _line(cls, line_x, top, line_x, bottom, stroke)
+        node.attrs["stroke-linecap"] = "butt"
+        scene.add(node)
 
 
 def _normalize_parts(scores: list[JianpuScore]) -> list[list[JianpuScore]]:
@@ -2256,12 +2307,12 @@ def _build_cells(
     repeat_x = _opening_geometry(style, len(parts) > 1 or grouped, grouped, True)[2]
     # The style is identical for every cell, so hash it once per layout.
     style_key = repr(style) if spacing_cache is not None else ""
+    barline_stroke = _barline_stroke(style)
     for cell in cells:
         profile = _cached_spacing_profile(
             spacing_cache, cell.measures, style, style_key, shortest
         )
         cell.spacing = profile
-        repeat_dot_offset = min(12.0, max(10.0, style.barline_gutter - 3.0))
         if repeat_x > style.margin_left + 1e-6 and any(
             m is not None and m.repeat_start for m in cell.measures
         ):
@@ -2269,15 +2320,22 @@ def _build_cells(
                 0.0,
                 repeat_x
                 - style.margin_left
-                + repeat_dot_offset
-                + 3.0
+                + (_REPEAT_START_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
+                + style.accidental_clearance
                 - style.barline_gutter,
             )
-        end_shift = _THICK_BARLINE_STROKE / 2 - style.margin_right
+        end_shift = (
+            _barline_stroke(style) * _BARLINE_THICK_RATIO / 2 - style.margin_right
+        )
         if end_shift > 0:
             if any(m is not None and m.repeat_end for m in cell.measures):
                 cell.edge_right = max(
-                    0.0, end_shift + repeat_dot_offset + 3.0 - style.barline_gutter
+                    0.0,
+                    end_shift
+                    + (_REPEAT_END_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO)
+                    * barline_stroke
+                    + style.accidental_clearance
+                    - style.barline_gutter,
                 )
             elif any(
                 cell.source_index + (m.multi_rest_count if m is not None else 1)
@@ -2286,9 +2344,10 @@ def _build_cells(
             ):
                 cell.edge_right = max(
                     0.0,
-                    end_shift
+                    _LEGACY_TERMINAL_THICK / 2
+                    - style.margin_right
                     + 6.0
-                    + _THIN_DOUBLE_BARLINE_STROKE / 2
+                    + _LEGACY_TERMINAL_THIN / 2
                     - style.barline_gutter,
                 )
         gutters = 2 * style.barline_gutter + cell.edge_left + cell.edge_right
@@ -2790,7 +2849,7 @@ def _system_part_layouts(
                     baseline = min(
                         baseline,
                         bar_top
-                        - _THICK_BARLINE_STROKE / 2
+                        - _barline_stroke(style) * _BARLINE_THICK_RATIO / 2
                         - style.event_clearance
                         - ink_bottom,
                     )
@@ -2900,7 +2959,12 @@ def _system_part_layouts(
                 label_bottom = min(
                     top_ink,
                     annotation_top,
-                    bar_top - max(style.stroke_width, _THICK_BARLINE_STROKE) / 2,
+                    bar_top
+                    - max(
+                        style.stroke_width,
+                        _barline_stroke(style) * _BARLINE_THICK_RATIO,
+                    )
+                    / 2,
                 )
                 if any(e.slur_start or e.slur_stop for e in visual):
                     label_bottom -= (
@@ -2923,7 +2987,7 @@ def _system_part_layouts(
                 label = _PartLabel(
                     name, style.part_name_size, tuple(reversed(level)), label_left
                 )
-        ordinary_sections = _voice_bar_sections(offsets, visual, style, ordinary=True)
+        ordinary_sections = _voice_bar_sections(offsets, visual, style)
         ordinary_span = (
             (ordinary_sections[0][0], ordinary_sections[-1][1])
             if ordinary_sections
@@ -2940,7 +3004,9 @@ def _system_part_layouts(
                 repeat_number_baselines=repeat_number_baselines,
                 pitch_overrides=pitch_overrides,
                 name=label,
-                end_bar_sections=_voice_bar_sections(offsets, visual, style),
+                end_bar_sections=_voice_bar_sections(
+                    offsets, visual, style, terminal=True
+                ),
                 ordinary_bar_span=ordinary_span,
             )
         )
@@ -3006,7 +3072,9 @@ def _part_vertical_envelope(
     part = system.parts[part_index]
     top = math.inf
     bottom = -math.inf
-    bar_stroke = max(style.stroke_width, _THICK_BARLINE_STROKE) / 2
+    bar_stroke = (
+        max(style.stroke_width, _barline_stroke(style) * _BARLINE_THICK_RATIO) / 2
+    )
     staff_y = 0.0
     if (part_index, "slur") in system.continuing_spanners:
         top = min(
