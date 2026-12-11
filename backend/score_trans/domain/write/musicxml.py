@@ -122,7 +122,12 @@ def _append_score_measures(
             if source_measure.tempo is not None
             else (score.tempo if index == 1 else previous_tempo)
         )
-        if index == 1 or measure_key != previous_key or measure_time != previous_time:
+        if (
+            index == 1
+            or measure_key != previous_key
+            or measure_time != previous_time
+            or source_measure.multi_rest_count > 1
+        ):
             attrs = ET.SubElement(measure, "attributes")
             if index == 1:
                 ET.SubElement(attrs, "divisions").text = str(divisions)
@@ -139,6 +144,11 @@ def _append_score_measures(
                 clef = ET.SubElement(attrs, "clef")
                 ET.SubElement(clef, "sign").text = score.clef_sign or "G"
                 ET.SubElement(clef, "line").text = str(score.clef_line or 2)
+            if source_measure.multi_rest_count > 1:
+                style = ET.SubElement(attrs, "measure-style")
+                ET.SubElement(style, "multiple-rest").text = str(
+                    source_measure.multi_rest_count
+                )
             previous_key = measure_key
             previous_time = measure_time
         direction_blocks = _measure_direction_blocks(

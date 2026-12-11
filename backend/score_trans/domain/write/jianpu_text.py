@@ -5,6 +5,7 @@ import json
 import logging
 import re
 from copy import deepcopy
+from collections.abc import Iterator
 from dataclasses import dataclass
 from fractions import Fraction
 from math import gcd, lcm
@@ -548,6 +549,14 @@ def _events_to_tokens(
     return tokens
 
 
+def _written_measures(score: JianpuScore) -> Iterator[tuple[int, Measure]]:
+    index = 0
+    while index < len(score.measures):
+        measure = score.measures[index]
+        yield index, measure
+        index += measure.multi_rest_count
+
+
 def _score_to_jianpu_text(
     score: JianpuScore,
     *,
@@ -581,7 +590,7 @@ def _score_to_jianpu_text(
         lines.insert(0, f"title={score.title}")
     measure_lines: list[str] = []
     lyrics: list[str] = []
-    for measure_index, measure in enumerate(score.measures):
+    for measure_index, measure in _written_measures(score):
         (
             lead_tokens,
             _prefix,
@@ -600,6 +609,21 @@ def _score_to_jianpu_text(
         )
         if tempo_line is not None:
             measure_lines.append(tempo_line)
+        if measure.multi_rest_count > 1:
+            next_index = measure_index + measure.multi_rest_count
+            next_repeat = (
+                next_index < len(score.measures)
+                and score.measures[next_index].repeat_start
+            )
+            lane_count = (
+                1 if polyphony_mode == "flatten" else max(1, len(measure.events))
+            )
+            rests = " & ".join(["w0"] * lane_count)
+            measure_lines.append(
+                " ".join([*lead_tokens, rests, f"|*{measure.multi_rest_count}"])
+                + (" |:" if next_repeat else "")
+            )
+            continue
         lane_bodies = [
             " ".join(
                 _events_to_tokens(
@@ -788,9 +812,10 @@ def _text_anchors_raw(
 
     lines = text.splitlines(keepends=True)
     lyric_line_count = sum(1 for line in lines if "/L:" in line)
+    written_measures = list(_written_measures(score))
     current_tempo = score.tempo or DEFAULT_TEMPO
     tempo_line_count = 0
-    for measure_index, measure in enumerate(score.measures):
+    for measure_index, measure in written_measures:
         (
             _lead_tokens,
             _prefix,
@@ -809,7 +834,7 @@ def _text_anchors_raw(
         )
         tempo_line_count += int(tempo_line is not None)
     first_measure_line = (
-        len(lines) - len(score.measures) - tempo_line_count - lyric_line_count
+        len(lines) - len(written_measures) - tempo_line_count - lyric_line_count
     )
     if first_measure_line < 0:
         return []
@@ -823,7 +848,7 @@ def _text_anchors_raw(
     current_beat_type = first_measure.beat_type
     current_tempo = score.tempo or DEFAULT_TEMPO
     line_index = first_measure_line
-    for measure_index, measure in enumerate(score.measures):
+    for measure_index, measure in written_measures:
         (
             lead_tokens,
             prefix,
@@ -847,6 +872,27 @@ def _text_anchors_raw(
         if measure_index == 0 and measure.repeat_start:
             prefix = "|: "
         event_cursor = _lead_skip_length(lead_tokens, prefix)
+        if measure.multi_rest_count > 1:
+            positions = [match.start() for match in re.finditer(r"\bw0\b", line)]
+            for rest in score.measures[
+                measure_index : measure_index + measure.multi_rest_count
+            ]:
+                for lane, event in enumerate(rest.events):
+                    position = positions[min(lane, len(positions) - 1)]
+                    _append_event_anchors(
+                        anchors,
+                        seen,
+                        event,
+                        "w0",
+                        line_offset + position,
+                        line,
+                        position,
+                        position,
+                        accidental_mode,
+                    )
+            line_offset += len(lines[line_index])
+            line_index += 1
+            continue
         event_groups = _measure_event_groups(
             score.measures,
             measure_index,
