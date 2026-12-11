@@ -2011,16 +2011,16 @@ def test_ordinary_barlines_split_only_across_active_rows_inside_system() -> None
     curves = re.findall(r"C ([^VCZ]+)", bracket.attrib["d"])
     hook_tops_and_bottoms = tuple(float(curves[i].split()[-1]) for i in (0, 2))
     expected = (first[0][0], first[-1][1])
-    assert (
-        float(connector.attrib["y1"]),
-        float(connector.attrib["y2"]),
-    ) == pytest.approx(expected, abs=0.01)
     assert hook_tops_and_bottoms == pytest.approx(expected, abs=0.01)
+    upper_gap = float(connector.attrib["y1"]) - expected[0]
+    lower_gap = expected[1] - float(connector.attrib["y2"])
+    assert upper_gap > 0
+    assert upper_gap == pytest.approx(lower_gap, abs=0.01)
     hook_xs = tuple(float(curves[i].split()[-2]) for i in (0, 2))
-    connector_left = (
-        float(connector.attrib["x1"]) - float(connector.attrib["stroke-width"]) / 2
+    connector_right = (
+        float(connector.attrib["x1"]) + float(connector.attrib["stroke-width"]) / 2
     )
-    assert max(hook_xs) < connector_left
+    assert min(hook_xs) > connector_right
 
 
 def test_ordinary_measure_barline_matches_the_note_band() -> None:

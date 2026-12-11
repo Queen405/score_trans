@@ -359,7 +359,7 @@ def test_choir_bracket_and_piano_brace_cover_separate_groups() -> None:
         if node.attrs.get("class") == "system-brace"
     ]
     assert bracket is not None and brace is not None
-    assert bracket.y == pytest.approx(float(connector.attrs["y1"]))
+    assert bracket.y < float(connector.attrs["y1"])
     assert bracket.y + bracket.height < brace.y
     assert brace.y + brace.height == pytest.approx(float(connector.attrs["y2"]))
 

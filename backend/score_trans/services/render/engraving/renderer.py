@@ -109,7 +109,9 @@ _REPEAT_START_DOT_OFFSET = 6.7
 _REPEAT_END_DOT_OFFSET = 7.5
 _SPANNER_STROKE = 1.8 * NOTATION_STROKE_SCALE
 _TUPLET_STROKE = 1.4 * NOTATION_STROKE_SCALE
-_STAFF_BRACKET_HOOK_RISE = 0.95
+_STAFF_BRACKET_HOOK_RISE = 0.83
+_STAFF_BRACKET_HOOK_WIDTH = 2.83
+_STAFF_BRACKET_CONNECTOR_INSET = 0.67
 
 
 @dataclass(slots=True)
@@ -694,14 +696,8 @@ class PublicationRenderer:
             style, connected, bool(brackets), starts_with_repeat
         )
         width = _staff_bracket_width(style)
-        # Fit the tapered hooks within the existing vertical barline envelope.
-        stem_inset = max(
-            0.0,
-            width * _STAFF_BRACKET_HOOK_RISE
-            - min(
-                style.stroke_width, (_barline_stroke(style) * _BARLINE_THICK_RATIO) / 2
-            ),
-        )
+        hook_rise = width * _STAFF_BRACKET_HOOK_RISE
+        connector_inset = hook_rise + width * _STAFF_BRACKET_CONNECTOR_INSET
 
         def opening_span(part: _PartLayout) -> tuple[float, float]:
             top, bottom = (
@@ -712,23 +708,16 @@ class PublicationRenderer:
             return y + part.offset + top, y + part.offset + bottom
 
         if connected:
-            inset = stem_inset + width * 0.65
             top = opening_span(system.parts[0])[0]
             bottom = opening_span(system.parts[-1])[1]
+            if brackets and brackets[0][0] == 0 and brackets[0] not in brace_groups:
+                top += connector_inset
             if (
-                starts_with_repeat
-                and brackets
-                and brackets[0][0] == 0
-                and brackets[0] not in brace_groups
-            ):
-                top += inset
-            if (
-                starts_with_repeat
-                and brackets
+                brackets
                 and brackets[-1][1] == part_count
                 and brackets[-1] not in brace_groups
             ):
-                bottom -= inset
+                bottom -= connector_inset
             scene.add(
                 _line(
                     "system-connector",
@@ -739,15 +728,13 @@ class PublicationRenderer:
                     style.stroke_width,
                 )
             )
-        outer_tip = stem_x + width * 2.75
+        hook_tip = stem_x + width * _STAFF_BRACKET_HOOK_WIDTH
         if starts_with_repeat:
-            outer_tip = min(
-                outer_tip,
-                repeat_x - (_barline_stroke(style) * _BARLINE_THICK_RATIO) / 2 - 0.5,
+            hook_tip = min(
+                hook_tip,
+                repeat_x - _barline_stroke(style) * _BARLINE_THICK_RATIO / 2 - 0.5,
             )
         inner_tip = connector_x - style.stroke_width / 2 - 0.5
-        if not starts_with_repeat:
-            outer_tip = min(outer_tip, inner_tip)
         for group_start, group_end in brackets:
             first, last = system.parts[group_start], system.parts[group_end - 1]
             top, bottom = opening_span(first)[0], opening_span(last)[1]
@@ -755,17 +742,8 @@ class PublicationRenderer:
                 left = max(0.5, stem_x - width * 0.48)
                 _draw_staff_brace(scene, left, top, bottom, inner_tip - left)
                 continue
-            hook_inset = (
-                stem_inset if starts_with_repeat else width * _STAFF_BRACKET_HOOK_RISE
-            )
             _draw_staff_bracket(
-                scene,
-                stem_x,
-                top + hook_inset,
-                bottom - hook_inset,
-                width,
-                upper_tip=outer_tip if group_start == 0 else inner_tip,
-                lower_tip=outer_tip if group_end == part_count else inner_tip,
+                scene, stem_x, top + hook_rise, bottom - hook_rise, width, tip=hook_tip
             )
         x = x0
         system_node_start = len(scene.nodes)
@@ -1779,26 +1757,24 @@ def _draw_staff_bracket(
     bottom: float,
     width: float,
     *,
-    upper_tip: float,
-    lower_tip: float,
+    tip: float,
 ) -> None:
     right = left + width
     rise = width * _STAFF_BRACKET_HOOK_RISE
     shoulder = width * 0.25
-    upper_reach = upper_tip - right
-    lower_reach = lower_tip - right
+    reach = tip - right
     path = (
         f"M {left:g} {top:g} "
-        f"C {right:g} {top:g} {right + 0.58 * upper_reach:g} {top - 0.23 * rise:g} "
-        f"{upper_tip:g} {top - rise:g} "
-        f"C {upper_tip - 0.18 * upper_reach:g} {top - 0.35 * rise:g} "
-        f"{right + 0.24 * upper_reach:g} {top + 0.12 * shoulder:g} "
+        f"C {right:g} {top:g} {right + 0.58 * reach:g} {top - 0.23 * rise:g} "
+        f"{tip:g} {top - rise:g} "
+        f"C {tip - 0.18 * reach:g} {top - 0.35 * rise:g} "
+        f"{right + 0.24 * reach:g} {top + 0.12 * shoulder:g} "
         f"{right:g} {top + shoulder:g} "
         f"V {bottom - shoulder:g} "
-        f"C {right + 0.24 * lower_reach:g} {bottom - 0.12 * shoulder:g} "
-        f"{lower_tip - 0.18 * lower_reach:g} {bottom + 0.35 * rise:g} "
-        f"{lower_tip:g} {bottom + rise:g} "
-        f"C {right + 0.58 * lower_reach:g} {bottom + 0.23 * rise:g} "
+        f"C {right + 0.24 * reach:g} {bottom - 0.12 * shoulder:g} "
+        f"{tip - 0.18 * reach:g} {bottom + 0.35 * rise:g} "
+        f"{tip:g} {bottom + rise:g} "
+        f"C {right + 0.58 * reach:g} {bottom + 0.23 * rise:g} "
         f"{right:g} {bottom:g} {left:g} {bottom:g} Z"
     )
     scene.add(
@@ -1808,13 +1784,13 @@ def _draw_staff_bracket(
             geometry_bbox=BBox(
                 left,
                 top - rise,
-                max(upper_tip, lower_tip) - left,
+                tip - left,
                 bottom - top + 2 * rise,
             ),
             ink_boxes=(
                 BBox(left, top, width, bottom - top),
-                BBox(left, top - rise, upper_tip - left, rise + shoulder),
-                BBox(left, bottom - shoulder, lower_tip - left, rise + shoulder),
+                BBox(left, top - rise, tip - left, rise + shoulder),
+                BBox(left, bottom - shoulder, tip - left, rise + shoulder),
             ),
         )
     )
