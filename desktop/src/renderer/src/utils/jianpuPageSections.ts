@@ -1,4 +1,4 @@
-import { ENDING_TOKEN_PATTERN, TUPLET_TOKEN_SOURCE, findLyricBlockRange, lyricBlockLineIndexes } from './jianpuSyntax'
+import { ENDING_TOKEN_PATTERN, MULTI_REST_BAR_SOURCE, TUPLET_TOKEN_SOURCE, findLyricBlockRange, lyricBlockLineIndexes, multiRestMeasureCount } from './jianpuSyntax'
 
 export interface JianpuPageSource {
   inputFileName?: string
@@ -301,7 +301,7 @@ function splitInlineComment(line: string): string {
  * 刻意不含 `\s+` 分支——`jianpuSyntax.ts` 的 TOKEN_PATTERN 为高亮保留了空白 token，
  * 复用它会把每个空格当成小节内容。
  */
-const MEASURE_TOKEN_PATTERN = new RegExp(/\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
+const MEASURE_TOKEN_PATTERN = new RegExp(/\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + MULTI_REST_BAR_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const REPEAT_TOKEN_PATTERN = /^\*(\d+)$/
 // 跳房子记号（{1.}/{2.}/{.}）：结构标注而非小节内容，与后端 `_read_new_syntax`
 // 的非内容 token 豁免对齐——不解除 :| 之后的空小节吞并，也不计为小节内容。
@@ -410,14 +410,20 @@ function walkJianpuMeasures(
   let countedInPart = false
   let contentLineIndex = -1
 
-  function recordMeasure(lineIndex: number, advance: number): void {
+  function recordMeasure(lineIndex: number, advance: number, physicalMeasures = 1): void {
     const target = lineResults[lineIndex]
     const span = Math.max(1, advance)
     // 仅在每页第一个有声部的声部期间收集：多声部共用页 base，有效文档各声部
     // span 一致。不能用 partCounts 判首声部——@part 标记行会对标记前的空
     // 前缀段 finishPart，使真正的首声部被误判为非首。
     if (!pageSpansDone) {
-      measureSpans.push({ first: measureNumber, last: measureNumber + span - 1 })
+      if (physicalMeasures === 1) {
+        measureSpans.push({ first: measureNumber, last: measureNumber + span - 1 })
+      } else {
+        for (let index = 0; index < physicalMeasures; index++) {
+          measureSpans.push({ first: measureNumber + index, last: measureNumber + index })
+        }
+      }
     }
     if (target) {
       if (target.firstMeasure === null) target.firstMeasure = measureNumber
@@ -526,6 +532,14 @@ function walkJianpuMeasures(
       // 房子记号除外（非内容 token，与后端豁免对齐）。
       if (skipEmpty && raw !== '|' && raw !== '||' && !ENDING_TOKEN_PATTERN.test(raw)) skipEmpty = false
       if (isMeasureLabelToken(raw)) continue
+      const multiRest = multiRestMeasureCount(raw)
+      if (multiRest) {
+        recordMeasure(lineIndex, multiRest, multiRest)
+        hasContent = false
+        pendingRepeat = 1
+        afterRepeatStart = repeatAppliedBackward = skipEmpty = false
+        continue
+      }
       if (raw === '|' || raw === '||') {
         flushBar(lineIndex, 'bar')
         continue

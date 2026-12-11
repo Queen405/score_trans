@@ -37,6 +37,11 @@ const compiled = ts.transpileModule(source, {
 const utilsModuleUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 const utils = await import(utilsModuleUrl)
 
+test('multi-measure rest counts its full span in the editor gutter and lyric positions', () => {
+  const text = '4/4\nw0 |*8\n1 2 3 4 |\n/L: | | | | | | | |\nLa/'
+  assert.deepEqual(utils.jianpuGutterLabels(text), ['', '1-8', '9', '1-8', '9'])
+})
+
 const diagnosticSource = fs.readFileSync(new URL('../src/renderer/src/utils/diagnosticMeasure.ts', import.meta.url), 'utf8')
   .replace("from './jianpuPageSections'", `from '${utilsModuleUrl}'`)
 const diagnosticModule = ts.transpileModule(diagnosticSource, {

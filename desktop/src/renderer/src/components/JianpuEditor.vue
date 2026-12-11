@@ -549,6 +549,8 @@ function handleEditorSelection(event: Event): void {
   if (element.selectionStart !== element.selectionEnd) emit('cursor-change', element.selectionStart)
 }
 
+let automaticBarlineNewline: number | null = null
+
 function onInput(e: Event): void {
   const target = e.target as HTMLTextAreaElement
   if (props.readOnly || transposing.value) {
@@ -562,6 +564,26 @@ function onInput(e: Event): void {
   // 此刻 props.modelValue 仍是编辑前的文本（emit 在下面才发生），
   // 它就是自动转调需要的旧调来源。
   const before = props.modelValue
+  const previousBreak = automaticBarlineNewline
+  automaticBarlineNewline = null
+
+  if (
+    typedCharacter === '*' &&
+    previousBreak === cursor - 2 &&
+    value.slice(cursor - 3, cursor) === '|\n*' &&
+    /(?:^|[ \t])w0[ \t]*\|$/.test(value.slice(value.lastIndexOf('\n', cursor - 3) + 1, cursor - 2))
+  ) {
+    const suffix = value.slice(cursor)
+    const newValue = value.slice(0, cursor - 2) + '*' + (suffix && !suffix.startsWith('\n') ? '\n' : '') + suffix
+    emit('update:modelValue', newValue)
+    emit('cursor-change', cursor - 1)
+    nextTick(() => {
+      const el = textareaRef.value
+      if (el) el.selectionStart = el.selectionEnd = cursor - 1
+    })
+    scheduleKeyChangeCheck(before, newValue)
+    return
+  }
 
   // 输入了 |：检查是否是独立小节线，自动换行
   if (
@@ -571,6 +593,7 @@ function onInput(e: Event): void {
     (cursor >= value.length || value[cursor] !== '\n')
   ) {
     const newValue = value.slice(0, cursor) + '\n' + value.slice(cursor)
+    automaticBarlineNewline = cursor
     emit('update:modelValue', newValue)
     emit('cursor-change', cursor + 1)
     nextTick(() => {

@@ -1,5 +1,5 @@
 import { isJianpuPageMarker } from './jianpuPageSections'
-import { TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuLyricBlocks } from './jianpuSyntax'
+import { MULTI_REST_BAR_SOURCE, TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuLyricBlocks, multiRestMeasureCount } from './jianpuSyntax'
 
 export interface JianpuNoteSpan {
   index: number
@@ -53,7 +53,7 @@ export function transportTicksToNominalSeconds(
   return bpm > 0 && ppq > 0 ? ticks * 60 / (bpm * ppq) : 0
 }
 
-export const TOKEN_PATTERN = new RegExp(TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
+export const TOKEN_PATTERN = new RegExp(TUPLET_TOKEN_SOURCE + '|' + MULTI_REST_BAR_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
@@ -293,8 +293,9 @@ function findTimedNoteSpans(text: string): JianpuNoteSpan[] {
       const token = match[0]
       const startColumn = match.index ?? 0
 
-      if (token === '|' || token === '||' || token === '|:' || token === ':|') {
-        state.measureIndex++
+      const multiRest = multiRestMeasureCount(token)
+      if (multiRest || token === '|' || token === '||' || token === '|:' || token === ':|') {
+        state.measureIndex += multiRest || 1
         state.beatPosition = frac(0)
         continue
       }
@@ -349,18 +350,21 @@ function findTimedNoteSpans(text: string): JianpuNoteSpan[] {
     }
   }
 
-  const maxMeasure = rawSpans.reduce((max, s) => Math.max(max, s.measureIndex), 0)
+  const notesByMeasure = new Map<number, RawTimedSpan[]>()
+  for (const span of rawSpans) {
+    const measure = notesByMeasure.get(span.measureIndex)
+    if (measure) measure.push(span)
+    else notesByMeasure.set(span.measureIndex, [span])
+  }
   const spans: JianpuNoteSpan[] = []
   let playbackIndex = -1
 
-  for (let measureIdx = 0; measureIdx <= maxMeasure; measureIdx++) {
-    const measureNotes = rawSpans
-      .filter((s) => s.measureIndex === measureIdx)
-      .sort((a, b) => {
-        if (fracLt(a.startBeat, b.startBeat)) return -1
-        if (fracLt(b.startBeat, a.startBeat)) return 1
-        return 0
-      })
+  for (const [, measureNotes] of [...notesByMeasure].sort(([a], [b]) => a - b)) {
+    measureNotes.sort((a, b) => {
+      if (fracLt(a.startBeat, b.startBeat)) return -1
+      if (fracLt(b.startBeat, a.startBeat)) return 1
+      return 0
+    })
 
     let currentStart: string | null = null
     for (const note of measureNotes) {
@@ -464,6 +468,7 @@ export function isPlayableToken(token: string): boolean {
     token === '||' ||
     token === '|:' ||
     token === ':|' ||
+    multiRestMeasureCount(token) > 0 ||
     /^\*\d+$/.test(token) ||
     isMeasureLabelToken(token) ||
     /^\d+\/\d+$/.test(token) ||

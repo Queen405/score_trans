@@ -518,6 +518,24 @@ test('typing a Jianpu barline still inserts a newline and typing a repeat marker
   assert.equal(model.value, `${before}:`)
 })
 
+test('typing a multi-measure rest attaches the asterisk to its barline', async (t) => {
+  const { editor, model } = setup(t, 'convert-history', { enabled: false })
+  const rest = '1=C\n4/4\nw0 |'
+  model.value = rest.slice(0, -1)
+  await nextTick()
+  const onInput = editor.$.setupState.onInput
+  onInput({ inputType: 'insertText', data: '|', target: { value: rest, selectionStart: rest.length } })
+  await nextTick()
+  assert.equal(model.value, rest + '\n')
+
+  onInput({ inputType: 'insertText', data: '*', target: { value: rest + '\n*', selectionStart: rest.length + 2 } })
+  await nextTick()
+  assert.equal(model.value, rest + '*')
+  onInput({ inputType: 'insertText', data: '8', target: { value: rest + '*8', selectionStart: rest.length + 2 } })
+  await nextTick()
+  assert.equal(model.value, rest + '*8')
+})
+
 test(`convert: restore saves transposed notes when called during debounce`, async (t) => {
   const ctx = setup(t, 'convert')
   await ctx.edit()

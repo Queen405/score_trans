@@ -71,7 +71,16 @@ export function maskJianpuLyricBlocks(text: string): string {
 
 export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$;]*)\$\)?/.source
 export const TUPLET_TOKEN = new RegExp('^' + TUPLET_TOKEN_SOURCE + '$')
-const TOKEN_PATTERN = new RegExp(/\s+|\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
+export const MULTI_REST_BAR_SOURCE = /\|\*\d+(?=$|[\s|&])/.source
+const MULTI_REST_BAR = new RegExp('^' + MULTI_REST_BAR_SOURCE + '$')
+
+export function multiRestMeasureCount(token: string): number {
+  if (!MULTI_REST_BAR.test(token) || token.length > 6) return 0
+  const count = Number(token.slice(2))
+  return count >= 2 && count <= 1000 ? count : 0
+}
+
+const TOKEN_PATTERN = new RegExp(/\s+|\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + MULTI_REST_BAR_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
@@ -128,7 +137,7 @@ function tokenizeCodePart(code: string): JianpuSyntaxToken[] {
 function classifyToken(token: string): JianpuSyntaxTokenType {
   if (!token.trim()) return 'plain'
   if (/^tempo\s*=\s*[^\s|]+$/.test(token)) return 'metadata'
-  if (token === '|' || token === '||' || token === '|:' || token === ':|') return 'barline'
+  if (token === '|' || token === '||' || token === '|:' || token === ':|' || multiRestMeasureCount(token)) return 'barline'
   // 声线分隔符（复调小节内 & 分隔多条并行旋律线），按分隔符样式高亮
   if (token === '&') return 'barline'
   if (/^\*\d+$/.test(token)) return 'repeat'
