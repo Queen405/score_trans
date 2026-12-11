@@ -431,6 +431,9 @@ def test_arpeggio_renders_a_tall_vector_wave_instead_of_tofu() -> None:
     box = _path_bbox(path)
 
     assert box.height > box.width * 2
+    assert path.get("fill") == "#171717"
+    assert path.get("stroke") == "none"
+    assert path.attrib["d"].count("M") == path.attrib["d"].count("Z") > 1
     assert not any((node.text or "") in {"∿", "□"} for node in group.iter())
 
 
@@ -471,20 +474,26 @@ def test_arpeggio_grows_to_cover_the_complete_chord_stack() -> None:
         event = Event(
             kind="note",
             duration=Fraction(1),
-            pitches=[JianpuPitch(pitch) for pitch in range(1, count + 1)],
+            pitches=[
+                JianpuPitch(1, octave=-1, accidental=Fraction(-1)),
+                *[JianpuPitch(pitch) for pitch in range(2, count)],
+                JianpuPitch(count, octave=1),
+            ],
             technical=["arpeggio"],
         )
         rows = pitch_layouts(event, style)
         layout = next(
             item for item in mark_layouts(event, style) if item.mark_id == "arpeggio"
         )
-        note_top = min(row.note_box.top for row in rows)
-        note_bottom = max(row.note_box.bottom for row in rows)
+        octave_dots = [box for row in rows for box in row.octave_boxes]
+        accidental = next(row.accidental_box for row in rows if row.accidental_box)
+        note_top = min(box.top for box in octave_dots)
+        note_bottom = max(box.bottom for box in octave_dots)
         heights.append(layout.ink_box.bottom - layout.ink_box.top)
 
         assert layout.ink_box.top <= note_top + 0.01
         assert layout.ink_box.bottom >= note_bottom - 0.01
-        assert layout.ink_box.right < min(row.note_box.left for row in rows)
+        assert 0 < accidental.left - layout.ink_box.right < style.mark_clearance
 
     assert heights == sorted(heights)
     assert heights[-1] > heights[0]

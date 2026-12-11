@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
+from functools import lru_cache
 
 from fontTools.pens.boundsPen import BoundsPen
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.svgLib.path import parse_path
 
 from ....domain.performance_marks import get_performance_mark
@@ -12,9 +14,11 @@ from ....models.common.types import InstrumentProfile
 from .fonts import font_registry
 from .scene import BBox, SceneNode
 from .style import NOTATION_DOT_SCALE, PublicationStyle
+from .wave_outlines import WaveGlyph, wave_glyphs
 
 
 _BASE_SIZE = 15.0
+ARPEGGIO_RENDERERS = frozenset({"arpeggio", "ascending-arpeggio", "reverse-arpeggio"})
 # SMuFL glyphs come from the pinned Bravura asset. They are converted to
 # deterministic SVG paths by the normal publication text pipeline, so preview
 # and export never depend on fonts installed on the user's machine.
@@ -150,7 +154,7 @@ def mark_graphic_box(
         content_height=local_content_height,
     )
     actual = _primitive_bounds(primitives)
-    if spec.renderer == "staccato":
+    if spec.renderer == "staccato" or spec.renderer in ARPEGGIO_RENDERERS:
         return BBox(
             actual.x * factor,
             actual.y * factor,
@@ -366,6 +370,49 @@ def _union(left: BBox, right: BBox) -> BBox:
     return BBox(x, y, right_edge - x, bottom_edge - y)
 
 
+@lru_cache(maxsize=512)
+def _arpeggio_outline(em: float, height: float | None, *, renderer: str) -> str:
+    wave, end_arrow = wave_glyphs()
+    height = em if height is None else height
+    arrow = renderer != "arpeggio"
+    wave_count = max(1, round(height / (em * 0.3)) - int(arrow))
+    wave_left, wave_bottom, wave_right, wave_top = wave.bounds
+    if arrow:
+        _, bottom, arrow_right, top = end_arrow.bounds
+        length = wave_count * wave.advance + arrow_right
+    else:
+        bottom, top = wave_bottom, wave_top
+        length = (wave_count - 1) * wave.advance + wave_right - wave_left
+
+    # Font advances preserve the deliberate overlap between adjacent glyphs.
+    signed_scale = height / length
+    if renderer != "reverse-arpeggio":
+        signed_scale = -signed_scale
+    center = (bottom + top) / 2
+    pen = SVGPathPen(None)
+
+    def place(glyph: WaveGlyph, pos: float) -> None:
+        glyph.outline.replay(
+            TransformPen(
+                pen,
+                (
+                    0,
+                    signed_scale,
+                    signed_scale,
+                    0,
+                    -center * signed_scale,
+                    (pos - length / 2) * signed_scale,
+                ),
+            )
+        )
+
+    for index in range(wave_count):
+        place(wave, index * wave.advance - wave_left)
+    if arrow:
+        place(end_arrow, wave_count * wave.advance)
+    return pen.getCommands()
+
+
 def _primitive_nodes(
     renderer: str,
     mark_id: str,
@@ -505,27 +552,23 @@ def _primitive_nodes(
                 stroke_width=width,
             )
         ]
-    if renderer in {"arpeggio", "ascending-arpeggio", "reverse-arpeggio"}:
-        height = max(30.0, content_height or 30.0)
-        top = -height / 2
-        bottom = height / 2
-        arrow = renderer != "arpeggio"
-        orientation = -1 if renderer == "ascending-arpeggio" else 1
-        wave_height = height - (6.0 if arrow else 0.0)
-        segment_count = max(2, math.ceil(wave_height / 6))
-        segment = wave_height / segment_count
-        commands = [f"M 0 {orientation * top:g}"]
-        for index in range(segment_count):
-            direction = -1 if index % 2 == 0 else 1
-            commands.append(
-                f"q {direction * 5} {orientation * segment / 2:g} 0 {orientation * segment:g}"
+    if renderer in ARPEGGIO_RENDERERS:
+        return [
+            _path(
+                _arpeggio_outline(
+                    style.note_size
+                    * style.chord_scale_y
+                    * _BASE_SIZE
+                    / style.annotation_size,
+                    content_height,
+                    renderer=renderer,
+                ),
+                fill="#171717",
+                stroke="none",
+                stroke_width=0.0,
+                role=role,
             )
-        if arrow:
-            shoulder = orientation * (bottom - 4)
-            commands.append(
-                f"M -4 {shoulder:g} L 0 {orientation * bottom:g} L 4 {shoulder:g}"
-            )
-        return [_path(" ".join(commands), role=role, stroke_width=width)]
+        ]
     if renderer == "guzheng-board-front-flower":
         return [
             _path(

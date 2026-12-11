@@ -4,6 +4,8 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 
 import pytest
+from fontTools.pens.boundsPen import BoundsPen
+from fontTools.svgLib.path import parse_path
 
 from score_trans.domain.jianpu import jianpu_to_musicxml
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
@@ -202,12 +204,20 @@ def test_arpeggio_directions_round_trip_through_jianpu_and_musicxml(
     )
     assert group.get("data-mark") == mark_id
     path = group[0].attrib["d"]
-    if direction == "up":
-        assert "L 0 -" in path
-    elif direction == "down":
-        assert "L 0 " in path and "L 0 -" not in path
+    contours = path.split("M")[1:]
+    assert len(contours) > 1
+    wave = BoundsPen(None)
+    terminal = BoundsPen(None)
+    parse_path("M" + contours[0], wave)
+    parse_path("M" + contours[-1], terminal)
+    assert wave.bounds is not None and terminal.bounds is not None
+    wave_width = wave.bounds[2] - wave.bounds[0]
+    terminal_width = terminal.bounds[2] - terminal.bounds[0]
+    if direction:
+        assert terminal_width > wave_width
+        assert (terminal.bounds[1] < wave.bounds[1]) == (direction == "up")
     else:
-        assert "L 0 " not in path
+        assert terminal_width == pytest.approx(wave_width)
 
     xml = jianpu_to_musicxml(source)
     arpeggiate = ET.fromstring(xml).find(".//arpeggiate")

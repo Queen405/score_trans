@@ -9,7 +9,7 @@ from ....domain.jianpu_tokens import dotted_duration, tuplet_normal_notes
 from ....domain.performance_marks import get_performance_mark
 from ....models.score import Event, GracePosition, JianpuPitch
 from .fonts import ACCIDENTAL_FONT_WEIGHT, DYNAMIC_FONT_WEIGHT, FontFace, font_registry
-from .mark_graphics import mark_graphic_box
+from .mark_graphics import ARPEGGIO_RENDERERS, mark_graphic_box
 from .style import PublicationStyle
 
 
@@ -618,14 +618,13 @@ def mark_layouts(
         placement_counts[placement] = placement_index + 1
         content_height = None
         chord_center_y = -2.0
-        if spec is not None and spec.renderer in {
-            "arpeggio",
-            "reverse-arpeggio",
-            "ascending-arpeggio",
-            "string-sweep",
-        }:
-            chord_top = min((row.note_box.top for row in rows), default=-31.0)
-            chord_bottom = max((row.note_box.bottom for row in rows), default=0.0)
+        arpeggio = spec is not None and spec.renderer in ARPEGGIO_RENDERERS
+        if arpeggio or (spec is not None and spec.renderer == "string-sweep"):
+            chord_boxes = [row.note_box for row in rows]
+            if arpeggio:
+                chord_boxes.extend(box for row in rows for box in row.octave_boxes)
+            chord_top = min((box.top for box in chord_boxes), default=-31.0)
+            chord_bottom = max((box.bottom for box in chord_boxes), default=0.0)
             content_height = chord_bottom - chord_top
             chord_center_y = (chord_top + chord_bottom) / 2
         mark_box = mark_graphic_box(mark_id, style, content_height=content_height)
@@ -644,9 +643,10 @@ def mark_layouts(
             above_cursor -= max(30.0, style.slur_height) + style.spanner_base_clearance
             slur_band_reserved = True
         if placement == "left":
+            clearance = style.note_size * 0.09 if arpeggio else style.mark_clearance
             x = (
                 horizontal_left
-                - style.mark_clearance
+                - clearance
                 - base_box.right
                 - placement_index * (base_box.width + style.mark_stack_gap)
             )
