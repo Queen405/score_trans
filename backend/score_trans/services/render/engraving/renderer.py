@@ -117,6 +117,8 @@ _TUPLET_NUMBER_SHEAR = -0.2
 _STAFF_BRACKET_HOOK_RISE = 0.83
 _STAFF_BRACKET_HOOK_WIDTH = 2.83
 _STAFF_BRACKET_CONNECTOR_INSET = 0.67
+_STAFF_BRACE_WIDTH = 0.35
+_STAFF_BRACE_GAP = 0.12
 
 
 @dataclass(slots=True)
@@ -336,10 +338,13 @@ class PublicationRenderer:
         headers, style = _plan_page_headers(
             style, document_title, score0, show_title=show_title
         )
+        part_groups = _part_groups(parts)
+        brace_groups = _staff_brace_groups(parts, part_groups)
         cells = _build_cells(
             parts,
             style,
             spacing_cache=plan_cache if plan_cache is not None else out_cache,
+            has_brace=bool(brace_groups),
         )
         playback_groups = {
             cell_index: {
@@ -350,8 +355,6 @@ class PublicationRenderer:
         boundaries = measure_boundaries([cell.measures for cell in cells])
         # 跳房子跨度按声部在全局 cell 序列上预算，绘制时按系统切片（跨系统自动续接）。
         part_count = max(1, len(parts))
-        part_groups = _part_groups(parts)
-        brace_groups = _staff_brace_groups(parts, part_groups)
         part_names = {
             start: split_staff_name(_part_name(parts, start))[0].strip()
             for start, _ in part_groups
@@ -374,6 +377,7 @@ class PublicationRenderer:
             style,
             len(parts),
             part_groups=part_groups,
+            brace_starts=tuple(start for start, _ in sorted(brace_groups)),
             part_names=part_names,
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
@@ -700,11 +704,16 @@ class PublicationRenderer:
         brackets = _bracket_groups(system.parts, part_groups)
         connected = part_count > 1 or bool(brackets)
         connector_x, stem_x, repeat_x = _opening_geometry(
-            style, connected, bool(brackets), starts_with_repeat
+            style,
+            connected,
+            bool(brackets),
+            starts_with_repeat,
+            has_brace=bool(brace_groups),
         )
         width = _staff_bracket_width(style)
         hook_rise = width * _STAFF_BRACKET_HOOK_RISE
         connector_inset = hook_rise + width * _STAFF_BRACKET_CONNECTOR_INSET
+        brace_left = connector_x - _staff_brace_offset(style)
 
         def opening_span(part: _PartLayout) -> tuple[float, float]:
             top, bottom = (
@@ -717,14 +726,21 @@ class PublicationRenderer:
         if connected:
             top = opening_span(system.parts[0])[0]
             bottom = opening_span(system.parts[-1])[1]
+            brace_inset = min(
+                max(2.5, style.note_size * 0.19) * 0.67, style.note_size * 0.25
+            )
             if brackets and brackets[0][0] == 0 and brackets[0] not in brace_groups:
                 top += connector_inset
+            elif brace_groups:
+                top += brace_inset
             if (
                 brackets
                 and brackets[-1][1] == part_count
                 and brackets[-1] not in brace_groups
             ):
                 bottom -= connector_inset
+            elif brace_groups:
+                bottom -= brace_inset
             scene.add(
                 _line(
                     "system-connector",
@@ -741,13 +757,13 @@ class PublicationRenderer:
                 hook_tip,
                 repeat_x - _barline_stroke(style) * _BARLINE_THICK_RATIO / 2 - 0.5,
             )
-        inner_tip = connector_x - style.stroke_width / 2 - 0.5
         for group_start, group_end in brackets:
             first, last = system.parts[group_start], system.parts[group_end - 1]
             top, bottom = opening_span(first)[0], opening_span(last)[1]
             if (group_start, group_end) in brace_groups:
-                left = max(0.5, stem_x - width * 0.48)
-                _draw_staff_brace(scene, left, top, bottom, inner_tip - left)
+                _draw_staff_brace(
+                    scene, brace_left, top, bottom, style.note_size * _STAFF_BRACE_WIDTH
+                )
                 continue
             _draw_staff_bracket(
                 scene, stem_x, top + hook_rise, bottom - hook_rise, width, tip=hook_tip
@@ -818,7 +834,9 @@ class PublicationRenderer:
                         )
                     else:
                         label_edge = (
-                            stem_x
+                            brace_left
+                            if any(first == part_index for first, _ in brace_groups)
+                            else stem_x
                             if any(first == part_index for first, _ in brackets)
                             else connector_x
                         )
@@ -1733,8 +1751,19 @@ def _staff_bracket_width(style: PublicationStyle) -> float:
     return max(3.6, style.note_size * 0.16) * NOTATION_DOT_SCALE
 
 
+def _staff_brace_offset(style: PublicationStyle) -> float:
+    return style.stroke_width / 2 + style.note_size * (
+        _STAFF_BRACE_WIDTH + _STAFF_BRACE_GAP
+    )
+
+
 def _opening_geometry(
-    style: PublicationStyle, connected: bool, grouped: bool, repeat: bool
+    style: PublicationStyle,
+    connected: bool,
+    grouped: bool,
+    repeat: bool,
+    *,
+    has_brace: bool = False,
 ) -> tuple[float, float, float]:
     left = style.margin_left
     half_stroke = style.stroke_width / 2
@@ -1744,7 +1773,10 @@ def _opening_geometry(
         else 0.0
     )
     stem_gap = _staff_bracket_width(style) * 1.8 if grouped else 0.0
-    connector = max(half_stroke + stem_gap, left - 2.0 - repeat_shift)
+    minimum_connector = half_stroke + stem_gap
+    if has_brace:
+        minimum_connector = max(minimum_connector, _staff_brace_offset(style) + 0.5)
+    connector = max(minimum_connector, left - 2.0 - repeat_shift)
     repeat_x = max(left, _barline_stroke(style) * _BARLINE_THICK_RATIO / 2)
     if repeat and connected:
         repeat_x = max(
@@ -1816,14 +1848,18 @@ def _draw_staff_brace(
 
     path = (
         f"M {point(1, 0)} "
-        f"C {point(0.05, 0.10)} {point(0.02, 0.23)} {point(0.35, 0.34)} "
-        f"C {point(0.60, 0.43)} {point(0.38, 0.47)} {point(0, 0.50)} "
-        f"C {point(0.38, 0.53)} {point(0.60, 0.57)} {point(0.35, 0.66)} "
-        f"C {point(0.02, 0.77)} {point(0.05, 0.90)} {point(1, 1)} "
-        f"C {point(0.31, 0.85)} {point(0.33, 0.78)} {point(0.55, 0.67)} "
-        f"C {point(0.82, 0.56)} {point(0.62, 0.52)} {point(0.13, 0.50)} "
-        f"C {point(0.62, 0.48)} {point(0.82, 0.44)} {point(0.55, 0.33)} "
-        f"C {point(0.33, 0.22)} {point(0.31, 0.15)} {point(1, 0)} Z"
+        f"C {point(0.37, 0.035)} {point(0, 0.09)} {point(0, 0.15)} "
+        f"C {point(0, 0.23)} {point(0.59, 0.33)} {point(0.59, 0.41)} "
+        f"C {point(0.59, 0.45)} {point(0.28, 0.48)} {point(0, 0.50)} "
+        f"C {point(0.28, 0.52)} {point(0.59, 0.55)} {point(0.59, 0.59)} "
+        f"C {point(0.59, 0.67)} {point(0, 0.77)} {point(0, 0.85)} "
+        f"C {point(0, 0.91)} {point(0.37, 0.965)} {point(1, 1)} "
+        f"C {point(0.65, 0.965)} {point(0.36, 0.913)} {point(0.36, 0.875)} "
+        f"C {point(0.36, 0.813)} {point(1, 0.72)} {point(1, 0.63)} "
+        f"C {point(1, 0.57)} {point(0.49, 0.52)} {point(0.16, 0.50)} "
+        f"C {point(0.49, 0.48)} {point(1, 0.43)} {point(1, 0.37)} "
+        f"C {point(1, 0.28)} {point(0.36, 0.187)} {point(0.36, 0.125)} "
+        f"C {point(0.36, 0.087)} {point(0.65, 0.035)} {point(1, 0)} Z"
     )
     scene.add(
         SceneNode(
@@ -2205,6 +2241,8 @@ def _build_cells(
     parts: list[list[JianpuScore]],
     style: PublicationStyle,
     spacing_cache: RenderPlanCache | None = None,
+    *,
+    has_brace: bool = False,
 ) -> list[_Cell]:
     source_measures = [_flatten_measures(part) for part in parts]
     source_count = max((len(items) for items in source_measures), default=0)
@@ -2269,7 +2307,9 @@ def _build_cells(
             _measure_render_lanes(_visual_events(measure)) is not None
             for measure in source_measures[0]
         )
-    repeat_x = _opening_geometry(style, len(parts) > 1 or grouped, grouped, True)[2]
+    repeat_x = _opening_geometry(
+        style, len(parts) > 1 or grouped, grouped, True, has_brace=has_brace
+    )[2]
     # The style is identical for every cell, so hash it once per layout.
     style_key = repr(style) if spacing_cache is not None else ""
     barline_stroke = _barline_stroke(style)
@@ -2576,6 +2616,7 @@ def _break_systems(
     part_count: int,
     *,
     part_groups: list[tuple[int, int]] | None = None,
+    brace_starts: tuple[int, ...] = (),
     part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
@@ -2628,6 +2669,7 @@ def _break_systems(
             style,
             part_keys,
             part_groups=part_groups or [],
+            brace_starts=brace_starts,
             part_names=part_names if row_index == 0 else None,
             ending_spans_by_part=ending_spans_by_part,
             show_measure_numbers=show_measure_numbers,
@@ -2655,6 +2697,7 @@ def _system_part_layouts(
     part_keys: list[list[LaneKey]],
     *,
     part_groups: list[tuple[int, int]] | None = None,
+    brace_starts: tuple[int, ...] = (),
     part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     show_measure_numbers: bool = True,
@@ -2673,6 +2716,7 @@ def _system_part_layouts(
         len(part_keys) > 1 or bool(bracketed),
         bool(bracketed),
         starts_with_repeat,
+        has_brace=bool(brace_starts),
     )
     label_left = max(1.0, style.margin_left, connector + style.stroke_width / 2 + 2.0)
     for index, keys in enumerate(part_keys):
@@ -2902,7 +2946,14 @@ def _system_part_layouts(
             and part_names
             and (name := part_names.get(index))
         ):
-            name_x = (stem_x if index in bracketed else connector) - 6.0
+            label_edge = (
+                connector - _staff_brace_offset(style)
+                if index in brace_starts
+                else stem_x
+                if index in bracketed
+                else connector
+            )
+            name_x = label_edge - 6.0
             advance = font_registry().measure(
                 name, style.part_name_size, 500, font="sans"
             )

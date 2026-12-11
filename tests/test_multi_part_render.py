@@ -361,7 +361,10 @@ def test_choir_bracket_and_piano_brace_cover_separate_groups() -> None:
     assert bracket is not None and brace is not None
     assert bracket.y < float(connector.attrs["y1"])
     assert bracket.y + bracket.height < brace.y
-    assert brace.y + brace.height == pytest.approx(float(connector.attrs["y2"]))
+    assert float(connector.attrs["y1"]) < brace.y < float(connector.attrs["y2"])
+    assert brace.y + brace.height - float(connector.attrs["y2"]) == pytest.approx(
+        PublicationStyle().note_size * 0.1273
+    )
 
 
 def test_grand_staff_can_have_different_musicxml_ids_on_separate_pages() -> None:

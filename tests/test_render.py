@@ -2478,9 +2478,8 @@ def test_piano_brace_clears_the_opening_repeat(left_margin: float) -> None:
         )
         for index in range(2)
     ]
-    [page] = PublicationRenderer(
-        PublicationStyle(margin_left=left_margin)
-    ).render_scores(scores)
+    style = PublicationStyle(margin_left=left_margin)
+    [page] = PublicationRenderer(style).render_scores(scores)
     [connector] = [
         node
         for node in page.scene.nodes
@@ -2504,8 +2503,15 @@ def test_piano_brace_clears_the_opening_repeat(left_margin: float) -> None:
         < float(connector.attrs["x1"])
         < repeat_left
     )
-    assert brace.y == pytest.approx(float(connector.attrs["y1"]))
-    assert brace.y + brace.height == pytest.approx(float(connector.attrs["y2"]))
+    line_left = float(connector.attrs["x1"]) - style.stroke_width / 2
+    assert brace.width == pytest.approx(style.note_size * 0.35)
+    assert line_left - brace.x - brace.width == pytest.approx(style.note_size * 0.12)
+    assert float(connector.attrs["y1"]) - brace.y == pytest.approx(
+        style.note_size * 0.1273
+    )
+    assert brace.y + brace.height - float(connector.attrs["y2"]) == pytest.approx(
+        style.note_size * 0.1273
+    )
 
 
 def test_mark_placement_is_respected() -> None:
