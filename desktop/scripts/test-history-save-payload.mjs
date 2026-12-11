@@ -107,6 +107,29 @@ test('existing batch payload saves every page including non-current attachments'
   assert.notEqual(snapshot.request.render_layout_override, renderLayoutOverride)
 })
 
+test('saving rejected recognition clears pending IDs and keeps the current score and render', () => {
+  const input = {
+    pages: [page(0), page(1)],
+    jianpuText: batchText,
+    renderPageFileIds: ['render-1'],
+    renderPageOcrTexts: [],
+    renderOutputStale: false,
+    renderLayoutKey: 'layout',
+    renderLayoutOverride: null,
+    source: 'save',
+  }
+  const pending = buildBatchPersistenceSnapshot({ ...input, pendingPageIds: new Set(['local-1']) })
+  assert.deepEqual(pending.request.pending_jianpu_page_ids, [101])
+  assert.equal(pending.request.pages[1].jianpu_text, 'old-1')
+
+  const rejected = buildBatchPersistenceSnapshot({ ...input, pendingPageIds: new Set() })
+  assert.deepEqual(rejected.request.pending_jianpu_page_ids, [])
+  assert.equal(rejected.request.jianpu_text, batchText)
+  assert.equal(rejected.request.pages[1].jianpu_text, 'new-1')
+  assert.deepEqual(rejected.request.render_page_file_ids, ['render-1'])
+  assert.equal(rejected.request.render_output_stale, false)
+})
+
 test('new batch payload creates all page and render state in one request', () => {
   const snapshot = buildBatchPersistenceSnapshot({
     pages: [page(0, null), page(1, null)],

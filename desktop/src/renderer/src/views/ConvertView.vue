@@ -631,20 +631,41 @@
               >
                 {{ t('recognize.transcription.retry') }}
               </n-button>
-              <n-button
+              <div
                 v-if="!hasUntranscribedPages && store.currentBatchJianpuPendingPageIds.length"
-                size="tiny"
-                type="warning"
-                secondary
-                @click="mergePendingRecognitionResults"
+                class="pending-recognition-actions"
               >
-                <template #icon>
-                  <n-icon size="13">
-                    <RefreshOutline />
-                  </n-icon>
-                </template>
-                {{ t('convert.editor.mergeRecognition') }}
-              </n-button>
+                <n-button
+                  size="tiny"
+                  type="warning"
+                  quaternary
+                  class="panel-head-command"
+                  :disabled="store.isBusy || layoutEditorOpen"
+                  @click="mergePendingRecognitionResults"
+                >
+                  <template #icon>
+                    <n-icon size="13">
+                      <RefreshOutline />
+                    </n-icon>
+                  </template>
+                  {{ t('convert.editor.mergeRecognition') }}
+                </n-button>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  class="pending-recognition-dismiss"
+                  :disabled="store.isBusy || layoutEditorOpen"
+                  :title="t('convert.editor.rejectRecognition')"
+                  :aria-label="t('convert.editor.rejectRecognition')"
+                  @click="rejectPendingRecognitionResults"
+                >
+                  <template #icon>
+                    <n-icon size="14">
+                      <CloseOutline />
+                    </n-icon>
+                  </template>
+                </n-button>
+              </div>
               <n-button
                 v-if="isViewingFinal && !layoutEditorOpen"
                 size="tiny"
@@ -991,6 +1012,7 @@ import {
   ChevronBackOutline,
   ChevronForwardOutline,
   CheckmarkOutline,
+  CloseOutline,
   PencilOutline,
   TimeOutline,
   RefreshOutline,
@@ -3268,6 +3290,17 @@ function mergePendingRecognitionResults(): void {
   message.success(t('convert.editor.merged', { count: pendingIds.size }))
 }
 
+function rejectPendingRecognitionResults(): void {
+  const batchId = store.currentBatchId
+  const count = store.currentBatchJianpuPendingPageIds.length
+  if (!batchId || !count || store.isBusy || layoutEditorOpen.value) return
+  // Reuse the batch save cycle so the current score is kept and the pending IDs
+  // are cleared in history when the user saves the decision.
+  store.setBatchJianpuText(store.currentBatchJianpuText, true, batchId)
+  store.clearBatchJianpuPendingPages(batchId)
+  message.success(t('convert.editor.recognitionRejected', { count }))
+}
+
 function buildCurrentBatchRenderRequest(
   layoutConfig: JianpuLayoutConfig,
   sourcePages = batchRenderSourcePages(),
@@ -5067,6 +5100,25 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
 .panel-head-command {
   padding-inline: 8px;
   border-radius: 3px;
+}
+
+.pending-recognition-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-inline-end: 4px;
+  border-inline-end: 1px solid var(--border);
+}
+
+.pending-recognition-dismiss {
+  width: 22px;
+  padding: 0;
+  border-radius: 3px;
+  color: var(--text-tertiary);
+}
+
+.pending-recognition-dismiss:hover:not(:disabled) {
+  color: var(--text-primary);
 }
 
 .panel-action-pending::before {

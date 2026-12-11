@@ -241,6 +241,8 @@ const convert: typeof zhConvert = {
     octaveUp: 'Octave up',
     octaveDown: 'Octave down',
     mergeRecognition: 'Merge recognition results',
+    rejectRecognition: 'Reject recognition results',
+    recognitionRejected: 'Rejected recognition results for {count} pages. Save to keep this decision.',
     resizeTitle: 'Drag to resize the upper and lower panes',
     octaveUpDone: 'Moved up an octave',
     octaveDownDone: 'Moved down an octave',

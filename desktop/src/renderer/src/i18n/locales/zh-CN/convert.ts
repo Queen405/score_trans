@@ -239,6 +239,8 @@ const convert = {
     octaveUp: '升八度',
     octaveDown: '降八度',
     mergeRecognition: '合入识别结果',
+    rejectRecognition: '拒绝合入识别结果',
+    recognitionRejected: '已拒绝合入 {count} 页识别结果，保存后生效',
     resizeTitle: '调整上下区域高度',
     octaveUpDone: '已升高八度',
     octaveDownDone: '已降低八度',
