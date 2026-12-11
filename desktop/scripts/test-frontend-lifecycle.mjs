@@ -504,6 +504,19 @@ test('player exposes fixed playback rates and resets them only for a new batch',
   assert.match(convertSource, /:session-key="store\.currentBatchId"/)
 })
 
+test('player load identity ignores backing XML changes when the batch has Jianpu text', async () => {
+  const { buildPlayerLoadId } = await importTranspiledTypeScript(playerLoadIdPath)
+  const jianpuText = '1 2 3 4 |'
+  assert.equal(
+    buildPlayerLoadId({ jianpuText, musicxmlFileIds: ['old-a', 'b'] }),
+    buildPlayerLoadId({ jianpuText, musicxmlFileIds: ['new-a', 'b'] }),
+  )
+  assert.notEqual(
+    buildPlayerLoadId({ musicxmlFileIds: ['a', 'b'] }),
+    buildPlayerLoadId({ musicxmlFileIds: ['a', 'new-b'] }),
+  )
+})
+
 test('MIDI generation failures unload stale audio and notify the user', () => {
   assert.match(playerSource, /useMessage\(\)/)
   assert.match(playerSource, /useLogStore\(\)/)

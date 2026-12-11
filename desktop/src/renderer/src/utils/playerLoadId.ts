@@ -1,17 +1,15 @@
 export interface PlayerLoadSource {
   midiFileId?: string
-  musicxmlFileId?: string
+  musicxmlFileIds?: readonly string[]
   jianpuText?: string
 }
 
-/**
- * Build a stable cache key from every source field. Jianpu text must not be
- * truncated: edits beyond an arbitrary prefix still require a MIDI reload.
- */
+/** The effective playback source, including the fallback for a cached MIDI. */
 export function buildPlayerLoadId(source: PlayerLoadSource): string {
+  const text = source.jianpuText?.trim() ? source.jianpuText : ''
   return JSON.stringify([
     source.midiFileId ?? '',
-    source.musicxmlFileId ?? '',
-    source.jianpuText ?? '',
+    text,
+    text ? [] : source.musicxmlFileIds ?? [],
   ])
 }

@@ -826,7 +826,7 @@
         </div>
       </div>
       <jianpu-player
-        :musicxml-file-id="isManualJianpu ? '' : store.musicxmlFileId"
+        :musicxml-file-ids="playbackMusicxmlFileIds"
         :jianpu-text="jianpuText"
         :session-key="store.currentBatchId"
         @update:playback-highlight="playbackHighlight = $event"
@@ -1257,6 +1257,9 @@ const editorSourceAnchors = computed(() => {
   }))
 })
 const hasJianpuText = computed(() => jianpuText.value.trim().length > 0)
+const playbackMusicxmlFileIds = computed(() => isManualJianpu.value ? [] : store.currentBatchPages
+  .map((page) => page.musicxmlFileId)
+  .filter(Boolean))
 const isManualJianpu = computed(() => store.currentPage?.manualJianpu === true)
 const currentNoteIndex = ref(-1)
 const currentPlaybackGroupIndex = ref(-1)

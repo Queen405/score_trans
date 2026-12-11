@@ -160,7 +160,7 @@ const settings = useSettingsStore()
 
 const props = defineProps<{
   /** MusicXML file ID (used to generate MIDI on demand) */
-  musicxmlFileId?: string
+  musicxmlFileIds?: readonly string[]
   /** Jianpu text (alternative to MusicXML for MIDI generation) */
   jianpuText?: string
   /** Direct MIDI file ID (skip generation) */
@@ -181,7 +181,8 @@ const message = useMessage()
 const logStore = useLogStore()
 const progressRef = ref<HTMLElement>()
 const isGenerating = ref(false)
-const visible = computed(() => !!props.musicxmlFileId || !!props.jianpuText?.trim() || !!props.midiFileId)
+const visible = computed(() => !!props.musicxmlFileIds?.length || !!props.jianpuText?.trim() || !!props.midiFileId)
+const playbackSourceId = computed(() => buildPlayerLoadId(props))
 const rateOptions = PLAYBACK_RATES.map((rate) => ({ label: `${rate}x`, value: rate }))
 
 const volumeRatio = computed(() => playerVolumeDbToRatio(player.volume.value))
@@ -196,7 +197,7 @@ let loadGeneration = 0
 let mutedLanes: MutedPlaybackLane[] = []
 
 async function loadFromProps(skipDirect = false): Promise<void> {
-  const loadId = buildPlayerLoadId(props)
+  const loadId = playbackSourceId.value
   if (!skipDirect && loadId === currentLoadId) return
   currentLoadId = loadId
   const gen = ++loadGeneration
@@ -206,7 +207,7 @@ async function loadFromProps(skipDirect = false): Promise<void> {
     try {
       await loadMidiForGeneration(getFileURL(props.midiFileId), gen)
       if (gen !== loadGeneration) return
-      if (!player.intervalTrackingReady.value && (props.jianpuText?.trim() || props.musicxmlFileId)) {
+      if (!player.intervalTrackingReady.value && (props.jianpuText?.trim() || props.musicxmlFileIds?.length)) {
         await loadFromProps(true)
       }
     } catch (error: unknown) {
@@ -233,10 +234,10 @@ async function loadFromProps(skipDirect = false): Promise<void> {
     return
   }
 
-  if (props.musicxmlFileId) {
+  if (props.musicxmlFileIds?.length) {
     try {
       const result = await requireData(exportApi.exportMidi({
-        musicxml_file_id: props.musicxmlFileId,
+        musicxml_file_ids: [...props.musicxmlFileIds],
         filename: 'player.mid',
         target_key: settings.targetKey,
       }))
@@ -288,7 +289,7 @@ async function togglePlay(): Promise<void> {
     return
   }
   if (!player.isReady.value) {
-    const source = buildPlayerLoadId(props)
+    const source = playbackSourceId.value
     const session = props.sessionKey
     currentLoadId = ''
     isGenerating.value = true
@@ -297,7 +298,7 @@ async function togglePlay(): Promise<void> {
     } finally {
       isGenerating.value = false
     }
-    if (!player.isReady.value || source !== buildPlayerLoadId(props) || session !== props.sessionKey) return
+    if (!player.isReady.value || source !== playbackSourceId.value || session !== props.sessionKey) return
   }
   if (mutedLanes.length) {
     const locations = mutedLanes.map((lane) => t('components.jianpuPlayer.mutedLane', {
@@ -395,8 +396,9 @@ watch(player.currentPlaybackGroupIndex, (index) => {
   emit('update:playbackGroupIndex', index)
 }, { immediate: true })
 
-watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jianpuText] as const,
-  ([midi, xml, session, text], [oldMidi, oldXml, oldSession, oldText]) => {
+watch([playbackSourceId, () => props.sessionKey, () => props.jianpuText],
+  ([source, session, text], [oldSource, oldSession, oldText]) => {
+    if (source === oldSource && session === oldSession) return
     ++loadGeneration
     player.unload()
     currentLoadId = ''
@@ -404,7 +406,7 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
     if (session !== oldSession && oldSession !== undefined) player.setRate(1)
     // Text edits invalidate the old MIDI. Do not regenerate until the next
     // play click, including when the backing MusicXML changes simultaneously.
-    if (text === oldText && (midi !== oldMidi || xml !== oldXml || session !== oldSession)) {
+    if (text === oldText) {
       void loadFromProps()
     }
   })
