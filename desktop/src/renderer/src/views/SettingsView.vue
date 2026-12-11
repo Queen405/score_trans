@@ -400,26 +400,18 @@ async function restartNow(): Promise<void> {
     border-color 0.14s ease;
 }
 
-.sv-category-button:hover {
+.sv-category-button:hover,
+.sv-category-button.active {
   color: var(--text-primary);
-  background: rgba(127, 127, 127, 0.08);
+  border-radius: 5px;
+}
+
+.sv-category-button:hover {
+  background: light-dark(#eeeeee, #2a2d2e);
 }
 
 .sv-category-button.active {
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
-  border-color: color-mix(in srgb, var(--accent) 18%, var(--bg-elevated));
-}
-
-.sv-category-button.active::before {
-  position: absolute;
-  left: -1px;
-  top: 10px;
-  bottom: 10px;
-  width: 2px;
-  border-radius: 0 2px 2px 0;
-  background: var(--accent);
-  content: '';
+  background: light-dark(#e5e5e5, #37373d);
 }
 
 .sv-category-button .n-icon {
@@ -427,7 +419,7 @@ async function restartNow(): Promise<void> {
 }
 
 .sv-category-button.active .n-icon {
-  color: var(--accent);
+  color: var(--text-secondary);
 }
 
 .sv-sidebar-note {
