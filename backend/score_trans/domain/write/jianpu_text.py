@@ -512,13 +512,7 @@ def _events_to_tokens(
                 continue
         if event.dynamic:
             tokens.append(f"\\{event.dynamic}")
-        if event.grace_pitches:
-            position = "q" if event.grace_position != "after" else "h"
-            grace_tokens = ",".join(
-                pitch_to_token(pitch, accidental_mode=accidental_mode)
-                for pitch in event.grace_pitches
-            )
-            tokens.append(f"^{position}{{{grace_tokens}}}")
+        tokens.extend(_grace_mark_tokens(event, accidental_mode))
         if event.trill_start:
             tokens.append("^rl")
         if event.trill_stop:
@@ -1057,7 +1051,16 @@ def _append_event_anchors(
     accidental_mode: AccidentalMode,
 ) -> None:
     group_open = token.find("$")
-    body_start = leading_decoration_length(token) if group_open < 0 else group_open + 1
+    if group_open < 0:
+        grace_prefix = " ".join(_grace_mark_tokens(event, accidental_mode))
+        body_start = (
+            len(grace_prefix) + 1
+            if grace_prefix and token.startswith(grace_prefix + " ")
+            else 0
+        )
+        body_start += leading_decoration_length(token[body_start:])
+    else:
+        body_start = group_open + 1
     body_start += len(duration_prefix(token[body_start:]))
     if event.kind == "rest":
         body_offset = token.find("0", body_start)
@@ -1500,6 +1503,18 @@ def _tuplet_to_token(
     return f"{prefix}{plan.length_prefix}${body}${suffix}"
 
 
+def _grace_mark_tokens(event: Event, accidental_mode: AccidentalMode) -> list[str]:
+    tokens = []
+    for position, pitches in (("q", event.grace_before), ("h", event.grace_after)):
+        if pitches:
+            grace_tokens = ",".join(
+                pitch_to_token(pitch, accidental_mode=accidental_mode)
+                for pitch in pitches
+            )
+            tokens.append(f"^{position}{{{grace_tokens}}}")
+    return tokens
+
+
 def _event_to_tuplet_body(
     event: Event,
     *,
@@ -1552,4 +1567,4 @@ def _event_to_tuplet_body(
     if event.slide_stop:
         prefixes.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
     body = "".join(prefixes) + body
-    return body
+    return " ".join([*_grace_mark_tokens(event, accidental_mode), body])

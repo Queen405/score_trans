@@ -793,8 +793,10 @@ def _read_measure_events(
 
     pending_dynamics: list[tuple[Fraction, str]] = []
     parsed_notes: list[tuple[ET.Element, Event]] = []
-    pending_grace_pitches: list[JianpuPitch] = []
-    pending_grace_position = "before"
+    pending_grace: dict[tuple[str, str], list[JianpuPitch]] = {}
+    last_principal: dict[tuple[str, str], Event] = {}
+    last_grace_lane: tuple[str, str] | None = None
+    last_grace_after = False
     seen_note_ids: set[str] = set()
     inferred_tuplets = _infer_unmarked_sextuplets(
         xml_measure,
@@ -810,11 +812,13 @@ def _read_measure_events(
             raw_cursor = max(Fraction(0, 1), raw_cursor - duration)
             cursor = normalized_time(raw_cursor)
             last_event = None
+            last_grace_lane = None
             continue
         if tag == "forward":
             raw_cursor += _duration_from_child(child, ns, divisions)
             cursor = normalized_time(raw_cursor)
             last_event = None
+            last_grace_lane = None
             continue
         if tag == "direction":
             blocks = _direction_text_blocks(
@@ -836,18 +840,34 @@ def _read_measure_events(
             if note_id in seen_note_ids:
                 continue
             seen_note_ids.add(note_id)
+        lane = (
+            _text(note.find(_q(ns, "staff"))) or "1",
+            _text(note.find(_q(ns, "voice"))) or "1",
+        )
         grace = note.find(_q(ns, "grace"))
         if grace is not None:
             pitch = _note_pitch(note, ns, target_key)
+            after = grace.get("steal-time-previous") is not None or (
+                grace.get("steal-time-following") is None
+                and last_grace_lane == lane
+                and last_grace_after
+            )
+            last_grace_lane, last_grace_after = lane, after
             if pitch is not None:
-                pending_grace_pitches.append(pitch)
-                if grace.get("steal-time-previous") is not None:
-                    pending_grace_position = "after"
-                elif grace.get("steal-time-following") is not None:
-                    pending_grace_position = "before"
+                if after:
+                    host = last_principal.get(lane)
+                    if host is not None:
+                        host.grace_after.append(pitch)
+                    else:
+                        logger.warning(
+                            "小节 %s 后倚音缺少同声线主音", measure.source_number
+                        )
+                else:
+                    pending_grace.setdefault(lane, []).append(pitch)
             # Grace notes never advance the ordinary voice cursor.
             last_event = None
             continue
+        last_grace_lane = None
         raw_duration = _duration_from_child(note, ns, divisions)
         raw_start = raw_cursor
         normal_start = cursor
@@ -918,11 +938,9 @@ def _read_measure_events(
             event = Event(
                 kind="note", duration=duration, pitches=[pitch] if pitch else []
             )
-        if pending_grace_pitches and event.kind == "note":
-            event.grace_pitches = list(pending_grace_pitches)
-            event.grace_position = pending_grace_position
-            pending_grace_pitches.clear()
-            pending_grace_position = "before"
+        if event.kind == "note":
+            event.grace_before.extend(pending_grace.pop(lane, []))
+            last_principal[lane] = event
         provenance = _note_provenance(note)
         if event.kind == "note" and event.pitches:
             event.pitches[0].source_id = _first_source(provenance, "note")
@@ -1083,14 +1101,14 @@ def _read_measure_events(
             time_map.append((raw_start, raw_end, normal_start, normal_end))
         raw_cursor = raw_end
         cursor = normal_end
-    if pending_grace_pitches:
-        target = next(
-            (event for event in reversed(measure.events) if event.kind == "note"),
-            None,
-        )
-        if target is not None:
-            target.grace_pitches = list(pending_grace_pitches)
-            target.grace_position = "after"
+    # Unqualified grace at the end of a lane is conventionally trailing.
+    # Never borrow a host from another voice or staff.
+    for lane, pitches in pending_grace.items():
+        host = last_principal.get(lane)
+        if host is not None:
+            host.grace_after.extend(pitches)
+        else:
+            logger.warning("小节 %s 倚音缺少同声线主音", measure.source_number)
     _recover_unmarked_time_modified_tuplets(
         parsed_notes,
         ns,

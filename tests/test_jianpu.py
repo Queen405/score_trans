@@ -1714,7 +1714,7 @@ def test_ruan_marks_parse_and_legacy_profile_normalizes() -> None:
 
     assert score.instrument_profile == "ruan"
     assert first.ornaments == ["tremolo"]
-    assert [pitch.degree for pitch in first.grace_pitches] == [2]
+    assert [pitch.degree for pitch in first.grace_before] == [2]
     assert first.technical == ["string-sweep", "natural-harmonic"]
     assert score.measures[1].events[0].slide_start is True
     assert score.measures[1].events[1].slide_stop is True

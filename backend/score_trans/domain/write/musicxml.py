@@ -8,7 +8,14 @@ from fractions import Fraction
 from math import lcm
 
 from ...models.common.types import normalize_instrument_profile
-from ...models.score import Event, JianpuPitch, JianpuScore, Measure, TextBlock
+from ...models.score import (
+    Event,
+    GracePosition,
+    JianpuPitch,
+    JianpuScore,
+    Measure,
+    TextBlock,
+)
 from ..constants import (
     DYNAMICS,
     KEY_TO_FIFTHS,
@@ -502,20 +509,19 @@ def _append_barline_xml(parent: ET.Element, measure: Measure) -> None:
 
 def _append_grace_xml(
     parent: ET.Element,
-    event: Event,
+    pitches: list[JianpuPitch],
+    position: GracePosition,
     measure_key: str,
     *,
     output_voice: str | None,
     output_staff: str | None,
 ) -> None:
-    count = len(event.grace_pitches)
-    for index, pitch in enumerate(event.grace_pitches):
+    count = len(pitches)
+    for index, pitch in enumerate(pitches):
         note = ET.SubElement(parent, "note")
         grace_attributes = {
             (
-                "steal-time-previous"
-                if event.grace_position == "after"
-                else "steal-time-following"
+                "steal-time-previous" if position == "after" else "steal-time-following"
             ): "25"
         }
         ET.SubElement(note, "grace", grace_attributes)
@@ -549,10 +555,11 @@ def _append_event_xml(
     output_voice: str | None = None,
     output_staff: str | None = None,
 ) -> None:
-    if event.grace_pitches and event.kind == "note":
+    if event.grace_before and event.kind == "note":
         _append_grace_xml(
             parent,
-            event,
+            event.grace_before,
+            "before",
             measure_key,
             output_voice=output_voice,
             output_staff=output_staff,
@@ -626,6 +633,16 @@ def _append_event_xml(
             for verse, text in sorted(lyrics.items()):
                 lyric = ET.SubElement(note, "lyric", {"number": str(verse)})
                 ET.SubElement(lyric, "text").text = text
+
+    if event.grace_after and event.kind == "note":
+        _append_grace_xml(
+            parent,
+            event.grace_after,
+            "after",
+            measure_key,
+            output_voice=output_voice,
+            output_staff=output_staff,
+        )
 
 
 def _append_notations(

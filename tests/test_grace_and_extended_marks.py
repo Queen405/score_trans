@@ -26,13 +26,14 @@ def test_before_and_after_grace_text_roundtrip_preserves_independent_pitches() -
         score = parse_jianpu_score(f"1=C\n4/4\n{token} 1 0 0 0 |")
         event = score.measures[0].events[0]
 
-        assert event.grace_position == position
-        assert [(pitch.degree, pitch.octave) for pitch in event.grace_pitches] == [
+        pitches = event.grace_before if position == "before" else event.grace_after
+        assert not (event.grace_after if position == "before" else event.grace_before)
+        assert [(pitch.degree, pitch.octave) for pitch in pitches] == [
             (2, 0),
             (3, 0),
             (4, 1),
         ]
-        assert event.grace_pitches[1].accidental_text == "#"
+        assert pitches[1].accidental_text == "#"
         assert event.start == 0
         assert event.duration == 1
         assert token in score_to_jianpu_text(score)
@@ -77,8 +78,10 @@ def test_grace_musicxml_uses_standard_attributes_and_roundtrips() -> None:
         ]
 
         restored = musicxml_to_scores(xml)[0].measures[0].events[0]
-        assert restored.grace_position == position
-        assert [pitch.degree for pitch in restored.grace_pitches] == [2, 3]
+        pitches = (
+            restored.grace_before if position == "before" else restored.grace_after
+        )
+        assert [pitch.degree for pitch in pitches] == [2, 3]
         assert restored.start == 0
         assert restored.duration == 1
 
@@ -95,7 +98,7 @@ def test_zero_duration_musicxml_grace_does_not_shift_the_voice_cursor() -> None:
 
     assert [event.start for event in events] == [Fraction(0), Fraction(1)]
     assert [event.duration for event in events] == [Fraction(1), Fraction(1)]
-    assert [pitch.degree for pitch in events[0].grace_pitches] == [2]
+    assert [pitch.degree for pitch in events[0].grace_before] == [2]
 
 
 def test_grace_text_is_transposed_with_the_principal_note() -> None:
@@ -106,7 +109,7 @@ def test_grace_text_is_transposed_with_the_principal_note() -> None:
     assert result.skip_reason is None
     assert "^q{1,2}" in result.text
     reparsed = parse_jianpu_score(result.text)
-    assert [pitch.degree for pitch in reparsed.measures[0].events[0].grace_pitches] == [
+    assert [pitch.degree for pitch in reparsed.measures[0].events[0].grace_before] == [
         1,
         2,
     ]
@@ -120,11 +123,10 @@ def test_grace_layout_places_a_shared_beam_and_a_short_hook_next_to_the_host(
         kind="note",
         duration=Fraction(1),
         pitches=[JianpuPitch(1)],
-        grace_pitches=[JianpuPitch(2, octave=-2), JianpuPitch(3, octave=1)],
-        grace_position=position,
+        **{f"grace_{position}": [JianpuPitch(2, octave=-2), JianpuPitch(3, octave=1)]},
     )
     style = PublicationStyle()
-    layout = grace_layout(event, style)
+    layout = grace_layout(event, style, position)
     assert layout is not None
     main_row = pitch_layouts(event, style)[0]
 
@@ -185,7 +187,7 @@ def test_reverse_arpeggio_has_a_down_arrow_and_standard_xml_direction() -> None:
     assert event.technical == ["reverse-arpeggio"]
 
     style = PublicationStyle()
-    layout = grace_layout(event, style)  # No grace on an arpeggio control.
+    layout = grace_layout(event, style, "before")  # No grace on an arpeggio control.
     assert layout is None
     svg = render_score_svg(score)
     assert 'data-mark="reverse-arpeggio"' in svg
@@ -391,3 +393,137 @@ def test_reverse_arpeggio_uses_the_same_dynamic_chord_coverage() -> None:
 def test_legacy_ornament_note_requires_explicit_grace_pitch_migration() -> None:
     with pytest.raises(ValueError, match=r"旧 \^zy.*\^q\{2\}"):
         parse_jianpu_score("1=C\n4/4\n^zy 1 0 0 0 |")
+
+
+def _xml_grace_score(body: str) -> str:
+    return (
+        '<score-partwise version="4.0"><part-list><score-part id="P1">'
+        '<part-name>Piano</part-name></score-part></part-list><part id="P1">'
+        '<measure number="1"><attributes><divisions>1</divisions>'
+        "<time><beats>2</beats><beat-type>4</beat-type></time></attributes>"
+        + body
+        + "</measure></part></score-partwise>"
+    )
+
+
+def _xml_note(
+    step: str,
+    *,
+    voice: int = 1,
+    staff: int = 1,
+    duration: int = 1,
+    grace: str | None = None,
+) -> str:
+    time = f"<duration>{duration}</duration>" if grace is None else f"<grace {grace}/>"
+    # MusicXML grace element precedes pitch; ordinary duration follows pitch.
+    pitch = f"<pitch><step>{step}</step><octave>4</octave></pitch>"
+    content = pitch + time if grace is None else time + pitch
+    return f"<note>{content}<voice>{voice}</voice><staff>{staff}</staff></note>"
+
+
+def test_musicxml_after_grace_belongs_to_previous_principal_and_preserves_before() -> (
+    None
+):
+    xml = _xml_grace_score(
+        _xml_note("D", grace='steal-time-following="25"')
+        + _xml_note("C")
+        + _xml_note("F", grace='steal-time-previous="25"')
+        + _xml_note("G", grace='steal-time-previous="25"')
+        + _xml_note("E")
+    )
+    score = musicxml_to_scores(xml)[0]
+    first, second = score.measures[0].events
+    assert [p.degree for p in first.grace_before] == [2]
+    assert [p.degree for p in first.grace_after] == [4, 5]
+    assert not second.grace_before and not second.grace_after
+    assert [e.start for e in (first, second)] == [0, 1]
+    text = score_to_jianpu_text(score)
+    assert "^q{2} ^h{4,5} 1 3" in text
+    parsed = parse_jianpu_score(text)
+    event = parsed.measures[0].events[0]
+    assert [p.degree for p in event.grace_before] == [2]
+    assert [p.degree for p in event.grace_after] == [4, 5]
+
+
+@pytest.mark.parametrize("second_staff", [1, 2])
+def test_musicxml_grace_never_crosses_voice_or_staff(second_staff: int) -> None:
+    xml = _xml_grace_score(
+        _xml_note("C", duration=2)
+        + _xml_note("D", grace='steal-time-previous="25"')
+        + "<backup><duration>2</duration></backup>"
+        + _xml_note("F", voice=2, staff=second_staff, grace='slash="yes"')
+        + _xml_note("E", voice=2, staff=second_staff, duration=2)
+    )
+    events = [
+        e
+        for score in musicxml_to_scores(xml)
+        for m in score.measures
+        for e in m.events
+        if e.kind == "note"
+    ]
+    first, second = sorted(events, key=lambda e: e.pitches[0].degree)
+    assert [p.degree for p in first.grace_after] == [2]
+    assert [p.degree for p in second.grace_before] == [4]
+    assert not first.grace_before and not second.grace_after
+
+
+def test_both_grace_groups_export_in_musicxml_temporal_order_and_render() -> None:
+    text = "1=C\n2/4\n^q{2} ^h{4,5} 1 3 |"
+    xml = jianpu_to_musicxml(text)
+    notes = list(ET.fromstring(xml).iter("note"))
+    assert [n.findtext("pitch/step") for n in notes] == ["D", "C", "F", "G", "E"]
+    restored = musicxml_to_scores(xml)[0].measures[0].events[0]
+    assert [p.degree for p in restored.grace_before] == [2]
+    assert [p.degree for p in restored.grace_after] == [4, 5]
+    svg = render_jianpu_svg(text)
+    assert svg.count('class="grace-notes"') == 2
+    assert 'data-grace-position="before"' in svg
+    assert 'data-grace-position="after"' in svg
+    with pytest.raises(ValueError, match="同侧倚音"):
+        parse_jianpu_score("1=C\n2/4\n^q{2} ^q{3} 1 3 |")
+
+
+def test_combined_grace_groups_on_internal_tuplet_note_roundtrip() -> None:
+    text = "1=C\n2/4\n$1 ^q{2} ^h{3} 4 5$ 0 |"
+    score = parse_jianpu_score(text)
+    event = score.measures[0].events[1]
+    assert [p.degree for p in event.grace_before] == [2]
+    assert [p.degree for p in event.grace_after] == [3]
+    assert event.start == Fraction(1, 3)
+    assert event.duration == Fraction(1, 3)
+    assert "$1 ^q{2} ^h{3} 4 5$" in score_to_jianpu_text(score)
+    restored = musicxml_to_scores(jianpu_to_musicxml(text))[0].measures[0].events[1]
+    assert [p.degree for p in restored.grace_before] == [2]
+    assert [p.degree for p in restored.grace_after] == [3]
+    assert restored.start == Fraction(1, 3)
+
+
+def test_rekey_preserves_both_grace_groups() -> None:
+    source = "1=C\n2/4\n^q{2} ^h{3} 4 5 |"
+    result = rekey_text(source.replace("1=C", "1=D"), source)
+    assert "^q{1} ^h{2}" in result.text
+
+
+def test_musicxml_trailing_group_inherits_direction_for_unmarked_members() -> None:
+    xml = _xml_grace_score(
+        _xml_note("C")
+        + _xml_note("D", grace='steal-time-previous="25"')
+        + _xml_note("F", grace="")
+        + _xml_note("E")
+    )
+    first, second = musicxml_to_scores(xml)[0].measures[0].events
+    assert [p.degree for p in first.grace_after] == [2, 4]
+    assert not second.grace_before and not second.grace_after
+
+
+def test_tuplet_principal_source_anchor_skips_equal_grace_pitch() -> None:
+    from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
+
+    score = parse_jianpu_score("1=C\n2/4\n$1 ^q{2} ^h{2} 2 3$ 0 |")
+    event = score.measures[0].events[1]
+    event.pitches[0].source_id = "principal-2"
+    document = scores_to_jianpu_document([score])
+    anchor = next(a for a in document.anchors if a.source_id == "principal-2")
+    expected = document.text.index("^h{2} 2") + len("^h{2} ")
+    assert anchor.start_utf16 == expected
+    assert anchor.end_utf16 == expected + 1

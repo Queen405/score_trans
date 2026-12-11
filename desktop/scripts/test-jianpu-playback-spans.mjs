@@ -295,3 +295,10 @@ test('a lane separator inside the lyric block does not affect spans', () => {
   assert.deepEqual(spans.map((span) => span.token), ['1', '2', '3', '4', '5', '5', '5', '5'])
   assert.deepEqual(spans.map((span) => span.index), [0, 1, 2, 3, 4, 5, 6, 7])
 })
+
+test('leading and trailing grace groups do not create playback onsets', () => {
+  assert.deepEqual(tokensOf('1=C\n2/4\n^q{2} ^h{3} 4 5 |'), ['4', '5'])
+  assert.equal(highlightTypeOf('^q{2}'), 'ornament')
+  assert.equal(highlightTypeOf('^h{3}'), 'ornament')
+  assert.deepEqual(tokensOf('1=C\n2/4\n$1 ^q{2} ^h{3} 4 5$ 6 |'), ['1', '4', '5', '6'])
+})

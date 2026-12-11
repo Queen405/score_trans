@@ -115,8 +115,8 @@ class Event:
     technical: list[str] = field(default_factory=list)
     # Grace pitches are independent of the principal note and never advance
     # its metric cursor. Multiple pitches form a sequential sixteenth-note run.
-    grace_pitches: list[JianpuPitch] = field(default_factory=list)
-    grace_position: GracePosition | None = None
+    grace_before: list[JianpuPitch] = field(default_factory=list)
+    grace_after: list[JianpuPitch] = field(default_factory=list)
     trill_start: bool = False
     trill_stop: bool = False
     voice: str | None = None

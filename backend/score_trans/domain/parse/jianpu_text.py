@@ -2100,8 +2100,7 @@ def _parse_score_tokens(
     pending_articulations: list[str] = []
     pending_ornaments: list[str] = []
     pending_technical: list[str] = []
-    pending_grace_pitches: list[JianpuPitch] = []
-    pending_grace_position: GracePosition | None = None
+    pending_grace: dict[GracePosition, list[JianpuPitch]] = {}
     pending_grace_token: _Token | None = None
     pending_trill_start = False
     pending_trill_stop = False
@@ -2369,8 +2368,6 @@ def _parse_score_tokens(
             pending_articulations, \
             pending_ornaments, \
             pending_technical, \
-            pending_grace_pitches, \
-            pending_grace_position, \
             pending_grace_token, \
             pending_trill_start, \
             pending_trill_stop, \
@@ -2388,19 +2385,22 @@ def _parse_score_tokens(
         pending_trill_start = False
         pending_trill_stop = False
         pending_trill_token = None
-        if pending_grace_pitches:
+        if pending_grace:
             if event.kind != "note":
                 raise _contextual_syntax_error(
                     pending_grace_token, "倚音标记后必须跟随音符，不能跟随休止符"
                 )
-            if event.grace_pitches:
-                raise _contextual_syntax_error(
-                    pending_grace_token, "同一个音符不能叠加多组倚音"
-                )
-            event.grace_pitches = list(pending_grace_pitches)
-            event.grace_position = pending_grace_position
-        pending_grace_pitches = []
-        pending_grace_position = None
+            for position, target in (
+                ("before", event.grace_before),
+                ("after", event.grace_after),
+            ):
+                if position in pending_grace:
+                    if target:
+                        raise _contextual_syntax_error(
+                            pending_grace_token, "同一个音符的同侧倚音须合并为一组"
+                        )
+                    target.extend(pending_grace[position])
+        pending_grace.clear()
         pending_grace_token = None
         event.source_token = raw
         if token is not None:
@@ -2536,7 +2536,7 @@ def _parse_score_tokens(
     def recover_measure(boundary: _Token | None) -> None:
         nonlocal current_events, current_blocks, current_lane, events_in_current_lane
         nonlocal cursor, pending_dynamic, pending_slide, pending_slide_token, discarding
-        nonlocal pending_grace_position, pending_grace_token
+        nonlocal pending_grace_token
         nonlocal pending_trill_start, pending_trill_stop, pending_trill_token
         nonlocal repeat_applied_backward, connections_uncertain
         connections_uncertain = True
@@ -2553,8 +2553,7 @@ def _parse_score_tokens(
         pending_articulations.clear()
         pending_ornaments.clear()
         pending_technical.clear()
-        pending_grace_pitches.clear()
-        pending_grace_position = None
+        pending_grace.clear()
         pending_grace_token = None
         pending_trill_start = False
         pending_trill_stop = False
@@ -2571,7 +2570,7 @@ def _parse_score_tokens(
     def mute_playback_lane(lane: int, *, known_duration: bool = False) -> None:
         nonlocal current_events, current_event_lanes, cursor, events_in_current_lane
         nonlocal pending_dynamic, pending_slide, pending_slide_token
-        nonlocal pending_grace_position, pending_grace_token
+        nonlocal pending_grace_token
         nonlocal pending_trill_start, pending_trill_stop, pending_trill_token
         assert recovery is not None
         recovery.muted_lanes.setdefault(len(score.measures), set()).add(lane)
@@ -2613,8 +2612,7 @@ def _parse_score_tokens(
             pending_articulations.clear()
             pending_ornaments.clear()
             pending_technical.clear()
-            pending_grace_pitches.clear()
-            pending_grace_position = None
+            pending_grace.clear()
             pending_grace_token = None
             pending_trill_start = pending_trill_stop = False
             pending_trill_token = None
@@ -2741,6 +2739,10 @@ def _parse_score_tokens(
             if re.fullmatch(r"\d+/\d+", raw):
                 raise _syntax_error(token, f"拍号无效：{raw}，分子分母必须为正整数")
             if raw == "&":
+                if pending_grace:
+                    raise _contextual_syntax_error(
+                        pending_grace_token, "倚音标记后必须跟随同一声线的主音"
+                    )
                 # 声线分隔：结束当前声线，下一条声线从小节起点重新开始计时。
                 if not current_event_lanes:
                     raise _syntax_error(
@@ -2773,7 +2775,8 @@ def _parse_score_tokens(
                         or event.articulations
                         or event.ornaments
                         or event.technical
-                        or event.grace_pitches
+                        or event.grace_before
+                        or event.grace_after
                         for event in current_events
                     )
                     or current_blocks
@@ -2784,7 +2787,7 @@ def _parse_score_tokens(
                     or measure_articulations
                     or measure_ornaments
                     or pending_slide
-                    or pending_grace_pitches
+                    or pending_grace
                     or pending_trill_start
                     or pending_trill_stop
                     or pending_dynamic
@@ -3023,9 +3026,10 @@ def _parse_score_tokens(
             grace = _parse_grace_mark(raw, token)
             if grace is not None:
                 remember_measure_token(token)
-                if pending_grace_pitches:
-                    raise _syntax_error(token, "同一个音符不能叠加多组倚音")
-                pending_grace_position, pending_grace_pitches = grace
+                position, pitches = grace
+                if position in pending_grace:
+                    raise _syntax_error(token, "同一个音符的同侧倚音须合并为一组")
+                pending_grace[position] = pitches
                 pending_grace_token = token
                 continue
             if raw.startswith("^"):
@@ -3160,7 +3164,7 @@ def _parse_score_tokens(
         pending_trill_start = False
         pending_trill_stop = False
         pending_trill_token = None
-    if pending_grace_pitches:
+    if pending_grace:
         error = _contextual_syntax_error(
             pending_grace_token, "倚音标记后必须跟随一个主音"
         )
@@ -3169,8 +3173,7 @@ def _parse_score_tokens(
         recovery.failed(len(score.measures), error)
         if recovery.playback:
             mute_playback_lane(current_lane, known_duration=True)
-        pending_grace_pitches.clear()
-        pending_grace_position = None
+        pending_grace.clear()
         pending_grace_token = None
     if current_events or current_blocks or not score.measures:
         try:
@@ -3635,6 +3638,7 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
     pending_articulations: list[str] = []
     pending_ornaments: list[str] = []
     pending_technical: list[str] = []
+    pending_grace: dict[GracePosition, list[JianpuPitch]] = {}
     parsed: list[tuple[Event, str]] = []
     search_from = 0
     for part in parts:
@@ -3642,6 +3646,13 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         if part_offset < 0:
             part_offset = search_from
         search_from = part_offset + len(part)
+        grace = _parse_grace_mark(part, token)
+        if grace is not None:
+            position, pitches = grace
+            if position in pending_grace:
+                raise _syntax_error(token, "同一个音符的同侧倚音须合并为一组")
+            pending_grace[position] = pitches
+            continue
         if part.startswith("^") and _match_mark_token(part[1:]) is None:
             raise _syntax_error(
                 token,
@@ -3687,6 +3698,14 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
             measure=token.measure,
         )
         event = _parse_event_token(part_token)
+        if pending_grace:
+            if event.kind != "note":
+                raise _syntax_error(
+                    part_token, "倚音标记后必须跟随音符，不能跟随休止符"
+                )
+            event.grace_before.extend(pending_grace.get("before", []))
+            event.grace_after.extend(pending_grace.get("after", []))
+            pending_grace.clear()
         inline_articulations = [
             name for kind, name in inline_marks if kind == "articulation"
         ]
@@ -3729,6 +3748,8 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         pending_ornaments = []
         pending_technical = []
         parsed.append((event, event_part))
+    if pending_grace:
+        raise _syntax_error(token, "倚音标记后必须跟随一个主音")
     if not parsed:
         raise _syntax_error(token, "连音组不能为空")
     if any(event.measure_rest for event, _ in parsed):

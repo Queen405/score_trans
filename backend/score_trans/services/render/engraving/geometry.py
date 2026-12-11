@@ -7,7 +7,7 @@ from functools import lru_cache
 
 from ....domain.jianpu_tokens import dotted_duration, tuplet_normal_notes
 from ....domain.performance_marks import get_performance_mark
-from ....models.score import Event, JianpuPitch
+from ....models.score import Event, GracePosition, JianpuPitch
 from .fonts import ACCIDENTAL_FONT_WEIGHT, DYNAMIC_FONT_WEIGHT, FontFace, font_registry
 from .mark_graphics import mark_graphic_box
 from .style import PublicationStyle
@@ -129,8 +129,11 @@ def grace_style(style: PublicationStyle) -> PublicationStyle:
     )
 
 
-def grace_layout(event: Event, style: PublicationStyle) -> GraceLayout | None:
-    if not event.grace_pitches or event.kind != "note":
+def grace_layout(
+    event: Event, style: PublicationStyle, position: GracePosition
+) -> GraceLayout | None:
+    pitches = event.grace_before if position == "before" else event.grace_after
+    if not pitches or event.kind != "note":
         return None
     small_style = grace_style(style)
     em = small_style.note_size
@@ -148,7 +151,7 @@ def grace_layout(event: Event, style: PublicationStyle) -> GraceLayout | None:
     shoulder = min((row.note_box.top for row in main_rows), default=-style.note_size)
     grace_events = [
         Event(kind="note", duration=Fraction(1, 2), pitches=[pitch])
-        for pitch in event.grace_pitches
+        for pitch in pitches
     ]
     rows = [pitch_layouts(grace_event, small_style)[0] for grace_event in grace_events]
     beam_top = max(row.note_box.bottom for row in rows) + small_style.rhythm_line_gap
@@ -187,7 +190,7 @@ def grace_layout(event: Event, style: PublicationStyle) -> GraceLayout | None:
     assert group_box is not None
     beam = InkBox(note_left, beam_top, note_right, beam_bottom)
     group_box = group_box.union(beam)
-    is_before = event.grace_position != "after"
+    is_before = position == "before"
     side_gap = em * 0.2
     offset_x = (
         main_left - side_gap - group_box.right
@@ -988,10 +991,11 @@ def measure_event_layout(
         parts.append(VisualPart("dynamic", dynamic_box))
         box = box.union(dynamic_box)
 
-    grace = grace_layout(event, style)
-    if grace is not None:
-        parts.append(VisualPart("grace", grace.ink_box))
-        box = box.union(grace.ink_box)
+    for position in ("before", "after"):
+        grace = grace_layout(event, style, position)
+        if grace is not None:
+            parts.append(VisualPart("grace", grace.ink_box))
+            box = box.union(grace.ink_box)
 
     for mark in mark_layouts(event, style, pitch_rows=pitch_rows):
         parts.append(VisualPart("mark", mark.ink_box))

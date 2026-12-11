@@ -4338,65 +4338,66 @@ def _draw_grace_notes(
     y: float,
     style: PublicationStyle,
 ) -> None:
-    layout = grace_layout(event, style)
-    if layout is None:
-        return
-    grace_group = SceneNode(
-        "g",
-        {
-            "class": "grace-notes",
-            "data-grace-position": event.grace_position or "before",
-            "data-grace-count": len(layout.notes),
-            "data-bbox": BBox(
-                x + layout.ink_box.left,
-                y + layout.ink_box.top,
-                layout.ink_box.width,
-                layout.ink_box.height,
-            ).as_data(),
-        },
-    )
-    for note in layout.notes:
-        _draw_pitch(
-            grace_group,
-            layout.style,
-            note.event,
-            note.row,
-            0,
-            x + layout.offset_x + note.x,
-            y + layout.baseline,
-        )
-    start, first_control, second_control, end = layout.connector_points
-    grace_group.children.append(
-        SceneNode(
-            "path",
+    for position in ("before", "after"):
+        layout = grace_layout(event, style, position)
+        if layout is None:
+            continue
+        grace_group = SceneNode(
+            "g",
             {
-                "class": "grace-connector",
-                "d": (
-                    f"M {x + start[0]:g} {y + start[1]:g} "
-                    f"C {x + first_control[0]:g} {y + first_control[1]:g} "
-                    f"{x + second_control[0]:g} {y + second_control[1]:g} "
-                    f"{x + end[0]:g} {y + end[1]:g}"
-                ),
-                "stroke": "#171717",
-                "stroke-width": layout.connector_stroke_width,
-                "fill": "none",
-                "stroke-linecap": "round",
+                "class": "grace-notes",
+                "data-grace-position": position,
+                "data-grace-count": len(layout.notes),
+                "data-bbox": BBox(
+                    x + layout.ink_box.left,
+                    y + layout.ink_box.top,
+                    layout.ink_box.width,
+                    layout.ink_box.height,
+                ).as_data(),
             },
         )
-    )
-    beam = layout.rhythm_box
-    beam_y = y + (beam.top + beam.bottom) / 2
-    line = _line(
-        "duration-line grace-rhythm-line",
-        x + beam.left,
-        beam_y,
-        x + beam.right,
-        beam_y,
-        beam.height,
-    )
-    line.attrs["stroke-linecap"] = "butt"
-    grace_group.children.append(line)
-    group.children.append(grace_group)
+        for note in layout.notes:
+            _draw_pitch(
+                grace_group,
+                layout.style,
+                note.event,
+                note.row,
+                0,
+                x + layout.offset_x + note.x,
+                y + layout.baseline,
+            )
+        start, first_control, second_control, end = layout.connector_points
+        grace_group.children.append(
+            SceneNode(
+                "path",
+                {
+                    "class": "grace-connector",
+                    "d": (
+                        f"M {x + start[0]:g} {y + start[1]:g} "
+                        f"C {x + first_control[0]:g} {y + first_control[1]:g} "
+                        f"{x + second_control[0]:g} {y + second_control[1]:g} "
+                        f"{x + end[0]:g} {y + end[1]:g}"
+                    ),
+                    "stroke": "#171717",
+                    "stroke-width": layout.connector_stroke_width,
+                    "fill": "none",
+                    "stroke-linecap": "round",
+                },
+            )
+        )
+        beam = layout.rhythm_box
+        beam_y = y + (beam.top + beam.bottom) / 2
+        line = _line(
+            "duration-line grace-rhythm-line",
+            x + beam.left,
+            beam_y,
+            x + beam.right,
+            beam_y,
+            beam.height,
+        )
+        line.attrs["stroke-linecap"] = "butt"
+        grace_group.children.append(line)
+        group.children.append(grace_group)
 
 
 def _draw_marks(

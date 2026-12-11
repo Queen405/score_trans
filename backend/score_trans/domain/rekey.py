@@ -707,7 +707,7 @@ def _token_pitch_spans(token: str) -> list[tuple[int, int]]:
         position = token.index(member, cursor)
         spans.extend(
             (position + start, position + end)
-            for start, end in pitch_core_spans(member)
+            for start, end in _token_pitch_spans(member)
         )
         cursor = position + len(member)
     return spans
