@@ -3993,6 +3993,60 @@ def test_tie_across_systems_retains_two_open_ends() -> None:
     )
 
 
+def test_tie_chain_has_equal_clearance_beside_an_upper_trill_and_across_rows() -> None:
+    score = parse_jianpu_score("1=C\n3/8\n^sc 5.~ | ~5.~ | ~5.~ | ~s5 s4 q3 ||")
+    score.measures[2].new_system = True
+    root = _root(render_score_svg(score))
+    ties = [n for n in root.iter() if n.get("class") == "tie"]
+    assert [n.get("data-continuation") for n in ties] == [None, "end", "start", None]
+    assert [_bbox(tie)[3] for tie in ties] == pytest.approx(
+        [PublicationStyle().note_size * 0.40] * 4, abs=0.01
+    )
+    assert _bbox(ties[0])[1] == pytest.approx(_bbox(ties[1])[1], abs=0.01)
+    assert _bbox(ties[2])[1] == pytest.approx(_bbox(ties[3])[1], abs=0.01)
+    trill = next(
+        n
+        for n in root.iter()
+        if n.get("data-mark") == "upper-trill"
+        and "performance-mark" in n.get("class", "").split()
+    )
+    left, top, width, _ = _bbox(trill)
+    assert left + width < _bbox(ties[0])[0]
+    parent = next(node for node in root.iter() if trill in list(node))
+    target = next(node for node in parent if node.get("class") == "note")
+    reference = _root(render_jianpu_svg("1=C\n3/8\n^sc 5. ||"))
+    reference_mark = next(
+        node
+        for node in reference.iter()
+        if node.get("data-mark") == "upper-trill"
+        and "performance-mark" in node.get("class", "").split()
+    )
+    reference_note = next(
+        node for node in reference.iter() if node.get("class") == "note"
+    )
+    x, y = _translate(target)
+    ref_x, ref_y = _translate(reference_note)
+    ref_left, ref_top, _, _ = _bbox(reference_mark)
+    assert (left - x, top - y) == pytest.approx(
+        (ref_left - ref_x, ref_top - ref_y), abs=0.01
+    )
+
+
+def test_short_tie_with_two_wide_ornaments_keeps_a_visible_span() -> None:
+    root = _root(render_jianpu_svg("1=C\n4/4\n^sc s5~ ^sc ~s5 q5 h0 q0 |"))
+    tie = next(node for node in root.iter() if node.get("class") == "tie")
+    marks = [
+        node
+        for node in root.iter()
+        if node.get("data-mark") == "upper-trill"
+        and "performance-mark" in node.get("class", "").split()
+    ]
+    assert len(marks) == 2
+    _, top, width, height = _bbox(tie)
+    assert width >= PublicationStyle().note_size * 0.40
+    assert top + height < min(_bbox(mark)[1] for mark in marks)
+
+
 def test_slur_continues_as_a_horizontal_band_on_the_middle_system() -> None:
     score = parse_jianpu_score("4/4 (1 2 3 4 | 5 6 7 1' | 2' 3' 4' 5') ||")
     for measure in score.measures[1:]:

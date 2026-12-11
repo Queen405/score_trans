@@ -47,7 +47,7 @@ from ....models.score import (
     TextBlock,
     TupletSpan,
 )
-from .arc_geometry import note_arc
+from .arc_geometry import TIE_BOW_RISE_RATIO, note_arc
 from .fonts import (
     FontFace,
     font_registry,
@@ -82,6 +82,7 @@ from .geometry import (
     duration_dot_boxes,
     duration_extension_y,
     measure_event_layout,
+    note_attachment_top,
     VisualPart,
     InkBox,
     grace_layout,
@@ -5138,6 +5139,23 @@ def _slide_above_reserve(style: PublicationStyle) -> float:
     return max(18.0, style.note_size * 0.55 + style.spanner_base_clearance)
 
 
+def _tie_marks_at_endpoint(anchor: _Anchor, style: PublicationStyle) -> list[InkBox]:
+    event = anchor.event
+    if not (
+        event.articulation or event.articulations or event.ornaments or event.technical
+    ):
+        return []
+    return [
+        InkBox(
+            anchor.x + mark.ink_box.left,
+            anchor.y + mark.ink_box.top,
+            anchor.x + mark.ink_box.right,
+            anchor.y + mark.ink_box.bottom,
+        )
+        for mark in mark_layouts(event, style, pitch_rows=anchor.pitch_rows)
+    ]
+
+
 def _spanner(
     kind: str,
     start: _Anchor,
@@ -5274,7 +5292,11 @@ def _spanner(
     else:
 
         def endpoint_y(anchor: _Anchor, index: int | None) -> float:
-            if index is None:
+            if index is None and kind == "tie":
+                top = note_attachment_top(
+                    anchor.event, resolved_style, pitch_rows=anchor.pitch_rows
+                )
+            elif index is None:
                 top = (
                     anchor.attachment_top
                     if anchor.attachment_top is not None
@@ -5321,6 +5343,65 @@ def _spanner(
         end_inset = (
             0.0 if continuation else arc_endpoint_inset(end.event, resolved_style)
         )
+        if kind == "tie":
+            highest_endpoint = (
+                start_y
+                if continuation
+                else end_y
+                if continuation_start
+                else min(start_y, end_y)
+            )
+            band_top = highest_endpoint - resolved_style.note_size * TIE_BOW_RISE_RATIO
+            gap = resolved_style.note_size * 0.035
+            start_marks = (
+                []
+                if continuation_start
+                else _tie_marks_at_endpoint(start, resolved_style)
+            )
+            end_marks = (
+                [] if continuation else _tie_marks_at_endpoint(end, resolved_style)
+            )
+            left = start.x + start_inset
+            right = end.x - end_inset
+            safe_left = max(
+                (
+                    box.right + gap
+                    for box in start_marks
+                    if box.top <= start_y + gap and box.bottom >= band_top - gap
+                ),
+                default=left,
+            )
+            safe_right = min(
+                (
+                    box.left - gap
+                    for box in end_marks
+                    if box.top <= end_y + gap and box.bottom >= band_top - gap
+                ),
+                default=right,
+            )
+            safe_left, safe_right = max(left, safe_left), min(right, safe_right)
+            minimum_span = min(right - left, resolved_style.note_size * 0.40)
+            if safe_right - safe_left >= minimum_span:
+                start_inset, end_inset = safe_left - start.x, end.x - safe_right
+            else:
+                # If the remaining opening is too narrow, pass above the stack
+                # of marks instead of shrinking the tie to a tiny fragment.
+                clear_y = min(
+                    (
+                        box.top - gap
+                        for boxes, endpoint in (
+                            (start_marks, start_y),
+                            (end_marks, end_y),
+                        )
+                        for box in boxes
+                        if box.top <= endpoint + gap
+                        and box.left < right
+                        and box.right > left
+                    ),
+                    default=highest_endpoint,
+                )
+                start_y = min(start_y, clear_y)
+                end_y = min(end_y, clear_y)
         d, arc_bounds = note_arc(
             start.x + start_inset,
             start_y,

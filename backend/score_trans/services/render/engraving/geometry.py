@@ -964,13 +964,13 @@ def _lyric_baseline(
     return baseline + style.lyric_clearance if absolute_gap else baseline
 
 
-def slur_attachment_top(
+def note_attachment_top(
     event: Event,
     style: PublicationStyle,
     *,
     pitch_rows: tuple[PitchLayout, ...] | None = None,
 ) -> float:
-    """Top of an arc endpoint, excluding techniques placed above the arc."""
+    """Top of the pitch, accidentals and octave dots."""
     rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
     top = min((row.note_box.top for row in rows), default=-31.0)
     for row in rows:
@@ -978,6 +978,18 @@ def slur_attachment_top(
             top = min(top, row.accidental_box.top)
         for dot in row.octave_boxes:
             top = min(top, dot.top)
+    return top
+
+
+def slur_attachment_top(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> float:
+    """Top of a slur endpoint, excluding marks that sit outside the slur."""
+    rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
+    top = note_attachment_top(event, style, pitch_rows=rows)
     for layout in mark_layouts(event, style, pitch_rows=rows):
         if (
             layout.role == "technical"
