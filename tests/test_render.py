@@ -79,6 +79,7 @@ from score_trans.services.render.main import (
     render_score_page_svg,
     render_score_svg,
     render_scores_a4_pages,
+    render_scores_a4_publication_pages,
 )
 from score_trans.services.files.upload_service import UploadService
 
@@ -1944,7 +1945,10 @@ def test_adjacent_repeat_groups_draw_a_shared_boundary_only_within_a_row(
 ) -> None:
     score = parse_jianpu_score("4/4 |: w1 :| |: w2 :| w3 ||")
     score.measures[1].new_system = wrap
-    root = _root(render_score_svg(score))
+    [page] = render_scores_a4_publication_pages(
+        [score], layout=A4LayoutOptions(measures_per_system=8)
+    )
+    root = _root(page.svg)
     repeats = [
         node for node in root.iter() if node.get("class") == "measure repeat-barline"
     ]
@@ -1956,6 +1960,9 @@ def test_adjacent_repeat_groups_draw_a_shared_boundary_only_within_a_row(
         assert sum(float(dot.attrib["cx"]) < left for dot in dots[2:6]) == 2
         assert sum(float(dot.attrib["cx"]) > right for dot in dots[2:6]) == 2
     assert all(dot.get("fill") == "#171717" for dot in dots)
+    assert not any(
+        "repeat-dot" in issue["classes"] for issue in page.scene.geometry_issues
+    )
     css = next(node.text for node in root.iter() if node.tag.endswith("style"))
     assert ".repeat-dot" not in css
     assert ".repeat-barline" not in css

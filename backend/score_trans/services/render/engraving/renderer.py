@@ -2313,44 +2313,37 @@ def _build_cells(
     # The style is identical for every cell, so hash it once per layout.
     style_key = repr(style) if spacing_cache is not None else ""
     barline_stroke = _barline_stroke(style)
+    # Dense layouts shrink the regular gutter, but the dots retain their size
+    # and barline-relative offsets. Reserve both repeat edges before wrapping.
+    start_shift = max(0.0, repeat_x - style.margin_left)
+    end_shift = max(0.0, barline_stroke * _BARLINE_THICK_RATIO / 2 - style.margin_right)
+    start_repeat_inset = (
+        start_shift
+        + (_REPEAT_START_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
+        + style.accidental_clearance
+    )
+    end_repeat_inset = (
+        end_shift
+        + (_REPEAT_END_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
+        + style.accidental_clearance
+    )
     for cell in cells:
         profile = _cached_spacing_profile(
             spacing_cache, cell.measures, style, style_key, shortest
         )
         cell.spacing = profile
-        if repeat_x > style.margin_left + 1e-6 and any(
-            m is not None and m.repeat_start for m in cell.measures
+        if any(m is not None and m.repeat_start for m in cell.measures):
+            cell.edge_left = max(0.0, start_repeat_inset - style.barline_gutter)
+        if any(m is not None and m.repeat_end for m in cell.measures):
+            cell.edge_right = max(0.0, end_repeat_inset - style.barline_gutter)
+        elif end_shift > 0 and any(
+            cell.source_index + (m.multi_rest_count if m is not None else 1)
+            == len(track)
+            for m, track in zip(cell.measures, source_measures, strict=True)
         ):
-            cell.edge_left = max(
-                0.0,
-                repeat_x
-                - style.margin_left
-                + (_REPEAT_START_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
-                + style.accidental_clearance
-                - style.barline_gutter,
+            cell.edge_right = max(
+                0.0, end_shift + 4.1 * barline_stroke - style.barline_gutter
             )
-        end_shift = (
-            _barline_stroke(style) * _BARLINE_THICK_RATIO / 2 - style.margin_right
-        )
-        if end_shift > 0:
-            if any(m is not None and m.repeat_end for m in cell.measures):
-                cell.edge_right = max(
-                    0.0,
-                    end_shift
-                    + (_REPEAT_END_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO)
-                    * barline_stroke
-                    + style.accidental_clearance
-                    - style.barline_gutter,
-                )
-            elif any(
-                cell.source_index + (m.multi_rest_count if m is not None else 1)
-                == len(track)
-                for m, track in zip(cell.measures, source_measures, strict=True)
-            ):
-                cell.edge_right = max(
-                    0.0,
-                    end_shift + 4.1 * barline_stroke - style.barline_gutter,
-                )
         gutters = 2 * style.barline_gutter + cell.edge_left + cell.edge_right
         cell.minimum_width = profile.minimum_width + gutters
         if any(m is not None and m.multi_rest_count > 1 for m in cell.measures):
