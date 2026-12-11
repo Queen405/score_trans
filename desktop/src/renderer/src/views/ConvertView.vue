@@ -1125,7 +1125,7 @@ const jianpuEditorRef = ref<{
   selectRange: (
     start: number,
     end: number,
-    options?: { flash?: boolean },
+    options?: { flash?: boolean; selectText?: boolean },
   ) => boolean
   getSelectionRange: () => { start: number; end: number } | null
   flushPendingAutoTranspose: (mode?: 'save' | 'preview' | 'persist') => Promise<void>
@@ -1721,13 +1721,15 @@ watch(() => syntaxStore.selectionVersion, () => {
   const diagnostic = syntaxStore.activeId
     ? syntaxStore.diagnostics.find((item) => item.id === syntaxStore.activeId)
     : undefined
-  if (diagnostic && syntaxStore.validatedText === jianpuText.value) void selectSyntaxDiagnostic(diagnostic)
+  if (diagnostic && syntaxStore.validatedText === jianpuText.value) {
+    void selectSyntaxDiagnostic(diagnostic, { selectText: false })
+  }
 })
 
-async function selectSyntaxDiagnostic(diagnostic: SyntaxDiagnostic): Promise<void> {
+async function selectSyntaxDiagnostic(diagnostic: SyntaxDiagnostic, options: { selectText?: boolean } = {}): Promise<void> {
   diagnosticLocateController?.abort()
   if (!isViewingFinal.value) {
-    jianpuEditorRef.value?.selectRange(diagnostic.start, diagnostic.end)
+    jianpuEditorRef.value?.selectRange(diagnostic.start, diagnostic.end, options)
     return
   }
   if (!diagnostic.measure || layoutEditorOpen.value || !store.currentBatchId) return

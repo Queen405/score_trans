@@ -240,13 +240,13 @@ let resizeObserver: ResizeObserver | null = null
 function selectRange(
   start: number,
   end: number,
-  options: { flash?: boolean } = {},
+  options: { flash?: boolean; selectText?: boolean } = {},
 ): boolean {
   const element = textareaRef.value
   if (!element || start < 0 || end <= start || end > props.modelValue.length) return false
   const savedScrollTop = element.scrollTop
   element.focus()
-  element.setSelectionRange(start, end)
+  element.setSelectionRange(start, options.selectText === false ? start : end)
   emit('cursor-change', start)
   element.scrollTop = savedScrollTop
   const line = props.modelValue.slice(0, start).split('\n').length - 1

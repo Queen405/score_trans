@@ -1,10 +1,11 @@
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { syntaxApi } from '../api/syntax'
 import type { SyntaxDiagnostic } from '../models/types'
 import type { LyricLineSummary } from '../models/contracts'
 
 const VALIDATION_DEBOUNCE_MS = 400
+const DIAGNOSTIC_HIGHLIGHT_MS = 3000
 const TRUNCATED_MARKER_ID = 'syntax-warning-truncated'
 
 export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => {
@@ -17,6 +18,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
   const selectionVersion = ref(0)
   let sequence = 0
   let timer: ReturnType<typeof setTimeout> | null = null
+  let highlightTimer: ReturnType<typeof setTimeout> | null = null
   let controller: AbortController | null = null
 
   const errorCount = computed(() => diagnostics.value.filter((item) => item.severity === 'error').length)
@@ -50,7 +52,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
     diagnostics.value = []
     validatedText.value = null
     lyrics.value = []
-    activeId.value = null
+    clearActive()
     selectionVersion.value += 1
     error.value = null
     loading.value = false
@@ -66,7 +68,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
       diagnostics.value = []
       validatedText.value = text
       lyrics.value = []
-      activeId.value = null
+      clearActive()
       error.value = null
       loading.value = false
       return
@@ -81,14 +83,14 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
       diagnostics.value = []
       validatedText.value = null
       lyrics.value = []
-      activeId.value = null
+      clearActive()
       error.value = result.error.message
       return
     }
     diagnostics.value = result.data.diagnostics
     validatedText.value = text
     lyrics.value = result.data.lyrics ?? []
-    if (!diagnostics.value.some((item) => item.id === activeId.value)) activeId.value = null
+    if (!diagnostics.value.some((item) => item.id === activeId.value)) clearActive()
   }
 
   function schedule(text: string): void {
@@ -99,10 +101,20 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
     }, VALIDATION_DEBOUNCE_MS)
   }
 
+  function clearActive(): void {
+    if (highlightTimer !== null) clearTimeout(highlightTimer)
+    highlightTimer = null
+    activeId.value = null
+  }
+
   function setActive(id: string | null): void {
+    clearActive()
     activeId.value = id
     selectionVersion.value += 1
+    if (id !== null) highlightTimer = setTimeout(clearActive, DIAGNOSTIC_HIGHLIGHT_MS)
   }
+
+  onScopeDispose(clearActive)
 
   return {
     diagnostics,
