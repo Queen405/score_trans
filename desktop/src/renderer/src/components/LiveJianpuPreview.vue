@@ -24,6 +24,7 @@ const hostRef = ref<HTMLDivElement | null>(null)
 let resizeObserver: ResizeObserver | undefined
 
 const CONTENT_PADDING = 12
+const LIVE_PREVIEW_SCALE = 1.2
 
 interface ContentBox {
   x: number
@@ -69,8 +70,8 @@ function fitSvg(): void {
     "viewBox",
     `${bbox.x - CONTENT_PADDING} ${bbox.y - CONTENT_PADDING} ${width} ${height}`,
   )
-  svg.setAttribute("width", `${width}`)
-  svg.setAttribute("height", `${height}`)
+  svg.setAttribute("width", `${width * LIVE_PREVIEW_SCALE}`)
+  svg.setAttribute("height", `${height * LIVE_PREVIEW_SCALE}`)
   svg.setAttribute("data-live-fit", "")
 }
 
