@@ -110,12 +110,9 @@ class PublicationStyle:
     # 0 selects automatic breaking; 3/4/5 share aligned document columns.
     balance_systems: bool = True
     measures_per_system: int = 0
-    spanner_endpoint_offset: float = 10.0
     slide_endpoint_offset: float = 13.0
     slur_height: float = 18.0
-    tie_height: float = 9.0
     spanner_base_clearance: float = 5.0
-    tie_below_clearance: float = 5.0
     tuplet_bracket_offset: float = 12.0
     tuplet_arc_height: float = 7.0
     tuplet_arc_extend: float = 4.0

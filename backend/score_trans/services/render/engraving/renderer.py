@@ -41,11 +41,13 @@ from ....models.render.layout import PUBLICATION_ENGINE_VERSION
 from ....models.score import (
     DEFAULT_TEMPO,
     Event,
+    JianpuPitch,
     JianpuScore,
     Measure,
     TextBlock,
     TupletSpan,
 )
+from .arc_geometry import note_arc
 from .fonts import (
     FontFace,
     font_registry,
@@ -69,7 +71,6 @@ from .geometry import (
     _duration_extension_count,
     _duration_extension_start,
     dynamic_layout,
-    tie_attachment_bottom,
     _is_dotted_quarter_rest,
     _rhythm_line_count,
     _rhythm_line_gap,
@@ -216,7 +217,8 @@ class _Anchor:
     event: Event
     continuation_start: bool = False
     notation_boxes: tuple[BBox, ...] = ()
-    attachment_bottom: float | None = None
+    attachment_top: float | None = None
+    pitch_rows: tuple[PitchLayout, ...] | None = None
     onset: Fraction | None = None
     tie_end: Fraction | None = None
     key: str = "C"
@@ -271,6 +273,7 @@ class _OpenSpanners:
 
     lanes: dict[LaneKey, _LaneSpanners] = field(default_factory=dict)
     continuations: set[tuple[LaneKey, str]] = field(default_factory=set)
+    row_tops: dict[LaneKey, float] = field(default_factory=dict)
 
     def lane(self, index: LaneKey) -> _LaneSpanners:
         return self.lanes.setdefault(index, _LaneSpanners())
@@ -2721,9 +2724,7 @@ def _system_part_layouts(
             ):
                 top -= _slide_above_reserve(style)
             if any(event.tie_start or event.tie_stop for event in events):
-                bottom += style.tie_below_clearance + max(
-                    4.0, min(12.0, style.tie_height)
-                )
+                top -= style.note_size * 0.60
             rhythm = [
                 event for event in events if _rhythm_line_count(event) or event.beams
             ]
@@ -2868,6 +2869,8 @@ def _system_part_layouts(
                     event_top -= (
                         max(30.0, style.slur_height) + style.spanner_base_clearance
                     )
+                elif event.tie_start or event.tie_stop:
+                    event_top -= style.note_size * 0.60
                 if (
                     event.slide_start
                     or event.slide_stop
@@ -3029,6 +3032,9 @@ def _part_vertical_envelope(
         max(style.stroke_width, _barline_stroke(style) * _BARLINE_THICK_RATIO) / 2
     )
     staff_y = 0.0
+    arc_continues = any(
+        (part_index, kind) in system.continuing_spanners for kind in ("slur", "tie")
+    )
     if (part_index, "slur") in system.continuing_spanners:
         top = min(
             top,
@@ -3049,15 +3055,7 @@ def _part_vertical_envelope(
             staff_y + style.event_baseline - 20.0 - _slide_above_reserve(style),
         )
     if (part_index, "tie") in system.continuing_spanners:
-        bottom = max(
-            bottom,
-            staff_y
-            + style.event_baseline
-            + style.note_size
-            + 2 * style.rhythm_dot_step
-            + style.tie_below_clearance
-            + max(4.0, min(12.0, style.tie_height)),
-        )
+        top = min(top, staff_y + style.event_baseline - 20.0 - style.note_size * 0.60)
     top = min(
         top,
         staff_y + part.top_ink,
@@ -3141,14 +3139,8 @@ def _part_vertical_envelope(
                     top,
                     event_baseline + box.top - _slide_above_reserve(style) - 1.0,
                 )
-            if event.tie_start or event.tie_stop:
-                tie_bottom = (
-                    event_baseline
-                    + tie_attachment_bottom(event, style, pitch_rows=pitch_rows)
-                    + style.tie_below_clearance
-                    + max(4.0, min(12.0, style.tie_height))
-                )
-                bottom = max(bottom, tie_bottom)
+            if arc_continues or event.tie_start or event.tie_stop:
+                top = min(top, event_baseline + box.top - style.note_size * 0.60)
 
         text_y = staff_y + part.text_offset
         for layout in _measure_text_layout(
@@ -4223,9 +4215,9 @@ def _draw_event(
         for part, box in zip(event_layout.parts, group.ink_boxes, strict=True)
         if part.role not in {"dynamic", "lyric"}
     )
-    attachment_bottom = (
-        tie_attachment_bottom(event, style, pitch_rows=pitch_rows)
-        if pitch_rows is not None or event.tie_start or event.tie_stop
+    attachment_top = (
+        slur_attachment_top(event, style, pitch_rows=pitch_rows)
+        if event.tie_start or event.tie_stop or event.slur_start or event.slur_stop
         else None
     )
     return _Anchor(
@@ -4234,7 +4226,8 @@ def _draw_event(
         bbox,
         event,
         notation_boxes=notation_boxes,
-        attachment_bottom=attachment_bottom,
+        attachment_top=attachment_top,
+        pitch_rows=pitch_rows,
     ), pitched
 
 
@@ -4971,16 +4964,15 @@ def _rhythm_events_connect(previous: Event, current: Event) -> bool:
     return not (previous_spans or current_spans) or bool(previous_spans & current_spans)
 
 
-def _tie_shares_pitch(start: _Anchor, stop: _Anchor) -> bool:
-    def pitches(anchor: _Anchor) -> set[tuple[str, Fraction, int]]:
-        return {
-            jianpu_pitch_to_written(
-                pitch.degree, pitch.accidental, pitch.octave, anchor.key
-            )
-            for pitch in anchor.event.pitches
-        }
+def _tie_pitch(pitch: JianpuPitch, key: str) -> tuple[str, Fraction, int]:
+    return jianpu_pitch_to_written(pitch.degree, pitch.accidental, pitch.octave, key)
 
-    return not pitches(start).isdisjoint(pitches(stop))
+
+def _tie_shares_pitch(start: _Anchor, stop: _Anchor) -> bool:
+    start_pitches = {_tie_pitch(pitch, start.key) for pitch in start.event.pitches}
+    return any(
+        _tie_pitch(pitch, stop.key) in start_pitches for pitch in stop.event.pitches
+    )
 
 
 def _adjacent_tie(start: _Anchor, stop: _Anchor) -> bool:
@@ -5003,6 +4995,11 @@ def _route_spanners(
 ) -> None:
     event = anchor.event
     lane_state = state.lane(lane)
+    if (lane, "tie") in state.continuations or (lane, "slur") in state.continuations:
+        state.row_tops[lane] = min(
+            min((box.y for box in anchor.notation_boxes), default=anchor.bbox.y),
+            state.row_tops.get(lane, math.inf),
+        )
     for kind in ("tie", "slur", "slide", "trill"):
         start = bool(getattr(event, f"{kind}_start"))
         stop = bool(getattr(event, f"{kind}_stop"))
@@ -5050,7 +5047,6 @@ def _route_spanners(
                 anchor,
                 style=style,
                 continuation_start=current.continuation_start,
-                follow_tie_endpoints=moved,
             )
             scene.add(node)
             _register_span_node(scene, node)
@@ -5067,6 +5063,7 @@ def _start_spanner_continuations(
     *,
     lane_offsets: dict[LaneKey, float] | None = None,
 ) -> None:
+    state.row_tops.clear()
     for lane, kind in tuple(state.continuations):
         lane_state = state.lanes.get(lane)
         current = getattr(lane_state, kind) if lane_state is not None else None
@@ -5114,9 +5111,22 @@ def _finish_spanners(
                 state.continuations.discard((lane, kind))
                 continue
             end = _Anchor(
-                right - 3, current.y, BBox(right - 3, current.y, 1, 1), current.event
+                right - 3,
+                current.y,
+                BBox(right - 3, current.y, 1, 1),
+                current.event,
+                key=current.key,
             )
-            node = _spanner(kind, current, end, style=style, continuation=True)
+            node = _spanner(
+                kind,
+                current,
+                end,
+                style=style,
+                continuation=True,
+                continuation_start=current.continuation_start
+                and kind in {"tie", "slur"},
+                row_top=state.row_tops.get(lane),
+            )
             scene.add(node)
             _register_span_node(scene, node)
             state.continuations.add((lane, kind))
@@ -5135,7 +5145,7 @@ def _spanner(
     continuation_start: bool = False,
     chord_tone: tuple[int, int] | None = None,
     *,
-    follow_tie_endpoints: bool = False,
+    row_top: float | None = None,
 ) -> SceneNode:
     resolved_style = style or PublicationStyle()
     if (
@@ -5143,8 +5153,8 @@ def _spanner(
         and chord_tone is None
         and (start.event.is_chord or end.event.is_chord)
     ):
-        first_rows = pitch_layouts(start.event, resolved_style)
-        last_rows = pitch_layouts(end.event, resolved_style)
+        first_rows = start.pitch_rows or pitch_layouts(start.event, resolved_style)
+        last_rows = end.pitch_rows or pitch_layouts(end.event, resolved_style)
         children = [
             _spanner(
                 kind,
@@ -5154,12 +5164,11 @@ def _spanner(
                 continuation,
                 continuation_start,
                 (first_index, last_index),
-                follow_tie_endpoints=follow_tie_endpoints,
+                row_top=row_top,
             )
             for first_index, first in enumerate(first_rows)
             for last_index, last in enumerate(last_rows)
-            if (first.pitch.degree, first.pitch.octave, first.pitch.accidental)
-            == (last.pitch.degree, last.pitch.octave, last.pitch.accidental)
+            if _tie_pitch(first.pitch, start.key) == _tie_pitch(last.pitch, end.key)
         ]
         if children:
             boxes = [
@@ -5189,6 +5198,7 @@ def _spanner(
                 children=children,
             )
     ink_width = _SPANNER_STROKE
+    arc_bounds = None
     if kind == "trill":
         trill_mark = (
             next(
@@ -5260,68 +5270,55 @@ def _spanner(
             slide_points.extend((left, right))
         d = " ".join(commands)
     else:
-        sx, ex = (
-            start.x + resolved_style.spanner_endpoint_offset,
-            end.x - resolved_style.spanner_endpoint_offset,
-        )
-        if ex <= sx + 8:
-            sx = start.x + 5
-            ex = end.x - 5
-        span = max(0.0, ex - sx)
-        if kind == "slur":
-            magnitude = max(
-                resolved_style.note_size * 0.45,
-                min(resolved_style.note_size * 1.20, span * 0.22),
-            )
-            height = -magnitude
-            base = (
-                min(
-                    start.y + slur_attachment_top(start.event, resolved_style),
-                    end.y + slur_attachment_top(end.event, resolved_style),
+
+        def endpoint_y(anchor: _Anchor, index: int | None) -> float:
+            if index is None:
+                top = (
+                    anchor.attachment_top
+                    if anchor.attachment_top is not None
+                    else slur_attachment_top(
+                        anchor.event, resolved_style, pitch_rows=anchor.pitch_rows
+                    )
                 )
-                - resolved_style.spanner_base_clearance
+            else:
+                rows = anchor.pitch_rows or pitch_layouts(anchor.event, resolved_style)
+                row = rows[index]
+                top = min(
+                    row.note_box.top,
+                    min(
+                        (dot.top for dot in row.octave_boxes), default=row.note_box.top
+                    ),
+                )
+                if row.accidental_box is not None:
+                    top = min(top, row.accidental_box.top)
+            return anchor.y + top - resolved_style.note_size * 0.1
+
+        if continuation and continuation_start:
+            start_y = (
+                row_top - resolved_style.note_size * 0.1
+                if row_top is not None
+                else endpoint_y(start, None)
             )
-        elif chord_tone is not None:
-            first = pitch_layouts(start.event, resolved_style)[chord_tone[0]]
-            last = pitch_layouts(end.event, resolved_style)[chord_tone[1]]
-            base = start.y + first.note_box.top - 2.0
-            height = -min(resolved_style.chord_layer_gap * 0.45, span * 0.1)
+            end_y = start_y
         else:
-            start_bottom = start.y + (
-                start.attachment_bottom
-                if start.attachment_bottom is not None
-                else tie_attachment_bottom(start.event, resolved_style)
+            start_y = (
+                0.0
+                if continuation_start
+                else endpoint_y(start, chord_tone[0] if chord_tone else None)
             )
-            end_bottom = end.y + (
-                end.attachment_bottom
-                if end.attachment_bottom is not None
-                else tie_attachment_bottom(end.event, resolved_style)
+            end_y = (
+                0.0
+                if continuation
+                else endpoint_y(end, chord_tone[1] if chord_tone else None)
             )
-            base = max(start_bottom, end_bottom) + resolved_style.tie_below_clearance
-            height = max(
-                resolved_style.note_size * 0.22,
-                min(resolved_style.note_size * 0.45, span * 0.12),
-            )
-        end_base = end.y + last.note_box.top - 2.0 if chord_tone is not None else base
-        if kind == "tie" and chord_tone is None and follow_tie_endpoints:
-            base = start_bottom + resolved_style.tie_below_clearance
-            end_base = end_bottom + resolved_style.tie_below_clearance
-        control_left = sx + span * 0.33
-        control_right = sx + span * 0.67
-        endpoint = resolved_style.note_size * 0.025 * NOTATION_STROKE_SCALE
-        midpoint = resolved_style.note_size * 0.06 * NOTATION_STROKE_SCALE
-        ink_width = midpoint
-        # Both ties and slurs are filled, tapered outlines rather than uniform
-        # strokes. The signed height also works for upward and downward arches.
-        d = (
-            f"M {sx:g} {base - endpoint / 2:g} "
-            f"C {control_left:g} {base + height - midpoint / 2:g} "
-            f"{control_right:g} {end_base + height - midpoint / 2:g} "
-            f"{ex:g} {end_base - endpoint / 2:g} "
-            f"L {ex:g} {end_base + endpoint / 2:g} "
-            f"C {control_right:g} {end_base + height + midpoint / 2:g} "
-            f"{control_left:g} {base + height + midpoint / 2:g} "
-            f"{sx:g} {base + endpoint / 2:g} Z"
+        d, arc_bounds = note_arc(
+            start.x,
+            start_y,
+            end.x,
+            end_y,
+            resolved_style.note_size,
+            from_previous_row=continuation_start,
+            to_next_row=continuation,
         )
     source_ids = list(
         dict.fromkeys(
@@ -5331,25 +5328,24 @@ def _spanner(
             ]
         )
     )
-    layout = _spanner_layout(
-        kind,
-        start,
-        end,
-        continuation=continuation,
-        continuation_start=continuation_start,
-        ink_width=ink_width,
-        path_points=tuple(trill_points)
-        if kind == "trill"
-        else tuple(slide_points)
-        if kind == "slide"
-        else (
-            (sx, base),
-            (control_left, base + height),
-            (control_right, end_base + height),
-            (ex, end_base),
-        ),
-        source_ids=tuple(source_ids),
-    )
+    if arc_bounds is not None:
+        layout = SpanLayout(
+            kind,
+            arc_bounds,
+            tuple(source_ids),
+            "end" if continuation else "start" if continuation_start else "none",
+        )
+    else:
+        layout = _spanner_layout(
+            kind,
+            start,
+            end,
+            continuation=continuation,
+            continuation_start=continuation_start,
+            ink_width=ink_width,
+            path_points=trill_points if kind == "trill" else tuple(slide_points),
+            source_ids=tuple(source_ids),
+        )
     attrs: dict[str, str | float | int] = {
         "class": "trill-wavy" if kind == "trill" else kind,
         "d": d,

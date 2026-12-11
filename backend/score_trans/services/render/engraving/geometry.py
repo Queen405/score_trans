@@ -894,20 +894,6 @@ def dynamic_layout(
     )
 
 
-def tie_attachment_bottom(
-    event: Event,
-    style: PublicationStyle,
-    *,
-    pitch_rows: tuple[PitchLayout, ...] | None = None,
-) -> float:
-    bottom = _event_attachment_bottom(event, style, pitch_rows=pitch_rows)
-    dynamic = dynamic_layout(event, style, pitch_rows=pitch_rows)
-    if dynamic is not None and dynamic.ink_box.right > 5.0:
-        # Short ties can tighten their endpoint inset to five units.
-        bottom = max(bottom, dynamic.ink_box.bottom)
-    return bottom
-
-
 def _lyric_baseline(
     event: Event,
     style: PublicationStyle,
@@ -933,16 +919,21 @@ def _lyric_baseline(
     return baseline + style.lyric_clearance if absolute_gap else baseline
 
 
-def slur_attachment_top(event: Event, style: PublicationStyle) -> float:
-    """Top below which endpoint slurs stay, excluding above-slur techniques."""
-    rows = pitch_layouts(event, style)
+def slur_attachment_top(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> float:
+    """Top of an arc endpoint, excluding techniques placed above the arc."""
+    rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
     top = min((row.note_box.top for row in rows), default=-31.0)
     for row in rows:
         if row.accidental_box is not None:
             top = min(top, row.accidental_box.top)
         for dot in row.octave_boxes:
             top = min(top, dot.top)
-    for layout in mark_layouts(event, style):
+    for layout in mark_layouts(event, style, pitch_rows=rows):
         if layout.role == "technical" or layout.mark_id == "trill-mark":
             continue
         top = min(top, layout.ink_box.top)

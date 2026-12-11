@@ -2729,9 +2729,9 @@ def test_tie_clears_wide_dynamic_at_its_start() -> None:
     root = _root(render_jianpu_svg("4/4\n\\fff q1~ ~q1 2 3 4 |"))
     mark = next(node for node in root.iter() if node.get("class") == "dynamic")
     tie = next(node for node in root.iter() if node.get("class") == "tie")
-    _left, top, _width, height = _bbox(mark)
-    start_y = float(re.findall(r"[-\d.]+", tie.attrib["d"])[1])
-    assert start_y > top + height
+    _left, top, _width, _height = _bbox(mark)
+    _, tie_top, _, tie_height = _bbox(tie)
+    assert tie_top + tie_height < top
 
 
 def test_dynamic_stays_next_to_beamed_note_in_upper_voice() -> None:
@@ -3892,7 +3892,18 @@ def test_tie_does_not_follow_different_pitch_into_single_row() -> None:
     assert not any(node.get("class") == "tie" for node in root.iter())
 
 
-def test_tie_routes_below_note_while_slur_stays_above() -> None:
+@pytest.mark.parametrize("wrap", [False, True])
+def test_chord_tie_matches_written_pitches_across_a_key_change(wrap: bool) -> None:
+    score = parse_jianpu_score("1=C\n4/4\nw[1+3+5]~ |\n1=G\n~w[4,+6,+1] ||")
+    score.measures[1].new_system = wrap
+    root = _root(render_score_svg(score))
+    ties = [node for node in root.iter() if node.get("class") == "tie"]
+    assert len(ties) == (6 if wrap else 3)
+    # The old degree-based check would match only degree 1, pairing C4 with G4.
+    assert len({node.attrib["d"].split()[2] for node in ties}) == len(ties)
+
+
+def test_tie_and_slur_share_an_arc_above_the_note_head() -> None:
     first = Event(
         kind="note",
         duration=Fraction(1),
@@ -3919,14 +3930,25 @@ def test_tie_routes_below_note_while_slur_stays_above() -> None:
     tie = next(node for node in root.iter() if node.attrib.get("class") == "tie")
     slur = next(node for node in root.iter() if node.attrib.get("class") == "slur")
     note = next(node for node in root.iter() if node.attrib.get("class") == "note")
-    _note_x, note_y = _translate(note)
+    note_x, _ = _translate(note)
+    _, note_top, _, _ = _bbox(note)
+    _, arc_top, _, arc_height = _bbox(tie)
 
-    tie_ys = [float(v) for v in re.findall(r"[-\d.]+", tie.attrib["d"])][1::2]
-    slur_ys = [float(v) for v in re.findall(r"[-\d.]+", slur.attrib["d"])][1::2]
+    assert tie.attrib["d"] == slur.attrib["d"]
+    assert arc_top + arc_height < note_top
+    assert float(tie.attrib["d"].split()[1]) == pytest.approx(note_x, abs=0.01)
 
-    assert tie_ys and slur_ys
-    assert min(tie_ys) > note_y
-    assert max(slur_ys) < note_y
+
+def test_slur_continues_as_a_horizontal_band_on_the_middle_system() -> None:
+    score = parse_jianpu_score("4/4 (1 2 3 4 | 5 6 7 1' | 2' 3' 4' 5') ||")
+    for measure in score.measures[1:]:
+        measure.new_system = True
+    root = _root(render_score_svg(score))
+    paths = [node.attrib["d"] for node in root.iter() if node.get("class") == "slur"]
+    assert len(paths) == 3
+    assert "Q" in paths[0] and "H" in paths[0]
+    assert "Q" not in paths[1] and "H" in paths[1]
+    assert "Q" in paths[2] and "H" in paths[2]
 
 
 def test_overfull_duration_does_not_cross_the_right_measure_barline() -> None:
