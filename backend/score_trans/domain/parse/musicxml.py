@@ -216,7 +216,9 @@ def musicxml_to_scores(
     document_state.divisions_by_part = part_divisions
 
     final_scores: list[JianpuScore] = []
-    for raw_score in raw_scores:
+    for index, raw_score in enumerate(raw_scores, start=1):
+        if not raw_score.part_name:
+            raw_score.part_name = f"声部{index}"
         staff_scores = _split_part_by_staff(raw_score)
         final_scores.extend(staff_scores)
 
@@ -225,8 +227,6 @@ def musicxml_to_scores(
     for index, score in enumerate(final_scores):
         score.part_index = index
         score.part_count = part_count
-        if not score.part_name:
-            score.part_name = f"声部{index + 1}"
 
     return final_scores
 

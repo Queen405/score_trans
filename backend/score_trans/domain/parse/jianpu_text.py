@@ -49,6 +49,7 @@ from ..jianpu_tokens import (
     tuplet_token_pattern,
 )
 from ..measure_counts import find_measure_count_mismatch
+from ..voices import split_staff_name
 from ..performance_marks import (
     PERFORMANCE_MARKS,
     event_mark_ids,
@@ -1505,7 +1506,7 @@ def parse_jianpu_parts(
             if measure.source_end_utf16 is not None:
                 measure.source_end_utf16 += base_utf16
         score.part_index = len(parts)
-        score.part_name = part_name
+        score.part_name, score.part_staff = split_staff_name(part_name)
         score.page_index = page_index
         score.page_input_file_name = page_input_file_name
         parts.append(

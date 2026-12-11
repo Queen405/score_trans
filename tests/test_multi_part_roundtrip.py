@@ -506,6 +506,32 @@ def test_grand_staff_split_preserves_original_part_name() -> None:
     assert all(s.part_name == "Piano" for s in restored)
 
 
+def test_grand_staff_number_survives_editable_jianpu_text() -> None:
+    original = musicxml_to_scores(GRAND_STAFF_XML)
+    text = scores_to_jianpu_document(original).text
+    assert 'name="Piano (staff 1)"' in text
+    assert 'name="Piano (staff 2)"' in text
+    parsed = [part.score for part in parse_jianpu_parts(text)]
+    assert [(score.part_name, score.part_staff) for score in parsed] == [
+        ("Piano", "1"),
+        ("Piano", "2"),
+    ]
+
+
+def test_unnamed_grand_staff_uses_one_part_label_after_text_roundtrip() -> None:
+    original = musicxml_to_scores(
+        GRAND_STAFF_XML.replace("<part-name>Piano</part-name>", "")
+    )
+    parsed = [
+        part.score
+        for part in parse_jianpu_parts(scores_to_jianpu_document(original).text)
+    ]
+    assert [(score.part_name, score.part_staff) for score in parsed] == [
+        ("声部1", "1"),
+        ("声部1", "2"),
+    ]
+
+
 def test_single_part_name_survives_jianpu_text_roundtrip() -> None:
     """单声部：声部名同样应被保留。"""
     original, restored, _ = _roundtrip(SINGLE_PART_XML)

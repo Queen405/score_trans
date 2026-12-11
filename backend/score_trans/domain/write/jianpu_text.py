@@ -31,10 +31,12 @@ from ..performance_marks import event_mark_ids, mark_token
 from ..voices import (
     LaneKey,
     VoicePlan,
+    is_grand_staff_name,
     lane_key,
     measure_is_polyphonic,
     measure_lanes,
     preserve_voice_scores,
+    split_staff_name,
 )
 
 _VOICE_LANE_SEPARATOR = "&"
@@ -194,6 +196,18 @@ def scores_to_jianpu_document(
 
     part_anchors: list[list[TextAnchor]] = []
     part_offsets: list[int] = []
+    source_staves: dict[tuple[int, str], set[str]] = {}
+    source_parts_by_name: dict[tuple[int, str], set[str]] = {}
+    for score in scores:
+        if score.musicxml_part_id and score.part_staff:
+            source_staves.setdefault(
+                (score.page_index, score.musicxml_part_id), set()
+            ).add(score.part_staff)
+        if score.musicxml_part_id and is_grand_staff_name(score.part_name):
+            name, _ = split_staff_name(score.part_name)
+            source_parts_by_name.setdefault(
+                (score.page_index, " ".join(name.casefold().split())), set()
+            ).add(score.musicxml_part_id)
 
     full_text = ""
     current_page_index = -1
@@ -219,7 +233,33 @@ def scores_to_jianpu_document(
             current_page_index = score.page_index
             part_in_page = 0
         part_in_page += 1
-        encoded_name = json.dumps(score.part_name, ensure_ascii=False)
+        name, existing_staff = split_staff_name(score.part_name)
+        staff = score.part_staff
+        if existing_staff:
+            name = score.part_name
+        elif (
+            staff
+            and staff.isdigit()
+            and (
+                not score.musicxml_part_id
+                or len(
+                    source_staves.get((score.page_index, score.musicxml_part_id), ())
+                )
+                > 1
+            )
+        ):
+            name = f"{name} (staff {staff})"
+        elif (
+            len(
+                source_parts_by_name.get(
+                    (score.page_index, " ".join(name.casefold().split())), ()
+                )
+            )
+            > 1
+        ):
+            # Keep two separately imported same-named performers distinguishable.
+            name = f"{name} (staff 1)"
+        encoded_name = json.dumps(name, ensure_ascii=False)
         marker = f"// @part {part_in_page} name={encoded_name}"
         full_text += marker + "\n"
         part_offsets.append(len(full_text))

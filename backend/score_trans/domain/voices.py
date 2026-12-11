@@ -10,6 +10,7 @@ MusicXML 解析会保留 ``Event.voice`` / ``Event.staff`` / ``Event.start``，
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from fractions import Fraction
 from itertools import groupby
@@ -20,6 +21,33 @@ from .playback_timeline import event_onsets, measure_boundaries
 
 # 声线键：(staff, voice)。voice 缺失时按 "1" 归一，与既有拍平逻辑一致。
 LaneKey = tuple[str | None, str]
+
+_STAFF_SUFFIX = re.compile(r"\s*\(\s*staff\s*(\d+)\s*\)\s*$", re.I)
+_GRAND_STAFF_NAMES = frozenset(
+    {
+        "piano",
+        "grand piano",
+        "钢琴",
+        "organ",
+        "管风琴",
+        "accordion",
+        "手风琴",
+        "harp",
+        "竖琴",
+        "扬琴",
+    }
+)
+
+
+def split_staff_name(name: str) -> tuple[str, str | None]:
+    """Separate the existing staff suffix from the part's displayed name."""
+    match = _STAFF_SUFFIX.search(name)
+    return (name[: match.start()].strip(), match[1]) if match else (name, None)
+
+
+def is_grand_staff_name(name: str) -> bool:
+    label, _ = split_staff_name(name)
+    return " ".join(label.casefold().split()) in _GRAND_STAFF_NAMES
 
 
 def lane_key(event: Event) -> LaneKey:
