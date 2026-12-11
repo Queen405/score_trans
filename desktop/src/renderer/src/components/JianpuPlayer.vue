@@ -56,19 +56,19 @@
 
     <div class="player-center">
       <div
-        ref="progressRef"
         class="progress-bar"
         @mousedown="onProgressDown"
       >
-        <div class="progress-track">
+        <div
+          ref="progressRef"
+          class="progress-track"
+        >
           <div
             class="progress-fill"
             :style="{ width: `${player.progress.value * 100}%` }"
-          />
-          <div
-            class="progress-thumb"
-            :style="{ left: `${player.progress.value * 100}%` }"
-          />
+          >
+            <div class="progress-thumb" />
+          </div>
         </div>
       </div>
     </div>
@@ -515,17 +515,17 @@ watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jia
   height: 100%;
   background: var(--primary-color, #4c6ef5);
   border-radius: 2px;
-  transition: width 0.05s linear;
 }
 
 .progress-thumb {
   position: absolute;
   top: 50%;
+  right: 0;
   width: 12px;
   height: 12px;
   background: var(--primary-color, #4c6ef5);
   border-radius: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(50%, -50%);
   opacity: 0;
   transition: opacity 0.15s;
 }
