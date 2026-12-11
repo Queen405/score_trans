@@ -214,6 +214,7 @@ const syntax = {
         name: '颤音、延音',
         desc: '颤音 trill、延音记号 fermata。',
       },
+      arpeggioDirection: { name: '琶音方向', desc: '写在和弦前。^py 无箭头，^pys 在顶端画上箭头，^pyx 在底端画下箭头。' },
       graceBefore: {
         name: '前倚音',
         desc: '在主音 1 前写 ^q{2}，让 2 作前倚音。倚音不占小节时值。',

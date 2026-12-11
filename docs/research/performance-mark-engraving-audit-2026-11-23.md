@@ -117,6 +117,7 @@
 | 长颤音波状线 | **已关闭**。`^rl` / `^re` 对应 `trill_start/stop`；MusicXML 使用 `trill-mark + wavy-line start/stop`；实际 spanner 跨音、跨小节和跨系统续接。 |
 | 倍重音 `^` | **已关闭**。新增 `marcato` / `^bz`，使用 SMuFL `U+E4AC` 与 MusicXML `strong-accent`，不再作为普通 accent 别名。 |
 | 微断音 | **已关闭**。由 slur 与 staccato 组合表达；自动化断言断音三角在连线下，且与 `staccatissimo` 保持不同语义。 |
+| 上行琶音 | `ascending-arpeggio` / `^pys`。和弦左侧竖波顶端带上箭头，对应 MusicXML `<arpeggiate direction="up">`。 |
 | 逆琶音 | **已关闭**。新增 `reverse-arpeggio` / `^pyx`，动态覆盖和弦并在竖波下端画下箭头；MusicXML 为 `<arpeggiate direction="down">`。 |
 | 技术符号与连线置位 | **已关闭本轮明确规则**。发音符号在连线下，技术符号与端点 `tr` 在连线上；slur 基线和标记堆叠共享该层次，具备组合几何测试。 |
 | 乐器上下文差异 | **已关闭已审计的同名异形项**。乐器 profile 传入最终绘制；阮扫弦向右上、古筝扫弦下行，分别验证。专用乐器未覆盖符号仍不得宣称统一国标形态。 |

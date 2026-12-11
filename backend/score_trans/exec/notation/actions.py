@@ -26,6 +26,7 @@ _RUAN_MARK_ORDER = (
     "natural-harmonic",
     "continuous-slide",
     "arpeggio",
+    "ascending-arpeggio",
 )
 _RUAN_MARK_INDEX = {mark_id: index for index, mark_id in enumerate(_RUAN_MARK_ORDER)}
 
@@ -37,6 +38,7 @@ _GUZHENG_MARK_ORDER = (
     "guzheng-double-tuo",
     "guzheng-double-mo",
     "arpeggio",
+    "ascending-arpeggio",
     "reverse-arpeggio",
     "guzheng-board-front-flower",
     "guzheng-on-beat-flower",

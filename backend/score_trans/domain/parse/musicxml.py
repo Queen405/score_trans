@@ -905,6 +905,7 @@ def _read_measure_events(
                         last_event.beams.append(beam)
                 notations = note.find(_q(ns, "notations"))
                 if notations is not None:
+                    _read_arpeggio(last_event, notations, ns)
                     last_event.slur_start = last_event.slur_start or any(
                         slur.get("type") == "start"
                         for slur in notations.findall(_q(ns, "slur"))
@@ -995,13 +996,7 @@ def _read_measure_events(
             event.articulation = event.articulations[0] if event.articulations else None
             event.ornaments = _notation_marks(notations.find(_q(ns, "ornaments")), ns)
             event.technical = _notation_marks(notations.find(_q(ns, "technical")), ns)
-            arpeggiate = notations.find(_q(ns, "arpeggiate"))
-            if arpeggiate is not None:
-                event.technical.append(
-                    "reverse-arpeggio"
-                    if arpeggiate.get("direction") == "down"
-                    else "arpeggio"
-                )
+            _read_arpeggio(event, notations, ns)
             wavy_lines = notations.findall(f".//{_q(ns, 'wavy-line')}")
             event.trill_start = any(line.get("type") == "start" for line in wavy_lines)
             event.trill_stop = any(line.get("type") == "stop" for line in wavy_lines)
@@ -1797,6 +1792,23 @@ def _pending_dynamic_for_event(
     if not eligible:
         return None
     return max(eligible, key=lambda item: (item[0], item[1]))[2]
+
+
+def _read_arpeggio(event: Event, notations: ET.Element, ns: str) -> None:
+    for element in notations.findall(_q(ns, "arpeggiate")):
+        if any(
+            mark in event.technical
+            for mark in ("ascending-arpeggio", "reverse-arpeggio")
+        ):
+            return
+        mark = {"up": "ascending-arpeggio", "down": "reverse-arpeggio"}.get(
+            element.get("direction", ""), "arpeggio"
+        )
+        if "arpeggio" in event.technical:
+            if mark != "arpeggio":
+                event.technical[event.technical.index("arpeggio")] = mark
+        else:
+            event.technical.append(mark)
 
 
 def _notation_marks(element: ET.Element | None, ns: str) -> list[str]:

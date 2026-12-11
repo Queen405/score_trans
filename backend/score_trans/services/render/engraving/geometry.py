@@ -621,6 +621,7 @@ def mark_layouts(
         if spec is not None and spec.renderer in {
             "arpeggio",
             "reverse-arpeggio",
+            "ascending-arpeggio",
             "string-sweep",
         }:
             chord_top = min((row.note_box.top for row in rows), default=-31.0)

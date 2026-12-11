@@ -180,23 +180,55 @@ def test_marcato_is_distinct_from_accent_and_uses_strong_accent_xml() -> None:
     assert "\ue4ac" in svg
 
 
-def test_reverse_arpeggio_has_a_down_arrow_and_standard_xml_direction() -> None:
-    source = "1=C\n4/4\ninstrument=guzheng\n^pyx [3+5+7] 0 0 0 |"
+@pytest.mark.parametrize(
+    ("token", "mark_id", "direction"),
+    [
+        ("^py", "arpeggio", None),
+        ("^pys", "ascending-arpeggio", "up"),
+        ("^pyx", "reverse-arpeggio", "down"),
+    ],
+)
+def test_arpeggio_directions_round_trip_through_jianpu_and_musicxml(
+    token: str, mark_id: str, direction: str | None
+) -> None:
+    source = f"1=C\n4/4\n{token} [3+5+7] 0 0 0 |"
     score = parse_jianpu_score(source)
     event = score.measures[0].events[0]
-    assert event.technical == ["reverse-arpeggio"]
+    assert event.technical == [mark_id]
 
-    style = PublicationStyle()
-    layout = grace_layout(event, style, "before")  # No grace on an arpeggio control.
-    assert layout is None
-    svg = render_score_svg(score)
-    assert 'data-mark="reverse-arpeggio"' in svg
-    assert "L 0" in svg
+    svg = ET.fromstring(render_score_svg(score))
+    group = next(
+        node for node in svg.iter() if node.get("class") == "performance-mark technical"
+    )
+    assert group.get("data-mark") == mark_id
+    path = group[0].attrib["d"]
+    if direction == "up":
+        assert "L 0 -" in path
+    elif direction == "down":
+        assert "L 0 " in path and "L 0 -" not in path
+    else:
+        assert "L 0 " not in path
 
     xml = jianpu_to_musicxml(source)
-    assert '<arpeggiate direction="down"' in xml
-    restored = musicxml_to_scores(xml)[0].measures[0].events[0]
-    assert restored.technical == ["reverse-arpeggio"]
+    arpeggiate = ET.fromstring(xml).find(".//arpeggiate")
+    assert arpeggiate is not None
+    assert arpeggiate.get("direction") == direction
+    restored = musicxml_to_scores(xml)[0]
+    assert restored.measures[0].events[0].technical == [mark_id]
+    assert token in score_to_jianpu_text(restored).split()
+
+
+def test_explicit_arpeggio_on_chord_member_replaces_undirected_wave() -> None:
+    root = ET.fromstring(jianpu_to_musicxml("1=C\n4/4\n^py [3+5+7] 0 0 0 |"))
+    chord_member = next(
+        note for note in root.findall(".//note") if note.find("chord") is not None
+    )
+    ET.SubElement(
+        ET.SubElement(chord_member, "notations"), "arpeggiate", {"direction": "up"}
+    )
+    score = musicxml_to_scores(ET.tostring(root, encoding="unicode"))[0]
+    assert score.measures[0].events[0].technical == ["ascending-arpeggio"]
+    assert "^pys " in score_to_jianpu_text(score)
 
 
 def test_long_trill_text_and_musicxml_preserve_the_actual_start_and_stop() -> None:

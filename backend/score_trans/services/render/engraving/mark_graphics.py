@@ -505,19 +505,26 @@ def _primitive_nodes(
                 stroke_width=width,
             )
         ]
-    if renderer in {"arpeggio", "reverse-arpeggio"}:
+    if renderer in {"arpeggio", "ascending-arpeggio", "reverse-arpeggio"}:
         height = max(30.0, content_height or 30.0)
         top = -height / 2
         bottom = height / 2
-        wave_height = height - (6.0 if renderer == "reverse-arpeggio" else 0.0)
+        arrow = renderer != "arpeggio"
+        orientation = -1 if renderer == "ascending-arpeggio" else 1
+        wave_height = height - (6.0 if arrow else 0.0)
         segment_count = max(2, math.ceil(wave_height / 6))
         segment = wave_height / segment_count
-        commands = [f"M 0 {top:g}"]
+        commands = [f"M 0 {orientation * top:g}"]
         for index in range(segment_count):
             direction = -1 if index % 2 == 0 else 1
-            commands.append(f"q {direction * 5} {segment / 2:g} 0 {segment:g}")
-        if renderer == "reverse-arpeggio":
-            commands.append(f"M -4 {bottom - 4:g} L 0 {bottom:g} L 4 {bottom - 4:g}")
+            commands.append(
+                f"q {direction * 5} {orientation * segment / 2:g} 0 {orientation * segment:g}"
+            )
+        if arrow:
+            shoulder = orientation * (bottom - 4)
+            commands.append(
+                f"M -4 {shoulder:g} L 0 {orientation * bottom:g} L 4 {shoulder:g}"
+            )
         return [_path(" ".join(commands), role=role, stroke_width=width)]
     if renderer == "guzheng-board-front-flower":
         return [

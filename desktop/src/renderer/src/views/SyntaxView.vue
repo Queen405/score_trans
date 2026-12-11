@@ -826,6 +826,12 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
         keywords: ['叠加演奏标记', '组合记号', 'stacked marks'],
       },
       {
+        syntax: '^pys [1+3+5]',
+        name: t('syntax.entries.expression.arpeggioDirection.name'),
+        description: t('syntax.entries.expression.arpeggioDirection.desc'),
+        keywords: ['^py', '^pyx', 'arpeggio'],
+      },
+      {
         syntax: '^q{2} 1',
         name: t('syntax.entries.expression.graceBefore.name'),
         description: t('syntax.entries.expression.graceBefore.desc'),

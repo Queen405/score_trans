@@ -264,6 +264,7 @@ const syntax: typeof zhSyntax = {
         name: 'Trill, Fermata',
         desc: 'Trill and fermata mark.',
       },
+      arpeggioDirection: { name: 'Arpeggio direction', desc: 'Place before the chord. ^py has no arrow, ^pys has an up arrow at the top, and ^pyx has a down arrow at the bottom.' },
       graceBefore: {
         name: 'Leading Grace Note',
         desc: 'Write ^q{2} before the main note 1 to add a leading grace note. Grace notes do not use any of the measure duration.',

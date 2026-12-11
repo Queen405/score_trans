@@ -719,7 +719,10 @@ def _append_notations(
         if mark is None or mark.musicxml_section is None:
             continue
         if mark.musicxml_section == "notations":
-            attributes = {"direction": "down"} if mark.id == "reverse-arpeggio" else {}
+            direction = {"ascending-arpeggio": "up", "reverse-arpeggio": "down"}.get(
+                mark.id
+            )
+            attributes = {"direction": direction} if direction else {}
             ET.SubElement(notations, mark.musicxml_name or mark.id, attributes)
             continue
         group = groups.get(mark.musicxml_section)
@@ -743,9 +746,6 @@ def _append_tied(notations: ET.Element, event: Event) -> None:
 def _append_mark_xml(parent: ET.Element, mark_id: str) -> None:
     mark = get_performance_mark(mark_id)
     if mark is None:
-        return
-    if mark_id == "reverse-arpeggio":
-        ET.SubElement(parent, "arpeggiate", {"direction": "down"})
         return
     if mark.custom_musicxml:
         element_name = {
