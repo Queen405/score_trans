@@ -108,6 +108,7 @@ const syntax = {
       scaleDegree: { name: '音级', desc: '分别表示 do 到 si。' },
       rest: { name: '休止符', desc: '占据时值但不发声。' },
       measureRest: { name: '全小节休止', desc: '按当前拍号休止一整小节，必须独占当前声线。' },
+      multiMeasureRest: { name: '多小节休止', desc: '连续休止 8 个小节，谱面合画一个带数字的休止符。所有声线同时休止，不能跨调拍、速度或反复边界。' },
       octaveUp: { name: '高八度', desc: '在数字后加撇号，谱面显示上加点。' },
       octaveDown: { name: '低八度', desc: '在数字后加逗号，谱面显示下加点。' },
       accidentalSharpFlat: {

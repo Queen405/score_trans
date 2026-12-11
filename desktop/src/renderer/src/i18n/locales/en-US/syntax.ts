@@ -119,6 +119,7 @@ const syntax: typeof zhSyntax = {
       scaleDegree: { name: 'Scale Degrees', desc: 'Represent do through si.' },
       rest: { name: 'Rest', desc: 'Holds duration but produces no sound.' },
       measureRest: { name: 'Full-measure rest', desc: 'Rests for a full measure at the current meter and stands alone in its voice.' },
+      multiMeasureRest: { name: 'Multi-measure rest', desc: 'Rests for eight full measures and draws one numbered rest. All voices rest together. Stops at key, meter, tempo or repeat boundaries.' },
       octaveUp: {
         name: 'Octave Up',
         desc: 'Add an apostrophe after the digit; displayed with an over-dot.',

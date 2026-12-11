@@ -729,6 +729,7 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
       { syntax: '1–7', name: t('syntax.entries.notes.scaleDegree.name'), description: t('syntax.entries.notes.scaleDegree.desc') },
       { syntax: '0', name: t('syntax.entries.notes.rest.name'), description: t('syntax.entries.notes.rest.desc') },
       { syntax: 'w0', name: t('syntax.entries.notes.measureRest.name'), description: t('syntax.entries.notes.measureRest.desc') },
+      { syntax: 'w0 |*8', name: t('syntax.entries.notes.multiMeasureRest.name'), description: t('syntax.entries.notes.multiMeasureRest.desc') },
       { syntax: "1'  2'", name: t('syntax.entries.notes.octaveUp.name'), description: t('syntax.entries.notes.octaveUp.desc') },
       { syntax: '1,  2,', name: t('syntax.entries.notes.octaveDown.name'), description: t('syntax.entries.notes.octaveDown.desc') },
       { syntax: '#1  b7', name: t('syntax.entries.notes.accidentalSharpFlat.name'), description: t('syntax.entries.notes.accidentalSharpFlat.desc') },
@@ -918,6 +919,7 @@ const syntaxSections = computed<SyntaxSection[]>(() => [
 
 const quickReferenceEntries = computed<SyntaxEntry[]>(() => [
   { syntax: '1–7 / 0', name: t('syntax.quickRef.scale.name'), description: t('syntax.quickRef.scale.desc') },
+  { syntax: 'w0 |*8', name: t('syntax.entries.notes.multiMeasureRest.name'), description: t('syntax.entries.notes.multiMeasureRest.desc') },
   { syntax: "' / ,", name: t('syntax.quickRef.octave.name'), description: t('syntax.quickRef.octave.desc') },
   { syntax: '# / b / x / bb / n', name: t('syntax.quickRef.accidental.name'), description: t('syntax.quickRef.accidental.desc') },
   { syntax: 'qs / qf / tqs / tqf', name: t('syntax.quickRef.microtone.name'), description: t('syntax.quickRef.microtone.desc') },
