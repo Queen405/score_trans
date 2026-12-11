@@ -1,5 +1,5 @@
 import { apiFetch, type ApiResult } from './client'
-import type { ExportMidiRequest, ExportMidiTextRequest, ExportMusicXmlRequest, ExportMusicXmlTextRequest, ExportResponse } from '../models/types'
+import type { ExportMidiRequest, ExportMidiTextRequest, ExportMidiTextResponse, ExportMusicXmlRequest, ExportMusicXmlTextRequest, ExportResponse } from '../models/types'
 
 export const exportApi = {
   async exportMidi(req: ExportMidiRequest): Promise<ApiResult<ExportResponse>> {
@@ -10,7 +10,7 @@ export const exportApi = {
     })
   },
 
-  async exportMidiText(req: ExportMidiTextRequest): Promise<ApiResult<ExportResponse>> {
+  async exportMidiText(req: ExportMidiTextRequest): Promise<ApiResult<ExportMidiTextResponse>> {
     return apiFetch('/export/midi-text', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

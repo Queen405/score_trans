@@ -23,6 +23,8 @@ export type {
   EntitiesResponse,
   ExportMidiRequest,
   ExportMidiTextRequest,
+  ExportMidiTextResponse,
+  MutedPlaybackLane,
   ExportMusicXmlRequest,
   ExportMusicXmlTextRequest,
   ExportResponse,

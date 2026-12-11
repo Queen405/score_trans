@@ -147,6 +147,7 @@ import {
 import { playerVolumeDbToRatio } from '../utils/playerVolume'
 import { buildPlayerLoadId } from '../utils/playerLoadId'
 import { PLAYBACK_RATES } from '../utils/jianpuPlayback'
+import type { MutedPlaybackLane } from '../models/types'
 import { playbackTextHash, type PlaybackHighlight } from '../utils/midiSourceMap'
 
 const settings = useSettingsStore()
@@ -186,22 +187,24 @@ let lastVolumeRatio = initialVolumeRatio > 0 ? initialVolumeRatio : 0.8
 // Load MIDI when source changes
 let currentLoadId = ''
 let loadGeneration = 0
+let mutedLanes: MutedPlaybackLane[] = []
 
-async function loadFromProps(skipDirect = false, silent = false): Promise<void> {
+async function loadFromProps(skipDirect = false): Promise<void> {
   const loadId = buildPlayerLoadId(props)
   if (!skipDirect && loadId === currentLoadId) return
   currentLoadId = loadId
   const gen = ++loadGeneration
+  mutedLanes = []
 
   if (props.midiFileId && !skipDirect) {
     try {
       await loadMidiForGeneration(getFileURL(props.midiFileId), gen)
       if (gen !== loadGeneration) return
       if (!player.intervalTrackingReady.value && (props.jianpuText?.trim() || props.musicxmlFileId)) {
-        await loadFromProps(true, silent)
+        await loadFromProps(true)
       }
     } catch (error: unknown) {
-      reportMidiError(error, gen, silent)
+      reportMidiError(error, gen)
     }
     return
   }
@@ -212,12 +215,14 @@ async function loadFromProps(skipDirect = false, silent = false): Promise<void> 
       const result = await requireData(exportApi.exportMidiText({
         jianpu_text: props.jianpuText,
         filename: 'player.mid',
+        playback_preview: true,
         title: t('components.jianpuPlayer.midiTitle'),
       }))
       if (gen !== loadGeneration) return
       await loadMidiForGeneration(getFileURL(result.file_id), gen)
+      if (gen === loadGeneration) mutedLanes = result.muted_lanes ?? []
     } catch (error: unknown) {
-      reportMidiError(error, gen, silent)
+      reportMidiError(error, gen)
     }
     return
   }
@@ -232,7 +237,7 @@ async function loadFromProps(skipDirect = false, silent = false): Promise<void> 
       if (gen !== loadGeneration) return
       await loadMidiForGeneration(getFileURL(result.file_id), gen)
     } catch (error: unknown) {
-      reportMidiError(error, gen, silent)
+      reportMidiError(error, gen)
     }
   }
 }
@@ -245,7 +250,7 @@ async function loadMidiForGeneration(url: string, generation: number): Promise<v
   if (player.error.value) throw new Error(player.error.value)
 }
 
-function reportMidiError(error: unknown, generation: number, silent = false): void {
+function reportMidiError(error: unknown, generation: number): void {
   if (generation !== loadGeneration) return
   const detail = error instanceof Error ? error.message : String(error)
   if (detail.includes('各声部的跳房子标记不一致')) {
@@ -253,16 +258,19 @@ function reportMidiError(error: unknown, generation: number, silent = false): vo
     player.unload()
     return
   }
+  if (error instanceof ApiError && error.code === 'no_playable_notes') {
+    player.unload()
+    message.warning(t('components.jianpuPlayer.noPlayableNotes'))
+    return
+  }
   if (error instanceof ApiError && error.code === 'jianpu_syntax') {
     player.unload()
-    if (silent) return
-    const msg = t('components.jianpuPlayer.syntaxErrorCannotGenerate')
+    const msg = t('components.jianpuPlayer.syntaxErrorCannotGenerate', { detail })
     logStore.addError(msg)
     message.error(msg)
     return
   }
   player.unload()
-  if (silent) return
   const msg = t('components.jianpuPlayer.midiLoadFailed', { detail })
   logStore.addError(msg)
   message.error(msg)
@@ -274,18 +282,25 @@ async function togglePlay(): Promise<void> {
     return
   }
   if (!player.isReady.value) {
-    if (jianpuDebounce) {
-      clearTimeout(jianpuDebounce)
-      jianpuDebounce = null
-    }
+    const source = buildPlayerLoadId(props)
+    const session = props.sessionKey
     currentLoadId = ''
     isGenerating.value = true
     try {
-      await loadFromProps(false, false)
+      await loadFromProps()
     } finally {
       isGenerating.value = false
     }
-    if (!player.isReady.value) return
+    if (!player.isReady.value || source !== buildPlayerLoadId(props) || session !== props.sessionKey) return
+  }
+  if (mutedLanes.length) {
+    const locations = mutedLanes.map((lane) => t('components.jianpuPlayer.mutedLane', {
+      page: lane.page, part: lane.part, name: lane.part_name ? ` (${lane.part_name})` : '',
+      measure: lane.measure, lane: lane.lane,
+    })).join(t('components.jianpuPlayer.mutedLaneSeparator'))
+    const msg = t('components.jianpuPlayer.mutedPlayback', { locations })
+    logStore.addLog(msg, 'warn')
+    message.warning(msg)
   }
   await player.play()
 }
@@ -356,12 +371,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   ++loadGeneration
-  if (jianpuDebounce) { clearTimeout(jianpuDebounce); jianpuDebounce = null }
   onProgressUp()
 })
 
-// Watch for source changes (debounce jianpuText since user may be typing)
-let jianpuDebounce: ReturnType<typeof setTimeout> | null = null
+// Watch for source changes; edited text is regenerated on the next play.
 
 watch(player.playbackHighlight, (highlight) => {
   emit('update:playbackHighlight', highlight)
@@ -376,37 +389,20 @@ watch(player.currentPlaybackGroupIndex, (index) => {
   emit('update:playbackGroupIndex', index)
 }, { immediate: true })
 
-watch(() => [props.midiFileId, props.musicxmlFileId], () => {
-  ++loadGeneration
-  player.unload()
-  if (jianpuDebounce) { clearTimeout(jianpuDebounce); jianpuDebounce = null }
-  currentLoadId = ''
-  void loadFromProps()
-})
-
-watch(() => props.sessionKey, (value, previous) => {
-  if (previous !== undefined && value !== previous) {
+watch(() => [props.midiFileId, props.musicxmlFileId, props.sessionKey, props.jianpuText] as const,
+  ([midi, xml, session, text], [oldMidi, oldXml, oldSession, oldText]) => {
     ++loadGeneration
     player.unload()
-    player.setRate(1)
-    if (jianpuDebounce) { clearTimeout(jianpuDebounce); jianpuDebounce = null }
     currentLoadId = ''
-    void loadFromProps()
-  }
-})
+    mutedLanes = []
+    if (session !== oldSession && oldSession !== undefined) player.setRate(1)
+    // Text edits invalidate the old MIDI. Do not regenerate until the next
+    // play click, including when the backing MusicXML changes simultaneously.
+    if (text === oldText && (midi !== oldMidi || xml !== oldXml || session !== oldSession)) {
+      void loadFromProps()
+    }
+  })
 
-watch(() => props.jianpuText, () => {
-  ++loadGeneration
-  player.unload()
-  currentLoadId = ''
-  if (jianpuDebounce) clearTimeout(jianpuDebounce)
-  jianpuDebounce = setTimeout(() => {
-    jianpuDebounce = null
-    player.stop()
-    currentLoadId = ''
-    void loadFromProps(false, true)
-  }, 600)
-})
 </script>
 
 <style scoped>

@@ -48,29 +48,25 @@ test('UTF-16 ranges support simultaneous voices, CRLF and surrogate pairs', asyn
 
 function exportedMidi(sourceText = `1=C
 4/4
-|: 1 2 3 4 :| 5 6 7 1' |`) {
+|: 1 2 3 4 :| 5 6 7 1' |`, preview = false) {
   const python = path.join(root, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
   const result = spawnSync(python, ['-c', String.raw`
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import base64, hashlib, sys
+import base64, sys
 from score_trans.utils.env import load_project_env
 load_project_env(Path('backend/score_trans/config/env.example'))
-from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.models.playback import PlaybackTextSource
-from score_trans.services.export.export_service import ExportService
+from score_trans.exec.export.actions import ExportActions
+from score_trans.models.export.schemas import ExportMidiTextRequest
+from score_trans.models.settings.config import ToolConfig
+from score_trans.services.files.upload_service import UploadService
 text=sys.stdin.read()
-parts=parse_jianpu_parts(text)
-source=PlaybackTextSource(hashlib.sha256(text.encode()).hexdigest())
-for part in parts:
- for measure in part.score.measures:
-  for event in measure.events:
-   if event.source_start_utf16 is not None and event.source_end_utf16 is not None:
-    source.event_ranges[id(event)]=(part.body_start_utf16+event.source_start_utf16,part.body_start_utf16+event.source_end_utf16)
 with TemporaryDirectory() as tmp:
- p=ExportService().export_midi_scores([part.score for part in parts],Path(tmp)/'repeat.mid',text_source=source)
- print(base64.b64encode(p.read_bytes()).decode())
-`], {cwd:root,env:{...process.env,PYTHONPATH:path.join(root,'backend'),SCORE_TRANS_API_AUTH_DISABLED:'1'},encoding:'utf8',input:sourceText})
+ uploads=UploadService(ToolConfig(work_dir=Path(tmp)))
+ result=ExportActions(uploads=uploads).export_midi_text(ExportMidiTextRequest(
+  jianpu_text=text, playback_preview=sys.argv[1]=='true'))
+ print(base64.b64encode(uploads.get_path(result.file_id).read_bytes()).decode())
+`, String(preview)], {cwd:root,env:{...process.env,PYTHONPATH:path.join(root,'backend'),SCORE_TRANS_API_AUTH_DISABLED:'1'},encoding:'utf8',input:sourceText})
   assert.equal(result.status, 0, result.stderr)
   return Buffer.from(result.stdout.trim(), 'base64')
 }
@@ -291,4 +287,39 @@ test('invalid event intervals invalidate v2 without affecting v1 decoding', () =
     })
     assert.equal(readMidiSourceMap(bad), null)
   }
+})
+
+test('recovered MIDI has a complete timeline, but no highlight in the muted bar', async () => {
+  const text = `1=C
+4/4
+w1 | BAD | w3 |`
+  const bytes = exportedMidi(text, true)
+  globalThis.__repeatFetch = async () => response(bytes)
+  const player = usePlayer()
+  await player.loadMidi('recovered', await playbackTextHash(text))
+  assert.equal(player.intervalTrackingReady.value, true)
+  assert.equal(player.duration.value, 6)
+  player.seekToTime(2.5)
+  assert.equal(player.playbackPosition.value.tick, 5 * 480)
+  assert.equal(player.playbackPosition.value.onsetTick, -1)
+  assert.deepEqual(player.playbackHighlight.value.ranges, [])
+  player.seekToTime(4.5)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w3'])
+  player.unload()
+})
+
+test('recovered polyphonic MIDI highlights only the sounding voice', async () => {
+  const text = `1=C
+4/4
+1 BAD & w5 | w3 & w4 |`
+  const bytes = exportedMidi(text, true)
+  globalThis.__repeatFetch = async () => response(bytes)
+  const player = usePlayer()
+  await player.loadMidi('recovered-voice', await playbackTextHash(text))
+  assert.equal(player.intervalTrackingReady.value, true)
+  player.seekToTime(0.5)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w5'])
+  player.seekToTime(2.5)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w3', 'w4'])
+  player.unload()
 })
