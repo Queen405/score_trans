@@ -316,7 +316,7 @@ const measureDraftError = ref('')
 let undoDraftSvg: (() => void) | null = null
 const undoAcceptedEdits = new Map<string, () => void>()
 let pendingCommit: Promise<boolean> | null = null
-let diagnosticMeasureFrame: SVGRectElement | null = null
+let diagnosticMeasureFrame: SVGGElement | null = null
 let diagnosticMeasureTimer: ReturnType<typeof setTimeout> | null = null
 
 function restoreMeasureDraft(): void {
@@ -1377,7 +1377,7 @@ function diagnosticMeasureFrameBounds(content: SVGGElement, key: string, slot: S
   const bottom = Math.min(slot.y + slot.height, Math.max(...ink.map(bounds => bounds.y + bounds.height)) + 3 * unit)
   const y = top < bottom ? top : slot.y
   const height = top < bottom ? bottom - top : slot.height
-  return { x: slot.x + insetX, y, width: slot.width - 2 * insetX, height, radius: Math.min(5 * unit, height / 2) }
+  return { x: slot.x + insetX, y, width: slot.width - 2 * insetX, height }
 }
 
 async function highlightDiagnosticMeasure(
@@ -1398,15 +1398,27 @@ async function highlightDiagnosticMeasure(
   clearDiagnosticMeasureHighlight()
   const key = measureKey(box)
   const bounds = diagnosticMeasureFrameBounds(content, key, geometry)
-  const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  const namespace = 'http://www.w3.org/2000/svg'
+  const frame = document.createElementNS(namespace, 'g')
   frame.setAttribute('class', `measure-diagnostic-highlight ${severity}`)
-  frame.setAttribute('data-measure-key', key)
-  frame.setAttribute('x', String(bounds.x))
-  frame.setAttribute('y', String(bounds.y))
-  frame.setAttribute('width', String(bounds.width))
-  frame.setAttribute('height', String(bounds.height))
-  frame.setAttribute('rx', String(bounds.radius))
-  content.appendChild(frame)
+  frame.setAttribute('data-diagnostic-measure-key', key)
+  frame.setAttribute('aria-hidden', 'true')
+  const fill = document.createElementNS(namespace, 'rect')
+  fill.setAttribute('class', 'measure-diagnostic-fill')
+  fill.setAttribute('x', String(bounds.x))
+  fill.setAttribute('y', String(bounds.y))
+  fill.setAttribute('width', String(bounds.width))
+  fill.setAttribute('height', String(bounds.height))
+  const accent = document.createElementNS(namespace, 'line')
+  accent.setAttribute('class', 'measure-diagnostic-accent')
+  accent.setAttribute('x1', String(bounds.x))
+  accent.setAttribute('x2', String(bounds.x))
+  accent.setAttribute('y1', String(bounds.y))
+  accent.setAttribute('y2', String(bounds.y + bounds.height))
+  frame.append(fill, accent)
+  const paper = content.querySelector(':scope > .page-background')
+  if (paper) paper.after(frame)
+  else content.prepend(frame)
   diagnosticMeasureFrame = frame
   diagnosticMeasureTimer = setTimeout(clearDiagnosticMeasureHighlight, 3000)
   keepTargetVisible(frame, true)
@@ -1843,17 +1855,25 @@ onUnmounted(() => {
 }
 
 .svg-inline :deep(.measure-diagnostic-highlight) {
-  fill: var(--accent-light);
-  stroke: color-mix(in srgb, var(--accent) 60%, #005fb8);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
+  --measure-diagnostic-fill: var(--diagnostic-warning-fill);
+  --measure-diagnostic-accent: var(--diagnostic-warning-accent);
   pointer-events: none;
   animation: measure-diagnostic-pulse 3s ease-out both;
 }
 
 .svg-inline :deep(.measure-diagnostic-highlight.error) {
-  fill: color-mix(in srgb, var(--danger) 7%, transparent);
-  stroke: color-mix(in srgb, var(--danger) 75%, #b22b35);
+  --measure-diagnostic-fill: var(--diagnostic-error-fill);
+  --measure-diagnostic-accent: var(--diagnostic-error-accent);
+}
+
+.svg-inline :deep(.measure-diagnostic-fill) {
+  fill: var(--measure-diagnostic-fill);
+}
+
+.svg-inline :deep(.measure-diagnostic-accent) {
+  stroke: var(--measure-diagnostic-accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
 }
 
 @keyframes measure-diagnostic-pulse {

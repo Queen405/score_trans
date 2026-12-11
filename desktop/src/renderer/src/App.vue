@@ -854,6 +854,10 @@ body {
   --danger: #fa5252;
   --success: #40c057;
   --warning: #fab005;
+  --diagnostic-warning-accent: #ad6800;
+  --diagnostic-warning-fill: rgb(207 143 30 / 12%);
+  --diagnostic-error-accent: #c44545;
+  --diagnostic-error-fill: rgb(196 69 69 / 10%);
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;

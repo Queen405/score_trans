@@ -92,22 +92,22 @@ function diagnosticCopyText(diagnostic: SyntaxDiagnostic): string {
   cursor: pointer;
 }
 
-.syntax-diagnostic.error:hover,
-.syntax-diagnostic.error.active {
+.syntax-diagnostic.error:hover {
   background: rgba(220, 38, 38, 0.08);
 }
 
-.syntax-diagnostic.warning:hover,
-.syntax-diagnostic.warning.active {
+.syntax-diagnostic.warning:hover {
   background: rgba(250, 176, 5, 0.12);
 }
 
 .syntax-diagnostic.error.active {
-  border-left-color: var(--danger);
+  background: var(--diagnostic-error-fill);
+  border-left-color: var(--diagnostic-error-accent);
 }
 
 .syntax-diagnostic.warning.active {
-  border-left-color: var(--warning);
+  background: var(--diagnostic-warning-fill);
+  border-left-color: var(--diagnostic-warning-accent);
 }
 
 .syntax-diagnostic-location {
