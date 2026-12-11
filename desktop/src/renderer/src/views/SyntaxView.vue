@@ -936,7 +936,7 @@ const quickReferenceEntries = computed<SyntaxEntry[]>(() => [
   { syntax: '&', name: t('syntax.quickRef.voice.name'), description: t('syntax.quickRef.voice.desc') },
   { syntax: '\\p / \\f / \\sfz etc.', name: t('syntax.quickRef.dynamics.name'), description: t('syntax.quickRef.dynamics.desc') },
   { syntax: '^. / ^> / ^r etc.', name: t('syntax.quickRef.articulation.name'), description: t('syntax.quickRef.articulation.desc') },
-  { syntax: '^q{2} 1 / ^h{2} 1', name: t('syntax.quickRef.grace.name'), description: t('syntax.quickRef.grace.desc') },
+  { syntax: '^q{2} ^h{3} 1', name: t('syntax.quickRef.grace.name'), description: t('syntax.quickRef.grace.desc') },
   { syntax: '^rl / ^re', name: t('syntax.entries.expression.longTrill.name'), description: t('syntax.entries.expression.longTrill.desc') },
   { syntax: '^. ^> 1', name: t('syntax.entries.expression.stackedMarks.name'), description: t('syntax.entries.expression.stackedMarks.desc') },
   { syntax: '\\mf^.1', name: t('syntax.entries.expression.inlineMarks.name'), description: t('syntax.entries.expression.inlineMarks.desc') },

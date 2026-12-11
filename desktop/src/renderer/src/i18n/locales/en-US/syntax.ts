@@ -274,7 +274,7 @@ const syntax: typeof zhSyntax = {
       },
       graceAfter: {
         name: 'Trailing Grace Notes',
-        desc: 'Write ^h{...} before the main note. The score shows the grace notes after it. In this example, 2 and upper-octave 3 follow the main note 1.',
+        desc: 'Write ^h{...} before the main note. The score shows the grace notes after it. In this example, 2 and upper-octave 3 follow the main note 1. Both groups may coexist, e.g. ^q{2} ^h{3} 1.',
       },
       tremolo: {
         name: 'Tremolo / Roll / Shake',
@@ -391,7 +391,7 @@ const syntax: typeof zhSyntax = {
     },
     grace: {
       name: 'Leading / Trailing Grace Notes',
-      desc: 'Write both marks before the main note. Separate multiple grace notes inside the braces with commas.',
+      desc: 'Write both marks before the main note. A principal note can have one leading and one trailing group together; separate pitches on the same side with commas. Inside a tuplet, use $1 ^q{2} ^h{3} 4 5$ with spaces.',
     },
     folk: {
       name: 'Folk Marks',
