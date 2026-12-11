@@ -65,6 +65,7 @@ from .incremental import (
 )
 from .geometry import (
     MarkLayout,
+    arc_endpoint_inset,
     PitchLayout,
     _accidental_glyph,
     _accidental_text,
@@ -5311,10 +5312,18 @@ def _spanner(
                 if continuation
                 else endpoint_y(end, chord_tone[1] if chord_tone else None)
             )
+        start_inset = (
+            0.0
+            if continuation_start
+            else arc_endpoint_inset(start.event, resolved_style)
+        )
+        end_inset = (
+            0.0 if continuation else arc_endpoint_inset(end.event, resolved_style)
+        )
         d, arc_bounds = note_arc(
-            start.x,
+            start.x + start_inset,
             start_y,
-            end.x,
+            end.x - end_inset,
             end_y,
             resolved_style.note_size,
             from_previous_row=continuation_start,

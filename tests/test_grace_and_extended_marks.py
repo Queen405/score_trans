@@ -315,7 +315,7 @@ def _absolute_box(node: ET.Element) -> tuple[float, float, float, float]:
     return tuple(float(value) for value in node.attrib["data-bbox"].split())
 
 
-def test_micro_staccato_places_triangles_below_the_slur() -> None:
+def test_micro_staccato_places_triangles_beside_both_slur_endpoints() -> None:
     first = Event(
         kind="note",
         duration=Fraction(1),
@@ -346,9 +346,9 @@ def test_micro_staccato_places_triangles_below_the_slur() -> None:
     slur_box = _absolute_box(slur)
 
     assert len(triangles) == 2
-    assert all(
-        _absolute_box(mark)[1] >= slur_box[1] + slur_box[3] - 0.01 for mark in triangles
-    )
+    first_box, second_box = sorted(_absolute_box(mark) for mark in triangles)
+    assert first_box[0] + first_box[2] < slur_box[0]
+    assert slur_box[0] + slur_box[2] < second_box[0]
 
 
 def test_technical_marks_and_endpoint_trill_stay_above_the_slur() -> None:

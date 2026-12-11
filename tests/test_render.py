@@ -2734,6 +2734,35 @@ def test_tie_clears_wide_dynamic_at_its_start() -> None:
     assert tie_top + tie_height < top
 
 
+@pytest.mark.parametrize(
+    ("token", "mark_id"),
+    [("^>", "accent"), ("^.", "staccato"), ("^f", "fermata"), ("^r", "trill-mark")],
+)
+@pytest.mark.parametrize("at_start", [True, False])
+def test_arc_stays_level_and_clears_an_adjacent_mark(
+    token: str, mark_id: str, at_start: bool
+) -> None:
+    body = f"{token} (3 4) |" if at_start else f"(3 {token} 4) |"
+    root = _root(render_jianpu_svg(f"1=C\n2/4\n{body}"))
+    arc = next(node for node in root.iter() if node.get("class") == "slur")
+    mark = next(
+        node
+        for node in root.iter()
+        if node.get("data-mark") == mark_id
+        and "performance-mark" in node.get("class", "").split()
+    )
+    x1, y1, _, _, _, _, x2, y2, *_ = [
+        float(value) for value in re.findall(r"[-\d.]+", arc.attrib["d"])
+    ]
+    assert y1 == pytest.approx(y2, abs=0.6)
+    mark_x, mark_y, mark_w, mark_h = _bbox(mark)
+    if at_start:
+        assert mark_x + mark_w < x1
+    else:
+        assert mark_x > x2
+    assert abs(mark_y + mark_h - (y1 if at_start else y2)) < 8
+
+
 def test_dynamic_stays_next_to_beamed_note_in_upper_voice() -> None:
     score = parse_jianpu_score("4/4\n\\p q1 q2 3 4 5 & w6, |")
     root = _root(render_score_svg(score))

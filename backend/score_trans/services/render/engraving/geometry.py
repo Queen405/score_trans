@@ -6,7 +6,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from ....domain.jianpu_tokens import dotted_duration, tuplet_normal_notes
-from ....domain.performance_marks import get_performance_mark
+from ....domain.performance_marks import event_mark_ids, get_performance_mark
 from ....models.score import Event, GracePosition, JianpuPitch
 from .fonts import ACCIDENTAL_FONT_WEIGHT, DYNAMIC_FONT_WEIGHT, FontFace, font_registry
 from .mark_graphics import ARPEGGIO_RENDERERS, mark_graphic_box
@@ -557,6 +557,37 @@ def _below_right_anchors(
     return anchors
 
 
+_ARC_MARK_INSET_RATIO = 0.10
+_ARC_ADJACENT_MARKS = frozenset({"accent", "staccato", "fermata", "trill-mark"})
+
+
+def _arc_adjacent_mark(event: Event, mark_id: str) -> bool:
+    return mark_id in _ARC_ADJACENT_MARKS and not (
+        mark_id == "trill-mark" and (event.trill_start or event.trill_stop)
+    )
+
+
+def _arc_sides(event: Event) -> tuple[bool, bool]:
+    return event.slur_start or event.tie_start, event.slur_stop or event.tie_stop
+
+
+def arc_endpoint_inset(event: Event, style: PublicationStyle) -> float:
+    """Move an arc endpoint slightly toward its span when a mark sits beside it."""
+    starts, stops = _arc_sides(event)
+    if starts == stops:
+        return 0.0
+    marks = event_mark_ids(
+        [*event.articulations, *([event.articulation] if event.articulation else [])],
+        event.ornaments,
+        event.technical,
+    )
+    return (
+        style.note_size * _ARC_MARK_INSET_RATIO
+        if any(_arc_adjacent_mark(event, mark) for mark in marks)
+        else 0.0
+    )
+
+
 def mark_layouts(
     event: Event,
     style: PublicationStyle,
@@ -605,6 +636,7 @@ def mark_layouts(
     below_right_cursors: dict[int, float] = {}
     layouts: list[MarkLayout] = []
     slur_band_reserved = False
+    arc_starts, arc_stops = _arc_sides(event)
     for mark_id in mark_ids:
         if mark_id in event.articulations or mark_id == event.articulation:
             role = "articulation"
@@ -638,6 +670,7 @@ def mark_layouts(
             placement == "above"
             and (event.slur_start or event.slur_stop)
             and (role == "technical" or mark_id == "trill-mark")
+            and not _arc_adjacent_mark(event, mark_id)
             and not slur_band_reserved
         ):
             above_cursor -= max(30.0, style.slur_height) + style.spanner_base_clearance
@@ -689,6 +722,18 @@ def mark_layouts(
             continue
         else:
             x = 0.0
+            if (arc_starts or arc_stops) and _arc_adjacent_mark(event, mark_id):
+                # Keep the mark outside the arc's horizontal run at a one-sided
+                # endpoint. With arcs on both sides, stack the mark above them.
+                limit = style.note_size * (_ARC_MARK_INSET_RATIO - 0.035)
+                if arc_starts and arc_stops:
+                    above_cursor = min(
+                        above_cursor, attachment_top - style.note_size * 0.65
+                    )
+                elif arc_starts:
+                    x = min(0.0, limit - base_box.right)
+                else:
+                    x = max(0.0, -limit - base_box.left)
             y = above_cursor - base_box.bottom
             above_cursor = y + base_box.top - style.mark_stack_gap
         ink_box = _translated(base_box, x, y)
@@ -934,7 +979,11 @@ def slur_attachment_top(
         for dot in row.octave_boxes:
             top = min(top, dot.top)
     for layout in mark_layouts(event, style, pitch_rows=rows):
-        if layout.role == "technical" or layout.mark_id == "trill-mark":
+        if (
+            layout.role == "technical"
+            or layout.mark_id == "trill-mark"
+            or _arc_adjacent_mark(event, layout.mark_id)
+        ):
             continue
         top = min(top, layout.ink_box.top)
     return top
