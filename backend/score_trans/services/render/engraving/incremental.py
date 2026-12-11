@@ -51,6 +51,7 @@ def clone_nodes(nodes: list[SceneNode]) -> list[SceneNode]:
             ink_boxes=node.ink_boxes,
             geometry_bbox=node.geometry_bbox,
             measure_key=node.measure_key,
+            glyph_text=node.glyph_text,
         )
         for node in nodes
     ]

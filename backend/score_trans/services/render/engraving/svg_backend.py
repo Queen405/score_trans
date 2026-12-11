@@ -170,7 +170,9 @@ def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
     font = cast(
         FontFace, node.attrs.get("data-font-face", publication_text_font(classes))
     )
-    glyphs, advance = font_registry().paths(node.text, weight, font=font)
+    glyphs, advance = font_registry().paths(
+        node.glyph_text or node.text, weight, font=font
+    )
     offset = (
         -advance / 2 if anchor == "middle" else (-advance if anchor == "end" else 0.0)
     )

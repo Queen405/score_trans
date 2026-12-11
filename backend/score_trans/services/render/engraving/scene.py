@@ -51,6 +51,7 @@ class SceneNode:
     ink_boxes: tuple[BBox, ...] = ()
     geometry_bbox: BBox | None = None
     measure_key: str | None = None
+    glyph_text: str | None = None
 
     def to_svg(self, indent: int = 0) -> str:
         pad = "  " * indent
