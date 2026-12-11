@@ -58,7 +58,9 @@ def test_render_routes_are_registered() -> None:
     assert "/files/{file_id}/rotate" in paths
     assert "/files/{file_id}/pdf-page" in paths
     assert "/tasks/{task_id}" in paths
-    assert "/tasks/{task_id}/stream" in paths
+    assert "/tasks/events" in paths
+    assert "/tasks/status" in paths
+    assert "/tasks/{task_id}/stream" not in paths
 
 
 @pytest.mark.parametrize(
@@ -69,11 +71,16 @@ def test_render_routes_are_registered() -> None:
             ' data-layout-header-bottom-y="7" data-layout-first-system-top-y="12"',
             {"header_bottom_y": 7, "first_system_top_y": 12},
         ),
-        (' data-layout-header-bottom-y="nan" data-layout-first-system-top-y="12"', None),
+        (
+            ' data-layout-header-bottom-y="nan" data-layout-first-system-top-y="12"',
+            None,
+        ),
     ],
 )
 def test_render_page_navigation_builds_and_reuses_cached_metadata(
-    tmp_path: Path, header_attributes: str, expected_gap: dict[str, int] | None,
+    tmp_path: Path,
+    header_attributes: str,
+    expected_gap: dict[str, int] | None,
 ) -> None:
     uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
     svg = tmp_path / "page.svg"
@@ -82,7 +89,7 @@ def test_render_page_navigation_builds_and_reuses_cached_metadata(
         ' data-playback-start-tick="0" data-playback-end-tick="480"'
         ' data-playback-ppq="480" data-layout-drawing="0 10 300 400"'
         ' data-layout-margin-y="15" data-layout-footer-y="25" data-layout-features="footer"'
-        f'{header_attributes}>'
+        f"{header_attributes}>"
         '<g data-source-ids="p1|n1 p2|n2"><path data-source-ids="p1|n1"/></g></svg>',
         encoding="utf-8",
     )
@@ -1236,7 +1243,8 @@ def test_history_list_returns_last_completed_at(tmp_path: Path) -> None:
 
 
 def test_manual_jianpu_history_saves_continuous_musicxml_and_retries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
     app = create_app()
@@ -1461,17 +1469,24 @@ def test_history_display_names_survive_page_order_and_score_save(
     assert client.get("/history").json()[0]["first_file_name"] == "page-2.png"
     assert client.get(page_url).json()["input_file_name"] == "page-1.png"
     for missing_url in ("/history/pages/999/name", "/history/999/name"):
-        assert client.patch(missing_url, json={"display_name": "Missing"}).status_code == 404
+        assert (
+            client.patch(missing_url, json={"display_name": "Missing"}).status_code
+            == 404
+        )
 
 
-def test_history_numbered_batch_names_return_the_actual_saved_name(tmp_path: Path) -> None:
+def test_history_numbered_batch_names_return_the_actual_saved_name(
+    tmp_path: Path,
+) -> None:
     app = create_app()
     service = HistoryService(tmp_path / "history.db")
     app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
     client = TestClient(app)
 
     def create(filename: str) -> dict:
-        response = client.post("/history", json={"pages": [{"input_file_name": filename}]})
+        response = client.post(
+            "/history", json={"pages": [{"input_file_name": filename}]}
+        )
         assert response.status_code == 201, response.text
         return response.json()
 
@@ -1758,9 +1773,10 @@ def test_history_page_endpoint_returns_latest_page_and_404(tmp_path: Path) -> No
     assert client.get("/history/pages/404").status_code == 404
 
 
-def test_tasks_stream_allows_vite_dev_origin() -> None:
-    response = TestClient(create_app()).get(
-        "/tasks/missing/stream",
+def test_tasks_batch_status_allows_vite_dev_origin() -> None:
+    response = TestClient(create_app()).post(
+        "/tasks/status",
+        json={"task_ids": ["missing"]},
         headers={"Origin": "http://localhost:5173"},
     )
 
@@ -1992,3 +2008,19 @@ def test_instrument_profile_catalog_uses_contextual_tremolo_labels() -> None:
     assert excluded_names.isdisjoint(
         mark["name"] for mark in profiles["guzheng"]["marks"]
     )
+
+
+def test_batch_task_status_limit_and_missing_detail():
+    client = TestClient(create_app())
+    assert client.post("/tasks/status", json={"task_ids": []}).status_code == 422
+    assert (
+        client.post(
+            "/tasks/status", json={"task_ids": [str(i) for i in range(201)]}
+        ).status_code
+        == 422
+    )
+    response = client.post("/tasks/status", json={"task_ids": ["missing"]})
+    assert response.status_code == 200
+    assert response.json() == {"statuses": [], "missing_task_ids": ["missing"]}
+    assert client.get("/tasks/missing").status_code == 404
+    assert client.get("/tasks/missing/stream").status_code == 404

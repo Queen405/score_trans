@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from ...models.tasks.entities import TaskProgress, TaskStatus
-from ...models.tasks.schemas import SSEProgressEvent
-from ...services.tasks.task_service import TaskManager
+from ...models.tasks.entities import TaskStatus
+from ...models.tasks.schemas import TaskBatchStatusResponse, TaskResultResponse
+from ...services.tasks.task_service import TaskManager, status_event
 
 
 class TaskActions:
@@ -14,14 +14,16 @@ class TaskActions:
     def create_task(self) -> str:
         return self.manager.create_task()
 
-    def get_progress(self, task_id: str) -> TaskProgress | None:
-        return self.manager.get_progress(task_id)
-
-    def get_event(self, task_id: str) -> SSEProgressEvent | None:
-        progress = self.get_progress(task_id)
+    async def get_event(self, task_id: str) -> TaskResultResponse | None:
+        progress = await self.manager.get_detail(task_id)
         if progress is None:
             return None
-        return _progress_to_event(progress)
+        return TaskResultResponse(
+            **status_event(progress).model_dump(), result=progress.result
+        )
+
+    async def batch_status(self, task_ids: list[str]) -> TaskBatchStatusResponse:
+        return await self.manager.batch_status(task_ids)
 
     async def update(self, task_id: str, **kwargs) -> None:
         await self.manager.update(task_id, **kwargs)
@@ -43,20 +45,5 @@ class TaskActions:
     async def fail(self, task_id: str, error: str) -> None:
         await self.manager.fail(task_id, error)
 
-    def stream(self, task_id: str) -> AsyncGenerator[str, None]:
-        return self.manager.stream(task_id)
-
     def global_events(self) -> AsyncGenerator[str, None]:
         return self.manager.global_events()
-
-
-def _progress_to_event(progress: TaskProgress) -> SSEProgressEvent:
-    return SSEProgressEvent(
-        task_id=progress.task_id,
-        status=progress.status.value,
-        stage=progress.stage,
-        percent=progress.percent,
-        message=progress.message,
-        error=progress.error,
-        result=progress.result,
-    )

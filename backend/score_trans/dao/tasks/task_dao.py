@@ -8,6 +8,7 @@ from typing import Any
 
 from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
 from ...models.tasks.entities import TaskProgress, TaskStatus
+from ...models.tasks.schemas import TaskStatusEvent
 from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "tasks.db"
@@ -90,6 +91,26 @@ class TaskDao:
             if not row:
                 return None
             return self._row_to_progress(row)
+
+    def load_statuses(self, task_ids: list[str], now: float) -> list[TaskStatusEvent]:
+        if not task_ids:
+            return []
+        placeholders = ",".join("?" for _ in task_ids)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT task_id, status, stage, percent, message, error, updated_at "
+                f"FROM task_state WHERE task_id IN ({placeholders}) "
+                "AND (expires_at IS NULL OR expires_at > ?)",
+                (*task_ids, now),
+            ).fetchall()
+        statuses = []
+        for row in rows:
+            values = dict(row)
+            if values["status"] not in {s.value for s in TaskStatus}:
+                values["status"] = TaskStatus.FAILED.value
+                values["error"] = "任务状态无法恢复，请重新识别"
+            statuses.append(TaskStatusEvent(**values))
+        return statuses
 
     def load_active(self, now: float | None = None) -> list[TaskProgress]:
         """Load non-expired tasks for recovery on startup."""

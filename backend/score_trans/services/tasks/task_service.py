@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import replace
-import json
+import math
 import logging
 import time
 import uuid
@@ -11,6 +11,7 @@ from typing import Any
 
 from ...dao.tasks.task_dao import TaskDao
 from ...models.tasks.entities import TaskProgress, TaskStatus
+from ...models.tasks.schemas import TaskBatchStatusResponse, TaskStatusEvent
 
 DEFAULT_TASK_TTL_SECONDS = 3600.0
 DEFAULT_SUBSCRIBER_QUEUE_SIZE = 128
@@ -18,19 +19,20 @@ DEFAULT_SUBSCRIBER_QUEUE_SIZE = 128
 _logger = logging.getLogger(__name__)
 
 
+def status_event(progress: TaskProgress) -> TaskStatusEvent:
+    return TaskStatusEvent(
+        task_id=progress.task_id,
+        status=progress.status.value,
+        stage=progress.stage,
+        percent=progress.percent,
+        message=progress.message,
+        error=progress.error,
+        updated_at=progress.updated_at,
+    )
+
+
 def _sse_event(progress: TaskProgress) -> str:
-    data = {
-        "task_id": progress.task_id,
-        "status": progress.status.value,
-        "stage": progress.stage,
-        "percent": progress.percent,
-        "message": progress.message,
-    }
-    if progress.error is not None:
-        data["error"] = progress.error
-    if progress.result is not None:
-        data["result"] = progress.result
-    return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+    return "data: " + status_event(progress).model_dump_json() + "\n\n"
 
 
 class TaskManager:
@@ -47,7 +49,6 @@ class TaskManager:
         if subscriber_queue_size <= 0:
             raise ValueError("subscriber_queue_size 必须大于 0")
         self._tasks: dict[str, TaskProgress] = {}
-        self._queues: dict[str, asyncio.Queue[TaskProgress]] = {}
         self._terminal_ttl_seconds = terminal_ttl_seconds
         self._time = time_func
         self._dao = dao or TaskDao()
@@ -71,7 +72,6 @@ class TaskManager:
                     progress.expires_at = now + self._terminal_ttl_seconds
                     self._persist(progress)
                 self._tasks[progress.task_id] = progress
-                self._queues[progress.task_id] = asyncio.Queue()
             if active:
                 _logger.info("Recovered %d task(s) from SQLite", len(active))
         except Exception:
@@ -83,20 +83,38 @@ class TaskManager:
         now = self._time()
         progress = TaskProgress(task_id=task_id, created_at=now, updated_at=now)
         self._tasks[task_id] = progress
-        self._queues[task_id] = asyncio.Queue()
         self._persist(progress)
+        self._broadcast(progress)
         return task_id
 
-    def get_progress(self, task_id: str) -> TaskProgress | None:
-        # Try memory first, fall back to SQLite (e.g. after page refresh)
+    async def get_detail(self, task_id: str) -> TaskProgress | None:
         progress = self._tasks.get(task_id)
-        if progress is not None:
-            return progress
-        progress = self._dao.load(task_id)
-        if progress is not None:
-            self._tasks[task_id] = progress
-            self._queues[task_id] = asyncio.Queue()
-        return progress
+        if progress is None:
+            progress = await asyncio.to_thread(self._dao.load, task_id)
+        if progress is None or (
+            progress.expires_at is not None and progress.expires_at <= self._time()
+        ):
+            return None
+        return replace(progress)
+
+    async def batch_status(self, task_ids: list[str]) -> TaskBatchStatusResponse:
+        ids = list(dict.fromkeys(task_ids))
+        now = self._time()
+        statuses = {}
+        for task_id in ids:
+            progress = self._tasks.get(task_id)
+            if progress is not None and (
+                progress.expires_at is None or progress.expires_at > now
+            ):
+                statuses[task_id] = status_event(progress)
+        missing = [task_id for task_id in ids if task_id not in statuses]
+        if missing:
+            for item in await asyncio.to_thread(self._dao.load_statuses, missing, now):
+                statuses[item.task_id] = item
+        return TaskBatchStatusResponse(
+            statuses=[statuses[task_id] for task_id in ids if task_id in statuses],
+            missing_task_ids=[task_id for task_id in ids if task_id not in statuses],
+        )
 
     async def update(self, task_id: str, **kwargs: Any) -> None:
         self.cleanup_expired()
@@ -107,16 +125,11 @@ class TaskManager:
             if hasattr(progress, key):
                 setattr(progress, key, value)
         now = self._time()
-        progress.updated_at = now
+        progress.updated_at = max(now, math.nextafter(progress.updated_at, math.inf))
         if progress.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
             progress.expires_at = now + self._terminal_ttl_seconds
         self._persist(progress)
-        # Per-task SSE queue
-        queue = self._queues.get(task_id)
-        if queue is not None:
-            await queue.put(replace(progress))
-        # Global broadcast
-        await self._broadcast(progress)
+        self._broadcast(progress)
 
     async def complete(self, task_id: str, result: dict[str, Any]) -> None:
         await self.update(
@@ -130,36 +143,6 @@ class TaskManager:
     async def fail(self, task_id: str, error: str) -> None:
         await self.update(task_id, status=TaskStatus.FAILED, error=error, message=error)
 
-    async def stream(self, task_id: str) -> AsyncGenerator[str, None]:
-        """Yield Server-Sent Events for a task until it reaches a terminal state."""
-        self.cleanup_expired()
-        progress = self._tasks.get(task_id)
-        if progress is None:
-            yield _sse_event(
-                TaskProgress(
-                    task_id=task_id, status=TaskStatus.FAILED, error="Task not found"
-                )
-            )
-            return
-
-        progress = replace(progress)
-        yield _sse_event(progress)
-
-        if progress.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
-            return
-
-        queue = self._queues.get(task_id)
-        if queue is None:
-            return
-
-        while progress.status not in (TaskStatus.COMPLETED, TaskStatus.FAILED):
-            try:
-                progress = await asyncio.wait_for(queue.get(), timeout=15)
-            except TimeoutError:
-                yield ": keep-alive\n\n"
-                continue
-            yield _sse_event(progress)
-
     async def global_events(self) -> AsyncGenerator[str, None]:
         """Yield SSE events for ALL task state changes. Used by the frontend for real-time updates."""
         sub: asyncio.Queue[str] = asyncio.Queue(maxsize=self._subscriber_queue_size)
@@ -167,11 +150,12 @@ class TaskManager:
         try:
             # Send initial snapshot of all active tasks
             for progress in list(self._tasks.values()):
-                yield _sse_event(progress)
+                if progress.expires_at is None or progress.expires_at > self._time():
+                    yield _sse_event(progress)
             # Then stream live updates
             while True:
                 try:
-                    event = await asyncio.wait_for(sub.get(), timeout=30)
+                    event = await asyncio.wait_for(sub.get(), timeout=5)
                     yield event
                 except TimeoutError:
                     yield ": keep-alive\n\n"
@@ -187,7 +171,6 @@ class TaskManager:
         ]
         for task_id in expired:
             self._tasks.pop(task_id, None)
-            self._queues.pop(task_id, None)
             self._dao.delete(task_id)
         if expired:
             self._dao.delete_expired(now)
@@ -202,8 +185,10 @@ class TaskManager:
                 "Failed to persist task %s", progress.task_id, exc_info=True
             )
 
-    async def _broadcast(self, progress: TaskProgress) -> None:
+    def _broadcast(self, progress: TaskProgress) -> None:
         """Push a task event to all global SSE subscribers."""
+        if not self._subscribers:
+            return
         event = _sse_event(progress)
         for sub in self._subscribers:
             try:

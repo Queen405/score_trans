@@ -41,7 +41,7 @@ def _event_data(chunk: str) -> dict:
     return json.loads(chunk.removeprefix("data: ").strip())
 
 
-def test_task_manager_streams_progress_and_result() -> None:
+def test_global_stream_reports_progress_without_result() -> None:
     async def scenario() -> list[dict]:
         manager = TaskManager()
         task_id = manager.create_task()
@@ -58,7 +58,7 @@ def test_task_manager_streams_progress_and_result() -> None:
 
         asyncio.create_task(finish_task())
         events: list[dict] = []
-        async for chunk in manager.stream(task_id):
+        async for chunk in manager.global_events():
             if chunk.startswith(":"):
                 continue
             events.append(_event_data(chunk))
@@ -71,7 +71,7 @@ def test_task_manager_streams_progress_and_result() -> None:
     assert events[0]["status"] == "pending"
     assert any(event["stage"] == "work" and event["percent"] == 42 for event in events)
     assert events[-1]["status"] == "completed"
-    assert events[-1]["result"] == {"ok": True}
+    assert "result" not in events[-1]
 
 
 def test_run_sync_task_updates_task_to_completed() -> None:
@@ -84,7 +84,7 @@ def test_run_sync_task_updates_task_to_completed() -> None:
             return FakeResult(value="done")
 
         await run_sync_task(task_id, actions, action)
-        event = actions.get_event(task_id)
+        event = await actions.get_event(task_id)
         assert event is not None
         return event.model_dump()
 
@@ -208,12 +208,12 @@ def test_task_manager_cleans_expired_terminal_tasks() -> None:
     task_id = manager.create_task()
 
     asyncio.run(manager.complete(task_id, {"ok": True}))
-    assert manager.get_progress(task_id) is not None
+    assert asyncio.run(manager.get_detail(task_id)) is not None
 
     clock["now"] = 111.0
 
     assert manager.cleanup_expired() == 1
-    assert manager.get_progress(task_id) is None
+    assert asyncio.run(manager.get_detail(task_id)) is None
 
 
 def test_task_manager_marks_interrupted_tasks_failed_on_recovery(tmp_path) -> None:
@@ -230,11 +230,13 @@ def test_task_manager_marks_interrupted_tasks_failed_on_recovery(tmp_path) -> No
         )
     )
 
-    recovered = TaskManager(
-        dao=dao,
-        time_func=lambda: 200.0,
-        terminal_ttl_seconds=30.0,
-    ).get_progress(task_id)
+    recovered = asyncio.run(
+        TaskManager(
+            dao=dao,
+            time_func=lambda: 200.0,
+            terminal_ttl_seconds=30.0,
+        ).get_detail(task_id)
+    )
 
     assert recovered is not None
     assert recovered.status == TaskStatus.FAILED
@@ -345,10 +347,10 @@ def test_global_task_events_keep_latest_update_when_subscriber_is_slow(
         await asyncio.sleep(0)
         assert len(manager._subscribers) == 1
 
-        await manager._broadcast(TaskProgress(task_id="task", percent=1))
+        manager._broadcast(TaskProgress(task_id="task", percent=1))
         await first_event
-        await manager._broadcast(TaskProgress(task_id="task", percent=2))
-        await manager._broadcast(TaskProgress(task_id="task", percent=3))
+        manager._broadcast(TaskProgress(task_id="task", percent=2))
+        manager._broadcast(TaskProgress(task_id="task", percent=3))
 
         latest = _event_data(await anext(events))
         await events.aclose()
@@ -358,3 +360,24 @@ def test_global_task_events_keep_latest_update_when_subscriber_is_slow(
 
     assert percent == 3
     assert subscriber_count == 0
+
+
+def test_batch_status_and_detail_are_distinct(tmp_path):
+    async def scenario():
+        manager = TaskManager(dao=TaskDao(tmp_path / "tasks.db"))
+        actions = TaskActions(manager)
+        first, second = manager.create_task(), manager.create_task()
+        await manager.complete(first, {"large": "x" * 1000})
+        await manager.update(second, status=TaskStatus.RUNNING, percent=33)
+        batch = await actions.batch_status([first, second, "missing", first])
+        assert [x.task_id for x in batch.statuses] == [first, second]
+        assert batch.missing_task_ids == ["missing"]
+        assert all("result" not in x.model_dump() for x in batch.statuses)
+        assert (await actions.get_event(first)).result == {"large": "x" * 1000}
+        # Terminal state can be recovered from SQLite without loading results in status polling.
+        recovered = TaskManager(dao=TaskDao(tmp_path / "tasks.db"))
+        batch = await recovered.batch_status([first, second])
+        assert [x.status for x in batch.statuses] == ["completed", "failed"]
+        assert (await recovered.get_detail(first)).result == {"large": "x" * 1000}
+
+    asyncio.run(scenario())

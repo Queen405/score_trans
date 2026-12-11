@@ -1025,23 +1025,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/tasks/{task_id}/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Stream Task */
-        get: operations["stream_task_tasks__task_id__stream_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tasks/events": {
         parameters: {
             query?: never;
@@ -1051,11 +1034,28 @@ export type paths = {
         };
         /**
          * Global Task Events
-         * @description Global SSE stream for ALL task state changes. Frontend connects once on app load.
+         * @description Global SSE stream for ALL task state changes. Frontend shares a single connection while tasks are pending.
          */
         get: operations["global_task_events_tasks_events_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch Status */
+        post: operations["batch_status_tasks_status_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4818,28 +4818,6 @@ export type components = {
             /** Text */
             text: string;
         };
-        /** SSEProgressEvent */
-        SSEProgressEvent: {
-            /** Error */
-            error?: string | null;
-            /**
-             * Message
-             * @default
-             */
-            message?: string;
-            /** Percent */
-            percent: number;
-            /** Result */
-            result?: {
-                [key: string]: unknown;
-            } | null;
-            /** Stage */
-            stage: string;
-            /** Status */
-            status: string;
-            /** Task Id */
-            task_id: string;
-        };
         /** SuspiciousGlyphDTO */
         SuspiciousGlyphDTO: {
             /** Bounds H */
@@ -4940,6 +4918,62 @@ export type components = {
             diagnostics: components["schemas"]["SyntaxDiagnostic"][];
             /** Lyrics */
             lyrics?: components["schemas"]["LyricLineSummary"][];
+        };
+        /** TaskBatchStatusRequest */
+        TaskBatchStatusRequest: {
+            /** Task Ids */
+            task_ids: string[];
+        };
+        /** TaskBatchStatusResponse */
+        TaskBatchStatusResponse: {
+            /** Missing Task Ids */
+            missing_task_ids: string[];
+            /** Statuses */
+            statuses: components["schemas"]["TaskStatusEvent"][];
+        };
+        /** TaskResultResponse */
+        TaskResultResponse: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Message
+             * @default
+             */
+            message?: string;
+            /** Percent */
+            percent: number;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Stage */
+            stage: string;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+            /** Updated At */
+            updated_at: number;
+        };
+        /** TaskStatusEvent */
+        TaskStatusEvent: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Message
+             * @default
+             */
+            message?: string;
+            /** Percent */
+            percent: number;
+            /** Stage */
+            stage: string;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+            /** Updated At */
+            updated_at: number;
         };
         /** TaskSubmitResponse */
         TaskSubmitResponse: {
@@ -7101,38 +7135,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SSEProgressEvent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stream_task_tasks__task_id__stream_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7162,6 +7165,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    batch_status_tasks_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskBatchStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBatchStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

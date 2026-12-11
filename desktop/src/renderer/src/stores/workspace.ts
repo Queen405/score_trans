@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { t } from '../i18n'
 import type {
   RenderPageOcrText,
-  SSEProgressEvent,
+  TaskStatusEvent,
   SourceTextAttachment,
   TextAnchor,
 } from '../models/types'
@@ -202,7 +202,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const currentBatchId = ref<string | null>(null)
   const historyPageId = ref<number | null>(null)
   const currentTaskId = ref<string | null>(null)
-  const taskStatus = ref<SSEProgressEvent['status']>('pending')
+  const taskStatus = ref<TaskStatusEvent['status']>('pending')
   const backgroundTaskCount = ref(0)
   const batchRenderPageFileIds = ref<Record<string, string[]>>({})
   const batchRenderPageOcrTexts = ref<Record<string, Record<number, string>>>({})
@@ -1147,12 +1147,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     isBusy.value = value
   }
 
-  function setCurrentTask(taskId: string | null, status: SSEProgressEvent['status'] = 'pending') {
+  function setCurrentTask(taskId: string | null, status: TaskStatusEvent['status'] = 'pending') {
     currentTaskId.value = taskId
     taskStatus.value = status
   }
 
-  function setTaskStatus(status: SSEProgressEvent['status']) {
+  function setTaskStatus(status: TaskStatusEvent['status']) {
     taskStatus.value = status
   }
 

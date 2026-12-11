@@ -363,7 +363,8 @@ import type {
   InstrumentProfile,
   InstrumentProfileCatalog,
   PipelineResponse,
-  SSEProgressEvent,
+  TaskStatusEvent,
+  TaskResultResponse,
   SyntaxDiagnostic,
 } from '../models/types'
 import type { TaskPage, TaskPageStatus } from '../stores/workspace'
@@ -1178,9 +1179,9 @@ async function runAiTarget(target: RecognitionTarget, historyPageId: number | nu
 async function waitForTaskResult(taskId: string, pageId: string): Promise<unknown> {
   const controller = new AbortController()
   recognitionWaitControllers.add(controller)
-  let completed: SSEProgressEvent
+  let completed: TaskResultResponse
   try {
-    completed = await requireData(tasksApi.stream(taskId, (event) => {
+    completed = await requireData(tasksApi.waitForResult(taskId, (event) => {
       updatePageProgress(pageId, event)
     }, controller.signal))
   } finally {
@@ -1291,7 +1292,7 @@ function patchRecognitionPage(pageId: string, patch: Partial<TaskPage>): void {
   }
 }
 
-function updatePageProgress(pageId: string, event: SSEProgressEvent): void {
+function updatePageProgress(pageId: string, event: TaskStatusEvent): void {
   if (event.status === 'completed') return
   const failed = event.status === 'failed'
   const patch: Partial<TaskPage> = {
@@ -1921,7 +1922,7 @@ function collectAiWarnings(pages: AiTranscribedPage[], responseWarnings: string[
   ]
 }
 
-function taskProgressText(event: SSEProgressEvent): string {
+function taskProgressText(event: TaskStatusEvent): string {
   if (event.status === 'failed') return event.error || event.message || t('recognize.progress.taskFailed')
   return event.message || event.stage || t('recognize.progress.processing')
 }

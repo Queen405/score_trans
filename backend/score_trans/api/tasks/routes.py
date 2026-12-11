@@ -5,7 +5,11 @@ from fastapi.responses import StreamingResponse
 
 from ..dependencies import get_task_actions
 from ...exec.tasks.actions import TaskActions
-from ...models.tasks.schemas import SSEProgressEvent
+from ...models.tasks.schemas import (
+    TaskBatchStatusRequest,
+    TaskBatchStatusResponse,
+    TaskResultResponse,
+)
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -14,7 +18,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 async def global_task_events(
     actions: TaskActions = Depends(get_task_actions),
 ):
-    """Global SSE stream for ALL task state changes. Frontend connects once on app load."""
+    """Global SSE stream for ALL task state changes. Frontend shares a single connection while tasks are pending."""
     return StreamingResponse(
         actions.global_events(),
         media_type="text/event-stream",
@@ -26,28 +30,20 @@ async def global_task_events(
     )
 
 
-@router.get("/{task_id}", response_model=SSEProgressEvent)
+@router.post("/status", response_model=TaskBatchStatusResponse)
+async def batch_status(
+    req: TaskBatchStatusRequest,
+    actions: TaskActions = Depends(get_task_actions),
+):
+    return await actions.batch_status(req.task_ids)
+
+
+@router.get("/{task_id}", response_model=TaskResultResponse)
 async def get_task(
     task_id: str,
     actions: TaskActions = Depends(get_task_actions),
 ):
-    event = actions.get_event(task_id)
+    event = await actions.get_event(task_id)
     if event is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return event
-
-
-@router.get("/{task_id}/stream")
-async def stream_task(
-    task_id: str,
-    actions: TaskActions = Depends(get_task_actions),
-):
-    return StreamingResponse(
-        actions.stream(task_id),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
