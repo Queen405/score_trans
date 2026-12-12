@@ -1,7 +1,7 @@
 import logging
 
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 
 
@@ -24,7 +24,7 @@ def test_musicxml_standard_marks_roundtrip_through_jianpu_tokens() -> None:
     </score-partwise>
     """
 
-    text = score_to_jianpu_text(musicxml_to_score(xml))
+    text = score_to_jianpu_text(musicxml_to_scores(xml)[0])
 
     assert "^! 1 ^t 2 ^t' 3" in text
     assert parse_jianpu_score(text).measures
@@ -47,7 +47,7 @@ def test_musicxml_to_score_preserves_non_numeric_measure_number() -> None:
 </score-partwise>
 """
 
-    measure = musicxml_to_score(xml).measures[0]
+    measure = musicxml_to_scores(xml)[0].measures[0]
 
     assert measure.source_number == "A"
     assert measure.display_measure_number == "A"

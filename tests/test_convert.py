@@ -4,7 +4,7 @@ from pathlib import Path
 
 from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
     scores_to_jianpu_document,
@@ -80,7 +80,7 @@ def test_musicxml_parser_restores_probe_source_id_with_coordinate_suffix() -> No
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     document = scores_to_jianpu_document([score])
 
     assert score.measures[0].events[0].pitches[0].source_id == "s1:p827-377"
@@ -134,8 +134,8 @@ def test_musicxml_preserves_double_accidentals_and_sharp_key_spelling() -> None:
     </score-partwise>
     """
 
-    c_score = musicxml_to_score(xml, target_key="C")
-    d_score = musicxml_to_score(xml, target_key="D")
+    c_score = musicxml_to_scores(xml, target_key="C")[0]
+    d_score = musicxml_to_scores(xml, target_key="D")[0]
 
     assert [
         (pitch.degree, pitch.accidental)
@@ -175,7 +175,7 @@ def test_musicxml_beam_statuses_roundtrip_on_event() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     events = score.measures[0].events
     assert [(beam.number, beam.status) for beam in events[0].beams] == [
         ("1", "begin"),
@@ -205,7 +205,7 @@ def test_musicxml_preserves_multiple_lyric_verses() -> None:
     root = ET.fromstring(xml)
     first_note_lyrics = root.findall(".//measure[1]/note[1]/lyric")
     assert [lyric.get("number") for lyric in first_note_lyrics] == ["1", "2"]
-    restored = musicxml_to_score(xml)
+    restored = musicxml_to_scores(xml)[0]
     assert restored.measures[0].events[0].lyrics == {1: "春", 2: "星"}
     assert any(
         block.role == "lyric" and block.text == "觉" and block.start == Fraction(1, 2)
@@ -258,7 +258,7 @@ def test_musicxml_triplet_lyric_keeps_its_exact_timing() -> None:
         Fraction(1, 3),
     )
     assert measure.events[1].lyric == "la"
-    restored = musicxml_to_score(jianpu_to_musicxml(text)).measures[0].events[1]
+    restored = musicxml_to_scores(jianpu_to_musicxml(text))[0].measures[0].events[1]
     assert (restored.lyric, restored.start, restored.duration) == (
         "la",
         Fraction(1, 3),
@@ -311,7 +311,7 @@ def test_musicxml_natural_cancelling_key_sharp_becomes_natural_jianpu_degree() -
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml, target_key="G")
+    score = musicxml_to_scores(xml, target_key="G")[0]
     pitch = score.measures[0].events[0].pitches[0]
     roundtrip = ET.fromstring(scores_to_musicxml([score]))
 

@@ -2,7 +2,7 @@ from fractions import Fraction
 
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 from score_trans.exec.convert.actions import ConvertActions
 from score_trans.models.convert.schemas import (
@@ -267,7 +267,7 @@ def test_writer_replaces_pitchless_note_with_parseable_rest() -> None:
     </score-partwise>
     """
 
-    text = score_to_jianpu_text(musicxml_to_score(xml))
+    text = score_to_jianpu_text(musicxml_to_scores(xml)[0])
 
     assert "?" not in text
     assert "0" in text
@@ -290,7 +290,7 @@ def test_writer_drops_nonstandard_dynamic_instead_of_emitting_invalid_token() ->
     </score-partwise>
     """
 
-    text = score_to_jianpu_text(musicxml_to_score(xml))
+    text = score_to_jianpu_text(musicxml_to_scores(xml)[0])
 
     assert "\\molto" not in text
     assert parse_jianpu_score(text).measures

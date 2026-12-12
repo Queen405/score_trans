@@ -23,21 +23,20 @@ from score_trans.services.ocr.providers import deepseek as deepseek_provider
 from score_trans.services.ocr.providers._http import (
     chat_completions as ocr_chat_completions,
 )
-from score_trans.services.ocr.service import OCRService
 from score_trans.utils.env import load_project_env
 
 
-def test_mock_provider_feeds_text_layer(tmp_path) -> None:
+def test_mock_provider_preserves_text_and_geometry(tmp_path) -> None:
     image = tmp_path / "score.png"
     image.write_bytes(b"fake image")
     provider = MockOCRProvider(
         [OCRTextBlock("Allegro", bbox=(1, 2, 3, 4), confidence=0.9, role="expression")]
     )
 
-    layer = OCRService(provider).extract_text_layer(image)
+    blocks = provider.recognize(image)
 
-    assert layer.plain_text == "Allegro"
-    assert layer.blocks[0].bbox == (1, 2, 3, 4)
+    assert [block.text for block in blocks] == ["Allegro"]
+    assert blocks[0].bbox == (1, 2, 3, 4)
     assert provider.calls == [image]
 
 

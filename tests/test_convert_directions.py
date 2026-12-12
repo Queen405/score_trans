@@ -2,7 +2,7 @@ import xml.etree.ElementTree as ET
 
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
     scores_to_jianpu_document,
@@ -75,7 +75,7 @@ def test_same_cursor_dynamics_use_last_value_without_leaking_to_next_note() -> N
     </score-partwise>
     """
 
-    measure = musicxml_to_score(xml).measures[0]
+    measure = musicxml_to_scores(xml)[0].measures[0]
     dynamic_blocks = [
         block for block in measure.text_blocks if block.direction_kind == "dynamics"
     ]
@@ -94,7 +94,7 @@ def test_erhu_marks_and_profile_roundtrip_through_musicxml() -> None:
     )
 
     xml = jianpu_to_musicxml(source)
-    restored = score_to_jianpu_text(musicxml_to_score(xml))
+    restored = score_to_jianpu_text(musicxml_to_scores(xml)[0])
 
     assert "score-trans-instrument-profile" in xml
     assert '<slide type="start"' in xml
@@ -155,7 +155,7 @@ def test_musicxml_merges_slur_from_non_primary_chord_note() -> None:
     </score-partwise>
     """
 
-    events = musicxml_to_score(xml).measures[0].events
+    events = musicxml_to_scores(xml)[0].measures[0].events
 
     assert events[0].slur_start is True
     assert events[1].slur_stop is True
@@ -170,7 +170,7 @@ def test_guzheng_marks_musicxml_round_trip_and_chord_marks_write_once() -> None:
     )
     xml = jianpu_to_musicxml(source)
     root = ET.fromstring(xml)
-    restored = score_to_jianpu_text(musicxml_to_score(xml))
+    restored = score_to_jianpu_text(musicxml_to_scores(xml)[0])
 
     assert root.findtext(".//part-name") == "Guzheng"
     assert len(root.findall(".//arpeggiate")) == 1
@@ -198,7 +198,7 @@ def test_guzheng_marks_musicxml_round_trip_and_chord_marks_write_once() -> None:
         "^lh",
     ):
         assert token in restored
-    restored_score = musicxml_to_score(xml)
+    restored_score = musicxml_to_scores(xml)[0]
     slide_events = restored_score.measures[2].events[:4]
     assert [event.slide_direction for event in slide_events] == [
         "up",
@@ -225,7 +225,7 @@ def test_musicxml_double_barline_section_end_roundtrip() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     assert score.measures[0].section_end is True
     written = ET.fromstring(scores_to_musicxml([score]))
     assert written.find(".//barline/bar-style").text == "light-light"

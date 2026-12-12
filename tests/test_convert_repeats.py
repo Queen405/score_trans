@@ -2,7 +2,7 @@ import xml.etree.ElementTree as ET
 
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.playback_timeline import playback_visits
 from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
@@ -50,7 +50,7 @@ def test_musicxml_repeat_endings_and_print_breaks_roundtrip() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     first, second = score.measures
     roundtrip = ET.fromstring(scores_to_musicxml([score]))
     barlines = roundtrip.findall(".//barline")
@@ -140,7 +140,7 @@ def test_musicxml_same_number_endings_across_backward_repeat_keep_both_boundarie
         <barline location="right"><ending number="2" type="discontinue"/></barline>
       </measure>
     </part></score-partwise>"""
-    original = musicxml_to_score(xml)
+    original = musicxml_to_scores(xml)[0]
     text = score_to_jianpu_text(original)
     assert "{2.} w1 :|\n{2.} w1 | {~.}" in text
     score = parse_jianpu_score(text)
@@ -208,7 +208,7 @@ def test_musicxml_endings_survive_text_export_and_reparse() -> None:
     </score-partwise>
     """
 
-    text = score_to_jianpu_text(musicxml_to_score(xml))
+    text = score_to_jianpu_text(musicxml_to_scores(xml)[0])
 
     assert "{1.}" in text and "{2.}" in text
     reparsed = parse_jianpu_score(text)
@@ -244,7 +244,7 @@ def test_musicxml_ending_stop_at_plain_barline_uses_explicit_close_marker() -> N
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     # 编号规范化：MusicXML 的 "1, 2" → 模型规范形 "1,2"
     assert score.measures[0].ending_start == "1,2"
     assert score.measures[1].ending_stop == "1,2"
@@ -304,10 +304,10 @@ def test_musicxml_roundtrip_keeps_fractional_durations_and_slurs() -> None:
         f'{"".join(solo)}</measure><measure number="2">{"".join(group)}</measure>'
         "</part></score-partwise>"
     )
-    original = musicxml_to_score(xml)
+    original = musicxml_to_scores(xml)[0]
     text = score_to_jianpu_text(original)
     exported = jianpu_to_musicxml(text)
-    restored = musicxml_to_score(exported)
+    restored = musicxml_to_scores(exported)[0]
 
     def notes(score: JianpuScore) -> list[list[tuple]]:
         return [

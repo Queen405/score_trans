@@ -2,7 +2,7 @@ from fractions import Fraction
 
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
     scores_to_jianpu_document,
@@ -18,7 +18,7 @@ from score_trans.models.score import (
 def test_musicxml_to_score_marks_incomplete_measure() -> None:
     xml = jianpu_to_musicxml("1=C\n4/4\n1 2 |")
 
-    measure = musicxml_to_score(xml).measures[0]
+    measure = musicxml_to_scores(xml)[0].measures[0]
 
     assert all(event.generated is False for event in measure.events)
     assert measure.validation_errors
@@ -28,7 +28,7 @@ def test_musicxml_to_score_marks_incomplete_measure() -> None:
 def test_musicxml_to_score_can_transpose_target_key() -> None:
     xml = jianpu_to_musicxml("1=C\n4/4\n1 2 3 4 |")
 
-    score = musicxml_to_score(xml, target_key="D")
+    score = musicxml_to_scores(xml, target_key="D")[0]
     text = score_to_jianpu_text(score)
 
     assert "1=D" in text
@@ -54,7 +54,7 @@ def test_model_exports_structured_ast_names_and_compat_aliases() -> None:
 def test_musicxml_to_score_marks_overfull_measure() -> None:
     xml = jianpu_to_musicxml("1=C\n4/4\n1 2 3 4 5 |")
 
-    measure = musicxml_to_score(xml).measures[0]
+    measure = musicxml_to_scores(xml)[0].measures[0]
 
     assert measure.validation_errors
     assert "超拍" in measure.validation_errors[0]
@@ -79,7 +79,7 @@ def test_musicxml_ignores_duplicate_note_ids_within_measure() -> None:
     </score-partwise>
     """
 
-    measure = musicxml_to_score(xml).measures[0]
+    measure = musicxml_to_scores(xml)[0].measures[0]
     source_events = [event for event in measure.events if not event.generated]
 
     assert len(source_events) == 1
@@ -105,7 +105,7 @@ def test_musicxml_multiple_rest_is_not_expanded_into_duplicate_measures() -> Non
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
 
     assert [measure.source_number for measure in score.measures] == ["1", "2", "3"]
 
@@ -124,7 +124,7 @@ def test_musicxml_measure_rest_uses_full_measure_duration() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
 
     assert score.measures[0].events[0].duration == Fraction(4, 1)
     assert score_to_jianpu_text(score).splitlines()[-1] == "w0 |"
@@ -135,7 +135,7 @@ def test_w0_roundtrip_preserves_measure_rest_in_non_quarter_meter() -> None:
     xml = scores_to_musicxml([score])
 
     assert '<rest measure="yes"' in xml
-    restored = musicxml_to_score(xml)
+    restored = musicxml_to_scores(xml)[0]
     event = restored.measures[0].events[0]
     assert event.measure_rest is True
     assert event.duration == Fraction(3)
@@ -155,7 +155,7 @@ def test_measure_rest_backup_uses_the_normalized_timeline() -> None:
     </score-partwise>
     """
 
-    measure = musicxml_to_score(xml).measures[0]
+    measure = musicxml_to_scores(xml)[0].measures[0]
     rest, note = measure.events
     assert rest.measure_rest is True
     assert rest.duration == Fraction(3)
@@ -177,7 +177,7 @@ def test_writer_preserves_overlong_ordinary_rest_from_musicxml() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
 
     text = score_to_jianpu_text(score)
     rest = parse_jianpu_score(text).measures[0].events[0]

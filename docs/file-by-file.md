@@ -61,7 +61,7 @@
 | 子包 | 当前实现 |
 |---|---|
 | services/render | main.py 门面、render_service.py 文件输出门面、engraving 唯一渲染引擎 |
-| services/ocr | OCR 协议、解析、provider、prompt 和 OCR service |
+| services/ocr | OCR 协议、供应商、提示词与结果解析 |
 | services/ai | AI provider 注册、HTTP、视觉转录、合并和校验 |
 | services/recognize | Audiveris subprocess、Java 检查和识别辅助 |
 | services/export | MIDI 与图片/PDF 导出 |

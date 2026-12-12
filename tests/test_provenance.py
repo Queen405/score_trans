@@ -8,7 +8,7 @@ from pathlib import Path
 
 import score_trans.domain.write.text_anchors as jianpu_writer
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
-from score_trans.domain.parse.musicxml import musicxml_to_score
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.parse.xml_sources import _note_provenance
 from score_trans.domain.provenance import apply_text_anchors
 from score_trans.domain.write.jianpu_text import score_to_jianpu_document
@@ -59,13 +59,13 @@ def _unmarked_sextuplet_musicxml(group_count: int = 4) -> str:
 
 
 def test_partial_six_note_beam_pattern_is_not_inferred_as_sextuplet() -> None:
-    score = musicxml_to_score(_unmarked_sextuplet_musicxml(group_count=1))
+    score = musicxml_to_scores(_unmarked_sextuplet_musicxml(group_count=1))[0]
 
     assert all(event.tuplet_count is None for event in score.measures[0].events)
 
 
 def test_unmarked_complete_sextuplet_beams_restore_text_render_and_provenance() -> None:
-    score = musicxml_to_score(_unmarked_sextuplet_musicxml())
+    score = musicxml_to_scores(_unmarked_sextuplet_musicxml())[0]
     events = score.measures[0].events
     document = score_to_jianpu_document(score)
     svg = render_score_svg(score)
@@ -116,7 +116,7 @@ def test_musicxml_provenance_produces_exact_utf16_anchors() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     selected = {
         anchor.source_id: _utf16_slice(
             document.text, anchor.start_utf16, anchor.end_utf16
@@ -152,7 +152,7 @@ def test_implicit_accidental_provenance_anchors_to_pitch_digit() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml, target_key="auto"))
+    document = score_to_jianpu_document(musicxml_to_scores(xml, target_key="auto")[0])
     selected = {
         anchor.source_id: _utf16_slice(
             document.text, anchor.start_utf16, anchor.end_utf16
@@ -181,7 +181,7 @@ def test_augmentation_dot_provenance_produces_clickable_text_anchor() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     event = score.measures[0].events[0]
     document = score_to_jianpu_document(score)
 
@@ -522,7 +522,7 @@ def test_tie_provenance_produces_clickable_tie_anchors() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     tie_anchors = [a for a in document.anchors if a.role == "tie"]
 
     assert len(tie_anchors) >= 1
@@ -554,7 +554,7 @@ def test_tie_and_slur_provenance_use_independent_source_roles() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     tie_anchors = [anchor for anchor in document.anchors if anchor.role == "tie"]
     slur_anchors = [anchor for anchor in document.anchors if anchor.role == "slur"]
 
@@ -590,7 +590,7 @@ def test_slur_provenance_still_produces_slur_anchors() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     slur_anchors = [a for a in document.anchors if a.role == "slur"]
 
     assert len(slur_anchors) >= 1

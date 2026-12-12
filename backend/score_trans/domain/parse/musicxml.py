@@ -179,21 +179,3 @@ def _extract_lyric_positions(root: ET.Element, ns: str) -> list[dict[str, object
             else []
         )
     return []
-
-
-def musicxml_to_score(
-    xml_text: str,
-    target_key: str = "C",
-    title: str | None = None,
-    instrument_profile: InstrumentProfile | None = None,
-    *,
-    document_state: DocumentState | None = None,
-) -> JianpuScore:
-    scores = musicxml_to_scores(
-        xml_text,
-        target_key=target_key,
-        title=title,
-        instrument_profile=instrument_profile,
-        document_state=document_state,
-    )
-    return scores[0] if scores else JianpuScore(title=title, target_key=target_key)

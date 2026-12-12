@@ -4,7 +4,7 @@ from typing import Literal
 
 import pytest
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
     scores_to_jianpu_document,
@@ -38,7 +38,7 @@ def test_musicxml_same_number_nested_tuplets_keep_both_spans() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     events = [event for event in score.measures[0].events if not event.generated]
     span_ids = [[span.id for span in event.tuplet_spans] for event in events]
     jianpu_text = score_to_jianpu_text(score)
@@ -86,7 +86,7 @@ def test_musicxml_tuplet_state_continues_across_measures() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     first = score.measures[0].events[0]
     second = score.measures[1].events[0]
 
@@ -123,7 +123,7 @@ def test_stale_tuplet_span_does_not_hide_later_explicit_tuplet_boundaries() -> N
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     second_measure = score.measures[1]
 
     assert second_measure.events[0].tuplet_start is True
@@ -161,7 +161,7 @@ def test_musicxml_recovered_subbeat_tuplet_keeps_actual_durations() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     events = score.measures[0].events
 
     # Recovery still detects the orphan tuplet on the score model.
@@ -210,7 +210,7 @@ def test_musicxml_duplet_with_notated_duration_corrects_to_sounded() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     events = score.measures[0].events
 
     assert events[0].duration == Fraction(3, 2)
@@ -256,7 +256,7 @@ def test_musicxml_tuplet_corrects_unscaled_quarter_durations_without_dots() -> N
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     text = score_to_jianpu_text(score)
 
     assert [event.duration for event in score.measures[0].events] == [
@@ -289,7 +289,7 @@ def test_musicxml_non_notatable_duration_without_tuplet_does_not_crash() -> None
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     events = score.measures[0].events
 
     assert events[0].duration == Fraction(2, 3)
@@ -330,7 +330,7 @@ def test_musicxml_non_notatable_duration_in_tuplet_does_not_crash() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     events = score.measures[0].events
 
     assert events[0].duration == Fraction(2, 3)
@@ -376,7 +376,7 @@ def test_musicxml_unclosed_sextuplet_starts_preserve_the_four_beat_timeline() ->
     xml = f"""<score-partwise><part id="P1"><measure number="19">
       <attributes><divisions>6</divisions></attributes>{notes}
     </measure></part></score-partwise>"""
-    text = score_to_jianpu_text(musicxml_to_score(xml))
+    text = score_to_jianpu_text(musicxml_to_scores(xml)[0])
     assert text.splitlines()[-1] == "4/3$3$ 4/3$3$ 4/3$3$ |"
     events = parse_jianpu_score(text).measures[0].events
     assert [event.start for event in events] == [

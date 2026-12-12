@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
 from score_trans.domain.parse.diagnostics import (
-    validate_jianpu_lyrics,
+    validate_jianpu_document,
     validate_jianpu_text,
 )
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score, parse_jianpu_scores
@@ -264,8 +264,10 @@ def test_syntax_checks_lyrics_in_each_part_against_its_own_measures() -> None:
         '// @part 2 name="Alto"\nh5. |\n/L: h{One} more time/\n'
     )
 
-    assert validate_jianpu_text(text, check_measure_durations=True) == []
-    summaries, warnings = validate_jianpu_lyrics(text)
+    diagnostics, summaries, warnings = validate_jianpu_document(
+        text, check_measure_durations=True
+    )
+    assert diagnostics == []
     assert [summary.words for summary in summaries] == [2, 3]
     assert [(item.line, item.measure, item.severity) for item in warnings] == [
         (9, "1", "warning")

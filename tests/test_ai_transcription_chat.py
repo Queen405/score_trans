@@ -140,14 +140,21 @@ def test_ai_chat_exchange_is_committed_atomically(tmp_path: Path) -> None:
     assert dao.get_session(session.id).title == "新对话"
 
 
-def test_ai_chat_dao_accepts_system_messages(tmp_path: Path) -> None:
-    dao = AiChatDao(tmp_path / "ai_chat.db")
-    session = dao.create_session("session-system")
-
-    message = dao.add_message(session.id, "system", "项目级系统提示")
-
-    assert message.role == "system"
-    assert dao.list_messages(session.id) == [message]
+def test_chat_reopens_only_committed_turns_in_message_order(tmp_path: Path) -> None:
+    path = tmp_path / "ai_chat.db"
+    dao = AiChatDao(path)
+    session = dao.create_session("reopen")
+    for number in range(2):
+        dao.add_exchange(
+            session.id, user_content=f"问{number}", assistant_content=f"答{number}"
+        )
+    messages = AiChatDao(path).list_messages(session.id)
+    assert [(item.role, item.content) for item in messages] == [
+        ("user", "问0"),
+        ("assistant", "答0"),
+        ("user", "问1"),
+        ("assistant", "答1"),
+    ]
 
 
 def test_ai_chat_connections_enable_wal_and_busy_timeout(tmp_path: Path) -> None:
@@ -187,19 +194,20 @@ def test_ai_chat_write_waits_for_a_short_database_lock(
         )
         with ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(
-                dao.add_message,
+                dao.add_exchange,
                 session.id,
-                "user",
-                "等待短暂写锁",
+                user_content="等待短暂写锁",
+                assistant_content="已提交",
             )
             time.sleep(0.05)
             assert not future.done()
             lock_conn.commit()
-            message = future.result(timeout=2)
+            message, reply = future.result(timeout=2)
     finally:
         lock_conn.close()
 
     assert message.content == "等待短暂写锁"
+    assert reply.content == "已提交"
 
 
 def test_previous_page_context_carries_tail_and_continuation_rule() -> None:

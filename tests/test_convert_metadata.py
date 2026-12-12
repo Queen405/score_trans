@@ -2,7 +2,7 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
-from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
     scores_to_jianpu_document,
@@ -28,7 +28,7 @@ def test_extended_musicxml_dynamic_roundtrips_through_jianpu_text() -> None:
     </score-partwise>
     """
 
-    text = score_to_jianpu_text(musicxml_to_score(xml))
+    text = score_to_jianpu_text(musicxml_to_scores(xml)[0])
     reparsed = parse_jianpu_score(text)
 
     assert "\\sf" in text
@@ -98,9 +98,9 @@ def test_musicxml_measure_level_tempos_are_inherited_and_roundtrip() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     written = ET.fromstring(scores_to_musicxml([score]))
-    reparsed = musicxml_to_score(ET.tostring(written, encoding="unicode"))
+    reparsed = musicxml_to_scores(ET.tostring(written, encoding="unicode"))[0]
 
     assert score.tempo == 120
     assert [measure.tempo for measure in score.measures] == [120, 80, 80]
@@ -124,7 +124,7 @@ def test_musicxml_without_tempo_keeps_header_implicit_but_measures_effective() -
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     text = score_to_jianpu_text(score)
 
     assert score.tempo is None
@@ -233,7 +233,7 @@ def test_musicxml_structural_directions_roundtrip_with_attributes() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     structural = [
         block
         for block in score.measures[0].text_blocks
@@ -293,7 +293,7 @@ def test_musicxml_direction_metadata_roundtrips_with_tempo_and_title() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     roundtrip = ET.fromstring(scores_to_musicxml([score]))
 
     assert score.title == "原题"
@@ -340,7 +340,7 @@ def test_musicxml_writer_preserves_multivoice_timeline_with_backup_and_forward()
 
     xml = scores_to_musicxml([score])
     root = ET.fromstring(xml)
-    restored = musicxml_to_score(xml)
+    restored = musicxml_to_scores(xml)[0]
     restored_events = [
         event for event in restored.measures[0].events if not event.generated
     ]
@@ -376,7 +376,7 @@ def test_musicxml_writer_keeps_single_voice_compatible_while_emitting_gaps() -> 
 
     xml = scores_to_musicxml([score])
     root = ET.fromstring(xml)
-    restored = musicxml_to_score(xml)
+    restored = musicxml_to_scores(xml)[0]
 
     assert root.findall(".//note/voice") == []
     assert root.findtext(".//forward/duration") == "8"
@@ -403,7 +403,7 @@ def test_musicxml_microtonal_accidentals_roundtrip_without_quantization() -> Non
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     pitches = [event.pitches[0] for event in score.measures[0].events]
     text = score_to_jianpu_text(score)
     reparsed = parse_jianpu_score(text)

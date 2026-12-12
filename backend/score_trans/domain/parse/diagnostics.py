@@ -235,12 +235,6 @@ def _read_validation_tokens(
     return tokens
 
 
-def validate_jianpu_lyrics(
-    text: str,
-) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
-    return _validate_jianpu_lyrics(_ValidationSession(text.lstrip("\ufeff")))
-
-
 def _validate_jianpu_lyrics(
     session: _ValidationSession,
 ) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:

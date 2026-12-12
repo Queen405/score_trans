@@ -429,8 +429,11 @@ def test_ai_chat_injects_jianpu_syntax_and_limits_memory(
     )
     session = service.create_session()
     for index in range(21):
-        service.dao.add_message(session.id, "user", f"旧问题 {index}")
-        service.dao.add_message(session.id, "assistant", f"旧回答 {index}")
+        service.dao.add_exchange(
+            session.id,
+            user_content=f"旧问题 {index}",
+            assistant_content=f"旧回答 {index}",
+        )
 
     list(
         service.stream_message(

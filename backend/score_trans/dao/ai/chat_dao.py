@@ -99,29 +99,6 @@ class AiChatDao:
             conn.commit()
             return cursor.rowcount > 0
 
-    def add_message(self, session_id: str, role: str, content: str) -> AiChatMessage:
-        with self._connect() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO ai_chat_message (session_id, role, content)
-                VALUES (?, ?, ?)
-                """,
-                (session_id, role, content),
-            )
-            conn.execute(
-                """
-                UPDATE ai_chat_session
-                SET updated_at = datetime('now', 'localtime')
-                WHERE id = ?
-                """,
-                (session_id,),
-            )
-            conn.commit()
-            row = conn.execute(
-                "SELECT * FROM ai_chat_message WHERE id = ?", (cursor.lastrowid,)
-            ).fetchone()
-        return self._row_to_message(row)
-
     def add_exchange(
         self,
         session_id: str,

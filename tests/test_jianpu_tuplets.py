@@ -6,7 +6,7 @@ from score_trans.domain.jianpu import (
     normalize_jianpu_text,
     parse_jianpu_score,
 )
-from score_trans.domain.parse.musicxml import musicxml_to_score
+from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.parse.notation_types import JianpuSyntaxError
 from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
@@ -113,7 +113,7 @@ def test_invalid_tuplet_is_rejected(group: str) -> None:
 def test_six_equal_tuplet_notes_infer_ratio_without_a_tag() -> None:
     normalized = normalize_jianpu_text("1=C\n4/4\n(q$123456$) |")
     assert "(q$123456$)" in normalized
-    events = musicxml_to_score(jianpu_to_musicxml(normalized)).measures[0].events
+    events = musicxml_to_scores(jianpu_to_musicxml(normalized))[0].measures[0].events
     assert [
         (event.duration, event.tuplet_count, event.tuplet_normal_count)
         for event in events
