@@ -29,7 +29,7 @@ const toolPathsSource = source('../src/renderer/src/components/settings/ToolPath
 const markerInspectorSource = source('../src/renderer/src/components/MarkerInspector.vue')
 const shapeDescriptorSource = source('../src/renderer/src/utils/shapeDescriptor.ts')
 const playerSource = source('../src/renderer/src/components/JianpuPlayer.vue')
-const playerComposableSource = source('../src/renderer/src/composables/usePlayer.ts')
+const playerComposableSource = source('../src/renderer/src/composables/usePlayerPiano.ts')
 const playerPreferencesPath = path.resolve(
   here,
   '../src/renderer/src/utils/playerPreferences.ts',

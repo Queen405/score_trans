@@ -325,3 +325,16 @@ test('recovered polyphonic MIDI highlights only the sounding voice', async () =>
   assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w3', 'w4'])
   player.unload()
 })
+
+test('unload while resuming audio never restarts playback for a discarded score', async () => {
+  globalThis.__repeatFetch = async () => response()
+  const player = usePlayer()
+  await player.loadMidi('unloading')
+  assert.equal(player.isReady.value, true)
+  const pending = player.play()
+  player.unload()
+  await pending
+  assert.equal(player.isPlaying.value, false)
+  assert.equal(transport.state, 'stopped')
+  player.dispose()
+})
