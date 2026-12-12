@@ -601,16 +601,22 @@ def test_performance_mark_group_carries_exact_source_semantics() -> None:
     assert group.attrib["data-source-ids"] == "vibrato-3"
 
 
-def test_audit_matrix_covers_every_currently_registered_mark() -> None:
-    audit = (
-        Path(__file__).resolve().parents[1]
-        / "docs"
-        / "research"
-        / "performance-mark-engraving-audit-2026-11-23.md"
-    ).read_text(encoding="utf-8")
-
-    assert all(f"`{mark.id}`" in audit for mark in PERFORMANCE_MARKS)
-    assert "ornament-note" not in {mark.id for mark in PERFORMANCE_MARKS}
+def test_mark_reference_matches_the_catalog() -> None:
+    reference = Path(__file__).resolve().parents[1] / "docs/performance-marks.md"
+    rows = [
+        line.split("|")[1:-1]
+        for line in reference.read_text(encoding="utf-8").splitlines()
+        if line.startswith("| `")
+    ]
+    by_id = {row[0].strip(" `"): row for row in rows}
+    assert len(rows) == len(by_id)
+    assert set(by_id) == {mark.id for mark in PERFORMANCE_MARKS}
+    assert "ornament-note" not in by_id
+    for mark in PERFORMANCE_MARKS:
+        _, _, usage, _, scope = by_id[mark.id]
+        expected = mark.syntax or f"^{mark.token} "
+        assert usage.strip(" `").startswith(expected), mark.id
+        assert scope.strip() == (f"`(^{mark.token})`" if mark.measure_scope else "—")
 
 
 def test_ruan_specific_string_sweep_uses_the_declared_ink_box() -> None:

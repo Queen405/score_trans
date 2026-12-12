@@ -1,147 +1,75 @@
-# Score Trans 项目架构
+# MVC 架构与数据流
 
-工作区的数据归属和重构验收见 [模块维护指南](refactoring-plan.md)。
+[文档目录](README.md) · [代码导航](file-by-file.md) · [术语与数据关系](../CONTEXT.md)
 
-## 1. 项目概览
+## 系统边界
 
-核心依赖：FastAPI、Pillow、PyMuPDF、mido、httpx、fonttools、pyyaml。
-文件和路由数量属于易过期的生成指标，不在本文手工维护。
+桌面应用把 Vue 编辑界面、Electron 系统操作和 Python 乐谱服务分开。FastAPI 监听本机回环地址。Audiveris 作为独立 Java 进程处理五线谱图像。官网是独立构建的静态站点。
 
-## 2. 技术栈
-
-- **框架**：FastAPI + Uvicorn
-- **数据库**：SQLite（settings.db、history.db、ai_chat.db、tasks.db）
-- **OMR 引擎**：Audiveris（subprocess 调用，需 JDK 25）
-- **AI 转录**：httpx + 多 provider（DashScope / SenseNova / Agnes / OpenAI 兼容 / Mock），无 LangChain 依赖
-- **文字 OCR**：httpx 调用 OpenAI 兼容 API（默认 DeepSeek-OCR）
-- **前端**：Electron + Vue3（通过 CORS 连接后端）
-
-## 3. 分层架构
-
-```
-api/         → 路由模块，纯 HTTP 边界
-exec/        → Actions 编排类
-services/    → 服务子包（ocr, ai, render, recognize, export, files, history, settings, correct, overlay, tasks, storage, syntax, jianpu）
-domain/      → 纯算法（parse/, write/, accidentals, constants, jianpu, jianpu_tokens, measure_counts, mark_catalog, performance_marks, pitch_spelling, provenance, reconciliation, rekey, text_attachments, text_placement, xml_utils）
-models/      → Pydantic DTO + dataclass 实体
-dao/         → history、settings、tasks、ai chat 等 SQLite DAO
-config/      → .env 加载 + ai_prompt.yaml
-utils/       → 工具模块（bbox, dict_tools, env, json_parsing, media, openai_response, pdf, safe_xml, text）
+```mermaid
+flowchart TD
+    V["Vue 视图与组件"] --> C["组合函数与 Pinia 操作"]
+    C --> A["类型化 API 客户端"]
+    C --> P["预加载层 window.api"]
+    P --> E["Electron 主进程"]
+    E -->|启动与停止| H["FastAPI 路由"]
+    A -->|本机 HTTP 与 SSE| H
+    H --> X["exec 请求编排"]
+    X --> S["services 业务服务"]
+    S --> D["domain 谱面规则"]
+    S --> Q["dao 数据访问"]
+    S --> F["文件、Audiveris 与模型服务"]
+    Q --> B["SQLite"]
 ```
 
-### MVC 与依赖方向
+| MVC 职责 | 桌面端 | 后端 |
+| --- | --- | --- |
+| 模型 | 工作区、设置、历史身份、编辑状态和接口类型 | 乐谱实体、领域规则、请求与响应模型、存储 |
+| 视图 | `views` 组装页面，`components` 展示谱面、表单和交互结果 | 提供结构化数据、可定位的诊断与 SVG 场景结果 |
+| 控制器 | `composables` 管理操作时序、取消、提交、恢复和提示 | `api` 适配 HTTP，`exec` 编排一次请求或后台任务 |
 
-界面负责展示与输入，组合函数和 Actions 协调操作。乐谱、设置和历史数据的规则分别归领域模型、服务和 DAO 管理。Electron 主进程只处理需要系统权限的操作。
+Electron 主进程管理窗口、后端生命周期、文件对话框和更新。预加载层按 [IPC 契约](../desktop/src/shared/ipc.ts)导出必要能力。渲染进程经[统一客户端](../desktop/src/renderer/src/api/client.ts)访问后端，文件和流式请求同样需要鉴权。
 
-| 目录 | 允许导入的其他项目层 | 责任 |
-|---|---|---|
-| `api` | `exec`、`models`、`config` | HTTP、状态码和错误响应 |
-| `exec` | `services`、`models`、`utils`、`config` | 请求顺序、任务提交和取消 |
-| `services` | `domain`、`dao`、`models`、`utils`、`config` | 文件、外部引擎和业务服务 |
-| `domain` | `models`、`utils` | 已解码乐谱的纯计算 |
-| `dao` | `models`、`utils` | SQL 与事务 |
-| `models` | 无 | DTO、异常、协议和实体 |
+## 后端依赖方向
 
-`tests/test_architecture.py` 检查导入方向，`exec` 没有直连 `domain` 的例外。XML/MXL 的文件读取归 `services/files/musicxml.py`。领域层只接收文本、节点或乐谱模型。
+下表列出跨层导入集合。具体检查由[架构测试](../tests/test_architecture.py)执行。
 
-## 4. API 端点清单
+| 目录 | 可导入的其他项目层 | 责任边界 |
+| --- | --- | --- |
+| `api` | `exec`、`models`、`config` | 请求校验、鉴权、错误响应、异步调度 |
+| `exec` | `services`、`models`、`utils`、`config` | 一次请求的步骤、任务进度和结果注册 |
+| `services` | `domain`、`dao`、`models`、`utils`、`config` | 可复用业务操作、文件、外部进程、渲染与导出 |
+| `domain` | `models`、`utils` | 解析、转换、计时、记谱规则等纯计算 |
+| `dao` | `models`、`utils` | 查询、行映射、事务和写入 |
+| `models` | 无 | 跨层数据、异常、协议和实体 |
 
-| 模块 | 前缀 | 端点 | 功能 |
-|---|---|---|---|
-| health | `/health` | `GET /health` | 健康检查 |
-| files | `/files` | `POST /upload`, `GET /{file_id}`, `DELETE /{file_id}` | 文件上传/下载/删除 |
-| convert | `/convert` | `POST /musicxml-to-jianpu`, `POST /musicxml-to-jianpu/batch`, `POST /jianpu-to-musicxml` | MusicXML ↔ 简谱互转，批次按原谱页序继承状态 |
-| recognize | `/recognize` | `POST /` | 乐谱图片/PDF → MusicXML（OMR） |
-| render | `/render` | 多个端点（jianpu-svg / jianpu-text-svg / batch-a4 / final-output 等） | 简谱 → SVG 渲染 |
-| pipeline | `/pipeline` | `POST /`、`POST /by-file-id` | 提交识别与排版任务 |
-| ai | `/ai` | `POST /transcribe`、聊天会话 | AI 视觉 LLM 转录与助手对话 |
-| export | `/export` | `POST /midi`、`POST /musicxml`、`POST /pdf`、`POST /rendered-pdf`、`POST /rendered-images` 等 | 导出 MIDI / MusicXML / 文本 / PDF / PNG |
-| history | `/history` | 多个端点（批次/页面/渲染页/OCR CRUD） | 历史记录管理 |
-| settings | `/settings` | `GET /`, `PUT /`, 缓存清理 | 应用配置读写 |
-| syntax | `/syntax` | `POST /validate` | 简谱语法诊断 |
-| jianpu | `/jianpu` | `POST /rekey` | 换调重记谱 |
-| correct | `/correct` | 实体查询与修正提交 | 结构元素修正与 MusicXML patch |
-| notation | `/notation` | 乐器画像目录 | erhu/ruan/guzheng 等乐器画像 |
-| tasks | `/tasks` | 共享 SSE、批量状态、单任务结果 | 后台任务进度推送 |
+服务层读取或解压输入文件后，把文本、节点或乐谱对象传给领域层。FastAPI 独有的异常由路由处理。需要等待结果的阻塞操作在线程中执行，长任务用任务 ID 与进度事件表达。通用工具不依赖应用配置。
 
-### 编辑标记的节奏修正
+## 一次识别如何进入工作台
 
-`/correct/apply` 每次从原始 MusicXML 应用删除及候选选择，再生成简谱、来源映射和渲染。连音删除不仅移除对应标记和时值比例，还按剩余记谱结构恢复实际时值；附点、符头和休止符的节奏变化共用精确的 MusicXML 时间轴修正。删除单个有音高的独立音符时，改为等长可见休止符，删除普通休止符则移除其时值。和弦成员共用起拍，同声线后续音符按修改量移动，其他声线保持原有起拍。必要时精确扩展 divisions，并同步 backup/forward；小节少拍、超拍仍交由现有诊断处理，不自动调整节奏。无法确认连音成员或比例时拒绝应用，不做部分修改。
+1. `POST /files/upload` 接收输入，PDF 可以拆成多个源页。批次记录源页顺序，每页有独立的输入文件 ID。
+2. 本地识别通过 `POST /pipeline/by-file-id` 或 `POST /pipeline` 提交。AI 视觉转写通过 `POST /ai/transcribe` 提交。任务状态和结果由 `/tasks` 系列接口读取。
+3. MusicXML 输入跳过图像识别。图像识别由 Audiveris 产生 MusicXML 和可用的原谱关联信息。启用文字识别时，OCR 读取原始图像。视觉转写的输出是简谱草稿。
+4. 桌面端按任务 ID 接受完成事件，区分 `recognition`、`pipeline`、`transcription`。多页结果按源页顺序合并。后完成的任务不能把用户等待期间编辑的正文覆盖掉。
+5. 页面注册时，每个 `RenderedA4FilePage` 将 SVG 与可选的定位文件成对传递。某页没有映射时，后面的定位文件仍然属于原来的页。
 
-### 后台任务通信
+## 正文、谱面和声音如何对应
 
-桌面端通过一条共享的 `/tasks/events` SSE 接收 OMR、AI 和恢复任务的轻量状态；详细识别过程仍使用独立的 `/history/recognition/events`。每个任务的完整结果在收到完成状态后通过 `/tasks/{task_id}` 单独读取，最多一个结果请求同时进行。断线或遗漏事件通过 `POST /tasks/status` 批量核对，最多 200 个任务一批，不逐页轮询。没有等待任务时关闭共享连接。任务提交和阶段通知限制短请求并发，但不占用后端 OMR 并行识别名额。
+- **读入**。`part_sections.py` 确定分页、分谱与原文范围。`DocumentState` 在分谱间传递调、拍与速度。每个分谱建立独立的 `ScoreState`，落小节后重建 `MeasureDraft`。反复与跨小节连线各自保存需要延续的信息。
+- **写出**。`written_measures` 决定哪些小节占一行以及何时输出调拍与速度。正文写出和来源锚点共用这一顺序。歌词另行生成，原文定位使用 UTF-16。
+- **绘制**。`plan_document` 准备分谱数据与布局。`RowCursor` 按行推进音符编号和跨行连接，`PageRenderer` 生成页面场景与范围。增量绘制复用页面时，也要恢复对应的行末状态。
+- **编辑**。渲染页中的小节索引把场景坐标关联到源页正文。局部编辑记录随已确认的版面保存。具体的失效条件见[预览与局部编辑](live-preview.md)。
+- **播放**。MIDI 按展开后的时间轴调度，原谱位置由定位标记还原。每个同时发声的事件有独立的结束时间。详见[播放与定位](midi-playback.md)。
 
-## 5. 核心数据流
+## 状态由谁持有
 
-### 原谱识别
+| 状态 | 持有者 | 失效或提交时机 |
+| --- | --- | --- |
+| 当前源页和批次 | 工作区 store | 切页时重新派生当前字段，保留批次身份 |
+| 编辑器行号、闪烁与选区 | 当前编辑器实例 | 正文变化重新计数，切换目标时取消上次闪烁 |
+| PDF 高清图、叠加层、原谱映射 | 对应预览组件与组合函数 | 换源、换页或组件卸载时取消旧请求并释放资源 |
+| MIDI 曲目、采样音源 | `usePlayer`、`usePlayerPiano` | 换谱重建时间轴，销毁播放器时释放音频节点 |
+| 历史列表、展开详情、拖动 | 各历史组合函数 | 详情请求与排序回执均要核对展开的批次 |
+| 批次正文与快照 | `HistoryDao` | 使用同一数据库事务完成所需写入，任一环节失败一起回滚 |
 
-1. 上传取得 `file_id`。桌面端通过 `/pipeline/by-file-id` 提交任务，直接上传的调用方使用 `/pipeline`。
-2. `exec/pipeline/actions.py` 负责提交任务和注册输出。`exec/pipeline/recognition.py` 中的 `FullPipelineAction` 组织识别、文字提取和转换。`services/recognize` 负责 Java 参数、进程、进度、重试与乐章合并。
-3. `services/jianpu/conversion.py` 调用领域解析和写出。`PublicationRenderService` 建立页面场景，`publication_files.py` 从同一批场景写出 SVG 和定位文件。
-4. 注册文件时每个 `RenderedA4FilePage` 持有自己的 SVG 和可选映射路径。即使某页没有映射，下一页仍沿用自己的页码。
-5. 返回任务详情时以 `result.kind` 区分 `recognition`、`pipeline` 和 `transcription`。桌面工作台按源页顺序处理跨页继承，恢复任务时复用已提交的 ID。
-
-Audiveris 以无窗口批处理方式执行栅格谱面的 OMR 符号识别，并导出 MusicXML、透明叠加图和
-来源映射。上传 PDF 时，Python 先将它拆成 PNG 再提交给
-Java。`f`、`mf`、`mp`、`ff` 等标准力度记号继续由 Audiveris 的 `DYNAMICS_*` 符号分类
-识别。歌词、标题、排练号、和弦名和速度文字由 Python OCR 处理。`/recognize` 只返回 OMR
-MusicXML，Python OCR 在 pipeline、convert 和 render 路径中按请求使用。
-
-### 简谱读写与排版
-
-- `part_sections.py` 给出分谱在正文中的范围。每个分谱持有独立的 `ScoreState`，每次落小节后新建 `MeasureDraft`。跨小节的反复和连线由单独的状态对象保存。预览保留出错小节的位置，试听按声线静音，严格解析向调用方报告错误。
-- `domain/write/emission_lanes.py` 中的 `written_measures` 决定哪些小节占一行以及哪些行包含调号、拍号和速度变化。写出正文和恢复原谱锚点共用这份规则。
-- `services/render/engraving/document_layout.py` 计算整份文档的分行和分页方案。`RowCursor` 按行推进音符编号和未闭合的连线，`PageRenderer` 生成场景、范围及页级缓存。复用缓存时，下一行从已缓存行的结束状态继续。
-
-### AI 转录流程
-
-`services/ai/transcription` 分开处理预处理、逐页规范化、语义校验与合并。分页和分谱是并行文档结构的一部分。每页保留声部和时值，合并时按源页顺序传递调号、拍号和速度。对话、视觉转写与文字 OCR 共享请求构造，分别处理各自的响应和重试。
-
-## 6. 核心领域模型
-
-```
-JianpuScore（乐谱）
-  ├── title, target_key, source_key, beats, beat_type
-  ├── measures: list[Measure]
-  │     ├── source_number, display_measure_number, duration
-  │     ├── events: list[Event]
-  │     │     ├── kind ("note" | "rest"), duration: Fraction
-  │     │     ├── pitches: list[JianpuPitch]
-  │     │     │     └── degree, octave, accidental, midi
-  │     │     ├── tie_start/stop, slur_start/stop
-  │     │     ├── dynamic, articulation, lyric
-  │     │     └── ornaments, technical
-  │     ├── beats: list[Beat]
-  │     └── text_blocks: list[TextBlock]
-  └── text_blocks: list[TextBlock]
-```
-
-## 7. 外部工具依赖
-
-| 工具 | 用途 | 调用方式 |
-|---|---|---|
-| Audiveris | OMR 识别（乐谱→MusicXML） | 开发环境使用 Gradle，打包后使用内置运行时 |
-| JDK 25 | Audiveris 运行时 | SCORE_TRANS_JAVA_HOME 或打包运行时 |
-| 视觉 LLM | AI 转录乐谱→简谱 | HTTP API（httpx，多 provider） |
-| Python OCR API | 提取乐谱文字块 | HTTP API（httpx） |
-
-## 8. 前端架构
-
-- `desktop/src/shared/ipc.ts` 定义进程间调用的参数与响应。主进程登记处理器，预加载脚本只暴露 `window.api`。
-- `views` 组装视图，`components` 处理交互，`composables` 控制每个操作的生命周期。`useWorkspaceStore` 保留统一入口，`workspacePages.ts` 和 `workspaceBatches.ts` 分别管理源页与批次。
-- `models/openapi.ts` 由 FastAPI 生成。`api/client.ts` 返回 `{ data, error }`，调用方在能展示错误或重试的位置使用 `requireData`。`api/sse.ts` 只解码与释放流，各业务流程独立安排超时、重连和轮询。
-- `/render/batch-a4` 的整谱输入包括排版、记谱设置、小节号模式和起始序号。`layout_key` 只描述纸张与排版，不能单独判断渲染结果可否复用。
-- 局部编辑通过 `/render/batch-measure-preview` 和小节修改记录更新当前小节。保存、切页和重开复用已确认的版面。主动重渲染才重新排版。交互预览保留可用小节及错误定位，正式导出先校验。
-- `composables/editor` 管理输入、视口、选区和高亮。`jianpuMeasureIndex` 供当前编辑器的页码摘要和行号栏共用。每次切换声部都新建计数器。
-- `composables/preview` 管理原谱位图、PDF 缓存、叠加层和定位动画。`useSourceMarkers` 在映射文件下载和文本解码后分别检查取消状态。播放的音频节点由 `usePlayerPiano` 管理，时间轴和高亮映射随曲目更换。
-
-## 9. 组合根与存储
-
-`exec/composition.py` 复用进程内的文件、历史和设置服务。`api/dependencies.py` 提供请求依赖。数据目录和缓存目录的切换过程见 [环境配置](environment.md)。源页、历史页和排版页的定义见 [领域用语](../CONTEXT.md)。
-
-`HistoryDao` 为一次操作建立事务。`queries`、`batch_writes`、`page_writes`、`reorder` 和 `snapshots` 共用调用方传入的连接。需要快照的正文保存与快照写入一起提交，任一步失败都回滚。自动保存沿用原有的快照策略。
-
-## 10. 自动化检查
-
-Windows 质量任务执行 Ruff、pytest、ESLint、OpenAPI 一致性、Vue 类型检查、工具测试、桌面构建、Electron 文件缓存与工作台流程。默认分支和版本标签在打包前检查版本占用。独立官网在自己的仓库构建并运行浏览器测试。具体命令见 [开发指南](development.md)。
+[配置与存储](environment.md)列出了持久化目录。数据库中的文件 ID 只描述引用，文件是否仍然可用必须单独检查。

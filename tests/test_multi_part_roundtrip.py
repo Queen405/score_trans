@@ -463,8 +463,7 @@ def test_user_reported_measure_uses_two_lanes() -> None:
 def test_grand_staff_output_keeps_bass_clef() -> None:
     """大谱表：直接回写 MusicXML（不经简谱文本中转）应保留低音谱号。
 
-    经简谱文本中转的谱号保留属于第二阶段（需扩展语法携带 clef），
-    见 docs/multi-part-fix-plan.md F3。
+    此处检查直接写回路径，简谱文本中的分谱名称和音高不能代替原始谱号。
     """
     scores = musicxml_to_scores(GRAND_STAFF_XML)
     xml = scores_to_musicxml(scores)
