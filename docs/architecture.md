@@ -69,6 +69,16 @@ api  →  exec  →  services  →  dao / domain / models
 
 桌面端通过一条共享的 `/tasks/events` SSE 接收 OMR、AI 和恢复任务的轻量状态；详细识别过程仍使用独立的 `/history/recognition/events`。每个任务的完整结果在收到完成状态后通过 `/tasks/{task_id}` 单独读取，最多一个结果请求同时进行。断线或遗漏事件通过 `POST /tasks/status` 批量核对，最多 200 个任务一批，不逐页轮询。没有等待任务时关闭共享连接。任务提交和阶段通知限制短请求并发，但不占用后端 OMR 并行识别名额。
 
+### 用户消息与日志语言
+
+识别事件、任务进度和错误、语法诊断、转换及修正警告共用 `LocalizedMessage`。其中 `key` 标识消息，`params` 存放数字、记号和文件名等参数，`detail` 可选，存放脱敏技术原文。任务阶段 `stage` 仍用于进度和覆盖图逻辑，不能作为唯一的翻译键。相同阶段可以有不同的开始和完成消息。
+
+桌面端在显示与复制时使用当前语言。服务端消息的双语文案位于 `desktop/src/renderer/src/i18n/messages.json`，每个键依次保存简体中文与英文。桌面专属操作继续使用现有语言包。写运行日志时传入消息和参数，嵌套的动作、原因等也保留消息结构。外部服务异常默认只显示摘要，可展开和复制技术详情。用户输入和文件名不参与翻译。
+
+诊断的定位、恢复及播放判断使用诊断类型和原始位置。面向 AI 的中文上下文独立格式化，不读取界面语言。更改用户消息时运行 `tests/test_localized_messages.py` 和桌面 `pnpm test:utils`，变更接口后重新生成并校验 OpenAPI 类型。
+
+`history.db` 的第 20 版结构加入 `history_page.issues_json`，`tasks.db` 加入 `message_json` 和 `error_json`。新记录只保存结构化消息。只有升级前 JSON 列为空的记录才读取旧文本，按原文展示，不修改既有内容。显式清空消息会写入空数组或 JSON null，防止旧错误再次出现。旧字段读取保留到不再支持含纯文本记录的数据库为止。
+
 ## 5. 核心数据流
 
 ### Pipeline 全流程
