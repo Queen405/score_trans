@@ -87,9 +87,13 @@ def test_zero_side_margins_keep_opening_repeats_and_part_label_on_paper(
     )
     assert all(label.x >= connector.x + connector.width + 1.99 for label in labels)
     assert labels[0].y + labels[0].height < min(box.y for box in notes)
-    assert any(
-        record.kind == "system-bracket" for record in page.scene.geometry_records
-    )
+    [brace] = [
+        record.bbox
+        for record in page.scene.geometry_records
+        if record.kind == "system-brace"
+    ]
+    assert 0 <= brace.x < brace.x + brace.width < connector.x
+    assert sum(r.kind == "repeat-dot" for r in page.scene.geometry_records) == 12
     assert not any(
         issue["kind"] in {"page-overflow", "geometry-overlap"}
         for issue in page.scene.geometry_issues
