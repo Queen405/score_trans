@@ -1,0 +1,129 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const renderer = join(root, 'desktop/out/renderer')
+const python = join(root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+const token = randomBytes(32).toString('hex')
+
+/** 测试只提供构建出的界面与静态资源，后端沿用真实路由和临时 SQLite 数据。 */
+async function openRenderer(t) {
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://localhost').pathname
+    const file = path === '/' ? 'index.html' : path.slice(1)
+    if (file !== 'index.html' && !/^assets\/[\w.-]+$/.test(file)) return res.writeHead(404).end()
+    const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', otf: 'font/otf' }
+    try {
+      const body = await readFile(join(renderer, file))
+      res.writeHead(200, { 'Content-Type': types[file.split('.').at(-1)] }).end(body)
+    } catch { res.writeHead(404).end() }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  return 'http://127.0.0.1:' + server.address().port
+}
+
+async function startBackend(t, origin) {
+  const temp = await mkdtemp(join(tmpdir(), 'score-trans-workspace-'))
+  const child = spawn(python, ['-c', [
+    'from score_trans.utils.env import load_project_env',
+    'from pathlib import Path',
+    "load_project_env(Path('backend/score_trans/config/env.example'))",
+    'import uvicorn',
+    "uvicorn.run('score_trans.api.app:create_app', factory=True, host='127.0.0.1', port=0)",
+  ].join('\n')], {
+    cwd: root, windowsHide: true, env: {
+      ...process.env, PYTHONPATH: 'backend', PYTHONDONTWRITEBYTECODE: '1',
+      SCORE_TRANS_API_AUTH_DISABLED: '0', SCORE_TRANS_API_TOKEN: token,
+      SCORE_TRANS_CORS_ORIGINS: origin, SCORE_TRANS_DATA_DIR: join(temp, 'data'),
+      SCORE_TRANS_CACHE_DIR: join(temp, 'cache'), SCORE_TRANS_WORKDIR: join(temp, 'cache'),
+      PYTHONUTF8: '1',
+    },
+  })
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null && child.pid) {
+      const stopped = once(child, 'exit')
+      child.kill()
+      await stopped
+    }
+    await rm(temp, { recursive: true, maxRetries: 3 })
+  })
+  child.stdout.resume()
+  return new Promise((resolve, reject) => {
+    let startup = ''
+    child.once('error', reject)
+    child.once('exit', () => reject(new Error(startup.slice(-1200))))
+    child.stderr.on('data', bytes => {
+      startup = (startup + bytes.toString()).slice(-4096)
+      const url = startup.match(/Uvicorn running on (http:\/\/127\.0\.0\.1:\d+)/)
+      if (url) resolve(url[1])
+    })
+  })
+}
+
+test('工作台真实渲染、局部修改、保存和重开保持分页', { timeout: 90_000 }, async t => {
+  const origin = await openRenderer(t)
+  const baseURL = await startBackend(t, origin)
+  const browser = await chromium.launch({ channel: 'msedge', headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1580, height: 1020 } })
+  page.setDefaultTimeout(10000)
+  const errors = []
+  let renders = 0
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.message, e.stack?.slice(0, 600)) })
+  page.on('request', req => { if (req.url().endsWith('/render/batch-a4')) renders++ })
+  await page.addInitScript(({ baseURL, token }) => {
+    window.api = {
+      getBackendConnection: async () => ({ baseURL, token }),
+      getVersion: async () => '1.0.0', checkForUpdate: async () => ({ hasUpdate: false }),
+      getLocale: async () => 'zh-CN', setLocale: async () => {},
+      isMaximized: async () => false, onMaximizedChanged: () => () => {},
+      notifyCloseListenerReady: async () => {}, onCloseRequested: () => () => {},
+    }
+  }, { baseURL, token })
+  await page.goto(origin)
+  const workspace = page.locator('.workspace')
+  const button = name => workspace.getByRole('button', { name, exact: true })
+  await page.getByRole('button', { name: '工作台', exact: true }).click()
+  await button('新建简谱').click()
+  const editor = workspace.locator('.editor-shell textarea')
+  await editor.fill('title=分谱回归\n1=C\n4/4\n1 2 3 4 | 5 6 7 1 |')
+  await button('渲染').click()
+  const zones = workspace.locator('.measure-hot-zone')
+  await zones.nth(1).waitFor()
+  assert.equal(renders, 1)
+  const sibling = await zones.nth(1).getAttribute('x')
+  await zones.first().click()
+  const draft = workspace.locator('.measure-editor-textarea')
+  const text = await draft.inputValue()
+  await draft.fill(text.replace('1 2', '3 2'))
+  await workspace.locator('.measure-editor-action.is-primary').click()
+  await draft.waitFor({ state: 'hidden' })
+  const committed = page.waitForResponse(r => r.url().endsWith('/history') && r.request().method() === 'POST')
+  await button('保存').click()
+  const saved = await (await committed).json()
+  assert.match(saved.jianpu_text, /3 2 3 4/)
+  assert.equal(await zones.nth(1).getAttribute('x'), sibling)
+  await page.reload()
+  await page.getByRole('button', { name: '工作台', exact: true }).click()
+  await workspace.locator('.hist-toggle').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  await editor.waitFor()
+  await page.waitForFunction(() => document.querySelector('.editor-shell textarea')?.value.includes('3 2 3 4'))
+  await button('渲染').click()
+  await zones.nth(1).waitFor()
+  assert.equal(await zones.nth(1).getAttribute('x'), sibling)
+  assert.equal(renders, 1)
+  assert.deepEqual(errors, [])
+})
