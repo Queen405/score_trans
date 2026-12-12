@@ -5,13 +5,10 @@ from zipfile import ZipFile
 import pytest
 from PIL import Image
 from score_trans.domain.jianpu import jianpu_to_musicxml
-from score_trans.exec.pipeline.actions import (
+from score_trans.exec.pipeline.actions import PipelineActions
+from score_trans.exec.pipeline.recognition import (
     FullPipelineAction,
-    PipelineActions,
     ScorePipelineOutputs,
-    _find_omr_file,
-    _generate_overlay,
-    _unmapped_omr_warnings,
 )
 from score_trans.models.common.errors import RenderError
 from score_trans.models.pipeline.schemas import PipelineResponse
@@ -20,7 +17,13 @@ from score_trans.models.score import OCRTextBlock
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.files.upload_service import UploadService
 from score_trans.services.ocr.providers import MockOCRProvider
+from score_trans.services.recognize.pipeline_files import (
+    find_omr_file,
+    generate_overlay,
+)
+from score_trans.services.recognize.source_links import unmapped_omr_warnings
 from score_trans.services.render import A4LayoutOptions, PublicationRenderService
+from score_trans.services.render.publication_pages import RenderedA4FilePage
 
 
 class FakeRecognizer:
@@ -124,7 +127,7 @@ def test_unmapped_omr_warnings_identify_noteheads_without_text_anchors() -> None
         }
     )
 
-    warnings = _unmapped_omr_warnings(
+    warnings = unmapped_omr_warnings(
         source_map,
         [TextAnchor(source_id="s1:i11", start_utf16=0, end_utf16=1, role="accidental")],
     )
@@ -146,8 +149,8 @@ def test_pipeline_auxiliary_failures_are_logged_and_degraded(
 
     monkeypatch.setattr(Path, "rglob", fail_rglob)
 
-    assert _generate_overlay(BrokenOverlayService(), tmp_path) is None
-    assert _find_omr_file(tmp_path) is None
+    assert generate_overlay(BrokenOverlayService(), tmp_path) is None
+    assert find_omr_file(tmp_path) is None
     assert "生成 OMR SVG 叠加层失败" in caplog.text
     assert "查找 OMR 文件失败" in caplog.text
 
@@ -175,7 +178,7 @@ def test_full_pipeline_writes_pipeline_outputs(tmp_path) -> None:
         '// @part 1 name="Music"\ntitle=Pipeline Test\ntempo=120\n1=C\n4/4\n1 2 |'
     )
     assert "h0" not in jianpu_text
-    svg = outputs.jianpu_svg_paths[0].read_text(encoding="utf-8")
+    svg = outputs.pages[0].path.read_text(encoding="utf-8")
     assert "Pipeline Test" in svg
     assert ">1</text>" in svg
     assert recognizer.calls
@@ -199,7 +202,7 @@ def test_full_pipeline_imports_musicxml_without_running_omr(tmp_path: Path) -> N
     assert outputs.musicxml_path.exists()
     jianpu_text = outputs.jianpu_text_path.read_text(encoding="utf-8")
     assert "1 2 |" in jianpu_text
-    svg = outputs.jianpu_svg_paths[0].read_text(encoding="utf-8")
+    svg = outputs.pages[0].path.read_text(encoding="utf-8")
     assert ">1</text>" in svg
     assert outputs.overlay_path is None
     assert outputs.source_map_path is None
@@ -283,7 +286,7 @@ def test_full_pipeline_can_hide_measure_numbers(tmp_path) -> None:
         title="Pipeline Test",
     )
 
-    svg = outputs.jianpu_svg_paths[0].read_text(encoding="utf-8")
+    svg = outputs.pages[0].path.read_text(encoding="utf-8")
     assert "Pipeline Test" in svg
     assert 'class="measure-no"' not in svg
 
@@ -317,11 +320,9 @@ def test_pipeline_actions_do_not_register_partial_outputs_when_render_is_empty(
     text_path.write_text("1=C\n4/4\n1 |", encoding="utf-8")
     uploads = UploadService(ToolConfig(work_dir=work_dir))
     outputs = ScorePipelineOutputs(
-        input_path=input_path,
         musicxml_path=musicxml_path,
         jianpu_text_path=text_path,
-        jianpu_svg_paths=[],
-        render_map_paths=[],
+        pages=[],
     )
     actions = PipelineActions(
         uploads=uploads,
@@ -352,16 +353,21 @@ def test_pipeline_actions_read_compressed_mxl_as_musicxml(tmp_path: Path) -> Non
     text_path.write_text("1=C\n4/4\n1 |", encoding="utf-8")
     svg_path.write_text("<svg/>", encoding="utf-8")
     uploads = UploadService(ToolConfig(work_dir=work_dir))
+    second_svg = tmp_path / "second.svg"
+    second_svg.write_text("<svg/>", encoding="utf-8")
+    second_map = tmp_path / "second.json"
+    second_map.write_text("{}", encoding="utf-8")
     actions = PipelineActions(
         uploads=uploads,
         settings=StaticSettings(ToolConfig(work_dir=work_dir)),
         pipeline=EmptyOutputPipeline(
             ScorePipelineOutputs(
-                input_path=input_path,
                 musicxml_path=musicxml_path,
                 jianpu_text_path=text_path,
-                jianpu_svg_paths=[svg_path],
-                render_map_paths=[],
+                pages=[
+                    RenderedA4FilePage(svg_path, []),
+                    RenderedA4FilePage(second_svg, [], render_map_path=second_map),
+                ],
                 warnings=["OMR warning"],
             )
         ),
@@ -370,6 +376,12 @@ def test_pipeline_actions_read_compressed_mxl_as_musicxml(tmp_path: Path) -> Non
     response = actions.run_pipeline_from_path(input_path)
 
     assert response.musicxml_text == xml
+    first, second = response.render_pages
+    assert first.render_map_file_id is None
+    assert second.render_map_file_id
+    assert (
+        uploads.get_path(second.render_map_file_id).read_text(encoding="utf-8") == "{}"
+    )
     assert response.warnings == ["OMR warning"]
 
 
@@ -406,7 +418,7 @@ def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> Non
         progress_callback=lambda stage, _percent, _message: stages.append(stage),
     )
 
-    svg = outputs.jianpu_svg_paths[0].read_text(encoding="utf-8")
+    svg = outputs.pages[0].path.read_text(encoding="utf-8")
     assert stages[stages.index("ocr") - 1 : stages.index("ocr_done") + 2] == [
         "convert",
         "ocr",
@@ -414,7 +426,7 @@ def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> Non
         "convert",
     ]
     assert provider.calls == [source.resolve()]
-    assert len(outputs.jianpu_svg_paths) == 1
+    assert len(outputs.pages) == 1
     assert 'width="1240"' in svg
     assert 'height="1754"' in svg
     assert 'viewBox="0 0 1240 1754"' in svg
@@ -451,7 +463,7 @@ def test_full_pipeline_skips_ocr_but_keeps_conversion_outputs_when_disabled(
     assert provider.calls == []
     assert outputs.musicxml_path.exists()
     assert outputs.jianpu_text_path.exists()
-    assert outputs.jianpu_svg_paths[0].exists()
+    assert outputs.pages[0].path.exists()
     assert outputs.ocr_text == ""
     assert outputs.text_attachments == []
     assert isinstance(outputs.text_anchors, list)
@@ -469,11 +481,9 @@ def test_pipeline_uses_persisted_ocr_setting_snapshot(tmp_path: Path) -> None:
     text_path.write_text("1=C\n4/4\n1 |", encoding="utf-8")
     svg_path.write_text("<svg/>", encoding="utf-8")
     outputs = ScorePipelineOutputs(
-        input_path=input_path,
         musicxml_path=musicxml_path,
         jianpu_text_path=text_path,
-        jianpu_svg_paths=[svg_path],
-        render_map_paths=[],
+        pages=[RenderedA4FilePage(svg_path, [])],
     )
     pipeline = CapturingPipeline(outputs)
     actions = PipelineActions(

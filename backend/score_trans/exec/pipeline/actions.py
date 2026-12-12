@@ -1,18 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import logging
-import shutil
 import uuid
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ...models.common.errors import RenderError
 from ...models.common.protocols import UploadFileLike
 from ...models.common.types import (
-    IMAGE_SUFFIXES,
     AccidentalMode,
     InstrumentProfile,
     MeasureNumberMode,
@@ -20,14 +14,11 @@ from ...models.common.types import (
 )
 from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.pipeline.schemas import PipelineResponse
-from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
 from ...models.render.layout import (
     A4LayoutRequest,
 )
 from ...models.render.schemas import RenderedSvgPage
-from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import (
-    OmrObservation,
     OmrObserver,
     ProgressCallback,
     report_progress,
@@ -35,173 +26,18 @@ from ...models.tasks.entities import (
 from ...models.tasks.schemas import TaskSubmitResponse
 from ...services.files.file_service import FileService
 from ...services.files.upload_service import UploadService
-from ...services.jianpu.conversion import MusicXmlConverter
-from ...services.jianpu.recognized_page import prepare_page
-from ...services.ocr.core import OCRProvider
-from ...services.overlay.overlay_service import (
-    OverlayService,
-    find_unanchored_source_ids,
-)
 from ...services.recognize.audiveris_service import read_audiveris_musicxml
 from ...services.render.options import A4LayoutOptions
-from ...services.render.render_service import PublicationRenderService
 from ...services.settings.settings_service import SettingsService
-from ...utils.warnings import collect_warnings, dedupe_preserve_order
 from ..api_key_check import ensure_ocr_api_key_or_raise
-from ..recognize.actions import RecognizeScoreAction
 from ..tasks.actions import TaskActions
 from ..tasks.background import schedule_omr_task
 from ..tasks.recognition import RecognitionTrace
-
-logger = logging.getLogger(__name__)
-
-_MUSICXML_SUFFIXES: frozenset[str] = frozenset({".musicxml", ".mxl", ".xml"})
-
-
-@dataclass(slots=True)
-class ScorePipelineOutputs:
-    input_path: Path
-    musicxml_path: Path
-    jianpu_text_path: Path
-    jianpu_svg_paths: list[Path]
-    render_map_paths: list[Path]
-    ocr_text: str = ""
-    overlay_path: Path | None = None
-    source_map_path: Path | None = None
-    overlay_svg_path: Path | None = None
-    omr_path: Path | None = None
-    text_anchors: list[TextAnchor] | None = None
-    text_attachments: list[SourceTextAttachment] | None = None
-    text_hash: str = ""
-    warnings: list[str] = field(default_factory=list)
-
-
-class FullPipelineAction:
-    def __init__(
-        self,
-        recognizer: RecognizeScoreAction | None = None,
-        converter: MusicXmlConverter | None = None,
-        renderer: PublicationRenderService | None = None,
-        file_service: FileService | None = None,
-        overlay_service: OverlayService | None = None,
-    ) -> None:
-        self.recognizer = recognizer or RecognizeScoreAction()
-        self.converter = converter or MusicXmlConverter()
-        self.renderer = renderer or PublicationRenderService()
-        self.file_service = file_service or FileService()
-        self.overlay_service = overlay_service or OverlayService()
-
-    def execute(
-        self,
-        input_path: str | Path,
-        output_dir: str | Path,
-        *,
-        config: ToolConfig,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile = "general",
-        measure_number_mode: MeasureNumberMode = "all",
-        layout: A4LayoutOptions | None = None,
-        title: str | None = None,
-        ocr_provider: OCRProvider | None = None,
-        enable_omr_ocr: bool = False,
-        progress_callback: ProgressCallback | None = None,
-        observer: OmrObserver | None = None,
-    ) -> ScorePipelineOutputs:
-        source = Path(input_path).resolve()
-        out_dir = Path(output_dir).resolve()
-        out_dir.mkdir(parents=True, exist_ok=True)
-        omr_dir = out_dir / "omr"
-        overlay_path: Path | None = None
-        source_map_path: Path | None = None
-        overlay_svg_path: Path | None = None
-        if _is_musicxml_input(source):
-            # 导入已有 MusicXML：跳过 OMR，直接用输入文件进入转换+渲染。
-            report_progress(progress_callback, "convert", 30, "导入 MusicXML")
-            musicxml_path = _copy_musicxml_output(source, out_dir, source.stem)
-        else:
-            report_progress(progress_callback, "omr", 10, "准备 OMR 识别")
-            options = {"observer": observer} if observer is not None else {}
-            recognized = self.recognizer.execute(source, omr_dir, config, **options)
-            report_progress(progress_callback, "omr", 45, "OMR 识别完成")
-            musicxml_path = _copy_musicxml_output(
-                Path(recognized), out_dir, source.stem
-            )
-            overlay_path, source_map_path = self.overlay_service.find_native_overlay(
-                omr_dir
-            )
-            overlay_svg_path = (
-                _generate_overlay(self.overlay_service, omr_dir)
-                if overlay_path is None
-                else None
-            )
-        # 文字识别始终读取原始图像，保留原谱坐标。
-        ocr_image_path = source if enable_omr_ocr and _is_ocr_image(source) else None
-        report_progress(progress_callback, "convert", 55, "转换 MusicXML")
-        with collect_warnings() as captured:
-            scores = self.converter.build_scores(
-                musicxml_path,
-                target_key=target_key,
-                instrument_profile=instrument_profile,
-                image_path=ocr_image_path,
-                ocr_provider=ocr_provider,
-                **(
-                    {"progress_callback": progress_callback}
-                    if ocr_image_path is not None and progress_callback is not None
-                    else {}
-                ),
-            )
-            source_map = _load_source_map(source_map_path)
-            document, render_scores, text_attachments = prepare_page(
-                scores,
-                source,
-                source_map,
-                with_ocr=ocr_image_path is not None,
-                title=title,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-                progress_callback=progress_callback,
-            )
-            text_path = out_dir / f"{source.stem}_jianpu.txt"
-            self.file_service.write_text(text_path, document.text)
-            svg_path = out_dir / f"{source.stem}_jianpu.svg"
-            report_progress(progress_callback, "render", 82, "渲染单页简谱预览")
-            rendered_pages = self.renderer.render_scores_a4_svg_pages(
-                render_scores,
-                svg_path,
-                title=title or (render_scores[0].title if render_scores else None),
-                measure_number_mode=measure_number_mode,
-                layout=layout,
-            )
-            svg_paths = [page.path for page in rendered_pages]
-            _require_rendered_pages(svg_paths)
-            _warn_unanchored_source_elements(source_map, document.anchors)
-        omr_warnings = _unmapped_omr_warnings(source_map, document.anchors)
-        warnings = dedupe_preserve_order([*captured, *omr_warnings])
-        ocr_text = _serialize_text_attachments(text_attachments)
-        report_progress(progress_callback, "render", 94, "渲染完成")
-        omr_path = _find_omr_file(out_dir / "omr")
-        return ScorePipelineOutputs(
-            input_path=source,
-            musicxml_path=musicxml_path,
-            jianpu_text_path=text_path,
-            jianpu_svg_paths=svg_paths,
-            render_map_paths=[
-                page.render_map_path
-                for page in rendered_pages
-                if page.render_map_path is not None
-            ],
-            ocr_text=ocr_text,
-            overlay_path=overlay_path,
-            source_map_path=source_map_path,
-            overlay_svg_path=overlay_svg_path,
-            omr_path=omr_path,
-            text_anchors=document.anchors,
-            text_attachments=text_attachments,
-            text_hash=document.text_hash,
-            warnings=warnings,
-        )
+from .recognition import (
+    FullPipelineAction,
+    ScorePipelineOutputs,
+    require_rendered_pages,
+)
 
 
 class PipelineActions:
@@ -254,10 +90,6 @@ class PipelineActions:
             else None
         )
 
-        def observe(event: OmrObservation) -> None:
-            if trace is not None:
-                trace.observe(event)
-
         def action(progress: ProgressCallback):
             return self.run_pipeline_from_path(
                 input_path,
@@ -270,7 +102,7 @@ class PipelineActions:
                 title=title,
                 enable_omr_ocr=enable_omr_ocr,
                 progress_callback=progress,
-                **({"observer": observe} if trace is not None else {}),
+                **({"observer": trace.observe} if trace is not None else {}),
             )
 
         schedule_omr_task(app, task_id, tasks, action, self.settings, trace)
@@ -351,50 +183,51 @@ class PipelineActions:
             progress_callback=progress_callback,
             **({"observer": observer} if observer is not None else {}),
         )
-        _require_rendered_pages(outputs.jianpu_svg_paths)
 
+        require_rendered_pages(outputs.pages)
         report_progress(progress_callback, "pipeline", 96, "注册输出文件")
+        return self._register_outputs(
+            outputs,
+            layout,
+            MusicXmlNotationOptions(
+                target_key=target_key,
+                accidental_mode=accidental_mode,
+                polyphony_mode=polyphony_mode,
+                instrument_profile=instrument_profile,
+            ),
+        )
+
+    def _register_outputs(
+        self,
+        outputs: ScorePipelineOutputs,
+        layout: A4LayoutOptions,
+        options: MusicXmlNotationOptions,
+    ) -> PipelineResponse:
+        def register_file(path: Path | None) -> str | None:
+            return self.uploads.register(path) if path else None
+
         musicxml_id = self.uploads.register(outputs.musicxml_path)
         musicxml_text = read_audiveris_musicxml(outputs.musicxml_path)
-        omr_file_id = (
-            self.uploads.register(outputs.omr_path)
-            if outputs.omr_path is not None
-            else None
-        )
+        omr_file_id = register_file(outputs.omr_path)
         jianpu_id = self.uploads.register(outputs.jianpu_text_path)
         render_pages = [
             RenderedSvgPage(
-                svg_file_id=self.uploads.register(path),
+                svg_file_id=self.uploads.register(page.path),
                 page_index=index,
                 page_width=1240,
                 page_height=1754,
                 ocr_text=outputs.ocr_text if index == 0 else "",
-                render_map_file_id=(
-                    self.uploads.register(render_map_path)
-                    if index < len(outputs.render_map_paths)
-                    and (render_map_path := outputs.render_map_paths[index])
-                    else None
-                ),
+                # 映射随页面注册。某一页没有映射时，后续页的页码保持不变。
+                render_map_file_id=register_file(page.render_map_path),
                 layout_key=layout.key,
             )
-            for index, path in enumerate(outputs.jianpu_svg_paths)
+            for index, page in enumerate(outputs.pages)
         ]
         jianpu_text = self.file_service.read_text(outputs.jianpu_text_path)
-        overlay_svg_file_id = (
-            self.uploads.register(outputs.overlay_svg_path)
-            if outputs.overlay_svg_path
-            else None
-        )
-        overlay_file_id = (
-            self.uploads.register(outputs.overlay_path)
-            if outputs.overlay_path
-            else None
-        )
-        source_map_file_id = (
-            self.uploads.register(outputs.source_map_path)
-            if outputs.source_map_path
-            else None
-        )
+
+        overlay_svg_file_id = register_file(outputs.overlay_svg_path)
+        overlay_file_id = register_file(outputs.overlay_path)
+        source_map_file_id = register_file(outputs.source_map_path)
         return PipelineResponse(
             musicxml_file_id=musicxml_id,
             musicxml_text=musicxml_text,
@@ -411,142 +244,5 @@ class PipelineActions:
             text_attachments=outputs.text_attachments or [],
             text_hash=outputs.text_hash,
             warnings=outputs.warnings,
-            notation_options=MusicXmlNotationOptions(
-                target_key=target_key,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-                instrument_profile=instrument_profile,
-            ),
+            notation_options=options,
         )
-
-
-def _copy_musicxml_output(path: Path, output_dir: Path, stem: str) -> Path:
-    suffix = path.suffix if path.suffix.lower() in _MUSICXML_SUFFIXES else ".musicxml"
-    target = output_dir / f"{stem}{suffix}"
-    if path.resolve() != target.resolve():
-        shutil.copy2(path, target)
-    return target
-
-
-def _find_omr_file(omr_output_dir: Path) -> Path | None:
-    try:
-        omr_files = sorted(omr_output_dir.rglob("*.omr"))
-    except Exception:
-        logger.exception("查找 OMR 文件失败: %s", omr_output_dir)
-        return None
-    return omr_files[0] if omr_files else None
-
-
-def _serialize_text_attachments(items: list[SourceTextAttachment]) -> str:
-    if not items:
-        return ""
-    return json.dumps(
-        [
-            {
-                "id": item.id,
-                "text": item.text,
-                "bbox": (
-                    [
-                        item.source_bbox.x,
-                        item.source_bbox.y,
-                        item.source_bbox.x + item.source_bbox.width,
-                        item.source_bbox.y + item.source_bbox.height,
-                    ]
-                    if item.source_bbox is not None
-                    else None
-                ),
-                "role": item.role,
-                "fontSize": item.font_size,
-                "confidence": item.ocr_confidence,
-                "anchor": item.anchor.model_dump(),
-            }
-            for item in items
-        ],
-        ensure_ascii=False,
-    )
-
-
-def _load_source_map(path: Path | None) -> SourceMap | None:
-    if path is None:
-        return None
-    try:
-        return SourceMap.model_validate(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, ValueError, json.JSONDecodeError):
-        return None
-
-
-def _warn_unanchored_source_elements(
-    source_map: SourceMap | None,
-    anchors: list[TextAnchor],
-) -> None:
-    if source_map is None:
-        return
-    missing = find_unanchored_source_ids(
-        source_map,
-        {anchor.source_id for anchor in anchors},
-    )
-    for page, source_ids in missing.items():
-        if page > 0:
-            logger.warning(
-                "第 %d 页有 %d 个原谱标记未关联到简谱文本锚点，可在原谱校正模式查看",
-                page,
-                len(source_ids),
-            )
-        else:
-            logger.warning(
-                "有 %d 个原谱标记未关联到简谱文本锚点（来源标记缺少页码），可在原谱校正模式查看",
-                len(source_ids),
-            )
-
-
-def _unmapped_omr_warnings(
-    source_map: SourceMap | None,
-    anchors: list[TextAnchor],
-) -> list[str]:
-    if source_map is None:
-        return []
-
-    anchored_ids = {anchor.source_id for anchor in anchors}
-    missing_by_page = find_unanchored_source_ids(source_map, anchored_ids)
-    elements_by_id = {
-        element.source_id: element
-        for sheet in source_map.sheets
-        for element in sheet.elements
-    }
-    warnings: list[str] = []
-    for page, source_ids in missing_by_page.items():
-        notehead_count = sum(
-            elements_by_id.get(source_id) is not None
-            and elements_by_id[source_id].shape.startswith("NOTEHEAD")
-            for source_id in source_ids
-        )
-        if notehead_count <= 0:
-            continue
-        page_label = f"第 {page} 页" if page > 0 else "原谱"
-        warnings.append(
-            f"{page_label}有 {notehead_count} 个识别音头未进入 MusicXML，"
-            "未自动写入简谱；请修正原谱后重新识别。"
-        )
-    return warnings
-
-
-def _require_rendered_pages(paths: list[Path]) -> None:
-    if not paths:
-        raise RenderError("渲染器未生成任何简谱 SVG 页面")
-
-
-def _is_ocr_image(path: Path) -> bool:
-    return path.suffix.lower() in IMAGE_SUFFIXES
-
-
-def _is_musicxml_input(path: Path) -> bool:
-    return path.suffix.lower() in _MUSICXML_SUFFIXES
-
-
-def _generate_overlay(overlay_service: OverlayService, omr_dir: Path) -> Path | None:
-    try:
-        paths = overlay_service.generate_overlay_svgs(omr_dir)
-    except Exception:
-        logger.exception("生成 OMR SVG 叠加层失败: %s", omr_dir)
-        return None
-    return paths[0] if paths else None
