@@ -4,15 +4,13 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-
-from score_trans.domain.parse.musicxml import read_musicxml_text
+from score_trans.services.files.musicxml import read_musicxml_text
 from score_trans.services.overlay.omr_parser import OmrParser
 from score_trans.utils.safe_xml import (
     UnsafeXmlError,
     safe_xml_fromstring,
     safe_zip_member_bytes,
 )
-
 
 ENTITY_BOMB = """\
 <?xml version="1.0"?>

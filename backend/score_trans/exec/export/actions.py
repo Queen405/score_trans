@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-import hashlib
 from pathlib import Path
 
 from score_trans.config.settings import (
@@ -10,17 +9,13 @@ from score_trans.config.settings import (
     MAX_UPLOAD_REQUEST_BYTES,
 )
 
-from ...domain.jianpu import parse_jianpu_musicxml_scores
-from ...domain.parse.jianpu_text import parse_jianpu_parts
-from ...models.playback import PlaybackTextSource
-from ...models.common.errors import JianpuValidationError, UploadTooLargeError
+from ...models.common.errors import UploadTooLargeError
 from ...models.common.protocols import UploadFileLike
 from ...models.export.schemas import (
+    ExportFilesResponse,
     ExportMidiRequest,
     ExportMidiTextRequest,
     ExportMidiTextResponse,
-    MutedPlaybackLane,
-    ExportFilesResponse,
     ExportMusicXmlRequest,
     ExportMusicXmlTextRequest,
     ExportRenderedImagesRequest,
@@ -34,46 +29,16 @@ from ...services.export.export_service import (
     svg_page_to_image,
     svg_pages_to_pdf,
 )
+from ...services.export.notation import prepare_playback, write_musicxml_text
 from ...services.files.upload_service import UploadService
-from ...utils.jianpu_pages import PAGE_MARKER_RE
-from ..convert.actions import MusicXmlToJianpuAction
-
-
-class ExportScoreAction:
-    def __init__(
-        self,
-        converter: MusicXmlToJianpuAction | None = None,
-        export_service: ExportService | None = None,
-    ) -> None:
-        self.converter = converter or MusicXmlToJianpuAction()
-        self.export_service = export_service or ExportService()
-
-    def execute(
-        self,
-        musicxml_file: str | Path,
-        output_file: str | Path,
-        *,
-        target_key: str = "C",
-        title: str | None = None,
-    ) -> Path:
-        musicxml_path = Path(musicxml_file)
-        output_path = Path(output_file)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        scores = self.converter.build_scores(
-            musicxml_path,
-            target_key=target_key,
-        )
-        if title:
-            for score in scores:
-                score.title = title
-        return self.export_service.export_midi_scores(scores, output_path)
+from ...services.jianpu.conversion import MusicXmlConverter
 
 
 class ExportActions:
     def __init__(
         self,
         uploads: UploadService | None = None,
-        exporter: ExportScoreAction | None = None,
+        converter: MusicXmlConverter | None = None,
         export_service: ExportService | None = None,
         *,
         max_upload_file_bytes: int = MAX_UPLOAD_FILE_BYTES,
@@ -84,7 +49,7 @@ class ExportActions:
         if max_upload_request_bytes <= 0:
             raise ValueError("max_upload_request_bytes must be greater than zero")
         self.uploads = uploads or UploadService()
-        self.exporter = exporter or ExportScoreAction()
+        self.converter = converter or MusicXmlConverter()
         self.export_service = export_service or ExportService()
         self.max_upload_file_bytes = max_upload_file_bytes
         self.max_upload_request_bytes = max_upload_request_bytes
@@ -108,9 +73,7 @@ class ExportActions:
             raise FileNotFoundError(f"MusicXML 文件不存在：{missing}")
         scores = []
         for path in paths:
-            scores.extend(
-                self.exporter.converter.build_scores(path, target_key=req.target_key)
-            )
+            scores.extend(self.converter.build_scores(path, target_key=req.target_key))
         output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.mid"
         self.export_service.export_midi_scores(scores, output_path)
         source_stem = paths[0].stem
@@ -119,72 +82,10 @@ class ExportActions:
         return ExportResponse(file_id=file_id, filename=out_name)
 
     def export_midi_text(self, req: ExportMidiTextRequest) -> ExportMidiTextResponse:
-        try:
-            parts = parse_jianpu_parts(req.jianpu_text, title=req.title)
-        except JianpuValidationError:
-            if not req.playback_preview:
-                raise
-            parts = parse_jianpu_parts(
-                req.jianpu_text, title=req.title, recover_playback=True
-            )
-            if not any(part.playback_muted_lanes for part in parts):
-                # A failed strict parse must never become an unreported repair.
-                raise
-        muted: list[MutedPlaybackLane] = []
-        if any(part.playback_muted_lanes for part in parts):
-            normalized = req.jianpu_text.lstrip("﻿")
-            page_offsets = [
-                (
-                    len(normalized[: marker.start()].encode("utf-16-le")) // 2,
-                    int(marker["number"]),
-                )
-                for marker in PAGE_MARKER_RE.finditer(normalized)
-            ]
-            page_parts: dict[int, int] = {}
-            for part in parts:
-                rank = page_parts.get(part.page_index, 0) + 1
-                page_parts[part.page_index] = rank
-                for index, lanes in sorted(part.playback_muted_lanes.items()):
-                    measure = part.score.measures[index]
-                    page = next(
-                        (
-                            number
-                            for offset, number in reversed(page_offsets)
-                            if offset <= (measure.source_start_utf16 or 0)
-                        ),
-                        part.page_index + 1,
-                    )
-                    for lane in sorted(lanes):
-                        muted.append(
-                            MutedPlaybackLane(
-                                page=page,
-                                part=rank,
-                                part_name=part.part_name,
-                                measure=part.measure_number_base
-                                + int(part.score.measures[index].display_number)
-                                - 1,
-                                lane=lane,
-                            )
-                        )
-        source = PlaybackTextSource(
-            hashlib.sha256(req.jianpu_text.encode("utf-8")).hexdigest()
-        )
-        bom_offset = len(req.jianpu_text) - len(req.jianpu_text.lstrip("﻿"))
-        for part in parts:
-            for measure in part.score.measures:
-                for event in measure.events:
-                    if (
-                        event.source_start_utf16 is not None
-                        and event.source_end_utf16 is not None
-                    ):
-                        base = part.body_start_utf16 + bom_offset
-                        source.event_ranges[id(event)] = (
-                            base + event.source_start_utf16,
-                            base + event.source_end_utf16,
-                        )
+        scores, source, muted = prepare_playback(req)
         output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.mid"
         self.export_service.export_midi_scores(
-            [part.score for part in parts],
+            scores,
             output_path,
             text_source=source,
             require_playable_notes=req.playback_preview,
@@ -213,9 +114,7 @@ class ExportActions:
             raise FileNotFoundError(f"MusicXML 文件不存在：{missing}")
         scores = []
         for path in paths:
-            scores.extend(
-                self.exporter.converter.build_scores(path, target_key=req.target_key)
-            )
+            scores.extend(self.converter.build_scores(path, target_key=req.target_key))
         if req.title:
             for score in scores:
                 score.title = req.title
@@ -232,14 +131,8 @@ class ExportActions:
         return ExportResponse(file_id=file_id, filename=out_name)
 
     def export_musicxml_text(self, req: ExportMusicXmlTextRequest) -> ExportResponse:
-        scores = parse_jianpu_musicxml_scores(req.jianpu_text, title=req.title)
         output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.musicxml"
-        first_score = scores[0] if scores else JianpuScore()
-        self.export_service.export_musicxml_scores(
-            scores,
-            output_path,
-            title=first_score.title,
-        )
+        write_musicxml_text(req, output_path, self.export_service)
         file_id = self.uploads.register(output_path)
         return ExportResponse(
             file_id=file_id, filename=req.filename or "score.musicxml"

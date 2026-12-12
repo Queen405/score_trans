@@ -5,10 +5,9 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-
-from score_trans.domain.parse.musicxml import read_musicxml_text
 from score_trans.models.common.errors import ExternalToolError
 from score_trans.models.settings.config import ToolConfig
+from score_trans.services.files.musicxml import read_musicxml_text
 from score_trans.services.recognize import external_tools
 from score_trans.services.recognize.external_tools import (
     CommandResult,

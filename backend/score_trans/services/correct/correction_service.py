@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ...domain.accidentals import score_with_accidental_mode
-from ...domain.parse.musicxml import musicxml_path_to_scores
 from ...domain.text_attachments import apply_ocr_score_metadata
 from ...domain.voices import preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
@@ -12,6 +11,7 @@ from ...models.common.types import normalize_instrument_profile
 from ...models.correct.schemas import ConversionOptionsDTO
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.score import DocumentState, JianpuScore
+from ...services.files.musicxml import musicxml_path_to_scores
 from ..render.options import A4LayoutOptions
 from ..render.render_service import PublicationRenderService
 from .entity_service import CorrectableEntity, CorrectableGlyph

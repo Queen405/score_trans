@@ -6,7 +6,6 @@ import json
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from fractions import Fraction
-from pathlib import Path
 
 from ...models.common.types import (
     InstrumentProfile,
@@ -23,7 +22,6 @@ from ..constants import (
 from ..xml_utils import (
     _namespace,
     _q,
-    _read_musicxml,
     _text,
 )
 from .xml_parts import _extract_part_names, _parse_single_part, _split_part_by_staff
@@ -33,27 +31,6 @@ from .xml_structure import (
     _extract_title,
     _page_declarations,
 )
-
-
-def musicxml_path_to_scores(
-    path: Path,
-    target_key: str = "C",
-    title: str | None = None,
-    instrument_profile: InstrumentProfile | None = None,
-    *,
-    document_state: DocumentState | None = None,
-) -> list[JianpuScore]:
-    return musicxml_to_scores(
-        _read_musicxml(path),
-        target_key=target_key,
-        title=title,
-        instrument_profile=instrument_profile,
-        document_state=document_state,
-    )
-
-
-def read_musicxml_text(path: Path) -> str:
-    return _read_musicxml(path)
 
 
 def musicxml_to_scores(

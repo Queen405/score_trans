@@ -15,11 +15,11 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 from zipfile import BadZipFile
 
-from ...domain.parse.musicxml import read_musicxml_text
 from ...models.common.errors import ExternalToolError
 from ...models.common.paths import java_binary_name
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObservation, OmrObserver
+from ...services.files.musicxml import read_musicxml_text
 from ...utils.safe_xml import UnsafeXmlError, safe_xml_fromstring
 from .image_preprocess import (
     binarize_score_for_omr,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 from ..models.common.types import AccidentalMode
 from ..models.score import JianpuScore, Measure
@@ -11,12 +10,9 @@ from .parse.musicxml import musicxml_to_scores
 from .playback_timeline import score_parts
 from .write.jianpu_text import scores_to_jianpu_text
 from .write.musicxml import scores_to_musicxml
-from .xml_utils import _read_musicxml
 
 __all__ = [
-    "jianpu_file_to_musicxml",
     "jianpu_to_musicxml",
-    "musicxml_file_to_jianpu",
     "musicxml_to_jianpu",
     "musicxml_to_jianpu_multi",
     "normalize_jianpu_text",
@@ -26,10 +22,6 @@ __all__ = [
     "parse_jianpu_scores",
     "scores_to_jianpu_text",
 ]
-
-
-def musicxml_file_to_jianpu(path: Path) -> str:
-    return musicxml_to_jianpu(_read_musicxml(path))
 
 
 def musicxml_to_jianpu(
@@ -48,10 +40,6 @@ def musicxml_to_jianpu_multi(
     return scores_to_jianpu_text(
         musicxml_to_scores(xml_text), accidental_mode=accidental_mode
     )
-
-
-def jianpu_file_to_musicxml(path: Path, title: str | None = None) -> str:
-    return jianpu_to_musicxml(path.read_text(encoding="utf-8"), title=title)
 
 
 def jianpu_to_musicxml(text: str, title: str | None = None) -> str:

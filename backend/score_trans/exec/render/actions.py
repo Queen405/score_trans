@@ -60,6 +60,7 @@ from ...models.render.schemas import (
 from ...models.score import DocumentState, JianpuScore, TextBlock
 from ...services.files.image_info import image_dimensions
 from ...services.files.upload_service import UploadService
+from ...services.jianpu.conversion import MusicXmlConverter
 from ...services.ocr.providers import create_configured_ocr_provider
 from ...services.render import A4MeasureRange, RenderedA4FilePage
 from ...services.render.main import (
@@ -77,7 +78,6 @@ from ...services.render.render_cache import (
 )
 from ...services.render.render_service import PublicationRenderService
 from ...utils.safe_xml import safe_xml_file_text, safe_xml_fromstring
-from ..convert.actions import MusicXmlToJianpuAction
 
 
 @dataclass(slots=True)
@@ -159,10 +159,10 @@ def _join_batch_parts(
 class RenderMusicXmlJianpuAction:
     def __init__(
         self,
-        converter: MusicXmlToJianpuAction | None = None,
+        converter: MusicXmlConverter | None = None,
         render_service: PublicationRenderService | None = None,
     ) -> None:
-        self.converter = converter or MusicXmlToJianpuAction()
+        self.converter = converter or MusicXmlConverter()
         self.render_service = render_service or PublicationRenderService()
 
     def execute(

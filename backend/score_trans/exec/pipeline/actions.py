@@ -9,14 +9,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ...domain.accidentals import score_with_accidental_mode
-from ...domain.text_attachments import (
-    apply_ocr_score_metadata,
-    build_source_text_attachments,
-    parse_ocr_tempo,
-)
-from ...domain.voices import preserve_voice_scores
-from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.errors import RenderError
 from ...models.common.protocols import UploadFileLike
 from ...models.common.types import (
@@ -34,7 +26,6 @@ from ...models.render.layout import (
     a4_layout_key,
 )
 from ...models.render.schemas import RenderedSvgPage
-from ...models.score import TextBlock
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import (
     OmrObservation,
@@ -44,8 +35,9 @@ from ...models.tasks.entities import (
 )
 from ...models.tasks.schemas import TaskSubmitResponse
 from ...services.files.file_service import FileService
-from ...services.files.image_info import image_dimensions
 from ...services.files.upload_service import UploadService
+from ...services.jianpu.conversion import MusicXmlConverter
+from ...services.jianpu.recognized_page import prepare_page
 from ...services.ocr.core import OCRProvider
 from ...services.overlay.overlay_service import (
     OverlayService,
@@ -57,7 +49,6 @@ from ...services.render.render_service import PublicationRenderService
 from ...services.settings.settings_service import SettingsService
 from ...utils.warnings import collect_warnings, dedupe_preserve_order
 from ..api_key_check import ensure_ocr_api_key_or_raise
-from ..convert.actions import MusicXmlToJianpuAction
 from ..recognize.actions import RecognizeScoreAction
 from ..tasks.actions import TaskActions
 from ..tasks.background import schedule_omr_task
@@ -95,13 +86,13 @@ class FullPipelineAction:
     def __init__(
         self,
         recognizer: RecognizeScoreAction | None = None,
-        converter: MusicXmlToJianpuAction | None = None,
+        converter: MusicXmlConverter | None = None,
         renderer: PublicationRenderService | None = None,
         file_service: FileService | None = None,
         overlay_service: OverlayService | None = None,
     ) -> None:
         self.recognizer = recognizer or RecognizeScoreAction()
-        self.converter = converter or MusicXmlToJianpuAction()
+        self.converter = converter or MusicXmlConverter()
         self.renderer = renderer or PublicationRenderService()
         self.file_service = file_service or FileService()
         self.overlay_service = overlay_service or OverlayService()
@@ -158,7 +149,7 @@ class FullPipelineAction:
                 if overlay_path is None
                 else None
             )
-        # The compatibility flag controls Python OCR on the original raster image.
+        # 文字识别始终读取原始图像，保留原谱坐标。
         ocr_image_path = source if enable_omr_ocr and _is_ocr_image(source) else None
         report_progress(progress_callback, "convert", 55, "转换 MusicXML")
         with collect_warnings() as captured:
@@ -175,37 +166,18 @@ class FullPipelineAction:
                 ),
             )
             source_map = _load_source_map(source_map_path)
-            text_attachments = (
-                build_source_text_attachments(
-                    _visible_ocr_blocks(scores[0].text_blocks),
-                    scores[0],
-                    source_map,
-                    image_size=_source_image_size(source),
-                )
-                if scores
-                else []
-            )
-            if ocr_image_path is not None:
-                apply_ocr_score_metadata(scores, text_attachments)
-            if title:
-                for score in scores:
-                    score.title = title
-            report_progress(progress_callback, "convert", 72, "生成单页简谱草稿")
-            text_path = out_dir / f"{source.stem}_jianpu.txt"
-            document = scores_to_jianpu_document(
+            document, render_scores, text_attachments = prepare_page(
                 scores,
+                source,
+                source_map,
+                with_ocr=ocr_image_path is not None,
+                title=title,
                 accidental_mode=accidental_mode,
                 polyphony_mode=polyphony_mode,
+                progress_callback=progress_callback,
             )
+            text_path = out_dir / f"{source.stem}_jianpu.txt"
             self.file_service.write_text(text_path, document.text)
-            render_scores = [
-                score_with_accidental_mode(score, accidental_mode=accidental_mode)
-                for score in (
-                    preserve_voice_scores(scores)
-                    if polyphony_mode == "preserve"
-                    else scores
-                )
-            ]
             svg_path = out_dir / f"{source.stem}_jianpu.svg"
             report_progress(progress_callback, "render", 82, "渲染单页简谱预览")
             rendered_pages = self.renderer.render_scores_a4_svg_pages(
@@ -576,24 +548,6 @@ def _find_omr_file(omr_output_dir: Path) -> Path | None:
     return omr_files[0] if omr_files else None
 
 
-def _visible_ocr_blocks(blocks: list[TextBlock]) -> list[TextBlock]:
-    return [
-        block
-        for block in blocks
-        if block.text.strip()
-        and block.role != "measure_number"
-        and (
-            block.bbox is not None
-            or block.confidence is not None
-            or block.role == "title"
-            or (
-                block.role in {"expression", "other"}
-                and parse_ocr_tempo(block.text) is not None
-            )
-        )
-    ]
-
-
 def _serialize_text_attachments(items: list[SourceTextAttachment]) -> str:
     if not items:
         return ""
@@ -685,16 +639,6 @@ def _unmapped_omr_warnings(
             "未自动写入简谱；请修正原谱后重新识别。"
         )
     return warnings
-
-
-def _source_image_size(path: Path) -> tuple[int, int] | None:
-    if not _is_ocr_image(path):
-        return None
-    try:
-        width, height = image_dimensions(path)
-    except OSError:
-        return None
-    return int(width), int(height)
 
 
 def _rendered_page_paths(rendered_pages) -> list[Path]:

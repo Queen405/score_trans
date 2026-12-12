@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from ...domain.parse.musicxml import read_musicxml_text
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObserver
+from ...services.files.musicxml import read_musicxml_text
 from .external_tools import recognize_with_audiveris
 
 

@@ -6,7 +6,6 @@ import pytest
 from score_trans.domain.endings import normalize_ending_number
 from score_trans.domain.jianpu import (
     jianpu_to_musicxml,
-    musicxml_file_to_jianpu,
     musicxml_to_jianpu,
     normalize_jianpu_text,
     parse_jianpu,
@@ -1073,7 +1072,9 @@ def test_musicxml_file_to_jianpu_reads_mxl(tmp_path) -> None:
         archive.writestr("score.xml", xml)
         archive.writestr("META-INF/container.xml", "<container/>")
 
-    assert "1 2" in musicxml_file_to_jianpu(mxl)
+    from score_trans.services.files.musicxml import read_musicxml_text
+
+    assert "1 2" in musicxml_to_jianpu(read_musicxml_text(mxl))
 
 
 def test_parse_new_project_syntax_chords_lyrics_and_marks() -> None:
