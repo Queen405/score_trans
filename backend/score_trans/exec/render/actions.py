@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
@@ -18,6 +19,7 @@ from ...models.render.schemas import (
     NormalizeJianpuTextResponse,
     PreservingLayoutRequest,
     PreservingLayoutResponse,
+    RenderedSvgPage,
     RenderJianpuSvgRequest,
     RenderJianpuSvgResponse,
     RenderJianpuTextSvgRequest,
@@ -65,19 +67,7 @@ class RenderActions:
         if not path or not path.exists():
             raise FileNotFoundError(f"文件不存在：{req.musicxml_file_id}")
 
-        svg_path = self.uploads.output_path(".svg")
-        paths = self.musicxml_renderer.execute_a4_pages(
-            path,
-            svg_path,
-            target_key=req.target_key,
-            accidental_mode=req.accidental_mode,
-            instrument_profile=req.instrument_profile,
-            measure_number_mode=req.measure_number_mode,
-            initial_measure_number=req.initial_measure_number,
-            title=req.title,
-            layout=A4LayoutOptions.from_request(req),
-        )
-        pages = register_pages(self.uploads, paths)
+        pages = self._render_a4(req, path)
         return RenderJianpuSvgResponse(
             svg_file_id=pages[0].svg_file_id,
             pages=pages,
@@ -163,11 +153,45 @@ class RenderActions:
     def render_preserving_layout(
         self, req: PreservingLayoutRequest
     ) -> PreservingLayoutResponse:
-        response = self._render_preserving_page(req, require_page_image=True)
-        return PreservingLayoutResponse(**response.model_dump())
+        path = self.uploads.get_path(req.musicxml_file_id)
+        if not path or not path.exists():
+            raise FileNotFoundError(f"MusicXML 文件不存在：{req.musicxml_file_id}")
+        if not req.page_image_file_id:
+            raise ValueError("必须提供 page_image_file_id")
+        image = self.uploads.get_path(req.page_image_file_id)
+        if not image or not image.exists():
+            raise FileNotFoundError(f"页面图片不存在：{req.page_image_file_id}")
+        width, height = image_dimensions(image)
+        svg = self.uploads.output_path(".svg")
+        self.musicxml_renderer.execute_page(
+            path,
+            svg,
+            page_width=width,
+            page_height=height,
+            target_key=req.target_key,
+            accidental_mode=req.accidental_mode,
+            instrument_profile=req.instrument_profile,
+            measure_number_mode=req.measure_number_mode,
+            title=req.title,
+        )
+        return PreservingLayoutResponse(
+            svg_file_id=self.uploads.register(svg),
+            page_width=width,
+            page_height=height,
+        )
 
     def render_final_output(self, req: FinalRenderRequest) -> FinalRenderResponse:
-        return self._render_final_a4(req)
+        path = self.uploads.get_path(req.musicxml_file_id)
+        if not path or not path.exists():
+            raise FileNotFoundError(f"MusicXML 文件不存在：{req.musicxml_file_id}")
+        pages = self._render_a4(req, path)
+        first = pages[0]
+        return FinalRenderResponse(
+            svg_file_id=first.svg_file_id,
+            pages=pages,
+            page_width=first.page_width,
+            page_height=first.page_height,
+        )
 
     def render_batch_a4(self, req: BatchRenderRequest) -> BatchRenderResponse:
         return self.batch.render(req)
@@ -192,11 +216,9 @@ class RenderActions:
 
         return render_measure_edit_draft(req)
 
-    def _render_final_a4(self, req: FinalRenderRequest) -> FinalRenderResponse:
-        musicxml_path = self.uploads.get_path(req.musicxml_file_id)
-        if not musicxml_path or not musicxml_path.exists():
-            raise FileNotFoundError(f"MusicXML 文件不存在：{req.musicxml_file_id}")
-
+    def _render_a4(
+        self, req: RenderJianpuSvgRequest, musicxml_path: Path
+    ) -> list[RenderedSvgPage]:
         svg_path = self.uploads.output_path(".svg")
         paths = self.musicxml_renderer.execute_a4_pages(
             musicxml_path,
@@ -209,50 +231,4 @@ class RenderActions:
             title=req.title,
             layout=A4LayoutOptions.from_request(req),
         )
-        pages = register_pages(self.uploads, paths)
-        return FinalRenderResponse(
-            svg_file_id=pages[0].svg_file_id,
-            pages=pages,
-            page_width=pages[0].page_width,
-            page_height=pages[0].page_height,
-        )
-
-    def _render_preserving_page(
-        self,
-        req: FinalRenderRequest | PreservingLayoutRequest,
-        *,
-        require_page_image: bool,
-    ) -> FinalRenderResponse:
-        musicxml_path = self.uploads.get_path(req.musicxml_file_id)
-        if not musicxml_path or not musicxml_path.exists():
-            raise FileNotFoundError(f"MusicXML 文件不存在：{req.musicxml_file_id}")
-
-        image_path = None
-        page_width = 1600.0
-        page_height = 1200.0
-        if req.page_image_file_id:
-            image_path = self.uploads.get_path(req.page_image_file_id)
-            if not image_path or not image_path.exists():
-                raise FileNotFoundError(f"页面图片不存在：{req.page_image_file_id}")
-            page_width, page_height = image_dimensions(image_path)
-        elif require_page_image:
-            raise ValueError("必须提供 page_image_file_id")
-
-        svg_path = self.uploads.output_path(".svg")
-        self.musicxml_renderer.execute_page(
-            musicxml_path,
-            svg_path,
-            page_width=page_width,
-            page_height=page_height,
-            target_key=req.target_key,
-            accidental_mode=req.accidental_mode,
-            instrument_profile=req.instrument_profile,
-            measure_number_mode=req.measure_number_mode,
-            title=req.title,
-        )
-        return FinalRenderResponse(
-            svg_file_id=self.uploads.register(svg_path),
-            pages=[],
-            page_width=page_width,
-            page_height=page_height,
-        )
+        return register_pages(self.uploads, paths)

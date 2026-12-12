@@ -134,15 +134,9 @@ class NormalizeJianpuTextResponse(BaseModel):
     jianpu_text: str
 
 
-class FinalRenderRequest(A4LayoutRequest):
-    musicxml_file_id: str
-    page_image_file_id: str | None = None
-    target_key: TargetKeyOrAuto = "C"
-    accidental_mode: AccidentalMode = "auto"
-    instrument_profile: InstrumentProfile | None = None
-    measure_number_mode: MeasureNumberMode = "all"
-    initial_measure_number: int = Field(default=1, ge=1)
-    title: str | None = None
+# 两个公开接口沿用各自的请求名，A4 输入字段只定义一次。
+class FinalRenderRequest(RenderJianpuSvgRequest):
+    pass
 
 
 class FinalRenderResponse(BaseModel):

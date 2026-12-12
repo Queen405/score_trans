@@ -53,30 +53,31 @@ class ExportActions:
         self.max_upload_file_bytes = max_upload_file_bytes
         self.max_upload_request_bytes = max_upload_request_bytes
 
-    def export_midi(self, req: ExportMidiRequest) -> ExportResponse:
-        file_ids = list(
-            dict.fromkeys(
-                req.musicxml_file_ids
-                or ([req.musicxml_file_id] if req.musicxml_file_id else [])
-            )
+    def _read_scores(
+        self, req: ExportMidiRequest | ExportMusicXmlRequest
+    ) -> tuple[str, list[JianpuScore]]:
+        """按第一次出现的顺序合并源谱。先核对全部文件，再启动转换。"""
+        ids = req.musicxml_file_ids or (
+            [req.musicxml_file_id] if req.musicxml_file_id else []
         )
-        if not file_ids:
+        if not ids:
             raise ValueError("至少需要一个 MusicXML 文件")
-        paths = [self.uploads.get_path(file_id) for file_id in file_ids]
-        if any(not path or not path.exists() for path in paths):
-            missing = next(
-                file_id
-                for file_id, path in zip(file_ids, paths)
-                if not path or not path.exists()
-            )
-            raise FileNotFoundError(f"MusicXML 文件不存在：{missing}")
+        paths: list[Path] = []
+        for file_id in dict.fromkeys(ids):
+            path = self.uploads.get_path(file_id)
+            if path is None or not path.exists():
+                raise FileNotFoundError(f"MusicXML 文件不存在：{file_id}")
+            paths.append(path)
         scores = []
         for path in paths:
             scores.extend(self.converter.build_scores(path, target_key=req.target_key))
+        return paths[0].stem, scores
+
+    def export_midi(self, req: ExportMidiRequest) -> ExportResponse:
+        stem, scores = self._read_scores(req)
         output_path = self.uploads.output_path(".mid")
         self.export_service.export_midi_scores(scores, output_path)
-        source_stem = paths[0].stem
-        out_name = req.filename or f"{source_stem}.mid"
+        out_name = req.filename or f"{stem}.mid"
         file_id = self.uploads.register(output_path)
         return ExportResponse(file_id=file_id, filename=out_name)
 
@@ -95,30 +96,12 @@ class ExportActions:
         )
 
     def export_musicxml(self, req: ExportMusicXmlRequest) -> ExportResponse:
-        file_ids = list(
-            dict.fromkeys(
-                req.musicxml_file_ids
-                or ([req.musicxml_file_id] if req.musicxml_file_id else [])
-            )
-        )
-        if not file_ids:
-            raise ValueError("至少需要一个 MusicXML 文件")
-        paths = [self.uploads.get_path(file_id) for file_id in file_ids]
-        if any(not path or not path.exists() for path in paths):
-            missing = next(
-                file_id
-                for file_id, path in zip(file_ids, paths)
-                if not path or not path.exists()
-            )
-            raise FileNotFoundError(f"MusicXML 文件不存在：{missing}")
-        scores = []
-        for path in paths:
-            scores.extend(self.converter.build_scores(path, target_key=req.target_key))
+        stem, scores = self._read_scores(req)
         if req.title:
             for score in scores:
                 score.title = req.title
 
-        out_name = req.filename or f"{paths[0].stem}.musicxml"
+        out_name = req.filename or f"{stem}.musicxml"
         output_path = self.uploads.output_path(".musicxml")
         first_score = scores[0] if scores else JianpuScore()
         self.export_service.export_musicxml_scores(
