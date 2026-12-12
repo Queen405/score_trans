@@ -1548,8 +1548,7 @@
       "VUE | <module>": 584
     },
     "desktop/src/renderer/src/views/SyntaxView.vue": {
-      "COMPLEX | onKey": 41,
-      "VUE | <module>": 556
+      "VUE | <module>": 542
     },
     "desktop/src/renderer/src/views/syntax/catalog.ts": {
       "FILE | <module>": 324

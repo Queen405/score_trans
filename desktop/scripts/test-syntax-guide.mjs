@@ -94,3 +94,21 @@ test('pane limits keep the table usable and do not reserve space for hidden pane
   assert.equal(panelSizes(1100, 1152, true, false, { nav: 400 }).nav.width, 400)
   assert.ok(panelSizes(390, 390, false, true, { info: 540 }).info.width < 390)
 })
+
+test('guide shortcuts respect IME, search text, menu ownership and focused controls', async () => {
+  const { guideShortcut } = await import(moduleUrl(new URL('../src/renderer/src/views/syntax/guideShortcut.ts', import.meta.url)))
+  const key = (key, event = {}, state = {}) => guideShortcut({ key, ...event }, { canPick: true, ...state })
+  assert.equal(key('f', { ctrlKey: true }), 'search')
+  assert.equal(key('B', { metaKey: true }), 'sidebar')
+  assert.equal(key('C', { ctrlKey: true, shiftKey: true }), 'copy')
+  assert.equal(key('Enter', { isComposing: true }), null)
+  assert.equal(key('ArrowDown', { defaultPrevented: true }), null)
+  assert.equal(key('/', {}, { inSearch: true }), null)
+  assert.equal(key('Enter', {}, { canPick: false }), null)
+  assert.equal(key('Enter'), 'pick')
+  assert.equal(key('ArrowDown'), 'next')
+  assert.equal(key('ArrowUp'), 'previous')
+  for (const name of ['ArrowDown', 'ArrowUp', 'Escape', 'Enter']) {
+    assert.equal(key(name, {}, { filterOpen: true }), null)
+  }
+})

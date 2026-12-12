@@ -407,14 +407,16 @@ import GuideLinks from './syntax/GuideLinks.vue'
 import GuideText from './syntax/GuideText.vue'
 import PanelIcon from '../components/PanelIcon.vue'
 import { useGuide } from './syntax/useGuide'
+import { useGuideKeyboard } from './syntax/useGuideKeyboard'
 import { chapterPages, groupsFor, panelSizes, type GuidePage, type GroupId } from './syntax/guide'
 import type { EntryId } from './syntax/catalog'
 
 const props = defineProps<{ active: boolean }>()
+const guide = useGuide()
 const {
   language, labels, list, page, query, search, intro, current, groups, rows,
-  visible, selected, detail, related, open, jump, filterBy, fold, choose, move, copy, reveal,
-} = useGuide()
+  visible, selected, detail, related, open, jump, filterBy, fold, choose, copy, reveal,
+} = guide
 
 const icons = {
   start: FlashOutline, ref: GridOutline, metadata: DocumentTextOutline, notes: MusicalNotesOutline,
@@ -493,39 +495,25 @@ function clearSearch() {
   input.value?.focus()
 }
 
-function onKey(event: KeyboardEvent) {
-  if (!props.active || event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) return
-  // The dropdown owns arrows, Enter and Escape while it is open.
-  if (filterOpen.value && ['Escape', 'ArrowUp', 'ArrowDown', 'Enter'].includes(event.key)) return
-  const target = event.target as HTMLElement
-  if (target !== document.body && !root.value?.contains(target) && !target.closest('.sidebar')) return
-  const key = event.key.toLowerCase()
-  const ctrl = event.metaKey || event.ctrlKey
-  if ((ctrl && key === 'f') || (key === '/' && target !== input.value)) {
-    filterOpen.value = false
-    if (mobile.value) left.value = false
-    if (drawer.value) right.value = false
-    input.value?.select()
-  } else if (ctrl && key === 'b') {
-    toggleLeft()
-  } else if (ctrl && event.shiftKey && key === 'c' && detail.value) {
-    void copy(detail.value)
-  } else if (key === 'escape') {
-    if (mobile.value && left.value) left.value = false
-    else if (drawer.value && right.value) right.value = false
-    else if (query.value) query.value = ''
-    else if (target === input.value) input.value.blur()
-    else right.value = false
-  } else if (!intro.value && (key === 'arrowdown' || key === 'arrowup')) {
-    move(key === 'arrowdown' ? 1 : -1)
-    if (target.closest('.entry')) list.value?.focus({ preventScroll: true })
-  } else if (key === 'enter' && selected.value && !intro.value &&
-    (target === document.body || target === input.value || target === list.value)) {
-    list.value?.focus()
-    pick(selected.value)
-  } else return
-  event.preventDefault()
+function focusSearch(): void {
+  filterOpen.value = false
+  if (mobile.value) left.value = false
+  if (drawer.value) right.value = false
+  input.value?.select()
 }
+
+function escapeGuide(target: HTMLElement): void {
+  if (mobile.value && left.value) left.value = false
+  else if (drawer.value && right.value) right.value = false
+  else if (query.value) query.value = ''
+  else if (target === input.value) input.value.blur()
+  else right.value = false
+}
+
+useGuideKeyboard(guide, {
+  active: () => props.active, root, input, filterOpen,
+  focusSearch, toggleLeft, escapeGuide, pick,
+})
 
 function measure() {
   width.value = window.innerWidth
@@ -545,11 +533,9 @@ watch([page, language, left, () => props.active], () => {
 onMounted(() => {
   measure()
   window.addEventListener('resize', measure)
-  window.addEventListener('keydown', onKey, true)
 })
 onUnmounted(() => {
   window.removeEventListener('resize', measure)
-  window.removeEventListener('keydown', onKey, true)
 })
 </script>
 
