@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
 
 from ...domain.accidentals import score_with_accidental_mode
@@ -176,7 +175,7 @@ class BatchPublication:
             placement.rendered_blocks_by_page,
             len(layout_pages),
         )
-        svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
+        svg_path = self.uploads.output_path(".svg")
         # Pages whose SVG is unchanged keep their previous files, so only the
         # pages an edit actually touched are written and registered again.
         cache_key = f"batch-a4:{self.uploads.base_dir}"

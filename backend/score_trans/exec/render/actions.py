@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import uuid
 
 from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
@@ -25,6 +24,7 @@ from ...models.render.schemas import (
     RenderJianpuTextSvgResponse,
 )
 from ...models.score import TextBlock
+from ...services.files.file_service import FileService
 from ...services.files.image_info import image_dimensions
 from ...services.files.upload_service import UploadService
 from ...services.ocr.providers import create_configured_ocr_provider
@@ -65,7 +65,7 @@ class RenderActions:
         if not path or not path.exists():
             raise FileNotFoundError(f"文件不存在：{req.musicxml_file_id}")
 
-        svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
+        svg_path = self.uploads.output_path(".svg")
         paths = self.musicxml_renderer.execute_a4_pages(
             path,
             svg_path,
@@ -86,24 +86,22 @@ class RenderActions:
     def render_jianpu_text_svg(
         self, req: RenderJianpuTextSvgRequest
     ) -> RenderJianpuTextSvgResponse:
-        normalized_text: str | None = None
         if req.jianpu_text:
-            if req.text_anchors:
-                normalized_text = req.jianpu_text
-            else:
-                normalized_text = prepare_text(req.jianpu_text, req.title, preview=True)
-            input_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.txt"
-            input_path.write_text(normalized_text, encoding="utf-8")
+            text = (
+                req.jianpu_text
+                if req.text_anchors
+                else prepare_text(req.jianpu_text, req.title, preview=True)
+            )
         elif req.jianpu_file_id:
-            input_path = self.uploads.get_path(req.jianpu_file_id)
-            if not input_path or not input_path.exists():
+            path = self.uploads.get_path(req.jianpu_file_id)
+            if path is None:
                 raise FileNotFoundError(f"文件不存在：{req.jianpu_file_id}")
+            text = FileService().read_text(path)
         else:
             raise ValueError("必须提供 jianpu_text 或 jianpu_file_id")
 
-        svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
+        svg_path = self.uploads.output_path(".svg")
         ocr_blocks: list[TextBlock] | None = None
-        anchor_options = {"text_anchors": req.text_anchors} if req.text_anchors else {}
         if req.page_image_file_id:
             image_path = self.uploads.get_path(req.page_image_file_id)
             if not image_path or not image_path.exists():
@@ -112,25 +110,15 @@ class RenderActions:
                 ocr_blocks = _parse_ocr_text(req.ocr_text)
             elif req.include_ocr_text:
                 ocr_blocks = create_configured_ocr_provider().recognize(image_path)
-            paths = self.text_renderer.execute_a4_pages(
-                input_path,
-                svg_path,
-                title=req.title,
-                measure_number_mode=req.measure_number_mode,
-                initial_measure_number=req.initial_measure_number,
-                **anchor_options,
-                layout=A4LayoutOptions.from_request(req),
-            )
-        else:
-            paths = self.text_renderer.execute_a4_pages(
-                input_path,
-                svg_path,
-                title=req.title,
-                measure_number_mode=req.measure_number_mode,
-                initial_measure_number=req.initial_measure_number,
-                **anchor_options,
-                layout=A4LayoutOptions.from_request(req),
-            )
+        paths = self.text_renderer.execute_a4_pages(
+            text,
+            svg_path,
+            title=req.title,
+            measure_number_mode=req.measure_number_mode,
+            initial_measure_number=req.initial_measure_number,
+            text_anchors=req.text_anchors,
+            layout=A4LayoutOptions.from_request(req),
+        )
         pages = register_pages(self.uploads, paths)
 
         return RenderJianpuTextSvgResponse(
@@ -209,7 +197,7 @@ class RenderActions:
         if not musicxml_path or not musicxml_path.exists():
             raise FileNotFoundError(f"MusicXML 文件不存在：{req.musicxml_file_id}")
 
-        svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
+        svg_path = self.uploads.output_path(".svg")
         paths = self.musicxml_renderer.execute_a4_pages(
             musicxml_path,
             svg_path,
@@ -250,7 +238,7 @@ class RenderActions:
         elif require_page_image:
             raise ValueError("必须提供 page_image_file_id")
 
-        svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
+        svg_path = self.uploads.output_path(".svg")
         self.musicxml_renderer.execute_page(
             musicxml_path,
             svg_path,

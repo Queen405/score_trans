@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 from pathlib import Path
 
 from score_trans.config.settings import (
@@ -74,7 +73,7 @@ class ExportActions:
         scores = []
         for path in paths:
             scores.extend(self.converter.build_scores(path, target_key=req.target_key))
-        output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.mid"
+        output_path = self.uploads.output_path(".mid")
         self.export_service.export_midi_scores(scores, output_path)
         source_stem = paths[0].stem
         out_name = req.filename or f"{source_stem}.mid"
@@ -83,7 +82,7 @@ class ExportActions:
 
     def export_midi_text(self, req: ExportMidiTextRequest) -> ExportMidiTextResponse:
         scores, source, muted = prepare_playback(req)
-        output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.mid"
+        output_path = self.uploads.output_path(".mid")
         self.export_service.export_midi_scores(
             scores,
             output_path,
@@ -120,7 +119,7 @@ class ExportActions:
                 score.title = req.title
 
         out_name = req.filename or f"{paths[0].stem}.musicxml"
-        output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.musicxml"
+        output_path = self.uploads.output_path(".musicxml")
         first_score = scores[0] if scores else JianpuScore()
         self.export_service.export_musicxml_scores(
             scores,
@@ -131,7 +130,7 @@ class ExportActions:
         return ExportResponse(file_id=file_id, filename=out_name)
 
     def export_musicxml_text(self, req: ExportMusicXmlTextRequest) -> ExportResponse:
-        output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.musicxml"
+        output_path = self.uploads.output_path(".musicxml")
         write_musicxml_text(req, output_path, self.export_service)
         file_id = self.uploads.register(output_path)
         return ExportResponse(
@@ -140,7 +139,7 @@ class ExportActions:
 
     def export_rendered_pdf(self, req: ExportRenderedPdfRequest) -> ExportResponse:
         pages = [self._read_svg_page(file_id) for file_id in req.svg_file_ids]
-        output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.pdf"
+        output_path = self.uploads.output_path(".pdf")
         svg_pages_to_pdf(pages, output_path)
         return ExportResponse(
             file_id=self.uploads.register(output_path),
@@ -154,7 +153,7 @@ class ExportActions:
         stem = Path(req.filename).stem or "jianpu"
         files: list[ExportResponse] = []
         for index, file_id in enumerate(req.svg_file_ids):
-            output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}{suffix}"
+            output_path = self.uploads.output_path(suffix)
             svg_page_to_image(
                 self._read_svg_page(file_id),
                 output_path,
@@ -212,7 +211,7 @@ class ExportActions:
                     f"文件 {uploaded.filename} 不是有效的 PNG 或 JPEG 图片"
                 )
 
-        output_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.pdf"
+        output_path = self.uploads.output_path(".pdf")
         return await asyncio.to_thread(
             self._write_pdf,
             image_pages,

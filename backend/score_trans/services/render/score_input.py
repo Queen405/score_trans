@@ -157,7 +157,7 @@ class TextPublication:
 
     def execute_a4_pages(
         self,
-        input_path: str | Path,
+        text: str,
         output_path: str | Path,
         *,
         title: str | None = None,
@@ -166,7 +166,6 @@ class TextPublication:
         text_anchors: list[TextAnchor] | None = None,
         layout: A4LayoutOptions | None = None,
     ) -> list[RenderedA4FilePage]:
-        text = Path(input_path).read_text(encoding="utf-8")
         parts = parse_jianpu_parts(text, title=title, recover=True)
         scores = [part.score for part in parts]
         _validate_multi_part_measure_counts(scores)

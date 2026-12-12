@@ -158,17 +158,18 @@ def test_opening_upload_index_does_not_resolve_unrequested_files(
         ),
         encoding="utf-8",
     )
-    original = UploadService._resolve_index_path
+    original = Path.resolve
     resolved = []
 
-    def resolve(self, path):
-        resolved.append(path.name)
-        return original(self, path)
+    def resolve(path, *args, **kwargs):
+        if path.suffix == ".svg":
+            resolved.append(path.name)
+        return original(path, *args, **kwargs)
 
-    monkeypatch.setattr(UploadService, "_resolve_index_path", resolve)
+    monkeypatch.setattr(Path, "resolve", resolve)
     service = UploadService(config)
     assert resolved == []
-    assert service.get_path("current") == source.resolve()
+    assert service.get_path("current") == source
     assert resolved == ["current.svg"]
 
 

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from uuid import uuid4
-
 from ...domain.jianpu import parse_jianpu_musicxml_scores
 from ...domain.write.musicxml import scores_to_musicxml
 from ..files.file_service import FileService
@@ -21,7 +19,7 @@ def try_save_manual_jianpu_musicxml(
     title = next((score.title for score in scores if score.title), None)
     title = title or fallback_title or "未命名简谱"
     musicxml = scores_to_musicxml(scores, title=title)
-    path = uploads.base_dir / f"{uuid4().hex}.musicxml"
+    path = uploads.output_path(".musicxml")
     try:
         FileService().write_text(path, musicxml)
         return title, musicxml, uploads.register(path)

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import uuid
-
 from ...models.common.types import (
     IMAGE_SUFFIXES,
 )
@@ -97,7 +95,7 @@ class ConvertActions:
         else:
             raise ValueError("必须提供 jianpu_text 或 jianpu_file_id")
 
-        out_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.musicxml"
+        out_path = self.uploads.output_path(".musicxml")
         self.file_service.write_text(out_path, xml_text)
         musicxml_id = self.uploads.register(out_path)
         return JianpuToMusicXmlResponse(

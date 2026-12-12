@@ -22,6 +22,8 @@ from .image_info import strip_image_metadata
 # 同一进程的上传、转换和清理可能来自不同服务实例。打开的文件随会话保留，显式删除时释放。
 _SESSION_FILES: set[Path] = set()
 _INDEX_LOCK = threading.Lock()
+# 尚未注册的分页图和映射可能正由另一个请求写入。只清理以前会话留下的暂存目录。
+_OUTPUT_DIR = f".writing-{uuid.uuid4().hex}"
 _INDEX_CACHE: dict[Path, tuple[int, int, dict[str, Path]]] = {}
 _COPY_CHUNK_BYTES = 1024 * 1024
 _ROTATABLE_IMAGE_FORMATS: dict[str, str] = {
@@ -65,6 +67,12 @@ class UploadService:
         self._lock = threading.Lock()
         self._load_index()
 
+    def output_path(self, suffix: str) -> Path:
+        """为当前会话分配暂存路径。注册时连同同名的分页文件分别移入正式目录。"""
+        staging = self.base_dir / _OUTPUT_DIR
+        staging.mkdir(exist_ok=True)
+        return staging / f"{uuid.uuid4().hex[:12]}{suffix}"
+
     def _reserve(self, file_id: str) -> Path:
         """先登记后建目录，避免并行清理把尚未写入历史的源页当作孤立文件。"""
         folder = self.base_dir / file_id
@@ -90,9 +98,6 @@ class UploadService:
                     for key, value in _read_index(self._index_path).items()
                 }
                 _INDEX_CACHE[self._index_path] = (*cache_key, dict(self._files))
-
-    def _resolve_index_path(self, path: Path) -> Path:
-        return path.resolve()
 
     def _persist_index(
         self, *, upsert_ids: set[str] | None = None, remove_ids: set[str] | None = None
@@ -194,7 +199,7 @@ class UploadService:
 
     def _register_one(self, path: Path) -> str:
         """Copy one file into the upload store without touching the index."""
-        src_path = self._resolve_index_path(Path(path))
+        src_path = Path(path).resolve()
         if not src_path.exists():
             raise FileNotFoundError(f"文件不存在，无法注册：{src_path}")
 
@@ -206,7 +211,7 @@ class UploadService:
         target = file_dir / safe_name
 
         if src_path.resolve() != target.resolve():
-            if src_path.parent == self.base_dir:
+            if src_path.parent in {self.base_dir, self.base_dir / _OUTPUT_DIR}:
                 shutil.move(str(src_path), str(target))
             else:
                 shutil.copy2(src_path, target)
@@ -265,30 +270,30 @@ class UploadService:
         return file_id_new, target
 
     def get_path(self, file_id: str) -> Path | None:
-        """Look up a file_id and return the local Path, or None."""
-        with self._lock:
-            path = self._files.get(file_id)
-
-        if path is not None:
-            resolved = self._resolve_index_path(path)
-            if resolved.is_file():
-                self._reserve(file_id)
-                return resolved
-
-        fallback_dir = self.base_dir / file_id
-        if not fallback_dir.is_dir():
+        """检查文件和取得使用权共用一把锁，避免返回后文件恰好被清理。"""
+        if (
+            not file_id
+            or file_id in {".", ".."}
+            or Path(file_id).name != file_id
+            or file_id == _OUTPUT_DIR
+        ):
             return None
-
-        candidates = sorted(
-            (p for p in fallback_dir.iterdir() if p.is_file()), key=lambda p: p.name
-        )
-        if not candidates:
-            return None
-
-        restored = candidates[0]
-        self._reserve(file_id)
-        with self._lock:
-            self._files[file_id] = restored
+        folder = self.base_dir / file_id
+        with _INDEX_LOCK:
+            with self._lock:
+                path = self._files.get(file_id)
+            if path is not None:
+                resolved = path.resolve()
+                if resolved.is_file():
+                    _SESSION_FILES.add(folder)
+                    return resolved
+            # 同进程其他请求可能刚刚注册了文件，当前实例的索引还没有该条目。
+            restored = _first_file(folder) if folder.is_dir() else None
+            if restored is None:
+                return None
+            _SESSION_FILES.add(folder)
+            with self._lock:
+                self._files[file_id] = restored
         self._persist_index(upsert_ids={file_id})
         return restored
 
@@ -303,7 +308,7 @@ class UploadService:
         if path is None:
             return
 
-        path = self._resolve_index_path(path)
+        path = path.resolve()
         # Only delete upload subdirectories, not arbitrary paths
         if path.parent.parent == self.base_dir and path.parent != self.base_dir:
             shutil.rmtree(path.parent, ignore_errors=True)
@@ -314,22 +319,21 @@ class UploadService:
         preserved: dict[str, Path] = {}
 
         for child in self.base_dir.iterdir():
-            if child.name in {"index.json", "index.tmp"}:
+            if child.name in {"index.json", "index.tmp", _OUTPUT_DIR}:
                 continue
             with _INDEX_LOCK:
-                in_session = child in _SESSION_FILES
-            if in_session or child.name in referenced_file_ids:
-                candidate = _first_file(child)
-                if candidate is not None:
-                    preserved[child.name] = candidate
-                continue
-            try:
-                if child.is_dir():
-                    shutil.rmtree(child)
-                else:
-                    child.unlink()
-            except OSError:
-                continue
+                if child in _SESSION_FILES or child.name in referenced_file_ids:
+                    candidate = _first_file(child)
+                    if candidate is not None:
+                        preserved[child.name] = candidate
+                    continue
+                try:
+                    if child.is_dir():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink()
+                except OSError:
+                    continue
             removed_ids.add(child.name)
 
         with self._lock:
