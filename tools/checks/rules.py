@@ -8,6 +8,7 @@ ERRORS = {
     "PARSE": "无法解析源码",
     "PY-LAYER": "违反后端分层依赖方向",
     "PY-HTTP": "FastAPI 或 Starlette 只属于 API 层",
+    "PY-ENV": "环境配置由配置层读取，模型、领域与 DAO 通过参数接收",
     "PY-IO": "领域计算不得访问文件、网络、数据库或子进程",
     "PY-ROUTE": "业务锁、限流或任务调度移到 exec",
     "PY-SQL": "数据库访问移到 DAO",

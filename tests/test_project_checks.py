@@ -24,6 +24,17 @@ from tools.checks.validation import commands
         ("models/page.py", "import score_trans.config as cfg", "PY-LAYER"),
         ("domain/io.py", "from pathlib import Path\nPath('a').read_bytes()", "PY-IO"),
         ("domain/io.py", "import requests as net", "PY-IO"),
+        (
+            "models/paths.py",
+            "import os as env\nvalue = env.getenv('DATA_DIR')",
+            "PY-ENV",
+        ),
+        (
+            "domain/notes.py",
+            "from os import environ as env\nvalue = env['KEY']",
+            "PY-ENV",
+        ),
+        ("dao/paths.py", "import os\nvalue = os.environ.get('DATA_DIR')", "PY-ENV"),
         ("domain/io.py", "from zipfile import ZipFile as Z\nZ('a')", "PY-IO"),
         ("services/history.py", "db.execute('SELECT 1')", "PY-SQL"),
         ("services/tasks.py", "yield 'data: ' + payload", "PY-SSE"),

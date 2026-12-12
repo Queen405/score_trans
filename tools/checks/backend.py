@@ -149,6 +149,12 @@ class Inspector(ast.NodeVisitor):
     visit_AsyncFunctionDef = visit_FunctionDef
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
+        if self.layer in {"models", "domain", "dao"} and isinstance(
+            node.value, ast.Name
+        ):
+            name = self.aliases.get(node.value.id, node.value.id)
+            if name == "os" and node.attr in {"getenv", "environ"}:
+                self.emit(node, "PY-ENV", f"os.{node.attr}")
         if (
             self.layer == "exec"
             and node.attr == "state"
@@ -158,6 +164,15 @@ class Inspector(ast.NodeVisitor):
         if self.in_route and node.attr.endswith(("_lock", "_limiter")):
             self.emit(node, "PY-ROUTE", node.attr)
         self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if self.layer not in {"models", "domain", "dao"} or not isinstance(
+            node.ctx, ast.Load
+        ):
+            return
+        target = self.aliases.get(node.id)
+        if target in {"os.environ", "os.getenv"}:
+            self.emit(node, "PY-ENV", target)
 
     def visit_Constant(self, node: ast.Constant) -> None:
         if self.layer in {"exec", "services"} and isinstance(node.value, str):
