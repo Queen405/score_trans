@@ -232,7 +232,7 @@ const ACCIDENTAL_TEXT: Record<string, string> = {
   DOUBLE_FLAT: '𝄫',
 }
 
-export const TIME_TEXT: Readonly<Record<string, string>> = {
+const TIME_TEXT: Readonly<Record<string, string>> = {
   TIME_FOUR_FOUR: '4/4',
   TIME_TWO_TWO: '2/2',
   TIME_TWO_FOUR: '2/4',

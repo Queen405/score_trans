@@ -794,3 +794,15 @@ test('a delayed source map body cannot replace the markers of the next page', as
     scope.stop()
   }
 })
+
+test('recognition glyphs preserve font codepoints, key signatures and marker variants', () => {
+  const { smuflCharacter, symbolText } = createLoader()('utils/recognitionGlyph.ts')
+  assert.equal(smuflCharacter('G_CLEF'), String.fromCodePoint(0xE050))
+  assert.equal(smuflCharacter('STACCATISSIMO_BELOW'), String.fromCodePoint(0xE4A7))
+  assert.equal(smuflCharacter('WHOLE_NOTE_SMALL'), smuflCharacter('WHOLE_NOTE'))
+  for (const [shape, expected] of Object.entries({
+    KEY_FLAT_3: '♭♭♭', KEY_SHARP_4: '♯♯♯♯', TIME_FOUR_EIGHT: '4/8', DIGIT_0: '0',
+    DYNAMICS_FF: 'ff', PLUCK_I: 'i', TURN_INVERTED: '𝆗', SLUR_ABOVE: '⌒',
+    G_CLEF_8VB: '𝄞', STACCATO_BELOW: '·', UNKNOWN: '♪',
+  })) assert.equal(symbolText(shape), expected, shape)
+})

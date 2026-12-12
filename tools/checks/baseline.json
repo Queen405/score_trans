@@ -1140,9 +1140,7 @@
       "VUE | <module>": 549
     },
     "desktop/src/renderer/src/components/RecognitionSymbol.vue": {
-      "COMPLEX | computed()": 43,
-      "COMPLEX | scheduleGlyphLayout.nextTick()": 14,
-      "FUNCTION | computed()": 41
+      "COMPLEX | scheduleGlyphLayout.nextTick()": 14
     },
     "desktop/src/renderer/src/components/WorkspaceToolbar.vue": {
       "VUE | <module>": 610
