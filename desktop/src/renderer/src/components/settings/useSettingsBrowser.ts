@@ -1,0 +1,146 @@
+import { computed, ref, watch } from 'vue'
+import { useMessage } from 'naive-ui'
+import { useSettingsStore, type ProviderKind, type SettingsDraft } from '../../stores/settings'
+import { useLogStore } from '../../stores/log'
+import { present } from '../../i18n'
+import { errorNotice, notice } from '../../i18n/notice'
+import { applyDraftLayout, draftLayout } from './draftLayout'
+import {
+  englishProviderName, isLayoutField, providerKinds, settingsGroups, visibleSettings,
+  type SettingId, type SettingsCategory, type SettingsGroup,
+} from './settingsCatalog'
+import { useSettingsText } from './useSettingsText'
+
+export function useSettingsBrowser() {
+  const settings = useSettingsStore()
+  const t = useSettingsText()
+  const message = useMessage()
+  const log = useLogStore()
+  const category = ref<SettingsCategory>('services')
+  const query = ref('')
+  const search = computed(() => query.value.trim().toLowerCase())
+  const collapsed = ref(new Set<string>())
+  const issues = ref(new Map<SettingId, string>())
+  const revision = ref<Partial<Record<SettingId, number>>>({})
+  const layout = computed({
+    get: () => draftLayout(settings.draft),
+    set: value => applyDraftLayout(settings.draft, value),
+  })
+  const savedLayout = computed(() => draftLayout(settings.draftBaseline ?? settings.draft))
+
+  const matching = computed(() => {
+    const { audiverisPath, javaHome, dataDir, cacheDir, outputDir } = settings.draft
+    return visibleSettings(category.value, search.value, kind => [
+      settings.draftProviderDetails[kind].model,
+      ...settings[`${kind}ProviderOptions`].flatMap(item => [item.label, englishProviderName(item)]),
+    ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir })
+  })
+  const matches = computed(() => new Map(matching.value.map(g => [g.title, new Set(g.fields.map(f => f.id))])))
+  const allCollapsed = computed(() => matching.value.every(g => collapsed.value.has(g.title)))
+
+  function fold(title?: string) {
+    const keys = collapsed.value
+    if (title) {
+      if (!keys.delete(title)) keys.add(title)
+    } else if (allCollapsed.value) {
+      for (const group of matching.value) keys.delete(group.title)
+    } else {
+      for (const group of matching.value) keys.add(group.title)
+    }
+  }
+
+  watch(search, () => collapsed.value.clear())
+  watch(() => settings.draftBaseline, () => {
+    issues.value.clear()
+    revision.value = {}
+  })
+
+  function modified(group: SettingsGroup, field: SettingId) {
+    const saved = settings.draftBaseline
+    if (!saved) return false
+    const draft = settings.draft
+    const kind = group.provider
+    if (isLayoutField(field)) return layout.value[field] !== savedLayout.value[field]
+    switch (field) {
+      case 'provider': return !!kind && saved.providers[kind].provider !== draft.providers[kind].provider
+      case 'apiKey': return !!kind && draft.providers[kind].apiKey !== settings.draftProviderDetails[kind].apiKey
+      case 'model':
+      case 'cacheUsage': return false
+      default: return saved[field] !== draft[field]
+    }
+  }
+
+  const changes = computed(() => {
+    const counts = new Map<SettingsCategory, number>()
+    let total = 0
+    for (const group of settingsGroups) {
+      for (const field of group.fields) {
+        if (modified(group, field.id)) {
+          total++
+          counts.set(group.category, (counts.get(group.category) ?? 0) + 1)
+        }
+      }
+    }
+    return { total, counts }
+  })
+
+  function restore<K extends keyof SettingsDraft>(field: K, saved: SettingsDraft) {
+    settings.draft[field] = saved[field]
+  }
+
+  async function reset(group: SettingsGroup, field: SettingId) {
+    const saved = settings.draftBaseline
+    if (!saved) return
+    if (issues.value.delete(field)) revision.value[field] = (revision.value[field] ?? 0) + 1
+    if (isLayoutField(field)) {
+      layout.value = { ...layout.value, [field]: savedLayout.value[field] }
+      return
+    }
+    const kind = group.provider
+    switch (field) {
+      case 'provider':
+        if (!kind) return
+        settings.draft.providers[kind].provider = saved.providers[kind].provider
+        try {
+          await settings.loadDraftProviderDetails(kind)
+        } catch (error) {
+          const text = errorNotice(error)
+          log.addError(notice('settings.service.loadFailed', { text }))
+          message.error(present(text))
+        }
+        break
+      case 'apiKey':
+        if (kind) settings.draft.providers[kind].apiKey = settings.draftProviderDetails[kind].apiKey
+        break
+      case 'model':
+      case 'cacheUsage': break
+      default: restore(field, saved)
+    }
+  }
+
+  function setInvalid(id: SettingId, issue: string) {
+    if (issue) issues.value.set(id, issue)
+    else issues.value.delete(id)
+  }
+
+  function providerStatus(kind: ProviderKind) {
+    if (settings.providerDetailLoading[kind]) return { tone: 'loading', label: t('settings.service.statusLoading') }
+    if (settings.providerDetailError[kind]) return { tone: 'error', label: t('settings.service.statusError') }
+    const details = settings.draftProviderDetails[kind]
+    const draft = settings.draft.providers[kind]
+    if (draft.provider !== settings.draftBaseline?.providers[kind].provider || draft.apiKey !== details.apiKey) {
+      return { tone: 'pending', label: t('settings.service.statusPending') }
+    }
+    return details.apiKeySet
+      ? { tone: 'saved', label: t('settings.service.statusSaved') }
+      : { tone: 'empty', label: t('settings.service.statusEmpty') }
+  }
+
+  const canSave = computed(() => settings.draftDirty && !settings.saving && !issues.value.size &&
+    !providerKinds.some(kind => settings.providerDetailLoading[kind] || settings.providerDetailError[kind]))
+
+  return {
+    category, query, search, layout, matches, collapsed, allCollapsed, fold, changes,
+    reset, modified, issues, setInvalid, revision, canSave, providerStatus,
+  }
+}
