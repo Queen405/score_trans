@@ -43,10 +43,11 @@ async function run() {
   await app.whenReady()
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
   const sourcePath = path.resolve(__dirname, '../../src/renderer/src/api/client.ts')
+  const { i18nStubUrl } = await import('../lib/i18n-stub.mjs')
   const compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
     fileName: sourcePath,
-  }).outputText
+  }).outputText.replace("from '../i18n'", `from '${i18nStubUrl}'`)
   const moduleURL = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
   await window.loadURL(origin)
   const result = await window.webContents.executeJavaScript(`(async () => {

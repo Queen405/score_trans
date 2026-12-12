@@ -85,6 +85,7 @@ const marginLabel = computed(() => {
     case 'left': return { text, x: line.x1 + 7 * unit, y: sideLabelY, anchor: 'start' }
     case 'right': return { text, x: line.x1 - 7 * unit, y: sideLabelY, anchor: 'end' }
   }
+  return null
 })
 const capHalfWidth = computed(() => 4 * screenUnit.value)
 const rulerX = computed(() => Math.max(8 * screenUnit.value, (props.headerGap?.leftMargin ?? 0) * props.width / 420))

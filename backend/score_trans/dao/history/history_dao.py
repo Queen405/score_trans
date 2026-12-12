@@ -345,7 +345,10 @@ class HistoryDao:
 
     @staticmethod
     def _allocate_batch_display_name(
-        conn: sqlite3.Connection, requested: str | None, *, exclude_id: int | None = None
+        conn: sqlite3.Connection,
+        requested: str | None,
+        *,
+        exclude_id: int | None = None,
     ) -> str:
         rows = conn.execute(
             "SELECT display_name FROM history_batch WHERE display_name IS NOT NULL AND id IS NOT ?",
@@ -364,7 +367,9 @@ class HistoryDao:
             if row is None:
                 return None
             allocated = self._allocate_batch_display_name(
-                conn, (name or "").strip() or row["first_file_name"], exclude_id=batch_id
+                conn,
+                (name or "").strip() or row["first_file_name"],
+                exclude_id=batch_id,
             )
             conn.execute(
                 "UPDATE history_batch SET display_name = ? WHERE id = ?",
@@ -1265,7 +1270,8 @@ class HistoryDao:
                 reserved.add(name.casefold())
             assigned.add(name.casefold())
             conn.execute(
-                "UPDATE history_batch SET display_name = ? WHERE id = ?", (name, batch_id)
+                "UPDATE history_batch SET display_name = ? WHERE id = ?",
+                (name, batch_id),
             )
 
     @staticmethod

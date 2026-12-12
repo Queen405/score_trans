@@ -361,7 +361,9 @@ def test_v17_migration_preserves_default_names(tmp_path) -> None:
     assert db_path.with_suffix(".v17.bak").is_file()
 
 
-def test_v18_migration_numbers_duplicate_names_and_keeps_existing_numbered_names(tmp_path) -> None:
+def test_v18_migration_numbers_duplicate_names_and_keeps_existing_numbered_names(
+    tmp_path,
+) -> None:
     db_path = tmp_path / "history.db"
     service = HistoryService(db_path)
     batches = [
@@ -377,9 +379,13 @@ def test_v18_migration_numbers_duplicate_names_and_keeps_existing_numbered_names
         )
         conn.execute("PRAGMA user_version = 18")
 
-    summaries = {batch.id: batch for batch in HistoryService(db_path).list_batch_summaries()}
+    summaries = {
+        batch.id: batch for batch in HistoryService(db_path).list_batch_summaries()
+    }
     assert [summaries[batch.id].display_name for batch in batches] == [
-        "练习", "练习 (3)", "练习 (2)",
+        "练习",
+        "练习 (3)",
+        "练习 (2)",
     ]
     assert summaries[batches[2].id].first_file_name == "别的批次"
     assert db_path.with_suffix(".v18.bak").is_file()

@@ -70,9 +70,7 @@ def test_deepseek_official_ocr_uploads_image_and_maps_normalized_coordinates(
             200,
             request=httpx.Request("POST", url),
             content="\n\n"
-            + json.dumps(
-                {"pages": [{"text": text, "finish_reason": "stop"}]}
-            ),
+            + json.dumps({"pages": [{"text": text, "finish_reason": "stop"}]}),
         )
 
     monkeypatch.setattr(deepseek_provider.httpx, "post", post)

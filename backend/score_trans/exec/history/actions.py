@@ -206,8 +206,8 @@ class HistoryActions:
                 if previous is None:
                     page.input_file_name = title
         page.original_musicxml = (
-            (previous.original_musicxml if previous else "") or page.working_musicxml
-        )
+            previous.original_musicxml if previous else ""
+        ) or page.working_musicxml
 
     def get_history(
         self, batch_id: int, *, include_musicxml: bool = True

@@ -13,7 +13,6 @@ from score_trans.services.render.engraving.renderer import (
 )
 from score_trans.services.render.engraving.scene import BBox, PublicationScene
 from score_trans.services.render.engraving.style import (
-    NOTATION_STROKE_SCALE,
     PublicationStyle,
 )
 from score_trans.services.render.engraving.svg_backend import scene_to_svg
@@ -83,7 +82,30 @@ def test_slurs_and_ties_use_tapered_filled_outlines() -> None:
         assert path.attrib["fill"] == "#171717"
         assert "stroke-width" not in path.attrib
         commands = path.attrib["d"].split()
-        thickness = float(commands[-2]) - float(commands[2])
+        # 两端收尖在同一点闭合。量中心厚度时，三次曲线两个控制点各占 3/8。
+        assert commands[1:3] == commands[-3:-1]
+        if kind == "slur":
+            assert commands[3] == commands[10] == "C"
+            thickness = (
+                3
+                / 8
+                * (
+                    float(commands[12])
+                    + float(commands[14])
+                    - float(commands[5])
+                    - float(commands[7])
+                )
+            )
+            ratio = 0.09
+        else:
+            ends = [
+                float(commands[i - 1])
+                for i, token in enumerate(commands)
+                if token == "H"
+            ]
+            assert len(ends) == 2
+            thickness = ends[1] - ends[0]
+            ratio = 0.07
         assert thickness == pytest.approx(
-            PublicationStyle().note_size * 0.025 * NOTATION_STROKE_SCALE, abs=0.001
+            PublicationStyle().note_size * ratio, abs=0.001
         )
