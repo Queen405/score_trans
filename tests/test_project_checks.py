@@ -11,6 +11,7 @@ import pytest
 from tools.checks import project, report
 from tools.checks.backend import inspect
 from tools.checks.rules import Finding, consolidate
+from tools.checks.validation import commands
 
 
 @pytest.mark.parametrize(
@@ -98,6 +99,14 @@ def test_baseline_cannot_be_enlarged(
     )
     with pytest.raises(ValueError, match="放宽"):
         report.read_ledger("HEAD")
+
+
+def test_generated_contract_is_verified_not_linted_as_handwritten_code(
+    tmp_path: Path,
+) -> None:
+    assert not project.source(project.OPENAPI)
+    steps = list(commands({project.OPENAPI}, False, tmp_path))
+    assert any("check:api-types" in args for _, args in steps)
 
 
 def test_git_scope_contains_staged_untracked_and_deleted_files(
