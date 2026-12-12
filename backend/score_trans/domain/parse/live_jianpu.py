@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_right
 from dataclasses import dataclass, replace
 
 from ...models.common.messages import msg
@@ -47,6 +48,7 @@ def _segments(text: str) -> list[_Segment]:
         # Preserve the existing single-score semantics for documents without @part.
         return [_Segment(0, len(text))]
     result: list[_Segment] = []
+    populated_pages: set[int] = set()
     page_cursor = -1
     previous_page = -1
     for index, marker in enumerate(parts):
@@ -55,6 +57,7 @@ def _segments(text: str) -> list[_Segment]:
             and pages[page_cursor + 1].start() < marker.start()
         ):
             page_cursor += 1
+        populated_pages.add(page_cursor)
         start = marker.end()
         end = parts[index + 1].start() if index + 1 < len(parts) else len(text)
         if page_cursor + 1 < len(pages):
@@ -86,19 +89,14 @@ def _segments(text: str) -> list[_Segment]:
             )
         result.append(_Segment(start, end, max(0, page_cursor), name, error))
     for index, page in enumerate(pages):
+        if index in populated_pages:
+            continue
         end = pages[index + 1].start() if index + 1 < len(pages) else len(text)
-        if not any(page.end() <= part.start() < end for part in parts):
-            result.append(
-                _Segment(
-                    page.end(),
-                    end,
-                    index,
-                    error=JianpuSyntaxError(
-                        _source_token(text, page.start(), page.end()),
-                        msg("diagnostic.previewMissingPart"),
-                    ),
-                )
-            )
+        error = JianpuSyntaxError(
+            _source_token(text, page.start(), page.end()),
+            msg("diagnostic.previewMissingPart"),
+        )
+        result.append(_Segment(page.end(), end, index, error=error))
     return sorted(result, key=lambda segment: segment.start)
 
 
@@ -242,13 +240,14 @@ def select_live_measure(
         source[lyric_start.end() : cursor_cp].count("|") if cursor_in_lyrics else 0
     )
     segments = _segments(source)
+    # 后面的分谱不参与当前页的拍号、调号、速度继承及小节编号。
+    selected = max(0, bisect_right(segments, cursor_cp, key=lambda s: s.start) - 1)
+    target = segments[selected]
+    if target.error:
+        raise target.error
     parts: list[ParsedJianpuPart] = []
-    recoveries: list[_PreviewRecovery] = []
     inherited = DocumentState()
-    selected = 0
-    previous_start = 0
-    base = 0
-    for index, segment in enumerate(segments):
+    for index, segment in enumerate(segments[: selected + 1]):
         body = source[segment.start : segment.end]
         block_rel_cp = (
             lyric_block_start_cp - segment.start
@@ -266,10 +265,7 @@ def select_live_measure(
             initial_tempo=inherited.tempo,
             document_state=inherited,
         )
-        base += _utf16_length(source[previous_start : segment.start])
-        previous_start = segment.start
-        if base <= cursor:
-            selected = index
+        base = positions.offsets[segment.start]
         for measure in score.measures:
             if measure.source_start_utf16 is not None:
                 measure.source_start_utf16 += base
@@ -296,12 +292,7 @@ def select_live_measure(
                 page_index=segment.page_index,
             )
         )
-        recoveries.append(recovery)
-    part = parts[selected]
-    segment = segments[selected]
-    recovery = recoveries[selected]
-    if segment.error:
-        raise segment.error
+    part = parts[-1]
     _assign_measure_number_bases(parts, initial_measure_number=initial_measure_number)
     if not part.score.measures:
         return LiveMeasureSelection(

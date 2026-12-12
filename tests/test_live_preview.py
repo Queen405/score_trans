@@ -22,6 +22,33 @@ def test_other_measure_error_does_not_block_cursor_measure() -> None:
     assert "<svg" in svg
 
 
+def test_preview_only_parses_up_to_the_cursor_part(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from score_trans.domain.parse import live_jianpu
+
+    text = "".join(
+        f'// @page {i}\n// @part 1 name="Piano"\n1 2 3 4 |\n' for i in range(1, 101)
+    )
+    count = 0
+    original = live_jianpu._parse_live_segment
+
+    def counted(*args, **kwargs):
+        nonlocal count
+        count += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(live_jianpu, "_parse_live_segment", counted)
+    offset = text.index("1 2 3", text.index("// @page 2\n"))
+    result = select_live_measure(text, offset)
+    assert result.initial_measure_number == 2
+    assert count == 2
+    count = 0
+    with pytest.raises(JianpuSyntaxError, match="缺少分谱"):
+        select_live_measure('// @page 1\n// @page 2\n// @part 1 name="A"\nw1 |', 0)
+    assert count == 0
+
+
 def test_current_measure_error_still_fails() -> None:
     text = nine_measures()
     with pytest.raises(JianpuSyntaxError, match="INVALID"):
