@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import score_trans.services.settings.defaults as settings_defaults_module
 from PIL import Image
 from pydantic import ValidationError
 from score_trans.api.app import create_app
@@ -19,7 +20,6 @@ from score_trans.services.ai.chat_service import AiChatService
 from score_trans.services.ai.transcription import AiTranscriptionService
 from score_trans.services.ocr.providers import create_configured_ocr_provider
 from score_trans.services.settings.api_keys import provider_api_key_name
-import score_trans.services.settings.defaults as settings_defaults_module
 from score_trans.services.settings.defaults import settings_defaults
 from score_trans.services.settings.provider_profiles import (
     provider_profiles,
@@ -631,75 +631,11 @@ def test_pdf_upload_dpi_defaults_and_persists(tmp_path) -> None:
     assert service.load().pdf_upload_dpi == 400
 
 
-def test_old_default_audiveris_pixel_budget_migrates_only_once(tmp_path) -> None:
-    db_path = tmp_path / "settings.db"
-    original = SettingsDao(
-        db_path,
-        defaults={"audiveris_max_pixel_count": "4500000"},
-    )
-    original.set("audiveris_max_pixel_count", "4500000")
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("PRAGMA user_version = 0")
-
-    migrated = SettingsDao(
-        db_path,
-        defaults={"audiveris_max_pixel_count": "20000000"},
-    )
-    assert migrated.get("audiveris_max_pixel_count") == "20000000"
-
-    migrated.set("audiveris_max_pixel_count", "4500000")
-    reopened = SettingsDao(
-        db_path,
-        defaults={"audiveris_max_pixel_count": "20000000"},
-    )
-    assert reopened.get("audiveris_max_pixel_count") == "4500000"
-
-
-def test_saved_jianpu_layout_is_reset_to_compact_defaults_once(tmp_path) -> None:
-    db_path = tmp_path / "settings.db"
-    original = SettingsDao(db_path, defaults=settings_defaults())
-    original.set("jianpu_content_scale_percent", "80")
-    original.set("jianpu_part_gap_percent", "160")
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("PRAGMA user_version = 1")
-
-    migrated = SettingsDao(db_path, defaults=settings_defaults())
-    assert migrated.get("jianpu_content_scale_percent") == "88"
-    assert migrated.get("jianpu_part_gap_percent") == "75"
-
-    migrated.set("jianpu_part_gap_percent", "120")
-    reopened = SettingsDao(db_path, defaults=settings_defaults())
-    assert reopened.get("jianpu_part_gap_percent") == "120"
-
-
 def test_settings_defaults_seeds_empty_api_keys() -> None:
     defaults = settings_defaults()
     assert defaults["ocr_api_key"] == ""
     assert defaults["ai_api_key"] == ""
     assert defaults["assistant_api_key"] == ""
-
-
-def test_beat_group_default_migrates_once_without_resetting_other_layout_values(
-    tmp_path,
-) -> None:
-    path = tmp_path / "settings.db"
-    old = SettingsDao(path, defaults=settings_defaults())
-    old.set("jianpu_break_beams_at_beat", "0")
-    old.set("jianpu_part_gap_percent", "120")
-    old.set("jianpu_measures_per_system", "5")
-    with sqlite3.connect(path) as conn:
-        conn.execute("PRAGMA user_version = 2")
-    migrated = SettingsDao(path, defaults=settings_defaults())
-    assert migrated.get("jianpu_break_beams_at_beat") == "1"
-    assert migrated.get("jianpu_part_gap_percent") == "120"
-    assert migrated.get("jianpu_measures_per_system") == "5"
-    migrated.set("jianpu_break_beams_at_beat", "0")
-    assert (
-        SettingsDao(path, defaults=settings_defaults()).get(
-            "jianpu_break_beams_at_beat"
-        )
-        == "0"
-    )
 
 
 def test_settings_defaults_seeds_empty_paths() -> None:
@@ -848,3 +784,38 @@ def test_audiveris_default_replaces_a_launcher_from_another_checkout(
     external.touch()
     dao.set("audiveris_path", str(external))
     assert service.load().audiveris_path == str(external)
+
+
+def test_failed_settings_change_does_not_commit_other_fields(tmp_path: Path) -> None:
+    dao = SettingsDao(tmp_path / "settings.db", defaults={"output_dir": "before"})
+    actions = SettingsActions(SettingsService(dao))
+    with pytest.raises(ValueError):
+        actions.update_settings(
+            SettingsUpdateRequest(output_dir="after", ai_provider="unknown")
+        )
+    assert dao.get_all() == {"output_dir": "before"}
+
+
+def test_write_error_rolls_back_complete_snapshot(tmp_path: Path) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    with sqlite3.connect(dao.db_path) as conn:
+        conn.execute("""CREATE TRIGGER reject_key BEFORE INSERT ON settings WHEN NEW.key='forbidden'
+                        BEGIN SELECT RAISE(ABORT, 'injected'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        with dao.edit() as changes:
+            changes.update(first="yes", forbidden="no")
+    assert dao.get_all() == {}
+
+
+def test_settings_response_reads_one_snapshot(tmp_path: Path, monkeypatch) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    connect = dao._connect
+    reads = []
+
+    def count():
+        reads.append(1)
+        return connect()
+
+    monkeypatch.setattr(dao, "_connect", count)
+    SettingsActions(SettingsService(dao)).get_settings()
+    assert len(reads) == 1

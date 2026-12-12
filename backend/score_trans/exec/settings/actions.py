@@ -10,24 +10,24 @@ from ...models.common.types import (
 )
 from ...models.render.layout import (
     DEFAULT_CONTENT_SCALE_PERCENT,
-    DEFAULT_PART_GAP_PERCENT,
     DEFAULT_DESKTOP_NOTE_FONT,
-    MAX_NOTE_WEIGHT,
-    MIN_NOTE_WEIGHT,
-    DEFAULT_NOTE_WEIGHT,
-    NoteFont,
-    DEFAULT_SYSTEM_GAP_PERCENT,
-    DEFAULT_VOICE_GAP_PERCENT,
-    DEFAULT_LYRIC_LINE_GAP_PERCENT,
-    DEFAULT_LYRIC_NOTE_GAP_PERCENT,
     DEFAULT_FOOTER_PROTECTION_MM,
     DEFAULT_HEADER_GAP_MM,
+    DEFAULT_LYRIC_LINE_GAP_PERCENT,
+    DEFAULT_LYRIC_NOTE_GAP_PERCENT,
     DEFAULT_MARGIN_BOTTOM_MM,
     DEFAULT_MARGIN_LEFT_MM,
     DEFAULT_MARGIN_RIGHT_MM,
     DEFAULT_MARGIN_TOP_MM,
+    DEFAULT_NOTE_WEIGHT,
+    DEFAULT_PART_GAP_PERCENT,
+    DEFAULT_SYSTEM_GAP_PERCENT,
+    DEFAULT_VOICE_GAP_PERCENT,
+    MAX_NOTE_WEIGHT,
     MAX_VERTICAL_GAP_PX,
+    MIN_NOTE_WEIGHT,
     VERTICAL_GAP_PX_FIELDS,
+    NoteFont,
 )
 from ...models.settings.provider_profiles import (
     DEEPSEEK_OFFICIAL_IDS,
@@ -41,14 +41,14 @@ from ...models.settings.schemas import (
     SettingsResponse,
     SettingsUpdateRequest,
 )
-from ...services.settings.api_keys import provider_api_key, provider_api_key_name
+from ...models.settings.snapshot import SettingsSnapshot
+from ...services.settings.api_keys import provider_api_key
 from ...services.settings.provider_profiles import (
     provider_endpoint,
     provider_profiles,
-    resolve_provider_profile,
     resolve_provider_profile_or_default,
 )
-from ...services.settings.settings_service import SettingsService
+from ...services.settings.settings_service import SettingsService, tool_config
 from ...services.storage import CacheService
 
 
@@ -64,189 +64,15 @@ class SettingsActions:
         assistant_provider: str | None = None,
     ) -> SettingsResponse:
         return self._response(
+            self.service.get_all(),
             ocr_provider=ocr_provider,
             ai_provider=ai_provider,
             assistant_provider=assistant_provider,
         )
 
     def update_settings(self, req: SettingsUpdateRequest) -> SettingsResponse:
-        config = self.service.load()
-        if req.audiveris_path is not None:
-            self.service.set("audiveris_path", req.audiveris_path)
-            config.audiveris_path = req.audiveris_path
-
-        if req.java_home is not None:
-            self.service.set("java_home", req.java_home)
-            config.java_home = req.java_home
-
-        if req.audiveris_max_heap is not None:
-            self.service.set("audiveris_max_heap", req.audiveris_max_heap)
-
-        if req.audiveris_max_pixel_count is not None:
-            self.service.set("audiveris_max_pixel_count", req.audiveris_max_pixel_count)
-
-        if req.audiveris_scan_extra_candidates is not None:
-            self.service.set(
-                "audiveris_scan_extra_candidates",
-                "1" if req.audiveris_scan_extra_candidates else "0",
-            )
-
-        if req.audiveris_step_timeout_seconds is not None:
-            self.service.set(
-                "audiveris_step_timeout_seconds",
-                str(req.audiveris_step_timeout_seconds),
-            )
-
-        if req.audiveris_binarization_threshold is not None:
-            self.service.set(
-                "audiveris_binarization_threshold",
-                str(req.audiveris_binarization_threshold),
-            )
-
-        if req.pdf_upload_dpi is not None:
-            self.service.set("pdf_upload_dpi", str(req.pdf_upload_dpi))
-
-        if req.audiveris_auto_upscale is not None:
-            self.service.set(
-                "audiveris_auto_upscale",
-                "1" if req.audiveris_auto_upscale else "0",
-            )
-
-        if req.audiveris_min_image_edge is not None:
-            self.service.set(
-                "audiveris_min_image_edge", str(req.audiveris_min_image_edge)
-            )
-
-        if req.output_dir is not None:
-            self.service.set("output_dir", req.output_dir)
-
-        if req.target_key is not None:
-            self.service.set("target_key", req.target_key)
-
-        if req.accidental_mode is not None:
-            self.service.set("accidental_mode", req.accidental_mode)
-
-        if req.polyphony_mode is not None:
-            self.service.set("polyphony_mode", req.polyphony_mode)
-
-        if req.show_measure_numbers is not None:
-            self.service.set(
-                "show_measure_numbers", "1" if req.show_measure_numbers else "0"
-            )
-            if req.measure_number_mode is None:
-                self.service.set(
-                    "measure_number_mode",
-                    "all" if req.show_measure_numbers else "none",
-                )
-
-        if req.measure_number_mode is not None:
-            self.service.set("measure_number_mode", req.measure_number_mode)
-            self.service.set(
-                "show_measure_numbers",
-                "0" if req.measure_number_mode == "none" else "1",
-            )
-
-        if req.jianpu_syntax_highlight is not None:
-            self.service.set(
-                "jianpu_syntax_highlight",
-                "1" if req.jianpu_syntax_highlight else "0",
-            )
-
-        if req.jianpu_measure_duration_check is not None:
-            self.service.set(
-                "jianpu_measure_duration_check",
-                "1" if req.jianpu_measure_duration_check else "0",
-            )
-
-        if req.jianpu_auto_transpose is not None:
-            self.service.set(
-                "jianpu_auto_transpose",
-                "1" if req.jianpu_auto_transpose else "0",
-            )
-
-        for key in (
-            "jianpu_content_scale_percent",
-            "jianpu_system_gap_percent",
-            "jianpu_short_note_gap_percent",
-            "jianpu_beat_gap_percent",
-            "jianpu_measures_per_system",
-            "jianpu_margin_top_mm",
-            "jianpu_margin_bottom_mm",
-            "jianpu_margin_left_mm",
-            "jianpu_margin_right_mm",
-            "jianpu_header_gap_mm",
-            "jianpu_footer_protection_mm",
-            "jianpu_note_font",
-            "jianpu_note_size_percent",
-            "jianpu_lyric_size_percent",
-            "jianpu_title_size_percent",
-            "jianpu_annotation_size_percent",
-            "jianpu_part_gap_percent",
-            "jianpu_voice_gap_percent",
-            "jianpu_lyric_line_gap_percent",
-            "jianpu_lyric_note_gap_percent",
-            *(f"jianpu_{key}" for key in VERTICAL_GAP_PX_FIELDS),
-        ):
-            value = getattr(req, key)
-            if value is not None:
-                self.service.set(key, str(value))
-
-        if req.jianpu_note_weight is not None:
-            self.service.set("jianpu_note_weight", str(req.jianpu_note_weight))
-        if req.jianpu_balance_systems is not None:
-            self.service.set(
-                "jianpu_balance_systems", "1" if req.jianpu_balance_systems else "0"
-            )
-
-        if req.jianpu_break_beams_at_beat is not None:
-            self.service.set(
-                "jianpu_break_beams_at_beat",
-                "1" if req.jianpu_break_beams_at_beat else "0",
-            )
-
-        if req.enable_omr_ocr is not None:
-            self.service.set(
-                "enable_omr_ocr",
-                "1" if req.enable_omr_ocr else "0",
-            )
-
-        if req.work_dir is not None:
-            self.service.set("work_dir", req.work_dir)
-
-        if req.ocr_provider is not None:
-            self._set_provider("ocr", req.ocr_provider)
-
-        if req.ai_provider is not None:
-            self._set_provider("ai", req.ai_provider)
-
-        if req.assistant_provider is not None:
-            self._set_provider("assistant", req.assistant_provider)
-
-        for kind in ("ocr", "ai", "assistant"):
-            base_url = getattr(req, f"{kind}_base_url")
-            model = getattr(req, f"{kind}_model")
-            if base_url is not None:
-                self.service.set(f"{kind}_base_url", base_url)
-            if model is not None:
-                self.service.set(f"{kind}_model", model)
-
-        if req.ocr_api_key is not None:
-            self._set_api_key("ocr", self._current_provider_id("ocr"), req.ocr_api_key)
-
-        if req.ai_api_key is not None:
-            self._set_api_key("ai", self._current_provider_id("ai"), req.ai_api_key)
-
-        if req.assistant_api_key is not None:
-            self._set_api_key(
-                "assistant",
-                self._current_provider_id("assistant"),
-                req.assistant_api_key,
-            )
-
-        if req.omr_max_parallel_pages is not None:
-            self.service.set("omr_max_parallel_pages", str(req.omr_max_parallel_pages))
-
-        return self._response()
+        with self.service.update(req) as snapshot:
+            return self._response(snapshot)
 
     def cache_size(self) -> CacheSizeResponse:
         return CacheSizeResponse(
@@ -266,63 +92,17 @@ class SettingsActions:
             preserved_uploads=result.preserved_uploads,
         )
 
-    def _current_provider_id(self, kind: LlmProviderKind) -> str:
-        return self.service.get_all().get(f"{kind}_provider", "")
-
-    def _migrate_kind_api_key(self, kind: LlmProviderKind, provider_id: str) -> None:
-        if not provider_id or provider_id == DEEPSEEK_OFFICIAL_IDS[kind]:
-            return
-        if kind != "ocr" and provider_id not in {
-            profile.id for profile in provider_profiles(kind)
-        }:
-            return
-        all_settings = self.service.get_all()
-        key = all_settings.get(f"{kind}_api_key", "")
-        provider_key_name = provider_api_key_name(provider_id)
-        if key and not all_settings.get(provider_key_name, ""):
-            self.service.set(provider_key_name, key)
-
-    def _sync_kind_api_key(self, kind: LlmProviderKind, provider_id: str) -> None:
-        all_settings = self.service.get_all()
-        self.service.set(
-            f"{kind}_api_key", all_settings.get(provider_api_key_name(provider_id), "")
-        )
-
-    def _set_api_key(self, kind: LlmProviderKind, provider_id: str, key: str) -> None:
-        if kind != "ocr":
-            profile = resolve_provider_profile_or_default(kind, provider_id)
-            if profile.id != provider_id:
-                self._set_provider(kind, profile.id)
-                provider_id = profile.id
-        if provider_id:
-            self.service.set(provider_api_key_name(provider_id), key)
-        self.service.set(f"{kind}_api_key", key)
-
-    def _set_provider(
-        self, kind: LlmProviderKind, provider_id: str
-    ) -> LlmProviderProfile:
-        profile = resolve_provider_profile(kind, provider_id)
-        self._migrate_kind_api_key(kind, self._current_provider_id(kind))
-        prefix = kind
-        self.service.set(f"{prefix}_provider", profile.id)
-        self.service.set(f"{prefix}_base_url", profile.base_url)
-        self.service.set(f"{prefix}_model", profile.model)
-        if kind == "ocr":
-            self.service.set("ocr_fallback_model", profile.fallback_model)
-        self._sync_kind_api_key(kind, profile.id)
-        return profile
-
+    @staticmethod
     def _response(
-        self,
+        all_settings: SettingsSnapshot,
         *,
         ocr_provider: str | None = None,
         ai_provider: str | None = None,
         assistant_provider: str | None = None,
     ) -> SettingsResponse:
-        all_settings = self.service.get_all()
         note_font = _note_font(all_settings.get("jianpu_note_font"))
         default_weight = DEFAULT_NOTE_WEIGHT
-        note_weight = self.service.get_int("jianpu_note_weight", default_weight)
+        note_weight = all_settings.get_int("jianpu_note_weight", default_weight)
         if not MIN_NOTE_WEIGHT <= note_weight <= MAX_NOTE_WEIGHT:
             note_weight = default_weight
         saved_ocr_profile = resolve_provider_profile_or_default(
@@ -360,15 +140,15 @@ class SettingsActions:
         assistant_base_url, assistant_model = provider_endpoint(
             all_settings, "assistant", assistant_profile
         )
-        config = self.service.load()
+        config = tool_config(all_settings)
         measure_number_mode = _measure_number_mode(
             all_settings.get("measure_number_mode"),
-            self.service.get_bool("show_measure_numbers", True),
+            all_settings.get_bool("show_measure_numbers", True),
         )
         vertical_gap_pixels = {}
         for field in VERTICAL_GAP_PX_FIELDS:
             key = f"jianpu_{field}"
-            value = self.service.get_float(key, -1.0)
+            value = all_settings.get_float(key, -1.0)
             if 0 <= value <= MAX_VERTICAL_GAP_PX:
                 vertical_gap_pixels[key] = value
         return SettingsResponse(
@@ -376,20 +156,20 @@ class SettingsActions:
             audiveris_path=config.audiveris_path,
             java_home=config.java_home,
             audiveris_max_heap=all_settings.get("audiveris_max_heap", "3g"),
-            omr_max_parallel_pages=self.service.omr_max_parallel_pages(),
+            omr_max_parallel_pages=all_settings.omr_max_parallel_pages(),
             audiveris_max_pixel_count=all_settings.get(
                 "audiveris_max_pixel_count", "20000000"
             ),
             audiveris_scan_extra_candidates=config.audiveris_scan_extra_candidates,
             audiveris_step_timeout_seconds=config.audiveris_step_timeout_seconds,
-            audiveris_binarization_threshold=self.service.get_int(
+            audiveris_binarization_threshold=all_settings.get_int(
                 "audiveris_binarization_threshold", 0
             ),
-            pdf_upload_dpi=self.service.get_int("pdf_upload_dpi", 0),
-            audiveris_auto_upscale=self.service.get_bool(
+            pdf_upload_dpi=all_settings.get_int("pdf_upload_dpi", 0),
+            audiveris_auto_upscale=all_settings.get_bool(
                 "audiveris_auto_upscale", True
             ),
-            audiveris_min_image_edge=self.service.get_int(
+            audiveris_min_image_edge=all_settings.get_int(
                 "audiveris_min_image_edge", 2500
             ),
             data_dir=str(USER_DATA_ROOT),
@@ -401,79 +181,79 @@ class SettingsActions:
             polyphony_mode=_polyphony_mode(all_settings.get("polyphony_mode")),
             show_measure_numbers=measure_number_mode != "none",
             measure_number_mode=measure_number_mode,
-            jianpu_syntax_highlight=self.service.get_bool(
+            jianpu_syntax_highlight=all_settings.get_bool(
                 "jianpu_syntax_highlight", True
             ),
-            jianpu_measure_duration_check=self.service.get_bool(
+            jianpu_measure_duration_check=all_settings.get_bool(
                 "jianpu_measure_duration_check", True
             ),
-            jianpu_auto_transpose=self.service.get_bool("jianpu_auto_transpose", True),
-            jianpu_content_scale_percent=self.service.get_int(
+            jianpu_auto_transpose=all_settings.get_bool("jianpu_auto_transpose", True),
+            jianpu_content_scale_percent=all_settings.get_int(
                 "jianpu_content_scale_percent", DEFAULT_CONTENT_SCALE_PERCENT
             ),
-            jianpu_system_gap_percent=self.service.get_int(
+            jianpu_system_gap_percent=all_settings.get_int(
                 "jianpu_system_gap_percent", DEFAULT_SYSTEM_GAP_PERCENT
             ),
-            jianpu_short_note_gap_percent=self.service.get_int(
+            jianpu_short_note_gap_percent=all_settings.get_int(
                 "jianpu_short_note_gap_percent", 20
             ),
-            jianpu_beat_gap_percent=self.service.get_int(
+            jianpu_beat_gap_percent=all_settings.get_int(
                 "jianpu_beat_gap_percent", 100
             ),
-            jianpu_balance_systems=self.service.get_bool(
+            jianpu_balance_systems=all_settings.get_bool(
                 "jianpu_balance_systems", True
             ),
-            jianpu_break_beams_at_beat=self.service.get_bool(
+            jianpu_break_beams_at_beat=all_settings.get_bool(
                 "jianpu_break_beams_at_beat", True
             ),
-            jianpu_measures_per_system=self.service.get_int(
+            jianpu_measures_per_system=all_settings.get_int(
                 "jianpu_measures_per_system", 0
             ),
-            jianpu_margin_top_mm=self.service.get_float(
+            jianpu_margin_top_mm=all_settings.get_float(
                 "jianpu_margin_top_mm", DEFAULT_MARGIN_TOP_MM
             ),
-            jianpu_margin_bottom_mm=self.service.get_float(
+            jianpu_margin_bottom_mm=all_settings.get_float(
                 "jianpu_margin_bottom_mm", DEFAULT_MARGIN_BOTTOM_MM
             ),
-            jianpu_margin_left_mm=self.service.get_float(
+            jianpu_margin_left_mm=all_settings.get_float(
                 "jianpu_margin_left_mm", DEFAULT_MARGIN_LEFT_MM
             ),
-            jianpu_margin_right_mm=self.service.get_float(
+            jianpu_margin_right_mm=all_settings.get_float(
                 "jianpu_margin_right_mm", DEFAULT_MARGIN_RIGHT_MM
             ),
-            jianpu_header_gap_mm=self.service.get_float(
+            jianpu_header_gap_mm=all_settings.get_float(
                 "jianpu_header_gap_mm", DEFAULT_HEADER_GAP_MM
             ),
-            jianpu_footer_protection_mm=self.service.get_float(
+            jianpu_footer_protection_mm=all_settings.get_float(
                 "jianpu_footer_protection_mm", DEFAULT_FOOTER_PROTECTION_MM
             ),
             jianpu_note_font=note_font,
             jianpu_note_weight=note_weight,
-            jianpu_note_size_percent=self.service.get_int(
+            jianpu_note_size_percent=all_settings.get_int(
                 "jianpu_note_size_percent", 100
             ),
-            jianpu_lyric_size_percent=self.service.get_int(
+            jianpu_lyric_size_percent=all_settings.get_int(
                 "jianpu_lyric_size_percent", 100
             ),
-            jianpu_title_size_percent=self.service.get_int(
+            jianpu_title_size_percent=all_settings.get_int(
                 "jianpu_title_size_percent", 100
             ),
-            jianpu_annotation_size_percent=self.service.get_int(
+            jianpu_annotation_size_percent=all_settings.get_int(
                 "jianpu_annotation_size_percent", 100
             ),
-            jianpu_part_gap_percent=self.service.get_int(
+            jianpu_part_gap_percent=all_settings.get_int(
                 "jianpu_part_gap_percent", DEFAULT_PART_GAP_PERCENT
             ),
-            jianpu_voice_gap_percent=self.service.get_int(
+            jianpu_voice_gap_percent=all_settings.get_int(
                 "jianpu_voice_gap_percent", DEFAULT_VOICE_GAP_PERCENT
             ),
-            jianpu_lyric_line_gap_percent=self.service.get_int(
+            jianpu_lyric_line_gap_percent=all_settings.get_int(
                 "jianpu_lyric_line_gap_percent", DEFAULT_LYRIC_LINE_GAP_PERCENT
             ),
-            jianpu_lyric_note_gap_percent=self.service.get_int(
+            jianpu_lyric_note_gap_percent=all_settings.get_int(
                 "jianpu_lyric_note_gap_percent", DEFAULT_LYRIC_NOTE_GAP_PERCENT
             ),
-            enable_omr_ocr=self.service.get_bool("enable_omr_ocr", False),
+            enable_omr_ocr=all_settings.get_bool("enable_omr_ocr", False),
             ocr_provider=ocr_profile.id,
             ocr_provider_options=_provider_options("ocr"),
             ocr_api_key_set=bool(ocr_api_key),
@@ -554,4 +334,4 @@ def _measure_number_mode(
 ) -> MeasureNumberMode:
     if value in {"all", "row_start", "none"}:
         return value
-    return "all" if show_measure_numbers else "none"
+    return "row_start" if show_measure_numbers else "none"

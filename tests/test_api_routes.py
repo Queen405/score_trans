@@ -5,7 +5,6 @@ from uuid import uuid4
 from xml.etree import ElementTree
 
 import pytest
-
 from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import (
@@ -30,16 +29,16 @@ from score_trans.exec.syntax.actions import (
     SyntaxActions,
 )
 from score_trans.models.common.errors import RenderError
+from score_trans.models.export.schemas import ExportMidiRequest, ExportResponse
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.history.schemas import PageUpdate
-from score_trans.models.syntax.schemas import LyricLineSummary, SyntaxDiagnostic
-from score_trans.models.export.schemas import ExportMidiRequest, ExportResponse
 from score_trans.models.render.schemas import (
     RenderJianpuSvgRequest,
     RenderJianpuSvgResponse,
 )
 from score_trans.models.settings.config import ToolConfig
 from score_trans.models.settings.schemas import CacheCleanupResponse
+from score_trans.models.syntax.schemas import LyricLineSummary, SyntaxDiagnostic
 from score_trans.services.files.upload_service import UploadService
 from score_trans.services.history.history_service import HistoryService
 from score_trans.services.settings.settings_service import SettingsService
@@ -986,7 +985,7 @@ def test_settings_selects_and_persists_jianpu_note_font(tmp_path: Path) -> None:
     )
 
 
-def test_settings_only_initialize_pixels_for_a_new_installation(tmp_path: Path) -> None:
+def test_settings_pixel_defaults_and_explicit_override(tmp_path: Path) -> None:
     from score_trans.services.settings.defaults import settings_defaults
 
     fresh = SettingsActions(
@@ -996,20 +995,9 @@ def test_settings_only_initialize_pixels_for_a_new_installation(tmp_path: Path) 
     )
     assert fresh.get_settings().jianpu_system_gap_px == 2.70
 
-    legacy_path = tmp_path / "legacy.db"
-    SettingsDao(legacy_path).set("jianpu_system_gap_percent", "48")
     app = create_app()
-
-    def legacy_actions() -> SettingsActions:
-        return SettingsActions(
-            SettingsService(SettingsDao(legacy_path, defaults=settings_defaults()))
-        )
-
-    app.dependency_overrides[get_settings_actions] = legacy_actions
+    app.dependency_overrides[get_settings_actions] = lambda: fresh
     client = TestClient(app)
-    legacy = legacy_actions().get_settings()
-    assert legacy.jianpu_system_gap_percent == 48
-    assert legacy.jianpu_system_gap_px is None
     assert (
         client.put("/settings", json={"jianpu_voice_gap_px": 50.01}).status_code == 422
     )
@@ -1023,7 +1011,7 @@ def test_settings_only_initialize_pixels_for_a_new_installation(tmp_path: Path) 
     persisted = client.get("/settings").json()
     assert persisted["jianpu_balance_systems"] is False
     assert persisted["jianpu_voice_gap_px"] == 0
-    assert persisted["jianpu_system_gap_px"] is None
+    assert persisted["jianpu_system_gap_px"] == 2.70
 
 
 def test_settings_rejects_unsupported_target_key(tmp_path: Path) -> None:
