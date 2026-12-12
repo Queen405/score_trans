@@ -1,0 +1,208 @@
+import { computed, ref, watch, nextTick } from 'vue'
+import { useWorkspaceStore } from '../stores/workspace'
+import { useSettingsStore } from '../stores/settings'
+import { type JianpuLayoutConfig } from '../utils/jianpuLayout'
+import { renderApi, type MeasureEditBox } from '../api/render'
+import {
+  isPitchOnlyMeasureEdit,
+  measureBoxKey,
+  rebaseMeasureBox,
+  sameRenderFiles,
+  saveMeasureJournal,
+  type MeasureJournal,
+} from '../utils/measureEdits'
+import type { BatchMeasurePreviewResponse } from '../models/contracts'
+import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
+import { parseJianpuPageSections, jianpuPageSectionBodyOffset } from '../utils/jianpuPageSections'
+import { useMessage } from 'naive-ui'
+import { t } from '../i18n'
+import type { Ref } from 'vue'
+
+interface MeasureJournalOptions {
+  jianpuText: Ref<string>
+  finalSvgFileIds: Ref<string[]>
+  playbackPosition: Ref<{ tick: number; onsetTick: number; ppq: number }>
+  finalSvgFileId: Readonly<Ref<string>>
+  isViewingFinal: Ref<boolean>
+  currentLayoutConfig: Readonly<Ref<JianpuLayoutConfig>>
+  currentHistoryBatchId: () => number | null
+}
+
+/** 小节编辑基于原始 SVG 和源页区间。确认时只登记覆盖记录，整曲重排后才释放基准。 */
+export function useMeasureJournal({
+  jianpuText, finalSvgFileIds, playbackPosition, finalSvgFileId, isViewingFinal,
+  currentLayoutConfig, currentHistoryBatchId,
+}: MeasureJournalOptions) {
+  const store = useWorkspaceStore()
+  const message = useMessage()
+  const settings = useSettingsStore()
+
+  const inlineMeasureEditText = ref<string | null>(null)
+  const measureIndexUnavailable = ref(false)
+  const measureIndex = ref<{ fileId: string; boxes: MeasureEditBox[] }>({ fileId: '', boxes: [] })
+  const cachedMeasureIndexes = new Map<string, MeasureEditBox[]>()
+  const measureJournal = ref<MeasureJournal | null>(null)
+  const activeMeasureJournal = computed(() => {
+    const journal = measureJournal.value
+    return journal?.changes.length && journal.text === jianpuText.value
+      && sameRenderFiles(journal.fileIds, finalSvgFileIds.value) ? journal : null
+  })
+  const renderPlaybackPosition = computed(() => !store.currentBatchRenderOutputStale
+    || activeMeasureJournal.value?.changes.every(({ original, text }) => isPitchOnlyMeasureEdit(original, text))
+    ? playbackPosition.value
+    : { tick: -1, onsetTick: -1, ppq: 480 })
+  const currentRenderMeasureBoxes = computed(() => measureIndex.value.fileId === finalSvgFileId.value
+    ? measureIndex.value.boxes.map((box) => rebaseMeasureBox(box, measureJournal.value?.changes ?? []))
+    : [])
+  const restoredMeasurePreviews = new Map<string, string>()
+  const previewRevision = ref(0)
+  const visibleMeasureEdits = computed(() => {
+    void previewRevision.value
+    return measureJournal.value?.changes.filter((change) => change.fileId === finalSvgFileId.value)
+      .map((change) => ({ ...change, previewSvg: change.previewSvg || restoredMeasurePreviews.get(previewKey(change.fileId, change.box, change.text)) || '' })) ?? []
+  })
+  watch([isViewingFinal, finalSvgFileId, measureJournal], async ([viewing, fileId, journal], _, onCleanup) => {
+    if (!viewing || !journal || !fileId) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    for (const change of journal.changes) {
+      if (controller.signal.aborted) return
+      const key = previewKey(change.fileId, change.box, change.text)
+      if (change.fileId !== fileId || change.previewSvg || !change.text.trim() || restoredMeasurePreviews.has(key)) continue
+      const result = await renderApi.batchMeasurePreview({
+        draft: change.text, key: change.box.key, beats: change.box.beats, beat_type: change.box.beat_type,
+        break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+        jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
+        jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
+      }, controller.signal)
+      if (!controller.signal.aborted && result.data?.svg) restoredMeasurePreviews.set(key, result.data.svg)
+    }
+    if (!controller.signal.aborted) previewRevision.value++
+  })
+
+  // A measure box's source range is relative to the source page body that
+  // produced it, and one output page can span several source pages. Resolve the
+  // body offset per box from its own source_page_index before splicing.
+  function resolveMeasureFullRange(
+    box: RenderPageMeasureBox,
+  ): { start: number; end: number } | null {
+    if (box.source_start == null || box.source_end == null) return null
+    const text = jianpuText.value
+    const sections = parseJianpuPageSections(text)
+    if (!sections.length) return null
+    const order = sections.findIndex((section) => section.pageIndex === box.source_page_index)
+    if (order < 0) return null
+    const base = jianpuPageSectionBodyOffset(text, sections, order)
+    const start = base + box.source_start
+    const end = base + box.source_end
+    if (start < 0 || end > text.length || start > end) return null
+    return { start, end }
+  }
+
+  function sameMeasure(a: RenderPageMeasureBox, b: RenderPageMeasureBox): boolean {
+    return a.part_index === b.part_index && a.index === b.index
+      && a.source_page_index === b.source_page_index
+  }
+
+  function resolveMeasureEdit(edit: PublicationMeasureEdit): string | null {
+    const box = currentRenderMeasureBoxes.value.find((item) =>
+      sameMeasure(item, edit.box)
+      && item.source_start === edit.box.source_start
+      && item.source_end === edit.box.source_end,
+    )
+    const range = box && resolveMeasureFullRange(box)
+    const text = jianpuText.value
+    if (!range || text.slice(range.start, range.end) !== edit.original) return null
+    return text.slice(0, range.start) + edit.draft + text.slice(range.end)
+  }
+
+  function previewKey(fileId: string, box: MeasureEditBox, draft: string): string {
+    return JSON.stringify([
+      fileId, measureBoxKey(box), settings.jianpuBreakBeamsAtBeat,
+      currentLayoutConfig.value.jianpu_note_font, currentLayoutConfig.value.jianpu_note_weight, draft,
+    ])
+  }
+
+  let lastMeasurePreview: { key: string; result: BatchMeasurePreviewResponse } | null = null
+
+  async function previewMeasureEdit(
+    edit: PublicationMeasureEdit,
+    signal?: AbortSignal,
+  ): Promise<BatchMeasurePreviewResponse | null> {
+    const box = measureIndex.value.boxes.find((item) => sameMeasure(item, edit.box))
+    if (!box || measureIndex.value.fileId !== finalSvgFileId.value) return null
+    if (/^\s*\/\/\s*@(page|part)\b/m.test(edit.draft)) {
+      return { error: t('convert.editor.measureSectionMarker') }
+    }
+    const key = previewKey(finalSvgFileId.value, box, edit.draft)
+    if (lastMeasurePreview?.key === key) return lastMeasurePreview.result
+    const response = await renderApi.batchMeasurePreview({
+      draft: edit.draft,
+      key: box.key,
+      beats: box.beats,
+      beat_type: box.beat_type,
+      break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+      jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
+      jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
+    }, signal)
+    if (response.data && !signal?.aborted) lastMeasurePreview = { key, result: response.data }
+    return response.data ?? null
+  }
+
+  function persistMeasureJournal(): void {
+    const historyId = currentHistoryBatchId()
+    if (historyId) saveMeasureJournal(historyId, measureJournal.value)
+  }
+
+  function clearMeasureJournal(): void {
+    measureJournal.value = null
+    persistMeasureJournal()
+  }
+
+  async function handleMeasureCommit(payload: PublicationMeasureEdit & {
+    onSettled?: (accepted: boolean) => void
+  }): Promise<void> {
+    const text = resolveMeasureEdit(payload)
+    const box = measureIndex.value.boxes.find((item) => sameMeasure(item, payload.box))
+    if (text === null || !box || !isViewingFinal.value) {
+      payload.onSettled?.(false)
+      return
+    }
+    const fileId = finalSvgFileId.value
+    const workspaceId = store.currentBatchId
+    const previousText = jianpuText.value
+    let accepted = false
+    try {
+      const preview = await previewMeasureEdit(payload)
+      if (workspaceId !== store.currentBatchId || previousText !== jianpuText.value || fileId !== finalSvgFileId.value) return
+      if (!preview || preview.error) {
+        message.warning(preview?.error || t('convert.editor.measurePreviewFailed'))
+        return
+      }
+      const previous = measureJournal.value
+      const existing = previous?.changes.find((change) => sameMeasure(change.box, box))
+      const original = existing?.original ?? payload.original
+      const changes = previous?.changes.filter((change) => !sameMeasure(change.box, box)) ?? []
+      if (payload.draft !== original) {
+        changes.push({ fileId, box, original, text: payload.draft, previewSvg: preview.svg ?? '' })
+      }
+      const baselineText = previous?.baselineText ?? previousText
+      measureJournal.value = changes.length ? { fileIds: [...finalSvgFileIds.value], baselineText, text, changes } : null
+      store.setBatchRenderOutputStale(text !== baselineText)
+      inlineMeasureEditText.value = text
+      jianpuText.value = text
+      await nextTick()
+      persistMeasureJournal()
+      accepted = true
+    } finally {
+      payload.onSettled?.(accepted)
+    }
+  }
+
+  return {
+    inlineMeasureEditText, measureIndexUnavailable, measureIndex, cachedMeasureIndexes,
+    measureJournal, activeMeasureJournal, renderPlaybackPosition,
+    currentRenderMeasureBoxes, restoredMeasurePreviews, visibleMeasureEdits, sameMeasure,
+    previewMeasureEdit, clearMeasureJournal, handleMeasureCommit,
+  }
+}

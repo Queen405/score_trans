@@ -36,7 +36,7 @@ function dependencyNotice(root: string): string {
 
 // The packaged app has no copy of node_modules. Preserve the notices for
 // dependencies actually used in each Vite bundle, including transitive ones.
-function bundledNotices(): Plugin {
+function bundledNotices(entry: 'main' | 'preload' | 'renderer'): Plugin {
   return {
     name: 'bundled-notices',
     apply: 'build',
@@ -51,6 +51,10 @@ function bundledNotices(): Plugin {
         }
       }
       const notices = Array.from(roots, dependencyNotice)
+      // 预加载层只使用 Electron 内建接口时，明确标记零依赖，避免与丢失声明混淆。
+      if (entry === 'preload' && !roots.size) {
+        notices.push('Score Trans preload\nNo third-party npm packages are bundled in this entry.')
+      }
       this.emitFile({ type: 'asset', fileName: 'NOTICES.txt', source: notices.sort().join('\n\n') })
     },
   }
@@ -58,10 +62,10 @@ function bundledNotices(): Plugin {
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin(), bundledNotices()],
+    plugins: [externalizeDepsPlugin(), bundledNotices('main')],
   },
   preload: {
-    plugins: [externalizeDepsPlugin(), bundledNotices()],
+    plugins: [externalizeDepsPlugin(), bundledNotices('preload')],
   },
   renderer: {
     root: resolve('src/renderer'),
@@ -70,6 +74,6 @@ export default defineConfig({
         input: resolve('src/renderer/index.html'),
       },
     },
-    plugins: [vue(), bundledNotices()],
+    plugins: [vue(), bundledNotices('renderer')],
   },
 })

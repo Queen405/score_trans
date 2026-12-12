@@ -19,11 +19,7 @@ export const settingsApi = {
   },
 
   update(req: SettingsUpdateRequest): Promise<ApiResult<SettingsResponse>> {
-    return apiFetch('/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/settings', { method: 'PUT', json: req })
   },
 
   cacheSize(): Promise<ApiResult<CacheSizeResponse>> {

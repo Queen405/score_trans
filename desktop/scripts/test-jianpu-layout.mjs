@@ -172,3 +172,17 @@ test('legacy pixel display depends on its old layout and editing converts only o
   assert.equal(key, '88:px0:20:100:1:4:8:5:10:10:3:2:100:100:100:100:75:80:90:90:precise')
   assert.equal(layout.jianpuLayoutConfigKey({ ...mixed, jianpu_system_gap_percent: 90 }), key)
 })
+
+test('publication reuse requires matching numbering, key and accidental mode', () => {
+  const settings = { measureNumberMode: 'all', targetKey: 'C', accidentalMode: 'auto' }
+  const a = layout.publicationKey(baseConfig, settings, 1)
+  assert.equal(a, layout.publicationKey({ ...baseConfig }, settings, 1))
+  for (const changed of [{ measureNumberMode: 'none' }, { measureNumberMode: 'row_start' },
+    { targetKey: 'D' }, { accidentalMode: 'flat' }]) {
+    assert.notEqual(a, layout.publicationKey(baseConfig, { ...settings, ...changed }, 1))
+  }
+  assert.notEqual(a, layout.publicationKey(baseConfig, settings, 2))
+  for (const [value, expected] of [[0.0000001, '0.0000001'], [8.1234567, '8.1234567']]) {
+    assert.equal(layout.jianpuLayoutConfigKey({ ...baseConfig, jianpu_margin_top_mm: value }).split(':')[6], expected)
+  }
+})

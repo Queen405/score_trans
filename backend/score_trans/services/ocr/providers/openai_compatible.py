@@ -38,6 +38,14 @@ from ._http import chat_completions
 
 
 class OpenAICompatibleOCRProvider:
+    """共享图片包装和响应解析。提供方仅声明端点与模型策略。"""
+
+    provider_name = "openai_compatible"
+    default_url = DEFAULT_OCR_BASE_URL
+    default_model = DEFAULT_OCR_MODEL
+    max_tokens: int | None = OCR_MAX_TOKENS
+    supports_plain_ocr = True
+
     def __init__(
         self,
         *,
@@ -54,14 +62,14 @@ class OpenAICompatibleOCRProvider:
         profile = resolve_provider_profile_or_default(
             "ocr", persisted.get("ocr_provider")
         )
-        profile_matches = profile.provider == "openai_compatible"
+        profile_matches = profile.provider == self.provider_name
         self.base_url = (
             base_url
             or (profile.base_url if profile_matches else "")
-            or DEFAULT_OCR_BASE_URL
+            or self.default_url
         ).rstrip("/")
         self.model = (
-            model or (profile.model if profile_matches else "") or DEFAULT_OCR_MODEL
+            model or (profile.model if profile_matches else "") or self.default_model
         )
         self.fallback_model = (
             fallback_model
@@ -77,7 +85,11 @@ class OpenAICompatibleOCRProvider:
 
     def recognize(self, image_path: str | Path) -> list[OCRTextBlock]:
         blocks = self._recognize_with_model(image_path, self.model)
-        if _ocr_blocks_are_useful(blocks) or not is_deepseek_ocr_model(self.model):
+        if (
+            not self.supports_plain_ocr
+            or _ocr_blocks_are_useful(blocks)
+            or not is_deepseek_ocr_model(self.model)
+        ):
             return blocks
         return self._recognize_with_model(image_path, self.fallback_model)
 
@@ -109,7 +121,7 @@ class OpenAICompatibleOCRProvider:
         ]
 
         extra: dict[str, Any] = {}
-        if not is_deepseek_ocr_model(model):
+        if not self.supports_plain_ocr or not is_deepseek_ocr_model(model):
             extra["response_format"] = {"type": "json_object"}
 
         try:
@@ -119,7 +131,7 @@ class OpenAICompatibleOCRProvider:
                 model=model,
                 messages=messages,
                 temperature=OCR_TEMPERATURE,
-                max_tokens=OCR_MAX_TOKENS,
+                max_tokens=self.max_tokens,
                 timeout=self.timeout,
                 **extra,
             )

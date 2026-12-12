@@ -17,10 +17,6 @@ export const correctApi = {
   },
 
   apply(req: CorrectionRequest): Promise<ApiResult<CorrectionResponse>> {
-    return apiFetch(`${BASE}/apply`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch(`${BASE}/apply`, { method: 'POST', json: req })
   },
 }

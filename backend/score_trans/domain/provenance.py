@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from .parse.jianpu_text import ParsedJianpuPart
 from ..models.provenance.schemas import TextAnchor
 from ..models.score import Event, JianpuScore
+from .parse.notation_types import ParsedJianpuPart
 
 
 def apply_text_anchors(score: JianpuScore, anchors: list[TextAnchor]) -> None:

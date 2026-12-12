@@ -10,7 +10,6 @@ from typing import Any
 import httpx
 import pytest
 import score_trans.api.app as app_module
-from pydantic import BaseModel
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import (
     get_pipeline_actions,
@@ -25,15 +24,12 @@ from score_trans.exec.settings.actions import SettingsActions
 from score_trans.exec.tasks.actions import TaskActions
 from score_trans.exec.tasks.background import run_sync_task, schedule_background_task
 from score_trans.models.common.messages import msg
+from score_trans.models.recognize.schemas import RecognizeResponse
 from score_trans.models.settings.config import ToolConfig
 from score_trans.models.tasks.entities import TaskProgress, TaskStatus
 from score_trans.services.files.upload_service import UploadService
 from score_trans.services.settings.settings_service import SettingsService
 from score_trans.services.tasks.task_service import TaskManager
-
-
-class FakeResult(BaseModel):
-    value: str
 
 
 def _event_data(chunk: str) -> dict:
@@ -44,7 +40,7 @@ def _event_data(chunk: str) -> dict:
 def test_global_stream_reports_progress_without_result() -> None:
     async def scenario() -> list[dict]:
         manager = TaskManager()
-        task_id = manager.create_task()
+        task_id = await manager.create_task()
 
         async def finish_task() -> None:
             await manager.update(
@@ -77,11 +73,13 @@ def test_global_stream_reports_progress_without_result() -> None:
 def test_run_sync_task_updates_task_to_completed() -> None:
     async def scenario() -> dict:
         actions = TaskActions()
-        task_id = actions.create_task()
+        task_id = await actions.create_task()
 
         def action(progress):
             progress("work", 33, msg("progress.start"))
-            return FakeResult(value="done")
+            return RecognizeResponse(
+                musicxml_file_id="done", musicxml_filename="score.xml"
+            )
 
         await run_sync_task(task_id, actions, action)
         event = await actions.get_event(task_id)
@@ -92,7 +90,8 @@ def test_run_sync_task_updates_task_to_completed() -> None:
 
     assert event["status"] == "completed"
     assert event["percent"] == 100
-    assert event["result"] == {"value": "done"}
+    assert event["result"]["kind"] == "recognition"
+    assert event["result"]["musicxml_file_id"] == "done"
 
 
 def test_omr_routes_share_a_live_limit_without_interrupting_active_pages(
@@ -109,11 +108,13 @@ def test_omr_routes_share_a_live_limit_without_interrupting_active_pages(
         page_names = "abcdef"
         proceed = {name: Event() for name in page_names}
 
-        def recognize(input_path, **_: Any) -> dict[str, str]:
+        def recognize(input_path, **_: Any) -> RecognizeResponse:
             page = input_path.read_text(encoding="utf-8")
             loop.call_soon_threadsafe(started.put_nowait, page)
             assert proceed[page].wait(10), f"Timed out waiting to release page {page}"
-            return {"page": page}
+            return RecognizeResponse(
+                musicxml_file_id=page, musicxml_filename=page + ".xml"
+            )
 
         pipeline = PipelineActions(uploads=uploads, settings=settings)
         pipeline.run_pipeline_from_path = recognize
@@ -205,21 +206,21 @@ def test_omr_routes_share_a_live_limit_without_interrupting_active_pages(
 def test_task_manager_cleans_expired_terminal_tasks() -> None:
     clock = {"now": 100.0}
     manager = TaskManager(terminal_ttl_seconds=10, time_func=lambda: clock["now"])
-    task_id = manager.create_task()
+    task_id = asyncio.run(manager.create_task())
 
     asyncio.run(manager.complete(task_id, {"ok": True}))
     assert asyncio.run(manager.get_detail(task_id)) is not None
 
     clock["now"] = 111.0
 
-    assert manager.cleanup_expired() == 1
+    assert asyncio.run(manager.cleanup_expired()) == 1
     assert asyncio.run(manager.get_detail(task_id)) is None
 
 
 def test_task_manager_marks_interrupted_tasks_failed_on_recovery(tmp_path) -> None:
     dao = TaskDao(tmp_path / "tasks.db")
     interrupted = TaskManager(dao=dao, time_func=lambda: 100.0)
-    task_id = interrupted.create_task()
+    task_id = asyncio.run(interrupted.create_task())
     asyncio.run(
         interrupted.update(
             task_id,
@@ -366,18 +367,88 @@ def test_batch_status_and_detail_are_distinct(tmp_path):
     async def scenario():
         manager = TaskManager(dao=TaskDao(tmp_path / "tasks.db"))
         actions = TaskActions(manager)
-        first, second = manager.create_task(), manager.create_task()
-        await manager.complete(first, {"large": "x" * 1000})
+        first, second = await manager.create_task(), await manager.create_task()
+        result = RecognizeResponse(
+            musicxml_file_id="id",
+            musicxml_filename="score.xml",
+            musicxml_text="x" * 1000,
+        )
+        await manager.complete(first, result.model_dump())
         await manager.update(second, status=TaskStatus.RUNNING, percent=33)
         batch = await actions.batch_status([first, second, "missing", first])
         assert [x.task_id for x in batch.statuses] == [first, second]
         assert batch.missing_task_ids == ["missing"]
         assert all("result" not in x.model_dump() for x in batch.statuses)
-        assert (await actions.get_event(first)).result == {"large": "x" * 1000}
+        assert (await actions.get_event(first)).result == result
         # Terminal state can be recovered from SQLite without loading results in status polling.
         recovered = TaskManager(dao=TaskDao(tmp_path / "tasks.db"))
         batch = await recovered.batch_status([first, second])
         assert [x.status for x in batch.statuses] == ["completed", "failed"]
-        assert (await recovered.get_detail(first)).result == {"large": "x" * 1000}
+        assert (await recovered.get_detail(first)).result == result.model_dump()
 
     asyncio.run(scenario())
+
+
+def test_task_terminal_state_wins_against_late_progress(tmp_path) -> None:
+    async def scenario() -> None:
+        dao = TaskDao(tmp_path / "tasks.db")
+        manager = TaskManager(dao=dao)
+        task_id = await manager.create_task()
+        await manager.update(task_id, status=TaskStatus.RUNNING)
+        stale = await manager.get_detail(task_id)
+        await manager.complete(task_id, {"score": True})
+        await manager.update(task_id, status=TaskStatus.RUNNING, percent=19)
+        await manager.fail(task_id, "late failure")
+        dao.save(stale)
+        assert (await manager.get_detail(task_id)).status == TaskStatus.COMPLETED
+        assert dao.load(task_id).result == {"score": True}
+
+    asyncio.run(scenario())
+
+
+def test_task_progress_batches_database_writes_and_excludes_cache_clear(
+    tmp_path, monkeypatch
+) -> None:
+    async def scenario() -> None:
+        dao = TaskDao(tmp_path / "tasks.db")
+        manager = TaskManager(dao=dao, time_func=lambda: 123)
+        saved = []
+        monkeypatch.setattr(dao, "save", lambda task: saved.append(task))
+        task_id = await manager.create_task()
+        with pytest.raises(ValueError, match="识别任务"):
+            async with manager.cache_maintenance():
+                pytest.fail("must exclude active tasks")
+        for n in range(100):
+            await manager.update(task_id, status=TaskStatus.RUNNING, percent=n)
+        await manager.fail(task_id, "end")
+        assert [t.status for t in saved] == [
+            TaskStatus.PENDING,
+            TaskStatus.RUNNING,
+            TaskStatus.FAILED,
+        ]
+        async with manager.cache_maintenance():
+            next_task = asyncio.create_task(manager.create_task())
+            await asyncio.sleep(0)
+            assert not next_task.done()
+        assert await next_task
+
+    asyncio.run(scenario())
+
+
+def test_task_result_schema_discriminates_all_current_engines() -> None:
+    import pytest
+    from pydantic import TypeAdapter, ValidationError
+    from score_trans.models.tasks.schemas import TaskResult
+
+    adapter = TypeAdapter(TaskResult)
+    assert set(adapter.json_schema()["discriminator"]["mapping"]) == {
+        "pipeline",
+        "recognition",
+        "transcription",
+    }
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"musicxml_file_id": "a", "musicxml_filename": "b"})
+    with pytest.raises(ValidationError):
+        adapter.validate_python(
+            {"kind": "pipeline", "musicxml_file_id": "a", "musicxml_filename": "b"}
+        )

@@ -611,3 +611,25 @@ def test_publish_reads_real_draft_lookup_without_creating_another_release(
     assert len([c for c in remote.calls if c[1] == "create"]) == 1
     release.resume("v1.2.3")
     assert len([c for c in remote.calls if c[1] == "create"]) == 1
+
+
+@pytest.mark.parametrize("existing", [None, "a" * 40, "b" * 40])
+def test_version_preflight_only_reads_tags(monkeypatch, existing) -> None:
+    monkeypatch.setattr(release, "SOURCE_SHA", "a" * 40)
+    monkeypatch.setattr(release, "validate", lambda: {"version": "1.2.3"})
+    monkeypatch.setattr(
+        release,
+        "gh_json",
+        lambda endpoint, missing_ok=False: (
+            None if existing is None else {"ref": "v1.2.3"}
+        ),
+    )
+    monkeypatch.setattr(release, "tag_sha", lambda tag: existing)
+    monkeypatch.setattr(
+        release, "gh", lambda *args: pytest.fail("unexpected GitHub write")
+    )
+    if existing and existing != release.SOURCE_SHA:
+        with pytest.raises(ValueError, match="另一个提交"):
+            release.check_version_available()
+    else:
+        release.check_version_available()

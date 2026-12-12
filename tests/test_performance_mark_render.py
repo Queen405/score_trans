@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.svgLib.path import parse_path
-from score_trans.domain.performance_marks import PERFORMANCE_MARKS, PerformanceMark
+from score_trans.domain.mark_catalog import PERFORMANCE_MARKS, PerformanceMark
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
-from score_trans.services.render.engraving.geometry import mark_layouts, pitch_layouts
+from score_trans.services.render.engraving.mark_layout import mark_layouts
+from score_trans.services.render.engraving.pitch_layout import pitch_layouts
 from score_trans.services.render.engraving.scene import BBox
 from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import render_score_svg
-
 
 TEXT_RENDERERS = {
     "accent",
@@ -372,10 +372,8 @@ def test_slide_direction_changes_the_curve_and_arrow_geometry() -> None:
 
 
 def test_slide_arc_contributes_to_publication_vertical_space() -> None:
-    from score_trans.services.render.engraving.renderer import (
-        _break_systems,
-        _build_cells,
-    )
+    from score_trans.services.render.engraving.cells import _build_cells
+    from score_trans.services.render.engraving.line_breaks import _break_systems
 
     plain = _slide_score("up")
     for event in plain.measures[0].events:
@@ -386,7 +384,7 @@ def test_slide_arc_contributes_to_publication_vertical_space() -> None:
     def system_above(score: JianpuScore) -> float:
         style = PublicationStyle()
         systems = _break_systems(
-            _build_cells([[score]], style), style, 1, show_measure_numbers=False
+            _build_cells([[score]], style), style, 1, reserve_number_space=False
         )
         vertical = systems[0].vertical
         assert vertical is not None
@@ -603,16 +601,22 @@ def test_performance_mark_group_carries_exact_source_semantics() -> None:
     assert group.attrib["data-source-ids"] == "vibrato-3"
 
 
-def test_audit_matrix_covers_every_currently_registered_mark() -> None:
-    audit = (
-        Path(__file__).resolve().parents[1]
-        / "docs"
-        / "research"
-        / "performance-mark-engraving-audit-2026-11-23.md"
-    ).read_text(encoding="utf-8")
-
-    assert all(f"`{mark.id}`" in audit for mark in PERFORMANCE_MARKS)
-    assert "ornament-note" not in {mark.id for mark in PERFORMANCE_MARKS}
+def test_mark_reference_matches_the_catalog() -> None:
+    reference = Path(__file__).resolve().parents[1] / "docs/performance-marks.md"
+    rows = [
+        line.split("|")[1:-1]
+        for line in reference.read_text(encoding="utf-8").splitlines()
+        if line.startswith("| `")
+    ]
+    by_id = {row[0].strip(" `"): row for row in rows}
+    assert len(rows) == len(by_id)
+    assert set(by_id) == {mark.id for mark in PERFORMANCE_MARKS}
+    assert "ornament-note" not in by_id
+    for mark in PERFORMANCE_MARKS:
+        _, _, usage, _, scope = by_id[mark.id]
+        expected = mark.syntax or f"^{mark.token} "
+        assert usage.strip(" `").startswith(expected), mark.id
+        assert scope.strip() == (f"`(^{mark.token})`" if mark.measure_scope else "—")
 
 
 def test_ruan_specific_string_sweep_uses_the_declared_ink_box() -> None:

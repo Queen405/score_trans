@@ -69,6 +69,15 @@ class RenderPlanCache:
     page_svgs: dict[str, str] = field(default_factory=dict)
     spacings: dict[str, Any] = field(default_factory=dict)
 
+    def fork(self) -> RenderPlanCache:
+        """新请求独占写入和淘汰顺序，已完成的绘制结果仍可共享。"""
+        return RenderPlanCache(
+            rows=self.rows.copy(),
+            layouts=self.layouts.copy(),
+            page_svgs=self.page_svgs.copy(),
+            spacings=self.spacings.copy(),
+        )
+
     def get(self, signature: str) -> RowDraw | None:
         return self.rows.get(signature)
 

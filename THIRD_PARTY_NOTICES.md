@@ -9,7 +9,7 @@ The short version:
 | Component | License | Where |
 | --- | --- | --- |
 | Score Trans desktop app (`desktop/`) | MIT | [`desktop/LICENSE`](desktop/LICENSE) |
-| Score Trans website (`website/`) | MIT | [`website/LICENSE`](website/LICENSE) |
+| Score Trans website (`website/`) | MIT | [`website/LICENSE`](https://github.com/Queen405/score-trans-website/blob/main/LICENSE) |
 | Score Trans backend (`backend/`) | AGPL-3.0-or-later | [`backend/LICENSE`](backend/LICENSE), [`backend/NOTICE`](backend/NOTICE) |
 | Modified Audiveris (`third_party/audiveris/`) | AGPL-3.0-or-later | [`third_party/audiveris/LICENSE`](third_party/audiveris/LICENSE) |
 | PyMuPDF (`pymupdf`) | AGPL-3.0 or Artifex commercial | <https://github.com/pymupdf/PyMuPDF> |

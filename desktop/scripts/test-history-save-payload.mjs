@@ -1,38 +1,9 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import test from 'node:test'
-import ts from 'typescript'
-import { fileURLToPath } from 'node:url'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
+import { createLoader } from './lib/load-source.mjs'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-
-function compileModule(sourcePath, replacements = []) {
-  let compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: {
-      module: ts.ModuleKind.ES2022,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName: sourcePath,
-  }).outputText
-  for (const [from, to] of replacements) compiled = compiled.replaceAll(from, to)
-  return `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
-}
-
-const syntaxUrl = compileModule(path.resolve(
-  here,
-  '../src/renderer/src/utils/jianpuSyntax.ts',
-))
-const sectionsUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/jianpuPageSections.ts'),
-  [["from './jianpuSyntax'", `from '${syntaxUrl}'`]],
-)
-const payloadUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/historySavePayload.ts'),
-  [["from './jianpuPageSections'", `from '${sectionsUrl}'`]],
-)
-const { buildBatchPersistenceSnapshot } = await import(payloadUrl)
+const { buildBatchPersistenceSnapshot } = createLoader()('utils/historySavePayload.ts')
 
 function page(index, historyBatchId = 10) {
   return {
@@ -65,7 +36,7 @@ function page(index, historyBatchId = 10) {
       valid: true,
     }],
     status: 'completed',
-    errorMessage: '',
+    errorMessage: [],
     omrFileId: `omr-${index}`,
     originalMusicxml: `<original-${index}/>` ,
     workingMusicxml: `<working-${index}/>` ,
@@ -171,4 +142,36 @@ test('mixed or incomplete history identity is rejected before saving', () => {
     }),
     /history identity/,
   )
+})
+
+
+test('200 页批次新建和更新时分别只扫描一次整谱', () => {
+  const { parseJianpuPageSections } = createLoader()('utils/jianpuPageSections.ts')
+  let scans = 0
+  const load = createLoader({
+    './jianpuPageSections': {
+      parseJianpuPageSections(text) {
+        scans++
+        return parseJianpuPageSections(text)
+      },
+    },
+  })
+  const { buildBatchPersistenceSnapshot } = load('utils/historySavePayload.ts')
+  const bodies = Array.from({ length: 200 }, (_, i) => '1 2 3 4 | // ' + (i + 1))
+  const jianpuText = bodies.map((text, i) => '// @page ' + (i + 1) + '\n' + text).join('\n')
+  for (const id of [null, 10]) {
+    scans = 0
+    const snapshot = buildBatchPersistenceSnapshot({
+      pages: bodies.map((_, i) => page(i, id)),
+      jianpuText,
+      renderPageFileIds: [],
+      renderPageOcrTexts: [],
+      renderOutputStale: true,
+      renderLayoutKey: '',
+      renderLayoutOverride: null,
+      source: 'save',
+    })
+    assert.equal(scans, 1)
+    assert.deepEqual(snapshot.request.pages.map(item => item.jianpu_text), bodies)
+  }
 })

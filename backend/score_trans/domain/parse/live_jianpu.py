@@ -9,25 +9,25 @@ from ...models.common.messages import msg
 from ...models.render.live import LiveMeasureSelection
 from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore, Measure
 from ...models.syntax.schemas import SyntaxDiagnostic
+from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
 from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
-from .jianpu_text import (
-    _LYRIC_BLOCK_START,
-    _PAGE_MARKER_RE,
+from .lexer import _read_new_syntax
+from .lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
+from .notation_types import (
+    JianpuSyntaxError,
+    ParsedJianpuPart,
+    _source_token,
+    _TextPositionIndex,
+    _utf16_length,
+)
+from .part_checks import _assign_measure_number_bases
+from .recovery import _PreviewRecovery, _remap_part_syntax_error
+from .score_builder import _parse_score_tokens
+from .section_markers import (
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
-    JianpuSyntaxError,
-    ParsedJianpuPart,
-    _assign_measure_number_bases,
-    _find_lyric_block_end,
-    _marker_token,
-    _parse_score_tokens,
-    _PreviewRecovery,
-    _read_new_syntax,
-    _remap_part_syntax_error,
     _strip_page_marker_lines,
-    _TextPositionIndex,
-    _utf16_length,
 )
 
 
@@ -73,7 +73,7 @@ def _segments(text: str) -> list[_Segment]:
                 valid = None
         if not valid:
             error = JianpuSyntaxError(
-                _marker_token(text, marker.start(), marker.end()),
+                _source_token(text, marker.start(), marker.end()),
                 msg("diagnostic.previewPart"),
             )
         if page_cursor >= 0 and not _PAGE_MARKER_RE.fullmatch(
@@ -81,7 +81,7 @@ def _segments(text: str) -> list[_Segment]:
         ):
             page = pages[page_cursor]
             error = JianpuSyntaxError(
-                _marker_token(text, page.start(), page.end()),
+                _source_token(text, page.start(), page.end()),
                 msg("diagnostic.previewPage"),
             )
         result.append(_Segment(start, end, max(0, page_cursor), name, error))
@@ -94,7 +94,7 @@ def _segments(text: str) -> list[_Segment]:
                     end,
                     index,
                     error=JianpuSyntaxError(
-                        _marker_token(text, page.start(), page.end()),
+                        _source_token(text, page.start(), page.end()),
                         msg("diagnostic.previewMissingPart"),
                     ),
                 )
@@ -265,7 +265,7 @@ def select_live_measure(
         page_before_cursor.group()
     ):
         raise JianpuSyntaxError(
-            _marker_token(source, page_before_cursor.start(), page_before_cursor.end()),
+            _source_token(source, page_before_cursor.start(), page_before_cursor.end()),
             msg("diagnostic.previewPage"),
         )
     # 歌词块定位（全文唯一；多个 /L: 属非法，取第一个做容错）。光标进入块内时

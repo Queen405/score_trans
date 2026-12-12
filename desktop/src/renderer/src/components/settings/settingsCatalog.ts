@@ -1,4 +1,4 @@
-import type { ProviderKind, SettingsDraft } from '../../stores/settings'
+import type { ProviderKind, SettingsDraft } from '../../stores/settingsDraft'
 import type { LlmProviderOption } from '../../models/types'
 import type { JianpuGapPixelField, JianpuLayoutConfig } from '../../utils/jianpuLayout'
 import zh from '../../i18n/locales/zh-CN/settings'

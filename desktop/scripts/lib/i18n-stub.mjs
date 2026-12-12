@@ -36,3 +36,7 @@ const source = transpile(path.join(rendererRoot, 'i18n/index.ts'))
   .replace('ref(loadLocale())', "ref('zh-CN')")
 
 export const i18nStubUrl = url(source)
+
+export const apiClientUrl = url(transpile(path.join(rendererRoot, 'api/client.ts'))
+  .replace("from '../i18n'", `from '${i18nStubUrl}'`)
+  .replace("from '../i18n/notice'", `from '${noticeUrl}'`))

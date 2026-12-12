@@ -1,6 +1,6 @@
-import type { A4LayoutRequest } from '../models/types'
+import type { A4LayoutRequest, AccidentalMode, TargetKey, MeasureNumberMode } from '../models/types'
 
-const legacyGapPercentFields = {
+const gapPercentFields = {
   jianpu_system_gap_px: 'jianpu_system_gap_percent',
   jianpu_part_gap_px: 'jianpu_part_gap_percent',
   jianpu_voice_gap_px: 'jianpu_voice_gap_percent',
@@ -8,7 +8,7 @@ const legacyGapPercentFields = {
   jianpu_lyric_note_gap_px: 'jianpu_lyric_note_gap_percent',
 } as const
 
-export type JianpuGapPixelField = keyof typeof legacyGapPercentFields
+export type JianpuGapPixelField = keyof typeof gapPercentFields
 export type JianpuGapPixels = Partial<Record<JianpuGapPixelField, number>>
 export type JianpuNoteFont = NonNullable<A4LayoutRequest['jianpu_note_font']>
 export const defaultJianpuNoteFont: JianpuNoteFont = 'arial'
@@ -20,7 +20,7 @@ export type JianpuLayoutConfig = Required<Omit<A4LayoutRequest,
 type StoredJianpuLayoutConfig = Omit<JianpuLayoutConfig, 'jianpu_note_font' | 'jianpu_note_weight'>
   & Pick<A4LayoutRequest, 'jianpu_note_font' | 'jianpu_note_weight'>
 
-const gapPixelFields = Object.keys(legacyGapPercentFields) as JianpuGapPixelField[]
+const gapPixelFields = Object.keys(gapPercentFields) as JianpuGapPixelField[]
 export const maxGapPixels = 50
 const cssPixelsPerMillimetre = 96 / 25.4
 const pageUnitsPerMillimetre = 1240 / 210
@@ -90,7 +90,7 @@ export function pickJianpuGapPixels(source: Partial<Record<JianpuGapPixelField, 
 export function jianpuGapPixels(config: JianpuLayoutConfig, field: JianpuGapPixelField): number {
   const pixels = config[field]
   if (pixels !== undefined) return pixels
-  const ratio = config[legacyGapPercentFields[field]] / 100
+  const ratio = config[gapPercentFields[field]] / 100
   if (config.jianpu_measures_per_system) {
     switch (field) {
       case 'jianpu_system_gap_px':
@@ -100,14 +100,14 @@ export function jianpuGapPixels(config: JianpuLayoutConfig, field: JianpuGapPixe
         return Math.round(4 * (ratio - 0.5) * cssPixelsPerMillimetre * 100) / 100
     }
   }
-  const legacyBase = {
+  const gapUnits = {
     jianpu_system_gap_px: 12,
     jianpu_part_gap_px: 24,
     jianpu_voice_gap_px: 32,
     jianpu_lyric_line_gap_px: 8,
     jianpu_lyric_note_gap_px: 6,
   }
-  const mm = legacyBase[field] * ratio * config.jianpu_content_scale_percent / 100 / pageUnitsPerMillimetre
+  const mm = gapUnits[field] * ratio * config.jianpu_content_scale_percent / 100 / pageUnitsPerMillimetre
   return Math.round(mm * cssPixelsPerMillimetre * 100) / 100
 }
 
@@ -166,7 +166,7 @@ export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
       : `:note-weight-${config.jianpu_note_weight}`
   function gapToken(field: JianpuGapPixelField): string | number {
     const pixels = config[field]
-    const percent = config[legacyGapPercentFields[field]]
+    const percent = config[gapPercentFields[field]]
     if (pixels == null) return percent
     const token = `px${Math.round(pixels * 100)}`
     return field === 'jianpu_lyric_line_gap_px' || field === 'jianpu_lyric_note_gap_px'
@@ -195,9 +195,32 @@ export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
       gapToken('jianpu_voice_gap_px'),
       gapToken('jianpu_lyric_line_gap_px'),
       gapToken('jianpu_lyric_note_gap_px'),
-    ].join(':')
+    ].map(value => typeof value === 'number' ? decimalToken(value) : value).join(':')
       + (config.jianpu_balance_systems === false ? ':precise' : '')
       + (config.jianpu_note_font && config.jianpu_note_font !== 'arimo' ? ':font-' + config.jianpu_note_font : '')
       + weightSuffix,
   )
+}
+
+/** 小于百万分之一的边距也使用普通十进制，与 Python 保留同样的有效位。 */
+function decimalToken(value: number): string {
+  const [mantissa, exponent] = String(value).split('e-')
+  return exponent ? '0.' + '0'.repeat(Number(exponent) - 1) + mantissa.replace('.', '') : mantissa
+}
+
+interface PublicationSettings {
+  targetKey: TargetKey
+  accidentalMode: AccidentalMode
+  measureNumberMode: MeasureNumberMode
+}
+
+/** 版式相同的两张谱仍可能有不同的小节号和调号。历史与导出按实际输出选项复用。 */
+export function publicationKey(
+  layout: JianpuLayoutConfig, settings: PublicationSettings, initialMeasureNumber: number,
+): string {
+  return JSON.stringify([
+    jianpuLayoutConfigKey(layout),
+    settings.targetKey, settings.accidentalMode, settings.measureNumberMode,
+    Math.max(1, Math.trunc(initialMeasureNumber || 1)),
+  ])
 }

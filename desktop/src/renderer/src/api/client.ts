@@ -45,11 +45,18 @@ export function getApiToken(): string {
   return getBackendConnection().token
 }
 
+// JSON 请求和流式请求共用同一套序列化。上传用 FormData，交给浏览器生成边界。
+type RequestOptions = RequestInit & { json?: object }
+
 export function authenticatedFetch(
   input: RequestInfo | URL,
-  options: RequestInit = {},
+  { json, ...options }: RequestOptions = {},
 ): Promise<Response> {
   const headers = new Headers(options.headers)
+  if (json !== undefined) {
+    headers.set('Content-Type', 'application/json')
+    options.body = JSON.stringify(json)
+  }
   const token = getApiToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
   // Old file responses may be cached without CORS headers or for a past session.
@@ -87,7 +94,7 @@ export type ApiResult<T> =
 
 export async function apiFetch<T>(
   path: string,
-  options?: RequestInit,
+  options?: RequestOptions,
 ): Promise<ApiResult<T>> {
   try {
     const response = await authenticatedFetch(`${getBaseURL()}${path}`, options)
@@ -97,7 +104,7 @@ export async function apiFetch<T>(
     }
     return apiSuccess(await response.json() as T)
   } catch (error) {
-    return apiFailure(toApiError(error))
+    return apiFailure(error)
   }
 }
 
@@ -250,5 +257,3 @@ export async function fetchMediaBlob(url: string, signal?: AbortSignal): Promise
     return apiFailure(error)
   }
 }
-
-export { getBaseURL as BASE_URL }

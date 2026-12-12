@@ -14,18 +14,13 @@ export const filesApi = {
     if (!uniqueIds.length) return apiSuccess({})
     const response = await apiFetch<{ files: Record<string, boolean> }>('/files/exists', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file_ids: uniqueIds }),
+      json: { file_ids: uniqueIds },
     })
     if (response.error) return apiFailure(response.error)
     return apiSuccess(response.data.files)
   },
 
   rotate(fileId: string, direction: ImageRotationDirection): Promise<ApiResult<UploadResponse>> {
-    return apiFetch(`/files/${encodeURIComponent(fileId)}/rotate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ direction }),
-    })
+    return apiFetch(`/files/${encodeURIComponent(fileId)}/rotate`, { method: 'POST', json: { direction } })
   },
 }

@@ -12,31 +12,27 @@ from score_trans.models.common.types import (
     TargetKeyOrAuto,
 )
 from score_trans.models.render.layout import (
-    A4VerticalGapRequest,
+    DEFAULT_ANNOTATION_SIZE_PERCENT,
     DEFAULT_BEAT_GAP_PERCENT,
     DEFAULT_CONTENT_SCALE_PERCENT,
-    DEFAULT_MEASURES_PER_SYSTEM,
-    DEFAULT_FOOTER_PROTECTION_MM,
-    DEFAULT_NOTE_SIZE_PERCENT,
     DEFAULT_DESKTOP_NOTE_FONT,
-    DEFAULT_NOTE_WEIGHT,
-    NoteFont,
-    NoteWeight,
-    DEFAULT_LYRIC_SIZE_PERCENT,
-    DEFAULT_TITLE_SIZE_PERCENT,
-    DEFAULT_ANNOTATION_SIZE_PERCENT,
-    DEFAULT_PART_GAP_PERCENT,
-    DEFAULT_VOICE_GAP_PERCENT,
+    DEFAULT_FOOTER_PROTECTION_MM,
+    DEFAULT_HEADER_GAP_MM,
     DEFAULT_LYRIC_LINE_GAP_PERCENT,
     DEFAULT_LYRIC_NOTE_GAP_PERCENT,
-    DEFAULT_HEADER_GAP_MM,
+    DEFAULT_LYRIC_SIZE_PERCENT,
     DEFAULT_MARGIN_BOTTOM_MM,
     DEFAULT_MARGIN_LEFT_MM,
     DEFAULT_MARGIN_RIGHT_MM,
     DEFAULT_MARGIN_TOP_MM,
-    MeasuresPerSystem,
+    DEFAULT_MEASURES_PER_SYSTEM,
+    DEFAULT_NOTE_SIZE_PERCENT,
+    DEFAULT_NOTE_WEIGHT,
+    DEFAULT_PART_GAP_PERCENT,
     DEFAULT_SHORT_NOTE_GAP_PERCENT,
     DEFAULT_SYSTEM_GAP_PERCENT,
+    DEFAULT_TITLE_SIZE_PERCENT,
+    DEFAULT_VOICE_GAP_PERCENT,
     MAX_BEAT_GAP_PERCENT,
     MAX_CONTENT_SCALE_PERCENT,
     MAX_SHORT_NOTE_GAP_PERCENT,
@@ -46,8 +42,11 @@ from score_trans.models.render.layout import (
     MIN_PART_GAP_PERCENT,
     MIN_SHORT_NOTE_GAP_PERCENT,
     MIN_SYSTEM_GAP_PERCENT,
+    A4VerticalGapRequest,
+    MeasuresPerSystem,
+    NoteFont,
+    NoteWeight,
 )
-
 
 from .config import (
     DEFAULT_OMR_MAX_PARALLEL_PAGES,
@@ -87,7 +86,6 @@ class SettingsResponse(A4VerticalGapRequest):
     target_key: TargetKeyOrAuto = "auto"
     accidental_mode: AccidentalMode = "auto"
     polyphony_mode: PolyphonyMode = "auto"
-    show_measure_numbers: bool = True
     measure_number_mode: MeasureNumberMode = "row_start"
     jianpu_syntax_highlight: bool = True
     jianpu_measure_duration_check: bool = True
@@ -155,7 +153,6 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
     target_key: TargetKeyOrAuto | None = None
     accidental_mode: AccidentalMode | None = None
     polyphony_mode: PolyphonyMode | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode | None = None
     jianpu_syntax_highlight: bool | None = None
     jianpu_measure_duration_check: bool | None = None

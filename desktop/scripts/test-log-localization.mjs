@@ -91,3 +91,13 @@ test('both catalogs cover the desktop log keys and server messages', () => {
     }
   }
 })
+
+test('AI duration warnings keep page, part and measure when the user switches language', () => {
+  const warning = { key: 'diagnostic.underfull', params: {
+    sourcePage: 2, partNumber: 3, measureNumber: 4, actual: '3', target: '4',
+  } }
+  locale.value = 'zh-CN'
+  assert.match(present(warning), /第 2 页.*第 3 分谱.*4.*少拍/)
+  locale.value = 'en-US'
+  assert.match(present(warning), /Page 2.*Part 3.*4.*Underfull/)
+})

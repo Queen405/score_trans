@@ -1,4 +1,5 @@
-import { apiFetch, authenticatedFetch, fetchMediaBlob, getBaseURL } from './client'
+import { readServerEvents } from './sse'
+import { apiSuccess, apiFailure, apiFetch, authenticatedFetch, fetchMediaBlob, getBaseURL } from './client'
 import type { components } from '../models/openapi'
 
 export type RecognitionEvent = components['schemas']['RecognitionEvent']
@@ -18,9 +19,8 @@ export const recognitionApi = {
   phase(taskId: string, phase: RecognitionPhase) {
     return apiFetch<{ ok: boolean }>('/history/recognition/' + encodeURIComponent(taskId) + '/phase', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      json: { phase },
       signal: AbortSignal.timeout(1500),
-      body: JSON.stringify({ phase }),
     })
   },
   async stream(after: number, signal: AbortSignal, onFeed: (feed: RecognitionFeed) => void) {
@@ -30,36 +30,22 @@ export const recognitionApi = {
       clearTimeout(deadline)
       deadline = setTimeout(() => watchdog.abort(), 6_000)
     }
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
-    const decoder = new TextDecoder()
-    let buffer = ''
+    const connection = AbortSignal.any([signal, watchdog.signal])
     try {
       renewDeadline()
       const response = await authenticatedFetch(
         getBaseURL() + '/history/recognition/events?after=' + after,
-        { cache: 'no-store', signal: AbortSignal.any([signal, watchdog.signal]) },
+        { cache: 'no-store', signal: connection },
       )
       if (!response.ok || !response.body) throw new Error('Recognition event stream unavailable')
-      reader = response.body.getReader()
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) return
-        renewDeadline()
-        buffer += decoder.decode(value, { stream: true })
-        let split = buffer.indexOf('\n\n')
-        while (split !== -1) {
-          const event = buffer.slice(0, split)
-          buffer = buffer.slice(split + 2)
-          if (event.startsWith('data: ')) onFeed(JSON.parse(event.slice(6)) as RecognitionFeed)
-          split = buffer.indexOf('\n\n')
-        }
-      }
+      await readServerEvents<RecognitionFeed>(response.body, connection, ({ data }) => {
+        if (Array.isArray(data.events)) onFeed(data)
+      }, renewDeadline)
+      return apiSuccess(undefined)
+    } catch (error) {
+      return apiFailure(error)
     } finally {
       clearTimeout(deadline)
-      if (reader) {
-        await reader.cancel().catch(() => {})
-        reader.releaseLock()
-      }
     }
   },
 }

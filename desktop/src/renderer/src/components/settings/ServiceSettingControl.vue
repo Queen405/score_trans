@@ -60,7 +60,8 @@ import { NInput, NPopconfirm, NSelect, useMessage } from 'naive-ui'
 import { notice, errorNotice } from '../../i18n/notice'
 import { present } from '../../i18n'
 import { useLogStore } from '../../stores/log'
-import { useSettingsStore, type ProviderKind } from '../../stores/settings'
+import { useSettingsStore } from '../../stores/settings'
+import type { ProviderKind } from '../../stores/settingsDraft'
 import { useSettingsText } from './useSettingsText'
 import { englishProviderName, type SettingId } from './settingsCatalog'
 
@@ -72,7 +73,7 @@ const t = useSettingsText()
 const config = computed(() => settings.draft.providers[props.kind])
 const details = computed(() => settings.draftProviderDetails[props.kind])
 const loading = computed(() => settings.providerDetailLoading[props.kind])
-const options = computed(() => settings[`${props.kind}ProviderOptions`].map(option => ({
+const options = computed(() => settings.providerOptions[props.kind].map(option => ({
   value: option.id,
   label: settings.draft.locale === 'en-US' ? englishProviderName(option) : option.label,
 })))

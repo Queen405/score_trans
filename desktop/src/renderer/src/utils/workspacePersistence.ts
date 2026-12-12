@@ -8,7 +8,7 @@ import type {
   RenderPageOcrText,
 } from '../models/types'
 import type { JianpuLayoutConfig } from './jianpuLayout'
-import type { TaskPage } from '../stores/workspace'
+import type { TaskPage, WorkspaceBatch } from '../models/workspace'
 import type { ChangeRevision, UserChangeKind } from './unsavedChangeState'
 import { buildBatchPersistenceSnapshot } from './historySavePayload'
 import { readMeasureJournal, sameRenderFiles, saveMeasureJournal } from './measureEdits'
@@ -27,10 +27,7 @@ export interface WorkspacePersistenceStore {
   currentBatchId: string | null
   hasUnsavedChanges: boolean
   batches: Array<{ id: string; pages: TaskPage[] }>
-  batchRenderPageFileIds: Record<string, string[]>
-  batchRenderOutputStale: Record<string, boolean>
-  batchRenderLayoutKeys: Record<string, string>
-  batchLayoutOverrides: Record<string, JianpuLayoutConfig | null>
+  batchStates: Record<string, WorkspaceBatch>
   batchJianpuTextFor(batchId: string): string
   batchJianpuPendingPageIdsFor?(batchId: string): string[]
   batchRenderPageOcrTextsFor(batchId: string): RenderPageOcrText[]
@@ -115,6 +112,15 @@ function historyBatchIdForPages(pages: TaskPage[]): number | null {
     : null
 }
 
+/** 修订号保护正文和 OCR，文件引用还可检测无文本变化的重渲染。 */
+function matchesRenderSnapshot(
+  store: WorkspacePersistenceStore, batchId: string, captured: ChangeRevision, files: string[] | undefined,
+): boolean {
+  const current = store.captureBatchChangeRevision(batchId)
+  return store.batchStates[batchId]?.renderFileIds === files
+    && (Object.keys(captured) as UserChangeKind[]).every(kind => captured[kind] === current[kind])
+}
+
 function matchesManualBatchCreate(saved: HistoryBatch, request: HistoryCreateRequest): boolean {
   const savedLayout = saved.render_layout_override
   const requestedLayout = request.render_layout_override
@@ -134,7 +140,8 @@ function matchesManualBatchCreate(saved: HistoryBatch, request: HistoryCreateReq
     )
 }
 
-const manualBatchSaves = new WeakMap<WorkspacePersistenceStore, Map<string, Promise<HistoryBatch>>>()
+/** 同一批次的保存按提交顺序执行，关闭窗口和编辑器共用队列。 */
+const batchSaves = new WeakMap<WorkspacePersistenceStore, Map<string, Promise<HistoryBatch>>>()
 
 export function createWorkspacePersistence(
   client: WorkspacePersistenceClient,
@@ -146,13 +153,10 @@ export function createWorkspacePersistence(
     source: 'save' | 'reset' = 'save',
     overrides: BatchSaveOverrides = {},
   ): Promise<HistoryBatch> {
-    if (!store.pages.some((page) => page.batchId === batchId && page.manualJianpu)) {
-      return persistBatch(store, batchId, source, overrides)
-    }
-    let pending = manualBatchSaves.get(store)
+    let pending = batchSaves.get(store)
     if (!pending) {
       pending = new Map()
-      manualBatchSaves.set(store, pending)
+      batchSaves.set(store, pending)
     }
     const previous = pending.get(batchId)
     const persist = () => persistBatch(store, batchId, source, overrides)
@@ -173,16 +177,17 @@ export function createWorkspacePersistence(
     const pages = overrides.pages ?? localPages
     const manualJianpu = pages[0]?.manualJianpu === true
     const captured = store.captureBatchChangeRevision(batchId)
+    const previousRenderFiles = store.batchStates[batchId]?.renderFileIds
     const snapshot = buildBatchPersistenceSnapshot({
       pages,
       jianpuText: overrides.jianpuText ?? store.batchJianpuTextFor(batchId),
-      renderPageFileIds: overrides.renderPageFileIds ?? store.batchRenderPageFileIds[batchId] ?? [],
+      renderPageFileIds: overrides.renderPageFileIds ?? store.batchStates[batchId]?.renderFileIds ?? [],
       renderPageOcrTexts: overrides.renderPageOcrTexts ?? store.batchRenderPageOcrTextsFor(batchId),
-      renderOutputStale: overrides.renderOutputStale ?? store.batchRenderOutputStale[batchId] ?? true,
-      renderLayoutKey: overrides.renderLayoutKey ?? store.batchRenderLayoutKeys[batchId] ?? '',
+      renderOutputStale: overrides.renderOutputStale ?? store.batchStates[batchId]?.renderStale ?? true,
+      renderLayoutKey: overrides.renderLayoutKey ?? store.batchStates[batchId]?.layoutKey ?? '',
       renderLayoutOverride: overrides.renderLayoutOverride !== undefined
         ? overrides.renderLayoutOverride
-        : store.batchLayoutOverrides[batchId] ?? null,
+        : store.batchStates[batchId]?.layoutOverride ?? null,
       source,
       pendingPageIds: store.batchJianpuPendingPageIdsFor
         ? new Set(store.batchJianpuPendingPageIdsFor(batchId)) : undefined,
@@ -202,10 +207,18 @@ export function createWorkspacePersistence(
       saved = unwrap(await client.create(snapshot.request))
     }
 
-    if (saved.render_output_stale && pendingJournal && pendingJournal.text === saved.jianpu_text
+    // 后台识别可能与保存并发。按源页身份比对，避免把已删除的批次重新写回。
+    const active = store.pages.filter((page) => page.batchId === batchId)
+    const current = store.captureBatchChangeRevision(batchId)
+    const samePages = active.length === localPages.length && active.every((page, i) =>
+      page.id === localPages[i]?.id && page.historyPageId === localPages[i]?.historyPageId)
+    const canApplyRender = samePages && matchesRenderSnapshot(
+      store, batchId, captured, previousRenderFiles,
+    )
+    if (canApplyRender && saved.render_output_stale && pendingJournal && pendingJournal.text === saved.jianpu_text
       && sameRenderFiles(pendingJournal.fileIds, saved.render_page_file_ids ?? [])) {
       saveMeasureJournal(saved.id, pendingJournal, 'saved')
-    } else if (!saved.render_output_stale) {
+    } else if (canApplyRender && !saved.render_output_stale) {
       saveMeasureJournal(saved.id, null, 'saved')
     }
 
@@ -215,6 +228,15 @@ export function createWorkspacePersistence(
         ? saved.pages.find((page) => page.id === localPage?.historyPageId)
         : saved.pages[index]
       if (!localPage || !savedPage) continue
+      // 首次保存必须绑定持久化 ID。等待期间改过的正文、锚点和派生文件继续沿用本地版本。
+      if (!samePages || captured.jianpu !== current.jianpu || captured.attachments !== current.attachments
+        || active[index]?.jianpuText !== localPage.jianpuText
+        || active[index]?.musicxmlFileId !== localPage.musicxmlFileId) {
+        if (snapshot.kind === 'create') {
+          store.patchPageById(localPage.id, { historyBatchId: saved.id, historyPageId: savedPage.id })
+        }
+        continue
+      }
       const hasTextAnchorBaseline = savedPage.text_anchor_baseline_text !== undefined
         && savedPage.text_anchor_baseline_anchors !== undefined
       const batchLabel = snapshot.kind === 'create'
@@ -239,16 +261,17 @@ export function createWorkspacePersistence(
           : localPage.textAnchorBaselineAnchors,
       })
     }
+    if (!samePages) {
+      notifyHistoryUpdated()
+      return saved
+    }
     if (manualJianpu && snapshot.kind === 'create'
       && !matchesManualBatchCreate(saved, snapshot.request)) {
       // A first response may have been lost before the draft acquired history IDs.
       notifyHistoryUpdated()
       return persistBatch(store, batchId, source, overrides)
     }
-    const current = store.captureBatchChangeRevision(batchId)
-    const changed = (Object.keys(captured) as Array<keyof ChangeRevision>)
-      .some((kind) => captured[kind] !== current[kind])
-    if (!manualJianpu || !changed) {
+    if (canApplyRender) {
       store.setBatchRenderPageFileIds(
         saved.render_page_file_ids ?? [],
         batchId,
@@ -342,7 +365,7 @@ export function createWorkspacePersistence(
     const historyBatchId = historyBatchIdForPages(pages)
     if (!historyBatchId) return null
     const captured = store.captureBatchChangeRevision(batchId)
-    const previousRenderFiles = store.batchRenderPageFileIds[batchId]
+    const previousRenderFiles = store.batchStates[batchId]?.renderFileIds
     const saved = unwrap(await client.updateRenderState(historyBatchId, {
       ...(state.expectedRenderStateRevision
         ? { expected_render_state_revision: state.expectedRenderStateRevision }
@@ -355,10 +378,7 @@ export function createWorkspacePersistence(
         ? { ...state.renderLayoutOverride }
         : null,
     }))
-    const current = store.captureBatchChangeRevision(batchId)
-    // Source edits can invalidate the displayed render while its history update is pending.
-    if (store.batchRenderPageFileIds[batchId] === previousRenderFiles
-      && (Object.keys(captured) as Array<keyof ChangeRevision>).every((kind) => captured[kind] === current[kind])) {
+    if (matchesRenderSnapshot(store, batchId, captured, previousRenderFiles)) {
       store.setBatchRenderPageFileIds(
         saved.render_page_file_ids ?? [],
         batchId,

@@ -1,32 +1,13 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
+import { contextBridge, ipcRenderer as electronRenderer } from 'electron'
+import type {
+  AppIpcRenderer, BackendConnection, CloseDecision, CloseRequest, StoragePaths, StoragePathUpdate, UpdateCheckResult,
+} from '../shared/ipc'
 
-export type CloseDecision = 'cancel' | 'proceed'
-export interface CloseRequest {
-  requestId: number
-  intent: 'close' | 'relaunch'
-}
-
-export interface BackendConnection {
-  baseURL: string
-  token: string
-}
-
-export interface UpdateCheckResult {
-  hasUpdate: boolean
-  currentVersion: string
-  latestVersion: string | null
-  downloadUrl: string | null
-  notes: string | null
-  error: string | null
-}
+const ipcRenderer: AppIpcRenderer = electronRenderer
 
 const api = {
   getBackendConnection: async (): Promise<BackendConnection> => {
-    return await ipcRenderer.invoke('get-backend-connection') || {
-      baseURL: 'http://127.0.0.1:19200',
-      token: '',
-    }
+    return ipcRenderer.invoke('get-backend-connection')
   },
   minimizeWindow: async (): Promise<void> => {
     await ipcRenderer.invoke('window:minimize')
@@ -69,10 +50,10 @@ const api = {
   selectAudiveris: async (): Promise<string | null> => {
     return ipcRenderer.invoke('dialog:select-audiveris')
   },
-  getStoragePaths: async (): Promise<{ dataDir: string; cacheDir: string; configPath: string }> => {
+  getStoragePaths: async (): Promise<StoragePaths> => {
     return ipcRenderer.invoke('storage:get')
   },
-  setStoragePaths: async (paths: { dataDir?: string; cacheDir?: string }): Promise<{ dataDir: string; cacheDir: string; configPath: string }> => {
+  setStoragePaths: async (paths: StoragePathUpdate): Promise<StoragePaths> => {
     return ipcRenderer.invoke('storage:set', paths)
   },
   relaunchApp: async (): Promise<void> => {
@@ -110,14 +91,4 @@ const api = {
 
 export type BackendAPI = typeof api
 
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
-  }
-} else {
-  window.electron = electronAPI
-  window.api = api
-}
+contextBridge.exposeInMainWorld('api', api)

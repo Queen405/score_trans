@@ -5,13 +5,13 @@ from tempfile import TemporaryDirectory
 
 from ...models.common.paths import USER_CACHE_ROOT
 from ...models.correct.schemas import (
+    CandidateDTO,
+    CorrectableEntityDTO,
     CorrectionRequest,
     CorrectionResponse,
-    CorrectableEntityDTO,
-    CandidateDTO,
-    SuspiciousGlyphDTO,
     EntitiesResponse,
     SheetEntitiesDTO,
+    SuspiciousGlyphDTO,
 )
 from ...services.correct.correction_service import CorrectionService
 from ...services.correct.entity_service import (
@@ -21,8 +21,8 @@ from ...services.correct.entity_service import (
     load_source_map,
 )
 from ...services.files.upload_service import UploadService
+from ...services.jianpu.conversion import musicxml_preceding_state
 from ...utils.warnings import collect_warnings, dedupe_preserve_order
-from ..convert.actions import musicxml_preceding_state
 
 
 class CorrectActions:
@@ -143,7 +143,6 @@ def _to_entities_response(sheets: list[CorrectableSheet]) -> EntitiesResponse:
                             ),
                             "audiveris_inter_grade",
                         ),
-                        can_delete=entity.can_delete,
                     )
                     for entity in sheet.entities
                 ],

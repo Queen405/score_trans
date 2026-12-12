@@ -409,6 +409,14 @@ def finish(directory: Path, tag: str, info: dict) -> None:
     print(f"{tag}: {result['status']}")
 
 
+def check_version_available() -> None:
+    """打包前只读检查远端标签，正式交付仍在发布锁内再次核对。"""
+    tag = "v" + validate()["version"]
+    existing = gh_json(f"repos/{REPOSITORY}/git/ref/tags/{tag}", missing_ok=True)
+    if existing is not None and tag_sha(tag) != SOURCE_SHA:
+        raise ValueError(f"{tag} 已用于另一个提交。请为本次构建指定新版本。")
+
+
 def ensure_release_tag(tag: str, sha: str) -> None:
     """Create an annotated tag once; never move an existing version tag."""
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
@@ -511,7 +519,8 @@ def resume(tag: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "command", choices=["validate", "publish", "auto-publish", "resume"]
+        "command",
+        choices=["validate", "check-version", "publish", "auto-publish", "resume"],
     )
     parser.add_argument("--assets", type=Path, default=Path("release-assets"))
     parser.add_argument("--tag")
@@ -520,6 +529,8 @@ if __name__ == "__main__":
         sys.stdout.buffer.write(
             json.dumps(validate(), ensure_ascii=False).encode("utf-8") + b"\n"
         )
+    elif args.command == "check-version":
+        check_version_available()
     elif args.command == "resume":
         if not args.tag:
             parser.error("resume requires --tag vX.Y.Z")

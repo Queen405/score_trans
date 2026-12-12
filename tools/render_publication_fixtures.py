@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.services.export.export_service import svg_page_to_image
+from score_trans.services.export.page_output import svg_page_to_image
 from score_trans.services.render.main import render_scores_a4_pages
 from score_trans.services.render.options import A4LayoutOptions
 

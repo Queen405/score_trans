@@ -31,7 +31,6 @@ class CorrectableEntityDTO(BaseModel):
     hit_path: str | None = None
     candidates: list["CandidateDTO"] = Field(default_factory=list)
     current_score_kind: str = "audiveris_inter_grade"
-    can_delete: bool = True
 
 
 class CandidateDTO(BaseModel):
@@ -73,7 +72,6 @@ class ConversionOptionsDTO(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile = "general"
-    show_measure_numbers: bool = True
     measure_number_mode: MeasureNumberMode = "all"
     title: str | None = None
 

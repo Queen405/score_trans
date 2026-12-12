@@ -33,7 +33,7 @@ positions in the source image.
 | Area | Files | Change |
 | --- | --- | --- |
 | Batch CLI | `omr/CLI.java`, `omr/Main.java` | Added the `-score-trans-overlay` batch option and wiring; removed Tesseract/Leptonica startup checks. |
-| Overlay export | `omr/score/ScoreTransOverlayExporter.java` (new) | Exports a transparent PNG overlay of recognised symbols and a JSON source map aligned with the MusicXML output. |
+| Overlay export | `omr/score/ScoreTransOverlayExporter.java`, `ScoreTransHitGeometry.java`, `ScoreTransGlyphs.java`, `ScoreTransCandidates.java` (new) | Exports a transparent PNG overlay of recognised symbols and a JSON source map aligned with the MusicXML output. |
 | Candidate registry | `omr/score/ScoreTransCandidateRegistry.java` (new) | Records note-head candidates and persists them per sheet so the desktop app can offer alternative readings. |
 | Provenance | `omr/score/ScoreTransProvenance.java` (new) | Produces deterministic IDs and source locations for MusicXML elements. |
 | MusicXML builder | `omr/score/PartwiseBuilder.java` | Writes provenance IDs for mapped clefs, keys, notes, time signatures, wedges, and pedals. Synthetic signatures and rests retain their MusicXML content without an ID. |

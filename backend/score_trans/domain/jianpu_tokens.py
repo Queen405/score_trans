@@ -4,7 +4,7 @@ import re
 from fractions import Fraction
 
 from .constants import DYNAMICS
-from .performance_marks import PERFORMANCE_MARKS
+from .mark_catalog import PERFORMANCE_MARKS
 
 _FINE_DURATION_PREFIXES = {
     "d" * count: Fraction(1, 2 ** (count + 2)) for count in range(1, 6)

@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
 
 from ...dao.history.history_dao import HistoryDao
-from ...models.common.messages import LocalizedMessage
 from ...models.history.entities import (
     HistoryBatch,
     HistoryBatchSummary,
@@ -12,8 +10,7 @@ from ...models.history.entities import (
     HistoryRenderPageOcrText,
     JianpuSnapshot,
 )
-from ...models.history.schemas import BatchSaveExpectation
-from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
+from ...models.history.schemas import BatchSaveExpectation, PageUpdate
 from ...models.render.layout import A4LayoutRequest
 
 
@@ -83,11 +80,6 @@ class HistoryService:
     ) -> HistoryBatch | None:
         return self.dao.update_batch_jianpu_text(batch_id, jianpu_text, source=source)
 
-    def push_snapshot(
-        self, batch_id: int, jianpu_text: str, source: str = "save"
-    ) -> None:
-        self.dao.push_snapshot(batch_id, jianpu_text, source)
-
     def list_snapshots(self, batch_id: int) -> list[JianpuSnapshot]:
         return self.dao.list_snapshots(batch_id)
 
@@ -103,7 +95,6 @@ class HistoryService:
         render_output_stale: bool,
         render_layout_key: str,
         render_layout_override: A4LayoutRequest | None = None,
-        load_batch: bool = True,
         expected: BatchSaveExpectation | None = None,
         pending_jianpu_page_ids: list[int] | None = None,
     ) -> HistoryBatch | None:
@@ -117,7 +108,6 @@ class HistoryService:
             render_output_stale=render_output_stale,
             render_layout_key=render_layout_key,
             render_layout_override=render_layout_override,
-            load_batch=load_batch,
             expected=expected,
             pending_jianpu_page_ids=pending_jianpu_page_ids,
         )
@@ -145,64 +135,8 @@ class HistoryService:
             expected_render_state_revision=expected_render_state_revision,
         )
 
-    def update_page(
-        self,
-        page_id: int,
-        *,
-        input_file_name: str | None = None,
-        input_file_id: str | None = None,
-        source_rotation: Literal[0, 90, 180, 270] | None = None,
-        task_id: str | None = None,
-        jianpu_text: str | None = None,
-        ocr_text: str | None = None,
-        text_attachments: list[SourceTextAttachment] | None = None,
-        svg_file_id: str | None = None,
-        engine_version: str | None = None,
-        document_revision: str | None = None,
-        overlay_svg_file_id: str | None = None,
-        overlay_file_id: str | None = None,
-        source_map_file_id: str | None = None,
-        text_hash: str | None = None,
-        text_anchors: list[TextAnchor] | None = None,
-        text_anchor_baseline_text: str | None = None,
-        text_anchor_baseline_anchors: list[TextAnchor] | None = None,
-        musicxml_file_id: str | None = None,
-        status: str | None = None,
-        error_message: list[LocalizedMessage] | None = None,
-        omr_file_id: str | None = None,
-        original_musicxml: str | None = None,
-        working_musicxml: str | None = None,
-        deleted_source_ids: list[str] | None = None,
-        recognition_candidate_selections: dict[str, str] | None = None,
-    ) -> HistoryPage | None:
-        return self.dao.update_page(
-            page_id,
-            input_file_name=input_file_name,
-            input_file_id=input_file_id,
-            source_rotation=source_rotation,
-            task_id=task_id,
-            jianpu_text=jianpu_text,
-            ocr_text=ocr_text,
-            text_attachments=text_attachments,
-            svg_file_id=svg_file_id,
-            engine_version=engine_version,
-            document_revision=document_revision,
-            overlay_svg_file_id=overlay_svg_file_id,
-            overlay_file_id=overlay_file_id,
-            source_map_file_id=source_map_file_id,
-            text_hash=text_hash,
-            text_anchors=text_anchors,
-            text_anchor_baseline_text=text_anchor_baseline_text,
-            text_anchor_baseline_anchors=text_anchor_baseline_anchors,
-            musicxml_file_id=musicxml_file_id,
-            status=status,
-            error_message=error_message,
-            omr_file_id=omr_file_id,
-            original_musicxml=original_musicxml,
-            working_musicxml=working_musicxml,
-            deleted_source_ids=deleted_source_ids,
-            recognition_candidate_selections=recognition_candidate_selections,
-        )
+    def update_page(self, page_id: int, patch: PageUpdate) -> HistoryPage | None:
+        return self.dao.update_page(page_id, patch)
 
     def reorder_pages(
         self,

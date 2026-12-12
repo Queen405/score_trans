@@ -1,10 +1,10 @@
 import { computed, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
-import { useSettingsStore, type ProviderKind, type SettingsDraft } from '../../stores/settings'
+import { useSettingsStore } from '../../stores/settings'
+import type { ProviderKind, SettingsDraft } from '../../stores/settingsDraft'
 import { useLogStore } from '../../stores/log'
 import { present } from '../../i18n'
 import { errorNotice, notice } from '../../i18n/notice'
-import { applyDraftLayout, draftLayout } from './draftLayout'
 import {
   englishProviderName, isLayoutField, providerKinds, settingsGroups, visibleSettings,
   type SettingId, type SettingsCategory, type SettingsGroup,
@@ -23,16 +23,16 @@ export function useSettingsBrowser() {
   const issues = ref(new Map<SettingId, string>())
   const revision = ref<Partial<Record<SettingId, number>>>({})
   const layout = computed({
-    get: () => draftLayout(settings.draft),
-    set: value => applyDraftLayout(settings.draft, value),
+    get: () => settings.draft.layout,
+    set: value => { settings.draft.layout = { ...value } },
   })
-  const savedLayout = computed(() => draftLayout(settings.draftBaseline ?? settings.draft))
+  const savedLayout = computed(() => (settings.draftBaseline ?? settings.draft).layout)
 
   const matching = computed(() => {
     const { audiverisPath, javaHome, dataDir, cacheDir, outputDir } = settings.draft
     return visibleSettings(category.value, search.value, kind => [
       settings.draftProviderDetails[kind].model,
-      ...settings[`${kind}ProviderOptions`].flatMap(item => [item.label, englishProviderName(item)]),
+      ...settings.providerOptions[kind].flatMap(item => [item.label, englishProviderName(item)]),
     ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir })
   })
   const matches = computed(() => new Map(matching.value.map(g => [g.title, new Set(g.fields.map(f => f.id))])))
@@ -93,7 +93,10 @@ export function useSettingsBrowser() {
     if (!saved) return
     if (issues.value.delete(field)) revision.value[field] = (revision.value[field] ?? 0) + 1
     if (isLayoutField(field)) {
-      layout.value = { ...layout.value, [field]: savedLayout.value[field] }
+      const next = { ...layout.value, [field]: savedLayout.value[field] }
+      // 未指定的绝对间距由比例换算。撤销时也要恢复字段是否存在。
+      if (!(field in savedLayout.value)) Reflect.deleteProperty(next, field)
+      layout.value = next
       return
     }
     const kind = group.provider

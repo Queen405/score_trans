@@ -25,8 +25,8 @@ from score_trans.models.export.schemas import (
 )
 from score_trans.models.render.schemas import BatchRenderRequest
 from score_trans.models.settings.config import ToolConfig
-from score_trans.services.export.export_service import (
-    ExportService,
+from score_trans.services.export.export_service import ExportService
+from score_trans.services.export.page_output import (
     svg_page_to_image,
     svg_pages_to_pdf,
 )
@@ -98,9 +98,9 @@ def test_export_service_writes_musicxml(tmp_path) -> None:
     xml_text = jianpu_to_musicxml("1=C\n4/4\n1 2 3 4 |")
     output_path = tmp_path / "out.musicxml"
 
-    from score_trans.domain.musicxml import musicxml_to_score
+    from score_trans.domain.parse.musicxml import musicxml_to_scores
 
-    score = musicxml_to_score(xml_text)
+    score = musicxml_to_scores(xml_text)[0]
     ExportService().export_musicxml(score, output_path, title="Test Score")
 
     assert output_path.exists()
@@ -177,13 +177,13 @@ def test_musicxml_text_export_joins_same_named_parts_across_pages() -> None:
 
 
 def test_musicxml_text_roundtrip_keeps_padding_rest_hidden() -> None:
-    from score_trans.domain.musicxml import musicxml_to_score
+    from score_trans.domain.parse.musicxml import musicxml_to_scores
 
     xml = jianpu_to_musicxml("1=C\n4/4\n| 1 2 3 4 |")
     root = ET.fromstring(xml)
     hidden_note = root.find(".//note[@print-object='no']")
     assert hidden_note is not None and hidden_note.find("rest") is not None
-    rest = musicxml_to_score(xml).measures[0].events[0]
+    rest = musicxml_to_scores(xml)[0].measures[0].events[0]
     assert rest.kind == "rest" and rest.hidden and rest.start == 0
     assert rest.duration == 4
 

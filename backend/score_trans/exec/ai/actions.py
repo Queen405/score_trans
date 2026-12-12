@@ -138,7 +138,7 @@ class AiActions:
         tasks: TaskActions,
     ) -> TaskSubmitResponse:
         ensure_ai_api_key_or_raise()
-        task_id = tasks.create_task()
+        task_id = await tasks.create_task()
         trace = (
             await asyncio.to_thread(
                 RecognitionTrace, task_id, req.history_page_id, req.file_id, "ai"

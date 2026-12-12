@@ -34,7 +34,6 @@ const recognize = {
     recognizeSelected: '识别选中 {n} 张',
     recognizeAll: '批量识别全部',
     aiVision: 'AI 视觉识别',
-    instrumentMode: '乐器模式',
   },
   selection: {
     count: '已选 {n}',
@@ -115,7 +114,6 @@ const recognize = {
     backendDown: '后端未启动或网络异常，请检查后端是否在运行',
   },
   log: {
-    loadInstrumentFailed: '加载乐器模式失败：{detail}',
     removed: '已移除：{name}',
     added: '已加入：{name}',
     reuploading: '正在重新上传：{name}',

@@ -7,9 +7,9 @@ from score_trans.domain.reconciliation import (
     anchorable_source_ids,
     unanchored_source_ids_by_page,
 )
-from score_trans.exec.pipeline.actions import _warn_unanchored_source_elements
 from score_trans.models.provenance.schemas import SourceMap, TextAnchor
 from score_trans.services.overlay.overlay_service import find_unanchored_source_ids
+from score_trans.services.recognize.source_links import unmapped_omr_warnings
 
 
 def _source_map(shapes: list[tuple[str, str]]) -> SourceMap:
@@ -27,7 +27,7 @@ def _source_map(shapes: list[tuple[str, str]]) -> SourceMap:
     ]
     return SourceMap.model_validate(
         {
-            "version": 1,
+            "version": 3,
             "sheets": [
                 {
                     "sheet_index": 1,
@@ -137,7 +137,7 @@ def test_warn_unanchored_source_elements_logs_per_page(
     anchors = [TextAnchor(source_id="s1:i1", start_utf16=0, end_utf16=1, role="note")]
 
     with caplog.at_level(logging.WARNING):
-        _warn_unanchored_source_elements(source_map, anchors)
+        unmapped_omr_warnings(source_map, anchors)
 
     messages = [record.getMessage() for record in caplog.records]
     assert any(
@@ -154,7 +154,7 @@ def test_warn_unanchored_source_elements_silent_when_aligned(
     anchors = [TextAnchor(source_id="s1:i1", start_utf16=0, end_utf16=1, role="note")]
 
     with caplog.at_level(logging.WARNING):
-        _warn_unanchored_source_elements(source_map, anchors)
-        _warn_unanchored_source_elements(None, [])
+        unmapped_omr_warnings(source_map, anchors)
+        unmapped_omr_warnings(None, [])
 
     assert not caplog.records

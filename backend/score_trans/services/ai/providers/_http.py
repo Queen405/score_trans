@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from ....utils.openai_request import completion_request
 from ....utils.openai_response import (
     completion_content,
     completion_finish_reason,
@@ -58,21 +59,16 @@ def chat_completions(
 
     Returns the content of the first choice plus its finish_reason.
     """
-    url = f"{base_url}/chat/completions"
-    headers: dict[str, str] = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    body: dict[str, Any] = {
-        "model": model,
-        "messages": messages,
-        "temperature": temperature,
-    }
-    if max_tokens is not None:
-        body["max_tokens"] = max_tokens
-    if response_format is not None:
-        body["response_format"] = response_format
-    if extra_body:
-        body.update(extra_body)
+    url, headers, body = completion_request(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format=response_format,
+        extra_body=extra_body,
+    )
 
     resp = httpx.post(
         url,
@@ -105,20 +101,16 @@ def chat_completion_chunks(
     Yields one StreamChunk per text piece; a final chunk with empty text
     carries the last seen finish_reason (None when the provider omits it).
     """
-    url = f"{base_url}/chat/completions"
-    headers: dict[str, str] = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    body: dict[str, Any] = {
-        "model": model,
-        "messages": messages,
-        "temperature": temperature,
-        "stream": True,
-    }
-    if max_tokens is not None:
-        body["max_tokens"] = max_tokens
-    if extra_body:
-        body.update(extra_body)
+    url, headers, body = completion_request(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        stream=True,
+        extra_body=extra_body,
+    )
 
     in_reasoning = False
     last_finish_reason: str | None = None

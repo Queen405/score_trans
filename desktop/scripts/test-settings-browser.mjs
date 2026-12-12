@@ -1,29 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
-import ts from 'typescript'
-import { compileScript, parse } from 'vue/compiler-sfc'
+import { createLoader } from './lib/load-source.mjs'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
 const require = createRequire(import.meta.url)
 const { effectScope, nextTick } = require('vue')
 const { createPinia, setActivePinia } = require('pinia')
-const root = new URL('../src/renderer/src/', import.meta.url)
-
-// Exercise the actual Pinia store and setup functions without a browser or a live backend.
-function load(path, imports = {}) {
-  const text = readFileSync(new URL(path, root), 'utf8')
-  const source = path.endsWith('.vue')
-    ? compileScript(parse(text, { filename: path }).descriptor, { id: path }).content
-    : text
-  const js = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-  const exports = {}
-  new Function('exports', 'require', 'window', js)(exports, id => imports[id] ?? require(id), { api: {} })
-  return exports
-}
+const load = (file, mocks = {}) => createLoader(mocks)(file)
 
 const zh = load('i18n/locales/zh-CN/settings.ts')
 const en = load('i18n/locales/en-US/settings.ts')
@@ -32,7 +16,6 @@ const catalog = load('components/settings/settingsCatalog.ts', {
   '../../i18n/locales/en-US/settings': en,
 })
 const layout = load('utils/jianpuLayout.ts')
-const draftLayout = load('components/settings/draftLayout.ts', { '../../utils/jianpuLayout': layout })
 const { visibleSettings, categories, settingsGroups } = catalog
 const ids = groups => groups.flatMap(group => group.fields.map(field => field.id))
 
@@ -55,7 +38,7 @@ function fixture(t) {
     '../../i18n': {}, '../../i18n/notice': {},
     'naive-ui': { useMessage: () => ({}) },
     './useSettingsText': { useSettingsText: () => key => key },
-    './settingsCatalog': catalog, './draftLayout': draftLayout,
+    './settingsCatalog': catalog,
   }
   const { useSettingsBrowser } = load('components/settings/useSettingsBrowser.ts', imports)
   const browser = scope.run(useSettingsBrowser)
@@ -81,7 +64,7 @@ test('search crosses languages and matches public names and paths without indexi
   settings.draft.providers.ocr.apiKey = 'private-credential'
   settings.draft.dataDir = 'private-directory'
   settings.draftProviderDetails.ocr.model = 'recognizer-123'
-  settings.ocrProviderOptions = [{ id: 'siliconflow_deepseek_ocr', label: '硅基流动' }]
+  settings.providerOptions.ocr = [{ id: 'siliconflow_deepseek_ocr', label: '硅基流动' }]
   for (const [term, expected] of [
     ['   JDK   25 ', ['javaHome']], ['二值化', ['audiverisBinarizationThreshold']],
     ['note font', ['jianpu_note_font']], ['recognizer-123 token', ['apiKey']],
@@ -95,9 +78,11 @@ test('search crosses languages and matches public names and paths without indexi
 test('layout edits round-trip the batch fields and undo preserves unrelated draft values', async t => {
   const { settings, browser } = fixture(t)
   const original = makeLayoutConfig({ jianpu_voice_gap_px: 12.75 })
-  const draft = {}
-  draftLayout.applyDraftLayout(draft, original)
-  assert.deepEqual(draftLayout.draftLayout(draft), original)
+  const initial = browser.layout.value
+  browser.layout.value = original
+  assert.deepEqual(settings.draft.layout, original)
+  assert.notEqual(browser.layout.value, original)
+  browser.layout.value = initial
   const group = settingsGroups.find(g => g.title === 'appearance.layoutVoices')
   const before = browser.layout.value
   browser.layout.value = { ...before, jianpu_system_gap_px: 21, jianpu_note_weight: 505 }
@@ -155,7 +140,7 @@ test('discard ignores late provider responses and key removal differs from an un
   }
   settings.setDraftApiKey('ocr', 'test-key')
   await settings.applyDraft()
-  settings.draft.jianpuNoteWeight = 505
+  settings.draft.layout.jianpu_note_weight = 505
   await settings.applyDraft()
   settings.setDraftApiKey('ocr', '')
   await settings.applyDraft()

@@ -1,3 +1,4 @@
+import { readServerEvents, type ServerEvent } from './sse'
 import {
   ApiError,
   apiErrorFromResponse,
@@ -5,7 +6,7 @@ import {
   apiFailure,
   apiFetch,
   apiSuccess,
-  BASE_URL,
+  getBaseURL,
   type ApiResult,
 } from './client'
 import type {
@@ -25,11 +26,7 @@ interface ChatStreamHandlers {
 
 export const aiApi = {
   transcribe(req: AiTranscribeRequest): Promise<ApiResult<TaskSubmitResponse>> {
-    return apiFetch('/ai/transcribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/ai/transcribe', { method: 'POST', json: req })
   },
 
   listChatSessions(): Promise<ApiResult<AiChatSession[]>> {
@@ -37,11 +34,7 @@ export const aiApi = {
   },
 
   createChatSession(title?: string): Promise<ApiResult<AiChatSession>> {
-    return apiFetch('/ai/chat/sessions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
-    })
+    return apiFetch('/ai/chat/sessions', { method: 'POST', json: { title } })
   },
 
   getChatMessages(sessionId: string): Promise<ApiResult<AiChatMessage[]>> {
@@ -58,10 +51,9 @@ export const aiApi = {
     signal?: AbortSignal,
   ): Promise<ApiResult<void>> {
     try {
-      const response = await authenticatedFetch(`${BASE_URL()}/ai/chat/stream`, {
+      const response = await authenticatedFetch(`${getBaseURL()}/ai/chat/stream`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req),
+        json: req,
         signal,
       })
 
@@ -71,25 +63,9 @@ export const aiApi = {
       }
       if (!response.body) throw new ApiError({ key: 'runtime.api.streamUnsupported' })
 
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (signal?.aborted) {
-          await reader.cancel()
-          break
-        }
-        buffer += decoder.decode(value, { stream: true })
-        const blocks = buffer.split('\n\n')
-        buffer = blocks.pop() ?? ''
-        for (const block of blocks) {
-          handleSseBlock(block, handlers)
-        }
-      }
-      if (!signal?.aborted && buffer.trim()) handleSseBlock(buffer, handlers)
+      await readServerEvents<Record<string, unknown>>(response.body, signal, frame => {
+        handleChatEvent(frame, handlers)
+      })
       return apiSuccess(undefined)
     } catch (error) {
       if (signal?.aborted) return apiSuccess(undefined)
@@ -98,9 +74,7 @@ export const aiApi = {
   },
 }
 
-function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
-  const parsed = parseSseBlock(block)
-  if (!parsed) return
+function handleChatEvent(parsed: ServerEvent<Record<string, unknown>>, handlers: ChatStreamHandlers): void {
   if (parsed.event === 'session') {
     const sessionId = typeof parsed.data.session_id === 'string' ? parsed.data.session_id : ''
     if (sessionId) handlers.onSession?.(sessionId)
@@ -117,20 +91,5 @@ function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
   }
   if (parsed.event === 'error') {
     throw apiErrorFromResponse(502, parsed.data)
-  }
-}
-
-function parseSseBlock(block: string): { event: string; data: Record<string, unknown> } | null {
-  let event = 'message'
-  const dataLines: string[] = []
-  for (const line of block.split(/\r?\n/)) {
-    if (line.startsWith('event:')) event = line.slice(6).trim()
-    if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
-  }
-  if (!dataLines.length) return null
-  try {
-    return { event, data: JSON.parse(dataLines.join('\n')) as Record<string, unknown> }
-  } catch {
-    return null
   }
 }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from score_trans.services.render.engraving.primitives import _text
 from score_trans.services.render.engraving.qa import check_scene_geometry
-from score_trans.services.render.engraving.renderer import _text
 from score_trans.services.render.engraving.scene import (
     BBox,
     PublicationScene,

@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from fractions import Fraction
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 
 import pytest
 from score_trans.models.score import Event, JianpuPitch, Measure, TextBlock
 from score_trans.services.render.engraving.fonts import font_registry
-from score_trans.services.render.engraving.renderer import (
-    _Anchor,
-    _measure_text_layout,
-    _spanner,
-)
+from score_trans.services.render.engraving.layout_types import _Anchor
+from score_trans.services.render.engraving.measure_text import _measure_text_layout
 from score_trans.services.render.engraving.scene import BBox, PublicationScene
-from score_trans.services.render.engraving.style import PublicationStyle
+from score_trans.services.render.engraving.spanners import _spanner
+from score_trans.services.render.engraving.style import (
+    PublicationStyle,
+)
 from score_trans.services.render.engraving.svg_backend import scene_to_svg
 
 
@@ -80,20 +80,29 @@ def test_slurs_and_ties_use_tapered_filled_outlines() -> None:
         assert path.attrib["fill"] == "#171717"
         assert "stroke-width" not in path.attrib
         commands = path.attrib["d"].split()
-        # Both outlines converge at the tip. Measure their width at the summit.
+        # 两端收尖在同一点闭合。量中心厚度时，三次曲线两个控制点各占 3/8。
         assert commands[1:3] == commands[-3:-1]
         if kind == "slur":
-            outer, inner = path.attrib["d"].split(" C ")[1:]
-            # At t=1/2 the two cubic control points each have weight 3/8.
-            thickness = sum(
-                (float(inner.split()[i]) - float(outer.split()[i])) * 3 / 8
-                for i in (1, 3)
+            assert commands[3] == commands[10] == "C"
+            thickness = (
+                3
+                / 8
+                * (
+                    float(commands[12])
+                    + float(commands[14])
+                    - float(commands[5])
+                    - float(commands[7])
+                )
             )
             ratio = 0.09
         else:
-            # The tie has two horizontal segments between its curved ends.
-            outer, inner, _ = path.attrib["d"].split(" H ")
-            thickness = float(inner.split()[-1]) - float(outer.split()[-1])
+            ends = [
+                float(commands[i - 1])
+                for i, token in enumerate(commands)
+                if token == "H"
+            ]
+            assert len(ends) == 2
+            thickness = ends[1] - ends[0]
             ratio = 0.07
         assert thickness == pytest.approx(
             PublicationStyle().note_size * ratio, abs=0.001

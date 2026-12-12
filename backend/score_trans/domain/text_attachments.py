@@ -12,7 +12,7 @@ from ..models.provenance.schemas import (
     TextPlacementAnchor,
 )
 from ..models.score import DocumentState, Event, JianpuScore, TextBlock
-from .parse.jianpu_text import MAX_TEMPO, MIN_TEMPO
+from .parse.notation_types import MAX_TEMPO, MIN_TEMPO
 
 _NORMALIZE_TEXT = re.compile(r"[\s，。、“”‘’：:；;,.!?！？（）()【】\[\]]+")
 _OCR_METRONOME = re.compile(r"(♩|♪|𝅗𝅥|[Jj])([.·]?)\s*=\s*([0-9]{1,3})")

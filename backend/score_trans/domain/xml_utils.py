@@ -1,15 +1,6 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from pathlib import Path
-from zipfile import ZipFile
-
-from ..utils.safe_xml import (
-    safe_xml_file_text,
-    safe_xml_fromstring,
-    safe_zip_member_bytes,
-    safe_zip_member_text,
-)
 
 
 def _namespace(tag: str) -> str:
@@ -30,38 +21,3 @@ def _text(element: ET.Element | None) -> str | None:
     if element is None or element.text is None:
         return None
     return element.text.strip()
-
-
-def _mxl_rootfile_name(archive: ZipFile) -> str:
-    try:
-        container = safe_xml_fromstring(
-            safe_zip_member_bytes(archive, "META-INF/container.xml"),
-            source="META-INF/container.xml",
-        )
-    except (KeyError, ET.ParseError):
-        container = None
-    if container is not None:
-        for rootfile in container.iter():
-            if _local_name(rootfile.tag) == "rootfile":
-                full_path = rootfile.get("full-path")
-                if full_path:
-                    return full_path
-    return next(
-        item
-        for item in archive.namelist()
-        if item.lower().endswith((".xml", ".musicxml"))
-        and not item.startswith("META-INF/")
-    )
-
-
-def _read_musicxml(path: Path) -> str:
-    if path.suffix.lower() == ".mxl":
-        with ZipFile(path) as archive:
-            name = _mxl_rootfile_name(archive)
-            return safe_zip_member_text(
-                archive,
-                name,
-                source=f"{path.name}:{name}",
-                allow_musicxml_doctype=True,
-            )
-    return safe_xml_file_text(path, allow_musicxml_doctype=True)

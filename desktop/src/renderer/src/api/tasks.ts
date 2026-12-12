@@ -1,8 +1,9 @@
+import { readServerEvents } from './sse'
 import {
   ApiError,
   authenticatedFetch,
   apiFetch,
-  BASE_URL,
+  getBaseURL,
   requireData,
   toApiResult,
   type ApiResult,
@@ -161,8 +162,7 @@ class TaskSession {
         const expected = new Map(chunk.map(e => [e.id, e]))
         const batch = await requireData(apiFetch<TaskBatchStatusResponse>('/tasks/status', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ task_ids: chunk.map(e => e.id) }),
+          json: { task_ids: chunk.map(e => e.id) },
           signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(8000)]),
         }))
         for (const status of batch.statuses) {
@@ -243,44 +243,26 @@ class TaskSession {
         clearTimeout(deadline)
         deadline = setTimeout(() => watchdog.abort(), HEARTBEAT_TIMEOUT_MS)
       }
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
       try {
         renew()
-        const response = await authenticatedFetch(BASE_URL() + '/tasks/events', {
+        const response = await authenticatedFetch(getBaseURL() + '/tasks/events', {
           headers: { Accept: 'text/event-stream' },
           cache: 'no-store',
           signal: connectionSignal,
         })
         if (!response.ok || !response.body) throw new ApiError({ key: 'runtime.api.streamUnsupported' })
-        reader = response.body.getReader()
-        if (signal.aborted) break
         this.healthy = true
         backoff = 500
         this.schedulePoll(50)
-        const decoder = new TextDecoder()
-        let buffer = ''
-        while (!signal.aborted) {
-          const { done, value } = await reader.read()
-          if (done) break
-          renew()
-          buffer += decoder.decode(value, { stream: true })
-          const blocks = buffer.split(/\r?\n\r?\n/)
-          buffer = blocks.pop() ?? ''
-          for (const block of blocks) {
-            const status = parseStatus(block)
-            if (status) this.accept(status)
-          }
-        }
+        await readServerEvents<TaskStatusEvent>(response.body, connectionSignal, ({ data }) => {
+          if (typeof data.task_id === 'string' && Number.isFinite(data.updated_at)) this.accept(data)
+        }, renew)
       } catch {
-        // The shared status query remains available while reconnecting.
+        // 重连时用共享状态查询补齐事件，不能重新提交识别任务。
       } finally {
         clearTimeout(deadline)
         watchdog.abort()
         this.healthy = false
-        if (reader) {
-          await reader.cancel().catch(() => {})
-          reader.releaseLock()
-        }
       }
       if (signal.aborted) return
       this.schedulePoll(0)
@@ -301,15 +283,4 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
     const timer = setTimeout(done, ms)
     signal.addEventListener('abort', done, { once: true })
   })
-}
-
-function parseStatus(block: string): TaskStatusEvent | null {
-  const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n')
-  if (!data) return null
-  try {
-    const status = JSON.parse(data) as TaskStatusEvent
-    return typeof status.task_id === 'string' && Number.isFinite(status.updated_at) ? status : null
-  } catch {
-    return null
-  }
 }

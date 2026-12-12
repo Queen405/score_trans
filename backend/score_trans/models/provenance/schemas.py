@@ -65,7 +65,7 @@ class SourceGlyph(BaseModel):
 
 
 class SourceMap(BaseModel):
-    version: int = 1
+    version: Literal[3] = 3
     sheets: list[SourceMapSheet] = Field(default_factory=list)
 
 

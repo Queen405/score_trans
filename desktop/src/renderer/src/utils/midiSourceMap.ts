@@ -11,7 +11,7 @@ export interface PlaybackEvent {
   ranges: SourceRange[]
 }
 export interface MidiSourceMap {
-  version: 1 | 2
+  version: 2
   textHash: string | null
   measures: MeasureVisit[]
   onsets: Map<number, SourceOnset>
@@ -41,7 +41,7 @@ export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
   const attackAliases = new Map<number, SourceOnset>()
   const events: PlaybackEvent[] = []
   const eventIds = new Set<string>()
-  let version: 1 | 2 | null = null
+  let version: 2 | null = null
   let textHash: string | null = null
   try {
     for (const marker of markers) {
@@ -49,7 +49,7 @@ export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
       const data = JSON.parse(marker.text.slice(PREFIX.length))
       if (!data || typeof data !== 'object') return null
       if (data.kind === 'document') {
-        if (version !== null || marker.ticks !== 0 || (data.version !== 1 && data.version !== 2)) return null
+        if (version !== null || marker.ticks !== 0 || data.version !== 2) return null
         if (data.source_kind !== 'text' && data.source_kind !== 'score') return null
         if (data.source_kind === 'text' && (typeof data.text_hash !== 'string' || !/^[a-f0-9]{64}$/.test(data.text_hash))) return null
         textHash = data.source_kind === 'text' ? data.text_hash : null
@@ -61,22 +61,20 @@ export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
         if (version === null || !integer(data.score_tick) || !integer(data.score_group) || onsets.has(marker.ticks) || !validRanges(data.ranges)) return null
         const onset = { scoreTick: data.score_tick, scoreGroup: data.score_group, ranges: data.ranges }
         onsets.set(marker.ticks, onset)
-        if (version === 2) {
-          if (!Array.isArray(data.events) || !data.events.length) return null
-          for (const e of data.events) {
-            if (!e || typeof e.event_id !== 'string' || !e.event_id || eventIds.has(e.event_id)) return null
-            if (!integer(e.part_index) || (e.staff !== null && typeof e.staff !== 'string') || typeof e.voice !== 'string' || !e.voice) return null
-            if (!integer(e.end_tick) || e.end_tick <= marker.ticks || !validRanges(e.ranges)) return null
-            if (e.attack_ticks !== undefined) {
-              if (!Array.isArray(e.attack_ticks) || !e.attack_ticks.every((tick: unknown) =>
-                integer(tick) && tick > marker.ticks && tick < e.end_tick)) return null
-              for (const tick of e.attack_ticks) {
-                if (!attackAliases.has(tick)) attackAliases.set(tick, onset)
-              }
+        if (!Array.isArray(data.events) || !data.events.length) return null
+        for (const e of data.events) {
+          if (!e || typeof e.event_id !== 'string' || !e.event_id || eventIds.has(e.event_id)) return null
+          if (!integer(e.part_index) || (e.staff !== null && typeof e.staff !== 'string') || typeof e.voice !== 'string' || !e.voice) return null
+          if (!integer(e.end_tick) || e.end_tick <= marker.ticks || !validRanges(e.ranges)) return null
+          if (e.attack_ticks !== undefined) {
+            if (!Array.isArray(e.attack_ticks) || !e.attack_ticks.every((tick: unknown) =>
+              integer(tick) && tick > marker.ticks && tick < e.end_tick)) return null
+            for (const tick of e.attack_ticks) {
+              if (!attackAliases.has(tick)) attackAliases.set(tick, onset)
             }
-            eventIds.add(e.event_id)
-            events.push({ id: e.event_id, partIndex: e.part_index, staff: e.staff, voice: e.voice, startTick: marker.ticks, endTick: e.end_tick, ranges: e.ranges })
           }
+          eventIds.add(e.event_id)
+          events.push({ id: e.event_id, partIndex: e.part_index, staff: e.staff, voice: e.voice, startTick: marker.ticks, endTick: e.end_tick, ranges: e.ranges })
         }
       } else return null
     }
@@ -150,7 +148,7 @@ export class ActivePlaybackEvents {
   private highlight: PlaybackHighlight
 
   constructor(private readonly source: MidiSourceMap | null) {
-    this.starts = source?.version === 2 ? source.events : []
+    this.starts = source?.events ?? []
     this.ends = [...this.starts].sort((a, b) => a.endTick - b.endTick)
     this.highlight = emptyPlaybackHighlight(source?.textHash ?? null)
   }

@@ -7,7 +7,8 @@ import pytest
 from score_trans.domain.constants import KEY_TO_FIFTHS, STEP_TO_SEMITONE
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
 from score_trans.domain.pitch_spelling import jianpu_pitch_to_written
-from score_trans.domain.rekey import _DEFAULT_KEY, _parse_pitch_core, rekey_text
+from score_trans.domain.rekey import rekey_text
+from score_trans.domain.rekey_pitch import _DEFAULT_KEY, _parse_pitch_core
 from score_trans.models.jianpu.types import RekeySkipReason
 
 

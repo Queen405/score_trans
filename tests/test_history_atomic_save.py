@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -81,51 +80,6 @@ def _save_request(batch, *, source: str = "save") -> BatchSaveRequest:
     )
 
 
-def test_save_all_migrates_v14_without_notation_options(tmp_path: Path) -> None:
-    db_path = tmp_path / "history.db"
-    batch = HistoryService(db_path).create_batch(
-        [HistoryPage(jianpu_text="kept |", working_musicxml="<working/>")],
-        jianpu_text="kept batch",
-    )
-    page_id = batch.pages[0].id
-    # Early v14 app builds wrote the pending-page column, but no notation options.
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("ALTER TABLE history_page DROP COLUMN notation_options")
-        conn.execute(
-            "UPDATE history_batch SET pending_jianpu_page_ids = ?", (f"[{page_id}]",)
-        )
-        conn.execute("PRAGMA user_version = 14")
-
-    service = HistoryService(db_path)
-    app = create_app(auth_disabled=True)
-    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
-    request = _save_request(batch)
-    request.pages[0].notation_options = MusicXmlNotationOptions(target_key="G")
-
-    with TestClient(app) as client:
-        before = client.get(f"/history/{batch.id}").json()
-        assert before["jianpu_text"] == "kept batch"
-        assert before["pages"][0]["working_musicxml"] == "<working/>"
-        assert before["pending_jianpu_page_ids"] == [page_id]
-        saved = client.patch(
-            f"/history/{batch.id}/save-all", json=request.model_dump(mode="json")
-        )
-        assert saved.status_code == 200
-        assert saved.json()["pages"][0]["notation_options"]["target_key"] == "G"
-        assert saved.json()["pending_jianpu_page_ids"] == [page_id]
-
-    backup = db_path.with_suffix(".v14.bak")
-    assert backup.is_file()
-    with sqlite3.connect(backup) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
-        assert (
-            conn.execute(
-                "SELECT jianpu_text FROM history_page WHERE id = ?", (page_id,)
-            ).fetchone()[0]
-            == "kept |"
-        )
-
-
 def test_save_batch_persists_complete_snapshot_and_snapshot_record(tmp_path) -> None:
     service = HistoryService(tmp_path / "history.db")
     batch = service.create_batch(
@@ -196,7 +150,7 @@ def test_automatic_batch_save_is_atomic_and_checks_late_edits(tmp_path) -> None:
     request.pages[1].notation_options = MusicXmlNotationOptions(
         target_key="G", polyphony_mode="preserve"
     )
-    service.update_batch_jianpu_text(batch.id, "edited later")
+    service.update_batch_jianpu_text(batch.id, "edited later", source="auto")
     with pytest.raises(HistoryWriteConflict):
         actions.save_batch(batch.id, request)
     current = actions.get_history(batch.id)
@@ -371,13 +325,18 @@ def test_save_batch_requires_each_batch_page_exactly_once(tmp_path) -> None:
 
 def test_save_batch_rolls_back_page_batch_and_snapshot_on_write_failure(
     tmp_path,
+    monkeypatch,
 ) -> None:
-    class FailingHistoryDao(HistoryDao):
-        def _push_snapshot_locked(self, conn, batch_id, jianpu_text, source):
-            super()._push_snapshot_locked(conn, batch_id, jianpu_text, source)
-            raise RuntimeError("injected failure")
+    from score_trans.dao.history import snapshots
 
-    dao = FailingHistoryDao(tmp_path / "history.db")
+    write_snapshot = snapshots.push_snapshot_locked
+
+    def fail_after_insert(conn, batch_id, jianpu_text, source):
+        write_snapshot(conn, batch_id, jianpu_text, source)
+        raise RuntimeError("injected failure")
+
+    monkeypatch.setattr(snapshots, "push_snapshot_locked", fail_after_insert)
+    dao = HistoryDao(tmp_path / "history.db")
     service = HistoryService(dao=dao)
     batch = service.create_batch(
         [HistoryPage(input_file_name="a.png")], jianpu_text="old"
@@ -671,3 +630,28 @@ def test_render_state_updates_and_clears_layout_override(tmp_path) -> None:
     )
     assert cleared.render_layout_override is None
     assert service.get_batch(batch.id).render_layout_override is None
+
+
+def test_text_only_save_and_snapshot_rollback_together(tmp_path, monkeypatch):
+    from score_trans.dao.history import snapshots
+    from score_trans.models.history.schemas import BatchJianpuTextUpdate, PageUpdate
+
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [HistoryPage(input_file_name="page.png")], jianpu_text="original"
+    )
+    unchanged = service.update_page(batch.pages[0].id, PageUpdate())
+    assert unchanged.input_file_name == "page.png"
+    save_snapshot = snapshots.push_snapshot_locked
+
+    def fail_after_snapshot(*args):
+        save_snapshot(*args)
+        raise RuntimeError("snapshot failed")
+
+    monkeypatch.setattr(snapshots, "push_snapshot_locked", fail_after_snapshot)
+    with pytest.raises(RuntimeError, match="snapshot failed"):
+        HistoryActions(service).update_batch_jianpu_text(
+            batch.id, BatchJianpuTextUpdate(jianpu_text="edited")
+        )
+    assert service.get_batch(batch.id).jianpu_text == "original"
+    assert service.list_snapshots(batch.id) == []

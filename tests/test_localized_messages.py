@@ -14,9 +14,10 @@ from score_trans.exec.tasks.recognition import RecognitionSession
 from score_trans.models.common.errors import ExternalToolError, OCRError, failure
 from score_trans.models.common.messages import LocalizedMessage, msg, technical
 from score_trans.models.history.entities import HistoryPage
+from score_trans.models.history.schemas import PageUpdate
 from score_trans.models.syntax.schemas import _DIAGNOSTICS
 from score_trans.services.history.history_service import HistoryService
-from score_trans.services.recognize.external_tools import (
+from score_trans.services.recognize.audiveris_events import (
     _OMR_STAGE_NAMES,
     _observe_audiveris,
 )
@@ -144,7 +145,7 @@ def test_legacy_history_preserves_text_and_new_issues_round_trip(
         technical("issue.omr", "token=private-test"),
         msg("warning.anchor", page=1, count=2),
     ]
-    service.update_page(page.id, error_message=messages)
+    service.update_page(page.id, PageUpdate(error_message=messages))
     assert HistoryService(db).get_page(page.id).error_message == messages
     with sqlite3.connect(db) as con:
         text, wire = con.execute(
@@ -152,7 +153,7 @@ def test_legacy_history_preserves_text_and_new_issues_round_trip(
         ).fetchone()
         assert text == "之前的错误"
         assert "private-test" not in wire
-    service.update_page(page.id, error_message=[])
+    service.update_page(page.id, PageUpdate(error_message=[]))
     assert HistoryService(db).get_page(page.id).error_message == []
 
 
@@ -175,7 +176,7 @@ def test_legacy_task_and_new_error_agree_across_sse_poll_and_restart(
 
     async def check() -> None:
         manager = TaskManager(dao=dao)
-        task_id = manager.create_task()
+        task_id = await manager.create_task()
         await manager.fail(task_id, item)
         stream = manager.global_events()
         event = json.loads((await anext(stream)).removeprefix("data: "))

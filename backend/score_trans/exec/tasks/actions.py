@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from contextlib import AbstractAsyncContextManager
 
 from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import TaskStatus
@@ -12,8 +13,11 @@ class TaskActions:
     def __init__(self, manager: TaskManager | None = None) -> None:
         self.manager = manager or TaskManager()
 
-    def create_task(self) -> str:
-        return self.manager.create_task()
+    async def create_task(self) -> str:
+        return await self.manager.create_task()
+
+    def cache_maintenance(self) -> AbstractAsyncContextManager[None]:
+        return self.manager.cache_maintenance()
 
     async def get_event(self, task_id: str) -> TaskResultResponse | None:
         progress = await self.manager.get_detail(task_id)

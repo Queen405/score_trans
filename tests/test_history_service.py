@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import sqlite3
 
 import pytest
@@ -7,6 +5,7 @@ from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
 from score_trans.models.common.messages import technical
 from score_trans.models.history.entities import HistoryPage, HistoryRenderPageOcrText
+from score_trans.models.history.schemas import PageUpdate
 from score_trans.models.provenance.schemas import (
     SourceTextAttachment,
     TextAnchor,
@@ -14,58 +13,6 @@ from score_trans.models.provenance.schemas import (
 )
 from score_trans.models.render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
 from score_trans.services.history.history_service import HistoryService
-
-
-def _create_legacy_history_db(db_path) -> None:
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """
-            CREATE TABLE history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-                input_file_name TEXT NOT NULL DEFAULT '',
-                input_file_id TEXT NOT NULL DEFAULT '',
-                musicxml_file_id TEXT NOT NULL DEFAULT '',
-                jianpu_text TEXT NOT NULL DEFAULT '',
-                svg_file_id TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL DEFAULT 'completed',
-                error_message TEXT NOT NULL DEFAULT ''
-            )
-            """
-        )
-        conn.executemany(
-            """
-            INSERT INTO history (
-                id, created_at, input_file_name, input_file_id,
-                musicxml_file_id, jianpu_text, svg_file_id, status, error_message
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                (
-                    3,
-                    "2025-01-02 03:04:05",
-                    "first.png",
-                    "input-3",
-                    "xml-3",
-                    "1=C\n4/4\n1 2 3 4 |",
-                    "svg-3",
-                    "completed",
-                    "",
-                ),
-                (
-                    8,
-                    "2025-02-03 04:05:06",
-                    "failed.png",
-                    "input-8",
-                    "",
-                    "",
-                    "",
-                    "failed",
-                    "识别失败",
-                ),
-            ],
-        )
 
 
 def test_list_batches_loads_pages_with_constant_query_count(tmp_path) -> None:
@@ -145,22 +92,24 @@ def test_update_page_replaces_jianpu_and_svg(tmp_path) -> None:
 
     updated = service.update_page(
         page_id,
-        jianpu_text="1=C\n4/4\n3 4 |",
-        ocr_text='[{"text":"词","bbox":[1,2,3,4],"role":"lyric"}]',
-        text_attachments=[
-            SourceTextAttachment(
-                id="ocr-1",
-                text="词",
-                role="lyric",
-                anchor=TextPlacementAnchor(
-                    kind="source_element",
-                    source_id="s1:i9",
-                ),
-            )
-        ],
-        svg_file_id="svg-new",
-        working_musicxml="<score-partwise version='4.0'/>",
-        deleted_source_ids=["s1:i9", "s1:i10"],
+        PageUpdate(
+            jianpu_text="1=C\n4/4\n3 4 |",
+            ocr_text='[{"text":"词","bbox":[1,2,3,4],"role":"lyric"}]',
+            text_attachments=[
+                SourceTextAttachment(
+                    id="ocr-1",
+                    text="词",
+                    role="lyric",
+                    anchor=TextPlacementAnchor(
+                        kind="source_element",
+                        source_id="s1:i9",
+                    ),
+                )
+            ],
+            svg_file_id="svg-new",
+            working_musicxml="<score-partwise version='4.0'/>",
+            deleted_source_ids=["s1:i9", "s1:i10"],
+        ),
     )
 
     assert updated is not None
@@ -203,9 +152,11 @@ def test_update_page_replaces_rotated_input_and_preserves_source_metadata(
 
     updated = service.update_page(
         page_id,
-        input_file_name="score-rotated.png",
-        input_file_id="input-after",
-        source_rotation=90,
+        PageUpdate(
+            input_file_name="score-rotated.png",
+            input_file_id="input-after",
+            source_rotation=90,
+        ),
     )
 
     assert updated is not None
@@ -216,7 +167,7 @@ def test_update_page_replaces_rotated_input_and_preserves_source_metadata(
     assert updated.source_document_name == "score.pdf"
     assert updated.source_page_index == 2
 
-    service.update_page(page_id, jianpu_text="2 |")
+    service.update_page(page_id, PageUpdate(jianpu_text="2 |"))
     restored = service.get_batch(batch.id).pages[0]
     assert restored.input_file_name == "score-rotated.png"
     assert restored.input_file_id == "input-after"
@@ -246,7 +197,7 @@ def test_update_page_persists_empty_deleted_source_ids(tmp_path) -> None:
     )
     page_id = batch.pages[0].id
 
-    updated = service.update_page(page_id, deleted_source_ids=[])
+    updated = service.update_page(page_id, PageUpdate(deleted_source_ids=[]))
 
     assert updated is not None
     assert updated.deleted_source_ids == []
@@ -283,8 +234,10 @@ def test_text_anchor_baseline_roundtrips_and_survives_page_reorder(tmp_path) -> 
 
     updated = service.update_page(
         batch.pages[0].id,
-        text_anchor_baseline_text="new-baseline-a",
-        text_anchor_baseline_anchors=baseline,
+        PageUpdate(
+            text_anchor_baseline_text="new-baseline-a",
+            text_anchor_baseline_anchors=baseline,
+        ),
     )
     assert updated is not None
     assert updated.text_anchor_baseline_text == "new-baseline-a"
@@ -320,108 +273,6 @@ def test_new_history_schema_omits_start_measure_number(tmp_path) -> None:
 
     assert "start_measure_number" not in columns
     assert version == 20
-
-
-def test_v16_migration_preserves_existing_history(tmp_path) -> None:
-    db_path = tmp_path / "history.db"
-    service = HistoryService(db_path)
-    batch = service.create_batch(
-        [HistoryPage(input_file_id="uploaded-score", input_file_name="score.musicxml")],
-        jianpu_text="1=C\n4/4\n1 2 3 4 |",
-    )
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("DROP INDEX idx_history_manual_jianpu_id")
-        conn.execute("ALTER TABLE history_batch DROP COLUMN manual_jianpu_id")
-        conn.execute("PRAGMA user_version = 16")
-
-    loaded = HistoryService(db_path).get_batch(batch.id)
-    assert loaded is not None
-    assert loaded.manual_jianpu_id is None
-    assert loaded.jianpu_text == batch.jianpu_text
-    assert loaded.pages[0].input_file_id == "uploaded-score"
-
-
-def test_v17_migration_preserves_default_names(tmp_path) -> None:
-    db_path = tmp_path / "history.db"
-    service = HistoryService(db_path)
-    batch = service.create_batch(
-        [HistoryPage(input_file_name="page-1.png", source_document_name="source.pdf")]
-    )
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("DROP INDEX idx_history_batch_display_name")
-        conn.execute("ALTER TABLE history_batch DROP COLUMN display_name")
-        conn.execute("ALTER TABLE history_page DROP COLUMN display_name")
-        conn.execute("PRAGMA user_version = 17")
-
-    migrated = HistoryService(db_path)
-    loaded = migrated.get_batch(batch.id)
-    assert loaded is not None and loaded.display_name == "page-1.png"
-    assert loaded.pages[0].display_name is None
-    assert loaded.pages[0].source_document_name == "source.pdf"
-    (summary,) = migrated.list_batch_summaries()
-    assert summary.first_file_name == "page-1.png"
-    assert summary.source_types == ["pdf"]
-    assert db_path.with_suffix(".v17.bak").is_file()
-
-
-def test_v18_migration_numbers_duplicate_names_and_keeps_existing_numbered_names(
-    tmp_path,
-) -> None:
-    db_path = tmp_path / "history.db"
-    service = HistoryService(db_path)
-    batches = [
-        service.create_batch([HistoryPage(input_file_name=filename)])
-        for filename in ("练习", "练习", "别的批次")
-    ]
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("DROP INDEX idx_history_batch_display_name")
-        conn.execute("UPDATE history_batch SET display_name = NULL")
-        conn.execute(
-            "UPDATE history_batch SET display_name = ? WHERE id = ?",
-            ("练习 (2)", batches[2].id),
-        )
-        conn.execute("PRAGMA user_version = 18")
-
-    summaries = {
-        batch.id: batch for batch in HistoryService(db_path).list_batch_summaries()
-    }
-    assert [summaries[batch.id].display_name for batch in batches] == [
-        "练习",
-        "练习 (3)",
-        "练习 (2)",
-    ]
-    assert summaries[batches[2].id].first_file_name == "别的批次"
-    assert db_path.with_suffix(".v18.bak").is_file()
-
-
-def test_v15_migration_removes_only_recognition_timeline(tmp_path) -> None:
-    db_path = tmp_path / "history.db"
-    service = HistoryService(db_path)
-    batch = service.create_batch(
-        [HistoryPage(input_file_name="score.png", ocr_text="score title")],
-        render_page_file_ids=["svg-kept"],
-    )
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("PRAGMA user_version = 15")
-        conn.execute(
-            "CREATE TABLE history_recognition_attempt (id INTEGER PRIMARY KEY)"
-        )
-        conn.execute(
-            "CREATE TABLE history_recognition_event ("
-            "attempt_id INTEGER REFERENCES history_recognition_attempt(id))"
-        )
-        conn.execute("INSERT INTO history_recognition_attempt VALUES (1)")
-        conn.execute("INSERT INTO history_recognition_event VALUES (1)")
-
-    loaded = HistoryService(db_path).get_batch(batch.id)
-    assert loaded is not None
-    assert loaded.pages[0].input_file_name == "score.png"
-    assert loaded.pages[0].ocr_text == "score title"
-    assert loaded.render_page_file_ids == ["svg-kept"]
-    with sqlite3.connect(db_path) as conn:
-        tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master")}
-        assert "history_recognition_attempt" not in tables
-        assert "history_recognition_event" not in tables
 
 
 def test_history_render_pages_use_current_publication_engine_version(tmp_path) -> None:
@@ -469,29 +320,6 @@ def test_history_layout_override_round_trips(
     assert service.get_batch(batch.id).render_layout_override == override
 
 
-def test_v12_migration_adds_nullable_layout_override_and_preserves_history(
-    tmp_path,
-) -> None:
-    db_path = tmp_path / "history.db"
-    initial = HistoryService(db_path)
-    created = initial.create_batch([HistoryPage(input_file_name="kept.png")])
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("ALTER TABLE history_batch DROP COLUMN render_layout_override")
-        conn.execute("PRAGMA user_version = 12")
-
-    migrated = HistoryService(db_path)
-    loaded = migrated.get_batch(created.id)
-
-    assert loaded is not None
-    assert loaded.pages[0].input_file_name == "kept.png"
-    assert loaded.render_layout_override is None
-    assert db_path.with_suffix(".v12.bak").exists()
-    with sqlite3.connect(db_path) as conn:
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(history_batch)")}
-        assert "render_layout_override" in columns
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
-
-
 def test_history_rejects_sqlite_older_than_335(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 34, 1))
     monkeypatch.setattr(sqlite3, "sqlite_version", "3.34.1")
@@ -505,7 +333,7 @@ def test_history_page_update_preserves_unmodified_fields(tmp_path) -> None:
     batch = service.create_batch([HistoryPage(input_file_name="score.png")])
     page_id = batch.pages[0].id
 
-    updated = service.update_page(page_id, jianpu_text="1=C\n4/4\n1 2 |")
+    updated = service.update_page(page_id, PageUpdate(jianpu_text="1=C\n4/4\n1 2 |"))
 
     assert updated is not None
     assert updated.input_file_name == "score.png"
@@ -527,7 +355,7 @@ def test_history_page_persists_background_task_id(tmp_path) -> None:
 
     assert batch.pages[0].task_id == "task-running"
 
-    updated = service.update_page(batch.pages[0].id, task_id="")
+    updated = service.update_page(batch.pages[0].id, PageUpdate(task_id=""))
 
     assert updated is not None
     assert updated.task_id == ""
@@ -536,7 +364,7 @@ def test_history_page_persists_background_task_id(tmp_path) -> None:
 def test_update_page_missing_returns_none(tmp_path) -> None:
     service = HistoryService(tmp_path / "history.db")
 
-    assert service.update_page(404, jianpu_text="1 2 |") is None
+    assert service.update_page(404, PageUpdate(jianpu_text="1 2 |")) is None
 
 
 def test_get_history_page_returns_single_page(tmp_path) -> None:
@@ -572,16 +400,17 @@ def test_batch_status_tracks_background_pages(tmp_path) -> None:
     assert batch.status == "processing"
 
     first, second = batch.pages
-    service.update_page(first.id, status="completed")
+    service.update_page(first.id, PageUpdate(status="completed"))
     assert service.get_batch(batch.id).status == "processing"
 
-    service.update_page(second.id, status="completed")
+    service.update_page(second.id, PageUpdate(status="completed"))
     assert service.get_batch(batch.id).status == "completed"
 
     service.update_page(
         second.id,
-        status="failed",
-        error_message=[technical("issue.operation", "bad input")],
+        PageUpdate(
+            status="failed", error_message=[technical("issue.operation", "bad input")]
+        ),
     )
     assert service.get_batch(batch.id).status == "failed"
 
@@ -613,7 +442,9 @@ def test_partial_recognition_persists_all_pages_and_reuses_rows(tmp_path) -> Non
 
     original_page_ids = [page.id for page in batch.pages]
     for index in selected_indexes:
-        updated = service.update_page(batch.pages[index].id, status="completed")
+        updated = service.update_page(
+            batch.pages[index].id, PageUpdate(status="completed")
+        )
         assert updated is not None
 
     completed_batch = service.get_batch(batch.id)
@@ -622,12 +453,12 @@ def test_partial_recognition_persists_all_pages_and_reuses_rows(tmp_path) -> Non
     assert completed_batch.page_count == 10
 
     fifth_page_id = completed_batch.pages[4].id
-    processing = service.update_page(fifth_page_id, status="processing")
+    processing = service.update_page(fifth_page_id, PageUpdate(status="processing"))
     assert processing is not None
     assert processing.id == fifth_page_id
     assert service.get_batch(batch.id).status == "processing"
 
-    completed = service.update_page(fifth_page_id, status="completed")
+    completed = service.update_page(fifth_page_id, PageUpdate(status="completed"))
     assert completed is not None
     reloaded = service.get_batch(batch.id)
     assert reloaded is not None
@@ -686,7 +517,7 @@ def test_batch_jianpu_text_is_saved_and_updated_without_overwriting_pages(
     ]
 
 
-def test_old_history_batch_falls_back_to_page_svg_ids(tmp_path) -> None:
+def test_page_svg_ids_are_distinct_from_batch_render_pages(tmp_path) -> None:
     service = HistoryService(tmp_path / "history.db")
     batch = service.create_batch(
         [
@@ -699,200 +530,6 @@ def test_old_history_batch_falls_back_to_page_svg_ids(tmp_path) -> None:
 
     assert loaded is not None
     assert loaded.render_page_file_ids == []
-
-
-def test_v4_migration_backs_up_and_clears_history(tmp_path) -> None:
-    db_path = tmp_path / "history.db"
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """
-            CREATE TABLE history_batch (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                created_at TEXT NOT NULL DEFAULT '',
-                page_count INTEGER NOT NULL DEFAULT 1,
-                render_page_file_ids TEXT NOT NULL DEFAULT '["a4-old"]',
-                status TEXT NOT NULL DEFAULT 'completed'
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE history_page (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                batch_id INTEGER NOT NULL,
-                input_file_name TEXT NOT NULL DEFAULT '',
-                input_file_id TEXT NOT NULL DEFAULT '',
-                musicxml_file_id TEXT NOT NULL DEFAULT '',
-                jianpu_text TEXT NOT NULL DEFAULT '',
-                ocr_text TEXT NOT NULL DEFAULT '',
-                svg_file_id TEXT NOT NULL DEFAULT '',
-                start_measure_number INTEGER,
-                status TEXT NOT NULL DEFAULT 'completed',
-                error_message TEXT NOT NULL DEFAULT ''
-            )
-            """
-        )
-        conn.execute("INSERT INTO history_batch DEFAULT VALUES")
-        conn.execute(
-            "INSERT INTO history_page (batch_id, input_file_name) VALUES (1, 'z.png')"
-        )
-        conn.execute("PRAGMA user_version = 4")
-
-    service = HistoryService(db_path)
-    assert service.list_batches() == []
-
-    backup_path = db_path.with_suffix(".v4.bak")
-    assert backup_path.exists()
-    with sqlite3.connect(db_path) as conn:
-        page_columns = {
-            row[1] for row in conn.execute("PRAGMA table_info(history_page)")
-        }
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
-        assert conn.execute("SELECT COUNT(*) FROM history_batch").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM history_page").fetchone()[0] == 0
-        assert "start_measure_number" not in page_columns
-        assert (
-            conn.execute(
-                "SELECT COUNT(*) FROM sqlite_sequence "
-                "WHERE name IN ('history_batch', 'history_page')"
-            ).fetchone()[0]
-            == 0
-        )
-    with sqlite3.connect(backup_path) as conn:
-        backup_columns = {
-            row[1] for row in conn.execute("PRAGMA table_info(history_page)")
-        }
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
-        assert conn.execute("SELECT COUNT(*) FROM history_batch").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM history_page").fetchone()[0] == 1
-        assert "start_measure_number" in backup_columns
-
-
-def test_v5_migration_adds_ocr_stale_without_clearing_history(tmp_path) -> None:
-    db_path = tmp_path / "history.db"
-    initial = HistoryService(db_path)
-    created = initial.create_batch(
-        [HistoryPage(input_file_name="kept.png", svg_file_id="svg-kept")],
-        render_page_file_ids=["svg-kept"],
-    )
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("ALTER TABLE history_batch DROP COLUMN render_output_stale")
-        conn.execute("PRAGMA user_version = 5")
-
-    migrated = HistoryService(db_path)
-    loaded = migrated.get_batch(created.id)
-
-    assert loaded is not None
-    assert loaded.pages[0].input_file_name == "kept.png"
-    assert loaded.render_page_file_ids == ["svg-kept"]
-    assert loaded.render_output_stale is False
-    with sqlite3.connect(db_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
-
-
-def test_schema_migration_rolls_back_all_alter_steps(tmp_path, monkeypatch) -> None:
-    db_path = tmp_path / "history.db"
-    with sqlite3.connect(db_path) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE history_batch (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                created_at TEXT NOT NULL DEFAULT '',
-                page_count INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL DEFAULT 'completed'
-            );
-            CREATE TABLE history_page (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                batch_id INTEGER NOT NULL,
-                input_file_name TEXT NOT NULL DEFAULT '',
-                input_file_id TEXT NOT NULL DEFAULT '',
-                musicxml_file_id TEXT NOT NULL DEFAULT '',
-                jianpu_text TEXT NOT NULL DEFAULT '',
-                svg_file_id TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL DEFAULT 'completed',
-                error_message TEXT NOT NULL DEFAULT ''
-            );
-            """
-        )
-        original_page_columns = [
-            row[1] for row in conn.execute("PRAGMA table_info(history_page)")
-        ]
-        original_batch_columns = [
-            row[1] for row in conn.execute("PRAGMA table_info(history_batch)")
-        ]
-
-    def fail_before_index_creation(conn: sqlite3.Connection) -> None:
-        raise RuntimeError("injected schema migration failure")
-
-    monkeypatch.setattr(
-        HistoryDao,
-        "_ensure_indexes",
-        staticmethod(fail_before_index_creation),
-    )
-
-    with pytest.raises(RuntimeError, match="injected schema migration failure"):
-        HistoryDao(db_path)
-
-    with sqlite3.connect(db_path) as conn:
-        assert [
-            row[1] for row in conn.execute("PRAGMA table_info(history_page)")
-        ] == original_page_columns
-        assert [
-            row[1] for row in conn.execute("PRAGMA table_info(history_batch)")
-        ] == original_batch_columns
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
-
-
-def test_legacy_history_rows_are_discarded_after_backup(tmp_path) -> None:
-    db_path = tmp_path / "history.db"
-    _create_legacy_history_db(db_path)
-
-    assert HistoryDao(db_path).list_batches() == []
-    assert HistoryDao(db_path).list_batches() == []
-
-    with sqlite3.connect(db_path) as conn:
-        tables = {
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
-        assert "history" not in tables
-        assert "history_legacy_backup" not in tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
-    with sqlite3.connect(db_path.with_suffix(".v0.bak")) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM history").fetchone()[0] == 2
-
-
-def test_legacy_history_cleanup_rolls_back_as_one_transaction(
-    tmp_path, monkeypatch
-) -> None:
-    db_path = tmp_path / "history.db"
-    _create_legacy_history_db(db_path)
-
-    def fail_during_cleanup(conn: sqlite3.Connection) -> None:
-        conn.execute("DROP TABLE history")
-        raise RuntimeError("injected migration failure")
-
-    monkeypatch.setattr(
-        HistoryDao,
-        "_drop_legacy_history_tables",
-        staticmethod(fail_during_cleanup),
-    )
-
-    with pytest.raises(RuntimeError, match="injected migration failure"):
-        HistoryDao(db_path)
-
-    with sqlite3.connect(db_path) as conn:
-        tables = {
-            row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
-        assert "history" in tables
-        assert "history_batch" not in tables
-        assert conn.execute("SELECT COUNT(*) FROM history").fetchone()[0] == 2
 
 
 def test_history_batch_pages_keep_source_order_by_id(tmp_path) -> None:
@@ -1011,7 +648,7 @@ def test_update_page_records_completed_at_when_status_reaches_terminal(
     page = batch.pages[0]
     assert page.completed_at == ""
 
-    updated = service.update_page(page.id, status="completed")
+    updated = service.update_page(page.id, PageUpdate(status="completed"))
     assert updated is not None
     assert updated.completed_at != ""
     first_completed_at = updated.completed_at
@@ -1020,7 +657,7 @@ def test_update_page_records_completed_at_when_status_reaches_terminal(
     assert reloaded is not None
     assert reloaded.completed_at == first_completed_at
 
-    updated_again = service.update_page(page.id, jianpu_text="1=C\n")
+    updated_again = service.update_page(page.id, PageUpdate(jianpu_text="1=C\n"))
     assert updated_again is not None
     assert updated_again.completed_at == first_completed_at
 
@@ -1033,8 +670,9 @@ def test_update_page_records_completed_at_for_failed_status(tmp_path) -> None:
 
     updated = service.update_page(
         batch.pages[0].id,
-        status="failed",
-        error_message=[technical("issue.operation", "bad")],
+        PageUpdate(
+            status="failed", error_message=[technical("issue.operation", "bad")]
+        ),
     )
     assert updated is not None
     assert updated.completed_at != ""
@@ -1048,7 +686,7 @@ def test_update_page_does_not_record_completed_at_for_non_terminal_status(
         [HistoryPage(input_file_name="score.png", status="processing")]
     )
 
-    updated = service.update_page(batch.pages[0].id, status="processing")
+    updated = service.update_page(batch.pages[0].id, PageUpdate(status="processing"))
     assert updated is not None
     assert updated.status == "processing"
     assert updated.completed_at == ""
@@ -1077,3 +715,16 @@ def test_history_detail_can_omit_musicxml_until_marker_editing(tmp_path) -> None
     assert full.pages[0].original_musicxml == "original-xml"
     assert full.pages[0].working_musicxml == "working-xml"
     assert actions.get_history_page(batch.pages[0].id).working_musicxml == "working-xml"
+
+
+def test_unknown_history_schema_is_left_untouched(tmp_path) -> None:
+    db = tmp_path / "history.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE history_batch(id INTEGER)")
+        conn.execute("INSERT INTO history_batch VALUES (42)")
+        conn.execute("PRAGMA user_version=1")
+    with pytest.raises(RuntimeError, match="schema"):
+        HistoryDao(db)
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT * FROM history_batch").fetchall() == [(42,)]
+        assert conn.execute("PRAGMA user_version").fetchone() == (1,)

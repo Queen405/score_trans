@@ -5,14 +5,17 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from score_trans.domain.parse.musicxml import read_musicxml_text
 from score_trans.models.common.errors import ExternalToolError
+from score_trans.models.common.paths import java_binary_name
 from score_trans.models.settings.config import ToolConfig
-from score_trans.services.recognize import external_tools
-from score_trans.services.recognize.external_tools import (
-    CommandResult,
-    recognize_with_audiveris,
+from score_trans.services.files.musicxml import read_musicxml_text
+from score_trans.services.recognize import (
+    audiveris_command,
+    audiveris_events,
+    external_tools,
 )
+from score_trans.services.recognize.external_tools import recognize_with_audiveris
+from score_trans.services.recognize.process import CommandResult
 
 
 def _write_mxl(path: Path, measure_numbers: list[int]) -> None:
@@ -116,7 +119,7 @@ def test_recognize_with_audiveris_enables_implicit_tuplets_by_default(
 
 def test_configured_implicit_tuplets_override_is_preserved() -> None:
     setting_name = "org.audiveris.omr.sheet.ProcessingSwitches.implicitTuplets"
-    constants = external_tools._merged_audiveris_constants(
+    constants = audiveris_command._merged_audiveris_constants(
         ToolConfig(audiveris_constants=f"{setting_name}=false")
     )
 
@@ -127,7 +130,7 @@ def test_configured_implicit_tuplets_override_is_preserved() -> None:
 def test_recognition_arguments_use_saved_scan_and_timeout() -> None:
     scan = "org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates"
     timeout = "org.audiveris.omr.Main.sheetStepTimeOut"
-    args = external_tools._audiveris_args(
+    args = audiveris_command._audiveris_args(
         Path("page.png"),
         Path("output"),
         ToolConfig(
@@ -142,7 +145,7 @@ def test_recognition_arguments_use_saved_scan_and_timeout() -> None:
 
 
 def test_audiveris_failure_reports_step_and_actual_timeout(tmp_path: Path) -> None:
-    summary, item = external_tools._summarize_audiveris_failure(
+    summary, item = audiveris_events._summarize_audiveris_failure(
         "Timeout 300 seconds for step HEADS\n"
         "Could not export since transcription did not complete successfully",
         "",
@@ -347,7 +350,7 @@ def test_bundled_jar_uses_utf8_argument_file_and_cleans_it_up(
     jar.parent.mkdir(parents=True)
     jar.touch()
     java_home = tmp_path / "jdk"
-    java = java_home / "bin" / external_tools.java_binary_name()
+    java = java_home / "bin" / java_binary_name()
     java.parent.mkdir(parents=True)
     java.touch()
     source = tmp_path / "乐谱, sample.png"
@@ -438,7 +441,7 @@ def test_bundled_jar_resolves_paths_before_changing_working_directory(
     jar = tmp_path / "lib/audiveris.jar"
     jar.parent.mkdir()
     jar.touch()
-    java = tmp_path / "jdk/bin" / external_tools.java_binary_name()
+    java = tmp_path / "jdk/bin" / java_binary_name()
     java.parent.mkdir(parents=True)
     java.touch()
 
@@ -460,7 +463,7 @@ def test_bundled_jar_resolves_paths_before_changing_working_directory(
 
 def test_audiveris_stage_events_advance_pipeline_progress(tmp_path: Path) -> None:
     events = []
-    observe = external_tools._observe_audiveris(tmp_path, events.append)
+    observe = audiveris_events._observe_audiveris(tmp_path, events.append)
 
     observe("INFO StepMonitoring 98 | LOAD")
     observe("SCORE_TRANS_STEP_DONE BINARY")

@@ -1,3 +1,5 @@
+import { createLoader } from './lib/load-source.mjs'
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
@@ -8,7 +10,9 @@ import ts from 'typescript'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const source = (relativePath) => fs.readFileSync(path.resolve(here, relativePath), 'utf8')
+const source = (relativePath) => relativePath.endsWith('.vue')
+  ? componentSources(path.resolve(here, relativePath)).source
+  : fs.readFileSync(path.resolve(here, relativePath), 'utf8')
 
 const logStoreSource = source('../src/renderer/src/stores/log.ts')
 const appSource = source('../src/renderer/src/App.vue')
@@ -21,10 +25,11 @@ const editorSource = source('../src/renderer/src/components/JianpuEditor.vue')
 const convertSource = source('../src/renderer/src/views/ConvertView.vue')
 const originalPreviewSource = source('../src/renderer/src/components/OriginalPreview.vue')
 const publicationPreviewSource = source('../src/renderer/src/components/PublicationPreview.vue')
+
 const markerInspectorSource = source('../src/renderer/src/components/MarkerInspector.vue')
 const shapeDescriptorSource = source('../src/renderer/src/utils/shapeDescriptor.ts')
 const playerSource = source('../src/renderer/src/components/JianpuPlayer.vue')
-const playerComposableSource = source('../src/renderer/src/composables/usePlayer.ts')
+const playerComposableSource = source('../src/renderer/src/composables/usePlayerPiano.ts')
 const playerPreferencesPath = path.resolve(
   here,
   '../src/renderer/src/utils/playerPreferences.ts',
@@ -84,7 +89,7 @@ test('PDF preview re-renders without changing the OMR coordinate system', () => 
 })
 
 test('marker candidate maps preserve the native overlay and use contour hit paths', () => {
-  assert.match(originalPreviewSource, /\[1, 2, 3\]\.includes\(parsed\.version\)/)
+  assert.match(originalPreviewSource, /parsed\.version === 3/)
   assert.match(originalPreviewSource, /dimmed: showOverlay && canShowOverlay/)
   assert.match(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*opacity:\s*0\.75;/)
   assert.doesNotMatch(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*filter:/)
@@ -93,7 +98,7 @@ test('marker candidate maps preserve the native overlay and use contour hit path
   assert.doesNotMatch(originalPreviewSource, /<rect[\s\S]*?entity-box/)
   assert.match(originalPreviewSource, /:d="element\.hit_path"/)
   assert.match(convertSource, /@select-source="handleOriginalSourceClick"/)
-  // 删除/恢复由语义命中层单击驱动（仅 can_delete 实体），面板只做候选选择
+  // 删除/恢复由语义命中层单击驱动，面板只做候选选择
   assert.match(convertSource, /@toggle-delete="toggleEntityDelete"/)
   assert.match(originalPreviewSource, /if \(entity\) \{[\s\S]*?emit\('toggleDelete', sourceId\)/)
 })
@@ -125,11 +130,8 @@ test('applied deletions stay clickable in edit mode so they can be restored', ()
   assert.match(originalPreviewSource, /deleted-mark--restore/)
 })
 
-test('uploader and recognition coordination state is instance scoped', () => {
+test('uploader queue is instance scoped', () => {
   assert.ok(isInsideScriptSetup(uploaderSource, 'const uploadQueue'))
-  assert.ok(isInsideScriptSetup(recognizeSource, 'const batchRenderInFlight'))
-  assert.ok(isInsideScriptSetup(recognizeSource, 'const ownedTaskIds'))
-  assert.ok(isInsideScriptSetup(recognizeSource, 'const resumingTaskIds'))
 })
 
 test('uploader reports individual upload failures while continuing the queue', () => {
@@ -195,15 +197,35 @@ test('all close paths share the guarded request protocol', () => {
   assert.match(appSource, /resolveCloseRequest\(request\.requestId, 'proceed'\)/)
 })
 
-test('history deletion marks matching workspace batches as unpersistable', () => {
-  const deleteAllStart = convertSource.indexOf('async function handleDeleteAll')
-  const deleteOneStart = convertSource.indexOf('async function handleDeleteBatch')
-  const nextHandlerStart = convertSource.indexOf('async function toggleBatchExpand')
-  const deleteAllHandler = convertSource.slice(deleteAllStart, deleteOneStart)
-  const deleteOneHandler = convertSource.slice(deleteOneStart, nextHandlerStart)
-
-  assert.match(deleteAllHandler, /store\.markAllHistoryBatchesDeleted\(\)/)
-  assert.match(deleteOneHandler, /store\.markHistoryBatchDeleted\(batchId\)/)
+test('history deletion marks matching workspace batches as unpersistable', async () => {
+  const deleted = []
+  const forgotten = []
+  const store = {
+    markAllHistoryBatchesDeleted: () => deleted.push('all'),
+    markHistoryBatchDeleted: id => deleted.push(id),
+  }
+  const load = createLoader({
+    '../stores/workspace': { useWorkspaceStore: () => store },
+    '../stores/recognition': { useRecognitionStore: () => ({ forgetBatch: id => forgotten.push(id) }) },
+    '../stores/log': { useLogStore: () => ({ addError: assert.fail }) },
+    '../api/history': { historyApi: { deleteAll: async () => {}, deleteOne: async () => {} } },
+    '../api/client': { requireData: result => result },
+    'naive-ui': { useMessage: () => ({ success() {} }) },
+    '../i18n': { t: key => key },
+  })
+  const list = {
+    histBatches: { value: [{ id: 1 }, { id: 2 }] }, historyTotal: { value: 2 },
+    loadHistory() {}, clearHistoryList() { list.histBatches.value = [] },
+  }
+  const details = { expandedBatchId: { value: 2 }, clearDetails() { details.expandedBatchId.value = null } }
+  const actions = load('composables/useHistoryDeletion.ts').useHistoryDeletion(list, details)
+  await actions.handleDeleteBatch(1)
+  assert.deepEqual(list.histBatches.value, [{ id: 2 }])
+  assert.equal(details.expandedBatchId.value, 2)
+  await actions.handleDeleteAll()
+  assert.equal(details.expandedBatchId.value, null)
+  assert.deepEqual(deleted, [1, 'all'])
+  assert.deepEqual(forgotten, [1, undefined])
 })
 
 test('convert guards destructive actions and shows the current unsaved state', () => {
@@ -253,7 +275,7 @@ test('handwritten drafts keep page and part markers in editor and output request
   ])
   assert.match(convertSource, /:read-only="!store\.currentBatchId"/)
   assert.match(editorSource, /:readonly="readOnly \|\| transposing"/)
-  assert.match(editorSource, /jianpuPageSummaries\(props\.modelValue,/)
+  assert.match(editorSource, /jianpuMeasureIndex\(props\.modelValue,/)
   assert.match(convertSource, /:jianpu-text="jianpuText"/)
   assert.match(convertSource, /syntaxStore\.schedule\(jianpuText\.value\)/)
   assert.match(convertSource, /function buildCurrentBatchRenderRequest\([\s\S]*?text = jianpuText\.value,[\s\S]*?jianpuText: text/)
@@ -268,7 +290,8 @@ test('convert distinguishes one external editor sync without a nextTick timing f
 })
 
 test('recognition aligns and captures an immutable text-anchor baseline', () => {
-  assert.match(recognizeSource, /stagePipelineResult\(target, submitted\.task_id, result\)/)
+  assert.match(recognizeSource, /receiveResult\(target, historyPageId, submittedTaskId, mode\)/)
+  assert.match(recognizeSource, /stagePipelineResult\(target, taskId, result\)/)
   assert.match(recognizeSource, /ensureRecognizedPageTempoHeader\(doc\.jianpu_text, index === firstScoreIndex/)
   assert.match(recognizeSource, /reconcileTextAnchors\(doc\.jianpu_text, text, sourceAnchors\)/)
   assert.match(recognizeSource, /await hashJianpuText\(text\)/)
@@ -435,7 +458,15 @@ test('snapshot restore reconciles page anchors from their canonical baselines', 
 })
 
 test('history restore treats persisted empty baseline anchors as authoritative', () => {
-  assert.match(convertSource, /text_anchor_baseline_anchors !== undefined/)
+  const { historyPageContent } = createLoader()('utils/historyPageState.ts')
+  const anchors = [{ source_id: 's1:g2' }]
+  const page = { jianpu_text: '1 |', text_anchors: anchors }
+  const empty = historyPageContent({ ...page, text_anchor_baseline_text: '', text_anchor_baseline_anchors: [] })
+  assert.deepEqual(empty.textAnchorBaselineAnchors, [])
+  assert.equal(empty.textAnchorBaselineText, '')
+  const unset = historyPageContent(page, '2 |')
+  assert.deepEqual(unset.textAnchorBaselineAnchors, anchors)
+  assert.equal(unset.textAnchorBaselineText, '2 |')
 })
 
 test('player uses only the shared local piano sampler and releases its resources', () => {
@@ -566,7 +597,6 @@ test('applied unrecognized glyphs behave like recognized marks', () => {
   assert.match(originalPreviewSource, /sourceSheet\.value\?\.glyphs \?\? \[\]/)
   // 点击已应用的 glyph 定位到简谱，并保留选中框
   assert.match(convertSource, /async function locateGlyphInJianpu\(glyphId: string\)/)
-  assert.match(convertSource, /st__n-\$\{glyphId\.replace\(\/:\/g, '-'\)\}/)
   assert.match(convertSource, /if \(!editMode\.value\) \{\s*\n\s*void locateGlyphInJianpu\(glyphId\)/)
 })
 
@@ -599,10 +629,11 @@ test('left click in edit mode toggles deletion without selecting the mark', () =
     originalPreviewSource,
     /if \(entity\) \{[\s\S]*?emit\('toggleDelete', sourceId\)/,
   )
-  assert.doesNotMatch(
-    originalPreviewSource,
-    /if \(entity\?\.can_delete\) \{\s*emit\('selectSource'/,
+  const toggle = originalPreviewSource.slice(
+    originalPreviewSource.indexOf("emit('toggleDelete', sourceId)"),
+    originalPreviewSource.indexOf('selectSource(sourceId, event)', originalPreviewSource.indexOf("emit('toggleDelete', sourceId)")),
   )
+  assert.match(toggle, /\breturn\b/)
   // 删除虚线层必须在命中层之上
   assert.match(
     originalPreviewSource,
@@ -690,4 +721,48 @@ test('applied deleted source ids display their marks only with the overlay enabl
   // 待删除标记用主题危险色的虚线覆盖层，且不参与点击
   assert.match(originalPreviewSource, /\.deleted-mark \{[\s\S]*?var\(--danger\)[\s\S]*?stroke-dasharray: 5 3;/)
   assert.match(originalPreviewSource, /\.deleted-mark-layer \{[\s\S]*?pointer-events: none;/)
+})
+
+
+test('applied glyph selection respects exact source ids and invalid anchors', () => {
+  const { appliedGlyphSourceId } = createLoader()('utils/sourceAnchorSelection.ts')
+  const anchors = [{ source_id: 's1:g70' }, { source_id: 's2:g7' }, { source_id: 's1:g7', valid: false }]
+  assert.equal(appliedGlyphSourceId(anchors, 's1:g7'), undefined)
+  anchors.push({ source_id: 's1:g7__ornament' })
+  assert.equal(appliedGlyphSourceId(anchors, 's1:g7'), 's1:g7__ornament')
+  anchors.push({ source_id: 's1:g7' })
+  assert.equal(appliedGlyphSourceId(anchors, 's1:g7'), 's1:g7')
+})
+
+test('a delayed source map body cannot replace the markers of the next page', async () => {
+  const { effectScope, reactive, nextTick } = await import('vue')
+  const oldBody = Promise.withResolvers()
+  const reading = Promise.withResolvers()
+  const serialize = width => JSON.stringify({ version: 3, sheets: [{ width }] })
+  const load = createLoader({
+    '../api/client': {
+      fetchFileBlob: async id => ({
+        data: { text: () => {
+          if (id === 'new') return Promise.resolve(serialize(222))
+          reading.resolve()
+          return oldBody.promise
+        } },
+      }),
+    },
+  })
+  const props = reactive({ sourceMapFileId: 'old' })
+  const scope = effectScope()
+  try {
+    const { sourceSheet } = scope.run(() => load('composables/useSourceMarkers.ts').useSourceMarkers({ props }))
+    await reading.promise
+    props.sourceMapFileId = 'new'
+    await nextTick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(sourceSheet.value.width, 222)
+    oldBody.resolve(serialize(111))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(sourceSheet.value.width, 222)
+  } finally {
+    scope.stop()
+  }
 })

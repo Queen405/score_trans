@@ -1,0 +1,268 @@
+.original-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+.preview-viewport {
+  contain: paint;
+}
+
+.marker-editor-anchor {
+  position: absolute;
+  z-index: 30;
+  width: min(256px, calc(100% - 16px));
+  max-height: calc(100% - 20px);
+  pointer-events: none;
+}
+
+.marker-editor-anchor :deep(.marker-inspector) {
+  pointer-events: auto;
+}
+
+.zp-inner img {
+  display: block;
+  max-width: none;
+  max-height: none;
+}
+
+.svg-overlay-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  contain: layout style paint;
+}
+
+.source-hit-layer {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.glyph-source-hit-layer {
+  /* 保留已识别标记在上层，避免重叠的碎片 Glyph 抢走其点击。 */
+  z-index: 0;
+}
+
+.source-hit {
+  /* 命中层：宽描边只用来扩大点击热区，颜色始终透明，不参与视觉。
+     视觉高亮由后面的 .source-hit-outline 细线绘制，保证线宽不受热区影响。 */
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: pointer;
+  outline: none;
+  transition: fill 0.14s ease;
+}
+
+/* 视觉轮廓层：细线、不参与命中，线宽不随缩放或状态变化 */
+.source-hit-outline {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  transition: stroke 0.14s ease;
+}
+
+.source-hit:hover,
+.source-hit:focus-visible {
+  fill: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.source-hit:hover + .source-hit-outline,
+.source-hit:focus-visible + .source-hit-outline {
+  stroke: color-mix(in srgb, var(--accent) 78%, transparent);
+}
+
+/* 编辑模式下左键=删除，悬停时预告删除结果 */
+.source-hit-layer.editing .source-hit:hover,
+.source-hit-layer.editing .source-hit:focus-visible {
+  fill: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.source-hit-layer.editing .source-hit:hover + .source-hit-outline,
+.source-hit-layer.editing .source-hit:focus-visible + .source-hit-outline {
+  stroke: color-mix(in srgb, var(--danger) 68%, transparent);
+}
+
+.source-hit.selected {
+  fill: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.source-hit.selected + .source-hit-outline {
+  stroke: var(--accent);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 40%, transparent));
+}
+
+.preview-viewport :deep(.source-flash-overlay) {
+  opacity: 0;
+  fill: rgba(217, 119, 6, 0.22);
+  stroke: #d97706;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+/* 已经标记为删除的记号，再点一次是「恢复」，用绿色预告 */
+.source-hit-layer.editing .source-hit--deleted:hover,
+.source-hit-layer.editing .source-hit--deleted:focus-visible {
+  fill: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.source-hit-layer.editing .source-hit--deleted:hover + .source-hit-outline,
+.source-hit-layer.editing .source-hit--deleted:focus-visible + .source-hit-outline {
+  stroke: color-mix(in srgb, var(--danger) 75%, transparent);
+}
+
+/* 已删除的记号即使同时处于选中态，也必须以删除色呈现 */
+.source-hit.selected.source-hit--deleted + .source-hit-outline {
+  stroke: color-mix(in srgb, var(--danger) 82%, transparent);
+  filter: none;
+}
+
+.source-hit--glyph:hover,
+.source-hit--glyph:focus-visible {
+  fill: color-mix(in srgb, var(--warning) 15%, transparent);
+}
+
+.source-hit--glyph:hover + .source-hit-outline,
+.source-hit--glyph:focus-visible + .source-hit-outline {
+  stroke: color-mix(in srgb, var(--warning) 82%, transparent);
+}
+
+.source-hit--glyph.selected {
+  fill: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.source-hit--glyph.selected + .source-hit-outline {
+  stroke: var(--accent);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 40%, transparent));
+}
+
+/* 漏识别 Glyph 用黄色提示可疑状态；右键选中后与已识别标记一致。 */
+.source-hit-layer.editing .source-hit.source-hit--glyph:hover,
+.source-hit-layer.editing .source-hit.source-hit--glyph:focus-visible {
+  fill: color-mix(in srgb, var(--warning) 15%, transparent);
+}
+
+.source-hit-layer.editing .source-hit.source-hit--glyph:hover + .source-hit-outline,
+.source-hit-layer.editing .source-hit.source-hit--glyph:focus-visible + .source-hit-outline {
+  stroke: color-mix(in srgb, var(--warning) 82%, transparent);
+}
+
+/* 右键后的选中态优先于悬浮色，但已删除标记仍保持删除色。 */
+.source-hit-layer.editing .source-hit.selected:not(.source-hit--deleted) {
+  fill: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.source-hit-layer.editing .source-hit.selected:not(.source-hit--deleted) + .source-hit-outline {
+  stroke: var(--accent);
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 40%, transparent));
+}
+
+.source-hit--disabled {
+  fill: transparent;
+  stroke: transparent;
+  cursor: not-allowed;
+}
+
+/* 删除/候选编辑模式下，非可编辑结构标记不能遮挡漏检 Glyph 的命中区。 */
+.source-hit-layer.editing .source-hit--disabled {
+  pointer-events: none;
+}
+
+.source-hit--disabled:hover,
+.source-hit--disabled:focus-visible {
+  fill: color-mix(in srgb, var(--text-tertiary) 12%, transparent);
+}
+
+.source-hit-layer.disabled {
+  pointer-events: none;
+}
+
+.source-hit-layer.disabled .source-hit {
+  pointer-events: none;
+}
+
+.deleted-mark-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.deleted-mark {
+  fill: color-mix(in srgb, var(--danger) 9%, transparent);
+  stroke: color-mix(in srgb, var(--danger) 82%, transparent);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.deleted-mark--restore {
+  fill: color-mix(in srgb, var(--success) 8%, transparent);
+  stroke: color-mix(in srgb, var(--success) 78%, transparent);
+}
+
+.scan-img {
+  transition: opacity 0.2s ease;
+}
+
+.theme-dark .scan-img,
+.theme-dark .scan-iframe {
+  filter: brightness(calc(var(--score-preview-paper-level) / 255));
+}
+
+.theme-dark .zp-inner:has(> .scan-img) {
+  background: var(--score-preview-paper);
+}
+
+.scan-img.dimmed {
+  opacity: 0.75;
+}
+
+.theme-dark .scan-img.dimmed {
+  opacity: 0.92;
+}
+
+.zp-inner iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  min-height: 500px;
+}
+
+.empty-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.zoom-btn.active {
+  font-weight: 600;
+}

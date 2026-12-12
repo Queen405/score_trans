@@ -1,10 +1,4 @@
-export type CloseIntent = 'close' | 'relaunch'
-export type CloseDecision = 'cancel' | 'proceed'
-
-export interface CloseRequest {
-  requestId: number
-  intent: CloseIntent
-}
+import type { CloseDecision, CloseIntent, CloseRequest } from '../shared/ipc'
 
 export type CloseResolution =
   | { kind: 'stale' }

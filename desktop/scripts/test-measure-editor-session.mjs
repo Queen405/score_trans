@@ -1,10 +1,12 @@
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
 
-const source = readFileSync(new URL('../src/renderer/src/components/PublicationPreview.vue', import.meta.url), 'utf8')
-const view = readFileSync(new URL('../src/renderer/src/views/ConvertView.vue', import.meta.url), 'utf8')
+const source = componentSources(new URL('../src/renderer/src/components/PublicationPreview.vue', import.meta.url)).source
+import { createLoader } from './lib/load-source.mjs'
+import { effectScope, ref } from 'vue'
 const measureUtils = readFileSync(new URL('../src/renderer/src/utils/measureEdits.ts', import.meta.url), 'utf8')
 
 function loadCommit() {
@@ -101,12 +103,48 @@ test('a structural edit rebases later offsets on the same source page only', () 
   assert.equal(rebase({ ...next, source_start: 11 }, changes).source_start, null)
 })
 
-test('local commit updates the editor without invoking the publication renderer', () => {
-  const commit = view.slice(view.indexOf('async function handleMeasureCommit'), view.indexOf('async function resetAll'))
-  assert.match(commit, /await previewMeasureEdit/)
-  assert.match(commit, /jianpuText\.value = text/)
-  assert.doesNotMatch(commit, /batchA4|applyFinalBatch|renderFinalBatch/)
+test('a real local commit changes only the selected source range without repagination', async t => {
+  const previews = []
+  const store = {
+    currentBatchId: 'active',
+    currentBatchRenderOutputStale: false,
+    setBatchRenderOutputStale(value) { this.currentBatchRenderOutputStale = value },
+  }
+  const load = createLoader({
+    '../i18n': { t: key => key },
+    '../api/render': { renderApi: {
+      batchA4: () => assert.fail('unexpected pagination'),
+      batchMeasurePreview: async input => {
+        previews.push(input.draft)
+        return { data: { svg: '<svg/>' } }
+      },
+    } },
+    '../stores/workspace': { useWorkspaceStore: () => store },
+    '../stores/settings': { useSettingsStore: () => ({ jianpuBreakBeamsAtBeat: true }) },
+    'naive-ui': { useMessage: () => ({ warning: assert.fail }) },
+  })
+  const { useMeasureJournal } = load('composables/useMeasureJournal.ts')
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const text = ref('1 | 2 |')
+  const inputs = {
+    jianpuText: text, currentLayoutConfig: ref({}), finalSvgFileId: ref('base'),
+    finalSvgFileIds: ref(['base']), currentHistoryBatchId: () => null,
+    isViewingFinal: ref(true), playbackPosition: ref({ tick: 9 }),
+  }
+  const session = scope.run(() => useMeasureJournal(inputs))
+  const box = { part_index: 0, index: 1, source_page_index: 0, source_start: 4, source_end: 7 }
+  session.measureIndex.value = { fileId: 'base', boxes: [box] }
+  await session.handleMeasureCommit({ box, original: '2 |', draft: '5 |' })
+  assert.deepEqual(previews, ['5 |'])
+  assert.equal(text.value, '1 | 5 |')
+  assert.equal(session.renderPlaybackPosition.value.tick, 9)
+  assert.deepEqual(session.activeMeasureJournal.value.fileIds, ['base'])
+  await session.handleMeasureCommit({ box, original: '5 |', draft: 'h5 |' })
+  assert.equal(session.renderPlaybackPosition.value.tick, -1)
+  assert.equal(text.value, '1 | h5 |')
 })
+
 test('capture and restore preserve the actual textarea focus and selection', async () => {
   const start = source.indexOf('function captureMeasureEditorState(): void {')
   const end = source.indexOf('\nfunction cancelMeasureEdit', start)

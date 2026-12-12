@@ -18,7 +18,6 @@ const runtime: typeof zhRuntime = {
     taskFailed: 'Task failed',
     queryStatusUnavailable: 'Cannot query task status',
     streamUnsupported: 'This browser does not support streaming responses',
-    streamInterrupted: 'Task progress stream interrupted, falling back to polling',
   },
 }
 

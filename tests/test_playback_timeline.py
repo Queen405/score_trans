@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
-from fractions import Fraction
 import xml.etree.ElementTree as ET
+from fractions import Fraction
+from pathlib import Path
 
 import mido
-
 from score_trans.domain.endings import ending_spans
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts, parse_jianpu_scores
 from score_trans.domain.playback_timeline import (
@@ -16,8 +15,9 @@ from score_trans.domain.playback_timeline import (
 from score_trans.exec.render.actions import RenderActions
 from score_trans.models.render.schemas import BatchRenderPageRequest, BatchRenderRequest
 from score_trans.models.settings.config import ToolConfig
-from score_trans.services.files.upload_service import UploadService
 from score_trans.services.export.export_service import ExportService
+from score_trans.services.export.midi_timeline import merge_scores_by_part
+from score_trans.services.files.upload_service import UploadService
 
 
 def test_bach_batch_svg_onsets_match_midi_on_every_page(tmp_path: Path) -> None:
@@ -53,7 +53,7 @@ def test_bach_batch_svg_onsets_match_midi_on_every_page(tmp_path: Path) -> None:
                 starts.append(tick)
         track_starts.append(starts)
     tied_continuations: set[tuple[int, int]] = set()
-    rendered_scores = ExportService._merge_scores_by_part(scores)
+    rendered_scores = merge_scores_by_part(scores)
     measure_count = max(len(score.measures) for score in rendered_scores)
     cells = [
         [

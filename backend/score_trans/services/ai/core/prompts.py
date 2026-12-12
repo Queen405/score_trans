@@ -9,7 +9,7 @@ import yaml
 from ....config import CONFIG_DIR
 from ....domain.constants import DYNAMICS
 from ....domain.jianpu_tokens import DURATION_PREFIXES
-from ....domain.performance_marks import PERFORMANCE_MARKS, PerformanceMark
+from ....domain.mark_catalog import PERFORMANCE_MARKS, PerformanceMark
 from ....models.common.errors import AITranscriptionError
 
 _PROMPT_CONFIG: dict[str, str] | None = None

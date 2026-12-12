@@ -111,3 +111,44 @@ def test_history_dao_collects_all_referenced_file_ids(tmp_path: Path) -> None:
         "render-page-1",
         "render-page-2",
     }
+
+
+def test_cache_preserves_unpersisted_workspace_and_releases_deleted_files(
+    tmp_path: Path,
+) -> None:
+    from score_trans.models.settings.config import ToolConfig
+    from score_trans.services.files.upload_service import UploadService
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "cache"))
+    source = tmp_path / "source.musicxml"
+    source.write_text("<score-partwise/>")
+    file_id = uploads.register(source)
+    cache = CacheService(tmp_path / "cache", HistoryDao(tmp_path / "history.db"))
+    assert cache.clear().preserved_uploads == 1
+    assert uploads.get_path(file_id).read_text() == "<score-partwise/>"
+    uploads.cleanup(file_id)
+    assert cache.clear().preserved_uploads == 0
+
+
+def test_cache_cleanup_between_render_and_registration_keeps_all_pages(
+    tmp_path: Path,
+) -> None:
+    from score_trans.models.settings.config import ToolConfig
+    from score_trans.services.files.upload_service import UploadService
+
+    cache_dir = tmp_path / "cache"
+    uploads = UploadService(ToolConfig(work_dir=cache_dir))
+    previous = uploads.base_dir / ".writing-abandoned" / "old.svg"
+    previous.parent.mkdir()
+    previous.write_text("old")
+    first = uploads.output_path(".svg")
+    second = first.with_name(first.stem + "_p2.svg")
+    first.write_text("page1")
+    second.write_text("page2")
+    cache = CacheService(cache_dir, HistoryDao(tmp_path / "history.db"))
+    cache.clear()
+    assert not previous.exists()
+    ids = uploads.register_many([first, second])
+    cache.clear()
+    assert not first.exists() and not second.exists()
+    assert [uploads.get_path(item).read_text() for item in ids] == ["page1", "page2"]

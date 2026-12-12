@@ -36,7 +36,6 @@ const recognize: typeof zhRecognize = {
     recognizeSelected: 'Recognize {n} selected',
     recognizeAll: 'Recognize All',
     aiVision: 'AI Vision Recognition',
-    instrumentMode: 'Instrument Mode',
   },
   selection: {
     count: '{n} selected',
@@ -117,7 +116,6 @@ const recognize: typeof zhRecognize = {
     backendDown: 'Backend not started or network error; please check if the backend is running',
   },
   log: {
-    loadInstrumentFailed: 'Failed to load instrument mode: {detail}',
     removed: 'Removed: {name}',
     added: 'Added: {name}',
     reuploading: 'Re-uploading: {name}',

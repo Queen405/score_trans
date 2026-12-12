@@ -16,7 +16,6 @@ const runtime = {
     taskFailed: '任务失败',
     queryStatusUnavailable: '无法查询任务状态',
     streamUnsupported: '浏览器不支持流式响应',
-    streamInterrupted: '任务进度流中断，继续使用轮询',
   },
 }
 

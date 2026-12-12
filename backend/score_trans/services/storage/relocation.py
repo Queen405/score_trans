@@ -1,0 +1,89 @@
+"""仅在重启时执行用户请求的目录切换。后端尚未接受上传、识别和历史写入。"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ...dao.snapshot import snapshot_databases
+
+
+def _copy_uploads(source: Path, target: Path) -> None:
+    """文件 ID 即目录名。索引中的绝对路径随本次目标目录重建。"""
+    if not source.is_dir():
+        return
+    for folder in source.iterdir():
+        # 只复制已注册的文件。中断写入留下的暂存目录不属于用户的谱面。
+        if folder.name.startswith(".writing-") or not folder.is_dir():
+            continue
+        if folder.is_symlink() or folder.resolve().parent != source:
+            raise ValueError(f"上传目录包含链接 {folder.name}")
+        destination = target / folder.name
+        destination.mkdir()
+        for item in folder.iterdir():
+            if not item.is_file() or item.is_symlink():
+                raise ValueError(f"上传文件类型无效 {item.name}")
+            copied = shutil.copy2(item, destination / item.name)
+            if copied.stat().st_size != item.stat().st_size:
+                raise OSError(f"上传文件复制不完整 {item.name}")
+
+
+def _stage(stack: ExitStack, target: Path) -> Path:
+    """暂存目录与目标同卷。目标非空时不合并，避免覆盖另一份工作区。"""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink() or (target.exists() and any(target.iterdir())):
+        raise FileExistsError(f"目标目录已有数据 {target}")
+    scratch = stack.enter_context(
+        TemporaryDirectory(dir=target.parent, prefix=".score-trans-")
+    )
+    content = Path(scratch) / target.name
+    content.mkdir()
+    return content
+
+
+def apply_change(config_path: Path) -> None:
+    """两份快照都验证成功后才切换配置。异常只撤回当前调用发布的目录。"""
+    original = config_path.read_bytes()
+    request = json.loads(original)
+    pending = request["pending"]
+    pairs = [
+        ((Path(request[key]) / child).resolve(), (Path(pending[key]) / child).resolve())
+        for key, child in (("dataDir", "work"), ("cacheDir", "uploads"))
+    ]
+    locations = {path for pair in pairs for path in pair}
+    if any(a in b.parents for a in locations for b in locations) or set(pairs[0]) & set(
+        pairs[1]
+    ):
+        raise ValueError("数据和上传目录不能相互嵌套")
+
+    with ExitStack() as stack:
+        staged: list[tuple[Path, Path]] = []
+        for (source, target), copy in zip(
+            pairs, (snapshot_databases, _copy_uploads), strict=True
+        ):
+            if source == target:
+                continue
+            output = _stage(stack, target)
+            copy(source, output)
+            staged.append((output, target))
+
+        scratch = stack.enter_context(TemporaryDirectory(dir=config_path.parent))
+        config = Path(scratch) / config_path.name
+        config.write_text(json.dumps(pending, ensure_ascii=False), encoding="utf-8")
+        if config_path.read_bytes() != original:
+            raise RuntimeError("存储设置已更改")
+        published: list[tuple[Path, Path]] = []
+        try:
+            for output, target in staged:
+                if target.exists():
+                    target.rmdir()  # 只接受空目录
+                output.rename(target)
+                published.append((output, target))
+            config.replace(config_path)
+        except Exception:
+            for output, target in reversed(published):
+                target.rename(output)
+            raise

@@ -10,8 +10,8 @@
 from __future__ import annotations
 
 import pytest
-
-from score_trans.domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_scores
+from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
+from score_trans.domain.parse.notation_types import JianpuSyntaxError
 
 HEADER = "1=C\n4/4\n"
 

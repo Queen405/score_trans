@@ -1,133 +1,62 @@
-# Score Trans 当前文件索引
+# 按功能查找代码
 
-> 本索引只描述当前实现。历史审计、旧渲染器设计和删除计划不再放在本文件中。
-> 分层规则见 [architecture.md](architecture.md)，开放问题与待办见 [issues.md](issues.md)。
+[文档目录](README.md) · [MVC 架构](architecture.md) · [维护与回归](maintenance.md)
 
-## 后端入口
+选择最接近问题的操作，从入口跟到实际负责计算或存储的模块。链接指向仓库中的源文件或目录。完整 HTTP 参数以当前后端生成的 OpenAPI 为准。
 
-| 目录 | 职责 |
-|---|---|
-| backend/score_trans/api | FastAPI 路由、依赖注入和统一异常响应 |
-| backend/score_trans/exec | 请求级 Actions 和跨服务编排 |
-| backend/score_trans/services | 外部工具、渲染、OCR、AI、文件、历史和任务服务 |
-| backend/score_trans/domain | 简谱/MusicXML 解析、写出和领域计算 |
-| backend/score_trans/models | DTO、实体、协议、错误和跨层类型 |
-| backend/score_trans/dao | SQLite 持久化和迁移 |
-| backend/score_trans/config | 环境变量、默认设置和 AI prompt 配置 |
-| backend/score_trans/utils | XML、PDF、JSON、文本和环境加载辅助 |
+## 应用启动与接口
 
-## API 与 Actions
+| 操作 | 从哪里开始 | 继续追踪 |
+| --- | --- | --- |
+| 开窗口与退出 | [主进程](../desktop/src/main/index.ts) | [关闭协调](../desktop/src/main/closeCoordinator.ts)、[导航与保存确认](../desktop/src/renderer/src/composables/app/useAppNavigation.ts) |
+| 启动本地后端 | [BackendProcess](../desktop/src/main/backend.ts) | [应用工厂](../backend/score_trans/api/app.py)、[鉴权](../backend/score_trans/api/auth.py)、[请求大小](../backend/score_trans/api/request_limits.py) |
+| 新增进程能力 | [IPC 契约](../desktop/src/shared/ipc.ts) | [预加载层](../desktop/src/preload/index.ts)、[主进程目录](../desktop/src/main/) |
+| 修改 HTTP 契约 | [路由](../backend/score_trans/api/)、[模型](../backend/score_trans/models/) | [导出脚本](../scripts/export_openapi.py)、[桌面类型](../desktop/src/renderer/src/models/)、[请求封装](../desktop/src/renderer/src/api/) |
+| 查依赖创建位置 | [请求依赖](../backend/score_trans/api/dependencies.py) | [服务组装](../backend/score_trans/exec/composition.py) |
 
-| 模块 | 入口 | 主要职责 |
-|---|---|---|
-| api/convert | ConvertActions | MusicXML 与简谱互转 |
-| api/recognize | RecognizeActions | 图片/PDF 识别和 OMR 任务 |
-| api/render | RenderActions | 简谱 SVG、A4 页面和归一化 |
-| api/export | ExportActions | MIDI、MusicXML、PDF、PNG/JPEG 导出 |
-| api/pipeline | PipelineActions | 识别到渲染的一键流程 |
-| api/history | HistoryActions | 批次、页面、渲染页和 OCR 历史 |
-| api/settings | SettingsActions | 设置读取、更新和缓存清理 |
-| api/ai | AiActions | AI 转录和聊天会话 |
-| api/syntax | SyntaxActions | 简谱语法诊断 |
-| api/jianpu | JianpuActions | 换调号时按音高重记谱（自动转调） |
-| api/correct | CorrectActions | 结构元素修正与 MusicXML patch |
-| api/notation | NotationActions | 乐器画像（erhu/ruan/guzheng 等）目录 |
-| api/files | FileActions | 上传、下载、删除和文件存在检查 |
-| api/tasks | TaskActions | 后台任务 SSE 进度流 |
+## 原谱、识别与转换
 
-## Domain
+| 操作 | 入口 | 核心实现 |
+| --- | --- | --- |
+| 上传、旋转、PDF 拆页 | [上传控制](../desktop/src/renderer/src/composables/useFileUpload.ts) | [文件操作](../backend/score_trans/exec/files/actions.py)、[文件注册](../backend/score_trans/services/files/upload_service.py) |
+| 识别和恢复任务 | [识别控制](../desktop/src/renderer/src/composables/useRecognition.ts) | [后台任务](../backend/score_trans/exec/tasks/)、[任务数据](../backend/score_trans/dao/tasks/) |
+| 识别后生成简谱 | [任务提交](../backend/score_trans/exec/pipeline/actions.py) | [执行步骤](../backend/score_trans/exec/pipeline/recognition.py)、[识别服务](../backend/score_trans/services/recognize/)、[OCR](../backend/score_trans/services/ocr/) |
+| 多页转换 | [识别结果](../desktop/src/renderer/src/composables/useRecognitionResults.ts) | [转换动作](../backend/score_trans/exec/convert/)、[正文生成](../backend/score_trans/services/jianpu/) |
+| MusicXML 输入 | [文件解码](../backend/score_trans/services/files/musicxml.py) | [解析入口](../backend/score_trans/domain/parse/musicxml.py)、[事件](../backend/score_trans/domain/parse/xml_events.py)、[时间](../backend/score_trans/domain/parse/xml_timing.py)、[倚音](../backend/score_trans/domain/parse/xml_grace.py) |
+| 原谱校正 | [校正交互](../desktop/src/renderer/src/composables/useMarkerCorrection.ts) | [实体与修改](../backend/score_trans/services/correct/)、[连音成员](../backend/score_trans/services/correct/tuplet_members.py)、[时值校正](../backend/score_trans/services/correct/edit_tuplet.py) |
+| 模型服务 | [视觉转写](../backend/score_trans/services/ai/transcription/)、[助手](../backend/score_trans/services/ai/chat_service.py) | [服务适配器](../backend/score_trans/services/ai/providers/)、[提示词](../backend/score_trans/config/ai_prompt.yaml)、[语法上下文](../backend/score_trans/services/ai/syntax_context.py) |
 
-| 文件 | 职责 |
-|---|---|
-| domain/jianpu.py | 简谱转换门面；组合 parse/write，不承担 HTTP |
-| domain/musicxml.py | MusicXML 转换门面和稳定 re-export |
-| domain/parse/jianpu_text.py | 简谱文本解析、分页、声部、语法诊断 |
-| domain/parse/musicxml.py | MusicXML 到 JianpuScore 的解析和 provenance |
-| domain/write/jianpu_text.py | JianpuScore 到简谱文本的写出 |
-| domain/write/musicxml.py | JianpuScore 到 MusicXML 的写出 |
-| domain/jianpu_tokens.py | 时值、附点、延长线、连音组与音高核心 span 定位 |
-| domain/voices.py | 声部内多声线（voice）检测与分组：真复调判据（同 staff 跨 voice 时间重叠）、lane 排序 |
-| domain/accidentals.py | 变音记号和调式转换 |
-| domain/pitch_spelling.py | 音名、调号、书写音高转换与等音重拼 |
-| domain/rekey.py | 换调号时按绝对音高重记谱，保留排版与非音符 token；删除调号按管辖调回退，无法转调时回传跳过原因 |
-| domain/performance_marks.py | 演奏记号目录与查找 |
-| domain/provenance.py | source anchor 和 provenance 合并 |
-| domain/text_attachments.py | OCR 文字附件和源区域关联 |
-| domain/text_placement.py | A4 文字附件布局 |
-| domain/xml_utils.py | 安全 XML/MXL 读取辅助；文件 I/O 迁移候选 |
+## 简谱、编辑与显示
 
-## Services
+| 操作 | 入口 | 核心实现 |
+| --- | --- | --- |
+| 正文解析 | [读取分谱](../backend/score_trans/domain/parse/jianpu_text.py) | [分谱范围](../backend/score_trans/domain/parse/part_sections.py)、[词法](../backend/score_trans/domain/parse/lexer.py)、[小节游标](../backend/score_trans/domain/parse/measure_cursor.py) |
+| 构建与恢复小节 | [构建乐谱](../backend/score_trans/domain/parse/score_builder.py) | [状态](../backend/score_trans/domain/parse/score_state.py)、[添加事件](../backend/score_trans/domain/parse/append_event.py)、[提交小节](../backend/score_trans/domain/parse/finish_measure.py)、[错误恢复](../backend/score_trans/domain/parse/recovery.py) |
+| 写出简谱和来源 | [写出入口](../backend/score_trans/domain/write/jianpu_text.py) | [声线与声明](../backend/score_trans/domain/write/emission_lanes.py)、[正文](../backend/score_trans/domain/write/notation_body.py)、[歌词](../backend/score_trans/domain/write/lyric_text.py)、[锚点](../backend/score_trans/domain/write/text_anchors.py) |
+| 修改编辑器 | [简谱编辑器](../desktop/src/renderer/src/components/JianpuEditor.vue) | [输入、选区与视口](../desktop/src/renderer/src/composables/editor/)、[小节索引](../desktop/src/renderer/src/utils/jianpuMeasureIndex.ts)、[声部计数](../desktop/src/renderer/src/utils/jianpuPartCounter.ts) |
+| 跨页定位 | [工作台导航](../desktop/src/renderer/src/composables/useWorkspaceNavigation.ts) | [原谱映射](../desktop/src/renderer/src/composables/useSourceMarkers.ts)、[图像与高亮](../desktop/src/renderer/src/composables/preview/) |
+| 局部编辑 | [出版预览](../desktop/src/renderer/src/components/PublicationPreview.vue) | [编辑会话](../desktop/src/renderer/src/composables/useMeasureEditor.ts)、[修改记录](../desktop/src/renderer/src/composables/useMeasureJournal.ts)、[绘制](../desktop/src/renderer/src/composables/useMeasureDrawing.ts) |
+| 设置、搜索与版式 | [设置页](../desktop/src/renderer/src/views/SettingsView.vue)、[双语目录](../desktop/src/renderer/src/components/settings/settingsCatalog.ts)、[撤销与搜索](../desktop/src/renderer/src/components/settings/useSettingsBrowser.ts)、[版式例谱](../desktop/src/renderer/src/components/settings/SettingsLayoutPreview.vue) |
+| 实时语法例谱 | [章节与示例](../desktop/src/renderer/src/views/syntax/catalog.ts)、[条目检索](../desktop/src/renderer/src/views/syntax/guide.ts)、[例谱绘制](../desktop/src/renderer/src/views/syntax/GuideExample.vue)、[独立试听](../desktop/src/renderer/src/views/syntax/useExampleAudio.ts) |
+| 消息与日志 | [后端消息](../backend/score_trans/models/common/messages.py)、[双语词条](../desktop/src/renderer/src/i18n/messages.json)、[界面格式化](../desktop/src/renderer/src/i18n/index.ts)、[详情](../desktop/src/renderer/src/components/MessageDetails.vue) |
+| 语法诊断与帮助 | [诊断入口](../backend/score_trans/domain/parse/diagnostics.py) | [帮助视图](../desktop/src/renderer/src/views/SyntaxView.vue)、[搜索与定位](../desktop/src/renderer/src/views/syntax/) |
 
-| 子包 | 当前实现 |
-|---|---|
-| services/render | main.py 门面、render_service.py 文件输出门面、engraving 唯一渲染引擎 |
-| services/ocr | OCR 协议、解析、provider、prompt 和 OCR service |
-| services/ai | AI provider 注册、HTTP、视觉转录、合并和校验 |
-| services/recognize | Audiveris subprocess、Java 检查和识别辅助 |
-| services/export | MIDI 与图片/PDF 导出 |
-| services/files | 文件读写、图片信息、上传索引和缓存 |
-| services/history | HistoryDao 的服务门面 |
-| services/settings | SettingsDao、环境 fallback 和 provider 配置 |
-| services/correct | clef/key/time 修正和 MusicXML patch |
-| services/overlay | OMR overlay、source map 和 SVG 生成 |
-| services/tasks | 后台任务状态和 SSE 进度 |
-| services/storage | 缓存清理与历史文件引用校验 |
-| services/syntax | 简谱语法校验服务门面 |
-| services/jianpu | 换调重记谱服务门面 |
+## 排版、播放与导出
 
-### 重要渲染文件
+| 要查的行为 | 实现 |
+| --- | --- |
+| 即时预览、批次排版 | [渲染动作](../backend/score_trans/exec/render/actions.py)、[当前小节](../backend/score_trans/domain/parse/live_jianpu.py)、[批次编排](../backend/score_trans/services/render/batch.py) |
+| 页面规划与增量绘制 | [渲染入口](../backend/score_trans/services/render/engraving/renderer.py)、[文档规划](../backend/score_trans/services/render/engraving/document_layout.py)、[页面](../backend/score_trans/services/render/engraving/page_render.py)、[行游标](../backend/score_trans/services/render/engraving/row_render.py) |
+| 音符碰撞与连音伸展 | [最小与自然间距](../backend/score_trans/services/render/engraving/spacing.py)、[约束求解](../backend/score_trans/services/render/engraving/spacing_constraints.py)、[和弦与变音](../backend/score_trans/services/render/engraving/pitch_layout.py) |
+| 声部与文字 | [声线](../backend/score_trans/services/render/engraving/staff_lanes.py)、[标注](../backend/score_trans/services/render/engraving/staff_annotations.py)、[歌词基线](../backend/score_trans/services/render/engraving/measure_text.py) |
+| 绘制与来源属性 | [系统行](../backend/score_trans/services/render/engraving/draw_system.py)、[小节](../backend/score_trans/services/render/engraving/draw_measure.py)、[音符](../backend/score_trans/services/render/engraving/draw_event.py)、[连线](../backend/score_trans/services/render/engraving/spanners.py) |
+| 试听与导出 | [工作台导出](../desktop/src/renderer/src/composables/useScoreExport.ts)、[播放器](../desktop/src/renderer/src/composables/usePlayer.ts)、[音源](../desktop/src/renderer/src/composables/usePlayerPiano.ts)、[MIDI 与页面输出](../backend/score_trans/services/export/) |
 
-- services/render/engraving/renderer.py：布局、分页、绘制和 spanner，当前最大后端文件。
-- services/render/engraving/geometry.py：音符、记号、歌词和文字附件几何。
-- services/render/engraving/scene.py：SVG 场景和 render-map 数据。
-- services/render/main.py：稳定的公开渲染函数。
-- services/render/render_service.py：文件型渲染门面。
-- services/render/options.py：仍被 main.py 和 render_service.py 使用的 RenderOptions。
+## 历史、设置与发布
 
-## Models 与 DAO
-
-| 目录/文件 | 职责 |
-|---|---|
-| models/score.py | JianpuScore、Measure、Event、JianpuPitch、TextBlock |
-| models/*/schemas.py | API 请求/响应模型 |
-| models/history/entities.py | HistoryBatch、HistoryPage 等持久化实体 |
-| models/common/errors.py | 外部工具、OCR、AI、渲染和校验错误 |
-| models/common/paths.py | 项目、用户数据、缓存和旧目录迁移路径 |
-| models/jianpu/types.py | RekeyResult 与跳过原因，供 domain/service/api 共用 |
-| dao/history/history_dao.py | history schema、迁移、批次/页面 CRUD |
-| dao/settings/settings_dao.py | key-value 设置和旧设置迁移 |
-| dao/tasks/task_dao.py | 后台任务状态 |
-| dao/ai/chat_dao.py | AI 会话和消息 |
-| dao/storage.py | 旧 SQLite 文件迁移 |
-
-## 桌面端
-
-| 目录 | 职责 |
-|---|---|
-| desktop/src/main | Electron 主进程、后端生命周期、导出 IPC、存储迁移 |
-| desktop/src/preload | window.api capability 类型和 contextBridge |
-| desktop/src/renderer/src/api | typed API adapter，返回 ApiResult |
-| desktop/src/renderer/src/models | OpenAPI 生成类型、contracts 语义别名、types 稳定重导出 |
-| desktop/src/renderer/src/stores/workspace.ts | 多页、批次、历史身份和渲染 stale 状态 |
-| desktop/src/renderer/src/stores/settings.ts | 设置加载、草稿和保存 |
-| desktop/src/renderer/src/views/SettingsView.vue | 设置分类导航、跨分类搜索、分组折叠与保存操作 |
-| desktop/src/renderer/src/components/settings/ | 双语设置目录、逐项撤销、设置控件、与批次编辑器共用的版式控件和 A4 例谱预览 |
-| desktop/src/renderer/src/views/ConvertView.vue | 编辑、渲染、导出、历史恢复和保存 |
-| desktop/src/renderer/src/views/RecognizeView.vue | 上传、识别任务、批次渲染和历史同步 |
-| desktop/src/renderer/src/views/SyntaxView.vue | 双语语法指南、左侧章节目录、搜索与可调整宽度的分栏 |
-| desktop/src/renderer/src/views/syntax/ | 语法条目和例谱、查询与导航、谱面预览及独立试听。中英文说明见 i18n/locales 下的 syntax.ts |
-| desktop/src/renderer/src/components/JianpuEditor.vue | 简谱编辑、诊断高亮和分页导航 |
-| desktop/src/renderer/src/components/PublicationPreview.vue | 最终 A4 谱面预览、小节点击区域和原位源码编辑 |
-| desktop/src/renderer/src/components/JianpuPlayer.vue | MIDI 生成和播放 |
-| desktop/src/renderer/src/utils/playerVolume.ts | 播放器音量曲线、补偿增益和输出限幅上限 |
-| desktop/src/renderer/src/utils/batchRender.ts | 批量分页请求和渲染响应归一化 |
-| desktop/src/renderer/src/utils/jianpuPageSections.ts | 分页标记、段落恢复和重排 |
-| desktop/src/renderer/src/utils/recognitionHistory.ts | 识别批次历史快照 |
-
-## 维护规则
-
-1. 新增代码先确认是否属于现有职责，避免创建新的薄门面。
-2. 删除文件前必须搜索生产、测试、动态注册和文档链接。
-3. models/openapi.ts 是生成文件，不手工删字段；应从 Pydantic schema 改起再生成。
-4. 旧数据迁移、OCR 旧格式和渲染兼容逻辑不能按文件名直接删除。
-5. 大文件优先按职责移动，行为稳定后再删除重复代码。
+| 操作 | 实现 |
+| --- | --- |
+| 保存和恢复批次 | [保存策略](../desktop/src/renderer/src/utils/workspacePersistence.ts)、[历史浏览](../desktop/src/renderer/src/composables/useHistoryBrowser.ts)、[历史动作](../backend/score_trans/exec/history/actions.py) |
+| 历史事务 | [事务入口](../backend/score_trans/dao/history/history_dao.py)、[查询](../backend/score_trans/dao/history/queries.py)、[批次](../backend/score_trans/dao/history/batch_writes.py)、[页面](../backend/score_trans/dao/history/page_writes.py)、[快照](../backend/score_trans/dao/history/snapshots.py)、[重排](../backend/score_trans/dao/history/reorder.py) |
+| 设置和目录 | [设置状态](../desktop/src/renderer/src/stores/settings.ts)、[目录配置](../desktop/src/main/storage.ts)、[切换目录](../backend/score_trans/services/storage/relocation.py) |
+| 构建与更新 | [资源构建](../build-app.py)、[打包配置](../desktop/electron-builder.yml)、[发布程序](../tools/release.py)、[更新检查](../desktop/src/main/updater.ts) |

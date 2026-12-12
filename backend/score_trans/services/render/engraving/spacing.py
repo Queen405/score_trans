@@ -7,7 +7,8 @@ from fractions import Fraction
 
 from ....models.common.errors import RenderError
 from ....models.score import Event
-from .geometry import VisualPart
+from .geometry_types import VisualPart
+from .spacing_constraints import Edges, SpacingGrid
 from .style import PublicationStyle
 
 
@@ -119,44 +120,14 @@ def _collision_distance(
     )
 
 
-def measure_spacing(
-    lanes: tuple[SpacingLane, ...],
-    duration: Fraction,
-    style: PublicationStyle,
-    *,
-    common_shortest: Fraction | None = None,
-) -> MeasureSpacing:
-    items = [item for lane in lanes for item in lane.items]
+def _time_grid(
+    lanes: tuple[SpacingLane, ...], items: list[SpacingItem], duration: Fraction
+) -> SpacingGrid:
     end = max([duration, *(item.start + item.event.duration for item in items)])
     end = max(end, Fraction(1, 64))
     times = sorted({Fraction(0), end, *(item.start for item in items)})
     indices = {time: index + 1 for index, time in enumerate(times)}
     end_index = indices[end]
-    edges: dict[tuple[int, int], float] = {}
-
-    def constrain(start: int, stop: int, distance: float) -> None:
-        if stop > start:
-            key = (start, stop)
-            edges[key] = max(edges.get(key, 0.0), distance)
-
-    for index in range(end_index):
-        constrain(index, index + 1, 0.0)
-    for item in items:
-        index = indices[item.start]
-        left_ink = min((part.ink_box.left for part in item.parts), default=0.0)
-        right_ink = max((part.ink_box.right for part in item.parts), default=0.0)
-        constrain(0, index, style.event_clearance - left_ink)
-        constrain(index, end_index, right_ink + style.event_clearance)
-    for lane in lanes:
-        ordered = sorted(lane.items, key=lambda item: item.start)
-        for index, first in enumerate(ordered):
-            for second in ordered[index + 1 :]:
-                constrain(
-                    indices[first.start],
-                    indices[second.start],
-                    _collision_distance(first, second, style.event_clearance),
-                )
-
     tuplet_ranges: set[tuple[int, int]] = set()
     for lane in lanes:
         groups: dict[str, list[int]] = {}
@@ -167,37 +138,44 @@ def measure_spacing(
             (min(group), max(group)) for group in groups.values() if len(group) > 1
         )
 
-    def solve(requirements: dict[tuple[int, int], float]) -> tuple[float, ...]:
-        requirements = dict(requirements)
-        for _ in range(max(1, end_index * (len(tuplet_ranges) + 1))):
-            incoming: list[list[tuple[int, float]]] = [[] for _ in range(end_index + 1)]
-            for (start, stop), distance in requirements.items():
-                incoming[stop].append((start, distance))
-            positions = [0.0] * (end_index + 1)
-            for stop in range(1, end_index + 1):
-                positions[stop] = max(
-                    (positions[start] + distance for start, distance in incoming[stop]),
-                    default=0.0,
-                )
-            changed = False
-            for first, last in sorted(tuplet_ranges):
-                slope = max(
-                    (positions[index + 1] - positions[index])
-                    / float(times[index] - times[index - 1])
-                    for index in range(first, last)
-                )
-                for index in range(first, last):
-                    distance = slope * float(times[index] - times[index - 1])
-                    key = (index, index + 1)
-                    if distance > requirements.get(key, 0.0) + 1e-6:
-                        requirements[key] = distance
-                        changed = True
-            if not changed:
-                return tuple(positions)
-        raise RenderError("连音组间距约束无法收敛，请检查连音时值")
+    return SpacingGrid(times, indices, end_index, tuplet_ranges)
 
-    hard = solve(edges)
-    natural_edges = dict(edges)
+
+def _hard_edges(
+    lanes: tuple[SpacingLane, ...],
+    items: list[SpacingItem],
+    grid: SpacingGrid,
+    style: PublicationStyle,
+) -> Edges:
+    edges: dict[tuple[int, int], float] = {}
+
+    def constrain(start: int, stop: int, distance: float) -> None:
+        if stop > start:
+            key = (start, stop)
+            edges[key] = max(edges.get(key, 0.0), distance)
+
+    for index in range(grid.end_index):
+        constrain(index, index + 1, 0.0)
+    for item in items:
+        index = grid.indices[item.start]
+        left_ink = min((part.ink_box.left for part in item.parts), default=0.0)
+        right_ink = max((part.ink_box.right for part in item.parts), default=0.0)
+        constrain(0, index, style.event_clearance - left_ink)
+        constrain(index, grid.end_index, right_ink + style.event_clearance)
+    for lane in lanes:
+        ordered = sorted(lane.items, key=lambda item: item.start)
+        for index, first in enumerate(ordered):
+            for second in ordered[index + 1 :]:
+                constrain(
+                    grid.indices[first.start],
+                    grid.indices[second.start],
+                    _collision_distance(first, second, style.event_clearance),
+                )
+
+    return edges
+
+
+def _common_duration(lanes: tuple[SpacingLane, ...]) -> Fraction:
     durations = [
         item.event.duration
         for lane in lanes
@@ -206,11 +184,14 @@ def measure_spacing(
         if item.event.duration > 0
     ]
     counts = Counter(durations)
-    shortest = common_shortest or (
+    return (
         min(min(counts, key=lambda value: (-counts[value], value)), Fraction(1, 2))
         if counts
         else Fraction(1, 2)
     )
+
+
+def _beat_crossings(lanes: tuple[SpacingLane, ...]) -> set[Fraction]:
     beat_crossings: set[Fraction] = set()
     for lane in lanes:
         if not lane.rhythmic:
@@ -220,6 +201,120 @@ def measure_spacing(
             if len(group) > 1:
                 beat_crossings.add(following)
 
+    return beat_crossings
+
+
+@dataclass(frozen=True, slots=True)
+class _GapRule:
+    shortest: Fraction
+    mixed_subdivisions: bool
+    uniform_beat_groups: bool
+    beat_crossings: set[Fraction]
+    beat_gap_scale: float
+
+
+@dataclass(frozen=True, slots=True)
+class _Gap:
+    width: float
+    weight: float
+    short: bool
+    beat: bool
+
+
+def _gap(
+    start: Fraction,
+    stop: Fraction,
+    grid: SpacingGrid,
+    style: PublicationStyle,
+    rule: _GapRule,
+    hard_gap: float,
+) -> _Gap:
+    fixed_layout = bool(style.measures_per_system)
+    has_short_note_gaps = False
+    delta = stop - start
+    reference_spring = duration_spring(delta, rule.shortest, style)
+    spring = reference_spring
+    # 休止符和音符按相同时值分配空间。
+    short = delta <= Fraction(1, 2)
+    same_tuplet = any(
+        first <= grid.indices[start] < grid.indices[stop] <= last
+        for first, last in grid.tuplet_ranges
+    )
+    short_extra = 0.0
+    if same_tuplet:
+        spring = max(18.0, style.minimum_event_gap * 0.72)
+    elif fixed_layout and short:
+        if rule.mixed_subdivisions:
+            has_short_note_gaps = True
+            short_extra = spring * max(
+                0.0, style.short_note_gap_scale - style.uniform_short_note_gap_scale
+            )
+        spring *= style.uniform_short_note_gap_scale
+    elif short:
+        has_short_note_gaps = True
+        spring *= style.short_note_gap_scale
+    # 只调整弹性间距，保留密集小节的最小宽度。
+    beat_boundary = (
+        (rule.mixed_subdivisions or rule.uniform_beat_groups)
+        and stop in rule.beat_crossings
+        and stop != grid.times[-1]
+        and not same_tuplet
+    )
+    natural_gap = max(hard_gap, spring)
+    extra = 0.0
+    if beat_boundary:
+        beat_spring = reference_spring if fixed_layout else spring
+        ratio = 0.08 if rule.uniform_beat_groups else style.beat_boundary_ratio
+        extra = min(style.beat_boundary_gap, beat_spring * ratio) * rule.beat_gap_scale
+        # Keep the regular beat accent independent of short-note compaction.
+        natural_gap += (
+            min(style.beat_boundary_gap, max(hard_gap, reference_spring) * ratio)
+            * rule.beat_gap_scale
+            if rule.uniform_beat_groups
+            else extra
+        )
+    elif rule.uniform_beat_groups and stop != grid.times[-1]:
+        reduction = (
+            min(style.beat_boundary_gap * 0.5, spring * 0.04) * rule.beat_gap_scale
+        )
+        natural_gap -= min(reduction, (natural_gap - hard_gap) * 0.2)
+        spring -= reduction
+    weight = (
+        spring
+        + short_extra
+        + (extra if fixed_layout or rule.uniform_beat_groups else 0.0)
+    )
+    if same_tuplet:
+        # The minimum engraving gap keeps tuplet symbols clear. Use elapsed
+        # musical time, rather than that gap, to distribute spare width.
+        weight = reference_spring
+        if short:
+            if fixed_layout and not rule.mixed_subdivisions:
+                weight *= style.uniform_short_note_gap_scale
+            else:
+                weight *= style.short_note_gap_scale
+                has_short_note_gaps = True
+
+    return _Gap(
+        natural_gap + short_extra, max(1e-6, weight), has_short_note_gaps, beat_boundary
+    )
+
+
+def measure_spacing(
+    lanes: tuple[SpacingLane, ...],
+    duration: Fraction,
+    style: PublicationStyle,
+    *,
+    common_shortest: Fraction | None = None,
+) -> MeasureSpacing:
+    items = [item for lane in lanes for item in lane.items]
+
+    grid = _time_grid(lanes, items, duration)
+    times, tuplet_ranges = grid.times, grid.tuplet_ranges
+    edges = _hard_edges(lanes, items, grid, style)
+    hard = grid.solve(edges)
+    natural_edges = dict(edges)
+    beat_crossings = _beat_crossings(lanes)
     weights = [0.0]
     mixed_subdivisions = len({b - a for a, b in zip(times, times[1:])}) > 1
     fixed_layout = bool(style.measures_per_system)
@@ -233,97 +328,25 @@ def measure_spacing(
     beat_gap_scale = (
         style.fixed_beat_gap_ratio if fixed_layout else style.automatic_beat_gap_scale
     )
+
+    rule = _GapRule(
+        common_shortest or _common_duration(lanes),
+        mixed_subdivisions,
+        uniform_beat_groups,
+        beat_crossings,
+        beat_gap_scale,
+    )
     has_short_note_gaps = False
     has_beat_gaps = False
     for start, stop in zip(times, times[1:]):
-        delta = stop - start
-        reference_spring = duration_spring(delta, shortest, style)
-        spring = reference_spring
-        # Spacing belongs to elapsed musical time, including rests. Looking
-        # only at pitched pairs makes an eighth rest receive several times
-        # the space of an equal-duration note under the compact default.
-        short = delta <= Fraction(1, 2)
-        same_tuplet = any(
-            first <= indices[start] < indices[stop] <= last
-            for first, last in tuplet_ranges
-        )
-        short_extra = 0.0
-        if same_tuplet:
-            spring = max(18.0, style.minimum_event_gap * 0.72)
-        elif fixed_layout and short:
-            if mixed_subdivisions:
-                has_short_note_gaps = True
-                short_extra = spring * max(
-                    0.0, style.short_note_gap_scale - style.uniform_short_note_gap_scale
-                )
-            spring *= style.uniform_short_note_gap_scale
-        elif short:
-            has_short_note_gaps = True
-            spring *= style.short_note_gap_scale
-        # Regular runs use a smaller contrast than mixed rhythms. Only
-        # elastic spacing changes, so dense measures can still fit at minimum width.
-        beat_boundary = (
-            (mixed_subdivisions or uniform_beat_groups)
-            and stop in beat_crossings
-            and stop != end
-            and not same_tuplet
-        )
-        key = (indices[start], indices[stop])
-        hard_gap = edges.get(key, 0.0)
-        natural_gap = max(hard_gap, spring)
-        extra = 0.0
-        if beat_boundary:
-            has_beat_gaps = True
-            beat_spring = reference_spring if fixed_layout else spring
-            ratio = 0.08 if uniform_beat_groups else style.beat_boundary_ratio
-            extra = min(style.beat_boundary_gap, beat_spring * ratio) * beat_gap_scale
-            # Keep the regular beat accent independent of short-note compaction.
-            natural_gap += (
-                min(style.beat_boundary_gap, max(hard_gap, reference_spring) * ratio)
-                * beat_gap_scale
-                if uniform_beat_groups
-                else extra
-            )
-        elif uniform_beat_groups and stop != end:
-            reduction = (
-                min(style.beat_boundary_gap * 0.5, spring * 0.04) * beat_gap_scale
-            )
-            natural_gap -= min(reduction, (natural_gap - hard_gap) * 0.2)
-            spring -= reduction
-        natural_edges[key] = natural_gap + short_extra
-        weight = (
-            spring
-            + short_extra
-            + (extra if fixed_layout or uniform_beat_groups else 0.0)
-        )
-        if same_tuplet:
-            # The minimum engraving gap keeps tuplet symbols clear. Use elapsed
-            # musical time, rather than that gap, to distribute spare width.
-            weight = reference_spring
-            if short:
-                if fixed_layout and not mixed_subdivisions:
-                    weight *= style.uniform_short_note_gap_scale
-                else:
-                    weight *= style.short_note_gap_scale
-                    has_short_note_gaps = True
-        weights.append(max(1e-6, weight))
-    natural = solve(natural_edges)
-    # Stretch must preserve tuplet ratios too, including additional time columns
-    # introduced by another voice inside a tuplet's own subdivisions.
-    for _ in range(len(tuplet_ranges) + 1):
-        changed = False
-        for first, last in sorted(tuplet_ranges):
-            slope = max(
-                weights[index] / float(times[index] - times[index - 1])
-                for index in range(first, last)
-            )
-            for index in range(first, last):
-                weight = slope * float(times[index] - times[index - 1])
-                if weight > weights[index] + 1e-6:
-                    weights[index] = weight
-                    changed = True
-        if not changed:
-            break
+        key = (grid.indices[start], grid.indices[stop])
+        gap = _gap(start, stop, grid, style, rule, edges.get(key, 0.0))
+        natural_edges[key] = gap.width
+        weights.append(gap.weight)
+        has_short_note_gaps |= gap.short
+        has_beat_gaps |= gap.beat
+    natural = grid.solve(natural_edges)
+    grid.stretch_tuplets(weights)
     uniform_short_notes = (
         not fixed_layout
         and not mixed_subdivisions

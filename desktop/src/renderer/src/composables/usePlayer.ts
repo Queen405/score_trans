@@ -1,14 +1,10 @@
-import { ref, computed, shallowRef, onUnmounted, watch, type Ref } from 'vue'
+import { ref, computed, onUnmounted, watch, type Ref } from 'vue'
 import * as Tone from 'tone'
 import { Midi } from '@tonejs/midi'
-import { createPlayerOutputLimiter, disposePlayerOutputLimiter } from '../audio/playerOutputLimiter'
-import { PIANO_BASE_URL, PIANO_SAMPLER_URLS } from '../utils/pianoSamples'
-import {
-  PLAYER_MAX_BOOST_DB,
-  playerVolumeRatioToDb,
-} from '../utils/playerVolume'
+import { usePlayerPiano } from './usePlayerPiano'
+import { createMidiTimeline } from '../utils/midiTimeline'
 import { authenticatedFetch } from '../api/client'
-import { readMidiSourceMap, sourcePlaybackPosition, ActivePlaybackEvents, emptyPlaybackHighlight, type MidiSourceMap, type PlaybackHighlight } from '../utils/midiSourceMap'
+import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
 import {
   normalizePlaybackRate,
   nominalSecondsToTransportTicks,
@@ -19,31 +15,13 @@ import {
   type PlaybackRate,
 } from '../utils/jianpuPlayback'
 
-export interface PlayerNote {
-  tick: number
-  time: number
-  duration: number
-  midi: number
-  name: string
-  velocity: number
-}
-
-export interface PlayerNoteGroup {
-  tick: number
-  time: number
-  duration: number
-  endTime: number
-  notes: PlayerNote[]
-}
-
 export interface UsePlayerOptions {
-  /** MIDI file URL to load automatically */
+  /** 地址变化时自动加载对应的 MIDI 曲目。 */
   midiUrl?: Ref<string>
   defaultRate?: PlaybackRate
 }
 
 export function usePlayer(options: UsePlayerOptions = {}) {
-  // ── State ──
   const isReady = ref(false)
   const isPlaying = ref(false)
   const isLoading = ref(false)
@@ -52,35 +30,23 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   const currentTime = ref(0)
   const playbackPosition = ref({ tick: -1, onsetTick: -1, ppq: 480 })
   const sourceMapReady = ref(false)
-  const intervalTrackingReady = ref(false)
   const playbackHighlight = ref<PlaybackHighlight>(emptyPlaybackHighlight())
-  let sourceMap: MidiSourceMap | null = null
-  let activeEvents = new ActivePlaybackEvents(null)
+  let timeline: ReturnType<typeof createMidiTimeline> | null = null
   let loadGeneration = 0
   let loadController: AbortController | null = null
   const rate = ref<PlaybackRate>(options.defaultRate ?? 1)
-  const volume = ref(0) // dB, PLAYER_MAX_BOOST_DB = full, -Infinity = mute
+  const { piano, ensurePiano, release, disposePiano, volume, setVolumeDb, setVolumeRatio } = usePlayerPiano()
   const loop = ref(false)
   const loopStart = ref(0)
   const loopEnd = ref(0)
 
-  // Current note index for SVG highlighting
   const currentPlaybackGroupIndex = ref(-1)
 
-  // ── Internal ──
-  const piano = shallowRef<Tone.Sampler | null>(null)
-  let pianoLoadPromise: Promise<Tone.Sampler> | null = null
-  let outputLimiter: AudioWorkletNode | null = null
-  let audioGeneration = 0
-  const notes: PlayerNote[] = []
-  const noteGroups: PlayerNoteGroup[] = []
-  let midiData: Midi | null = null
   let animationId: number | null = null
   let scheduledIds: number[] = []
-  let scheduleBpm = 120
-  let nominalDuration = 0
+  const scheduleBpm = () => timeline?.bpm ?? 120
+  const nominalDuration = () => timeline?.duration ?? 0
 
-  // ── Computed ──
   const progress = computed(() => {
     if (duration.value <= 0) return 0
     return Math.min(1, currentTime.value / duration.value)
@@ -89,87 +55,18 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   const currentTimeFormatted = computed(() => formatTime(currentTime.value))
   const durationFormatted = computed(() => formatTime(duration.value))
 
-  // AudioContext resume must remain inside the play-button user gesture.
+  // 浏览器要求在用户点击播放时恢复音频上下文。
   async function ensureAudioContext(): Promise<void> {
     if (Tone.context.state !== 'running') await Tone.start()
   }
 
-  async function ensureOutputLimiter(generation: number): Promise<AudioWorkletNode> {
-    if (!outputLimiter) {
-      const limiter = await createPlayerOutputLimiter(Tone.getContext())
-      if (generation !== audioGeneration) {
-        disposePlayerOutputLimiter(limiter)
-        throw new DOMException('Player disposed', 'AbortError')
-      }
-      outputLimiter = limiter
-    }
-    return outputLimiter
-  }
-
-  async function createPiano(generation: number): Promise<Tone.Sampler> {
-    const limiter = await ensureOutputLimiter(generation)
-    return new Promise((resolve, reject) => {
-      let settled = false
-      const sampler = new Tone.Sampler({
-        urls: PIANO_SAMPLER_URLS,
-        baseUrl: PIANO_BASE_URL,
-        release: 0.2,
-        volume: volume.value,
-        onload: () => {
-          if (settled) return
-          settled = true
-          resolve(sampler)
-        },
-        onerror: (cause) => {
-          if (settled) return
-          settled = true
-          sampler.dispose()
-          reject(cause)
-        },
-      }).connect(limiter)
-    })
-  }
-
-  function ensurePiano(): Promise<Tone.Sampler> {
-    if (piano.value) return Promise.resolve(piano.value)
-    if (!pianoLoadPromise) {
-      const generation = audioGeneration
-      pianoLoadPromise = createPiano(generation).then((instance) => {
-        if (generation !== audioGeneration) {
-          instance.dispose()
-          throw new DOMException('Player disposed', 'AbortError')
-        }
-        piano.value = instance
-        return instance
-      }).catch((cause: unknown) => {
-        if (generation === audioGeneration) pianoLoadPromise = null
-        throw cause
-      })
-    }
-    return pianoLoadPromise
-  }
-
-  // ── Load MIDI ──
   async function loadMidi(url: string, expectedTextHash?: string): Promise<void> {
     const generation = ++loadGeneration
     loadController?.abort()
     const controller = new AbortController()
     loadController = controller
-    stop()
-    clearSchedule()
-    sourceMap = null
-    sourceMapReady.value = false
-    intervalTrackingReady.value = false
-    activeEvents = new ActivePlaybackEvents(null)
+    clearTrack()
     isLoading.value = true
-    error.value = null
-    isReady.value = false
-    currentPlaybackGroupIndex.value = -1
-    activeEvents.reset()
-    playbackHighlight.value = emptyPlaybackHighlight()
-    playbackPosition.value = { tick: -1, onsetTick: -1, ppq: midiData?.header.ppq ?? 480 }
-    notes.length = 0
-    noteGroups.length = 0
 
     try {
       const [response] = await Promise.all([
@@ -182,42 +79,13 @@ export function usePlayer(options: UsePlayerOptions = {}) {
       const arrayBuffer = await response.arrayBuffer()
 
       if (generation !== loadGeneration) return
-      midiData = new Midi(arrayBuffer)
-      sourceMap = readMidiSourceMap(midiData.header.meta)
-      if (expectedTextHash && sourceMap?.textHash !== expectedTextHash) sourceMap = null
-      scheduleBpm = midiData.header.tempos[0]?.bpm ?? 120
-
-      // Extract notes from all tracks.
-      let maxEnd = 0
-      for (const track of midiData.tracks) {
-        for (const note of track.notes) {
-          const n: PlayerNote = {
-            tick: note.ticks,
-            time: note.time,
-            duration: note.duration,
-            midi: note.midi,
-            name: note.name,
-            velocity: note.velocity,
-          }
-          notes.push(n)
-          maxEnd = Math.max(maxEnd, note.time + note.duration)
-        }
-      }
-
-      // Sort by time for highlighting
-      notes.sort((a, b) => a.time - b.time)
-      rebuildNoteGroups()
-      if (sourceMap && noteGroups.some((g) => !sourceMap!.onsets.has(g.tick))) sourceMap = null
-      sourceMapReady.value = sourceMap !== null
-      intervalTrackingReady.value = sourceMap?.version === 2
-      activeEvents = new ActivePlaybackEvents(sourceMap)
-
-      nominalDuration = Math.max(maxEnd, midiData.duration, sourceMap ? midiData.header.ticksToSeconds(sourceMap.measures.at(-1)!.endTick) : 0)
-      duration.value = toPlaybackSeconds(nominalDuration, rate.value)
+      timeline = createMidiTimeline(new Midi(arrayBuffer), expectedTextHash)
+      sourceMapReady.value = timeline.mapped
+      duration.value = toPlaybackSeconds(nominalDuration(), rate.value)
       loopEnd.value = duration.value
       isReady.value = true
 
-      Tone.getTransport().bpm.value = scaledTransportBpm(scheduleBpm, rate.value)
+      Tone.getTransport().bpm.value = scaledTransportBpm(scheduleBpm(), rate.value)
     } catch (e) {
       if (generation !== loadGeneration) return
       error.value = e instanceof Error ? e.message : String(e)
@@ -230,15 +98,14 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     }
   }
 
-  // ── Schedule notes on Transport ──
   function scheduleNotes(): void {
     clearSchedule()
-    if (!piano.value || notes.length === 0) return
+    const sampler = piano.value
+    if (!sampler || !timeline) return
 
-    for (let i = 0; i < notes.length; i++) {
-      const note = notes[i]
+    for (const note of timeline.notes) {
       const id = Tone.getTransport().schedule((time) => {
-        piano.value!.triggerAttackRelease(
+        sampler.triggerAttackRelease(
           note.name,
           note.duration / rate.value,
           time,
@@ -246,7 +113,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
         )
       }, `${nominalSecondsToTransportTicks(
         note.time,
-        scheduleBpm,
+        scheduleBpm(),
         Tone.getTransport().PPQ,
       )}i`)
       scheduledIds.push(id)
@@ -260,17 +127,18 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     scheduledIds = []
   }
 
-  // ── Playback controls ──
   async function play(): Promise<void> {
     if (!isReady.value) return
+    const generation = loadGeneration
     await ensureAudioContext()
+    if (generation !== loadGeneration) return
 
     const transport = Tone.getTransport()
     if (transport.state !== 'started') {
       // MIDI 库已经把完整 tempo map 换算为秒，再映射到固定 tick 时间轴。
       // 倍率只改变 tick 速率，因此播放中调速不会破坏谱面位置或曲内变速比例。
       scheduleNotes()
-      transport.bpm.value = scaledTransportBpm(scheduleBpm, rate.value)
+      transport.bpm.value = scaledTransportBpm(scheduleBpm(), rate.value)
       transport.start()
     }
     isPlaying.value = true
@@ -286,13 +154,13 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   function stop(): void {
     Tone.getTransport().stop()
     Tone.getTransport().position = 0
-    piano.value?.releaseAll()
+    release()
     isPlaying.value = false
     currentTime.value = 0
     currentPlaybackGroupIndex.value = -1
-    activeEvents.reset()
+    timeline?.reset()
     playbackHighlight.value = emptyPlaybackHighlight()
-    playbackPosition.value = { tick: -1, onsetTick: -1, ppq: midiData?.header.ppq ?? 480 }
+    playbackPosition.value = { tick: -1, onsetTick: -1, ppq: timeline?.ppq ?? 480 }
     stopPositionTracking()
   }
 
@@ -300,24 +168,22 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     ++loadGeneration
     loadController?.abort()
     loadController = null
-    sourceMap = null
-    sourceMapReady.value = false
-    intervalTrackingReady.value = false
-    activeEvents = new ActivePlaybackEvents(null)
     isLoading.value = false
+    clearTrack()
+  }
+
+  function clearTrack(): void {
     stop()
     clearSchedule()
-    midiData = null
-    notes.length = 0
-    noteGroups.length = 0
-    nominalDuration = 0
+    timeline = null
+    sourceMapReady.value = false
     duration.value = 0
     isReady.value = false
     error.value = null
   }
 
   function seekTo(ratio: number): void {
-    const nominalTarget = ratio * nominalDuration
+    const nominalTarget = ratio * nominalDuration()
     setNominalPosition(nominalTarget)
   }
 
@@ -328,10 +194,10 @@ export function usePlayer(options: UsePlayerOptions = {}) {
 
   function setNominalPosition(nominalSeconds: number): void {
     const transport = Tone.getTransport()
-    const clamped = Math.max(0, Math.min(nominalSeconds, nominalDuration))
+    const clamped = Math.max(0, Math.min(nominalSeconds, nominalDuration()))
     transport.ticks = nominalSecondsToTransportTicks(
       clamped,
-      scheduleBpm,
+      scheduleBpm(),
       transport.PPQ,
     )
     currentTime.value = toPlaybackSeconds(clamped, rate.value)
@@ -342,19 +208,18 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     const transport = Tone.getTransport()
     return transportTicksToNominalSeconds(
       transport.ticks,
-      scheduleBpm,
+      scheduleBpm(),
       transport.PPQ,
     )
   }
 
-  // ── Playback rate ──
   function setRate(value: number): void {
     const nextRate = normalizePlaybackRate(value)
     const position = nominalPosition()
     rate.value = nextRate
-    Tone.getTransport().bpm.value = scaledTransportBpm(scheduleBpm, rate.value)
-    if (nominalDuration > 0) {
-      duration.value = toPlaybackSeconds(nominalDuration, rate.value)
+    Tone.getTransport().bpm.value = scaledTransportBpm(scheduleBpm(), rate.value)
+    if (nominalDuration() > 0) {
+      duration.value = toPlaybackSeconds(nominalDuration(), rate.value)
       loopEnd.value = duration.value
       if (loop.value) Tone.getTransport().loopEnd = loopEnd.value
     }
@@ -362,19 +227,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     updateCurrentNoteIndex(position)
   }
 
-  // ── Volume ──
-  function setVolumeDb(db: number): void {
-    const nextVolume = Number.isFinite(db) ? Math.min(db, PLAYER_MAX_BOOST_DB) : -Infinity
-    if (nextVolume !== volume.value) outputLimiter?.port.postMessage('reset-makeup')
-    volume.value = nextVolume
-    if (piano.value) piano.value.volume.value = volume.value
-  }
-
-  function setVolumeRatio(ratio: number): void {
-    setVolumeDb(playerVolumeRatioToDb(ratio))
-  }
-
-  // ── Loop ──
   function setLoop(enabled: boolean): void {
     loop.value = enabled
     Tone.getTransport().loop = enabled
@@ -393,7 +245,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     }
   }
 
-  // ── Position tracking ──
   function startPositionTracking(): void {
     stopPositionTracking()
     const tick = () => {
@@ -402,8 +253,8 @@ export function usePlayer(options: UsePlayerOptions = {}) {
         currentTime.value = toPlaybackSeconds(nominalTime, rate.value)
         updateCurrentNoteIndex(nominalTime)
 
-        // Auto-stop at end (when not looping)
-        if (!loop.value && nominalTime >= nominalDuration) {
+        // 非循环播放到曲尾即停止。
+        if (!loop.value && nominalTime >= nominalDuration()) {
           stop()
           return
         }
@@ -421,78 +272,24 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   }
 
   function updateCurrentNoteIndex(time: number, seek = false): void {
-    // Primary onset for SVG navigation; text uses all active event intervals below.
-    let idx = -1
-    const epsilon = 0
-    for (let i = noteGroups.length - 1; i >= 0; i--) {
-      const group = noteGroups[i]
-      if (time + epsilon >= group.time && time < group.endTime + epsilon) {
-        idx = i
-        break
-      }
-      if (group.time < time) break
-    }
-    const mapped = sourcePlaybackPosition(
-      sourceMap,
-      midiData?.header.secondsToTicks(time) ?? -1,
-      idx >= 0 ? noteGroups[idx]!.tick : -1,
-      midiData?.header.ppq ?? 480,
-    )
-    currentPlaybackGroupIndex.value = mapped.groupIndex
-    playbackPosition.value = mapped.position
-    playbackHighlight.value = activeEvents.update(
-      midiData?.header.secondsToTicks(time) ?? -1, seek,
-    )
+    if (!timeline) return
+    const { groupIndex, position, highlight } = timeline.at(time, seek)
+    currentPlaybackGroupIndex.value = groupIndex
+    playbackPosition.value = position
+    playbackHighlight.value = highlight
   }
 
-  function rebuildNoteGroups(): void {
-    noteGroups.length = 0
-
-    for (const note of notes) {
-      const endTime = note.time + note.duration
-      const previous = noteGroups[noteGroups.length - 1]
-      if (previous && previous.tick === note.tick) {
-        previous.notes.push(note)
-        previous.endTime = Math.max(previous.endTime, endTime)
-        previous.duration = previous.endTime - previous.time
-        continue
-      }
-
-      noteGroups.push({
-        tick: note.tick,
-        time: note.time,
-        duration: note.duration,
-        endTime,
-        notes: [note],
-      })
-    }
-  }
-
-  // ── Watch URL changes ──
   if (options.midiUrl) {
     watch(options.midiUrl, (url) => {
       if (url) {
-        stop()
         void loadMidi(url)
       }
     }, { immediate: true })
   }
 
-  // ── Cleanup ──
   function dispose(): void {
     unload()
-    ++audioGeneration
-    pianoLoadPromise = null
-    if (piano.value) {
-      piano.value.dispose()
-      piano.value = null
-    }
-    if (outputLimiter) disposePlayerOutputLimiter(outputLimiter)
-    outputLimiter = null
-    midiData = null
-    notes.length = 0
-    noteGroups.length = 0
-    isReady.value = false
+    disposePiano()
   }
 
   onUnmounted(() => {
@@ -500,7 +297,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   })
 
   return {
-    // State
     isReady: readonlyRef(isReady),
     isPlaying: readonlyRef(isPlaying),
     isLoading: readonlyRef(isLoading),
@@ -515,13 +311,9 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     playbackPosition: readonlyRef(playbackPosition),
     playbackHighlight: readonlyRef(playbackHighlight),
     sourceMapReady: readonlyRef(sourceMapReady),
-    intervalTrackingReady: readonlyRef(intervalTrackingReady),
     currentTimeFormatted,
     durationFormatted,
-    notes,
-    noteGroups,
 
-    // Actions
     loadMidi,
     play,
     pause,

@@ -4,14 +4,15 @@ import asyncio
 
 from fastapi import APIRouter, Depends, Request
 
-from ..dependencies import get_settings_actions
 from ...exec.settings.actions import SettingsActions
+from ...exec.tasks.actions import TaskActions
 from ...models.settings.schemas import (
     CacheCleanupResponse,
     CacheSizeResponse,
     SettingsResponse,
     SettingsUpdateRequest,
 )
+from ..dependencies import get_settings_actions, get_task_actions
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -56,5 +57,7 @@ async def cache_size(actions: SettingsActions = Depends(get_settings_actions)):
 @router.delete("/cache", response_model=CacheCleanupResponse)
 async def clear_cache(
     actions: SettingsActions = Depends(get_settings_actions),
+    tasks: TaskActions = Depends(get_task_actions),
 ):
-    return await asyncio.to_thread(actions.clear_cache)
+    async with tasks.cache_maintenance():
+        return await asyncio.to_thread(actions.clear_cache)

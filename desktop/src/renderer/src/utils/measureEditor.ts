@@ -1,6 +1,6 @@
 import { tokenizeJianpuLine } from './jianpuSyntax'
 
-interface Span {
+export interface Span {
   type: string
   text: string
 }

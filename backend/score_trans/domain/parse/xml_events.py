@@ -1,0 +1,179 @@
+"""按 XML 文档顺序读取小节。游标和倚音队列在每个小节重建，跨小节的连音状态由声部持有。"""
+
+from __future__ import annotations
+
+import logging
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+
+from ...models.score import (
+    Event,
+    Measure,
+)
+from ...utils.warnings import localized_warning
+from ..xml_utils import (
+    _local_name,
+    _q,
+    _text,
+)
+from .xml_directions import (
+    _direction_text_blocks,
+    _is_dynamic_name,
+    _pending_dynamic_for_event,
+)
+from .xml_grace import GraceNotes
+from .xml_note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
+from .xml_pitch import _duration_from_child, _note_pitch
+from .xml_structure import _is_yes
+from .xml_timing import MeasureClock, apply_note_duration
+from .xml_tuplets import (
+    _infer_unmarked_sextuplets,
+    _recover_unmarked_time_modified_tuplets,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _new_event(
+    note: ET.Element,
+    ns: str,
+    target_key: str,
+    measure: Measure,
+    duration: Fraction,
+) -> Event:
+    rest_element = note.find(_q(ns, "rest"))
+    if rest_element is not None:
+        measure_rest = _is_yes(rest_element.get("measure"))
+        if measure_rest:
+            if duration != measure.duration:
+                localized_warning(
+                    logger,
+                    "warning.wholeRest",
+                    "整小节休止符原始时长 %s 与小节 %s 不一致，按当前拍号规范化",
+                    actual=duration,
+                    target=measure.duration,
+                )
+            duration = measure.duration
+        event = Event(
+            kind="rest",
+            duration=duration,
+            measure_rest=measure_rest,
+        )
+        if note.get("print-object") == "no":
+            event.hidden = True
+    else:
+        pitch = _note_pitch(note, ns, target_key)
+        event = Event(kind="note", duration=duration, pitches=[pitch] if pitch else [])
+    return event
+
+
+def _read_measure_events(
+    xml_measure: ET.Element,
+    ns: str,
+    divisions: int,
+    target_key: str,
+    measure: Measure,
+    active_tuplets: list[tuple[str, str]],
+) -> None:
+    clock = MeasureClock()
+    graces = GraceNotes()
+    last_event: Event | None = None
+    pending_dynamics: list[tuple[Fraction, str]] = []
+    parsed_notes: list[tuple[ET.Element, Event]] = []
+    seen_note_ids: set[str] = set()
+    inferred_tuplets = _infer_unmarked_sextuplets(
+        xml_measure,
+        ns,
+        divisions,
+        measure.beats_per_measure,
+        measure.beat_type,
+    )
+    for child in list(xml_measure):
+        tag = _local_name(child.tag)
+        if tag in {"backup", "forward"}:
+            clock.move(
+                _duration_from_child(child, ns, divisions), backward=tag == "backup"
+            )
+            last_event = None
+            graces.trailing_lane = None
+            continue
+        cursor = clock.cursor
+        if tag == "direction":
+            blocks = _direction_text_blocks(
+                child, ns, measure.display_measure_number, cursor
+            )
+            measure.text_blocks.extend(blocks)
+            pending_dynamics.extend(
+                (cursor, block.text.strip())
+                for block in blocks
+                if block.text and _is_dynamic_name(block.text.strip())
+            )
+            continue
+        if tag != "note":
+            continue
+
+        note = child
+        note_id = (note.get("id") or "").strip()
+        if note_id:
+            if note_id in seen_note_ids:
+                continue
+            seen_note_ids.add(note_id)
+        lane = (
+            _text(note.find(_q(ns, "staff"))) or "1",
+            _text(note.find(_q(ns, "voice"))) or "1",
+        )
+        grace = note.find(_q(ns, "grace"))
+        if grace is not None:
+            graces.add(
+                lane, grace, _note_pitch(note, ns, target_key), measure.source_number
+            )
+            last_event = None
+            continue
+        graces.trailing_lane = None
+        raw_duration = _duration_from_child(note, ns, divisions)
+        inferred_tuplet = inferred_tuplets.get(note)
+        duration = (
+            inferred_tuplet.duration
+            if inferred_tuplet is not None
+            else Fraction(
+                int(_text(note.find(_q(ns, "duration"))) or 0),
+                divisions,
+            )
+        )
+        if duration <= 0:
+            duration = Fraction(1, 1)
+
+        if (
+            note.find(_q(ns, "chord")) is not None
+            and last_event is not None
+            and last_event.kind == "note"
+        ):
+            merge_chord_tone(note, ns, target_key, last_event)
+            continue
+
+        event = _new_event(note, ns, target_key, measure, duration)
+        graces.attach(lane, event)
+        read_note_marks(
+            note,
+            ns,
+            event,
+            measure,
+            cursor,
+            active_tuplets,
+            inferred=inferred_tuplet is not None,
+        )
+        apply_note_duration(note, ns, event, inferred_tuplet)
+        dynamic = _pending_dynamic_for_event(pending_dynamics, cursor)
+        if dynamic is not None:
+            pending_dynamics = [
+                pending for pending in pending_dynamics if pending[0] > cursor
+            ]
+            if event.dynamic is None:
+                event.dynamic = dynamic
+        read_note_lyrics(note, ns, event, measure, cursor)
+        measure.events.append(event)
+        parsed_notes.append((note, event))
+        last_event = event
+        clock.advance(raw_duration, event.duration)
+    graces.finish(measure.source_number)
+    _recover_unmarked_time_modified_tuplets(parsed_notes, ns, measure.source_number)

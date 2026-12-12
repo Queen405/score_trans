@@ -7,13 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from ...models.common.messages import LocalizedMessage, original, technical
-from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
+from ...models.common.paths import USER_WORK_DIR
 from ...models.tasks.entities import TaskProgress, TaskStatus
 from ...models.tasks.schemas import TaskStatusEvent
-from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "tasks.db"
-LEGACY_DB_PATH = LEGACY_WORK_DIR / "tasks.db"
 
 
 class TaskDao:
@@ -21,8 +19,6 @@ class TaskDao:
 
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
-        if db_path is None:
-            migrate_legacy_sqlite(self.db_path, LEGACY_DB_PATH)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
@@ -74,6 +70,8 @@ class TaskDao:
                     status=excluded.status, stage=excluded.stage, percent=excluded.percent,
                     message_json=excluded.message_json, result=excluded.result, error_json=excluded.error_json,
                     updated_at=excluded.updated_at, expires_at=excluded.expires_at
+                WHERE task_state.updated_at < excluded.updated_at
+                   OR (task_state.updated_at = excluded.updated_at AND task_state.status IN ('pending', 'running'))
                 """,
                 (
                     progress.task_id,
@@ -139,11 +137,6 @@ class TaskDao:
                 (TaskStatus.PENDING.value, TaskStatus.RUNNING.value, now),
             ).fetchall()
             return [self._row_to_progress(r) for r in rows]
-
-    def delete(self, task_id: str) -> None:
-        with self._connect() as conn:
-            conn.execute("DELETE FROM task_state WHERE task_id = ?", (task_id,))
-            conn.commit()
 
     def delete_expired(self, now: float | None = None) -> int:
         now = time.time() if now is None else now

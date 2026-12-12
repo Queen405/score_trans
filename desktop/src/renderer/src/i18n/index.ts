@@ -110,6 +110,7 @@ function presentFor(language: LocaleCode, message: Notice): string {
   const parts: string[] = []
   if (params?.filename && key.startsWith('convert.history.')) parts.push(String(params.filename))
   if (params?.sourcePage) parts.push(translate('issue.page', { page: params.sourcePage }))
+  if (params?.partNumber) parts.push(translate('issue.part', { part: params.partNumber }))
   if (params?.measureNumber) parts.push(translate('components.syntaxDiagnosticPanel.measureLabel', { n: params.measureNumber }))
   if (params?.line && params.column && key !== 'issue.xml') {
     parts.push(translate('issue.location', { line: params.line, column: params.column }))

@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
-
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.models.render.layout import NoteTypographyRequest
 from score_trans.services.render.engraving.fonts import (
@@ -15,7 +14,7 @@ from score_trans.services.render.engraving.fonts import (
     note_font_profile,
     publication_text_font,
 )
-from score_trans.services.render.engraving.geometry import pitch_layouts
+from score_trans.services.render.engraving.pitch_layout import pitch_layouts
 from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import (
     render_live_measure_preview,

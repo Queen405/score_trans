@@ -66,10 +66,6 @@ test('publication composable sends titles unchanged through the real API seriali
   const text = '// @part 1 name="Voice"\ntitle=海阔天空\n1=G\n4/4\n1 2 3 4 |'
   const cases = {
     batchA4: { pages: [{ jianpu_text: text, title: '简谱' }] },
-    jianpuTextSvg: { jianpu_text: text },
-    jianpuSvg: { musicxml_file_id: 'xml' },
-    finalOutput: { musicxml_file_id: 'xml' },
-    normalizeJianpuText: { jianpu_text: text },
   }
   try {
     for (const [method, base] of Object.entries(cases)) {

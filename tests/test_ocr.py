@@ -6,11 +6,12 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 from PIL import Image
+from score_trans.config.settings import OCR_MODEL as DEFAULT_OCR_MODEL
 from score_trans.models.common.errors import OCRError
 from score_trans.models.score import OCRTextBlock
 from score_trans.models.settings.provider_profiles import LlmProviderProfile
 from score_trans.services.ocr import providers as ocr_providers
-from score_trans.services.ocr.core import DEFAULT_OCR_MODEL, is_deepseek_ocr_model
+from score_trans.services.ocr.core import is_deepseek_ocr_model
 from score_trans.services.ocr.core.text import normalize_text_role
 from score_trans.services.ocr.parsing import parse_openai_compatible_response
 from score_trans.services.ocr.providers import (
@@ -18,26 +19,25 @@ from score_trans.services.ocr.providers import (
     MockOCRProvider,
     OpenAICompatibleOCRProvider,
 )
-from score_trans.services.ocr.providers import dashscope as dashscope_provider
 from score_trans.services.ocr.providers import deepseek as deepseek_provider
+from score_trans.services.ocr.providers import openai_compatible as completion_provider
 from score_trans.services.ocr.providers._http import (
     chat_completions as ocr_chat_completions,
 )
-from score_trans.services.ocr.service import OCRService
 from score_trans.utils.env import load_project_env
 
 
-def test_mock_provider_feeds_text_layer(tmp_path) -> None:
+def test_mock_provider_preserves_text_and_geometry(tmp_path) -> None:
     image = tmp_path / "score.png"
     image.write_bytes(b"fake image")
     provider = MockOCRProvider(
         [OCRTextBlock("Allegro", bbox=(1, 2, 3, 4), confidence=0.9, role="expression")]
     )
 
-    layer = OCRService(provider).extract_text_layer(image)
+    blocks = provider.recognize(image)
 
-    assert layer.plain_text == "Allegro"
-    assert layer.blocks[0].bbox == (1, 2, 3, 4)
+    assert [block.text for block in blocks] == ["Allegro"]
+    assert blocks[0].bbox == (1, 2, 3, 4)
     assert provider.calls == [image]
 
 
@@ -159,13 +159,13 @@ def test_dashscope_ocr_uses_configured_temperature(tmp_path, monkeypatch) -> Non
         return '{"text_blocks":[]}'
 
     monkeypatch.setattr(
-        dashscope_provider,
+        completion_provider,
         "OCR_TEMPERATURE",
         0.42,
         raising=False,
     )
     monkeypatch.setattr(
-        dashscope_provider,
+        completion_provider,
         "chat_completions",
         fake_chat_completions,
     )
@@ -174,6 +174,8 @@ def test_dashscope_ocr_uses_configured_temperature(tmp_path, monkeypatch) -> Non
 
     assert blocks == []
     assert captured["temperature"] == 0.42
+    assert captured["response_format"] == {"type": "json_object"}
+    assert captured.get("max_tokens") is None
 
 
 def test_ocr_provider_dry_run_returns_empty(tmp_path, monkeypatch) -> None:

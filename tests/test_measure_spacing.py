@@ -6,28 +6,27 @@ from dataclasses import replace
 from fractions import Fraction
 
 import pytest
-
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.models.common.errors import RenderError
 from score_trans.models.score import Beam, Event, JianpuPitch, Measure
-from score_trans.services.render.engraving.fonts import font_registry
-from score_trans.services.render.engraving.geometry import (
-    measure_event_ink,
-    pitch_layouts,
-)
-from score_trans.services.render.engraving.renderer import (
-    PublicationRenderer,
-    _break_systems,
+from score_trans.services.render.engraving.cells import (
     _build_cells,
+    _document_chord_layer_style,
+    _spacing_profile,
+)
+from score_trans.services.render.engraving.fonts import font_registry
+from score_trans.services.render.engraving.geometry import measure_event_ink
+from score_trans.services.render.engraving.line_breaks import _break_systems
+from score_trans.services.render.engraving.pitch_layout import pitch_layouts
+from score_trans.services.render.engraving.positions import (
     _event_positions,
     _shared_cell_positions,
-    _spacing_profile,
-    _document_chord_layer_style,
 )
+from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.engraving.rhythm import beat_group_boundaries
 from score_trans.services.render.engraving.style import PublicationStyle
-from score_trans.services.render.options import A4LayoutOptions, RenderOptions
 from score_trans.services.render.main import render_score_svg
+from score_trans.services.render.options import A4LayoutOptions, RenderOptions
 
 
 def _notes(count: int, duration: Fraction = Fraction(1, 2)) -> list[Event]:
@@ -467,7 +466,7 @@ def test_tuplet_ratios_survive_columns_from_another_voice_and_justification() ->
 
 @pytest.mark.parametrize("size", [70, 100, 140])
 def test_note_size_changes_scale_rhythm_lines_and_dashes_with_digits(size: int) -> None:
-    from score_trans.services.render.main import _a4_renderer
+    from score_trans.services.render.publication_style import _a4_renderer
 
     score = parse_jianpu_score("1=C\n2/4\nq[5'+3+1,]. s[5'+3+1,] 1 | h[5+3+1] |")
     page = _a4_renderer(
@@ -493,8 +492,10 @@ def test_note_size_changes_scale_rhythm_lines_and_dashes_with_digits(size: int) 
 
 def test_chord_tie_endpoints_follow_matching_tones_when_stack_changes() -> None:
     import re
-    from score_trans.services.render.engraving.renderer import _Anchor, _spanner
+
+    from score_trans.services.render.engraving.layout_types import _Anchor
     from score_trans.services.render.engraving.scene import BBox
+    from score_trans.services.render.engraving.spanners import _spanner
 
     first = Event("note", Fraction(1), [JianpuPitch(5), JianpuPitch(3), JianpuPitch(1)])
     last = Event("note", Fraction(1), [JianpuPitch(5), JianpuPitch(3)])

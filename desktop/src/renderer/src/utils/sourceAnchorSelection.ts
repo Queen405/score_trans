@@ -14,6 +14,24 @@ export interface SourceNoteAnchor extends SelectableSourceAnchor {
   role: string
 }
 
+/**
+ * 已应用的补识别字形沿用来源 ID。先找本体，再找同一字形派生的记号。
+ * g7 和 g70 不是同一个字形，不能按裸前缀匹配。
+ */
+export function appliedGlyphSourceId(
+  anchors: readonly Pick<SourceNoteAnchor, 'source_id' | 'valid'>[],
+  glyphId: string,
+): string | undefined {
+  if (!glyphId) return
+  let derived: string | undefined
+  for (const anchor of anchors) {
+    if (anchor.valid === false) continue
+    if (anchor.source_id === glyphId) return glyphId
+    if (anchor.source_id.startsWith(glyphId + '__')) derived ??= anchor.source_id
+  }
+  return derived
+}
+
 export interface SourceHitBox {
   x: number
   y: number

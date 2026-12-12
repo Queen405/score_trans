@@ -8,7 +8,7 @@ import ts from 'typescript'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const volumePath = path.resolve(here, '../src/renderer/src/utils/playerVolume.ts')
-const playerPath = path.resolve(here, '../src/renderer/src/composables/usePlayer.ts')
+const playerPath = path.resolve(here, '../src/renderer/src/composables/usePlayerPiano.ts')
 const componentPath = path.resolve(here, '../src/renderer/src/components/JianpuPlayer.vue')
 
 async function importVolumeModule() {

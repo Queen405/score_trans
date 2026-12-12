@@ -1,44 +1,46 @@
-# MIDI 播放与原谱定位
+# 试听、MIDI 与谱面定位
 
-MIDI 使用已展开反复的演奏时间轴。SVG 的 `data-playback-tick` 和音符组仍属于未展开的原谱时间轴。音频调度、时长、进度条与拖动使用演奏时间；谱面高亮和翻页使用映射后的原谱时间。
+[文档目录](README.md) · [简谱语法](jianpu-syntax.md) · [预览与局部编辑](live-preview.md)
 
-`domain/playback_timeline.py` 统一生成总谱小节演奏序列和原谱音符组。各 part 共享反复顺序；同一反复结束处的显式次数发生冲突时拒绝导出。普通反复默认两遍，孤立结束记号从曲首反复；本协议不新增一二房或 D.C./D.S. 解释。
+## 反复时为什么光标会回跳
 
-## 第一轨 marker 协议
+播放进度按实际演奏时间前进，谱面高亮按原谱位置移动。例如下面的 A、B 两个小节各写一次，听到的顺序为 A、B、A、B、C。进度条到第三个演奏小节时，高亮回到 A。
 
-前缀为 `score-trans-playback:`，其后为 JSON。marker 的 MIDI 绝对 tick 是演奏位置，所有 tick 采用文件头 PPQ。
+```jianpu
+1=C
+4/4
+|: 1 2 3 4 | // A
+5 6 7 1' :| // B
+3 2 h1 ||   // C
+```
 
-| kind | 字段 | 含义 |
+各分谱共用反复顺序。同一结束位置声明了冲突的反复次数时，要先统一次数。跳房子按当前遍数选择。谱面里没有可用的结束结构时，先对照[曲式写法](jianpu-syntax.md)检查反复起止。
+
+## 试听与导出的区别
+
+- 试听请求在 `POST /export/midi-text` 中设置 `playback_preview`。有可恢复局部错误时，当前小节的错误声线静音，其他合法声线继续演奏。响应中的 `muted_lanes` 说明受影响的位置。
+- 如果小节边界、拍号、速度或反复关系无法可靠恢复，或者整首没有可发声事件，试听仍会失败。正式导出需要修复错误。
+- 微分音无法按当前 MIDI 音高方案准确写出。需要保留音高时使用 MusicXML。演奏记号的视觉呈现也不保证有对应的音色模拟。
+- 播放器支持 0.5、0.8、1、1.5 和 2 倍速。改变倍率时保留当前谱面位置和曲内变速比例。修改正文后需要重新生成播放数据。
+
+## 定位标记
+
+第一轨的 MIDI marker 文本以 `score-trans-playback:` 开头，后接 JSON。读取时先累计 delta tick 得到演奏位置，使用文件头给出的 PPQ。`score_tick` 表示未展开反复的谱面位置。
+
+| `kind` | 关键字段 | 使用方式 |
 | --- | --- | --- |
-| document | version=2, source_kind, text_hash | tick 0；来源为 text 或 score。文本来源附原始 UTF-8 文本的 SHA-256，否则 hash 为 null |
-| measure | score_tick, end_tick, source_index | 每次进入小节；原谱起点、本次演奏区间终点、原谱小节索引 |
-| onset | score_tick, score_group, ranges, events | 每个发声音符组；原谱起拍、原谱组号及独立事件区间 |
+| `document` | `version`、`source_kind`、`text_hash` | tick 0，版本 2。文本来源记录原始 UTF-8 正文的 SHA-256，乐谱来源的哈希为空 |
+| `measure` | `score_tick`、`end_tick`、`source_index` | 每次进入小节记录一次，给出演奏区间和原谱小节索引 |
+| `onset` | `score_tick`、`score_group`、`ranges`、`events` | 把同一演奏时刻的起音关联到谱面音符组与文本事件 |
 
-v2 的 `events` 中，每个事件包含 `event_id`、`part_index`、`staff`、`voice`、`end_tick` 和 `ranges`。开始 tick 由所在 marker 给出，结束 tick 与该事件 MIDI note-off 完全相同。和弦是一个文本事件，不能把同拍组的最长时值应用到每个范围。
+一个 `events` 元素含 `event_id`、`part_index`、`staff`、`voice`、`end_tick` 和 `ranges`。活动区间含起始 tick、不含结束 tick。不同声线可以同时起音并分别结束。同一个和弦保留一个文本事件。反复后的每次访问有自己的事件身份。
 
-`event_id` 使用 `小节演奏次数索引:part索引:源事件索引`；反复后的新事件 ID 与前一遍不同，文本范围仍指向同一原谱 token。`ranges` 聚合字段保留用于协议检查，文本持续高亮只使用独立事件。
+对当前小节，谱面位置等于 `score_tick + 当前演奏 tick - 小节 marker 的 tick`。跨小节持续的音符要从自己的起音位置查表。文本区间中的 `start` 与 `end` 使用完整提交文本的 UTF-16 偏移。MusicXML 来源缺少可信正文范围时，区间可以为空。
 
-区间为 `[marker.tick, end_tick)`。当前位置由 `score_tick + performanceTick - marker.tick` 得到；发声音符的原谱 onset 单独根据其演奏 onset 查表，不能用当前小节偏移转换上一个音符。
+## 播放状态
 
-`ranges` 元素为 `{start, end}`，使用提交文本中的 UTF-16 偏移。part 内事件的局部坐标只在导出定位表时加上 part 起点和 BOM 长度，不改变原事件坐标。MusicXML 来源没有可靠的文本范围，列表为空。
+后端的[时间轴](../backend/score_trans/services/export/midi_timeline.py)、[定位标记](../backend/score_trans/services/export/midi_markers.py)和[轨道写出](../backend/score_trans/services/export/midi_writer.py)按同一演奏顺序工作。
 
-## 前端行为
+桌面端的[来源映射](../desktop/src/renderer/src/utils/midiSourceMap.ts)校验标记，[曲目索引](../desktop/src/renderer/src/utils/midiTimeline.ts)从原速时间查询最近起音与所有仍在发声的事件。定位数据损坏或正文摘要失配时，关闭不可靠的定位。拖动和循环回跳会重建活动集合。停止或卸载会清除高亮，换谱后旧加载请求不能重新启动播放。
 
-- `midiSourceMap.ts` 验证第一轨 marker，并按小节区间二分定位。
-- `usePlayer` 保持音频时间独立。SVG 使用原谱主起音定位；文本使用所有满足 `startTick <= performanceTick < endTick` 的事件。
-- 顺序播放增量维护开始/结束索引；拖动、循环回跳和重新开始时重建活动集合。结束事件只移除自己，暂停保留集合，停止/卸载清空。
-- 活动集合不变时保留同一高亮对象，避免每帧刷新。只有新起音或拖动/循环定位才选择滚动目标；同时起音选择文本起点最靠前的范围，仅 note-off 不滚动。
-- 编辑器按文本指纹验证后使用后端范围，不重新计算反复或复调音符组。
-- 修改文本立即卸载旧播放，下次点击播放时重新生成；加载代次和取消信号阻止旧请求覆盖新状态。
-- v1 仍可用于原谱/SVG定位，但没有逐事件持续跟踪能力。源谱可用时重生成一次 v2；没有源谱则关闭持续文本高亮，不猜测音符结束时间。
-- 未知版本或损坏定位仍可播放音频，但关闭不可靠的定位。协议版本不会改变 HTTP 导出接口或 SVG 渲染版本。
-
-## 试听容错
-
-- 桌面试听通过 `POST /export/midi-text` 的 `playback_preview: true` 启用容错。正常简谱仍使用原严格解析路径；未提供该参数的正式 MIDI 导出仍严格校验。
-- 可确定小节与声线边界的局部语法错误会使该声线的小节整体静音。同小节的其他声线及其他声部正常播放。
-- 静音区保留可以明确恢复的原有时值；无法确定时保留当前拍号对应时长，若其他声部更长则沿用总谱共享时长。少拍、超拍及反复沿用已有播放时间轴；不会改写源简谱。
-- 拍号、速度、反复或分页、分谱等结构不能安全识别时仍拒绝生成。整首无可发声音符时不生成试听 MIDI。
-- 返回的 `muted_lanes` 记录页码、声部、小节显示号及声线；点击播放时提示，不需要确认。错误区不生成音符 onset/interval，定位表仍保留小节与原始文本 hash。
-
-回归入口：`tests/test_playback_recovery.py`、`tests/test_repeat_playback.py`、`desktop/scripts/test-midi-source-map.mjs`。后者通过项目 `.venv` 生成 MIDI，并经实际 `@tonejs/midi` 解析器验证跨语言协议；播放器行为测试模拟音频 Transport，不等同于实机试听。
+跨语言回归见 [MIDI 定位测试](../desktop/scripts/test-midi-source-map.mjs)、[容错试听](../tests/test_playback_recovery.py)和[反复播放](../tests/test_repeat_playback.py)。音频调度模拟测试之外，仍需在桌面程序中实际听一次变速、跳转和停止。

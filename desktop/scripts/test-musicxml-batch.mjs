@@ -1,9 +1,9 @@
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
-import { parse } from 'vue/compiler-sfc'
 
 const directory = new URL('../src/renderer/src/utils/', import.meta.url)
 function compile(name, imports = {}) {
@@ -30,7 +30,7 @@ const { isLiveRecognitionSubmitting, trackLiveRecognitionSubmission } = await im
 
 test('a reopened recognition page waits for an in-flight submission to become recoverable', async () => {
   const view = new URL('../src/renderer/src/views/RecognizeView.vue', import.meta.url)
-  const script = parse(fs.readFileSync(view, 'utf8')).descriptor.scriptSetup.content
+  const script = componentSources(view).script
   const ast = ts.createSourceFile('RecognizeView.ts', script, ts.ScriptTarget.Latest, true)
   const names = new Set(['submitRecognitionTask', 'resumeInterruptedRecognitionTasks'])
   const bodies = ast.statements
@@ -211,7 +211,7 @@ test('an in-flight result cannot use a different order, task or correction', () 
 
 function bindRecognitionFunctions(bindings) {
   const path = new URL('../src/renderer/src/views/RecognizeView.vue', import.meta.url)
-  const script = parse(fs.readFileSync(path, 'utf8')).descriptor.scriptSetup.content
+  const script = componentSources(path).script
   const ast = ts.createSourceFile('RecognizeView.ts', script, ts.ScriptTarget.Latest, true)
   const names = new Set(['stagePipelineResult', 'finalizeReadyMusicXmlBatch', 'finalizeMusicXmlSnapshot'])
   const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name.text))
@@ -240,7 +240,7 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
   const errors = []
   const preview = []
   const stage = bindRecognitionFunctions({
-    recognitionUnmounted: false, readyOmrPages: new Map(), omrFinalizationInFlight: new Map(),
+    isClosed: () => false, readyOmrPages: new Map(), omrFinalizationInFlight: new Map(),
     batchPagesForPage: () => pages.slice(), historyBatchIdForPages: () => 1,
     store: {
       pages, batchJianpuTextFor: () => editable, captureBatchChangeRevision: () => revision,
@@ -298,10 +298,7 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
 })
 
 function publicationFixture({ diagnostics = [], validate, save, render } = {}) {
-  const vue = fs.readFileSync(new URL('../src/renderer/src/views/RecognizeView.vue', import.meta.url), 'utf8')
-  const parsed = parse(vue)
-  assert.deepEqual(parsed.errors, [])
-  const source = parsed.descriptor.scriptSetup.content
+  const source = componentSources(new URL('../src/renderer/src/views/RecognizeView.vue', import.meta.url)).script
   const start = source.indexOf('function publicationInputRevision(')
   const end = source.indexOf('async function clearBatchRenderPagesForTargets(', start)
   const { outputText } = ts.transpileModule(source.slice(start, end), {
@@ -331,10 +328,10 @@ function publicationFixture({ diagnostics = [], validate, save, render } = {}) {
   }
   const inputs = {
     store, settings: {}, instrumentProfile: { value: 'general' },
-    resolveJianpuLayoutConfig: () => ({}), jianpuLayoutConfigKey: () => 'layout',
+    resolveJianpuLayoutConfig: () => ({}), publicationKey: () => 'layout',
     batchPagesForPage: () => pages, historyBatchIdForPages: () => 43,
     isRecognitionBatchReadyForRender: (statuses) => statuses.every((status) => status === 'completed'),
-    batchRenderInFlight: new Map(), recognitionWaitControllers: new Set(), recognitionUnmounted: false,
+    batchRenderInFlight: new Map(), recognitionWaitControllers: new Set(), isClosed: () => false,
     publicationStatuses: statuses, syncBatchJianpuTextForPage() {}, restoreJianpuPageText,
     publicationStatusText: (status) => status.phase,
     buildBatchRenderRequests: (items) => items.map((item) => ({ jianpu_text: item.jianpuText })),

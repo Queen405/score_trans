@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from score_trans.config.settings import (
@@ -23,21 +25,18 @@ from score_trans.config.settings import (
 
 from ...dao.settings.settings_dao import SettingsDao
 from ...models.common.paths import (
-    LEGACY_WORK_DIR,
     PROJECT_ROOT,
     USER_CACHE_ROOT,
-    USER_WORK_DIR,
     gradlew_script_name,
     java_binary_name,
 )
 from ...models.settings.config import (
-    DEFAULT_OMR_MAX_PARALLEL_PAGES,
-    MAX_OMR_PARALLEL_PAGES,
-    MIN_OMR_PARALLEL_PAGES,
     ToolConfig,
 )
+from ...models.settings.schemas import SettingsUpdateRequest
+from ...models.settings.snapshot import SettingsSnapshot
+from .changes import apply_settings
 from .defaults import configured_settings_dao
-
 
 _LOCAL_AUDIVERIS_DIR = PROJECT_ROOT / "third_party" / "audiveris"
 _LOCAL_AUDIVERIS_GRADLE = _LOCAL_AUDIVERIS_DIR / gradlew_script_name()
@@ -95,21 +94,10 @@ def _default_work_dir() -> Path:
 def _resolve_work_dir(value: str | Path) -> Path:
     path = Path(value)
     if path.is_absolute():
-        return _rewrite_legacy_work_dir(path)
+        return path
     if path == Path("work"):
         return USER_CACHE_ROOT
     return USER_CACHE_ROOT / path
-
-
-def _rewrite_legacy_work_dir(path: Path) -> Path:
-    try:
-        relative = path.resolve().relative_to(LEGACY_WORK_DIR.resolve())
-    except ValueError:
-        try:
-            relative = path.resolve().relative_to(USER_WORK_DIR.resolve())
-        except ValueError:
-            return path
-    return USER_CACHE_ROOT / relative
 
 
 def _resolve_existing_path(stored: str | None, default: str) -> str:
@@ -123,62 +111,61 @@ class SettingsService:
         self.dao = dao or configured_settings_dao()
 
     def load(self) -> ToolConfig:
-        return ToolConfig(
-            audiveris_path=_resolve_audiveris_path(self.dao.get("audiveris_path")),
-            java_home=_resolve_existing_path(
-                self.dao.get("java_home"), _default_java_home()
-            ),
-            work_dir=_resolve_work_dir(self.dao.get("work_dir") or _default_work_dir()),
-            audiveris_step=AUDIVERIS_STEP,
-            audiveris_force=AUDIVERIS_FORCE,
-            audiveris_save=AUDIVERIS_SAVE,
-            audiveris_swap=AUDIVERIS_SWAP,
-            audiveris_transcribe=AUDIVERIS_TRANSCRIBE,
-            audiveris_sheets=AUDIVERIS_SHEETS,
-            audiveris_constants=AUDIVERIS_CONSTANTS,
-            audiveris_extra_args=AUDIVERIS_EXTRA_ARGS,
-            audiveris_max_heap=self.dao.get("audiveris_max_heap") or AUDIVERIS_MAX_HEAP,
-            audiveris_max_pixel_count=self.dao.get("audiveris_max_pixel_count")
-            or AUDIVERIS_MAX_PIXEL_COUNT,
-            audiveris_scan_extra_candidates=self.dao.get_bool(
-                "audiveris_scan_extra_candidates", True
-            ),
-            audiveris_step_timeout_seconds=self.dao.get_int(
-                "audiveris_step_timeout_seconds", 120
-            ),
-            audiveris_binarization_threshold=self.dao.get_int(
-                "audiveris_binarization_threshold", AUDIVERIS_BINARIZATION_THRESHOLD
-            ),
-            pdf_upload_dpi=self.dao.get_int("pdf_upload_dpi", 0),
-            audiveris_auto_upscale=self.dao.get_bool(
-                "audiveris_auto_upscale", AUDIVERIS_AUTO_UPSCALE
-            ),
-            audiveris_min_image_edge=self.dao.get_int(
-                "audiveris_min_image_edge", AUDIVERIS_MIN_IMAGE_EDGE
-            ),
-            enable_omr_ocr=self.dao.get_bool("enable_omr_ocr", False),
-            jianpu_measure_duration_check=self.dao.get_bool(
-                "jianpu_measure_duration_check", True
-            ),
-        )
+        return tool_config(self.get_all())
 
-    def get_all(self) -> dict[str, str]:
+    def get_all(self) -> SettingsSnapshot:
         return self.dao.get_all()
 
-    def get_bool(self, key: str, default: bool = False) -> bool:
-        return self.dao.get_bool(key, default)
+    @contextmanager
+    def update(self, req: SettingsUpdateRequest) -> Iterator[SettingsSnapshot]:
+        with self.dao.edit() as values:
+            apply_settings(values, req)
+            yield values
 
-    def get_int(self, key: str, default: int = 0) -> int:
-        return self.dao.get_int(key, default)
+    def get_bool(self, key: str, default: bool = False) -> bool:
+        return self.get_all().get_bool(key, default)
 
     def omr_max_parallel_pages(self) -> int:
-        value = self.get_int("omr_max_parallel_pages", DEFAULT_OMR_MAX_PARALLEL_PAGES)
-        if MIN_OMR_PARALLEL_PAGES <= value <= MAX_OMR_PARALLEL_PAGES:
-            return value
-        return DEFAULT_OMR_MAX_PARALLEL_PAGES
-
-    def get_float(self, key: str, default: float = 0.0) -> float:
-        return self.dao.get_float(key, default)
+        return self.get_all().omr_max_parallel_pages()
 
     def set(self, key: str, value: str) -> None:
         self.dao.set(key, value)
+
+
+def tool_config(values: SettingsSnapshot) -> ToolConfig:
+    return ToolConfig(
+        audiveris_path=_resolve_audiveris_path(values.get("audiveris_path")),
+        java_home=_resolve_existing_path(values.get("java_home"), _default_java_home()),
+        work_dir=_resolve_work_dir(values.get("work_dir") or _default_work_dir()),
+        audiveris_step=AUDIVERIS_STEP,
+        audiveris_force=AUDIVERIS_FORCE,
+        audiveris_save=AUDIVERIS_SAVE,
+        audiveris_swap=AUDIVERIS_SWAP,
+        audiveris_transcribe=AUDIVERIS_TRANSCRIBE,
+        audiveris_sheets=AUDIVERIS_SHEETS,
+        audiveris_constants=AUDIVERIS_CONSTANTS,
+        audiveris_extra_args=AUDIVERIS_EXTRA_ARGS,
+        audiveris_max_heap=values.get("audiveris_max_heap") or AUDIVERIS_MAX_HEAP,
+        audiveris_max_pixel_count=values.get("audiveris_max_pixel_count")
+        or AUDIVERIS_MAX_PIXEL_COUNT,
+        audiveris_scan_extra_candidates=values.get_bool(
+            "audiveris_scan_extra_candidates", True
+        ),
+        audiveris_step_timeout_seconds=values.get_int(
+            "audiveris_step_timeout_seconds", 120
+        ),
+        audiveris_binarization_threshold=values.get_int(
+            "audiveris_binarization_threshold", AUDIVERIS_BINARIZATION_THRESHOLD
+        ),
+        pdf_upload_dpi=values.get_int("pdf_upload_dpi", 0),
+        audiveris_auto_upscale=values.get_bool(
+            "audiveris_auto_upscale", AUDIVERIS_AUTO_UPSCALE
+        ),
+        audiveris_min_image_edge=values.get_int(
+            "audiveris_min_image_edge", AUDIVERIS_MIN_IMAGE_EDGE
+        ),
+        enable_omr_ocr=values.get_bool("enable_omr_ocr", False),
+        jianpu_measure_duration_check=values.get_bool(
+            "jianpu_measure_duration_check", True
+        ),
+    )

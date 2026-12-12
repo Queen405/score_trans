@@ -4,18 +4,14 @@ import sqlite3
 from pathlib import Path
 
 from ...models.ai.entities import AiChatMessage, AiChatSession
-from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
-from ..storage import migrate_legacy_sqlite
+from ...models.common.paths import USER_WORK_DIR
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "ai_chat.db"
-LEGACY_DB_PATH = LEGACY_WORK_DIR / "ai_chat.db"
 
 
 class AiChatDao:
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
-        if db_path is None:
-            migrate_legacy_sqlite(self.db_path, LEGACY_DB_PATH)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
@@ -41,7 +37,7 @@ class AiChatDao:
                 )
                 """
             )
-            self._ensure_message_schema(conn)
+            self._create_message_table(conn)
             conn.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_ai_chat_message_session_id
@@ -55,53 +51,11 @@ class AiChatDao:
         finally:
             conn.close()
 
-    def _ensure_message_schema(self, conn: sqlite3.Connection) -> None:
-        row = conn.execute(
-            """
-            SELECT sql
-            FROM sqlite_master
-            WHERE type = 'table' AND name = 'ai_chat_message'
-            """
-        ).fetchone()
-        if row is None:
-            self._create_message_table(conn)
-            return
-
-        create_sql = str(row["sql"] or "").lower()
-        if "'system'" in create_sql or "check" not in create_sql:
-            return
-
-        legacy_name = "ai_chat_message_legacy_role_constraint"
-        collision = conn.execute(
-            """
-            SELECT 1
-            FROM sqlite_master
-            WHERE type = 'table' AND name = ?
-            """,
-            (legacy_name,),
-        ).fetchone()
-        if collision is not None:
-            raise RuntimeError(
-                f"Cannot migrate ai_chat_message: {legacy_name} already exists"
-            )
-
-        conn.execute(f"ALTER TABLE ai_chat_message RENAME TO {legacy_name}")
-        self._create_message_table(conn)
-        conn.execute(
-            f"""
-            INSERT INTO ai_chat_message (id, session_id, role, content, created_at)
-            SELECT id, session_id, role, content, created_at
-            FROM {legacy_name}
-            ORDER BY id
-            """
-        )
-        conn.execute(f"DROP TABLE {legacy_name}")
-
     @staticmethod
     def _create_message_table(conn: sqlite3.Connection) -> None:
         conn.execute(
             """
-            CREATE TABLE ai_chat_message (
+            CREATE TABLE IF NOT EXISTS ai_chat_message (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL REFERENCES ai_chat_session(id) ON DELETE CASCADE,
                 role TEXT NOT NULL CHECK(role IN ('system', 'user', 'assistant')),
@@ -144,29 +98,6 @@ class AiChatDao:
             )
             conn.commit()
             return cursor.rowcount > 0
-
-    def add_message(self, session_id: str, role: str, content: str) -> AiChatMessage:
-        with self._connect() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO ai_chat_message (session_id, role, content)
-                VALUES (?, ?, ?)
-                """,
-                (session_id, role, content),
-            )
-            conn.execute(
-                """
-                UPDATE ai_chat_session
-                SET updated_at = datetime('now', 'localtime')
-                WHERE id = ?
-                """,
-                (session_id,),
-            )
-            conn.commit()
-            row = conn.execute(
-                "SELECT * FROM ai_chat_message WHERE id = ?", (cursor.lastrowid,)
-            ).fetchone()
-        return self._row_to_message(row)
 
     def add_exchange(
         self,

@@ -1,18 +1,15 @@
-import type { LocalizedMessage } from '../i18n/notice'
-import type { TaskPageInput, TaskPageStatus } from '../stores/workspace'
+import type { TaskPage } from '../models/workspace'
 
-interface LiveRecognitionState {
-  historyPageId: number
-  taskId: string
-  status: TaskPageStatus
-  taskProgressStatus?: string
-  progressPercent: number
-  progressMessage: LocalizedMessage | null
-  errorMessage: LocalizedMessage[]
+export type RecognitionProgress = Pick<TaskPage,
+  'taskId' | 'status' | 'taskProgressStatus' | 'progressPercent' | 'progressMessage' | 'errorMessage'
+>
+
+function emptyProgress(): RecognitionProgress {
+  return { taskId: '', status: 'processing', progressPercent: 0, progressMessage: null, errorMessage: [] }
 }
 
 const pageToHistory = new Map<string, number>()
-const statesByHistory = new Map<number, LiveRecognitionState>()
+const statesByHistory = new Map<number, RecognitionProgress>()
 const submittingHistoryPages = new Set<number>()
 
 export function isLiveRecognitionSubmitting(historyPageId: number): boolean {
@@ -36,14 +33,7 @@ export function registerLiveRecognitionPage(pageId: string, historyPageId: numbe
   if (!historyPageId) return
   pageToHistory.set(pageId, historyPageId)
   if (!statesByHistory.has(historyPageId)) {
-    statesByHistory.set(historyPageId, {
-      historyPageId,
-      taskId: '',
-      status: 'processing',
-      progressPercent: 0,
-      progressMessage: null,
-      errorMessage: [],
-    })
+    statesByHistory.set(historyPageId, emptyProgress())
   }
 }
 
@@ -53,18 +43,11 @@ export function getLiveRecognitionHistoryPageId(pageId: string): number | null {
 
 export function updateLiveRecognitionPage(
   pageId: string,
-  patch: Partial<Omit<LiveRecognitionState, 'historyPageId'>>,
+  patch: Partial<RecognitionProgress>,
 ): void {
   const historyPageId = pageToHistory.get(pageId)
   if (!historyPageId) return
-  const current = statesByHistory.get(historyPageId) ?? {
-    historyPageId,
-    taskId: '',
-    status: 'processing' as TaskPageStatus,
-    progressPercent: 0,
-    progressMessage: null,
-    errorMessage: [],
-  }
+  const current = statesByHistory.get(historyPageId) ?? emptyProgress()
   statesByHistory.set(historyPageId, { ...current, ...patch })
 }
 
@@ -79,11 +62,11 @@ export function clearLiveRecognitionPage(pageId: string): void {
 export function liveRecognitionTaskPatch(
   historyPageId: number,
   historyStatus: string,
-): Partial<Pick<TaskPageInput, 'taskId' | 'status' | 'taskProgressStatus' | 'progressPercent' | 'progressMessage' | 'errorMessage'>> {
+): Partial<RecognitionProgress> {
   if (historyStatus !== 'processing' && historyStatus !== 'pending') return {}
   const state = statesByHistory.get(historyPageId)
   if (!state) return {}
-  const patch: Partial<Pick<TaskPageInput, 'taskId' | 'status' | 'taskProgressStatus' | 'progressPercent' | 'progressMessage' | 'errorMessage'>> = {
+  const patch: Partial<RecognitionProgress> = {
     status: state.status,
     progressPercent: state.progressPercent,
     progressMessage: state.progressMessage,

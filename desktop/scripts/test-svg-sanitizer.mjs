@@ -1,3 +1,4 @@
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -112,10 +113,9 @@ test('publication SVG root styles survive sanitization placement checks', () => 
 })
 
 test('SVG preview mounts a sanitized DOM node without v-html', () => {
-  const preview = fs.readFileSync(
+  const preview = componentSources(
     path.join(projectRoot, 'src/renderer/src/components/PublicationPreview.vue'),
-    'utf8',
-  )
+  ).source
 
   assert.doesNotMatch(preview, /\bv-html\s*=/)
   assert.match(preview, /sanitizeSvg/)

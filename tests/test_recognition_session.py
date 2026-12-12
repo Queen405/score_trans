@@ -65,23 +65,13 @@ def test_recognition_session_releases_previews_on_retry_and_replacement(monkeypa
     ]
 
 
-def test_history_reopens_without_the_legacy_recognition_tables(tmp_path):
+def test_recognition_timeline_is_not_persisted_with_the_score(tmp_path):
     db = tmp_path / "history.db"
     history = HistoryService(db)
     batch = history.create_batch(
         [HistoryPage(input_file_name="score.png", input_file_id="image")],
         jianpu_text="1 |",
     )
-    with sqlite3.connect(db) as conn:
-        conn.execute(
-            "CREATE TABLE history_recognition_attempt (task_id TEXT PRIMARY KEY)"
-        )
-        conn.execute(
-            "CREATE TABLE history_recognition_event (task_id TEXT REFERENCES history_recognition_attempt)"
-        )
-        conn.execute("INSERT INTO history_recognition_attempt VALUES ('old')")
-        conn.execute("INSERT INTO history_recognition_event VALUES ('old')")
-
     saved = HistoryService(db).get_batch(batch.id)
     assert saved is not None and saved.jianpu_text == "1 |"
     assert saved.pages[0].input_file_id == "image"

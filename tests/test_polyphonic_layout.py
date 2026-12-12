@@ -1,21 +1,17 @@
 from __future__ import annotations
 
 import re
-from fractions import Fraction
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
-
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.models.score import JianpuScore
-from score_trans.services.render.engraving.renderer import (
-    PublicationPage,
-    PublicationRenderer,
-)
+from score_trans.services.render.engraving.layout_types import PublicationPage
+from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.engraving.style import PublicationStyle
-
 
 MELODY = "(q6 q#1' q6 q#1' ^> h3') |"
 BASS = "0 ^. [3+#1] ^. [3+#1] ^. [3+#1] & w6, |"
@@ -266,8 +262,8 @@ def test_sustained_voice_overlaps_later_entry_even_after_visual_split() -> None:
 
 
 def test_full_fixture_playback_and_source_mapping_is_preserved() -> None:
-    from score_trans.domain.playback_timeline import measure_boundaries, to_tick
     from score_trans.config.settings import MIDI_TICKS_PER_BEAT
+    from score_trans.domain.playback_timeline import measure_boundaries, to_tick
 
     text = (Path(__file__).parent / "fixtures/piano_polyphonic.jianpu").read_text(
         encoding="utf-8"

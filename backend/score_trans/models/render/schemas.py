@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 from pydantic import BaseModel, Field
 
 from ..common.types import (
@@ -81,7 +80,6 @@ class RenderJianpuSvgRequest(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -98,7 +96,6 @@ class RenderJianpuTextSvgRequest(A4LayoutRequest):
     page_image_file_id: str | None = None
     ocr_text: str | None = None
     include_ocr_text: bool = True
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -110,9 +107,8 @@ class LiveJianpuSvgRequest(NoteTypographyRequest):
     preview_width: int = Field(default=800, ge=400, le=1600)
     cursor_offset: int | None = None
     title: str | None = None
-    show_measure_numbers: bool | None = False
     show_title: bool = False
-    measure_number_mode: MeasureNumberMode = "all"
+    measure_number_mode: MeasureNumberMode = "none"
     initial_measure_number: int = Field(default=1, ge=1)
     jianpu_break_beams_at_beat: bool = True
 
@@ -139,16 +135,9 @@ class NormalizeJianpuTextResponse(BaseModel):
     jianpu_text: str
 
 
-class FinalRenderRequest(A4LayoutRequest):
-    musicxml_file_id: str
-    page_image_file_id: str | None = None
-    target_key: TargetKeyOrAuto = "C"
-    accidental_mode: AccidentalMode = "auto"
-    instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
-    measure_number_mode: MeasureNumberMode = "all"
-    initial_measure_number: int = Field(default=1, ge=1)
-    title: str | None = None
+# 两个公开接口沿用各自的请求名，A4 输入字段只定义一次。
+class FinalRenderRequest(RenderJianpuSvgRequest):
+    pass
 
 
 class FinalRenderResponse(BaseModel):
@@ -164,7 +153,6 @@ class PreservingLayoutRequest(BaseModel):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -199,7 +187,6 @@ class BatchRenderRequest(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -214,7 +201,6 @@ class BatchRenderResponse(BaseModel):
 
 class MeasureEditIndexRequest(BaseModel):
     svg_file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
-    batch: BatchRenderRequest | None = None
 
 
 class MeasureEditBox(RenderPageMeasureBox):
@@ -225,7 +211,6 @@ class MeasureEditBox(RenderPageMeasureBox):
 
 class MeasureEditIndexResponse(BaseModel):
     boxes: list[MeasureEditBox] = Field(default_factory=list)
-    needs_source: bool = False
 
 
 class BatchMeasurePreviewRequest(NoteTypographyRequest):
