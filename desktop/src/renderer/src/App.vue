@@ -496,8 +496,11 @@ const navItems = computed(() => [
 ])
 
 const effectiveDark = computed(() => {
-  if (settings.themeMode === 'system') return systemPrefersDark.value
-  return settings.themeMode === 'dark'
+  const mode = activeTab.value === 'settings' && settings.draftReady
+    ? settings.draft.themeMode
+    : settings.themeMode
+  if (mode === 'system') return systemPrefersDark.value
+  return mode === 'dark'
 })
 
 function handleThemeChange(event: MediaQueryListEvent): void {
