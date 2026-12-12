@@ -1,4 +1,3 @@
-import type { UploadResponse } from '../models/types'
 import { present } from '../i18n'
 import { errorNotice, isLocalized, redactDetail, type LocalizedMessage } from '../i18n/notice'
 
@@ -132,46 +131,25 @@ export async function requireData<T>(
   return result.data
 }
 
-export type UploadProgressCallback = (percent: number, phase: 'upload' | 'processing') => void
-
-export async function uploadFile(
-  file: File,
-  onProgress?: UploadProgressCallback,
-): Promise<ApiResult<UploadResponse>> {
-  return toApiResult(uploadFileData(file, onProgress))
+export interface UploadEvents {
+  onBytes: (loaded: number, total: number) => void
+  onTransferred: () => void
 }
 
-async function uploadFileData(
-  file: File,
-  onProgress?: UploadProgressCallback,
-): Promise<UploadResponse> {
-  if (!onProgress) {
-    const formData = new FormData()
-    formData.append('file', file)
-    return requireData(apiFetch<UploadResponse>('/files/upload', {
-      method: 'POST',
-      body: formData,
-    }))
-  }
-  return new Promise<UploadResponse>((resolve, reject) => {
+/** XHR 负责报告传输字节和结束信号，整体进度由操作方决定。 */
+export function sendForm<T>(path: string, form: FormData, events: UploadEvents): Promise<ApiResult<T>> {
+  return toApiResult(new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${getBaseURL()}/files/upload`)
+    xhr.open('POST', getBaseURL() + path)
     const token = getApiToken()
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) {
-        // Cap upload phase at 85% — remaining 15% is server-side processing
-        onProgress(Math.min(85, Math.round((e.loaded / e.total) * 85)), 'upload')
-      }
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) events.onBytes(event.loaded, event.total)
     }
-    xhr.upload.onload = () => {
-      // All bytes sent, server is now processing (e.g. PDF → images)
-      onProgress(85, 'processing')
-    }
+    xhr.upload.onload = events.onTransferred
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
-        onProgress(100, 'processing')
-        try { resolve(JSON.parse(xhr.responseText) as UploadResponse) }
+        try { resolve(JSON.parse(xhr.responseText) as T) }
         catch { reject(new ApiError({ key: 'issue.operation', detail: 'Invalid JSON response' })) }
       } else {
         let body = {}
@@ -180,10 +158,8 @@ async function uploadFileData(
       }
     }
     xhr.onerror = () => reject(new ApiError({ key: 'runtime.api.networkError' }))
-    const formData = new FormData()
-    formData.append('file', file)
-    xhr.send(formData)
-  })
+    xhr.send(form)
+  }))
 }
 
 export function apiErrorFromResponse(

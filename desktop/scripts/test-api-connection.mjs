@@ -62,3 +62,29 @@ test('JSON adapters preserve routes, payloads and cancellation without overridin
   assert.equal(requests[3].headers.has('content-type'), false)
   assert.equal(requests[3].body, form)
 })
+
+test('upload progress separates sent bytes from the final server response', async t => {
+  const previous = globalThis.XMLHttpRequest
+  let request
+  globalThis.XMLHttpRequest = class {
+    upload = {}
+    open(method, url) { assert.equal(method, 'POST'); assert.ok(url.endsWith('/files/upload')) }
+    setRequestHeader() {}
+    send(body) { request = this; assert.equal(body.get('file').name, 'score.pdf') }
+  }
+  t.after(() => { globalThis.XMLHttpRequest = previous })
+  const load = createLoader({ './client': apiClient, '../api/client': apiClient })
+  const state = load('composables/useFileUpload.ts').useFileUpload()
+  const result = state.upload(new File(['example'], 'score.pdf'))
+  request.upload.onprogress({ lengthComputable: true, loaded: 1, total: 2 })
+  assert.equal(state.progress.value, 43)
+  request.upload.onload()
+  assert.equal(state.phase.value, 'processing')
+  assert.equal(state.progress.value, 85)
+  request.status = 200
+  request.responseText = '{"file_id":"score"}'
+  request.onload()
+  assert.deepEqual(await result, { file_id: 'score' })
+  assert.equal(state.progress.value, 100)
+  assert.equal(state.uploading.value, false)
+})

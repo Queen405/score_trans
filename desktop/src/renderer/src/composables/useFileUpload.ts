@@ -1,7 +1,11 @@
 import { errorNotice, type LocalizedMessage } from '../i18n/notice'
 import { ref } from 'vue'
-import { requireData, uploadFile, type UploadProgressCallback } from '../api/client'
+import { requireData } from '../api/client'
+import { filesApi } from '../api/files'
 import type { UploadResponse } from '../models/types'
+
+// 字节发送完仍须等待后端处理 PDF 或图像，收到有效结果后才显示 100%。
+const TRANSFER_PERCENT = 85
 
 export function useFileUpload() {
   const uploading = ref(false)
@@ -15,11 +19,15 @@ export function useFileUpload() {
     progress.value = 0
     phase.value = 'upload'
     try {
-      const onProgress: UploadProgressCallback = (pct, p) => {
-        progress.value = pct
-        phase.value = p
-      }
-      const result = await requireData(uploadFile(file, onProgress))
+      const result = await requireData(filesApi.upload(file, {
+        onBytes(loaded, total) {
+          progress.value = Math.min(TRANSFER_PERCENT, Math.round(loaded / total * TRANSFER_PERCENT))
+        },
+        onTransferred() {
+          phase.value = 'processing'
+          progress.value = TRANSFER_PERCENT
+        },
+      }))
       progress.value = 100
       return result
     } catch (e: unknown) {
