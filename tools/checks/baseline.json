@@ -1,9 +1,6 @@
 {
   "commit": "9a89abbd22f1cce6e890deeeca3430c528ca1ea5",
   "files": {
-    "backend/score_trans/api/request_limits.py": {
-      "FUNCTION | RequestBodyLimitMiddleware.__call__": 50
-    },
     "backend/score_trans/dao/ai/chat_dao.py": {
       "FUNCTION | AiChatDao.add_exchange": 67
     },

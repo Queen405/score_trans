@@ -204,3 +204,23 @@ def test_export_pdf_limits_each_file_and_total_request(tmp_path: Path) -> None:
         )
 
     assert not any(child.suffix == ".pdf" for child in uploads.base_dir.iterdir())
+
+
+def test_stream_limit_does_not_send_a_second_response_after_headers() -> None:
+    sent = []
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200})
+        assert await receive() == {"type": "http.disconnect"}
+        assert await receive() == {"type": "http.disconnect"}
+        await send({"type": "http.response.start", "status": 400})
+
+    async def receive():
+        return {"type": "http.request", "body": b"long"}
+
+    async def send(message):
+        sent.append(message)
+
+    middleware = RequestBodyLimitMiddleware(app, max_bytes=2)
+    asyncio.run(middleware({"type": "http", "path": "/files/upload"}, receive, send))
+    assert sent == [{"type": "http.response.start", "status": 200}]
