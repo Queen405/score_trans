@@ -201,6 +201,51 @@ test('原谱页码按当前批次跳转，越界和取消不切页', { timeout: 
   assert.deepEqual(errors, [])
 })
 
+test('历史侧栏在同一批次内只切换源页，保留草稿且不重新校验', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors, baseURL } = await openWorkspace(t, { width: 1560, height: 990 })
+  const pages = Array.from({ length: 22 }, (_, i) => ({
+    input_file_name: `page-${i + 1}.png`,
+    jianpu_text: [0, 1, 10].includes(i) ? '' : '// @part 1 name="A"\n1=C 4/4\n1 2 3 4 |',
+  }))
+  const score = pages.map((p, i) => `// @page ${i + 1}\n${p.jianpu_text}`).join('\n')
+  const saved = await page.request.post(baseURL + '/history', {
+    headers: { Authorization: 'Bearer ' + token },
+    data: { pages, jianpu_text: score },
+  })
+  assert.ok(saved.ok())
+  const requests = []
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname
+    if (path === '/syntax/validate' || /^\/history\/\d+($|\/save-all$)/.test(path)) requests.push(path)
+  })
+  await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  const names = workspace.locator('.hist-page-name')
+  const filename = workspace.locator('#workspace-original-pane .panel-filename')
+  const editor = workspace.locator('.editor-shell textarea')
+  const validated = page.waitForResponse(r => r.url().endsWith('/syntax/validate') && r.request().method() === 'POST')
+  await names.nth(1).click()
+  assert.ok((await validated).ok())
+  const draft = score.replace('1 2 3 4 |', '5 2 3 4 |')
+  const updated = page.waitForResponse(r => r.url().endsWith('/syntax/validate') && r.request().method() === 'POST')
+  await editor.fill(draft)
+  assert.ok((await updated).ok())
+  requests.length = 0
+  await names.nth(2).click()
+  await page.waitForFunction(() => document.querySelector('#workspace-original-pane .panel-filename')?.textContent === 'page-3.png')
+  await names.nth(3).dblclick()
+  await workspace.locator('.hist-page-item input').press('Escape')
+  assert.equal(await filename.innerText(), 'page-3.png')
+  await names.nth(2).click()
+  await workspace.locator('.hist-page-item').nth(4).locator('.hist-dot').click()
+  // 覆盖单击确认和校验防抖两个时间窗。
+  await page.waitForTimeout(650)
+  assert.equal(await filename.innerText(), 'page-5.png')
+  assert.equal(await editor.inputValue(), draft)
+  assert.deepEqual(requests, [])
+  assert.deepEqual(errors, [])
+})
+
 test('源码页码框按分页标记跳转，只显示当前页的小节范围', { timeout: 60_000 }, async t => {
   const { page, workspace, button, errors } = await openWorkspace(t, { width: 1260, height: 900 })
   await button('新建简谱').click()
