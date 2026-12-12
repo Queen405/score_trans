@@ -4,9 +4,10 @@ from typing import Literal
 
 from pydantic import UUID4, BaseModel, Field, field_validator, model_validator
 
+from ..common.messages import LocalizedMessage
 from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
-from ..render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
+from ..render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
 from .entities import HistorySourceType
 
 
@@ -33,7 +34,7 @@ class PageCreate(BaseModel):
     text_anchor_baseline_text: str | None = None
     text_anchor_baseline_anchors: list[TextAnchor] | None = None
     status: str = "completed"
-    error_message: str = ""
+    error_message: list[LocalizedMessage] = Field(default_factory=list)
     omr_file_id: str = ""
     original_musicxml: str = ""
     working_musicxml: str = ""
@@ -61,7 +62,7 @@ class PageUpdate(BaseModel):
     text_anchor_baseline_text: str | None = None
     text_anchor_baseline_anchors: list[TextAnchor] | None = None
     status: str | None = None
-    error_message: str | None = None
+    error_message: list[LocalizedMessage] | None = None
     omr_file_id: str | None = None
     original_musicxml: str | None = None
     working_musicxml: str | None = None
@@ -96,7 +97,7 @@ class PageResponse(BaseModel):
     text_anchor_baseline_text: str = ""
     text_anchor_baseline_anchors: list[TextAnchor] = Field(default_factory=list)
     status: str
-    error_message: str
+    error_message: list[LocalizedMessage]
     completed_at: str = ""
     omr_file_id: str = ""
     original_musicxml: str = ""
@@ -127,7 +128,7 @@ class BatchSavePage(BaseModel):
     text_anchor_baseline_text: str | None = None
     text_anchor_baseline_anchors: list[TextAnchor] | None = None
     status: str
-    error_message: str
+    error_message: list[LocalizedMessage]
     omr_file_id: str
     original_musicxml: str | None = None
     working_musicxml: str | None = None

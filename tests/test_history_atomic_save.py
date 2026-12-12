@@ -6,11 +6,13 @@ from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
-
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import get_history_actions
 from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
+from score_trans.models.common.errors import HistoryWriteConflict
+from score_trans.models.common.messages import technical
+from score_trans.models.convert.schemas import MusicXmlNotationOptions
 from score_trans.models.history.entities import HistoryPage, working_musicxml_sha256
 from score_trans.models.history.schemas import (
     BatchExpectedPage,
@@ -21,8 +23,6 @@ from score_trans.models.history.schemas import (
     PageUpdate,
     RenderPageOcrText,
 )
-from score_trans.models.common.errors import HistoryWriteConflict
-from score_trans.models.convert.schemas import MusicXmlNotationOptions
 from score_trans.models.provenance.schemas import TextAnchor
 from score_trans.models.render.layout import A4LayoutRequest
 from score_trans.models.settings.config import ToolConfig
@@ -53,7 +53,7 @@ def _saved_page(page_id: int, text: str) -> BatchSavePage:
             )
         ],
         status="completed",
-        error_message="",
+        error_message=[],
         omr_file_id="omr-saved",
         original_musicxml="<original/>",
         working_musicxml="<working/>",
@@ -220,7 +220,10 @@ def test_automatic_batch_save_is_atomic_and_checks_late_edits(tmp_path) -> None:
     assert reopened.pages[1].jianpu_text == "page-1-saved"
     assert reopened.pages[1].notation_options == request.pages[1].notation_options
     actions.update_history_page(
-        reopened.pages[1].id, PageUpdate(status="failed", error_message="OMR 失败")
+        reopened.pages[1].id,
+        PageUpdate(
+            status="failed", error_message=[technical("issue.operation", "OMR 失败")]
+        ),
     )
     failed = actions.get_history_page(reopened.pages[1].id)
     assert failed.jianpu_text == reopened.pages[1].jianpu_text

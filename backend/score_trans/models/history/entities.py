@@ -5,9 +5,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Literal
 
+from ..common.messages import LocalizedMessage
 from ..convert.schemas import MusicXmlNotationOptions
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
-from ..render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
+from ..render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
 
 
 def working_musicxml_sha256(text: str) -> str:
@@ -41,7 +42,7 @@ class HistoryPage:
     text_anchor_baseline_text: str = ""
     text_anchor_baseline_anchors: list[TextAnchor] = field(default_factory=list)
     status: str = "completed"
-    error_message: str = ""
+    error_message: list[LocalizedMessage] = field(default_factory=list)
     completed_at: str = ""
     position: int = 0
     omr_file_id: str = ""

@@ -1752,7 +1752,7 @@ def test_history_page_endpoint_returns_latest_page_and_404(tmp_path: Path) -> No
                 {
                     "input_file_name": "score.png",
                     "status": "processing",
-                    "error_message": "",
+                    "error_message": [],
                 }
             ]
         },
@@ -1762,7 +1762,7 @@ def test_history_page_endpoint_returns_latest_page_and_404(tmp_path: Path) -> No
         f"/history/pages/{page_id}",
         json={
             "status": "completed",
-            "error_message": "",
+            "error_message": [],
         },
     )
 

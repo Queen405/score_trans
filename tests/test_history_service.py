@@ -1,15 +1,18 @@
+from __future__ import annotations
+
 import sqlite3
 
 import pytest
 from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
+from score_trans.models.common.messages import technical
 from score_trans.models.history.entities import HistoryPage, HistoryRenderPageOcrText
-from score_trans.models.render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
 from score_trans.models.provenance.schemas import (
     SourceTextAttachment,
     TextAnchor,
     TextPlacementAnchor,
 )
+from score_trans.models.render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
 from score_trans.services.history.history_service import HistoryService
 
 
@@ -316,7 +319,7 @@ def test_new_history_schema_omits_start_measure_number(tmp_path) -> None:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
 
     assert "start_measure_number" not in columns
-    assert version == 19
+    assert version == 20
 
 
 def test_v16_migration_preserves_existing_history(tmp_path) -> None:
@@ -361,7 +364,9 @@ def test_v17_migration_preserves_default_names(tmp_path) -> None:
     assert db_path.with_suffix(".v17.bak").is_file()
 
 
-def test_v18_migration_numbers_duplicate_names_and_keeps_existing_numbered_names(tmp_path) -> None:
+def test_v18_migration_numbers_duplicate_names_and_keeps_existing_numbered_names(
+    tmp_path,
+) -> None:
     db_path = tmp_path / "history.db"
     service = HistoryService(db_path)
     batches = [
@@ -377,9 +382,13 @@ def test_v18_migration_numbers_duplicate_names_and_keeps_existing_numbered_names
         )
         conn.execute("PRAGMA user_version = 18")
 
-    summaries = {batch.id: batch for batch in HistoryService(db_path).list_batch_summaries()}
+    summaries = {
+        batch.id: batch for batch in HistoryService(db_path).list_batch_summaries()
+    }
     assert [summaries[batch.id].display_name for batch in batches] == [
-        "练习", "练习 (3)", "练习 (2)",
+        "练习",
+        "练习 (3)",
+        "练习 (2)",
     ]
     assert summaries[batches[2].id].first_file_name == "别的批次"
     assert db_path.with_suffix(".v18.bak").is_file()
@@ -480,7 +489,7 @@ def test_v12_migration_adds_nullable_layout_override_and_preserves_history(
     with sqlite3.connect(db_path) as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(history_batch)")}
         assert "render_layout_override" in columns
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
 
 
 def test_history_rejects_sqlite_older_than_335(tmp_path, monkeypatch) -> None:
@@ -569,7 +578,11 @@ def test_batch_status_tracks_background_pages(tmp_path) -> None:
     service.update_page(second.id, status="completed")
     assert service.get_batch(batch.id).status == "completed"
 
-    service.update_page(second.id, status="failed", error_message="bad input")
+    service.update_page(
+        second.id,
+        status="failed",
+        error_message=[technical("issue.operation", "bad input")],
+    )
     assert service.get_batch(batch.id).status == "failed"
 
 
@@ -734,7 +747,7 @@ def test_v4_migration_backs_up_and_clears_history(tmp_path) -> None:
         page_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(history_page)")
         }
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
         assert conn.execute("SELECT COUNT(*) FROM history_batch").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM history_page").fetchone()[0] == 0
         assert "start_measure_number" not in page_columns
@@ -774,7 +787,7 @@ def test_v5_migration_adds_ocr_stale_without_clearing_history(tmp_path) -> None:
     assert loaded.render_page_file_ids == ["svg-kept"]
     assert loaded.render_output_stale is False
     with sqlite3.connect(db_path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
 
 
 def test_schema_migration_rolls_back_all_alter_steps(tmp_path, monkeypatch) -> None:
@@ -846,7 +859,7 @@ def test_legacy_history_rows_are_discarded_after_backup(tmp_path) -> None:
         }
         assert "history" not in tables
         assert "history_legacy_backup" not in tables
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 19
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 20
     with sqlite3.connect(db_path.with_suffix(".v0.bak")) as conn:
         assert conn.execute("SELECT COUNT(*) FROM history").fetchone()[0] == 2
 
@@ -1019,7 +1032,9 @@ def test_update_page_records_completed_at_for_failed_status(tmp_path) -> None:
     )
 
     updated = service.update_page(
-        batch.pages[0].id, status="failed", error_message="bad"
+        batch.pages[0].id,
+        status="failed",
+        error_message=[technical("issue.operation", "bad")],
     )
     assert updated is not None
     assert updated.completed_at != ""

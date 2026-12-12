@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from ...models.common.errors import HistoryWriteConflict
+from ...models.common.messages import LocalizedMessage, original, technical
 from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
 from ...models.common.types import IMAGE_SUFFIXES
 from ...models.convert.schemas import MusicXmlNotationOptions
@@ -19,16 +20,16 @@ from ...models.history.entities import (
     JianpuSnapshot,
     working_musicxml_sha256,
 )
-from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.history.schemas import BatchSaveExpectation
-from ...models.render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
+from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
+from ...models.render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
 from ...utils.jianpu_pages import pages_with_jianpu_body
 from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
 # v16 removes the recognition timeline tables used by development builds.
-_SCHEMA_VERSION = 19
+_SCHEMA_VERSION = 20
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
 _DEFAULT_BATCH_NAME = "未命名批次"
@@ -195,6 +196,7 @@ class HistoryDao:
                 text_anchor_baseline_anchors TEXT NOT NULL DEFAULT '[]',
                 status TEXT NOT NULL DEFAULT 'completed',
                 error_message TEXT NOT NULL DEFAULT '',
+                issues_json TEXT,
                 completed_at TEXT NOT NULL DEFAULT '',
                 position INTEGER NOT NULL DEFAULT 0
                 ,engine_version TEXT NOT NULL DEFAULT ''
@@ -345,7 +347,10 @@ class HistoryDao:
 
     @staticmethod
     def _allocate_batch_display_name(
-        conn: sqlite3.Connection, requested: str | None, *, exclude_id: int | None = None
+        conn: sqlite3.Connection,
+        requested: str | None,
+        *,
+        exclude_id: int | None = None,
     ) -> str:
         rows = conn.execute(
             "SELECT display_name FROM history_batch WHERE display_name IS NOT NULL AND id IS NOT ?",
@@ -364,7 +369,9 @@ class HistoryDao:
             if row is None:
                 return None
             allocated = self._allocate_batch_display_name(
-                conn, (name or "").strip() or row["first_file_name"], exclude_id=batch_id
+                conn,
+                (name or "").strip() or row["first_file_name"],
+                exclude_id=batch_id,
             )
             conn.execute(
                 "UPDATE history_batch SET display_name = ? WHERE id = ?",
@@ -468,7 +475,7 @@ class HistoryDao:
                          document_revision, overlay_svg_file_id,
                          text_attachments, overlay_file_id, source_map_file_id, text_hash,
                          text_anchors, text_anchor_baseline_text,
-                         text_anchor_baseline_anchors, status, error_message,
+                         text_anchor_baseline_anchors, status, issues_json,
                          completed_at, position, omr_file_id, original_musicxml, working_musicxml,
                          deleted_source_ids, recognition_candidate_selections)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -497,7 +504,7 @@ class HistoryDao:
                         page.text_anchor_baseline_text,
                         _dump_text_anchors(page.text_anchor_baseline_anchors),
                         page.status,
-                        page.error_message,
+                        _dump_issues(page.error_message),
                         page.completed_at,
                         index,
                         page.omr_file_id,
@@ -612,7 +619,7 @@ class HistoryDao:
                 text_anchor_baseline_text = ?, text_anchor_baseline_anchors = ?, status = ?,
                 completed_at = CASE WHEN status = 'processing' AND ? = 'completed'
                     THEN datetime('now', 'localtime') ELSE completed_at END,
-                error_message = ?, omr_file_id = ?,
+                issues_json = ?, omr_file_id = ?,
                 original_musicxml = COALESCE(NULLIF(?, ''), original_musicxml),
                 working_musicxml = COALESCE(?, working_musicxml),
                 deleted_source_ids = ?, recognition_candidate_selections = ?
@@ -636,7 +643,7 @@ class HistoryDao:
                 _dump_text_anchors(page.text_anchor_baseline_anchors),
                 page.status,
                 page.status,
-                page.error_message,
+                _dump_issues(page.error_message),
                 page.omr_file_id,
                 page.original_musicxml,
                 page.working_musicxml
@@ -856,7 +863,7 @@ class HistoryDao:
         text_anchor_baseline_anchors: list[TextAnchor] | None = None,
         musicxml_file_id: str | None = None,
         status: str | None = None,
-        error_message: str | None = None,
+        error_message: list[LocalizedMessage] | None = None,
         omr_file_id: str | None = None,
         original_musicxml: str | None = None,
         working_musicxml: str | None = None,
@@ -898,7 +905,10 @@ class HistoryDao:
             ),
             ("musicxml_file_id", musicxml_file_id),
             ("status", status),
-            ("error_message", error_message),
+            (
+                "issues_json",
+                _dump_issues(error_message) if error_message is not None else None,
+            ),
             ("omr_file_id", omr_file_id),
             ("original_musicxml", original_musicxml),
             ("working_musicxml", working_musicxml),
@@ -1061,6 +1071,8 @@ class HistoryDao:
             row["name"]
             for row in conn.execute("PRAGMA table_info(history_page)").fetchall()
         }
+        if "issues_json" not in columns:
+            conn.execute("ALTER TABLE history_page ADD COLUMN issues_json TEXT")
         if "display_name" not in columns:
             conn.execute("ALTER TABLE history_page ADD COLUMN display_name TEXT")
         if "ocr_text" not in columns:
@@ -1265,7 +1277,8 @@ class HistoryDao:
                 reserved.add(name.casefold())
             assigned.add(name.casefold())
             conn.execute(
-                "UPDATE history_batch SET display_name = ? WHERE id = ?", (name, batch_id)
+                "UPDATE history_batch SET display_name = ? WHERE id = ?",
+                (name, batch_id),
             )
 
     @staticmethod
@@ -1431,7 +1444,7 @@ class HistoryDao:
                 else "[]"
             ),
             status=row["status"],
-            error_message=row["error_message"],
+            error_message=_load_issues(row),
             completed_at=row["completed_at"] if "completed_at" in row.keys() else "",
             position=row["position"] if "position" in row.keys() else 0,
             omr_file_id=row["omr_file_id"] if "omr_file_id" in row.keys() else "",
@@ -1644,3 +1657,22 @@ def _load_text_attachments(payload: str) -> list[SourceTextAttachment]:
         except ValueError:
             continue
     return attachments
+
+
+def _dump_issues(issues: list[LocalizedMessage]) -> str:
+    return json.dumps(
+        [m.model_dump(exclude_none=True) for m in issues], ensure_ascii=False
+    )
+
+
+def _load_issues(row: sqlite3.Row) -> list[LocalizedMessage]:
+    # Only rows created before schema 20 use plain text. An empty list clears it.
+    if row["issues_json"] is None:
+        return [original(row["error_message"])] if row["error_message"] else []
+    try:
+        return [
+            LocalizedMessage.model_validate(item)
+            for item in json.loads(row["issues_json"])
+        ]
+    except (ValueError, TypeError):
+        return [technical("issue.recovery", "Invalid history message")]

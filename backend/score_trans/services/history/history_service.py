@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 from ...dao.history.history_dao import HistoryDao
+from ...models.common.messages import LocalizedMessage
 from ...models.history.entities import (
     HistoryBatch,
     HistoryBatchSummary,
@@ -11,8 +12,8 @@ from ...models.history.entities import (
     HistoryRenderPageOcrText,
     JianpuSnapshot,
 )
-from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.history.schemas import BatchSaveExpectation
+from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.render.layout import A4LayoutRequest
 
 
@@ -167,7 +168,7 @@ class HistoryService:
         text_anchor_baseline_anchors: list[TextAnchor] | None = None,
         musicxml_file_id: str | None = None,
         status: str | None = None,
-        error_message: str | None = None,
+        error_message: list[LocalizedMessage] | None = None,
         omr_file_id: str | None = None,
         original_musicxml: str | None = None,
         working_musicxml: str | None = None,
