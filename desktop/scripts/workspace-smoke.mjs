@@ -97,6 +97,80 @@ async function openWorkspace(t, viewport) {
   return { page, workspace, button, errors }
 }
 
+test('源码页码框按分页标记跳转，只显示当前页的小节范围', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors } = await openWorkspace(t, { width: 1260, height: 900 })
+  await button('新建简谱').click()
+  const editor = workspace.locator('.editor-shell textarea')
+  const score = Array.from({ length: 11 }, (_, i) =>
+    `// @page ${i + 1}\n1=C 4/4\n1 2 3 4 | 5 6 7 1 |`,
+  ).join('\n')
+  await editor.fill(score)
+  const nav = workspace.locator('.page-navigator')
+  const field = nav.getByRole('textbox', { name: '源码页码' })
+  const previous = nav.getByRole('button', { name: '上一页' })
+  const next = nav.getByRole('button', { name: '下一页' })
+  const checkPage = async n => {
+    assert.equal(await field.inputValue(), String(n))
+    assert.equal(await nav.getByRole('status').innerText(), `${2 * n - 1}–${2 * n} 小节`)
+    assert.equal(await editor.evaluate(el => el.selectionStart), score.indexOf(`// @page ${n}\n`))
+  }
+  await field.fill('1')
+  await field.press('Enter')
+  await checkPage(1)
+  assert.ok(await previous.isDisabled())
+  assert.equal(await nav.locator('.page-total').innerText(), '/ 11')
+  assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await next.click()
+  await checkPage(2)
+  await page.keyboard.press('Control+g')
+  assert.ok(await field.evaluate(el => el === document.activeElement))
+  await field.fill('12')
+  await field.press('Enter')
+  assert.equal(await field.getAttribute('aria-invalid'), 'true')
+  await field.press('Escape')
+  await checkPage(2)
+  await field.fill('11')
+  await field.press('Enter')
+  await checkPage(11)
+  assert.ok(await next.isDisabled())
+  // 短页共用同一个底部滚动位置，仍应能逐页返回。
+  await previous.click()
+  await checkPage(10)
+  await editor.evaluate(el => { el.scrollTop = 0 })
+  await page.waitForFunction(() => document.querySelector('.page-navigator input')?.value === '1')
+  assert.equal(await editor.inputValue(), score)
+  assert.deepEqual(errors, [])
+})
+
+test('页码框等待输入法确认，并按不连续的源码页码导航', { timeout: 60_000 }, async t => {
+  const { workspace, button, errors } = await openWorkspace(t, { width: 1240, height: 820 })
+  await button('新建简谱').click()
+  const editor = workspace.locator('.editor-shell textarea')
+  const score = [1, 4, 7, 13].map(n => '// @page ' + n + '\n1=C 4/4\n1 2 3 4 |').join('\n')
+  await editor.fill(score)
+  const field = workspace.getByRole('textbox', { name: '源码页码' })
+  await field.fill('７')
+  const keyHandledByIme = await field.evaluate(el => {
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+    })
+    el.dispatchEvent(enter)
+    return !enter.defaultPrevented && document.activeElement === el
+  })
+  assert.ok(keyHandledByIme, '输入法选词时不应抢走回车或焦点')
+  await field.press('Enter')
+  assert.equal(await editor.evaluate(el => el.selectionStart), score.indexOf('// @page 7'))
+  await workspace.locator('.page-navigator').getByRole('button', { name: '下一页' }).click()
+  assert.equal(await field.inputValue(), '13')
+  await field.fill('2')
+  await field.press('Enter')
+  assert.equal(await field.getAttribute('aria-invalid'), 'true')
+  await field.press('Escape')
+  assert.equal(await field.inputValue(), '13')
+  assert.equal(await editor.inputValue(), score)
+  assert.deepEqual(errors, [])
+})
+
 test('工作台真实渲染、局部修改、保存和重开保持分页', { timeout: 90_000 }, async t => {
   const { page, workspace, button, errors } = await openWorkspace(t, { width: 1580, height: 1020 })
   let renders = 0

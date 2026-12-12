@@ -2,7 +2,11 @@ import type zhComponents from '../zh-CN/components'
 
 const components: typeof zhComponents = {
   jianpuEditor: {
-    pageLabel: 'Page {n}',
+    sourcePage: 'Source page number',
+    jumpToPage: 'Enter a page number and press Enter to jump',
+    invalidPage: 'Invalid page',
+    measureRange: 'Measures {range}',
+    singleMeasure: 'Measure {n}',
     initialMeasureLabel: 'Starting measure number',
     initialMeasurePlaceholder: 'Start measure',
     firstPageMeasureAria: 'First page starting measure',

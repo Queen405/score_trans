@@ -1,4 +1,5 @@
 .editor-shell {
+  container: jianpu-editor / inline-size;
   --bg-soft: var(--bg-elevated);
   --border-color: var(--border);
   --text-muted: var(--text-tertiary);
@@ -11,45 +12,16 @@
 }
 
 .editor-pages {
-  min-height: 32px;
+  flex: none;
+  box-sizing: border-box;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 4px 6px;
-  overflow-x: auto;
+  overflow: hidden;
   border-bottom: 1px solid var(--border-color, #e0e0e0);
   background: var(--bg-soft, #f5f5f5);
-}
-
-.editor-page-link {
-  height: 24px;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 7px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 4px);
-  background: transparent;
-  color: var(--text-secondary, #555);
-  font: inherit;
-  cursor: pointer;
-}
-
-.editor-page-link:hover {
-  border-color: var(--border-color, #d0d0d0);
-  background: var(--bg-base, #fff);
-}
-
-.editor-page-number {
-  font-weight: 600;
-  color: var(--text-primary, #333);
-}
-
-.editor-page-range {
-  font-family: 'Cascadia Code', 'Consolas', monospace;
-  font-size: 12px;
-  color: var(--text-muted, #777);
 }
 
 .editor-page-actions {
@@ -74,6 +46,25 @@
 
 .editor-initial-measure-number {
   flex: 0 0 72px;
+}
+
+@container jianpu-editor (max-width: 520px) {
+  .editor-pages {
+    padding-inline: 3px;
+    gap: 2px;
+  }
+
+  .editor-page-actions {
+    gap: 4px;
+  }
+
+  .editor-initial-measure-label {
+    display: none;
+  }
+
+  .editor-initial-measure-number {
+    flex-basis: 50px;
+  }
 }
 
 .editor-body {

@@ -4,22 +4,18 @@
       v-if="showPageSummary || $slots['toolbar-actions']"
       class="editor-pages"
     >
-      <button
-        v-for="page in showPageSummary ? numbering.pages : []"
-        :key="`${page.pageNumber}-${page.markerLineIndex}`"
-        type="button"
-        class="editor-page-link"
-        :title="page.inputFileName || t('components.jianpuEditor.pageLabel', { n: page.pageNumber })"
-        @click="scrollToPage(page.markerLineIndex)"
-      >
-        <span class="editor-page-number">P{{ page.pageNumber }}</span>
-        <span class="editor-page-range">{{ pageRangeText(page) }}</span>
-      </button>
+      <editor-page-navigator
+        v-if="showPageSummary"
+        :pages="numbering.pages"
+        :index="currentPageIndex"
+        @jump="scrollToPage"
+      />
       <div class="editor-page-actions">
         <slot name="toolbar-actions" />
         <div
           v-if="showPageSummary"
           class="editor-initial-measure-group"
+          :title="t('components.jianpuEditor.initialMeasureLabel')"
         >
           <span class="editor-initial-measure-label">{{ t('components.jianpuEditor.initialMeasureLabel') }}</span>
           <n-input-number
@@ -157,7 +153,8 @@ import type { PlaybackHighlight } from '../utils/midiSourceMap'
 import type { SyntaxDiagnostic, TextAnchor } from '../models/types'
 import { t } from '../i18n'
 import { hasLiveJianpuPageMarkers } from '../utils/jianpuPageSections'
-import { jianpuMeasureIndex, type JianpuPageSummary } from '../utils/jianpuMeasureIndex'
+import { jianpuMeasureIndex } from '../utils/jianpuMeasureIndex'
+import EditorPageNavigator from './EditorPageNavigator.vue'
 import type { RekeySpanMapping } from '../utils/textAnchorTracking'
 import { useAutoTranspose } from '../composables/useAutoTranspose'
 import { useEditorViewport } from '../composables/editor/useEditorViewport'
@@ -213,6 +210,12 @@ const initialMeasureNumberModel = computed({
   ),
 })
 
+const numbering = computed(() =>
+  jianpuMeasureIndex(props.modelValue, props.initialMeasureNumber),
+)
+const showPageSummary = computed(() =>
+  hasLiveJianpuPageMarkers(props.modelValue) && numbering.value.pages.length > 0,
+)
 const viewport = useEditorViewport(props)
 const { gutterRef, textareaRef, syncScroll, highlightScrollStyle } = viewport
 const transposing = ref(false)
@@ -229,24 +232,11 @@ const {
 const { highlightedLines } = useEditorHighlight(props, ctrlHoverAnchor)
 const { playbackHighlightStyles } = useEditorPlayback(props, viewport)
 const {
-  selectRange, getSelectionRange, focus, scrollToPage,
+  selectRange, getSelectionRange, focus, scrollToPage, currentPageIndex,
   errorBlinkActive, errorBlinkKey, errorHighlightStyle, pageFlashActive, pageFlashKey, pageFlashStyle,
-} = useEditorNavigation(props, emit, viewport)
+} = useEditorNavigation(props, emit, viewport, () => numbering.value.pages)
 
 defineExpose({ selectRange, getSelectionRange, flushPendingAutoTranspose, focus, transposing })
-
-const numbering = computed(() =>
-  jianpuMeasureIndex(props.modelValue, props.initialMeasureNumber),
-)
-const showPageSummary = computed(() =>
-  hasLiveJianpuPageMarkers(props.modelValue) && numbering.value.pages.length > 0,
-)
-
-function pageRangeText(page: JianpuPageSummary): string {
-  if (page.lastMeasureNumber === null) return `${page.firstMeasureNumber}+`
-  if (page.lastMeasureNumber === page.firstMeasureNumber) return String(page.firstMeasureNumber)
-  return `${page.firstMeasureNumber}-${page.lastMeasureNumber}`
-}
 
 </script>
 

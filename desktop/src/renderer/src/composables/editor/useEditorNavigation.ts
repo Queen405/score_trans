@@ -1,4 +1,6 @@
 import { ref, computed, nextTick, watch, onUnmounted } from 'vue'
+import type { JianpuPageSummary } from '../../utils/jianpuMeasureIndex'
+import { textOffsetAtLineColumn } from '../../utils/sourceAnchorSelection'
 import type { useEditorViewport } from './useEditorViewport'
 
 function useLineFlash(duration: number) {
@@ -29,11 +31,52 @@ function useLineFlash(duration: number) {
   return { key, active, show, cancel }
 }
 
+/** 短页会共用底部滚动位置。明确跳页后保留目标，用户滚动或修改正文时重新计算。 */
+function useEditorPages(
+  viewport: ReturnType<typeof useEditorViewport>,
+  getText: () => string,
+  getPages: () => JianpuPageSummary[],
+  emit: (event: 'cursor-change', offset: number) => void,
+  flash: (line: number, reveal: (el: HTMLTextAreaElement) => void) => void,
+) {
+  const { textareaRef, scrollTop, editorMetrics } = viewport
+  const jumpLine = ref<number | null>(null)
+  watch([scrollTop, getText], () => { jumpLine.value = null }, { flush: 'sync' })
+
+  const currentPageIndex = computed(() => {
+    const pages = getPages()
+    const el = textareaRef.value
+    const top = scrollTop.value
+    if (jumpLine.value === null && el && top > 0 && top + el.clientHeight >= el.scrollHeight - 1) {
+      return pages.length - 1
+    }
+    const line = jumpLine.value ?? Math.floor((top + 1) / editorMetrics.value.lineHeight)
+    return Math.max(0, pages.findLastIndex(page => page.markerLineIndex <= line))
+  })
+
+  function scrollToPage(line: number): void {
+    const el = textareaRef.value
+    if (!el) return
+    const offset = textOffsetAtLineColumn(el.value, line, 0)
+    if (offset === null) return
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(offset, offset)
+    emit('cursor-change', offset)
+    flash(line, target => {
+      viewport.scrollLineIntoView(target, line, 'start')
+      jumpLine.value = line
+    })
+  }
+
+  return { currentPageIndex, scrollToPage }
+}
+
 /** 闪烁、选区和外部跳转共用视口。新定位到达时使上一次尚未执行的跳转失效。 */
 export function useEditorNavigation(
   props: { modelValue: string; errorLine: number; flashLine: number },
   emit: (event: 'cursor-change', offset: number) => void,
   viewport: ReturnType<typeof useEditorViewport>,
+  getPages: () => JianpuPageSummary[],
 ) {
   const { textareaRef, scrollTop, editorMetrics, scrollLineIntoView, scrollRangeIntoView } = viewport
   function selectRange(
@@ -79,10 +122,13 @@ export function useEditorNavigation(
   const pageFlashStyle = computed(() => lineStyle(pageFlashLine.value))
   const errorHighlightStyle = computed(() => lineStyle(props.errorLine))
 
-  function triggerPageFlash(line: number) {
+  function triggerPageFlash(line: number, reveal?: (el: HTMLTextAreaElement) => void): void {
     if (line < 0 || !textareaRef.value) return
     pageFlash.show(() => {
-      if (textareaRef.value) scrollLineIntoView(textareaRef.value, line)
+      const el = textareaRef.value
+      if (!el) return
+      if (reveal) reveal(el)
+      else scrollLineIntoView(el, line)
       pageFlashLine.value = line
     })
   }
@@ -99,13 +145,9 @@ export function useEditorNavigation(
     else triggerPageFlash(line)
   })
 
-  function scrollToPage(markerLineIndex: number): void {
-    triggerPageFlash(markerLineIndex)
-    textareaRef.value?.focus()
-  }
-
   return {
-    selectRange, getSelectionRange, focus, scrollToPage, pageFlashStyle, errorHighlightStyle,
+    ...useEditorPages(viewport, () => props.modelValue, getPages, emit, triggerPageFlash),
+    selectRange, getSelectionRange, focus, pageFlashStyle, errorHighlightStyle,
     errorBlinkActive: errorBlink.active, errorBlinkKey: errorBlink.key,
     pageFlashActive: pageFlash.active, pageFlashKey: pageFlash.key,
   }

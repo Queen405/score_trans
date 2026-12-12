@@ -18,11 +18,14 @@ export function useEditorViewport(props: { modelValue: string; scrollPersistence
   const highlightScrollStyle = computed(() => ({
     transform: `translate(${-scrollLeft.value}px, ${-scrollTop.value}px)`,
   }))
-  function scrollLineIntoView(el: HTMLTextAreaElement, line: number): void {
+  function scrollLineIntoView(el: HTMLTextAreaElement, line: number, align: 'nearest' | 'start' = 'nearest'): void {
     const metrics = editorMetrics.value
     const top = metrics.paddingTop + line * metrics.lineHeight
     const bottom = top + metrics.lineHeight
-    if (top < el.scrollTop) {
+    if (align === 'start') {
+      el.scrollTop = line === 0 ? 0 : top
+      el.scrollLeft = 0
+    } else if (top < el.scrollTop) {
       el.scrollTop = Math.max(0, top - metrics.lineHeight)
     } else if (bottom > el.scrollTop + el.clientHeight) {
       el.scrollTop = bottom - el.clientHeight + metrics.lineHeight
