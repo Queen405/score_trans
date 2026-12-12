@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from ...models.common.messages import LocalizedMessage
 from ..common.types import (
     AccidentalMode,
     InstrumentProfile,
@@ -9,9 +10,9 @@ from ..common.types import (
     PolyphonyMode,
     TargetKeyOrAuto,
 )
+from ..convert.schemas import MusicXmlBatchPage
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest
-from ..convert.schemas import MusicXmlBatchPage
 
 
 class CorrectableEntityDTO(BaseModel):
@@ -94,5 +95,5 @@ class CorrectionResponse(BaseModel):
     text_anchors: list[TextAnchor] = Field(default_factory=list)
     text_hash: str
     svg_file_ids: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
+    warnings: list[LocalizedMessage] = Field(default_factory=list)
     applied_candidate_selections: dict[str, str] = Field(default_factory=dict)

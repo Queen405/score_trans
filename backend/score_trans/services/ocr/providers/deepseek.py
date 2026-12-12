@@ -11,6 +11,7 @@ from PIL import Image
 from ....models.common.errors import OCRError
 from ....models.score import OCRTextBlock
 from ....models.settings.provider_profiles import DEEPSEEK_API_BASE_URL
+from ....utils.warnings import localized_warning
 from ..core.text import normalize_text_role
 
 _OCR_URL = f"{DEEPSEEK_API_BASE_URL}/v1/tools/ocr"
@@ -83,7 +84,11 @@ class DeepSeekOfficialOCRProvider:
         if not isinstance(text, str):
             raise OCRError("DeepSeek 官方 OCR 响应缺少页面文本。")
         if page.get("finish_reason") == "length":
-            logger.warning("DeepSeek official OCR returned a truncated page")
+            localized_warning(
+                logger,
+                "warning.ocrTruncated",
+                "DeepSeek official OCR returned a truncated page",
+            )
         return _page_blocks(text, width, height)
 
 

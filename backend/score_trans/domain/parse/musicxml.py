@@ -4,7 +4,8 @@ import json
 import logging
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field as dataclass_field, replace
+from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from fractions import Fraction
 from pathlib import Path
 from typing import cast
@@ -15,10 +16,10 @@ from ...models.common.types import (
     normalize_instrument_profile,
 )
 from ...models.score import (
-    DocumentState,
     Beam,
     BeamStatus,
     Beat,
+    DocumentState,
     Event,
     JianpuPitch,
     JianpuScore,
@@ -27,7 +28,7 @@ from ...models.score import (
     TupletSpan,
 )
 from ...utils.safe_xml import safe_xml_fromstring
-from ..endings import ending_spans, normalize_ending_number
+from ...utils.warnings import localized_warning
 from ..constants import (
     DYNAMICS,
     FIFTHS_TO_KEY,
@@ -38,6 +39,7 @@ from ..constants import (
     MUSICXML_NO_IMPLICIT_TUPLET_ID,
     STEP_TO_SEMITONE,
 )
+from ..endings import ending_spans, normalize_ending_number
 from ..jianpu_tokens import MAX_MULTI_REST_MEASURES, is_notatable_duration
 from ..performance_marks import canonical_mark_id, normalize_event_marks
 from ..pitch_spelling import written_pitch_to_jianpu
@@ -503,12 +505,14 @@ def _parse_single_part(
                         "小节 %s 跟随曲中转调：%s -> %s", number, current_key, next_key
                     )
                 else:
-                    logger.warning(
+                    localized_warning(
+                        logger,
+                        "warning.keyChange",
                         "小节 %s 检测到中途调号变化：%s -> %s；目标简谱调保持 %s",
-                        number,
-                        current_key,
-                        next_key,
-                        target_key,
+                        measure=number,
+                        old=current_key,
+                        new=next_key,
+                        target=target_key,
                     )
             current_key = next_key
         if meter is not None:
@@ -860,8 +864,11 @@ def _read_measure_events(
                     if host is not None:
                         host.grace_after.append(pitch)
                     else:
-                        logger.warning(
-                            "小节 %s 后倚音缺少同声线主音", measure.source_number
+                        localized_warning(
+                            logger,
+                            "warning.afterGrace",
+                            "小节 %s 后倚音缺少同声线主音",
+                            measure=measure.source_number,
                         )
                 else:
                     pending_grace.setdefault(lane, []).append(pitch)
@@ -922,10 +929,12 @@ def _read_measure_events(
             measure_rest = _is_yes(rest_element.get("measure"))
             if measure_rest:
                 if duration != measure.duration:
-                    logger.warning(
+                    localized_warning(
+                        logger,
+                        "warning.wholeRest",
                         "整小节休止符原始时长 %s 与小节 %s 不一致，按当前拍号规范化",
-                        duration,
-                        measure.duration,
+                        actual=duration,
+                        target=measure.duration,
                     )
                 duration = measure.duration
             event = Event(
@@ -1104,7 +1113,12 @@ def _read_measure_events(
         if host is not None:
             host.grace_after.extend(pitches)
         else:
-            logger.warning("小节 %s 倚音缺少同声线主音", measure.source_number)
+            localized_warning(
+                logger,
+                "warning.grace",
+                "小节 %s 倚音缺少同声线主音",
+                measure=measure.source_number,
+            )
     _recover_unmarked_time_modified_tuplets(
         parsed_notes,
         ns,

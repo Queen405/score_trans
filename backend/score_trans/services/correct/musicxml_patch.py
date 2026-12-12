@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-from copy import deepcopy
-from dataclasses import dataclass
 import logging
 import re
 import statistics
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass
 from fractions import Fraction
 
-from ...utils.safe_xml import safe_xml_fromstring
 from ...domain.constants import MUSICXML_NO_IMPLICIT_TUPLET_ID
 from ...models.score import DocumentState
+from ...utils.safe_xml import safe_xml_fromstring
+from ...utils.warnings import localized_warning
 from .clef_transform import transform_pitch
 from .entity_service import CorrectableEntity, CorrectableGlyph
 from .rhythm_timeline import (
@@ -179,7 +180,12 @@ def apply_candidate_selections(
             if _apply_entity_candidate(root, ns, entity, selected_shape, entities):
                 applied[source_id] = selected_shape
             else:
-                logger.warning("候选未写入 MusicXML，计为未应用：%s", source_id)
+                localized_warning(
+                    logger,
+                    "warning.unapplied",
+                    "候选未写入 MusicXML，计为未应用：%s",
+                    id=source_id,
+                )
     if applied_out is not None:
         applied_out.update(applied)
     return _serialize(root, ns)
@@ -237,7 +243,9 @@ def _apply_entity_candidate(
         )
     target = _single_matching_element(root, entity)
     if target is None and entity.tag != "clef":
-        logger.warning("跳过无法定位的候选：%s", entity.source_id)
+        localized_warning(
+            logger, "warning.candidate", "跳过无法定位的候选：%s", id=entity.source_id
+        )
         return False
     if entity.tag == "head":
         current_note_type = _notehead_type(entity.shape)
@@ -461,7 +469,9 @@ def _replace_slur_candidate(
                 slur.attrib.pop("placement", None)
             changed = True
     if not changed:
-        logger.warning("跳过无法定位的连线候选 %s", entity.source_id)
+        localized_warning(
+            logger, "warning.link", "跳过无法定位的连线候选 %s", id=entity.source_id
+        )
     return changed
 
 
@@ -658,7 +668,9 @@ def _insert_glyph_note(
         root, ns, measure, note, context, merge_into_chord=True
     )
     if placement.startswith("skipped"):
-        logger.warning("未写入无法安全定位的候选：%s", glyph.glyph_id)
+        localized_warning(
+            logger, "warning.unsafe", "未写入无法安全定位的候选：%s", id=glyph.glyph_id
+        )
         return None
     return _inserted_glyph_anchor(glyph, note, measure)
 
@@ -703,7 +715,12 @@ def _insert_glyph_rest(
         root, ns, measure, note, context, merge_into_chord=False
     )
     if placement.startswith("skipped"):
-        logger.warning("未写入无法安全定位的休止符候选：%s", glyph.glyph_id)
+        localized_warning(
+            logger,
+            "warning.rest",
+            "未写入无法安全定位的休止符候选：%s",
+            id=glyph.glyph_id,
+        )
         return False
     return True
 
@@ -925,22 +942,28 @@ def _insert_note_at_glyph_position(
                 return "skipped_duplicate"
 
     if not context.explicit_measure:
-        logger.warning(
+        localized_warning(
+            logger,
+            "warning.missingMeasure",
             "候选 %s 缺少精确小节定位，已跳过独立插入；请重新识别后再应用",
-            note.get("id", "?"),
+            id=note.get("id", "?"),
         )
         return "skipped_missing_measure"
 
     if any(_local_name(child.tag) in {"backup", "forward"} for child in measure):
         if context.explicit_measure:
-            logger.warning(
+            localized_warning(
+                logger,
+                "warning.multiSkip",
                 "小节 %s 含多声部时间轴，已跳过无法安全定位的新音符",
-                measure.get("number", "?"),
+                measure=measure.get("number", "?"),
             )
             return "skipped_multivoice"
-        logger.warning(
+        localized_warning(
+            logger,
+            "warning.multiPosition",
             "小节 %s 含多声部时间轴，插入的漏检符号位置可能不准确",
-            measure.get("number", "?"),
+            measure=measure.get("number", "?"),
         )
 
     right_columns = sorted(
@@ -983,9 +1006,11 @@ def _append_chord_member(
     """
     head = column.head
     if _same_pitch_in_column(root, ns, column, note):
-        logger.warning(
+        localized_warning(
+            logger,
+            "warning.duplicatePitch",
             "未识别音符 %s 与和弦头同音高，跳过插入",
-            note.get("id", "?"),
+            id=note.get("id", "?"),
         )
         return False
 
@@ -1395,8 +1420,11 @@ def _replace_clef_candidate(
     if target is None:
         anchor = _nearest_clef_anchor(root, ns, entity, entities)
         if anchor is None:
-            logger.warning(
-                "跳过无法定位的谱号候选 %s：没有同谱表音符锚点", entity.source_id
+            localized_warning(
+                logger,
+                "warning.clef",
+                "跳过无法定位的谱号候选 %s：没有同谱表音符锚点",
+                id=entity.source_id,
             )
             return False
         old_properties = _clef_properties(entity.shape)
@@ -1709,7 +1737,12 @@ def _replace_wedge_candidate(
         wedge for direction in directions for wedge in direction.iter(_q(ns, "wedge"))
     ]
     if not wedges:
-        logger.warning("跳过无法定位的力度渐变候选 %s", entity.source_id)
+        localized_warning(
+            logger,
+            "warning.wedge",
+            "跳过无法定位的力度渐变候选 %s",
+            id=entity.source_id,
+        )
         return False
     for wedge in wedges:
         if wedge.get("type") != "stop":
@@ -1785,8 +1818,11 @@ def _insert_pedal_candidate(
                 anchors.append((abs(note_x - center_x), target_note, measure))
 
     if not anchors:
-        logger.warning(
-            "跳过无法定位的踏板候选 %s：没有同谱表音符锚点", entity.source_id
+        localized_warning(
+            logger,
+            "warning.pedal",
+            "跳过无法定位的踏板候选 %s：没有同谱表音符锚点",
+            id=entity.source_id,
         )
         return False
     _, note, measure = min(anchors, key=lambda item: item[0])
@@ -1957,7 +1993,12 @@ def _single_matching_element(
         # Audiveris 的 score-link-map 偶尔为结构元素引用了 MusicXML 未导出的 id
         # （谱号/调号通常只给首个标注 id）。这种幻影引用没有可删除的元素，
         # 跳过而非中断整批修正；真正的歧义（>1）仍需报错以免删错。
-        logger.warning("跳过无法定位的标记 %s：MusicXML 中无对应元素", entity.source_id)
+        localized_warning(
+            logger,
+            "warning.missingMark",
+            "跳过无法定位的标记 %s：MusicXML 中无对应元素",
+            id=entity.source_id,
+        )
         return None
     if len(matches) > 1:
         raise ValueError(
@@ -2154,7 +2195,13 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
                         container.remove(mark)
                         changed = True
         if not changed:
-            logger.warning("跳过无法定位的%s标记：%s", tag, entity.source_id)
+            localized_warning(
+                logger,
+                "warning.mark",
+                "跳过无法定位的%s标记：%s",
+                tag=tag,
+                id=entity.source_id,
+            )
         return
 
     if tag == "augmentation-dot":
@@ -2166,7 +2213,9 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
                     member.remove(dot)
                     _rescale_duration_after_dot_removal(root, ns, member)
                     return
-        logger.warning("跳过无法定位的附点标记：%s", entity.source_id)
+        localized_warning(
+            logger, "warning.dot", "跳过无法定位的附点标记：%s", id=entity.source_id
+        )
         return
 
     # Map Audiveris Inter types to the MusicXML leaf that encodes the same mark.
@@ -2221,7 +2270,13 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
     else:
         containers, leaf = shape_to_leaf.get(shape, ((), ""))
         if not containers:
-            logger.warning("暂不支持删除%s标记：%s", tag, entity.source_id)
+            localized_warning(
+                logger,
+                "warning.deletion",
+                "暂不支持删除%s标记：%s",
+                tag=tag,
+                id=entity.source_id,
+            )
             return
 
     changed = False
@@ -2273,7 +2328,13 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
                     if not sound.attrib:
                         owner.remove(sound)
     if not changed:
-        logger.warning("跳过无法定位的%s标记：%s", tag, entity.source_id)
+        localized_warning(
+            logger,
+            "warning.mark",
+            "跳过无法定位的%s标记：%s",
+            tag=tag,
+            id=entity.source_id,
+        )
 
 
 def _direction_for_note(

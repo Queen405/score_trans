@@ -4,8 +4,8 @@ import hashlib
 import json
 import logging
 import re
-from copy import deepcopy
 from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
 from math import gcd, lcm
@@ -18,6 +18,7 @@ from ...models.common.types import (
 from ...models.provenance.entities import JianpuDocument
 from ...models.provenance.schemas import TextAnchor
 from ...models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure, TextBlock
+from ...utils.warnings import localized_warning
 from ..accidentals import pitch_to_token
 from ..constants import DYNAMICS
 from ..jianpu_tokens import (
@@ -142,11 +143,12 @@ def _resolve_multi_voice(
         voices = _collect_voices(score)
         if len(voices) > 1:
             name = score.part_name or f"声部{score.part_index + 1}"
-            logger.warning(
-                "声部「%s」包含 %d 个 voice，flatten 模式下已拍平为单声部输出"
-                "（真复调可能有损）；若需无损请使用 polyphony_mode=auto/preserve。",
-                name,
-                len(voices),
+            localized_warning(
+                logger,
+                "warning.flatten",
+                "声部「%s」包含 %d 个 voice，flatten 模式下已拍平为单声部输出（真复调可能有损）；若需无损请使用 polyphony_mode=auto/preserve。",
+                part=name,
+                count=len(voices),
             )
     return scores
 
@@ -304,16 +306,20 @@ def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
                 pending_start = None
                 pending_lane = None
             if event.kind == "note" and not event.pitches:
-                logger.warning(
+                localized_warning(
+                    logger,
+                    "warning.pitch",
                     "小节 %s 含无音高 note，简谱文本按休止符输出",
-                    measure.source_number,
+                    measure=measure.source_number,
                 )
                 event.kind = "rest"
             if event.dynamic and event.dynamic not in DYNAMICS:
-                logger.warning(
+                localized_warning(
+                    logger,
+                    "warning.dynamic",
                     "小节 %s 含不支持的力度 %s，简谱文本已忽略",
-                    measure.source_number,
-                    event.dynamic,
+                    measure=measure.source_number,
+                    value=event.dynamic,
                 )
                 event.dynamic = None
             if event.kind == "rest" and event.hidden:
@@ -345,10 +351,12 @@ def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
     if pending_start is not None:
         dropped_starts += 1
     if dropped_starts or dropped_stops:
-        logger.warning(
+        localized_warning(
+            logger,
+            "warning.slurs",
             "简谱文本仅支持非嵌套连音线，已忽略 %d 个起点和 %d 个终点",
-            dropped_starts,
-            dropped_stops,
+            starts=dropped_starts,
+            ends=dropped_stops,
         )
     return adjusted
 
