@@ -193,9 +193,14 @@ function setup(t, entrypoint = 'convert', {
       store.setBatchRenderPageFileIds(ids)
       return ids
     }
+    const expandedBatchId = ref(20)
+    const { useHistoryPageSelection, loadHistoryBatch } = load('composables/useHistoryPageSelection.ts')
+    const selection = useHistoryPageSelection({
+      expandedBatchId, hasPendingEditorAction: () => false, persistUnsavedBeforeReplace: async () => true,
+    })
     const restorePage = convertViewFunction('handleRestorePage', {
       store, log, message, settings, nextTick, watch, renderFinalBatch, isRenderLayoutStale,
-      expandedBatchId: ref(20), expandedPages: ref([]), isViewingFinal,
+      expandedBatchId, expandedPages: ref([]), isViewingFinal,
       expandedBatchDetail: null, restoreSelection: 0, restoredPages: new Map(),
       finalRenderPageIndex: ref(0),
       currentLayoutKey: { get value() { return publicationKey(settings.jianpuLayoutRequest, settings, 1) } },
@@ -205,16 +210,13 @@ function setup(t, entrypoint = 'convert', {
       ...mocks[path.join(root, 'api/client.ts')],
       historyApi,
       isRenderAborted: () => false, handleJianpuOutputBlocked: () => false,
-      needsConfirmedHistoryPageClick: () => false,
+      ...selection, loadHistoryBatch,
       historyPageNameClick: pageNameClick ?? null,
       flashCurrentPageSection() {},
       previousEngineRender,
       activateRenderView: () => { isViewingFinal.value = true },
-      ...load('utils/ocrText.ts'),
-      ...load('utils/historyPageState.ts'),
-      ...load('utils/liveRecognitionState.ts'),
       ...load('i18n/index.ts'),
-    })
+    }, ['applyHistoryBatch'])
     restore = () => restorePage({ id: 200 }, pageNameClick)
   }
   return {

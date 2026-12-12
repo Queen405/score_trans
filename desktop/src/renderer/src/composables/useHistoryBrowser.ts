@@ -3,17 +3,15 @@ import { useHistoryList } from './useHistoryList'
 import { useRestoredFiles } from './useRestoredFiles'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
-import { type JianpuLayoutConfig } from '../utils/jianpuLayout'
 import { useLogStore } from '../stores/log'
-import { liveRecognitionTaskPatch } from '../utils/liveRecognitionState'
 import { t } from '../i18n'
 import { useMessage } from 'naive-ui'
 import type { usePublicationState } from './usePublicationState'
 import { nextTick, onMounted, onUnmounted, ref, type Ref } from 'vue'
 import type { HistoryBatchListItem, HistoryBatch, HistoryPage } from '../models/types'
-import { restoreSourcePage } from '../utils/historyPageState'
 import { listenHistoryPagePatched, listenHistoryUpdated } from '../utils/historyEvents'
 import { useHistoryDetails } from './useHistoryDetails'
+import { loadHistoryBatch, useHistoryPageSelection, type HistoryPageNameClick } from './useHistoryPageSelection'
 import { useHistoryReorder } from './useHistoryReorder'
 import { useHistoryRename } from './useHistoryRename'
 import { useHistoryDeletion } from './useHistoryDeletion'
@@ -39,19 +37,6 @@ export function useHistoryBrowser({
   const { previousEngineRender, isViewingFinal, layoutEditorOpen, finalRenderPageIndex, setFinalSvgFileIds, currentPageSvgIds } = publication
 
   const HISTORY_NAME_CLICK_DELAY = 500
-  interface HistoryPageNameClick {
-    pageId: number
-    previousBatchId: string | null
-    previousPageId: string | null
-    previousRestoredPages: Map<number, HistoryPage>
-    wasViewingFinal: boolean
-    previousRenderPageIndex: number
-    selection: number
-    deferred: boolean
-    openedBatchId: string | null
-    retainedBatchIds: string[]
-    finishRestore: (() => void) | null
-  }
   const pendingHistoryPageId = ref<number | null>(null)
   let historyPageNameClick: HistoryPageNameClick | null = null
   let historyNameClickTimer: ReturnType<typeof setTimeout> | undefined
@@ -72,6 +57,11 @@ export function useHistoryBrowser({
   const list = useHistoryList((refresh): void => { details.refreshSummary(refresh) })
   const details = useHistoryDetails(list)
   const { expandedBatchId, expandedPages, fetchStableHistoryBatch } = details
+  const { loadedSourceId, selectLoadedPage, needsConfirmedHistoryPageClick, undoSourcePreview } =
+    useHistoryPageSelection({
+      expandedBatchId, persistUnsavedBeforeReplace,
+      hasPendingEditorAction: () => hasPendingMeasureEdit() || editorTransposing.value || layoutEditorOpen.value || editMode.value,
+    })
   const deletion = useHistoryDeletion(list, details)
   const { isReordering, ...reorder } = useHistoryReorder(details, cancelHistoryNameClick)
   const { beginRename, ...rename } = useHistoryRename(details, isReordering)
@@ -122,6 +112,8 @@ export function useHistoryBrowser({
     const previousWorkspace = store.currentBatchId
     const current = () => selection === restoreSelection && expandedBatchId.value === batchId
       && store.currentBatchId === previousWorkspace
+    const sourceId = loadedSourceId(page)
+    if (sourceId !== undefined) return selectLoadedPage(sourceId, current, click)
     if (!click && !(await persistUnsavedBeforeReplace('restore'))) return
     if (!current()) return
     const revision = () => JSON.stringify(store.captureBatchChangeRevision(previousWorkspace))
@@ -151,35 +143,19 @@ export function useHistoryBrowser({
       return
     }
 
+    await applyHistoryBatch(batch, page, selection, click)
+  }
+
+  async function applyHistoryBatch(
+    batch: HistoryBatch, page: HistoryPage, selection: number, click?: HistoryPageNameClick,
+  ): Promise<void> {
     const allPages = batch.pages
     const pageIndex = allPages.findIndex((entry) => entry.id === page.id)
     if (pageIndex < 0) return
-    const engineChanged = !!batch.current_engine_version && batch.engine_version !== batch.current_engine_version
-    const renderOutputStale = !!batch.render_output_stale || engineChanged
-    const pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
-
-    restoredPages = new Map(allPages.map((entry) => [entry.id, entry]))
+    restoredPages = new Map(allPages.map(entry => [entry.id, entry]))
     const preview = click && historyPageNameClick === click ? click : null
-    const retainedBatchIds = store.loadBatch(
-      allPages.map(entry => ({
-        ...restoreSourcePage(entry),
-        manualJianpu: !!batch.manual_jianpu_id,
-        batchLabel: batch.display_name ?? undefined,
-        historyBatchId: batchId,
-        ...liveRecognitionTaskPatch(entry.id, entry.status),
-      })),
-      pageIndex,
-      batch.render_page_file_ids ?? [],
-      batch.jianpu_text || '',
-      batch.render_page_ocr_texts || [],
-      renderOutputStale,
-      batch.render_layout_key ?? '',
-      (batch.render_layout_override ?? null) as JianpuLayoutConfig | null,
-      pendingHistoryPageIds,
-      { retainPreviousBatches: !!preview },
-    )
+    const { retainedBatchIds, layoutVersionChanged } = loadHistoryBatch(store, batch, pageIndex, !!preview)
     const restoredBatchId = store.currentBatchId
-    const layoutVersionChanged = engineChanged && !batch.render_output_stale
     const stillRestored = () => selection === restoreSelection && restoredBatchId === store.currentBatchId
     const flashRestoredPage = () => flashCurrentPageSection('convert.log.sourceHistoryRestore')
     const finishRestore = () => {
@@ -254,13 +230,6 @@ export function useHistoryBrowser({
     if (click?.retainedBatchIds.length) store.releaseInactiveBatches(click.retainedBatchIds)
   }
 
-  function needsConfirmedHistoryPageClick(pages: readonly HistoryPage[]): boolean {
-    return store.hasUnsavedChanges || hasPendingMeasureEdit() || editorTransposing.value
-      || layoutEditorOpen.value || editMode.value
-      || store.backgroundTaskCount > 0 || store.activePageTaskCount > 0
-      || pages.some((page) => page.status === 'processing' || page.status === 'pending' || page.status === 'waiting')
-  }
-
   function handleHistoryPageNameClick(event: MouseEvent, page: HistoryPage): void {
     if (event.detail > 1) return
     cancelHistoryNameClick()
@@ -277,7 +246,8 @@ export function useHistoryBrowser({
       wasViewingFinal: isViewingFinal.value,
       previousRenderPageIndex: finalRenderPageIndex.value,
       selection: restoreSelection,
-      deferred: needsConfirmedHistoryPageClick(expandedPages.value),
+      deferred: needsConfirmedHistoryPageClick(expandedPages.value, page),
+      previewSourceId: null,
       openedBatchId: null,
       retainedBatchIds: [],
       finishRestore: null,
@@ -305,6 +275,7 @@ export function useHistoryBrowser({
     let restoredPreviousPage = false
     if (click?.pageId === page.id && click.selection === restoreSelection) {
       restoreSelection++
+      undoSourcePreview(click)
       if (click.openedBatchId !== null && store.currentBatchId === click.openedBatchId
         && !store.isBusy && !needsConfirmedHistoryPageClick([])) {
         restoredPages = click.previousRestoredPages
