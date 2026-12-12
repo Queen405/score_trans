@@ -1,4 +1,4 @@
-import { readServerEvents, type ServerEvent } from './sse'
+import { consumeStream, type ServerEvent } from './sse'
 import {
   ApiError,
   apiErrorFromResponse,
@@ -51,27 +51,26 @@ export const aiApi = {
     signal?: AbortSignal,
   ): Promise<ApiResult<void>> {
     try {
-      const response = await authenticatedFetch(`${getBaseURL()}/ai/chat/stream`, {
-        method: 'POST',
-        json: req,
+      await consumeStream<Record<string, unknown>>({
         signal,
-      })
-
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({} as Record<string, unknown>))
-        throw apiErrorFromResponse(response.status, payload)
-      }
-      if (!response.body) throw new ApiError({ key: 'runtime.api.streamUnsupported' })
-
-      await readServerEvents<Record<string, unknown>>(response.body, signal, frame => {
-        handleChatEvent(frame, handlers)
+        open: connection => openChat(req, connection),
+        receive: frame => handleChatEvent(frame, handlers),
       })
       return apiSuccess(undefined)
     } catch (error) {
-      if (signal?.aborted) return apiSuccess(undefined)
-      return apiFailure(error)
+      return signal?.aborted ? apiSuccess(undefined) : apiFailure(error)
     }
   },
+}
+
+async function openChat(req: AiChatRequest, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const response = await authenticatedFetch(getBaseURL() + '/ai/chat/stream', { method: 'POST', json: req, signal })
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({} as Record<string, unknown>))
+    throw apiErrorFromResponse(response.status, payload)
+  }
+  if (!response.body) throw new ApiError({ key: 'runtime.api.streamUnsupported' })
+  return response.body
 }
 
 function handleChatEvent(parsed: ServerEvent<Record<string, unknown>>, handlers: ChatStreamHandlers): void {

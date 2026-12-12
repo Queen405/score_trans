@@ -47,11 +47,23 @@ test('recognition stream returns the API error tuple on disconnect', async () =>
     './client': {
       getBaseURL: () => '',
       authenticatedFetch: async () => ({ ok: false }),
-      apiFailure: error => ({ error, data: null }),
+      toApiResult: promise => promise.catch(error => ({ error, data: null })),
     },
   })
   const { recognitionApi } = load('api/recognition.ts')
   const result = await recognitionApi.stream(0, new AbortController().signal, () => assert.fail())
   assert.equal(result.data, null)
   assert.match(result.error.message, /stream unavailable/)
+})
+
+test('closing a timed stream releases the reader without aborting the caller', async () => {
+  const { consumeStream } = createLoader()('api/sse.ts')
+  const caller = new AbortController()
+  const body = stream('', false)
+  await consumeStream({
+    signal: caller.signal, idleMs: 20,
+    open: async () => body, receive: () => assert.fail(),
+  })
+  assert.equal(body.locked, false)
+  assert.equal(caller.signal.aborted, false)
 })

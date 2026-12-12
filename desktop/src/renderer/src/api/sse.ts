@@ -50,3 +50,38 @@ export async function readServerEvents<T>(
     reader.releaseLock()
   }
 }
+
+interface StreamOptions<T> {
+  signal?: AbortSignal
+  idleMs?: number
+  open: (signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>
+  connected?: () => void
+  receive: (event: ServerEvent<T>) => void
+}
+
+/** 空闲计时覆盖建立连接和后续读取。心跳可续期，不改变任务状态。 */
+export async function consumeStream<T>(options: StreamOptions<T>): Promise<void> {
+  const watchdog = new AbortController()
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, watchdog.signal])
+    : watchdog.signal
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const renew = () => {
+    if (!options.idleMs) return
+    clearTimeout(timer)
+    timer = setTimeout(() => watchdog.abort(), options.idleMs)
+  }
+  try {
+    renew()
+    const body = await options.open(signal)
+    if (signal.aborted) {
+      await body.cancel().catch(() => {})
+      return
+    }
+    options.connected?.()
+    await readServerEvents<T>(body, signal, options.receive, renew)
+  } finally {
+    clearTimeout(timer)
+    watchdog.abort()
+  }
+}
