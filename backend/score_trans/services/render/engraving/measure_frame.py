@@ -65,6 +65,16 @@ class BarPlan:
 
 
 @dataclass(frozen=True, slots=True)
+class EventPlacement:
+    """一次落笔所需的水平位置和边界，整小节休止随小节居中。"""
+
+    x: float
+    right_limit: float
+    bounds: tuple[float, float]
+    rest_bar: RestBar | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class _BarEdges:
     start: float
     end: float
@@ -73,6 +83,15 @@ class _BarEdges:
     baseline: float | None
     sections: tuple[tuple[float, float], ...]
     rest_bar: RestBar | None
+
+    def place(self, frame: MeasureFrame, event: Event, x: float) -> EventPlacement:
+        left, right = frame.x, frame.x + frame.width
+        if event.measure_rest and self.rest_bar is not None:
+            return EventPlacement(
+                self.rest_bar.center, self.clip_right, (left, right), self.rest_bar
+            )
+        inset = 0.0 if frame.style.measures_per_system else frame.style.barline_gutter
+        return EventPlacement(x, self.clip_right, (left + inset, right - inset))
 
 
 def _bar_edges(
@@ -103,7 +122,7 @@ def _bar_edges(
         rest_right = end_bar_x - thick / 2 - (_BARLINE_GAP_RATIO + 1) * barline_stroke
 
     rest_bar = None
-    if measure.multi_rest_count > 1:
+    if measure.multi_rest_count > 1 or any(e.measure_rest for e in visual_events):
         rest_bar = RestBar.fit(rest_left, rest_right, style.note_size)
 
     return _BarEdges(

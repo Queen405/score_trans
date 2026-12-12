@@ -124,13 +124,27 @@ def test_dotted_quarter_rest_renders_as_one_zero(token: str) -> None:
     )
 
 
-def test_w0_render_uses_current_meter_capacity() -> None:
-    svg = render_jianpu_svg("1=C\n3/4\nw0 |")
-    assert svg.count('aria-label="0"') == 3
+@pytest.mark.parametrize(
+    ("meter", "ticks"), [("3/4", 1440), ("4/4", 1920), ("3/8", 720)]
+)
+def test_w0_render_uses_current_meter_capacity(meter: str, ticks: int) -> None:
+    root = _root(render_jianpu_svg(f"1=C\n{meter}\nw0 |"))
+    assert int(root.attrib["data-playback-end-tick"]) == ticks
+    assert [
+        n.get("aria-label") for n in root.iter() if n.get("class") == "multi-rest-count"
+    ] == ["1"]
+    assert not any(
+        n.get("class") in {"note", "extension-line", "duration-line"}
+        for n in root.iter()
+    )
+    anchors = [n for n in root.iter() if n.get("data-note-token") == "w0"]
+    assert len(anchors) == 1
+    assert anchors[0].get("data-source-start-utf16") == "8"
+    assert sum(n.get("class") == "multi-rest-cap" for n in anchors[0].iter()) == 2
 
 
 def test_long_rests_render_as_repeated_zeros_without_extension_lines() -> None:
-    root = _root(render_jianpu_svg("1=C\n4/4\nw0 | h0 3 4 |"))
+    root = _root(render_jianpu_svg("1=C\n4/4\n0 0 0 0 | h0 3 4 |"))
 
     zeros = [
         node

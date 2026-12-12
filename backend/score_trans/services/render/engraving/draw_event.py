@@ -24,6 +24,7 @@ from .grace_layout import grace_layout
 from .layout_types import _Anchor, _OpenSpanners, _PitchOverrides
 from .mark_graphics import build_mark_graphic
 from .mark_layout import mark_layouts
+from .measure_frame import EventPlacement, MeasureFrame, _BarEdges
 from .pitch_layout import (
     _accidental_glyph,
     _accidental_text,
@@ -40,13 +41,13 @@ from .visual_events import _event_token
 
 def _draw_event_group(
     scene: PublicationScene,
-    style: PublicationStyle,
+    frame: MeasureFrame,
     events: list[tuple[int, Event]],
     event_positions: list[float],
     baseline_y: float,
     note_index: int,
     *,
-    clip_right: float,
+    edges: _BarEdges,
     note_groups: dict[Fraction, int] | None,
     playback_start: Fraction,
     target_key: str,
@@ -55,8 +56,6 @@ def _draw_event_group(
     part_index: int,
     spanners: _OpenSpanners,
     lane: LaneKey | None,
-    measure_left: float,
-    measure_right: float,
     subtext_offset: float,
     anchors: list[_Anchor],
     pitch_overrides: _PitchOverrides | None = None,
@@ -64,18 +63,16 @@ def _draw_event_group(
 ) -> int:
     """按给定水平位置绘制一组事件（单线小节的全组，或复调小节的一条声线）。"""
     for event_pos, (_source_index, event) in enumerate(events):
-        event_x = event_positions[event_pos]
         note_group = (
             note_groups.get(event.start or Fraction(0)) if note_groups else None
         )
         anchor, consumed = _draw_event(
             scene,
-            style,
+            frame.style,
             event,
-            event_x,
+            edges.place(frame, event, event_positions[event_pos]),
             baseline_y,
             note_index,
-            right_limit=clip_right,
             note_group=note_group,
             playback_tick=playback_tick_offset
             + to_tick(
@@ -85,14 +82,6 @@ def _draw_event_group(
             subtext_offset=subtext_offset,
             instrument_profile=instrument_profile,
             pitch_rows=_event_pitch_override(pitch_overrides, event),
-            content_bounds=(
-                (measure_left, measure_right)
-                if style.measures_per_system
-                else (
-                    measure_left + style.barline_gutter,
-                    measure_right - style.barline_gutter,
-                )
-            ),
         )
         anchor.onset = playback_start + (event.start or Fraction(0))
         anchor.key = target_key
@@ -104,9 +93,9 @@ def _draw_event_group(
             scene,
             spanners,
             anchor,
-            measure_left,
-            measure_right,
-            style,
+            frame.x,
+            frame.x + frame.width,
+            frame.style,
             lane=lane if lane is not None else lane_key(event),
         )
     return note_index
@@ -165,12 +154,15 @@ def _draw_note_or_rest(
     group: SceneNode,
     event: Event,
     style: PublicationStyle,
-    x: float,
+    placement: EventPlacement,
     y: float,
     source_ids: list[str],
     pitch_rows: tuple[PitchLayout, ...] | None,
 ) -> None:
-    if event.kind == "rest" or not event.pitches:
+    x = placement.x
+    if placement.rest_bar:
+        group.children.extend(placement.rest_bar.nodes(style, y, 1))
+    elif event.kind == "rest" or not event.pitches:
         group.children.append(
             _text(
                 "note",
@@ -197,19 +189,18 @@ def _draw_event(
     scene: PublicationScene,
     style: PublicationStyle,
     event: Event,
-    x: float,
+    placement: EventPlacement,
     y: float,
     note_index: int,
     *,
-    right_limit: float | None = None,
     note_group: int | None = None,
     playback_tick: int | None = None,
     part_index: int = 0,
     subtext_offset: float = 0.0,
-    content_bounds: tuple[float, float] | None = None,
     instrument_profile: InstrumentProfile = "general",
     pitch_rows: tuple[PitchLayout, ...] | None = None,
 ) -> tuple[_Anchor, bool]:
+    x = placement.x
     if event.kind == "extension":
         return _draw_extension_event(
             scene,
@@ -217,8 +208,8 @@ def _draw_event(
             style,
             x,
             y,
-            right_limit=right_limit,
-            content_bounds=content_bounds,
+            right_limit=placement.right_limit,
+            content_bounds=placement.bounds,
         )
     pitched = event.kind == "note" and bool(event.pitches)
     source_ids = list(
@@ -230,22 +221,22 @@ def _draw_event(
         )
     )
     event_layout = measure_event_layout(
-        event, style, subtext_offset=subtext_offset, pitch_rows=pitch_rows
+        event,
+        style,
+        subtext_offset=subtext_offset,
+        pitch_rows=pitch_rows,
+        rest_bar=placement.rest_bar,
     )
     layout_box = event_layout.ink_box
-    left, right, top, bottom = (
-        layout_box.left,
-        layout_box.right,
-        layout_box.top,
-        layout_box.bottom,
+    bbox = BBox(
+        x + layout_box.left, y + layout_box.top, layout_box.width, layout_box.height
     )
-    bbox = BBox(x + left, y + top, right - left, bottom - top)
 
     attrs = _source_attributes(
         event,
         bbox,
         source_ids,
-        content_bounds,
+        placement.bounds,
         pitched=pitched,
         note_index=note_index,
         part_index=part_index,
@@ -266,9 +257,9 @@ def _draw_event(
         ),
     )
 
-    _draw_note_or_rest(group, event, style, x, y, source_ids, pitch_rows)
+    _draw_note_or_rest(group, event, style, placement, y, source_ids, pitch_rows)
     _draw_grace_notes(group, event, x, y, style)
-    _draw_duration(group, event, x, y, style, right_limit=right_limit)
+    _draw_duration(group, event, x, y, style, right_limit=placement.right_limit)
     if event.dynamic and (
         dynamic := dynamic_layout(event, style, pitch_rows=pitch_rows)
     ):

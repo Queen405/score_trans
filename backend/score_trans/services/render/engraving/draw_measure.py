@@ -130,12 +130,12 @@ def _draw_lanes(
         )
         note_index = _draw_event_group(
             scene,
-            style,
+            frame,
             events,
             event_positions,
             y + style.event_baseline + baseline_offset,
             note_index,
-            clip_right=clip_right,
+            edges=edges,
             note_groups=grid.note_groups,
             playback_start=playback_start,
             target_key=measure.target_key,
@@ -144,8 +144,6 @@ def _draw_lanes(
             part_index=grid.part_index,
             spanners=spanners,
             lane=key,
-            measure_left=x,
-            measure_right=x + width,
             # Clear the lower rows that are present in this measure.
             subtext_offset=max(0.0, text_offset - baseline_offset),
             anchors=lane_anchors,

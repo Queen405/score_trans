@@ -15,7 +15,7 @@ from .text_metrics import _note_box
 
 
 def _rhythm_line_count(event: Event) -> int:
-    if event.kind == "extension":
+    if event.kind == "extension" or event.measure_rest:
         return 0
     duration = event.duration
     if event.tuplet_count:
@@ -98,6 +98,8 @@ def _is_dotted_quarter_rest(event: Event) -> bool:
 
 
 def _duration_extension_count(event: Event) -> int:
+    if event.measure_rest:
+        return 0
     return (
         0 if _is_dotted_quarter_rest(event) else max(0, math.ceil(event.duration) - 1)
     )
