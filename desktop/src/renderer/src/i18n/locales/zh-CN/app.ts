@@ -15,7 +15,7 @@ const app = {
   log: {
     title: '日志',
     backgroundProcessing: '后台处理中…',
-    runErrors: '运行 {count}',
+    runErrors: '运行错误 {count}',
     syntaxErrors: '语法报错{count}',
     durationWarnings: '时值警告{count}',
     runLog: '运行日志',

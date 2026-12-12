@@ -107,9 +107,9 @@ export interface StoragePaths {
 
 export interface LogEntry {
   id: number
-  timestamp: string
+  timestamp: number
   level: 'info' | 'warn' | 'error'
-  message: string
+  message: import('../i18n/notice').Notice
 }
 
 export interface UploadedInputPage {

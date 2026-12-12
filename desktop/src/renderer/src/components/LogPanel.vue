@@ -13,9 +13,12 @@
         class="log-dot"
         :class="entry.level"
       />
-      <span class="log-ts">{{ entry.timestamp }}</span>
-      <span class="log-msg">{{ entry.message }}</span>
-      <copy-text-button :text="`${entry.timestamp} ${entry.message}`" />
+      <span class="log-ts">{{ clock.format(entry.timestamp) }}</span>
+      <div class="log-msg">
+        {{ present(entry.message) }}
+        <message-details :detail="technicalDetail(entry.message)" />
+      </div>
+      <copy-text-button :text="`${clock.format(entry.timestamp)} ${present(entry.message)}`" />
     </div>
     <div
       v-if="!logStore.entries.length"
@@ -28,17 +31,24 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import { useLogStore } from '../stores/log'
-import { t } from '../i18n'
+import { t, locale, present } from '../i18n'
+import { technicalDetail } from '../i18n/notice'
+import MessageDetails from './MessageDetails.vue'
 import CopyTextButton from './CopyTextButton.vue'
 
+const clock = computed(() => new Intl.DateTimeFormat(locale.value, {
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+}))
 const logStore = useLogStore()
 const logContainer = ref<HTMLDivElement>()
 
 watch(
-  () => logStore.entries.length,
+  () => logStore.entries.at(-1)?.id,
   async () => {
+    const list = logContainer.value
+    if (list && list.scrollHeight - list.scrollTop - list.clientHeight > 28) return
     await nextTick()
     if (logContainer.value) {
       logContainer.value.scrollTop = logContainer.value.scrollHeight
