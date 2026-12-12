@@ -3,9 +3,7 @@ from __future__ import annotations
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
-
 from score_trans.api.app import create_app
-
 
 TEST_TOKEN = "score-trans-test-token-32-bytes-long"
 AUTH_HEADERS = {"Authorization": f"Bearer {TEST_TOKEN}"}
@@ -48,7 +46,10 @@ def test_protected_routes_reject_missing_malformed_and_wrong_tokens() -> None:
     ):
         response = client.get("/settings", headers=headers)
         assert response.status_code == 401
-        assert response.json() == {"error": "未授权", "stage": "auth"}
+        assert response.json() == {
+            "error": {"key": "issue.auth", "params": {}},
+            "stage": "auth",
+        }
         assert response.headers["www-authenticate"] == "Bearer"
         assert TEST_TOKEN not in response.text
         assert TEST_TOKEN not in repr(response.headers)

@@ -4,6 +4,7 @@ import json
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ..models.common.messages import msg
 
 UPLOAD_PATHS = frozenset(
     {
@@ -83,7 +84,9 @@ class RequestBodyLimitMiddleware:
     async def _send_too_large(self, send: Send) -> None:
         body = json.dumps(
             {
-                "error": (f"请求体超过上传总大小上限 {self.max_bytes} bytes"),
+                "error": msg("issue.uploadLimit", limit=self.max_bytes).model_dump(
+                    exclude_none=True
+                ),
                 "stage": "upload",
             },
             ensure_ascii=False,

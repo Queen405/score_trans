@@ -157,7 +157,11 @@ def test_render_error_uses_structured_api_response() -> None:
 
     assert response.status_code == 500
     assert response.json() == {
-        "error": "渲染器未生成任何简谱 SVG 页面",
+        "error": {
+            "key": "issue.render",
+            "params": {},
+            "detail": "渲染器未生成任何简谱 SVG 页面",
+        },
         "stage": "render",
     }
 
@@ -174,17 +178,21 @@ def test_exec_errors_are_mapped_at_the_api_boundary() -> None:
 
     assert missing_file.status_code == 404
     assert missing_file.json() == {
-        "error": "文件不存在：definitely-missing",
+        "error": {"key": "issue.fileId", "params": {"id": "definitely-missing"}},
         "stage": "files",
     }
     assert missing_export.status_code == 404
     assert missing_export.json() == {
-        "error": "MusicXML 文件不存在：definitely-missing",
+        "error": {"key": "issue.fileId", "params": {"id": "definitely-missing"}},
         "stage": "files",
     }
     assert invalid_render.status_code == 400
     assert invalid_render.json() == {
-        "error": "至少需要一个待渲染页面",
+        "error": {
+            "key": "issue.validation",
+            "params": {},
+            "detail": "至少需要一个待渲染页面",
+        },
         "stage": "validation",
     }
 
@@ -197,8 +205,10 @@ def test_jianpu_syntax_error_uses_coded_validation_response() -> None:
 
     assert response.status_code == 400
     assert response.json() == {
-        "error": "第 3 行第 1 列：不支持的简谱 token：45，"
-        "请使用 1-7、0、#1、qs1、q1、[1+3+5] 等新语法",
+        "error": {
+            "key": "diagnostic.token",
+            "params": {"value": "45", "line": 3, "column": 1},
+        },
         "stage": "validation",
         "code": "jianpu_syntax",
     }
@@ -230,7 +240,10 @@ def test_batch_jianpu_syntax_error_keeps_the_page_context_for_editor_jump() -> N
     assert response.status_code == 400
     payload = response.json()
     assert payload["code"] == "jianpu_syntax"
-    assert payload["error"].startswith("第 2 页：第 1 行第 1 列")
+    assert payload["error"]["params"]["sourcePage"] == 2
+    assert (
+        payload["error"]["params"]["line"] == payload["error"]["params"]["column"] == 1
+    )
 
 
 def test_batch_render_tolerates_a_measure_syntax_error() -> None:
@@ -258,7 +271,8 @@ def test_invalid_time_signature_is_a_coded_validation_error_not_500() -> None:
     payload = response.json()
     assert payload["stage"] == "validation"
     assert payload["code"] == "jianpu_syntax"
-    assert "拍号无效：4/0" in payload["error"]
+    assert payload["error"]["key"] == "diagnostic.meter"
+    assert payload["error"]["params"]["value"] == "4/0"
 
 
 def test_multi_part_measure_count_mismatch_uses_a_dedicated_code() -> None:
@@ -275,9 +289,9 @@ def test_multi_part_measure_count_mismatch_uses_a_dedicated_code() -> None:
     payload = response.json()
     assert payload["stage"] == "validation"
     assert payload["code"] == "jianpu_measure_count"
-    assert "各声部小节数量不一致" in payload["error"]
-    assert "a=2" in payload["error"]
-    assert "b=1" in payload["error"]
+    assert payload["error"]["key"] == "diagnostic.partCounts"
+    assert "a=2" in payload["error"]["params"]["counts"]
+    assert "b=1" in payload["error"]["params"]["counts"]
 
 
 def test_jianpu_svg_request_accepts_page_image_for_ocr_overlay() -> None:

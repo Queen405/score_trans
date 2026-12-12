@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from fastapi import UploadFile
 from fastapi.testclient import TestClient
-
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import get_file_actions
 from score_trans.api.request_limits import RequestBodyLimitMiddleware
@@ -58,7 +57,10 @@ def test_upload_route_maps_file_limit_to_413_without_partial_file(
 
     assert response.status_code == 413
     assert response.json() == {
-        "error": "文件 large.bin 超过上传大小上限 4 bytes",
+        "error": {
+            "key": "issue.uploadFile",
+            "params": {"filename": "large.bin", "limit": 4},
+        },
         "stage": "upload",
     }
     assert not any(child.is_dir() for child in uploads.base_dir.iterdir())
@@ -74,7 +76,7 @@ def test_request_limit_rejects_content_length_before_route_runs() -> None:
 
     assert response.status_code == 413
     assert response.json() == {
-        "error": "请求体超过上传总大小上限 128 bytes",
+        "error": {"key": "issue.uploadLimit", "params": {"limit": 128}},
         "stage": "upload",
     }
 

@@ -5,13 +5,15 @@ from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageOps
+
 from score_trans.config.settings import UPLOAD_PDF_DPI
 
+from ...models.common.errors import MissingFileError, UserInputError
+from ...models.common.messages import technical
 from ...models.common.protocols import UploadFileLike
 from ...models.files.schemas import FilesExistResponse, UploadPage, UploadResponse
 from ...services.files.upload_service import UploadService
 from ...services.settings.settings_service import SettingsService
-
 
 MEDIA_TYPES: dict[str, str] = {
     ".svg": "image/svg+xml",
@@ -88,7 +90,9 @@ class FileActions:
             return pages if pages else None
         except Exception as exc:
             logger.exception("PDF 页面转换失败: %s", pdf_path)
-            raise ValueError("PDF 页面转换失败，请检查文件是否损坏") from exc
+            raise UserInputError(
+                technical("issue.pdf", str(exc)), "PDF 页面转换失败，请检查文件是否损坏"
+            ) from exc
 
     def render_pdf_page(
         self,
@@ -100,7 +104,7 @@ class FileActions:
     ) -> tuple[bytes, int, int]:
         path = self.uploads.get_path(file_id)
         if not path or not path.exists():
-            raise FileNotFoundError(f"文件不存在：{file_id}")
+            raise MissingFileError(file_id)
         if path.suffix.lower() != ".pdf":
             raise ValueError("仅 PDF 文件支持按页高清预览")
         if rotation not in {0, 90, 180, 270}:
@@ -181,7 +185,7 @@ class FileActions:
     def download_file(self, file_id: str) -> tuple[Path, str]:
         path = self.uploads.get_path(file_id)
         if not path or not path.exists():
-            raise FileNotFoundError(f"文件不存在：{file_id}")
+            raise MissingFileError(file_id)
         media_type = MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
         return path, media_type
 

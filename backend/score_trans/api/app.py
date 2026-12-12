@@ -25,6 +25,7 @@ from ..models.common.errors import (
     OCRError,
     RenderError,
     UploadTooLargeError,
+    failure,
 )
 from .auth import BearerAuthMiddleware, validate_api_token
 from .request_limits import RequestBodyLimitMiddleware
@@ -126,14 +127,20 @@ def create_app(
     async def external_tool_error_handler(request: Request, exc: ExternalToolError):
         return JSONResponse(
             status_code=502,
-            content={"error": str(exc), "stage": "audiveris"},
+            content={
+                "error": failure(exc, "audiveris").model_dump(exclude_none=True),
+                "stage": "audiveris",
+            },
         )
 
     @app.exception_handler(OCRError)
     async def ocr_error_handler(request: Request, exc: OCRError):
         return JSONResponse(
             status_code=502,
-            content={"error": str(exc), "stage": "ocr"},
+            content={
+                "error": failure(exc, "ocr").model_dump(exclude_none=True),
+                "stage": "ocr",
+            },
         )
 
     @app.exception_handler(AITranscriptionError)
@@ -142,21 +149,30 @@ def create_app(
     ):
         return JSONResponse(
             status_code=502,
-            content={"error": str(exc), "stage": "ai"},
+            content={
+                "error": failure(exc, "ai").model_dump(exclude_none=True),
+                "stage": "ai",
+            },
         )
 
     @app.exception_handler(RenderError)
     async def render_error_handler(request: Request, exc: RenderError):
         return JSONResponse(
             status_code=500,
-            content={"error": str(exc), "stage": "render"},
+            content={
+                "error": failure(exc, "render").model_dump(exclude_none=True),
+                "stage": "render",
+            },
         )
 
     @app.exception_handler(UploadTooLargeError)
     async def upload_too_large_handler(request: Request, exc: UploadTooLargeError):
         return JSONResponse(
             status_code=413,
-            content={"error": str(exc), "stage": "upload"},
+            content={
+                "error": failure(exc, "upload").model_dump(exclude_none=True),
+                "stage": "upload",
+            },
         )
 
     @app.exception_handler(CodedValidationError)
@@ -165,21 +181,31 @@ def create_app(
     ):
         return JSONResponse(
             status_code=400,
-            content={"error": str(exc), "stage": "validation", "code": exc.error_code},
+            content={
+                "error": failure(exc, "validation").model_dump(exclude_none=True),
+                "stage": "validation",
+                "code": exc.error_code,
+            },
         )
 
     @app.exception_handler(ValueError)
     async def validation_error_handler(request: Request, exc: ValueError):
         return JSONResponse(
             status_code=400,
-            content={"error": str(exc), "stage": "validation"},
+            content={
+                "error": failure(exc, "validation").model_dump(exclude_none=True),
+                "stage": "validation",
+            },
         )
 
     @app.exception_handler(FileNotFoundError)
     async def file_not_found_error_handler(request: Request, exc: FileNotFoundError):
         return JSONResponse(
             status_code=404,
-            content={"error": str(exc), "stage": "files"},
+            content={
+                "error": failure(exc, "files").model_dump(exclude_none=True),
+                "stage": "files",
+            },
         )
 
     return app

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 import hashlib
+import uuid
 from pathlib import Path
 
 from score_trans.config.settings import (
@@ -12,21 +12,25 @@ from score_trans.config.settings import (
 
 from ...domain.jianpu import parse_jianpu_musicxml_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
-from ...models.playback import PlaybackTextSource
-from ...models.common.errors import JianpuValidationError, UploadTooLargeError
+from ...models.common.errors import (
+    JianpuValidationError,
+    MissingFileError,
+    UploadTooLargeError,
+)
 from ...models.common.protocols import UploadFileLike
 from ...models.export.schemas import (
+    ExportFilesResponse,
     ExportMidiRequest,
     ExportMidiTextRequest,
     ExportMidiTextResponse,
-    MutedPlaybackLane,
-    ExportFilesResponse,
     ExportMusicXmlRequest,
     ExportMusicXmlTextRequest,
     ExportRenderedImagesRequest,
     ExportRenderedPdfRequest,
     ExportResponse,
+    MutedPlaybackLane,
 )
+from ...models.playback import PlaybackTextSource
 from ...models.score import JianpuScore
 from ...services.export.export_service import (
     ExportService,
@@ -105,7 +109,7 @@ class ExportActions:
                 for file_id, path in zip(file_ids, paths)
                 if not path or not path.exists()
             )
-            raise FileNotFoundError(f"MusicXML 文件不存在：{missing}")
+            raise MissingFileError(missing, "MusicXML ")
         scores = []
         for path in paths:
             scores.extend(
@@ -210,7 +214,7 @@ class ExportActions:
                 for file_id, path in zip(file_ids, paths)
                 if not path or not path.exists()
             )
-            raise FileNotFoundError(f"MusicXML 文件不存在：{missing}")
+            raise MissingFileError(missing, "MusicXML ")
         scores = []
         for path in paths:
             scores.extend(
@@ -307,9 +311,7 @@ class ExportActions:
             )
             total_bytes += len(data)
             if total_bytes > self.max_upload_request_bytes:
-                raise UploadTooLargeError(
-                    f"请求体超过上传总大小上限 {self.max_upload_request_bytes} bytes"
-                )
+                raise UploadTooLargeError(self.max_upload_request_bytes)
             if data[:8].startswith(b"\x89PNG"):
                 image_pages.append(data)
             elif data[:3] == b"\xff\xd8\xff":
@@ -353,9 +355,7 @@ async def _read_upload_bounded(
             return b"".join(chunks)
         total += len(chunk)
         if total > max_bytes:
-            raise UploadTooLargeError(
-                f"文件 {source_name} 超过上传大小上限 {max_bytes} bytes"
-            )
+            raise UploadTooLargeError(max_bytes, source_name)
         chunks.append(chunk)
 
 
