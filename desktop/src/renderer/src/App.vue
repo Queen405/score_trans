@@ -171,7 +171,10 @@
                 ref="convertViewRef"
                 @retry-transcription="recognizeViewRef?.retryBatchTranscription()"
               />
-              <syntax-view v-show="activeTab === 'syntax'" />
+              <syntax-view
+                v-show="activeTab === 'syntax'"
+                :active="activeTab === 'syntax'"
+              />
               <settings-view
                 v-show="activeTab === 'settings'"
                 :active="activeTab === 'settings'"

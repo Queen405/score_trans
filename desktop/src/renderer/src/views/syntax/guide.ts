@@ -1,5 +1,5 @@
-import { guide as zh } from '../../i18n/locales/zh-CN/syntax'
-import { guide as en } from '../../i18n/locales/en-US/syntax'
+import zh from '../../i18n/locales/zh-CN/syntax'
+import en from '../../i18n/locales/en-US/syntax'
 import {
   chapters, examples, referenceGroups, referenceNotation,
   type EntryId, type SyntaxExample,
