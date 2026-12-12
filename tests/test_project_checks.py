@@ -8,9 +8,10 @@ import subprocess
 
 import pytest
 
-from tools.checks import project, report
+from tools.checks import hook, project, report
 from tools.checks.backend import inspect
 from tools.checks.rules import Finding, consolidate
+from tools.checks.runner import Report
 from tools.checks.validation import commands
 
 
@@ -141,3 +142,72 @@ def test_git_scope_contains_staged_untracked_and_deleted_files(
     assert project.changes(base) == {"one.py", "two.py", "新 文件.ts", "three.py"}
     assert project.blobs(base, {"one.py", "新 文件.ts"}) == {"one.py": "x = 1"}
     assert not project.source("third_party/vendor/code.py")
+
+
+def test_hook_checks_only_turn_changes_and_caps_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state.json"
+    files = {"existing.py": "old"}
+    monkeypatch.setattr(hook, "state_path", lambda _: state)
+    monkeypatch.setattr(hook, "revision", lambda: "abc")
+    monkeypatch.setattr(hook, "fingerprints", lambda: files.copy())
+    calls = []
+
+    def run(paths: set[str], base: str) -> Report:
+        calls.append((paths, base))
+        return Report(1, [], [{"command": "test", "ok": False, "output": "failure"}])
+
+    monkeypatch.setattr(hook, "check", run)
+    event = {"session_id": "one", "turn_id": "t", "hook_event_name": "UserPromptSubmit"}
+    assert hook.handle({**event, "prompt": "sensitive"}) == {}
+    assert "sensitive" not in state.read_text()
+    event["hook_event_name"] = "Stop"
+    assert hook.handle(event) == {}
+    files["new.py"] = "new"
+    assert hook.handle(event)["decision"] == "block"
+    assert "decision" not in hook.handle({**event, "stop_hook_active": True})
+    assert calls == [({"new.py"}, "abc")] * 2
+
+
+def test_success_cache_is_invalidated_by_source_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state.json"
+    now = {"a.py": "new"}
+    monkeypatch.setattr(hook, "fingerprints", lambda: now.copy())
+    calls = []
+
+    def validate(files: set[str], base: str) -> Report:
+        calls.append(files)
+        return Report(1, [], [])
+
+    monkeypatch.setattr(hook, "check", validate)
+    hook.save(state, {"base": "abc", "start": {}})
+    for content in ["new", "new", "other"]:
+        now["a.py"] = content
+        assert hook.stop({}, state, json.loads(state.read_text())) == {}
+    assert len(calls) == 2
+
+
+def test_manual_pass_requires_unchanged_turn_and_complete_coverage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = tmp_path / "state.json"
+    files = {"one.ts": "edited", "two.py": "added"}
+    monkeypatch.setattr(hook, "THREAD", "example")
+    monkeypatch.setattr(hook, "state_path", lambda _: state)
+    monkeypatch.setattr(hook, "fingerprints", lambda: files.copy())
+    hook.save(state, {"start": {"one.ts": "old"}, "base": "abc", "turn": "turn-1"})
+    assert hook.checked_snapshot({"one.ts"}, "abc") is None
+    assert hook.checked_snapshot(set(files), "other") is None
+    check = hook.checked_snapshot(set(files), "abc")
+    assert check
+    files["one.ts"] = "changed during tests"
+    hook.remember_success(check)
+    assert "passed" not in json.loads(state.read_text())
+    check = hook.checked_snapshot(set(files), "abc")
+    assert check
+    hook.remember_success(check)
+    assert json.loads(state.read_text())["passed"] == files

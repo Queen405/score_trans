@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from checks.project import changes, project_files, revision
+from checks.hook import checked_snapshot, remember_success
 from checks.runner import check
 
 
@@ -30,11 +31,20 @@ def options() -> argparse.Namespace:
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--hook"]:
+        from checks.hook import main as hook
+
+        return hook()
     args = options()
     try:
         base = revision(args.base)
         full = args.all or (args.architecture and not args.changed)
         paths = project_files() if full else changes(base)
+        snapshot = (
+            None
+            if args.architecture or args.scan_only
+            else checked_snapshot(paths, base)
+        )
         report = check(
             paths,
             base,
@@ -42,6 +52,8 @@ def main() -> int:
             architecture=args.architecture,
             scan_only=args.scan_only,
         )
+        if snapshot and report.passed:
+            remember_success(snapshot)
         print(
             json.dumps(report.record(), ensure_ascii=False)
             if args.json
