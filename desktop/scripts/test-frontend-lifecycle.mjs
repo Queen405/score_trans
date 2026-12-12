@@ -21,7 +21,6 @@ const editorSource = source('../src/renderer/src/components/JianpuEditor.vue')
 const convertSource = source('../src/renderer/src/views/ConvertView.vue')
 const originalPreviewSource = source('../src/renderer/src/components/OriginalPreview.vue')
 const publicationPreviewSource = source('../src/renderer/src/components/PublicationPreview.vue')
-const toolPathsSource = source('../src/renderer/src/components/settings/ToolPathsPanel.vue')
 const markerInspectorSource = source('../src/renderer/src/components/MarkerInspector.vue')
 const shapeDescriptorSource = source('../src/renderer/src/utils/shapeDescriptor.ts')
 const playerSource = source('../src/renderer/src/components/JianpuPlayer.vue')
@@ -126,16 +125,6 @@ test('applied deletions stay clickable in edit mode so they can be restored', ()
   assert.match(originalPreviewSource, /deleted-mark--restore/)
 })
 
-test('binarization offers explicit automatic and manual modes', () => {
-  assert.match(toolPathsSource, /t\('settings\.tools\.binarizationMode'\)/)
-  assert.match(toolPathsSource, /v-model:checked="binarizationAuto"/)
-  assert.match(toolPathsSource, /v-model:value="manualBinarizationThreshold"/)
-  assert.match(toolPathsSource, /:disabled="binarizationAuto"/)
-  assert.match(toolPathsSource, /:min="1"/)
-  assert.match(toolPathsSource, /automatic\s*\?\s*0/)
-  assert.match(toolPathsSource, /lastManualBinarizationThreshold/)
-})
-
 test('uploader and recognition coordination state is instance scoped', () => {
   assert.ok(isInsideScriptSetup(uploaderSource, 'const uploadQueue'))
   assert.ok(isInsideScriptSetup(recognizeSource, 'const batchRenderInFlight'))
@@ -155,8 +144,7 @@ test('uploader reports individual upload failures while continuing the queue', (
 test('renderer uses the typed preload API without global any escapes', () => {
   const rendererRoot = path.resolve(here, '../src/renderer/src')
   const guardedFiles = [
-    'components/settings/ConversionSettingsPanel.vue',
-    'components/settings/StorageSettingsPanel.vue',
+    'components/settings/PathSettingControl.vue',
     'stores/settings.ts',
     'views/ConvertView.vue',
   ]

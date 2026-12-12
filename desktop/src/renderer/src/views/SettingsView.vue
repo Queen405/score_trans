@@ -1,99 +1,300 @@
 <template>
-  <div class="settings-view">
+  <div
+    class="settings-view"
+    :lang="settings.draft.locale"
+    :class="{ 'sv-no-sidebar': !left }"
+    :style="{ '--sv-side': sidebar.width + 'px', '--sv-detail': preview.width + 'px' }"
+  >
     <aside
+      v-show="left"
+      id="settings-navigation"
       class="sv-sidebar"
-      :aria-label="t('settings.view.categoriesAria')"
     >
-      <div class="sv-sidebar-header">
-        <span class="sv-sidebar-eyebrow">{{ t('settings.view.eyebrow') }}</span>
-        <h2>{{ t('settings.view.title') }}</h2>
-      </div>
-
-      <nav class="sv-category-list">
+      <PaneDivider
+        v-if="!mobile"
+        class="resize-left"
+        :size="sidebar"
+        :label="t('settings.view.resizeNav')"
+        :direction="1"
+        @resize="sideWidth = $event"
+      />
+      <h1>{{ t('settings.view.title') }}</h1>
+      <nav :aria-label="t('settings.view.categoriesAria')">
         <button
-          v-for="category in categories"
-          :key="category.key"
+          v-for="item in navigation"
+          :key="item.key"
           type="button"
-          :class="['sv-category-button', { active: activeCategory === category.key }]"
-          :aria-current="activeCategory === category.key ? 'page' : undefined"
-          @click="activeCategory = category.key"
+          class="sv-category-button"
+          :class="{ active: category === item.key }"
+          :aria-current="category === item.key ? 'page' : undefined"
+          @click="selectCategory(item.key)"
         >
-          <n-icon size="18">
-            <component :is="category.icon" />
-          </n-icon>
-          <span>{{ category.label }}</span>
+          <NIcon
+            :size="18"
+            :component="item.icon"
+          />
+          <span>{{ categoryTitle(item.key) }}</span>
+          <i
+            v-if="changes.counts.has(item.key)"
+            class="sv-change-dot"
+          />
         </button>
       </nav>
     </aside>
-
+    <button
+      v-if="left && mobile"
+      class="sv-shade"
+      type="button"
+      :aria-label="t('common.action.close')"
+      @click="left = false"
+    />
     <section class="sv-main">
-      <header class="sv-page-header">
-        <div>
-          <h1>{{ activeCategoryMeta.label }}</h1>
-        </div>
-        <span
-          v-if="settings.draftDirty"
-          class="sv-dirty-indicator"
+      <header class="sv-toolbar">
+        <button
+          v-if="!left"
+          type="button"
+          aria-controls="settings-navigation"
+          class="sv-restore"
+          :title="t('settings.view.showNav') + ' (' + modifier + '+B)'"
+          @click="left = true"
         >
-          <span />
-          {{ t('settings.view.dirtyIndicator') }}
-        </span>
+          <PanelIcon />{{ t('settings.view.showNav') }}
+        </button>
+        <div
+          role="search"
+          class="sv-search"
+        >
+          <NIcon
+            :component="SearchOutline"
+            :size="18"
+          />
+          <input
+            ref="searchInput"
+            v-model="query"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="t('settings.view.search')"
+            :aria-label="t('settings.view.search')"
+          >
+          <button
+            v-if="query"
+            type="button"
+            class="sv-icon-button"
+            :title="t('settings.view.clearSearch')"
+            :aria-label="t('settings.view.clearSearch')"
+            @click="clearSearch"
+          >
+            <NIcon :component="CloseOutline" />
+          </button>
+          <span v-else><kbd>{{ modifier }}</kbd><kbd>F</kbd></span>
+        </div>
+        <button
+          v-if="matches.size"
+          type="button"
+          class="sv-icon-button"
+          :title="foldTitle"
+          :aria-label="foldTitle"
+          @click="fold()"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 18 18"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path
+              :d="allCollapsed ? 'M9 6V1M6 4l3-3 3 3M9 12v5m-3-3 3 3 3-3' : 'M9 1v5M6 3l3 3 3-3M9 17v-5m-3 3 3-3 3 3'"
+            />
+            <path d="M2 9h14" />
+          </svg>
+        </button>
+        <button
+          v-if="inLayout"
+          type="button"
+          class="sv-icon-button sv-preview-toggle"
+          :title="previewTitle"
+          :aria-label="previewTitle"
+          :aria-pressed="previewOpen"
+          @click="previewOpen = !previewOpen"
+        >
+          <PanelIcon />
+        </button>
       </header>
-
-      <div class="sv-page-body">
+      <div class="sv-body">
         <div
-          v-if="settings.loading"
-          class="sv-state-view"
+          ref="scroll"
+          class="sv-page-body"
+          :inert="settings.saving || (mobile && left) || (compact && showPreview)"
         >
-          <n-spin size="small" />
-          <span>{{ t('settings.view.loading') }}</span>
-        </div>
-
-        <div
-          v-else-if="settings.loadError || !settings.loaded"
-          class="sv-state-view"
-        >
-          <n-alert
-            type="error"
-            :title="t('settings.view.loadFailed')"
+          <div
+            v-if="settings.loading"
+            class="sv-state-view"
           >
-            {{ settings.loadError || t('settings.view.notLoaded') }}
-          </n-alert>
-          <n-button
-            size="small"
-            secondary
-            @click="retryLoad"
+            <NSpin size="small" />
+            {{ t('settings.view.loading') }}
+          </div>
+          <div
+            v-else-if="settings.loadError || !settings.loaded"
+            class="sv-state-view"
           >
-            {{ t('settings.view.reload') }}
-          </n-button>
+            <NAlert
+              type="error"
+              :title="t('settings.view.loadFailed')"
+            >
+              {{ settings.loadError || t('settings.view.notLoaded') }}
+            </NAlert>
+            <NButton @click="retryLoad">
+              {{ t('settings.view.reload') }}
+            </NButton>
+          </div>
+          <template v-else-if="active && settings.draftReady">
+            <div
+              v-if="!matches.size"
+              class="sv-state-view"
+              role="status"
+            >
+              <NIcon
+                :component="SearchOutline"
+                :size="26"
+              />
+              {{ t('settings.view.noResults') }}
+              <button
+                type="button"
+                class="sv-action"
+                @click="clearSearch"
+              >
+                {{ t('settings.view.clearSearch') }}
+              </button>
+            </div>
+            <section
+              v-for="group in settingsGroups"
+              v-show="matches.has(group.title)"
+              :key="group.title"
+              class="sv-section"
+              :data-section="group.title"
+            >
+              <button
+                type="button"
+                class="sv-group"
+                :aria-expanded="!collapsed.has(group.title)"
+                @click="fold(group.title)"
+              >
+                <NIcon
+                  :size="14"
+                  :component="collapsed.has(group.title) ? ChevronForwardOutline : ChevronDownOutline"
+                />
+                <template v-if="search">
+                  <span class="sv-crumb">{{ categoryTitle(group.category) }}</span>
+                  <NIcon
+                    :component="ChevronForwardOutline"
+                    :size="12"
+                  />
+                </template>
+                <SyntaxHighlightText
+                  :text="t('settings.' + group.title)"
+                  :query="search"
+                />
+                <small>{{ matches.get(group.title)?.size }}</small>
+                <span
+                  v-if="group.provider"
+                  :class="['sv-status', 'is-' + providerStatus(group.provider).tone]"
+                >
+                  <i />
+                  {{ providerStatus(group.provider).label }}
+                </span>
+              </button>
+              <div v-show="!collapsed.has(group.title)">
+                <SettingsFormRow
+                  v-for="field in group.fields"
+                  v-show="matches.get(group.title)?.has(field.id)"
+                  :key="field.id + ':' + (revision[field.id] || 0)"
+                  :data-field="field.id"
+                  :label="fieldTitle(field)"
+                  :query="search"
+                  :modified="modified(group, field.id)"
+                  :invalid="issues.get(field.id)"
+                  :undo-label="t('settings.view.undo')"
+                  @reset="reset(group, field.id)"
+                >
+                  <ServiceSettingControl
+                    v-if="group.provider"
+                    :kind="group.provider"
+                    :field="field.id"
+                    :label="fieldTitle(field)"
+                  />
+                  <StorageSettingControl
+                    v-else-if="group.title === 'storage.location'"
+                    :field="field.id"
+                    :label="fieldTitle(field)"
+                  />
+                  <ToolSettingControl
+                    v-else-if="group.category === 'tools-storage'"
+                    :field="field.id"
+                    :label="fieldTitle(field)"
+                    @invalid="setInvalid(field.id, $event)"
+                  />
+                  <ConversionSettingControl
+                    v-else-if="group.category === 'conversion'"
+                    :field="field.id"
+                    :label="fieldTitle(field)"
+                  />
+                  <LayoutSettingControl
+                    v-else-if="isLayoutField(field.id)"
+                    v-model="layout"
+                    :field="field.id"
+                    :label="fieldTitle(field)"
+                    @invalid="setInvalid(field.id, $event)"
+                  />
+                  <AppearanceSettingControl
+                    v-else
+                    :field="field.id"
+                    :label="fieldTitle(field)"
+                  />
+                </SettingsFormRow>
+              </div>
+            </section>
+          </template>
         </div>
-
-        <div
-          v-else-if="settings.draftReady"
-          class="sv-panel-container"
+        <button
+          v-if="showPreview && compact"
+          class="sv-curtain"
+          type="button"
+          :aria-label="t('settings.view.hidePreview')"
+          @click="previewOpen = false"
+        />
+        <aside
+          v-if="showPreview"
+          class="sv-preview"
         >
-          <component :is="activePanel" />
-        </div>
+          <PaneDivider
+            v-if="!compact"
+            class="resize-right"
+            :label="t('settings.view.resizePreview')"
+            :size="preview"
+            :direction="-1"
+            @resize="previewWidth = $event"
+          />
+          <SettingsLayoutPreview :layout="layout" />
+        </aside>
       </div>
-
       <footer class="sv-footer">
         <div
           class="sv-footer-status"
+          :class="{ changed: settings.draftDirty, error: settings.saveError || issues.size }"
           role="status"
+          :title="stateText"
         >
-          <span
-            v-if="settings.saveError"
-            class="is-error"
-          >{{ settings.saveError }}</span>
-          <span v-else-if="settings.draftDirty">{{ t('settings.view.statusUnsaved') }}</span>
-          <span v-else-if="settings.storageRestartRequired">{{ t('settings.view.statusStorageRestart') }}</span>
-          <span v-else>{{ t('settings.view.statusAllSaved') }}</span>
+          <NIcon
+            :size="16"
+            :component="stateIcon"
+          />
+          <span>{{ stateText }}</span>
         </div>
         <p class="sv-footnote">
-          <span class="sv-footnote-version">Score Trans<template v-if="appVersion"> v{{ appVersion }}</template></span>
-          <span class="sv-footnote-dot">·</span>
-          <span class="sv-footnote-summary">{{ t('settings.view.licenseSummary') }}</span>
-          <span class="sv-footnote-dot">·</span>
+          <span>Score Trans<template v-if="appVersion"> v{{ appVersion }}</template>&ensp;·&ensp;{{ t('settings.view.licenseSummary') }}&ensp;·&ensp;</span>
           <button
             type="button"
             class="sv-footnote-link"
@@ -103,25 +304,31 @@
           </button>
         </p>
         <div class="sv-footer-actions">
-          <n-button
+          <button
+            type="button"
+            class="sv-action"
             :disabled="settings.saving"
             @click="cancel"
           >
             {{ t('common.action.cancel') }}
-          </n-button>
-          <n-button
-            type="primary"
-            :disabled="!settings.draftDirty || settings.saving"
-            :loading="settings.saving"
+          </button>
+          <button
+            type="button"
+            class="sv-action sv-primary"
+            :disabled="!canSave"
             @click="save"
           >
+            <NSpin
+              v-if="settings.saving"
+              :size="13"
+            />
             {{ t('settings.view.save') }}
-          </n-button>
+          </button>
         </div>
       </footer>
     </section>
 
-    <n-modal
+    <NModal
       v-model:show="restartModalVisible"
       preset="card"
       class="sv-modal-card"
@@ -129,132 +336,180 @@
       :bordered="false"
       :mask-closable="false"
     >
-      <p class="sv-modal-copy">
-        {{ t('settings.view.restartBody') }}
-      </p>
+      <p>{{ t('settings.view.restartBody') }}</p>
       <template #footer>
         <div class="sv-modal-actions">
-          <n-button @click="restartLater">
+          <NButton @click="restartLater">
             {{ t('settings.view.restartLater') }}
-          </n-button>
-          <n-button
+          </NButton>
+          <NButton
             type="primary"
             @click="restartNow"
           >
             {{ t('settings.view.restartNow') }}
-          </n-button>
+          </NButton>
         </div>
       </template>
-    </n-modal>
+    </NModal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { NAlert, NButton, NIcon, NModal, NSpin, useMessage } from 'naive-ui'
 import {
-  NAlert,
-  NButton,
-  NIcon,
-  NModal,
-  NSpin,
-  useMessage,
-} from 'naive-ui'
-import {
-  CloudOutline,
-  ColorPaletteOutline,
-  GridOutline,
-  SettingsOutline,
-  SwapHorizontalOutline,
+  CheckmarkOutline, ChevronDownOutline, ChevronForwardOutline, CloseOutline, CloudOutline,
+  ColorPaletteOutline, CreateOutline, GridOutline, SearchOutline, SettingsOutline,
+  SwapHorizontalOutline, WarningOutline,
 } from '@vicons/ionicons5'
+import { notice, errorNotice } from '../i18n/notice'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
-import { notice, errorNotice } from '../i18n/notice'
-import { t, present } from '../i18n'
-import AppearanceSettingsPanel from '../components/settings/AppearanceSettingsPanel.vue'
-import ConversionSettingsPanel from '../components/settings/ConversionSettingsPanel.vue'
-import JianpuLayoutSettingsPanel from '../components/settings/GlobalJianpuLayoutSettingsPanel.vue'
-import ServiceSettingsPanel from '../components/settings/ServiceSettingsPanel.vue'
-import ToolStorageSettingsPanel from '../components/settings/ToolStorageSettingsPanel.vue'
+import { present } from '../i18n'
+import PaneDivider from '../components/PaneDivider.vue'
+import PanelIcon from '../components/PanelIcon.vue'
+import SyntaxHighlightText from '../components/SyntaxHighlightText.vue'
+import AppearanceSettingControl from '../components/settings/AppearanceSettingControl.vue'
+import ConversionSettingControl from '../components/settings/ConversionSettingControl.vue'
+import LayoutSettingControl from '../components/settings/LayoutSettingControl.vue'
+import ServiceSettingControl from '../components/settings/ServiceSettingControl.vue'
+import SettingsFormRow from '../components/settings/SettingsFormRow.vue'
+import SettingsLayoutPreview from '../components/settings/SettingsLayoutPreview.vue'
+import StorageSettingControl from '../components/settings/StorageSettingControl.vue'
+import ToolSettingControl from '../components/settings/ToolSettingControl.vue'
+import { categories, settingsGroups, isLayoutField, type Setting, type SettingsCategory } from '../components/settings/settingsCatalog'
+import { useSettingsBrowser } from '../components/settings/useSettingsBrowser'
+import { useSettingsText } from '../components/settings/useSettingsText'
 
-type SettingsCategory = 'services' | 'tools-storage' | 'conversion' | 'jianpu-layout' | 'appearance'
-
-interface CategoryDefinition {
-  key: SettingsCategory
-  label: string
-  icon: Component
-  panel: Component
-}
-
-const props = defineProps<{
-  active: boolean
-}>()
-
-const emit = defineEmits<{
-  close: []
-}>()
-
+const props = defineProps<{ active: boolean }>()
+const emit = defineEmits<{ close: [] }>()
 const settings = useSettingsStore()
-const log = useLogStore()
 const message = useMessage()
-const activeCategory = ref<SettingsCategory>('services')
+const log = useLogStore()
+const t = useSettingsText()
+const {
+  category, query, search, layout, matches, collapsed, allCollapsed, fold, changes,
+  reset, modified, issues, setInvalid, revision, canSave, providerStatus,
+} = useSettingsBrowser()
+
+const navigation = [
+  { key: 'services', icon: CloudOutline },
+  { key: 'tools-storage', icon: SettingsOutline },
+  { key: 'conversion', icon: SwapHorizontalOutline },
+  { key: 'jianpu-layout', icon: GridOutline },
+  { key: 'appearance', icon: ColorPaletteOutline },
+] as const
+const categoryTitle = (key: SettingsCategory) => t('settings.category.' + categories[key])
+const fieldTitle = (field: Setting) => t('settings.' + field.label)
 const restartModalVisible = ref(false)
 const appVersion = ref('')
+const modifier = window.navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'
+const searchInput = ref<HTMLInputElement>()
+const scroll = ref<HTMLElement>()
+const width = ref(window.innerWidth)
+const mobile = computed(() => width.value <= 850)
+const compact = computed(() => width.value <= 1070)
+const left = ref(!mobile.value)
+const previewOpen = ref(!compact.value)
+const sideWidth = ref<number>()
+const previewWidth = ref<number>()
+const inLayout = computed(() => category.value === 'jianpu-layout' && !search.value)
+const showPreview = computed(() => props.active && settings.draftReady && inLayout.value && previewOpen.value)
+const foldTitle = computed(() => t(allCollapsed.value ? 'settings.view.expand' : 'settings.view.collapse'))
+const previewTitle = computed(() => t(previewOpen.value ? 'settings.view.hidePreview' : 'settings.view.showPreview'))
+const scrollPositions = new Map<SettingsCategory, number>()
 
-const SOURCE_REPO_URL = 'https://github.com/Queen405/score_trans'
-
-onMounted(() => {
-  void window.api.getVersion().then((version) => {
-    appVersion.value = version
-  })
+const sidebar = computed(() => {
+  const max = Math.min(390, Math.max(186, width.value - 670))
+  const initial = width.value <= 1350 ? 204 : Math.min(244, Math.max(202, Math.round(width.value * 0.14)))
+  return { width: Math.min(max, sideWidth.value ?? initial), min: 186, max }
+})
+const preview = computed(() => {
+  const max = Math.min(730, Math.max(300, width.value - (left.value ? sidebar.value.width : 0) - 545))
+  const initial = Math.min(510, Math.max(335, Math.round(width.value * 0.29)))
+  return { width: Math.min(max, previewWidth.value ?? initial), min: 300, max }
 })
 
+const stateIcon = computed(() => {
+  if (settings.saveError || issues.value.size || settings.storageRestartRequired) return WarningOutline
+  return settings.draftDirty ? CreateOutline : CheckmarkOutline
+})
+const stateText = computed(() => {
+  if (settings.saveError) return settings.saveError
+  if (issues.value.size) return t('settings.view.invalid')
+  const count = changes.value.total
+  if (settings.draftDirty) return t(count === 1 ? 'settings.view.oneUnsaved' : 'settings.view.statusUnsaved', { count })
+  return t(settings.storageRestartRequired ? 'settings.view.statusStorageRestart' : 'settings.view.statusAllSaved')
+})
+
+function measure() {
+  width.value = window.innerWidth
+}
+
+function selectCategory(target: SettingsCategory) {
+  if (!search.value) scrollPositions.set(category.value, scroll.value?.scrollTop ?? 0)
+  category.value = target
+  query.value = ''
+  if (mobile.value) left.value = false
+  if (compact.value) previewOpen.value = false
+  void nextTick(() => { if (scroll.value) scroll.value.scrollTop = scrollPositions.get(target) ?? 0 })
+}
+
+function clearSearch() {
+  query.value = ''
+  searchInput.value?.focus()
+}
+
+function onKey(event: KeyboardEvent) {
+  if (!props.active || event.isComposing || event.defaultPrevented || restartModalVisible.value) return
+  if (document.querySelector('dialog[open], .n-modal-mask, .n-base-select-menu, .n-popconfirm')) return
+  const target = event.target as HTMLElement
+  if (target !== document.body && !target.closest('.settings-view, .sidebar')) return
+  const key = event.key.toLowerCase()
+  if (event.ctrlKey || event.metaKey) {
+    if (key === 'f') {
+      if (mobile.value) left.value = false
+      if (compact.value) previewOpen.value = false
+      searchInput.value?.select()
+    } else if (key === 'b') left.value = !left.value
+    else if (key === 's') void save()
+    else return
+  } else if (key === 'escape') {
+    if (mobile.value && left.value) left.value = false
+    else if (compact.value && showPreview.value) previewOpen.value = false
+    else if (query.value) clearSearch()
+    else if (target === searchInput.value) searchInput.value.blur()
+    else return
+  } else return
+  event.preventDefault()
+}
+
+watch(mobile, small => { left.value = !small })
+watch(compact, small => { previewOpen.value = !small })
+watch(search, (value, previous) => {
+  if (!previous && value) scrollPositions.set(category.value, scroll.value?.scrollTop ?? 0)
+  void nextTick(() => {
+    if (scroll.value) scroll.value.scrollTop = value ? 0 : scrollPositions.get(category.value) ?? 0
+  })
+})
+watch(() => props.active && settings.loaded && matches.value.has('storage.location'), visible => {
+  if (visible) void settings.loadCacheSize()
+}, { immediate: true })
+
+onMounted(() => {
+  void window.api.getVersion().then(version => { appVersion.value = version })
+  window.addEventListener('resize', measure)
+  window.addEventListener('keydown', onKey)
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', measure)
+  window.removeEventListener('keydown', onKey)
+})
+
+const SOURCE_REPO_URL = 'https://github.com/Queen405/score_trans'
 function openSourceRepo(): void {
   void window.api.openExternal(SOURCE_REPO_URL)
 }
-
-const categories = computed<CategoryDefinition[]>(() => [
-  {
-    key: 'services',
-    label: t('settings.category.services'),
-    icon: CloudOutline,
-    panel: ServiceSettingsPanel,
-  },
-  {
-    key: 'tools-storage',
-    label: t('settings.category.toolsStorage'),
-    icon: SettingsOutline,
-    panel: ToolStorageSettingsPanel,
-  },
-  {
-    key: 'conversion',
-    label: t('settings.category.conversion'),
-    icon: SwapHorizontalOutline,
-    panel: ConversionSettingsPanel,
-  },
-  {
-    key: 'jianpu-layout',
-    label: t('settings.category.jianpuLayout'),
-    icon: GridOutline,
-    panel: JianpuLayoutSettingsPanel,
-  },
-  {
-    key: 'appearance',
-    label: t('settings.category.appearance'),
-    icon: ColorPaletteOutline,
-    panel: AppearanceSettingsPanel,
-  },
-])
-
-const activeCategoryMeta = computed(
-  () => categories.value.find((category) => category.key === activeCategory.value) ?? categories.value[0],
-)
-const activePanel = computed(() => activeCategoryMeta.value.panel)
-
-watch(
-  () => props.active && settings.loaded && activeCategory.value === 'tools-storage',
-  (visible) => { if (visible) void settings.loadCacheSize() },
-  { immediate: true },
-)
 
 watch(
   () => props.active,
@@ -277,8 +532,8 @@ watch(
   () => settings.pendingSettingsCategory,
   (category) => {
     if (!category) return
-    if (categories.value.some((c) => c.key === category)) {
-      activeCategory.value = category as SettingsCategory
+    if (Object.hasOwn(categories, category)) {
+      selectCategory(category as SettingsCategory)
     }
     settings.pendingSettingsCategory = null
   },
@@ -302,6 +557,7 @@ function cancel(): void {
 }
 
 async function save(): Promise<void> {
+  if (!canSave.value) return
   try {
     const restartNeeded = await settings.applyDraft()
     log.addLog(notice('settings.view.saved'))
@@ -325,548 +581,4 @@ async function restartNow(): Promise<void> {
 }
 </script>
 
-<style>
-.settings-view {
-  --sv-accent: var(--accent);
-  display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  flex: 1;
-  width: 100%;
-  height: auto;
-  min-height: 0;
-  overflow: hidden;
-  color: var(--text-primary);
-  background: var(--bg-surface);
-}
-
-.theme-light .settings-view {
-  background: var(--bg-base);
-}
-
-.sv-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 30px 16px 18px;
-  background: var(--bg-elevated);
-  border-right: 1px solid var(--border);
-}
-
-.sv-sidebar-header {
-  padding: 0 12px 24px;
-}
-
-.sv-sidebar-eyebrow {
-  display: block;
-  margin-bottom: 5px;
-  color: var(--text-tertiary);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.4px;
-}
-
-.sv-sidebar-header h2 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.4px;
-}
-
-.sv-category-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.sv-category-button {
-  position: relative;
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 42px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--text-secondary);
-  background: transparent;
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    color 0.14s ease,
-    background-color 0.14s ease,
-    border-color 0.14s ease;
-}
-
-.sv-category-button:hover,
-.sv-category-button.active {
-  color: var(--text-primary);
-  border-radius: 5px;
-}
-
-.sv-category-button:hover {
-  background: light-dark(#eeeeee, #2a2d2e);
-}
-
-.sv-category-button.active {
-  background: light-dark(#e5e5e5, #37373d);
-}
-
-.sv-category-button .n-icon {
-  color: var(--text-tertiary);
-}
-
-.sv-category-button.active .n-icon {
-  color: var(--text-secondary);
-}
-
-.sv-sidebar-note {
-  margin-top: auto;
-  padding: 18px 12px 0;
-  border-top: 1px solid var(--border-light);
-  color: var(--text-tertiary);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.sv-main {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) 68px;
-  min-width: 0;
-  min-height: 0;
-  background: inherit;
-}
-
-.sv-page-header {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 32px 48px 24px;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.sv-breadcrumb {
-  margin-bottom: 8px;
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-
-.sv-page-header h1 {
-  margin: 0;
-  font-size: 25px;
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.5px;
-}
-
-.sv-page-header p {
-  margin: 8px 0 0;
-  color: var(--text-tertiary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.sv-dirty-indicator,
-.sv-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
-/* 绝对定位，避免未保存提示出现时撑高页头、把分隔线推下去 */
-.sv-dirty-indicator {
-  position: absolute;
-  top: 60px;
-  right: 48px;
-  color: var(--text-secondary);
-}
-
-.sv-dirty-indicator > span,
-.sv-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--warning);
-}
-
-.sv-page-body {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 30px 48px 48px;
-}
-
-.sv-panel-container {
-  width: 100%;
-  max-width: 920px;
-  margin-inline: auto;
-}
-
-.sv-panel {
-  width: 100%;
-}
-
-.sv-footnote {
-  min-width: 0;
-  margin: 0 0 0 auto;
-  overflow: hidden;
-  color: var(--text-tertiary);
-  font-size: 11.5px;
-  line-height: 1.6;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.sv-footnote-dot {
-  margin: 0 4px;
-  opacity: 0.55;
-}
-
-.sv-footnote-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.sv-footnote-link:hover {
-  color: var(--sv-accent);
-}
-
-.sv-section {
-  min-width: 0;
-}
-
-.sv-section-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 24px;
-}
-
-.sv-section-heading h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-
-.sv-section-heading p {
-  margin: 5px 0 0;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.sv-section-divider {
-  width: 100%;
-  height: 1px;
-  margin: 28px 0;
-  background: var(--border);
-}
-
-.sv-form-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.sv-form-row {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 560px);
-  align-items: start;
-  column-gap: 24px;
-  min-width: 0;
-}
-
-.sv-form-label {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  padding-top: 7px;
-}
-
-.sv-form-label label {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.45;
-}
-
-.sv-form-label span {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.sv-form-control {
-  min-width: 0;
-}
-
-.sv-form-control > .n-input,
-.sv-form-control > .n-select,
-.sv-form-control > .n-radio-group {
-  width: 100%;
-  max-width: 560px;
-}
-
-.sv-form-control .n-input,
-.sv-form-control .n-base-selection {
-  font-size: 13px;
-}
-
-.sv-form-hint {
-  margin: 7px 0 0;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  line-height: 1.45;
-}
-
-.sv-readonly-value {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
-  color: var(--text-secondary);
-  font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.sv-status {
-  margin-top: 2px;
-  color: var(--text-tertiary);
-}
-
-.sv-status.is-saved {
-  color: var(--success);
-}
-
-.sv-status.is-pending {
-  color: var(--warning);
-}
-
-.sv-status.is-error {
-  color: var(--danger);
-}
-
-.sv-status.is-saved .sv-status-dot {
-  background: var(--success);
-}
-
-.sv-status.is-pending .sv-status-dot {
-  background: var(--warning);
-}
-
-.sv-status.is-error .sv-status-dot {
-  background: var(--danger);
-}
-
-.sv-status.is-empty .sv-status-dot,
-.sv-status.is-loading .sv-status-dot {
-  background: var(--text-tertiary);
-}
-
-.sv-storage-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  max-width: 716px;
-  min-height: 58px;
-  padding: 12px 0;
-}
-
-.sv-storage-summary > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.sv-storage-summary span {
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-
-.sv-storage-summary strong {
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.sv-inline-alert {
-  max-width: 716px;
-  margin-top: 18px;
-}
-
-.sv-alert-content {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.sv-theme-options {
-  width: auto !important;
-}
-
-/* 等分铺满整行，与上下输入框右缘对齐 */
-.sv-theme-options.sv-theme-options--fill {
-  display: flex;
-  width: 100% !important;
-}
-
-.sv-theme-options--fill > .n-radio-button {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-inline: 10px;
-  text-align: center;
-}
-
-.sv-theme-options--fill > .n-radio-group__splitor {
-  flex: none;
-}
-
-.sv-state-view {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
-  max-width: 680px;
-  margin-inline: auto;
-  padding-top: 16px;
-  color: var(--text-tertiary);
-  font-size: 13px;
-}
-
-.sv-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 0 32px 0 48px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-elevated);
-}
-
-.sv-footer-status {
-  min-width: 0;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sv-footer-status .is-error {
-  color: var(--danger);
-}
-
-.sv-footer-actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 10px;
-}
-
-.sv-modal-card {
-  width: min(440px, calc(100vw - 48px));
-}
-
-.sv-modal-copy {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.sv-modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-@media (max-width: 980px) {
-  .settings-view {
-    grid-template-columns: 204px minmax(0, 1fr);
-  }
-
-  .sv-page-header {
-    padding: 28px 28px 22px;
-  }
-
-  .sv-dirty-indicator {
-    top: 56px;
-    right: 28px;
-  }
-
-  .sv-page-body {
-    padding: 26px 28px 40px;
-  }
-
-  .sv-footer {
-    padding: 0 24px 0 28px;
-  }
-}
-
-@media (max-width: 820px) {
-  .settings-view {
-    grid-template-columns: 184px minmax(0, 1fr);
-  }
-
-  .sv-sidebar {
-    padding-inline: 10px;
-  }
-
-  .sv-sidebar-header,
-  .sv-sidebar-note {
-    padding-inline: 9px;
-  }
-
-  .sv-form-row {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 7px;
-  }
-
-  .sv-form-label {
-    padding-top: 0;
-  }
-
-  .sv-form-label span {
-    display: none;
-  }
-
-  .sv-page-header {
-    padding: 24px 20px 20px;
-  }
-
-  .sv-dirty-indicator {
-    top: 52px;
-    right: 20px;
-  }
-
-  .sv-page-body {
-    padding: 22px 20px 32px;
-  }
-
-  .sv-footer {
-    padding: 0 16px 0 20px;
-  }
-
-  .sv-footer-status {
-    display: none;
-  }
-}
-</style>
+<style src="../components/settings/settings.css"></style>

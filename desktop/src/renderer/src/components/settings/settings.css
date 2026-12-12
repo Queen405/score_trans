@@ -1,0 +1,369 @@
+/* Settings share the desktop frame with the syntax guide. Keep these rules out of
+   the batch layout editor, which also uses SettingsFormRow and LayoutSettingControl. */
+.settings-view {
+  --sv-nav: light-dark(#f7f8fa, #191a1c);
+  --sv-soft: light-dark(#f6f7f9, #252628);
+  --sv-icon: light-dark(#56616c, #aeb5be);
+  --sv-weak: light-dark(#818996, #8c949f);
+  --sv-muted: light-dark(#656d77, #a3a9b0);
+  --sv-line: light-dark(#dee2e7, #34363a);
+  --sv-faint: light-dark(#ebedf0, #303133);
+  --sv-edge: light-dark(#cad0d7, #4b4d51);
+  --sv-hover: light-dark(#f0f1f3, #303135);
+  --sv-pad: clamp(16px, 1.65vw, 38px);
+  --sv-height: 31px;
+  --divider-accent: light-dark(#0874ce, #51a9ec);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--sv-side) minmax(0, 1fr);
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+}
+.settings-view.sv-no-sidebar { grid-template-columns: minmax(0, 1fr); }
+.settings-view button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.settings-view .n-icon { flex: none; }
+.settings-view :is(.sv-action, .sv-icon-button, .sv-restore, .sv-category-button, .sv-group, .sv-footnote-link) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  user-select: none;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.settings-view .sv-action {
+  height: var(--sv-height);
+  font-size: 13px;
+  flex: none;
+  padding: 0 12px;
+  background: var(--bg-base);
+  border: 1px solid var(--sv-edge);
+  color: var(--text-secondary);
+  border-radius: 4px;
+}
+.settings-view .sv-action:disabled,
+.settings-view .sv-icon-button:disabled { cursor: default; opacity: .5; }
+.settings-view .sv-icon-button {
+  flex: none;
+  color: var(--sv-icon);
+  width: 28px;
+  height: 28px;
+  font-size: 16px;
+  border-radius: 4px;
+}
+.settings-view :is(.sv-action, .sv-icon-button, .sv-restore):hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--sv-hover);
+}
+
+.settings-view .sv-sidebar {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--sv-nav);
+  border-right: 1px solid var(--sv-line);
+  user-select: none;
+}
+.settings-view .sv-sidebar h1 {
+  display: flex;
+  height: 56px;
+  align-items: center;
+  padding: 0 19px;
+  letter-spacing: .35px;
+  font-size: 14px;
+  font-weight: 610;
+}
+.settings-view .sv-sidebar nav { min-height: 0; overflow: auto; }
+.settings-view .sv-category-button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 37px;
+  padding: 7px 14px 7px 18px;
+  margin: 2px 0;
+  gap: 10px;
+  color: var(--text-secondary);
+  text-align: left;
+  line-height: 1.25;
+  white-space: normal;
+}
+.settings-view:lang(en) .sv-category-button { font-size: 13px; padding-inline: 11px; gap: 8px; }
+.settings-view .sv-category-button .n-icon { color: var(--sv-icon); }
+.settings-view .sv-category-button:hover { background: light-dark(#eee, #2a2d2e); }
+.settings-view .sv-category-button.active {
+  color: var(--text-primary);
+  background: light-dark(#e5e5e5, #37373d);
+}
+.settings-view .sv-change-dot,
+.settings-view .sv-status i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+.settings-view .sv-main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+.settings-view .sv-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px var(--sv-pad);
+  border-bottom: 1px solid var(--sv-line);
+}
+.settings-view .sv-restore { padding: 0 8px; height: 35px; font-size: 13px; border-radius: 4px; }
+.settings-view .sv-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 35px;
+  gap: 9px;
+  min-width: 0;
+  padding: 0 8px 0 11px;
+  border: 1px solid var(--sv-edge);
+  background: var(--bg-base);
+  border-radius: 4px;
+  color: var(--sv-muted);
+  font-size: 13.5px;
+}
+.settings-view .sv-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-light); }
+.settings-view .sv-search input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  font: inherit;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+}
+.settings-view .sv-search input::placeholder { color: var(--sv-weak); }
+.settings-view .sv-search kbd {
+  display: inline-block;
+  margin-left: 3px;
+  font: 11px 'Segoe UI', sans-serif;
+  padding: 1px 5px;
+  border: 1px solid var(--sv-line);
+  border-radius: 3px;
+  color: var(--sv-muted);
+  background: var(--sv-nav);
+}
+.settings-view .sv-search span { white-space: nowrap; }
+.settings-view .sv-preview-toggle[aria-pressed=true] { color: var(--accent); }
+.settings-view .sv-preview-toggle svg { rotate: 180deg; }
+
+.settings-view .sv-body { display: flex; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.settings-view .sv-page-body {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-top: 38px;
+  container-type: inline-size;
+}
+.settings-view :is(.sv-page-body, .sv-sheet-scroll) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--sv-weak) 34%, transparent) transparent;
+}
+.settings-view .sv-state-view {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  margin: 64px auto;
+  max-width: 540px;
+  color: var(--sv-muted);
+}
+.settings-view .sv-preview {
+  position: relative;
+  width: var(--sv-detail);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--sv-nav);
+  border-left: 1px solid var(--sv-line);
+}
+.settings-view .sv-section { position: relative; }
+.settings-view .sv-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  width: 100%;
+  min-height: 35px;
+  padding: 0 calc(var(--sv-pad) - 4px);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  line-height: 1.3;
+  font-weight: 610;
+  text-align: left;
+  white-space: normal;
+  border-bottom: 1px solid var(--sv-line);
+  background: var(--sv-soft);
+}
+.settings-view .sv-group:hover { background: var(--sv-hover); }
+.settings-view .sv-group small,
+.settings-view .sv-crumb { font-size: 12px; font-weight: 400; color: var(--sv-muted); }
+.settings-view .sv-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sv-muted);
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.settings-view .sv-status i { background: var(--sv-weak); }
+.settings-view .sv-status.is-saved i { background: var(--success); }
+.settings-view .sv-status.is-error i { background: var(--danger); }
+.settings-view .sv-status.is-pending i { background: var(--accent); }
+
+.settings-view .sv-form-row {
+  position: relative;
+  grid-template-columns: clamp(178px, 21%, 280px) minmax(0, 1fr) 24px;
+  gap: 0 16px;
+  min-height: clamp(46px, 4.75vh, 54px);
+  padding: 8px var(--sv-pad);
+  border-bottom: 1px solid var(--sv-faint);
+}
+.settings-view .sv-form-label { font-size: 14px; font-weight: 520; color: var(--text-primary); overflow-wrap: anywhere; }
+.settings-view .sv-form-row:not(:has(.sv-choice, .sv-stepper)):hover {
+  background: color-mix(in srgb, var(--sv-nav) 67%, var(--bg-base));
+}
+.settings-view .sv-form-row:not(:has(.sv-choice, .sv-stepper)):focus-within {
+  background: var(--sv-soft);
+}
+.settings-view .sv-form-control { display: flex; align-items: center; gap: 12px; }
+.settings-view .sv-form-control > .n-select { width: min(100%, 388px); }
+.settings-view .sv-form-control .n-input,
+.settings-view .sv-form-control .n-base-selection { font-size: 13px; }
+.settings-view .sv-form-control .n-input {
+  --n-border: 1px solid var(--sv-edge) !important;
+  --n-height: var(--sv-height) !important;
+  --n-border-radius: 4px !important;
+}
+.settings-view .sv-form-control .n-base-selection {
+  --n-height: var(--sv-height) !important;
+  --n-border: 1px solid var(--sv-edge) !important;
+  --n-border-radius: 4px !important;
+}
+.settings-view .sv-form-control .sv-layout-control {
+  width: 100%;
+  max-width: 622px;
+  grid-template-columns: minmax(0, 1fr) 144px;
+  gap: 18px;
+}
+.settings-view .sv-form-control .sv-layout-control .sv-stepper { width: 100%; }
+.settings-view [data-field=cacheUsage] .sv-form-control { flex-wrap: wrap; gap: 9px; }
+.settings-view .sv-usage { font-size: 14px; font-weight: 550; white-space: nowrap; }
+.settings-view .sv-undo { color: var(--accent); width: 24px; height: 24px; }
+.settings-view .sv-form-row:is(.is-modified, .is-invalid)::before {
+  content: '';
+  position: absolute;
+  inset: 7px auto 7px 0;
+  width: 2px;
+  background: var(--accent);
+}
+.settings-view .sv-form-row.is-invalid::before { background: var(--danger); }
+.settings-view .sv-issue { grid-column: 2 / -1; color: var(--danger); font-size: 12.5px; padding-top: 5px; }
+.settings-view .sv-form-row:has(.sv-stepper.disabled):not(:has(.sv-auto)) .sv-form-label { color: var(--sv-weak); }
+.settings-view .sv-layout-control .n-slider {
+  --n-handle-size: 15px !important;
+  --n-handle-color: var(--accent) !important;
+  --n-handle-box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg-base) !important;
+}
+
+.settings-view .sv-footer {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 8px var(--sv-pad);
+  min-height: 56px;
+  border-top: 1px solid var(--sv-line);
+  background: var(--sv-nav);
+  font-size: 12.5px;
+  color: var(--sv-muted);
+}
+.settings-view .sv-footer-status { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.settings-view .sv-footer-status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-view .sv-footer-status.changed { color: var(--accent); }
+.settings-view .sv-footer-status.error { color: var(--danger); }
+.settings-view .sv-footnote { margin-inline: auto; font-size: 12px; white-space: nowrap; }
+.settings-view .sv-footnote-link:hover { color: var(--accent); text-decoration: underline; }
+.settings-view .sv-footer-actions { display: flex; align-items: center; gap: 9px; }
+.settings-view .sv-footer-actions .sv-action { min-width: 62px; }
+.settings-view .sv-action.sv-primary { background: #0668ba; color: white; border-color: transparent; min-width: 90px; }
+.settings-view .sv-action.sv-primary:not(:disabled):hover { background: #055da9; color: white; }
+.sv-modal-card.n-card { width: min(440px, 92vw); }
+.sv-modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+@media (min-width: 1500px) {
+  .settings-view { --sv-height: 32px; }
+  .settings-view .sv-form-label, .settings-view .sv-category-button { font-size: 14.5px; }
+  .settings-view .sv-group { min-height: 36px; }
+}
+@media (max-height: 850px) {
+  .settings-view .sv-toolbar { padding-block: 13px; }
+  .settings-view .sv-form-row { padding-block: 7px; min-height: 45px; }
+  .settings-view .sv-footer { min-height: 50px; }
+  .settings-view .sv-group { min-height: 32px; }
+}
+@media (max-width: 1350px) {
+  .settings-view { --sv-pad: 20px; }
+  .settings-view .sv-footnote { margin-right: 0; }
+  .settings-view .sv-footnote span { display: none; }
+}
+@media (max-width: 1070px) {
+  .settings-view .sv-preview {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(397px, 92vw);
+    z-index: 6;
+    box-shadow: -3px 0 16px #0001;
+  }
+  .settings-view .sv-curtain,
+  .settings-view .sv-shade {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: #161f2b30;
+    z-index: 4;
+  }
+}
+@media (max-width: 850px) {
+  .settings-view { grid-template-columns: minmax(0, 1fr); --sv-pad: 15px; }
+  .settings-view .sv-sidebar { position: absolute; inset: 0 auto 0 0; z-index: 8; width: min(244px, 85vw); }
+  .settings-view .sv-shade { z-index: 7; }
+  .settings-view .sv-search kbd { display: none; }
+  .settings-view .sv-footer-actions { margin-left: auto; }
+  .settings-view .sv-footnote { display: none; }
+}
+@container (max-width: 820px) {
+  .settings-view .sv-form-row { grid-template-columns: minmax(152px, 26%) minmax(0, 1fr) 20px; column-gap: 10px; }
+  .settings-view .sv-form-control { gap: 8px; }
+  .settings-view .sv-form-control .sv-layout-control { grid-template-columns: minmax(0, 1fr) 130px; gap: 10px; }
+}
+@container (max-width: 575px) {
+  .settings-view .sv-form-row { grid-template-columns: minmax(0, 1fr) 21px; padding-block: 11px; row-gap: 7px; }
+  .settings-view .sv-form-label { grid-column: 1 / -1; }
+  .settings-view .sv-form-row:has(.n-switch) { grid-template-columns: 1fr auto 21px; }
+  .settings-view .sv-form-row:has(.n-switch) .sv-form-label { grid-column: 1; }
+  .settings-view .sv-issue { grid-column: 1 / -1; padding-top: 0; }
+}
