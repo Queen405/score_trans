@@ -11,27 +11,6 @@ export interface RecognitionTarget {
   instrumentProfile: InstrumentProfile
 }
 
-export interface PageResult {
-  input_file_name: string
-  input_file_id: string
-  musicxml_file_id: string
-  jianpu_text: string
-  ocr_text: string
-  svg_file_id: string
-  overlay_svg_file_id: string
-  overlay_file_id?: string
-  source_map_file_id?: string
-  text_hash?: string
-  text_anchors?: PipelineResponse['text_anchors']
-  text_anchor_baseline_text?: string
-  text_anchor_baseline_anchors?: PipelineResponse['text_anchors']
-  text_attachments?: PipelineResponse['text_attachments']
-  status: string
-  error_message: string
-  omr_file_id?: string
-  musicxml_text?: string
-}
-
 export function isPreviewable(fileName: string): boolean {
   return /\.(pdf|png|jpe?g|tiff?|webp)$/i.test(fileName)
 }

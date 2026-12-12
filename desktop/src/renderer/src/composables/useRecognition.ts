@@ -68,7 +68,7 @@ export function useRecognition() {
     clearOwnedLiveRecognitionPage, recognitionControl, maybeRenderCompletedBatchForPage,
   })
 
-  const { failTarget, applyAiResult, collectAiWarnings } = useRecognitionResults({
+  const { failTarget, applyAiResult } = useRecognitionResults({
     readyOmrPages, clearBatchRenderPagesForPage, patchRecognitionPage,
     clearOwnedLiveRecognitionPage, finalizeReadyMusicXmlBatch, syncStoreFromHistoryPage,
     batchPagesForPage, syncBatchJianpuTextForPage, maybeRenderCompletedBatchForPage,
@@ -218,12 +218,7 @@ export function useRecognition() {
     for (const target of targets) {
       const historyPageId = historyPageIds.get(target.pageId) ?? null
       store.beginBackgroundTask()
-      const run = mode === 'ai'
-        ? runAiTarget(target, historyPageId)
-        : runPipelineTarget(target, historyPageId)
-      void run.finally(() => {
-        store.endBackgroundTask()
-      })
+      void runTarget(target, historyPageId, mode).finally(() => store.endBackgroundTask())
     }
 
     message.success(t('recognize.message.submitted', { n: targets.length, label }))
@@ -342,72 +337,55 @@ export function useRecognition() {
     if (data) notifyHistoryPagePatched(historyPagePatchFromPage(data))
   }
 
-  async function runPipelineTarget(target: RecognitionTarget, historyPageId: number | null): Promise<void> {
-    markPageProcessing(target, t('recognize.progress.readInput'), 3)
+  async function runTarget(
+    target: RecognitionTarget, historyPageId: number | null, mode: RecognitionMode,
+  ): Promise<void> {
+    const ai = mode === 'ai'
+    markPageProcessing(target, t(ai ? 'recognize.mode.ai' : 'recognize.progress.readInput'), ai ? 5 : 3)
     let submittedTaskId = ''
     try {
-      markPageProcessing(target, t('recognize.progress.submitOmr'), 8)
-
+      if (!ai) markPageProcessing(target, t('recognize.progress.submitOmr'), 8)
       const submitted = await submitRecognitionTask(target, historyPageId, () => {
-        if (!target.inputFileId) throw new Error(t('recognize.error.noInputFileId'))
-        return requireData(pipelineApi.runByFileId({
+        if (!ai && !target.inputFileId) throw new Error(t('recognize.error.noInputFileId'))
+        const input = {
           file_id: target.inputFileId,
           history_page_id: historyPageId,
           target_key: settings.targetKey,
           accidental_mode: settings.accidentalMode,
-          polyphony_mode: settings.polyphonyMode,
           instrument_profile: target.instrumentProfile,
+        }
+        if (ai) return requireData(aiApi.transcribe({ ...input, normalize: true }))
+        return requireData(pipelineApi.runByFileId({
+          ...input,
+          polyphony_mode: settings.polyphonyMode,
           measure_number_mode: settings.measureNumberMode,
           ...settings.jianpuLayoutRequest,
         }))
       })
       submittedTaskId = submitted.task_id
-
-      if (recognitionUnmounted) return
-      const result = await waitForTaskResult(submitted.task_id, target.pageId)
-      if (!isPipelineResponse(result)) {
-        throw new Error(t('recognize.error.omrFormat'))
-      }
-      await stagePipelineResult(target, submitted.task_id, result)
+      if (!recognitionUnmounted) await receiveResult(target, historyPageId, submittedTaskId, mode)
     } catch (error: unknown) {
       if (recognitionUnmounted) return
-      await failTarget(target, historyPageId, error, t('recognize.fail.recognize'))
+      await failTarget(target, historyPageId, error, t(ai ? 'recognize.fail.aiTranscribe' : 'recognize.fail.recognize'))
     } finally {
       if (submittedTaskId) ownedTaskIds.delete(submittedTaskId)
     }
   }
 
-  async function runAiTarget(target: RecognitionTarget, historyPageId: number | null): Promise<void> {
-    markPageProcessing(target, t('recognize.mode.ai'), 5)
-    let submittedTaskId = ''
-    try {
-      const submitted = await submitRecognitionTask(target, historyPageId, () => (
-        requireData(aiApi.transcribe({
-          file_id: target.inputFileId,
-          history_page_id: historyPageId,
-          target_key: settings.targetKey,
-          accidental_mode: settings.accidentalMode,
-          instrument_profile: target.instrumentProfile,
-          normalize: true,
-        }))
-      ))
-      submittedTaskId = submitted.task_id
-
-      if (recognitionUnmounted) return
-      const response = await waitForTaskResult(submitted.task_id, target.pageId)
-      if (!isAiTranscribeResponse(response)) {
-        throw new Error(t('recognize.error.aiFormat'))
-      }
-      if (!response.pages.length) throw new Error(t('recognize.error.aiNoPage'))
-
-      const warnings = collectAiWarnings(response.pages, response.warnings)
-      await applyAiResult(target, response, historyPageId, warnings)
-    } catch (error: unknown) {
-      if (recognitionUnmounted) return
-      await failTarget(target, historyPageId, error, t('recognize.fail.aiTranscribe'))
-    } finally {
-      if (submittedTaskId) ownedTaskIds.delete(submittedTaskId)
+  /** 首次识别必须匹配提交时的模式。恢复任务只按返回类型分发，不能沿用当前工具栏的选择。 */
+  async function receiveResult(
+    target: RecognitionTarget, historyPageId: number | null, taskId: string, mode?: RecognitionMode,
+  ): Promise<void> {
+    const result = await waitForTaskResult(taskId, target.pageId)
+    if (mode !== 'ai' && isPipelineResponse(result)) {
+      return stagePipelineResult(target, taskId, result)
     }
+    if (mode !== 'omr' && isAiTranscribeResponse(result)) {
+      return applyAiResult(target, result, historyPageId)
+    }
+    if (mode === 'ai') throw new Error(t('recognize.error.aiFormat'))
+    if (mode === 'omr') throw new Error(t('recognize.error.omrFormat'))
+    throw new Error(t('recognize.error.unknownResult'))
   }
 
   async function waitForTaskResult(taskId: string, pageId: string): Promise<NonNullable<TaskResultResponse['result']>> {
@@ -495,18 +473,7 @@ export function useRecognition() {
       updateLiveRecognitionPage(page.id, { taskId })
     }
     try {
-      const result = await waitForTaskResult(taskId, page.id)
-      if (isPipelineResponse(result)) {
-        await stagePipelineResult(target, taskId, result)
-        return
-      }
-      if (isAiTranscribeResponse(result)) {
-        if (!result.pages.length) throw new Error(t('recognize.error.aiNoPage'))
-        const warnings = collectAiWarnings(result.pages, result.warnings)
-        await applyAiResult(target, result, historyPageId, warnings)
-        return
-      }
-      throw new Error(t('recognize.error.unknownResult'))
+      await receiveResult(target, historyPageId, taskId)
     } catch (error: unknown) {
       if (recognitionUnmounted) return
       await failTarget(target, historyPageId, error, t('recognize.fail.resume'))
