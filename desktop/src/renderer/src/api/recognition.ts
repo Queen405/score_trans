@@ -19,9 +19,8 @@ export const recognitionApi = {
   phase(taskId: string, phase: RecognitionPhase) {
     return apiFetch<{ ok: boolean }>('/history/recognition/' + encodeURIComponent(taskId) + '/phase', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      json: { phase },
       signal: AbortSignal.timeout(1500),
-      body: JSON.stringify({ phase }),
     })
   },
   async stream(after: number, signal: AbortSignal, onFeed: (feed: RecognitionFeed) => void) {

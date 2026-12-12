@@ -26,11 +26,7 @@ interface ChatStreamHandlers {
 
 export const aiApi = {
   transcribe(req: AiTranscribeRequest): Promise<ApiResult<TaskSubmitResponse>> {
-    return apiFetch('/ai/transcribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/ai/transcribe', { method: 'POST', json: req })
   },
 
   listChatSessions(): Promise<ApiResult<AiChatSession[]>> {
@@ -38,11 +34,7 @@ export const aiApi = {
   },
 
   createChatSession(title?: string): Promise<ApiResult<AiChatSession>> {
-    return apiFetch('/ai/chat/sessions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
-    })
+    return apiFetch('/ai/chat/sessions', { method: 'POST', json: { title } })
   },
 
   getChatMessages(sessionId: string): Promise<ApiResult<AiChatMessage[]>> {
@@ -61,8 +53,7 @@ export const aiApi = {
     try {
       const response = await authenticatedFetch(`${BASE_URL()}/ai/chat/stream`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req),
+        json: req,
         signal,
       })
 

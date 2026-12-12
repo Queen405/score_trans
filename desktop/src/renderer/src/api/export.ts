@@ -3,43 +3,23 @@ import type { ExportMidiRequest, ExportMidiTextRequest, ExportMidiTextResponse, 
 
 export const exportApi = {
   async exportMidi(req: ExportMidiRequest): Promise<ApiResult<ExportResponse>> {
-    return apiFetch('/export/midi', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/export/midi', { method: 'POST', json: req })
   },
 
   async exportMidiText(req: ExportMidiTextRequest): Promise<ApiResult<ExportMidiTextResponse>> {
-    return apiFetch('/export/midi-text', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/export/midi-text', { method: 'POST', json: req })
   },
 
   async exportMusicXml(req: ExportMusicXmlRequest): Promise<ApiResult<ExportResponse>> {
-    return apiFetch('/export/musicxml', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/export/musicxml', { method: 'POST', json: req })
   },
 
   async exportMusicXmlText(req: ExportMusicXmlTextRequest): Promise<ApiResult<ExportResponse>> {
-    return apiFetch('/export/musicxml-text', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/export/musicxml-text', { method: 'POST', json: req })
   },
 
   async exportRenderedPdf(svgFileIds: string[], filename = 'jianpu.pdf'): Promise<ApiResult<ExportResponse>> {
-    return apiFetch('/export/rendered-pdf', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ svg_file_ids: svgFileIds, filename }),
-    })
+    return apiFetch('/export/rendered-pdf', { method: 'POST', json: { svg_file_ids: svgFileIds, filename } })
   },
 
   async exportRenderedImages(
@@ -50,8 +30,7 @@ export const exportApi = {
   ): Promise<ApiResult<{ files: ExportResponse[] }>> {
     return apiFetch('/export/rendered-images', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ svg_file_ids: svgFileIds, filename, dpi, format }),
+      json: { svg_file_ids: svgFileIds, filename, dpi, format },
     })
   },
 }

@@ -8,17 +8,9 @@ import type {
 
 export const convertApi = {
   musicxmlBatchToJianpu(req: MusicXmlBatchConvertRequest): Promise<ApiResult<MusicXmlBatchConvertResponse>> {
-    return apiFetch('/convert/musicxml-to-jianpu/batch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/convert/musicxml-to-jianpu/batch', { method: 'POST', json: req })
   },
   musicxmlToJianpu(req: MusicXmlToJianpuRequest): Promise<ApiResult<MusicXmlToJianpuResponse>> {
-    return apiFetch('/convert/musicxml-to-jianpu', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+    return apiFetch('/convert/musicxml-to-jianpu', { method: 'POST', json: req })
   },
 }

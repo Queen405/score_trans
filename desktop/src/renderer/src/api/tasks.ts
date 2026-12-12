@@ -162,8 +162,7 @@ class TaskSession {
         const expected = new Map(chunk.map(e => [e.id, e]))
         const batch = await requireData(apiFetch<TaskBatchStatusResponse>('/tasks/status', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ task_ids: chunk.map(e => e.id) }),
+          json: { task_ids: chunk.map(e => e.id) },
           signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(8000)]),
         }))
         for (const status of batch.statuses) {

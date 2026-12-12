@@ -51,7 +51,7 @@ async function loadTaskClient() {
   const apiFetch = async (path, options) => {
     const p = globalThis.__taskStreamProbe
     if (path === '/tasks/status') {
-      const ids = JSON.parse(options.body).task_ids
+      const ids = options.json.task_ids
       p.polls.push(ids)
       return {data:{statuses:ids.filter(id=>p.statuses.has(id)).map(id=>p.statuses.get(id)),
         missing_task_ids:ids.filter(id=>!p.statuses.has(id))},error:null}
