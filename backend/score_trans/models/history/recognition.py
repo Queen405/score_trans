@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from ..common.messages import LocalizedMessage
+
 RecognitionEngine = Literal["omr", "ai"]
 RecognitionStatus = Literal["queued", "running", "waiting", "saved", "failed"]
 RecognitionPhase = Literal["transcribing", "saving", "failed"]
@@ -20,7 +22,7 @@ class RecognitionEvent(BaseModel):
     time: float
     status: RecognitionStatus
     stage: str
-    message: str
+    message: LocalizedMessage
     progress: int | None = None
     has_overlay: bool = False
 

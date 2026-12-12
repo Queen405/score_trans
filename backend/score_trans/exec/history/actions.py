@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
+from ...models.common.messages import msg
 from ...models.history.entities import (
     HistoryBatch,
     HistoryPage,
@@ -64,9 +65,9 @@ class HistoryActions:
     ) -> None:
         phase = req.phase
         messages = {
-            "transcribing": "按原谱页序转写简谱",
-            "saving": "保存识别结果",
-            "failed": "识别或保存失败",
+            "transcribing": msg("progress.transcribing"),
+            "saving": msg("progress.saving"),
+            "failed": msg("progress.saveFailed"),
         }
         status = "failed" if phase == "failed" else "running"
         recognition_session.record(
@@ -206,8 +207,8 @@ class HistoryActions:
                 if previous is None:
                     page.input_file_name = title
         page.original_musicxml = (
-            (previous.original_musicxml if previous else "") or page.working_musicxml
-        )
+            previous.original_musicxml if previous else ""
+        ) or page.working_musicxml
 
     def get_history(
         self, batch_id: int, *, include_musicxml: bool = True
@@ -310,14 +311,14 @@ class HistoryActions:
         if previous is not None and previous.task_id:
             if req.status == "completed":
                 recognition_session.record(
-                    previous.task_id, "saved", "saved", "本页识别结果已保存"
+                    previous.task_id, "saved", "saved", msg("progress.pageSaved")
                 )
             else:
                 recognition_session.record(
                     previous.task_id,
                     "failed",
                     "failed",
-                    "识别失败",
+                    msg("progress.failed"),
                 )
         return _page_to_response(page)
 
@@ -424,9 +425,9 @@ class HistoryActions:
                     and saved.status in {"completed", "transcription_pending"}
                 ):
                     message = (
-                        "本页识别结果已保存，等待重新转写"
+                        msg("progress.pagePending")
                         if saved.status == "transcription_pending"
-                        else "批次简谱及识别结果已保存"
+                        else msg("progress.saved")
                     )
                     recognition_session.record(
                         previous.task_id, "saved", "saved", message

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
 from score_trans.exec.history import actions
 from score_trans.exec.tasks.recognition import RecognitionSession
+from score_trans.models.common.messages import msg
 from score_trans.models.history.entities import HistoryPage
 from score_trans.services.history.history_service import HistoryService
 
@@ -16,8 +17,20 @@ def test_recognition_session_releases_previews_on_retry_and_replacement(monkeypa
     client = TestClient(create_app(auth_disabled=True))
     session.begin("first", 1, 1, 1, "score.png", "omr")
     session.begin("parallel", 1, 2, 2, "second.png", "omr")
-    session.record("first", "running", "HEADERS_done", "谱头", overlay=b"header")
-    session.record("parallel", "running", "HEADS_done", "符头", overlay=b"notes")
+    session.record(
+        "first",
+        "running",
+        "HEADERS_done",
+        msg("progress.HEADERS_done"),
+        overlay=b"header",
+    )
+    session.record(
+        "parallel",
+        "running",
+        "HEADS_done",
+        msg("progress.HEADS_done"),
+        overlay=b"notes",
+    )
 
     def preview(task_id):
         event = next(
@@ -29,14 +42,16 @@ def test_recognition_session_releases_previews_on_retry_and_replacement(monkeypa
 
     first_url = preview("first")
     assert client.get(first_url).content == b"header"
-    session.record("first", "running", "retry", "重新识别")
+    session.record("first", "running", "retry", msg("progress.retry"))
     assert client.get(first_url).status_code == 404
-    session.record("first", "running", "HEADS_done", "符头", overlay=b"retry")
+    session.record(
+        "first", "running", "HEADS_done", msg("progress.HEADS_done"), overlay=b"retry"
+    )
     latest_url = preview("first")
     assert client.get(latest_url).content == b"retry"
 
     session.begin("replacement", 1, 1, 1, "score.png", "omr")
-    session.record("first", "running", "late", "迟到的事件", overlay=b"old")
+    session.record("first", "running", "late", msg("progress.failed"), overlay=b"old")
     assert client.get(latest_url).status_code == 404
     assert client.get(preview("parallel")).content == b"notes"
     assert [
@@ -83,9 +98,11 @@ def test_history_reopens_without_the_legacy_recognition_tables(tmp_path):
 def test_recognition_progress_survives_events_without_a_percentage():
     session = RecognitionSession()
     session.begin("page", 1, 1, 1, "score.png", "omr")
-    session.record("page", "running", "HEADS_done", "识别符头完成", progress=27)
-    session.record("page", "running", "retry", "重新识别")
-    session.record("page", "running", "GRID", "定位谱线", progress=15)
-    session.record("page", "running", "convert", "转换 MusicXML", progress=55)
+    session.record(
+        "page", "running", "HEADS_done", msg("progress.HEADS_done"), progress=27
+    )
+    session.record("page", "running", "retry", msg("progress.retry"))
+    session.record("page", "running", "GRID", msg("progress.GRID"), progress=15)
+    session.record("page", "running", "convert", msg("progress.convert"), progress=55)
 
     assert [event.progress for event in session.feed().events] == [None, 27, 27, 27, 55]

@@ -6,6 +6,7 @@ from bisect import bisect_right
 from pathlib import Path
 from threading import Lock
 
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.history.recognition import (
     RecognitionEngine,
     RecognitionEvent,
@@ -41,7 +42,7 @@ class RecognitionSession:
             previous = self._active_pages.get(page_id)
             if previous:
                 self._record_locked(
-                    previous, "failed", "superseded", "本次识别已被新的识别任务替换"
+                    previous, "failed", "superseded", msg("progress.replaced")
                 )
             self._append(
                 RecognitionEvent(
@@ -55,7 +56,7 @@ class RecognitionSession:
                     time=time.time(),
                     status="queued",
                     stage="queued",
-                    message="进入识别队列",
+                    message=msg("progress.queued"),
                 )
             )
             self._active_pages[page_id] = task_id
@@ -70,7 +71,7 @@ class RecognitionSession:
         task_id: str,
         status: RecognitionStatus,
         stage: str,
-        message: str,
+        message: LocalizedMessage,
         *,
         progress: int | None = None,
         overlay: bytes | None = None,
@@ -83,7 +84,7 @@ class RecognitionSession:
         task_id: str,
         status: RecognitionStatus,
         stage: str,
-        message: str,
+        message: LocalizedMessage,
         progress: int | None = None,
         overlay: bytes | None = None,
     ) -> None:
@@ -115,7 +116,7 @@ class RecognitionSession:
                     "time": time.time(),
                     "status": status,
                     "stage": stage,
-                    "message": message[:1024],
+                    "message": message,
                     "progress": progress,
                     "has_overlay": overlay is not None,
                 }
@@ -179,7 +180,7 @@ class RecognitionTrace:
         self,
         status: RecognitionStatus,
         stage: str,
-        message: str,
+        message: LocalizedMessage,
         *,
         progress: int | None = None,
     ) -> None:
