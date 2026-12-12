@@ -62,58 +62,20 @@ import { NInput, NSelect, useMessage } from 'naive-ui'
 import { useLogStore } from '../../stores/log'
 import { t } from '../../i18n'
 import { useSettingsStore } from '../../stores/settings'
-import type { ProviderKind } from '../../stores/settingsDraft'
-import type { LlmProviderOption } from '../../models/types'
+import { providerKinds, type ProviderKind } from '../../stores/settingsDraft'
 import SettingsFormRow from './SettingsFormRow.vue'
-
-interface ServiceDescriptor {
-  kind: ProviderKind
-  title: string
-}
 
 const settings = useSettingsStore()
 const log = useLogStore()
 const message = useMessage()
+const services = computed(() => providerKinds.map(kind => ({ kind, title: t(`settings.service.${kind}`) })))
 
-const services = computed<ServiceDescriptor[]>(() => [
-  {
-    kind: 'ocr',
-    title: t('settings.service.ocr'),
-  },
-  {
-    kind: 'ai',
-    title: t('settings.service.ai'),
-  },
-  {
-    kind: 'assistant',
-    title: t('settings.service.assistant'),
-  },
-])
-
-watch(
-  () => settings.draft.providers.ocr.provider,
-  () => refreshProviderDetails('ocr'),
-)
-watch(
-  () => settings.draft.providers.ai.provider,
-  () => refreshProviderDetails('ai'),
-)
-watch(
-  () => settings.draft.providers.assistant.provider,
-  () => refreshProviderDetails('assistant'),
-)
-
-function providerOptions(kind: ProviderKind): { label: string; value: string }[] {
-  return providerSource(kind).map((option) => ({
-    label: option.label,
-    value: option.id,
-  }))
+for (const kind of providerKinds) {
+  watch(() => settings.draft.providers[kind].provider, () => refreshProviderDetails(kind))
 }
 
-function providerSource(kind: ProviderKind): LlmProviderOption[] {
-  if (kind === 'ocr') return settings.ocrProviderOptions
-  if (kind === 'ai') return settings.aiProviderOptions
-  return settings.assistantProviderOptions
+function providerOptions(kind: ProviderKind) {
+  return settings.providerOptions[kind].map(({ id, label }) => ({ label, value: id }))
 }
 
 function providerStatus(kind: ProviderKind): {
@@ -126,19 +88,13 @@ function providerStatus(kind: ProviderKind): {
   if (settings.providerDetailError[kind]) {
     return { label: t('settings.service.statusError'), tone: 'error' }
   }
-  if (settings.draft.providers[kind].apiKey !== savedApiKey(kind)) {
+  if (settings.draft.providers[kind].apiKey !== settings.savedProviders[kind].apiKey) {
     return { label: t('settings.service.statusPending'), tone: 'pending' }
   }
   if (settings.draftProviderDetails[kind].apiKeySet) {
     return { label: t('settings.service.statusSaved'), tone: 'saved' }
   }
   return { label: t('settings.service.statusEmpty'), tone: 'empty' }
-}
-
-function savedApiKey(kind: ProviderKind): string {
-  if (kind === 'ocr') return settings.ocrApiKey
-  if (kind === 'ai') return settings.aiApiKey
-  return settings.assistantApiKey
 }
 
 function refreshProviderDetails(kind: ProviderKind): void {
