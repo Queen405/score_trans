@@ -218,6 +218,18 @@ app.whenReady().then(async () => {
     return result.filePaths[0]
   })
 
+  ipcMain.handle('dialog:select-audiveris', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'],
+      filters: [
+        { name: 'Audiveris', extensions: ['jar', 'bat', 'cmd', 'exe', 'sh'] },
+        { name: '*', extensions: ['*'] },
+      ],
+    })
+    return result.canceled ? null : result.filePaths[0] ?? null
+  })
+
   ipcMain.handle('storage:get', () => {
     return loadStoragePaths()
   })
@@ -277,6 +289,7 @@ app.on('will-quit', () => {
   ipcMain.removeHandler('app:close-listener-ready')
   ipcMain.removeAllListeners('app:resolve-close')
   ipcMain.removeHandler('dialog:select-directory')
+  ipcMain.removeHandler('dialog:select-audiveris')
   ipcMain.removeHandler('storage:get')
   ipcMain.removeHandler('storage:set')
   ipcMain.removeHandler('cache:clear-electron')

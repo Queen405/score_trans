@@ -66,6 +66,9 @@ const api = {
   selectDirectory: async (): Promise<string | null> => {
     return ipcRenderer.invoke('dialog:select-directory')
   },
+  selectAudiveris: async (): Promise<string | null> => {
+    return ipcRenderer.invoke('dialog:select-audiveris')
+  },
   getStoragePaths: async (): Promise<{ dataDir: string; cacheDir: string; configPath: string }> => {
     return ipcRenderer.invoke('storage:get')
   },
