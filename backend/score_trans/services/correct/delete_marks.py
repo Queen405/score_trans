@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import xml.etree.ElementTree as ET
 
+from ...domain.omr_marks import ARTICULATIONS, ORNAMENTS, PAUSES
 from ...utils.warnings import localized_warning
 from .edit_tuplet import _edit_tuplet
 from .entity_service import CorrectableEntity
@@ -22,23 +23,11 @@ logger = logging.getLogger(__name__)
 
 # Audiveris 形状对应的 MusicXML 容器和子节点。
 _SHAPE_TO_LEAF = {
-    "STACCATO": (("articulations",), "staccato"),
-    "STACCATO_BELOW": (("articulations",), "staccato"),
-    "STACCATISSIMO": (("articulations",), "staccatissimo"),
-    "ACCENT": (("articulations",), "accent"),
-    "STRONG_ACCENT": (("articulations",), "strong-accent"),
-    "TENUTO": (("articulations",), "tenuto"),
-    "MARCATO": (("articulations",), "strong-accent"),
-    "MARCATO_BELOW": (("articulations",), "strong-accent"),
-    "TR": (("ornaments",), "trill-mark"),
-    "MORDENT": (("ornaments",), "mordent"),
-    "MORDENT_INVERTED": (("ornaments",), "inverted-mordent"),
-    "TURN": (("ornaments",), "turn"),
-    "TURN_INVERTED": (("ornaments",), "inverted-turn"),
-    "TURN_UP": (("ornaments",), "turn"),
-    "TURN_SLASH": (("ornaments",), "turn"),
-    "BREATH_MARK": (("articulations",), "breath-mark"),
-    "CAESURA": (("articulations",), "caesura"),
+    **{
+        key: (("articulations",), value)
+        for key, value in (ARTICULATIONS | PAUSES).items()
+    },
+    **{key: (("ornaments",), value) for key, value in ORNAMENTS.items()},
     "FERMATA": (("notations",), "fermata"),
     "FERMATA_BELOW": (("notations",), "fermata"),
     "ARPEGGIATO": (("notations",), "arpeggiate"),

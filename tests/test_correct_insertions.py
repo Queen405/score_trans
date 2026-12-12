@@ -355,3 +355,21 @@ def test_duration_candidate_uses_notated_type_not_incorrect_raw_duration() -> No
 
     assert corrected.findtext(".//note/duration") == "1"
     assert corrected.findtext(".//note/type") == "quarter"
+
+
+@pytest.mark.parametrize("shape", ["STACCATISSIMO", "STACCATISSIMO_BELOW"])
+def test_staccatissimo_replaces_and_deletes_only_the_selected_mark(shape: str) -> None:
+    xml = """<score-partwise><part id="P1"><measure number="1">
+    <note id="n-target"><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>
+    <notations><articulations><accent/><staccato/></articulations></notations></note>
+    </measure></part></score-partwise>"""
+    entity = _candidate_entity("mark", "articulation", "n-target", "STACCATO", shape)
+    corrected = apply_candidate_selections(xml, {"mark": shape}, {"mark": entity})
+    selected = ET.fromstring(corrected).findall(".//articulations/*")
+    assert [n.tag for n in selected] == ["accent", "staccatissimo"]
+    deleted = apply_deletions(
+        corrected, ["mark"], {"mark": replace(entity, shape=shape)}
+    )
+    assert [n.tag for n in ET.fromstring(deleted).findall(".//articulations/*")] == [
+        "accent"
+    ]

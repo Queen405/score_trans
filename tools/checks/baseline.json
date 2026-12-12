@@ -551,13 +551,11 @@
     },
     "backend/score_trans/services/correct/entity_service.py": {
       "COMPLEX | _correctable_glyph": 19,
-      "COMPLEX | _shape_family": 34,
       "COMPLEX | _staff_pitch": 12,
       "COMPLEX | extract_entities": 24,
       "DEPTH | extract_entities": 4,
-      "FILE | <module>": 398,
+      "FILE | <module>": 308,
       "FUNCTION | _correctable_glyph": 49,
-      "FUNCTION | _shape_family": 53,
       "FUNCTION | extract_entities": 79
     },
     "backend/score_trans/services/correct/insert_glyph.py": {
@@ -600,12 +598,12 @@
       "ARGS | _replace_notation_candidate": 6,
       "ARGS | _replace_pedal_candidate": 6,
       "ARGS | _replace_technical_candidate": 6,
-      "COMPLEX | _replace_notation_candidate": 19,
+      "COMPLEX | _replace_notation_candidate": 14,
       "COMPLEX | _replace_technical_candidate": 14,
-      "FILE | <module>": 442,
+      "FILE | <module>": 434,
       "FUNCTION | _insert_pedal_candidate": 50,
       "FUNCTION | _replace_dynamic_candidate": 57,
-      "FUNCTION | _replace_notation_candidate": 82,
+      "FUNCTION | _replace_notation_candidate": 45,
       "FUNCTION | _replace_technical_candidate": 45
     },
     "backend/score_trans/services/correct/tuplet_members.py": {

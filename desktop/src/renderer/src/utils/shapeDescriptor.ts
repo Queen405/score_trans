@@ -42,7 +42,7 @@ const FAMILY_RULES: ReadonlyArray<{ pattern: RegExp; family: ShapeFamily }> = [
   { pattern: /^DYNAMICS|^(SF|SFZ|F|P|MP|MF|PP|PPP|FFFF?)$/, family: 'dynamic' },
   { pattern: /FERMATA/, family: 'fermata' },
   { pattern: /(AUGMENTATION_DOT|^DOT$|_DOT$)/, family: 'dot' },
-  { pattern: /(MARCATO|ACCENT|STACCATO|TENUTO)/, family: 'articulation' },
+  { pattern: /(MARCATO|ACCENT|STACCATO|STACCATISSIMO|TENUTO)/, family: 'articulation' },
   { pattern: /(MORDENT|TURN|TRILL|^TR$)/, family: 'ornament' },
   { pattern: /PEDAL/, family: 'pedal' },
   { pattern: /(CRESCENDO|DIMINUENDO)/, family: 'wedge' },

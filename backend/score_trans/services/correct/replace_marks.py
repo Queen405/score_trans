@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 
 from ...domain.constants import OMR_TIME_SIGNATURES
+from ...domain.omr_marks import ARTICULATIONS, ORNAMENTS, PAUSES
 from ...utils.warnings import localized_warning
 from .edit_tuplet import _edit_tuplet
 from .entity_service import CorrectableEntity
@@ -389,7 +390,7 @@ def _replace_notation_candidate(
 
     if family == "pause":
         parent_tag = "articulations"
-        mapping = {"BREATH_MARK": "breath-mark", "CAESURA": "caesura"}
+        mapping = PAUSES
         tag = mapping.get(selected_shape.upper())
         if tag is None:
             raise ValueError(f"暂不支持停顿记号候选：{selected_shape}")
@@ -402,29 +403,20 @@ def _replace_notation_candidate(
         ET.SubElement(container, _q(ns, tag))
         return
 
+    _replace_nested_mark(notations, ns, entity, selected_shape, family)
+
+
+def _replace_nested_mark(
+    notations: ET.Element,
+    ns: str,
+    entity: CorrectableEntity,
+    selected_shape: str,
+    family: str,
+) -> None:
     if family == "articulation":
-        parent_tag = "articulations"
-        mapping = {
-            "STACCATO": "staccato",
-            "STACCATO_BELOW": "staccato",
-            "STACCATISSIMO": "staccatissimo",
-            "ACCENT": "accent",
-            "STRONG_ACCENT": "strong-accent",
-            "TENUTO": "tenuto",
-            "MARCATO": "strong-accent",
-            "MARCATO_BELOW": "strong-accent",
-        }
+        parent_tag, mapping = "articulations", ARTICULATIONS
     else:
-        parent_tag = "ornaments"
-        mapping = {
-            "TR": "trill-mark",
-            "MORDENT": "mordent",
-            "MORDENT_INVERTED": "inverted-mordent",
-            "TURN": "turn",
-            "TURN_INVERTED": "inverted-turn",
-            "TURN_UP": "turn",
-            "TURN_SLASH": "turn",
-        }
+        parent_tag, mapping = "ornaments", ORNAMENTS
     tag = mapping.get(selected_shape.upper())
     if tag is None:
         raise ValueError(f"暂不支持记号候选：{selected_shape}")

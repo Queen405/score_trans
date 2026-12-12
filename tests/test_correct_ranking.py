@@ -40,6 +40,8 @@ def test_rank_candidates_keeps_recognized_shape_when_outscored() -> None:
         ("time-whole", "TIME_FOUR_FOUR", "NOTEHEAD_BLACK"),
         ("rest", "QUARTER_REST", "NOTEHEAD_VOID"),
         ("alter", "SHARP", "NOTEHEAD_BLACK"),
+        ("articulation", "STACCATISSIMO", "STACCATO_REST"),
+        ("articulation", "STACCATISSIMO_BELOW", "MORDENT"),
         ("dynamics", "DYNAMICS_F", "NOTEHEAD_BLACK"),
     ],
 )

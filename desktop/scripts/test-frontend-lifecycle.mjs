@@ -806,3 +806,11 @@ test('recognition glyphs preserve font codepoints, key signatures and marker var
     G_CLEF_8VB: '𝄞', STACCATO_BELOW: '·', UNKNOWN: '♪',
   })) assert.equal(symbolText(shape), expected, shape)
 })
+
+test('staccatissimo variants can be selected as articulations, never as ornaments', () => {
+  const descriptor = createLoader()('utils/shapeDescriptor.ts')
+  for (const shape of ['STACCATISSIMO', 'STACCATISSIMO_BELOW']) {
+    assert.equal(descriptor.candidateMatchesTag(shape, 'articulation'), true)
+    assert.equal(descriptor.candidateMatchesTag(shape, 'ornament'), false)
+  }
+})
