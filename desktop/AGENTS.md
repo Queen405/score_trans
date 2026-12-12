@@ -58,7 +58,7 @@ import { NButton, NIcon, NCode, NInputNumber, useMessage } from 'naive-ui'
 
 ### 页面导航
 
-`App.vue` 使用 `activeTab` 和 `v-show` 切换识别、工作台、语法及设置。切换到其他页时，助手和后台任务继续运行。
+`composables/app/useAppNavigation.ts` 管理当前页、设置草稿和关闭请求。`App.vue` 使用 `activeTab` 和 `v-show` 切换识别、工作台、语法及设置。切换到其他页时，助手和后台任务继续运行。
 
 ### IPC 通信
 
@@ -68,7 +68,7 @@ import { NButton, NIcon, NCode, NInputNumber, useMessage } from 'naive-ui'
 
 1. 在 `views/` 创建 `XxxView.vue`，使用 `<script setup lang="ts">`
 2. 在 `views/` 中按需 import Naive UI 组件（不要依赖全局注册）
-3. 在 `App.vue` 的 `navItems` 数组中添加导航项，`activeTab` 中添加新 key
+3. 在 `App.vue` 的 `navItems` 数组中添加导航项，同步更新 `composables/app/useAppNavigation.ts` 中的 `AppTab` 类型
 4. 如果需要后端 API，在 `api/` 下添加封装函数
 5. 如果需要持久状态，在 `stores/` 下创建 Pinia store
 

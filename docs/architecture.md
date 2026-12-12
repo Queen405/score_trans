@@ -77,15 +77,22 @@ utils/       → 工具模块（bbox, dict_tools, env, json_parsing, media, open
 ### 原谱识别
 
 1. 上传取得 `file_id`。桌面端通过 `/pipeline/by-file-id` 提交任务，直接上传的调用方使用 `/pipeline`。
-2. `FullPipelineAction` 组织识别、文字提取和转换。`services/recognize` 负责 Java 参数、进程、进度、重试与乐章合并。
+2. `exec/pipeline/actions.py` 负责提交任务和注册输出。`exec/pipeline/recognition.py` 中的 `FullPipelineAction` 组织识别、文字提取和转换。`services/recognize` 负责 Java 参数、进程、进度、重试与乐章合并。
 3. `services/jianpu/conversion.py` 调用领域解析和写出。`PublicationRenderService` 建立页面场景，`publication_files.py` 从同一批场景写出 SVG 和定位文件。
-4. 返回任务详情时以 `result.kind` 区分 `recognition`、`pipeline` 和 `transcription`。桌面工作台按源页顺序处理跨页继承，恢复任务时复用已提交的 ID。
+4. 注册文件时每个 `RenderedA4FilePage` 持有自己的 SVG 和可选映射路径。即使某页没有映射，下一页仍沿用自己的页码。
+5. 返回任务详情时以 `result.kind` 区分 `recognition`、`pipeline` 和 `transcription`。桌面工作台按源页顺序处理跨页继承，恢复任务时复用已提交的 ID。
 
 Audiveris 以无窗口批处理方式执行栅格谱面的 OMR 符号识别，并导出 MusicXML、透明叠加图和
 来源映射。上传 PDF 时，Python 先将它拆成 PNG 再提交给
 Java。`f`、`mf`、`mp`、`ff` 等标准力度记号继续由 Audiveris 的 `DYNAMICS_*` 符号分类
 识别。歌词、标题、排练号、和弦名和速度文字由 Python OCR 处理。`/recognize` 只返回 OMR
 MusicXML，Python OCR 在 pipeline、convert 和 render 路径中按请求使用。
+
+### 简谱读写与排版
+
+- `part_sections.py` 给出分谱在正文中的范围。每个分谱持有独立的 `ScoreState`，每次落小节后新建 `MeasureDraft`。跨小节的反复和连线由单独的状态对象保存。预览保留出错小节的位置，试听按声线静音，严格解析向调用方报告错误。
+- `domain/write/emission_lanes.py` 中的 `written_measures` 决定哪些小节占一行以及哪些行包含调号、拍号和速度变化。写出正文和恢复原谱锚点共用这份规则。
+- `services/render/engraving/document_layout.py` 计算整份文档的分行和分页方案。`RowCursor` 按行推进音符编号和未闭合的连线，`PageRenderer` 生成场景、范围及页级缓存。复用缓存时，下一行从已缓存行的结束状态继续。
 
 ### AI 转录流程
 
@@ -126,10 +133,14 @@ JianpuScore（乐谱）
 - `models/openapi.ts` 由 FastAPI 生成。`api/client.ts` 返回 `{ data, error }`，调用方在能展示错误或重试的位置使用 `requireData`。`api/sse.ts` 只解码与释放流，各业务流程独立安排超时、重连和轮询。
 - `/render/batch-a4` 的整谱输入包括排版、记谱设置、小节号模式和起始序号。`layout_key` 只描述纸张与排版，不能单独判断渲染结果可否复用。
 - 局部编辑通过 `/render/batch-measure-preview` 和小节修改记录更新当前小节。保存、切页和重开复用已确认的版面。主动重渲染才重新排版。交互预览保留可用小节及错误定位，正式导出先校验。
+- `composables/editor` 管理输入、视口、选区和高亮。`jianpuMeasureIndex` 供当前编辑器的页码摘要和行号栏共用。每次切换声部都新建计数器。
+- `composables/preview` 管理原谱位图、PDF 缓存、叠加层和定位动画。`useSourceMarkers` 在映射文件下载和文本解码后分别检查取消状态。播放的音频节点由 `usePlayerPiano` 管理，时间轴和高亮映射随曲目更换。
 
 ## 9. 组合根与存储
 
 `exec/composition.py` 复用进程内的文件、历史和设置服务。`api/dependencies.py` 提供请求依赖。数据目录和缓存目录的切换过程见 [环境配置](environment.md)。源页、历史页和排版页的定义见 [领域用语](../CONTEXT.md)。
+
+`HistoryDao` 为一次操作建立事务。`queries`、`batch_writes`、`page_writes`、`reorder` 和 `snapshots` 共用调用方传入的连接。需要快照的正文保存与快照写入一起提交，任一步失败都回滚。自动保存沿用原有的快照策略。
 
 ## 10. 自动化检查
 

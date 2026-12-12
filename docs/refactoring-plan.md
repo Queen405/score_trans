@@ -18,6 +18,16 @@
 | 识别和断线恢复 | `useRecognition`、`useRecognitionResults`、`useBatchTranscription`、`useRecognitionPublication` | 按任务 ID 取回结果，按源页顺序传递调号、拍号和上下文。重连不重复提交。 |
 | 设置与存储 | `stores/settings*.ts`、`services/settings`、`dao/settings`、`services/storage` | 同一快照校验、写入与构造回执。待重启目录和正在使用的目录分别记录。 |
 
+## 容易互相影响的状态
+
+| 现象 | 先检查 | 回归检查 |
+|---|---|---|
+| 重排后文件名和正文不对应 | `useHistoryReorder` 先用原顺序还原空段落，再把页 ID 和段落一起移动。`useHistoryDetails` 检查返回批次。 | `desktop/scripts/test-history-actions.mjs` |
+| 换页后出现上一页的标记 | `useSourceMarkers` 的下载与文本读取、`usePdfPreview` 的请求和缓存清理 | `desktop/scripts/test-frontend-lifecycle.mjs` |
+| 同时编辑多份谱时小节号异常 | `jianpuMeasureIndex` 由各编辑器计算，`jianpuPartCounter` 按声部重新创建。 | `desktop/scripts/test-jianpu-gutter.mjs` |
+| 变速、跳转或换谱后高亮错位 | `midiTimeline.ts` 根据原速时间查起音。`usePlayer` 使过期加载和播放失效。 | `desktop/scripts/test-midi-source-map.mjs` |
+| 保存失败后正文与快照版本不一致 | `dao/history/history_dao.py` 的事务边界与 `snapshots.py` 使用的连接 | `tests/test_history_snapshot.py`、`tests/test_history_atomic_save.py` |
+
 ## 变更的落点
 
 ### 增加简谱记号

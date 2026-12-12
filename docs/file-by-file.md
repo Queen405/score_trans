@@ -41,8 +41,12 @@
 |---|---|
 | domain/jianpu.py | 简谱转换门面；组合 parse/write，不承担 HTTP |
 | services/files/musicxml.py | 读取并解码 XML 和压缩谱面 |
-| domain/parse/jianpu_text.py | 简谱文本解析、分页、声部、语法诊断 |
-| domain/parse/musicxml.py | MusicXML 到 JianpuScore 的解析和 provenance |
+| domain/parse/jianpu_text.py、part_sections.py | 文档入口、页眉归属与分谱原文范围 |
+| domain/parse/lexer.py、measure_cursor.py、lyrics.py | 头字段、词元定位、反复计数与歌词分段 |
+| domain/parse/score_builder.py、append_event.py、finish_measure.py | 容错、声线连接和小节提交 |
+| domain/write/notation_body.py、emission_lanes.py、lyric_text.py、text_anchors.py | 声线与小节顺序、正文和歌词写出、来源定位 |
+| domain/parse/musicxml.py、xml_events.py | MusicXML 导入与小节事件 |
+| domain/parse/xml_timing.py、xml_grace.py、xml_note_marks.py | 时间游标、倚音归属、音符标记 |
 | domain/write/jianpu_text.py | JianpuScore 到简谱文本的写出 |
 | domain/write/musicxml.py | JianpuScore 到 MusicXML 的写出 |
 | domain/jianpu_tokens.py | 时值、附点、延长线、连音组与音高核心 span 定位 |
@@ -64,7 +68,11 @@
 | services/ocr | OCR 协议、供应商、提示词与结果解析 |
 | services/ai | AI provider 注册、HTTP、视觉转录、合并和校验 |
 | services/recognize | Audiveris subprocess、Java 检查和识别辅助 |
-| services/export | MIDI 与图片/PDF 导出 |
+| services/export/midi_timeline.py、midi_markers.py、midi_writer.py | 播放顺序、定位标记和 MIDI 轨道写出 |
+| services/export/page_output.py | SVG 转图片与 PDF |
+| exec/pipeline/actions.py、recognition.py | 任务提交、输出注册和识别执行 |
+| services/recognize/pipeline_files.py、source_links.py | 识别产物与未关联原谱记号诊断 |
+| services/correct/tuplet_members.py、edit_tuplet.py | 连音组成员定位、时值比例和记号校正 |
 | services/files | 文件读写、图片信息、上传索引和缓存 |
 | services/history | HistoryDao 的服务门面 |
 | services/settings | SettingsDao、环境 fallback 和 provider 配置 |
@@ -82,7 +90,12 @@
 | main.py、score_input.py | 简谱与原谱输入，预览和固定尺寸输出 |
 | batch.py、render_service.py、render_cache.py | 批次编排、页面复用和重新布局 |
 | options.py、publication_style.py | 请求换算、字体、单位和间距 |
-| engraving/renderer.py | 组织场景，保持全曲音符索引连续 |
+| engraving/renderer.py、document_layout.py | 整谱排版入口、分谱数据和分页方案 |
+| engraving/page_render.py、row_render.py | 页面场景、行游标与增量缓存 |
+| engraving/staff_lanes.py、staff_annotations.py | 声线基线、上下边界和声部名称 |
+| engraving/spacing.py、spacing_constraints.py | 音符间距、时间列约束和连音组伸展 |
+| engraving/spanners.py、span_arcs.py、span_paths.py | 跨行配对、连线避让、滑音与颤音 |
+| engraving/mark_graphics.py、mark_primitives.py、mark_paths.py | 演奏记号选择、图元测量与技法路径 |
 | engraving/line_breaks.py、pagination.py、staff_layout.py | 分行、分页、声部纵向几何 |
 | engraving/draw_system.py、draw_measure.py、draw_event.py | 逐行、逐小节、逐事件绘制 |
 | engraving/scene.py、svg_backend.py | 场景和 SVG 序列化 |
@@ -98,7 +111,7 @@
 | models/common/errors.py | 外部工具、OCR、AI、渲染和校验错误 |
 | models/common/paths.py | 项目、用户数据和缓存路径 |
 | models/jianpu/types.py | RekeyResult 与跳过原因，供 domain/service/api 共用 |
-| dao/history/history_dao.py | 批次与页面事务，建表、映射、命名与写入分别见同目录 schema、rows、codecs、names 和 writes |
+| dao/history/history_dao.py | 批次与页面事务，查询见 queries，写入见 batch_writes、page_writes，重排见 reorder，快照见 snapshots |
 | dao/settings/settings_dao.py | 键值设置与事务快照 |
 | dao/tasks/task_dao.py | 后台任务状态 |
 | dao/ai/chat_dao.py | AI 会话和消息 |
@@ -117,7 +130,16 @@
 | desktop/src/renderer/src/views/ConvertView.vue | 编辑、渲染、导出、历史恢复和保存 |
 | desktop/src/renderer/src/views/RecognizeView.vue | 上传、识别任务、批次渲染和历史同步 |
 | desktop/src/renderer/src/views/SyntaxView.vue | 语法指南和示例 |
-| desktop/src/renderer/src/components/JianpuEditor.vue | 简谱编辑、诊断高亮和分页导航 |
+| desktop/src/renderer/src/composables/app | 窗口控制、主题和退出确认 |
+| desktop/src/renderer/src/composables/editor | 编辑器输入、视口、选区、原谱关联与高亮 |
+| desktop/src/renderer/src/composables/preview | 原谱、PDF 和叠加层资源，出版预览定位与播放高亮 |
+| desktop/src/renderer/src/composables/recognition | 识别缩略图、源页旋转与重新上传 |
+| desktop/src/renderer/src/composables/syntax | 乐器目录、搜索索引、结果定位与复制 |
+| desktop/src/renderer/src/composables/useHistoryBrowser.ts | 与 useHistoryDetails、useHistoryReorder、useHistoryRename、useHistoryDeletion 配合恢复历史 |
+| desktop/src/renderer/src/components/JianpuEditor.vue | 简谱编辑视图和对外选区接口 |
+| desktop/src/renderer/src/utils/jianpuMeasureIndex.ts、jianpuPartCounter.ts | 页面范围、歌词行号和分声部小节计数 |
+| desktop/src/renderer/src/composables/usePlayer.ts、usePlayerPiano.ts | 播放控制与音频资源生命周期 |
+| desktop/src/renderer/src/utils/midiTimeline.ts | 曲目起音索引和播放位置 |
 | desktop/src/renderer/src/components/PublicationPreview.vue | 最终 A4 谱面预览、小节点击区域和原位源码编辑 |
 | desktop/src/renderer/src/components/JianpuPlayer.vue | MIDI 生成和播放 |
 | desktop/src/renderer/src/utils/playerVolume.ts | 播放器音量曲线、补偿增益和输出限幅上限 |
