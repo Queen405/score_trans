@@ -14,10 +14,12 @@ from ...models.ai.schemas import (
     AiChatMessageResponse,
     AiChatRequest,
     AiChatSessionResponse,
+    AiTranscribedPage,
     AiTranscribeRequest,
     AiTranscribeResponse,
-    AiTranscribedPage,
 )
+from ...models.common.errors import MissingFileError
+from ...models.common.messages import msg, technical
 from ...models.tasks.entities import ProgressCallback, report_progress
 from ...models.tasks.schemas import TaskSubmitResponse
 from ...services.ai.chat_service import AiChatService
@@ -58,11 +60,11 @@ class AiActions:
     ) -> AiTranscribeResponse:
         source = self.uploads.get_path(req.file_id)
         if not source or not source.exists():
-            raise FileNotFoundError(f"文件不存在：{req.file_id}")
+            raise MissingFileError(req.file_id)
 
         config = self.settings.load()
         output_dir = config.work_dir / "ai_transcribe" / uuid.uuid4().hex[:12]
-        report_progress(progress_callback, "ai", 5, "准备 AI 转写")
+        report_progress(progress_callback, "ai", 5, msg("progress.aiStart"))
         result = self.transcriber.transcribe(
             source,
             output_dir,
@@ -82,12 +84,12 @@ class AiActions:
             progress_callback=progress_callback,
         )
 
-        report_progress(progress_callback, "ai", 88, "写入 AI 草稿")
+        report_progress(progress_callback, "ai", 88, msg("progress.aiWrite"))
         jianpu_path = output_dir / f"{source.stem}_ai_jianpu.txt"
         self.file_service.write_text(jianpu_path, result.merged_jianpu_text)
         jianpu_file_id = self.uploads.register(jianpu_path)
 
-        report_progress(progress_callback, "ai", 94, "注册 AI 页面")
+        report_progress(progress_callback, "ai", 94, msg("progress.aiRegister"))
         pages: list[AiTranscribedPage] = []
         for page in result.pages:
             image_file_id = self._register_page_image(
@@ -106,7 +108,13 @@ class AiActions:
                     meter=page.result.meter,
                     tempo=page.result.tempo,
                     jianpu_text=page.jianpu_text,
-                    warnings=page.result.warnings,
+                    warnings=[
+                        *page.result.local_warnings,
+                        *(
+                            technical("warning.provider", w)
+                            for w in page.result.warnings
+                        ),
+                    ],
                     validation_errors=page.validation_errors,
                     confidence=page.result.confidence,
                 )
@@ -238,7 +246,14 @@ class AiActions:
                         },
                     )
         except Exception as exc:
-            yield _sse("error", {"error": str(exc)})
+            yield _sse(
+                "error",
+                {
+                    "error": technical("issue.ai", str(exc)).model_dump(
+                        exclude_none=True
+                    )
+                },
+            )
 
     def _chat(self) -> AiChatService:
         if self.chat is None:

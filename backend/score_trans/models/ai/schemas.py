@@ -8,6 +8,8 @@ from score_trans.models.common.types import (
     TargetKeyOrAuto,
 )
 
+from ...models.common.messages import LocalizedMessage
+
 
 class AiTranscribeRequest(BaseModel):
     file_id: str
@@ -31,8 +33,8 @@ class AiTranscribedPage(BaseModel):
     meter: str | None = None
     tempo: str | int | None = None
     jianpu_text: str
-    warnings: list[str] = Field(default_factory=list)
-    validation_errors: list[str] = Field(default_factory=list)
+    warnings: list[LocalizedMessage] = Field(default_factory=list)
+    validation_errors: list[LocalizedMessage] = Field(default_factory=list)
     confidence: float | None = None
 
 
@@ -44,7 +46,7 @@ class AiTranscribeResponse(BaseModel):
     merged_jianpu_text: str
     jianpu_file_id: str
     pages: list[AiTranscribedPage]
-    warnings: list[str] = Field(default_factory=list)
+    warnings: list[LocalizedMessage] = Field(default_factory=list)
 
 
 class AiChatMessageResponse(BaseModel):

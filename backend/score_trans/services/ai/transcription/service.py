@@ -3,22 +3,23 @@ from __future__ import annotations
 from pathlib import Path
 
 from ....config.settings import AI_API_KEY, AI_PROVIDER
-from ....models.common.errors import AITranscriptionError
 from ....domain.performance_marks import instrument_prompt
+from ....models.common.errors import AITranscriptionError
+from ....models.common.messages import LocalizedMessage, msg
 from ....models.common.types import (
     AccidentalMode,
     InstrumentProfile,
     normalize_instrument_profile,
 )
-from ....models.tasks.entities import ProgressCallback, report_progress
 from ....models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
+from ....models.tasks.entities import ProgressCallback, report_progress
 from ...settings.api_keys import provider_api_key
+from ...settings.defaults import configured_settings_dao
 from ...settings.provider_profiles import (
     provider_endpoint,
     resolve_provider_profile,
     resolve_provider_profile_or_default,
 )
-from ...settings.defaults import configured_settings_dao
 from ..core.protocols import VisionJianpuProvider
 from ..core.registry import create_provider
 from ..core.schemas import AiTranscriptionResult, TranscribedScorePage
@@ -104,7 +105,7 @@ class AiTranscriptionService:
         out_dir = Path(output_dir).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        report_progress(progress_callback, "ai_prepare", 10, "准备乐谱页面")
+        report_progress(progress_callback, "ai_prepare", 10, msg("progress.aiPrepare"))
         prepared_pages = prepare_score_pages(
             source,
             out_dir / "pages",
@@ -117,10 +118,13 @@ class AiTranscriptionService:
             )
 
         report_progress(
-            progress_callback, "ai_prepare", 20, f"已准备 {len(prepared_pages)} 页"
+            progress_callback,
+            "ai_prepare",
+            20,
+            msg("progress.aiPrepared", count=len(prepared_pages)),
         )
         pages: list[TranscribedScorePage] = []
-        warnings: list[str] = []
+        warnings: list[LocalizedMessage] = []
         total_pages = len(prepared_pages)
         profile_prompt = instrument_prompt(instrument_profile)
         combined_prompt = (
@@ -134,7 +138,7 @@ class AiTranscriptionService:
                 progress_callback,
                 "ai_transcribe",
                 start_percent,
-                f"AI 转写第 {prepared.page_index + 1} 页",
+                msg("progress.aiPage", page=prepared.page_index + 1),
             )
             page_prompt = combined_prompt
             if index > 0:
@@ -154,7 +158,7 @@ class AiTranscriptionService:
                 progress_callback,
                 "ai_validate",
                 start_percent,
-                f"第 {prepared.page_index + 1} 页模型已返回，校验简谱语法",
+                msg("progress.aiValidate", page=prepared.page_index + 1),
             )
             page_text = ensure_jianpu_header(
                 clean_jianpu_text(result.jianpu_text),
@@ -171,11 +175,9 @@ class AiTranscriptionService:
                 accidental_mode=accidental_mode,
                 check_measure_durations=check_measure_durations,
             )
-            if validation_errors:
-                warnings.extend(
-                    f"第 {prepared.page_index + 1} 页：{error}"
-                    for error in validation_errors
-                )
+            for error in validation_errors:
+                error.params["sourcePage"] = prepared.page_index + 1
+                warnings.append(error)
             pages.append(
                 TranscribedScorePage(
                     prepared=prepared,
@@ -189,10 +191,10 @@ class AiTranscriptionService:
                 progress_callback,
                 "ai_transcribe",
                 end_percent,
-                f"第 {prepared.page_index + 1} 页转写完成",
+                msg("progress.aiPageDone", page=prepared.page_index + 1),
             )
 
-        report_progress(progress_callback, "ai_merge", 84, "合并 AI 转写结果")
+        report_progress(progress_callback, "ai_merge", 84, msg("progress.aiMerge"))
         merged = merge_page_jianpu_texts(
             [page.jianpu_text for page in pages],
             target_key=target_key,

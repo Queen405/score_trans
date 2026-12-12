@@ -13,6 +13,7 @@ from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.exec.ai.actions import AiActions
 from score_trans.models.ai.schemas import AiTranscribeRequest
 from score_trans.models.common.errors import AITranscriptionError
+from score_trans.models.common.messages import technical
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.ai.chat_service import MAX_CONTEXT_MESSAGES, AiChatService
 from score_trans.services.ai.core import VisionPageResult, parse_vision_page_result
@@ -269,7 +270,9 @@ def test_ai_action_transcribes_uploaded_image_with_mock_provider(
     assert "1 1 5 5" in uploads.get_path(response.jianpu_file_id).read_text(
         encoding="utf-8"
     )
-    assert response.pages[0].warnings == ["第二小节看不清"]
+    assert response.pages[0].warnings == [
+        technical("warning.provider", "第二小节看不清")
+    ]
 
 
 def test_ai_action_flags_dotted_duration_prefix_variant(tmp_path: Path) -> None:
@@ -301,7 +304,7 @@ def test_ai_action_flags_dotted_duration_prefix_variant(tmp_path: Path) -> None:
     # The legacy `h.4'` (dot before degree) is no longer normalized — it is
     # rejected by the parser and surfaced as a validation error instead.
     assert page.jianpu_text == "1=C\n4/4\nh.4' 1 |"
-    assert any("附点" in err for err in page.validation_errors)
+    assert any(err.key == "diagnostic.dot" for err in page.validation_errors)
 
 
 def test_ai_action_measure_duration_warnings_follow_saved_config(
@@ -333,9 +336,7 @@ def test_ai_action_measure_duration_warnings_follow_saved_config(
         AiTranscribeRequest(file_id=uploads.register(source), target_key="C")
     )
 
-    assert response.pages[0].validation_errors == [
-        "第 1 小节：小节少拍：实际 3，目标 4"
-    ]
+    assert response.pages[0].validation_errors[0].key == "diagnostic.underfull"
 
 
 def test_pdf_to_png_pages_creates_one_png_per_page(tmp_path: Path) -> None:
@@ -388,7 +389,7 @@ def test_ai_plain_text_response_falls_back_to_jianpu_text() -> None:
     result = parse_vision_page_result("title=中阮\n1=C\n4/4\n1 2 3 4 |")
 
     assert result.jianpu_text.startswith("title=中阮")
-    assert result.warnings
+    assert result.local_warnings[0].key == "warning.plainText"
 
 
 def test_ai_validation_applies_accidental_mode() -> None:
@@ -416,7 +417,12 @@ def test_ai_validation_measure_duration_warnings_follow_setting() -> None:
     )
 
     assert disabled_errors == []
-    assert enabled_errors == ["第 1 小节：小节少拍：实际 3，目标 4"]
+    assert enabled_errors[0].key == "diagnostic.underfull"
+    assert enabled_errors[0].params == {
+        "measureNumber": 1,
+        "actual": "3",
+        "target": "4",
+    }
 
 
 def test_ai_chat_injects_jianpu_syntax_and_limits_memory(

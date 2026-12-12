@@ -600,7 +600,7 @@ def test_vision_retries_with_compact_prompt_when_truncated(
 
     # 结果完全来自重试响应：截断的半截 JSON 不参与拼接。
     assert result.jianpu_text == "1=C\n4/4\n1 2 3 4 |"
-    assert any("截断" in warning for warning in result.warnings)
+    assert any(item.key == "warning.retry" for item in result.local_warnings)
     assert len(captured) == 2
 
     first_prompt = captured[0]["messages"][1]["content"][0]["text"]
@@ -654,7 +654,7 @@ def test_vision_skips_retry_when_not_truncated(
     result = provider.transcribe_page(score_image)
 
     assert result.jianpu_text == "1=C\n4/4\n1 2 3 4 |"
-    assert not any("截断" in warning for warning in result.warnings)
+    assert not any(item.key == "warning.retry" for item in result.local_warnings)
     assert len(captured) == 1
 
 

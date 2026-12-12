@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from ....models.common.errors import AITranscriptionError
+from ....models.common.messages import msg
 from ....utils.json_parsing import content_to_text, parse_json_content
 from .schemas import VisionPageResult
 
@@ -17,9 +18,7 @@ def parse_vision_page_result(content: Any) -> VisionPageResult:
         if looks_like_jianpu_text(text):
             return VisionPageResult(
                 jianpu_text=text,
-                warnings=[
-                    "AI response was not JSON; used plain text transcription fallback."
-                ],
+                local_warnings=[msg("warning.plainText")],
                 confidence=None,
             )
         raise AITranscriptionError(
@@ -33,6 +32,7 @@ def parse_vision_page_result(content: Any) -> VisionPageResult:
     if not str(payload.get("jianpu_text") or "").strip():
         raise AITranscriptionError("AI transcription JSON must contain jianpu_text.")
 
+    payload.pop("local_warnings", None)
     try:
         return VisionPageResult.model_validate(payload)
     except Exception as exc:

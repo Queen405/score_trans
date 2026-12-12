@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from ....models.common.errors import AITranscriptionError
+from ....models.common.messages import msg
 from ....utils.media import image_to_data_url
 from ..core.config import AI_MAX_TOKENS, AI_SYSTEM_MSG, AI_TEMPERATURE
 from ..core.parsing import parse_vision_page_result
@@ -49,7 +50,7 @@ class OpenAICompatibleVisionTranscriber:
                 key=target_key,
                 meter="4/4",
                 jianpu_text=f"title={title or 'AI 简谱'}\n1={target_key}\n4/4\n1 2 3 4 |",
-                warnings=["dry_run: request was not sent"],
+                local_warnings=[msg("warning.dryRun")],
                 confidence=1.0,
             )
 
@@ -71,7 +72,6 @@ class OpenAICompatibleVisionTranscriber:
             ) from exc
 
         content = result.content
-        truncation_warnings: list[str] = []
         if result.finish_reason == "length":
             # 截断的 JSON 无法安全拼接续写：改用更紧凑的提示完整重试一次。
             compact_prompt = build_jianpu_prompt(
@@ -97,13 +97,10 @@ class OpenAICompatibleVisionTranscriber:
                     "紧凑提示重试仍未完成。请调大该 provider 的 max_tokens 或拆分乐谱页面。"
                 )
             content = retry_result.content
-            truncation_warnings.append(
-                "初次响应因 token 上限截断，已使用紧凑提示重试。"
-            )
 
         parsed = parse_vision_page_result(content)
-        if truncation_warnings:
-            parsed.warnings = [*truncation_warnings, *parsed.warnings]
+        if result.finish_reason == "length":
+            parsed.local_warnings.insert(0, msg("warning.retry"))
         return parsed
 
     def _request_page(
