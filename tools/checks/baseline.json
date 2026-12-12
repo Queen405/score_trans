@@ -1286,9 +1286,6 @@
     "desktop/src/renderer/src/api/client.ts": {
       "FUNCTION | uploadFileData": 44
     },
-    "desktop/src/renderer/src/api/history.ts": {
-      "TS-QUEUE | <module> | createKeyedAsyncQueue": 1
-    },
     "desktop/src/renderer/src/api/recognition.ts": {
       "ENDPOINT | stream": 25,
       "TS-FLOW | stream.renewDeadline | setTimeout": 1,
@@ -1569,8 +1566,8 @@
       "COMPLEX | useRecognition.resumeInterruptedRecognitionTasks": 15,
       "COMPLEX | useRecognition.submitRecognitionTargets": 26,
       "DEPTH | useRecognition.submitRecognitionTargets": 4,
-      "FILE | <module>": 488,
-      "FUNCTION | useRecognition": 451,
+      "FILE | <module>": 479,
+      "FUNCTION | useRecognition": 441,
       "FUNCTION | useRecognition.prepareHistory": 61,
       "FUNCTION | useRecognition.submitRecognitionTargets": 117
     },

@@ -177,3 +177,26 @@ test('partial recognition keeps page markers for every source page', () => {
     Array.from({ length: 10 }, (_, index) => `P${index + 1}`),
   )
 })
+
+test('history writes serialize per page, including a prior failed request', async () => {
+  let release
+  const first = new Promise(resolve => { release = resolve })
+  const started = []
+  const load = createLoader({
+    '../../api/history': { historyApi: {
+      updatePage(id, patch) {
+        started.push([id, patch.status])
+        return patch.status === 'processing' ? first : Promise.resolve({ data: { id }, error: null })
+      },
+    } },
+  })
+  const { saveRecognitionPage } = load('composables/recognition/pageWrites.ts')
+  const waiting = saveRecognitionPage(1, { status: 'processing' })
+  const next = saveRecognitionPage(1, { status: 'completed' })
+  await saveRecognitionPage(2, { status: 'failed' })
+  assert.deepEqual(started, [[1, 'processing'], [2, 'failed']])
+  release({ data: null, error: new Error('failed') })
+  assert.ok((await waiting).error)
+  assert.equal((await next).data.id, 1)
+  assert.deepEqual(started.at(-1), [1, 'completed'])
+})

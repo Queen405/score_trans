@@ -13,9 +13,6 @@ import type {
   HistoryPageUpdateRequest,
   JianpuSnapshotItem,
 } from '../models/types'
-import { createKeyedAsyncQueue } from '../utils/asyncCoordination'
-
-const pageUpdateQueue = createKeyedAsyncQueue<number>()
 
 export const historyApi = {
   list(limit: number, beforeId?: number): Promise<ApiResult<HistoryBatchListItem[]>> {
@@ -41,9 +38,7 @@ export const historyApi = {
   },
 
   updatePage(id: number, req: HistoryPageUpdateRequest): Promise<ApiResult<HistoryPage>> {
-    return pageUpdateQueue.enqueue(id, () =>
-      apiFetch(`/history/pages/${id}`, { method: 'PATCH', json: req }),
-    )
+    return apiFetch(`/history/pages/${id}`, { method: 'PATCH', json: req })
   },
 
   renameBatch(id: number, req: HistoryDisplayName): Promise<ApiResult<HistoryDisplayName>> {

@@ -3,6 +3,7 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
 import { type ReadyMusicXmlPage } from '../utils/musicXmlBatch'
 import { historyApi } from '../api/history'
+import { saveRecognitionPage } from './recognition/pageWrites'
 import { requireData, ApiError } from '../api/client'
 import type { AiTranscribeResponse, AiTranscribedPage, HistoryBatch, HistoryPage } from '../models/types'
 import type { TaskPage } from '../models/workspace'
@@ -45,7 +46,7 @@ export function useRecognitionResults({
     readyOmrPages.delete(target.pageId)
     if (historyPageId !== null) {
       try {
-        const updated = await requireData(historyApi.updatePage(historyPageId, {
+        const updated = await requireData(saveRecognitionPage(historyPageId, {
           task_id: '', status: 'failed', error_message: [msg],
         }))
         notifyHistoryPagePatched(historyPagePatchFromPage(updated))
@@ -97,7 +98,7 @@ export function useRecognitionResults({
       let page: HistoryPage | undefined
       if (historyPageId) {
         // 更新时保留用户的文字附件，清空上一轮识别候选。
-        page = await requireData(historyApi.updatePage(historyPageId, {
+        page = await requireData(saveRecognitionPage(historyPageId, {
           ...content, recognition_candidate_selections: {},
         }))
       } else {

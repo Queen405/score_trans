@@ -274,7 +274,7 @@ test('恢复识别按任务返回类型写回原页，重复的恢复通知不�
     '../stores/workspace': { useWorkspaceStore: () => store },
     '../stores/settings': { useSettingsStore: () => ({}) },
     '../stores/log': { useLogStore: () => ({}) },
-    '../api/pipeline': {}, '../api/ai': {}, '../api/files': {}, '../api/history': {},
+    '../api/pipeline': {}, '../api/ai': {}, '../api/files': {}, '../api/history': {}, '../../api/history': {},
     '../i18n': { t: key => key },
     '../api/client': { requireData: request => request },
     '../api/tasks': { tasksApi: { async waitForResult(taskId) {

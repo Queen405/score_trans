@@ -7,6 +7,7 @@ import { pipelineApi } from '../api/pipeline'
 import { aiApi } from '../api/ai'
 import { tasksApi } from '../api/tasks'
 import { historyApi } from '../api/history'
+import { saveRecognitionPage } from './recognition/pageWrites'
 import { filesApi } from '../api/files'
 import { ApiError, requireData } from '../api/client'
 import type { InstrumentProfile, TaskResultResponse } from '../models/types'
@@ -188,7 +189,7 @@ export function useRecognition() {
           } : {}),
         })
         if (!history.created) {
-          await requireData(historyApi.updatePage(historyPageId, {
+          await requireData(saveRecognitionPage(historyPageId, {
             status: 'processing',
             task_id: '',
             error_message: [],
@@ -328,7 +329,7 @@ export function useRecognition() {
 
   async function failInterruptedSubmission(historyPageId: number): Promise<void> {
     const detail = { key: 'recognize.error.submitInterrupted' }
-    const { data } = await historyApi.updatePage(historyPageId, {
+    const { data } = await saveRecognitionPage(historyPageId, {
       status: 'failed', task_id: '', error_message: [detail],
     })
     store.patchPageByHistoryPageId(historyPageId, {
@@ -412,19 +413,9 @@ export function useRecognition() {
   ): Promise<void> {
     if (!historyPageId) return
     try {
-      await requireData(historyApi.updatePage(historyPageId, {
-        task_id: taskId,
-        status: 'processing',
-        error_message: [],
-      }))
-      notifyHistoryPagePatched({
-        id: historyPageId,
-        patch: {
-          task_id: taskId,
-          status: 'processing',
-          error_message: [],
-        },
-      })
+      const patch = { task_id: taskId, status: 'processing' as const, error_message: [] }
+      await requireData(saveRecognitionPage(historyPageId, patch))
+      notifyHistoryPagePatched({ id: historyPageId, patch })
     } catch (error: unknown) {
       log.addLog(notice('recognize.log.saveTaskIdFailed', { detail: errorNotice(error) }), 'warn')
       updateLiveRecognitionPage(pageId, { taskId })

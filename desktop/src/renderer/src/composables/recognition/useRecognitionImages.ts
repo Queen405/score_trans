@@ -2,7 +2,7 @@ import { notice, errorNotice } from '../../i18n/notice'
 import { ref } from 'vue'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useLogStore } from '../../stores/log'
-import { historyApi } from '../../api/history'
+import { saveRecognitionPage } from './pageWrites'
 import { filesApi, type ImageRotationDirection } from '../../api/files'
 import { requireData } from '../../api/client'
 import type { TaskPage } from '../../models/workspace'
@@ -56,7 +56,7 @@ export function useRecognitionImages() {
         patch.originalFileName = result.filename
       }
       if (page.historyPageId) {
-        await requireData(historyApi.updatePage(page.historyPageId, {
+        await requireData(saveRecognitionPage(page.historyPageId, {
           input_file_id: result.file_id,
           input_file_name: result.filename,
           source_rotation: patch.sourceRotation ?? page.sourceRotation,
