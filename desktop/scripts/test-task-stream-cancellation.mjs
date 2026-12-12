@@ -81,17 +81,18 @@ async function loadTaskClient() {
 
   const load = createLoader({
     './client': { ApiError, getBaseURL, toApiResult, requireData, apiFetch, authenticatedFetch },
+    '../api/client': { ApiError, toApiResult, requireData },
     '../i18n': await import(i18nStubUrl),
   })
-  return load('api/tasks.ts')
+  return load('composables/taskSession.ts')
 }
 
 test('100 waiters use one stream and serial result downloads', async () => {
   const ids = Array.from({length:100}, (_,i)=>'task-'+i)
   const probe = makeProbe(ids)
-  const { tasksApi } = await loadTaskClient()
+  const { taskSession } = await loadTaskClient()
   const progress = []
-  const results = ids.map(id => tasksApi.waitForResult(id, event => progress.push([id,event.task_id])))
+  const results = ids.map(id => taskSession.waitForResult(id, event => progress.push([id,event.task_id])))
   await waitUntil(()=>probe.streams.length===1 && probe.polls.length===1)
   assert.equal(probe.polls[0].length,100)
   const stream=probe.streams[0]
@@ -112,11 +113,11 @@ test('100 waiters use one stream and serial result downloads', async () => {
 
 test('cancelling one waiter does not cancel the shared connection', async () => {
   const probe=makeProbe(['a','b'])
-  const {tasksApi}=await loadTaskClient()
+  const {taskSession}=await loadTaskClient()
   const cancellation=new AbortController()
-  const a=tasksApi.waitForResult('a',undefined,cancellation.signal)
-  const duplicate=tasksApi.waitForResult('a')
-  const b=tasksApi.waitForResult('b')
+  const a=taskSession.waitForResult('a',undefined,cancellation.signal)
+  const duplicate=taskSession.waitForResult('a')
+  const b=taskSession.waitForResult('b')
   await waitUntil(()=>probe.streams.length===1)
   cancellation.abort()
   assert.match((await a).error?.message ?? '',/已取消/)
@@ -134,9 +135,9 @@ test('cancelling one waiter does not cancel the shared connection', async () => 
 
 test('last cancellation aborts the stream without fallback polling', async () => {
   const probe=makeProbe(['a'])
-  const {tasksApi}=await loadTaskClient()
+  const {taskSession}=await loadTaskClient()
   const controller=new AbortController()
-  const result=tasksApi.waitForResult('a',undefined,controller.signal)
+  const result=taskSession.waitForResult('a',undefined,controller.signal)
   await waitUntil(()=>probe.streams.length===1)
   controller.abort()
   assert.match((await result).error?.message ?? '',/已取消/)
@@ -147,8 +148,8 @@ test('last cancellation aborts the stream without fallback polling', async () =>
 
 test('disconnect and lost completion recover from a batch status snapshot', async () => {
   const probe=makeProbe(['a'])
-  const {tasksApi}=await loadTaskClient()
-  const result=tasksApi.waitForResult('a')
+  const {taskSession}=await loadTaskClient()
+  const result=taskSession.waitForResult('a')
   await waitUntil(()=>probe.streams.length===1 && probe.polls.length===1)
   probe.statuses.set('a',status('a','completed',2,100))
   probe.streams[0].close()
@@ -172,7 +173,7 @@ test('assistant exposes stream cancellation through the stop control and compone
 test('recognition unmount owns task waits and clears its live recognition pages', () => {
   const recognizeSource = componentSources(path.resolve(here, '../src/renderer/src/views/RecognizeView.vue')).source
   assert.match(recognizeSource, /const recognitionWaitControllers = new Set<AbortController>\(\)/)
-  assert.match(recognizeSource, /tasksApi\.waitForResult\(taskId,[\s\S]*controller\.signal\)/)
+  assert.match(recognizeSource, /taskSession\.waitForResult\(taskId,[\s\S]*controller\.signal\)/)
   assert.match(
     recognizeSource,
     /onUnmounted\(\(\) => \{[\s\S]*controller\.abort\(\)[\s\S]*clearLiveRecognitionPage\(pageId\)/,
@@ -218,9 +219,9 @@ test('live recognition state is released after its owning page is cleared', asyn
 
 test('a lost terminal event on a healthy stream is recovered by periodic status polling', async () => {
   const probe=makeProbe(['a'])
-  const {tasksApi}=await loadTaskClient()
+  const {taskSession}=await loadTaskClient()
   const progress=[]
-  const result=tasksApi.waitForResult('a',e=>progress.push(e.percent))
+  const result=taskSession.waitForResult('a',e=>progress.push(e.percent))
   await waitUntil(()=>probe.streams.length===1 && probe.polls.length===1)
   probe.streams[0].emit(status('a','running',3,75))
   probe.streams[0].emit(status('a','running',2,20))
@@ -235,9 +236,9 @@ test('a lost terminal event on a healthy stream is recovered by periodic status 
 test('more than 200 subscriptions are polled in bounded sequential batches', async () => {
   const ids=Array.from({length:201},(_,i)=>'task-'+i)
   const probe=makeProbe(ids)
-  const {tasksApi}=await loadTaskClient()
+  const {taskSession}=await loadTaskClient()
   const controllers=ids.map(()=>new AbortController())
-  const results=ids.map((id,i)=>tasksApi.waitForResult(id,undefined,controllers[i].signal))
+  const results=ids.map((id,i)=>taskSession.waitForResult(id,undefined,controllers[i].signal))
   await waitUntil(()=>probe.polls.length>=2)
   assert.deepEqual(probe.polls.slice(0,2).map(ids=>ids.length),[200,1])
   assert.equal(probe.streams.length,1)
@@ -277,7 +278,7 @@ test('恢复识别按任务返回类型写回原页，重复的恢复通知不�
     '../api/pipeline': {}, '../api/ai': {}, '../api/files': {}, '../api/history': {}, '../../api/history': {},
     '../i18n': { t: key => key },
     '../api/client': { requireData: request => request },
-    '../api/tasks': { tasksApi: { async waitForResult(taskId) {
+    './taskSession': { taskSession: { async waitForResult(taskId) {
       calls.push(taskId)
       await nextTurn()
       return { result: responses[taskId] }

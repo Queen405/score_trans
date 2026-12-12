@@ -1264,26 +1264,6 @@
     "desktop/src/renderer/src/api/sse.ts": {
       "DEPTH | readServerEvents": 4
     },
-    "desktop/src/renderer/src/api/tasks.ts": {
-      "COMPLEX | TaskSession.accept": 16,
-      "COMPLEX | TaskSession.poll": 19,
-      "COMPLEX | TaskSession.pumpResults": 18,
-      "DEPTH | TaskSession.poll": 4,
-      "DEPTH | TaskSession.pumpResults": 5,
-      "FUNCTION | TaskSession.pumpResults": 43,
-      "TS-FLOW | TaskSession.accept | loop": 1,
-      "TS-FLOW | TaskSession.connect | loop": 1,
-      "TS-FLOW | TaskSession.connect.renew | setTimeout": 1,
-      "TS-FLOW | TaskSession.finish | loop": 1,
-      "TS-FLOW | TaskSession.poll | loop": 4,
-      "TS-FLOW | TaskSession.pumpResults | loop": 1,
-      "TS-FLOW | TaskSession.pumpResults | setTimeout": 1,
-      "TS-FLOW | TaskSession.schedulePoll | setTimeout": 1,
-      "TS-FLOW | abortableDelay.<callback> | setTimeout": 1,
-      "TS-QUEUE | <module> | session": 1,
-      "TS-QUEUE | TaskSession | AbortController": 1,
-      "TS-QUEUE | TaskSession | Map": 1
-    },
     "desktop/src/renderer/src/components/AiAssistant.vue": {
       "COMPLEX | send": 21,
       "DEPTH | send": 5,

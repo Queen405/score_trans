@@ -5,7 +5,7 @@ import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
 import { pipelineApi } from '../api/pipeline'
 import { aiApi } from '../api/ai'
-import { tasksApi } from '../api/tasks'
+import { taskSession } from './taskSession'
 import { historyApi } from '../api/history'
 import { saveRecognitionPage } from './recognition/pageWrites'
 import { filesApi } from '../api/files'
@@ -394,7 +394,7 @@ export function useRecognition() {
     recognitionWaitControllers.add(controller)
     let completed: TaskResultResponse
     try {
-      completed = await requireData(tasksApi.waitForResult(taskId, (event) => {
+      completed = await requireData(taskSession.waitForResult(taskId, (event) => {
         updatePageProgress(pageId, event)
       }, controller.signal))
     } finally {

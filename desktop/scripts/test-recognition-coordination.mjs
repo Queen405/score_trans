@@ -200,3 +200,12 @@ test('history writes serialize per page, including a prior failed request', asyn
   assert.equal((await next).data.id, 1)
   assert.deepEqual(started.at(-1), [1, 'completed'])
 })
+
+test('late polls cannot roll back progress or restart completed tasks', () => {
+  const current = { status: 'running', updated_at: 10 }
+  const done = { status: 'completed', updated_at: 9 }
+  assert.equal(taskState.advancesTask(current, { status: 'pending', updated_at: 9 }), false)
+  assert.equal(taskState.advancesTask(current, done), true)
+  assert.equal(taskState.advancesTask(done, current), false)
+  assert.equal(taskState.advancesTask(done, done), false)
+})
