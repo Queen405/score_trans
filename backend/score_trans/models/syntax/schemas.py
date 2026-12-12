@@ -33,6 +33,12 @@ class SyntaxDiagnostic(BaseModel):
 class SyntaxValidateRequest(BaseModel):
     jianpu_text: str
     purpose: Literal["editor", "publication"] = "editor"
+    editor_session_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="同一编辑器的交互校验只处理最新请求。正式输出忽略此字段。",
+    )
 
 
 class LyricLineSummary(BaseModel):

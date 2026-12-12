@@ -15,6 +15,8 @@ from score_trans.config.settings import (
     MAX_UPLOAD_REQUEST_BYTES,
 )
 
+from ..exec import composition
+from ..exec.syntax.actions import SyntaxActions
 from ..exec.tasks.actions import TaskActions
 from .auth import BearerAuthMiddleware, validate_api_token
 from .request_limits import RequestBodyLimitMiddleware
@@ -56,6 +58,9 @@ def create_app(
     )
     _init_task_state(app)
 
+    app.state.syntax_actions = SyntaxActions(
+        settings=composition.shared_settings_service()
+    )
     _install_middleware(
         app,
         effective_token,

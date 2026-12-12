@@ -4753,6 +4753,11 @@ export type components = {
         };
         /** SyntaxValidateRequest */
         SyntaxValidateRequest: {
+            /**
+             * Editor Session Id
+             * @description 同一编辑器的交互校验只处理最新请求。正式输出忽略此字段。
+             */
+            editor_session_id?: string | null;
             /** Jianpu Text */
             jianpu_text: string;
             /**

@@ -37,6 +37,10 @@ class RenderError(RuntimeError):
     """Raised when score rendering cannot produce a usable output."""
 
 
+class ValidationSuperseded(Exception):
+    """当前编辑请求已撤销，不能把过期诊断当成有效结果。"""
+
+
 class UploadTooLargeError(ValueError):
     """Raised before persisting partial uploads."""
 

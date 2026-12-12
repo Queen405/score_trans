@@ -11,8 +11,7 @@ const TRUNCATED_MARKER_ID = 'syntax-warning-truncated'
 
 /** 仅持有当前编辑器的一次定时任务或在途请求。正文以外的校验条件变化由 Store 显式失效。 */
 function createValidationQueue(
-  request: (text: string, signal: AbortSignal) => Promise<void>,
-  isValidated: (text: string) => boolean,
+  request: (text: string, signal: AbortSignal) => Promise<void>, isValidated: (text: string) => boolean,
 ) {
   const loading = ref(false)
   let scheduled: { text: string; timer: ReturnType<typeof setTimeout> } | null = null
@@ -46,14 +45,14 @@ function createValidationQueue(
     // 正文一变就让上一份校验失效，防抖等待期间也不能接收它的结果。
     cancelPending()
     if (isValidated(text)) return
-    const timer = setTimeout(() => { void validate(text) }, VALIDATION_DEBOUNCE_MS)
-    scheduled = { text, timer }
+    scheduled = { text, timer: setTimeout(() => { void validate(text) }, VALIDATION_DEBOUNCE_MS) }
   }
 
   return { cancelPending, loading, schedule, validate }
 }
 
 export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => {
+  const editorSessionId = crypto.randomUUID()
   const diagnostics = ref<SyntaxDiagnostic[]>([])
   const validatedText = ref<string | null>(null)
   const lyrics = ref<LyricLineSummary[]>([])
@@ -112,7 +111,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
       clearActive()
       return
     }
-    const result = await syntaxApi.validate({ jianpu_text: text }, signal)
+    const result = await syntaxApi.validate({ jianpu_text: text, editor_session_id: editorSessionId }, signal)
     if (signal.aborted) return
     if (result.error) {
       if (result.error.code === 'aborted') return

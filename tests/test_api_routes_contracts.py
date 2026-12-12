@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -346,7 +347,11 @@ def test_syntax_validate_truncates_diagnostics_above_limit(tmp_path: Path) -> No
 def test_publication_diagnostic_limit_keeps_blocking_errors() -> None:
     class FixtureValidator(SyntaxValidator):
         def validate_document(
-            self, text: str, *, check_measure_durations: bool = False
+            self,
+            text: str,
+            *,
+            check_measure_durations: bool = False,
+            checkpoint: Callable[[], None] | None = None,
         ) -> tuple[
             list[SyntaxDiagnostic], list[LyricLineSummary], list[SyntaxDiagnostic]
         ]:

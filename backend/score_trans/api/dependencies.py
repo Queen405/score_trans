@@ -83,8 +83,8 @@ def get_settings_actions() -> SettingsActions:
     return SettingsActions(service=composition.shared_settings_service())
 
 
-def get_syntax_actions() -> SyntaxActions:
-    return SyntaxActions(settings=composition.shared_settings_service())
+async def get_syntax_actions(request: Request) -> SyntaxActions:
+    return request.app.state.syntax_actions
 
 
 def get_jianpu_actions() -> JianpuActions:
