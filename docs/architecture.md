@@ -30,6 +30,8 @@ flowchart TD
 
 Electron 主进程管理窗口、后端生命周期、文件对话框和更新。预加载层按 [IPC 契约](../desktop/src/shared/ipc.ts)导出必要能力。渲染进程经[统一客户端](../desktop/src/renderer/src/api/client.ts)访问后端，文件和流式请求同样需要鉴权。
 
+每个应用实例的 `TaskActions` 持有自己的后台任务、OMR 并发限制和设置锁。关闭时先停止接收任务，再等待已登记的任务结束。任务服务只广播结构化进度，HTTP 层处理 SSE 帧与心跳。桌面端的 `taskSession` 在等待者间共享事件连接，按批补查进度并串行接收结果。取消单个等待者不会影响同一任务的其他订阅。
+
 ## 后端依赖方向
 
 下表列出跨层导入集合。具体检查由[架构测试](../tests/test_architecture.py)执行。
