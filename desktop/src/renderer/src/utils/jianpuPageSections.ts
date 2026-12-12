@@ -214,42 +214,21 @@ export function ensureRecognizedPageTempoHeader(text: string, pageIndex: number)
   return pageIndex === 0 ? ensureRecognizedTempoHeader(normalized) : normalized
 }
 
-export function migrateLegacyJianpuPageText(
-  batchText: string,
-  pages: JianpuPageSource[],
-): string {
-  if (hasJianpuPageMarkers(batchText)) return normalizeLineEndings(batchText)
-  if (!pages.length) return normalizeLineEndings(batchText)
-
-  const normalizedBatchText = normalizeLineEndings(batchText)
-  if (!normalizedBatchText.trim()) return composeJianpuPageText(pages)
-
-  const legacyMergedText = pages
-    .map((page) => normalizeLineEndings(page.jianpuText ?? '').trim())
-    .filter(Boolean)
-    .join('\n\n')
-  if (legacyMergedText === normalizedBatchText.trim()) {
-    return composeJianpuPageText(pages)
-  }
-
-  return composeJianpuPageText(pages.map((page, pageIndex) => ({
-    ...page,
-    jianpuText: pageIndex === 0 ? normalizedBatchText : '',
-  })))
-}
-
+/** 识别进行中批次可能只有页标记。正文到齐后补入对应源页，不对已有正文重新猜分页。 */
 export function restoreJianpuPageText(
   batchText: string,
   pages: JianpuPageSource[],
 ): string {
-  const migrated = migrateLegacyJianpuPageText(batchText, pages)
-  if (!pages.some((page) => page.jianpuText?.trim())) return migrated
-
-  const sections = parseJianpuPageSections(migrated)
-  if (sections.length && sections.every((section) => !section.body.trim())) {
+  const text = normalizeLineEndings(batchText)
+  if (!pages.some(page => page.jianpuText?.trim())) return text
+  // 单页转换的响应只含页内正文，工作区还要补齐该源页的文件名与定位标记。
+  if (pages.length === 1 && text.trim() && !hasJianpuPageMarkers(text)) {
+    return composeJianpuPageText([{ ...pages[0], jianpuText: text }])
+  }
+  if (!text.trim() || parseJianpuPageSections(text).every(section => !section.body.trim())) {
     return composeJianpuPageText(pages)
   }
-  return migrated
+  return text
 }
 
 export function replaceJianpuSectionBody(

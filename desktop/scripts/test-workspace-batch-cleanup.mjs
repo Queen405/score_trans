@@ -1,68 +1,11 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import ts from 'typescript'
-import { createPinia, setActivePinia } from 'pinia'
-import { i18nStubUrl } from './lib/i18n-stub.mjs'
+import { createRequire } from 'node:module'
+import { createLoader } from './lib/load-source.mjs'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-
-function compileModule(sourcePath, replacements = []) {
-  let compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: {
-      module: ts.ModuleKind.ES2022,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName: sourcePath,
-  }).outputText
-  for (const [from, to] of replacements) {
-    compiled = compiled.replaceAll(from, to)
-  }
-  return `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
-}
-
-const jianpuSectionsPath = path.resolve(
-  here,
-  '../src/renderer/src/utils/jianpuPageSections.ts',
-)
-const jianpuSyntaxPath = path.resolve(
-  here,
-  '../src/renderer/src/utils/jianpuSyntax.ts',
-)
-const jianpuSyntaxUrl = compileModule(jianpuSyntaxPath)
-const jianpuSectionsUrl = compileModule(jianpuSectionsPath, [
-  ["from './jianpuSyntax'", `from '${jianpuSyntaxUrl}'`],
-])
-const unsavedChangeStatePath = path.resolve(
-  here,
-  '../src/renderer/src/utils/unsavedChangeState.ts',
-)
-const unsavedChangeStateUrl = compileModule(unsavedChangeStatePath)
-const liveRecognitionStateUrl = compileModule(path.resolve(
-  here,
-  '../src/renderer/src/utils/liveRecognitionState.ts',
-))
-const workspacePath = path.resolve(
-  here,
-  '../src/renderer/src/stores/workspace.ts',
-)
-const jianpuLayoutUrl = compileModule(path.resolve(
-  here,
-  '../src/renderer/src/utils/jianpuLayout.ts',
-))
-const workspaceUrl = compileModule(workspacePath, [
-  ["from 'pinia'", `from '${pathToFileURL(path.resolve(here, '../node_modules/pinia/dist/pinia.mjs')).href}'`],
-  ["from 'vue'", `from '${pathToFileURL(path.resolve(here, '../node_modules/vue/dist/vue.runtime.esm-bundler.js')).href}'`],
-  ["from '../utils/jianpuPageSections'", `from '${jianpuSectionsUrl}'`],
-  ["from '../utils/liveRecognitionState'", `from '${liveRecognitionStateUrl}'`],
-  ["from '../utils/unsavedChangeState'", `from '${unsavedChangeStateUrl}'`],
-  ["from '../utils/jianpuLayout'", `from '${jianpuLayoutUrl}'`],
-  ["from '../i18n'", `from '${i18nStubUrl}'`],
-])
-const { useWorkspaceStore } = await import(workspaceUrl)
+const { createPinia, setActivePinia } = createRequire(import.meta.url)('pinia')
+const { useWorkspaceStore } = createLoader({ '../i18n': { t: key => key } })('stores/workspace.ts')
 
 function createLoadedBatch(pageCount = 3) {
   setActivePinia(createPinia())
@@ -131,7 +74,7 @@ test('new blank Jianpu stays clean and discarding it leaves the previous batch a
   store.setBatchJianpuText('1 2 3 4 |')
   assert.equal(store.currentBatchHasUnsavedChanges, true)
   store.discardCurrentBatch()
-  assert.equal(store.batchJianpuTexts[draftBatchId], undefined)
+  assert.equal(store.batchStates[draftBatchId]?.text, undefined)
   assert.deepEqual(store.pages, [previousPage])
   assert.equal(store.hasUnsavedChanges, false)
 
@@ -155,7 +98,7 @@ test('removing a middle page reindexes batch OCR state and removes only that pag
     { page_index: 0, ocr_text: 'dirty-1' },
     { page_index: 1, ocr_text: 'dirty-3' },
   ])
-  assert.deepEqual(store.batchRenderPageOcrDirty[batchId], { 0: true, 1: true })
+  assert.deepEqual(store.batchStates[batchId]?.ocrDirty, { 0: true, 1: true })
   assert.equal(store.currentBatchRenderPageOcrDirty, true)
   assert.deepEqual(store.currentBatchJianpuPendingPageIds, [])
   assert.equal(store.pages.length, 2)
@@ -173,10 +116,10 @@ test('removing the last page preserves earlier batch OCR state without stale num
     { page_index: 1, ocr_text: 'dirty-2' },
   ])
   assert.deepEqual(
-    Object.keys(store.batchRenderPageOcrTexts[batchId] ?? {}).map(Number),
+    Object.keys(store.batchStates[batchId]?.ocrTexts ?? {}).map(Number),
     [0, 1],
   )
-  assert.deepEqual(store.batchRenderPageOcrDirty[batchId], { 0: true, 1: false })
+  assert.deepEqual(store.batchStates[batchId]?.ocrDirty, { 0: true, 1: false })
 })
 
 test('removing the final batch page deletes every per-batch record', () => {
@@ -188,15 +131,7 @@ test('removing the final batch page deletes every per-batch record', () => {
 
   assert.equal(store.pages.length, 0)
   assert.equal(store.currentBatchId, null)
-  assert.equal(store.batchRenderPageFileIds[batchId], undefined)
-  assert.equal(store.batchRenderPageOcrTexts[batchId], undefined)
-  assert.equal(store.batchRenderPageOcrDirty[batchId], undefined)
-  assert.equal(store.batchRenderLayoutKeys[batchId], undefined)
-  assert.equal(store.batchLayoutOverrides[batchId], undefined)
-  assert.equal(store.batchJianpuTexts[batchId], undefined)
-  assert.equal(store.batchJianpuDirty[batchId], undefined)
-  assert.equal(store.batchJianpuPendingPageIds[batchId], undefined)
-  assert.equal(store.batchUserChangeRevisions[batchId], undefined)
+  assert.equal(store.batchStates[batchId], undefined)
 })
 
 test('render stale state alone does not count as an unsaved user edit', () => {
@@ -352,4 +287,21 @@ test('layout overrides are cloned, tracked as edits, and cleared explicitly', ()
 
   store.setBatchLayoutOverride(null, batchId, false)
   assert.equal(store.currentBatchLayoutOverride, null)
+})
+
+test('current page fields always project the selected source, including MusicXML and anchors', () => {
+  const store = createLoadedBatch(2)
+  const [a, b] = store.currentBatchPages
+  store.patchPageById(a.id, { musicxmlText: '<first/>', musicxmlFileId: 'a' })
+  store.patchPageById(b.id, { musicxmlText: '<second/>', musicxmlFileId: 'b' })
+  store.selectPageById(a.id)
+  assert.equal(store.musicxmlText, '<first/>')
+  store.selectPageById(b.id)
+  assert.equal(store.musicxmlFileId, 'b')
+  assert.equal(store.musicxmlText, '<second/>')
+  store.patchPageById(a.id, { musicxmlText: '<late/>' })
+  assert.equal(store.musicxmlText, '<second/>')
+  store.reset()
+  assert.equal(store.musicxmlText, '')
+  assert.deepEqual(store.batchStates, {})
 })

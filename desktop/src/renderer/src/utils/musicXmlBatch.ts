@@ -1,5 +1,5 @@
 import type { HistoryBatch, MusicXmlBatchPage, PipelineResponse } from '../models/types'
-import type { TaskPage } from '../stores/workspace'
+import type { TaskPage } from '../models/workspace'
 import { parseJianpuPageSections } from './jianpuPageSections'
 
 export interface ReadyMusicXmlPage {

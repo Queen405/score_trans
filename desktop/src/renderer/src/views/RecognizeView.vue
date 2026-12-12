@@ -367,7 +367,7 @@ import type {
   TaskResultResponse,
   SyntaxDiagnostic,
 } from '../models/types'
-import type { TaskPage, TaskPageStatus } from '../stores/workspace'
+import type { TaskPage, TaskPageStatus } from '../models/workspace'
 import { splitJianpuAndOcr } from '../utils/ocrText'
 import { reconcileTextAnchors } from '../utils/textAnchorTracking'
 import { hashJianpuText } from '../utils/jianpuTextState'

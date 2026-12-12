@@ -949,7 +949,7 @@ import type {
   RenderPageOcrText,
   SheetEntitiesDTO,
 } from '../models/types'
-import type { TaskPage, TaskPageStatus } from '../stores/workspace'
+import type { TaskPage, TaskPageStatus } from '../models/workspace'
 import JianpuEditor from '../components/JianpuEditor.vue'
 import JianpuPlayer from '../components/JianpuPlayer.vue'
 import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
@@ -2542,7 +2542,7 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
   const pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
 
   restoredPages = new Map(allPages.map((entry) => [entry.id, entry]))
-  const migratedPages = allPages.map((p) => {
+  const sourcePages = allPages.map((p) => {
     const split = splitJianpuAndOcr(p.jianpu_text || '')
     const hasTextAnchorBaseline = p.text_anchor_baseline_text !== undefined
       && p.text_anchor_baseline_anchors !== undefined
@@ -2551,7 +2551,7 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
 
   const preview = click && historyPageNameClick === click ? click : null
   const retainedBatchIds = store.loadBatch(
-    migratedPages.map((r) => ({
+    sourcePages.map((r) => ({
       manualJianpu: !!batch.manual_jianpu_id,
       batchLabel: batch.display_name ?? undefined,
       inputFileName: r.page.input_file_name,

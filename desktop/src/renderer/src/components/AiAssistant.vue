@@ -631,7 +631,7 @@ function initFabPosition(): void {
   if (saved) {
     try {
       const parsed = JSON.parse(saved) as {
-        relX?: number; relY?: number; left?: number; top?: number
+        relX?: number; relY?: number
         dock?: 'left' | 'right' | null
       }
       // Restore half-dock state if saved
@@ -652,19 +652,7 @@ function initFabPosition(): void {
         return
       }
 
-      let relX = parsed.relX
-      let relY = parsed.relY
-
-      // 兼容旧格式（绝对像素）
-      if (relX === undefined && parsed.left !== undefined) {
-        const maxW = Math.max(1, window.innerWidth - FAB_SIZE)
-        relX = (parsed.left ?? 0) / maxW
-      }
-      if (relY === undefined && parsed.top !== undefined) {
-        const maxH = Math.max(1, window.innerHeight - FAB_SIZE)
-        relY = (parsed.top ?? 0) / maxH
-      }
-
+      const { relX, relY } = parsed
       const { left, top } = fromRelative(relX ?? 1, relY ?? 1)
       fabLeft.value = clamp(left, fabBoundsLeft(), fabBoundsRight())
       fabTop.value = clamp(top, fabBoundsTop(), fabBoundsBottom())

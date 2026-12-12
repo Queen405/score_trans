@@ -1,4 +1,4 @@
-import type { TaskPageInput, TaskPageStatus } from '../stores/workspace'
+import type { TaskPageInput, TaskPageStatus } from '../models/workspace'
 
 interface LiveRecognitionState {
   historyPageId: number

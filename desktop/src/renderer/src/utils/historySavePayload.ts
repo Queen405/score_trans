@@ -1,4 +1,4 @@
-import type { TaskPage } from '../stores/workspace'
+import type { TaskPage } from '../models/workspace'
 import type {
   HistoryBatchSaveRequest,
   HistoryCreateRequest,

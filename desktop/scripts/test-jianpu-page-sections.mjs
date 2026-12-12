@@ -361,21 +361,6 @@ test('page section body offsets preserve lone CR line endings', () => {
   assert.equal(text.slice(offset, offset + 3), '1=G')
 })
 
-test('legacy merged text migrates to explicit page markers', () => {
-  const pages = [
-    { inputFileName: 'p1.png', jianpuText: '1 2 |' },
-    { inputFileName: 'p2.png', jianpuText: '3 4 |' },
-  ]
-  const migrated = utils.migrateLegacyJianpuPageText('1 2 |\n\n3 4 |', pages)
-
-  assert.match(migrated, /^\/\/ @page 1 name="p1\.png"/)
-  assert.match(migrated, /\/\/ @page 2 name="p2\.png"/)
-  assert.deepEqual(
-    utils.parseJianpuPageSections(migrated).map((section) => section.body),
-    ['1 2 |', '3 4 |'],
-  )
-})
-
 test('history restore rebuilds a stale marker-only batch from completed pages', () => {
   const initialPages = [
     { inputFileName: 'p1.png', jianpuText: '' },

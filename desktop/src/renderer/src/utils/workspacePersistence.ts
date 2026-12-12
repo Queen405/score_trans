@@ -8,7 +8,7 @@ import type {
   RenderPageOcrText,
 } from '../models/types'
 import type { JianpuLayoutConfig } from './jianpuLayout'
-import type { TaskPage } from '../stores/workspace'
+import type { TaskPage, WorkspaceBatch } from '../models/workspace'
 import type { ChangeRevision, UserChangeKind } from './unsavedChangeState'
 import { buildBatchPersistenceSnapshot } from './historySavePayload'
 import { readMeasureJournal, sameRenderFiles, saveMeasureJournal } from './measureEdits'
@@ -27,10 +27,7 @@ export interface WorkspacePersistenceStore {
   currentBatchId: string | null
   hasUnsavedChanges: boolean
   batches: Array<{ id: string; pages: TaskPage[] }>
-  batchRenderPageFileIds: Record<string, string[]>
-  batchRenderOutputStale: Record<string, boolean>
-  batchRenderLayoutKeys: Record<string, string>
-  batchLayoutOverrides: Record<string, JianpuLayoutConfig | null>
+  batchStates: Record<string, WorkspaceBatch>
   batchJianpuTextFor(batchId: string): string
   batchJianpuPendingPageIdsFor?(batchId: string): string[]
   batchRenderPageOcrTextsFor(batchId: string): RenderPageOcrText[]
@@ -120,7 +117,7 @@ function matchesRenderSnapshot(
   store: WorkspacePersistenceStore, batchId: string, captured: ChangeRevision, files: string[] | undefined,
 ): boolean {
   const current = store.captureBatchChangeRevision(batchId)
-  return store.batchRenderPageFileIds[batchId] === files
+  return store.batchStates[batchId]?.renderFileIds === files
     && (Object.keys(captured) as UserChangeKind[]).every(kind => captured[kind] === current[kind])
 }
 
@@ -180,17 +177,17 @@ export function createWorkspacePersistence(
     const pages = overrides.pages ?? localPages
     const manualJianpu = pages[0]?.manualJianpu === true
     const captured = store.captureBatchChangeRevision(batchId)
-    const previousRenderFiles = store.batchRenderPageFileIds[batchId]
+    const previousRenderFiles = store.batchStates[batchId]?.renderFileIds
     const snapshot = buildBatchPersistenceSnapshot({
       pages,
       jianpuText: overrides.jianpuText ?? store.batchJianpuTextFor(batchId),
-      renderPageFileIds: overrides.renderPageFileIds ?? store.batchRenderPageFileIds[batchId] ?? [],
+      renderPageFileIds: overrides.renderPageFileIds ?? store.batchStates[batchId]?.renderFileIds ?? [],
       renderPageOcrTexts: overrides.renderPageOcrTexts ?? store.batchRenderPageOcrTextsFor(batchId),
-      renderOutputStale: overrides.renderOutputStale ?? store.batchRenderOutputStale[batchId] ?? true,
-      renderLayoutKey: overrides.renderLayoutKey ?? store.batchRenderLayoutKeys[batchId] ?? '',
+      renderOutputStale: overrides.renderOutputStale ?? store.batchStates[batchId]?.renderStale ?? true,
+      renderLayoutKey: overrides.renderLayoutKey ?? store.batchStates[batchId]?.layoutKey ?? '',
       renderLayoutOverride: overrides.renderLayoutOverride !== undefined
         ? overrides.renderLayoutOverride
-        : store.batchLayoutOverrides[batchId] ?? null,
+        : store.batchStates[batchId]?.layoutOverride ?? null,
       source,
       pendingPageIds: store.batchJianpuPendingPageIdsFor
         ? new Set(store.batchJianpuPendingPageIdsFor(batchId)) : undefined,
@@ -368,7 +365,7 @@ export function createWorkspacePersistence(
     const historyBatchId = historyBatchIdForPages(pages)
     if (!historyBatchId) return null
     const captured = store.captureBatchChangeRevision(batchId)
-    const previousRenderFiles = store.batchRenderPageFileIds[batchId]
+    const previousRenderFiles = store.batchStates[batchId]?.renderFileIds
     const saved = unwrap(await client.updateRenderState(historyBatchId, {
       ...(state.expectedRenderStateRevision
         ? { expected_render_state_revision: state.expectedRenderStateRevision }
