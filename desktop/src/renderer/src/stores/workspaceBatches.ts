@@ -32,39 +32,18 @@ export function useWorkspaceBatches(
   }
 
 
-  const currentBatchRenderPageFileIds = computed(() => {
-    const batchId = currentBatchId.value
-    if (!batchId) return []
-    return batchStates.value[batchId]?.renderFileIds ?? []
-  })
-  const currentBatchJianpuText = computed(() => {
-    const batchId = currentBatchId.value
-    if (!batchId) return jianpuText.value
-    return batchStates.value[batchId]?.text ?? ''
-  })
-  const currentBatchJianpuDirty = computed(() => {
-    const batchId = currentBatchId.value
-    if (!batchId) return jianpuDirty.value
-    return batchStates.value[batchId]?.textDirty ?? false
-  })
-  const currentBatchJianpuPendingPageIds = computed(() => {
-    const batchId = currentBatchId.value
-    if (!batchId) return []
-    return batchStates.value[batchId]?.pendingPageIds ?? []
-  })
-  const currentBatchRenderOutputStale = computed(() => {
-    const batchId = currentBatchId.value
-    if (!batchId) return false
-    return isBatchRenderPageOcrDirty(batchId)
-  })
-  const currentBatchRenderLayoutKey = computed(() => {
-    const batchId = currentBatchId.value
-    return batchId ? (batchStates.value[batchId]?.layoutKey ?? '') : ''
-  })
-  const currentBatchLayoutOverride = computed(() => {
-    const batchId = currentBatchId.value
-    return batchId ? (batchStates.value[batchId]?.layoutOverride ?? null) : null
-  })
+  const current = computed(() => currentBatchId.value ? batchStates.value[currentBatchId.value] : undefined)
+  const currentBatchRenderPageFileIds = computed(() => current.value?.renderFileIds ?? [])
+  const currentBatchJianpuPendingPageIds = computed(() => current.value?.pendingPageIds ?? [])
+  const currentBatchRenderLayoutKey = computed(() => current.value?.layoutKey ?? '')
+  const currentBatchLayoutOverride = computed(() => current.value?.layoutOverride ?? null)
+  const currentBatchRenderOutputStale = computed(() => currentBatchId.value
+    ? isBatchRenderPageOcrDirty(currentBatchId.value) : false)
+  // 只有尚未绑定批次的编辑器使用临时正文。切到空批次时不得复用上一页。
+  const currentBatchJianpuText = computed(() => currentBatchId.value
+    ? current.value?.text ?? '' : jianpuText.value)
+  const currentBatchJianpuDirty = computed(() => currentBatchId.value
+    ? current.value?.textDirty ?? false : jianpuDirty.value)
   const currentBatchHasUnsavedChanges = computed(() => {
     const batchId = currentBatchId.value
     return batchId ? isBatchUnsaved(batchId) : jianpuDirty.value

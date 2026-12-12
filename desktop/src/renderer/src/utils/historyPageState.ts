@@ -1,3 +1,4 @@
+import type { TaskPageStatus } from '../models/workspace'
 import type { HistoryPage } from '../models/types'
 import type { HistoryPagePatchDetail } from './historyEvents'
 
@@ -29,4 +30,35 @@ export function historyPagePatchFromPage(page: HistoryPage): HistoryPagePatchDet
 
 export function isPreviewableHistoryFile(fileName: string): boolean {
   return /\.(pdf|png|jpe?g|tiff?|webp)$/i.test(fileName)
+}
+
+/** 恢复已保存的谱面与接收识别结果共用映射。原始附件、正文和锚点必须来自同一页。 */
+export function historyPageContent(page: HistoryPage, jianpuText = page.jianpu_text) {
+  const hasTextAnchorBaseline = page.text_anchor_baseline_text !== undefined
+    && page.text_anchor_baseline_anchors !== undefined
+  return {
+    historyPageId: page.id,
+    taskId: page.task_id || '',
+    musicxmlFileId: page.musicxml_file_id,
+    jianpuText,
+    svgFileId: page.svg_file_id,
+    overlayFileId: page.overlay_file_id || page.overlay_svg_file_id || '',
+    sourceMapFileId: page.source_map_file_id ?? '',
+    textHash: page.text_hash ?? '',
+    textAnchors: page.text_anchors ?? [],
+    textAnchorBaselineText: hasTextAnchorBaseline
+      ? page.text_anchor_baseline_text
+      : jianpuText,
+    textAnchorBaselineAnchors: hasTextAnchorBaseline
+      ? page.text_anchor_baseline_anchors
+      : (page.text_anchors ?? []),
+    textAttachments: page.text_attachments ?? [],
+    status: page.status as TaskPageStatus,
+    errorMessage: page.error_message,
+    omrFileId: page.omr_file_id ?? '',
+    originalMusicxml: page.original_musicxml ?? '',
+    workingMusicxml: page.working_musicxml ?? '',
+    deletedSourceIds: page.deleted_source_ids ?? [],
+    recognitionCandidateSelections: page.recognition_candidate_selections ?? {},
+  }
 }

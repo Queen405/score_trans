@@ -53,47 +53,8 @@ export interface TaskPage {
   recognitionCandidateSelections: Record<string, string>
 }
 
-export interface TaskPageInput {
-  inputFileName: string
-  batchId?: string
-  batchLabel?: string
-  batchSealed?: boolean
-  manualJianpu?: boolean
-  historyPageId?: number | null
-  historyBatchId?: number | null
-  taskId?: string
-  inputFileId: string
-  sourceDocumentFileId?: string
-  sourceDocumentName?: string
-  sourcePageIndex?: number
-  sourceRotation?: 0 | 90 | 180 | 270
-  originalFileName?: string
-  originalFileId?: string
-  musicxmlFileId?: string
-  musicxmlText?: string
-  jianpuText?: string
-  ocrText?: string
-  jianpuDirty?: boolean
-  svgFileId?: string
-  svgFileIds?: string[]
-  overlayFileId?: string
-  sourceMapFileId?: string
-  textAnchors?: TextAnchor[]
-  textAnchorBaselineText?: string
-  textAnchorBaselineAnchors?: TextAnchor[]
-  textAttachments?: SourceTextAttachment[]
-  textHash?: string
-  status?: TaskPageStatus
-  taskProgressStatus?: string
-  progressPercent?: number
-  progressMessage?: string
-  errorMessage?: string
-  omrFileId?: string
-  originalMusicxml?: string
-  workingMusicxml?: string
-  deletedSourceIds?: string[]
-  recognitionCandidateSelections?: Record<string, string>
-}
+/** 页面身份由工作区分配。输入必须指明文件，其余字段由新建或恢复流程补齐。 */
+export type TaskPageInput = Pick<TaskPage, 'inputFileName' | 'inputFileId'> & Partial<Omit<TaskPage, 'id'>>
 
 /** 一个本地批次共用的编辑和排版状态，随最后一张源页一起释放。 */
 export interface WorkspaceBatch {

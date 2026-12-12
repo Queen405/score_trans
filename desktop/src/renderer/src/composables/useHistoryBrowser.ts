@@ -9,12 +9,11 @@ import { useLogStore } from '../stores/log'
 import { historyApi } from '../api/history'
 import { requireData } from '../api/client'
 import type { HistoryBatchListItem, HistoryBatch, HistoryPage } from '../models/types'
-import type { TaskPageStatus } from '../models/workspace'
 import { splitJianpuAndOcr } from '../utils/ocrText'
 import { parseJianpuPageSections, restoreJianpuPageText, serializeJianpuPageSections } from '../utils/jianpuPageSections'
 import { liveRecognitionTaskPatch } from '../utils/liveRecognitionState'
 import { createRequestEpoch } from '../utils/asyncCoordination'
-import { isPreviewableHistoryFile } from '../utils/historyPageState'
+import { historyPageContent, isPreviewableHistoryFile } from '../utils/historyPageState'
 import { listenHistoryPagePatched, listenHistoryUpdated, type HistoryPagePatchDetail } from '../utils/historyEvents'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
@@ -354,54 +353,29 @@ export function useHistoryBrowser({
     const pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
 
     restoredPages = new Map(allPages.map((entry) => [entry.id, entry]))
-    const sourcePages = allPages.map((p) => {
-      const split = splitJianpuAndOcr(p.jianpu_text || '')
-      const hasTextAnchorBaseline = p.text_anchor_baseline_text !== undefined
-        && p.text_anchor_baseline_anchors !== undefined
-      return { page: p, split, jianpu: split.jianpuText, hasTextAnchorBaseline }
-    })
-
     const preview = click && historyPageNameClick === click ? click : null
     const retainedBatchIds = store.loadBatch(
-      sourcePages.map((r) => ({
-        manualJianpu: !!batch.manual_jianpu_id,
-        batchLabel: batch.display_name ?? undefined,
-        inputFileName: r.page.input_file_name,
-        inputFileId: r.page.input_file_id,
-        originalFileName: isPreviewableHistoryFile(r.page.input_file_name) ? r.page.input_file_name : '',
-        originalFileId: isPreviewableHistoryFile(r.page.input_file_name) ? r.page.input_file_id : '',
-        sourceDocumentFileId: r.page.source_document_file_id ?? '',
-        sourceDocumentName: r.page.source_document_name ?? '',
-        sourcePageIndex: r.page.source_page_index ?? -1,
-        sourceRotation: r.page.source_rotation ?? 0,
-        historyPageId: r.page.id,
-        historyBatchId: batchId,
-        musicxmlFileId: r.page.musicxml_file_id,
-        jianpuText: r.jianpu,
-        ocrText: r.page.ocr_text || r.split.ocrText,
-        svgFileId: r.page.svg_file_id,
-        overlayFileId: r.page.overlay_file_id || r.page.overlay_svg_file_id || '',
-        sourceMapFileId: r.page.source_map_file_id ?? '',
-        textHash: r.page.text_hash ?? '',
-        textAnchors: r.page.text_anchors ?? [],
-        textAnchorBaselineText: r.hasTextAnchorBaseline
-          ? r.page.text_anchor_baseline_text
-          : r.jianpu,
-        textAnchorBaselineAnchors: r.hasTextAnchorBaseline
-          ? r.page.text_anchor_baseline_anchors
-          : (r.page.text_anchors ?? []),
-        textAttachments: r.page.text_attachments ?? [],
-        svgFileIds: r.page.svg_file_id ? [r.page.svg_file_id] : [],
-        taskId: r.page.task_id || '',
-        status: r.page.status as TaskPageStatus,
-        errorMessage: r.page.error_message,
-        omrFileId: r.page.omr_file_id ?? '',
-        originalMusicxml: r.page.original_musicxml ?? '',
-        workingMusicxml: r.page.working_musicxml ?? '',
-        deletedSourceIds: r.page.deleted_source_ids ?? [],
-        recognitionCandidateSelections: r.page.recognition_candidate_selections ?? {},
-        ...liveRecognitionTaskPatch(r.page.id, r.page.status),
-      })),
+      allPages.map(entry => {
+        const split = splitJianpuAndOcr(entry.jianpu_text || '')
+        const previewable = isPreviewableHistoryFile(entry.input_file_name)
+        return {
+          ...historyPageContent(entry, split.jianpuText),
+          manualJianpu: !!batch.manual_jianpu_id,
+          batchLabel: batch.display_name ?? undefined,
+          historyBatchId: batchId,
+          inputFileName: entry.input_file_name,
+          inputFileId: entry.input_file_id,
+          originalFileName: previewable ? entry.input_file_name : '',
+          originalFileId: previewable ? entry.input_file_id : '',
+          sourceDocumentFileId: entry.source_document_file_id ?? '',
+          sourceDocumentName: entry.source_document_name ?? '',
+          sourcePageIndex: entry.source_page_index ?? -1,
+          sourceRotation: entry.source_rotation ?? 0,
+          ocrText: entry.ocr_text || split.ocrText,
+          svgFileIds: entry.svg_file_id ? [entry.svg_file_id] : [],
+          ...liveRecognitionTaskPatch(entry.id, entry.status),
+        }
+      }),
       pageIndex,
       batch.render_page_file_ids ?? [],
       batch.jianpu_text || '',
