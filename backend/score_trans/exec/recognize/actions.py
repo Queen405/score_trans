@@ -86,7 +86,7 @@ class RecognizeActions:
         tasks: TaskActions,
     ) -> TaskSubmitResponse:
         input_path = await asyncio.to_thread(self.save_upload, file)
-        task_id = tasks.create_task()
+        task_id = await tasks.create_task()
 
         def action(progress: ProgressCallback):
             return self.recognize_from_path(

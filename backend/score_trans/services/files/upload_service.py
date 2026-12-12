@@ -19,6 +19,8 @@ from ...models.settings.config import ToolConfig
 from ..settings.settings_service import SettingsService
 from .image_info import strip_image_metadata
 
+# 同一进程的上传、转换和清理可能来自不同服务实例。打开的文件随会话保留，显式删除时释放。
+_SESSION_FILES: set[Path] = set()
 _INDEX_LOCK = threading.Lock()
 _INDEX_CACHE: dict[Path, tuple[int, int, dict[str, Path]]] = {}
 _COPY_CHUNK_BYTES = 1024 * 1024
@@ -62,6 +64,13 @@ class UploadService:
         self._files: dict[str, Path] = {}
         self._lock = threading.Lock()
         self._load_index()
+
+    def _reserve(self, file_id: str) -> Path:
+        """先登记后建目录，避免并行清理把尚未写入历史的源页当作孤立文件。"""
+        folder = self.base_dir / file_id
+        with _INDEX_LOCK:
+            _SESSION_FILES.add(folder)
+        return folder
 
     def _load_index(self) -> None:
         with _INDEX_LOCK:
@@ -138,7 +147,7 @@ class UploadService:
     def save(self, upload_file: UploadFileLike) -> str:
         """Save an uploaded file and return its file_id."""
         file_id = uuid.uuid4().hex[:12]
-        file_dir = self.base_dir / file_id
+        file_dir = self._reserve(file_id)
         file_dir.mkdir(parents=True, exist_ok=True)
 
         filename = upload_file.filename or "upload"
@@ -190,7 +199,7 @@ class UploadService:
             raise FileNotFoundError(f"文件不存在，无法注册：{src_path}")
 
         file_id = uuid.uuid4().hex[:12]
-        file_dir = self.base_dir / file_id
+        file_dir = self._reserve(file_id)
         file_dir.mkdir(parents=True, exist_ok=True)
 
         safe_name = Path(src_path.name).name or "file"
@@ -236,7 +245,7 @@ class UploadService:
                     rotated = rotated.convert("RGB")
 
                 file_id_new = uuid.uuid4().hex[:12]
-                file_dir = self.base_dir / file_id_new
+                file_dir = self._reserve(file_id_new)
                 file_dir.mkdir(parents=True, exist_ok=True)
                 target = file_dir / source.name
                 save_kwargs: dict[str, object] = {}
@@ -263,6 +272,7 @@ class UploadService:
         if path is not None:
             resolved = self._resolve_index_path(path)
             if resolved.is_file():
+                self._reserve(file_id)
                 return resolved
 
         fallback_dir = self.base_dir / file_id
@@ -276,6 +286,7 @@ class UploadService:
             return None
 
         restored = candidates[0]
+        self._reserve(file_id)
         with self._lock:
             self._files[file_id] = restored
         self._persist_index(upsert_ids={file_id})
@@ -285,6 +296,8 @@ class UploadService:
         """Remove a file entry and its upload directory if applicable."""
         with self._lock:
             path = self._files.pop(file_id, None)
+        with _INDEX_LOCK:
+            _SESSION_FILES.discard(self.base_dir / file_id)
         self._persist_index(remove_ids={file_id})
 
         if path is None:
@@ -303,7 +316,9 @@ class UploadService:
         for child in self.base_dir.iterdir():
             if child.name in {"index.json", "index.tmp"}:
                 continue
-            if child.name in referenced_file_ids:
+            with _INDEX_LOCK:
+                in_session = child in _SESSION_FILES
+            if in_session or child.name in referenced_file_ids:
                 candidate = _first_file(child)
                 if candidate is not None:
                     preserved[child.name] = candidate

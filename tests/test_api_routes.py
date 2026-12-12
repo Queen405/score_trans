@@ -385,7 +385,13 @@ def test_cache_size_is_separate_from_settings_and_does_not_load_uploads(
 def test_clear_cache_route_offloads_blocking_file_deletion() -> None:
     async def scenario() -> tuple[float, bool, int]:
         start = time.perf_counter()
-        task = asyncio.create_task(clear_cache(actions=SlowSettingsActions()))
+        from score_trans.exec.tasks.actions import TaskActions
+
+        tasks = TaskActions()
+        start = time.perf_counter()
+        task = asyncio.create_task(
+            clear_cache(actions=SlowSettingsActions(), tasks=tasks)
+        )
         await asyncio.sleep(0.01)
         elapsed = time.perf_counter() - start
         still_running = not task.done()

@@ -404,7 +404,7 @@ class PipelineActions:
         enable_omr_ocr = self.settings.get_bool("enable_omr_ocr", True)
         if enable_omr_ocr:
             ensure_ocr_api_key_or_raise()
-        task_id = tasks.create_task()
+        task_id = await tasks.create_task()
         trace = (
             await asyncio.to_thread(
                 RecognitionTrace, task_id, history_page_id, file_id, "omr"
@@ -467,7 +467,7 @@ class PipelineActions:
         if enable_omr_ocr:
             ensure_ocr_api_key_or_raise()
         input_path = await asyncio.to_thread(self.save_upload, file)
-        task_id = tasks.create_task()
+        task_id = await tasks.create_task()
 
         def action(progress: ProgressCallback):
             return self.run_pipeline_from_path(

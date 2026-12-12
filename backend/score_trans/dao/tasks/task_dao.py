@@ -63,6 +63,8 @@ class TaskDao:
                     status=excluded.status, stage=excluded.stage, percent=excluded.percent,
                     message=excluded.message, result=excluded.result, error=excluded.error,
                     updated_at=excluded.updated_at, expires_at=excluded.expires_at
+                WHERE task_state.updated_at < excluded.updated_at
+                   OR (task_state.updated_at = excluded.updated_at AND task_state.status IN ('pending', 'running'))
                 """,
                 (
                     progress.task_id,
@@ -122,11 +124,6 @@ class TaskDao:
                 (TaskStatus.PENDING.value, TaskStatus.RUNNING.value, now),
             ).fetchall()
             return [self._row_to_progress(r) for r in rows]
-
-    def delete(self, task_id: str) -> None:
-        with self._connect() as conn:
-            conn.execute("DELETE FROM task_state WHERE task_id = ?", (task_id,))
-            conn.commit()
 
     def delete_expired(self, now: float | None = None) -> int:
         now = time.time() if now is None else now

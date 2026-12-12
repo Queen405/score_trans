@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
-from dataclasses import replace
-import math
 import logging
+import math
 import time
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 from ...dao.tasks.task_dao import TaskDao
@@ -55,12 +56,15 @@ class TaskManager:
         self._subscriber_queue_size = subscriber_queue_size
         # Global broadcast channel for all task state changes
         self._subscribers: list[asyncio.Queue[str]] = []
+        self._maintenance = asyncio.Lock()
+        self._last_write: dict[str, float] = {}
         self._recover_tasks()
 
     def _recover_tasks(self) -> None:
         """Recover non-expired tasks from SQLite on startup."""
         try:
             now = self._time()
+            self._dao.delete_expired(now)
             active = self._dao.load_active(now)
             for progress in active:
                 if progress.status not in (TaskStatus.COMPLETED, TaskStatus.FAILED):
@@ -77,13 +81,25 @@ class TaskManager:
         except Exception:
             _logger.warning("Failed to recover tasks from SQLite", exc_info=True)
 
-    def create_task(self) -> str:
-        self.cleanup_expired()
-        task_id = uuid.uuid4().hex[:12]
-        now = self._time()
-        progress = TaskProgress(task_id=task_id, created_at=now, updated_at=now)
-        self._tasks[task_id] = progress
-        self._persist(progress)
+    @asynccontextmanager
+    async def cache_maintenance(self) -> AsyncGenerator[None, None]:
+        """清理时暂停注册新任务。排队中的 OMR 也持有输入文件。"""
+        async with self._maintenance:
+            if any(
+                task.status in (TaskStatus.PENDING, TaskStatus.RUNNING)
+                for task in self._tasks.values()
+            ):
+                raise ValueError("识别任务尚未结束，请稍后清理缓存")
+            yield
+
+    async def create_task(self) -> str:
+        async with self._maintenance:
+            await self.cleanup_expired()
+            task_id = uuid.uuid4().hex[:12]
+            now = self._time()
+            progress = TaskProgress(task_id=task_id, created_at=now, updated_at=now)
+            self._tasks[task_id] = progress
+        await asyncio.to_thread(self._persist, progress)
         self._broadcast(progress)
         return task_id
 
@@ -117,19 +133,33 @@ class TaskManager:
         )
 
     async def update(self, task_id: str, **kwargs: Any) -> None:
-        self.cleanup_expired()
-        progress = self._tasks.get(task_id)
-        if progress is None:
+        previous = self._tasks.get(task_id)
+        if previous is None or previous.status in (
+            TaskStatus.COMPLETED,
+            TaskStatus.FAILED,
+        ):
             return
-        for key, value in kwargs.items():
-            if hasattr(progress, key):
-                setattr(progress, key, value)
+        status = TaskStatus(kwargs.get("status", previous.status))
+        if previous.status == TaskStatus.RUNNING and status == TaskStatus.PENDING:
+            return
         now = self._time()
-        progress.updated_at = max(now, math.nextafter(progress.updated_at, math.inf))
-        if progress.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
+        kwargs["status"] = status
+        progress = replace(previous, **kwargs)
+        progress.updated_at = max(now, math.nextafter(previous.updated_at, math.inf))
+        terminal = status in (TaskStatus.COMPLETED, TaskStatus.FAILED)
+        if terminal:
             progress.expires_at = now + self._terminal_ttl_seconds
-        self._persist(progress)
-        self._broadcast(progress)
+        # 事件循环内先发布不可变快照，迟到的线程只能写入自己的版本。
+        self._tasks[task_id] = progress
+        if (
+            terminal
+            or status != previous.status
+            or now - self._last_write.get(task_id, -math.inf) >= 0.25
+        ):
+            self._last_write[task_id] = now
+            await asyncio.to_thread(self._persist, progress)
+        if self._tasks.get(task_id) is progress:
+            self._broadcast(progress)
 
     async def complete(self, task_id: str, result: dict[str, Any]) -> None:
         await self.update(
@@ -162,7 +192,7 @@ class TaskManager:
         finally:
             self._remove_subscriber(sub)
 
-    def cleanup_expired(self) -> int:
+    async def cleanup_expired(self) -> int:
         now = self._time()
         expired = [
             task_id
@@ -171,9 +201,9 @@ class TaskManager:
         ]
         for task_id in expired:
             self._tasks.pop(task_id, None)
-            self._dao.delete(task_id)
+            self._last_write.pop(task_id, None)
         if expired:
-            self._dao.delete_expired(now)
+            await asyncio.to_thread(self._dao.delete_expired, now)
         return len(expired)
 
     def _persist(self, progress: TaskProgress) -> None:
