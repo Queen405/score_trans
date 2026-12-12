@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from ..dependencies import get_ai_actions, get_task_actions
@@ -22,12 +22,11 @@ router = APIRouter(prefix="/ai", tags=["ai"])
 
 @router.post("/transcribe", response_model=TaskSubmitResponse)
 async def transcribe_score(
-    request: Request,
     req: AiTranscribeRequest,
     actions: AiActions = Depends(get_ai_actions),
     tasks: TaskActions = Depends(get_task_actions),
 ):
-    return await actions.submit_transcribe_task(request.app, req, tasks)
+    return await actions.submit_transcribe_task(req, tasks)
 
 
 @router.get("/chat/sessions", response_model=list[AiChatSessionResponse])

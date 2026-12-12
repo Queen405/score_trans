@@ -9,7 +9,6 @@ from typing import Any
 
 import httpx
 import pytest
-import score_trans.api.app as app_module
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import (
     get_pipeline_actions,
@@ -22,7 +21,7 @@ from score_trans.exec.pipeline.actions import PipelineActions
 from score_trans.exec.recognize.actions import RecognizeActions
 from score_trans.exec.settings.actions import SettingsActions
 from score_trans.exec.tasks.actions import TaskActions
-from score_trans.exec.tasks.background import run_sync_task, schedule_background_task
+from score_trans.exec.tasks.background import run_sync_task
 from score_trans.models.common.messages import msg
 from score_trans.models.recognize.schemas import RecognizeResponse
 from score_trans.models.settings.config import ToolConfig
@@ -146,7 +145,7 @@ def test_omr_routes_share_a_live_limit_without_interrupting_active_pages(
                 task_id = response.json()["task_id"]
                 tasks[page] = next(
                     task
-                    for task in app.state.background_tasks
+                    for task in app.state.task_actions.runtime.pending
                     if task.get_name() == f"score-trans:{task_id}"
                 )
 
@@ -292,11 +291,11 @@ def test_schedule_background_task_tracks_until_done() -> None:
         async def work() -> None:
             await asyncio.sleep(0)
 
-        task = schedule_background_task(app, "abc123", work())
-        before = len(app.state.background_tasks)
+        task = app.state.task_actions.runtime.schedule("abc123", work())
+        before = len(app.state.task_actions.runtime.pending)
         await task
         await asyncio.sleep(0)
-        after = len(app.state.background_tasks)
+        after = len(app.state.task_actions.runtime.pending)
         return before, after
 
     before, after = asyncio.run(scenario())
@@ -309,14 +308,14 @@ def test_app_shutdown_clears_completed_tasks_left_in_registry() -> None:
     async def scenario() -> int:
         app = create_app()
         task = asyncio.create_task(asyncio.sleep(0))
-        app.state.background_tasks.add(task)
+        app.state.task_actions.runtime.pending.add(task)
         await task
 
         await asyncio.wait_for(
-            app_module._wait_for_background_tasks(app),
+            app.state.task_actions.runtime.shutdown(),
             timeout=0.1,
         )
-        return len(app.state.background_tasks)
+        return len(app.state.task_actions.runtime.pending)
 
     assert asyncio.run(scenario()) == 0
 
@@ -324,11 +323,11 @@ def test_app_shutdown_clears_completed_tasks_left_in_registry() -> None:
 def test_schedule_background_task_rejects_registration_during_shutdown() -> None:
     async def scenario() -> str:
         app = create_app()
-        app.state.accepting_background_tasks = False
+        await app.state.task_actions.runtime.shutdown()
         coro = asyncio.sleep(0)
 
         with pytest.raises(RuntimeError, match="shutting down"):
-            schedule_background_task(app, "too-late", coro)
+            app.state.task_actions.runtime.schedule("too-late", coro)
 
         return inspect.getcoroutinestate(coro)
 
@@ -452,3 +451,25 @@ def test_task_result_schema_discriminates_all_current_engines() -> None:
         adapter.validate_python(
             {"kind": "pipeline", "musicxml_file_id": "a", "musicxml_filename": "b"}
         )
+
+
+def test_omr_limiter_loads_once_per_runtime_without_blocking_the_event_loop() -> None:
+    from threading import get_ident
+
+    async def scenario() -> None:
+        main_thread = get_ident()
+        reads = []
+
+        def load() -> int:
+            reads.append(get_ident())
+            return 2
+
+        runtime = TaskActions().runtime
+        left, right = await asyncio.gather(
+            runtime.omr_limit(load), runtime.omr_limit(load)
+        )
+        assert left is right
+        assert len(reads) == 1 and reads[0] != main_thread
+        assert TaskActions().runtime.limiter is None
+
+    asyncio.run(scenario())

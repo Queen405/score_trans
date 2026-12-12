@@ -4,7 +4,6 @@ import asyncio
 import logging
 import uuid
 from pathlib import Path
-from typing import Any
 
 from ...models.common.messages import msg
 from ...models.common.protocols import UploadFileLike
@@ -20,7 +19,6 @@ from ...services.recognize.audiveris_service import (
 )
 from ...services.settings.settings_service import SettingsService
 from ..tasks.actions import TaskActions
-from ..tasks.background import schedule_omr_task
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +79,6 @@ class RecognizeActions:
 
     async def submit_recognize_task(
         self,
-        app: Any,
         file: UploadFileLike,
         *,
         tasks: TaskActions,
@@ -89,13 +86,13 @@ class RecognizeActions:
         input_path = await asyncio.to_thread(self.save_upload, file)
         task_id = await tasks.create_task()
 
-        def action(progress: ProgressCallback):
+        def action(progress: ProgressCallback) -> RecognizeResponse:
             return self.recognize_from_path(
                 input_path,
                 progress_callback=progress,
             )
 
-        schedule_omr_task(app, task_id, tasks, action, self.settings)
+        await tasks.schedule_omr(task_id, action, self.settings.omr_max_parallel_pages)
         return TaskSubmitResponse(task_id=task_id)
 
     def recognize_from_path(

@@ -29,7 +29,7 @@ from ...services.files.upload_service import UploadService
 from ...services.settings.settings_service import SettingsService
 from ..api_key_check import ensure_ai_api_key_or_raise
 from ..tasks.actions import TaskActions
-from ..tasks.background import run_sync_task, schedule_background_task
+from ..tasks.background import run_sync_task
 from ..tasks.recognition import RecognitionTrace
 
 
@@ -133,7 +133,6 @@ class AiActions:
 
     async def submit_transcribe_task(
         self,
-        app: Any,
         req: AiTranscribeRequest,
         tasks: TaskActions,
     ) -> TaskSubmitResponse:
@@ -147,11 +146,11 @@ class AiActions:
             else None
         )
 
-        def action(progress: ProgressCallback):
+        def action(progress: ProgressCallback) -> AiTranscribeResponse:
             return self.transcribe_score(req, progress_callback=progress)
 
-        schedule_background_task(
-            app, task_id, run_sync_task(task_id, tasks, action, trace=trace)
+        tasks.runtime.schedule(
+            task_id, run_sync_task(task_id, tasks, action, trace=trace)
         )
         return TaskSubmitResponse(task_id=task_id)
 

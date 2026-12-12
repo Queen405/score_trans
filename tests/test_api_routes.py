@@ -341,7 +341,7 @@ def test_export_route_offloads_blocking_export_work() -> None:
     assert file_id == "exported-score"
 
 
-class SlowSettingsActions:
+class SlowSettingsActions(SettingsActions):
     def clear_cache(self) -> CacheCleanupResponse:
         time.sleep(0.2)
         return CacheCleanupResponse(

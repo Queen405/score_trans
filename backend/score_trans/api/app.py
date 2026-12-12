@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -39,7 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        await _wait_for_background_tasks(app)
+        await app.state.task_actions.runtime.shutdown()
 
 
 def create_app(
@@ -214,20 +213,4 @@ def create_app(
 def _init_task_state(app: FastAPI) -> None:
     if getattr(app.state, "task_actions", None) is None:
         app.state.task_actions = TaskActions()
-    if getattr(app.state, "background_tasks", None) is None:
-        app.state.background_tasks = set()
-    if getattr(app.state, "omr_settings_lock", None) is None:
-        app.state.omr_settings_lock = asyncio.Lock()
-    app.state.accepting_background_tasks = True
-
-
-async def _wait_for_background_tasks(app: FastAPI) -> None:
-    background_tasks = getattr(app.state, "background_tasks", set())
-    app.state.accepting_background_tasks = False
-    tracked_tasks = set(background_tasks)
-    if not tracked_tasks:
-        return
-    try:
-        await asyncio.gather(*tracked_tasks, return_exceptions=True)
-    finally:
-        background_tasks.difference_update(tracked_tasks)
+    app.state.task_actions.runtime.accepting = True

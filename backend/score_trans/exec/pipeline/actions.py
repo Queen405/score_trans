@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 from pathlib import Path
-from typing import Any
 
 from ...models.common.errors import MissingFileError
 from ...models.common.messages import msg
@@ -15,7 +14,7 @@ from ...models.common.types import (
     PolyphonyMode,
 )
 from ...models.convert.schemas import MusicXmlNotationOptions
-from ...models.pipeline.schemas import PipelineResponse
+from ...models.pipeline.schemas import PipelineByFileIdRequest, PipelineResponse
 from ...models.render.layout import A4LayoutRequest
 from ...models.render.schemas import RenderedSvgPage
 from ...models.tasks.entities import (
@@ -31,7 +30,6 @@ from ...services.render.options import A4LayoutOptions
 from ...services.settings.settings_service import SettingsService
 from ..api_key_check import ensure_ocr_api_key_or_raise
 from ..tasks.actions import TaskActions
-from ..tasks.background import schedule_omr_task
 from ..tasks.recognition import RecognitionTrace
 from .recognition import (
     FullPipelineAction,
@@ -60,57 +58,50 @@ class PipelineActions:
             raise FileNotFoundError("文件保存失败")
         return input_path
 
-    async def submit_pipeline_task_by_file_id(
-        self,
-        app: Any,
-        file_id: str,
-        *,
-        tasks: TaskActions,
-        history_page_id: int | None = None,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile = "general",
-        measure_number_mode: MeasureNumberMode = "all",
-        layout: A4LayoutRequest,
-        title: str | None = None,
-    ) -> TaskSubmitResponse:
-        input_path = self.uploads.get_path(file_id)
-        if not input_path or not input_path.exists():
+    def _registered_input(self, file_id: str) -> Path:
+        path = self.uploads.get_path(file_id)
+        if not path or not path.exists():
             raise MissingFileError(file_id)
-        enable_omr_ocr = self.settings.get_bool("enable_omr_ocr", True)
+        return path
+
+    async def submit_pipeline_task_by_file_id(
+        self, req: PipelineByFileIdRequest, *, tasks: TaskActions
+    ) -> TaskSubmitResponse:
+        input_path = await asyncio.to_thread(self._registered_input, req.file_id)
+        enable_omr_ocr = await asyncio.to_thread(
+            self.settings.get_bool, "enable_omr_ocr", True
+        )
         if enable_omr_ocr:
             ensure_ocr_api_key_or_raise()
         task_id = await tasks.create_task()
-        trace = (
-            await asyncio.to_thread(
-                RecognitionTrace, task_id, history_page_id, file_id, "omr"
+        trace = None
+        if req.history_page_id is not None:
+            trace = await asyncio.to_thread(
+                RecognitionTrace, task_id, req.history_page_id, req.file_id, "omr"
             )
-            if history_page_id is not None
-            else None
-        )
 
-        def action(progress: ProgressCallback):
+        def action(progress: ProgressCallback) -> PipelineResponse:
             return self.run_pipeline_from_path(
                 input_path,
-                target_key=target_key,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-                instrument_profile=instrument_profile,
-                measure_number_mode=measure_number_mode,
-                layout=A4LayoutOptions.from_request(layout),
-                title=title,
+                target_key=req.target_key,
+                accidental_mode=req.accidental_mode,
+                polyphony_mode=req.polyphony_mode,
+                instrument_profile=req.instrument_profile,
+                measure_number_mode=req.measure_number_mode,
+                layout=A4LayoutOptions.from_request(req),
+                title=req.title,
                 enable_omr_ocr=enable_omr_ocr,
                 progress_callback=progress,
                 **({"observer": trace.observe} if trace is not None else {}),
             )
 
-        schedule_omr_task(app, task_id, tasks, action, self.settings, trace)
+        await tasks.schedule_omr(
+            task_id, action, self.settings.omr_max_parallel_pages, trace
+        )
         return TaskSubmitResponse(task_id=task_id)
 
     async def submit_pipeline_task(
         self,
-        app: Any,
         file: UploadFileLike,
         *,
         tasks: TaskActions,
@@ -122,13 +113,15 @@ class PipelineActions:
         layout: A4LayoutRequest,
         title: str | None = None,
     ) -> TaskSubmitResponse:
-        enable_omr_ocr = self.settings.get_bool("enable_omr_ocr", False)
+        enable_omr_ocr = await asyncio.to_thread(
+            self.settings.get_bool, "enable_omr_ocr", False
+        )
         if enable_omr_ocr:
             ensure_ocr_api_key_or_raise()
         input_path = await asyncio.to_thread(self.save_upload, file)
         task_id = await tasks.create_task()
 
-        def action(progress: ProgressCallback):
+        def action(progress: ProgressCallback) -> PipelineResponse:
             return self.run_pipeline_from_path(
                 input_path,
                 target_key=target_key,
@@ -142,7 +135,7 @@ class PipelineActions:
                 progress_callback=progress,
             )
 
-        schedule_omr_task(app, task_id, tasks, action, self.settings)
+        await tasks.schedule_omr(task_id, action, self.settings.omr_max_parallel_pages)
         return TaskSubmitResponse(task_id=task_id)
 
     def run_pipeline_from_path(

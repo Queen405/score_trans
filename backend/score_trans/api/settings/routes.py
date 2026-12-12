@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 
 from ...exec.settings.actions import SettingsActions
 from ...exec.tasks.actions import TaskActions
@@ -23,7 +23,7 @@ async def get_settings(
     ai_provider: str | None = None,
     assistant_provider: str | None = None,
     actions: SettingsActions = Depends(get_settings_actions),
-):
+) -> SettingsResponse:
     return await asyncio.to_thread(
         actions.get_settings,
         ocr_provider=ocr_provider,
@@ -35,22 +35,16 @@ async def get_settings(
 @router.put("", response_model=SettingsResponse)
 async def update_settings(
     req: SettingsUpdateRequest,
-    request: Request,
+    tasks: TaskActions = Depends(get_task_actions),
     actions: SettingsActions = Depends(get_settings_actions),
-):
-    if req.omr_max_parallel_pages is None:
-        return await asyncio.to_thread(actions.update_settings, req)
-
-    async with request.app.state.omr_settings_lock:
-        settings = await asyncio.to_thread(actions.update_settings, req)
-        limiter = getattr(request.app.state, "omr_limiter", None)
-        if limiter is not None:
-            await limiter.set_limit(settings.omr_max_parallel_pages)
-        return settings
+) -> SettingsResponse:
+    return await actions.apply_settings(req, tasks)
 
 
 @router.get("/cache/size", response_model=CacheSizeResponse)
-async def cache_size(actions: SettingsActions = Depends(get_settings_actions)):
+async def cache_size(
+    actions: SettingsActions = Depends(get_settings_actions),
+) -> CacheSizeResponse:
     return await asyncio.to_thread(actions.cache_size)
 
 
@@ -58,6 +52,5 @@ async def cache_size(actions: SettingsActions = Depends(get_settings_actions)):
 async def clear_cache(
     actions: SettingsActions = Depends(get_settings_actions),
     tasks: TaskActions = Depends(get_task_actions),
-):
-    async with tasks.cache_maintenance():
-        return await asyncio.to_thread(actions.clear_cache)
+) -> CacheCleanupResponse:
+    return await actions.clear_cache_when_idle(tasks)

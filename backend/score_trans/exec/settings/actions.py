@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from ...models.common.paths import USER_DATA_ROOT
 from ...models.common.types import (
     SUPPORTED_TARGET_KEYS,
@@ -35,6 +37,7 @@ from ...services.settings.provider_profiles import (
 )
 from ...services.settings.settings_service import SettingsService, tool_config
 from ...services.storage.cache_service import CacheService
+from ..tasks.actions import TaskActions
 
 
 class SettingsActions:
@@ -55,6 +58,18 @@ class SettingsActions:
             assistant_provider=assistant_provider,
         )
 
+    async def apply_settings(
+        self, req: SettingsUpdateRequest, tasks: TaskActions
+    ) -> SettingsResponse:
+        if req.omr_max_parallel_pages is None:
+            return await asyncio.to_thread(self.update_settings, req)
+        runtime = tasks.runtime
+        async with runtime.settings_lock:
+            settings = await asyncio.to_thread(self.update_settings, req)
+            if runtime.limiter is not None:
+                await runtime.limiter.set_limit(settings.omr_max_parallel_pages)
+            return settings
+
     def update_settings(self, req: SettingsUpdateRequest) -> SettingsResponse:
         with self.service.update(req) as snapshot:
             return self._response(snapshot)
@@ -65,6 +80,10 @@ class SettingsActions:
                 cache_dir=self.service.load().work_dir
             ).size_bytes()
         )
+
+    async def clear_cache_when_idle(self, tasks: TaskActions) -> CacheCleanupResponse:
+        async with tasks.manager.cache_maintenance():
+            return await asyncio.to_thread(self.clear_cache)
 
     def clear_cache(self) -> CacheCleanupResponse:
         result = CacheService(cache_dir=self.service.load().work_dir).clear()

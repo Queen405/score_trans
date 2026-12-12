@@ -66,11 +66,8 @@
       "PY-TYPE | list_instrument_profiles": 1
     },
     "backend/score_trans/api/pipeline/routes.py": {
-      "ARGS | run_pipeline": 38,
-      "PY-TYPE | run_pipeline": 1,
-      "PY-TYPE | run_pipeline_by_file_id": 1,
-      "ROUTE | run_pipeline": 41,
-      "ROUTE | run_pipeline_by_file_id": 13
+      "ARGS | run_pipeline": 37,
+      "ROUTE | run_pipeline": 40
     },
     "backend/score_trans/api/recognize/routes.py": {
       "PY-TYPE | recognize": 1
@@ -89,16 +86,6 @@
     },
     "backend/score_trans/api/request_limits.py": {
       "FUNCTION | RequestBodyLimitMiddleware.__call__": 50
-    },
-    "backend/score_trans/api/settings/routes.py": {
-      "PY-FLOW | update_settings": 1,
-      "PY-ROUTE | clear_cache | cache_maintenance": 1,
-      "PY-ROUTE | update_settings | omr_settings_lock": 1,
-      "PY-ROUTE | update_settings | set_limit": 1,
-      "PY-TYPE | cache_size": 1,
-      "PY-TYPE | clear_cache": 1,
-      "PY-TYPE | get_settings": 1,
-      "PY-TYPE | update_settings": 1
     },
     "backend/score_trans/api/tasks/routes.py": {
       "PY-FLOW | get_task": 1,
@@ -517,8 +504,7 @@
       "DEPTH | AiActions.stream_chat_events": 4,
       "FUNCTION | AiActions.stream_chat_events": 41,
       "FUNCTION | AiActions.transcribe_score": 78,
-      "PY-SSE | _sse": 1,
-      "PY-TYPE | AiActions.submit_transcribe_task.action": 1
+      "PY-SSE | _sse": 1
     },
     "backend/score_trans/exec/correct/actions.py": {
       "FUNCTION | CorrectActions.apply_corrections": 46,
@@ -538,21 +524,16 @@
     },
     "backend/score_trans/exec/pipeline/actions.py": {
       "ARGS | PipelineActions.run_pipeline_from_path": 11,
-      "ARGS | PipelineActions.submit_pipeline_task": 10,
-      "ARGS | PipelineActions.submit_pipeline_task_by_file_id": 11,
+      "ARGS | PipelineActions.submit_pipeline_task": 9,
       "FUNCTION | PipelineActions._register_outputs": 49,
-      "FUNCTION | PipelineActions.run_pipeline_from_path": 51,
-      "FUNCTION | PipelineActions.submit_pipeline_task_by_file_id": 47,
-      "PY-TYPE | PipelineActions.submit_pipeline_task.action": 1,
-      "PY-TYPE | PipelineActions.submit_pipeline_task_by_file_id.action": 1
+      "FUNCTION | PipelineActions.run_pipeline_from_path": 51
     },
     "backend/score_trans/exec/pipeline/recognition.py": {
       "ARGS | FullPipelineAction.execute": 14,
       "FUNCTION | FullPipelineAction.execute": 88
     },
     "backend/score_trans/exec/recognize/actions.py": {
-      "FUNCTION | RecognizeActions.recognize_from_path": 42,
-      "PY-TYPE | RecognizeActions.submit_recognize_task.action": 1
+      "FUNCTION | RecognizeActions.recognize_from_path": 42
     },
     "backend/score_trans/exec/render/actions.py": {
       "COMPLEX | RenderActions.render_jianpu_text_svg": 11,
@@ -562,14 +543,8 @@
       "COMPLEX | _notation_settings": 11,
       "FUNCTION | SettingsActions._response": 44
     },
-    "backend/score_trans/exec/tasks/actions.py": {
-      "PY-TYPE | TaskActions.update": 1
-    },
     "backend/score_trans/exec/tasks/background.py": {
-      "ARGS | schedule_omr_task": 6,
-      "FUNCTION | run_sync_task": 70,
-      "PY-STATE | schedule_background_task": 2,
-      "PY-STATE | schedule_omr_task": 2
+      "FUNCTION | run_sync_task": 70
     },
     "backend/score_trans/exec/tasks/recognition.py": {
       "ARGS | RecognitionSession._record_locked": 6,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 
 from ...exec.pipeline.actions import PipelineActions
 from ...exec.tasks.actions import TaskActions
@@ -52,29 +52,15 @@ router = APIRouter(prefix="/pipeline", tags=["pipeline"])
 
 @router.post("/by-file-id", response_model=TaskSubmitResponse)
 async def run_pipeline_by_file_id(
-    request: Request,
     req: PipelineByFileIdRequest,
     actions: PipelineActions = Depends(get_pipeline_actions),
     tasks: TaskActions = Depends(get_task_actions),
-):
-    return await actions.submit_pipeline_task_by_file_id(
-        request.app,
-        req.file_id,
-        tasks=tasks,
-        history_page_id=req.history_page_id,
-        target_key=req.target_key,
-        accidental_mode=req.accidental_mode,
-        instrument_profile=req.instrument_profile,
-        polyphony_mode=req.polyphony_mode,
-        measure_number_mode=req.measure_number_mode,
-        layout=req,
-        title=req.title,
-    )
+) -> TaskSubmitResponse:
+    return await actions.submit_pipeline_task_by_file_id(req, tasks=tasks)
 
 
 @router.post("", response_model=TaskSubmitResponse)
 async def run_pipeline(
-    request: Request,
     file: UploadFile = File(...),
     target_key: TargetKeyOrAuto = Form("C"),
     accidental_mode: AccidentalMode = Form("auto"),
@@ -136,9 +122,8 @@ async def run_pipeline(
     title: str | None = Form(None),
     actions: PipelineActions = Depends(get_pipeline_actions),
     tasks: TaskActions = Depends(get_task_actions),
-):
+) -> TaskSubmitResponse:
     return await actions.submit_pipeline_task(
-        request.app,
         file,
         tasks=tasks,
         target_key=target_key,

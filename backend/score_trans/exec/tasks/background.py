@@ -4,15 +4,16 @@ import asyncio
 import threading
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ...models.common.errors import failure
 from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import ProgressCallback, TaskStatus
 from ...models.tasks.schemas import TaskResult
-from ...services.settings.settings_service import SettingsService
-from .actions import TaskActions
 from .recognition import RecognitionTrace
+
+if TYPE_CHECKING:
+    from .actions import TaskActions
 
 SyncTask = Callable[[ProgressCallback], TaskResult]
 
@@ -41,40 +42,46 @@ class OmrTaskLimiter:
                 self._capacity_changed.notify_all()
 
 
-def schedule_omr_task(
-    app: Any,
-    task_id: str,
-    tasks: TaskActions,
-    action: SyncTask,
-    settings: SettingsService,
-    trace: RecognitionTrace | None = None,
-) -> asyncio.Task[None]:
-    limiter = getattr(app.state, "omr_limiter", None)
-    if limiter is None:
-        limiter = OmrTaskLimiter(settings.omr_max_parallel_pages())
-        app.state.omr_limiter = limiter
-    return schedule_background_task(
-        app,
-        task_id,
-        run_sync_task(task_id, tasks, action, omr_limiter=limiter, trace=trace),
-    )
+class TaskRuntime:
+    """同一应用中的识别请求和设置写入共享一个并发上限。"""
 
+    def __init__(self) -> None:
+        self.pending: set[asyncio.Task[None]] = set()
+        self.accepting = True
+        self.settings_lock = asyncio.Lock()
+        self.limiter: OmrTaskLimiter | None = None
 
-def schedule_background_task(
-    app: Any, task_id: str, coro: Coroutine[Any, Any, None]
-) -> asyncio.Task[None]:
-    background_tasks = getattr(app.state, "background_tasks", None)
-    if background_tasks is None:
-        coro.close()
-        raise RuntimeError("Background task registry is not initialized")
-    if not getattr(app.state, "accepting_background_tasks", True):
-        coro.close()
-        raise RuntimeError("Application is shutting down; background tasks are closed")
+    async def omr_limit(self, initial_limit: Callable[[], int]) -> OmrTaskLimiter:
+        # 首次加载与设置更新串行，避免旧值在并发写入完成后覆盖新值。
+        if self.limiter is None:
+            async with self.settings_lock:
+                if self.limiter is None:
+                    self.limiter = OmrTaskLimiter(
+                        await asyncio.to_thread(initial_limit)
+                    )
+        return self.limiter
 
-    task = asyncio.create_task(coro, name=f"score-trans:{task_id}")
-    background_tasks.add(task)
-    task.add_done_callback(background_tasks.discard)
-    return task
+    def schedule(
+        self, task_id: str, coro: Coroutine[Any, Any, None]
+    ) -> asyncio.Task[None]:
+        if not self.accepting:
+            coro.close()
+            raise RuntimeError(
+                "Application is shutting down; background tasks are closed"
+            )
+        task = asyncio.create_task(coro, name=f"score-trans:{task_id}")
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
+        return task
+
+    async def shutdown(self) -> None:
+        self.accepting = False
+        tracked = self.pending.copy()
+        if tracked:
+            try:
+                await asyncio.gather(*tracked, return_exceptions=True)
+            finally:
+                self.pending.difference_update(tracked)
 
 
 async def run_sync_task(
