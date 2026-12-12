@@ -86,7 +86,7 @@ export function useDocumentEditing({ publication, journal, jianpuText, closeLayo
     finalRenderPageIndex.value = loadRenderPageIndex(batchId) ?? 0
     liveCursorOffset.value = 0
     if (layoutEditorOpen.value) closeLayoutEditor()
-    syntaxStore.clear()
+    syntaxStore.resetForDocument(store.currentBatchJianpuText)
     errorLine.value = -1
     // Boxes belong to the previous batch's render; keeping them would attach hot
     // zones to the wrong measures.
@@ -98,7 +98,6 @@ export function useDocumentEditing({ publication, journal, jianpuText, closeLayo
       ? readMeasureJournal(historyId, store.currentBatchRenderPageFileIds, store.currentBatchJianpuText)
       : null
     initialMeasureNumber.value = loadInitialMeasureNumber(batchId)
-    syntaxStore.schedule(jianpuText.value)
   }, { immediate: true })
   watch(initialMeasureNumber, (value) => {
     const normalized = typeof value === 'number' && Number.isInteger(value) && value >= 1
@@ -174,7 +173,7 @@ export function useDocumentEditing({ publication, journal, jianpuText, closeLayo
   }
 
   watch(() => settings.jianpuMeasureDurationCheck, () => {
-    syntaxStore.schedule(jianpuText.value)
+    syntaxStore.resetForDocument(jianpuText.value)
   })
 
   return {
