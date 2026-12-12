@@ -26,6 +26,48 @@ def test_package_assertion_rejects_tesseract_artifacts(tmp_path: Path) -> None:
         build_app._assert_no_tesseract_artifacts(audiveris)
 
 
+@pytest.mark.parametrize("missing", [build_app.JAVA, build_app.JLINK])
+def test_build_requires_full_java_toolchain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    monkeypatch.setattr(build_app, "LOCAL_JDK", tmp_path)
+    (tmp_path / "bin").mkdir()
+    for tool in {build_app.JAVA, build_app.JLINK} - {missing}:
+        (tmp_path / "bin" / tool).touch()
+    with pytest.raises(build_app.ExternalToolError, match=missing):
+        build_app.validate_java_toolchain()
+
+
+def test_java_runtime_replaces_old_image_and_keeps_vendor_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jdk = tmp_path / "build JDK"
+    jdk.mkdir()
+    (jdk / "NOTICE").write_text("vendor notice", encoding="utf-8")
+    stage = tmp_path / "third_party" / "jre"
+    runtime = stage / "jdk"
+    runtime.mkdir(parents=True)
+    (runtime / "stale").touch()
+    monkeypatch.setattr(build_app, "LOCAL_JDK", jdk)
+    monkeypatch.setattr(build_app, "JRE_DIR", stage)
+
+    def run(command: list[str]) -> None:
+        if command[0] == str(jdk / "bin" / build_app.JLINK):
+            assert command[command.index("--output") + 1] == str(runtime)
+            modules = command[command.index("--add-modules") + 1].split(",")
+            assert {"java.desktop", "jdk.zipfs", "jdk.localedata"} <= set(modules)
+            assert "--include-locales=en,zh" in command
+            assert "--compress=zip-0" in command
+            runtime.mkdir()
+        else:
+            assert command == [str(runtime / "bin" / build_app.JAVA), "--list-modules"]
+
+    monkeypatch.setattr(build_app, "run", run)
+    build_app.build_java_runtime()
+    assert not (runtime / "stale").exists()
+    assert (runtime / "NOTICE").read_text(encoding="utf-8") == "vendor notice"
+
+
 # ---------------------------------------------------------------------------
 # Published defaults validation
 # ---------------------------------------------------------------------------

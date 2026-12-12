@@ -42,7 +42,7 @@ from .defaults import configured_settings_dao
 _LOCAL_AUDIVERIS_DIR = PROJECT_ROOT / "third_party" / "audiveris"
 _LOCAL_AUDIVERIS_GRADLE = _LOCAL_AUDIVERIS_DIR / gradlew_script_name()
 
-# 捆绑的 JDK 路径（打包时由 build-app.py 复制）
+# build-app.py 用 jlink 生成的 Java 运行时。
 _BUNDLED_JDK = PROJECT_ROOT / "third_party" / "jre" / "jdk"
 
 
@@ -77,7 +77,7 @@ def _resolve_audiveris_path(stored: str) -> str:
 
 
 def _default_java_home() -> str:
-    """优先使用环境变量配置，否则自动探测捆绑的 JDK 25。"""
+    """优先使用环境变量配置，否则自动探测内置 Java 25 运行时。"""
     if JAVA_HOME:
         return JAVA_HOME
     if _BUNDLED_JDK.exists() and (_BUNDLED_JDK / "bin" / java_binary_name()).exists():

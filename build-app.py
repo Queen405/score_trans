@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from score_trans.models.common.errors import ExternalToolError
+
 PROJECT_ROOT = Path(__file__).resolve().parent
 BUILD_RESOURCES = PROJECT_ROOT / "build-resources"
 BACKEND_DIST = BUILD_RESOURCES / "backend"
@@ -26,6 +28,31 @@ LOCAL_JDK = Path(
     os.environ.get("SCORE_TRANS_JAVA_HOME")
     or os.environ.get("JAVA_HOME")
     or r"E:\ENV\JAVA\JDK25"
+)
+JAVA = "java.exe" if sys.platform == "win32" else "java"
+JLINK = "jlink.exe" if sys.platform == "win32" else "jlink"
+
+# jdeps --multi-release 25 --ignore-missing-deps --print-module-deps
+#       --class-path '*' audiveris.jar   (run in the distribution's lib directory)
+_AUDIVERIS_MODULES = (
+    "java.base",
+    "java.compiler",
+    "java.desktop",
+    "java.instrument",
+    "java.management",
+    "java.naming",
+    "java.rmi",
+    "java.scripting",
+    "java.sql",
+    "jdk.attach",
+    "jdk.jdi",
+    # Providers and reflective dependencies that static analysis can miss.
+    "jdk.zipfs",  # Audiveris opens .omr books via the jar: filesystem.
+    "jdk.charsets",
+    "jdk.localedata",
+    "jdk.crypto.ec",
+    "jdk.unsupported",
+    "jdk.management",
 )
 
 # ---------------------------------------------------------------------------
@@ -309,19 +336,27 @@ def build_backend() -> None:
 # ---------------------------------------------------------------------------
 
 
+def validate_java_toolchain() -> None:
+    """Check the build JDK before starting PyInstaller or Gradle."""
+    for binary in (JAVA, JLINK):
+        path = LOCAL_JDK / "bin" / binary
+        if not path.is_file():
+            raise ExternalToolError(
+                f"SCORE_TRANS_JAVA_HOME / JAVA_HOME must point to JDK 25. Missing {path}"
+            )
+    version = subprocess.run(
+        [str(LOCAL_JDK / "bin" / JAVA), "-version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    if not re.search(r'version "25[.\"]', version.stderr + version.stdout):
+        raise ExternalToolError(f"Expected JDK 25 at {LOCAL_JDK}: {version.stderr}")
+
+
 def setup_audiveris() -> None:
     """Build a distribution with all runtime jars; never ship a Gradle project."""
     src = PROJECT_ROOT / "third_party" / "audiveris"
-    java = LOCAL_JDK / "bin" / ("java.exe" if sys.platform == "win32" else "java")
-    if not java.is_file():
-        raise RuntimeError(
-            f"SCORE_TRANS_JAVA_HOME / JAVA_HOME must point to JDK 25: {java}"
-        )
-    version = subprocess.run(
-        [str(java), "-version"], capture_output=True, text=True, check=True
-    )
-    if not re.search(r'version "25[.\"]', version.stderr + version.stdout):
-        raise RuntimeError(f"Expected JDK 25 at {LOCAL_JDK}: {version.stderr}")
     wrapper = src / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
     if sys.platform != "win32":
         wrapper.chmod(wrapper.stat().st_mode | 0o111)
@@ -371,81 +406,40 @@ def _assert_no_tesseract_artifacts(audiveris_dir: Path) -> None:
         )
 
 
-def download_jre() -> None:
-    """Bundle the same JDK used to compile Audiveris; fail on missing input."""
-    java = LOCAL_JDK / "bin" / ("java.exe" if sys.platform == "win32" else "java")
-    if not java.is_file():
-        raise RuntimeError(f"Set SCORE_TRANS_JAVA_HOME or JAVA_HOME to JDK 25: {java}")
+# ---------------------------------------------------------------------------
+# Step 3 - Link the Java runtime used by Audiveris
+# ---------------------------------------------------------------------------
+
+
+def build_java_runtime() -> None:
+    """Link with the build JDK on each target OS, preserving the bundled Java path."""
+    runtime = JRE_DIR / "jdk"
     if JRE_DIR.exists():
         shutil.rmtree(JRE_DIR)
-    shutil.copytree(LOCAL_JDK, JRE_DIR / "jdk", symlinks=False)
+    JRE_DIR.mkdir(parents=True)
+    run(
+        [
+            str(LOCAL_JDK / "bin" / JLINK),
+            "--add-modules",
+            ",".join(_AUDIVERIS_MODULES),
+            "--include-locales=en,zh",
+            "--strip-debug",
+            "--no-header-files",
+            "--no-man-pages",
+            # Compress the whole image in the installer. Per-class compression
+            # increases our Windows NSIS ZIP payload by about 8 MiB.
+            "--compress=zip-0",
+            "--output",
+            str(runtime),
+        ]
+    )
+    # jlink generates legal/ for the linked modules. The vendor notice is separate.
+    notice = LOCAL_JDK / "NOTICE"
+    if notice.is_file():
+        shutil.copy2(notice, runtime / "NOTICE")
 
-
-# ---------------------------------------------------------------------------
-# Pre-packaging cleanup & JDK trim
-# ---------------------------------------------------------------------------
-
-
-def _trim_jdk(jdk_dir: Path) -> None:
-    """Strip JDK files Audiveris does not need at runtime.
-
-    Audiveris only needs ``bin/java.exe`` (+ ``javaw.exe``) and ``lib/modules``
-    (the runtime image). We drop ``jmods/`` (only for jlink), ``lib/src.zip`` +
-    ``lib/ct.sym`` (javac/compilation), ``include/`` (C headers), and the dev
-    tools in ``bin/``. ``legal/`` is kept (license notices); ``*.dll`` and
-    ``bin/server/`` are kept (java.exe runtime deps). Cuts the bundled JDK by
-    ~200 MB.
-    """
-    jdk = Path(jdk_dir)
-    if not (jdk / "bin").is_dir():
-        return
-    removed = 0.0
-
-    def _rm_dir(d: Path) -> None:
-        nonlocal removed
-        if d.is_dir():
-            size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
-            shutil.rmtree(d)
-            removed += size / (1024 * 1024)
-
-    def _rm_file(f: Path) -> None:
-        nonlocal removed
-        if f.is_file():
-            size = f.stat().st_size
-            f.unlink(missing_ok=True)
-            removed += size / (1024 * 1024)
-
-    _rm_dir(jdk / "jmods")
-    _rm_file(jdk / "lib" / "src.zip")
-    _rm_file(jdk / "lib" / "ct.sym")
-    _rm_dir(jdk / "include")
-    keep = {"java.exe", "javaw.exe"}
-    for exe in (jdk / "bin").glob("*.exe"):
-        if exe.name.lower() not in keep:
-            _rm_file(exe)
-    if removed > 0:
-        print(
-            f"    JDK trimmed (jmods/src.zip/ct.sym/include + bin dev tools): -{removed:.0f} MB"
-        )
-    _assert_jdk_runtime_intact(jdk)
-
-
-def _assert_jdk_runtime_intact(jdk: Path) -> None:
-    """Verify that critical JVM runtime files survived trimming."""
-    if sys.platform != "win32":
-        return
-    for rel in ("bin/java.dll", "bin/server/jvm.dll", "lib/jvm.cfg"):
-        if not (jdk / rel).is_file():
-            missing = jdk / rel
-            siblings = (
-                sorted(p.name for p in (jdk / rel).parent.iterdir())
-                if (jdk / rel).parent.is_dir()
-                else []
-            )
-            raise RuntimeError(
-                f"JDK trim removed a runtime-critical file: {missing}\n"
-                f"Sibling files in {(jdk / rel).parent}: {siblings}"
-            )
+    # Run the generated launcher to catch incomplete native dependencies as well.
+    run([str(runtime / "bin" / JAVA), "--list-modules"])
 
 
 def _purge_trash_leftovers() -> None:
@@ -473,12 +467,7 @@ def _purge_trash_leftovers() -> None:
 
 
 def _finalize_third_party() -> None:
-    """Trim runtime-irrelevant JDK files and purge safe-rmtree trash before
-    electron-builder bundles ``build-resources/`` into the installer."""
-    print("\n" + "-" * 60)
-    print("[-] Pre-packaging cleanup and trim ...")
-    print("-" * 60)
-    _trim_jdk(JRE_DIR / "jdk")
+    """Remove stale build artifacts before electron-builder packages resources."""
     _purge_trash_leftovers()
     old_gradle = THIRD_PARTY / "gradle_home"
     if old_gradle.exists():
@@ -569,9 +558,10 @@ def main() -> None:
     print("=" * 60)
     print(f"Project root: {PROJECT_ROOT}")
 
+    validate_java_toolchain()
     build_backend()
     setup_audiveris()
-    download_jre()
+    build_java_runtime()
     _finalize_third_party()
     stage_compliance_files()
 
