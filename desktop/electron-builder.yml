@@ -11,6 +11,7 @@
 
 appId: com.scoretrans.app
 productName: Score Trans
+afterPack: ./scripts/prune-mac-locales.mjs
 copyright: Copyright © 2025 queen
 
 directories:
@@ -40,6 +41,7 @@ extraResources:
 # If absent, electron-builder falls back to the default Electron icon.
 
 win:
+  electronLanguages: [en-US, zh-CN]
   target:
     - target: nsis
       arch:
@@ -60,6 +62,7 @@ nsis:
   differentialPackage: false
 
 mac:
+  electronLanguages: [en, zh_CN]
   target:
     - target: dmg
       arch:
