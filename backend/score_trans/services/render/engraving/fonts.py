@@ -1,32 +1,27 @@
 from __future__ import annotations
 
 import logging
-import os
-import sys
 from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
 from pathlib import Path
 from threading import Lock
-from typing import Literal
+from collections.abc import Mapping
+from typing import Literal, Protocol
 
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.ttLib import TTFont, TTLibError
+from fontTools.ttLib import TTFont
 
 from ....models.render.layout import DEFAULT_NOTE_WEIGHT, MIN_NOTE_WEIGHT, NoteFont
+
+from .system_fonts import load_system_arial
 
 logger = logging.getLogger(__name__)
 
 
 _FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
 FontFace = Literal["text", "sans", "arial", "arial-regular", "music"]
-_WINDOWS_FONT_DIR = Path(os.getenv("WINDIR", "C:/Windows")) / "Fonts"
-_MAC_ARIAL_DIRS = (
-    Path("/System/Library/Fonts/Supplemental"),
-    Path("/Library/Fonts"),
-)
-
 _FONT_FILES = {
     "sans": (
         _FONT_DIR / "Arimo-VF.ttf",
@@ -50,13 +45,30 @@ class GlyphPath:
     units_per_em: int
 
 
+class _Glyph(Protocol):
+    width: float
+
+    def draw(self, pen: BoundsPen | SVGPathPen) -> None: ...
+
+
+_InkBounds = tuple[float, float, float, float]
+
+
+def _merge_ink(previous: _InkBounds | None, current: _InkBounds) -> _InkBounds:
+    if previous is None:
+        return current
+    x0, y0, x1, y1 = previous
+    left, top, right, bottom = current
+    return min(x0, left), min(y0, top), max(x1, right), max(y1, bottom)
+
+
 class FontRegistry:
     def __init__(self) -> None:
         # Lazy glyph loading mutates the shared FontTools tables and reader.
         self._font_lock = Lock()
         self._fonts: dict[str, TTFont] = {}
         self._cmaps: dict[str, dict[int, str]] = {}
-        self._glyph_sets: dict[tuple[str, int], object] = {}
+        self._glyph_sets: dict[tuple[str, int], Mapping[str, _Glyph]] = {}
         for role, (path, expected_hash) in _FONT_FILES.items():
             if not path.is_file():
                 raise RuntimeError(f"缺少出版字体资产：{path}")
@@ -68,7 +80,7 @@ class FontRegistry:
             self._cmaps[role] = font.getBestCmap() or {}
 
         for face, bold in (("arial", True), ("arial-regular", False)):
-            arial = _load_system_arial(bold=bold)
+            arial = load_system_arial(bold=bold)
             if arial is not None:
                 self._fonts[face] = arial
                 self._cmaps[face] = arial.getBestCmap() or {}
@@ -96,62 +108,48 @@ class FontRegistry:
     def ink_bounds(
         self, text: str, font_size: float, weight: int = 400, *, font: FontFace = "text"
     ) -> tuple[float, float, float, float]:
-        """Return text ink bounds relative to its start baseline.
-
-        FontTools reports glyph coordinates with positive Y upwards.  SVG
-        scene coordinates use positive Y downwards, so the vertical bounds are
-        inverted here once and shared by all layout callers.
-        """
-
+        """墨迹相对文字起点的边界。缺少轮廓的字符仍占用字宽。"""
         with self._font_lock:
-            cursor_em = 0.0
-            left_em: float | None = None
-            top_em: float | None = None
-            right_em: float | None = None
-            bottom_em: float | None = None
+            cursor = 0.0
+            bounds: _InkBounds | None = None
             for char in text:
                 try:
-                    role, glyph_name = self._glyph(char, font)
-                    ttfont = self._fonts[role]
-                    glyph_set = self._glyph_set(role, weight)
-                    pen = BoundsPen(glyph_set)
-                    glyph_set[glyph_name].draw(pen)
-                    if pen.bounds is not None:
-                        x_min, y_min, x_max, y_max = pen.bounds
-                        units_per_em = int(ttfont["head"].unitsPerEm)
-                        scale = 1.0 / units_per_em
-                        glyph_left = cursor_em + x_min * scale
-                        glyph_right = cursor_em + x_max * scale
-                        glyph_top = -y_max * scale
-                        glyph_bottom = -y_min * scale
-                        left_em = (
-                            glyph_left if left_em is None else min(left_em, glyph_left)
-                        )
-                        top_em = glyph_top if top_em is None else min(top_em, glyph_top)
-                        right_em = (
-                            glyph_right
-                            if right_em is None
-                            else max(right_em, glyph_right)
-                        )
-                        bottom_em = (
-                            glyph_bottom
-                            if bottom_em is None
-                            else max(bottom_em, glyph_bottom)
-                        )
+                    ink = self._glyph_ink(char, weight, font, cursor)
+                    if ink is not None:
+                        bounds = _merge_ink(bounds, ink)
                 except AssertionError:
                     logger.warning(
-                        f"FontTools failed to draw glyph {char!r} (U+{ord(char):04X}), "
-                        f"using fallback bounds (0, 0, 0, 0)"
+                        "跳过无法绘制轮廓的字形 %r (U+%04X)", char, ord(char)
                     )
-                cursor_em += self._advance_em(char, weight, font)
-            if left_em is None:
+                cursor += self._advance_em(char, weight, font)
+            if bounds is None:
                 return (0.0, 0.0, 0.0, 0.0)
+            left, top, right, bottom = bounds
             return (
-                left_em * font_size,
-                top_em * font_size,
-                right_em * font_size,
-                bottom_em * font_size,
+                left * font_size,
+                top * font_size,
+                right * font_size,
+                bottom * font_size,
             )
+
+    def _glyph_ink(
+        self, char: str, weight: int, font: FontFace, cursor: float
+    ) -> _InkBounds | None:
+        role, glyph_name = self._glyph(char, font)
+        glyphs = self._glyph_set(role, weight)
+        pen = BoundsPen(glyphs)
+        glyphs[glyph_name].draw(pen)
+        if pen.bounds is None:
+            return None
+        x_min, y_min, x_max, y_max = pen.bounds
+        scale = 1.0 / int(self._fonts[role]["head"].unitsPerEm)
+        # 字体以向上为正，SVG 以向下为正，只在这里转换一次。
+        return (
+            cursor + x_min * scale,
+            -y_max * scale,
+            cursor + x_max * scale,
+            -y_min * scale,
+        )
 
     @lru_cache(maxsize=8192)
     def paths(
@@ -168,7 +166,7 @@ class FontRegistry:
                     glyph_set = self._glyph_set(role, weight)
                     advance = glyph_set[glyph_name].width
                     pen = SVGPathPen(glyph_set)
-                    self._glyph_set(role, weight)[glyph_name].draw(pen)
+                    glyph_set[glyph_name].draw(pen)
                     path = pen.getCommands()
                     if path:
                         result.append(GlyphPath(path, cursor, units_per_em))
@@ -181,7 +179,7 @@ class FontRegistry:
                     continue
             return tuple(result), cursor
 
-    def _glyph_set(self, role: str, weight: int):
+    def _glyph_set(self, role: str, weight: int) -> Mapping[str, _Glyph]:
         weight = max(200, min(900, weight))
         key = (role, weight)
         if key not in self._glyph_sets:
@@ -218,29 +216,6 @@ class FontRegistry:
         if replacement:
             return "text", replacement
         raise ValueError(f"出版字体不包含字符 U+{codepoint:04X}：{char!r}")
-
-
-def _load_system_arial(*, bold: bool) -> TTFont | None:
-    if sys.platform == "win32":
-        candidates = (_WINDOWS_FONT_DIR / ("arialbd.ttf" if bold else "arial.ttf"),)
-    elif sys.platform == "darwin":
-        candidates = tuple(
-            directory / ("Arial Bold.ttf" if bold else "Arial.ttf")
-            for directory in _MAC_ARIAL_DIRS
-        )
-    else:
-        return None
-    expected = "Arial-BoldMT" if bold else "ArialMT"
-    for path in candidates:
-        try:
-            if path.is_file():
-                font = TTFont(path, lazy=True)
-                if font["name"].getDebugName(6) == expected:
-                    return font
-                font.close()
-        except (OSError, TTLibError):
-            continue
-    return None
 
 
 @lru_cache(maxsize=1)

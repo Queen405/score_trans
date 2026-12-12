@@ -153,7 +153,7 @@ def test_arial_option_falls_back_to_full_width_arimo(
     from score_trans.services.render.engraving import fonts
 
     font_registry.cache_clear()
-    monkeypatch.setattr(fonts, "_load_system_arial", lambda **_: None)
+    monkeypatch.setattr(fonts, "load_system_arial", lambda **_: None)
     try:
         assert fonts.note_font_profile("arial") == ("sans", 700, 1.0)
         assert fonts.note_font_profile("arial", 400) == ("sans", 400, 1.0)

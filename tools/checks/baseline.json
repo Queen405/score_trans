@@ -820,13 +820,6 @@
       "COMPLEX | _draw_ending_brackets": 14,
       "FUNCTION | _draw_ending_brackets": 87
     },
-    "backend/score_trans/services/render/engraving/fonts.py": {
-      "COMPLEX | _load_system_arial": 11,
-      "DEPTH | FontRegistry.ink_bounds": 4,
-      "DEPTH | _load_system_arial": 4,
-      "FUNCTION | FontRegistry.ink_bounds": 59,
-      "PY-TYPE | FontRegistry._glyph_set": 1
-    },
     "backend/score_trans/services/render/engraving/geometry.py": {
       "COMPLEX | measure_event_layout": 28,
       "FUNCTION | measure_event_layout": 113
