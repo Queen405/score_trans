@@ -15,5 +15,5 @@ async def recognize(
     file: UploadFile = File(...),
     actions: RecognizeActions = Depends(get_recognize_actions),
     tasks: TaskActions = Depends(get_task_actions),
-):
+) -> TaskSubmitResponse:
     return await actions.submit_recognize_task(file, tasks=tasks)

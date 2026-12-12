@@ -25,12 +25,14 @@ async def transcribe_score(
     req: AiTranscribeRequest,
     actions: AiActions = Depends(get_ai_actions),
     tasks: TaskActions = Depends(get_task_actions),
-):
+) -> TaskSubmitResponse:
     return await actions.submit_transcribe_task(req, tasks)
 
 
 @router.get("/chat/sessions", response_model=list[AiChatSessionResponse])
-async def list_chat_sessions(actions: AiActions = Depends(get_ai_actions)):
+async def list_chat_sessions(
+    actions: AiActions = Depends(get_ai_actions),
+) -> list[AiChatSessionResponse]:
     return await asyncio.to_thread(actions.list_chat_session_responses)
 
 
@@ -38,7 +40,7 @@ async def list_chat_sessions(actions: AiActions = Depends(get_ai_actions)):
 async def create_chat_session(
     req: AiChatSessionCreateRequest,
     actions: AiActions = Depends(get_ai_actions),
-):
+) -> AiChatSessionResponse:
     return await asyncio.to_thread(actions.create_chat_session_response, req.title)
 
 
@@ -48,7 +50,7 @@ async def create_chat_session(
 async def get_chat_messages(
     session_id: str,
     actions: AiActions = Depends(get_ai_actions),
-):
+) -> list[AiChatMessageResponse]:
     return await asyncio.to_thread(actions.get_chat_message_responses, session_id)
 
 
@@ -56,7 +58,7 @@ async def get_chat_messages(
 async def delete_chat_session(
     session_id: str,
     actions: AiActions = Depends(get_ai_actions),
-):
+) -> dict[str, bool]:
     return await asyncio.to_thread(actions.delete_chat_session, session_id)
 
 
@@ -64,7 +66,7 @@ async def delete_chat_session(
 async def stream_chat_message(
     req: AiChatRequest,
     actions: AiActions = Depends(get_ai_actions),
-):
+) -> StreamingResponse:
     return StreamingResponse(
         actions.stream_chat_events(req),
         media_type="text/event-stream",

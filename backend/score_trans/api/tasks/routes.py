@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from ..dependencies import get_task_actions
+from ..responses import require_found
 from ...exec.tasks.actions import TaskActions
 from ...models.tasks.schemas import (
     TaskBatchStatusRequest,
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 @router.get("/events")
 async def global_task_events(
     actions: TaskActions = Depends(get_task_actions),
-):
+) -> StreamingResponse:
     """Global SSE stream for ALL task state changes. Frontend shares a single connection while tasks are pending."""
     return StreamingResponse(
         actions.global_events(),
@@ -34,7 +35,7 @@ async def global_task_events(
 async def batch_status(
     req: TaskBatchStatusRequest,
     actions: TaskActions = Depends(get_task_actions),
-):
+) -> TaskBatchStatusResponse:
     return await actions.batch_status(req.task_ids)
 
 
@@ -42,8 +43,5 @@ async def batch_status(
 async def get_task(
     task_id: str,
     actions: TaskActions = Depends(get_task_actions),
-):
-    event = await actions.get_event(task_id)
-    if event is None:
-        raise HTTPException(status_code=404, detail="Task not found")
-    return event
+) -> TaskResultResponse:
+    return require_found(await actions.get_event(task_id), "Task not found")

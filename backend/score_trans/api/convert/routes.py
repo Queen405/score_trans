@@ -30,7 +30,7 @@ async def musicxml_batch_to_jianpu(
 async def musicxml_to_jianpu(
     req: MusicXmlToJianpuRequest,
     actions: ConvertActions = Depends(get_convert_actions),
-):
+) -> MusicXmlToJianpuResponse:
     return await asyncio.to_thread(actions.musicxml_to_jianpu_response, req)
 
 
@@ -38,5 +38,5 @@ async def musicxml_to_jianpu(
 async def jianpu_to_musicxml(
     req: JianpuToMusicXmlRequest,
     actions: ConvertActions = Depends(get_convert_actions),
-):
+) -> JianpuToMusicXmlResponse:
     return await asyncio.to_thread(actions.jianpu_to_musicxml_response, req)

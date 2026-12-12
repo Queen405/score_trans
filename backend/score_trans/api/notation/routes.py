@@ -16,5 +16,5 @@ router = APIRouter(prefix="/notation", tags=["notation"])
 )
 async def list_instrument_profiles(
     actions: NotationActions = Depends(get_notation_actions),
-):
+) -> list[InstrumentProfileCatalog]:
     return actions.list_instrument_profiles()

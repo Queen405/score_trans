@@ -399,3 +399,17 @@ def test_clear_cache_route_offloads_blocking_file_deletion() -> None:
     assert elapsed < 0.1
     assert still_running
     assert removed_items == 1
+
+
+def test_missing_task_and_overlay_preserve_http_not_found_details() -> None:
+    with TestClient(create_app()) as client:
+        for url, detail in (
+            ("/tasks/never-submitted", "Task not found"),
+            (
+                "/history/recognition/never-submitted/overlay/1",
+                "Recognition overlay unavailable",
+            ),
+        ):
+            response = client.get(url)
+            assert response.status_code == 404
+            assert response.json() == {"detail": detail}

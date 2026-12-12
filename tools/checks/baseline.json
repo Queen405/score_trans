@@ -1,97 +1,12 @@
 {
   "commit": "9a89abbd22f1cce6e890deeeca3430c528ca1ea5",
   "files": {
-    "backend/score_trans/api/ai/routes.py": {
-      "PY-TYPE | create_chat_session": 1,
-      "PY-TYPE | delete_chat_session": 1,
-      "PY-TYPE | get_chat_messages": 1,
-      "PY-TYPE | list_chat_sessions": 1,
-      "PY-TYPE | stream_chat_message": 1,
-      "PY-TYPE | transcribe_score": 1
-    },
-    "backend/score_trans/api/app.py": {
-      "FUNCTION | create_app": 167,
-      "PY-TYPE | create_app.ai_transcription_error_handler": 1,
-      "PY-TYPE | create_app.coded_validation_error_handler": 1,
-      "PY-TYPE | create_app.external_tool_error_handler": 1,
-      "PY-TYPE | create_app.file_not_found_error_handler": 1,
-      "PY-TYPE | create_app.ocr_error_handler": 1,
-      "PY-TYPE | create_app.render_error_handler": 1,
-      "PY-TYPE | create_app.upload_too_large_handler": 1,
-      "PY-TYPE | create_app.validation_error_handler": 1
-    },
-    "backend/score_trans/api/convert/routes.py": {
-      "PY-TYPE | jianpu_to_musicxml": 1,
-      "PY-TYPE | musicxml_to_jianpu": 1
-    },
-    "backend/score_trans/api/export/routes.py": {
-      "PY-TYPE | export_midi": 1,
-      "PY-TYPE | export_midi_text": 1,
-      "PY-TYPE | export_musicxml": 1,
-      "PY-TYPE | export_musicxml_text": 1,
-      "PY-TYPE | export_pdf": 1,
-      "PY-TYPE | export_rendered_images": 1,
-      "PY-TYPE | export_rendered_pdf": 1
-    },
-    "backend/score_trans/api/files/routes.py": {
-      "PY-TYPE | delete_file": 1,
-      "PY-TYPE | download_file": 1,
-      "PY-TYPE | files_exist": 1,
-      "PY-TYPE | preview_image_thumbnail": 1,
-      "PY-TYPE | preview_pdf_page": 1,
-      "PY-TYPE | rotate_file": 1,
-      "PY-TYPE | upload_file": 1,
-      "ROUTE | preview_pdf_page": 16
-    },
-    "backend/score_trans/api/health/routes.py": {
-      "PY-TYPE | health": 1
-    },
-    "backend/score_trans/api/history/routes.py": {
-      "PY-FLOW | recognition_overlay": 1,
-      "PY-TYPE | create_batch": 1,
-      "PY-TYPE | delete_all_history": 1,
-      "PY-TYPE | delete_history": 1,
-      "PY-TYPE | get_history": 1,
-      "PY-TYPE | get_history_page": 1,
-      "PY-TYPE | list_jianpu_snapshots": 1,
-      "PY-TYPE | recognition_events": 1,
-      "PY-TYPE | recognition_feed": 1,
-      "PY-TYPE | reorder_pages": 1,
-      "PY-TYPE | save_batch": 1,
-      "PY-TYPE | update_batch_jianpu_text": 1,
-      "PY-TYPE | update_batch_render_state": 1,
-      "PY-TYPE | update_history_page": 1
-    },
-    "backend/score_trans/api/notation/routes.py": {
-      "PY-TYPE | list_instrument_profiles": 1
-    },
     "backend/score_trans/api/pipeline/routes.py": {
       "ARGS | run_pipeline": 37,
       "ROUTE | run_pipeline": 40
     },
-    "backend/score_trans/api/recognize/routes.py": {
-      "PY-TYPE | recognize": 1
-    },
-    "backend/score_trans/api/render/routes.py": {
-      "PY-TYPE | measure_edit_index": 1,
-      "PY-TYPE | normalize_jianpu_text_route": 1,
-      "PY-TYPE | page_navigation": 1,
-      "PY-TYPE | render_batch_a4": 1,
-      "PY-TYPE | render_batch_measure_preview": 1,
-      "PY-TYPE | render_final_output": 1,
-      "PY-TYPE | render_jianpu_svg": 1,
-      "PY-TYPE | render_jianpu_text_svg": 1,
-      "PY-TYPE | render_live_jianpu_svg": 1,
-      "PY-TYPE | render_preserving_layout": 1
-    },
     "backend/score_trans/api/request_limits.py": {
       "FUNCTION | RequestBodyLimitMiddleware.__call__": 50
-    },
-    "backend/score_trans/api/tasks/routes.py": {
-      "PY-FLOW | get_task": 1,
-      "PY-TYPE | batch_status": 1,
-      "PY-TYPE | get_task": 1,
-      "PY-TYPE | global_task_events": 1
     },
     "backend/score_trans/dao/ai/chat_dao.py": {
       "FUNCTION | AiChatDao.add_exchange": 67

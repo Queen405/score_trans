@@ -21,12 +21,15 @@ from ...models.history.schemas import (
     PageUpdate,
 )
 from ..dependencies import get_history_actions
+from ..responses import require_found
 
 router = APIRouter(prefix="/history", tags=["history"])
 
 
 @router.get("/recognition", response_model=RecognitionFeed)
-def recognition_feed(actions: HistoryActions = Depends(get_history_actions)):
+def recognition_feed(
+    actions: HistoryActions = Depends(get_history_actions),
+) -> RecognitionFeed:
     return actions.recognition_feed()
 
 
@@ -36,9 +39,10 @@ def recognition_overlay(
     event_id: int,
     actions: HistoryActions = Depends(get_history_actions),
 ) -> Response:
-    image = actions.recognition_overlay(task_id, event_id)
-    if image is None:
-        raise HTTPException(status_code=404, detail="Recognition overlay unavailable")
+    image = require_found(
+        actions.recognition_overlay(task_id, event_id),
+        "Recognition overlay unavailable",
+    )
     return Response(
         image, media_type="image/png", headers={"Cache-Control": "no-store"}
     )
@@ -48,7 +52,7 @@ def recognition_overlay(
 async def recognition_events(
     after: int = Query(default=0, ge=0),
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> StreamingResponse:
     return StreamingResponse(
         actions.recognition_stream(after),
         media_type="text/event-stream",
@@ -79,7 +83,7 @@ def list_history(
 def create_batch(
     req: BatchCreateRequest,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> BatchResponse:
     return actions.create_batch(req)
 
 
@@ -93,7 +97,7 @@ def get_history(
     batch_id: int,
     include_musicxml: bool = True,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> BatchResponse:
     return actions.get_history(batch_id, include_musicxml=include_musicxml)
 
 
@@ -101,7 +105,7 @@ def get_history(
 def get_history_page(
     page_id: int,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> PageResponse:
     return actions.get_history_page(page_id)
 
 
@@ -110,7 +114,7 @@ def update_history_page(
     page_id: int,
     req: PageUpdate,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> PageResponse:
     return actions.update_history_page(page_id, req)
 
 
@@ -137,7 +141,7 @@ def update_batch_jianpu_text(
     batch_id: int,
     req: BatchJianpuTextUpdate,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> BatchResponse:
     return actions.update_batch_jianpu_text(batch_id, req)
 
 
@@ -145,7 +149,7 @@ def update_batch_jianpu_text(
 def list_jianpu_snapshots(
     batch_id: int,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> list[JianpuSnapshotItem]:
     return actions.list_jianpu_snapshots(batch_id)
 
 
@@ -154,7 +158,7 @@ def save_batch(
     batch_id: int,
     req: BatchSaveRequest,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> BatchResponse:
     return actions.save_batch(batch_id, req)
 
 
@@ -163,7 +167,7 @@ def update_batch_render_state(
     batch_id: int,
     req: BatchRenderStateUpdate,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> BatchRenderStateResponse:
     return actions.update_batch_render_state(batch_id, req)
 
 
@@ -172,7 +176,7 @@ def reorder_pages(
     batch_id: int,
     req: BatchPageOrderRequest,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> BatchResponse:
     try:
         return actions.reorder_pages(batch_id, req)
     except ValueError as e:
@@ -183,10 +187,12 @@ def reorder_pages(
 def delete_history(
     batch_id: int,
     actions: HistoryActions = Depends(get_history_actions),
-):
+) -> dict[str, bool]:
     return actions.delete_history(batch_id)
 
 
 @router.delete("", response_model=DeleteAllResponse)
-def delete_all_history(actions: HistoryActions = Depends(get_history_actions)):
+def delete_all_history(
+    actions: HistoryActions = Depends(get_history_actions),
+) -> DeleteAllResponse:
     return actions.delete_all_history()
