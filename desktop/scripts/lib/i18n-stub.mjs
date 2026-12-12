@@ -17,29 +17,22 @@ function url(code) {
   return `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
 }
 
-const zhCnLeaves = ['app', 'common', 'components', 'convert', 'recognize', 'runtime', 'settings', 'syntax']
-const messages = {}
-for (const name of zhCnLeaves) {
-  const leafUrl = url(transpile(path.join(rendererRoot, `i18n/locales/zh-CN/${name}.ts`)))
-  messages[name] = (await import(leafUrl)).default
+export const noticeUrl = url(transpile(path.join(rendererRoot, 'i18n/notice.ts')))
+
+function loadCatalog(locale) {
+  return Promise.all(['app','common','components','convert','recognize','runtime','settings','syntax'].map(async name => {
+    const leaf = await import(url(transpile(path.join(rendererRoot, `i18n/locales/${locale}/${name}.ts`))))
+    return [name, leaf.default]
+  })).then(Object.fromEntries)
 }
 
-const tSource = `
-const MESSAGES = ${JSON.stringify(messages)};
-function lookup(source, key) {
-  let current = source
-  for (const segment of key.split('.')) {
-    if (typeof current !== 'object' || current === null) return undefined
-    current = current[segment]
-  }
-  return current
-}
-export function t(key, vars) {
-  const raw = lookup(MESSAGES, key)
-  if (typeof raw !== 'string') return key
-  if (!vars) return raw
-  return raw.replace(/\\{(\\w+)\\}/g, (match, name) => (name in vars ? String(vars[name]) : match))
-}
-`
+// Use the actual formatter and both catalogs. Only the Electron and UI bootstraps are stubbed.
+const source = transpile(path.join(rendererRoot, 'i18n/index.ts'))
+  .replace("from 'vue'", `from '${url('export const ref=value=>({value}),computed=fn=>({get value(){return fn()}})')}'`)
+  .replace("from 'naive-ui'", `from '${url('export const zhCN={},enUS={},dateZhCN={},dateEnUS={}')}'`)
+  .replace("from './messages.json'", `from '${url('export default '+fs.readFileSync(path.join(rendererRoot,'i18n/messages.json'),'utf8'))}'`)
+  .replace("from './locales/zh-CN'", `from '${url('export default '+JSON.stringify(await loadCatalog('zh-CN')))}'`)
+  .replace("from './locales/en-US'", `from '${url('export default '+JSON.stringify(await loadCatalog('en-US')))}'`)
+  .replace('ref(loadLocale())', "ref('zh-CN')")
 
-export const i18nStubUrl = url(tSource)
+export const i18nStubUrl = url(source)

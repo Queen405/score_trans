@@ -1,3 +1,5 @@
+import runtimeMessages from './messages.json'
+import type { Notice } from './notice'
 import { computed, ref } from 'vue'
 import { dateEnUS, dateZhCN, enUS, zhCN } from 'naive-ui'
 import enUSMessages from './locales/en-US'
@@ -76,7 +78,45 @@ export async function initLocale(): Promise<void> {
   }
 }
 
-type MessageVars = Record<string, string | number>
+type MessageVars = Notice['params']
+
+const catalog: Record<string, string[]> = runtimeMessages
+const singular: Record<string, string> = {
+  'warning.anchor': 'On page {page}, 1 marking is not linked to the notation. Review it in source correction mode.',
+  'warning.anchorUnknown': 'One unlinked marking has no source page number. Review it in source correction mode.',
+  'convert.history.restored': 'Restored 1 page',
+  'app.log.runErrors': '1 run error',
+  'app.log.errorsCount': '1 error',
+  'app.log.warningsCount': '1 warning',
+  'app.log.syntaxErrors': 'Syntax Error {count}',
+  'app.log.durationWarnings': 'Duration Warning {count}',
+  'recognize.publication.doneWithWarnings': 'Continuous A4 score generated with 1 validation warning',
+  'recognize.publication.blocked': 'Recognition saved. Correct 1 error before generating continuous A4 pages. First issue: {detail}',
+  'recognize.progress.parallel': '1 background task (including queued)',
+  'recognize.transcription.savedForRetry': 'Saved recognition results for 1 page. You can retry transcription.',
+  'progress.aiPrepared': 'Prepared 1 page',
+  'warning.unmapped': 'Page {page} has 1 unmapped notehead. Correct the source and recognize it again.',
+  'warning.unmappedSource': 'The score has 1 unmapped notehead. Correct the source and recognize it again.',
+}
+
+export function present(message: Notice): string {
+  return presentFor(locale.value, message)
+}
+
+function presentFor(language: LocaleCode, message: Notice): string {
+  const { key, params } = message
+  const translate = (key: string, vars?: MessageVars) => translateFor(language, key, vars)
+  const text = translate(key, params)
+  const parts: string[] = []
+  if (params?.filename && key.startsWith('convert.history.')) parts.push(String(params.filename))
+  if (params?.sourcePage) parts.push(translate('issue.page', { page: params.sourcePage }))
+  if (params?.measureNumber) parts.push(translate('components.syntaxDiagnosticPanel.measureLabel', { n: params.measureNumber }))
+  if (params?.line && params.column && key !== 'issue.xml') {
+    parts.push(translate('issue.location', { line: params.line, column: params.column }))
+  }
+  parts.push(text === key ? translate('issue.operation') : text)
+  return parts.join(' · ')
+}
 
 function lookup(source: unknown, key: string): unknown {
   let current: unknown = source
@@ -88,12 +128,28 @@ function lookup(source: unknown, key: string): unknown {
 }
 
 export function t(key: string, vars?: MessageVars): string {
-  const raw = lookup(MESSAGES[locale.value], key)
+  return translateFor(locale.value, key, vars)
+}
+
+export function translateFor(language: LocaleCode, key: string, vars?: MessageVars): string {
+  const english = language === 'en-US'
+  const count = vars?.count ?? vars?.n
+  const raw = (english && count === 1 ? singular[key] : undefined)
+    ?? (Object.hasOwn(catalog, key) ? catalog[key][english ? 1 : 0] : lookup(MESSAGES[language], key))
   if (typeof raw !== 'string') return key
   if (!vars) return raw
-  return raw.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in vars ? String(vars[name]) : match,
-  )
+  return raw.replace(/\{(\w+)\}/g, (match, name: string) => {
+    if (!Object.hasOwn(vars, name)) return match
+    const value = vars[name]
+    if (Array.isArray(value)) {
+      const separator = name === 'locations'
+        ? translateFor(language, 'components.jianpuPlayer.mutedLaneSeparator')
+        : english ? ', ' : '、'
+      return value.map(item => presentFor(language, item)).join(separator)
+    }
+    if (typeof value === 'object') return presentFor(language, value)
+    return String(value)
+  })
 }
 
 export const naiveLocale = computed(() => (locale.value === 'zh-CN' ? zhCN : enUS))

@@ -1274,9 +1274,9 @@ export type components = {
              */
             title?: string | null;
             /** Validation Errors */
-            validation_errors?: string[];
+            validation_errors?: components["schemas"]["LocalizedMessage"][];
             /** Warnings */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /** AiTranscribeRequest */
         AiTranscribeRequest: {
@@ -1335,7 +1335,7 @@ export type components = {
              */
             title?: string | null;
             /** Warnings */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /** BatchCreateRequest */
         BatchCreateRequest: {
@@ -1810,7 +1810,7 @@ export type components = {
             /** Deleted Source Ids */
             deleted_source_ids: string[];
             /** Error Message */
-            error_message: string;
+            error_message: components["schemas"]["LocalizedMessage"][];
             /** Jianpu Text */
             jianpu_text: string;
             /** Musicxml File Id */
@@ -2344,7 +2344,7 @@ export type components = {
             /** Text Hash */
             text_hash: string;
             /** Warnings */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
             /** Working Musicxml */
             working_musicxml: string;
         };
@@ -2825,6 +2825,20 @@ export type components = {
             /** Provider */
             provider: string;
         };
+        /** LocalizedMessage */
+        LocalizedMessage: {
+            /**
+             * Detail
+             * @default null
+             */
+            detail?: string | null;
+            /** Key */
+            key: string;
+            /** Params */
+            params?: {
+                [key: string]: string | number;
+            };
+        };
         /** LyricLineSummary */
         LyricLineSummary: {
             /** Verse */
@@ -2953,7 +2967,7 @@ export type components = {
              */
             text_hash?: string;
             /** Warnings */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /** MusicXmlNotationOptions */
         MusicXmlNotationOptions: {
@@ -3020,7 +3034,7 @@ export type components = {
              */
             text_hash?: string;
             /** Warnings */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /** MutedPlaybackLane */
         MutedPlaybackLane: {
@@ -3061,11 +3075,8 @@ export type components = {
              * @default publication-121
              */
             engine_version?: string;
-            /**
-             * Error Message
-             * @default
-             */
-            error_message?: string;
+            /** Error Message */
+            error_message?: components["schemas"]["LocalizedMessage"][];
             /**
              * Input File Id
              * @default
@@ -3251,7 +3262,7 @@ export type components = {
              */
             engine_version?: string;
             /** Error Message */
-            error_message: string;
+            error_message: components["schemas"]["LocalizedMessage"][];
             /** Id */
             id: number;
             /** Input File Id */
@@ -3354,7 +3365,7 @@ export type components = {
             /** Engine Version */
             engine_version?: string | null;
             /** Error Message */
-            error_message?: string | null;
+            error_message?: components["schemas"]["LocalizedMessage"][] | null;
             /** Input File Id */
             input_file_id?: string | null;
             /** Input File Name */
@@ -3653,7 +3664,7 @@ export type components = {
              * Warnings
              * @default []
              */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /** PreservingLayoutRequest */
         PreservingLayoutRequest: {
@@ -3717,8 +3728,7 @@ export type components = {
             has_overlay?: boolean;
             /** Id */
             id: number;
-            /** Message */
-            message: string;
+            message: components["schemas"]["LocalizedMessage"];
             /** Page Id */
             page_id: number;
             /** Page Number */
@@ -4853,8 +4863,7 @@ export type components = {
              * @description 关联小节的显示编号（仅小节级诊断提供）
              */
             measure?: string | null;
-            /** Message */
-            message: string;
+            message: components["schemas"]["LocalizedMessage"];
             /**
              * Severity
              * @default error
@@ -4906,13 +4915,8 @@ export type components = {
         };
         /** TaskResultResponse */
         TaskResultResponse: {
-            /** Error */
-            error?: string | null;
-            /**
-             * Message
-             * @default
-             */
-            message?: string;
+            error?: components["schemas"]["LocalizedMessage"] | null;
+            message?: components["schemas"]["LocalizedMessage"] | null;
             /** Percent */
             percent: number;
             /** Result */
@@ -4930,13 +4934,8 @@ export type components = {
         };
         /** TaskStatusEvent */
         TaskStatusEvent: {
-            /** Error */
-            error?: string | null;
-            /**
-             * Message
-             * @default
-             */
-            message?: string;
+            error?: components["schemas"]["LocalizedMessage"] | null;
+            message?: components["schemas"]["LocalizedMessage"] | null;
             /** Percent */
             percent: number;
             /** Stage */
