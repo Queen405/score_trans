@@ -40,47 +40,6 @@ button:focus-visible {
   outline-offset: -1px;
 }
 
-.page-field {
-  display: inline-flex;
-  box-sizing: border-box;
-  align-items: center;
-  width: 48px;
-  height: 24px;
-  min-width: 0;
-  padding-inline: 6px;
-  font-size: 13px;
-  color: var(--text-tertiary);
-  border: 1px solid color-mix(in srgb, var(--text-primary) 22%, transparent);
-  border-radius: 3px;
-  background: var(--bg-base);
-  cursor: text;
-}
-
-.page-field:hover {
-  border-color: color-mix(in srgb, var(--text-primary) 42%, transparent);
-}
-
-.page-field:focus-within {
-  border-color: var(--accent);
-}
-
-.page-field.invalid {
-  border-color: var(--danger);
-}
-
-input {
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  font: inherit;
-  font-weight: 550;
-  color: var(--text-primary);
-  text-align: center;
-  border: 0;
-  outline: none;
-  background: none;
-}
-
 .measure-range {
   margin-left: 6px;
   padding-left: 12px;
@@ -101,11 +60,6 @@ input {
 @container page-nav (max-width: 310px) {
   button {
     width: 18px;
-  }
-
-  .page-field {
-    width: 43px;
-    padding-inline: 4px;
   }
 
   .measure-range {
@@ -151,15 +105,5 @@ input {
 @container page-nav (max-width: 86px) {
   button {
     display: none;
-  }
-}
-
-@container page-nav (max-width: 40px) {
-  .page-field span {
-    display: none;
-  }
-
-  .page-field {
-    padding-inline: 1px;
   }
 }

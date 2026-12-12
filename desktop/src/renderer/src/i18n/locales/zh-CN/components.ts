@@ -1,8 +1,10 @@
 const components = {
-  jianpuEditor: {
-    sourcePage: '源码页码',
+  pageNumber: {
     jumpToPage: '输入页码，按回车跳转',
     invalidPage: '页码无效',
+  },
+  jianpuEditor: {
+    sourcePage: '源码页码',
     measureRange: '{range} 小节',
     singleMeasure: '第 {n} 小节',
     initialMeasureLabel: '修改起始小节号',
