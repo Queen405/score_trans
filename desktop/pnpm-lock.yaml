@@ -19,7 +19,7 @@ importers:
         version: 3.0.0
       micromark:
         specifier: ^4.0.3
-        version: 4.0.3
+        version: 4.0.3(supports-color@10.2.2)
       micromark-extension-gfm:
         specifier: ^3.0.0
         version: 3.0.0
@@ -36,9 +36,6 @@ importers:
         specifier: ^3.5.13
         version: 3.5.35(typescript@5.9.3)
     devDependencies:
-      '@electron-toolkit/preload':
-        specifier: ^3.0.1
-        version: 3.0.2(electron@43.1.1(supports-color@10.2.2))
       '@electron-toolkit/tsconfig':
         specifier: ^1.0.1
         version: 1.0.1(@types/node@26.1.1)
@@ -188,11 +185,6 @@ packages:
   '@electron-internal/extract-zip@1.0.4':
     resolution: {integrity: sha512-Zr1Vs7E9tpCNhZHDAbFVXc2gEVCG9RqPDjrno5+bdgB6LRAuvgyMHJut4NCVyYwtAieapMzc3fiQ3CSTi75ARg==}
     engines: {node: '>=22.12.0'}
-
-  '@electron-toolkit/preload@3.0.2':
-    resolution: {integrity: sha512-TWWPToXd8qPRfSXwzf5KVhpXMfONaUuRAZJHsKthKgZR/+LqX1dZVSSClQ8OTAEduvLGdecljCsoT2jSshfoUg==}
-    peerDependencies:
-      electron: '>=13.0.0'
 
   '@electron-toolkit/tsconfig@1.0.1':
     resolution: {integrity: sha512-M0Mol3odspvtCuheyujLNAW7bXq7KFNYVMRtpjFa4ZfES4MuklXBC7Nli/omvc+PRKlrklgAGx3l4VakjNo8jg==}
@@ -2885,10 +2877,6 @@ snapshots:
 
   '@electron-internal/extract-zip@1.0.4': {}
 
-  '@electron-toolkit/preload@3.0.2(electron@43.1.1(supports-color@10.2.2))':
-    dependencies:
-      electron: 43.1.1(supports-color@10.2.2)
-
   '@electron-toolkit/tsconfig@1.0.1(@types/node@26.1.1)':
     dependencies:
       '@types/node': 26.1.1
@@ -4880,7 +4868,7 @@ snapshots:
 
   micromark-util-types@2.0.3: {}
 
-  micromark@4.0.3:
+  micromark@4.0.3(supports-color@10.2.2):
     dependencies:
       '@types/debug': 4.1.13
       debug: 4.4.3(supports-color@10.2.2)

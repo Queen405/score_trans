@@ -1,10 +1,13 @@
-import { ipcMain, shell } from 'electron'
+import type { AppIpcMain } from '../shared/ipc'
+import { ipcMain as electronMain, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { stat } from 'node:fs/promises'
 import path from 'path'
 import { writeUniqueExportFile } from './exportPath'
 import { exportSourceBuffer } from './exportSource'
 import { t } from './locale'
+
+const ipcMain: AppIpcMain = electronMain
 
 export function registerFileHandlers(getMainWindow: () => BrowserWindow | null): void {
   ipcMain.handle(

@@ -1,6 +1,9 @@
-import { app, ipcMain } from 'electron'
+import type { AppIpcMain } from '../shared/ipc'
+import { app, ipcMain as electronMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
+
+const ipcMain: AppIpcMain = electronMain
 
 export type LocaleCode = 'zh-CN' | 'en-US'
 

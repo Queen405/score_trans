@@ -1,3 +1,4 @@
+import { useSettingsStorage } from './settingsStorage'
 import { requireData } from '../api/client'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
@@ -13,20 +14,18 @@ import {
 } from '../utils/jianpuLayout'
 import type {
   AccidentalMode,
-  CacheCleanupResponse,
   LlmProviderOption,
   MeasureNumberMode,
   MeasuresPerSystem,
   PolyphonyMode,
   SettingsResponse,
-  StoragePaths,
   TargetKey,
   ThemeMode,
 } from '../models/types'
 import {
   DEFAULT_OMR_MAX_PARALLEL_PAGES, THEME_MODE_KEY, SHOW_RECOGNITION_OVERLAY_KEY,
   SHOW_OCR_OVERLAY_KEY, loadThemeMode, loadBooleanPreference, saveBooleanPreference,
-  emptyProviderDetails, cloneDraft, draftFingerprint, normalizePath, providerQuery,
+  emptyProviderDetails, cloneDraft, draftFingerprint, providerQuery,
   providerDetailsFromResponse, errorMessage, type ProviderKind, type SettingsDraft,
   type ProviderDraftDetails,
 } from './settingsDraft'
@@ -44,18 +43,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const pdfUploadDpi = ref(0)
   const audiverisAutoUpscale = ref(true)
   const audiverisMinImageEdge = ref(2500)
-  const dataDir = ref('')
-  const cacheDir = ref('')
-  const activeDataDir = ref('')
-  const activeCacheDir = ref('')
-  const storageConfigPath = ref('')
-  const cacheSizeBytes = ref(0)
-  const cacheSizeAvailable = ref(false)
-  const cacheSizeLoading = ref(false)
-  const cacheSizeError = ref(false)
-  let cacheSizeRequest: Promise<void> | null = null
-  let cacheSizeGeneration = 0
-  const storageRestartRequired = ref(false)
+  const {
+    dataDir, cacheDir, activeDataDir, activeCacheDir, storageConfigPath, storageRestartRequired,
+    cacheSizeBytes, cacheSizeAvailable, cacheSizeLoading, cacheSizeError,
+    loadCacheSize, clearCache, relaunchApp, loadStoragePaths, saveWithStorage,
+  } = useSettingsStorage()
   const targetKey = ref<TargetKey>('auto')
   const accidentalMode = ref<AccidentalMode>('auto')
   const polyphonyMode = ref<PolyphonyMode>('auto')
@@ -358,7 +350,7 @@ export const useSettingsStore = defineStore('settings', () => {
     saveError.value = null
 
     try {
-      const data = await requireData(
+      const data = await saveWithStorage(next.dataDir, next.cacheDir, () => requireData(
         settingsApi.update({
           audiveris_path: next.audiverisPath,
           java_home: next.javaHome,
@@ -417,18 +409,14 @@ export const useSettingsStore = defineStore('settings', () => {
             ? (next.providers.assistant.apiKey.trim() || undefined)
             : undefined,
         }),
-      )
-      const storageResult = await persistStoragePaths(next.dataDir, next.cacheDir)
-
+      ))
       applySettings(data)
-      applyStoragePaths(storageResult.paths)
-      storageRestartRequired.value = storageResult.restartRequired
       setThemeMode(next.themeMode)
       setShowRecognitionOverlay(next.showRecognitionOverlay)
       setShowOcrOverlay(next.showOcrOverlay)
       if (next.locale !== locale.value) setLocale(next.locale)
       beginEdit()
-      return storageResult.restartRequired
+      return storageRestartRequired.value
     } catch (error: unknown) {
       saveError.value = errorMessage(error)
       throw error
@@ -509,48 +497,6 @@ export const useSettingsStore = defineStore('settings', () => {
     pendingSettingsCategory.value = 'services'
   }
 
-  function loadCacheSize(): Promise<void> {
-    if (cacheSizeRequest) return cacheSizeRequest
-    const generation = cacheSizeGeneration
-    cacheSizeLoading.value = true
-    cacheSizeError.value = false
-    cacheSizeRequest = (async () => {
-      try {
-        const result = await requireData(settingsApi.cacheSize())
-        if (generation !== cacheSizeGeneration) return
-        cacheSizeBytes.value = result.cache_size_bytes
-        cacheSizeAvailable.value = true
-      } catch {
-        if (generation === cacheSizeGeneration) cacheSizeError.value = true
-      } finally {
-        cacheSizeLoading.value = false
-        cacheSizeRequest = null
-      }
-    })()
-    return cacheSizeRequest
-  }
-
-  async function clearCache(): Promise<CacheCleanupResponse> {
-    cacheSizeGeneration++
-    const result = await requireData(settingsApi.clearCache())
-    cacheSizeGeneration++
-    cacheSizeBytes.value = result.after_bytes
-    cacheSizeAvailable.value = true
-    cacheSizeError.value = false
-    const api = window.api
-    if (typeof api.clearElectronCache === 'function') {
-      await api.clearElectronCache()
-    }
-    return result
-  }
-
-  async function relaunchApp(): Promise<void> {
-    const api = window.api
-    if (typeof api.relaunchApp === 'function') {
-      await api.relaunchApp()
-    }
-  }
-
   function applySettings(data: SettingsResponse): void {
     audiverisPath.value = data.audiveris_path
     javaHome.value = data.java_home
@@ -620,56 +566,6 @@ export const useSettingsStore = defineStore('settings', () => {
     assistantBaseUrl.value =
       data.assistant_base_url ?? 'https://apihub.agnes-ai.com/v1'
     assistantModel.value = data.assistant_model ?? 'agnes-3.0-flash'
-  }
-
-  async function loadStoragePaths(): Promise<void> {
-    const api = window.api
-    if (typeof api.getStoragePaths !== 'function') {
-      dataDir.value = activeDataDir.value
-      cacheDir.value = activeCacheDir.value
-      storageRestartRequired.value = false
-      return
-    }
-
-    const paths = await api.getStoragePaths()
-    applyStoragePaths(paths)
-  }
-
-  async function persistStoragePaths(
-    requestedDataDir: string,
-    requestedCacheDir: string,
-  ): Promise<{ paths: StoragePaths; restartRequired: boolean }> {
-    const api = window.api
-    if (typeof api.setStoragePaths !== 'function') {
-      return {
-        paths: {
-          dataDir: requestedDataDir,
-          cacheDir: requestedCacheDir,
-          configPath: storageConfigPath.value,
-        },
-        restartRequired: false,
-      }
-    }
-
-    const paths = (await api.setStoragePaths({
-      dataDir: requestedDataDir,
-      cacheDir: requestedCacheDir,
-    })) as StoragePaths
-    return {
-      paths,
-      restartRequired:
-        normalizePath(paths.dataDir) !== normalizePath(activeDataDir.value) ||
-        normalizePath(paths.cacheDir) !== normalizePath(activeCacheDir.value),
-    }
-  }
-
-  function applyStoragePaths(paths: StoragePaths): void {
-    dataDir.value = paths.dataDir
-    cacheDir.value = paths.cacheDir
-    storageConfigPath.value = paths.configPath
-    storageRestartRequired.value =
-      normalizePath(paths.dataDir) !== normalizePath(activeDataDir.value) ||
-      normalizePath(paths.cacheDir) !== normalizePath(activeCacheDir.value)
   }
 
   function assignDraft(next: SettingsDraft): void {

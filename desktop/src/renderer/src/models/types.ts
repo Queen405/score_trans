@@ -91,12 +91,6 @@ export interface PublicationMeasureEdit {
   draft: string
 }
 
-export interface StoragePaths {
-  dataDir: string
-  cacheDir: string
-  configPath: string
-}
-
 export interface LogEntry {
   id: number
   timestamp: string

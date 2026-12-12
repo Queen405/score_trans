@@ -1,21 +1,11 @@
 /** 位置设置只记录用户意图。新目录由下一次启动的独立进程核验后一次切换。 */
+import type { StoragePaths, StoragePathUpdate } from '../shared/ipc'
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const ELECTRON_USER_DATA_DIR = process.env.SCORE_TRANS_ELECTRON_USER_DATA_DIR || ''
-
-export interface StoragePaths {
-  dataDir: string
-  cacheDir: string
-  configPath: string
-}
-
-export interface StoragePathUpdate {
-  dataDir?: string
-  cacheDir?: string
-}
 
 type Locations = Omit<StoragePaths, 'configPath'>
 type StorageConfig = Locations & { pending?: Locations }

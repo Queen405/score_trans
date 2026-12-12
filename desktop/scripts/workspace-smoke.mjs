@@ -86,6 +86,7 @@ test('工作台真实渲染、局部修改、保存和重开保持分页', { tim
     window.api = {
       getBackendConnection: async () => ({ baseURL, token }),
       getVersion: async () => '1.0.0', checkForUpdate: async () => ({ hasUpdate: false }),
+      getStoragePaths: async () => ({ dataDir: '', cacheDir: '', configPath: '' }),
       getLocale: async () => 'zh-CN', setLocale: async () => {},
       isMaximized: async () => false, onMaximizedChanged: () => () => {},
       notifyCloseListenerReady: async () => {}, onCloseRequested: () => () => {},

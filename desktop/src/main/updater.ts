@@ -1,14 +1,7 @@
 import { app } from 'electron'
 import { t } from './locale'
 
-export interface UpdateCheckResult {
-  hasUpdate: boolean
-  currentVersion: string
-  latestVersion: string | null
-  downloadUrl: string | null
-  notes: string | null
-  error: string | null
-}
+import type { UpdateCheckResult } from '../shared/ipc'
 
 interface Manifest {
   version: string
