@@ -14,7 +14,7 @@ from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.musicxml import scores_to_musicxml
-from score_trans.exec.render.actions import RenderActions, _renumber_scores_continuously
+from score_trans.exec.render.actions import RenderActions
 from score_trans.models.common.errors import RenderError
 from score_trans.models.render.layout import (
     A4_UNITS_PER_MM,
@@ -37,6 +37,7 @@ from score_trans.services.render import (
     PublicationRenderService,
     RenderOptions,
 )
+from score_trans.services.render.batch import BatchPublication
 from score_trans.services.render.engraving.beams import (  # noqa: E402
     _draw_explicit_beam_level,
     _draw_rhythm_lines,
@@ -96,6 +97,7 @@ from score_trans.services.render.main import (
     render_scores_a4_pages,
     render_scores_a4_publication_pages,
 )
+from score_trans.services.render.source_ranges import _renumber_scores_continuously
 
 from tests.fixtures.render_cases import (
     long_duration_score,
@@ -4114,7 +4116,7 @@ def test_overfull_duration_does_not_cross_the_right_measure_barline() -> None:
 
 
 def test_effective_title_resolution_order() -> None:
-    from score_trans.exec.render.actions import _effective_title
+    from score_trans.services.render.score_input import _effective_title
 
     score = JianpuScore(title="My Song")
 
@@ -4187,11 +4189,7 @@ def test_batch_render_returns_measure_boxes_with_page_local_source_ranges(
 def test_measure_preview_renders_only_the_draft_and_reports_syntax_errors(tmp_path):
     from score_trans.models.render.schemas import BatchMeasurePreviewRequest
 
-    class IsolatedActions(RenderActions):
-        def _build_batch_scores(self, req):
-            raise AssertionError("A local draft cannot build batch scores")
-
-    actions = IsolatedActions(
+    actions = RenderActions(
         uploads=UploadService(ToolConfig(work_dir=tmp_path / "measure-preview"))
     )
     local = actions.render_batch_measure_preview(
@@ -4235,7 +4233,6 @@ def test_measure_edit_index_reads_embedded_geometry_without_batch_source(tmp_pat
     index = actions.measure_edit_index(
         MeasureEditIndexRequest(svg_file_id=result.pages[0].svg_file_id)
     )
-    assert not index.needs_source
     assert len(index.boxes) == 2
     first = index.boxes[0]
     assert first.source_page_index == 2 and first.width > 0 and first.height > 0
@@ -4243,7 +4240,7 @@ def test_measure_edit_index_reads_embedded_geometry_without_batch_source(tmp_pat
     assert "1 2 3 4" in text[first.source_start : first.source_end]
 
 
-def test_legacy_index_checks_part_relative_events_but_returns_page_body_offsets(
+def test_embedded_index_keeps_source_page_offsets(
     tmp_path,
 ):
     from score_trans.models.render.schemas import (
@@ -4252,7 +4249,7 @@ def test_legacy_index_checks_part_relative_events_but_returns_page_body_offsets(
         MeasureEditIndexRequest,
     )
 
-    uploads = UploadService(ToolConfig(work_dir=tmp_path / "legacy-measure-index"))
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "measure-index"))
     actions = RenderActions(uploads=uploads)
     text = """// @part 1 name="Voice"
 1=C
@@ -4266,24 +4263,17 @@ def test_legacy_index_checks_part_relative_events_but_returns_page_body_offsets(
     rendered = actions.render_batch_a4(request)
     svg_path = uploads.get_path(rendered.pages[0].svg_file_id)
     assert svg_path is not None
-    svg = _root(svg_path.read_text(encoding="utf-8"))
-    svg.attrib.pop("data-measure-edit-boxes")
-    legacy = tmp_path / "legacy.svg"
-    legacy.write_bytes(ET.tostring(svg, encoding="utf-8"))
-    svg_id = uploads.register(legacy)
-    assert actions.measure_edit_index(
-        MeasureEditIndexRequest(svg_file_id=svg_id)
-    ).needs_source
     boxes = actions.measure_edit_index(
-        MeasureEditIndexRequest(svg_file_id=svg_id, batch=request)
+        MeasureEditIndexRequest(svg_file_id=rendered.pages[0].svg_file_id)
     ).boxes
     bass = next(box for box in boxes if box.part_index == 1)
     assert "1 1 1 1" in text[bass.source_start : bass.source_end]
 
 
-class _RecordingRenderActions(RenderActions):
+class _RecordingPublication(BatchPublication):
     def __init__(self, uploads: UploadService) -> None:
-        super().__init__(uploads=uploads)
+        actions = RenderActions(uploads=uploads)
+        super().__init__(uploads, actions.musicxml_renderer, actions.text_renderer)
         self.page_scores: list[list[JianpuScore]] = []
 
     def _build_batch_page_scores(self, req, page, **kwargs):
@@ -4312,8 +4302,8 @@ def test_batch_render_inherits_page_state_when_header_is_omitted(
         BatchRenderPageRequest(jianpu_text="1 2 3 4 |", source_page_index=2),
     ]
     uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
-    actions = _RecordingRenderActions(uploads)
-    response = actions.render_batch_a4(
+    actions = _RecordingPublication(uploads)
+    response = actions.render(
         BatchRenderRequest(pages=pages, measure_number_mode="all")
     )
 
@@ -4377,9 +4367,9 @@ def test_batch_render_inherits_state_into_multipart_musicxml_pages(
         path.write_text(page_xml(initial), encoding="utf-8")
         paths.append(path)
     file_ids = [uploads.register(path) for path in paths]
-    actions = _RecordingRenderActions(uploads)
+    actions = _RecordingPublication(uploads)
 
-    response = actions.render_batch_a4(
+    response = actions.render(
         BatchRenderRequest(
             target_key="auto",
             pages=[

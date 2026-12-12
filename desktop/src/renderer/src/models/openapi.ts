@@ -1942,14 +1942,14 @@ export type components = {
             jianpu_header_gap_mm?: number;
             /**
              * Jianpu Lyric Line Gap Percent
-             * @default 100
+             * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
             /** Jianpu Lyric Line Gap Px */
             jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
-             * @default 100
+             * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
             /** Jianpu Lyric Note Gap Px */
@@ -2003,7 +2003,7 @@ export type components = {
             jianpu_note_weight?: number;
             /**
              * Jianpu Part Gap Percent
-             * @default 100
+             * @default 75
              */
             jianpu_part_gap_percent?: number;
             /** Jianpu Part Gap Px */
@@ -2027,7 +2027,7 @@ export type components = {
             jianpu_title_size_percent?: number;
             /**
              * Jianpu Voice Gap Percent
-             * @default 100
+             * @default 80
              */
             jianpu_voice_gap_percent?: number;
             /** Jianpu Voice Gap Px */
@@ -2877,7 +2877,6 @@ export type components = {
         };
         /** MeasureEditIndexRequest */
         MeasureEditIndexRequest: {
-            batch?: components["schemas"]["BatchRenderRequest"] | null;
             /** Svg File Id */
             svg_file_id: string;
         };
@@ -2885,11 +2884,6 @@ export type components = {
         MeasureEditIndexResponse: {
             /** Boxes */
             boxes?: components["schemas"]["MeasureEditBox"][];
-            /**
-             * Needs Source
-             * @default false
-             */
-            needs_source?: boolean;
         };
         /** MusicXmlBatchConvertRequest */
         MusicXmlBatchConvertRequest: {

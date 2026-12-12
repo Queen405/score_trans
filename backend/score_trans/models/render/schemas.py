@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 from pydantic import BaseModel, Field
 
 from ..common.types import (
@@ -213,7 +212,6 @@ class BatchRenderResponse(BaseModel):
 
 class MeasureEditIndexRequest(BaseModel):
     svg_file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
-    batch: BatchRenderRequest | None = None
 
 
 class MeasureEditBox(RenderPageMeasureBox):
@@ -224,7 +222,6 @@ class MeasureEditBox(RenderPageMeasureBox):
 
 class MeasureEditIndexResponse(BaseModel):
     boxes: list[MeasureEditBox] = Field(default_factory=list)
-    needs_source: bool = False
 
 
 class BatchMeasurePreviewRequest(NoteTypographyRequest):

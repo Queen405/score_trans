@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import re
+from pathlib import Path
 
 from score_trans.api.request_limits import UPLOAD_PATHS
-
 
 SRC_ROOT = Path(__file__).resolve().parents[1] / "backend" / "score_trans"
 RENDERER_ROOT = (
@@ -19,14 +18,6 @@ LAYER_IMPORTS = {
     "dao": {"models", "utils"},
     "domain": {"models", "utils"},
     "models": set(),
-}
-
-KNOWN_LAYER_VIOLATIONS = {
-    ("exec/convert/actions.py", "domain"),
-    ("exec/export/actions.py", "domain"),
-    ("exec/notation/actions.py", "domain"),
-    ("exec/pipeline/actions.py", "domain"),
-    ("exec/render/actions.py", "domain"),
 }
 
 
@@ -150,8 +141,7 @@ def test_no_new_layer_import_violations() -> None:
                 ):
                     violations.add((relative, imported_layer))
 
-    unexpected = violations - KNOWN_LAYER_VIOLATIONS
-    assert unexpected == set()
+    assert not violations
 
 
 def test_no_fastapi_imports_outside_api() -> None:
@@ -306,3 +296,19 @@ def test_all_upload_routes_have_request_body_limits() -> None:
                 discovered.add(f"{prefix}{decorator.args[0].value}" or "/")
 
     assert discovered == set(UPLOAD_PATHS)
+
+
+def test_domain_uses_decoded_scores_instead_of_files() -> None:
+    """文件服务统一检查 XML 和压缩包上限，领域计算只消费解析输入。"""
+    violations = []
+    for file in _python_files(SRC_ROOT / "domain"):
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf8"))):
+            if isinstance(node, ast.Call) and (
+                isinstance(node.func, ast.Name)
+                and node.func.id in {"open", "ZipFile"}
+                or isinstance(node.func, ast.Attribute)
+                and node.func.attr
+                in {"read_text", "write_text", "read_bytes", "write_bytes"}
+            ):
+                violations.append((file.name, node.lineno))
+    assert not violations

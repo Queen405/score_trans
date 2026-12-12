@@ -12,15 +12,16 @@ from score_trans.domain.parse.musicxml import musicxml_to_score
 from score_trans.domain.parse.xml_sources import _note_provenance
 from score_trans.domain.provenance import apply_text_anchors
 from score_trans.domain.write.jianpu_text import score_to_jianpu_document
-from score_trans.exec.render.actions import RenderActions, _tag_score_source_page
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.provenance.schemas import TextAnchor
 from score_trans.models.render.schemas import BatchRenderPageRequest, BatchRenderRequest
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
 from score_trans.services.history.history_service import HistoryService
 from score_trans.services.overlay.overlay_service import OverlayService
+from score_trans.services.render.batch import BatchPublication
 from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.main import render_score_svg
+from score_trans.services.render.source_ranges import _tag_score_source_page
 
 
 def _unmarked_sextuplet_musicxml(group_count: int = 4) -> str:
@@ -272,7 +273,7 @@ def test_batch_render_prefixes_colliding_source_ids() -> None:
 
 
 def test_batch_render_uses_sparse_source_page_index_for_source_ids() -> None:
-    class ProbeRenderActions(RenderActions):
+    class ProbePublication(BatchPublication):
         def __init__(self) -> None:
             pass
 
@@ -286,7 +287,7 @@ def test_batch_render_uses_sparse_source_page_index_for_source_ids() -> None:
         def _render_batch_flat(self, req, scores):
             return scores[0].measures[0].events[0].source_ids
 
-    result = ProbeRenderActions().render_batch_a4(
+    result = ProbePublication().render(
         BatchRenderRequest(
             pages=[
                 BatchRenderPageRequest(

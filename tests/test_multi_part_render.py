@@ -2,7 +2,7 @@
 
 守护 F1：从 MusicXML 渲染时，不得只画第一个声部。
 
-历史上 `RenderMusicXmlJianpuAction.execute()` 与 `execute_page()` 走的是
+历史上 `XmlPublication.execute()` 与 `execute_page()` 走的是
 `build_score()`（内部返回 `scores[0]`），多声部谱面因此被静默截断为第一声部；
 只有 `execute_a4_pages()` 走 `build_scores()` 是正确的。
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from score_trans.exec.render.actions import RenderMusicXmlJianpuAction
+from score_trans.services.render.score_input import XmlPublication
 
 # 两个独立 part，声部名不同，便于在 SVG 中区分
 TWO_PARTS_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -51,7 +51,7 @@ def _write(tmp_path: Path) -> Path:
 def test_execute_page_renders_every_part(tmp_path: Path) -> None:
     """定尺寸渲染：两个声部都应出现在 SVG 中。"""
     output = tmp_path / "out.svg"
-    RenderMusicXmlJianpuAction().execute_page(
+    XmlPublication().execute_page(
         _write(tmp_path),
         output,
         page_width=1240.0,
@@ -64,20 +64,9 @@ def test_execute_page_renders_every_part(tmp_path: Path) -> None:
     assert svg.count('class="measure terminal-barline"') == 4
 
 
-def test_execute_renders_every_part(tmp_path: Path) -> None:
-    """自适应高度渲染：两个声部都应出现在 SVG 中。"""
-    output = tmp_path / "out.svg"
-    RenderMusicXmlJianpuAction().execute(_write(tmp_path), output)
-
-    svg = output.read_text(encoding="utf-8")
-    assert svg.count('class="note"') == 2
-    assert svg.count('class="measure"') == 0
-    assert svg.count('class="measure terminal-barline"') == 4
-
-
 def test_execute_a4_pages_renders_every_part(tmp_path: Path) -> None:
     """A4 分页渲染：这条路径本来就是对的，作为对照组防止回退。"""
-    pages = RenderMusicXmlJianpuAction().execute_a4_pages(
+    pages = XmlPublication().execute_a4_pages(
         _write(tmp_path),
         tmp_path / "page",
     )
@@ -86,13 +75,6 @@ def test_execute_a4_pages_renders_every_part(tmp_path: Path) -> None:
     svg = pages[0].path.read_text(encoding="utf-8")
     assert "高声部" in svg
     assert "低声部" in svg
-
-
-def test_first_score_still_returns_only_the_leading_part(tmp_path: Path) -> None:
-    """first_score() 的语义就是只取首个声部，渲染与导出不应使用它。"""
-    score = RenderMusicXmlJianpuAction().first_score(_write(tmp_path))
-
-    assert score.part_name == "高声部"
 
 
 # ── 多声部播放分组（data-note-group）与节拍对齐 ──

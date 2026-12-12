@@ -2169,13 +2169,7 @@ const canReadMeasureIndex = computed(() => !store.currentBatchRenderOutputStale 
 async function readMeasureIndex(fileId: string, signal: AbortSignal): Promise<MeasureEditBox[]> {
   const cached = cachedMeasureIndexes.get(fileId)
   if (cached) return cached
-  let result = await renderApi.measureEditIndex({ svg_file_id: fileId }, signal)
-  if (!signal.aborted && result.data?.needs_source) {
-    const batch = buildCurrentBatchRenderRequest(
-      currentLayoutConfig.value, batchRenderSourcePages(), measureJournal.value?.baselineText ?? jianpuText.value,
-    )
-    result = await renderApi.measureEditIndex({ svg_file_id: fileId, batch }, signal)
-  }
+  const result = await renderApi.measureEditIndex({ svg_file_id: fileId }, signal)
   if (signal.aborted) return []
   const boxes = (result.data?.boxes ?? []).filter((box) => box.source_start != null && box.source_end != null)
   if (boxes.length && finalSvgFileIds.value.includes(fileId)) cachedMeasureIndexes.set(fileId, boxes)

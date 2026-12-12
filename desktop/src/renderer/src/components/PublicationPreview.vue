@@ -175,7 +175,7 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { findMeasureGroup, legacyMeasureGeometry, measureNoteBaseline } from '../utils/publicationMeasureSvg'
+import { findMeasureGroup, measureNoteBaseline } from '../utils/publicationMeasureSvg'
 import { isPitchOnlyMeasureEdit, type MeasureChange } from '../utils/measureEdits'
 import type { LayoutPreviewGuides } from '../utils/layoutPreview'
 import LayoutGuideOverlay from './LayoutGuideOverlay.vue'
@@ -340,10 +340,6 @@ function renderAcceptedEdits(): void {
   for (const change of props.acceptedMeasureEdits) renderAcceptedEdit(change)
 }
 
-function measureGeometry(box: RenderPageMeasureBox, svg: SVGSVGElement) {
-  return box.width > 0 ? box : legacyMeasureGeometry(svg, measureKey(box))
-}
-
 function replaceMeasureDrawing(
   box: RenderPageMeasureBox, original: string, draft: string, preview: SVGSVGElement | null,
 ): (() => void) | null {
@@ -356,7 +352,7 @@ function replaceMeasureDrawing(
   const content = svg.querySelector<SVGGElement>('.publication-content')
   const originals = Array.from(content?.querySelectorAll<SVGGElement>(':scope > g[data-measure-key]') ?? [])
     .filter((group) => group.getAttribute('data-measure-key') === measureKey(box))
-  const slot = measureGeometry(box, svg)
+  const slot = box
   if (!content || !originals.length || !slot || slot.width <= 0 || slot.height <= 0) return null
 
   // Leave the surrounding page and its source-link geometry in place. Copy the
@@ -612,7 +608,7 @@ function mountMeasureHotZones(): void {
       })
       content.appendChild(rect)
     }
-    const geometry = measureGeometry(box, svg)
+    const geometry = box
     if (!geometry || geometry.width <= 0 || geometry.height <= 0) {
       rect.remove()
       continue
@@ -1391,7 +1387,7 @@ async function highlightDiagnosticMeasure(
   const svg = svgRoot()
   const content = svg?.querySelector<SVGGElement>('.publication-content')
   if (!svg || !content) return false
-  const geometry = measureGeometry(box, svg)
+  const geometry = box
   if (!geometry || geometry.width <= 0 || geometry.height <= 0) return false
 
   cancelMeasureEdit()
@@ -1767,7 +1763,7 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-/* The visible glyphs are paths. Exclude their hidden text from legacy measure bounds. */
+/* 字形已经绘成路径，隐藏的文本只用于定位。 */
 .svg-inline :deep(.publication-content text[opacity="0"][aria-hidden="true"]) {
   display: none;
 }
