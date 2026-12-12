@@ -19,6 +19,7 @@ export default tseslint.config(
         DOMParser: "readonly",
         DOMRect: "readonly",
         DragEvent: "readonly",
+        Element: "readonly",
         Event: "readonly",
         fetch: "readonly",
         File: "readonly",

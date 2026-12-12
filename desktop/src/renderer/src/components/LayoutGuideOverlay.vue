@@ -84,6 +84,7 @@ const marginLabel = computed(() => {
     }
     case 'left': return { text, x: line.x1 + 7 * unit, y: sideLabelY, anchor: 'start' }
     case 'right': return { text, x: line.x1 - 7 * unit, y: sideLabelY, anchor: 'end' }
+    default: return null
   }
 })
 const capHalfWidth = computed(() => 4 * screenUnit.value)
