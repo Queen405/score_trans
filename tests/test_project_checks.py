@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import subprocess
 
 import pytest
 
-from tools.checks import project
+from tools.checks import project, report
 from tools.checks.backend import inspect
-from tools.checks.rules import consolidate
+from tools.checks.rules import Finding, consolidate
 
 
 @pytest.mark.parametrize(
@@ -59,6 +60,44 @@ def alpha() -> None:
         "alpha": 1,
         "alpha.beta": 3,
     }
+
+
+def test_old_issue_never_grants_a_file_wide_exception() -> None:
+    path = "backend/score_trans/api/pages.py"
+    first = Finding(path, 2, "save", "PY-ROUTE", "set_limit")
+    shifted = Finding(path, 23, "save", "PY-ROUTE", "set_limit")
+    new = Finding(path, 25, "rename", "PY-ROUTE", "set_limit")
+    known = report.ledger([first])
+    assert not report.classify([shifted], known, known)[0].blocked
+    assert report.classify([new], known, known)[0].blocked
+    assert report.classify([first], known, {})[0].blocked
+    repeated = report.classify(consolidate([first, shifted]), known, known)[0]
+    assert repeated.blocked and repeated.status == "worse"
+
+
+def test_baseline_cannot_be_enlarged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(report, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        report, "blobs", lambda *_: {project.BASELINE: '{"version":1,"files":{}}'}
+    )
+    path = tmp_path / project.BASELINE
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "files": {
+                    "backend/score_trans/api/pages.py": {
+                        "PY-ROUTE | save | set_limit": 1
+                    }
+                },
+            }
+        )
+    )
+    with pytest.raises(ValueError, match="放宽"):
+        report.read_ledger("HEAD")
 
 
 def test_git_scope_contains_staged_untracked_and_deleted_files(
