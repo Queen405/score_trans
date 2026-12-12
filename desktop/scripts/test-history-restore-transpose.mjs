@@ -5,7 +5,8 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { compileScript, parse } from 'vue/compiler-sfc'
+import { parse } from 'vue/compiler-sfc'
+import { createLoader } from './lib/load-source.mjs'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
 const require = createRequire(import.meta.url)
@@ -16,36 +17,6 @@ const before = '1=C\n4/4\n1 2 3 4 |'
 const edited = '1=D\n4/4\n1 2 3 4 |'
 const transposed = "1=D\n4/4\n7, #1 2 3 |"
 const success = { data: { transposed_text: transposed }, error: null }
-
-// Compile the real modules and SFC setup; replace only environment/API boundaries.
-function createLoader(overrides) {
-  const cache = new Map()
-  return function load(relative) {
-    const filename = path.resolve(root, relative)
-    if (overrides[filename]) return overrides[filename]
-    if (cache.has(filename)) return cache.get(filename)
-    const text = fs.readFileSync(filename, 'utf8')
-    const source = filename.endsWith('.vue')
-      ? compileScript(parse(text, { filename }).descriptor, { id: filename }).content
-      : text
-    const compiled = ts.transpileModule(source, {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-      fileName: filename,
-    }).outputText
-    const module = { exports: {} }
-    cache.set(filename, module.exports)
-    const localRequire = (specifier) => {
-      if (overrides[specifier]) return overrides[specifier]
-      if (!specifier.startsWith('.')) return require(specifier)
-      const resolved = path.resolve(path.dirname(filename), specifier)
-      if (path.extname(resolved)) return load(resolved)
-      if (fs.existsSync(`${resolved}.ts`)) return load(`${resolved}.ts`)
-      return load(path.join(resolved, 'index.ts'))
-    }
-    new Function('require', 'module', 'exports', compiled)(localRequire, module, module.exports)
-    return module.exports
-  }
-}
 
 const renderer = createRenderer({
   createComment: () => ({}),

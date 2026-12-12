@@ -49,7 +49,7 @@ from ...services.settings.provider_profiles import (
     resolve_provider_profile_or_default,
 )
 from ...services.settings.settings_service import SettingsService, tool_config
-from ...services.storage import CacheService
+from ...services.storage.cache_service import CacheService
 
 
 class SettingsActions:

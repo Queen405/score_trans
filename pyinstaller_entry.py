@@ -16,15 +16,20 @@ from __future__ import annotations
 import argparse
 
 import uvicorn
-
-from score_trans.api.app import create_app
+from score_trans.exec.relocate import relocate
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="backend", description="Score Trans backend")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host")
     parser.add_argument("--port", type=int, default=19200, help="Bind port")
+    parser.add_argument("--apply-storage")
     args = parser.parse_args()
+    if args.apply_storage:
+        relocate(args.apply_storage)
+        return
+
+    from score_trans.api.app import create_app
 
     uvicorn.run(
         create_app,
