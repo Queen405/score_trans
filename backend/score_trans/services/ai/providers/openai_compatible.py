@@ -14,7 +14,12 @@ from ._vision import OpenAICompatibleVisionTranscriber
 
 
 class OpenAICompatibleVisionProvider(OpenAICompatibleVisionTranscriber):
+    """同类视觉模型共享配置选择。显式传入的空密钥也有效，不能换成其他服务的凭据。"""
+
     provider_name = "openai_compatible"
+    default_url = AI_BASE_URL
+    default_model = AI_MODEL
+    default_timeout = AI_TIMEOUT
 
     def __init__(
         self,
@@ -22,7 +27,7 @@ class OpenAICompatibleVisionProvider(OpenAICompatibleVisionTranscriber):
         base_url: str | None = None,
         model: str | None = None,
         api_key: str | None = None,
-        timeout: float = AI_TIMEOUT,
+        timeout: float | None = None,
         dry_run: bool = False,
     ) -> None:
         persisted = persisted_ai_settings()
@@ -31,15 +36,19 @@ class OpenAICompatibleVisionProvider(OpenAICompatibleVisionTranscriber):
         )
         profile_matches = profile.provider == self.provider_name
         self.base_url = (
-            base_url or (profile.base_url if profile_matches else "") or AI_BASE_URL
+            base_url
+            or (profile.base_url if profile_matches else "")
+            or self.default_url
         ).rstrip("/")
-        self.model = model or (profile.model if profile_matches else "") or AI_MODEL
+        self.model = (
+            model or (profile.model if profile_matches else "") or self.default_model
+        )
         self.api_key = (
             api_key
             if api_key is not None
             else provider_api_key(persisted, "ai", profile.id) or AI_API_KEY
         )
-        self.timeout = timeout
+        self.timeout = self.default_timeout if timeout is None else timeout
         self.dry_run = dry_run
         # profile 未匹配本 provider 时不借用其 max_tokens（它属于别的模型）。
         self.max_tokens = profile.max_tokens if profile_matches else 0
