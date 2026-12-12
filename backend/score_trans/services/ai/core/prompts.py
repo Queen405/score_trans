@@ -11,6 +11,7 @@ from ....domain.constants import DYNAMICS
 from ....domain.jianpu_tokens import DURATION_PREFIXES
 from ....domain.mark_catalog import PERFORMANCE_MARKS, PerformanceMark
 from ....models.common.errors import AITranscriptionError
+from ..product_help import product_help
 
 _PROMPT_CONFIG: dict[str, str] | None = None
 _PROFILE_NAMES = {"erhu": "二胡", "ruan": "阮", "guzheng": "古筝"}
@@ -184,7 +185,12 @@ def build_jianpu_prompt(
     )
 
 
-def build_jianpu_assistant_system_prompt(question_context: str = "") -> str:
+def build_jianpu_assistant_system_prompt(
+    question_context: str = "",
+    *,
+    question: str | None = None,
+    prior_questions: tuple[str, ...] = (),
+) -> str:
     cfg = _load_prompt_config()
     template = _cfg_value(cfg, "assistant_prompt_template")
     syntax_rules = _cfg_value(cfg, "assistant_syntax_rules")
@@ -193,6 +199,9 @@ def build_jianpu_assistant_system_prompt(question_context: str = "") -> str:
         f"{prefix}={duration}" for prefix, duration in DURATION_PREFIXES.items()
     )
     prompt = template.format(
+        software_help=product_help(
+            question_context if question is None else question, prior_questions
+        ),
         syntax_rules=syntax_rules,
         dynamics=dynamics,
         durations=durations,

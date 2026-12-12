@@ -120,6 +120,34 @@ _AUdiveris_NPE_CLASS_RE = re.compile(r"at org\.audiveris\.omr\..*?\((\w+)\.java:
 _AUDIVERIS_STEP_TIMEOUT_RE = re.compile(r"Timeout (\d+) seconds for step ([A-Z_]+)")
 
 
+# 导出阶段的连锁异常有时占满日志尾部。只补入已知特征，不复制较早的原始日志行。
+_FAILURE_SIGNALS = (
+    "OutOfMemoryError",
+    "Java heap space",
+    "No regularly spaced lines found",
+    "Too few black pixels",
+    "No system found",
+    "too high interline value",
+    "SIGraph.computeContextualGrade",
+    "RunTable.afterUnmarshal",
+    "UnmarshalException",
+    "FileSystemAlreadyExistsException",
+    "NullPointerException",
+)
+
+
+def _failure_excerpt(error: ExternalToolError) -> str:
+    tail = redact_detail((error.stderr or error.stdout or "").strip())[-3000:]
+    visible = tail.casefold()
+    output = f"{error.stdout or ''}\n{error.stderr or ''}".casefold()
+    missing = [
+        signal
+        for signal in _FAILURE_SIGNALS
+        if signal.casefold() in output and signal.casefold() not in visible
+    ]
+    return "\n".join([*missing, tail])
+
+
 def _recognition_failure(
     error: ExternalToolError, output_dir: Path
 ) -> ExternalToolError:
@@ -128,11 +156,10 @@ def _recognition_failure(
     summary, description = _summarize_audiveris_failure(
         error.stdout or "", error.stderr or "", output_dir
     )
-    detail = redact_detail((error.stderr or error.stdout or "").strip())
     description = LocalizedMessage(
         key=description.key,
         params=description.params,
-        detail=summary + "\n" + detail[-3000:],
+        detail=summary + "\n" + _failure_excerpt(error),
     )
     return ExternalToolError(
         summary, stdout=error.stdout, stderr=error.stderr, localized=description

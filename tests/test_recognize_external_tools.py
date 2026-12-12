@@ -144,6 +144,38 @@ def test_recognition_arguments_use_saved_scan_and_timeout() -> None:
     assert [arg for arg in args if arg.startswith(f"{timeout}=")] == [f"{timeout}=300"]
 
 
+@pytest.mark.parametrize(
+    "cause",
+    [
+        "No regularly spaced lines found",
+        "No system found",
+        "OutOfMemoryError",
+        "org.audiveris.omr.run.RunTable.afterUnmarshal",
+        "org.audiveris.omr.sig.SIGraph.computeContextualGrade",
+    ],
+)
+def test_failure_keeps_early_engine_signal_when_stderr_only_has_shutdown(
+    tmp_path: Path, cause: str
+) -> None:
+    error = ExternalToolError(
+        "exit 1",
+        stdout=f"Caused by: {cause}\n" + "x" * 5000 + "\nError in export",
+        stderr="Authorization: Bearer do-not-copy\nExit forced. Failure",
+    )
+    result = audiveris_events._recognition_failure(error, tmp_path)
+    assert result.localized and result.localized.detail
+    detail = result.localized.detail
+    assert (
+        cause.removeprefix("org.audiveris.omr.run.").removeprefix(
+            "org.audiveris.omr.sig."
+        )
+        in detail
+    )
+    assert "Exit forced. Failure" in detail
+    assert "do-not-copy" not in detail
+    assert len(detail) <= 4096
+
+
 def test_audiveris_failure_reports_step_and_actual_timeout(tmp_path: Path) -> None:
     summary, item = audiveris_events._summarize_audiveris_failure(
         "Timeout 300 seconds for step HEADS\n"
