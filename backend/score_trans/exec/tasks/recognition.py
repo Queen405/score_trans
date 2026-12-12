@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import AsyncGenerator
 import time
 from bisect import bisect_right
 from pathlib import Path
@@ -11,6 +13,7 @@ from ...models.history.recognition import (
     RecognitionEngine,
     RecognitionEvent,
     RecognitionFeed,
+    RecognitionPhaseRequest,
     RecognitionStatus,
 )
 from ...models.tasks.entities import OmrObservation
@@ -138,6 +141,31 @@ class RecognitionSession:
             if current is not None and current[0] == event_id:
                 return current[1]
             return None
+
+    async def stream(self, after: int) -> AsyncGenerator[RecognitionFeed | None, None]:
+        while True:
+            result = self.feed(after)
+            if result.events:
+                after = result.cursor
+                yield result
+            else:
+                yield None
+                await asyncio.sleep(0.15)
+
+    def record_phase(self, task_id: str, req: RecognitionPhaseRequest) -> None:
+        phase = req.phase
+        messages = {
+            "transcribing": msg("progress.transcribing"),
+            "saving": msg("progress.saving"),
+            "failed": msg("progress.saveFailed"),
+        }
+        status = "failed" if phase == "failed" else "running"
+        self.record(
+            task_id,
+            status,
+            phase,
+            messages[phase],
+        )
 
     def forget(self, batch_id: int | None = None) -> None:
         with self._lock:

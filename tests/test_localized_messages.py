@@ -179,9 +179,9 @@ def test_legacy_task_and_new_error_agree_across_sse_poll_and_restart(
         task_id = await manager.create_task()
         await manager.fail(task_id, item)
         stream = manager.global_events()
-        event = json.loads((await anext(stream)).removeprefix("data: "))
+        event = await anext(stream)
         await stream.aclose()
-        assert event["error"] == item.model_dump()
+        assert event is not None and event.error == item
         fresh = TaskManager(dao=TaskDao(path))
         assert (await fresh.batch_status([task_id])).statuses[0].error == item
         assert (await fresh.get_detail(task_id)).error == item

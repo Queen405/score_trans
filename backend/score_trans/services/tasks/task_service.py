@@ -5,7 +5,7 @@ import logging
 import math
 import time
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any
@@ -33,19 +33,15 @@ def status_event(progress: TaskProgress) -> TaskStatusEvent:
     )
 
 
-def _sse_event(progress: TaskProgress) -> str:
-    return "data: " + status_event(progress).model_dump_json() + "\n\n"
-
-
 class TaskManager:
-    """Manages background tasks with SSE progress streaming, SQLite persistence, and global event broadcasting."""
+    """维护任务状态快照、SQLite 持久化与订阅者队列。"""
 
     def __init__(
         self,
         *,
         terminal_ttl_seconds: float = DEFAULT_TASK_TTL_SECONDS,
         subscriber_queue_size: int = DEFAULT_SUBSCRIBER_QUEUE_SIZE,
-        time_func=time.time,
+        time_func: Callable[[], float] = time.time,
         dao: TaskDao | None = None,
     ) -> None:
         if subscriber_queue_size <= 0:
@@ -56,7 +52,7 @@ class TaskManager:
         self._dao = dao or TaskDao()
         self._subscriber_queue_size = subscriber_queue_size
         # Global broadcast channel for all task state changes
-        self._subscribers: list[asyncio.Queue[str]] = []
+        self._subscribers: list[asyncio.Queue[TaskStatusEvent]] = []
         self._maintenance = asyncio.Lock()
         self._last_write: dict[str, float] = {}
         self._recover_tasks()
@@ -174,22 +170,24 @@ class TaskManager:
     async def fail(self, task_id: str, error: LocalizedMessage) -> None:
         await self.update(task_id, status=TaskStatus.FAILED, error=error, message=error)
 
-    async def global_events(self) -> AsyncGenerator[str, None]:
-        """Yield SSE events for ALL task state changes. Used by the frontend for real-time updates."""
-        sub: asyncio.Queue[str] = asyncio.Queue(maxsize=self._subscriber_queue_size)
+    async def global_events(self) -> AsyncGenerator[TaskStatusEvent | None, None]:
+        """先发送快照，再订阅进度。空闲时返回 None，由传输层决定是否发送心跳。"""
+        sub: asyncio.Queue[TaskStatusEvent] = asyncio.Queue(
+            maxsize=self._subscriber_queue_size
+        )
         self._subscribers.append(sub)
         try:
             # Send initial snapshot of all active tasks
             for progress in list(self._tasks.values()):
                 if progress.expires_at is None or progress.expires_at > self._time():
-                    yield _sse_event(progress)
+                    yield status_event(progress)
             # Then stream live updates
             while True:
                 try:
                     event = await asyncio.wait_for(sub.get(), timeout=5)
                     yield event
                 except TimeoutError:
-                    yield ": keep-alive\n\n"
+                    yield None
         finally:
             self._remove_subscriber(sub)
 
@@ -217,10 +215,10 @@ class TaskManager:
             )
 
     def _broadcast(self, progress: TaskProgress) -> None:
-        """Push a task event to all global SSE subscribers."""
+        """慢订阅者只保留最近的状态，不能拖慢识别线程。"""
         if not self._subscribers:
             return
-        event = _sse_event(progress)
+        event = status_event(progress)
         for sub in self._subscribers:
             try:
                 sub.put_nowait(event)
@@ -234,7 +232,7 @@ class TaskManager:
                 except asyncio.QueueFull:
                     pass
 
-    def _remove_subscriber(self, sub: asyncio.Queue[str]) -> None:
+    def _remove_subscriber(self, sub: asyncio.Queue[TaskStatusEvent]) -> None:
         try:
             self._subscribers.remove(sub)
         except ValueError:

@@ -5,6 +5,7 @@ import asyncio
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
+from ..streams import chat_frames
 from ..dependencies import get_ai_actions, get_task_actions
 from ...exec.ai.actions import AiActions
 from ...exec.tasks.actions import TaskActions
@@ -68,7 +69,7 @@ async def stream_chat_message(
     actions: AiActions = Depends(get_ai_actions),
 ) -> StreamingResponse:
     return StreamingResponse(
-        actions.stream_chat_events(req),
+        chat_frames(actions.stream_chat_events(req)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache"},
     )

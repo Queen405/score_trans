@@ -415,11 +415,7 @@
     },
     "backend/score_trans/exec/ai/actions.py": {
       "ARGS | AiActions.__init__": 6,
-      "COMPLEX | AiActions.stream_chat_events": 12,
-      "DEPTH | AiActions.stream_chat_events": 4,
-      "FUNCTION | AiActions.stream_chat_events": 41,
-      "FUNCTION | AiActions.transcribe_score": 78,
-      "PY-SSE | _sse": 1
+      "FUNCTION | AiActions.transcribe_score": 78
     },
     "backend/score_trans/exec/correct/actions.py": {
       "FUNCTION | CorrectActions.apply_corrections": 46,
@@ -433,9 +429,8 @@
       "COMPLEX | HistoryActions._update_manual_jianpu_page": 12,
       "COMPLEX | HistoryActions.save_batch": 16,
       "DEPTH | HistoryActions.save_batch": 4,
-      "FILE | <module>": 434,
-      "FUNCTION | HistoryActions.save_batch": 69,
-      "PY-SSE | HistoryActions.recognition_stream": 2
+      "FILE | <module>": 397,
+      "FUNCTION | HistoryActions.save_batch": 67
     },
     "backend/score_trans/exec/pipeline/actions.py": {
       "ARGS | PipelineActions.run_pipeline_from_path": 11,
@@ -1129,11 +1124,6 @@
       "COMPLEX | _copy_uploads": 11,
       "COMPLEX | apply_change": 15,
       "FUNCTION | apply_change": 43
-    },
-    "backend/score_trans/services/tasks/task_service.py": {
-      "PY-SSE | TaskManager.global_events": 1,
-      "PY-SSE | _sse_event": 1,
-      "PY-TYPE | TaskManager.__init__": 1
     },
     "backend/score_trans/utils/bbox.py": {
       "COMPLEX | coerce_bbox": 18,

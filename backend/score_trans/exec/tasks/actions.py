@@ -5,7 +5,11 @@ from typing import Any
 
 from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import TaskStatus
-from ...models.tasks.schemas import TaskBatchStatusResponse, TaskResultResponse
+from ...models.tasks.schemas import (
+    TaskBatchStatusResponse,
+    TaskResultResponse,
+    TaskStatusEvent,
+)
 from ...services.tasks.task_service import TaskManager, status_event
 from .background import SyncTask, TaskRuntime, run_sync_task
 from .recognition import RecognitionTrace
@@ -67,5 +71,5 @@ class TaskActions:
     async def fail(self, task_id: str, error: LocalizedMessage) -> None:
         await self.manager.fail(task_id, error)
 
-    def global_events(self) -> AsyncGenerator[str, None]:
+    def global_events(self) -> AsyncGenerator[TaskStatusEvent | None, None]:
         return self.manager.global_events()

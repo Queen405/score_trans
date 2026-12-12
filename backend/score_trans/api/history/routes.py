@@ -20,6 +20,7 @@ from ...models.history.schemas import (
     PageResponse,
     PageUpdate,
 )
+from ..streams import status_frames
 from ..dependencies import get_history_actions
 from ..responses import require_found
 
@@ -30,7 +31,7 @@ router = APIRouter(prefix="/history", tags=["history"])
 def recognition_feed(
     actions: HistoryActions = Depends(get_history_actions),
 ) -> RecognitionFeed:
-    return actions.recognition_feed()
+    return actions.recognition.feed()
 
 
 @router.get("/recognition/{task_id}/overlay/{event_id}", response_class=Response)
@@ -40,7 +41,7 @@ def recognition_overlay(
     actions: HistoryActions = Depends(get_history_actions),
 ) -> Response:
     image = require_found(
-        actions.recognition_overlay(task_id, event_id),
+        actions.recognition.overlay(task_id, event_id),
         "Recognition overlay unavailable",
     )
     return Response(
@@ -54,7 +55,7 @@ async def recognition_events(
     actions: HistoryActions = Depends(get_history_actions),
 ) -> StreamingResponse:
     return StreamingResponse(
-        actions.recognition_stream(after),
+        status_frames(actions.recognition.stream(after)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -66,7 +67,7 @@ def record_recognition_phase(
     req: RecognitionPhaseRequest,
     actions: HistoryActions = Depends(get_history_actions),
 ) -> dict[str, bool]:
-    actions.record_recognition_phase(task_id, req)
+    actions.recognition.record_phase(task_id, req)
     return {"ok": True}
 
 

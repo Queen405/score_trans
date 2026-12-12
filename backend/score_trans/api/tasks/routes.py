@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
+from ..streams import status_frames
 from ..dependencies import get_task_actions
 from ..responses import require_found
 from ...exec.tasks.actions import TaskActions
@@ -21,7 +22,7 @@ async def global_task_events(
 ) -> StreamingResponse:
     """Global SSE stream for ALL task state changes. Frontend shares a single connection while tasks are pending."""
     return StreamingResponse(
-        actions.global_events(),
+        status_frames(actions.global_events()),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

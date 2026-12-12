@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from score_trans.api.app import create_app
+from score_trans.api.streams import chat_frames, status_frames
 from score_trans.api.dependencies import (
     get_pipeline_actions,
     get_recognize_actions,
@@ -53,7 +54,7 @@ def test_global_stream_reports_progress_without_result() -> None:
 
         asyncio.create_task(finish_task())
         events: list[dict] = []
-        async for chunk in manager.global_events():
+        async for chunk in status_frames(manager.global_events()):
             if chunk.startswith(":"):
                 continue
             events.append(_event_data(chunk))
@@ -342,7 +343,7 @@ def test_global_task_events_keep_latest_update_when_subscriber_is_slow(
             dao=TaskDao(tmp_path / "tasks.db"),
             subscriber_queue_size=1,
         )
-        events = manager.global_events()
+        events = status_frames(manager.global_events())
         first_event = asyncio.create_task(anext(events))
         await asyncio.sleep(0)
         assert len(manager._subscribers) == 1
@@ -473,3 +474,19 @@ def test_omr_limiter_loads_once_per_runtime_without_blocking_the_event_loop() ->
         assert TaskActions().runtime.limiter is None
 
     asyncio.run(scenario())
+
+
+def test_stream_frames_preserve_unicode_json_and_comment_heartbeats() -> None:
+    async def idle():
+        yield None
+
+    async def read_idle() -> list[str]:
+        return [frame async for frame in status_frames(idle())]
+
+    assert asyncio.run(read_idle()) == [": keep-alive\n\n"]
+    (frame,) = chat_frames(iter([("delta", {"content": "音符\n换行"})]))
+    assert frame.startswith("event: delta\ndata: ")
+    assert frame.endswith("\n\n")
+    assert json.loads(frame.splitlines()[1].removeprefix("data: ")) == {
+        "content": "音符\n换行"
+    }

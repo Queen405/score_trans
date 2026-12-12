@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 from score_trans.config.settings import PDF_RENDER_DPI
 
@@ -195,27 +193,12 @@ class AiActions:
             raise FileNotFoundError(f"AI 会话不存在：{session_id}")
         return {"ok": True}
 
-    def stream_chat_message(
-        self,
-        message: str,
-        *,
-        session_id: str | None = None,
-        jianpu_text: str | None = None,
-        workspace_page_number: int | None = None,
-        enable_thinking: bool | None = None,
-    ) -> Iterator[tuple[str, str | AiChatMessage | list[AiChatMessage]]]:
-        return self._chat().stream_message(
-            message,
-            session_id=session_id,
-            jianpu_text=jianpu_text,
-            workspace_page_number=workspace_page_number,
-            enable_thinking=enable_thinking,
-        )
-
-    def stream_chat_events(self, req: AiChatRequest) -> Iterator[str]:
+    def stream_chat_events(
+        self, req: AiChatRequest
+    ) -> Iterator[tuple[str, dict[str, object]]]:
         final_message: AiChatMessage | None = None
         try:
-            for event, payload in self.stream_chat_message(
+            for event, payload in self._chat().stream_message(
                 req.message,
                 session_id=req.session_id,
                 jianpu_text=req.jianpu_text,
@@ -223,29 +206,15 @@ class AiActions:
                 enable_thinking=req.enable_thinking,
             ):
                 if event == "session":
-                    yield _sse("session", {"session_id": payload})
+                    yield ("session", {"session_id": payload})
                 elif event == "delta":
-                    yield _sse("delta", {"content": payload})
+                    yield ("delta", {"content": payload})
                 elif event == "message" and isinstance(payload, AiChatMessage):
                     final_message = payload
                 elif event == "messages" and isinstance(payload, list):
-                    yield _sse(
-                        "done",
-                        {
-                            "session_id": final_message.session_id
-                            if final_message
-                            else "",
-                            "message": _message_response(final_message).model_dump()
-                            if final_message
-                            else None,
-                            "messages": [
-                                _message_response(message).model_dump()
-                                for message in payload
-                            ],
-                        },
-                    )
+                    yield "done", _completed_chat(final_message, payload)
         except Exception as exc:
-            yield _sse(
+            yield (
                 "error",
                 {
                     "error": technical("issue.ai", str(exc)).model_dump(
@@ -258,6 +227,16 @@ class AiActions:
         if self.chat is None:
             self.chat = AiChatService()
         return self.chat
+
+
+def _completed_chat(
+    final: AiChatMessage | None, messages: list[AiChatMessage]
+) -> dict[str, object]:
+    return {
+        "session_id": final.session_id if final else "",
+        "message": _message_response(final).model_dump() if final else None,
+        "messages": [_message_response(item).model_dump() for item in messages],
+    }
 
 
 def _first_page_title(pages: list[AiTranscribedPage]) -> str | None:
@@ -284,8 +263,3 @@ def _message_response(message: AiChatMessage) -> AiChatMessageResponse:
         content=message.content,
         created_at=message.created_at,
     )
-
-
-def _sse(event: str, data: dict[str, Any]) -> str:
-    payload = json.dumps(data, ensure_ascii=False)
-    return f"event: {event}\ndata: {payload}\n\n"

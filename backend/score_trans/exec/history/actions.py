@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
-from collections.abc import AsyncIterator
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
@@ -14,7 +12,6 @@ from ...models.history.entities import (
     HistoryRenderPageOcrText,
     working_musicxml_sha256,
 )
-from ...models.history.recognition import RecognitionFeed, RecognitionPhaseRequest
 from ...models.history.schemas import (
     BatchCreateRequest,
     BatchJianpuTextUpdate,
@@ -45,39 +42,6 @@ logger = logging.getLogger(__name__)
 
 
 class HistoryActions:
-    def recognition_feed(self, after: int | None = None) -> RecognitionFeed:
-        return recognition_session.feed(after)
-
-    def recognition_overlay(self, task_id: str, event_id: int) -> bytes | None:
-        return recognition_session.overlay(task_id, event_id)
-
-    async def recognition_stream(self, after: int) -> AsyncIterator[str]:
-        while True:
-            result = self.recognition_feed(after)
-            if result.events:
-                after = result.cursor
-                yield f"data: {result.model_dump_json()}\n\n"
-            else:
-                yield ": keep-alive\n\n"
-                await asyncio.sleep(0.15)
-
-    def record_recognition_phase(
-        self, task_id: str, req: RecognitionPhaseRequest
-    ) -> None:
-        phase = req.phase
-        messages = {
-            "transcribing": msg("progress.transcribing"),
-            "saving": msg("progress.saving"),
-            "failed": msg("progress.saveFailed"),
-        }
-        status = "failed" if phase == "failed" else "running"
-        recognition_session.record(
-            task_id,
-            status,
-            phase,
-            messages[phase],
-        )
-
     def __init__(
         self,
         service: HistoryService | None = None,
@@ -85,6 +49,7 @@ class HistoryActions:
     ) -> None:
         self.service = service or HistoryService()
         self.uploads = uploads
+        self.recognition = recognition_session
 
     def count_batches(self) -> int:
         return self.service.count_batches()
@@ -235,11 +200,11 @@ class HistoryActions:
             raise FileNotFoundError("Page not found")
         if previous is not None and previous.task_id:
             if req.status == "completed":
-                recognition_session.record(
+                self.recognition.record(
                     previous.task_id, "saved", "saved", msg("progress.pageSaved")
                 )
             else:
-                recognition_session.record(
+                self.recognition.record(
                     previous.task_id,
                     "failed",
                     "failed",
@@ -328,9 +293,7 @@ class HistoryActions:
                         if saved.status == "transcription_pending"
                         else msg("progress.saved")
                     )
-                    recognition_session.record(
-                        previous.task_id, "saved", "saved", message
-                    )
+                    self.recognition.record(previous.task_id, "saved", "saved", message)
         return _batch_to_response(batch)
 
     def update_batch_render_state(
@@ -366,12 +329,12 @@ class HistoryActions:
     def delete_history(self, batch_id: int) -> dict[str, bool]:
         if not self.service.delete_batch(batch_id):
             raise FileNotFoundError("Batch not found")
-        recognition_session.forget(batch_id)
+        self.recognition.forget(batch_id)
         return {"ok": True}
 
     def delete_all_history(self) -> DeleteAllResponse:
         deleted = self.service.delete_all()
-        recognition_session.forget()
+        self.recognition.forget()
         return DeleteAllResponse(deleted_count=deleted)
 
 
