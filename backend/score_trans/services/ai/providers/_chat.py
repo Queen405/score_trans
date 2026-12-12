@@ -69,7 +69,7 @@ class OpenAICompatibleChatProvider:
             or ASSISTANT_API_KEY
         )
         self.timeout = timeout
-        # profile 的 max_tokens 优先，其次环境变量，最后 4096 兼容默认值。
+        # 仅在当前模型没有声明上限时使用助手的统一配置。
         self.max_tokens = profile.max_tokens or ASSISTANT_MAX_TOKENS
 
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
