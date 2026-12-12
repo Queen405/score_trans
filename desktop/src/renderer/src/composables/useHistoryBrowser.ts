@@ -1,24 +1,21 @@
 import { useHistoryList } from './useHistoryList'
 import { useRestoredFiles } from './useRestoredFiles'
-import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useRecognitionStore } from '../stores/recognition'
 import { useSettingsStore } from '../stores/settings'
 import { type JianpuLayoutConfig } from '../utils/jianpuLayout'
 import { useLogStore } from '../stores/log'
-import { historyApi } from '../api/history'
-import { requireData } from '../api/client'
-import type { HistoryBatchListItem, HistoryBatch, HistoryPage } from '../models/types'
-import { splitJianpuAndOcr } from '../utils/ocrText'
-import { parseJianpuPageSections, restoreJianpuPageText, serializeJianpuPageSections } from '../utils/jianpuPageSections'
 import { liveRecognitionTaskPatch } from '../utils/liveRecognitionState'
-import { createRequestEpoch } from '../utils/asyncCoordination'
-import { historyPageContent, isPreviewableHistoryFile } from '../utils/historyPageState'
-import { listenHistoryPagePatched, listenHistoryUpdated, type HistoryPagePatchDetail } from '../utils/historyEvents'
-import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
-import type { Ref } from 'vue'
+import { useMessage } from 'naive-ui'
 import type { usePublicationState } from './usePublicationState'
+import { nextTick, onMounted, onUnmounted, ref, type Ref } from 'vue'
+import type { HistoryBatchListItem, HistoryBatch, HistoryPage } from '../models/types'
+import { restoreSourcePage } from '../utils/historyPageState'
+import { listenHistoryPagePatched, listenHistoryUpdated } from '../utils/historyEvents'
+import { useHistoryDetails } from './useHistoryDetails'
+import { useHistoryReorder } from './useHistoryReorder'
+import { useHistoryRename } from './useHistoryRename'
+import { useHistoryDeletion } from './useHistoryDeletion'
 
 interface HistoryBrowserOptions {
   publication: ReturnType<typeof usePublicationState>
@@ -29,7 +26,7 @@ interface HistoryBrowserOptions {
   editMode: Ref<boolean>
 }
 
-/** 历史面板独占列表、详情和选择序号。双击命名取消临时选择，确认打开后才修复文件。 */
+/** 历史面板只协调当前选择与工作区恢复。单击可以预览，双击重命名时撤回临时选择。 */
 export function useHistoryBrowser({
   publication, persistUnsavedBeforeReplace, flashCurrentPageSection,
   hasPendingMeasureEdit, editorTransposing, editMode,
@@ -38,13 +35,8 @@ export function useHistoryBrowser({
   const settings = useSettingsStore()
   const message = useMessage()
   const log = useLogStore()
-  const recognitionTimeline = useRecognitionStore()
   const { previousEngineRender, isViewingFinal, layoutEditorOpen, finalRenderPageIndex, setFinalSvgFileIds, currentPageSvgIds } = publication
 
-  const historyRenameTarget = ref<{ kind: 'batch' | 'page'; id: number; initialName: string } | null>(null)
-  const historyRenameText = ref('')
-  const historyRenameSaving = ref(false)
-  const historyRenameInput = ref<HTMLInputElement | null>(null)
   const HISTORY_NAME_CLICK_DELAY = 500
   interface HistoryPageNameClick {
     pageId: number
@@ -70,51 +62,27 @@ export function useHistoryBrowser({
   } | null = null
 
   const historyOpen = ref(false)
-  const expandedBatchId = ref<number | null>(null)
-  const expandedPages = ref<HistoryPage[]>([])
-  const expandedBatchJianpuText = ref('')
-  const loadingBatchId = ref<number | null>(null)
-  const draggedPageIndex = ref<number | null>(null)
-  const dragOverIndex = ref<number | null>(null)
-  const isReordering = ref(false)
   let stopHistoryUpdatedListener: (() => void) | null = null
   let stopHistoryPagePatchedListener: (() => void) | null = null
-  const historyDetailEpoch = createRequestEpoch()
-  let expandedBatchDetail: HistoryBatch | null = null
-  let historyDetailVersion = 0
   let restoreSelection = 0
   let restoredPages = new Map<number, HistoryPage>()
   useRestoredFiles(id => restoredPages.get(id))
-  const {
-    histBatches, histLoading, historyTotal, historyHasMore, historyListPending, historyLoadingMore,
-    loadHistory, onHistoryScroll, loadMoreHistory, clearHistoryList,
-  } = useHistoryList(refreshExpanded => {
-    syncExpandedBatchSummary()
-    const openId = expandedBatchId.value
-    if (openId !== null && refreshExpanded) {
-      void refreshExpandedBatch(openId, { clear: false, showLoading: false })
-    }
-  })
 
-  const canReorderBatch = computed(() => {
-    if (expandedPages.value.length < 2) return false
-    if (loadingBatchId.value !== null || isReordering.value) return false
-    return !expandedPages.value.some((page) =>
-      page.status === 'pending'
-      || page.status === 'processing'
-      || page.status === 'waiting',
-    )
-  })
+  const list = useHistoryList((refresh): void => { details.refreshSummary(refresh) })
+  const details = useHistoryDetails(list)
+  const { expandedBatchId, expandedPages, fetchStableHistoryBatch } = details
+  const deletion = useHistoryDeletion(list, details)
+  const { isReordering, ...reorder } = useHistoryReorder(details, cancelHistoryNameClick)
+  const { beginRename, ...rename } = useHistoryRename(details, isReordering)
 
   onMounted(() => {
     if (!settings.loaded) void settings.load()
-    loadHistory()
+    list.loadHistory()
     stopHistoryUpdatedListener = listenHistoryUpdated(() => {
-      expandedBatchDetail = null
-      historyDetailVersion++
-      void loadHistory(false, { refreshExpanded: false })
+      details.invalidateDetails()
+      void list.loadHistory(false, { refreshExpanded: false })
     })
-    stopHistoryPagePatchedListener = listenHistoryPagePatched(handleHistoryPagePatched)
+    stopHistoryPagePatchedListener = listenHistoryPagePatched(details.handleHistoryPagePatched)
   })
 
   onUnmounted(() => {
@@ -131,173 +99,12 @@ export function useHistoryBrowser({
     cancelHistoryNameClick()
     lastHistoryBatchNameClick = null
     historyOpen.value = !historyOpen.value
-    if (historyOpen.value) loadHistory(false, { refreshExpanded: false })
+    if (historyOpen.value) list.loadHistory(false, { refreshExpanded: false })
   }
 
-  async function handleDeleteAll(): Promise<void> {
-    await requireData(historyApi.deleteAll())
-    store.markAllHistoryBatchesDeleted()
-    recognitionTimeline.forgetBatch()
-    clearHistoryList()
-    expandedBatchId.value = null
-    expandedPages.value = []
-    expandedBatchJianpuText.value = ''
-    loadingBatchId.value = null
-    historyDetailEpoch.invalidate()
-    message.success(t('convert.history.cleared'))
-  }
-
-  async function handleDeleteBatch(batchId: number): Promise<void> {
-    try {
-      await requireData(historyApi.deleteOne(batchId))
-      store.markHistoryBatchDeleted(batchId)
-      recognitionTimeline.forgetBatch(batchId)
-      histBatches.value = histBatches.value.filter((batch) => batch.id !== batchId)
-      if (historyTotal.value !== null) historyTotal.value = Math.max(0, historyTotal.value - 1)
-      if (expandedBatchId.value === batchId) {
-        expandedBatchId.value = null
-        expandedPages.value = []
-        expandedBatchJianpuText.value = ''
-        loadingBatchId.value = null
-        historyDetailEpoch.invalidate()
-      }
-      void loadHistory(false)
-      message.success(t('convert.history.deleted'))
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e)
-      log.addError(t('convert.history.deleteFailed', { msg }))
-      message.error(msg)
-    }
-  }
-
-  async function toggleBatchExpand(batchId: number): Promise<void> {
-    cancelHistoryNameClick()
-    expandedBatchDetail = null
-    restoreSelection++
-    if (expandedBatchId.value === batchId) {
-      expandedBatchId.value = null
-      expandedPages.value = []
-      expandedBatchJianpuText.value = ''
-      loadingBatchId.value = null
-      historyDetailEpoch.invalidate()
-      return
-    }
-    expandedBatchId.value = batchId
-    await refreshExpandedBatch(batchId, { clear: true, showLoading: true })
-  }
-
-  async function refreshExpandedBatch(
-    batchId: number,
-    options: { clear: boolean; showLoading: boolean },
-  ): Promise<void> {
-    const requestToken = historyDetailEpoch.begin()
-    const version = historyDetailVersion
-    if (options.clear) {
-      expandedPages.value = []
-    }
-    if (options.showLoading) {
-      loadingBatchId.value = batchId
-    }
-    try {
-      const batch: HistoryBatch = await requireData(historyApi.get(batchId, false))
-      if (historyDetailEpoch.isCurrent(requestToken) && expandedBatchId.value === batchId) {
-        expandedBatchDetail = version === historyDetailVersion ? batch : null
-        expandedPages.value = batch.pages
-        expandedBatchJianpuText.value = batch.jianpu_text ?? ''
-        syncExpandedBatchSummary(batchId)
-      }
-    } catch (e: unknown) {
-      if (historyDetailEpoch.isCurrent(requestToken) && expandedBatchId.value === batchId) {
-        log.addError(t('convert.history.detailLoadFailed', { msg: e instanceof Error ? e.message : String(e) }))
-        expandedPages.value = []
-      }
-    } finally {
-      if (historyDetailEpoch.isCurrent(requestToken) && loadingBatchId.value === batchId) {
-        loadingBatchId.value = null
-      }
-    }
-  }
-
-  function handlePageDragStart(event: DragEvent, index: number): void {
-    cancelHistoryNameClick()
-    draggedPageIndex.value = index
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move'
-      event.dataTransfer.setData('text/plain', String(index))
-    }
-  }
-
-  function handlePageDragOver(index: number): void {
-    dragOverIndex.value = index
-  }
-
-  function handlePageDrop(index: number): void {
-    const from = draggedPageIndex.value
-    draggedPageIndex.value = null
-    dragOverIndex.value = null
-    if (from === null || from === index) return
-    void handleReorder(from, index)
-  }
-
-  function handlePageDragEnd(): void {
-    draggedPageIndex.value = null
-    dragOverIndex.value = null
-  }
-
-  async function handleReorder(fromIndex: number, toIndex: number): Promise<void> {
-    const batchId = expandedBatchId.value
-    if (!batchId) return
-
-    const newPages = [...expandedPages.value]
-    const [moved] = newPages.splice(fromIndex, 1)
-    newPages.splice(toIndex, 0, moved)
-
-    const pageSources = newPages.map((p) => ({
-      inputFileName: p.input_file_name,
-      jianpuText: p.jianpu_text,
-    }))
-
-    const restoredText = restoreJianpuPageText(expandedBatchJianpuText.value, pageSources)
-    const sections = parseJianpuPageSections(restoredText)
-
-    if (sections.length !== newPages.length) {
-      message.error(t('convert.history.orderMismatch'))
-      return
-    }
-
-    const [movedSection] = sections.splice(fromIndex, 1)
-    sections.splice(toIndex, 0, movedSection)
-    sections.forEach((section, i) => { section.pageIndex = i })
-
-    const newBatchText = serializeJianpuPageSections(sections)
-    const orderedPageIds = newPages.map((p) => p.id)
-    const pageUpdates = sections.map((section) => ({
-      jianpuText: section.body,
-    }))
-
-    isReordering.value = true
-    try {
-      const result = await requireData(historyApi.reorderPages(batchId, {
-        jianpu_text: newBatchText,
-        pages: orderedPageIds.map((pageId, i) => ({
-          page_id: pageId,
-          jianpu_text: pageUpdates[i]!.jianpuText,
-        })),
-      }))
-
-      expandedBatchDetail = result
-      expandedPages.value = result.pages
-      expandedBatchJianpuText.value = result.jianpu_text ?? newBatchText
-      store.reorderBatchPages(batchId, orderedPageIds, pageUpdates, newBatchText)
-      message.success(t('convert.history.orderUpdated'))
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e)
-      log.addError(t('convert.history.sortFailed', { msg }))
-      message.error(t('convert.history.sortFailed', { msg }))
-      await refreshExpandedBatch(batchId, { clear: false, showLoading: false })
-    } finally {
-      isReordering.value = false
-    }
+  async function toggleBatchExpand(batchId: number) {
+    invalidateHistorySelection()
+    await details.changeExpandedBatch(batchId)
   }
 
   async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick): Promise<void> {
@@ -319,16 +126,14 @@ export function useHistoryBrowser({
     const revision = () => JSON.stringify(store.captureBatchChangeRevision(previousWorkspace))
     const captured = revision()
 
-    let batch = expandedBatchDetail?.id === batchId ? expandedBatchDetail : null
-    if (!batch) {
-      try {
-        batch = await fetchStableHistoryBatch(batchId)
-      } catch (error: unknown) {
-        if (current()) log.addError(t('convert.history.refreshDetailFailed', {
-          msg: error instanceof Error ? error.message : String(error),
-        }))
-        return
-      }
+    let batch: HistoryBatch | null
+    try {
+      batch = await fetchStableHistoryBatch(batchId)
+    } catch (error: unknown) {
+      if (current()) log.addError(t('convert.history.refreshDetailFailed', {
+        msg: error instanceof Error ? error.message : String(error),
+      }))
+      return
     }
     if (!batch || !current()) return
     if (revision() !== captured) {
@@ -355,27 +160,13 @@ export function useHistoryBrowser({
     restoredPages = new Map(allPages.map((entry) => [entry.id, entry]))
     const preview = click && historyPageNameClick === click ? click : null
     const retainedBatchIds = store.loadBatch(
-      allPages.map(entry => {
-        const split = splitJianpuAndOcr(entry.jianpu_text || '')
-        const previewable = isPreviewableHistoryFile(entry.input_file_name)
-        return {
-          ...historyPageContent(entry, split.jianpuText),
-          manualJianpu: !!batch.manual_jianpu_id,
-          batchLabel: batch.display_name ?? undefined,
-          historyBatchId: batchId,
-          inputFileName: entry.input_file_name,
-          inputFileId: entry.input_file_id,
-          originalFileName: previewable ? entry.input_file_name : '',
-          originalFileId: previewable ? entry.input_file_id : '',
-          sourceDocumentFileId: entry.source_document_file_id ?? '',
-          sourceDocumentName: entry.source_document_name ?? '',
-          sourcePageIndex: entry.source_page_index ?? -1,
-          sourceRotation: entry.source_rotation ?? 0,
-          ocrText: entry.ocr_text || split.ocrText,
-          svgFileIds: entry.svg_file_id ? [entry.svg_file_id] : [],
-          ...liveRecognitionTaskPatch(entry.id, entry.status),
-        }
-      }),
+      allPages.map(entry => ({
+        ...restoreSourcePage(entry),
+        manualJianpu: !!batch.manual_jianpu_id,
+        batchLabel: batch.display_name ?? undefined,
+        historyBatchId: batchId,
+        ...liveRecognitionTaskPatch(entry.id, entry.status),
+      })),
       pageIndex,
       batch.render_page_file_ids ?? [],
       batch.jianpu_text || '',
@@ -400,7 +191,7 @@ export function useHistoryBrowser({
     }
     isViewingFinal.value = false
     if (preview) {
-      // Leave the first click reversible until the single-click timer has elapsed.
+      // 确认单击前保留原批次，让双击重命名可以撤销这次打开。
       preview.openedBatchId = restoredBatchId
       preview.retainedBatchIds = retainedBatchIds
       preview.finishRestore = finishRestore
@@ -412,70 +203,6 @@ export function useHistoryBrowser({
     await nextTick()
     finishRestore()
   }
-
-  async function fetchStableHistoryBatch(batchId: number): Promise<HistoryBatch | null> {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const requestToken = historyDetailEpoch.begin()
-      const batch = await requireData(historyApi.get(batchId, false))
-      if (expandedBatchId.value !== batchId) return null
-      if (historyDetailEpoch.isCurrent(requestToken)) {
-        if (loadingBatchId.value === batchId) loadingBatchId.value = null
-        expandedBatchDetail = batch
-        expandedPages.value = batch.pages
-        expandedBatchJianpuText.value = batch.jianpu_text ?? ''
-        return batch
-      }
-    }
-    message.info(t('convert.history.updatingRetry'))
-    return null
-  }
-
-  function replaceExpandedHistoryPage(page: HistoryPage): void {
-    const index = expandedPages.value.findIndex((entry) => entry.id === page.id)
-    if (index < 0) return
-    expandedPages.value = expandedPages.value.map((entry) => (
-      entry.id === page.id ? page : entry
-    ))
-    syncExpandedBatchSummary()
-  }
-
-  function handleHistoryPagePatched(detail: HistoryPagePatchDetail): void {
-    const batchId = store.pages.find((page) => page.historyPageId === detail.id)?.historyBatchId
-    if (batchId != null && batchId !== expandedBatchId.value) return
-    expandedBatchDetail = null
-    historyDetailEpoch.invalidate()
-    if (loadingBatchId.value === expandedBatchId.value) {
-      loadingBatchId.value = null
-    }
-    applyExpandedHistoryPagePatch(detail.id, detail.patch)
-  }
-
-  function applyExpandedHistoryPagePatch(
-    pageId: number,
-    patch: HistoryPagePatchDetail['patch'],
-  ): boolean {
-    const page = expandedPages.value.find((entry) => entry.id === pageId)
-    if (!page) return false
-    replaceExpandedHistoryPage({ ...page, ...patch })
-    return true
-  }
-
-  function syncExpandedBatchSummary(batchId = expandedBatchId.value): void {
-    if (batchId === null || !expandedPages.value.length) return
-    const status = batchStatus(expandedPages.value.map((page) => page.status))
-    const firstFileName = expandedPages.value[0]?.input_file_name ?? ''
-    histBatches.value = histBatches.value.map((batch) => (
-      batch.id === batchId
-        ? {
-            ...batch,
-            status,
-            page_count: expandedPages.value.length,
-            first_file_name: firstFileName || batch.first_file_name,
-          }
-        : batch
-    ))
-  }
-
   function historyBatchName(batch: HistoryBatchListItem): string {
     return batch.display_name || batch.first_file_name || t('convert.history.unknown')
   }
@@ -582,7 +309,7 @@ export function useHistoryBrowser({
           if (click.previousPageId) store.selectPageById(click.previousPageId)
           store.releaseInactiveBatches([click.openedBatchId])
         }
-        // Keep the other retained batches when the first click is being undone.
+        // 撤销预览只释放临时打开的批次。
         historyPageNameClick = null
         restoredPreviousPage = true
       }
@@ -596,15 +323,6 @@ export function useHistoryBrowser({
     }
   }
 
-  function isHistoryRenaming(kind: 'batch' | 'page', id: number): boolean {
-    const target = historyRenameTarget.value
-    return target?.kind === kind && target.id === id
-  }
-
-  function setHistoryRenameInput(element: unknown): void {
-    historyRenameInput.value = element instanceof HTMLInputElement ? element : null
-  }
-
   async function openHistoryRename(kind: 'batch' | 'page', id: number, name: string): Promise<void> {
     const click = historyPageNameClick
     if (click && click.openedBatchId === null && click.selection === restoreSelection) {
@@ -612,73 +330,12 @@ export function useHistoryBrowser({
     }
     cancelHistoryNameClick()
     lastHistoryBatchNameClick = null
-    if (isHistoryRenaming(kind, id) || historyRenameSaving.value || (kind === 'page' && isReordering.value)) return
-    historyRenameText.value = name
-    historyRenameTarget.value = { kind, id, initialName: name }
-    await nextTick()
-    if (!isHistoryRenaming(kind, id)) return
-    historyRenameInput.value?.focus()
-    historyRenameInput.value?.select()
-  }
-
-  function handleHistoryRenameKey(event: KeyboardEvent): void {
-    if (event.isComposing) return
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      void saveHistoryRename()
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      if (!historyRenameSaving.value) historyRenameTarget.value = null
-    }
-  }
-
-  async function saveHistoryRename(): Promise<void> {
-    const target = historyRenameTarget.value
-    if (!target || historyRenameSaving.value) return
-    const name = historyRenameText.value.trim()
-    if (name === target.initialName.trim()) {
-      historyRenameTarget.value = null
-      return
-    }
-    historyRenameSaving.value = true
-    try {
-      const rename = target.kind === 'batch' ? historyApi.renameBatch : historyApi.renamePage
-      const { display_name } = await requireData(rename(target.id, { display_name: name || null }))
-      if (target.kind === 'batch') {
-        if (display_name) {
-          for (const page of store.pages) {
-            if (page.historyBatchId === target.id) store.patchPageById(page.id, { batchLabel: display_name })
-          }
-        }
-        histBatches.value = histBatches.value.map((batch) => (
-          batch.id === target.id ? { ...batch, display_name } : batch
-        ))
-        if (expandedBatchDetail?.id === target.id) {
-          expandedBatchDetail = { ...expandedBatchDetail, display_name }
-        }
-        if (historyListPending.value) void loadHistory(false, { refreshExpanded: false })
-      } else {
-        handleHistoryPagePatched({ id: target.id, patch: { display_name } })
-      }
-      historyRenameTarget.value = null
-    } catch (error: unknown) {
-      const detail = error instanceof Error ? error.message : String(error)
-      message.error(t('convert.history.renameFailed', { msg: detail }))
-    } finally {
-      historyRenameSaving.value = false
-    }
+    await beginRename(kind, id, name)
   }
 
   function historySourceLabel(batch: HistoryBatchListItem): string {
     return batch.source_types?.map((type) => t(`convert.history.sourceTypes.${type}`)).join(' / ')
       || t('convert.history.sourceTypes.unknown')
-  }
-
-  function batchStatus(statuses: string[]): string {
-    if (statuses.some((status) => status === 'failed')) return 'failed'
-    if (statuses.some((status) => status === 'processing' || status === 'pending')) return 'processing'
-    if (statuses.some((status) => status === 'waiting' || status === 'transcription_pending')) return 'waiting'
-    return 'completed'
   }
 
   function formatTime(iso: string): string {
@@ -706,16 +363,12 @@ export function useHistoryBrowser({
   }
 
   return {
-    invalidateHistorySelection, historyRenameText, historyRenameSaving, pendingHistoryPageId, historyOpen,
-    histBatches, histLoading, historyTotal, historyHasMore, historyListPending,
-    historyLoadingMore, expandedBatchId, expandedPages, loadingBatchId, draggedPageIndex,
-    dragOverIndex, canReorderBatch, toggleHistory, loadHistory, onHistoryScroll,
-    loadMoreHistory, handleDeleteAll, handleDeleteBatch, toggleBatchExpand,
-    handlePageDragStart, handlePageDragOver, handlePageDrop, handlePageDragEnd,
-    historyBatchName, historyPageName, handleHistoryBatchNameClick,
-    handleHistoryBatchSecondClick, cancelHistoryNameClick, handleHistoryPageNameClick,
-    renameHistoryPage, isHistoryRenaming, setHistoryRenameInput, openHistoryRename,
-    handleHistoryRenameKey, saveHistoryRename, historySourceLabel, formatTime,
-    historyStatusClass, handleHistoryPageClick,
+    ...list, ...deletion, ...rename, ...reorder,
+    invalidateHistorySelection, pendingHistoryPageId, historyOpen,
+    expandedBatchId, expandedPages, loadingBatchId: details.loadingBatchId,
+    toggleHistory, toggleBatchExpand, historyBatchName, historyPageName,
+    handleHistoryBatchNameClick, handleHistoryBatchSecondClick, cancelHistoryNameClick,
+    handleHistoryPageNameClick, renameHistoryPage, openHistoryRename, historySourceLabel,
+    formatTime, historyStatusClass, handleHistoryPageClick,
   }
 }

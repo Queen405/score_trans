@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 import { deferred, settle, convertViewFunction } from './lib/history-fixture.mjs'
-import { effectScope, nextTick, reactive, ref, watch } from 'vue'
+import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 
 test('single-clicking a batch name starts expansion immediately', () => {
   const opened = []
@@ -195,4 +195,41 @@ test('history list renders before its count and ignores an older count response'
   counts[0].resolve({ data: 20, error: null })
   await firstLoad
   assert.equal(historyTotal.value, 21)
+})
+
+
+test('换批次后到达的旧排序回执只更新原工作区，不能替换当前历史详情', async () => {
+  const reorder = deferred()
+  const changes = []
+  const store = { pages: [], reorderBatchPages: (batch, ids) => changes.push([batch, ids]) }
+  function batch(id) {
+    return {
+      id, jianpu_text: '// @page 1\n1 |\n// @page 2\n2 |',
+      pages: [1, 2].map(n => ({
+        id: id * 10 + n, status: 'completed', input_file_name: n + '.png', jianpu_text: n + ' |',
+      })),
+    }
+  }
+  const load = createLoader({
+    vue: { ref, computed, onUnmounted() {} },
+    '../stores/workspace': { useWorkspaceStore: () => store },
+    '../stores/log': { useLogStore: () => ({ addError: assert.fail }) },
+    '../api/history': { historyApi: { get: async id => batch(id), reorderPages: () => reorder.promise } },
+    '../api/client': { requireData: result => result },
+    'naive-ui': { useMessage: () => ({ success() {}, error: assert.fail }) },
+    '../i18n': { t: key => key },
+  })
+  const detail = load('composables/useHistoryDetails.ts').useHistoryDetails({ histBatches: ref([]) })
+  const drag = load('composables/useHistoryReorder.ts').useHistoryReorder(detail, () => {})
+  await detail.changeExpandedBatch(4)
+  drag.handlePageDragStart({}, 0)
+  drag.handlePageDrop(1)
+  assert.equal(drag.isReordering.value, true)
+  await detail.changeExpandedBatch(7)
+  reorder.resolve(batch(4))
+  await settle()
+  assert.equal(drag.isReordering.value, false)
+  assert.deepEqual(changes, [[4, [42, 41]]])
+  assert.deepEqual(detail.expandedPages.value.map(page => page.id), [71, 72])
+  assert.equal((await detail.fetchStableHistoryBatch(7)).id, 7)
 })

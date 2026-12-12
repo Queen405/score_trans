@@ -1,4 +1,5 @@
-import type { TaskPageStatus } from '../models/workspace'
+import { splitJianpuAndOcr } from './ocrText'
+import type { TaskPageInput, TaskPageStatus } from '../models/workspace'
 import type { HistoryPage } from '../models/types'
 import type { HistoryPagePatchDetail } from './historyEvents'
 
@@ -60,5 +61,24 @@ export function historyPageContent(page: HistoryPage, jianpuText = page.jianpu_t
     workingMusicxml: page.working_musicxml ?? '',
     deletedSourceIds: page.deleted_source_ids ?? [],
     recognitionCandidateSelections: page.recognition_candidate_selections ?? {},
+  }
+}
+
+/** 历史中的源页坐标与排版后的页码独立。只给支持预览的输入建立原谱链接。 */
+export function restoreSourcePage(entry: HistoryPage): TaskPageInput {
+  const split = splitJianpuAndOcr(entry.jianpu_text || '')
+  const previewable = isPreviewableHistoryFile(entry.input_file_name)
+  return {
+    ...historyPageContent(entry, split.jianpuText),
+    inputFileName: entry.input_file_name,
+    inputFileId: entry.input_file_id,
+    originalFileName: previewable ? entry.input_file_name : '',
+    originalFileId: previewable ? entry.input_file_id : '',
+    sourceDocumentFileId: entry.source_document_file_id ?? '',
+    sourceDocumentName: entry.source_document_name ?? '',
+    sourcePageIndex: entry.source_page_index ?? -1,
+    sourceRotation: entry.source_rotation ?? 0,
+    ocrText: entry.ocr_text || split.ocrText,
+    svgFileIds: entry.svg_file_id ? [entry.svg_file_id] : [],
   }
 }

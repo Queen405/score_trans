@@ -208,15 +208,35 @@ test('all close paths share the guarded request protocol', () => {
   assert.match(appSource, /resolveCloseRequest\(request\.requestId, 'proceed'\)/)
 })
 
-test('history deletion marks matching workspace batches as unpersistable', () => {
-  const deleteAllStart = convertSource.indexOf('async function handleDeleteAll')
-  const deleteOneStart = convertSource.indexOf('async function handleDeleteBatch')
-  const nextHandlerStart = convertSource.indexOf('async function toggleBatchExpand')
-  const deleteAllHandler = convertSource.slice(deleteAllStart, deleteOneStart)
-  const deleteOneHandler = convertSource.slice(deleteOneStart, nextHandlerStart)
-
-  assert.match(deleteAllHandler, /store\.markAllHistoryBatchesDeleted\(\)/)
-  assert.match(deleteOneHandler, /store\.markHistoryBatchDeleted\(batchId\)/)
+test('history deletion marks matching workspace batches as unpersistable', async () => {
+  const deleted = []
+  const forgotten = []
+  const store = {
+    markAllHistoryBatchesDeleted: () => deleted.push('all'),
+    markHistoryBatchDeleted: id => deleted.push(id),
+  }
+  const load = createLoader({
+    '../stores/workspace': { useWorkspaceStore: () => store },
+    '../stores/recognition': { useRecognitionStore: () => ({ forgetBatch: id => forgotten.push(id) }) },
+    '../stores/log': { useLogStore: () => ({ addError: assert.fail }) },
+    '../api/history': { historyApi: { deleteAll: async () => {}, deleteOne: async () => {} } },
+    '../api/client': { requireData: result => result },
+    'naive-ui': { useMessage: () => ({ success() {} }) },
+    '../i18n': { t: key => key },
+  })
+  const list = {
+    histBatches: { value: [{ id: 1 }, { id: 2 }] }, historyTotal: { value: 2 },
+    loadHistory() {}, clearHistoryList() { list.histBatches.value = [] },
+  }
+  const details = { expandedBatchId: { value: 2 }, clearDetails() { details.expandedBatchId.value = null } }
+  const actions = load('composables/useHistoryDeletion.ts').useHistoryDeletion(list, details)
+  await actions.handleDeleteBatch(1)
+  assert.deepEqual(list.histBatches.value, [{ id: 2 }])
+  assert.equal(details.expandedBatchId.value, 2)
+  await actions.handleDeleteAll()
+  assert.equal(details.expandedBatchId.value, null)
+  assert.deepEqual(deleted, [1, 'all'])
+  assert.deepEqual(forgotten, [1, undefined])
 })
 
 test('convert guards destructive actions and shows the current unsaved state', () => {
