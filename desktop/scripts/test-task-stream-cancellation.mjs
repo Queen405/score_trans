@@ -1,3 +1,4 @@
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -189,10 +190,7 @@ test('assistant exposes stream cancellation through the stop control and compone
     path.resolve(here, '../src/renderer/src/stores/assistant.ts'),
     'utf8',
   )
-  const componentSource = fs.readFileSync(
-    path.resolve(here, '../src/renderer/src/components/AiAssistant.vue'),
-    'utf8',
-  )
+  const componentSource = componentSources(path.resolve(here, '../src/renderer/src/components/AiAssistant.vue')).source
   assert.match(storeSource, /\bsend,\s*\n\s*abortStream,/)
   assert.match(componentSource, /v-if="assistant\.sending"[\s\S]*@click="stopSending"/)
   assert.match(componentSource, /function stopSending\(\): void \{[\s\S]*assistant\.abortStream\(\)/)
@@ -200,10 +198,7 @@ test('assistant exposes stream cancellation through the stop control and compone
 })
 
 test('recognition unmount owns task waits and clears its live recognition pages', () => {
-  const recognizeSource = fs.readFileSync(
-    path.resolve(here, '../src/renderer/src/views/RecognizeView.vue'),
-    'utf8',
-  )
+  const recognizeSource = componentSources(path.resolve(here, '../src/renderer/src/views/RecognizeView.vue')).source
   assert.match(recognizeSource, /const recognitionWaitControllers = new Set<AbortController>\(\)/)
   assert.match(recognizeSource, /tasksApi\.waitForResult\(taskId,[\s\S]*controller\.signal\)/)
   assert.match(
@@ -213,10 +208,7 @@ test('recognition unmount owns task waits and clears its live recognition pages'
 })
 
 test('recognition validates completed task results before using pipeline or AI fields', () => {
-  const recognizeSource = fs.readFileSync(
-    path.resolve(here, '../src/renderer/src/views/RecognizeView.vue'),
-    'utf8',
-  )
+  const recognizeSource = componentSources(path.resolve(here, '../src/renderer/src/views/RecognizeView.vue')).source
   assert.doesNotMatch(recognizeSource, /waitForTaskResult<[A-Za-z]+Response>/)
   assert.match(
     recognizeSource,

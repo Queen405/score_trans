@@ -61,10 +61,8 @@ import { computed, watch } from 'vue'
 import { NInput, NSelect, useMessage } from 'naive-ui'
 import { useLogStore } from '../../stores/log'
 import { t } from '../../i18n'
-import {
-  useSettingsStore,
-  type ProviderKind,
-} from '../../stores/settings'
+import { useSettingsStore } from '../../stores/settings'
+import type { ProviderKind } from '../../stores/settingsDraft'
 import type { LlmProviderOption } from '../../models/types'
 import SettingsFormRow from './SettingsFormRow.vue'
 

@@ -1,3 +1,4 @@
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -5,7 +6,6 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { parse } from 'vue/compiler-sfc'
 import { createLoader } from './lib/load-source.mjs'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
@@ -38,7 +38,7 @@ async function settle() {
 }
 
 function convertViewFunction(name, bindings, dependencies = [], watcherSources = []) {
-  const source = parse(fs.readFileSync(path.join(root, 'views/ConvertView.vue'), 'utf8')).descriptor.scriptSetup.content
+  const source = componentSources(path.join(root, 'views/ConvertView.vue')).script
   const ast = ts.createSourceFile('ConvertView.ts', source, ts.ScriptTarget.Latest, true)
   const names = new Set([name, ...dependencies])
   const declarations = ast.statements
@@ -1112,7 +1112,7 @@ function setupSnapshotNavigation(t) {
     workspacePersistence: { saveBatch: (...args) => requests.push(args) },
     t: load('i18n/index.ts').t,
   }
-  const source = parse(fs.readFileSync(path.join(root, 'views/ConvertView.vue'), 'utf8')).descriptor.scriptSetup.content
+  const source = componentSources(path.join(root, 'views/ConvertView.vue')).script
   const ast = ts.createSourceFile('ConvertView.ts', source, ts.ScriptTarget.Latest, true)
   const names = new Set([
     'restoreJianpuSnapshot', 'confirmDiscardUnsaved', 'settleDiscardConfirmation',
@@ -1134,7 +1134,7 @@ function setupSnapshotNavigation(t) {
     let discardConfirmResolver = null;
     let editorSyncGeneration = 0;
     let pendingExternalEditorSync = null;
-    let inlineMeasureEditText = null;
+    const inlineMeasureEditText = { value: null };
     const measureJournal = { value: null };
     function clearMeasureJournal() {}
     ${compiled}

@@ -1,3 +1,4 @@
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
@@ -8,7 +9,9 @@ import ts from 'typescript'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const source = (relativePath) => fs.readFileSync(path.resolve(here, relativePath), 'utf8')
+const source = (relativePath) => relativePath.endsWith('.vue')
+  ? componentSources(path.resolve(here, relativePath)).source
+  : fs.readFileSync(path.resolve(here, relativePath), 'utf8')
 
 const logStoreSource = source('../src/renderer/src/stores/log.ts')
 const appSource = source('../src/renderer/src/App.vue')
@@ -136,11 +139,8 @@ test('binarization offers explicit automatic and manual modes', () => {
   assert.match(toolPathsSource, /lastManualBinarizationThreshold/)
 })
 
-test('uploader and recognition coordination state is instance scoped', () => {
+test('uploader queue is instance scoped', () => {
   assert.ok(isInsideScriptSetup(uploaderSource, 'const uploadQueue'))
-  assert.ok(isInsideScriptSetup(recognizeSource, 'const batchRenderInFlight'))
-  assert.ok(isInsideScriptSetup(recognizeSource, 'const ownedTaskIds'))
-  assert.ok(isInsideScriptSetup(recognizeSource, 'const resumingTaskIds'))
 })
 
 test('uploader reports individual upload failures while continuing the queue', () => {

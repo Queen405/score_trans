@@ -917,48 +917,28 @@ import {
 import { useLogStore } from '../stores/log'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
 import { convertApi } from '../api/convert'
-import { correctApi } from '../api/correct'
 import { usePublicationRender } from '../composables/usePublicationRender'
-import { downloadBlob, exportApi } from '../api/export'
 import { historyApi } from '../api/history'
-import { ApiError, fetchFileBlob, requireData } from '../api/client'
+import { ApiError, requireData } from '../api/client'
 import { syntaxApi } from '../api/syntax'
 import { filesApi } from '../api/files'
 import { renderApi, type MeasureEditBox, type PageNavigation } from '../api/render'
 import { diagnosticMeasure, diagnosticMeasureSource } from '../utils/diagnosticMeasure'
-import {
-  isPitchOnlyMeasureEdit,
-  measureBoxKey,
-  readMeasureJournal,
-  rebaseMeasureBox,
-  sameRenderFiles,
-  saveMeasureJournal,
-  type MeasureJournal,
-} from '../utils/measureEdits'
-import type { BatchMeasurePreviewResponse } from '../models/contracts'
+import { readMeasureJournal, rebaseMeasureBox, sameRenderFiles, saveMeasureJournal } from '../utils/measureEdits'
 import type {
   BatchRenderRequest,
   BatchRenderResponse,
-  CorrectableEntityDTO,
   HistoryBatchListItem,
   HistoryBatch,
   HistoryPage,
-  JianpuSnapshotItem,
-  PublicationMeasureEdit,
-  RenderPageMeasureBox,
   RenderPageOcrText,
-  SheetEntitiesDTO,
 } from '../models/types'
 import type { TaskPage, TaskPageStatus } from '../models/workspace'
-import JianpuEditor from '../components/JianpuEditor.vue'
-import JianpuPlayer from '../components/JianpuPlayer.vue'
 import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
 import type { SyntaxDiagnostic } from '../models/types'
-import OriginalPreview from '../components/OriginalPreview.vue'
 import MarkerInspector from '../components/MarkerInspector.vue'
 import PublicationPreview from '../components/PublicationPreview.vue'
 import LiveJianpuPreview from '../components/LiveJianpuPreview.vue'
-import BatchJianpuLayoutEditor from '../components/BatchJianpuLayoutEditor.vue'
 import { useLiveJianpuPreview } from '../composables/useLiveJianpuPreview'
 import { useBatchLayoutPreview } from '../composables/useBatchLayoutPreview'
 import { loadRenderPageIndex, saveRenderPageIndex } from '../composables/useViewPersistence'
@@ -975,23 +955,13 @@ import {
   restoreJianpuPageText,
   serializeJianpuPageSections,
 } from '../utils/jianpuPageSections'
-import {
-  hashJianpuText,
-  hasJianpuTextEdits,
-  preserveEditedJianpuText,
-} from '../utils/jianpuTextState'
+import { hashJianpuText } from '../utils/jianpuTextState'
 import { liveRecognitionTaskPatch } from '../utils/liveRecognitionState'
 import { createRequestEpoch } from '../utils/asyncCoordination'
-import {
-  reconcileRekeyedTextAnchors,
-  reconcileTextAnchors,
-  type RekeySpanMapping,
-} from '../utils/textAnchorTracking'
+import { reconcileTextAnchors } from '../utils/textAnchorTracking'
 import { playbackPage, type PlaybackRange } from '../utils/playbackNavigation'
-import { candidateMatchesTag } from '../utils/shapeDescriptor'
 import { type LayoutPagePreview } from '../utils/layoutPreview'
 import { pageScopedEditorAnchors, sourceAnchorRange } from '../utils/sourceAnchorSelection'
-import { transposeOctave } from '../utils/jianpuTranspose'
 import {
   buildBatchRenderRequests,
   renderPageOcrTextsForRequest,
@@ -1018,8 +988,16 @@ import {
   RefreshOutline,
   TrashOutline,
 } from '@vicons/ionicons5'
-import { NButton, NPopover, NSelect, NIcon, NModal, NPopconfirm, NSpin, useMessage } from 'naive-ui'
+import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
+import { useWorkspacePanes } from '../composables/useWorkspacePanes'
+import { useDiscardConfirmation } from '../composables/useDiscardConfirmation'
+import { useTextAnchors, type RekeyAppliedPayload } from '../composables/useTextAnchors'
+import { useScoreExport } from '../composables/useScoreExport'
+import { useJianpuSnapshots } from '../composables/useJianpuSnapshots'
+import { useMeasureJournal } from '../composables/useMeasureJournal'
+import { useMarkerCorrection } from '../composables/useMarkerCorrection'
+
 
 const store = useWorkspaceStore()
 const settings = useSettingsStore()
@@ -1061,21 +1039,14 @@ async function showSourceView(): Promise<void> {
   const batchId = store.currentBatchId
   if (await flushPendingEdits('preview') && batchId === store.currentBatchId) isViewingFinal.value = false
 }
-const WORKSPACE_PANE_MIN = 40
-const WORKSPACE_PANE_MAX = 100 - WORKSPACE_PANE_MIN
-const WORKSPACE_CENTER_RATIO = 50
-const WORKSPACE_CENTER_SNAP_PX = 20
-const WORKSPACE_CENTER_GUIDE_PX = 40
-const WORKSPACE_RATIO_KEY = 'score-trans.workspace-left-ratio'
-const savedWorkspaceRatio = Number(localStorage.getItem(WORKSPACE_RATIO_KEY) ?? WORKSPACE_CENTER_RATIO)
-const workspaceLeftRatio = ref(
-  Number.isFinite(savedWorkspaceRatio) ? clampWorkspaceRatio(savedWorkspaceRatio) : WORKSPACE_CENTER_RATIO,
-)
-const workspaceResize = ref<{ pointerId: number; grabOffset: number; showCenterGuide: boolean } | null>(null)
-const liveEditorRatio = ref(Number(localStorage.getItem("score-trans.live-editor-ratio") || 50))
+const {
+  WORKSPACE_PANE_MIN, WORKSPACE_PANE_MAX, WORKSPACE_CENTER_RATIO, workspaceLeftRatio,
+  workspaceResize, liveEditorRatio, startWorkspaceResize, moveWorkspaceResize,
+  finishWorkspaceResize, resizeWorkspaceWithKeyboard, startLiveResize,
+} = useWorkspacePanes()
+
 // 加载文本时浏览器可能把文本框光标移到末尾，预览仍从首小节开始。
 const liveCursorOffset = ref(0)
-let liveResizeStart: { y: number; ratio: number; height: number } | null = null
 const log = useLogStore()
 const syntaxStore = useSyntaxDiagnosticsStore()
 const message = useMessage()
@@ -1107,20 +1078,15 @@ let lastHistoryBatchNameClick: {
   event: MouseEvent
 } | null = null
 const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
-const discardConfirmVisible = ref(false)
-type DiscardAction = 'reset' | 'restore' | 'newJianpu'
-const discardConfirmAction = ref<DiscardAction>('reset')
-let discardConfirmResolver: ((value: boolean) => void) | null = null
+const {
+  discardConfirmVisible, discardConfirmAction, discardActionLabel,
+  confirmDiscardUnsaved, settleDiscardConfirmation,
+} = useDiscardConfirmation({ hasPendingMeasureEdit })
 
 type ConvertAction = 'reset' | 'restore' | 'export' | 'render'
 function actionLabel(action: ConvertAction): string {
   return t(`convert.action.${action}`)
 }
-const discardActionLabel = computed(() =>
-  discardConfirmAction.value === 'reset'
-    ? t('convert.discard.actionReset')
-    : t('convert.discard.actionRestore'),
-)
 const jianpuEditorRef = ref<{
   selectRange: (
     start: number,
@@ -1135,90 +1101,14 @@ const jianpuEditorRef = ref<{
 const originalPreviewRef = ref<{
   locateSource: (sourceId: string) => Promise<boolean>
 } | null>(null)
-interface RekeyAppliedPayload {
-  before: string
-  after: string
-  anchorMapping: RekeySpanMapping[] | null
-}
+const { updateTextAnchorsAfterEdit, updateTextAnchorsAfterRekey } = useTextAnchors()
+
 const pendingRekeyApplied = ref<RekeyAppliedPayload | null>(null)
 const editorTransposing = computed(() => jianpuEditorRef.value?.transposing ?? false)
 const svgPreviewRef = ref<InstanceType<typeof PublicationPreview> | null>(null)
 const selectedSourceId = ref('')
 let jianpuToOriginalNavigationDepth = 0
 let preserveEditorForSourcePageId: string | null = null
-const editMode = ref(false)
-const deletedEntityIds = ref<Set<string>>(new Set())
-const candidateSelections = ref<Record<string, string>>({})
-const effectiveCandidateSelections = computed(() => {
-  const selections: Record<string, string> = {}
-  for (const [sourceId, shape] of Object.entries(candidateSelections.value)) {
-    // 删除优先于候选：保留本地选择以便恢复时继续使用，但不要在一次请求中
-    // 同时发送删除和候选，后端会将该 glyph 重新插入 MusicXML。
-    if (deletedEntityIds.value.has(sourceId)) continue
-    const entity = correctableEntities.value.find((item) => item.source_id === sourceId)
-    const glyph = correctableSheet.value?.suspicious_glyphs?.find((item) => item.glyph_id === sourceId)
-    const candidate = entity?.candidates?.find((item) => item.shape === shape)
-      ?? glyph?.candidates?.find((item) => item.shape === shape)
-    if (candidate && (entity || glyph)) {
-      selections[sourceId] = shape
-    }
-  }
-  return selections
-})
-const selectedGlyphId = ref('')
-const selectedGlyph = computed(() => correctableSheet.value?.suspicious_glyphs?.find(
-  (glyph) => glyph.glyph_id === selectedGlyphId.value,
-))
-const selectedEntityCandidates = computed(() => {
-  const entity = selectedEntity.value
-  if (!entity) return []
-  return (entity.candidates ?? [])
-    .filter((candidate) => candidateMatchesTag(candidate.shape, entity.tag, entity.shape))
-    .slice(0, 5)
-})
-const selectedGlyphCandidates = computed(() => {
-  const glyph = selectedGlyph.value
-  if (!glyph) return []
-  return (glyph.candidates ?? [])
-    .filter((candidate) => candidateMatchesTag(candidate.shape, glyph.tag, glyph.shape))
-    .slice(0, 5)
-})
-const appliedDeletedSourceIds = computed(() => store.currentPage?.deletedSourceIds ?? [])
-const correctableSheet = ref<SheetEntitiesDTO | null>(null)
-const correctableEntities = computed<CorrectableEntityDTO[]>(
-  () => correctableSheet.value?.entities ?? [],
-)
-const selectedEntity = computed(() => correctableEntities.value.find(
-  (entity) => entity.source_id === selectedSourceId.value,
-))
-const selectedCandidateShape = computed(() => selectedEntity.value
-  ? candidateSelections.value[selectedEntity.value.source_id] ?? selectedEntity.value.shape
-  : selectedGlyph.value
-    ? candidateSelections.value[selectedGlyph.value.glyph_id] ?? ''
-    : '')
-const selectedEntityDisplayGrade = computed(() => {
-  const selectedShape = selectedCandidateShape.value
-  return selectedEntity.value?.candidates?.find((candidate) => candidate.shape === selectedShape)?.score
-    ?? selectedEntity.value?.grade
-    ?? selectedGlyph.value?.candidates?.find((candidate) => candidate.shape === selectedShape)?.score
-    ?? selectedGlyph.value?.grade
-    ?? 0
-})
-const applying = ref(false)
-const loadingEntities = ref(false)
-let entityLoadController: AbortController | null = null
-
-const canEditMarkers = computed(() => (
-  !!store.omrFileId
-  && !!store.sourceMapFileId
-  && !!store.originalMusicxml
-  && /\.(png|jpe?g|tiff?|webp)$/i.test(store.originalFileName)
-))
-const canLoadMarkerData = computed(() => !!store.omrFileId && !!store.sourceMapFileId)
-const canOpenMarkerEditor = computed(() => (
-  !!store.originalFileId
-  && /\.(png|jpe?g|tiff?|webp)$/i.test(store.originalFileName)
-))
 
 const renderSourcePageLookup = ref<Record<string, number>>({})
 let renderLookupReady: Promise<boolean> | undefined
@@ -1348,7 +1238,6 @@ const isViewingFinal = ref(false)
 const isRenderingFinal = ref(false)
 let lastPreviewRenderRevision: string | null = null
 let diagnosticLocateController: AbortController | null = null
-let inlineMeasureEditText: string | null = null
 const finalSvgFileIds = ref<string[]>(store.currentBatchRenderPageFileIds.length
   ? [...store.currentBatchRenderPageFileIds]
   : currentPageSvgIds())
@@ -1371,47 +1260,16 @@ const finalRenderViewStateKey = computed(
 )
 const missingRenderIds = ref(new Set<string>())
 const visibleRenderMissing = computed(() => missingRenderIds.value.has(finalSvgFileId.value))
-const measureIndexUnavailable = ref(false)
-const measureIndex = ref<{ fileId: string; boxes: MeasureEditBox[] }>({ fileId: '', boxes: [] })
-const cachedMeasureIndexes = new Map<string, MeasureEditBox[]>()
-const measureJournal = ref<MeasureJournal | null>(null)
-const activeMeasureJournal = computed(() => {
-  const journal = measureJournal.value
-  return journal?.changes.length && journal.text === jianpuText.value
-    && sameRenderFiles(journal.fileIds, finalSvgFileIds.value) ? journal : null
+const {
+  inlineMeasureEditText, measureIndexUnavailable, measureIndex, cachedMeasureIndexes,
+  measureJournal, activeMeasureJournal, renderPlaybackPosition,
+  currentRenderMeasureBoxes, restoredMeasurePreviews, visibleMeasureEdits, sameMeasure,
+  previewMeasureEdit, clearMeasureJournal, handleMeasureCommit,
+} = useMeasureJournal({
+  jianpuText, finalSvgFileIds, playbackPosition, finalSvgFileId, isViewingFinal,
+  currentLayoutConfig, currentHistoryBatchId,
 })
-const renderPlaybackPosition = computed(() => !store.currentBatchRenderOutputStale
-  || activeMeasureJournal.value?.changes.every(({ original, text }) => isPitchOnlyMeasureEdit(original, text))
-  ? playbackPosition.value
-  : { tick: -1, onsetTick: -1, ppq: 480 })
-const currentRenderMeasureBoxes = computed(() => measureIndex.value.fileId === finalSvgFileId.value
-  ? measureIndex.value.boxes.map((box) => rebaseMeasureBox(box, measureJournal.value?.changes ?? []))
-  : [])
-const restoredMeasurePreviews = new Map<string, string>()
-const previewRevision = ref(0)
-const visibleMeasureEdits = computed(() => {
-  void previewRevision.value
-  return measureJournal.value?.changes.filter((change) => change.fileId === finalSvgFileId.value)
-    .map((change) => ({ ...change, previewSvg: change.previewSvg || restoredMeasurePreviews.get(previewKey(change.fileId, change.box, change.text)) || '' })) ?? []
-})
-watch([isViewingFinal, finalSvgFileId, measureJournal], async ([viewing, fileId, journal], _, onCleanup) => {
-  if (!viewing || !journal || !fileId) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  for (const change of journal.changes) {
-    if (controller.signal.aborted) return
-    const key = previewKey(change.fileId, change.box, change.text)
-    if (change.fileId !== fileId || change.previewSvg || !change.text.trim() || restoredMeasurePreviews.has(key)) continue
-    const result = await renderApi.batchMeasurePreview({
-      draft: change.text, key: change.box.key, beats: change.box.beats, beat_type: change.box.beat_type,
-      break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
-      jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
-      jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
-    }, controller.signal)
-    if (!controller.signal.aborted && result.data?.svg) restoredMeasurePreviews.set(key, result.data.svg)
-  }
-  if (!controller.signal.aborted) previewRevision.value++
-})
+
 const requiresFinalRender = computed(() => !hasFreshRenderCache() || missingRenderIds.value.size > 0 || measureIndexUnavailable.value)
 const showRenderPending = computed(() => canRenderCurrentScore.value && requiresFinalRender.value && !isRenderingFinal.value)
 
@@ -1439,13 +1297,10 @@ const measurePageTexts = computed<Record<number, string>>(() => {
   return map
 })
 const initialMeasureNumberStorageKey = 'score-trans.initial-measure-number'
-const exportFormat = ref('pdf')
-const formatOptions = [
-  { label: 'PDF', value: 'pdf' },
-  { label: 'PNG', value: 'png' },
-  { label: 'MIDI', value: 'mid' },
-  { label: 'MusicXML', value: 'musicxml' },
-]
+const { exportFormat, formatOptions, exportScore } = useScoreExport({
+  isRenderingFinal, flushPendingEdits, errorLine, jianpuText, renderExportSvgIds,
+  finalRenderPageIndex, handleJianpuOutputBlocked, extractErrorLineFromMessage,
+})
 
 const historyOpen = ref(false)
 const recognitionTimeline = useRecognitionStore()
@@ -1498,15 +1353,29 @@ let historyDetailVersion = 0
 let restoreSelection = 0
 let restoredPages = new Map<number, HistoryPage>()
 let restoreCheckSeq = 0
-
-const snapshotHistoryOpen = ref(false)
-const snapshotList = ref<JianpuSnapshotItem[]>([])
-const snapshotLoading = ref(false)
-const canOpenSnapshotHistory = computed(() => currentHistoryBatchId() !== null)
+const {
+  snapshotHistoryOpen, snapshotList, snapshotLoading, canOpenSnapshotHistory,
+  handleSnapshotHistoryShow, formatSnapshotTime, snapshotSourceLabel,
+  restoreJianpuSnapshot,
+} = useJianpuSnapshots({ currentHistoryBatchId, confirmDiscardUnsaved, isViewingFinal, setFinalSvgFileIds })
 
 const currentBatchLocalIndex = computed(() =>
   store.currentBatchPages.indexOf(store.currentPage!),
 )
+const {
+  editMode, deletedEntityIds, candidateSelections, effectiveCandidateSelections,
+  selectedGlyphId, selectedGlyph, selectedEntityCandidates, selectedGlyphCandidates,
+  appliedDeletedSourceIds, correctableSheet, correctableEntities, selectedEntity,
+  selectedCandidateShape, selectedEntityDisplayGrade, applying, loadingEntities,
+  canEditMarkers, canOpenMarkerEditor, enterEditMode, cancelEditMode,
+  ensureCurrentMusicXml, selectCandidate, selectSuspiciousGlyph, toggleEntityDelete,
+  editedCount, applyCorrections, transposeOctaveShift,
+} = useMarkerCorrection({
+  selectedSourceId, handleOriginalSourceClick, currentPageJianpuText, jianpuText,
+  currentBatchLocalIndex, currentLayoutConfig, workspacePersistence, setFinalSvgFileIds,
+  jianpuEditorRef,
+})
+
 const canReorderBatch = computed(() => {
   if (expandedPages.value.length < 2) return false
   if (loadingBatchId.value !== null || isReordering.value) return false
@@ -1558,70 +1427,6 @@ function toggleLiveRender(): void {
   liveRenderEnabled.value = !liveRenderEnabled.value
 }
 
-function clampWorkspaceRatio(ratio: number): number {
-  return Math.max(WORKSPACE_PANE_MIN, Math.min(WORKSPACE_PANE_MAX, ratio))
-}
-
-function startWorkspaceResize(event: PointerEvent): void {
-  if (event.button !== 0 || workspaceResize.value) return
-  event.preventDefault()
-  const divider = event.currentTarget as HTMLElement
-  const { left, width } = divider.getBoundingClientRect()
-  divider.setPointerCapture(event.pointerId)
-  workspaceResize.value = {
-    pointerId: event.pointerId,
-    grabOffset: event.clientX - left - width / 2,
-    showCenterGuide: false,
-  }
-}
-
-function moveWorkspaceResize(event: PointerEvent): void {
-  const drag = workspaceResize.value
-  if (drag?.pointerId !== event.pointerId) return
-  const layout = (event.currentTarget as HTMLElement).parentElement!
-  const { left, width } = layout.getBoundingClientRect()
-  const position = event.clientX - left - drag.grabOffset
-  const center = width * WORKSPACE_CENTER_RATIO / 100
-  const distanceFromCenter = Math.abs(position - center)
-  drag.showCenterGuide = distanceFromCenter <= WORKSPACE_CENTER_GUIDE_PX
-  workspaceLeftRatio.value = distanceFromCenter <= WORKSPACE_CENTER_SNAP_PX
-    ? WORKSPACE_CENTER_RATIO
-    : clampWorkspaceRatio(position / width * 100)
-}
-
-function finishWorkspaceResize(event: PointerEvent): void {
-  if (workspaceResize.value?.pointerId !== event.pointerId) return
-  workspaceResize.value = null
-  localStorage.setItem(WORKSPACE_RATIO_KEY, String(workspaceLeftRatio.value))
-}
-
-function resizeWorkspaceWithKeyboard(event: KeyboardEvent): void {
-  const step = 5
-  let ratio: number
-  switch (event.key) {
-    case 'ArrowLeft': ratio = workspaceLeftRatio.value - step; break
-    case 'ArrowRight': ratio = workspaceLeftRatio.value + step; break
-    case 'Home': ratio = WORKSPACE_PANE_MIN; break
-    case 'End': ratio = WORKSPACE_PANE_MAX; break
-    default: return
-  }
-  event.preventDefault()
-  workspaceLeftRatio.value = clampWorkspaceRatio(ratio)
-  localStorage.setItem(WORKSPACE_RATIO_KEY, String(workspaceLeftRatio.value))
-}
-
-function startLiveResize(event: MouseEvent): void {
-  event.preventDefault()
-  const target = event.currentTarget as HTMLElement
-  const parent = target.parentElement
-  if (!parent) return
-  liveResizeStart = { y: event.clientY, ratio: liveEditorRatio.value, height: parent.clientHeight }
-  document.body.classList.add("live-resizing")
-  const move = (e: MouseEvent) => { if (!liveResizeStart) return; const next = liveResizeStart.ratio + ((e.clientY-liveResizeStart.y)/liveResizeStart.height)*100; liveEditorRatio.value = Math.max(20, Math.min(80, next)) }
-  const up = () => { localStorage.setItem("score-trans.live-editor-ratio", String(liveEditorRatio.value)); liveResizeStart=null; document.body.classList.remove("live-resizing"); window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up) }
-  window.addEventListener("mousemove", move); window.addEventListener("mouseup", up)
-}
-
 watch(() => store.currentBatchId, (batchId) => {
   ocrEditedRenderIds.value = null
   isViewingFinal.value = false
@@ -1671,8 +1476,8 @@ watch(() => store.currentBatchJianpuText, (v) => {
   }
 }, { immediate: true })
 watch(jianpuText, (v, previous) => {
-  const isInlineMeasureEdit = v === inlineMeasureEditText
-  inlineMeasureEditText = null
+  const isInlineMeasureEdit = v === inlineMeasureEditText.value
+  inlineMeasureEditText.value = null
   const isExternalSync = pendingExternalEditorSync?.text === v
   if (isExternalSync) {
     pendingExternalEditorSync = null
@@ -1718,7 +1523,6 @@ function handleRekeyApplied(payload: RekeyAppliedPayload): void {
 watch(() => settings.jianpuMeasureDurationCheck, () => {
   syntaxStore.schedule(jianpuText.value)
 })
-
 
 watch(() => syntaxStore.selectionVersion, () => {
   diagnosticLocateController?.abort()
@@ -1817,127 +1621,6 @@ async function findRenderedDiagnostic(diagnostic: SyntaxDiagnostic, signal: Abor
     if (target) return target
   }
   return null
-}
-
-function updateTextAnchorsAfterEdit(previous: string, current: string): void {
-  for (const [pageId, anchors] of textAnchorEdits(previous, current)) {
-    store.patchPageById(pageId, { textAnchors: anchors })
-  }
-}
-
-function textAnchorEdits(previous: string, current: string) {
-  const updates = new Map<string, TaskPage['textAnchors']>()
-  if (store.currentBatchId === null) return updates
-  let previousSections
-  let currentSections
-  try {
-    previousSections = parseJianpuPageSections(previous)
-    currentSections = parseJianpuPageSections(current)
-  } catch {
-    store.currentBatchPages.forEach((page) => {
-      updates.set(page.id, page.textAnchors.map((anchor) => ({ ...anchor, valid: false })))
-    })
-    return updates
-  }
-  store.currentBatchPages.forEach((page, index) => {
-    const previousSection = previousSections.find((section) => section.pageIndex === index)
-      ?? previousSections[index]
-    const currentSection = currentSections.find((section) => section.pageIndex === index)
-      ?? currentSections[index]
-    if (!previousSection || !currentSection) {
-      updates.set(page.id, page.textAnchors.map((anchor) => ({ ...anchor, valid: false })))
-      return
-    }
-    if (!page.textAnchorBaselineAnchors.length) return
-    if (previousSection.body === currentSection.body) return
-    const update = reconcileTextAnchors(
-      page.textAnchorBaselineText,
-      currentSection.body,
-      page.textAnchorBaselineAnchors,
-      page.textAnchors,
-    )
-    updates.set(page.id, update.anchors)
-  })
-  return updates
-}
-
-function updateTextAnchorsAfterRekey(payload: RekeyAppliedPayload): void {
-  if (store.currentBatchId === null) return
-  const mappings = payload.anchorMapping
-  if (!mappings?.length) {
-    updateTextAnchorsAfterEdit(payload.before, payload.after)
-    refreshRekeyBaselines(payload.after)
-    return
-  }
-
-  let beforeSections
-  let afterSections
-  try {
-    beforeSections = parseJianpuPageSections(payload.before)
-    afterSections = parseJianpuPageSections(payload.after)
-  } catch {
-    updateTextAnchorsAfterEdit(payload.before, payload.after)
-    refreshRekeyBaselines(payload.after)
-    return
-  }
-
-  store.currentBatchPages.forEach((page, index) => {
-    const beforeSection = beforeSections.find((section) => section.pageIndex === index)
-      ?? beforeSections[index]
-    const afterSection = afterSections.find((section) => section.pageIndex === index)
-      ?? afterSections[index]
-    if (!beforeSection || !afterSection) {
-      store.patchPageById(page.id, {
-        textAnchors: page.textAnchors.map((anchor) => ({ ...anchor, valid: false })),
-      })
-      return
-    }
-
-    const beforeOffset = jianpuPageSectionBodyOffset(
-      payload.before,
-      beforeSections,
-      beforeSections.indexOf(beforeSection),
-    )
-    const afterOffset = jianpuPageSectionBodyOffset(
-      payload.after,
-      afterSections,
-      afterSections.indexOf(afterSection),
-    )
-    const globalAnchors = page.textAnchors.map((anchor) => ({
-      ...anchor,
-      start_utf16: anchor.start_utf16 + beforeOffset,
-      end_utf16: anchor.end_utf16 + beforeOffset,
-    }))
-    const update = reconcileRekeyedTextAnchors(globalAnchors, mappings)
-    const localAnchors = update.anchors.map((anchor) => ({
-      ...anchor,
-      start_utf16: Math.max(0, anchor.start_utf16 - afterOffset),
-      end_utf16: Math.max(0, anchor.end_utf16 - afterOffset),
-    }))
-    store.patchPageById(page.id, {
-      textAnchors: localAnchors,
-      textAnchorBaselineText: afterSection.body,
-      textAnchorBaselineAnchors: localAnchors.map((anchor) => ({ ...anchor })),
-    })
-  })
-}
-
-function refreshRekeyBaselines(text: string): void {
-  if (store.currentBatchId === null) return
-  let sections
-  try {
-    sections = parseJianpuPageSections(text)
-  } catch {
-    return
-  }
-  store.currentBatchPages.forEach((page, index) => {
-    const section = sections.find((item) => item.pageIndex === index) ?? sections[index]
-    if (!section) return
-    store.patchPageById(page.id, {
-      textAnchorBaselineText: section.body,
-      textAnchorBaselineAnchors: page.textAnchors.map((anchor) => ({ ...anchor })),
-    })
-  })
 }
 
 async function handleOriginalSourceClick(sourceId: string): Promise<void> {
@@ -2086,14 +1769,6 @@ watch(finalRenderPageIndex, (index) => {
     saveRenderPageIndex(store.currentBatchId, index)
   }
 })
-watch(() => store.currentPage?.id ?? '', () => {
-  entityLoadController?.abort()
-  entityLoadController = null
-  loadingEntities.value = false
-  editMode.value = false
-  correctableSheet.value = null
-  deletedEntityIds.value = new Set(store.currentPage?.deletedSourceIds ?? [])
-}, { immediate: true })
 watch([renderPlaybackPosition, renderPlaybackRanges, isViewingFinal], () => {
   if (!isViewingFinal.value || svgPreviewRef.value?.hasPendingMeasureEdit()
     || diagnosticLocateController || svgPreviewRef.value?.hasDiagnosticMeasureHighlight()) return
@@ -2189,7 +1864,6 @@ watch([isViewingFinal, finalSvgFileId, visibleRenderMissing, canReadMeasureIndex
   measureIndex.value = { fileId, boxes }
   measureIndexUnavailable.value = !boxes.length
 })
-
 
 onMounted(() => {
   if (!settings.loaded) void settings.load()
@@ -3075,136 +2749,6 @@ function handleJianpuOutputBlocked(action: ConvertAction, error: unknown): boole
   return true
 }
 
-async function exportScore(): Promise<void> {
-  if (store.isBusy || isRenderingFinal.value || !(await flushPendingEdits())) return
-  store.setBusy(true)
-  errorLine.value = -1
-  try {
-    const format = exportFormat.value
-    if (format === 'mid') {
-      const filename = getExportFilename('mid')
-      const batchText = jianpuText.value
-      const musicxmlFileIds = store.currentBatchPages.map((page) => page.musicxmlFileId).filter(Boolean)
-      const result = batchText.trim()
-        ? await requireData(exportApi.exportMidiText({ jianpu_text: batchText, filename, title: t('convert.exportTitle') }))
-        : await requireData(exportApi.exportMidi({
-          musicxml_file_id: musicxmlFileIds[0] || store.musicxmlFileId,
-          musicxml_file_ids: musicxmlFileIds.length ? musicxmlFileIds : undefined,
-          filename,
-          target_key: settings.targetKey,
-        }))
-      await finalizeExport({ fileId: result.file_id }, filename)
-      log.addLog(t('convert.message.exportDoneLog', { filename }))
-      message.success(t('convert.message.exportDone'))
-      return
-    }
-    if (format === 'musicxml') {
-      const filename = getExportFilename('musicxml')
-      const batchText = jianpuText.value
-      const musicxmlFileIds = store.currentBatchPages.map((page) => page.musicxmlFileId).filter(Boolean)
-      const result = batchText.trim()
-        ? await requireData(exportApi.exportMusicXmlText({ jianpu_text: batchText, filename, title: t('convert.exportTitle') }))
-        : await requireData(exportApi.exportMusicXml({
-            musicxml_file_id: musicxmlFileIds[0] || store.musicxmlFileId,
-            musicxml_file_ids: musicxmlFileIds.length ? musicxmlFileIds : undefined,
-            filename,
-            title: t('convert.exportTitle'),
-            target_key: settings.targetKey,
-          }))
-      await finalizeExport({ fileId: result.file_id }, filename)
-      log.addLog(t('convert.message.exportDoneLog', { filename }))
-      message.success(t('convert.message.exportDone'))
-      return
-    }
-    if (format === 'png') {
-      const ids = await renderExportSvgIds()
-      const svgFileId = ids[Math.min(finalRenderPageIndex.value, ids.length - 1)]
-      if (!svgFileId) throw new Error(t('convert.message.noExportPage'))
-      const filename = getExportFilename('png')
-      const result = await requireData(
-        exportApi.exportRenderedImages([svgFileId], filename, 300, 'png'),
-      )
-      const exported = result.files[0]
-      if (!exported) throw new Error(t('convert.message.pngNoFile'))
-      await finalizeExport({ fileId: exported.file_id }, exported.filename)
-      log.addLog(t('convert.message.exportDoneLog', { filename }))
-      message.success(t('convert.message.exportDone'))
-      return
-    }
-
-    const svgIds = await renderExportSvgIds()
-    if (!svgIds.length) throw new Error(t('convert.message.noPage'))
-    const filename = getExportFilename('pdf')
-    const result = await requireData(exportApi.exportRenderedPdf(svgIds, filename))
-    await finalizeExport({ fileId: result.file_id }, filename)
-    log.addLog(t('convert.message.exportDoneLog', { filename }))
-    message.success(t('convert.message.exportDone'))
-  } catch (e: unknown) {
-    if (isRenderAborted(e)) return
-    const raw = e instanceof Error ? e.message : String(e)
-    if (handleJianpuOutputBlocked('export', e)) return
-    errorLine.value = extractErrorLineFromMessage(raw)
-    log.addError(t('convert.message.exportFailed', { msg: raw }))
-    message.error(raw)
-  } finally {
-    store.setBusy(false)
-  }
-}
-
-async function downloadFile(fileId: string, filename: string): Promise<void> {
-  const result = await fetchFileBlob(fileId)
-  if (result.error) throw result.error
-  downloadBlob(result.data, filename)
-}
-
-function getExportFilename(format: string): string {
-  const base = store.currentBatchLabel
-  switch (format) {
-    case 'mid':
-      return `${base}.mid`
-    case 'musicxml':
-      return `${base}.musicxml`
-    case 'png':
-      return `${base}.png`
-    case 'pdf':
-      return `${base}.pdf`
-    default:
-      return base
-  }
-}
-
-type ExportSource =
-  | { fileId: string }
-  | { buffer: ArrayBuffer }
-
-async function finalizeExport(source: ExportSource, filename: string): Promise<void> {
-  const dir = settings.outputDir?.trim()
-  const api = window.api
-  if (!dir || !api.saveExportFile) {
-    if ('fileId' in source) {
-      await downloadFile(source.fileId, filename)
-    } else {
-      downloadBlob(new Blob([source.buffer]), filename)
-    }
-    return
-  }
-
-  let ipcSource: { buffer: ArrayBuffer }
-  if ('fileId' in source) {
-    const result = await fetchFileBlob(source.fileId)
-    if (result.error) throw result.error
-    ipcSource = { buffer: await result.data.arrayBuffer() }
-  } else {
-    ipcSource = source
-  }
-
-  const savedPath = await api.saveExportFile(ipcSource, dir, filename)
-  message.success(t('convert.message.savedTo', { path: savedPath }))
-  if (api.openFolder) {
-    await api.openFolder(dir)
-  }
-}
-
 function currentExportPage(): TaskPage {
   const page = store.currentPage
   return {
@@ -3658,125 +3202,6 @@ function setFinalSvgFileIds(ids: string[]): void {
 
 }
 
-// A measure box's source range is relative to the source page body that
-// produced it, and one output page can span several source pages. Resolve the
-// body offset per box from its own source_page_index before splicing.
-function resolveMeasureFullRange(
-  box: RenderPageMeasureBox,
-): { start: number; end: number } | null {
-  if (box.source_start == null || box.source_end == null) return null
-  const text = jianpuText.value
-  const sections = parseJianpuPageSections(text)
-  if (!sections.length) return null
-  const order = sections.findIndex((section) => section.pageIndex === box.source_page_index)
-  if (order < 0) return null
-  const base = jianpuPageSectionBodyOffset(text, sections, order)
-  const start = base + box.source_start
-  const end = base + box.source_end
-  if (start < 0 || end > text.length || start > end) return null
-  return { start, end }
-}
-
-function sameMeasure(a: RenderPageMeasureBox, b: RenderPageMeasureBox): boolean {
-  return a.part_index === b.part_index && a.index === b.index
-    && a.source_page_index === b.source_page_index
-}
-
-function resolveMeasureEdit(edit: PublicationMeasureEdit): string | null {
-  const box = currentRenderMeasureBoxes.value.find((item) =>
-    sameMeasure(item, edit.box)
-    && item.source_start === edit.box.source_start
-    && item.source_end === edit.box.source_end,
-  )
-  const range = box && resolveMeasureFullRange(box)
-  const text = jianpuText.value
-  if (!range || text.slice(range.start, range.end) !== edit.original) return null
-  return text.slice(0, range.start) + edit.draft + text.slice(range.end)
-}
-
-function previewKey(fileId: string, box: MeasureEditBox, draft: string): string {
-  return JSON.stringify([
-    fileId, measureBoxKey(box), settings.jianpuBreakBeamsAtBeat,
-    currentLayoutConfig.value.jianpu_note_font, currentLayoutConfig.value.jianpu_note_weight, draft,
-  ])
-}
-
-let lastMeasurePreview: { key: string; result: BatchMeasurePreviewResponse } | null = null
-
-async function previewMeasureEdit(
-  edit: PublicationMeasureEdit,
-  signal?: AbortSignal,
-): Promise<BatchMeasurePreviewResponse | null> {
-  const box = measureIndex.value.boxes.find((item) => sameMeasure(item, edit.box))
-  if (!box || measureIndex.value.fileId !== finalSvgFileId.value) return null
-  if (/^\s*\/\/\s*@(page|part)\b/m.test(edit.draft)) {
-    return { error: t('convert.editor.measureSectionMarker') }
-  }
-  const key = previewKey(finalSvgFileId.value, box, edit.draft)
-  if (lastMeasurePreview?.key === key) return lastMeasurePreview.result
-  const response = await renderApi.batchMeasurePreview({
-    draft: edit.draft,
-    key: box.key,
-    beats: box.beats,
-    beat_type: box.beat_type,
-    break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
-    jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
-    jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
-  }, signal)
-  if (response.data && !signal?.aborted) lastMeasurePreview = { key, result: response.data }
-  return response.data ?? null
-}
-
-function persistMeasureJournal(): void {
-  const historyId = currentHistoryBatchId()
-  if (historyId) saveMeasureJournal(historyId, measureJournal.value)
-}
-
-function clearMeasureJournal(): void {
-  measureJournal.value = null
-  persistMeasureJournal()
-}
-
-async function handleMeasureCommit(payload: PublicationMeasureEdit & {
-  onSettled?: (accepted: boolean) => void
-}): Promise<void> {
-  const text = resolveMeasureEdit(payload)
-  const box = measureIndex.value.boxes.find((item) => sameMeasure(item, payload.box))
-  if (text === null || !box || !isViewingFinal.value) {
-    payload.onSettled?.(false)
-    return
-  }
-  const fileId = finalSvgFileId.value
-  const workspaceId = store.currentBatchId
-  const previousText = jianpuText.value
-  let accepted = false
-  try {
-    const preview = await previewMeasureEdit(payload)
-    if (workspaceId !== store.currentBatchId || previousText !== jianpuText.value || fileId !== finalSvgFileId.value) return
-    if (!preview || preview.error) {
-      message.warning(preview?.error || t('convert.editor.measurePreviewFailed'))
-      return
-    }
-    const previous = measureJournal.value
-    const existing = previous?.changes.find((change) => sameMeasure(change.box, box))
-    const original = existing?.original ?? payload.original
-    const changes = previous?.changes.filter((change) => !sameMeasure(change.box, box)) ?? []
-    if (payload.draft !== original) {
-      changes.push({ fileId, box, original, text: payload.draft, previewSvg: preview.svg ?? '' })
-    }
-    const baselineText = previous?.baselineText ?? previousText
-    measureJournal.value = changes.length ? { fileIds: [...finalSvgFileIds.value], baselineText, text, changes } : null
-    store.setBatchRenderOutputStale(text !== baselineText)
-    inlineMeasureEditText = text
-    jianpuText.value = text
-    await nextTick()
-    persistMeasureJournal()
-    accepted = true
-  } finally {
-    payload.onSettled?.(accepted)
-  }
-}
-
 async function resetAll(): Promise<void> {
   if (!(await confirmDiscardUnsaved('reset'))) return
   store.setBusy(true)
@@ -3868,365 +3293,6 @@ async function resetAll(): Promise<void> {
   }
 }
 
-async function enterEditMode() {
-  if (!canLoadMarkerData.value) {
-    message.warning(t('convert.marker.missingSourceData'))
-    return
-  }
-  editMode.value = true
-  if (correctableSheet.value && store.originalMusicxml) return
-
-  const controller = new AbortController()
-  entityLoadController = controller
-  loadingEntities.value = true
-  try {
-    await ensureCurrentMusicXml(controller)
-    if (!controller.signal.aborted && !correctableSheet.value) await loadEntities(controller)
-  } catch (error: unknown) {
-    if (!controller.signal.aborted) {
-      editMode.value = false
-      message.error(error instanceof Error ? error.message : String(error))
-    }
-  } finally {
-    if (entityLoadController === controller) {
-      entityLoadController = null
-      loadingEntities.value = false
-    }
-  }
-}
-
-function cancelEditMode() {
-  entityLoadController?.abort()
-  entityLoadController = null
-  loadingEntities.value = false
-  editMode.value = false
-  // 取消 = 放弃本次所有暂存：删除集合与候选选择都回到已应用基线
-  deletedEntityIds.value = new Set(store.currentPage?.deletedSourceIds ?? [])
-  candidateSelections.value = { ...(store.currentPage?.recognitionCandidateSelections ?? {}) }
-}
-
-async function ensureCurrentMusicXml(controller?: AbortController): Promise<void> {
-  const page = store.currentPage
-  if (!page || page.originalMusicxml || !page.historyPageId) return
-  const signal = controller?.signal
-  const detail = await requireData(historyApi.getPage(page.historyPageId, signal))
-  if (signal?.aborted || store.currentPage?.id !== page.id) return
-  store.patchPageById(page.id, {
-    originalMusicxml: detail.original_musicxml ?? '',
-    workingMusicxml: detail.working_musicxml ?? '',
-  })
-}
-
-async function loadEntities(controller: AbortController): Promise<void> {
-  const pageId = store.currentPage?.id
-  const omrFileId = store.omrFileId
-  const sourceMapFileId = store.sourceMapFileId
-  if (!pageId || !omrFileId || !sourceMapFileId) return
-  const { data, error } = await correctApi.getEntities(
-    omrFileId,
-    sourceMapFileId,
-    controller.signal,
-  )
-  if (controller.signal.aborted || store.currentPage?.id !== pageId) return
-  if (error) {
-    editMode.value = false
-    message.error(error.message)
-    return
-  }
-  const sheets = data.sheets ?? []
-  if (sheets.length !== 1) {
-    editMode.value = false
-    message.warning(sheets.length ? t('convert.marker.multiPageOmr') : t('convert.marker.noSafeMark'))
-    return
-  }
-  correctableSheet.value = sheets[0] ?? null
-  candidateSelections.value = { ...(store.currentPage?.recognitionCandidateSelections ?? {}) }
-}
-
-/**
- * 选择候选只写入本地暂存：五线谱上用覆盖层即时预览，
- * 简谱与 MusicXML 必须等用户点「应用」才会变。
- */
-function selectCandidate(sourceId: string, shape: string): void {
-  if (applying.value) return
-  const isCurrentEntity = selectedEntity.value?.source_id === sourceId
-  const isCurrentGlyph = selectedGlyph.value?.glyph_id === sourceId
-  // 未识别 glyph 使用独立的候选集合。之前这里始终查找
-  // selectedEntityCandidates，导致 glyph 面板里的按钮看得见但点击后
-  // candidate 为 undefined，函数直接返回，选择既不会暂存也不会写回。
-  const candidate = (isCurrentEntity
-    ? selectedEntityCandidates.value
-    : isCurrentGlyph
-      ? selectedGlyphCandidates.value
-      : []
-  ).find((item) => item.shape === shape)
-  if (!candidate || (!isCurrentEntity && !isCurrentGlyph)) return
-  if (candidateSelections.value[sourceId] === shape) return
-  candidateSelections.value = { ...candidateSelections.value, [sourceId]: shape }
-  // 选中候选意味着这个标记要保留，顺带撤销它待删除的状态。
-  if (deletedEntityIds.value.has(sourceId)) {
-    const next = new Set(deletedEntityIds.value)
-    next.delete(sourceId)
-    deletedEntityIds.value = next
-  }
-}
-
-/** 未识别字形应用后会成为乐谱里的真实音符：点击它定位到简谱对应位置。 */
-async function locateGlyphInJianpu(glyphId: string): Promise<void> {
-  // 插入音符的来源被解析成 glyph 自身的 id（s1:g7），旧数据则可能是 MusicXML 元素 id（st__n-s1-g7）
-  const keys = [glyphId, `st__n-${glyphId.replace(/:/g, '-')}`]
-  const anchor = store.textAnchors.find(
-    (item) => keys.some((key) => item.source_id === key || item.source_id.startsWith(`${key}__`)),
-  )
-  if (!anchor) {
-    message.info(t('convert.marker.glyphNotApplied'))
-    return
-  }
-  await handleOriginalSourceClick(anchor.source_id)
-  // 定位会清空 selectedGlyphId，这里补回来，让符号保持选中框
-  selectedGlyphId.value = glyphId
-}
-
-/** 右键选择待编辑 glyph；普通预览模式点击已应用 glyph 时定位简谱。 */
-function selectSuspiciousGlyph(glyphId: string, openEditor = true): void {
-  selectedGlyphId.value = glyphId
-  selectedSourceId.value = ''
-  if (!editMode.value) {
-    void locateGlyphInJianpu(glyphId)
-    return
-  }
-  if (openEditor) return
-}
-
-function toggleEntityDelete(sourceId: string) {
-  const next = new Set(deletedEntityIds.value)
-  if (next.has(sourceId)) {
-    next.delete(sourceId)
-  } else {
-    next.add(sourceId)
-  }
-  deletedEntityIds.value = next
-}
-
-/** 「已编辑」= 删除状态或识别形状相对已应用基线发生了变化。 */
-const editedCount = computed(() => {
-  const baseDeleted = new Set(store.currentPage?.deletedSourceIds ?? [])
-  const baseSelections = store.currentPage?.recognitionCandidateSelections ?? {}
-  const ids = new Set<string>([
-    ...deletedEntityIds.value,
-    ...baseDeleted,
-    ...Object.keys(effectiveCandidateSelections.value),
-    ...Object.keys(baseSelections),
-  ])
-  let count = 0
-  for (const id of ids) {
-    const deletedChanged = deletedEntityIds.value.has(id) !== baseDeleted.has(id)
-    const selectionChanged = (effectiveCandidateSelections.value[id] ?? '')
-      !== (baseSelections[id] ?? '')
-    if (deletedChanged || selectionChanged) count += 1
-  }
-  return count
-})
-
-async function applyCorrections(options: {
-  keepEditing?: boolean
-  silent?: boolean
-} = {}): Promise<boolean> {
-  const page = store.currentPage
-  if (!page) return false
-  if (!canEditMarkers.value) {
-    message.warning(t('convert.marker.missingMusicxml'))
-    return false
-  }
-  const unresolvedCandidateIds = Object.keys(candidateSelections.value).filter(
-    (sourceId) => !deletedEntityIds.value.has(sourceId)
-      && !(sourceId in effectiveCandidateSelections.value),
-  )
-  if (unresolvedCandidateIds.length > 0) {
-    message.warning(t('convert.marker.candidatesNotReady'))
-    return false
-  }
-  const baseline = new Set(page.deletedSourceIds ?? [])
-  const current = deletedEntityIds.value
-  const baselineSelections = page.recognitionCandidateSelections ?? {}
-  const selectedChanges = Object.keys(effectiveCandidateSelections.value).some(
-    (id) => effectiveCandidateSelections.value[id] !== baselineSelections[id],
-  ) || Object.keys(baselineSelections).some((id) => !effectiveCandidateSelections.value[id])
-  const hasPendingChange = selectedChanges ||
-    [...current].some((id) => !baseline.has(id)) ||
-    [...baseline].some((id) => !current.has(id))
-  if (!hasPendingChange) {
-    if (!options.silent) message.info(t('convert.marker.noChanges'))
-    return false
-  }
-  const deletedSourceIds = [...current]
-  const candidateSelectionPayload = { ...effectiveCandidateSelections.value }
-  const editedPageText = currentPageJianpuText()
-  applying.value = true
-  try {
-    const preserveEditedText = await hasJianpuTextEdits(
-      editedPageText,
-      page.textAnchorBaselineText,
-      page.textHash,
-      page.jianpuDirty,
-    )
-    const data = await requireData(correctApi.apply({
-      original_musicxml: page.originalMusicxml,
-      preceding_pages: precedingMusicXmlPages(
-        store.currentBatchPages, jianpuText.value, Math.max(0, currentBatchLocalIndex.value),
-      ),
-      deleted_source_ids: deletedSourceIds,
-      candidate_selections: candidateSelectionPayload,
-      omr_file_id: page.omrFileId,
-      source_map_file_id: page.sourceMapFileId,
-      text_attachments: page.textAttachments,
-      options: {
-        target_key: settings.targetKey,
-        accidental_mode: settings.accidentalMode,
-        polyphony_mode: settings.polyphonyMode,
-        instrument_profile: 'general',
-        title: page.textAttachments.find((item) => item.role === 'title')?.text || undefined,
-        show_measure_numbers: settings.showMeasureNumbers,
-        measure_number_mode: settings.measureNumberMode,
-        ...currentLayoutConfig.value,
-      },
-    }))
-    if (store.currentPage?.id !== page.id) {
-      message.warning(t('convert.marker.pageSwitched'))
-      return false
-    }
-    const svgFileIds = data.svg_file_ids ?? []
-    const corrected = splitJianpuAndOcr(data.jianpu_text)
-    const alignment = reconcileTextAnchors(
-      data.jianpu_text,
-      corrected.jianpuText,
-      data.text_anchors ?? [],
-    )
-    const textAnchorBaselineAnchors = alignment.reconciled
-      ? alignment.anchors
-      : (data.text_anchors ?? []).map((anchor) => ({ ...anchor, valid: false }))
-    const textHash = await hashJianpuText(corrected.jianpuText)
-    const nextPageText = preserveEditedJianpuText(
-      editedPageText,
-      corrected.jianpuText,
-      preserveEditedText,
-      page.textAnchorBaselineText,
-    )
-    const nextTextAnchors = reconcileTextAnchors(
-      corrected.jianpuText,
-      nextPageText,
-      textAnchorBaselineAnchors,
-      page.textAnchors,
-    ).anchors
-    const nextBatchText = replaceJianpuSectionBody(
-      jianpuText.value,
-      Math.max(0, currentBatchLocalIndex.value),
-      nextPageText,
-      { inputFileName: page.inputFileName },
-    )
-    const retainedDeletedCandidates = Object.fromEntries(
-      deletedSourceIds.flatMap((sourceId) => {
-        const shape = candidateSelections.value[sourceId]
-        return shape ? [[sourceId, shape]] : []
-      }),
-    )
-    const appliedCandidateSelections = data.applied_candidate_selections ?? {}
-    const unappliedCandidateSelections = Object.fromEntries(
-      Object.entries(candidateSelectionPayload).filter(([sourceId]) => (
-        !(sourceId in appliedCandidateSelections) && !deletedSourceIds.includes(sourceId)
-      )),
-    )
-    const unappliedCount = Object.keys(unappliedCandidateSelections).length
-    // 删除时不把候选写入 MusicXML，但保留用户选项；之后恢复标记即可恢复候选。
-    // 历史基线只记录真正写入的候选，未应用项仅保留在本次编辑会话中供重试。
-    const savedCandidateSelections = {
-      ...appliedCandidateSelections,
-      ...retainedDeletedCandidates,
-    }
-    const nextSvgFileIds = preserveEditedText ? [] : svgFileIds
-    const pagePatch: Partial<TaskPage> = {
-      workingMusicxml: data.working_musicxml,
-      jianpuText: nextPageText,
-      jianpuDirty: preserveEditedText,
-      deletedSourceIds,
-      recognitionCandidateSelections: savedCandidateSelections,
-      textAnchors: nextTextAnchors,
-      textAnchorBaselineText: corrected.jianpuText,
-      textAnchorBaselineAnchors,
-      // Hash the same canonical text used by the baseline anchors so restored
-      // manual edits are compared against one consistent reference.
-      textHash,
-      svgFileId: nextSvgFileIds[0] ?? '',
-      svgFileIds: nextSvgFileIds,
-    }
-    await workspacePersistence.saveBatch(store, page.batchId, 'save', {
-      pages: store.currentBatchPages.map((entry) =>
-        entry.id === page.id ? { ...entry, ...pagePatch } : entry,
-      ),
-      jianpuText: nextBatchText,
-      renderPageFileIds: [],
-      renderOutputStale: true,
-      renderLayoutKey: '',
-    })
-    store.patchPageById(page.id, pagePatch)
-    candidateSelections.value = {
-      ...savedCandidateSelections,
-      ...unappliedCandidateSelections,
-    }
-    store.setBatchJianpuText(nextBatchText, false)
-    store.setBatchRenderPageFileIds([])
-    setFinalSvgFileIds([])
-    const correctionWarnings = data.warnings ?? []
-    for (const warning of correctionWarnings) {
-      log.addLog(warning, 'warn')
-    }
-    if (unappliedCount > 0) {
-      editMode.value = true
-      if (!options.silent) {
-        message.warning(t('convert.marker.applyPartial', { count: unappliedCount }))
-      }
-      return false
-    }
-    if (!options.silent) message.success(t('convert.marker.applied'))
-    if (!options.keepEditing) editMode.value = false
-    return true
-  } catch (e: unknown) {
-    const detail = e instanceof Error ? e.message : String(e)
-    log.addError(t('convert.marker.applyFailed', { detail }))
-    message.error(detail)
-    return false
-  } finally {
-    applying.value = false
-  }
-}
-
-function transposeOctaveShift(direction: 1 | -1): void {
-  if (!store.currentBatchId) return
-  const sel = jianpuEditorRef.value?.getSelectionRange()
-  const hasRange = !!sel && sel.end > sel.start
-  let next: string
-  let reveal: { start: number; end: number } | null = null
-  if (hasRange) {
-    const sub = jianpuText.value.slice(sel!.start, sel!.end)
-    const transposed = transposeOctave(sub, direction)
-    next =
-      jianpuText.value.slice(0, sel!.start)
-      + transposed
-      + jianpuText.value.slice(sel!.end)
-    reveal = { start: sel!.start, end: sel!.start + transposed.length }
-  } else {
-    next = transposeOctave(jianpuText.value, direction)
-  }
-  if (next === jianpuText.value) return
-  jianpuText.value = next
-  if (reveal) {
-    nextTick(() =>
-      jianpuEditorRef.value?.selectRange(reveal.start, reveal.end, { flash: false }),
-    )
-  }
-  message.success(direction > 0 ? t('convert.editor.octaveUpDone') : t('convert.editor.octaveDownDone'))
-}
-
 async function saveJianpu(): Promise<boolean> {
   if (store.isBusy) return false
   store.setBusy(true)
@@ -4306,97 +3372,6 @@ function handleTextAttachmentUpdate(update: TextAttachmentUpdate): void {
     })
   store.patchPageById(page.id, { textAttachments })
   store.markBatchAttachmentUserEdited(page.batchId)
-}
-
-async function loadJianpuSnapshots(): Promise<void> {
-  const batchId = currentHistoryBatchId()
-  if (!batchId) {
-    snapshotList.value = []
-    return
-  }
-  snapshotLoading.value = true
-  try {
-    const { data, error } = await historyApi.listJianpuSnapshots(batchId)
-    if (error) {
-      snapshotList.value = []
-      message.error(error.message)
-      return
-    }
-    snapshotList.value = data
-  } finally {
-    snapshotLoading.value = false
-  }
-}
-
-function handleSnapshotHistoryShow(show: boolean): void {
-  snapshotHistoryOpen.value = show
-  if (show) void loadJianpuSnapshots()
-}
-
-function formatSnapshotTime(createdAt: string): string {
-  return createdAt.slice(5, 16)
-}
-
-function snapshotSourceLabel(source: string): string {
-  if (source === 'reset') return t('convert.snapshot.sourceReset')
-  if (source === 'auto') return t('convert.snapshot.sourceAuto')
-  return t('convert.snapshot.sourceSave')
-}
-
-async function restoreJianpuSnapshot(snapshot: JianpuSnapshotItem): Promise<void> {
-  if (!(await confirmDiscardUnsaved('restore'))) return
-  const text = snapshot.jianpu_text
-  const manualJianpu = store.currentPage?.manualJianpu === true
-  isViewingFinal.value = false
-  store.setBatchJianpuText(text, manualJianpu)
-  const sections = parseJianpuPageSections(text)
-  store.currentBatchPages.forEach((page, index) => {
-    const section = sections.find((item) => item.pageIndex === index) ?? sections[index]
-    if (!section) {
-      store.patchPageById(page.id, {
-        textAnchors: page.textAnchors.map((anchor) => ({ ...anchor, valid: false })),
-      })
-      return
-    }
-    const update = reconcileTextAnchors(
-      page.textAnchorBaselineText,
-      section.body,
-      page.textAnchorBaselineAnchors,
-      page.textAnchors,
-    )
-    store.patchPageById(page.id, {
-      jianpuText: section.body,
-      textAnchors: update.anchors,
-    })
-  })
-  // 恢复的快照作为当前简谱的干净状态，不清除 OCR 或附件的未保存修改。
-  if (!manualJianpu) store.markBatchJianpuClean()
-  store.setBatchRenderPageFileIds([])
-  setFinalSvgFileIds([])
-  snapshotHistoryOpen.value = false
-  const label = snapshotSourceLabel(snapshot.source)
-  const time = formatSnapshotTime(snapshot.created_at)
-  log.addLog(t('convert.snapshot.restoredLog', { label, time }))
-  message.success(t('convert.snapshot.restored', { label, time }))
-}
-
-function confirmDiscardUnsaved(action: DiscardAction): Promise<boolean> {
-  if (!store.currentBatchHasUnsavedChanges && !(action === 'newJianpu' && hasPendingMeasureEdit())) {
-    return Promise.resolve(true)
-  }
-  settleDiscardConfirmation(false)
-  discardConfirmAction.value = action
-  discardConfirmVisible.value = true
-  return new Promise((resolve) => {
-    discardConfirmResolver = resolve
-  })
-}
-
-function settleDiscardConfirmation(value: boolean): void {
-  const resolve = discardConfirmResolver
-  discardConfirmResolver = null
-  discardConfirmVisible.value = false
-  resolve?.(value)
 }
 
 // 保存前把编辑器里待执行的异步写入兑现，避免它们落进 saveBatch 的 await 窗口

@@ -169,16 +169,14 @@ import type { CSSProperties } from 'vue'
 import { fetchCachedFileText } from '../utils/fileTextCache'
 import { t } from '../i18n'
 import { ImageOutline } from '@vicons/ionicons5'
-import { NIcon } from 'naive-ui'
 import { useZoomPan } from '../composables/useZoomPan'
 import { loadViewState, saveViewState, type ViewState } from '../composables/useViewPersistence'
 import { useSettingsStore } from '../stores/settings'
-import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrText'
+import { parseOcrText } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { findMeasureGroup, measureNoteBaseline } from '../utils/publicationMeasureSvg'
-import { isPitchOnlyMeasureEdit, type MeasureChange } from '../utils/measureEdits'
+import { findMeasureGroup } from '../utils/publicationMeasureSvg'
+import { type MeasureChange } from '../utils/measureEdits'
 import type { LayoutPreviewGuides } from '../utils/layoutPreview'
-import LayoutGuideOverlay from './LayoutGuideOverlay.vue'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
 import type { BatchMeasurePreviewResponse } from '../models/contracts'
 import { playbackTargets } from '../utils/playbackNavigation'
@@ -189,6 +187,9 @@ import {
   transformSourceHitBox,
   type SourceHitBox,
 } from '../utils/sourceAnchorSelection'
+import { useMeasureDrawing } from '../composables/useMeasureDrawing'
+import { usePublicationText, type TextAttachmentUpdate } from '../composables/usePublicationText'
+
 
 const props = withDefaults(defineProps<{
   svgFileId: string
@@ -227,15 +228,6 @@ const props = withDefaults(defineProps<{
   editableMeasures: false,
   previewMeasure: undefined,
 })
-interface TextAttachmentUpdate {
-  sourcePageIndex: number
-  sourceAttachmentId: string
-  text?: string
-  fontSize?: number
-  offsetX?: number
-  offsetY?: number
-  deleted?: boolean
-}
 interface MeasureEditCommit extends PublicationMeasureEdit {
   onSettled?: (accepted: boolean) => void
 }
@@ -259,33 +251,18 @@ const svgReady = ref(false)
 const svgError = ref('')
 const sourceLinkHover = ref(false)
 const noteGlyphBBoxCache = new WeakMap<SVGGraphicsElement, SourceHitBox>()
-const selectedId = ref('')
-const editingId = ref('')
-const editingText = ref('')
-const ocrBlocks = ref<OcrTextBlock[]>([])
+const {
+  selectedId, editingId, editingText, ocrBlocks, selectBlock, ocrBlockStyle,
+  eventToImagePoint, addBlockAtCursor, startDrag, startResize, onDragMove, endDrag,
+  startEditing, commitEditing, cancelEditing, removeBlock,
+} = usePublicationText({ props, imgW, imgH, containerRef, zp, emit })
+
 const settings = useSettingsStore()
 const showOcrOverlay = ref(settings.showOcrOverlay && props.ocrOverlayAllowed)
 let svgLoadGeneration = 0
 const svgLoadGate = new LatestAsyncGate()
 let svgLoadController: AbortController | null = null
 let lastScorePointer: MouseEvent | null = null
-let dragging: {
-  id: string
-  startClientX: number
-  startClientY: number
-  startBbox: number[]
-  startOffsetX: number
-  startOffsetY: number
-} | null = null
-let resizing: {
-  id: string
-  startClientX: number
-  startClientY: number
-  startBbox: number[]
-} | null = null
-function selectBlock(id: string): void {
-  selectedId.value = id
-}
 
 // --- Measure editing -------------------------------------------------------
 // Hot zones are injected as SVG rects into `.publication-content` so they
@@ -339,156 +316,7 @@ function renderAcceptedEdits(): void {
   if (mountedSvgFileId.value !== props.svgFileId) return
   for (const change of props.acceptedMeasureEdits) renderAcceptedEdit(change)
 }
-
-function replaceMeasureDrawing(
-  box: RenderPageMeasureBox, original: string, draft: string, preview: SVGSVGElement | null,
-): (() => void) | null {
-  const svg = svgRoot()
-  if (!svg) return null
-  if (preview) {
-    const undo = patchSimplePitchEdit(box, original, draft, preview)
-    if (undo) return undo
-  }
-  const content = svg.querySelector<SVGGElement>('.publication-content')
-  const originals = Array.from(content?.querySelectorAll<SVGGElement>(':scope > g[data-measure-key]') ?? [])
-    .filter((group) => group.getAttribute('data-measure-key') === measureKey(box))
-  const slot = box
-  if (!content || !originals.length || !slot || slot.width <= 0 || slot.height <= 0) return null
-
-  // Leave the surrounding page and its source-link geometry in place. Copy the
-  // original outer barlines and measure label instead of importing a miniature
-  // score's closing double bar into the middle of this system.
-  const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'g')
-  overlay.classList.add('measure-inline-preview')
-  overlay.setAttribute('data-preview-measure-key', measureKey(box))
-  overlay.setAttribute('pointer-events', 'none')
-  overlay.setAttribute('aria-hidden', 'true')
-  for (const group of originals) {
-    for (const node of Array.from(group.children)) {
-      if (node.matches('.measure, .measure-no')) overlay.append(node.cloneNode(true))
-    }
-  }
-  const ink = document.createElementNS('http://www.w3.org/2000/svg', 'g')
-  if (preview) {
-    const groups = Array.from(preview.querySelectorAll<SVGGElement>('.publication-content > g[data-measure-key]'))
-    for (const [index, source] of groups.entries()) {
-      const group = document.importNode(source, true)
-      group.removeAttribute('data-measure-key')
-      // The SVG includes transparent text for selection. Its font box is not
-      // ink and would otherwise shrink the entire draft to fit an invisible glyph.
-      group.querySelectorAll('text[opacity="0"]').forEach((text) => text.remove())
-      if (index === groups.length - 1) group.querySelectorAll('.measure').forEach((line) => line.remove())
-      // Retain source locations on the canonical measure, even when a draft
-      // temporarily adds or removes notes.
-      group.querySelectorAll('.source-anchor').forEach((node) => node.classList.remove('source-anchor'))
-      ink.append(group)
-    }
-    const originalTicks = isPitchOnlyMeasureEdit(original, draft)
-      ? originals.flatMap((group) => Array.from(group.querySelectorAll('.playback-note'), (note) =>
-        note.getAttribute('data-playback-tick')))
-      : []
-    const draftNotes = [...ink.querySelectorAll('.playback-note')]
-    draftNotes.forEach((note, index) => {
-      const tick = originalTicks.length === draftNotes.length ? originalTicks[index] : null
-      if (tick != null) note.setAttribute('data-playback-tick', tick)
-      else note.classList.remove('playback-note')
-    })
-  }
-  overlay.append(ink)
-  originals[0]!.before(overlay)
-  if (ink.childElementCount) {
-    const bounds = ink.getBBox()
-    if (bounds.width > 0 && bounds.height > 0) {
-      const inset = Math.min(7, slot.width * .1, slot.height * .1)
-      const left = slot.x + inset
-      let scale = Math.min(1, (slot.width - 2 * inset) / bounds.width, (slot.height - 2 * inset) / bounds.height)
-      let targetY = slot.y + slot.height / 2
-      let draftY = bounds.y + bounds.height / 2
-      const originalBaseline = measureNoteBaseline(originals, content)
-      const draftBaseline = measureNoteBaseline(Array.from(ink.children) as SVGGElement[], ink)
-      if (originalBaseline !== undefined && draftBaseline !== undefined) {
-        targetY = originalBaseline
-        draftY = draftBaseline
-        const above = draftY - bounds.y
-        const below = bounds.y + bounds.height - draftY
-        if (above > 0 && targetY > slot.y) scale = Math.min(scale, (targetY - slot.y) / above)
-        if (below > 0 && targetY < slot.y + slot.height) {
-          scale = Math.min(scale, (slot.y + slot.height - targetY) / below)
-        }
-      }
-      ink.setAttribute('transform', `translate(${left} ${targetY}) scale(${scale}) translate(${-bounds.x} ${-draftY})`)
-    }
-  }
-  const visibility = originals.map((group) => group.getAttribute('opacity'))
-  originals.forEach((group) => group.setAttribute('opacity', '0'))
-  return () => {
-    overlay.remove()
-    originals.forEach((group, index) => {
-      const value = visibility[index]
-      if (value == null) group.removeAttribute('opacity')
-      else group.setAttribute('opacity', value)
-    })
-  }
-}
-
-function patchSimplePitchEdit(
-  box: RenderPageMeasureBox, original: string, draft: string, preview: SVGSVGElement,
-): (() => void) | null {
-  const svg = svgRoot()
-  if (!svg || !isPitchOnlyMeasureEdit(original, draft)) return null
-  const groups = Array.from(svg.querySelectorAll('g[data-measure-key]'))
-    .filter((group) => group.getAttribute('data-measure-key') === measureKey(box))
-  const group = groups[0]
-  if (groups.length !== 1 || !group || group.querySelector('.tie, .slur, .slide, .accidental')) return null
-  const oldDigits = original.match(/[1-7]/g) ?? []
-  const newDigits = draft.match(/[1-7]/g) ?? []
-  const notes = [...group.querySelectorAll<SVGGElement>('g.playback-note > g.note')]
-  if (!notes.length || notes.length !== oldDigits.length) return null
-  const edits: Array<{
-    note: SVGGElement
-    path: SVGPathElement
-    digit: string
-    next: string
-    before: string
-    transform: string | null
-    index: number
-  }> = []
-  for (const [index, note] of notes.entries()) {
-    if (oldDigits[index] === newDigits[index]) continue
-    const path = note.querySelector<SVGPathElement>('path')
-    const digit = newDigits[index]!
-    const glyph = preview.querySelector<SVGPathElement>(`g.note[aria-label="${digit}"] > path`)
-    const before = path?.getAttribute('d')
-    const next = glyph?.getAttribute('d')
-    if (!path || !before || !next) return null
-    edits.push({ note, path, before, next, digit, index, transform: path.getAttribute('transform') })
-  }
-  const undo = () => edits.forEach(({ note, path, before, index, transform }) => {
-    path.setAttribute('d', before)
-    if (transform === null) path.removeAttribute('transform')
-    else path.setAttribute('transform', transform)
-    note.setAttribute('aria-label', oldDigits[index]!)
-  })
-  for (const { note, path, next, digit, transform } of edits) {
-    const before = path.getBBox()
-    path.setAttribute('d', next)
-    const after = path.getBBox()
-    const scaleX = before.width / after.width
-    const scaleY = before.height / after.height
-    if (scaleX < .65 || scaleX > 1.55 || scaleY < .85 || scaleY > 1.15
-      || !Number.isFinite(scaleX) || !Number.isFinite(scaleY)) {
-      undo()
-      return null
-    }
-    // Fit the new outline inside the old ink slot. Staff positions, stems,
-    // duration marks and the original source hit area remain fixed.
-    const x = before.x - after.x * scaleX
-    const y = before.y - after.y * scaleY
-    path.setAttribute('transform', `${transform ?? ''} translate(${x} ${y}) scale(${scaleX} ${scaleY})`.trim())
-    note.setAttribute('aria-label', digit)
-  }
-  return undo
-}
+const { replaceMeasureDrawing, measureKey } = useMeasureDrawing({ svgRoot })
 
 function showMeasureDraft(editor: MeasureEditorSession, result: BatchMeasurePreviewResponse): void {
   restoreMeasureDraft()
@@ -540,10 +368,6 @@ function measureOriginalText(box: RenderPageMeasureBox): string {
   if (typeof pageText !== 'string') return ''
   // Offsets are UTF-16 code units, matching JavaScript string indexes.
   return pageText.slice(start, end)
-}
-
-function measureKey(box: RenderPageMeasureBox): string {
-  return `${box.part_index}:${box.index}`
 }
 
 function clearMeasureHotZones(): void {
@@ -806,41 +630,6 @@ const measureEditorStyle = computed<CSSProperties>(() => {
   }
 })
 
-function ocrBlockStyle(block: OcrTextBlock): CSSProperties {
-  const bbox = block.bbox ?? [12, 12, 120, 36]
-  const [x1, y1, x2, y2] = scaleBBoxToImage(bbox)
-  const fontSize = block.fontSize ?? Math.max(10, (y2 - y1) * 0.78)
-  return {
-    transform: `translate3d(${x1}px, ${y1}px, 0)`,
-    width: `${Math.max(24, x2 - x1)}px`,
-    height: `${Math.max(18, y2 - y1)}px`,
-    fontSize: `${fontSize}px`,
-    cursor: props.editableOcr ? 'move' : 'default',
-    pointerEvents: props.editableOcr ? 'auto' : 'none',
-  }
-}
-
-function scaleBBoxToImage(bbox: number[]): number[] {
-  if (Math.max(...bbox.map((value) => Math.abs(value))) <= 1.5) {
-    return [bbox[0] * imgW.value, bbox[1] * imgH.value, bbox[2] * imgW.value, bbox[3] * imgH.value]
-  }
-  return bbox
-}
-
-function normalizeBBoxFromImage(bbox: number[]): number[] {
-  return bbox.map((value) => Number(value.toFixed(3)))
-}
-
-function eventToImagePoint(event: MouseEvent): { x: number; y: number } | null {
-  const el = containerRef.value
-  if (!el) return null
-  const rect = el.getBoundingClientRect()
-  return {
-    x: (event.clientX - rect.left - zp.tx.value) / zp.scale.value,
-    y: (event.clientY - rect.top - zp.ty.value) / zp.scale.value,
-  }
-}
-
 function noteSourceId(target: SVGGraphicsElement | null): string | null {
   if (!target?.classList.contains('source-anchor')) return null
   const noteIds = (target.getAttribute('data-source-role-note') ?? '')
@@ -960,169 +749,6 @@ function handleScoreMouseMove(event: MouseEvent): void {
 function clearSourceLinkHover(): void {
   sourceLinkHover.value = false
   svgRoot()?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
-}
-
-function addBlockAtCursor(event: MouseEvent): void {
-  if (!props.editableOcr || editingId.value) return
-  const point = eventToImagePoint(event)
-  if (!point) return
-  const width = 120
-  const height = 28
-  const id = `ocr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
-  const block: OcrTextBlock = {
-    id,
-    text: '',
-    bbox: normalizeBBoxFromImage([point.x, point.y, point.x + width, point.y + height]),
-    role: 'other',
-    fontSize: Number((height * 0.78).toFixed(1)),
-  }
-  ocrBlocks.value = [...ocrBlocks.value, block]
-  selectedId.value = id
-  editingId.value = id
-  editingText.value = ''
-  nextTick(() => {
-    containerRef.value?.querySelector<HTMLInputElement>('.ocr-edit-input')?.focus()
-  })
-}
-
-function startDrag(block: OcrTextBlock, event: MouseEvent): void {
-  if (!props.editableOcr || editingId.value) return
-  const bbox = scaleBBoxToImage(block.bbox ?? [12, 12, 120, 36])
-  dragging = {
-    id: block.id,
-    startClientX: event.clientX,
-    startClientY: event.clientY,
-    startBbox: bbox,
-    startOffsetX: block.anchor?.offset_x ?? 0,
-    startOffsetY: block.anchor?.offset_y ?? 0,
-  }
-  selectedId.value = block.id
-  document.body.style.userSelect = 'none'
-}
-
-function startResize(block: OcrTextBlock, event: MouseEvent): void {
-  if (!props.editableOcr || editingId.value) return
-  const bbox = scaleBBoxToImage(block.bbox ?? [12, 12, 120, 36])
-  resizing = {
-    id: block.id,
-    startClientX: event.clientX,
-    startClientY: event.clientY,
-    startBbox: bbox,
-  }
-  selectedId.value = block.id
-  document.body.style.userSelect = 'none'
-}
-
-function onDragMove(event: MouseEvent): void {
-  if (resizing) {
-    const dx = (event.clientX - resizing.startClientX) / zp.scale.value
-    const dy = (event.clientY - resizing.startClientY) / zp.scale.value
-    const minW = 24
-    const minH = 18
-    updateBlock(resizing.id, {
-      bbox: normalizeBBoxFromImage([
-        resizing.startBbox[0],
-        resizing.startBbox[1],
-        Math.max(resizing.startBbox[0] + minW, resizing.startBbox[2] + dx),
-        Math.max(resizing.startBbox[1] + minH, resizing.startBbox[3] + dy),
-      ]),
-      fontSize: Number((Math.max(minH, resizing.startBbox[3] + dy - resizing.startBbox[1]) * 0.78).toFixed(1)),
-    }, false)
-    return
-  }
-  if (!dragging) return
-  const dx = (event.clientX - dragging.startClientX) / zp.scale.value
-  const dy = (event.clientY - dragging.startClientY) / zp.scale.value
-  updateBlock(dragging.id, {
-    bbox: normalizeBBoxFromImage([
-      dragging.startBbox[0] + dx,
-      dragging.startBbox[1] + dy,
-      dragging.startBbox[2] + dx,
-      dragging.startBbox[3] + dy,
-    ]),
-  }, false)
-}
-
-function endDrag(): void {
-  if (!dragging && !resizing) return
-  const activeDrag = dragging
-  const activeResize = resizing
-  if (activeDrag) {
-    const block = ocrBlocks.value.find((item) => item.id === activeDrag.id)
-    if (block?.bbox) {
-      emitTextAttachmentUpdate(block, {
-        offsetX: activeDrag.startOffsetX + block.bbox[0] - activeDrag.startBbox[0],
-        offsetY: activeDrag.startOffsetY + block.bbox[1] - activeDrag.startBbox[1],
-      })
-    }
-  } else if (activeResize) {
-    const block = ocrBlocks.value.find((item) => item.id === activeResize.id)
-    if (block?.fontSize !== undefined) {
-      emitTextAttachmentUpdate(block, { fontSize: block.fontSize })
-    }
-  }
-  dragging = null
-  resizing = null
-  document.body.style.userSelect = ''
-  emitOcr()
-}
-
-function startEditing(block: OcrTextBlock): void {
-  if (!props.editableOcr) return
-  selectedId.value = block.id
-  editingId.value = block.id
-  editingText.value = block.text
-  nextTick(() => {
-    containerRef.value?.querySelector<HTMLInputElement>('.ocr-edit-input')?.focus()
-  })
-}
-
-function commitEditing(): void {
-  if (!editingId.value) return
-  const text = editingText.value.trim()
-  if (!text) {
-    removeBlock(editingId.value)
-  } else {
-    updateBlock(editingId.value, { text }, true)
-    const block = ocrBlocks.value.find((item) => item.id === editingId.value)
-    if (block) emitTextAttachmentUpdate(block, { text })
-  }
-  editingId.value = ''
-  editingText.value = ''
-}
-
-function cancelEditing(): void {
-  editingId.value = ''
-  editingText.value = ''
-}
-
-function updateBlock(id: string, patch: Partial<OcrTextBlock>, emitNow: boolean): void {
-  ocrBlocks.value = ocrBlocks.value.map((block) => (block.id === id ? { ...block, ...patch } : block))
-  if (emitNow) emitOcr()
-}
-
-function removeBlock(id: string): void {
-  const removed = ocrBlocks.value.find((block) => block.id === id)
-  ocrBlocks.value = ocrBlocks.value.filter((block) => block.id !== id)
-  if (selectedId.value === id) selectedId.value = ''
-  if (removed) emitTextAttachmentUpdate(removed, { deleted: true })
-  emitOcr()
-}
-
-function emitTextAttachmentUpdate(
-  block: OcrTextBlock,
-  patch: Omit<TextAttachmentUpdate, 'sourcePageIndex' | 'sourceAttachmentId'>,
-): void {
-  if (block.sourcePageIndex === undefined || !block.sourceAttachmentId) return
-  emit('update:textAttachment', {
-    sourcePageIndex: block.sourcePageIndex,
-    sourceAttachmentId: block.sourceAttachmentId,
-    ...patch,
-  })
-}
-
-function emitOcr(): void {
-  emit('update:ocrText', serializeOcrText(ocrBlocks.value))
 }
 
 function onKeyUp(event: KeyboardEvent): void {

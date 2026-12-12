@@ -1,3 +1,4 @@
+import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -260,18 +261,9 @@ const ocrText = await import(
   `data:text/javascript;base64,${Buffer.from(ocrTextCompiled).toString('base64')}`
 )
 
-const recognizeViewSource = fs.readFileSync(
-  path.resolve(here, '../src/renderer/src/views/RecognizeView.vue'),
-  'utf8',
-)
-const convertViewSource = fs.readFileSync(
-  path.resolve(here, '../src/renderer/src/views/ConvertView.vue'),
-  'utf8',
-)
-const jianpuEditorSource = fs.readFileSync(
-  path.resolve(here, '../src/renderer/src/components/JianpuEditor.vue'),
-  'utf8',
-)
+const recognizeViewSource = componentSources(path.resolve(here, '../src/renderer/src/views/RecognizeView.vue')).source
+const convertViewSource = componentSources(path.resolve(here, '../src/renderer/src/views/ConvertView.vue')).source
+const jianpuEditorSource = componentSources(path.resolve(here, '../src/renderer/src/components/JianpuEditor.vue')).source
 const historySavePayloadSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/utils/historySavePayload.ts'),
   'utf8',
@@ -280,14 +272,8 @@ const correctApiSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/api/correct.ts'),
   'utf8',
 )
-const originalPreviewSource = fs.readFileSync(
-  path.resolve(here, '../src/renderer/src/components/OriginalPreview.vue'),
-  'utf8',
-)
-const svgPreviewSource = fs.readFileSync(
-  path.resolve(here, '../src/renderer/src/components/PublicationPreview.vue'),
-  'utf8',
-)
+const originalPreviewSource = componentSources(path.resolve(here, '../src/renderer/src/components/OriginalPreview.vue')).source
+const svgPreviewSource = componentSources(path.resolve(here, '../src/renderer/src/components/PublicationPreview.vue')).source
 const assistantStoreSource = fs.readFileSync(
   path.resolve(here, '../src/renderer/src/stores/assistant.ts'),
   'utf8',
