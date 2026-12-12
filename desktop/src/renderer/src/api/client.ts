@@ -1,5 +1,6 @@
 import type { UploadResponse } from '../models/types'
-import { t } from '../i18n'
+import { present } from '../i18n'
+import { errorNotice, isLocalized, redactDetail, type LocalizedMessage } from '../i18n/notice'
 
 type BackendConnection = Awaited<
   ReturnType<Window['api']['getBackendConnection']>
@@ -56,22 +57,25 @@ export function authenticatedFetch(
 }
 
 export class ApiError extends Error {
+  readonly localized: LocalizedMessage
   stage?: string
   detail?: string
   code?: string
   status?: number
 
   constructor(
-    message: string,
+    message: string | LocalizedMessage,
     stage?: string,
     detail?: string,
     code?: string,
     status?: number,
   ) {
-    super(message)
+    const localized = typeof message === 'string' ? errorNotice(message) : message
+    super(typeof message === 'string' ? redactDetail(message) : present(message))
+    this.localized = localized.detail ? { ...localized, detail: redactDetail(localized.detail) } : localized
     this.name = 'ApiError'
     this.stage = stage
-    this.detail = detail
+    this.detail = detail && redactDetail(detail)
     this.code = code
     this.status = status
   }
@@ -161,40 +165,32 @@ async function uploadFileData(
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress(100, 'processing')
         try { resolve(JSON.parse(xhr.responseText) as UploadResponse) }
-        catch { reject(new ApiError('Invalid JSON response')) }
+        catch { reject(new ApiError({ key: 'issue.operation', detail: 'Invalid JSON response' })) }
       } else {
-        let msg = `HTTP ${xhr.status}`
-        try { msg = JSON.parse(xhr.responseText).error ?? msg } catch { /* ignore */ }
-        reject(new ApiError(msg))
+        let body = {}
+        try { body = JSON.parse(xhr.responseText) } catch { /* use the HTTP status */ }
+        reject(apiErrorFromResponse(xhr.status, body))
       }
     }
-    xhr.onerror = () => reject(new ApiError(t('runtime.api.networkError')))
+    xhr.onerror = () => reject(new ApiError({ key: 'runtime.api.networkError' }))
     const formData = new FormData()
     formData.append('file', file)
     xhr.send(formData)
   })
 }
 
-function apiErrorFromResponse(
+export function apiErrorFromResponse(
   status: number,
-  payload: Record<string, unknown>,
+  response: unknown,
 ): ApiError {
-  const rawMessage = payload.error ?? payload.detail
-  const message =
-    typeof rawMessage === 'string'
-      ? rawMessage
-      : rawMessage
-        ? JSON.stringify(rawMessage)
-        : `HTTP ${status}`
+  const payload = (response && typeof response === 'object' ? response : {}) as Record<string, unknown>
+  const raw = payload.error ?? payload.detail
+  const message: LocalizedMessage = isLocalized(raw)
+    ? raw
+    : { key: 'issue.request', params: { status }, detail: typeof raw === 'string' ? raw : undefined }
   const stage = typeof payload.stage === 'string' ? payload.stage : undefined
-  const detail =
-    typeof payload.detail === 'string'
-      ? payload.detail
-      : payload.detail
-        ? JSON.stringify(payload.detail)
-        : undefined
   const code = typeof payload.code === 'string' ? payload.code : undefined
-  return new ApiError(message, stage, detail, code, status)
+  return new ApiError(message, stage, message.detail ?? undefined, code, status)
 }
 
 function toApiError(error: unknown): ApiError {
@@ -207,8 +203,7 @@ function toApiError(error: unknown): ApiError {
   ) {
     return new ApiError('aborted', undefined, undefined, 'aborted')
   }
-  if (error instanceof Error) return new ApiError(error.message)
-  return new ApiError(String(error))
+  return new ApiError(errorNotice(error))
 }
 
 export function getFileURL(fileId: string): string {
