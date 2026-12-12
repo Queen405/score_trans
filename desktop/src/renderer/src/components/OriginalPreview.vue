@@ -232,6 +232,7 @@
 </template>
 
 <script setup lang="ts">
+import { notice, errorNotice } from '../i18n/notice'
 import { computed, onMounted, onUnmounted, ref, watch, nextTick, useId } from 'vue'
 import { fetchFileBlob, fetchPdfPageBlob } from '../api/client'
 import { t } from '../i18n'
@@ -776,8 +777,8 @@ watch(
     if (result.error) {
       // 切换页面/组件卸载触发的 abort 不算错误
       if (result.error.code === 'aborted') return
-      const msg = result.error.message || t('components.originalPreview.unknownError')
-      log.addError(t('components.originalPreview.sourceLoadFailedLog', { name: props.fileName, msg }))
+      const msg = errorNotice(result.error)
+      log.addError(notice('components.originalPreview.sourceLoadFailedLog', { name: props.fileName, msg }))
       message.error(t('components.originalPreview.sourceLoadFailed', { msg }))
       return
     }

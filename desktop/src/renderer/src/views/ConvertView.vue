@@ -145,6 +145,7 @@
               }]"
               :draggable="canReorderBatch && !isHistoryRenaming('page', page.id)"
               :aria-busy="pendingHistoryPageId === page.id"
+              :title="page.error_message.map(present).join(' · ')"
               @click="handleHistoryPageClick(page)"
               @dragstart="canReorderBatch ? handlePageDragStart($event, pi) : undefined"
               @dragover.prevent="canReorderBatch ? handlePageDragOver(pi) : undefined"
@@ -1019,7 +1020,8 @@ import {
   TrashOutline,
 } from '@vicons/ionicons5'
 import { NButton, NPopover, NSelect, NIcon, NModal, NPopconfirm, NSpin, useMessage } from 'naive-ui'
-import { t } from '../i18n'
+import { t, present } from '../i18n'
+import { notice, errorNotice, type LocalizedMessage } from '../i18n/notice'
 
 const store = useWorkspaceStore()
 const settings = useSettingsStore()
@@ -1113,9 +1115,6 @@ const discardConfirmAction = ref<DiscardAction>('reset')
 let discardConfirmResolver: ((value: boolean) => void) | null = null
 
 type ConvertAction = 'reset' | 'restore' | 'export' | 'render'
-function actionLabel(action: ConvertAction): string {
-  return t(`convert.action.${action}`)
-}
 const discardActionLabel = computed(() =>
   discardConfirmAction.value === 'reset'
     ? t('convert.discard.actionReset')
@@ -1460,7 +1459,7 @@ const recognitionStageText = computed(() => {
 
   return store.pageCount > 1
     ? t('recognize.timeline.currentPageStage', { page: event.page_number, stage: event.message })
-    : event.message
+    : present(event.message)
 })
 const recognizingCurrentPage = computed(() => store.currentPage?.status === 'processing')
 const currentLiveOverlay = computed(() => {
@@ -2074,7 +2073,7 @@ watch(() => store.currentPageIndex, () => {
   errorLine.value = -1
   syncCurrentPageSvgPreview()
   if (!isViewingFinal.value && store.currentPage?.id !== preserveEditorForSourcePageId) {
-    flashCurrentPageSection(t('convert.log.sourceSwitchPage'))
+    flashCurrentPageSection('convert.log.sourceSwitchPage')
   }
 })
 watch(finalRenderPageIndex, (index) => {
@@ -2280,7 +2279,7 @@ async function loadHistory(
     }
   } catch (e: unknown) {
     if (seq === historyListRequestSeq) {
-      log.addError(t('convert.history.loadFailed', { msg: e instanceof Error ? e.message : String(e) }))
+      log.addError(notice('convert.history.loadFailed', { msg: errorNotice(e) }))
     }
   } finally {
     if (seq === historyListRequestSeq) {
@@ -2308,8 +2307,8 @@ async function loadMoreHistory(): Promise<void> {
     historyHasMore.value = batches.length === HISTORY_PAGE_SIZE
   } catch (e: unknown) {
     if (seq === historyListRequestSeq) {
-      const msg = e instanceof Error ? e.message : String(e)
-      log.addError(t('convert.history.loadFailed', { msg }))
+      const msg = errorNotice(e)
+      log.addError(notice('convert.history.loadFailed', { msg }))
     }
   } finally {
     if (seq === historyListRequestSeq) {
@@ -2355,9 +2354,9 @@ async function handleDeleteBatch(batchId: number): Promise<void> {
     void loadHistory(false)
     message.success(t('convert.history.deleted'))
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
-    log.addError(t('convert.history.deleteFailed', { msg }))
-    message.error(msg)
+    const msg = errorNotice(e)
+    log.addError(notice('convert.history.deleteFailed', { msg }))
+    message.error(present(msg))
   }
 }
 
@@ -2399,7 +2398,7 @@ async function refreshExpandedBatch(
     }
   } catch (e: unknown) {
     if (historyDetailEpoch.isCurrent(requestToken) && expandedBatchId.value === batchId) {
-      log.addError(t('convert.history.detailLoadFailed', { msg: e instanceof Error ? e.message : String(e) }))
+      log.addError(notice('convert.history.detailLoadFailed', { msg: errorNotice(e) }))
       expandedPages.value = []
     }
   } finally {
@@ -2482,8 +2481,8 @@ async function handleReorder(fromIndex: number, toIndex: number): Promise<void> 
     store.reorderBatchPages(batchId, orderedPageIds, pageUpdates, newBatchText)
     message.success(t('convert.history.orderUpdated'))
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
-    log.addError(t('convert.history.sortFailed', { msg }))
+    const msg = errorNotice(e)
+    log.addError(notice('convert.history.sortFailed', { msg }))
     message.error(t('convert.history.sortFailed', { msg }))
     await refreshExpandedBatch(batchId, { clear: false, showLoading: false })
   } finally {
@@ -2515,8 +2514,8 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
     try {
       batch = await fetchStableHistoryBatch(batchId)
     } catch (error: unknown) {
-      if (current()) log.addError(t('convert.history.refreshDetailFailed', {
-        msg: error instanceof Error ? error.message : String(error),
+      if (current()) log.addError(notice('convert.history.refreshDetailFailed', {
+        msg: errorNotice(error),
       }))
       return
     }
@@ -2605,13 +2604,18 @@ async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick
   const restoredBatchId = store.currentBatchId
   const layoutVersionChanged = engineChanged && !batch.render_output_stale
   const stillRestored = () => selection === restoreSelection && restoredBatchId === store.currentBatchId
-  const flashRestoredPage = () => flashCurrentPageSection(t('convert.log.sourceHistoryRestore'))
+  const flashRestoredPage = () => flashCurrentPageSection('convert.log.sourceHistoryRestore')
   const finishRestore = () => {
     if (!stillRestored()) return
     previousEngineRender.value = layoutVersionChanged
       ? { batchId: restoredBatchId, text: store.currentBatchJianpuText }
       : null
     if (!preview) flashRestoredPage()
+    const restored = allPages[pageIndex]
+    for (const reason of restored?.error_message ?? []) {
+      log.addLog(notice('issue.historyEntry', { name: restored.input_file_name, reason }),
+        restored.status === 'failed' ? 'error' : 'warn')
+    }
     message.success(t('convert.history.restored', { count: allPages.length }))
   }
   isViewingFinal.value = false
@@ -2671,14 +2675,14 @@ async function validateRestoredBatchFiles(pages: HistoryPage[]): Promise<void> {
   try {
     const exists = await requireData(filesApi.existsMany(fileIds))
     if (seq !== restoreCheckSeq) return
-    const warnings: string[] = []
+    const warnings: LocalizedMessage[] = []
     for (const entry of pages) {
       const patch: Partial<TaskPage> = {}
       if (entry.input_file_id && !exists[entry.input_file_id]) {
         patch.inputFileId = ''
         patch.originalFileId = ''
         patch.originalFileName = ''
-        warnings.push(`${entry.input_file_name}: ${t('convert.history.fileInvalid')}`)
+        warnings.push({ key: 'convert.history.fileInvalid', params: { filename: entry.input_file_name } })
       }
       if (entry.source_document_file_id && !exists[entry.source_document_file_id]) {
         patch.sourceDocumentFileId = ''
@@ -2688,39 +2692,39 @@ async function validateRestoredBatchFiles(pages: HistoryPage[]): Promise<void> {
       }
       if (entry.musicxml_file_id && !exists[entry.musicxml_file_id]) {
         patch.musicxmlFileId = ''
-        warnings.push(`${entry.input_file_name}: ${t('convert.history.musicxmlInvalid')}`)
+        warnings.push({ key: 'convert.history.musicxmlInvalid', params: { filename: entry.input_file_name } })
       }
       if (entry.svg_file_id && !exists[entry.svg_file_id]) {
         patch.svgFileId = ''
         patch.svgFileIds = []
-        warnings.push(`${entry.input_file_name}: ${t('convert.history.svgInvalid')}`)
+        warnings.push({ key: 'convert.history.svgInvalid', params: { filename: entry.input_file_name } })
       }
       if (entry.overlay_file_id && !exists[entry.overlay_file_id]) {
         patch.overlayFileId = ''
-        warnings.push(`${entry.input_file_name}: ${t('convert.history.overlayInvalid')}`)
+        warnings.push({ key: 'convert.history.overlayInvalid', params: { filename: entry.input_file_name } })
       }
       if (entry.source_map_file_id && !exists[entry.source_map_file_id]) {
         patch.sourceMapFileId = ''
         patch.textAnchors = []
         patch.deletedSourceIds = []
-        warnings.push(`${entry.input_file_name}: ${t('convert.history.clickmapInvalid')}`)
+        warnings.push({ key: 'convert.history.clickmapInvalid', params: { filename: entry.input_file_name } })
       }
       if (entry.omr_file_id && !exists[entry.omr_file_id]) {
         patch.omrFileId = ''
         patch.deletedSourceIds = []
-        warnings.push(`${entry.input_file_name}: ${t('convert.history.omrInvalid')}`)
+        warnings.push({ key: 'convert.history.omrInvalid', params: { filename: entry.input_file_name } })
       }
       if (Object.keys(patch).length) {
         store.patchPageByHistoryPageId(entry.id, patch)
       }
     }
     if (warnings.length) {
-      log.addLog(t('convert.history.partialInvalid', { warnings: warnings.join(', ') }), 'warn')
-      message.warning(t('convert.history.partialInvalidMsg', { warnings: warnings.join('; ') }))
+      log.addLog(notice('convert.history.partialInvalid', { warnings }), 'warn')
+      message.warning(t('convert.history.partialInvalidMsg', { warnings }))
     }
   } catch (e: unknown) {
     if (seq === restoreCheckSeq) {
-      log.addLog(t('convert.history.validateFailed', { msg: e instanceof Error ? e.message : String(e) }), 'warn')
+      log.addLog(notice('convert.history.validateFailed', { msg: errorNotice(e) }), 'warn')
     }
   }
 }
@@ -2996,32 +3000,26 @@ async function handleHistoryPageClick(page: HistoryPage): Promise<void> {
   await handleRestorePage(page)
 }
 
-function resolveMissingFileId(msg: string): string | null {
-  const match = msg.match(/文件不存在[:：]\s*([A-Za-z0-9_-]+)/)
-  return match?.[1] ?? null
-}
-
-function handleMissingMusicxml(errorMessage: string): string {
-  const missingId = resolveMissingFileId(errorMessage)
-  if (!missingId || missingId !== store.musicxmlFileId) return errorMessage
+function handleMissingMusicxml(error: unknown): LocalizedMessage {
+  const item = errorNotice(error)
+  if (item.key !== 'issue.fileId' || item.params?.id !== store.musicxmlFileId) return item
   store.setMusicxml('', '')
   setFinalSvgFileIds([])
-  return t('convert.message.musicxmlStale')
+  return { key: 'convert.message.musicxmlStale' }
 }
 
-function extractErrorLineFromMessage(msg: string): number {
-  const lineMatch = msg.match(/第\s*(\d+)\s*行/)
-  if (!lineMatch) return -1
-  const sectionLine = Number(lineMatch[1])
+function extractErrorLine(error: unknown): number {
+  const params = errorNotice(error).params
+  const sectionLine = Number(params?.line)
+  if (!Number.isInteger(sectionLine) || sectionLine < 1) return -1
 
   const sections = parseJianpuPageSections(jianpuText.value)
   if (sections.length === 1 && sections[0].markerLineIndex < 0) {
     return sectionLine - 1
   }
 
-  const pageMatch = msg.match(/第\s*(\d+)\s*页/)
-  if (pageMatch) {
-    const pageNumber = Number(pageMatch[1])
+  const pageNumber = Number(params?.sourcePage)
+  if (Number.isInteger(pageNumber) && pageNumber > 0) {
     const section = sections.find((s) => s.pageIndex === pageNumber - 1)
       ?? sections[pageNumber - 1]
     if (section) {
@@ -3061,18 +3059,17 @@ function isMeasureCountValidationError(error: unknown): boolean {
 
 function handleJianpuOutputBlocked(action: ConvertAction, error: unknown): boolean {
   if (isMeasureCountValidationError(error)) {
-    const detail = error instanceof Error ? error.message : String(error)
-    const label = actionLabel(action)
+    const detail = errorNotice(error)
+    const label = { key: `convert.action.${action}` }
     errorLine.value = -1
-    log.addError(t('convert.message.measureCountBlockLog', { action: label, detail }))
+    log.addError(notice('convert.message.measureCountBlockLog', { action: label, detail }))
     message.error(t('convert.message.measureCountBlockMsg', { action: label, detail }))
     return true
   }
   if (!isSyntaxValidationError(error)) return false
-  const raw = error instanceof Error ? error.message : String(error)
-  errorLine.value = extractErrorLineFromMessage(raw)
-  const label = actionLabel(action)
-  log.addError(t('convert.message.syntaxBlockLog', { action: label }))
+  errorLine.value = extractErrorLine(error)
+  const label = { key: `convert.action.${action}` }
+  log.addError(notice('convert.message.syntaxBlockLog', { action: label }))
   message.error(t('convert.message.syntaxBlockMsg', { action: label }))
   return true
 }
@@ -3096,7 +3093,7 @@ async function exportScore(): Promise<void> {
           target_key: settings.targetKey,
         }))
       await finalizeExport({ fileId: result.file_id }, filename)
-      log.addLog(t('convert.message.exportDoneLog', { filename }))
+      log.addLog(notice('convert.message.exportDoneLog', { filename }))
       message.success(t('convert.message.exportDone'))
       return
     }
@@ -3114,40 +3111,40 @@ async function exportScore(): Promise<void> {
             target_key: settings.targetKey,
           }))
       await finalizeExport({ fileId: result.file_id }, filename)
-      log.addLog(t('convert.message.exportDoneLog', { filename }))
+      log.addLog(notice('convert.message.exportDoneLog', { filename }))
       message.success(t('convert.message.exportDone'))
       return
     }
     if (format === 'png') {
       const ids = await renderExportSvgIds()
       const svgFileId = ids[Math.min(finalRenderPageIndex.value, ids.length - 1)]
-      if (!svgFileId) throw new Error(t('convert.message.noExportPage'))
+      if (!svgFileId) throw new ApiError({ key: 'convert.message.noExportPage' })
       const filename = getExportFilename('png')
       const result = await requireData(
         exportApi.exportRenderedImages([svgFileId], filename, 300, 'png'),
       )
       const exported = result.files[0]
-      if (!exported) throw new Error(t('convert.message.pngNoFile'))
+      if (!exported) throw new ApiError({ key: 'convert.message.pngNoFile' })
       await finalizeExport({ fileId: exported.file_id }, exported.filename)
-      log.addLog(t('convert.message.exportDoneLog', { filename }))
+      log.addLog(notice('convert.message.exportDoneLog', { filename }))
       message.success(t('convert.message.exportDone'))
       return
     }
 
     const svgIds = await renderExportSvgIds()
-    if (!svgIds.length) throw new Error(t('convert.message.noPage'))
+    if (!svgIds.length) throw new ApiError({ key: 'convert.message.noPage' })
     const filename = getExportFilename('pdf')
     const result = await requireData(exportApi.exportRenderedPdf(svgIds, filename))
     await finalizeExport({ fileId: result.file_id }, filename)
-    log.addLog(t('convert.message.exportDoneLog', { filename }))
+    log.addLog(notice('convert.message.exportDoneLog', { filename }))
     message.success(t('convert.message.exportDone'))
   } catch (e: unknown) {
     if (isRenderAborted(e)) return
-    const raw = e instanceof Error ? e.message : String(e)
+    const raw = errorNotice(e)
     if (handleJianpuOutputBlocked('export', e)) return
-    errorLine.value = extractErrorLineFromMessage(raw)
-    log.addError(t('convert.message.exportFailed', { msg: raw }))
-    message.error(raw)
+    errorLine.value = extractErrorLine(e)
+    log.addError(notice('convert.message.exportFailed', { msg: raw }))
+    message.error(present(raw))
   } finally {
     store.setBusy(false)
   }
@@ -3230,7 +3227,7 @@ function currentExportPage(): TaskPage {
       textAttachments: [],
       textHash: '',
       status: 'completed',
-      errorMessage: '',
+      errorMessage: [],
     }),
     jianpuText: jianpuText.value,
     ocrText: store.ocrText,
@@ -3269,7 +3266,7 @@ function flashCurrentPageSection(source: string): void {
 
   if (sections.length !== batchPages.length) {
     log.addLog(
-      t('convert.log.sectionMismatch', { source, pages: batchPages.length, sections: sections.length }),
+      notice('convert.log.sectionMismatch', { source: { key: source }, pages: batchPages.length, sections: sections.length }),
       'warn',
     )
   }
@@ -3555,12 +3552,12 @@ function renderInputRevision(): string {
 
 async function renderFinalBatch(strictSyntax = false): Promise<string[]> {
   if (store.currentBatchPages.some((page) => page.status === 'transcription_pending')) {
-    throw new Error(t('recognize.transcription.pending'))
+    throw new ApiError({ key: 'recognize.transcription.pending' })
   }
   const batchId = store.currentBatchId
   const requestedLayoutKey = currentLayoutKey.value
   const request = buildCurrentBatchRenderRequest(currentLayoutConfig.value)
-  if (!request.pages.length) throw new Error(t('convert.message.noRenderContent'))
+  if (!request.pages.length) throw new ApiError({ key: 'convert.message.noRenderContent' })
   const captured = renderInputRevision()
   const stop = watch(renderInputRevision, (revision) => {
     if (revision !== captured) publicationRender.cancel()
@@ -3627,7 +3624,7 @@ async function applyFinalBatch(
       })
     } catch (error: unknown) {
       log.addLog(
-        t('convert.message.renderStateSaveFailed', { msg: error instanceof Error ? error.message : String(error) }),
+        notice('convert.message.renderStateSaveFailed', { msg: errorNotice(error) }),
         'warn',
       )
     }
@@ -3859,13 +3856,12 @@ async function resetAll(): Promise<void> {
     for (const warning of resetWarnings) {
       log.addLog(warning, 'warn')
     }
-    log.addLog(t('convert.message.resetLog'))
+    log.addLog(notice('convert.message.resetLog'))
     message.success(t('convert.message.resetDone'))
   } catch (e: unknown) {
-    const raw = e instanceof Error ? e.message : String(e)
-    const msg = e instanceof ApiError ? handleMissingMusicxml(raw) : raw
-    log.addError(t('convert.message.resetFailed', { msg }))
-    message.error(msg)
+    const msg = handleMissingMusicxml(e)
+    log.addError(notice('convert.message.resetFailed', { msg }))
+    message.error(present(msg))
   } finally {
     store.setBusy(false)
   }
@@ -4194,9 +4190,9 @@ async function applyCorrections(options: {
     if (!options.keepEditing) editMode.value = false
     return true
   } catch (e: unknown) {
-    const detail = e instanceof Error ? e.message : String(e)
-    log.addError(t('convert.marker.applyFailed', { detail }))
-    message.error(detail)
+    const detail = errorNotice(e)
+    log.addError(notice('convert.marker.applyFailed', { detail }))
+    message.error(present(detail))
     return false
   } finally {
     applying.value = false
@@ -4241,7 +4237,7 @@ async function saveJianpu(): Promise<boolean> {
       return false
     }
     const batchId = store.currentBatchId
-    if (!batchId) throw new Error(t('convert.message.noBatch'))
+    if (!batchId) throw new ApiError({ key: 'convert.message.noBatch' })
     const saved = await workspacePersistence.saveBatch(store, batchId)
     const journal = measureJournal.value
     if (store.currentBatchId === batchId && journal && journal.text === saved.jianpu_text
@@ -4249,20 +4245,20 @@ async function saveJianpu(): Promise<boolean> {
       saveMeasureJournal(saved.id, journal, 'saved')
     }
     if (saved.manual_jianpu_id) {
-      log.addLog(t(saved.pages[0]?.musicxml_file_id
+      log.addLog(notice(saved.pages[0]?.musicxml_file_id
         ? 'convert.message.savedManualJianpu'
         : 'convert.message.savedManualJianpuDraft'))
     } else {
-      log.addLog(t('convert.message.savedOmr'))
+      log.addLog(notice('convert.message.savedOmr'))
     }
     message.success(t('convert.message.saved'))
     return true
   } catch (e: unknown) {
     if (isRenderAborted(e)) return false
-    const raw = e instanceof Error ? e.message : String(e)
-    errorLine.value = extractErrorLineFromMessage(raw)
-    log.addError(t('convert.message.saveFailed', { msg: raw }))
-    message.error(raw)
+    const raw = errorNotice(e)
+    errorLine.value = extractErrorLine(e)
+    log.addError(notice('convert.message.saveFailed', { msg: raw }))
+    message.error(present(raw))
     return false
   } finally {
     store.setBusy(false)
@@ -4341,9 +4337,13 @@ function formatSnapshotTime(createdAt: string): string {
 }
 
 function snapshotSourceLabel(source: string): string {
-  if (source === 'reset') return t('convert.snapshot.sourceReset')
-  if (source === 'auto') return t('convert.snapshot.sourceAuto')
-  return t('convert.snapshot.sourceSave')
+  return t(snapshotSourceKey(source))
+}
+
+function snapshotSourceKey(source: string): string {
+  if (source === 'reset') return 'convert.snapshot.sourceReset'
+  if (source === 'auto') return 'convert.snapshot.sourceAuto'
+  return 'convert.snapshot.sourceSave'
 }
 
 async function restoreJianpuSnapshot(snapshot: JianpuSnapshotItem): Promise<void> {
@@ -4377,9 +4377,9 @@ async function restoreJianpuSnapshot(snapshot: JianpuSnapshotItem): Promise<void
   store.setBatchRenderPageFileIds([])
   setFinalSvgFileIds([])
   snapshotHistoryOpen.value = false
-  const label = snapshotSourceLabel(snapshot.source)
+  const label = { key: snapshotSourceKey(snapshot.source) }
   const time = formatSnapshotTime(snapshot.created_at)
-  log.addLog(t('convert.snapshot.restoredLog', { label, time }))
+  log.addLog(notice('convert.snapshot.restoredLog', { label, time }))
   message.success(t('convert.snapshot.restored', { label, time }))
 }
 
@@ -4425,14 +4425,14 @@ async function persistUnsavedBeforeReplace(action: ConvertAction): Promise<boole
       mode: 'discard',
     })
     if (result.savedBatchIds.length) {
-      log.addLog(t('convert.message.autoSaved', { action: actionLabel(action) }))
+      log.addLog(notice('convert.message.autoSaved', { action: { key: `convert.action.${action}` } }))
     }
     return true
   } catch (e: unknown) {
     if (isRenderAborted(e)) return false
-    const msg = e instanceof Error ? e.message : String(e)
-    log.addError(t('convert.message.autoSaveFailedLog', { action: actionLabel(action), msg }))
-    message.error(t('convert.message.autoSaveFailedMsg', { action: actionLabel(action), msg }))
+    const msg = errorNotice(e)
+    log.addError(notice('convert.message.autoSaveFailedLog', { action: { key: `convert.action.${action}` }, msg }))
+    message.error(t('convert.message.autoSaveFailedMsg', { action: { key: `convert.action.${action}` }, msg }))
     return false
   } finally {
     store.setBusy(false)

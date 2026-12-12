@@ -23,6 +23,7 @@ function createLoader(overrides) {
   return function load(relative) {
     const filename = path.resolve(root, relative)
     if (overrides[filename]) return overrides[filename]
+    if (filename.endsWith('.json')) return { default: require(filename) }
     if (cache.has(filename)) return cache.get(filename)
     const text = fs.readFileSync(filename, 'utf8')
     const source = filename.endsWith('.vue')
@@ -69,7 +70,9 @@ async function settle() {
 function convertViewFunction(name, bindings, dependencies = [], watcherSources = []) {
   const source = parse(fs.readFileSync(path.join(root, 'views/ConvertView.vue'), 'utf8')).descriptor.scriptSetup.content
   const ast = ts.createSourceFile('ConvertView.ts', source, ts.ScriptTarget.Latest, true)
-  const names = new Set([name, ...dependencies])
+  const load = createLoader({})
+  bindings = { ...load('i18n/notice.ts'), present: load('i18n/index.ts').present, ...bindings }
+  const names = new Set([name, 'handleMissingMusicxml', ...dependencies])
   const declarations = ast.statements
     .filter((node) => (
       ts.isFunctionDeclaration(node) && names.has(node.name.text)
@@ -963,7 +966,7 @@ test('opening the render view rebuilds missing pages, including a later cache lo
         } }
       },
     },
-    extractErrorLineFromMessage: () => -1,
+    extractErrorLine: () => -1,
     confirmDiscardUnsaved: async () => true,
     ensureCurrentMusicXml: async () => {},
     convertApi: { musicxmlToJianpu: async () => ({ data: { jianpu_text: before } }) },
@@ -1126,7 +1129,7 @@ function setupSnapshotNavigation(t) {
   const finalSvgFileIds = ref(['rendered-A'])
   const requests = []
   const bindings = {
-    store, jianpuText, discardConfirmVisible, ref, watch,
+    store, jianpuText, discardConfirmVisible, ref, watch, notice: load('i18n/notice.ts').notice,
     discardConfirmAction: ref('恢复历史版本'),
     isViewingFinal: ref(true), snapshotHistoryOpen: ref(true),
     pendingRekeyApplied: ref(null), errorLine: ref(-1),
@@ -1145,7 +1148,7 @@ function setupSnapshotNavigation(t) {
   const ast = ts.createSourceFile('ConvertView.ts', source, ts.ScriptTarget.Latest, true)
   const names = new Set([
     'restoreJianpuSnapshot', 'confirmDiscardUnsaved', 'settleDiscardConfirmation',
-    'snapshotSourceLabel', 'formatSnapshotTime',
+    'snapshotSourceLabel', 'snapshotSourceKey', 'formatSnapshotTime',
   ])
   const declarations = ast.statements.filter((node) => (
     ts.isFunctionDeclaration(node) && names.has(node.name.text)

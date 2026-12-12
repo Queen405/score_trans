@@ -348,7 +348,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { GlobalThemeOverrides } from 'naive-ui'
-import { t, naiveDateLocale, naiveLocale } from './i18n'
+import { notice, errorNotice } from './i18n/notice'
+import { t, present, naiveDateLocale, naiveLocale } from './i18n'
 import { useWorkspaceStore } from './stores/workspace'
 import { useLogStore } from './stores/log'
 import { useSyntaxDiagnosticsStore } from './stores/syntaxDiagnostics'
@@ -612,10 +613,10 @@ async function saveAndClose(): Promise<void> {
     closeConfirmVisible.value = false
     window.api.resolveCloseRequest(request.requestId, 'proceed')
   } catch (error: unknown) {
-    const detail = error instanceof Error ? error.message : String(error)
-    const closeAction = request.intent === 'relaunch' ? t('app.close.relaunchAction') : t('app.close.closeAction')
-    closeSaveError.value = t('app.close.saveFailed', { action: closeAction, detail })
-    logStore.addError(closeSaveError.value)
+    const action = { key: request.intent === 'relaunch' ? 'app.close.relaunchAction' : 'app.close.closeAction' }
+    const item = notice('app.close.saveFailed', { action, detail: errorNotice(error) })
+    closeSaveError.value = present(item)
+    logStore.addError(item)
   } finally {
     store.setBusy(false)
     closeSaving.value = false
