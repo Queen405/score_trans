@@ -103,7 +103,6 @@ from typing import NamedTuple  # noqa: E402
 
 import mido  # noqa: E402
 import pytest  # noqa: E402
-
 from score_trans.domain.jianpu import parse_jianpu_score  # noqa: E402
 from score_trans.models.score import JianpuScore  # noqa: E402
 from score_trans.services.export.export_service import ExportService  # noqa: E402
@@ -246,7 +245,7 @@ def test_midi_group_sequence_matches_render_groups(tmp_path: Path) -> None:
 def test_multi_page_parts_merge_by_within_page_rank() -> None:
     """跨 @page 时全局 part_index 仍应合并为连续的两个声部。"""
     from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-    from score_trans.services.render.engraving.renderer import _normalize_parts
+    from score_trans.services.render.engraving.measure_numbers import _normalize_parts
 
     text = (
         '// @page 1 name="p1"\n'

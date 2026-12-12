@@ -5,27 +5,30 @@ from fractions import Fraction
 from itertools import combinations
 
 import pytest
-
-from score_trans.models.common.errors import RenderError
 from score_trans.domain.voices import lane_key
+from score_trans.models.common.errors import RenderError
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
-from score_trans.services.render.engraving.renderer import (
-    PublicationRenderer,
+from score_trans.services.render.engraving.cells import _build_cells
+from score_trans.services.render.engraving.layout_types import (
     _Cell,
     _System,
     _SystemVerticalMetrics,
+)
+from score_trans.services.render.engraving.line_breaks import (
     _boundary_penalties,
     _break_systems,
-    _build_cells,
+    _optimal_system_ends,
+)
+from score_trans.services.render.engraving.pagination import (
     _fixed_page_pitches,
     _fixed_pair_pitch,
     _minimum_system_pitch,
-    _optimal_system_ends,
     _page_system_gap,
     _paginate,
     _pagination_bottom,
     _solve_fixed_pagination,
 )
+from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.engraving.style import PublicationStyle
 
 

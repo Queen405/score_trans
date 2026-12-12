@@ -4,21 +4,20 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.playback_timeline import score_parts
-from score_trans.services.render.main import _a4_renderer
-from score_trans.services.render.options import A4LayoutOptions, RenderOptions
-from score_trans.services.render.engraving.renderer import (
-    _build_cells,
-    _break_systems,
+from score_trans.services.render.engraving.cells import _build_cells
+from score_trans.services.render.engraving.line_breaks import _break_systems
+from score_trans.services.render.engraving.pagination import (
     _fixed_draw_pitches,
     _fixed_pair_pitch,
-    _part_groups,
-    _part_vertical_envelope,
     _pagination_bottom,
     _solve_fixed_pagination,
 )
+from score_trans.services.render.engraving.staff_groups import _part_groups
+from score_trans.services.render.engraving.staff_layout import _part_vertical_envelope
+from score_trans.services.render.main import _a4_renderer
+from score_trans.services.render.options import A4LayoutOptions, RenderOptions
 
 FIXTURE = Path(__file__).parent / "fixtures/publication/wedding-three-part.jianpu"
 

@@ -15,7 +15,6 @@ from score_trans.services.render.engraving.scene import BBox
 from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import render_score_svg
 
-
 TEXT_RENDERERS = {
     "accent",
     "marcato",
@@ -372,10 +371,8 @@ def test_slide_direction_changes_the_curve_and_arrow_geometry() -> None:
 
 
 def test_slide_arc_contributes_to_publication_vertical_space() -> None:
-    from score_trans.services.render.engraving.renderer import (
-        _break_systems,
-        _build_cells,
-    )
+    from score_trans.services.render.engraving.cells import _build_cells
+    from score_trans.services.render.engraving.line_breaks import _break_systems
 
     plain = _slide_score("up")
     for event in plain.measures[0].events:

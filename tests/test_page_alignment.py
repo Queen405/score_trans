@@ -1,25 +1,26 @@
 from __future__ import annotations
 
-from itertools import accumulate, combinations
 from dataclasses import replace
+from itertools import accumulate, combinations
 
 import pytest
-
-from score_trans.services.render.engraving.renderer import (
+from score_trans.services.render.engraving.layout_types import (
     _Cell,
     _PartLayout,
     _System,
     _SystemVerticalMetrics,
-    _break_systems,
-    _fixed_page_pitches,
+)
+from score_trans.services.render.engraving.line_breaks import _break_systems
+from score_trans.services.render.engraving.pagination import (
     _fixed_draw_pitches,
-    _solve_fixed_pagination,
+    _fixed_page_pitches,
     _fixed_pair_pitch,
     _fixed_systems_height,
     _minimum_system_pitch,
-    _paginate,
     _page_system_gap,
+    _paginate,
     _pagination_bottom,
+    _solve_fixed_pagination,
 )
 from score_trans.services.render.engraving.style import PublicationStyle
 

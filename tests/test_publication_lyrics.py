@@ -1,17 +1,15 @@
 from __future__ import annotations
 
-from fractions import Fraction
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 
 import pytest
 from score_trans.models.score import Event, JianpuPitch, Measure, TextBlock
 from score_trans.services.render.engraving.fonts import font_registry
-from score_trans.services.render.engraving.renderer import (
-    _Anchor,
-    _measure_text_layout,
-    _spanner,
-)
+from score_trans.services.render.engraving.layout_types import _Anchor
+from score_trans.services.render.engraving.measure_text import _measure_text_layout
 from score_trans.services.render.engraving.scene import BBox, PublicationScene
+from score_trans.services.render.engraving.spanners import _spanner
 from score_trans.services.render.engraving.style import (
     PublicationStyle,
 )
