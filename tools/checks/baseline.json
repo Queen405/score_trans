@@ -718,17 +718,10 @@
       "FUNCTION | _apply_preventive_upscale": 50,
       "FUNCTION | _run_audiveris": 76
     },
-    "backend/score_trans/services/recognize/image_preprocess.py": {
-      "PY-TYPE | _resampling_filter": 1
-    },
     "backend/score_trans/services/recognize/movements.py": {
       "COMPLEX | _merge_movement_musicxml": 14,
       "DEPTH | _merge_movement_musicxml": 4,
       "FUNCTION | _merge_movement_musicxml": 64
-    },
-    "backend/score_trans/services/recognize/process.py": {
-      "FUNCTION | _run": 44,
-      "PY-TYPE | _run_streaming": 1
     },
     "backend/score_trans/services/recognize/source_links.py": {
       "COMPLEX | unmapped_omr_warnings": 11

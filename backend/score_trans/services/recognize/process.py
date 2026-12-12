@@ -29,19 +29,20 @@ def _run(
     on_line: Callable[[str], None] | None = None,
 ) -> CommandResult:
     try:
-        runner = subprocess.run if on_line is None else _run_streaming
-        stream_options = {} if on_line is None else {"on_line": on_line}
-        completed = runner(
-            args,
-            cwd=str(cwd) if cwd else None,
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            **stream_options,
-        )
+        directory = str(cwd) if cwd else None
+        if on_line is not None:
+            completed = _run_streaming(args, directory, env, on_line)
+        else:
+            completed = subprocess.run(
+                args,
+                cwd=directory,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
     except FileNotFoundError as exc:
         raise ExternalToolError(f"找不到外部程序：{args[0]}") from exc
     except PermissionError as exc:
@@ -50,33 +51,44 @@ def _run(
             f"请检查设置中的路径是否正确。"
         ) from exc
     except subprocess.CalledProcessError as exc:
-        stderr = exc.stderr or ""
-        stdout = exc.stdout or ""
-        _logger.error(
-            "External tool failed (exit %s): %s\nstdout:\n%s\nstderr:\n%s",
-            exc.returncode,
-            " ".join(args),
-            stdout,
-            stderr,
-        )
-        raise ExternalToolError(
-            "外部程序执行失败，请查看完整日志定位原因。",
-            stdout=stdout,
-            stderr=stderr,
-        ) from exc
+        raise _command_failure(args, exc) from exc
     return CommandResult(args=args, stdout=completed.stdout, stderr=completed.stderr)
+
+
+def _command_failure(
+    args: list[str], exc: subprocess.CalledProcessError
+) -> ExternalToolError:
+    stderr = exc.stderr or ""
+    stdout = exc.stdout or ""
+    _logger.error(
+        "External tool failed (exit %s): %s\nstdout:\n%s\nstderr:\n%s",
+        exc.returncode,
+        " ".join(args),
+        stdout,
+        stderr,
+    )
+    return ExternalToolError(
+        "外部程序执行失败，请查看完整日志定位原因。",
+        stdout=stdout,
+        stderr=stderr,
+    )
 
 
 def _run_streaming(
     args: list[str],
-    *,
-    check: bool,
-    capture_output: bool,
+    cwd: str | None,
+    env: dict[str, str] | None,
     on_line: Callable[[str], None],
-    **kwargs,
 ) -> subprocess.CompletedProcess[str]:
     with subprocess.Popen(
-        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs
+        args,
+        cwd=cwd,
+        env=env,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     ) as proc:
         assert proc.stdout is not None and proc.stderr is not None
 
@@ -98,6 +110,5 @@ def _run_streaming(
             result = subprocess.CompletedProcess(
                 args, proc.wait(), stdout, error_output.result()
             )
-        if check:
-            result.check_returncode()
+        result.check_returncode()
         return result
