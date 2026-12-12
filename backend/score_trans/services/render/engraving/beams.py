@@ -143,35 +143,43 @@ def _draw_rhythm_segment(
         side_extent = style.rhythm_line_side_extent if style else 12.0
     x1 = anchors[0].x - side_extent
     x2 = anchors[-1].x + side_extent
+    _paint_beam(
+        scene,
+        "rhythm",
+        x1,
+        x2,
+        line_baseline,
+        tuple(source_ids),
+        style,
+        left_limit,
+        right_limit,
+    )
+
+
+def _paint_beam(
+    scene: PublicationScene,
+    kind: str,
+    x1: float,
+    x2: float,
+    y: float,
+    source_ids: tuple[str, ...],
+    style: PublicationStyle | None,
+    left_limit: float | None,
+    right_limit: float | None,
+) -> None:
+    """先在小节内裁剪，再登记来源。节奏线和单侧短符杠的点击区域与实际笔画一致。"""
     if left_limit is not None:
         x1 = max(x1, left_limit)
     if right_limit is not None:
         x2 = min(x2, right_limit)
     if x2 <= x1:
         return
-    stroke_width = style.rhythm_line_stroke_width if style else _SPANNER_STROKE
-    source_ids_tuple = tuple(source_ids)
-    layout = SpanLayout(
-        "rhythm",
-        BBox(
-            x1,
-            line_baseline - stroke_width / 2,
-            x2 - x1,
-            stroke_width,
-        ),
-        source_ids_tuple,
-    )
-    node = _line(
-        "duration-line beam-line",
-        x1,
-        line_baseline,
-        x2,
-        line_baseline,
-        stroke_width,
-    )
+    width = style.rhythm_line_stroke_width if style else _SPANNER_STROKE
+    layout = SpanLayout(kind, BBox(x1, y - width / 2, x2 - x1, width), source_ids)
+    node = _line("duration-line beam-line", x1, y, x2, y, width)
     node.attrs.update(_span_attrs(layout))
     scene.add(node)
-    scene.register_sources(list(layout.source_ids), layout.bbox)
+    scene.register_sources(list(source_ids), layout.bbox)
 
 
 def _draw_rhythm_run(
@@ -219,6 +227,20 @@ def _draw_explicit_beam_level(
     baseline: float | None = None,
     beat_boundaries: list[Fraction] | None = None,
 ) -> None:
+    def finish(run: list[_Anchor]) -> None:
+        if run:
+            _draw_rhythm_run(
+                scene,
+                run,
+                level,
+                left_limit=left_limit,
+                right_limit=right_limit,
+                style=style,
+                baseline=baseline,
+                beat_boundaries=beat_boundaries,
+            )
+            run.clear()
+
     runs: dict[tuple[str | None, str | None], list[_Anchor]] = {}
     for anchor in anchors:
         key = (anchor.event.staff, anchor.event.voice)
@@ -232,124 +254,54 @@ def _draw_explicit_beam_level(
             None,
         )
         if status == "begin":
-            if run:
-                _draw_rhythm_run(
-                    scene,
-                    run,
-                    level,
-                    left_limit=left_limit,
-                    right_limit=right_limit,
-                    style=style,
-                    baseline=baseline,
-                    beat_boundaries=beat_boundaries,
-                )
-            runs[key] = [anchor]
-        elif status == "continue" and run:
+            finish(run)
             run.append(anchor)
-        elif status == "end" and run:
+        elif status in {"continue", "end"} and run:
             run.append(anchor)
-            _draw_rhythm_run(
-                scene,
-                run,
-                level,
-                left_limit=left_limit,
-                right_limit=right_limit,
-                style=style,
-                baseline=baseline,
-                beat_boundaries=beat_boundaries,
-            )
-            runs[key] = []
+            if status == "end":
+                finish(run)
         elif status in {"forward-hook", "backward-hook"}:
-            line_baseline = (
+            # 短符杠不能越过相邻音符间距的 45%，也不结束同声部正在绘制的符杠。
+            y = (
                 baseline if baseline is not None else _rhythm_line_base(anchor, style)
             ) + (level - 1) * (style.rhythm_line_level_step if style else 6.0)
-            if status == "forward-hook":
-                hook_length = style.beam_hook_length if style else 18.0
-                following = next((item for item in anchors if item.x > anchor.x), None)
-                if following is not None:
-                    hook_length = min(hook_length, (following.x - anchor.x) * 0.45)
-                hook = [
-                    _Anchor(anchor.x, anchor.y, anchor.bbox, anchor.event),
-                    _Anchor(
-                        anchor.x + hook_length,
-                        anchor.y,
-                        anchor.bbox,
-                        anchor.event,
-                    ),
-                ]
-            else:
-                hook_length = style.beam_hook_length if style else 18.0
-                preceding = next(
-                    (item for item in reversed(anchors) if item.x < anchor.x), None
-                )
-                if preceding is not None:
-                    hook_length = min(hook_length, (anchor.x - preceding.x) * 0.45)
-                hook = [
-                    _Anchor(
-                        anchor.x - hook_length,
-                        anchor.y,
-                        anchor.bbox,
-                        anchor.event,
-                    ),
-                    _Anchor(anchor.x, anchor.y, anchor.bbox, anchor.event),
-                ]
-            x1 = hook[0].x
-            x2 = hook[1].x
-            if left_limit is not None:
-                x1 = max(x1, left_limit)
-            if right_limit is not None:
-                x2 = min(x2, right_limit)
-            if x2 <= x1:
-                continue
-            stroke_width = style.rhythm_line_stroke_width if style else _SPANNER_STROKE
-            source_ids = tuple(
+            forward = status == "forward-hook"
+            direction = 1 if forward else -1
+            neighbors = anchors if forward else reversed(anchors)
+            distance = next(
+                (
+                    abs(item.x - anchor.x)
+                    for item in neighbors
+                    if direction * (item.x - anchor.x) > 0
+                ),
+                None,
+            )
+            length = style.beam_hook_length if style else 18.0
+            if distance is not None:
+                length = min(length, distance * 0.45)
+            x1, x2 = (
+                (anchor.x, anchor.x + length)
+                if forward
+                else (anchor.x - length, anchor.x)
+            )
+            sources = (
                 anchor.event.source_roles.get("note", []) or anchor.event.source_ids
             )
-            layout = SpanLayout(
+            _paint_beam(
+                scene,
                 "beam-hook",
-                BBox(
-                    x1,
-                    line_baseline - stroke_width / 2,
-                    x2 - x1,
-                    stroke_width,
-                ),
-                source_ids,
-            )
-            node = _line(
-                "duration-line beam-line",
                 x1,
-                line_baseline,
                 x2,
-                line_baseline,
-                stroke_width,
+                y,
+                tuple(sources),
+                style,
+                left_limit,
+                right_limit,
             )
-            node.attrs.update(_span_attrs(layout))
-            scene.add(node)
-            scene.register_sources(list(layout.source_ids), layout.bbox)
-        elif run:
-            _draw_rhythm_run(
-                scene,
-                run,
-                level,
-                left_limit=left_limit,
-                right_limit=right_limit,
-                style=style,
-                baseline=baseline,
-                beat_boundaries=beat_boundaries,
-            )
-            runs[key] = []
+        else:
+            finish(run)
     for run in runs.values():
-        if run:
-            _draw_rhythm_run(
-                scene,
-                run,
-                level,
-                left_limit=left_limit,
-                right_limit=right_limit,
-                style=style,
-                baseline=baseline,
-                beat_boundaries=beat_boundaries,
-            )
+        finish(run)
 
 
 def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) -> float:
