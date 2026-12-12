@@ -43,7 +43,8 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # Pillow's hook collects all codecs. AVIF is outside the upload formats.
+    excludes=["PIL.AvifImagePlugin", "PIL._avif"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
