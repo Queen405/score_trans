@@ -138,8 +138,8 @@ JianpuScore（乐谱）
 
 | 工具 | 用途 | 调用方式 |
 |---|---|---|
-| Audiveris | OMR 识别（乐谱→MusicXML） | subprocess（gradlew.bat） |
-| JDK 25 | Audiveris 运行时 | 环境变量 JAVA_HOME |
+| Audiveris | OMR 识别（乐谱→MusicXML） | 开发时通过 Gradle 启动，打包后直接加载分发目录中的 JAR |
+| Java 25 | 编译和运行 Audiveris | 构建用完整 JDK，安装包内置 jlink 生成的运行时 |
 | 视觉 LLM | AI 转录乐谱→简谱 | HTTP API（httpx，多 provider） |
 | Python OCR API | 提取乐谱文字块 | HTTP API（httpx） |
 

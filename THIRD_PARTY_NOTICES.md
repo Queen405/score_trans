@@ -15,7 +15,7 @@ The short version:
 | PyMuPDF (`pymupdf`) | AGPL-3.0 or Artifex commercial | <https://github.com/pymupdf/PyMuPDF> |
 | Bravura music font | SIL Open Font License 1.1 | <https://github.com/steinbergmedia/bravura> |
 | Finale Jazz / Finale Jazz Text fonts | MakeMusic EULA (see below) | <https://www.makemusic.com/> |
-| Eclipse Temurin JDK 25 (bundled runtime) | GPL-2.0-with-Classpath-exception | <https://adoptium.net/> |
+| Java runtime built from Eclipse Temurin JDK 25 | GPL-2.0-with-Classpath-exception | <https://adoptium.net/> |
 
 ## GNU Affero General Public License components
 
@@ -85,8 +85,8 @@ different terms. Nothing in this repository grants such a license.
 
 ## Java runtime
 
-The Windows and macOS installers bundle **Eclipse Temurin JDK 25** as the runtime
-for Audiveris. Temurin is distributed under the **GPL v2 with the Classpath
+The Windows and macOS installers include a Java runtime built with `jlink` from
+**Eclipse Temurin JDK 25** for Audiveris. Temurin is distributed under the **GPL v2 with the Classpath
 Exception**. Source and license details: <https://adoptium.net/>.
 
 ## Audiveris' Java libraries
@@ -105,8 +105,18 @@ license metadata. The dependency list is declared in
   exception of PyMuPDF described above.
 - Desktop and website JavaScript dependencies are declared in
   `desktop/package.json` and `website/package.json` and pinned in the
-  corresponding lockfiles. They are permissively licensed (MIT / ISC /
+  corresponding lockfiles. The desktop bundles include dependency notices in
+  `out/main/NOTICES.txt`, `out/preload/NOTICES.txt` and `out/renderer/NOTICES.txt`
+  inside `app.asar`. They are permissively licensed (MIT / ISC /
   Apache-2.0 / BSD).
+
+The desktop build includes local notices for packages distributed without a
+license file. The three css-render packages use the
+[css-render MIT license](https://github.com/07akioni/css-render/blob/master/LICENSE).
+For [vdirs](https://github.com/07akioni/vdirs) and the Vue components from
+[xicons](https://github.com/07akioni/xicons), the MIT text is accompanied by
+the author listed in the npm package metadata. The Ionicons artwork includes
+the [Ionic license](https://github.com/ionic-team/ionicons/blob/v5.5.4/LICENSE).
 
 ## Reporting a licensing problem
 

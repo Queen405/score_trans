@@ -18,7 +18,7 @@ Score Trans 的配置分为两层：
 
 **哪些配置由环境变量控制：** provider 完整目录、Audiveris 执行选项（8 个 `STEP`/`FORCE`/`SAVE` 等）、API 超时/温度/token 上限。这些不进数据库种子，由 `.env` 控制。
 
-**JDK/Audiveris 路径：** 安装包自动解析 `resources/third_party/` 中的内置 JDK 和 Audiveris，用户无需手填。
+安装包会自动定位 `resources/third_party/` 中的 Java 25 运行时和 Audiveris，用户无需手填路径。
 
 **升级行为：** 已有用户设置只补充缺失字段，不覆盖。
 

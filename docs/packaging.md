@@ -1,7 +1,7 @@
 # 打包指南
 
 打包仅在 CI 中运行，入口为 .github/workflows/package.yml。
-build-app.py 生成 build-resources/（冻结后端、Audiveris 分发、裁剪 JDK 25），
+build-app.py 生成 build-resources/（冻结后端、Audiveris 分发、Java 25 运行时），
 随后 electron-builder 创建 Windows x64 NSIS 和 macOS arm64 DMG。
 
 ## 构建与质量门禁
@@ -14,6 +14,30 @@ build-app.py 生成 build-resources/（冻结后端、Audiveris 分发、裁剪 
 - 平台安装与冒烟失败时不上传可发布安装包；诊断产物始终尝试保存 3 天。
 - 安装包产物仅保留 1 天：它们只在同一次运行内交给 release job，
   随后发布到 GitHub Release 与 COS 作为持久副本，避免占用 Actions 存储配额。
+
+## 随安装包分发的资源
+
+- Windows 和 macOS 都用各自的 Temurin JDK 25 编译 Audiveris，再用同一 JDK 的
+  `jlink` 生成 `third_party/jre/jdk`。保留中英文区域数据、模块的 `legal/`
+  和发行版提供的 `NOTICE`。安装器统一压缩，`--compress=zip-0` 避免先逐个压缩
+  Java 类导致外层 ZIP 变大。安装后识谱无需另装 Java 或联网下载模块。
+- 升级 Audiveris 或 Java 时，在 Audiveris 分发的 `lib` 目录中运行
+  `jdeps --multi-release 25 --ignore-missing-deps --print-module-deps --class-path '*' audiveris.jar`，
+  对照 `build-app.py` 中的 `_AUDIVERIS_MODULES` 复核静态依赖。动态服务需单独验证，
+  尤其是读写 `.omr` 时使用的 `jdk.zipfs`。
+- Vite 将三个入口使用的 JS 依赖和第三方声明写到 `out/`。这些依赖和发布工具列在
+  `devDependencies`，避免将同一份库的源码再次打进 `app.asar`。若主进程或 preload
+  新增需要运行时加载的外部模块，应列在 `dependencies` 并验证打包后的启动流程。
+- 构建时优先读取 npm 包的许可证文件。对未附正文的包，按名称和版本从
+  `desktop/licenses/` 加入声明，来源见 `THIRD_PARTY_NOTICES.md`。升级这些依赖时需复核
+  包内文件和上游授权信息。缺少许可证正文时构建会失败。
+- Electron 仅保留英文和简体中文。Windows 校验 `en-US.pak` 和 `zh-CN.pak`。
+  macOS 的 `electronLanguages` 过滤应用的 `Contents/Resources/*.lproj` 标记，
+  `scripts/prune-mac-locales.mjs` 在打包后、生成 DMG 前同步裁剪 Electron Framework
+  的语言目录。安装验证检查两处都只有 `en.lproj` 和 `zh_CN.lproj`，并且框架中两个
+  `locale.pak` 文件均非空。
+- PyInstaller 排除未提供上传入口的 AVIF 插件和解码库。若增加图片格式，同步检查
+  `pyinstaller.spec` 和 `tools/smoke_package.py` 中的编解码测试。
 
 ## 最终产物验证
 
@@ -50,7 +74,8 @@ package-diagnostics-windows 附件；重点检查 timeout 后的 snapshot 或 di
 macOS 使用 tools/smoke_mac.py，挂载实际 DMG，以 ditto 复制 .app 到临时目录，
 测试复制后的 resources 与 Contents/MacOS/Score Trans，并在 finally 中卸载镜像。
 
-tools/smoke_package.py 验证健康检查、SVG、PDF、MIDI 与真实图片识别，
+tools/smoke_package.py 检查 Java 模块和打包资源，验证健康检查、SVG、PDF、MIDI、
+PNG、JPEG、WebP、TIFF、BMP 的上传旋转与回读，以及真实图片识别，
 包含中文、空格、逗号工作路径，不依赖外部乐谱样例。
 安装目录使用可被内置 Java 正常识别的路径；不覆盖 HOME/USERPROFILE。
 
