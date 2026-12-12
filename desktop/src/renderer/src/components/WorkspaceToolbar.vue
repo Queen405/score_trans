@@ -104,57 +104,45 @@
       </n-button>
     </div>
     <div class="ws-toolbar-actions">
-      <n-button
-        class="ws-command"
-        size="small"
-        quaternary
+      <WorkspaceCommand
+        :label="t('convert.toolbar.liveRender')"
         :aria-pressed="liveRenderEnabled"
         :disabled="layoutEditorOpen"
         @click="emit('toggleLive')"
       >
-        <template #icon>
-          <svg
-            class="ws-command-icon"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-          >
-            <path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8Z" />
-            <circle
-              cx="8"
-              cy="8"
-              r="2"
-            />
-          </svg>
-        </template>
-        {{ t('convert.toolbar.liveRender') }}
-      </n-button>
-      <n-button
-        class="ws-command"
-        size="small"
-        quaternary
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8Z" />
+          <circle
+            cx="8"
+            cy="8"
+            r="2"
+          />
+        </svg>
+      </WorkspaceCommand>
+      <WorkspaceCommand
+        :label="t('convert.toolbar.layout')"
         :aria-expanded="layoutEditorOpen"
         :loading="isRenderingFinal && !layoutEditorOpen"
         :disabled="!store.currentBatchId || !canRenderCurrentScore || store.isBusy || store.backgroundTaskCount > 0 || editMode"
         @click="emit('layout')"
       >
-        <template #icon>
-          <svg
-            class="ws-command-icon"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-          >
-            <rect
-              x="3"
-              y="1.75"
-              width="10"
-              height="12.5"
-              rx="1"
-            />
-            <path d="M5.5 6h5m-5 4h5" />
-          </svg>
-        </template>
-        {{ t('convert.toolbar.layout') }}
-      </n-button>
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <rect
+            x="3"
+            y="1.75"
+            width="10"
+            height="12.5"
+            rx="1"
+          />
+          <path d="M5.5 6h5m-5 4h5" />
+        </svg>
+      </WorkspaceCommand>
       <n-popover
         trigger="click"
         placement="bottom"
@@ -163,24 +151,18 @@
         @update:show="handleSnapshotHistoryShow"
       >
         <template #trigger>
-          <n-button
-            class="ws-command"
-            size="small"
-            quaternary
+          <WorkspaceCommand
+            :label="t('convert.toolbar.snapshots')"
             :aria-expanded="snapshotHistoryOpen"
             :disabled="store.isBusy || !canOpenSnapshotHistory || layoutEditorOpen"
           >
-            <template #icon>
-              <svg
-                class="ws-command-icon"
-                viewBox="0 0 16 16"
-                aria-hidden="true"
-              >
-                <path d="M2.1 5.7a6.1 6.1 0 1 1-.2 4.1M2 2.3v3.5h3.5M8 4.7v3.5l2.2 1.5" />
-              </svg>
-            </template>
-            {{ t('convert.toolbar.snapshots') }}
-          </n-button>
+            <svg
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+            >
+              <path d="M2.1 5.7a6.1 6.1 0 1 1-.2 4.1M2 2.3v3.5h3.5M8 4.7v3.5l2.2 1.5" />
+            </svg>
+          </WorkspaceCommand>
         </template>
         <div class="snapshot-list">
           <div class="snapshot-hint">
@@ -221,26 +203,20 @@
           </template>
         </div>
       </n-popover>
-      <n-button
-        class="ws-command"
-        size="small"
-        quaternary
+      <WorkspaceCommand
+        :label="t('convert.toolbar.reset')"
         color="var(--text-secondary)"
         :loading="store.isBusy"
         :disabled="!store.hasMusicxml || isManualJianpu || layoutEditorOpen"
         @click="emit('reset')"
       >
-        <template #icon>
-          <svg
-            class="ws-command-icon"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-          >
-            <path d="M5.5 2.5 2 6l3.5 3.5M2 6h7.5a3.5 3.5 0 0 1 0 7H7" />
-          </svg>
-        </template>
-        {{ t('convert.toolbar.reset') }}
-      </n-button>
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M5.5 2.5 2 6l3.5 3.5M2 6h7.5a3.5 3.5 0 0 1 0 7H7" />
+        </svg>
+      </WorkspaceCommand>
       <div class="ws-toolbar-export">
         <button
           class="ws-export-action"
@@ -300,6 +276,7 @@
 import { NButton, NIcon, NPopover, NDropdown, NSpin } from 'naive-ui'
 import { AddOutline, ChevronBackOutline, ChevronForwardOutline } from '@vicons/ionicons5'
 import PanelIcon from './PanelIcon.vue'
+import WorkspaceCommand from './WorkspaceCommand.vue'
 import { t } from '../i18n'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { useJianpuSnapshots } from '../composables/useJianpuSnapshots'
@@ -340,9 +317,8 @@ const {
 <style scoped>
 .ws-toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  row-gap: 4px;
+  overflow-x: auto;
   min-height: 36px;
   padding: 3px 6px;
   background: var(--bg-elevated);
@@ -351,7 +327,9 @@ const {
 }
 
 .ws-toolbar-left {
-  flex: 0 0 var(--workspace-left-width);
+  /* 优先对齐分栏，右侧操作需要更多空间时允许左侧留白收缩。 */
+  flex: 0 1 var(--workspace-left-width);
+  min-width: min-content;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -359,6 +337,8 @@ const {
 
 .ws-recognition-stage {
   display: inline-flex;
+  min-width: 0;
+  overflow: hidden;
   align-items: center;
   gap: 6px;
   max-width: min(280px, 25vw);
@@ -403,10 +383,8 @@ const {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
   gap: 4px;
-  flex: 1 0 max-content;
-  max-width: 100%;
+  flex: 1 0 auto;
 }
 
 .ws-toolbar-export {
@@ -514,28 +492,6 @@ const {
   min-height: 30px;
 }
 
-.ws-command {
-  height: 28px;
-  padding-inline: 7px;
-  border-radius: 3px;
-}
-
-.ws-command[aria-pressed='true']:not(:disabled):not(:hover):not(:active) {
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-}
-
-.ws-command:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
-}
-
-.ws-command :deep(.n-button__icon) {
-  width: 16px;
-  height: 16px;
-  font-size: 16px;
-  margin-inline-end: 5px;
-}
-
 .ws-command-icon {
   display: block;
   width: 16px;
@@ -557,6 +513,22 @@ const {
   color: var(--text-tertiary);
   min-width: 36px;
   text-align: center;
+  white-space: nowrap;
+}
+
+@container workspace (max-width: 640px) {
+  .ws-toolbar-left,
+  .ws-toolbar-actions {
+    gap: 2px;
+  }
+
+  .page-nav :deep(.n-button) {
+    width: 22px;
+  }
+
+  .ws-toolbar-export::before {
+    margin-inline: 2px 6px;
+  }
 }
 
 .snapshot-list {

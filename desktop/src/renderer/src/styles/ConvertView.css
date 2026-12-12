@@ -6,6 +6,7 @@
 }
 
 .ws-main {
+  container: workspace / inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
