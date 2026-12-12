@@ -1363,3 +1363,10 @@ test('lyric block range skips // comment markers when unterminated', async () =>
   const terminated = syntax.findLyricBlockRange('1 2 |\n/L: 一 二 |\n三 四/\n')
   assert.equal('1 2 |\n/L: 一 二 |\n三 四/\n'[terminated.end], '/')
 })
+
+for (const example of JSON.parse(fs.readFileSync(new URL('../../tests/fixtures/jianpu-pages.json', import.meta.url)))) {
+  test(example.name, () => {
+    assert.deepEqual(utils.jianpuPageSummaries(example.text).map(page => page.measureCount), example.counts)
+    assert.deepEqual(utils.jianpuGutterLabels(example.text), example.labels)
+  })
+}
