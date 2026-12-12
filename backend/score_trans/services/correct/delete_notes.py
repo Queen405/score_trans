@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from .edit_tuplet import _tuplet_ids, _tuplet_marks
 from .entity_service import CorrectableEntity
 from .note_values import _sync_rhythm_from_leader
+from .tuplet_members import _tuplet_ids, _tuplet_marks
 from .xml_locator import _local_name, _parent, _q, _target_note
 
 
