@@ -4,12 +4,11 @@ from pathlib import Path
 
 from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
-from score_trans.domain.musicxml import (
-    musicxml_to_score,
-    musicxml_to_scores,
+from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
+    scores_to_jianpu_document,
 )
-from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
 from score_trans.domain.write.musicxml import scores_to_musicxml
 from score_trans.exec.convert.actions import ConvertActions
 from score_trans.models.convert.schemas import (

@@ -6,8 +6,9 @@ from score_trans.domain.jianpu import (
     normalize_jianpu_text,
     parse_jianpu_score,
 )
-from score_trans.domain.musicxml import musicxml_to_score, score_to_jianpu_text
+from score_trans.domain.parse.musicxml import musicxml_to_score
 from score_trans.domain.parse.notation_types import JianpuSyntaxError
+from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
 
 

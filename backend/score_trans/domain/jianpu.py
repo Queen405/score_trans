@@ -14,7 +14,6 @@ from .write.musicxml import scores_to_musicxml
 __all__ = [
     "jianpu_to_musicxml",
     "musicxml_to_jianpu",
-    "musicxml_to_jianpu_multi",
     "normalize_jianpu_text",
     "parse_jianpu",
     "parse_jianpu_musicxml_scores",
@@ -25,14 +24,6 @@ __all__ = [
 
 
 def musicxml_to_jianpu(
-    xml_text: str,
-    *,
-    accidental_mode: AccidentalMode = "auto",
-) -> str:
-    return musicxml_to_jianpu_multi(xml_text, accidental_mode=accidental_mode)
-
-
-def musicxml_to_jianpu_multi(
     xml_text: str,
     *,
     accidental_mode: AccidentalMode = "auto",

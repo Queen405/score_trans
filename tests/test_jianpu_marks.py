@@ -8,8 +8,8 @@ from score_trans.domain.jianpu import (
     parse_jianpu_scores,
 )
 from score_trans.domain.mark_catalog import PERFORMANCE_MARKS
-from score_trans.domain.musicxml import score_to_jianpu_text
 from score_trans.domain.parse.diagnostics import validate_jianpu_text
+from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
 
 

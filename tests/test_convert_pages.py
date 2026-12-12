@@ -1,12 +1,9 @@
 from fractions import Fraction
 
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.domain.musicxml import (
-    musicxml_to_score,
-    musicxml_to_scores,
-    score_to_jianpu_text,
-)
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 from score_trans.exec.convert.actions import ConvertActions
 from score_trans.models.convert.schemas import (
     MusicXmlBatchConvertRequest,

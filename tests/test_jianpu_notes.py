@@ -13,8 +13,8 @@ from score_trans.domain.jianpu_tokens import (
     duration_affixes,
     token_duration,
 )
-from score_trans.domain.musicxml import score_to_jianpu_text
 from score_trans.domain.parse.notation_types import JianpuSyntaxError
+from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 
 
 def test_parse_duration_extension_suffix() -> None:

@@ -6,9 +6,11 @@ from score_trans.domain.jianpu import (
     parse_jianpu,
     parse_jianpu_score,
 )
-from score_trans.domain.musicxml import score_to_jianpu_text
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.write.jianpu_text import scores_to_jianpu_text
+from score_trans.domain.write.jianpu_text import (
+    score_to_jianpu_text,
+    scores_to_jianpu_text,
+)
 from score_trans.services.export.export_service import _pitch_to_midi
 
 

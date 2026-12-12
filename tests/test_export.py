@@ -98,7 +98,7 @@ def test_export_service_writes_musicxml(tmp_path) -> None:
     xml_text = jianpu_to_musicxml("1=C\n4/4\n1 2 3 4 |")
     output_path = tmp_path / "out.musicxml"
 
-    from score_trans.domain.musicxml import musicxml_to_score
+    from score_trans.domain.parse.musicxml import musicxml_to_score
 
     score = musicxml_to_score(xml_text)
     ExportService().export_musicxml(score, output_path, title="Test Score")
@@ -177,7 +177,7 @@ def test_musicxml_text_export_joins_same_named_parts_across_pages() -> None:
 
 
 def test_musicxml_text_roundtrip_keeps_padding_rest_hidden() -> None:
-    from score_trans.domain.musicxml import musicxml_to_score
+    from score_trans.domain.parse.musicxml import musicxml_to_score
 
     xml = jianpu_to_musicxml("1=C\n4/4\n| 1 2 3 4 |")
     root = ET.fromstring(xml)

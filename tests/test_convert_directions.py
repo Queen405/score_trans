@@ -1,13 +1,12 @@
 import xml.etree.ElementTree as ET
 
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_score
-from score_trans.domain.musicxml import (
-    musicxml_to_score,
-    musicxml_to_scores,
-    score_to_jianpu_text,
-)
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
+from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.write.jianpu_text import (
+    score_to_jianpu_text,
+    scores_to_jianpu_document,
+)
 from score_trans.domain.write.musicxml import scores_to_musicxml
 
 

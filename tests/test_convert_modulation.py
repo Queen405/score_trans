@@ -1,11 +1,8 @@
 import logging
 
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.domain.musicxml import (
-    musicxml_to_score,
-    musicxml_to_scores,
-    score_to_jianpu_text,
-)
+from score_trans.domain.parse.musicxml import musicxml_to_score, musicxml_to_scores
+from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 
 
 def test_musicxml_standard_marks_roundtrip_through_jianpu_tokens() -> None:

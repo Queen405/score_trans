@@ -6,10 +6,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...domain.jianpu import jianpu_to_musicxml
-from ...domain.musicxml import (
-    musicxml_to_scores,
-)
 from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.parse.musicxml import musicxml_to_scores
 from ...domain.text_attachments import (
     apply_ocr_score_metadata,
     build_source_text_attachments,
