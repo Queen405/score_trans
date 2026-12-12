@@ -281,7 +281,8 @@ test('convert distinguishes one external editor sync without a nextTick timing f
 })
 
 test('recognition aligns and captures an immutable text-anchor baseline', () => {
-  assert.match(recognizeSource, /stagePipelineResult\(target, submitted\.task_id, result\)/)
+  assert.match(recognizeSource, /receiveResult\(target, historyPageId, submittedTaskId, mode\)/)
+  assert.match(recognizeSource, /stagePipelineResult\(target, taskId, result\)/)
   assert.match(recognizeSource, /ensureRecognizedPageTempoHeader\(doc\.jianpu_text, index === firstScoreIndex/)
   assert.match(recognizeSource, /reconcileTextAnchors\(doc\.jianpu_text, text, sourceAnchors\)/)
   assert.match(recognizeSource, /await hashJianpuText\(text\)/)
@@ -448,7 +449,15 @@ test('snapshot restore reconciles page anchors from their canonical baselines', 
 })
 
 test('history restore treats persisted empty baseline anchors as authoritative', () => {
-  assert.match(convertSource, /text_anchor_baseline_anchors !== undefined/)
+  const { historyPageContent } = createLoader()('utils/historyPageState.ts')
+  const anchors = [{ source_id: 's1:g2' }]
+  const page = { jianpu_text: '1 |', text_anchors: anchors }
+  const empty = historyPageContent({ ...page, text_anchor_baseline_text: '', text_anchor_baseline_anchors: [] })
+  assert.deepEqual(empty.textAnchorBaselineAnchors, [])
+  assert.equal(empty.textAnchorBaselineText, '')
+  const unset = historyPageContent(page, '2 |')
+  assert.deepEqual(unset.textAnchorBaselineAnchors, anchors)
+  assert.equal(unset.textAnchorBaselineText, '2 |')
 })
 
 test('player uses only the shared local piano sampler and releases its resources', () => {

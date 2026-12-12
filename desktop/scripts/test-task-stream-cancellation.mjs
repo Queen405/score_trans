@@ -245,3 +245,57 @@ test('more than 200 subscriptions are polled in bounded sequential batches', asy
   assert.ok((await Promise.all(results)).every(r=>r.error))
   assert.equal(probe.streams[0].signal.aborted,true)
 })
+
+
+test('恢复识别按任务返回类型写回原页，重复的恢复通知不再次提交', async () => {
+  const responses = {
+    a: {
+      kind: 'pipeline', musicxml_file_id: 'xml', jianpu_text: '1 |',
+      svg_file_id: 'svg', render_pages: [{ svg_file_id: 'svg' }],
+    },
+    b: { kind: 'transcription', pages: [{ page_index: 0 }], merged_jianpu_text: '2 |' },
+  }
+  const calls = []
+  const completed = []
+  let remaining = 2
+  let finish
+  const done = new Promise(resolve => { finish = resolve })
+  const store = {
+    currentBatchPages: ['a', 'b'].map((taskId, i) => ({
+      id: 'page-' + taskId, inputFileName: 'score', inputFileId: 'file',
+      taskId, status: 'processing', historyPageId: i + 1, jianpuText: '',
+    })),
+    beginBackgroundTask() {},
+    endBackgroundTask() { if (--remaining === 0) finish() },
+  }
+  const load = createLoader({
+    vue: { ref: value => ({ value }), onUnmounted() {} },
+    'naive-ui': { useMessage: () => ({}) },
+    '../stores/workspace': { useWorkspaceStore: () => store },
+    '../stores/settings': { useSettingsStore: () => ({}) },
+    '../stores/log': { useLogStore: () => ({}) },
+    '../api/pipeline': {}, '../api/ai': {}, '../api/files': {}, '../api/history': {},
+    '../i18n': { t: key => key },
+    '../api/client': { requireData: request => request },
+    '../api/tasks': { tasksApi: { async waitForResult(taskId) {
+      calls.push(taskId)
+      await nextTurn()
+      return { result: responses[taskId] }
+    } } },
+    './useRecognitionPublication': { useRecognitionPublication: () => ({}) },
+    './useBatchTranscription': { useBatchTranscription: () => ({
+      readyOmrPages: new Map(),
+      stagePipelineResult: (target, id, result) => completed.push([target.pageId, id, result]),
+    }) },
+    './useRecognitionResults': { useRecognitionResults: () => ({
+      failTarget: (_target, _history, error) => assert.fail(error),
+      applyAiResult: (target, result, id) => completed.push([target.pageId, id, result]),
+    }) },
+  })
+  const recognition = load('composables/useRecognition.ts').useRecognition()
+  await recognition.resumeInterruptedRecognitionTasks()
+  await recognition.resumeInterruptedRecognitionTasks()
+  await done
+  assert.deepEqual(calls, ['a', 'b'])
+  assert.deepEqual(completed, [['page-a', 'a', responses.a], ['page-b', 2, responses.b]])
+})
