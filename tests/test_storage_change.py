@@ -32,6 +32,9 @@ def request(tmp_path: Path) -> Path:
 
 def test_change_reads_committed_wal_and_preserves_source(tmp_path: Path) -> None:
     config = request(tmp_path)
+    unfinished = tmp_path / "current/cache/uploads/.writing-01/page.svg"
+    unfinished.parent.mkdir()
+    unfinished.write_text("partial")
     old = tmp_path / "current/work/history.db"
     with closing(sqlite3.connect(old)) as source:
         source.execute("PRAGMA journal_mode=WAL")
@@ -47,6 +50,8 @@ def test_change_reads_committed_wal_and_preserves_source(tmp_path: Path) -> None
     with closing(sqlite3.connect(tmp_path / "next/work/history.db")) as db:
         assert db.execute("SELECT name FROM batch").fetchone()[0] == "final edit"
     assert (tmp_path / "next/cache/uploads/f1/score.svg").read_text() == "svg"
+    assert not (tmp_path / "next/cache/uploads/.writing-01").exists()
+    assert unfinished.read_text() == "partial"
 
 
 def test_copy_fault_or_config_write_failure_does_not_switch(tmp_path: Path) -> None:

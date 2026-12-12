@@ -19,6 +19,8 @@ test('storage changes only take effect after a successful restart snapshot', asy
   const next = s.saveStoragePaths({ dataDir: path.join(s.root, 'next') })
   assert.equal(JSON.parse(fs.readFileSync(next.configPath)).dataDir, active.dataDir)
   assert.equal(fs.existsSync(next.dataDir), false)
+  assert.deepEqual(s.activeStoragePaths(), active)
+  assert.deepEqual(s.loadStoragePaths(), next)
   await assert.rejects(s.applyPendingStorage(async () => { throw new Error('copy failed') }), /copy failed/)
   assert.deepEqual(s.loadStoragePaths(), active)
   s.saveStoragePaths(next)

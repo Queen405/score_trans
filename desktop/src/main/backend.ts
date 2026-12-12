@@ -6,7 +6,7 @@ import http from 'http'
 import net from 'net'
 import { existsSync } from 'fs'
 import { randomBytes } from 'crypto'
-import { applyPendingStorage, loadStoragePaths } from './storage'
+import { applyPendingStorage, activeStoragePaths } from './storage'
 import { terminateChildProcess } from './backendLifecycle'
 
 const DEFAULT_PORT = 19200
@@ -42,7 +42,7 @@ export class BackendProcess {
     }
     this.port = await findAvailablePort(this.port)
     this.baseURL = `http://127.0.0.1:${this.port}`
-    const storagePaths = loadStoragePaths()
+    const storagePaths = activeStoragePaths()
     const backendEnv = {
       ...env,
       SCORE_TRANS_DATA_DIR: storagePaths.dataDir,

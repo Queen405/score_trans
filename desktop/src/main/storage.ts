@@ -41,6 +41,12 @@ function writeConfig(config: StorageConfig): void {
   }
 }
 
+/** 后端启动只读取核验成功的目录。即使清除待切换标记时磁盘已满，也不能打开未完成的目标。 */
+export function activeStoragePaths(): StoragePaths {
+  const { dataDir, cacheDir } = readConfig()
+  return { dataDir, cacheDir, configPath: configPath() }
+}
+
 export function loadStoragePaths(): StoragePaths {
   const config = readConfig()
   const { dataDir, cacheDir } = config.pending ?? config

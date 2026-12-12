@@ -16,7 +16,8 @@ def _copy_uploads(source: Path, target: Path) -> None:
     if not source.is_dir():
         return
     for folder in source.iterdir():
-        if not folder.is_dir():
+        # 只复制已注册的文件。中断写入留下的暂存目录不属于用户的谱面。
+        if folder.name.startswith(".writing-") or not folder.is_dir():
             continue
         if folder.is_symlink() or folder.resolve().parent != source:
             raise ValueError(f"上传目录包含链接 {folder.name}")
