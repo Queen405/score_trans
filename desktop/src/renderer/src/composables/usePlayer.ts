@@ -16,7 +16,7 @@ import {
 } from '../utils/jianpuPlayback'
 
 export interface UsePlayerOptions {
-  /** MIDI file URL to load automatically */
+  /** 地址变化时自动加载对应的 MIDI 曲目。 */
   midiUrl?: Ref<string>
   defaultRate?: PlaybackRate
 }
@@ -55,7 +55,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   const currentTimeFormatted = computed(() => formatTime(currentTime.value))
   const durationFormatted = computed(() => formatTime(duration.value))
 
-  // AudioContext resume must remain inside the play-button user gesture.
+  // 浏览器要求在用户点击播放时恢复音频上下文。
   async function ensureAudioContext(): Promise<void> {
     if (Tone.context.state !== 'running') await Tone.start()
   }
@@ -253,7 +253,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
         currentTime.value = toPlaybackSeconds(nominalTime, rate.value)
         updateCurrentNoteIndex(nominalTime)
 
-        // Auto-stop at end (when not looping)
+        // 非循环播放到曲尾即停止。
         if (!loop.value && nominalTime >= nominalDuration()) {
           stop()
           return
@@ -297,7 +297,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   })
 
   return {
-    // State
     isReady: readonlyRef(isReady),
     isPlaying: readonlyRef(isPlaying),
     isLoading: readonlyRef(isLoading),
@@ -315,7 +314,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     currentTimeFormatted,
     durationFormatted,
 
-    // Actions
     loadMidi,
     play,
     pause,

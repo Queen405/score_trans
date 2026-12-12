@@ -76,7 +76,7 @@ export function useSyntaxSearch({ syntaxSections, orderedProfiles }: SyntaxSearc
           description: mark.description,
           keywords: [mark.category, mark.placement, mark.target ?? ''],
           profileId: profile.id,
-    markId: mark.id,
+          markId: mark.id,
         }))
         const rangeExamples: SearchItem[] = (profile.range_examples ?? []).map((example, index) => ({
           key: `${groupKey}-range-${index}`,

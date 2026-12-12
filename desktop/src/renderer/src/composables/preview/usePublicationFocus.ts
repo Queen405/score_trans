@@ -15,7 +15,9 @@ interface PublicationFocusOptions {
 }
 
 /** 等待目标页挂载后定位音符和连线，将目标移入视口并分别标记各个来源。 */
-export function usePublicationFocus({ svgRoot, svgLoadGate, sourceIdsOf, containerRef, targetBBox, zp }: PublicationFocusOptions) {
+export function usePublicationFocus({
+  svgRoot, svgLoadGate, sourceIdsOf, containerRef, targetBBox, zp
+}: PublicationFocusOptions) {
   let flashTimer: ReturnType<typeof setTimeout> | undefined
   onUnmounted(() => clearTimeout(flashTimer))
 

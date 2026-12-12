@@ -11,7 +11,9 @@ interface PublicationPlaybackOptions {
 }
 
 /** 播放高亮避开被局部编辑遮住的旧小节。查看诊断时保持用户的位置。 */
-export function usePublicationPlayback({ svgRoot, props, targetBBox, hasDiagnosticMeasureHighlight, keepTargetVisible }: PublicationPlaybackOptions) {
+export function usePublicationPlayback({
+  svgRoot, props, targetBBox, hasDiagnosticMeasureHighlight, keepTargetVisible
+}: PublicationPlaybackOptions) {
   function clearPlaybackHighlight(): void {
     svgRoot()?.querySelectorAll('.playback-current, .playback-group-highlight').forEach((node) => {
       node.classList.remove('playback-current')

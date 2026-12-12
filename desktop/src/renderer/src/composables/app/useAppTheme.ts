@@ -128,10 +128,10 @@ export function useAppTheme() {
   const themeOverrides = computed(() => (effectiveDark.value ? darkThemeOverrides : lightThemeOverrides))
 
   onMounted(() => {
-      mediaQuery.addEventListener('change', handleThemeChange)
+    mediaQuery.addEventListener('change', handleThemeChange)
   })
   onUnmounted(() => {
-      mediaQuery.removeEventListener('change', handleThemeChange)
+    mediaQuery.removeEventListener('change', handleThemeChange)
   })
 
   return { effectiveDark, naiveTheme, themeOverrides }
