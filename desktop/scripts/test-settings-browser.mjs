@@ -111,6 +111,32 @@ test('layout edits round-trip the batch fields and undo preserves unrelated draf
   assert.deepEqual(browser.layout.value, before)
 })
 
+test('manual binarization and DPI values survive switching to automatic and back', async t => {
+  const { settings, imports, scope, browser } = fixture(t)
+  const component = load('components/settings/ToolSettingControl.vue', {
+    ...imports, './PathSettingControl.vue': {}, './SettingsNumber.vue': {}, './SettingsChoice.vue': {},
+  }).default
+  for (const [field, min, max, manual] of [
+    ['audiverisBinarizationThreshold', 1, 254, 193], ['pdfUploadDpi', 72, 600, 322],
+  ]) {
+    const control = scope.run(() => component.setup({ field }, { expose() {}, emit() {} }))
+    assert.equal(control.numeric.value.min, min)
+    assert.equal(control.numeric.value.max, max)
+    assert.equal(control.automatic.value, true)
+    control.automatic.value = false
+    control.numberValue.value = manual
+    await nextTick()
+    control.automatic.value = true
+    assert.equal(settings.draft[field], 0)
+    control.automatic.value = false
+    assert.equal(settings.draft[field], manual)
+    browser.setInvalid(field, 'out of range')
+    assert.equal(browser.canSave.value, false)
+    browser.setInvalid(field, '')
+    assert.equal(browser.canSave.value, true)
+  }
+})
+
 test('discard ignores late provider responses and key removal differs from an unchanged key', async t => {
   const { settings, settingsApi } = fixture(t)
   let resolve
