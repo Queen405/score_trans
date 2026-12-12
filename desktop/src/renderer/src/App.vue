@@ -349,9 +349,9 @@
 </template>
 
 <script setup lang="ts">
+import { notice, errorNotice } from './i18n/notice'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { GlobalThemeOverrides } from 'naive-ui'
-import { notice, errorNotice } from './i18n/notice'
 import { t, present, naiveDateLocale, naiveLocale } from './i18n'
 import { useWorkspaceStore } from './stores/workspace'
 import { useLogStore } from './stores/log'
