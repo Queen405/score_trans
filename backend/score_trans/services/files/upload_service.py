@@ -10,7 +10,7 @@ from typing import BinaryIO
 
 from score_trans.config.settings import MAX_UPLOAD_FILE_BYTES
 
-from ...models.common.errors import UploadTooLargeError
+from ...models.common.errors import MissingFileError, UploadTooLargeError
 from ...models.common.paths import (
     LEGACY_WORK_DIR,
     PROJECT_ROOT,
@@ -19,9 +19,8 @@ from ...models.common.paths import (
 )
 from ...models.common.protocols import UploadFileLike
 from ...models.settings.config import ToolConfig
-from .image_info import strip_image_metadata
 from ..settings.settings_service import SettingsService
-
+from .image_info import strip_image_metadata
 
 _INDEX_LOCK = threading.Lock()
 _INDEX_CACHE: dict[Path, tuple[int, int, dict[str, Path]]] = {}
@@ -230,7 +229,7 @@ class UploadService:
         """Rotate an uploaded image 90 degrees and register the result as a new file."""
         source = self.get_path(file_id)
         if source is None:
-            raise FileNotFoundError(f"文件不存在：{file_id}")
+            raise MissingFileError(file_id)
 
         suffix = source.suffix.lower()
         if suffix not in _ROTATABLE_IMAGE_FORMATS:
@@ -382,9 +381,7 @@ def _copy_upload_bounded(
             return total
         total += len(chunk)
         if total > max_bytes:
-            raise UploadTooLargeError(
-                f"文件 {source_name} 超过上传大小上限 {max_bytes} bytes"
-            )
+            raise UploadTooLargeError(max_bytes, source_name)
         output.write(chunk)
 
 
