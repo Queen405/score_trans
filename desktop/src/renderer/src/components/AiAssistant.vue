@@ -172,8 +172,8 @@
                   :inert="!openThinkKeys.has(message.renderKey)"
                 >
                   <div
-                    v-follow-thinking="message.id < 0"
                     :id="'ai-think-' + message.renderKey"
+                    v-follow-thinking="message.id < 0"
                     class="ai-think-body"
                     tabindex="0"
                     role="region"

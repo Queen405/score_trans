@@ -23,11 +23,11 @@
           </div>
           <div class="titlebar-drag" />
           <div class="titlebar-right">
-              <div
-                class="window-controls"
-                role="group"
-                :aria-label="t('app.window.controls')"
-              >
+            <div
+              class="window-controls"
+              role="group"
+              :aria-label="t('app.window.controls')"
+            >
               <button
                 class="wc-btn"
                 type="button"

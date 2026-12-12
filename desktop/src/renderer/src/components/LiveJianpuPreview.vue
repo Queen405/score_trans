@@ -1,24 +1,54 @@
 <template>
-  <div ref="rootRef" class="live-preview">
-    <div v-if="svg" ref="hostRef" class="live-svg" v-html="safeSvg" />
-    <div v-else class="live-status">{{ loading ? t('components.liveJianpuPreview.rendering') : t('components.liveJianpuPreview.inputHint') }}</div>
-    <div v-if="loading && svg" class="live-loading" role="status">{{ t('components.liveJianpuPreview.rendering') }}</div>
-    <div v-if="error" class="live-error" role="status">
+  <div
+    ref="rootRef"
+    class="live-preview"
+  >
+    <div
+      v-if="svg"
+      ref="hostRef"
+      class="live-svg"
+    />
+    <div
+      v-else
+      class="live-status"
+    >
+      {{ loading ? t('components.liveJianpuPreview.rendering') : t('components.liveJianpuPreview.inputHint') }}
+    </div>
+    <div
+      v-if="loading && svg"
+      class="live-loading"
+      role="status"
+    >
+      {{ t('components.liveJianpuPreview.rendering') }}
+    </div>
+    <div
+      v-if="error"
+      class="live-error"
+      role="status"
+    >
       <span v-if="svg">{{ t('components.liveJianpuPreview.showLastPreview') }} </span>{{ error }}
     </div>
-    <div v-else-if="warnings?.length" class="live-warning" role="status">
-      <div v-for="warning in warnings" :key="warning.id">{{ warning.message }}</div>
+    <div
+      v-else-if="warnings?.length"
+      class="live-warning"
+      role="status"
+    >
+      <div
+        v-for="warning in warnings"
+        :key="warning.id"
+      >
+        {{ warning.message }}
+      </div>
     </div>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue"
+import { onMounted, onUnmounted, ref, watch } from "vue"
 import type { SyntaxDiagnostic } from '../models/types'
 import { sanitizeSvg } from "../utils/svgSanitizer"
 import { t } from '../i18n'
 
 const props = defineProps<{ svg: string; loading?: boolean; error?: string; warnings?: SyntaxDiagnostic[] }>()
-const safeSvg = computed(() => sanitizeSvg(props.svg).outerHTML)
 const rootRef = ref<HTMLDivElement | null>(null)
 const hostRef = ref<HTMLDivElement | null>(null)
 let resizeObserver: ResizeObserver | undefined
@@ -75,7 +105,12 @@ function fitSvg(): void {
   svg.setAttribute("data-live-fit", "")
 }
 
-watch(() => props.svg, fitSvg, { flush: 'post' })
+// 清洗后的节点直接挂载，避免将 SVG 序列化再交给 HTML 解析器。
+watch([hostRef, () => props.svg], ([host, source]) => {
+  if (!host || !source) return
+  host.replaceChildren(sanitizeSvg(source))
+  fitSvg()
+}, { flush: 'post' })
 onMounted(() => {
   if (!rootRef.value) return
   // 工作台隐藏时无法测量 SVG，重新显示后由尺寸变化触发适配。

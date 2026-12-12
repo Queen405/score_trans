@@ -33,7 +33,10 @@
       :y="marginLabel.y"
       :text-anchor="marginLabel.anchor"
     >{{ marginLabel.text }}</text>
-    <g v-if="headerGap" class="header-gap">
+    <g
+      v-if="headerGap"
+      class="header-gap"
+    >
       <path
         :d="`M ${rulerX - capHalfWidth} ${headerGap.headerBottomY} h ${2 * capHalfWidth}
              M ${rulerX} ${headerGap.headerBottomY} V ${headerGap.firstSystemTopY}

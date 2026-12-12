@@ -2,13 +2,26 @@
   <section class="recognition-timeline">
     <header>
       <h3>{{ t('recognize.timeline.title') }}</h3>
-      <div v-if="!store.connected && active" class="connection-status" role="status">
+      <div
+        v-if="!store.connected && active"
+        class="connection-status"
+        role="status"
+      >
         {{ t('recognize.timeline.connecting') }}
       </div>
     </header>
-    <div v-if="visibleEvents.length" ref="scroller" class="timeline-scroll" @scroll.passive="onScroll">
+    <div
+      v-if="visibleEvents.length"
+      ref="scroller"
+      class="timeline-scroll"
+      @scroll.passive="onScroll"
+    >
       <ol class="timeline-events">
-        <li v-for="(event, index) in visibleEvents" :key="event.id" :class="['timeline-row', event.status]">
+        <li
+          v-for="(event, index) in visibleEvents"
+          :key="event.id"
+          :class="['timeline-row', event.status]"
+        >
           <time>{{ formatTime(event.time) }}</time>
           <div class="timeline-message">
             <span>{{ event.message }}</span>
@@ -22,7 +35,12 @@
         </li>
       </ol>
     </div>
-    <p v-else class="timeline-empty">{{ t('recognize.timeline.empty') }}</p>
+    <p
+      v-else
+      class="timeline-empty"
+    >
+      {{ t('recognize.timeline.empty') }}
+    </p>
   </section>
 </template>
 

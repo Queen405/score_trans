@@ -183,7 +183,10 @@
           </div>
         </div>
       </div>
-      <div v-if="historyHasMore" class="hist-pagination">
+      <div
+        v-if="historyHasMore"
+        class="hist-pagination"
+      >
         <n-button
           size="tiny"
           quaternary

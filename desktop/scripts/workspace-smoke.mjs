@@ -125,5 +125,11 @@ test('工作台真实渲染、局部修改、保存和重开保持分页', { tim
   await zones.nth(1).waitFor()
   assert.equal(await zones.nth(1).getAttribute('x'), sibling)
   assert.equal(renders, 1)
+  // 重开沿用已保存的版面，只有用户主动重排才允许再请求一次整谱。
+  const rebuilt = page.waitForResponse(r => r.url().endsWith('/render/batch-a4') && r.request().method() === 'POST')
+  await button('重渲染').click()
+  assert.ok((await rebuilt).ok())
+  await zones.nth(1).waitFor()
+  assert.equal(renders, 2)
   assert.deepEqual(errors, [])
 })

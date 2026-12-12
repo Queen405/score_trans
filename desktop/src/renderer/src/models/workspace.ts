@@ -109,3 +109,14 @@ export interface WorkspaceBatch {
   revisions?: BatchRevisionState
   unpersistable?: boolean
 }
+
+/** 来源页上的文字附件增量。未填的字段继续使用原值。 */
+export interface TextAttachmentUpdate {
+  sourcePageIndex: number
+  sourceAttachmentId: string
+  text?: string
+  fontSize?: number
+  offsetX?: number
+  offsetY?: number
+  deleted?: boolean
+}

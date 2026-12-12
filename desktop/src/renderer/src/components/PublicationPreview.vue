@@ -105,7 +105,13 @@
           @keydown.ctrl.enter.prevent="confirmMeasureEdit"
           @keydown.meta.enter.prevent="confirmMeasureEdit"
         />
-        <div v-if="measureDraftError" class="measure-draft-error" role="status">{{ measureDraftError }}</div>
+        <div
+          v-if="measureDraftError"
+          class="measure-draft-error"
+          role="status"
+        >
+          {{ measureDraftError }}
+        </div>
         <div class="measure-editor-actions">
           <button
             type="button"
@@ -188,7 +194,8 @@ import {
   transformSourceHitBox,
   type SourceHitBox,
 } from '../utils/sourceAnchorSelection'
-import { usePublicationText, type TextAttachmentUpdate } from '../composables/usePublicationText'
+import type { TextAttachmentUpdate } from '../models/workspace'
+import { usePublicationText } from '../composables/usePublicationText'
 import { useMeasureEditor } from '../composables/useMeasureEditor'
 
 
@@ -220,6 +227,7 @@ const props = withDefaults(defineProps<{
   editableOcr: false,
   ocrOverlayAllowed: true,
   sourceInteractionsEnabled: true,
+  layoutGuide: null,
   currentNoteIndex: -1,
   playbackGroupIndex: -1,
   playbackPosition: () => ({ tick: -1, onsetTick: -1, ppq: 480 }),

@@ -1,3 +1,4 @@
+import type { TextAttachmentUpdate } from '../models/workspace'
 import { ref, nextTick } from 'vue'
 import type { CSSProperties } from 'vue'
 import { useZoomPan } from './useZoomPan'
@@ -17,15 +18,6 @@ interface PublicationTextOptions {
 }
 
 
-export interface TextAttachmentUpdate {
-  sourcePageIndex: number
-  sourceAttachmentId: string
-  text?: string
-  fontSize?: number
-  offsetX?: number
-  offsetY?: number
-  deleted?: boolean
-}
 /** 将屏幕拖动量换回原图坐标。手工文字和来源附件分别提交。 */
 export function usePublicationText({ props, imgW, imgH, containerRef, zp, emit }: PublicationTextOptions) {
   const selectedId = ref('')

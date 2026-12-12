@@ -47,7 +47,11 @@
               maskContentUnits="userSpaceOnUse"
               mask-type="luminance"
             >
-              <rect :width="sourceSheet.width" :height="sourceSheet.height" fill="white" />
+              <rect
+                :width="sourceSheet.width"
+                :height="sourceSheet.height"
+                fill="white"
+              />
               <path
                 v-for="item in correctedOverlayEntities"
                 :key="`mask-${item.key}`"
@@ -191,7 +195,10 @@
         :style="editorPosition"
         @click.stop
       >
-        <slot name="marker-editor" :close="closeMarkerEditor" />
+        <slot
+          name="marker-editor"
+          :close="closeMarkerEditor"
+        />
       </div>
     </div>
     <div
