@@ -76,7 +76,6 @@ class RenderActions:
             initial_measure_number=req.initial_measure_number,
             title=req.title,
             layout=A4LayoutOptions.from_request(req),
-            break_beams_at_beat=req.jianpu_break_beams_at_beat,
         )
         pages = register_pages(self.uploads, paths)
         return RenderJianpuSvgResponse(
@@ -121,7 +120,6 @@ class RenderActions:
                 initial_measure_number=req.initial_measure_number,
                 **anchor_options,
                 layout=A4LayoutOptions.from_request(req),
-                break_beams_at_beat=req.jianpu_break_beams_at_beat,
             )
         else:
             paths = self.text_renderer.execute_a4_pages(
@@ -132,7 +130,6 @@ class RenderActions:
                 initial_measure_number=req.initial_measure_number,
                 **anchor_options,
                 layout=A4LayoutOptions.from_request(req),
-                break_beams_at_beat=req.jianpu_break_beams_at_beat,
             )
         pages = register_pages(self.uploads, paths)
 
@@ -223,7 +220,6 @@ class RenderActions:
             initial_measure_number=req.initial_measure_number,
             title=req.title,
             layout=A4LayoutOptions.from_request(req),
-            break_beams_at_beat=req.jianpu_break_beams_at_beat,
         )
         pages = register_pages(self.uploads, paths)
         return FinalRenderResponse(

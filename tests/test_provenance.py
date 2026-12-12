@@ -250,7 +250,9 @@ def test_render_map_contains_selector_and_bbox(tmp_path: Path) -> None:
     score.measures[0].events[0].source_ids = ["s1:i10"]
     renderer = PublicationRenderer()
     pages = renderer.render_scores([score])
-    paths = renderer.write_pages(pages, tmp_path / "page.svg")
+    from score_trans.services.render.publication_files import write_pages
+
+    paths = write_pages(pages, tmp_path / "page.svg")
     render_map_path = paths[0].with_suffix(".render-map.json")
     payload = json.loads(render_map_path.read_text(encoding="utf-8"))
     assert payload["version"] == 1

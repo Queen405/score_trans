@@ -32,9 +32,9 @@ from score_trans.services.render.engraving.positions import (  # noqa: E402
 )
 from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import (
-    render_score_page_svg,
     render_score_svg,
     render_scores_a4_pages,
+    render_scores_page_svg,
 )
 
 from tests.fixtures.render_cases import (
@@ -192,7 +192,7 @@ def test_default_compact_layout_fits_more_music_on_each_a4_page() -> None:
 
 def test_score_page_does_not_use_system_fonts() -> None:
     score = parse_jianpu_score("1=C\n4/4\n1 2 3 4 |")
-    svg = render_score_page_svg(score, page_width=1240, page_height=1754)
+    svg = render_scores_page_svg([score], page_width=1240, page_height=1754)
 
     assert "font-family=" not in svg
     assert "<path" in svg

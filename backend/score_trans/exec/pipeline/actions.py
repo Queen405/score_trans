@@ -23,7 +23,6 @@ from ...models.pipeline.schemas import PipelineResponse
 from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
 from ...models.render.layout import (
     A4LayoutRequest,
-    a4_layout_key,
 )
 from ...models.render.schemas import RenderedSvgPage
 from ...models.settings.config import ToolConfig
@@ -76,11 +75,6 @@ class ScorePipelineOutputs:
     text_hash: str = ""
     warnings: list[str] = field(default_factory=list)
 
-    @property
-    def jianpu_svg_path(self) -> Path:
-        _require_rendered_pages(self.jianpu_svg_paths)
-        return self.jianpu_svg_paths[0]
-
 
 class FullPipelineAction:
     def __init__(
@@ -108,12 +102,6 @@ class FullPipelineAction:
         polyphony_mode: PolyphonyMode = "auto",
         instrument_profile: InstrumentProfile = "general",
         measure_number_mode: MeasureNumberMode = "all",
-        content_scale_percent: int = 80,
-        system_gap_percent: int = 50,
-        short_note_gap_percent: int = 20,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
-        measures_per_system: int = 0,
         layout: A4LayoutOptions | None = None,
         title: str | None = None,
         ocr_provider: OCRProvider | None = None,
@@ -184,15 +172,9 @@ class FullPipelineAction:
                 svg_path,
                 title=title or (render_scores[0].title if render_scores else None),
                 measure_number_mode=measure_number_mode,
-                content_scale_percent=content_scale_percent,
-                system_gap_percent=system_gap_percent,
-                short_note_gap_percent=short_note_gap_percent,
-                beat_gap_percent=beat_gap_percent,
-                break_beams_at_beat=break_beams_at_beat,
-                measures_per_system=measures_per_system,
                 layout=layout,
             )
-            svg_paths = _rendered_page_paths(rendered_pages)
+            svg_paths = [page.path for page in rendered_pages]
             _require_rendered_pages(svg_paths)
             _warn_unanchored_source_elements(source_map, document.anchors)
         omr_warnings = _unmapped_omr_warnings(source_map, document.anchors)
@@ -235,43 +217,6 @@ class PipelineActions:
         self.pipeline = pipeline or FullPipelineAction()
         self.file_service = file_service or FileService()
 
-    def run_pipeline(
-        self,
-        file: UploadFileLike,
-        *,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile = "general",
-        measure_number_mode: MeasureNumberMode = "all",
-        content_scale_percent: int = 67,
-        system_gap_percent: int = 92,
-        short_note_gap_percent: int = 90,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
-        measures_per_system: int = 0,
-        layout: A4LayoutOptions | None = None,
-        title: str | None = None,
-        progress_callback: ProgressCallback | None = None,
-    ) -> PipelineResponse:
-        input_path = self.save_upload(file)
-        return self.run_pipeline_from_path(
-            input_path,
-            target_key=target_key,
-            accidental_mode=accidental_mode,
-            polyphony_mode=polyphony_mode,
-            instrument_profile=instrument_profile,
-            measure_number_mode=measure_number_mode,
-            content_scale_percent=content_scale_percent,
-            system_gap_percent=system_gap_percent,
-            short_note_gap_percent=short_note_gap_percent,
-            beat_gap_percent=beat_gap_percent,
-            break_beams_at_beat=break_beams_at_beat,
-            measures_per_system=measures_per_system,
-            title=title,
-            progress_callback=progress_callback,
-        )
-
     def save_upload(self, file: UploadFileLike) -> Path:
         file_id = self.uploads.save(file)
         input_path = self.uploads.get_path(file_id)
@@ -291,12 +236,6 @@ class PipelineActions:
         polyphony_mode: PolyphonyMode = "auto",
         instrument_profile: InstrumentProfile = "general",
         measure_number_mode: MeasureNumberMode = "all",
-        content_scale_percent: int = 67,
-        system_gap_percent: int = 92,
-        short_note_gap_percent: int = 90,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
-        measures_per_system: int = 0,
         layout: A4LayoutRequest,
         title: str | None = None,
     ) -> TaskSubmitResponse:
@@ -327,12 +266,6 @@ class PipelineActions:
                 polyphony_mode=polyphony_mode,
                 instrument_profile=instrument_profile,
                 measure_number_mode=measure_number_mode,
-                content_scale_percent=content_scale_percent,
-                system_gap_percent=system_gap_percent,
-                short_note_gap_percent=short_note_gap_percent,
-                beat_gap_percent=beat_gap_percent,
-                break_beams_at_beat=break_beams_at_beat,
-                measures_per_system=measures_per_system,
                 layout=A4LayoutOptions.from_request(layout),
                 title=title,
                 enable_omr_ocr=enable_omr_ocr,
@@ -354,12 +287,6 @@ class PipelineActions:
         polyphony_mode: PolyphonyMode = "auto",
         instrument_profile: InstrumentProfile = "general",
         measure_number_mode: MeasureNumberMode = "all",
-        content_scale_percent: int = 67,
-        system_gap_percent: int = 92,
-        short_note_gap_percent: int = 90,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
-        measures_per_system: int = 0,
         layout: A4LayoutRequest,
         title: str | None = None,
     ) -> TaskSubmitResponse:
@@ -377,12 +304,6 @@ class PipelineActions:
                 polyphony_mode=polyphony_mode,
                 instrument_profile=instrument_profile,
                 measure_number_mode=measure_number_mode,
-                content_scale_percent=content_scale_percent,
-                system_gap_percent=system_gap_percent,
-                short_note_gap_percent=short_note_gap_percent,
-                beat_gap_percent=beat_gap_percent,
-                break_beams_at_beat=break_beams_at_beat,
-                measures_per_system=measures_per_system,
                 layout=A4LayoutOptions.from_request(layout),
                 title=title,
                 enable_omr_ocr=enable_omr_ocr,
@@ -401,12 +322,6 @@ class PipelineActions:
         polyphony_mode: PolyphonyMode = "auto",
         instrument_profile: InstrumentProfile = "general",
         measure_number_mode: MeasureNumberMode = "all",
-        content_scale_percent: int = 67,
-        system_gap_percent: int = 92,
-        short_note_gap_percent: int = 90,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
-        measures_per_system: int = 0,
         layout: A4LayoutOptions | None = None,
         title: str | None = None,
         enable_omr_ocr: bool | None = None,
@@ -414,6 +329,7 @@ class PipelineActions:
         observer: OmrObserver | None = None,
     ) -> PipelineResponse:
         config = self.settings.load()
+        layout = layout or A4LayoutOptions()
         if enable_omr_ocr is None:
             enable_omr_ocr = config.enable_omr_ocr
 
@@ -429,12 +345,6 @@ class PipelineActions:
             polyphony_mode=polyphony_mode,
             instrument_profile=instrument_profile,
             measure_number_mode=measure_number_mode,
-            content_scale_percent=content_scale_percent,
-            system_gap_percent=system_gap_percent,
-            short_note_gap_percent=short_note_gap_percent,
-            beat_gap_percent=beat_gap_percent,
-            break_beams_at_beat=break_beams_at_beat,
-            measures_per_system=measures_per_system,
             layout=layout,
             title=title,
             enable_omr_ocr=enable_omr_ocr,
@@ -465,18 +375,7 @@ class PipelineActions:
                     and (render_map_path := outputs.render_map_paths[index])
                     else None
                 ),
-                layout_key=(
-                    layout.key
-                    if layout is not None
-                    else a4_layout_key(
-                        content_scale_percent,
-                        system_gap_percent,
-                        short_note_gap_percent,
-                        beat_gap_percent,
-                        break_beams_at_beat,
-                        measures_per_system,
-                    )
-                ),
+                layout_key=layout.key,
             )
             for index, path in enumerate(outputs.jianpu_svg_paths)
         ]
@@ -629,13 +528,6 @@ def _unmapped_omr_warnings(
             "未自动写入简谱；请修正原谱后重新识别。"
         )
     return warnings
-
-
-def _rendered_page_paths(rendered_pages) -> list[Path]:
-    return [
-        Path(page.path) if hasattr(page, "path") else Path(page)
-        for page in rendered_pages
-    ]
 
 
 def _require_rendered_pages(paths: list[Path]) -> None:

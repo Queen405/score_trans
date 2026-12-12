@@ -4,15 +4,11 @@ import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-import pytest
 from score_trans.models.score import (
     Event,
     JianpuPitch,
     JianpuScore,
     Measure,
-)
-from score_trans.services.render import (
-    PublicationRenderService,
 )
 from score_trans.services.render.engraving.cells import _build_cells  # noqa: E402
 from score_trans.services.render.engraving.fonts import (
@@ -27,6 +23,8 @@ from score_trans.services.render.engraving.scene import (
     SceneNode,
 )
 from score_trans.services.render.engraving.style import PublicationStyle
+from score_trans.services.render.main import render_scores_a4_pages
+from score_trans.services.render.options import A4LayoutOptions
 
 
 def _root(svg: str) -> ET.Element:
@@ -88,16 +86,15 @@ def _a4_svg_with_layout(
     short_note_gap_percent: int = 100,
     beat_gap_percent: int = 100,
 ) -> tuple[ET.Element, object]:
-    try:
-        page = PublicationRenderService().build_scores_a4_svg_pages(
-            [score],
+    page = render_scores_a4_pages(
+        [score],
+        layout=A4LayoutOptions(
             content_scale_percent=content_scale_percent,
             system_gap_percent=system_gap_percent,
             short_note_gap_percent=short_note_gap_percent,
             beat_gap_percent=beat_gap_percent,
-        )[0]
-    except TypeError as exc:
-        pytest.fail(f"A4 renderer does not expose layout controls: {exc}")
+        ),
+    )[0]
     return _root(page.svg), page
 
 

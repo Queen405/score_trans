@@ -138,7 +138,6 @@ class BatchPublication:
             measure_number_mode=req.measure_number_mode,
             initial_measure_number=None,
             layout=layout,
-            break_beams_at_beat=req.jianpu_break_beams_at_beat,
             cache_key=f"batch-a4:{self.uploads.base_dir}",
             cache_text=_batch_render_cache_text(req),
         )
@@ -206,7 +205,6 @@ class BatchPublication:
                     [publication_pages[index] for index in changed_indices],
                     scores,
                     svg_path,
-                    layout=layout,
                 )
             )
         pages = register_batch_pages(

@@ -149,50 +149,13 @@ def render_scores_page_svg(
     page_height: float,
     options: RenderOptions | None = None,
 ) -> str:
-    """多声部版本，与 render_score_page_svg 对应，使用固定页面尺寸。"""
+    """按给定画布大小排版。内容溢出时向调用方报告错误。"""
     first = scores[0] if scores else JianpuScore()
     options = options or RenderOptions(title=first.title)
     style = _style_from_options(options, page_width=page_width, page_height=page_height)
     pages = PublicationRenderer(style).render_scores(
         scores,
         title=options.title or first.title,
-        measure_number_mode=options.measure_number_mode,
-        initial_measure_number=options.initial_measure_number,
-    )
-    if len(pages) != 1:
-        raise RenderError("请求的页面尺寸无法容纳全部谱面内容")
-    return pages[0].svg
-
-
-def render_jianpu_page_svg(
-    jianpu_text: str,
-    *,
-    page_width: float,
-    page_height: float,
-    title: str | None = None,
-    options: RenderOptions | None = None,
-) -> str:
-    score = parse_jianpu_score(jianpu_text, title=title)
-    return render_score_page_svg(
-        score,
-        page_width=page_width,
-        page_height=page_height,
-        options=options or RenderOptions(title=title),
-    )
-
-
-def render_score_page_svg(
-    score: JianpuScore,
-    *,
-    page_width: float,
-    page_height: float,
-    options: RenderOptions | None = None,
-) -> str:
-    options = options or RenderOptions(title=score.title)
-    style = _style_from_options(options, page_width=page_width, page_height=page_height)
-    pages = PublicationRenderer(style).render_scores(
-        [score],
-        title=options.title or score.title,
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
     )
@@ -250,16 +213,5 @@ def render_scores_a4_pages(
     options: RenderOptions | None = None,
     layout: A4LayoutOptions | None = None,
 ) -> list[RenderedA4Page]:
-    options = options or RenderOptions(title=(scores[0].title if scores else None))
-    layout = layout or A4LayoutOptions()
-    renderer = _a4_renderer(options, layout)
-    pages = renderer.render_scores(
-        scores,
-        title=options.title,
-        measure_number_mode=options.measure_number_mode,
-        initial_measure_number=options.initial_measure_number,
-    )
-    return [
-        _public_page(page, parts=score_parts(scores) if scores else [])
-        for page in pages
-    ]
+    pages = render_scores_a4_publication_pages(scores, options, layout)
+    return project_a4_publication_pages(pages, scores)

@@ -224,7 +224,7 @@ def test_correction_forwards_a4_layout_controls(tmp_path: Path) -> None:
         def __init__(self) -> None:
             self.kwargs: dict[str, object] = {}
 
-        def render_scores_a4_svg_page_results(self, _scores, output_path, **kwargs):
+        def render_scores_a4_svg_pages(self, _scores, output_path, **kwargs):
             self.kwargs = dict(kwargs)
             output_path.write_text("<svg/>", encoding="utf-8")
             return [type("RenderedPage", (), {"path": output_path})()]
@@ -261,13 +261,13 @@ def test_correction_forwards_a4_layout_controls(tmp_path: Path) -> None:
         tmp_path,
     )
 
-    assert renderer.kwargs["content_scale_percent"] == 75
-    assert renderer.kwargs["system_gap_percent"] == 88
-    assert renderer.kwargs["short_note_gap_percent"] == 85
-    assert renderer.kwargs["beat_gap_percent"] == 140
-    assert renderer.kwargs["break_beams_at_beat"] is True
-    assert renderer.kwargs["measures_per_system"] == 4
     layout = renderer.kwargs["layout"]
+    assert layout.content_scale_percent == 75
+    assert layout.system_gap_percent == 88
+    assert layout.short_note_gap_percent == 85
+    assert layout.beat_gap_percent == 140
+    assert layout.break_beams_at_beat is True
+    assert layout.measures_per_system == 4
     assert layout.margin_top_mm == 15.5
     assert layout.header_gap_mm == 7.5
     assert layout.footer_protection_mm == 4

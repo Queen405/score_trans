@@ -106,11 +106,6 @@ class XmlPublication:
         measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int = 1,
         title: str | None = None,
-        content_scale_percent: int = 67,
-        system_gap_percent: int = 92,
-        short_note_gap_percent: int = 90,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
         layout: A4LayoutOptions | None = None,
     ) -> list[RenderedA4FilePage]:
         scores = self.build_scores(
@@ -128,11 +123,6 @@ class XmlPublication:
             title=title or first_score.title,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
-            content_scale_percent=content_scale_percent,
-            system_gap_percent=system_gap_percent,
-            short_note_gap_percent=short_note_gap_percent,
-            beat_gap_percent=beat_gap_percent,
-            break_beams_at_beat=break_beams_at_beat,
             layout=layout,
         )
 
@@ -174,11 +164,6 @@ class TextPublication:
         measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int = 1,
         text_anchors: list[TextAnchor] | None = None,
-        content_scale_percent: int = 67,
-        system_gap_percent: int = 92,
-        short_note_gap_percent: int = 90,
-        beat_gap_percent: int = 100,
-        break_beams_at_beat: bool = False,
         layout: A4LayoutOptions | None = None,
     ) -> list[RenderedA4FilePage]:
         text = Path(input_path).read_text(encoding="utf-8")
@@ -193,11 +178,6 @@ class TextPublication:
             title=_effective_title(title, scores),
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
-            content_scale_percent=content_scale_percent,
-            system_gap_percent=system_gap_percent,
-            short_note_gap_percent=short_note_gap_percent,
-            beat_gap_percent=beat_gap_percent,
-            break_beams_at_beat=break_beams_at_beat,
             layout=layout,
         )
 

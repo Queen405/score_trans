@@ -14,7 +14,6 @@ from score_trans.models.score import (
 )
 from score_trans.services.render import (
     A4LayoutOptions,
-    PublicationRenderService,
 )
 from score_trans.services.render.engraving.measure_text import (  # noqa: E402
     _measure_text_layout,
@@ -23,6 +22,7 @@ from score_trans.services.render.engraving.renderer import (
     PublicationRenderer,  # noqa: E402
 )
 from score_trans.services.render.engraving.style import PublicationStyle
+from score_trans.services.render.main import render_scores_a4_pages
 
 from tests.fixtures.render_helpers import (
     _baseline_deltas,
@@ -104,9 +104,7 @@ def test_a4_page_geometry_controls_use_physical_millimetres() -> None:
         footer_protection_mm=3,
     )
 
-    page = PublicationRenderService().build_scores_a4_svg_pages([score], layout=layout)[
-        0
-    ]
+    page = render_scores_a4_pages([score], layout=layout)[0]
     root = _root(page.svg)
     terminal_lines = [
         node
@@ -120,10 +118,10 @@ def test_a4_page_geometry_controls_use_physical_millimetres() -> None:
     assert max(float(node.attrib["x1"]) for node in terminal_lines) > 15 * units_per_mm
     assert _translate(title)[1] == pytest.approx(20 * units_per_mm + 26, abs=0.001)
 
-    low_header = PublicationRenderService().build_scores_a4_svg_pages(
+    low_header = render_scores_a4_pages(
         [score], layout=A4LayoutOptions(content_scale_percent=100, header_gap_mm=2)
     )[0]
-    high_header = PublicationRenderService().build_scores_a4_svg_pages(
+    high_header = render_scores_a4_pages(
         [score], layout=A4LayoutOptions(content_scale_percent=100, header_gap_mm=10)
     )[0]
 
@@ -155,9 +153,7 @@ def test_a4_typography_controls_scale_independent_text_roles() -> None:
         annotation_size_percent=110,
     )
 
-    page = PublicationRenderService().build_scores_a4_svg_pages([score], layout=layout)[
-        0
-    ]
+    page = render_scores_a4_pages([score], layout=layout)[0]
     root = _root(page.svg)
 
     def font_size(class_name: str) -> float:
@@ -180,14 +176,14 @@ def test_a4_typography_controls_scale_independent_text_roles() -> None:
     assert font_size("dynamic") == pytest.approx(16.5 * 1.8)
     assert font_size("measure-no") == pytest.approx(16.5)
 
-    default_title = PublicationRenderService().build_scores_a4_svg_pages(
+    default_title = render_scores_a4_pages(
         [score], layout=A4LayoutOptions(content_scale_percent=100)
     )[0]
-    smaller_title = PublicationRenderService().build_scores_a4_svg_pages(
+    smaller_title = render_scores_a4_pages(
         [score],
         layout=A4LayoutOptions(content_scale_percent=100, title_size_percent=60),
     )[0]
-    larger_title = PublicationRenderService().build_scores_a4_svg_pages(
+    larger_title = render_scores_a4_pages(
         [score],
         layout=A4LayoutOptions(content_scale_percent=100, title_size_percent=160),
     )[0]

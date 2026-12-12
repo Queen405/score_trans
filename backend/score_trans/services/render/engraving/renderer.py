@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import copy
-import json
 from dataclasses import replace
-from pathlib import Path
 
 from ....config.settings import MIDI_TICKS_PER_BEAT
 from ....domain.endings import (
@@ -406,34 +404,6 @@ class PublicationRenderer:
                 )
             )
         return result
-
-    def write_pages(
-        self,
-        pages: list[PublicationPage],
-        output_path: Path,
-    ) -> list[Path]:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        paths: list[Path] = []
-        for index, page in enumerate(pages):
-            path = (
-                output_path
-                if len(pages) == 1
-                else output_path.with_name(
-                    f"{output_path.stem}_p{index + 1}{output_path.suffix or '.svg'}"
-                )
-            )
-            path.write_text(page.svg, encoding="utf-8")
-            map_path = path.with_suffix(".render-map.json")
-            map_path.write_text(
-                json.dumps(
-                    page.scene.render_map_payload(),
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ),
-                encoding="utf-8",
-            )
-            paths.append(path)
-        return paths
 
     def _style_for_page(
         self, page_width: float | None, page_height: float | None

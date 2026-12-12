@@ -25,10 +25,10 @@ from score_trans.services.render.engraving.renderer import (
 )
 from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import (
-    render_jianpu_page_svg,
     render_jianpu_svg,
     render_score_svg,
     render_scores_a4_pages,
+    render_scores_page_svg,
 )
 
 from tests.fixtures.render_helpers import (
@@ -205,8 +205,8 @@ def test_page_number_offset_is_applied_to_rendered_pages() -> None:
 
 
 def test_custom_page_size_is_preserved() -> None:
-    svg = render_jianpu_page_svg(
-        "1=C\n4/4\n1 2 3 4 |",
+    svg = render_scores_page_svg(
+        [parse_jianpu_score("1=C\n4/4\n1 2 3 4 |")],
         page_width=600,
         page_height=800,
     )
@@ -283,3 +283,21 @@ def test_a4_viewbox_is_stable() -> None:
     assert root.attrib["width"] == "1240"
     assert root.attrib["height"] == "1754"
     assert root.attrib["viewBox"] == "0 0 1240 1754"
+
+
+def test_saved_page_respects_start_number_and_matches_preview(tmp_path: Path) -> None:
+    score = parse_jianpu_score("1=C\n4/4\n1 2 3 4 | 5 6 7 1 |")
+    service = PublicationRenderService()
+    for mode, count in (("all", 2), ("row_start", 1), ("none", 0)):
+        preview = service.build_scores_a4_publication_pages(
+            [score], measure_number_mode=mode, initial_measure_number=31
+        )
+        saved = service.render_scores_a4_svg_pages(
+            [score],
+            tmp_path / f"{mode}.svg",
+            measure_number_mode=mode,
+            initial_measure_number=31,
+        )
+        assert saved[0].path.read_text(encoding="utf8") == preview[0].svg
+        assert preview[0].svg.count('class="measure-no"') == count
+        assert [box.measure_number for box in saved[0].measure_boxes] == [31, 32]

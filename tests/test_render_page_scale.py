@@ -26,9 +26,7 @@ from score_trans.services.render.engraving.positions import (  # noqa: E402
     _event_positions,
 )
 from score_trans.services.render.engraving.style import PublicationStyle
-from score_trans.services.render.main import (
-    render_scores_a4_pages,
-)
+from score_trans.services.render.main import render_scores_a4_pages
 
 from tests.fixtures.render_helpers import (
     _a4_svg_with_layout,
@@ -49,9 +47,12 @@ def test_a4_content_scale_preserves_page_and_scales_render_metadata(
     page = PublicationRenderService().render_scores_a4_svg_pages(
         [score],
         tmp_path / "scaled.svg",
-        content_scale_percent=67,
-        system_gap_percent=100,
-        short_note_gap_percent=100,
+        layout=A4LayoutOptions(
+            content_scale_percent=67,
+            system_gap_percent=100,
+            short_note_gap_percent=100,
+            break_beams_at_beat=False,
+        ),
     )[0]
     root = _root(page.path.read_text(encoding="utf-8"))
 
@@ -250,8 +251,8 @@ def test_lower_short_note_gap_fits_more_measures_per_line() -> None:
     score = parse_jianpu_score("1=C\n4/4\n" + " | ".join([bar] * 12) + " |")
 
     def first_row_measures(percent: int) -> int:
-        page = PublicationRenderService().build_scores_a4_svg_pages(
-            [score], short_note_gap_percent=percent
+        page = render_scores_a4_pages(
+            [score], layout=A4LayoutOptions(short_note_gap_percent=percent)
         )[0]
         rows: dict[float, int] = {}
         for x_value, y_value in re.findall(
@@ -307,8 +308,8 @@ def test_automatic_layout_beat_gap_adjusts_past_the_default(body: str) -> None:
 def test_rhythm_line_is_not_clipped_in_a_dense_measure() -> None:
     bar = " ".join(f"s{index % 7 + 1}" for index in range(16))
     score = parse_jianpu_score("1=C\n4/4\n" + " | ".join([bar] * 12) + " |")
-    page = PublicationRenderService().build_scores_a4_svg_pages(
-        [score], short_note_gap_percent=20
+    page = render_scores_a4_pages(
+        [score], layout=A4LayoutOptions(short_note_gap_percent=20)
     )[0]
     root = _root(page.svg)
     style = PublicationStyle()
