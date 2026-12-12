@@ -149,7 +149,7 @@ def test_automatic_batch_save_is_atomic_and_checks_late_edits(tmp_path) -> None:
     request.pages[1].notation_options = MusicXmlNotationOptions(
         target_key="G", polyphony_mode="preserve"
     )
-    service.update_batch_jianpu_text(batch.id, "edited later")
+    service.update_batch_jianpu_text(batch.id, "edited later", source="auto")
     with pytest.raises(HistoryWriteConflict):
         actions.save_batch(batch.id, request)
     current = actions.get_history(batch.id)
@@ -323,15 +323,15 @@ def test_save_batch_rolls_back_page_batch_and_snapshot_on_write_failure(
     tmp_path,
     monkeypatch,
 ) -> None:
-    from score_trans.dao.history import history_dao
+    from score_trans.dao.history import snapshots
 
-    write_snapshot = history_dao.push_snapshot_locked
+    write_snapshot = snapshots.push_snapshot_locked
 
     def fail_after_insert(conn, batch_id, jianpu_text, source):
         write_snapshot(conn, batch_id, jianpu_text, source)
         raise RuntimeError("injected failure")
 
-    monkeypatch.setattr(history_dao, "push_snapshot_locked", fail_after_insert)
+    monkeypatch.setattr(snapshots, "push_snapshot_locked", fail_after_insert)
     dao = HistoryDao(tmp_path / "history.db")
     service = HistoryService(dao=dao)
     batch = service.create_batch(
@@ -626,3 +626,28 @@ def test_render_state_updates_and_clears_layout_override(tmp_path) -> None:
     )
     assert cleared.render_layout_override is None
     assert service.get_batch(batch.id).render_layout_override is None
+
+
+def test_text_only_save_and_snapshot_rollback_together(tmp_path, monkeypatch):
+    from score_trans.dao.history import snapshots
+    from score_trans.models.history.schemas import BatchJianpuTextUpdate, PageUpdate
+
+    service = HistoryService(tmp_path / "history.db")
+    batch = service.create_batch(
+        [HistoryPage(input_file_name="page.png")], jianpu_text="original"
+    )
+    unchanged = service.update_page(batch.pages[0].id, PageUpdate())
+    assert unchanged.input_file_name == "page.png"
+    save_snapshot = snapshots.push_snapshot_locked
+
+    def fail_after_snapshot(*args):
+        save_snapshot(*args)
+        raise RuntimeError("snapshot failed")
+
+    monkeypatch.setattr(snapshots, "push_snapshot_locked", fail_after_snapshot)
+    with pytest.raises(RuntimeError, match="snapshot failed"):
+        HistoryActions(service).update_batch_jianpu_text(
+            batch.id, BatchJianpuTextUpdate(jianpu_text="edited")
+        )
+    assert service.get_batch(batch.id).jianpu_text == "original"
+    assert service.list_snapshots(batch.id) == []

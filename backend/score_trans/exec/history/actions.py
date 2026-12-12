@@ -254,8 +254,6 @@ class HistoryActions:
         )
         if not batch:
             raise FileNotFoundError("Batch not found")
-        if req.source != "auto":
-            self.service.push_snapshot(batch_id, req.jianpu_text, req.source)
         return _batch_to_response(batch)
 
     def list_jianpu_snapshots(self, batch_id: int) -> list[JianpuSnapshotItem]:

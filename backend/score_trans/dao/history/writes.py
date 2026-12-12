@@ -19,34 +19,6 @@ from .codecs import (
     dump_text_attachments,
 )
 
-MAX_SNAPSHOTS = 3
-
-
-def push_snapshot_locked(
-    conn: sqlite3.Connection,
-    batch_id: int,
-    jianpu_text: str,
-    source: str,
-) -> None:
-    latest = conn.execute(
-        "SELECT jianpu_text FROM history_jianpu_snapshot "
-        "WHERE batch_id = ? ORDER BY id DESC LIMIT 1",
-        (batch_id,),
-    ).fetchone()
-    if latest and latest["jianpu_text"] == jianpu_text:
-        return
-    conn.execute(
-        "INSERT INTO history_jianpu_snapshot "
-        "(batch_id, jianpu_text, source) VALUES (?, ?, ?)",
-        (batch_id, jianpu_text, source),
-    )
-    conn.execute(
-        "DELETE FROM history_jianpu_snapshot WHERE batch_id = ? "
-        "AND id NOT IN (SELECT id FROM history_jianpu_snapshot "
-        "WHERE batch_id = ? ORDER BY id DESC LIMIT ?)",
-        (batch_id, batch_id, MAX_SNAPSHOTS),
-    )
-
 
 def save_page_locked(
     conn: sqlite3.Connection, page: HistoryPage, *, replace_working_musicxml: bool

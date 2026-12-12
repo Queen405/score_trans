@@ -39,3 +39,33 @@ def allocate_batch_display_name(
     taken = {row["display_name"].casefold() for row in rows}
     name = (requested or "").strip() or _DEFAULT_BATCH_NAME
     return _available_batch_name(name, taken)
+
+
+def set_batch_display_name(
+    conn: sqlite3.Connection, batch_id: int, name: str | None
+) -> str | None:
+    row = conn.execute(
+        BATCH_NAME_CANDIDATES + " WHERE b.id = ?", (batch_id,)
+    ).fetchone()
+    if row is None:
+        return None
+    allocated = allocate_batch_display_name(
+        conn,
+        (name or "").strip() or row["first_file_name"],
+        exclude_id=batch_id,
+    )
+    conn.execute(
+        "UPDATE history_batch SET display_name = ? WHERE id = ?",
+        (allocated, batch_id),
+    )
+    return allocated
+
+
+def set_page_display_name(
+    conn: sqlite3.Connection, page_id: int, name: str | None
+) -> bool:
+    cursor = conn.execute(
+        "UPDATE history_page SET display_name = ? WHERE id = ?",
+        (name, page_id),
+    )
+    return cursor.rowcount == 1
