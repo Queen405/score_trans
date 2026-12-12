@@ -17,6 +17,7 @@ from zipfile import BadZipFile
 
 from ...domain.parse.musicxml import read_musicxml_text
 from ...models.common.errors import ExternalToolError
+from ...models.common.messages import LocalizedMessage, msg, redact_detail, technical
 from ...models.common.paths import java_binary_name
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObservation, OmrObserver
@@ -132,28 +133,28 @@ def _run_streaming(
         return result
 
 
-_OMR_STAGE_NAMES = {
-    "LOAD": "加载谱面图片",
-    "BINARY": "图像二值化",
-    "SCALE": "计算谱线间距",
-    "GRID": "定位五线和小节线",
-    "HEADERS": "识别谱号、调号和拍号",
-    "STEM_SEEDS": "查找符干候选",
-    "BEAMS": "识别连梁",
-    "LEDGERS": "识别加线",
-    "HEADS": "识别符头",
-    "STEMS": "连接符干和符头",
-    "REDUCTION": "筛除冲突候选",
-    "CUE_BEAMS": "识别小音符连梁",
-    "TEXTS": "识别谱面文字",
-    "MEASURES": "划分小节",
-    "CHORDS": "组合和弦",
-    "CURVES": "识别圆滑线和连结线",
-    "SYMBOLS": "识别其余音乐符号",
-    "LINKS": "关联音乐符号",
-    "RHYTHMS": "计算小节节奏",
-    "PAGE": "连接整页谱面",
-}
+_OMR_STAGE_NAMES = (
+    "LOAD",
+    "BINARY",
+    "SCALE",
+    "GRID",
+    "HEADERS",
+    "STEM_SEEDS",
+    "BEAMS",
+    "LEDGERS",
+    "HEADS",
+    "STEMS",
+    "REDUCTION",
+    "CUE_BEAMS",
+    "MEASURES",
+    "CHORDS",
+    "CURVES",
+    "SYMBOLS",
+    "LINKS",
+    "RHYTHMS",
+    "PAGE",
+    "TEXTS",
+)
 # The pipeline assigns the Audiveris phase 10–45. Advance on observed
 # milestones because the engine does not report a time estimate for each step.
 _OMR_STEPS = tuple(stage for stage in _OMR_STAGE_NAMES if stage != "TEXTS")
@@ -181,7 +182,7 @@ def _observe_audiveris(
             observer(
                 OmrObservation(
                     overlay[1],
-                    _OMR_STAGE_NAMES[overlay[1]] + "完成",
+                    msg(f"progress.{overlay[1]}_done"),
                     overlay_path=output_dir / overlay[2],
                     progress=_omr_step_progress(overlay[1], completed=True),
                 )
@@ -190,7 +191,7 @@ def _observe_audiveris(
             observer(
                 OmrObservation(
                     done[1] + "_done",
-                    _OMR_STAGE_NAMES[done[1]] + "完成",
+                    msg(f"progress.{done[1]}_done"),
                     progress=_omr_step_progress(done[1], completed=True),
                 )
             )
@@ -198,14 +199,14 @@ def _observe_audiveris(
             observer(
                 OmrObservation(
                     step[1],
-                    _OMR_STAGE_NAMES[step[1]],
+                    msg(f"progress.{step[1]}"),
                     progress=_omr_step_progress(step[1]),
                 )
             )
         elif "Loaded image #" in line:
-            observer(OmrObservation("image_loaded", "已加载识别图片"))
+            observer(OmrObservation("image_loaded", msg("progress.imageLoaded")))
         elif " exported to " in line and "ScoreExporter" in line:
-            observer(OmrObservation("musicxml", "已导出 MusicXML"))
+            observer(OmrObservation("musicxml", msg("progress.musicXml")))
 
     return observe
 
@@ -225,7 +226,7 @@ def recognize_with_audiveris(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if observer is not None:
-        observer(OmrObservation("preprocessing", "预处理原谱图片"))
+        observer(OmrObservation("preprocessing", msg("progress.preprocess")))
     effective_input, _preprocessed_path = _apply_preventive_upscale(
         input_file, output_dir, config
     )
@@ -238,16 +239,13 @@ def recognize_with_audiveris(
             first_error, effective_input, output_dir, config
         )
         if retry_path is None:
-            raise ExternalToolError(
-                _summarize_audiveris_failure(
-                    first_error.stdout or "", first_error.stderr or "", output_dir
-                ),
-                stdout=first_error.stdout,
-                stderr=first_error.stderr,
-            ) from first_error
+            raise _recognition_failure(first_error, output_dir) from first_error
         if observer is not None:
-            observer(OmrObservation("retry", "调整图像后重新识别"))
-        _run_audiveris(retry_path, output_dir, config, **run_options)
+            observer(OmrObservation("retry", msg("progress.retry")))
+        try:
+            _run_audiveris(retry_path, output_dir, config, **run_options)
+        except ExternalToolError as retry_error:
+            raise _recognition_failure(retry_error, output_dir) from retry_error
         effective_input = retry_path
 
     return _select_musicxml_output(output_dir, effective_input)
@@ -451,7 +449,28 @@ _AUdiveris_NPE_CLASS_RE = re.compile(r"at org\.audiveris\.omr\..*?\((\w+)\.java:
 _AUDIVERIS_STEP_TIMEOUT_RE = re.compile(r"Timeout (\d+) seconds for step ([A-Z_]+)")
 
 
-def _summarize_audiveris_failure(stdout: str, stderr: str, output_dir: Path) -> str:
+def _recognition_failure(
+    error: ExternalToolError, output_dir: Path
+) -> ExternalToolError:
+    if not error.stdout and not error.stderr:
+        return ExternalToolError(str(error), localized=error.localized)
+    summary, description = _summarize_audiveris_failure(
+        error.stdout or "", error.stderr or "", output_dir
+    )
+    detail = redact_detail((error.stderr or error.stdout or "").strip())
+    description = LocalizedMessage(
+        key=description.key,
+        params=description.params,
+        detail=summary + "\n" + detail[-3000:],
+    )
+    return ExternalToolError(
+        summary, stdout=error.stdout, stderr=error.stderr, localized=description
+    )
+
+
+def _summarize_audiveris_failure(
+    stdout: str, stderr: str, output_dir: Path
+) -> tuple[str, LocalizedMessage]:
     """把 Audiveris 的原始输出提炼成一句人话。
 
     优先级：低分辨率 > 阶段超时 > 内部错误(定位阶段) > 转换未完成 > 通用兜底。
@@ -473,7 +492,7 @@ def _summarize_audiveris_failure(stdout: str, stderr: str, output_dir: Path) -> 
         return (
             f"谱面分辨率过低（行间距仅 {low.group(1)} 像素），"
             f"请在设置中调高「最小长边像素」后重试。{log_hint}"
-        )
+        ), msg("issue.resolution", pixels=int(low[1]))
 
     timeout = _AUDIVERIS_STEP_TIMEOUT_RE.search(blob)
     if timeout:
@@ -482,7 +501,7 @@ def _summarize_audiveris_failure(stdout: str, stderr: str, output_dir: Path) -> 
         return (
             f"Audiveris 在「{stage}」阶段达到 {seconds} 秒时限。"
             f"可在工具设置中调整「识别超时上限」后重试。{log_hint}"
-        )
+        ), msg("issue.timeout", seconds=int(seconds), step=step)
 
     if "NullPointerException" in blob:
         stage = "识别"
@@ -493,15 +512,15 @@ def _summarize_audiveris_failure(stdout: str, stderr: str, output_dir: Path) -> 
         return (
             f"识别引擎在「{stage}」阶段内部出错，可能是该页谱面存在引擎无法处理的结构。"
             f"可尝试改用 AI 转录，或对该页单独处理。{log_hint}"
-        )
+        ), msg("issue.omrInternal")
 
     if "Could not export since transcription did not complete successfully" in blob:
         return (
             "谱面转换未完成，Audiveris 无法导出 MusicXML。"
             f"可尝试改用 AI 转录。{log_hint}"
-        )
+        ), msg("issue.omrExport")
 
-    return f"Audiveris 执行失败，请查看完整日志定位原因。{log_hint}"
+    return f"Audiveris 执行失败，请查看完整日志定位原因。{log_hint}", msg("issue.omr")
 
 
 def _max_pixels_or_default(config: ToolConfig) -> int:
@@ -737,7 +756,10 @@ def _java_env(config: ToolConfig) -> dict[str, str] | None:
     java_home = Path(config.java_home)
     java_exe = java_home / "bin" / java_binary_name()
     if not java_exe.exists():
-        raise ExternalToolError(f"配置的 Java 路径无效：{java_home}")
+        raise ExternalToolError(
+            f"配置的 Java 路径无效：{java_home}",
+            localized=technical("issue.java", str(java_home)),
+        )
     env = os.environ.copy()
     env["JAVA_HOME"] = str(java_home)
     env["PATH"] = str(java_home / "bin") + os.pathsep + env.get("PATH", "")

@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from ...models.common.messages import msg
 from ...models.common.protocols import UploadFileLike
 from ...models.recognize.schemas import RecognizeResponse
 from ...models.settings.config import ToolConfig
@@ -37,12 +38,12 @@ class RecognizeScoreAction:
         progress_callback: ProgressCallback | None = None,
         observer: OmrObserver | None = None,
     ) -> Path:
-        report_progress(progress_callback, "omr", 15, "启动 Audiveris")
+        report_progress(progress_callback, "omr", 15, msg("progress.omrStart"))
         options = {"observer": observer} if observer is not None else {}
         result = self.audiveris_service.recognize(
             input_file, output_dir, config, **options
         )
-        report_progress(progress_callback, "omr", 85, "Audiveris 输出 MusicXML")
+        report_progress(progress_callback, "omr", 85, msg("progress.omrOutput"))
         return result
 
 
@@ -106,14 +107,14 @@ class RecognizeActions:
         config = self.settings.load()
         omr_dir = config.work_dir / "audiveris" / uuid.uuid4().hex
 
-        report_progress(progress_callback, "recognize", 5, "准备 OMR 识别")
+        report_progress(progress_callback, "recognize", 5, msg("progress.prepare"))
         musicxml_path = self.recognizer.execute(
             input_path,
             omr_dir,
             config,
             progress_callback=progress_callback,
         )
-        report_progress(progress_callback, "recognize", 92, "注册 MusicXML 文件")
+        report_progress(progress_callback, "recognize", 92, msg("progress.registerXml"))
         musicxml_id = self.uploads.register(musicxml_path)
         musicxml_text = read_audiveris_musicxml(musicxml_path)
         native_finder = getattr(self.overlay_service, "find_native_overlay", None)

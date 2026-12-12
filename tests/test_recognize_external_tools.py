@@ -5,7 +5,6 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-
 from score_trans.domain.parse.musicxml import read_musicxml_text
 from score_trans.models.common.errors import ExternalToolError
 from score_trans.models.settings.config import ToolConfig
@@ -143,7 +142,7 @@ def test_recognition_arguments_use_saved_scan_and_timeout() -> None:
 
 
 def test_audiveris_failure_reports_step_and_actual_timeout(tmp_path: Path) -> None:
-    summary = external_tools._summarize_audiveris_failure(
+    summary, item = external_tools._summarize_audiveris_failure(
         "Timeout 300 seconds for step HEADS\n"
         "Could not export since transcription did not complete successfully",
         "",
@@ -152,6 +151,8 @@ def test_audiveris_failure_reports_step_and_actual_timeout(tmp_path: Path) -> No
 
     assert "符头识别（HEADS）" in summary
     assert "300 秒" in summary
+    assert item.key == "issue.timeout"
+    assert item.params == {"step": "HEADS", "seconds": 300}
 
 
 def test_recognize_with_audiveris_merges_all_movements_in_order(
