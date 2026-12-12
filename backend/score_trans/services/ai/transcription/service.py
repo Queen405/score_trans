@@ -199,6 +199,10 @@ class AiTranscriptionService:
             title=title or first_present([page.result.title for page in pages]),
             instrument_profile=instrument_profile,
         )
+        # 页级校验无法发现跨页分谱缺失。合并后补报文档结构错误，草稿仍可编辑。
+        if len(pages) > 1:
+            _, document_errors = validate_jianpu_text(merged, normalize=False)
+            warnings.extend(f"合并简谱：{error}" for error in document_errors)
         return AiTranscriptionResult(
             source_path=source,
             pages=pages,

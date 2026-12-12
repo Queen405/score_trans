@@ -33,7 +33,6 @@ from score_trans.services.ai.providers.sensenova import SenseNovaVisionProvider
 from score_trans.services.ai.transcription import (
     AiTranscriptionService,
     ensure_jianpu_header,
-    extract_header,
     merge_page_jianpu_texts,
     previous_page_context,
 )
@@ -68,8 +67,7 @@ def test_ai_page_merge_preserves_measure_level_tempo_changes() -> None:
     assert "tempo=120" in merged
     assert "tempo=80\n5 6 7 1 |" in merged
     assert "tempo=100\n5 6 7 1 |" in merged
-    assert "tempo=60" not in merged
-    assert extract_header(first)["tempo"] == "120"
+    assert "// @page 2\n1=C\n4/4\ntempo=60" in merged
 
 
 def test_ai_header_keeps_initial_tempo_when_body_has_a_later_change() -> None:

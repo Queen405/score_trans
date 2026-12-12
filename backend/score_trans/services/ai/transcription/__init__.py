@@ -6,10 +6,8 @@ from ..core.schemas import (
     TranscribedScorePage,
 )
 from .merging import (
-    extract_header,
     first_present,
     merge_page_jianpu_texts,
-    strip_header,
 )
 from .normalization import (
     clean_jianpu_text,
@@ -34,7 +32,5 @@ __all__ = [
     "normalize_meter_value",
     "validate_jianpu_text",
     "merge_page_jianpu_texts",
-    "extract_header",
-    "strip_header",
     "first_present",
 ]
