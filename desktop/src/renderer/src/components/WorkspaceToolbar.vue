@@ -28,34 +28,13 @@
           <AddOutline />
         </n-icon>
       </button>
-      <div
+      <OriginalPageNavigator
         v-if="store.pageCount && !isManualJianpu"
+        :key="store.currentBatchId ?? undefined"
         class="page-nav"
-        role="group"
-        :aria-label="t('convert.panel.originalStaff')"
-      >
-        <n-button
-          size="small"
-          quaternary
-          :disabled="!store.canPrevPage || store.isBusy || layoutEditorOpen"
-          @click="store.prevPage()"
-        >
-          <template #icon>
-            <n-icon><ChevronBackOutline /></n-icon>
-          </template>
-        </n-button>
-        <span class="page-indicator">{{ currentBatchLocalIndex + 1 }} / {{ store.pageCount }}</span>
-        <n-button
-          size="small"
-          quaternary
-          :disabled="!store.canNextPage || store.isBusy || layoutEditorOpen"
-          @click="store.nextPage()"
-        >
-          <template #icon>
-            <n-icon><ChevronForwardOutline /></n-icon>
-          </template>
-        </n-button>
-      </div>
+        :index="currentBatchLocalIndex"
+        :disabled="store.isBusy || layoutEditorOpen"
+      />
       <span
         v-if="recognitionStageText"
         class="ws-recognition-stage"
@@ -258,6 +237,7 @@
 import { NButton, NIcon, NPopover, NDropdown, NSpin } from 'naive-ui'
 import { AddOutline, ChevronBackOutline, ChevronForwardOutline } from '@vicons/ionicons5'
 import PanelIcon from './PanelIcon.vue'
+import OriginalPageNavigator from './OriginalPageNavigator.vue'
 import WorkspaceCommand from './WorkspaceCommand.vue'
 import { t } from '../i18n'
 import { useWorkspaceStore } from '../stores/workspace'

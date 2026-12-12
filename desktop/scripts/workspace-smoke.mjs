@@ -94,7 +94,7 @@ async function openWorkspace(t, viewport) {
   const workspace = page.locator('.workspace')
   const button = name => workspace.getByRole('button', { name, exact: true })
   await page.getByRole('button', { name: '工作台', exact: true }).click()
-  return { page, workspace, button, errors }
+  return { page, workspace, button, errors, baseURL }
 }
 
 test('窄工作台保持单行，切换即时渲染不影响页码和八度操作', { timeout: 60_000 }, async t => {
@@ -148,6 +148,56 @@ test('窄工作台保持单行，切换即时渲染不影响页码和八度操�
   await page.setViewportSize({ width: 1580, height: 800 })
   await toolbar.getByText('谱面排版', { exact: true }).waitFor()
   await live.getByText('即时渲染', { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+})
+
+test('原谱页码按当前批次跳转，越界和取消不切页', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors, baseURL } = await openWorkspace(t, { width: 1200, height: 800 })
+  const pages = Array.from({ length: 22 }, (_, i) => ({
+    input_file_name: `score-${i + 1}.png`, jianpu_text: '1=C 4/4\n1 2 3 4 |',
+  }))
+  const score = pages.map((p, i) => `// @page ${i + 1}\n${p.jianpu_text}`).join('\n')
+  const saved = await page.request.post(baseURL + '/history', {
+    headers: { Authorization: 'Bearer ' + token },
+    data: { pages, jianpu_text: score },
+  })
+  assert.ok(saved.ok())
+  await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  const nav = workspace.locator('.ws-toolbar-left .page-nav')
+  const field = nav.getByRole('textbox', { name: '原谱页码' })
+  const filename = workspace.locator('#workspace-original-pane .panel-filename')
+  await field.waitFor()
+  assert.equal(await field.inputValue(), '1')
+  assert.ok(await nav.getByRole('button', { name: '上一页' }).isDisabled())
+  await field.fill('２１')
+  assert.equal(await filename.innerText(), 'score-1.png')
+  await field.press('Enter')
+  assert.equal(await filename.innerText(), 'score-21.png')
+  await nav.getByRole('button', { name: '下一页' }).click()
+  assert.equal(await field.inputValue(), '22')
+  assert.ok(await nav.getByRole('button', { name: '下一页' }).isDisabled())
+  await field.fill('23')
+  await field.press('Enter')
+  assert.equal(await field.getAttribute('aria-invalid'), 'true')
+  await field.press('Escape')
+  assert.equal(await field.inputValue(), '22')
+  assert.equal(await filename.innerText(), 'score-22.png')
+  await field.focus()
+  await field.press('ArrowUp')
+  assert.equal(await field.inputValue(), '21')
+  assert.equal(await filename.innerText(), 'score-21.png')
+  await field.press('ArrowDown')
+  assert.equal(await field.inputValue(), '22')
+  await field.fill('0')
+  await field.press('Enter')
+  assert.equal(await field.getAttribute('aria-invalid'), 'true')
+  await field.blur()
+  assert.equal(await field.inputValue(), '22')
+  assert.equal(await filename.innerText(), 'score-22.png')
+  assert.equal(await workspace.locator('.editor-shell textarea').inputValue(), score)
+  assert.ok(await workspace.locator('.ws-toolbar').evaluate(el => el.scrollWidth <= el.clientWidth))
   assert.deepEqual(errors, [])
 })
 
