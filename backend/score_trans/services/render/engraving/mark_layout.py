@@ -67,13 +67,10 @@ def arc_endpoint_inset(event: Event, style: PublicationStyle) -> float:
     )
 
 
-def mark_layouts(
-    event: Event,
-    style: PublicationStyle,
-    *,
-    pitch_rows: tuple[PitchLayout, ...] | None = None,
-) -> tuple[MarkLayout, ...]:
-    rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
+def _mark_limits(
+    event: Event, rows: tuple[PitchLayout, ...], style: PublicationStyle
+) -> tuple[float, float, float]:
+    """计算音符、八度点、附点和延长线占据的范围，供记号沿边界排布。"""
     attachment_top = min((row.note_box.top for row in rows), default=-31.0)
     horizontal_left = min((row.note_box.left for row in rows), default=-7.0)
     horizontal_right = max((row.note_box.right for row in rows), default=7.0)
@@ -103,6 +100,18 @@ def mark_layouts(
             + style.extension_line_length,
         )
 
+    return attachment_top, horizontal_left, horizontal_right
+
+
+def mark_layouts(
+    event: Event,
+    style: PublicationStyle,
+    *,
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> tuple[MarkLayout, ...]:
+    rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
+
+    attachment_top, horizontal_left, horizontal_right = _mark_limits(event, rows, style)
     mark_ids = list(
         dict.fromkeys([*event.articulations, *event.ornaments, *event.technical])
     )

@@ -19,13 +19,71 @@ from .xml_locator import _ancestor, _local_name, _matching_elements, _q
 logger = logging.getLogger(__name__)
 
 
-def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) -> None:
-    """Remove only the MusicXML mark represented by an OMR entity.
+# Audiveris 形状对应的 MusicXML 容器和子节点。
+_SHAPE_TO_LEAF = {
+    "STACCATO": (("articulations",), "staccato"),
+    "STACCATO_BELOW": (("articulations",), "staccato"),
+    "STACCATISSIMO": (("articulations",), "staccatissimo"),
+    "ACCENT": (("articulations",), "accent"),
+    "STRONG_ACCENT": (("articulations",), "strong-accent"),
+    "TENUTO": (("articulations",), "tenuto"),
+    "MARCATO": (("articulations",), "strong-accent"),
+    "MARCATO_BELOW": (("articulations",), "strong-accent"),
+    "TR": (("ornaments",), "trill-mark"),
+    "MORDENT": (("ornaments",), "mordent"),
+    "MORDENT_INVERTED": (("ornaments",), "inverted-mordent"),
+    "TURN": (("ornaments",), "turn"),
+    "TURN_INVERTED": (("ornaments",), "inverted-turn"),
+    "TURN_UP": (("ornaments",), "turn"),
+    "TURN_SLASH": (("ornaments",), "turn"),
+    "BREATH_MARK": (("articulations",), "breath-mark"),
+    "CAESURA": (("articulations",), "caesura"),
+    "FERMATA": (("notations",), "fermata"),
+    "FERMATA_BELOW": (("notations",), "fermata"),
+    "ARPEGGIATO": (("notations",), "arpeggiate"),
+    "BOW_UP": (("technical",), "up-bow"),
+    "BOW_DOWN": (("technical",), "down-bow"),
+    "PLUCK_P": (("technical",), "pluck"),
+    "PLUCK_I": (("technical",), "pluck"),
+    "PLUCK_M": (("technical",), "pluck"),
+    "PLUCK_A": (("technical",), "pluck"),
+    "PEDAL_MARK": (("direction-type",), "pedal"),
+    "PEDAL_UP_MARK": (("direction-type",), "pedal"),
+}
 
-    Source ids for note-attached marks are carried by their enclosing note;
-    direction marks carry them on the direction itself. Keep sibling marks,
-    note content, and direction text intact.
-    """
+_TAG_TO_LEAF = {
+    "dynamics": (("direction-type",), "dynamics"),
+    "dynamic": (("direction-type",), "dynamics"),
+    "fingering": (("technical",), "fingering"),
+    "plucking": (("technical",), "pluck"),
+    "wedge": (("direction-type",), "wedge"),
+    "pedal": (("direction-type",), "pedal"),
+    "fermata": (("notations",), "fermata"),
+    "arpeggiato": (("notations",), "arpeggiate"),
+}
+
+
+def _notation_leaf(tag: str, shape: str) -> tuple[tuple[str, ...], str]:
+    if tag in {"pause", "breath-mark", "caesura"}:
+        return ("articulations",), "caesura" if "CAESURA" in shape else "breath-mark"
+    return _TAG_TO_LEAF.get(tag) or _SHAPE_TO_LEAF.get(shape, ((), ""))
+
+
+def _remove_sound_attribute(owner: ET.Element, ns: str, tag: str) -> None:
+    if (
+        tag not in {"dynamics", "dynamic", "wedge", "pedal"}
+        or _local_name(owner.tag) != "direction"
+    ):
+        return
+    sound = owner.find(_q(ns, "sound"))
+    if sound is not None:
+        sound.attrib.pop("damper-pedal" if tag == "pedal" else "dynamics", None)
+        if not sound.attrib:
+            owner.remove(sound)
+
+
+def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) -> None:
+    """仅移除指定标记，保留同一音符或方向元素上的其他记号和文字。"""
     tag = entity.tag
     targets = _matching_elements(root, entity)
 
@@ -72,61 +130,10 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
         logger.warning("跳过无法定位的附点标记：%s", entity.source_id)
         return
 
-    # Map Audiveris Inter types to the MusicXML leaf that encodes the same mark.
-    shape = entity.shape.upper()
-    shape_to_leaf = {
-        "STACCATO": (("articulations",), "staccato"),
-        "STACCATO_BELOW": (("articulations",), "staccato"),
-        "STACCATISSIMO": (("articulations",), "staccatissimo"),
-        "ACCENT": (("articulations",), "accent"),
-        "STRONG_ACCENT": (("articulations",), "strong-accent"),
-        "TENUTO": (("articulations",), "tenuto"),
-        "MARCATO": (("articulations",), "strong-accent"),
-        "MARCATO_BELOW": (("articulations",), "strong-accent"),
-        "TR": (("ornaments",), "trill-mark"),
-        "MORDENT": (("ornaments",), "mordent"),
-        "MORDENT_INVERTED": (("ornaments",), "inverted-mordent"),
-        "TURN": (("ornaments",), "turn"),
-        "TURN_INVERTED": (("ornaments",), "inverted-turn"),
-        "TURN_UP": (("ornaments",), "turn"),
-        "TURN_SLASH": (("ornaments",), "turn"),
-        "BREATH_MARK": (("articulations",), "breath-mark"),
-        "CAESURA": (("articulations",), "caesura"),
-        "FERMATA": (("notations",), "fermata"),
-        "FERMATA_BELOW": (("notations",), "fermata"),
-        "ARPEGGIATO": (("notations",), "arpeggiate"),
-        "BOW_UP": (("technical",), "up-bow"),
-        "BOW_DOWN": (("technical",), "down-bow"),
-        "PLUCK_P": (("technical",), "pluck"),
-        "PLUCK_I": (("technical",), "pluck"),
-        "PLUCK_M": (("technical",), "pluck"),
-        "PLUCK_A": (("technical",), "pluck"),
-        "PEDAL_MARK": (("direction-type",), "pedal"),
-        "PEDAL_UP_MARK": (("direction-type",), "pedal"),
-    }
-    if tag in {"dynamics", "dynamic"}:
-        containers, leaf = ("direction-type",), "dynamics"
-    elif tag == "fingering":
-        containers, leaf = ("technical",), "fingering"
-    elif tag == "plucking":
-        containers, leaf = ("technical",), "pluck"
-    elif tag == "wedge":
-        containers, leaf = ("direction-type",), "wedge"
-    elif tag == "pedal":
-        containers, leaf = ("direction-type",), "pedal"
-    elif tag == "fermata":
-        containers, leaf = ("notations",), "fermata"
-    elif tag in {"pause", "breath-mark", "caesura"}:
-        containers = ("articulations",)
-        leaf = "caesura" if "CAESURA" in shape else "breath-mark"
-    elif tag == "arpeggiato":
-        containers, leaf = ("notations",), "arpeggiate"
-    else:
-        containers, leaf = shape_to_leaf.get(shape, ((), ""))
-        if not containers:
-            logger.warning("暂不支持删除%s标记：%s", tag, entity.source_id)
-            return
-
+    containers, leaf = _notation_leaf(tag, entity.shape.upper())
+    if not containers:
+        logger.warning("暂不支持删除%s标记：%s", tag, entity.source_id)
+        return
     changed = False
     for target in targets:
         # For direction-based entities target is normally the direction itself;
@@ -157,24 +164,8 @@ def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) 
                 for direction_type in list(owner.findall(_q(ns, "direction-type"))):
                     if not list(direction_type):
                         owner.remove(direction_type)
-                if _local_name(owner.tag) == "direction":
-                    sound = owner.find(_q(ns, "sound"))
-                    if sound is not None:
-                        sound.attrib.pop("dynamics", None)
-                        if not sound.attrib:
-                            owner.remove(sound)
-            if tag == "pedal" and _local_name(owner.tag) == "direction":
-                sound = owner.find(_q(ns, "sound"))
-                if sound is not None:
-                    sound.attrib.pop("damper-pedal", None)
-                    if not sound.attrib:
-                        owner.remove(sound)
-            if tag == "wedge" and _local_name(owner.tag) == "direction":
-                sound = owner.find(_q(ns, "sound"))
-                if sound is not None:
-                    sound.attrib.pop("dynamics", None)
-                    if not sound.attrib:
-                        owner.remove(sound)
+
+            _remove_sound_attribute(owner, ns, tag)
     if not changed:
         logger.warning("跳过无法定位的%s标记：%s", tag, entity.source_id)
 

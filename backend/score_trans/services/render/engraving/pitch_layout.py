@@ -29,6 +29,98 @@ def _accidental_glyph(
     return InkBox(box.left * scale, box.top, box.right * scale, box.bottom), size, face
 
 
+def _stack_lower_dots(layouts: list[PitchLayout], step: float) -> None:
+    """按音高行从上到下排列低八度点，各组之间至少保留一个点距。"""
+    low_octave_rows = sorted(
+        enumerate(layouts),
+        key=lambda item: item[1].y,
+    )
+    previous_bottom = -math.inf
+    for layout_index, layout in low_octave_rows:
+        if layout.pitch.octave >= 0:
+            continue
+        boxes = list(layout.octave_boxes)
+        if not boxes:
+            continue
+        first_center = (boxes[0].top + boxes[0].bottom) / 2
+        shift = max(
+            0.0,
+            previous_bottom + step - first_center,
+        )
+        if shift:
+            boxes = [
+                InkBox(box.left, box.top + shift, box.right, box.bottom + shift)
+                for box in boxes
+            ]
+        previous_bottom = max(box.bottom for box in boxes)
+        layouts[layout_index] = PitchLayout(
+            layout.pitch,
+            layout.y,
+            layout.note_box,
+            layout.accidental_box,
+            tuple(boxes),
+            layout.chorded,
+        )
+
+
+def _pitch_rows(
+    event: Event,
+    pitches: list[JianpuPitch],
+    row_offsets: list[float],
+    style: PublicationStyle,
+    clearance: float,
+) -> list[PitchLayout]:
+    chorded = len(pitches) > 1
+    dot_scale = style.chord_octave_dot_scale if chorded else 1.0
+    note_boxes = []
+    for pitch, row_y in zip(pitches, row_offsets, strict=True):
+        box = _note_box(str(max(0, min(7, pitch.degree))), style)
+        if chorded:
+            box = _chord_box(box, style)
+        note_boxes.append(_translated(box, 0.0, row_y))
+    note_bottom = max(box.bottom for box in note_boxes)
+    layouts: list[PitchLayout] = []
+    for pitch, row_y, note_box in zip(pitches, row_offsets, note_boxes, strict=True):
+        accidental_box = None
+        accidental = _accidental_text(pitch)
+        if accidental:
+            glyph_box, _, _ = _accidental_glyph(accidental, style, chorded=chorded)
+            accidental_box = _translated(
+                glyph_box,
+                note_box.left - style.accidental_clearance - glyph_box.right,
+                note_box.top + note_box.height * 0.55 - glyph_box.bottom,
+            )
+        octave_boxes: list[InkBox] = []
+        if pitch.octave:
+            direction = -1 if pitch.octave > 0 else 1
+            if direction < 0:
+                first_center = (
+                    note_box.top - clearance - style.octave_dot_radius * dot_scale
+                )
+            else:
+                first_center = _low_octave_first_center(
+                    event,
+                    note_box.bottom,
+                    note_bottom if len(layouts) == len(pitches) - 1 else None,
+                    style,
+                )
+            for dot_index in range(abs(pitch.octave)):
+                cy = (
+                    first_center
+                    + direction * dot_index * style.rhythm_dot_step * dot_scale
+                )
+                radius = style.octave_dot_radius * dot_scale
+                octave_boxes.append(InkBox(-radius, cy - radius, radius, cy + radius))
+        layouts.append(
+            PitchLayout(
+                pitch, row_y, note_box, accidental_box, tuple(octave_boxes), chorded
+            )
+        )
+
+    _stack_lower_dots(layouts, style.rhythm_dot_step * dot_scale)
+    return layouts
+
+
 def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, ...]:
     """Return pitch rows with attachment-aware vertical spacing."""
 
@@ -47,93 +139,11 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
         if chorded
         else style.chord_gap
     )
-    dot_scale = style.chord_octave_dot_scale if chorded else 1.0
     clearance = style.chord_attachment_clearance if chorded else style.event_clearance
     offsets = [-(len(pitches) - index - 1) * layer_gap for index in range(len(pitches))]
 
-    def build(row_offsets: list[float]) -> list[PitchLayout]:
-        note_boxes = []
-        for pitch, row_y in zip(pitches, row_offsets, strict=True):
-            box = _note_box(str(max(0, min(7, pitch.degree))), style)
-            if chorded:
-                box = _chord_box(box, style)
-            note_boxes.append(_translated(box, 0.0, row_y))
-        note_bottom = max(box.bottom for box in note_boxes)
-        layouts: list[PitchLayout] = []
-        for pitch, row_y, note_box in zip(
-            pitches, row_offsets, note_boxes, strict=True
-        ):
-            accidental_box = None
-            accidental = _accidental_text(pitch)
-            if accidental:
-                glyph_box, _, _ = _accidental_glyph(accidental, style, chorded=chorded)
-                accidental_box = _translated(
-                    glyph_box,
-                    note_box.left - style.accidental_clearance - glyph_box.right,
-                    note_box.top + note_box.height * 0.55 - glyph_box.bottom,
-                )
-            octave_boxes: list[InkBox] = []
-            if pitch.octave:
-                direction = -1 if pitch.octave > 0 else 1
-                if direction < 0:
-                    first_center = (
-                        note_box.top - clearance - style.octave_dot_radius * dot_scale
-                    )
-                else:
-                    first_center = _low_octave_first_center(
-                        event,
-                        note_box.bottom,
-                        note_bottom if len(layouts) == len(pitches) - 1 else None,
-                        style,
-                    )
-                for dot_index in range(abs(pitch.octave)):
-                    cy = (
-                        first_center
-                        + direction * dot_index * style.rhythm_dot_step * dot_scale
-                    )
-                    radius = style.octave_dot_radius * dot_scale
-                    octave_boxes.append(
-                        InkBox(-radius, cy - radius, radius, cy + radius)
-                    )
-            layouts.append(
-                PitchLayout(
-                    pitch, row_y, note_box, accidental_box, tuple(octave_boxes), chorded
-                )
-            )
-        low_octave_rows = sorted(
-            enumerate(layouts),
-            key=lambda item: item[1].y,
-        )
-        previous_bottom = -math.inf
-        for layout_index, layout in low_octave_rows:
-            if layout.pitch.octave >= 0:
-                continue
-            boxes = list(layout.octave_boxes)
-            if not boxes:
-                continue
-            first_center = (boxes[0].top + boxes[0].bottom) / 2
-            shift = max(
-                0.0,
-                previous_bottom + style.rhythm_dot_step * dot_scale - first_center,
-            )
-            if shift:
-                boxes = [
-                    InkBox(box.left, box.top + shift, box.right, box.bottom + shift)
-                    for box in boxes
-                ]
-            previous_bottom = max(box.bottom for box in boxes)
-            layouts[layout_index] = PitchLayout(
-                layout.pitch,
-                layout.y,
-                layout.note_box,
-                layout.accidental_box,
-                tuple(boxes),
-                layout.chorded,
-            )
-        return layouts
-
     for index in range(1, len(pitches)):
-        current = build(offsets)
+        current = _pitch_rows(event, pitches, offsets, style, clearance)
         previous_bottom = current[index - 1].note_box.bottom
         for box in (
             current[index - 1].accidental_box,
@@ -152,7 +162,7 @@ def pitch_layouts(event: Event, style: PublicationStyle) -> tuple[PitchLayout, .
             for shift_index in range(index):
                 offsets[shift_index] -= required
 
-    layouts = list(build(offsets))
+    layouts = _pitch_rows(event, pitches, offsets, style, clearance)
     if not _rhythm_line_count(event):
         for index in range(1, len(layouts)):
             previous = layouts[index - 1]

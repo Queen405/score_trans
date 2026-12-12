@@ -5,13 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 from fractions import Fraction
 
-from ....models.score import (
-    Measure,
-)
+from ....models.score import Measure
 from .cells import _spacing_profile
-from .fonts import (
-    font_registry,
-)
+from .fonts import font_registry
 from .geometry import measure_event_ink
 from .layout_types import TextLayout, _PitchOverrides
 from .pitch_offsets import _event_pitch_override
@@ -43,6 +39,46 @@ def _lookup_event_x(
             ratio = float((start - prev_start) / span) if span > 0 else 0.0
             return prev_x + (next_x - prev_x) * ratio
     return points[-1][1]
+
+
+def _verse_baseline(
+    style: PublicationStyle,
+    y: float,
+    verse_top: float,
+    lyric_lane_bottom: float,
+    event_bottom: float,
+    *,
+    first_verse: bool,
+) -> float:
+    if first_verse:
+        lyric_gap = style.text_lyric_clearance
+        absolute_gap = style.lyric_baseline_clearance is not None
+    else:
+        absolute_gap = style.lyric_verse_gap is not None
+        lyric_gap = (
+            style.text_lane_gap
+            if style.lyric_verse_gap is None
+            else style.lyric_verse_gap
+        )
+    baseline_clearance = (
+        style.text_lane_clearance
+        if style.lyric_baseline_clearance is None
+        else style.lyric_baseline_clearance
+    )
+    baseline = max(
+        y + style.base_staff_height + baseline_clearance,
+        y
+        + max(
+            lyric_lane_bottom,
+            event_bottom,
+        )
+        + (0.0 if absolute_gap else lyric_gap)
+        - verse_top,
+    )
+    if absolute_gap:
+        baseline += lyric_gap
+
+    return baseline
 
 
 def _measure_text_layout(
@@ -94,6 +130,13 @@ def _measure_text_layout(
             block.start or Fraction(0),
         )
     )
+
+    # 每段歌词共用同一份音符下边界，段间只需推进上一段文字的下边界。
+    lyric_bottom = (
+        _measure_lyric_event_bottom(measure, style, pitch_overrides=pitch_overrides)
+        if any(b.role == "lyric" for b in blocks)
+        else event_bottom
+    )
     for index, block in enumerate(blocks):
         font_size = block.font_size or (
             style.lyric_size if block.role == "lyric" else style.annotation_size
@@ -111,38 +154,14 @@ def _measure_text_layout(
         if block.role == "lyric":
             verse = block.lyric_verse or 1
             if verse not in verse_baselines:
-                _left, verse_top, _right, _bottom = font_registry().ink_bounds(
-                    block.text, font_size, 500
+                baseline = _verse_baseline(
+                    style,
+                    y,
+                    ink_top,
+                    lyric_lane_bottom,
+                    lyric_bottom,
+                    first_verse=not verse_baselines,
                 )
-                if not verse_baselines:
-                    lyric_gap = style.text_lyric_clearance
-                    absolute_gap = style.lyric_baseline_clearance is not None
-                else:
-                    absolute_gap = style.lyric_verse_gap is not None
-                    lyric_gap = (
-                        style.text_lane_gap
-                        if style.lyric_verse_gap is None
-                        else style.lyric_verse_gap
-                    )
-                baseline_clearance = (
-                    style.text_lane_clearance
-                    if style.lyric_baseline_clearance is None
-                    else style.lyric_baseline_clearance
-                )
-                baseline = max(
-                    y + style.base_staff_height + baseline_clearance,
-                    y
-                    + max(
-                        lyric_lane_bottom,
-                        _measure_lyric_event_bottom(
-                            measure, style, pitch_overrides=pitch_overrides
-                        ),
-                    )
-                    + (0.0 if absolute_gap else lyric_gap)
-                    - verse_top,
-                )
-                if absolute_gap:
-                    baseline += lyric_gap
                 verse_baselines[verse] = baseline
             else:
                 baseline = verse_baselines[verse]

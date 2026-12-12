@@ -5,17 +5,13 @@ from __future__ import annotations
 from fractions import Fraction
 
 from ....config.settings import MIDI_TICKS_PER_BEAT
-from ....domain.playback_timeline import (
-    to_tick,
-)
+from ....domain.playback_timeline import to_tick
 from ....domain.voices import (
     LaneKey,
     lane_key,
 )
 from ....models.common.types import InstrumentProfile
-from ....models.score import (
-    Event,
-)
+from ....models.score import Event
 from .attachments import dynamic_layout, slur_attachment_top
 from .duration_layout import (
     _duration_extension_count,
@@ -116,54 +112,19 @@ def _draw_event_group(
     return note_index
 
 
-def _draw_event(
-    scene: PublicationScene,
-    style: PublicationStyle,
+def _source_attributes(
     event: Event,
-    x: float,
-    y: float,
-    note_index: int,
+    bbox: BBox,
+    source_ids: list[str],
+    content_bounds: tuple[float, float] | None,
     *,
-    right_limit: float | None = None,
-    note_group: int | None = None,
-    playback_tick: int | None = None,
-    part_index: int = 0,
-    subtext_offset: float = 0.0,
-    content_bounds: tuple[float, float] | None = None,
-    instrument_profile: InstrumentProfile = "general",
-    pitch_rows: tuple[PitchLayout, ...] | None = None,
-) -> tuple[_Anchor, bool]:
-    if event.kind == "extension":
-        return _draw_extension_event(
-            scene,
-            event,
-            style,
-            x,
-            y,
-            right_limit=right_limit,
-            content_bounds=content_bounds,
-        )
-    pitched = event.kind == "note" and bool(event.pitches)
+    pitched: bool,
+    note_index: int,
+    part_index: int,
+    playback_tick: int | None,
+    note_group: int | None,
+) -> dict[str, str | float | int]:
     token = event.source_token or _event_token(event)
-    source_ids = list(
-        dict.fromkeys(
-            [
-                *event.source_ids,
-                *[pitch.source_id for pitch in event.pitches if pitch.source_id],
-            ]
-        )
-    )
-    event_layout = measure_event_layout(
-        event, style, subtext_offset=subtext_offset, pitch_rows=pitch_rows
-    )
-    layout_box = event_layout.ink_box
-    left, right, top, bottom = (
-        layout_box.left,
-        layout_box.right,
-        layout_box.top,
-        layout_box.bottom,
-    )
-    bbox = BBox(x + left, y + top, right - left, bottom - top)
     attrs: dict[str, str | float | int] = {
         "class": "playback-note source-anchor" if pitched else "source-anchor",
         "data-note-token": token,
@@ -196,19 +157,19 @@ def _draw_event(
     for role, role_ids in sorted(event.source_roles.items()):
         if role_ids:
             attrs[f"data-source-role-{role}"] = " ".join(role_ids)
-    group = SceneNode(
-        "g",
-        attrs,
-        ink_boxes=tuple(
-            BBox(
-                x + part.ink_box.left,
-                y + part.ink_box.top,
-                part.ink_box.width,
-                part.ink_box.height,
-            )
-            for part in event_layout.parts
-        ),
-    )
+
+    return attrs
+
+
+def _draw_note_or_rest(
+    group: SceneNode,
+    event: Event,
+    style: PublicationStyle,
+    x: float,
+    y: float,
+    source_ids: list[str],
+    pitch_rows: tuple[PitchLayout, ...] | None,
+) -> None:
     if event.kind == "rest" or not event.pitches:
         group.children.append(
             _text(
@@ -230,6 +191,82 @@ def _draw_event(
         rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
         for pitch_index, row in enumerate(rows):
             _draw_pitch(group, style, event, row, pitch_index, x, y + row.y)
+
+
+def _draw_event(
+    scene: PublicationScene,
+    style: PublicationStyle,
+    event: Event,
+    x: float,
+    y: float,
+    note_index: int,
+    *,
+    right_limit: float | None = None,
+    note_group: int | None = None,
+    playback_tick: int | None = None,
+    part_index: int = 0,
+    subtext_offset: float = 0.0,
+    content_bounds: tuple[float, float] | None = None,
+    instrument_profile: InstrumentProfile = "general",
+    pitch_rows: tuple[PitchLayout, ...] | None = None,
+) -> tuple[_Anchor, bool]:
+    if event.kind == "extension":
+        return _draw_extension_event(
+            scene,
+            event,
+            style,
+            x,
+            y,
+            right_limit=right_limit,
+            content_bounds=content_bounds,
+        )
+    pitched = event.kind == "note" and bool(event.pitches)
+    source_ids = list(
+        dict.fromkeys(
+            [
+                *event.source_ids,
+                *[pitch.source_id for pitch in event.pitches if pitch.source_id],
+            ]
+        )
+    )
+    event_layout = measure_event_layout(
+        event, style, subtext_offset=subtext_offset, pitch_rows=pitch_rows
+    )
+    layout_box = event_layout.ink_box
+    left, right, top, bottom = (
+        layout_box.left,
+        layout_box.right,
+        layout_box.top,
+        layout_box.bottom,
+    )
+    bbox = BBox(x + left, y + top, right - left, bottom - top)
+
+    attrs = _source_attributes(
+        event,
+        bbox,
+        source_ids,
+        content_bounds,
+        pitched=pitched,
+        note_index=note_index,
+        part_index=part_index,
+        playback_tick=playback_tick,
+        note_group=note_group,
+    )
+    group = SceneNode(
+        "g",
+        attrs,
+        ink_boxes=tuple(
+            BBox(
+                x + part.ink_box.left,
+                y + part.ink_box.top,
+                part.ink_box.width,
+                part.ink_box.height,
+            )
+            for part in event_layout.parts
+        ),
+    )
+
+    _draw_note_or_rest(group, event, style, x, y, source_ids, pitch_rows)
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=right_limit)
     if event.dynamic and (
