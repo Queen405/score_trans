@@ -1,6 +1,9 @@
 <template>
   <div class="workspace">
-    <HistoryDrawer :browser="historyBrowser" />
+    <HistoryDrawer
+      id="workspace-history"
+      :browser="historyBrowser"
+    />
 
     <div
       class="ws-main"
@@ -10,6 +13,7 @@
         :publication="publication"
         :exporting="exporting"
         :snapshots="snapshots"
+        :history-open="historyBrowser.historyOpen.value"
         :can-start-new-jianpu="canStartNewJianpu"
         :is-manual-jianpu="isManualJianpu"
         :current-batch-local-index="currentBatchLocalIndex"

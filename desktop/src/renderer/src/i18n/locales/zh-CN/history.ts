@@ -2,6 +2,8 @@ const history = {
   title: '历史',
   total: '共 {count} 条',
   toggleTitle: '历史记录',
+  show: '展开历史侧栏',
+  hide: '收起历史侧栏',
   confirmDeleteAll: '确定删除所有历史记录？',
   empty: '暂无记录',
   unknown: '未知',

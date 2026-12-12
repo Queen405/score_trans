@@ -4,6 +4,8 @@ const history: typeof zhHistory = {
   title: 'History',
   total: '{count} total',
   toggleTitle: 'History',
+  show: 'Show history sidebar',
+  hide: 'Hide history sidebar',
   renameBatch: 'Rename batch',
   renamePage: 'Rename this page',
   renameFailed: 'Could not rename: {msg}',

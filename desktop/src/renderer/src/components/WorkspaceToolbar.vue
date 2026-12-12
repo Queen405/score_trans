@@ -3,13 +3,15 @@
     <div class="ws-toolbar-left">
       <button
         class="ws-toolbar-icon hist-toggle"
+        type="button"
         :disabled="layoutEditorOpen"
-        :title="t('convert.history.toggleTitle')"
+        aria-controls="workspace-history"
+        :aria-expanded="historyOpen"
+        :aria-label="t('convert.history.toggleTitle')"
+        :title="t(historyOpen ? 'convert.history.hide' : 'convert.history.show')"
         @click="emit('history')"
       >
-        <n-icon size="16">
-          <TimeOutline />
-        </n-icon>
+        <PanelIcon :expanded="historyOpen" />
       </button>
       <button
         class="ws-toolbar-icon"
@@ -296,7 +298,8 @@
 
 <script setup lang="ts">
 import { NButton, NIcon, NPopover, NDropdown, NSpin } from 'naive-ui'
-import { AddOutline, ChevronBackOutline, ChevronForwardOutline, TimeOutline } from '@vicons/ionicons5'
+import { AddOutline, ChevronBackOutline, ChevronForwardOutline } from '@vicons/ionicons5'
+import PanelIcon from './PanelIcon.vue'
 import { t } from '../i18n'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { useJianpuSnapshots } from '../composables/useJianpuSnapshots'
@@ -307,6 +310,7 @@ const props = defineProps<{
   publication: ReturnType<typeof usePublicationState>
   exporting: ReturnType<typeof useScoreExport>
   snapshots: ReturnType<typeof useJianpuSnapshots>
+  historyOpen: boolean
   canStartNewJianpu: boolean
   isManualJianpu: boolean
   currentBatchLocalIndex: number

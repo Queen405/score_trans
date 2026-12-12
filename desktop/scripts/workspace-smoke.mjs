@@ -97,6 +97,21 @@ async function openWorkspace(t, viewport) {
   return { page, workspace, button, errors }
 }
 
+test('历史侧栏的开关状态和提示同步', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors } = await openWorkspace(t, { width: 1200, height: 800 })
+  const history = button('历史记录')
+  assert.equal(await history.getAttribute('aria-expanded'), 'false')
+  assert.equal(await history.getAttribute('title'), '展开历史侧栏')
+  await history.click()
+  await workspace.locator('#workspace-history.open').waitFor()
+  assert.equal(await history.getAttribute('aria-expanded'), 'true')
+  assert.equal(await history.getAttribute('title'), '收起历史侧栏')
+  await history.click()
+  assert.equal(await history.getAttribute('aria-expanded'), 'false')
+  assert.equal(await workspace.locator('#workspace-history.open').count(), 0)
+  assert.deepEqual(errors, [])
+})
+
 test('源码页码框按分页标记跳转，只显示当前页的小节范围', { timeout: 60_000 }, async t => {
   const { page, workspace, button, errors } = await openWorkspace(t, { width: 1260, height: 900 })
   await button('新建简谱').click()
