@@ -1,4 +1,4 @@
-import { nextTick, watch } from 'vue'
+import { nextTick, watch, onUnmounted } from 'vue'
 import { findJianpuNoteSpans } from '../utils/jianpuPlayback'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
@@ -175,8 +175,9 @@ export function useAutoTranspose({ props, transposing, textareaRef, emit }: Auto
     autoTransposeGate.reset()
   })
 
-  return {
-    autoTransposeGate, clearKeyChangeTimer, scheduleKeyChangeCheck,
-    flushPendingAutoTranspose,
-  }
+  onUnmounted(() => {
+    clearKeyChangeTimer()
+    autoTransposeGate.reset()
+  })
+  return { scheduleKeyChangeCheck, flushPendingAutoTranspose }
 }
