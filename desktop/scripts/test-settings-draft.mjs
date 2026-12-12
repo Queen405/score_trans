@@ -61,3 +61,22 @@ test('排版与密钥草稿独立，取消不写设置，保存只提交用户�
   assert.equal('ocr_api_key' in payload, false)
   assert.equal(store.draftDirty, false)
 })
+
+test('preferences preserve explicit zero and false, without mixing credentials into layout', () => {
+  const { readPreferences } = createLoader()('stores/settingsDraft.ts')
+  const source = {
+    jianpu_beat_gap_percent: 0, jianpu_margin_bottom_mm: 0, jianpu_balance_systems: false,
+    jianpu_system_gap_px: 0, jianpu_part_gap_px: null, ai_api_key: 'do-not-copy',
+    jianpu_auto_transpose: false, audiveris_auto_upscale: false,
+  }
+  const prefs = readPreferences(source)
+  assert.deepEqual(prefs.layout, makeLayoutConfig({
+    jianpu_note_font: 'arial', jianpu_beat_gap_percent: 0, jianpu_margin_bottom_mm: 0,
+    jianpu_balance_systems: false, jianpu_system_gap_px: 0,
+  }))
+  assert.equal(prefs.jianpuAutoTranspose, false)
+  assert.equal(prefs.audiverisAutoUpscale, false)
+  assert.doesNotMatch(JSON.stringify(prefs), /do-not-copy/)
+  prefs.layout.jianpu_note_font = 'arimo'
+  assert.equal(readPreferences({}).layout.jianpu_note_font, 'arial')
+})

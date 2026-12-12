@@ -1427,10 +1427,6 @@
       "FUNCTION | defineStore()": 350,
       "FUNCTION | defineStore().applyDraft": 65
     },
-    "desktop/src/renderer/src/stores/settingsDraft.ts": {
-      "COMPLEX | readPreferences": 44,
-      "FUNCTION | readPreferences": 50
-    },
     "desktop/src/renderer/src/stores/settingsStorage.ts": {
       "FUNCTION | useSettingsStorage": 87
     },
