@@ -3,7 +3,7 @@ from __future__ import annotations
 import fitz
 import pytest
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.services.export.export_service import (
+from score_trans.services.export.page_output import (
     svg_page_to_image,
     svg_pages_to_pdf,
 )

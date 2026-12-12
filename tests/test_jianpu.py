@@ -11,7 +11,7 @@ from score_trans.domain.write.jianpu_text import (
     score_to_jianpu_text,
     scores_to_jianpu_text,
 )
-from score_trans.services.export.export_service import _pitch_to_midi
+from score_trans.services.export.midi_timeline import _pitch_to_midi
 
 
 def test_parse_simple_jianpu() -> None:

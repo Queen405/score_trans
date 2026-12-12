@@ -25,8 +25,8 @@ from score_trans.models.export.schemas import (
 )
 from score_trans.models.render.schemas import BatchRenderRequest
 from score_trans.models.settings.config import ToolConfig
-from score_trans.services.export.export_service import (
-    ExportService,
+from score_trans.services.export.export_service import ExportService
+from score_trans.services.export.page_output import (
     svg_page_to_image,
     svg_pages_to_pdf,
 )
