@@ -1131,9 +1131,6 @@
     "desktop/src/renderer/src/App.vue": {
       "VUE | <module>": 441
     },
-    "desktop/src/renderer/src/api/ai.ts": {
-      "ENDPOINT | streamChat": 16
-    },
     "desktop/src/renderer/src/api/client.ts": {
       "FUNCTION | uploadFileData": 44
     },

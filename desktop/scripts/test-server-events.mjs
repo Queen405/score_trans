@@ -67,3 +67,32 @@ test('closing a timed stream releases the reader without aborting the caller', a
   assert.equal(body.locked, false)
   assert.equal(caller.signal.aborted, false)
 })
+
+test('chat delivers events in order and distinguishes cancellation from a network error', async () => {
+  const frames = [
+    ['session', { session_id: 's' }], ['delta', { content: '音' }], ['done', { session_id: 's' }],
+  ]
+  const { apiClientUrl } = await import('./lib/i18n-stub.mjs')
+  const client = await import(apiClientUrl)
+  let connected = true
+  const { aiApi } = createLoader({
+    './client': {
+      ...client,
+      authenticatedFetch: async () => {
+        if (!connected) throw new Error('offline')
+        return { ok: true, body: stream(frames.map(([name, data]) =>
+          'event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n').join('')) }
+      },
+    },
+  })('api/ai.ts')
+  const events = []
+  const result = await aiApi.streamChat({}, {
+    onSession: id => events.push(id), onDelta: text => events.push(text),
+    onDone: response => events.push(response.session_id),
+  })
+  assert.equal(result.error, null)
+  assert.deepEqual(events, ['s', '音', 's'])
+  connected = false
+  assert.ok((await aiApi.streamChat({}, {})).error)
+  assert.equal((await aiApi.streamChat({}, {}, AbortSignal.abort())).error, null)
+})

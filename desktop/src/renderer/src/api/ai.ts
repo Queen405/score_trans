@@ -3,7 +3,7 @@ import {
   ApiError,
   apiErrorFromResponse,
   authenticatedFetch,
-  apiFailure,
+  toApiResult,
   apiFetch,
   apiSuccess,
   getBaseURL,
@@ -50,16 +50,13 @@ export const aiApi = {
     handlers: ChatStreamHandlers,
     signal?: AbortSignal,
   ): Promise<ApiResult<void>> {
-    try {
-      await consumeStream<Record<string, unknown>>({
-        signal,
-        open: connection => openChat(req, connection),
-        receive: frame => handleChatEvent(frame, handlers),
-      })
-      return apiSuccess(undefined)
-    } catch (error) {
-      return signal?.aborted ? apiSuccess(undefined) : apiFailure(error)
-    }
+    const result = await toApiResult(consumeStream<Record<string, unknown>>({
+      signal,
+      open: connection => openChat(req, connection),
+      receive: frame => handleChatEvent(frame, handlers),
+    }))
+    // 用户主动停止保留已收到的文字，传输错误仍交给会话控制器。
+    return signal?.aborted ? apiSuccess(undefined) : result
   },
 }
 
