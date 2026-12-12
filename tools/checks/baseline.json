@@ -517,9 +517,6 @@
       "FUNCTION | CorrectionService.correct": 81
     },
     "backend/score_trans/services/correct/delete_marks.py": {
-      "COMPLEX | _remove_notation_mark": 33,
-      "DEPTH | _remove_notation_mark": 5,
-      "FUNCTION | _remove_notation_mark": 106,
       "FUNCTION | _rescale_duration_after_dot_removal": 41
     },
     "backend/score_trans/services/correct/delete_notes.py": {

@@ -24,39 +24,38 @@ logger = logging.getLogger(__name__)
 # Audiveris 形状对应的 MusicXML 容器和子节点。
 _SHAPE_TO_LEAF = {
     **{
-        key: (("articulations",), value)
-        for key, value in (ARTICULATIONS | PAUSES).items()
+        key: ("articulations", value) for key, value in (ARTICULATIONS | PAUSES).items()
     },
-    **{key: (("ornaments",), value) for key, value in ORNAMENTS.items()},
-    "FERMATA": (("notations",), "fermata"),
-    "FERMATA_BELOW": (("notations",), "fermata"),
-    "ARPEGGIATO": (("notations",), "arpeggiate"),
-    "BOW_UP": (("technical",), "up-bow"),
-    "BOW_DOWN": (("technical",), "down-bow"),
-    "PLUCK_P": (("technical",), "pluck"),
-    "PLUCK_I": (("technical",), "pluck"),
-    "PLUCK_M": (("technical",), "pluck"),
-    "PLUCK_A": (("technical",), "pluck"),
-    "PEDAL_MARK": (("direction-type",), "pedal"),
-    "PEDAL_UP_MARK": (("direction-type",), "pedal"),
+    **{key: ("ornaments", value) for key, value in ORNAMENTS.items()},
+    "FERMATA": ("notations", "fermata"),
+    "FERMATA_BELOW": ("notations", "fermata"),
+    "ARPEGGIATO": ("notations", "arpeggiate"),
+    "BOW_UP": ("technical", "up-bow"),
+    "BOW_DOWN": ("technical", "down-bow"),
+    "PLUCK_P": ("technical", "pluck"),
+    "PLUCK_I": ("technical", "pluck"),
+    "PLUCK_M": ("technical", "pluck"),
+    "PLUCK_A": ("technical", "pluck"),
+    "PEDAL_MARK": ("direction-type", "pedal"),
+    "PEDAL_UP_MARK": ("direction-type", "pedal"),
 }
 
 _TAG_TO_LEAF = {
-    "dynamics": (("direction-type",), "dynamics"),
-    "dynamic": (("direction-type",), "dynamics"),
-    "fingering": (("technical",), "fingering"),
-    "plucking": (("technical",), "pluck"),
-    "wedge": (("direction-type",), "wedge"),
-    "pedal": (("direction-type",), "pedal"),
-    "fermata": (("notations",), "fermata"),
-    "arpeggiato": (("notations",), "arpeggiate"),
+    "dynamics": ("direction-type", "dynamics"),
+    "dynamic": ("direction-type", "dynamics"),
+    "fingering": ("technical", "fingering"),
+    "plucking": ("technical", "pluck"),
+    "wedge": ("direction-type", "wedge"),
+    "pedal": ("direction-type", "pedal"),
+    "fermata": ("notations", "fermata"),
+    "arpeggiato": ("notations", "arpeggiate"),
 }
 
 
-def _notation_leaf(tag: str, shape: str) -> tuple[tuple[str, ...], str]:
+def _notation_leaf(tag: str, shape: str) -> tuple[str, str]:
     if tag in {"pause", "breath-mark", "caesura"}:
-        return ("articulations",), "caesura" if "CAESURA" in shape else "breath-mark"
-    return _TAG_TO_LEAF.get(tag) or _SHAPE_TO_LEAF.get(shape, ((), ""))
+        return "articulations", "caesura" if "CAESURA" in shape else "breath-mark"
+    return _TAG_TO_LEAF.get(tag) or _SHAPE_TO_LEAF.get(shape, ("", ""))
 
 
 def _remove_sound_attribute(owner: ET.Element, ns: str, tag: str) -> None:
@@ -72,104 +71,100 @@ def _remove_sound_attribute(owner: ET.Element, ns: str, tag: str) -> None:
             owner.remove(sound)
 
 
+def _remove_children(container: ET.Element, ns: str, name: str) -> bool:
+    marks = container.findall(_q(ns, name))
+    for mark in marks:
+        container.remove(mark)
+    return bool(marks)
+
+
+def _remove_curve(root: ET.Element, ns: str, entity: CorrectableEntity) -> bool:
+    # 导出的延音线可能沿用连线实体 ID，需同时移除播放用 tie 和排版用 tied。
+    suffix = entity.musicxml_locator[2:]
+    ties = {f"ts-{suffix}", f"te-{suffix}"}
+    is_tie = entity.tag == "tie" or any(
+        segment in ties
+        for target in _matching_elements(root, entity)
+        for segment in target.get(entity.musicxml_attribute, "").split("__")
+    )
+    names = ("tie", "tied") if is_tie else ("slur",)
+    changed = False
+    for note in _matching_notes(root, ns, entity):
+        notations = note.find(_q(ns, "notations"))
+        for container in (note, notations) if notations is not None else (note,):
+            for name in names:
+                changed |= _remove_children(container, ns, name)
+    return changed
+
+
+def _remove_dot(root: ET.Element, ns: str, entity: CorrectableEntity) -> None:
+    for note in _matching_notes(root, ns, entity):
+        for member in _chord_notes(root, ns, note):
+            dot = member.find(_q(ns, "dot"))
+            if dot is not None:
+                member.remove(dot)
+                _rescale_duration_after_dot_removal(root, ns, member)
+                return
+    localized_warning(
+        logger, "warning.dot", "跳过无法定位的附点标记：%s", id=entity.source_id
+    )
+
+
+def _owner(
+    root: ET.Element, ns: str, target: ET.Element, tag: str
+) -> ET.Element | None:
+    note = _ancestor(root, target, _q(ns, "note"))
+    if note is not None:
+        return (
+            _direction_for_note(root, ns, note)
+            if tag in {"dynamic", "dynamics"}
+            else note
+        )
+    direction = _ancestor(root, target, _q(ns, "direction"))
+    return direction if direction is not None else target
+
+
+def _remove_leaf(
+    owner: ET.Element, ns: str, tag: str, container: str, leaf: str
+) -> bool:
+    changed = False
+    for group in list(owner.iter(_q(ns, container))):
+        changed |= _remove_children(group, ns, leaf)
+    if tag in {"dynamics", "dynamic"}:
+        for direction_type in owner.findall(_q(ns, "direction-type")):
+            if not len(direction_type):
+                owner.remove(direction_type)
+    _remove_sound_attribute(owner, ns, tag)
+    return changed
+
+
 def _remove_notation_mark(root: ET.Element, ns: str, entity: CorrectableEntity) -> None:
     """仅移除指定标记，保留同一音符或方向元素上的其他记号和文字。"""
     tag = entity.tag
-    targets = _matching_elements(root, entity)
-
-    if tag in {"slur", "tie", "tuplet"}:
-        notes = _matching_notes(root, ns, entity)
-        if tag == "tuplet":
-            _edit_tuplet(root, ns, entity, None)
-            return
-        locator_suffix = entity.musicxml_locator[2:]
-        is_tie = tag == "tie" or (
-            tag == "slur"
-            and any(
-                segment in {f"ts-{locator_suffix}", f"te-{locator_suffix}"}
-                for target in targets
-                for segment in target.get(entity.musicxml_attribute, "").split("__")
-            )
-        )
-        names = {
-            "slur": ("tie", "tied") if is_tie else ("slur",),
-            "tie": ("tie", "tied"),
-            "tuplet": ("tuplet",),
-        }[tag]
-        changed = False
-        for note in notes:
-            notations = note.find(_q(ns, "notations"))
-            for container in (note, notations) if notations is not None else (note,):
-                for name in names:
-                    for mark in list(container.findall(_q(ns, name))):
-                        container.remove(mark)
-                        changed = True
-        if not changed:
+    if tag == "tuplet":
+        _edit_tuplet(root, ns, entity, None)
+        return
+    if tag == "augmentation-dot":
+        _remove_dot(root, ns, entity)
+        return
+    if tag in {"slur", "tie"}:
+        changed = _remove_curve(root, ns, entity)
+    else:
+        container, leaf = _notation_leaf(tag, entity.shape.upper())
+        if not container:
             localized_warning(
                 logger,
-                "warning.mark",
-                "跳过无法定位的%s标记：%s",
+                "warning.deletion",
+                "暂不支持删除%s标记：%s",
                 tag=tag,
                 id=entity.source_id,
             )
-        return
-
-    if tag == "augmentation-dot":
-        notes = _matching_notes(root, ns, entity)
-        for note in notes:
-            for member in _chord_notes(root, ns, note):
-                dot = member.find(_q(ns, "dot"))
-                if dot is not None:
-                    member.remove(dot)
-                    _rescale_duration_after_dot_removal(root, ns, member)
-                    return
-        localized_warning(
-            logger, "warning.dot", "跳过无法定位的附点标记：%s", id=entity.source_id
-        )
-        return
-
-    containers, leaf = _notation_leaf(tag, entity.shape.upper())
-    if not containers:
-        localized_warning(
-            logger,
-            "warning.deletion",
-            "暂不支持删除%s标记：%s",
-            tag=tag,
-            id=entity.source_id,
-        )
-        return
-    changed = False
-    for target in targets:
-        # For direction-based entities target is normally the direction itself;
-        # for note-based marks it is the note id or a nested element.
-        owners = [target]
-        note = _ancestor(root, target, _q(ns, "note"))
-        direction = _ancestor(root, target, _q(ns, "direction"))
-        if note is not None:
-            if tag in {"dynamics", "dynamic"}:
-                dynamic_direction = _direction_for_note(root, ns, note)
-                owners = [dynamic_direction] if dynamic_direction is not None else []
-            else:
-                owners = [note]
-        elif direction is not None:
-            owners = [direction]
-        for owner in owners:
-            for container_name in containers:
-                containers_found = (
-                    [owner]
-                    if _local_name(owner.tag) == container_name
-                    else list(owner.iter(_q(ns, container_name)))
-                )
-                for container in containers_found:
-                    for mark in list(container.findall(_q(ns, leaf))):
-                        container.remove(mark)
-                        changed = True
-            if tag in {"dynamics", "dynamic"}:
-                for direction_type in list(owner.findall(_q(ns, "direction-type"))):
-                    if not list(direction_type):
-                        owner.remove(direction_type)
-
-            _remove_sound_attribute(owner, ns, tag)
+            return
+        changed = False
+        for target in _matching_elements(root, entity):
+            owner = _owner(root, ns, target, tag)
+            if owner is not None:
+                changed |= _remove_leaf(owner, ns, tag, container, leaf)
     if not changed:
         localized_warning(
             logger,
