@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 
 from ...models.common.types import (
     SUPPORTED_INSTRUMENT_PROFILES,
@@ -11,13 +12,11 @@ from ...models.common.types import (
 from ..jianpu_tokens import (
     MULTI_REST_BAR,
     TUPLET_TOKEN,
-    multi_rest_count,
     tuplet_token_pattern,
 )
 from .lyrics import _extract_lyric_blocks
+from .measure_cursor import MeasureCursor
 from .notation_types import (
-    _ENDING_CLOSE_TOKENS,
-    _ENDING_OPEN_PATTERN,
     MAX_TEMPO,
     MIN_TEMPO,
     JianpuOptions,
@@ -29,36 +28,105 @@ from .notation_types import (
 from .recovery import _PreviewRecovery
 
 
+@dataclass(slots=True)
+class _Scan:
+    options: JianpuOptions = field(default_factory=JianpuOptions)
+    tokens: list[_Token] = field(default_factory=list)
+    cursor: MeasureCursor = field(default_factory=MeasureCursor)
+    saw_score_tokens: bool = False
+
+    def declaration(self, token: _Token) -> None:
+        self.tokens.append(token)
+        self.cursor.skip_empty = False
+
+    def header(
+        self, stripped: str, position: tuple[int, int, int, str], *, preview: bool
+    ) -> bool:
+        measure = str(self.cursor.current_measure)
+
+        def token(value: str) -> _Token:
+            return _token_with_offsets(
+                value, *position, measure=measure, standalone_line=True
+            )
+
+        if re.fullmatch(r"\d+/\d+", stripped):
+            if self.saw_score_tokens:
+                self.declaration(token(stripped))
+            else:
+                beats, beat_type = map(int, stripped.split("/", 1))
+                if beats <= 0 or beat_type <= 0:
+                    raise JianpuSyntaxError(
+                        _token_with_offsets(stripped, *position),
+                        f"拍号无效：{stripped}，分子分母必须为正整数",
+                    )
+                self.options.beats = beats
+                self.options.beat_type = beat_type
+                self.options.meter_explicit = True
+            return True
+
+        if "=" not in stripped or stripped.startswith(("|", ":", "[", "\\", "^", "$")):
+            return False
+        key, value = (part.strip() for part in stripped.split("=", 1))
+        if key == "1" and _is_key_name(value):
+            if self.saw_score_tokens or self.options.key_explicit:
+                self.declaration(token(stripped))
+            else:
+                self.options.key = value
+                self.options.key_explicit = True
+        elif key == "title":
+            self.options.title = value or self.options.title
+        elif key == "tempo" and re.fullmatch(r"[^\s|]+", value):
+            tempo_token = _token_with_offsets(
+                stripped,
+                *position,
+                measure=measure,
+                standalone_line=self.saw_score_tokens,
+            )
+            tempo = _parse_tempo_token(tempo_token)
+            if self.saw_score_tokens:
+                self.declaration(tempo_token)
+            else:
+                self.options.tempo = tempo
+        elif key == "instrument":
+            if value not in SUPPORTED_INSTRUMENT_PROFILES:
+                raise JianpuSyntaxError(
+                    _token_with_offsets(stripped, *position),
+                    f"不支持的乐器模式 {value}，请使用 "
+                    + "、".join(SUPPORTED_INSTRUMENT_PROFILES),
+                )
+            if preview and self.saw_score_tokens:
+                self.tokens.append(token("instrument=" + value))
+            else:
+                self.options.instrument_profile = normalize_instrument_profile(value)
+        else:
+            return False
+        return True
+
+    def body(self, token: _Token) -> None:
+        if _is_key_or_time_token(token.value) or _is_tempo_token(token.value):
+            self.declaration(token)
+            return
+        self.tokens.append(token)
+        self.saw_score_tokens = True
+        self.cursor.advance(token.value)
+
+
 def _read_new_syntax(
     text: str, *, recovery: _PreviewRecovery | None = None
 ) -> tuple[JianpuOptions, list[_Token], list[_LyricLine]]:
-    """读取新语法，产出 token 流。
-
-    注意：token 的 `measure` 是**整篇文档的累计小节线计数**。按页连续的显示号
-    由 `_relabel_measure_numbers` 事后重打，因为准确的分段需要 `parse_jianpu_parts`
-    的结果，而解析会失败（文档本身有语法错误时正是最需要正确小节号的场景）。
-    """
-    options = JianpuOptions()
-    tokens: list[_Token] = []
+    """分开处理头字段、正文和局部错误，所有词元均使用原文 UTF-16 偏移。"""
+    scan = _Scan()
     lyrics, text = _extract_lyric_blocks(text, recovery=recovery)
-    saw_key = False
-    saw_score_tokens = False
-    current_measure = 1
-    pending_repeat = 1
-    saw_token_since_bar = False
-    # T8：以下四个状态让 current_measure 的推进对齐 flush_measure 的语义
-    # （|:/:| 不产生空小节、:| 之后的空小节吞掉、backward *N 之后的空小节吞掉）。
-    skip_empty = False
-    repeat_applied_backward = False
-    after_repeat_start = False
-    has_measures = False
-    raw_lines = text.splitlines(keepends=True)
-    line_start_utf16 = 0
-    line_utf16_starts: list[int] = []
-    for raw_line_with_ending in raw_lines:
-        line_utf16_starts.append(line_start_utf16)
-        line_start_utf16 += _utf16_length(raw_line_with_ending)
-    for line_no, raw_with_ending in enumerate(raw_lines, start=1):
+
+    pattern = re.compile(
+        rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$;|]*')}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
+        if recovery is not None
+        else rf"\{{[^}}]*\}}|{TUPLET_TOKEN.pattern}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
+    )
+    next_line_start = 0
+    for line_no, raw_with_ending in enumerate(text.splitlines(keepends=True), start=1):
+        line_start_utf16 = next_line_start
+        next_line_start += _utf16_length(raw_with_ending)
         original_line = raw_with_ending.rstrip("\r\n")
         raw_line = _strip_inline_comment(original_line)
         stripped = raw_line.strip()
@@ -75,119 +143,26 @@ def _read_new_syntax(
                 _Token(stripped.split()[0], line_no, column, start, start + 3),
                 "旧歌词语法已移除，请使用 /L: .../ 歌词块",
             )
-        # 头字段占据一整行，调号、拍号、速度和乐器共用同一个原文位置。
-        header_position = (
-            line_no,
-            raw_line.find(stripped),
-            line_utf16_starts[line_no - 1],
-            original_line,
-        )
+
+        position = (line_no, raw_line.find(stripped), line_start_utf16, original_line)
         try:
-            if "=" in stripped and not stripped.startswith(
-                ("|", ":", "[", "\\", "^", "$")
+            if scan.header(
+                stripped,
+                position,
+                preview=recovery is not None and not recovery.playback,
             ):
-                key, value = [part.strip() for part in stripped.split("=", 1)]
-                if key == "1" and _is_key_name(value):
-                    if saw_score_tokens or saw_key:
-                        tokens.append(
-                            _token_with_offsets(
-                                stripped,
-                                *header_position,
-                                measure=str(current_measure),
-                                standalone_line=True,
-                            )
-                        )
-                        skip_empty = False
-                    else:
-                        options.key = value
-                        options.key_explicit = True
-                        saw_key = True
-                    continue
-                if key == "title":
-                    options.title = value or options.title
-                    continue
-                if key == "tempo" and re.fullmatch(r"[^\s|]+", value):
-                    tempo_token = _token_with_offsets(
-                        stripped,
-                        *header_position,
-                        measure=str(current_measure),
-                        standalone_line=saw_score_tokens,
-                    )
-                    tempo = _parse_tempo_token(tempo_token)
-                    if saw_score_tokens:
-                        tokens.append(tempo_token)
-                        skip_empty = False
-                    else:
-                        options.tempo = tempo
-                    continue
-                if key == "instrument":
-                    if value not in SUPPORTED_INSTRUMENT_PROFILES:
-                        raise JianpuSyntaxError(
-                            _token_with_offsets(
-                                stripped,
-                                *header_position,
-                            ),
-                            f"不支持的乐器模式 {value}，"
-                            "请使用 " + "、".join(SUPPORTED_INSTRUMENT_PROFILES),
-                        )
-                    if (
-                        recovery is not None
-                        and not recovery.playback
-                        and saw_score_tokens
-                    ):
-                        tokens.append(
-                            _token_with_offsets(
-                                "instrument=" + value,
-                                *header_position,
-                                measure=str(current_measure),
-                                standalone_line=True,
-                            )
-                        )
-                    else:
-                        options.instrument_profile = normalize_instrument_profile(value)
-                    continue
-            if re.fullmatch(r"\d+/\d+", stripped):
-                beats, beat_type = stripped.split("/", 1)
-                if saw_score_tokens:
-                    tokens.append(
-                        _token_with_offsets(
-                            stripped,
-                            *header_position,
-                            measure=str(current_measure),
-                            standalone_line=True,
-                        )
-                    )
-                    skip_empty = False
-                else:
-                    if int(beats) <= 0 or int(beat_type) <= 0:
-                        raise JianpuSyntaxError(
-                            _token_with_offsets(
-                                stripped,
-                                *header_position,
-                            ),
-                            f"拍号无效：{stripped}，分子分母必须为正整数",
-                        )
-                    options.beats = int(beats)
-                    options.beat_type = int(beat_type)
-                    options.meter_explicit = True
                 continue
         except JianpuSyntaxError as exc:
             if recovery is None or recovery.playback:
                 raise
             recovery.lexical_errors[exc.token.start_utf16 or 0] = exc
-            tokens.append(exc.token)
-            saw_token_since_bar = True
-            saw_score_tokens = True
+
+            scan.tokens.append(exc.token)
+            scan.cursor.saw_token_since_bar = True
+            scan.saw_score_tokens = True
             continue
         original_column = max(original_line.find(raw_line), 0)
-        for match in re.finditer(
-            (
-                rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$;|]*')}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
-                if recovery is not None
-                else rf"\{{[^}}]*\}}|{TUPLET_TOKEN.pattern}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
-            ),
-            raw_line,
-        ):
+        for match in pattern.finditer(raw_line):
             raw_token = match.group(0)
             if _is_measure_label_token(raw_token):
                 continue
@@ -195,63 +170,13 @@ def _read_new_syntax(
                 raw_token,
                 line_no,
                 original_column + match.start(),
-                line_utf16_starts[line_no - 1],
+                line_start_utf16,
                 original_line,
-                measure=str(current_measure),
+                measure=str(scan.cursor.current_measure),
             )
-            tokens.append(token)
-            if _is_key_or_time_token(raw_token) or _is_tempo_token(raw_token):
-                skip_empty = False
-                continue
-            saw_score_tokens = True
-            if raw_token.startswith("|*"):
-                current_measure += multi_rest_count(raw_token) or 1
-                pending_repeat = 1
-                has_measures = True
-                saw_token_since_bar = skip_empty = after_repeat_start = (
-                    repeat_applied_backward
-                ) = False
-            elif raw_token in {"|", "||", "|:", ":|"}:
-                # 对齐 flush_measure：有内容才推进 pending_repeat 个号；空小节按规则吞并。
-                if saw_token_since_bar:
-                    current_measure += pending_repeat
-                    has_measures = True
-                    after_repeat_start = False
-                elif repeat_applied_backward:
-                    # backward *N 之后的空小节被吞掉，不再推进。
-                    repeat_applied_backward = False
-                elif raw_token in {"|", "||"} and not skip_empty:
-                    # 非 :| 之后的空小节保留为整小节休止，占 1 个号。
-                    current_measure += 1
-                    has_measures = True
-                    after_repeat_start = False
-                # |: / :| 自身的空 flush 不产生小节。
-                pending_repeat = 1
-                saw_token_since_bar = False
-                if raw_token == "|:":
-                    after_repeat_start = True
-                    skip_empty = False
-                elif raw_token == ":|":
-                    skip_empty = True
-                else:
-                    skip_empty = False
-            elif re.fullmatch(r"\*\d+", raw_token):
-                repeat_n = max(1, int(raw_token[1:]))
-                if not saw_token_since_bar and has_measures and not after_repeat_start:
-                    # backward：覆盖上一小节的反复次数（扩展占号，不新增小节）。
-                    current_measure += repeat_n - 1
-                    repeat_applied_backward = True
-                else:
-                    pending_repeat = repeat_n
-            elif (
-                _ENDING_OPEN_PATTERN.fullmatch(raw_token)
-                or raw_token in _ENDING_CLOSE_TOKENS
-            ):
-                # 房子标记不占小节内容（对齐主解析：:| 之后 {1.} | 的空小节同样被吞并）。
-                pass
-            else:
-                saw_token_since_bar = True
-    return options, tokens, lyrics
+
+            scan.body(token)
+    return scan.options, scan.tokens, lyrics
 
 
 def _token_with_offsets(

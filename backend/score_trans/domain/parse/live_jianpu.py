@@ -8,8 +8,8 @@ from dataclasses import dataclass, replace
 from ...models.render.live import LiveMeasureSelection
 from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore, Measure
 from ...models.syntax.schemas import SyntaxDiagnostic
+from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
 from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
-from .jianpu_text import _PAGE_MARKER_RE
 from .lexer import _read_new_syntax
 from .lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
 from .notation_types import (

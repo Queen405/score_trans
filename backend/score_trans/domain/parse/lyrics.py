@@ -44,20 +44,143 @@ def _find_lyric_block_end(text: str, start: int) -> int | None:
     )
 
 
+_LyricLane = list[tuple[Fraction, Fraction, str]]
+
+
+def _lyric_word(text: str, raw_word: str, word_start: int) -> tuple[Fraction, str]:
+    word_end = word_start + len(raw_word)
+    # 显式时值花括号语法：h{Twinkle}、q{star} 等。
+    # 花括号明确分隔时值前缀和歌词正文，绕过英文保护规则。
+    brace_match = _BRACE_LYRIC_PATTERN.match(raw_word)
+    if re.match(_FRACTIONAL_LYRIC_PREFIX, raw_word):
+        fractional = _FRACTIONAL_LYRIC_PATTERN.fullmatch(raw_word)
+        try:
+            duration = Fraction(fractional["length"]) if fractional else Fraction(0)
+        except ZeroDivisionError:
+            duration = Fraction(0)
+        if duration <= 0:
+            raise JianpuSyntaxError(
+                _source_token(text, word_start, word_end, raw_word),
+                "歌词分数时值必须是正分数，例如 1/3${la}$ 或 1/3$0$",
+            )
+        assert fractional is not None
+        word = fractional["content"] or "0"
+    elif brace_match:
+        prefix, content = brace_match.group("prefix", "content")
+        if duration_prefix(prefix) != prefix:
+            raise JianpuSyntaxError(
+                _source_token(text, word_start, word_end, raw_word),
+                f"无效的歌词时值前缀「{prefix}」",
+            )
+        duration, _ = consume_duration_prefix(prefix)
+        word = content
+    elif _MALFORMED_BRACE_LYRIC_PATTERN.match(raw_word):
+        raise JianpuSyntaxError(
+            _source_token(text, word_start, word_end, raw_word),
+            "歌词花括号格式错误，正确写法如 h{Twinkle}、q{star}",
+        )
+    else:
+        duration, word = consume_duration_prefix(raw_word)
+
+        # do 和 we 等英文单词的首字母也可能是时值前缀，保留完整的英文单词。
+        if word and word.isascii() and word.isalpha() and raw_word[0] in "whqsd":
+            duration, word = Fraction(1), raw_word
+    if not word:
+        raise JianpuSyntaxError(
+            _source_token(text, word_start, word_end, raw_word),
+            "歌词时值前缀后缺少歌词；空拍请使用 q0、s0 等写法",
+        )
+
+    return duration, word
+
+
+def _lyric_lane(text: str, raw_lane: str, lane_offset: int) -> _LyricLane:
+    cursor = Fraction(0)
+    entries: _LyricLane = []
+    for word_match in re.finditer(r"\S+", raw_lane):
+        raw_word = word_match.group()
+        word_start = lane_offset + word_match.start()
+
+        duration, word = _lyric_word(text, raw_word, word_start)
+        if word != "0":
+            entries.append((cursor, duration, word))
+        cursor += duration
+    return entries
+
+
+def _lyric_measure(
+    text: str, raw_measure: str, measure_offset: int, lane_count: int
+) -> list[_LyricLane]:
+    raw_lanes: list[tuple[str, int]] = []
+    lane_pos = measure_offset
+    for lane_part in raw_measure.split("&"):
+        raw_lanes.append((lane_part, lane_pos))
+        lane_pos += len(lane_part) + 1
+
+    if len(raw_lanes) != lane_count:
+        anchor = measure_offset + len(raw_measure) - len(raw_measure.lstrip())
+        anchor_end = measure_offset + len(raw_measure.rstrip())
+        if anchor_end <= anchor:
+            anchor_end = anchor + 1
+        raise JianpuSyntaxError(
+            _source_token(text, anchor, anchor_end, raw_measure.strip() or "&"),
+            "每个歌词小节必须有相同数量的 & 分隔流",
+        )
+
+    return [_lyric_lane(text, raw, offset) for raw, offset in raw_lanes]
+
+
+def _lyric_lines(
+    text: str,
+    raw_measures: list[tuple[str, int]],
+    header: _Token,
+    block_start: int,
+    block_end: int,
+    recovery: _PreviewRecovery | None,
+    unterminated_error: JianpuSyntaxError | None,
+) -> list[_LyricLine]:
+    # 首小节即使出错，也要保留它声明的歌词行数供试听容错使用。
+    lane_count = raw_measures[0][0].count("&") + 1
+    parsed: list[list[_LyricLane]] = []
+    for raw_measure, measure_offset in raw_measures:
+        try:
+            parsed.append(_lyric_measure(text, raw_measure, measure_offset, lane_count))
+        except JianpuSyntaxError as exc:
+            if recovery is None:
+                raise
+            if recovery.playback:
+                # 歌词附在第一声部，试听只静音这一声部，后续小节继续对齐。
+                recovery.errors.setdefault(len(parsed), exc)
+                recovery.muted_lanes.setdefault(len(parsed), set()).add(1)
+                parsed.append([[] for _ in range(lane_count)])
+                continue
+
+            # 预览保留出错前的歌词并标记错误位置。
+            recovery.errors[len(parsed)] = exc
+            break
+
+    if unterminated_error is not None:
+        assert recovery is not None
+        recovery.errors.setdefault(len(parsed), unterminated_error)
+
+    return [
+        _LyricLine(
+            verse=lane_index + 1,
+            measures=[measure[lane_index] for measure in parsed],
+            source_line=header.line,
+            source_start=_utf16_length(text[:block_start]),
+            source_end=_utf16_length(text[:block_end]),
+        )
+        for lane_index in range(lane_count)
+    ]
+
+
 def _extract_lyric_blocks(
     text: str,
     *,
     recovery: _PreviewRecovery | None = None,
 ) -> tuple[list[_LyricLine], str]:
-    """Parse slash-delimited lyric blocks and mask them without shifting offsets.
-
-    ``recovery`` is only passed by the lenient render path. A missing closing
-    slash or a measure-local lyric error then degrades to "no lyrics on the
-    affected measure" instead of aborting the whole score, matching the live
-    preview behaviour. Block-layout errors (not on its own line, multiple
-    blocks, trailing content) still raise because the block boundary itself is
-    unreliable.
-    """
+    """遮蔽歌词时保留正文行列，歌词正文按原始偏移分段。"""
     starts = list(_LYRIC_BLOCK_START.finditer(text))
     if not starts:
         match = re.search(r"(?m)^\s*L\d*:", text)
@@ -82,8 +205,8 @@ def _extract_lyric_blocks(
         unterminated_error = JianpuSyntaxError(header, "歌词块缺少结束符 /")
         if recovery is None or recovery.playback:
             raise unterminated_error
-        # The block is still being typed (or an old history entry lost its
-        # closing slash). Treat the rest of the page as the lyric body.
+
+        # 编辑中可能尚未输入闭合符，此时解析到页尾。
         end = len(text)
         block_end = len(text)
     else:
@@ -141,133 +264,15 @@ def _extract_lyric_blocks(
         recovery.errors[0] = error
         return [], masked
 
-    lane_count: int | None = None
-    parsed: list[list[list[tuple[Fraction, Fraction, str]]]] = []
-
-    def parse_lyric_measure(
-        raw_measure: str,
-        measure_offset: int,
-    ) -> list[list[tuple[Fraction, Fraction, str]]]:
-        nonlocal lane_count
-        raw_lanes: list[tuple[str, int]] = []
-        lane_pos = measure_offset
-        for lane_part in raw_measure.split("&"):
-            raw_lanes.append((lane_part, lane_pos))
-            lane_pos += len(lane_part) + 1
-        if lane_count is None:
-            lane_count = len(raw_lanes)
-        elif len(raw_lanes) != lane_count:
-            anchor = measure_offset + len(raw_measure) - len(raw_measure.lstrip())
-            anchor_end = measure_offset + len(raw_measure.rstrip())
-            if anchor_end <= anchor:
-                anchor_end = anchor + 1
-            raise JianpuSyntaxError(
-                _source_token(text, anchor, anchor_end, raw_measure.strip() or "&"),
-                "每个歌词小节必须有相同数量的 & 分隔流",
-            )
-        measure_lanes: list[list[tuple[Fraction, Fraction, str]]] = []
-        for raw_lane, lane_offset in raw_lanes:
-            cursor = Fraction(0)
-            entries: list[tuple[Fraction, Fraction, str]] = []
-            for word_match in re.finditer(r"\S+", raw_lane):
-                raw_word = word_match.group()
-                word_start = lane_offset + word_match.start()
-                word_end = lane_offset + word_match.end()
-                # 显式时值花括号语法：h{Twinkle}、q{star} 等。
-                # 花括号明确分隔时值前缀和歌词正文，绕过英文保护规则。
-                brace_match = _BRACE_LYRIC_PATTERN.match(raw_word)
-                if re.match(_FRACTIONAL_LYRIC_PREFIX, raw_word):
-                    fractional = _FRACTIONAL_LYRIC_PATTERN.fullmatch(raw_word)
-                    try:
-                        duration = (
-                            Fraction(fractional["length"])
-                            if fractional
-                            else Fraction(0)
-                        )
-                    except ZeroDivisionError:
-                        duration = Fraction(0)
-                    if duration <= 0:
-                        raise JianpuSyntaxError(
-                            _source_token(text, word_start, word_end, raw_word),
-                            "歌词分数时值必须是正分数，例如 1/3${la}$ 或 1/3$0$",
-                        )
-                    assert fractional is not None
-                    word = fractional["content"] or "0"
-                elif brace_match:
-                    prefix, content = brace_match.group("prefix", "content")
-                    if duration_prefix(prefix) != prefix:
-                        raise JianpuSyntaxError(
-                            _source_token(text, word_start, word_end, raw_word),
-                            f"无效的歌词时值前缀「{prefix}」",
-                        )
-                    duration, _ = consume_duration_prefix(prefix)
-                    word = content
-                elif _MALFORMED_BRACE_LYRIC_PATTERN.match(raw_word):
-                    raise JianpuSyntaxError(
-                        _source_token(text, word_start, word_end, raw_word),
-                        "歌词花括号格式错误，正确写法如 h{Twinkle}、q{star}",
-                    )
-                else:
-                    duration, word = consume_duration_prefix(raw_word)
-                    # w/h/q/s/d are both duration prefixes and the start of
-                    # ordinary Latin lyric words such as "do" or "we".
-                    # Preserve alphabetic words; qf/qs are already excluded
-                    # by consume_duration_prefix and never reach here.
-                    if (
-                        word
-                        and word.isascii()
-                        and word.isalpha()
-                        and raw_word[0] in "whqsd"
-                    ):
-                        duration, word = Fraction(1), raw_word
-                if word == "0":
-                    cursor += duration
-                    continue
-                if not word:
-                    raise JianpuSyntaxError(
-                        _source_token(text, word_start, word_end, raw_word),
-                        "歌词时值前缀后缺少歌词；空拍请使用 q0、s0 等写法",
-                    )
-                entries.append((cursor, duration, word))
-                cursor += duration
-            measure_lanes.append(entries)
-        return measure_lanes
-
-    for raw_measure, measure_offset in raw_measures:
-        try:
-            parsed.append(parse_lyric_measure(raw_measure, measure_offset))
-        except JianpuSyntaxError as exc:
-            if recovery is None:
-                raise
-            if recovery.playback:
-                # The lyric streams are verses of voice 1, not musical lanes.
-                # Known lyric bar boundaries permit a voice-1 mute without
-                # shifting any of the remaining lyric or score measures.
-                recovery.errors.setdefault(len(parsed), exc)
-                recovery.muted_lanes.setdefault(len(parsed), set()).add(1)
-                parsed.append([[] for _ in range(lane_count or 1)])
-                continue
-            # Keep the measures before the error; the shared recovery path
-            # marks the errored measure and drops lyrics only after it.
-            recovery.errors[len(parsed)] = exc
-            break
-
-    if unterminated_error is not None:
-        # Mark the measure where the lyric block stops so the final render
-        # still tells the user why the lyrics end there.
-        recovery.errors.setdefault(len(parsed), unterminated_error)
-
-    lyrics = [
-        _LyricLine(
-            verse=lane_index + 1,
-            measures=[measure[lane_index] for measure in parsed],
-            source_line=header.line,
-            source_start=_utf16_length(text[: start_match.start()]),
-            source_end=_utf16_length(text[:block_end]),
-        )
-        for lane_index in range(lane_count or 0)
-    ]
-    return lyrics, masked
+    return _lyric_lines(
+        text,
+        raw_measures,
+        header,
+        start_match.start(),
+        block_end,
+        recovery,
+        unterminated_error,
+    ), masked
 
 
 def _apply_lyrics(
