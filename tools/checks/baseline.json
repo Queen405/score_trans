@@ -1,10 +1,6 @@
 {
   "commit": "9a89abbd22f1cce6e890deeeca3430c528ca1ea5",
   "files": {
-    "backend/score_trans/api/pipeline/routes.py": {
-      "ARGS | run_pipeline": 37,
-      "ROUTE | run_pipeline": 40
-    },
     "backend/score_trans/api/request_limits.py": {
       "FUNCTION | RequestBodyLimitMiddleware.__call__": 50
     },
@@ -431,12 +427,6 @@
       "DEPTH | HistoryActions.save_batch": 4,
       "FILE | <module>": 397,
       "FUNCTION | HistoryActions.save_batch": 67
-    },
-    "backend/score_trans/exec/pipeline/actions.py": {
-      "ARGS | PipelineActions.run_pipeline_from_path": 11,
-      "ARGS | PipelineActions.submit_pipeline_task": 9,
-      "FUNCTION | PipelineActions._register_outputs": 49,
-      "FUNCTION | PipelineActions.run_pipeline_from_path": 51
     },
     "backend/score_trans/exec/pipeline/recognition.py": {
       "ARGS | FullPipelineAction.execute": 14,

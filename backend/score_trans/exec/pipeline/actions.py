@@ -7,15 +7,12 @@ from pathlib import Path
 from ...models.common.errors import MissingFileError
 from ...models.common.messages import msg
 from ...models.common.protocols import UploadFileLike
-from ...models.common.types import (
-    AccidentalMode,
-    InstrumentProfile,
-    MeasureNumberMode,
-    PolyphonyMode,
-)
 from ...models.convert.schemas import MusicXmlNotationOptions
-from ...models.pipeline.schemas import PipelineByFileIdRequest, PipelineResponse
-from ...models.render.layout import A4LayoutRequest
+from ...models.pipeline.schemas import (
+    PipelineByFileIdRequest,
+    PipelineOptions,
+    PipelineResponse,
+)
 from ...models.render.schemas import RenderedSvgPage
 from ...models.tasks.entities import (
     OmrObserver,
@@ -64,35 +61,43 @@ class PipelineActions:
             raise MissingFileError(file_id)
         return path
 
+    def _check_ocr(self, default: bool) -> bool:
+        enabled = self.settings.get_bool("enable_omr_ocr", default)
+        if enabled:
+            ensure_ocr_api_key_or_raise()
+        return enabled
+
     async def submit_pipeline_task_by_file_id(
         self, req: PipelineByFileIdRequest, *, tasks: TaskActions
     ) -> TaskSubmitResponse:
-        input_path = await asyncio.to_thread(self._registered_input, req.file_id)
-        enable_omr_ocr = await asyncio.to_thread(
-            self.settings.get_bool, "enable_omr_ocr", True
-        )
-        if enable_omr_ocr:
-            ensure_ocr_api_key_or_raise()
+        path = await asyncio.to_thread(self._registered_input, req.file_id)
+        enabled = await asyncio.to_thread(self._check_ocr, True)
+        return await self._submit(path, req, tasks, enabled)
+
+    async def submit_pipeline_task(
+        self, file: UploadFileLike, req: PipelineOptions, *, tasks: TaskActions
+    ) -> TaskSubmitResponse:
+        enabled = await asyncio.to_thread(self._check_ocr, False)
+        path = await asyncio.to_thread(self.save_upload, file)
+        return await self._submit(path, req, tasks, enabled)
+
+    async def _submit(
+        self, path: Path, req: PipelineOptions, tasks: TaskActions, enabled: bool
+    ) -> TaskSubmitResponse:
         task_id = await tasks.create_task()
         trace = None
-        if req.history_page_id is not None:
+        if isinstance(req, PipelineByFileIdRequest) and req.history_page_id is not None:
             trace = await asyncio.to_thread(
                 RecognitionTrace, task_id, req.history_page_id, req.file_id, "omr"
             )
 
         def action(progress: ProgressCallback) -> PipelineResponse:
             return self.run_pipeline_from_path(
-                input_path,
-                target_key=req.target_key,
-                accidental_mode=req.accidental_mode,
-                polyphony_mode=req.polyphony_mode,
-                instrument_profile=req.instrument_profile,
-                measure_number_mode=req.measure_number_mode,
-                layout=A4LayoutOptions.from_request(req),
-                title=req.title,
-                enable_omr_ocr=enable_omr_ocr,
+                path,
+                options=req,
+                enable_omr_ocr=enabled,
                 progress_callback=progress,
-                **({"observer": trace.observe} if trace is not None else {}),
+                observer=trace.observe if trace is not None else None,
             )
 
         await tasks.schedule_omr(
@@ -100,61 +105,18 @@ class PipelineActions:
         )
         return TaskSubmitResponse(task_id=task_id)
 
-    async def submit_pipeline_task(
-        self,
-        file: UploadFileLike,
-        *,
-        tasks: TaskActions,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile = "general",
-        measure_number_mode: MeasureNumberMode = "all",
-        layout: A4LayoutRequest,
-        title: str | None = None,
-    ) -> TaskSubmitResponse:
-        enable_omr_ocr = await asyncio.to_thread(
-            self.settings.get_bool, "enable_omr_ocr", False
-        )
-        if enable_omr_ocr:
-            ensure_ocr_api_key_or_raise()
-        input_path = await asyncio.to_thread(self.save_upload, file)
-        task_id = await tasks.create_task()
-
-        def action(progress: ProgressCallback) -> PipelineResponse:
-            return self.run_pipeline_from_path(
-                input_path,
-                target_key=target_key,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-                instrument_profile=instrument_profile,
-                measure_number_mode=measure_number_mode,
-                layout=A4LayoutOptions.from_request(layout),
-                title=title,
-                enable_omr_ocr=enable_omr_ocr,
-                progress_callback=progress,
-            )
-
-        await tasks.schedule_omr(task_id, action, self.settings.omr_max_parallel_pages)
-        return TaskSubmitResponse(task_id=task_id)
-
     def run_pipeline_from_path(
         self,
         input_path: str | Path,
         *,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile = "general",
-        measure_number_mode: MeasureNumberMode = "all",
-        layout: A4LayoutOptions | None = None,
-        title: str | None = None,
+        options: PipelineOptions | None = None,
         enable_omr_ocr: bool | None = None,
         progress_callback: ProgressCallback | None = None,
         observer: OmrObserver | None = None,
     ) -> PipelineResponse:
+        req = options or PipelineOptions()
         config = self.settings.load()
-        layout = layout or A4LayoutOptions()
+        layout = A4LayoutOptions.from_request(req)
         if enable_omr_ocr is None:
             enable_omr_ocr = config.enable_omr_ocr
 
@@ -165,13 +127,13 @@ class PipelineActions:
             input_path,
             output_dir,
             config=config,
-            target_key=target_key,
-            accidental_mode=accidental_mode,
-            polyphony_mode=polyphony_mode,
-            instrument_profile=instrument_profile,
-            measure_number_mode=measure_number_mode,
+            target_key=req.target_key,
+            accidental_mode=req.accidental_mode,
+            polyphony_mode=req.polyphony_mode,
+            instrument_profile=req.instrument_profile,
+            measure_number_mode=req.measure_number_mode,
             layout=layout,
-            title=title,
+            title=req.title,
             enable_omr_ocr=enable_omr_ocr,
             progress_callback=progress_callback,
             **({"observer": observer} if observer is not None else {}),
@@ -179,31 +141,15 @@ class PipelineActions:
 
         require_rendered_pages(outputs.pages)
         report_progress(progress_callback, "pipeline", 96, msg("progress.register"))
-        return self._register_outputs(
-            outputs,
-            layout,
-            MusicXmlNotationOptions(
-                target_key=target_key,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-                instrument_profile=instrument_profile,
-            ),
-        )
+        return self._register_outputs(outputs, layout, req)
 
-    def _register_outputs(
-        self,
-        outputs: ScorePipelineOutputs,
-        layout: A4LayoutOptions,
-        options: MusicXmlNotationOptions,
-    ) -> PipelineResponse:
-        def register_file(path: Path | None) -> str | None:
-            return self.uploads.register(path) if path else None
+    def _optional_file(self, path: Path | None) -> str | None:
+        return self.uploads.register(path) if path else None
 
-        musicxml_id = self.uploads.register(outputs.musicxml_path)
-        musicxml_text = read_audiveris_musicxml(outputs.musicxml_path)
-        omr_file_id = register_file(outputs.omr_path)
-        jianpu_id = self.uploads.register(outputs.jianpu_text_path)
-        render_pages = [
+    def _register_pages(
+        self, outputs: ScorePipelineOutputs, layout: A4LayoutOptions
+    ) -> list[RenderedSvgPage]:
+        return [
             RenderedSvgPage(
                 svg_file_id=self.uploads.register(page.path),
                 page_index=index,
@@ -211,16 +157,28 @@ class PipelineActions:
                 page_height=1754,
                 ocr_text=outputs.ocr_text if index == 0 else "",
                 # 映射随页面注册。某一页没有映射时，后续页的页码保持不变。
-                render_map_file_id=register_file(page.render_map_path),
+                render_map_file_id=self._optional_file(page.render_map_path),
                 layout_key=layout.key,
             )
             for index, page in enumerate(outputs.pages)
         ]
+
+    def _register_outputs(
+        self,
+        outputs: ScorePipelineOutputs,
+        layout: A4LayoutOptions,
+        options: PipelineOptions,
+    ) -> PipelineResponse:
+        musicxml_id = self.uploads.register(outputs.musicxml_path)
+        musicxml_text = read_audiveris_musicxml(outputs.musicxml_path)
+        omr_file_id = self._optional_file(outputs.omr_path)
+        jianpu_id = self.uploads.register(outputs.jianpu_text_path)
+        render_pages = self._register_pages(outputs, layout)
         jianpu_text = self.file_service.read_text(outputs.jianpu_text_path)
 
-        overlay_svg_file_id = register_file(outputs.overlay_svg_path)
-        overlay_file_id = register_file(outputs.overlay_path)
-        source_map_file_id = register_file(outputs.source_map_path)
+        overlay_svg_file_id = self._optional_file(outputs.overlay_svg_path)
+        overlay_file_id = self._optional_file(outputs.overlay_path)
+        source_map_file_id = self._optional_file(outputs.source_map_path)
         return PipelineResponse(
             musicxml_file_id=musicxml_id,
             musicxml_text=musicxml_text,
@@ -237,5 +195,7 @@ class PipelineActions:
             text_attachments=outputs.text_attachments or [],
             text_hash=outputs.text_hash,
             warnings=outputs.warnings,
-            notation_options=options,
+            notation_options=MusicXmlNotationOptions.model_validate(
+                options, from_attributes=True
+            ),
         )

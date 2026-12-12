@@ -18,15 +18,18 @@ from ..render.layout import A4LayoutRequest
 from ..render.schemas import RenderedSvgPage
 
 
-class PipelineByFileIdRequest(A4LayoutRequest):
-    history_page_id: int | None = Field(default=None, ge=1)
-    file_id: str
+class PipelineOptions(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile = "general"
     polyphony_mode: PolyphonyMode = "auto"
     measure_number_mode: MeasureNumberMode = "all"
     title: str | None = None
+
+
+class PipelineByFileIdRequest(PipelineOptions):
+    history_page_id: int | None = Field(default=None, ge=1)
+    file_id: str
 
 
 class PipelineResponse(BaseModel):

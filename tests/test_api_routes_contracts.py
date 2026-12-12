@@ -377,3 +377,51 @@ def test_publication_diagnostic_limit_keeps_blocking_errors() -> None:
     diagnostics = response.json()["diagnostics"]
     assert len(diagnostics) == MAX_DIAGNOSTICS
     assert diagnostics[0]["id"] == "blocking"
+
+
+def test_upload_pipeline_uses_flat_form_and_the_same_layout_as_registered_files() -> (
+    None
+):
+    from score_trans.api.dependencies import get_pipeline_actions
+    from score_trans.models.pipeline.schemas import (
+        PipelineByFileIdRequest,
+        PipelineOptions,
+    )
+    from score_trans.models.tasks.schemas import TaskSubmitResponse
+
+    received = []
+
+    class Collector:
+        async def submit_pipeline_task(self, file, req, *, tasks):
+            received.append((file.filename, await file.read(), req))
+            return TaskSubmitResponse(task_id="submitted")
+
+    app = create_app(auth_disabled=True)
+    app.dependency_overrides[get_pipeline_actions] = Collector
+    fields = {
+        "target_key": "G",
+        "title": "谱例",
+        "jianpu_system_gap_px": "17.126",
+        "jianpu_note_weight": "600",
+        "jianpu_balance_systems": "false",
+    }
+    with TestClient(app) as client:
+        upload = {"file": ("example.png", b"music")}
+        response = client.post("/pipeline", files=upload, data=fields)
+        assert response.status_code == 200, response.text
+        assert response.json()["task_id"] == "submitted"
+        assert (
+            client.post(
+                "/pipeline", files=upload, data={"jianpu_note_weight": "900"}
+            ).status_code
+            == 422
+        )
+    ((name, content, options),) = received
+    expected = PipelineByFileIdRequest(file_id="registered", **fields)
+    assert name == "example.png" and content == b"music"
+    assert options.model_dump() == expected.model_dump(
+        exclude={"file_id", "history_page_id"}
+    )
+    assert options.jianpu_system_gap_px == 17.13
+    schema = app.openapi()["components"]["schemas"]["Body_run_pipeline_pipeline_post"]
+    assert set(schema["properties"]) == {"file", *PipelineOptions.model_fields}
