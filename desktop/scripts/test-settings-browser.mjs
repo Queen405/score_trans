@@ -110,3 +110,66 @@ test('layout edits round-trip the batch fields and undo preserves unrelated draf
   assert.equal(settings.draftDirty, false)
   assert.deepEqual(browser.layout.value, before)
 })
+
+test('discard ignores late provider responses and key removal differs from an unchanged key', async t => {
+  const { settings, settingsApi } = fixture(t)
+  let resolve
+  settingsApi.get = () => new Promise(done => { resolve = done })
+  settings.draft.providers.ocr.provider = 'alternate'
+  const pending = settings.loadDraftProviderDetails('ocr')
+  settings.discardDraft()
+  resolve({ data: { ocr_api_key: 'late-response' } })
+  await pending
+  assert.equal(settings.draftDirty, false)
+  assert.equal(settings.providerDetailLoading.ocr, false)
+  const updates = []
+  settingsApi.update = async request => {
+    updates.push(JSON.parse(JSON.stringify(request)))
+    return { data: { ...makeLayoutConfig(), ocr_api_key: request.ocr_api_key ?? 'test-key' } }
+  }
+  settings.setDraftApiKey('ocr', 'test-key')
+  await settings.applyDraft()
+  settings.draft.jianpuNoteWeight = 505
+  await settings.applyDraft()
+  settings.setDraftApiKey('ocr', '')
+  await settings.applyDraft()
+  assert.equal(updates[0].ocr_api_key, 'test-key')
+  assert.equal(Object.hasOwn(updates[1], 'ocr_api_key'), false)
+  for (const kind of catalog.providerKinds) assert.equal(Object.hasOwn(updates[1], kind + '_provider'), false)
+  assert.equal(updates[2].ocr_api_key, '')
+})
+
+test('shared provider edits, undo and removal use the same key across both services', async t => {
+  const { settings, settingsApi, browser } = fixture(t)
+  const profile = 'agnes_3_0_flash'
+  const data = {
+    ...makeLayoutConfig(), ai_provider: profile, assistant_provider: profile,
+    ai_api_key: 'fixture-key', assistant_api_key: 'fixture-key',
+  }
+  settingsApi.get = async () => ({ data })
+  await settings.load()
+  settings.beginEdit()
+  const group = settingsGroups.find(g => g.provider === 'assistant')
+  settings.setDraftApiKey('ai', 'edited')
+  assert.equal(settings.draft.providers.assistant.apiKey, 'edited')
+  await browser.reset(group, 'apiKey')
+  assert.equal(settings.draftDirty, false)
+
+  settings.draft.providers.assistant.provider = 'deepseek_official_assistant'
+  settingsApi.get = async () => ({ data: { ...data, assistant_api_key: '' } })
+  await settings.loadDraftProviderDetails('assistant')
+  settings.setDraftApiKey('ai', 'changed-while-separate')
+  assert.equal(settings.draft.providers.assistant.apiKey, '')
+  settingsApi.get = async () => ({ data })
+  await browser.reset(group, 'provider')
+  assert.equal(settings.draft.providers.assistant.apiKey, 'changed-while-separate')
+  settings.setDraftApiKey('assistant', '')
+  settingsApi.update = async request => {
+    assert.equal(request.ai_api_key, '')
+    assert.equal(request.assistant_api_key, '')
+    assert.equal(request.ocr_api_key, undefined)
+    return { data: { ...data, ai_api_key: '', assistant_api_key: '' } }
+  }
+  await settings.applyDraft()
+  assert.equal(settings.draftDirty, false)
+})

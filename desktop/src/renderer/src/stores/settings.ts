@@ -454,9 +454,34 @@ export const useSettingsStore = defineStore('settings', () => {
     beginEdit()
   }
 
+  // A profile ID names one key, even when multiple services select it.
+  function sharedProviderKinds(kind: ProviderKind): ProviderKind[] {
+    const id = draft.providers[kind].provider
+    return providerKinds.filter(other => draft.providers[other].provider === id)
+  }
+
+  function setDraftApiKey(kind: ProviderKind, value: string): void {
+    for (const other of sharedProviderKinds(kind)) {
+      if (!providerDetailLoading[other]) draft.providers[other].apiKey = value
+    }
+  }
+
   async function applyDraft(): Promise<boolean> {
     if (!draftReady.value) beginEdit()
     const next = cloneDraft(draft)
+    // Explicitly selecting a provider resets its custom endpoint and model on the server.
+    function changedProvider(kind: ProviderKind): string | undefined {
+      const id = next.providers[kind].provider
+      return id === draftBaseline.value?.providers[kind].provider ? undefined : id
+    }
+    // Compare against the selected provider's key, not the previously active provider.
+    // Omission preserves the saved key. An explicit empty string removes it.
+    function changedKey(kind: ProviderKind): string | undefined {
+      const { provider, apiKey } = next.providers[kind]
+      const loaded = draftProviderDetails[kind]
+      if (provider !== loaded.provider || apiKey === loaded.apiKey) return undefined
+      return apiKey.trim()
+    }
     saving.value = true
     saveError.value = null
 
@@ -508,18 +533,12 @@ export const useSettingsStore = defineStore('settings', () => {
           jianpu_lyric_note_gap_percent: next.jianpuLyricNoteGapPercent,
           enable_omr_ocr: next.enableOmrOcr,
           jianpu_auto_transpose: next.jianpuAutoTranspose,
-          ocr_provider: next.providers.ocr.provider,
-          ocr_api_key: next.providers.ocr.apiKey !== ocrApiKey.value
-            ? (next.providers.ocr.apiKey.trim() || undefined)
-            : undefined,
-          ai_provider: next.providers.ai.provider,
-          ai_api_key: next.providers.ai.apiKey !== aiApiKey.value
-            ? (next.providers.ai.apiKey.trim() || undefined)
-            : undefined,
-          assistant_provider: next.providers.assistant.provider,
-          assistant_api_key: next.providers.assistant.apiKey !== assistantApiKey.value
-            ? (next.providers.assistant.apiKey.trim() || undefined)
-            : undefined,
+          ocr_provider: changedProvider('ocr'),
+          ocr_api_key: changedKey('ocr'),
+          ai_provider: changedProvider('ai'),
+          ai_api_key: changedKey('ai'),
+          assistant_provider: changedProvider('assistant'),
+          assistant_api_key: changedKey('assistant'),
         }),
       )
       const storageResult = await persistStoragePaths(next.dataDir, next.cacheDir)
@@ -566,7 +585,10 @@ export const useSettingsStore = defineStore('settings', () => {
       }
       const details = providerDetailsFromResponse(kind, provider, data)
       setDraftProviderDetails(kind, details)
-      draft.providers[kind].apiKey = details.apiKey
+      const edited = sharedProviderKinds(kind).find(other =>
+        other !== kind && !providerDetailLoading[other] && !providerDetailError[other] &&
+        draft.providers[other].apiKey !== draftProviderDetails[other].apiKey)
+      draft.providers[kind].apiKey = edited ? draft.providers[edited].apiKey : details.apiKey
     } catch (error: unknown) {
       if (providerLoadVersion[kind] !== version) return
       providerDetailError[kind] = errorMessage(error)
@@ -933,6 +955,8 @@ export const useSettingsStore = defineStore('settings', () => {
     beginEdit,
     discardDraft,
     applyDraft,
+    sharedProviderKinds,
+    setDraftApiKey,
     loadDraftProviderDetails,
     clearCache,
     loadCacheSize,

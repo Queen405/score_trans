@@ -110,7 +110,7 @@ export function useSettingsBrowser() {
         }
         break
       case 'apiKey':
-        if (kind) settings.draft.providers[kind].apiKey = settings.draftProviderDetails[kind].apiKey
+        if (kind) settings.setDraftApiKey(kind, settings.draftProviderDetails[kind].apiKey)
         break
       case 'model':
       case 'cacheUsage': break
