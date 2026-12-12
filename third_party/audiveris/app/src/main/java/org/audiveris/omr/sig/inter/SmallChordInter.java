@@ -19,12 +19,19 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.glyph.Glyph;
+import org.audiveris.omr.glyph.Grades;
 import org.audiveris.omr.glyph.Shape;
 import org.audiveris.omr.math.GeoOrder;
 import org.audiveris.omr.math.PointUtil;
+import org.audiveris.omr.sheet.Profiles;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.SystemInfo;
 import org.audiveris.omr.sheet.rhythm.Voice;
@@ -136,11 +143,7 @@ public class SmallChordInter
     /**
      * Try to detect a link between this grace instance and a HeadChord on the right.
      * <p>
-     * Grace head ordinate must be rather close to related chord head ordinate:
-     * <ul>
-     * <li>For melodic staff, delta pitch position = 1
-     * <li>For percussion staff, delta pitch position = 0
-     * </ul>
+     * A reliable small head can precede a melodic leap on the same staff.
      *
      * @param system           related system
      * @param systemHeadChords abscissa-ordered collection of head chords in system
@@ -182,6 +185,11 @@ public class SmallChordInter
 
         for (Inter inter : chords) {
             final HeadChordInter chord = (HeadChordInter) inter;
+
+            if (chord instanceof SmallChordInter) {
+                continue;
+            }
+
             final Rectangle chordBox = chord.getBounds();
 
             // The grace cannot intersect the chord
@@ -189,7 +197,13 @@ public class SmallChordInter
                 continue;
             }
 
-            final Point hc = chord.getLeadingNote().getCenter(); // Head center
+            final HeadInter leading = chord.getLeadingNote();
+
+            if ((leading.getStaff() != staff) || (leading.getCenter().x <= headCenter.x)) {
+                continue;
+            }
+
+            final Point hc = leading.getCenter();
             final Point vector = PointUtil.subtraction(hc, headCenter); // target -> head center
 
             final double dist = PointUtil.length(vector);
@@ -220,7 +234,13 @@ public class SmallChordInter
         Collections.sort(systemHeadChords, Inters.byAbscissa);
 
         final HeadInter head = getLeadingNote();
-        final int profile = Math.max(getProfile(), system.getProfile());
+        int profile = Math.max(getProfile(), system.getProfile());
+
+        if ((head.getGrade() >= Grades.goodInterGrade) && (head.getStaff() != null)
+                && !head.getStaff().isDrum()) {
+            profile = Math.max(profile, Profiles.RATHER_GOOD_HEAD);
+        }
+
         final Link link = lookupLink(system, systemHeadChords, head.getCenter(), profile);
         return (link != null) ? Arrays.asList(link) : Collections.emptyList();
     }

@@ -27,7 +27,7 @@ from ..jianpu_tokens import (
     leading_decoration_length,
     tuplet_normal_notes,
 )
-from ..performance_marks import event_mark_ids, mark_token
+from ..performance_marks import PERFORMANCE_MARKS, event_mark_ids, mark_token
 from ..voices import (
     LaneKey,
     VoicePlan,
@@ -1606,5 +1606,16 @@ def _event_to_tuplet_body(
             prefixes.append(f"^{token}")
     if event.slide_stop:
         prefixes.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
-    body = "".join(prefixes) + body
+    # Longest-match parsing would read a tremolo followed by a half weight
+    # as the continuous slide ^lh. Keep standalone marks separate in that case.
+    separator = ""
+    if prefixes and prefixes[-1].startswith("^"):
+        last = prefixes[-1][1:]
+        combined = last + body
+        if any(
+            len(mark.token) > len(last) and combined.startswith(mark.token)
+            for mark in PERFORMANCE_MARKS
+        ):
+            separator = " "
+    body = separator.join([*prefixes, body])
     return " ".join([*_grace_mark_tokens(event, accidental_mode), body])

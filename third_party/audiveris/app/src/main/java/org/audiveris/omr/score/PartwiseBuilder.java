@@ -20,7 +20,7 @@
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
 //------------------------------------------------------------------------------------------------//
-// Modified by Score Trans on 2026-10-27: see third_party/audiveris/MODIFICATIONS.md.
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
 // This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
 //------------------------------------------------------------------------------------------------//
 
@@ -319,6 +319,9 @@ public class PartwiseBuilder
     /** Current flags. */
     private final IsFirst isFirst = new IsFirst();
 
+    /** Percussion instruments declared for each logical part, indexed by MIDI number. */
+    private final Map<Integer, Map<Integer, ScoreInstrument>> drumInstruments = new HashMap<>();
+
     /** Map of OctaveShift numbers, reset for every (physical) Part. */
     private final Map<OctaveShiftInter, Integer> octaveShiftNumbers = new HashMap<>();
 
@@ -610,7 +613,7 @@ public class PartwiseBuilder
                 midiInstrument.setMidiUnpitched(sound.getMidi());
                 midiInstrument.setVolume(new BigDecimal(score.getVolume()));
             }
-            current.instrumentMap = instrumentMap;
+            drumInstruments.put(logicalPart.getId(), instrumentMap);
         } else {
             // Score instrument
             Integer midiProgram = logicalPart.getMidiProgram();
@@ -1867,6 +1870,7 @@ public class PartwiseBuilder
 
         current.logicalPart = logicalPart;
         current.pmPart = pmPart;
+        current.instrumentMap = drumInstruments.getOrDefault(logicalPart.getId(), Map.of());
         current.keys.clear();
 
         // Delegate to children the filling of measures
@@ -2435,9 +2439,10 @@ public class PartwiseBuilder
                 }
             }
 
-            // Instrument (for unpitched percussion)
+            // A percussion clef can appear after the part was declared as pitched.
+            // Only reference instruments declared for this part in the score header.
             Shape noteShape = note.getShape();
-            if (!noteShape.isRest() && current.isDrumPart) {
+            if (!noteShape.isRest() && current.isDrumPart && !current.instrumentMap.isEmpty()) {
                 // Find a midi instrument with the correct head motif and pitch
                 HeadMotif motif = noteShape.getHeadMotif();
                 int notePitch = note.getIntegerPitch();
@@ -3761,9 +3766,16 @@ public class PartwiseBuilder
                     AbstractChordInter chord = wedge.getChord(side);
 
                     if ((chord != null) && (chord.getMeasure() == measure)) {
+                        // A chord left out of the rhythm has no slot for this wedge event.
+                        final Rational timeOffset = chord.getTimeOffset();
+
+                        if (timeOffset == null) {
+                            continue;
+                        }
+
                         // We take the first note of the chord as reference
                         AbstractNoteInter refNote = (AbstractNoteInter) chord.getNotes().get(0);
-                        events.add(new TimedWedge(wedge, side, refNote, chord.getTimeOffset()));
+                        events.add(new TimedWedge(wedge, side, refNote, timeOffset));
                     }
                 }
             }
@@ -3852,9 +3864,7 @@ public class PartwiseBuilder
 
         Boolean isDrumPart;
 
-        // Map midi instrument number to ScoreInstrument for lookup during note export
-        // TODO: The map should eventually have a second key, the part number
-        // But so far we only have one possible set of unpitched percussion instruments
+        // MIDI number to ScoreInstrument for the current logical part
         Map<Integer, ScoreInstrument> instrumentMap;
 
         ScorePartwise.Part pmPart;

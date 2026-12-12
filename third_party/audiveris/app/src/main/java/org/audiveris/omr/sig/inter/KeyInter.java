@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.constant.Constant;
@@ -1194,6 +1199,11 @@ public class KeyInter
             pitches = getPitches(clefKind, currentShape);
         } else {
             pitches = getPitches(clefKind, firstShape);
+        }
+
+        // A percussion clef supplies no sequence of key signature pitches.
+        if (pitches == null) {
+            return null;
         }
 
         // Look for following signs

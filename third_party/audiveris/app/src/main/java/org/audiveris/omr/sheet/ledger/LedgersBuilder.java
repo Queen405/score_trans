@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.ledger;
 
 import org.audiveris.omr.check.Check;
@@ -319,17 +324,13 @@ public class LedgersBuilder
      */
     private List<StraightFilament> getCandidateFilaments (List<Section> sections)
     {
-        final int maxThickness = Math.min(
-                scale.toPixels(constants.maxThicknessHigh),
-                scale.toPixels(constants.maxThicknessHigh2));
-
         // Use stick factory
         final StickFactory factory = new StickFactory(
                 Orientation.HORIZONTAL,
                 system,
                 sheet.getFilamentIndex(),
-                null, // predicate, // Miss many ledgers when significantly thicker than staff line!
-                maxThickness,
+                null,
+                getMaxThickness(scale),
                 largeScale.toPixels(constants.minCoreSectionLength),
                 constants.minSideRatio.getValue());
         final List<StraightFilament> filaments = factory.retrieveSticks(sections, null);
@@ -672,6 +673,30 @@ public class LedgersBuilder
 
     //~ Static Methods -----------------------------------------------------------------------------
 
+    //-----------------//
+    // getMaxThickness //
+    //-----------------//
+    /**
+     * Report the maximum thickness of a ledger section.
+     * <p>
+     * A single pixel gives a poor estimate of the line thickness before rasterization.
+     * In this case, rely on the interline and stay strictly below the upper bound
+     * of the thickness check.
+     *
+     * @param scale sheet scale
+     * @return the maximum section thickness in pixels
+     */
+    static int getMaxThickness (Scale scale)
+    {
+        if (scale.getFore() == 1) {
+            return (int) Math.ceil(scale.toPixelsDouble(constants.maxThicknessHigh2)) - 1;
+        }
+
+        return Math.min(
+                scale.toPixels(constants.maxThicknessHigh),
+                scale.toPixels(constants.maxThicknessHigh2));
+    }
+
     //-----------//
     // getMiddle //
     //-----------//
@@ -971,6 +996,11 @@ public class LedgersBuilder
                         constants.maxThicknessHigh,
                         false,
                         TOO_THICK);
+
+                if (scale.getFore() == 1) {
+                    // One line unit is one pixel. Use the interline of this staff.
+                    getHighDouble().setValue(specific.toPixelsDouble(constants.maxThicknessHigh2));
+                }
             }
 
             // Retrieve the thickness data

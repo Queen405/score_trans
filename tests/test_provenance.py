@@ -85,6 +85,23 @@ def test_unmarked_complete_sextuplet_beams_restore_text_render_and_provenance() 
     }
 
 
+def test_tuplet_tremolo_and_weighted_chord_keep_separate_anchors() -> None:
+    score = parse_jianpu_score("instrument=ruan\n1=C\n4/4\nh$^l [4+2] ^l h[4+2]$ 1 2 |")
+    chord = score.measures[0].events[1]
+    chord.source_roles["ornament"] = ["s1:i62"]
+    chord.pitches[0].source_id = "s1:i63"
+    document = score_to_jianpu_document(score)
+    raw = document.text.encode("utf-16-le")
+    spans = {
+        item.source_id: raw[2 * item.start_utf16 : 2 * item.end_utf16].decode(
+            "utf-16-le"
+        )
+        for item in document.anchors
+    }
+    assert spans["s1:i62"] == "^l"
+    assert spans["s1:i63"] == "4"
+
+
 def test_musicxml_provenance_produces_exact_utf16_anchors() -> None:
     xml = """
     <score-partwise version="4.0">

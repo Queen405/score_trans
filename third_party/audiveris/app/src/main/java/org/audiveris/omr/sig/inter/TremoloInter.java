@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.constant.Constant;
@@ -628,6 +633,33 @@ public class TremoloInter
         }
 
         return null;
+    }
+
+    //------------------//
+    // createValidAdded //
+    //------------------//
+    /**
+     * Validate the attachment of a group of strokes detected on the staff-free image.
+     *
+     * @param bounds bounds of the complete group
+     * @param count  number of strokes
+     * @param grade  intrinsic grade
+     * @param anchor stem or whole head used for the lookup
+     * @return the linked tremolo or null
+     */
+    public static TremoloInter createValidAdded (Rectangle bounds,
+                                                 int count,
+                                                 double grade,
+                                                 Inter anchor)
+    {
+        final SystemInfo system = anchor.getSig().getSystem();
+        final TremoloInter tremolo = new TremoloInter(null, bounds, getTremoloShape(count), grade);
+        final List<Inter> anchors = List.of(anchor);
+        final Link link = (anchor instanceof StemInter)
+                ? tremolo.lookupStemLink(anchors, system, system.getProfile())
+                : tremolo.lookupWholeLink(anchors, system, system.getProfile());
+
+        return (link != null) ? createWithLink(tremolo, link, system) : null;
     }
 
     //----------------//

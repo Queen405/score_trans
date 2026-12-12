@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet;
 
 import org.audiveris.omr.constant.Constant;
@@ -226,9 +231,9 @@ public class ProcessingSwitches
 
         final Constant.Boolean smallBeams = new Constant.Boolean(false, "Small beams");
 
-        final Constant.Boolean crossHeads = new Constant.Boolean(false, "Cross note heads");
+        final Constant.Boolean crossHeads = new Constant.Boolean(true, "Cross note heads");
 
-        final Constant.Boolean tremolos = new Constant.Boolean(false, "Tremolos");
+        final Constant.Boolean tremolos = new Constant.Boolean(true, "Tremolos");
 
         final Constant.Boolean fingerings = new Constant.Boolean(false, "Fingering digits");
 

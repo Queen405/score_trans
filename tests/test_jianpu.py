@@ -1529,6 +1529,27 @@ def test_tuplet_group_writes_note_marks_inside_dollar_syntax() -> None:
     assert "$^.1 ^>2 ^-3$" in text
 
 
+@pytest.mark.parametrize("prefix", ["", r"\f "])
+def test_tuplet_tremolo_before_half_weight_round_trips(prefix: str) -> None:
+    text = f"instrument=ruan\n1=C\n4/4\nh$^l [4+2] {prefix}^l h[4+2]$ 1 2 |"
+    written = score_to_jianpu_text(parse_jianpu_score(text))
+    assert f"{prefix}^l h[4+2]" in written
+    events = parse_jianpu_score(written).measures[0].events[:2]
+    assert [event.duration for event in events] == [Fraction(2, 3), Fraction(4, 3)]
+    assert all(event.ornaments == ["tremolo"] for event in events)
+    assert not any(event.slide_start or event.slide_stop for event in events)
+    assert events[1].dynamic == ("f" if prefix else None)
+
+
+def test_tuplet_continuous_slide_is_preserved() -> None:
+    text = "instrument=ruan\n1=C\n4/4\nh$1 ^lh2 3$ 1 2 |"
+    written = score_to_jianpu_text(parse_jianpu_score(text))
+    assert "^lh2" in written
+    events = parse_jianpu_score(written).measures[0].events
+    assert events[0].slide_start and events[1].slide_stop
+    assert "tremolo" not in events[1].ornaments
+
+
 def test_ai_dotted_duration_prefix_variant_is_rejected() -> None:
     try:
         parse_jianpu_score("1=C\n4/4\nh.4' |")

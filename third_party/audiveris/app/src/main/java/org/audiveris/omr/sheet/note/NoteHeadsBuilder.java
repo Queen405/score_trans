@@ -20,7 +20,7 @@
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
 //------------------------------------------------------------------------------------------------//
-// Modified by Score Trans on 2026-10-25: see third_party/audiveris/MODIFICATIONS.md.
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
 // This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
 //------------------------------------------------------------------------------------------------//
 
@@ -58,6 +58,7 @@ import org.audiveris.omr.score.DrumSet.DrumInstrument;
 import org.audiveris.omr.score.ScoreTransCandidateRegistry;
 import org.audiveris.omr.sheet.Part;
 import org.audiveris.omr.sheet.Picture;
+import org.audiveris.omr.sheet.ProcessingSwitch;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.Sheet;
 import org.audiveris.omr.sheet.Staff;
@@ -71,6 +72,7 @@ import org.audiveris.omr.sig.inter.AbstractNoteInter;
 import org.audiveris.omr.sig.inter.AbstractVerticalInter;
 import org.audiveris.omr.sig.inter.BarConnectorInter;
 import org.audiveris.omr.sig.inter.BarlineInter;
+import org.audiveris.omr.sig.inter.BeamGroupInter;
 import org.audiveris.omr.sig.inter.HeadInter;
 import org.audiveris.omr.sig.inter.Inter;
 import org.audiveris.omr.sig.inter.InterPairPredicate;
@@ -78,6 +80,7 @@ import org.audiveris.omr.sig.inter.Inters;
 import org.audiveris.omr.sig.inter.LedgerInter;
 import org.audiveris.omr.sig.relation.Exclusion;
 import org.audiveris.omr.ui.symbol.MusicFamily;
+import org.audiveris.omr.ui.symbol.OmrFont;
 import org.audiveris.omr.util.Dumping;
 import org.audiveris.omr.util.HorizontalSide;
 import static org.audiveris.omr.util.HorizontalSide.LEFT;
@@ -197,11 +200,20 @@ public class NoteHeadsBuilder
     /** The <b>properly scaled</b> templates to use, based on <b>current</b> staff. */
     private Catalog catalog;
 
+    /** Whole notes scaled from staff spacing, independently of the black head width. */
+    private Template wholeTemplate;
+
+    /** Whether repeated close beam pairs justify testing small black heads at stem seeds. */
+    private boolean checkCueHeads;
+
     /** The competing interpretations for the system. */
     private List<Inter> systemCompetitors;
 
     /** The forbidden areas around connectors and frozen barlines. */
     private List<Area> systemBarAreas;
+
+    /** Potential numeric time signatures immediately after a barline. */
+    private final List<Rectangle> timeBoxes = new ArrayList<>();
 
     /** The vertical (stem) seeds for the system. */
     private List<Glyph> systemSeeds;
@@ -347,12 +359,18 @@ public class NoteHeadsBuilder
 
         final MusicFamily family = sheet.getStub().getMusicFamily();
         final StopWatch watch = new StopWatch("buildHeads S#" + system.getId());
-        systemBarAreas = getSystemBarAreas();
+        systemBarAreas = retrieveBarAreas();
         systemCompetitors = getSystemCompetitors(); // Competitors
         systemSeeds = system.getGroupedGlyphs(GlyphGroup.VERTICAL_SEED); // Vertical seeds
         Collections.sort(systemSeeds, Glyphs.byOrdinate);
         Collections.sort(systemSpots, Glyphs.byOrdinate);
         image = sheet.getPicture().getSource(Picture.SourceKey.BINARY);
+        checkCueHeads = !sheetTemplateNotesStem.contains(Shape.NOTEHEAD_BLACK_SMALL)
+                && !sheet.getStub().getProcessingSwitches().getParam(ProcessingSwitch.smallHeads)
+                        .isSpecific()
+                && (sig.inters(BeamGroupInter.class).stream()
+                        .filter(group -> ((BeamGroupInter) group).hasCueSpacing())
+                        .limit(2).count() == 2);
 
         for (Staff staff : system.getStaves()) {
             if (staff.isTablature()) {
@@ -365,6 +383,9 @@ public class NoteHeadsBuilder
             watch.start("Staff #" + staff.getId() + " catalog");
             final int pointSize = staff.getHeadPointSize();
             catalog = TemplateFactory.getInstance().getCatalog(family, pointSize);
+            final int nominal = OmrFont.getPointSize(staff.getSpecificInterline());
+            wholeTemplate = TemplateFactory.getInstance().getCatalog(family, nominal)
+                    .getTemplate(Shape.WHOLE_NOTE);
 
             final List<HeadInter> ch = new ArrayList<>(); // Created Heads, for this staff
 
@@ -526,19 +547,20 @@ public class NoteHeadsBuilder
     /**
      * Try to create the interpretation that corresponds to the match found.
      *
-     * @param loc    (valued) location of the match
-     * @param anchor position of location WRT shape
-     * @param shape  the shape tested
-     * @param staff  the related staff
-     * @param pitch  the head pitch
+     * @param loc      (valued) location of the match
+     * @param anchor   position of location WRT shape
+     * @param template the template tested
+     * @param staff    the related staff
+     * @param pitch    the head pitch
      * @return the head inter created, if any
      */
     private HeadInter createInter (PixelDistance loc,
                                    Anchor anchor,
-                                   Shape shape,
+                                   Template template,
                                    Staff staff,
                                    double pitch)
     {
+        final Shape shape = template.getShape();
         final double distImpact = Template.impactOf(loc.d);
         final GradeImpacts impacts = new HeadInter.Impacts(distImpact);
         final double grade = impacts.getGrade();
@@ -548,10 +570,42 @@ public class NoteHeadsBuilder
             return null;
         }
 
-        final Template template = catalog.getTemplate(shape);
+        // Do not let a stem promote a weak small template when the size is inferred.
+        if (checkCueHeads && (shape == Shape.NOTEHEAD_BLACK_SMALL)
+                && (grade < constants.minCueHeadGrade.getValue())) {
+            return null;
+        }
+
+        // On a pitched staff, a weak cross often belongs to an accidental or a flag.
+        if ((shape == Shape.NOTEHEAD_CROSS) && (grade < Grades.goodInterGrade)
+                && !staff.isDrum() && !staff.isOneLineStaff()) {
+            return null;
+        }
+
         final Rectangle box = template.getSlimBoundsAt(loc.x, loc.y, anchor);
 
-        return new HeadInter(box, shape, impacts, staff, pitch);
+        // A barline may support weak interpretations of adjacent time digits.
+        if (grade < Grades.minContextualGrade) {
+            for (Rectangle time : timeBoxes) {
+                if (time.contains(box.getCenterX(), box.getCenterY())) {
+                    return null;
+                }
+            }
+        }
+
+        if ((shape == Shape.NOTEHEAD_CROSS) && !staff.isDrum() && !staff.isOneLineStaff()
+                && !hasCrossArms(distances, box)) {
+            return null;
+        }
+
+        // A nearby stem can lend strong support to one of the bars of a sharp.
+        if ((grade < Grades.ratherGoodHeadGrade) //
+                && ((shape == Shape.NOTEHEAD_BLACK) || (shape == Shape.NOTEHEAD_VOID))
+                && hasSharpStrokes(image, box, staff.getSpecificInterline())) {
+            return null;
+        }
+
+        return new HeadInter(box, template, impacts, staff, pitch);
     }
 
     //---------------//
@@ -721,20 +775,38 @@ public class NoteHeadsBuilder
         return list;
     }
 
-    //-------------------//
-    // getSystemBarAreas //
-    //-------------------//
-    private List<Area> getSystemBarAreas ()
+    //------------------//
+    // retrieveBarAreas //
+    //------------------//
+    /**
+     * Collect frozen barlines and locate possible time digits for the head checks.
+     *
+     * @return areas occupied by frozen bars and connectors
+     */
+    private List<Area> retrieveBarAreas ()
     {
         final List<Area> areas = new ArrayList<>();
         final List<Inter> inters = sig.inters(
-                inter -> inter.isFrozen() && (inter instanceof BarlineInter
-                        || inter instanceof BarConnectorInter));
+                inter -> (inter instanceof BarlineInter) || (inter instanceof BarConnectorInter));
         Collections.sort(inters, Inters.byOrdinate);
 
         for (Inter inter : inters) {
-            AbstractVerticalInter vertical = (AbstractVerticalInter) inter;
-            areas.add(vertical.getArea());
+            if (inter.isFrozen()) {
+                areas.add(inter.getArea());
+            }
+
+            if ((inter instanceof BarlineInter) && inter.isGood()) {
+                final Rectangle bar = inter.getBounds();
+                final Rectangle box = new Rectangle(
+                        bar.x + bar.width,
+                        bar.y,
+                        bar.height / 2,
+                        bar.height);
+
+                if (hasStackedDigits(distances, box)) {
+                    timeBoxes.add(box);
+                }
+            }
         }
 
         return areas;
@@ -1202,6 +1274,26 @@ public class NoteHeadsBuilder
 
     //~ Static Methods -----------------------------------------------------------------------------
 
+    //--------------------//
+    // computeLineOffsets //
+    //--------------------//
+    /**
+     * Try the nominal ordinate first, then alternate above and below the line.
+     *
+     * @param count number of positions to try
+     * @return the ordered offsets
+     */
+    static int[] computeLineOffsets (int count)
+    {
+        final int[] offsets = new int[count];
+
+        for (int i = 1; i < count; i++) {
+            offsets[i] = ((i % 2) == 0) ? i / 2 : -((i + 1) / 2);
+        }
+
+        return offsets;
+    }
+
     //------------------//
     // getStemLessBoost //
     //------------------//
@@ -1213,6 +1305,173 @@ public class NoteHeadsBuilder
     public static double getStemLessBoost ()
     {
         return constants.stemLessBoost.getValue();
+    }
+
+    //--------------//
+    // hasCrossArms //
+    //--------------//
+    /**
+     * Check the contrast between the four arms of a cross and the gaps between them.
+     * Dense oval heads and accidentals may cover the foreground of the template
+     * but they also fill its gaps. Ignore pixels neutralized by the line removal.
+     *
+     * @param table sheet distances
+     * @param box   slim bounds of the cross
+     * @return true if the diagonal arms stand out
+     */
+    static boolean hasCrossArms (DistanceTable table,
+                                 Rectangle box)
+    {
+        int arms = 0;
+        int blackArms = 0;
+        int gaps = 0;
+        int blackGaps = 0;
+
+        for (int y = 0; y < box.height; y++) {
+            final int py = box.y + y;
+            if ((py < 0) || (py >= table.getHeight())) {
+                continue;
+            }
+            final int dy = Math.abs((2 * y) + 1 - box.height);
+
+            for (int x = 0; x < box.width; x++) {
+                final int px = box.x + x;
+                if ((px < 0) || (px >= table.getWidth())) {
+                    continue;
+                }
+                final int value = table.getValue(px, py);
+                if (value == ChamferDistance.VALUE_UNKNOWN) {
+                    continue;
+                }
+                final int dx = Math.abs((2 * x) + 1 - box.width);
+
+                if (((2 * dx) >= box.width) && ((2 * dy) >= box.height)) {
+                    arms++;
+                    if (value == 0) {
+                        blackArms++;
+                    }
+                } else if ((((2 * dx) >= box.width) && ((4 * dy) <= box.height))
+                        || (((2 * dy) >= box.height) && ((4 * dx) <= box.width))) {
+                    gaps++;
+                    if (value == 0) {
+                        blackGaps++;
+                    }
+                }
+            }
+        }
+
+        // Each region covers about a quarter of the box before line removal.
+        final double area = (box.width * box.height) / 4.0;
+        final int quorum = Math.max(1, (int) (area * constants.minCrossCoverage.getValue()));
+
+        return (arms >= quorum) && (gaps >= quorum) && (((double) blackArms / arms)
+                - ((double) blackGaps / gaps) >= constants.minCrossContrast.getValue());
+    }
+
+    //-----------------//
+    // hasSharpStrokes //
+    //-----------------//
+    /**
+     * Check for two separate vertical strokes extending above and below a weak head.
+     * Only the inner part of the box is relevant, since a stem may run along either side.
+     *
+     * @param image     binary image
+     * @param box       head template bounds
+     * @param interline staff interline
+     * @return true if the candidate straddles the two strokes of a sharp
+     */
+    static boolean hasSharpStrokes (ByteProcessor image,
+                                    Rectangle box,
+                                    int interline)
+    {
+        final int dy = Scale.InterlineScale.toPixels(interline, constants.minSharpHalfHeight);
+        final int y = box.y + (box.height / 2);
+        final int left = box.x + ((box.width - interline) / 2);
+        final int right = Math.min(image.getWidth() - 1, left + interline);
+
+        if ((y < dy) || ((y + dy) >= image.getHeight())) {
+            return false;
+        }
+
+        boolean inStroke = false;
+        int strokes = 0;
+
+        for (int x = Math.max(0, left); x <= right; x++) {
+            int top = y;
+            int bottom = y;
+
+            while ((top > 0) && ((y - top) < 2 * interline) && (image.get(x, top - 1) == 0)) {
+                top--;
+            }
+
+            while ((bottom + 1 < image.getHeight()) && ((bottom - y) < 2 * interline)
+                    && (image.get(x, bottom + 1) == 0)) {
+                bottom++;
+            }
+
+            // Two adjoining sharps can suggest a head between their staggered strokes.
+            final int extension = Math.min(y - top, bottom - y);
+            final boolean full = (image.get(x, y) == 0) && ((extension >= dy)
+                    || ((extension >= interline / 5) && ((bottom - top + 1) >= 2 * interline)));
+
+            if (full && !inStroke) {
+                strokes++;
+
+                if (strokes == 2) {
+                    return true;
+                }
+            }
+
+            inStroke = full;
+        }
+
+        return false;
+    }
+
+    //------------------//
+    // hasStackedDigits //
+    //------------------//
+    /**
+     * Check that ink is distributed over the full staff height after a barline.
+     * A pair of time digits fills all four bands, whereas a stem alone contributes
+     * very little ink. Exclude staff lines and stem seeds from the measurement.
+     *
+     * @param table sheet distances
+     * @param box   time signature area
+     * @return true if both halves could contain a digit
+     */
+    static boolean hasStackedDigits (DistanceTable table,
+                                     Rectangle box)
+    {
+        if ((box.x < 0) || (box.y < 0) || (box.getMaxX() > table.getWidth())
+                || (box.getMaxY() > table.getHeight())) {
+            return false;
+        }
+
+        for (int i = 0; i < 4; i++) {
+            final int top = box.y + ((i * box.height) / 4);
+            final int stop = box.y + (((i + 1) * box.height) / 4);
+            int black = 0;
+            int known = 0;
+
+            for (int y = top; y < stop; y++) {
+                for (int x = box.x; x < box.x + box.width; x++) {
+                    final int value = table.getValue(x, y);
+                    if (value != ChamferDistance.VALUE_UNKNOWN) {
+                        known++;
+                        if (value == 0) {
+                            black++;
+                        }
+                    }
+                }
+            }
+
+            if ((known == 0) || (black < (known * constants.minDigitDensity.getValue()))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     //~ Inner classes ------------------------------------------------------------------------------
@@ -1275,6 +1534,10 @@ public class NoteHeadsBuilder
                 true,
                 "Scan extra notehead candidates for Score Trans correction");
 
+        private final Constant.Ratio minCueHeadGrade = new Constant.Ratio(
+                0.66,
+                "Minimum intrinsic grade for a small head inferred from beam spacing");
+
         private final Constant.Boolean dumpTemplateNotes = new Constant.Boolean(
                 false,
                 "Should we dump the template notes for standard and drum staves?");
@@ -1303,6 +1566,10 @@ public class NoteHeadsBuilder
                 0.2,
                 "Extension allowed in y when located in space");
 
+        private final Scale.Fraction minSharpHalfHeight = new Scale.Fraction(
+                0.7,
+                "Minimum extension of both sharp strokes about a head center");
+
         private final Constant.Ratio gradeMargin = new Constant.Ratio(
                 0.1,
                 "Grade margin to boost seed-based competitors");
@@ -1322,6 +1589,22 @@ public class NoteHeadsBuilder
         private final Constant.Ratio crossBoost = new Constant.Ratio(
                 0.0, // Was 0.1,
                 "How much do we boost cross heads (badly recognized by template matching)");
+
+        private final Constant.Ratio minWholeImpact = new Constant.Ratio(
+                0.72,
+                "Minimum template impact for a whole note at nominal staff size");
+
+        private final Constant.Ratio minCrossContrast = new Constant.Ratio(
+                0.22,
+                "Minimum difference in ink density between cross arms and gaps");
+
+        private final Constant.Ratio minCrossCoverage = new Constant.Ratio(
+                0.20,
+                "Minimum visible fraction of cross arms and gaps after line removal");
+
+        private final Constant.Ratio minDigitDensity = new Constant.Ratio(
+                0.22,
+                "Minimum ink density in each half of a time digit");
 
         private final Scale.Fraction minBeamWidth = new Scale.Fraction(
                 2.5,
@@ -1465,7 +1748,9 @@ public class NoteHeadsBuilder
 
         final int maxTemplateDx;
 
-        final int maxClosedDy;
+        final int[] lineOffsets;
+
+        final int[] wholeOffsets;
 
         final int maxOpenDy;
 
@@ -1484,7 +1769,11 @@ public class NoteHeadsBuilder
             reallyBadDistance = Template.reallyBadDistance();
 
             maxTemplateDx = scale.toPixels(constants.maxTemplateDx);
-            maxClosedDy = Math.max(1, scale.toPixels(constants.maxClosedDy));
+            final int maxClosedDy = Math.max(1, scale.toPixels(constants.maxClosedDy));
+            lineOffsets = computeLineOffsets(1 + maxClosedDy);
+
+            // A whole note has no stem seed to compensate for rounding the line ordinate.
+            wholeOffsets = computeLineOffsets(1 + (2 * maxClosedDy));
             maxOpenDy = Math.max(1, scale.toPixels(constants.maxOpenDy));
             minBeamWidth = scale.toPixels(constants.minBeamWidth);
 
@@ -1635,6 +1924,10 @@ public class NoteHeadsBuilder
             scannerTemplateNotesStem = scannerShapes.clone();
             scannerTemplateNotesStem.retainAll(sheetTemplateNotesStem);
 
+            if (checkCueHeads && !staff.isDrum() && (staff.getLineCount() == 5)) {
+                scannerTemplateNotesStem.add(Shape.NOTEHEAD_BLACK_SMALL);
+            }
+
             scannerTemplateNotesHollow = scannerShapes.clone();
             scannerTemplateNotesHollow.retainAll(sheetTemplateNotesHollow);
 
@@ -1758,18 +2051,7 @@ public class NoteHeadsBuilder
 
                 return offsets;
             } else { // OnLine
-                final int[] offsets = new int[1 + params.maxClosedDy];
-
-                // 0, -1, +1, -2, +2, ...
-                for (int i = 0; i < offsets.length; i++) {
-                    if ((i % 2) == 0) {
-                        offsets[i] = i / 2;
-                    } else {
-                        offsets[i] = -((i + 1) / 2);
-                    }
-                }
-
-                return offsets;
+                return params.lineOffsets;
             }
         }
 
@@ -1790,7 +2072,18 @@ public class NoteHeadsBuilder
                                     int y,
                                     Anchor anchor)
         {
-            final Template template = catalog.getTemplate(shape);
+            return eval(catalog.getTemplate(shape), x, y, anchor);
+        }
+
+        //------//
+        // eval //
+        //------//
+        private PixelDistance eval (Template template,
+                                    int x,
+                                    int y,
+                                    Anchor anchor)
+        {
+            final Shape shape = template.getShape();
             final Rectangle slimBox = template.getSlimBoundsAt(x, y, anchor);
 
             // Skip if frozen barline/connector is too close
@@ -2049,17 +2342,21 @@ public class NoteHeadsBuilder
 
                 final Map<Shape, Double> locationScores = new EnumMap<>(Shape.class);
                 PixelDistance strongestLocation = null;
-                Shape strongestShape = null;
+                Template strongestTemplate = null;
                 double strongestScore = -1;
 
                 ShapeLoop:
                 for (Shape shape : shapeSet) {
+                    Template template = catalog.getTemplate(shape);
                     PixelDistance bestLoc = null;
                     PixelDistance bestAny = null;
 
-                    for (int yOffset : yOffsets) {
+                    final int[] offsets = ((shape == Shape.WHOLE_NOTE) && ((pitch % 2) == 0))
+                            ? params.wholeOffsets : yOffsets;
+
+                    for (int yOffset : offsets) {
                         final int y = y0 + yOffset;
-                        PixelDistance loc = eval(shape, x0, y, MIDDLE_LEFT);
+                        PixelDistance loc = eval(template, x0, y, MIDDLE_LEFT);
 
                         if (loc != null && (bestAny == null || bestAny.d > loc.d)) {
                             bestAny = loc;
@@ -2085,13 +2382,29 @@ public class NoteHeadsBuilder
                         }
                     }
 
+                    // Black head width is not a reliable predictor of whole note width.
+                    // Try the nominal staff size on a plausible but weak match only.
+                    if ((shape == Shape.WHOLE_NOTE) && (template != wholeTemplate)
+                            && (bestLoc != null) && isWeakStemLessHead(shape, bestLoc)) {
+                        for (int dy : offsets) {
+                            final PixelDistance loc = eval(wholeTemplate, x0, y0 + dy, MIDDLE_LEFT);
+
+                            if ((loc != null) && (loc.d < bestLoc.d)
+                                    && (Template.impactOf(loc.d) >= constants.minWholeImpact
+                                            .getValue())) {
+                                bestLoc = loc;
+                                template = wholeTemplate;
+                            }
+                        }
+                    }
+
                     if (bestLoc == null && bestAny != null) {
                         final double score = Template.impactOf(bestAny.d);
                         locationScores.merge(shape, score, Math::max);
                         if (score > strongestScore) {
                             strongestScore = score;
                             strongestLocation = bestAny;
-                            strongestShape = shape;
+                            strongestTemplate = template;
                         }
                         continue;
                     }
@@ -2103,6 +2416,7 @@ public class NoteHeadsBuilder
 
                             if (newShape != null) {
                                 shape = newShape;
+                                template = catalog.getTemplate(shape);
                             }
                         }
 
@@ -2111,7 +2425,7 @@ public class NoteHeadsBuilder
                         if (score > strongestScore) {
                             strongestScore = score;
                             strongestLocation = bestLoc;
-                            strongestShape = shape;
+                            strongestTemplate = template;
                         }
 
                         // Weak stemless heads can be discarded immediately
@@ -2122,7 +2436,7 @@ public class NoteHeadsBuilder
                         final HeadInter head = createInter(
                                 bestLoc,
                                 MIDDLE_LEFT,
-                                shape,
+                                template,
                                 line.getStaff(),
                                 pitch);
 
@@ -2136,7 +2450,7 @@ public class NoteHeadsBuilder
                 // locations that fail normal Inter creation but can still provide
                 // useful alternatives for the correction UI.
                 if (!locationScores.isEmpty() && strongestLocation != null) {
-                    final Rectangle headBounds = catalog.getTemplate(strongestShape)
+                    final Rectangle headBounds = strongestTemplate
                             .getSlimBoundsAt(strongestLocation.x, strongestLocation.y, MIDDLE_LEFT);
                     ScoreTransCandidateRegistry.record(sheet,
                             (int) Math.rint(headBounds.getCenterX()),
@@ -2161,7 +2475,7 @@ public class NoteHeadsBuilder
             // Make sure we have an underlying glyph for each head
             for (Iterator<HeadInter> it = heads.iterator(); it.hasNext();) {
                 final HeadInter inter = it.next();
-                final Template template = catalog.getTemplate(inter.getShape());
+                final Template template = inter.getTemplate();
                 final Glyph glyph = inter.retrieveGlyph(template, image);
 
                 if (glyph != null) {
@@ -2346,7 +2660,7 @@ public class NoteHeadsBuilder
                         final HeadInter head = createInter(
                                 bestLoc,
                                 anchor,
-                                shape,
+                                catalog.getTemplate(shape),
                                 line.getStaff(),
                                 pitch);
                         if (head == null) {

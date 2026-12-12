@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.ledger;
 
 import org.audiveris.omr.OMR;
@@ -141,13 +146,15 @@ public class LedgersFilter
     /**
      * Additional filtering on ledger candidate sections, run at system level.
      * <p>
-     * Candidate sections that intersect a beam are discarded.
+     * A tremolo touching a ledger may be interpreted as a beam hook.
+     * Let the ledger checks decide when the hook only clips a long, thin section.
      *
      * @param sectionMap (input/output) map system -> sections
      */
     private void filterLedgerSections (Map<SystemInfo, List<Section>> sectionMap)
     {
         final SystemManager systemManager = sheet.getSystemManager();
+        final int line = sheet.getScale().getFore();
 
         for (SystemInfo system : systemManager.getSystems()) {
             final List<Inter> beams = system.getSig().inters(AbstractBeamInter.class);
@@ -163,8 +170,13 @@ public class LedgersFilter
                     if (sBox.intersects(bBox)) {
                         AbstractBeamInter beam = (AbstractBeamInter) bi;
 
+                        if (beam.isHook() && isLedgerCandidate(sBox, beam, line)) {
+                            continue;
+                        }
+
                         if (beam.getArea().intersects(sBox)) {
                             discarded.add(s);
+                            break;
                         }
                     }
                 }
@@ -175,6 +187,35 @@ public class LedgersFilter
                 candidates.removeAll(discarded);
             }
         }
+    }
+
+    //-------------------//
+    // isLedgerCandidate //
+    //-------------------//
+    /**
+     * Check whether a section can be a ledger extending past a short hook.
+     * A tremolo on a stem is offset to one side of the head, so a ledger may
+     * extend beyond just one end of the stroke.
+     *
+     * @param box  section bounds
+     * @param hook overlapping beam hook
+     * @param line staff line thickness in pixels
+     * @return true to retain the section for the ledger checks
+     */
+    static boolean isLedgerCandidate (Rectangle box,
+                                      AbstractBeamInter hook,
+                                      int line)
+    {
+        final Rectangle bounds = hook.getBounds();
+
+        if (!hook.isGood() && (box.x < bounds.x) && (box.getMaxX() > bounds.getMaxX())) {
+            return true;
+        }
+
+        // On one-pixel lines, rounding alone can place the section center inside a weak hook.
+        return (box.width >= (1.5 * bounds.width)) && (box.height <= (hook.getHeight() / 2))
+                && (((line == 1) && !hook.isGood())
+                        || !hook.getArea().contains(box.getCenterX(), box.getCenterY()));
     }
 
     //---------//

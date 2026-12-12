@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.constant.Constant;
@@ -184,6 +189,25 @@ public class HeadInter
                       Double pitch)
     {
         super(null, bounds, shape, impacts, staff, pitch);
+    }
+
+    /**
+     * Create a head using the actual template selected by the head scanner.
+     *
+     * @param bounds   head bounds
+     * @param template matching template
+     * @param impacts  grade details
+     * @param staff    related staff
+     * @param pitch    note pitch
+     */
+    public HeadInter (Rectangle bounds,
+                      Template template,
+                      GradeImpacts impacts,
+                      Staff staff,
+                      Double pitch)
+    {
+        this(bounds, template.getShape(), impacts, staff, pitch);
+        this.template = template;
     }
 
     //~ Methods ------------------------------------------------------------------------------------

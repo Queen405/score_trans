@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.score;
 
 import org.audiveris.omr.math.Rational;
@@ -36,7 +41,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
@@ -194,15 +199,14 @@ public class Page
             }
 
             // Compute greatest duration divisor for the page
-            Rational[] durationArray = durations.toArray(new Rational[durations.size()]);
-            Rational divisor = Rational.gcd(durationArray);
-            logger.debug("durations={} divisor={}", Arrays.deepToString(durationArray), divisor);
+            final int divisor = durationDivisorOf(durations);
+            logger.debug("durations={} divisor={}", durations, divisor);
 
-            return divisor.den;
+            return divisor;
         } catch (Exception ex) {
             logger.warn(getClass().getSimpleName() + " Error visiting " + this, ex);
 
-            return 0;
+            return Rational.QUARTER.den;
         }
     }
 
@@ -759,5 +763,28 @@ public class Page
 
         firstSystemId = getFirstSystem().getId();
         lastSystemId = getLastSystem().getId();
+    }
+
+    //~ Static Methods -----------------------------------------------------------------------------
+
+    //-------------------//
+    // durationDivisorOf //
+    //-------------------//
+    /**
+     * Compute a time unit that can express all durations and a quarter note exactly.
+     * MusicXML needs the latter even on a page containing only whole notes or rests.
+     *
+     * @param durations distinct chord durations
+     * @return number of units per whole note
+     */
+    static int durationDivisorOf (Collection<Rational> durations)
+    {
+        Rational unit = Rational.QUARTER;
+
+        for (Rational duration : durations) {
+            unit = Rational.gcd(unit, duration);
+        }
+
+        return unit.den;
     }
 }

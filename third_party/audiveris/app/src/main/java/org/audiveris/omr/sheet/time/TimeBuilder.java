@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.time;
 
 import org.audiveris.omr.constant.Constant;
@@ -35,6 +40,7 @@ import org.audiveris.omr.sig.SIGraph;
 import org.audiveris.omr.sig.inter.AbstractTimeInter;
 import org.audiveris.omr.sig.inter.Inter;
 import org.audiveris.omr.sig.inter.InterEnsemble;
+import org.audiveris.omr.sig.inter.NumberInter;
 import org.audiveris.omr.sig.inter.TimeNumberInter;
 import org.audiveris.omr.sig.inter.TimePairInter;
 import org.audiveris.omr.sig.relation.Exclusion;
@@ -337,7 +343,7 @@ public abstract class TimeBuilder
                 final Inter neighbor = itn.next();
 
                 if (neighbor.overlaps(time)) {
-                    if (neighbor.getGrade() <= timeGrade) {
+                    if ((neighbor.getGrade() <= timeGrade) || isTimeDigit(time, neighbor)) {
                         if (neighbor.isVip()) {
                             logger.info("VIP Deleting {} overlapping {}", neighbor, time);
                         }
@@ -354,6 +360,39 @@ public abstract class TimeBuilder
                 }
             }
         }
+    }
+
+    //-------------//
+    // isTimeDigit //
+    //-------------//
+    /**
+     * A digit may also be read as a standalone number with a slightly higher
+     * grade. Prefer the supported time interpretation of the same digit.
+     *
+     * @param time     whole time signature or one member of a supported pair
+     * @param neighbor overlapping interpretation
+     * @return true for a matching digit inside the time signature
+     */
+    private static boolean isTimeDigit (Inter time,
+                                        Inter neighbor)
+    {
+        if (!(neighbor instanceof NumberInter number) || (number.getValue() == null)
+                || neighbor.isFrozen()
+                || !time.getBounds().contains(number.getCenter())) {
+            return false;
+        }
+
+        if (time instanceof TimeNumberInter member) {
+            return number.getValue().equals(member.getValue())
+                    && (member.getBestGrade() >= number.getGrade());
+        }
+
+        if ((time instanceof AbstractTimeInter whole) && whole.isGood()) {
+            final boolean top = number.getCenter().y < whole.getCenter().y;
+            return number.getValue() == (top ? whole.getNumerator() : whole.getDenominator());
+        }
+
+        return false;
     }
 
     //----------//

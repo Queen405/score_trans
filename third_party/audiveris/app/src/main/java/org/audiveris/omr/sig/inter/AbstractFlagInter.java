@@ -19,9 +19,16 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
+import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.glyph.Glyph;
+import org.audiveris.omr.glyph.Grades;
 import org.audiveris.omr.glyph.Shape;
 import static org.audiveris.omr.glyph.ShapeSet.FlagsUp;
 import static org.audiveris.omr.glyph.ShapeSet.SmallFlagsUp;
@@ -59,6 +66,8 @@ public abstract class AbstractFlagInter
         extends AbstractInter
 {
     //~ Static fields/initializers -----------------------------------------------------------------
+
+    private static final Constants constants = new Constants();
 
     private static final Logger logger = LoggerFactory.getLogger(AbstractFlagInter.class);
 
@@ -224,7 +233,6 @@ public abstract class AbstractFlagInter
 
         // Look for stems nearby, using the highest (for up) or lowest (for down) third of height
         final boolean isFlagUp = FlagsUp.contains(shape) || SmallFlagsUp.contains(shape);
-        final boolean isSmall = shape.isSmallFlag();
         final int stemWidth = system.getSheet().getScale().getMaxStem();
         final Rectangle flagBox = getBounds();
         final int footHeight = (int) Math.rint(flagBox.height / 2.5);
@@ -256,8 +264,11 @@ public abstract class AbstractFlagInter
         for (Inter inter : stems) {
             StemInter stem = (StemInter) inter;
 
-            // Make sure stem is linked to consistent head size (small flag w/ small head)
-            if (stem.isGraceStem() != isSmall) {
+            if (stem.isGraceStem()) {
+                if (!acceptsGraceStem(shape, getGrade(), flagBox.height, scale.getInterline())) {
+                    continue;
+                }
+            } else if (shape.isSmallFlag()) {
                 continue;
             }
 
@@ -342,6 +353,29 @@ public abstract class AbstractFlagInter
     //~ Static Methods -----------------------------------------------------------------------------
 
     //------------------//
+    // acceptsGraceStem //
+    //------------------//
+    /**
+     * The classifier has dedicated small shapes for single flags only.
+     * Check the actual height and quality of a compound flag before linking it to a grace stem.
+     *
+     * @param shape     flag shape
+     * @param grade     intrinsic grade
+     * @param height    flag height in pixels
+     * @param interline staff interline in pixels
+     * @return true if the flag can belong to a grace note
+     */
+    static boolean acceptsGraceStem (Shape shape,
+                                     double grade,
+                                     int height,
+                                     int interline)
+    {
+        return shape.isSmallFlag() || ((getFlagValue(shape) > 1)
+                && (grade >= Grades.goodInterGrade)
+                && (height <= constants.maxGraceFlagHeight.getValue() * interline));
+    }
+
+    //------------------//
     // createValidAdded //
     //------------------//
     /**
@@ -405,6 +439,17 @@ public abstract class AbstractFlagInter
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------
+
+    //-----------//
+    // Constants //
+    //-----------//
+    private static class Constants
+            extends ConstantSet
+    {
+        private final Scale.Fraction maxGraceFlagHeight = new Scale.Fraction(
+                2.0,
+                "Maximum height of a compound flag on a grace stem");
+    }
 
     //--------//
     // Editor //
