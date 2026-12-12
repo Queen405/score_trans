@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import { notice, errorNotice, type LocalizedMessage } from '../i18n/notice'
 import { computed, ref, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { findJianpuNoteSpans } from '../utils/jianpuPlayback'
 import { playbackTextHash, sourceRangeSpans, type PlaybackHighlight } from '../utils/midiSourceMap'
@@ -158,7 +159,7 @@ import { horizontalScrollIntoView } from '../utils/editorViewport'
 import { lyricBlockLineIndexes, tokenizeJianpuLine, type JianpuSyntaxToken } from '../utils/jianpuSyntax'
 import type { SyntaxDiagnostic, TextAnchor } from '../models/types'
 import { NInputNumber, useMessage } from 'naive-ui'
-import { t } from '../i18n'
+import { t, present } from '../i18n'
 import {
   hasLiveJianpuPageMarkers,
   jianpuGutterLabels,
@@ -662,9 +663,9 @@ function scheduleKeyChangeCheck(before: string, after: string): void {
 }
 
 // Keep the reason visible when automatic transposition cannot finish.
-const SKIP_MESSAGES: Record<string, () => string> = {
-  parse_error: () => t('components.jianpuEditor.skipSyntaxError'),
-  unresolvable_key_change: () => t('components.jianpuEditor.skipUnresolvableKeyChange'),
+const SKIP_MESSAGES: Record<string, string> = {
+  parse_error: 'components.jianpuEditor.skipSyntaxError',
+  unresolvable_key_change: 'components.jianpuEditor.skipUnresolvableKeyChange',
 }
 
 // 保存前调用：把待执行的转调立刻做完并等它落地，避免 debounce 落进保存窗口。
@@ -682,8 +683,13 @@ async function flushPendingAutoTranspose(mode: 'save' | 'preview' | 'persist' = 
   await nextTick()
 }
 
-class UnresolvedKeyChangeError extends Error {}
-class InvalidTransposeSourceError extends Error {}
+class TransposeError extends Error {
+  constructor(readonly localized: LocalizedMessage) {
+    super(present(localized))
+  }
+}
+class UnresolvedKeyChangeError extends TransposeError {}
+class InvalidTransposeSourceError extends TransposeError {}
 
 function triggerAutoTranspose(mode: 'save' | 'preview' = 'save'): Promise<void> {
   if (autoTransposeTask) return autoTransposeTask
@@ -708,25 +714,27 @@ async function performAutoTranspose(mode: 'save' | 'preview'): Promise<void> {
     })
     if (props.readOnly) return
     if (!autoTransposeGate.acceptResponse(requestId, pending.text, props.modelValue)) {
-      throw new Error(t('components.jianpuEditor.sheetChangedDuringTranspose'))
+      throw new TransposeError({ key: 'components.jianpuEditor.sheetChangedDuringTranspose' })
     }
     if (result.error) {
       throw result.error
     }
     const skipReason = result.data?.skip_reason
     if (skipReason) {
-      const detail = result.data?.skip_detail
-      const fallback = t('components.jianpuEditor.skipFallback', { reason: skipReason })
-      const reason = SKIP_MESSAGES[skipReason]?.() || detail || fallback
+      const reason = {
+        key: SKIP_MESSAGES[skipReason] ?? 'components.jianpuEditor.skipFallback',
+        params: { reason: skipReason },
+        detail: result.data?.skip_detail,
+      }
       if (skipReason === 'parse_error') throw new InvalidTransposeSourceError(reason)
       if (skipReason === 'unresolvable_key_change' || skipReason === 'no_key_token') {
         throw new UnresolvedKeyChangeError(reason)
       }
-      throw new Error(reason)
+      throw new TransposeError(reason)
     }
     const transposed = result.data?.transposed_text
     if (!transposed) {
-      throw new Error(t('components.jianpuEditor.noTransposedText'))
+      throw new TransposeError({ key: 'components.jianpuEditor.noTransposedText' })
     }
     if (transposed === pending.text) {
       autoTransposeGate.commitRequest()
@@ -748,8 +756,8 @@ async function performAutoTranspose(mode: 'save' | 'preview'): Promise<void> {
       autoTransposeGate.recordEdit(pending.baseline, pending.text)
     }
     if (mode === 'preview' && (error instanceof UnresolvedKeyChangeError || error instanceof InvalidTransposeSourceError)) throw error
-    const detail = error instanceof Error ? error.message : String(error)
-    logStore.addError(t('components.jianpuEditor.transposeFailed', { detail }))
+    const detail = errorNotice(error)
+    logStore.addError(notice('components.jianpuEditor.transposeFailed', { detail }))
     message.warning(t('components.jianpuEditor.transposeIncomplete', { detail }))
     throw error
   } finally {

@@ -39,7 +39,7 @@ function harness(t) {
   return { preview, calls, update, respond, tick: () => t.mock.timers.tick(150) }
 }
 const success = (svg, warnings = []) => ({ data: { svg, warnings, jianpu_text: '' }, error: null })
-const failure = (message = '第7小节错误') => ({ data: null, error: { message, code: 'jianpu_syntax' } })
+const failure = () => ({ data: null, error: { localized: { key: 'diagnostic.endingMismatch', params: { measure: 7 } }, code: 'jianpu_syntax' } })
 
 test('keeps last SVG during loading/failure, then replaces it for a valid measure', async (t) => {
   const { preview, update, tick, respond } = harness(t)
@@ -52,7 +52,7 @@ test('keeps last SVG during loading/failure, then replaces it for a valid measur
   tick()
   await respond(1, failure())
   assert.equal(preview.svg.value, 'old')
-  assert.equal(preview.error.value, '第7小节错误')
+  assert.equal(preview.error.value, '第 7 小节各声部的跳房子标记不一致')
   update('bad7 | good9', 7)
   tick()
   await respond(2, success('measure9'))

@@ -138,9 +138,10 @@
 </template>
 
 <script setup lang="ts">
+import { notice, errorNotice } from '../i18n/notice'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { NSelect, NSlider, useMessage } from 'naive-ui'
-import { t } from '../i18n'
+import { t, present } from '../i18n'
 import { usePlayer } from '../composables/usePlayer'
 import { ApiError, getFileURL, requireData } from '../api/client'
 import { exportApi } from '../api/export'
@@ -259,8 +260,8 @@ async function loadMidiForGeneration(url: string, generation: number): Promise<v
 
 function reportMidiError(error: unknown, generation: number): void {
   if (generation !== loadGeneration) return
-  const detail = error instanceof Error ? error.message : String(error)
-  if (detail.includes('各声部的跳房子标记不一致')) {
+  const detail = errorNotice(error)
+  if (detail.key === 'diagnostic.endingMismatch') {
     // 该结构错误已在语法诊断面板中报告，避免重复写运行日志或弹窗。
     player.unload()
     return
@@ -272,15 +273,15 @@ function reportMidiError(error: unknown, generation: number): void {
   }
   if (error instanceof ApiError && error.code === 'jianpu_syntax') {
     player.unload()
-    const msg = t('components.jianpuPlayer.syntaxErrorCannotGenerate', { detail })
+    const msg = notice('components.jianpuPlayer.syntaxErrorCannotGenerate', { detail })
     logStore.addError(msg)
-    message.error(msg)
+    message.error(present(msg))
     return
   }
   player.unload()
-  const msg = t('components.jianpuPlayer.midiLoadFailed', { detail })
+  const msg = notice('components.jianpuPlayer.midiLoadFailed', { detail })
   logStore.addError(msg)
-  message.error(msg)
+  message.error(present(msg))
 }
 
 async function togglePlay(): Promise<void> {
@@ -301,13 +302,13 @@ async function togglePlay(): Promise<void> {
     if (!player.isReady.value || source !== playbackSourceId.value || session !== props.sessionKey) return
   }
   if (mutedLanes.length) {
-    const locations = mutedLanes.map((lane) => t('components.jianpuPlayer.mutedLane', {
+    const locations = mutedLanes.map((lane) => ({ key: 'components.jianpuPlayer.mutedLane', params: {
       page: lane.page, part: lane.part, name: lane.part_name ? ` (${lane.part_name})` : '',
       measure: lane.measure, lane: lane.lane,
-    })).join(t('components.jianpuPlayer.mutedLaneSeparator'))
-    const msg = t('components.jianpuPlayer.mutedPlayback', { locations })
+    } }))
+    const msg = notice('components.jianpuPlayer.mutedPlayback', { locations })
     logStore.addLog(msg, 'warn')
-    message.warning(msg)
+    message.warning(present(msg))
   }
   await player.play()
 }

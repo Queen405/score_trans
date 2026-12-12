@@ -7,7 +7,7 @@
       <span v-if="svg">{{ t('components.liveJianpuPreview.showLastPreview') }} </span>{{ error }}
     </div>
     <div v-else-if="warnings?.length" class="live-warning" role="status">
-      <div v-for="warning in warnings" :key="warning.id">{{ warning.message }}</div>
+      <div v-for="warning in warnings" :key="warning.id">{{ present(warning.message) }}</div>
     </div>
   </div>
 </template>
@@ -15,7 +15,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import type { SyntaxDiagnostic } from '../models/types'
 import { sanitizeSvg } from "../utils/svgSanitizer"
-import { t } from '../i18n'
+import { t, present } from '../i18n'
 
 const props = defineProps<{ svg: string; loading?: boolean; error?: string; warnings?: SyntaxDiagnostic[] }>()
 const safeSvg = computed(() => sanitizeSvg(props.svg).outerHTML)

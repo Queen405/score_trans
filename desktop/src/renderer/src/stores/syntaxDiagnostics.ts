@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { syntaxApi } from '../api/syntax'
+import type { LocalizedMessage } from '../i18n/notice'
 import type { SyntaxDiagnostic } from '../models/types'
 import type { LyricLineSummary } from '../models/contracts'
 
@@ -13,7 +14,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
   const validatedText = ref<string | null>(null)
   const lyrics = ref<LyricLineSummary[]>([])
   const loading = ref(false)
-  const error = ref<string | null>(null)
+  const error = ref<LocalizedMessage | null>(null)
   const activeId = ref<string | null>(null)
   const selectionVersion = ref(0)
   let sequence = 0
@@ -84,7 +85,7 @@ export const useSyntaxDiagnosticsStore = defineStore('syntaxDiagnostics', () => 
       validatedText.value = null
       lyrics.value = []
       clearActive()
-      error.value = result.error.message
+      error.value = result.error.localized
       return
     }
     diagnostics.value = result.data.diagnostics

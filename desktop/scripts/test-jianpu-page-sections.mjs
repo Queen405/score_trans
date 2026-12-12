@@ -4,7 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { i18nStubUrl } from './lib/i18n-stub.mjs'
+import { i18nStubUrl, noticeUrl } from './lib/i18n-stub.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const sourcePath = path.resolve(
@@ -239,7 +239,7 @@ const apiClientCompiled = ts.transpileModule(apiClientSource, {
     target: ts.ScriptTarget.ES2022,
   },
   fileName: apiClientSourcePath,
-}).outputText.replace("from '../i18n'", `from '${i18nStubUrl}'`)
+}).outputText.replace("from '../i18n'", `from '${i18nStubUrl}'`).replace("from '../i18n/notice'", `from '${noticeUrl}'`)
 const apiClient = await import(
   `data:text/javascript;base64,${Buffer.from(apiClientCompiled).toString('base64')}`
 )
@@ -1109,9 +1109,9 @@ test('API wrappers return an error tuple instead of rejecting', async () => {
     const result = await apiClient.apiFetch('/health')
 
     assert.equal(result.data, null)
-    assert.equal(result.error?.message, 'network down')
+    assert.equal(result.error?.localized.detail, 'network down')
     assert.equal(authorization, 'Bearer process-local-test-token')
-    await assert.rejects(apiClient.requireData(Promise.resolve(result)), /network down/)
+    await assert.rejects(apiClient.requireData(Promise.resolve(result)), (error) => error === result.error)
   } finally {
     globalThis.window = previousWindow
     globalThis.fetch = previousFetch
