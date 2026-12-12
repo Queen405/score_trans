@@ -1,23 +1,18 @@
+"""将演奏记号映射到字体或路径，按照乐谱比例确定绘制范围。"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
-
-from fontTools.pens.boundsPen import BoundsPen
-from fontTools.pens.svgPathPen import SVGPathPen
-from fontTools.pens.transformPen import TransformPen
-from fontTools.svgLib.path import parse_path
 
 from ....domain.performance_marks import get_performance_mark
 from ....models.common.errors import RenderError
 from ....models.common.types import InstrumentProfile
 from .fonts import font_registry
+from .mark_paths import arpeggio, guzheng_marks, slide_marks, string_sweep
+from .mark_primitives import _BASE_SIZE, _circle, _path, _primitive_bounds, _text
 from .scene import BBox, SceneNode
 from .style import NOTATION_DOT_SCALE, PublicationStyle
-from .wave_outlines import WaveGlyph, wave_glyphs
 
-
-_BASE_SIZE = 15.0
 ARPEGGIO_RENDERERS = frozenset({"arpeggio", "ascending-arpeggio", "reverse-arpeggio"})
 # SMuFL glyphs come from the pinned Bravura asset. They are converted to
 # deterministic SVG paths by the normal publication text pipeline, so preview
@@ -219,200 +214,6 @@ def build_mark_graphic(
     return group
 
 
-def _path(
-    d: str,
-    *,
-    fill: str = "none",
-    stroke: str = "#171717",
-    stroke_width: float = 1.7,
-    role: str,
-) -> SceneNode:
-    classes = f"performance-mark-primitive {role}"
-    if fill == "none":
-        classes += " performance-mark-stroke technique-mark"
-    else:
-        classes += " performance-mark-fill"
-    return SceneNode(
-        "path",
-        {
-            "class": classes,
-            "d": d,
-            "stroke": stroke,
-            "stroke-width": stroke_width,
-            "fill": fill,
-        },
-    )
-
-
-def _line(
-    x1: float,
-    y1: float,
-    x2: float,
-    y2: float,
-    *,
-    role: str,
-    width: float = 1.7,
-) -> SceneNode:
-    return SceneNode(
-        "line",
-        {
-            "class": f"performance-mark-primitive {role} performance-mark-stroke technique-mark",
-            "x1": x1,
-            "y1": y1,
-            "x2": x2,
-            "y2": y2,
-            "stroke": "#171717",
-            "stroke-width": width,
-            "fill": "none",
-        },
-    )
-
-
-def _circle(
-    cx: float,
-    cy: float,
-    radius: float,
-    *,
-    role: str,
-    fill: str = "none",
-    width: float = 1.7,
-) -> SceneNode:
-    classes = f"performance-mark-primitive {role}"
-    if fill == "none":
-        classes += " performance-mark-stroke technique-mark"
-    else:
-        classes += " performance-mark-fill"
-    return SceneNode(
-        "circle",
-        {
-            "class": classes,
-            "cx": cx,
-            "cy": cy,
-            "r": radius,
-            "stroke": "#171717",
-            "stroke-width": width,
-            "fill": fill,
-        },
-    )
-
-
-def _text(
-    value: str, *, role: str, font_size: float = _BASE_SIZE, music: bool = False
-) -> SceneNode:
-    classes = f"performance-mark-primitive {role}"
-    if music:
-        classes += " music-symbol"
-    return SceneNode(
-        "text",
-        {
-            "class": classes,
-            "x": 0,
-            "y": 0,
-            "font-size": font_size,
-            "text-anchor": "middle",
-        },
-        value,
-    )
-
-
-def _primitive_bounds(nodes: list[SceneNode]) -> BBox:
-    bounds: BBox | None = None
-    for node in nodes:
-        tag = node.tag
-        stroke = float(node.attrs.get("stroke-width", 0)) / 2
-        if tag == "path":
-            pen = BoundsPen(None)
-            parse_path(str(node.attrs["d"]), pen)
-            if pen.bounds is None:
-                continue
-            left, top, right, bottom = pen.bounds
-            current = BBox(
-                left - stroke,
-                top - stroke,
-                right - left + stroke * 2,
-                bottom - top + stroke * 2,
-            )
-        elif tag == "line":
-            x1 = float(node.attrs["x1"])
-            y1 = float(node.attrs["y1"])
-            x2 = float(node.attrs["x2"])
-            y2 = float(node.attrs["y2"])
-            current = BBox(
-                min(x1, x2) - stroke,
-                min(y1, y2) - stroke,
-                abs(x2 - x1) + stroke * 2,
-                abs(y2 - y1) + stroke * 2,
-            )
-        elif tag == "circle":
-            cx = float(node.attrs["cx"])
-            cy = float(node.attrs["cy"])
-            radius = float(node.attrs["r"]) + stroke
-            current = BBox(cx - radius, cy - radius, radius * 2, radius * 2)
-        elif tag == "ellipse":
-            cx = float(node.attrs["cx"])
-            cy = float(node.attrs["cy"])
-            rx = float(node.attrs["rx"]) + stroke
-            ry = float(node.attrs["ry"]) + stroke
-            current = BBox(cx - rx, cy - ry, rx * 2, ry * 2)
-        else:
-            continue
-        bounds = current if bounds is None else _union(bounds, current)
-    if bounds is None:
-        raise RenderError("演奏标记没有可见图元")
-    return bounds
-
-
-def _union(left: BBox, right: BBox) -> BBox:
-    x = min(left.x, right.x)
-    y = min(left.y, right.y)
-    right_edge = max(left.x + left.width, right.x + right.width)
-    bottom_edge = max(left.y + left.height, right.y + right.height)
-    return BBox(x, y, right_edge - x, bottom_edge - y)
-
-
-@lru_cache(maxsize=512)
-def _arpeggio_outline(em: float, height: float | None, *, renderer: str) -> str:
-    wave, end_arrow = wave_glyphs()
-    height = em if height is None else height
-    arrow = renderer != "arpeggio"
-    wave_count = max(1, round(height / (em * 0.3)) - int(arrow))
-    wave_left, wave_bottom, wave_right, wave_top = wave.bounds
-    if arrow:
-        _, bottom, arrow_right, top = end_arrow.bounds
-        length = wave_count * wave.advance + arrow_right
-    else:
-        bottom, top = wave_bottom, wave_top
-        length = (wave_count - 1) * wave.advance + wave_right - wave_left
-
-    # Font advances preserve the deliberate overlap between adjacent glyphs.
-    signed_scale = height / length
-    if renderer != "reverse-arpeggio":
-        signed_scale = -signed_scale
-    center = (bottom + top) / 2
-    pen = SVGPathPen(None)
-
-    def place(glyph: WaveGlyph, pos: float) -> None:
-        glyph.outline.replay(
-            TransformPen(
-                pen,
-                (
-                    0,
-                    signed_scale,
-                    signed_scale,
-                    0,
-                    -center * signed_scale,
-                    (pos - length / 2) * signed_scale,
-                ),
-            )
-        )
-
-    for index in range(wave_count):
-        place(wave, index * wave.advance - wave_left)
-    if arrow:
-        place(end_arrow, wave_count * wave.advance)
-    return pen.getCommands()
-
-
 def _primitive_nodes(
     renderer: str,
     mark_id: str,
@@ -456,165 +257,17 @@ def _primitive_nodes(
         return [_circle(0, 0, 4.5, role=role, width=width)]
     if renderer == "artificial-harmonic":
         return [_path("M 0 -6 L 5 0 L 0 6 L -5 0 Z", role=role, stroke_width=width)]
-    if renderer == "scoop":
-        return [
-            _path(
-                "M -5 6 Q -1 5, 5 -6 M 2 -5 L 5 -6 L 4 -2",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "plop":
-        return [
-            _path(
-                "M -5 -6 Q -1 -5, 5 6 M 2 5 L 5 6 L 4 2", role=role, stroke_width=width
-            )
-        ]
-    if renderer == "finger-pad-slide":
-        return [
-            _path(
-                "M -5 -6 Q -1 -5, 5 6 M 2 5 L 5 6 L 4 2",
-                role=role,
-                stroke_width=width,
-            ),
-            _circle(
-                0,
-                -2.5,
-                1.8,
-                role=role,
-                fill="#171717",
-                width=0,
-            ),
-        ]
-    if renderer in {"doit", "falloff"}:
-        start_y, end_y = (8, -8) if renderer == "doit" else (-8, 8)
-        return [_path(f"M -6 {start_y} L 7 {end_y}", role=role, stroke_width=width)]
-    if renderer in {"lower-return-slide", "upper-return-slide"}:
-        direction = 1 if renderer == "lower-return-slide" else -1
-        return [
-            _path(
-                f"M -6 {-direction * 3} "
-                f"Q -6 {direction * 7}, 0 {direction * 7} "
-                f"Q 6 {direction * 7}, 6 {-direction * 3} "
-                f"M 3 {-direction * 5} L 6 {-direction * 3} L 4 0",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-sweep-tremolo":
-        return [
-            _path(
-                "M -15 0 Q -12 -5 -9 0 M -15 -2 Q -12 -9 -9 -2 "
-                "M -5 -4 V 1 H 0 V -4 M 4 -4 V 1 H 9 V -4 "
-                "M 13 -4 V 1 H 18 V -4",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "string-sweep":
-        if instrument_profile == "ruan":
-            # The published ruan symbol table uses a pair of small swept arrows
-            # with two crossbars each, rather than one oversized generic arrow.
-            path = (
-                "M -11 -6 L -5 4 M -8 3 L -5 4 L -6 1 "
-                "M -11 -2 L -7 -3 M -9 1 L -5 0 "
-                "M 0 -6 L 6 4 M 3 3 L 6 4 L 5 1 "
-                "M 0 -2 L 4 -3 M 2 1 L 6 0"
-            )
-        else:
-            # Published guzheng notation uses a vertical sweep beside the chord,
-            # with three short crossbars at the upper end of the down arrow.
-            height = max(24.0, content_height or 24.0)
-            top = -height / 2
-            bottom = height / 2
-            crossbar_step = min(6.0, height / 5)
-            path = (
-                f"M 0 {top:g} V {bottom:g} "
-                f"M -4 {bottom - 4:g} L 0 {bottom:g} L 4 {bottom - 4:g} "
-                f"M -6 {top:g} H 0 "
-                f"M -6 {top + crossbar_step:g} H 0 "
-                f"M -6 {top + crossbar_step * 2:g} H 0"
-            )
-        return [_path(path, role=role, stroke_width=width)]
-    if renderer == "guzheng-double-tuo":
-        return [
-            _path(
-                "M -10 -5 V 5 H 10 V -5 M -5 -4 V 0 H 5 V -4",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-double-mo":
-        return [
-            _path(
-                "M -7 -6 L -2 4 M 2 -6 L 7 4",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+
     if renderer in ARPEGGIO_RENDERERS:
-        return [
-            _path(
-                _arpeggio_outline(
-                    style.note_size
-                    * style.chord_scale_y
-                    * _BASE_SIZE
-                    / style.annotation_size,
-                    content_height,
-                    renderer=renderer,
-                ),
-                fill="#171717",
-                stroke="none",
-                stroke_width=0.0,
-                role=role,
-            )
-        ]
-    if renderer == "guzheng-board-front-flower":
-        return [
-            _path(
-                "M 0 -12 V 0 M -6 -9 L 6 -3 M 6 -9 L -6 -3 "
-                "M -6 -6 H 6 M -7 3 H 7 M -5 7 H 4 V 11 Q 4 14, 8 11",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-on-beat-flower":
-        return [
-            _path(
-                "M 0 -9 V 9 M -9 0 H 9 M -6.5 -6.5 L 6.5 6.5 M 6.5 -6.5 L -6.5 6.5",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer in {"guzheng-ascending-scrape", "guzheng-descending-scrape"}:
-        direction = -1 if renderer == "guzheng-ascending-scrape" else 1
-        end_y = direction * 9
-        start_y = -direction * 9
-        return [
-            _path(
-                f"M -10 {start_y} L 10 {end_y} "
-                f"M 4 {end_y} L 10 {end_y} L 9 {end_y - direction * 6}",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-vibrato":
-        return [
-            _path(
-                "M -11 0 q 3 -4 6 0 q 3 4 6 0 q 3 -4 6 0 q 3 4 6 0",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer in {"guzheng-ornament-up-slide", "guzheng-ornament-down-slide"}:
-        direction = 1 if renderer == "guzheng-ornament-up-slide" else -1
-        return [
-            _path(
-                f"M -6 {direction * 6} C -4 {direction}, 0 {-direction * 5}, 6 {-direction * 4} "
-                f"M 3 {-direction * 7} L 6 {-direction * 4} L 3 {-direction} "
-                f"M -8 {-direction * 4} H -4 M -8 {-direction} H -5",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+        return arpeggio(renderer, role, style, content_height)
+    if renderer == "string-sweep":
+        return string_sweep(role, width, instrument_profile, content_height)
+
+    nodes = (
+        guzheng_marks(renderer, role, width)
+        if renderer.startswith("guzheng-")
+        else slide_marks(renderer, role, width)
+    )
+    if nodes is not None:
+        return nodes
     raise RenderError(f"演奏标记缺少图形实现：{mark_id} ({renderer})")
