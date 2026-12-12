@@ -4,7 +4,8 @@ import json
 import re
 from collections.abc import Iterator
 
-from ...domain.parse.jianpu_text import jianpu_page_spans, parse_jianpu_parts
+from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.parse.section_markers import jianpu_page_spans
 from ...models.syntax.schemas import SyntaxDiagnostic
 from ..syntax.validator import SyntaxValidator
 

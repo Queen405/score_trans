@@ -6,27 +6,27 @@ import json
 from dataclasses import dataclass, replace
 
 from ...models.render.live import LiveMeasureSelection
-from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
 from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore, Measure
 from ...models.syntax.schemas import SyntaxDiagnostic
-from .jianpu_text import (
+from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
+from .jianpu_text import _PAGE_MARKER_RE
+from .lexer import _read_new_syntax
+from .lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
+from .notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
-    _LYRIC_BLOCK_START,
-    _PAGE_MARKER_RE,
+    _TextPositionIndex,
+    _utf16_length,
+)
+from .part_checks import _assign_measure_number_bases
+from .recovery import _PreviewRecovery, _remap_part_syntax_error
+from .score_builder import _parse_score_tokens
+from .section_markers import (
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
-    _PreviewRecovery,
-    _TextPositionIndex,
-    _assign_measure_number_bases,
-    _find_lyric_block_end,
     _marker_token,
-    _parse_score_tokens,
-    _read_new_syntax,
-    _remap_part_syntax_error,
     _strip_page_marker_lines,
-    _utf16_length,
 )
 
 

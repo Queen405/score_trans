@@ -1,0 +1,121 @@
+"""符杠高度、附点和增时线对数字墨迹边界的影响。"""
+
+from __future__ import annotations
+
+import math
+from fractions import Fraction
+
+from ....domain.jianpu_tokens import dotted_duration, tuplet_normal_notes
+from ....domain.performance_marks import get_performance_mark
+from ....models.score import Event
+from .geometry_types import _chorded
+from .mark_graphics import mark_graphic_box
+from .style import PublicationStyle
+from .text_metrics import _note_box
+
+
+def _rhythm_line_count(event: Event) -> int:
+    if event.kind == "extension":
+        return 0
+    duration = event.duration
+    if event.tuplet_count:
+        normal_count = event.tuplet_normal_count or tuplet_normal_notes(
+            event.tuplet_count
+        )
+        if normal_count != event.tuplet_count:
+            duration *= Fraction(event.tuplet_count, normal_count)
+    count = 0
+    unit = Fraction(1)
+    while duration > 0 and duration < unit and count < 4:
+        count += 1
+        unit /= 2
+    return count
+
+
+def _rhythm_line_gap(event: Event, style: PublicationStyle) -> float:
+    gap = style.rhythm_line_gap
+    # A below-right mark is centred on the digit's lower edge. Reserve room
+    # for its lower half when a beam continues horizontally past that edge.
+    mark_depth = max(
+        (
+            mark_graphic_box(mark_id, style).height / 2
+            for mark_id in (
+                *event.articulations,
+                *event.ornaments,
+                *event.technical,
+                event.articulation,
+            )
+            if mark_id
+            and (spec := get_performance_mark(mark_id))
+            and spec.placement == "below-right"
+        ),
+        default=0.0,
+    )
+    if mark_depth:
+        return max(gap, mark_depth + style.rhythm_line_stroke_width)
+    return gap
+
+
+def _rhythm_bottom_from_note_bottom(
+    event: Event, note_bottom: float, style: PublicationStyle
+) -> float:
+    rhythm_lines = _rhythm_line_count(event)
+    if not rhythm_lines:
+        return note_bottom
+    return (
+        note_bottom
+        + _rhythm_line_gap(event, style)
+        + (rhythm_lines - 1) * style.rhythm_line_level_step
+        + style.rhythm_line_stroke_width / 2
+    )
+
+
+def _low_octave_first_center(
+    event: Event,
+    row_note_bottom: float,
+    beam_note_bottom: float | None,
+    style: PublicationStyle,
+) -> float:
+    """Place low-octave dots below their note or the shared rhythm lines."""
+    dot_scale = style.chord_octave_dot_scale if _chorded(event) else 1.0
+    dot_radius = style.octave_dot_radius * dot_scale
+    base = row_note_bottom
+    if beam_note_bottom is not None and _rhythm_line_count(event):
+        base = _rhythm_bottom_from_note_bottom(event, beam_note_bottom, style)
+    clearance = (
+        style.chord_attachment_clearance if _chorded(event) else style.event_clearance
+    )
+    return base + clearance + dot_radius
+
+
+def _is_dotted_quarter_rest(event: Event) -> bool:
+    return (
+        event.kind == "rest"
+        and not event.measure_rest
+        and event.dotted > 0
+        and event.duration == dotted_duration(Fraction(1), event.dotted)
+    )
+
+
+def _duration_extension_count(event: Event) -> int:
+    return (
+        0 if _is_dotted_quarter_rest(event) else max(0, math.ceil(event.duration) - 1)
+    )
+
+
+def _duration_extension_start(event: Event, style: PublicationStyle) -> float:
+    scale = style.chord_rhythm_scale if _chorded(event) else 1.0
+    if not event.dotted:
+        return style.duration_mark_offset
+    return (
+        style.duration_mark_offset * scale
+        + max(0, event.dotted - 1) * style.rhythm_dot_step * scale
+        + style.rhythm_dot_radius * scale
+        + style.duration_dot_clearance * scale
+    )
+
+
+def duration_extension_y(style: PublicationStyle) -> float:
+    """Centre sustain dashes on the ink band of a regular score digit."""
+    digit = _note_box("0", style)
+    return (digit.top + digit.bottom) / 2

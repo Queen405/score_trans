@@ -15,13 +15,10 @@ from ....models.score import (
 )
 from .beams import _draw_rhythm_lines
 from .cells import _spacing_profile
-from .geometry import (
-    InkBox,
-    PitchLayout,
-    _rhythm_line_count,
-    pitch_layouts,
-)
+from .duration_layout import _rhythm_line_count
+from .geometry_types import InkBox, PitchLayout
 from .layout_types import _Anchor, _Cell, _PitchOverrides
+from .pitch_layout import pitch_layouts
 from .rhythm_grid import _beat_boundaries
 from .scene import BBox, PublicationScene
 from .style import PublicationStyle

@@ -7,7 +7,7 @@ from fractions import Fraction
 
 from ....models.common.errors import RenderError
 from ....models.score import Event
-from .geometry import VisualPart
+from .geometry_types import VisualPart
 from .style import PublicationStyle
 
 

@@ -15,11 +15,9 @@ from score_trans.services.render.engraving.cells import (
     _spacing_profile,
 )
 from score_trans.services.render.engraving.fonts import font_registry
-from score_trans.services.render.engraving.geometry import (
-    measure_event_ink,
-    pitch_layouts,
-)
+from score_trans.services.render.engraving.geometry import measure_event_ink
 from score_trans.services.render.engraving.line_breaks import _break_systems
+from score_trans.services.render.engraving.pitch_layout import pitch_layouts
 from score_trans.services.render.engraving.positions import (
     _event_positions,
     _shared_cell_positions,

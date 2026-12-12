@@ -10,9 +10,7 @@ from ....models.score import (
     Event,
     Measure,
 )
-from .geometry import (
-    _is_dotted_quarter_rest,
-)
+from .duration_layout import _is_dotted_quarter_rest
 from .style import PublicationStyle
 
 

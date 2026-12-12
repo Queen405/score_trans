@@ -14,9 +14,7 @@ from ....models.score import (
 from .fonts import (
     font_registry,
 )
-from .geometry import (
-    InkBox,
-)
+from .geometry_types import InkBox
 from .layout_types import (
     _TUPLET_NUMBER_SHEAR,
     _TUPLET_STROKE,

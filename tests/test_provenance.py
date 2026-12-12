@@ -6,9 +6,10 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
-import score_trans.domain.write.jianpu_text as jianpu_writer
+import score_trans.domain.write.text_anchors as jianpu_writer
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
-from score_trans.domain.parse.musicxml import _note_provenance, musicxml_to_score
+from score_trans.domain.parse.musicxml import musicxml_to_score
+from score_trans.domain.parse.xml_sources import _note_provenance
 from score_trans.domain.provenance import apply_text_anchors
 from score_trans.domain.write.jianpu_text import score_to_jianpu_document
 from score_trans.exec.render.actions import RenderActions, _tag_score_source_page

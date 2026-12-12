@@ -7,12 +7,9 @@ from fractions import Fraction
 from ....models.score import (
     Event,
 )
-from .geometry import (
-    _rhythm_line_count,
-    _rhythm_line_gap,
-    pitch_layouts,
-)
+from .duration_layout import _rhythm_line_count, _rhythm_line_gap
 from .layout_types import _SPANNER_STROKE, SpanLayout, _Anchor
+from .pitch_layout import pitch_layouts
 from .primitives import _line
 from .scene import BBox, PublicationScene
 from .span_sources import _span_attrs

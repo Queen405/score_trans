@@ -13,9 +13,7 @@ from ....models.score import (
     Event,
     Measure,
 )
-from .geometry import (
-    PitchLayout,
-)
+from .geometry_types import PitchLayout
 from .scene import BBox, PublicationScene, SceneNode
 from .spacing import (
     MeasureSpacing,

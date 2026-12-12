@@ -14,16 +14,12 @@ from ....models.score import (
     JianpuPitch,
 )
 from .arc_geometry import TIE_BOW_RISE_RATIO, note_arc
-from .geometry import (
-    InkBox,
-    arc_endpoint_inset,
-    mark_layouts,
-    note_attachment_top,
-    pitch_layouts,
-    slur_attachment_top,
-)
+from .attachments import note_attachment_top, slur_attachment_top
+from .geometry_types import InkBox
 from .layout_types import _SPANNER_STROKE, SpanLayout, _Anchor, _OpenSpanners
 from .mark_graphics import mark_graphic_box
+from .mark_layout import arc_endpoint_inset, mark_layouts
+from .pitch_layout import pitch_layouts
 from .scene import BBox, PublicationScene, SceneNode
 from .span_sources import _register_span_node, _span_attrs
 from .style import PublicationStyle

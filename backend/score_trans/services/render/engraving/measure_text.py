@@ -12,16 +12,14 @@ from .cells import _spacing_profile
 from .fonts import (
     font_registry,
 )
-from .geometry import (
-    lyric_text_box,
-    measure_event_ink,
-)
+from .geometry import measure_event_ink
 from .layout_types import TextLayout, _PitchOverrides
 from .pitch_offsets import _event_pitch_override
 from .primitives import _text
 from .scene import BBox, PublicationScene
 from .style import PublicationStyle
 from .text_blocks import _measure_text_blocks
+from .text_metrics import lyric_text_box
 
 
 def _lookup_event_x(

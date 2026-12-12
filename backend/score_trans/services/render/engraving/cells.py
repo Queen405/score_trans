@@ -16,14 +16,9 @@ from .attributes import (
     _tempo_header_min_width,
 )
 from .barlines import _barline_stroke
-from .geometry import (
-    InkBox,
-    VisualPart,
-    _rhythm_line_count,
-    lyric_text_box,
-    measure_event_layout,
-    pitch_layouts,
-)
+from .duration_layout import _rhythm_line_count
+from .geometry import measure_event_layout
+from .geometry_types import InkBox, VisualPart
 from .incremental import (
     RenderPlanCache,
     spacing_signature,
@@ -37,6 +32,7 @@ from .layout_types import (
     _Cell,
 )
 from .measure_numbers import _flatten_measures
+from .pitch_layout import pitch_layouts
 from .rhythm_grid import _beat_boundaries, _system_common_shortest_duration
 from .spacing import (
     MeasureSpacing,
@@ -47,6 +43,7 @@ from .spacing import (
 from .staff_groups import _opening_geometry, _part_groups
 from .style import PublicationStyle
 from .text_blocks import _measure_text_blocks
+from .text_metrics import lyric_text_box
 from .visual_events import _visual_events
 
 

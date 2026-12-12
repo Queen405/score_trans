@@ -22,13 +22,11 @@ from .barlines import (
     _voice_bar_sections,
 )
 from .beams import _rhythm_line_offset
+from .duration_layout import _rhythm_line_count
 from .fonts import (
     font_registry,
 )
-from .geometry import (
-    _rhythm_line_count,
-    measure_event_ink,
-)
+from .geometry import measure_event_ink
 from .lanes import _lane_probe
 from .layout_types import (
     _BARLINE_THICK_RATIO,

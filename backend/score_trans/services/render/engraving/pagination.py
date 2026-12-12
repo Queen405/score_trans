@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from ....models.common.errors import RenderError
+from .duration_layout import _rhythm_line_count
 from .fonts import (
     font_registry,
-)
-from .geometry import (
-    _rhythm_line_count,
 )
 from .layout_types import _System
 from .staff_layout import _vertical_metrics

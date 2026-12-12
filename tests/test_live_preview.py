@@ -4,10 +4,9 @@ from dataclasses import asdict
 from fractions import Fraction
 
 import pytest
-
+from score_trans.domain.parse.jianpu_text import parse_jianpu_score
 from score_trans.domain.parse.live_jianpu import select_live_measure
-
-from score_trans.domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_score
+from score_trans.domain.parse.notation_types import JianpuSyntaxError
 from score_trans.services.render.main import render_live_measure_preview
 
 

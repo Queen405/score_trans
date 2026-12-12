@@ -13,10 +13,7 @@ from ....models.score import (
     Measure,
 )
 from .beams import _rhythm_line_offset
-from .geometry import (
-    _rhythm_line_count,
-    pitch_layouts,
-)
+from .duration_layout import _rhythm_line_count
 from .layout_types import (
     _BARLINE_GAP_RATIO,
     _BARLINE_THICK_RATIO,
@@ -24,6 +21,7 @@ from .layout_types import (
     _REPEAT_END_DOT_OFFSET,
     _REPEAT_START_DOT_OFFSET,
 )
+from .pitch_layout import pitch_layouts
 from .primitives import _circle, _line
 from .scene import PublicationScene
 from .style import PublicationStyle

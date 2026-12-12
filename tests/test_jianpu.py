@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-
+from score_trans.domain.endings import normalize_ending_number
 from score_trans.domain.jianpu import (
     jianpu_to_musicxml,
     musicxml_file_to_jianpu,
@@ -13,21 +13,18 @@ from score_trans.domain.jianpu import (
     parse_jianpu_score,
     parse_jianpu_scores,
 )
-from score_trans.domain.endings import normalize_ending_number
 from score_trans.domain.jianpu_tokens import (
     duration_affixes,
     token_duration,
 )
 from score_trans.domain.musicxml import musicxml_to_score, score_to_jianpu_text
-from score_trans.domain.parse.jianpu_text import (
-    JianpuSyntaxError,
-    parse_jianpu_parts,
-    validate_jianpu_text,
-)
+from score_trans.domain.parse.diagnostics import validate_jianpu_text
+from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.domain.parse.notation_types import JianpuSyntaxError
 from score_trans.domain.performance_marks import PERFORMANCE_MARKS
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_text
-from score_trans.services.export.export_service import _pitch_to_midi
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
+from score_trans.services.export.export_service import _pitch_to_midi
 
 
 def test_parse_simple_jianpu() -> None:

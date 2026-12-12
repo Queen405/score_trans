@@ -51,9 +51,7 @@ from score_trans.services.render.engraving.fonts import (
     publication_text_weight,
 )
 from score_trans.services.render.engraving.geometry import (
-    mark_layouts,
-    measure_event_ink,
-    pitch_layouts,
+    measure_event_ink,  # noqa: E402
 )
 from score_trans.services.render.engraving.incremental import RenderPlanCache
 from score_trans.services.render.engraving.layout_types import (  # noqa: E402
@@ -65,9 +63,13 @@ from score_trans.services.render.engraving.line_breaks import (  # noqa: E402
     _break_systems,
     _fixed_system_plan,
 )
+from score_trans.services.render.engraving.mark_layout import mark_layouts  # noqa: E402
 from score_trans.services.render.engraving.measure_text import (  # noqa: E402
     _measure_lyric_event_bottom,
     _measure_text_layout,
+)
+from score_trans.services.render.engraving.pitch_layout import (
+    pitch_layouts,  # noqa: E402
 )
 from score_trans.services.render.engraving.positions import (  # noqa: E402
     _event_positions,
@@ -4130,7 +4132,7 @@ def test_effective_title_resolution_order() -> None:
 def test_score_carries_no_builtin_title() -> None:
     """The absence of a title must be representable, not simulated by a
     default string that later needs sentinel comparisons to undo."""
-    from score_trans.domain.parse.jianpu_text import JianpuOptions
+    from score_trans.domain.parse.notation_types import JianpuOptions
     from score_trans.services.render.options import RenderOptions
 
     assert JianpuScore().title is None

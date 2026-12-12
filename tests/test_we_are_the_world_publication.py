@@ -12,16 +12,14 @@ from score_trans.services.render.engraving.cells import (
     _build_cells,
     _document_chord_layer_style,
 )
-from score_trans.services.render.engraving.geometry import (
-    measure_event_ink,
-    pitch_layouts,
-)
+from score_trans.services.render.engraving.geometry import measure_event_ink
 from score_trans.services.render.engraving.line_breaks import _break_systems
 from score_trans.services.render.engraving.pagination import (
     _fixed_page_pitches,
     _fixed_pair_pitch,
     _solve_fixed_pagination,
 )
+from score_trans.services.render.engraving.pitch_layout import pitch_layouts
 from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.engraving.staff_groups import _part_groups
 from score_trans.services.render.engraving.style import PublicationStyle

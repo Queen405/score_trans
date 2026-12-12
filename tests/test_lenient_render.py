@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from score_trans.domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_parts
+from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.domain.parse.notation_types import JianpuSyntaxError
 from score_trans.exec.render.actions import RenderActions
 from score_trans.models.common.errors import JianpuMeasureCountError
 from score_trans.models.render.schemas import (
@@ -13,7 +14,6 @@ from score_trans.models.render.schemas import (
 )
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.files.upload_service import UploadService
-
 
 BROKEN_TEXT = "1=C\n4/4\n1 2 3 4 | 5 6 INVALID 7 | 1 2 3 4 |"
 MULTI_PART_BROKEN_TEXT = (

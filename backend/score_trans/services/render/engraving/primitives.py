@@ -10,9 +10,7 @@ from .fonts import (
     publication_text_font,
     publication_text_weight,
 )
-from .geometry import (
-    InkBox,
-)
+from .geometry_types import InkBox
 from .scene import BBox, SceneNode
 
 

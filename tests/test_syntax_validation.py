@@ -3,12 +3,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
-from score_trans.domain.parse.jianpu_text import (
-    parse_jianpu_score,
-    parse_jianpu_scores,
+from score_trans.domain.parse.diagnostics import (
+    validate_jianpu_document,
     validate_jianpu_lyrics,
     validate_jianpu_text,
 )
+from score_trans.domain.parse.jianpu_text import parse_jianpu_score, parse_jianpu_scores
 
 
 def test_validate_jianpu_text_returns_all_invalid_tokens() -> None:
@@ -1060,7 +1060,7 @@ def test_combined_validation_reuses_parts_for_numbering_and_lyrics(
         return original(text, **kwargs)
 
     monkeypatch.setattr(parser, "parse_jianpu_score", counted)
-    diagnostics, lyrics, warnings = parser.validate_jianpu_document(
+    diagnostics, lyrics, warnings = validate_jianpu_document(
         text, check_measure_durations=True
     )
     assert diagnostics == warnings == []
@@ -1086,7 +1086,7 @@ def test_validation_retries_reuse_unchanged_parts_and_keep_coordinates(
         return original(text, **kwargs)
 
     monkeypatch.setattr(parser, "parse_jianpu_score", counted)
-    diagnostics, _, _ = parser.validate_jianpu_document(
+    diagnostics, _, _ = validate_jianpu_document(
         text, check_measure_durations=True
     )
     assert [(item.line, item.measure, item.severity) for item in diagnostics] == [
@@ -1103,7 +1103,7 @@ def test_validation_retries_reuse_unchanged_parts_and_keep_coordinates(
 
 
 def test_validation_cache_distinguishes_inherited_meter() -> None:
-    from score_trans.domain.parse.jianpu_text import validate_jianpu_document
+    from score_trans.domain.parse.diagnostics import validate_jianpu_document
 
     text = (
         '// @page 1\n// @part 1 name="A"\n3/4\n1 2 3 |\n'
@@ -1131,7 +1131,7 @@ def test_validation_cache_distinguishes_inherited_meter() -> None:
 def test_validation_position_index_tracks_utf16_and_crlf(
     offset: int, codepoint: int, row_col: tuple[int, int], line_start: int
 ) -> None:
-    from score_trans.domain.parse.jianpu_text import _TextPositionIndex
+    from score_trans.domain.parse.notation_types import _TextPositionIndex
 
     index = _TextPositionIndex("a\r\n🎵中\nx")
     assert index.codepoint(offset) == codepoint

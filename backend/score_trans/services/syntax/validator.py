@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ...domain.parse.jianpu_text import validate_jianpu_document
+from ...domain.parse.diagnostics import validate_jianpu_document
 from ...models.syntax.schemas import LyricLineSummary, SyntaxDiagnostic
 
 

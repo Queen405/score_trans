@@ -5,6 +5,9 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
+from ..models.common.types import AccidentalMode
+from ..models.jianpu.types import RekeyAnchorMapping, RekeyResult, RekeySkipReason
+from ..models.score import JianpuPitch
 from .accidentals import pitch_to_token
 from .jianpu_tokens import (
     MULTI_REST_BAR,
@@ -12,14 +15,12 @@ from .jianpu_tokens import (
     TUPLET_TOKEN,
     pitch_core_spans,
 )
-from .parse.jianpu_text import _split_tuplet_body, parse_jianpu_score
+from .parse.jianpu_text import parse_jianpu_score
+from .parse.parse_tuplets import _split_tuplet_body
 from .pitch_spelling import (
     jianpu_pitch_to_written,
     written_pitch_to_jianpu_respelled,
 )
-from ..models.common.types import AccidentalMode
-from ..models.jianpu.types import RekeyAnchorMapping, RekeyResult, RekeySkipReason
-from ..models.score import JianpuPitch
 
 logger = logging.getLogger(__name__)
 
