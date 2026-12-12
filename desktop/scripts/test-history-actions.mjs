@@ -38,7 +38,7 @@ test('render page selection belongs to the open batch', async (t) => {
     ocrEditedRenderIds: ref(null),
     liveCursorOffset: ref(0),
     layoutEditorOpen: ref(false),
-    syntaxStore: { clear() {}, schedule() {} },
+    syntaxStore: { resetForDocument(text) { assert.equal(text, store.currentBatchJianpuText) } },
     errorLine: ref(-1),
     cachedMeasureIndexes: new Map(),
     restoredMeasurePreviews: new Map(),

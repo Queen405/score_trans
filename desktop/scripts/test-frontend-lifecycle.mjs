@@ -277,7 +277,8 @@ test('handwritten drafts keep page and part markers in editor and output request
   assert.match(editorSource, /:readonly="readOnly \|\| transposing"/)
   assert.match(editorSource, /jianpuMeasureIndex\(props\.modelValue,/)
   assert.match(convertSource, /:jianpu-text="jianpuText"/)
-  assert.match(convertSource, /syntaxStore\.schedule\(jianpuText\.value\)/)
+  assert.match(convertSource, /syntaxStore\.resetForDocument\(store\.currentBatchJianpuText\)/)
+  assert.match(convertSource, /watch\(jianpuText, \(v, previous\)[\s\S]*?syntaxStore\.schedule\(v\)/)
   assert.match(convertSource, /function buildCurrentBatchRenderRequest\([\s\S]*?text = jianpuText\.value,[\s\S]*?jianpuText: text/)
 })
 
