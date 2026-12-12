@@ -610,3 +610,35 @@ def test_removing_entire_first_lane_does_not_shift_sequential_second_lane():
     changed = apply_deletions(xml, ["rest"], {"rest": entity("rest", "rest")})
     assert timings(changed, "2") == [(Fraction(1), Fraction(1))]
     assert ET.fromstring(changed).findtext(".//forward/duration") == "12"
+
+
+def test_rhythm_repair_moves_scoped_marks_but_retains_absolute_directions() -> None:
+    from score_trans.services.correct.rhythm_timeline import rhythm_edit, set_duration
+
+    ns = "urn:music"
+    root = ET.fromstring(
+        '<score-partwise xmlns="urn:music"><part id="A"><measure>'
+        "<attributes><divisions>4</divisions></attributes>"
+        "<note><duration>4</duration><voice>1</voice></note>"
+        '<direction id="absolute"/><direction id="local"><voice>1</voice></direction>'
+        "<note><grace/><voice>1</voice></note>"
+        "<backup><duration>4</duration></backup>"
+        "<note><duration>4</duration><voice>2</voice></note>"
+        "</measure></part></score-partwise>"
+    )
+    measure = root[0][0]
+    with rhythm_edit(root, ns):
+        set_duration(measure[1], ns, Fraction(8))
+    position = 0
+    locations = {}
+    for node in measure:
+        tag = node.tag.split("}")[-1]
+        duration = int(node.findtext("{urn:music}duration", "0"))
+        if tag == "direction":
+            locations[node.get("id")] = position
+        elif tag == "note" and node.find("{urn:music}grace") is not None:
+            locations["grace"] = position
+        elif tag == "note" and node.findtext("{urn:music}voice") == "2":
+            locations["second_voice"] = position
+        position += -duration if tag == "backup" else duration
+    assert locations == {"absolute": 4, "local": 8, "grace": 8, "second_voice": 0}

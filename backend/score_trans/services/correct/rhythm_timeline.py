@@ -6,40 +6,22 @@ measures are rewritten; independent voice/staff lanes keep their source onset.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from fractions import Fraction
 from decimal import Decimal
 from math import lcm
 from collections.abc import Iterator
 import xml.etree.ElementTree as ET
 
+from ...domain.rhythm_alignment import Column, MeasureSnapshot, align_columns
+from ...domain.rhythm_cursor import read_columns, restore_cursor
+from ...domain.xml_utils import _local_name as local, _q as q
 from ...models.score import DocumentState
 
-Lane = tuple[str, str]
 _ACTIVE_DIVISIONS: ContextVar[dict[ET.Element, int] | None] = ContextVar(
     "correction_divisions", default=None
 )
-
-
-def q(ns: str, name: str) -> str:
-    return f"{{{ns}}}{name}" if ns else name
-
-
-def local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
-def lane_of(note: ET.Element, ns: str) -> Lane:
-    voice = (note.findtext(q(ns, "voice")) or "1").strip() or "1"
-    staff = (note.findtext(q(ns, "staff")) or "1").strip() or "1"
-    return voice, staff
-
-
-def duration_of(node: ET.Element, ns: str) -> Fraction:
-    return Fraction(node.findtext(q(ns, "duration")) or "0")
 
 
 def set_duration(node: ET.Element, ns: str, value: Fraction) -> None:
@@ -103,46 +85,14 @@ def ratio_of(note: ET.Element, ns: str) -> Fraction:
     return ratio
 
 
-@dataclass(slots=True)
-class Column:
-    notes: list[ET.Element]
-    lane: Lane
-    start: Fraction
-    duration: Fraction
-
-
-@dataclass(slots=True)
-class MeasureSnapshot:
-    measure: ET.Element
-    divisions: int
-    columns: list[Column]
-    positions: dict[ET.Element, Fraction]
-
-
-def _read_columns(
-    measure: ET.Element, ns: str
-) -> tuple[list[Column], dict[ET.Element, Fraction]]:
-    columns: list[Column] = []
-    positions: dict[ET.Element, Fraction] = {}
-    cursor = Fraction(0)
-    for node in measure:
-        tag = local(node.tag)
-        positions[node] = cursor
-        if tag == "backup":
-            cursor = max(Fraction(0), cursor - duration_of(node, ns))
-        elif tag == "forward":
-            cursor += duration_of(node, ns)
-        elif tag == "note":
-            if node.find(q(ns, "grace")) is not None:
-                continue
-            if node.find(q(ns, "chord")) is not None and columns:
-                columns[-1].notes.append(node)
-                positions[node] = columns[-1].start
-                continue
-            duration = duration_of(node, ns)
-            columns.append(Column([node], lane_of(node, ns), cursor, duration))
-            cursor += duration
-    return columns, positions
+def _shared_divisions(measure_lists: list[list[ET.Element]], ns: str) -> dict[int, int]:
+    declarations: dict[int, int] = {}
+    for measures in measure_lists:
+        for index, measure in enumerate(measures):
+            value = measure.findtext(f"{q(ns, 'attributes')}/{q(ns, 'divisions')}")
+            if value:
+                declarations.setdefault(index, int(value))
+    return declarations
 
 
 def _effective_divisions(
@@ -152,12 +102,7 @@ def _effective_divisions(
     state = state or DocumentState()
     parts = list(root.findall(q(ns, "part")))
     measure_lists = [list(part.findall(q(ns, "measure"))) for part in parts]
-    declarations: dict[int, int] = {}
-    for measures in measure_lists:
-        for index, measure in enumerate(measures):
-            value = measure.findtext(f"{q(ns, 'attributes')}/{q(ns, 'divisions')}")
-            if value:
-                declarations.setdefault(index, int(value))
+    declarations = _shared_divisions(measure_lists, ns)
     result = {}
     for part_index, (part, measures) in enumerate(
         zip(parts, measure_lists, strict=True), 1
@@ -192,7 +137,7 @@ def _snapshot(
     for part in root.findall(q(ns, "part")):
         measures = list(part.findall(q(ns, "measure")))
         for measure in measures:
-            columns, positions = _read_columns(measure, ns)
+            columns, positions = read_columns(measure, ns)
             result.append(
                 MeasureSnapshot(
                     measure,
@@ -204,27 +149,6 @@ def _snapshot(
     return result
 
 
-def _forward_lane(node: ET.Element, snapshot: MeasureSnapshot, ns: str) -> Lane:
-    if node.find(q(ns, "voice")) is not None and node.find(q(ns, "staff")) is not None:
-        return lane_of(node, ns)
-    children = list(snapshot.positions)
-    if node not in children:
-        return lane_of(node, ns)
-    i = children.index(node)
-    for adjacent in (children[i + 1 :], reversed(children[:i])):
-        for child in adjacent:
-            tag = local(child.tag)
-            if tag == "backup":
-                break
-            if tag == "note" and child.find(q(ns, "grace")) is None:
-                voice, staff = lane_of(child, ns)
-                return (
-                    node.findtext(q(ns, "voice")) or voice,
-                    node.findtext(q(ns, "staff")) or staff,
-                )
-    return lane_of(node, ns)
-
-
 def _same_columns(old: list[Column], new: list[Column]) -> bool:
     return len(old) == len(new) and all(
         a.notes == b.notes and a.duration == b.duration for a, b in zip(old, new)
@@ -233,7 +157,7 @@ def _same_columns(old: list[Column], new: list[Column]) -> bool:
 
 def _repair(snapshot: MeasureSnapshot, ns: str) -> int:
     measure = snapshot.measure
-    new, _ = _read_columns(measure, ns)
+    new, _ = read_columns(measure, ns)
     old = snapshot.columns
     if _same_columns(old, new):
         if any("/" in (node.text or "") for node in measure.iter(q(ns, "duration"))):
@@ -241,132 +165,12 @@ def _repair(snapshot: MeasureSnapshot, ns: str) -> int:
         return snapshot.divisions
     if len(measure.findall(f"{q(ns, 'attributes')}/{q(ns, 'divisions')}")) > 1:
         raise ValueError("小节内多次变更 divisions，无法安全调整节奏")
-    # A chord leader may have been removed; any surviving member identifies the
-    # original column. One ordinary onset contributes duration only once.
-    by_note = {note: i for i, col in enumerate(old) for note in col.notes}
-    owners: dict[int, Column] = {}
-    new_to_old: dict[ET.Element, int] = {}
-    for col in new:
-        indices = {by_note[n] for n in col.notes if n in by_note}
-        if len(indices) > 1:
-            raise ValueError("无法安全合并不同起拍的音符")
-        if indices:
-            index = indices.pop()
-            if index in owners:
-                raise ValueError("无法安全拆分原有和弦起拍")
-            owners[index] = col
-            new_to_old[col.notes[0]] = index
-    old_by_lane: dict[Lane, list[int]] = defaultdict(list)
-    for i, col in enumerate(old):
-        old_by_lane[col.lane].append(i)
-    new_by_lane: dict[Lane, list[Column]] = defaultdict(list)
-    for col in new:
-        new_by_lane[col.lane].append(col)
-    # Inserted columns go before the next original column in their lane or
-    # after its last original column. Original explicit gaps are retained.
-    additions: dict[int, list[Column]] = defaultdict(list)
-    tails: dict[Lane, list[Column]] = defaultdict(list)
-    for lane, lane_cols in new_by_lane.items():
-        pending = []
-        for col in lane_cols:
-            index = new_to_old.get(col.notes[0])
-            if index is None:
-                pending.append(col)
-            else:
-                additions[index].extend(pending)
-                pending = []
-        tails[lane].extend(pending)
-    targets: dict[ET.Element, Fraction] = {}
-    shifts: dict[Lane, list[tuple[Fraction, Fraction]]] = defaultdict(list)
-    for lane in old_by_lane.keys() | new_by_lane.keys():
-        delta = Fraction(0)
-        end = Fraction(0)
-        for i in old_by_lane[lane]:
-            col = old[i]
-            at = col.start + delta
-            for inserted in additions[i]:
-                targets[inserted.notes[0]] = at
-                at += inserted.duration
-                delta += inserted.duration
-            current = owners.get(i)
-            if current is not None:
-                targets[current.notes[0]] = at
-            delta += (current.duration if current is not None else 0) - col.duration
-            end = col.start + col.duration + delta
-            shifts[lane].append((col.start + col.duration, delta))
-        for inserted in tails[lane]:
-            targets[inserted.notes[0]] = end
-            end += inserted.duration
-
-    # Sequential single-lane scores do not need new cursor elements; preserving
-    # their child order also preserves the positions of ordinary directions.
-    has_cursor = any(local(n.tag) in {"backup", "forward"} for n in measure)
-    if has_cursor or len(new_by_lane) > 1 or len(old_by_lane) > 1:
-        children = list(measure)
-        for child in children:
-            measure.remove(child)
-        cursor = Fraction(0)
-
-        def move(target: Fraction) -> None:
-            nonlocal cursor
-            if target < 0:
-                raise ValueError("节奏修正导致负起拍，无法安全应用")
-            if cursor != target:
-                tag = "forward" if target > cursor else "backup"
-                node = ET.SubElement(measure, q(ns, tag))
-                ET.SubElement(node, q(ns, "duration")).text = str(abs(target - cursor))
-                cursor = target
-
-        for child in children:
-            tag = local(child.tag)
-            if tag == "backup":
-                continue
-            if tag == "forward":
-                # Preserve explicit gaps, including a trailing forward.
-
-                at = snapshot.positions.get(child, cursor)
-                lane = _forward_lane(child, snapshot, ns)
-                delta = next(
-                    (d for end, d in reversed(shifts[lane]) if end <= at), Fraction(0)
-                )
-                move(at + delta)
-                measure.append(child)
-                cursor += duration_of(child, ns)
-                continue
-            if tag == "note" and child in targets:
-                move(targets[child])
-                cursor += duration_of(child, ns)
-            elif (
-                tag == "note"
-                and child.find(q(ns, "grace")) is not None
-                and child in snapshot.positions
-            ):
-                at = snapshot.positions[child]
-                delta = next(
-                    (d for end, d in reversed(shifts[lane_of(child, ns)]) if end <= at),
-                    Fraction(0),
-                )
-                move(at + delta)
-            elif (
-                tag in {"direction", "harmony", "figured-bass"}
-                and child in snapshot.positions
-            ):
-                at = snapshot.positions[child]
-                if (
-                    child.find(q(ns, "voice")) is not None
-                    or child.find(q(ns, "staff")) is not None
-                ):
-                    delta = next(
-                        (
-                            d
-                            for end, d in reversed(shifts[lane_of(child, ns)])
-                            if end <= at
-                        ),
-                        Fraction(0),
-                    )
-                    at += delta
-                move(at)
-            measure.append(child)
+    plan = align_columns(old, new)
+    # 单声部本身没有显式游标时，保留记号和音符的原有顺序。
+    if plan.multiple_lanes or any(
+        local(node.tag) in {"backup", "forward"} for node in measure
+    ):
+        restore_cursor(snapshot, ns, plan)
     return _normalize_divisions(snapshot, ns)
 
 
@@ -385,6 +189,13 @@ def _ensure_divisions(measure: ET.Element, ns: str, value: int) -> None:
     divisions.text = str(value)
 
 
+def _scale_playback_offsets(measure: ET.Element, ns: str, factor: int) -> None:
+    for note in measure.findall(q(ns, "note")):
+        for attr in ("attack", "release"):
+            if attr in note.attrib:
+                note.set(attr, str(Decimal(note.attrib[attr]) * factor))
+
+
 def _normalize_divisions(snapshot: MeasureSnapshot, ns: str) -> int:
     measure = snapshot.measure
     timed = [
@@ -401,10 +212,7 @@ def _normalize_divisions(snapshot: MeasureSnapshot, ns: str) -> int:
     for node, value in fractions:
         node.text = str(int(value * factor))
 
-    for note in measure.findall(q(ns, "note")):
-        for attr in ("attack", "release"):
-            if attr in note.attrib:
-                note.set(attr, str(Decimal(note.attrib[attr]) * factor))
+    _scale_playback_offsets(measure, ns, factor)
     _ensure_divisions(measure, ns, snapshot.divisions * factor)
     return snapshot.divisions * factor
 

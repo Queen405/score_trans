@@ -608,15 +608,6 @@
       "FUNCTION | _replace_notation_candidate": 82,
       "FUNCTION | _replace_technical_candidate": 45
     },
-    "backend/score_trans/services/correct/rhythm_timeline.py": {
-      "COMPLEX | _effective_divisions": 12,
-      "COMPLEX | _forward_lane": 11,
-      "COMPLEX | _normalize_divisions": 11,
-      "COMPLEX | _repair": 44,
-      "DEPTH | _repair": 4,
-      "FILE | <module>": 439,
-      "FUNCTION | _repair": 137
-    },
     "backend/score_trans/services/correct/tuplet_members.py": {
       "COMPLEX | _boundaries": 25,
       "COMPLEX | locate_tuplet": 22,
