@@ -749,17 +749,6 @@
       "FUNCTION | _draw_explicit_beam_level": 86,
       "FUNCTION | _draw_rhythm_lines": 78
     },
-    "backend/score_trans/services/render/engraving/cells.py": {
-      "COMPLEX | _build_cells": 52,
-      "COMPLEX | _document_chord_layer_style": 14,
-      "COMPLEX | _spacing_profile": 14,
-      "DEPTH | _document_chord_layer_style": 6,
-      "DEPTH | _spacing_lanes": 4,
-      "DEPTH | _spacing_profile": 4,
-      "FILE | <module>": 330,
-      "FUNCTION | _build_cells": 142,
-      "FUNCTION | _spacing_profile": 43
-    },
     "backend/score_trans/services/render/engraving/document_layout.py": {
       "ARGS | plan_document": 11,
       "COMPLEX | _page_layout": 13,
