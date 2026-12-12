@@ -1,16 +1,4 @@
-"""多声部往返不变量测试。
-
-守护这条链路：MusicXML → 简谱文本 → MusicXML。
-
-背景见 docs/multi-part-audit-2026-09.md。该文档记录了多声部功能的问题清单，
-其中 P0 级别的缺陷（voice 塌缩、低音谱号丢失、声部名丢失）正是被本文件
-标记为 xfail 的用例。
-
-xfail(strict=True) 的意义：
-  - 缺陷未修复时，用例失败 → 计为 xfail，CI 保持绿色；
-  - 缺陷修复后，用例通过 → 计为 XPASS，strict 模式让 CI 报错，
-    强制回来删掉 xfail 标记，避免"修好了却没人知道"。
-"""
+"""多声部往返不变量。MusicXML 经可编辑简谱回写后保留谱表、声线和起拍。"""
 
 from __future__ import annotations
 
@@ -18,7 +6,6 @@ import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-import pytest
 
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.parse.musicxml import musicxml_to_scores
@@ -178,8 +165,6 @@ POLYPHONIC_MEASURE_XML = """<?xml version="1.0" encoding="UTF-8"?>
   </part>
 </score-partwise>
 """
-
-AUDIT_DOC = "docs/multi-part-audit-2026-09.md"
 
 
 # --------------------------------------------------------------------------
@@ -487,15 +472,27 @@ def test_grand_staff_output_keeps_bass_clef() -> None:
     assert "F" in re.findall(r"<sign>(.)</sign>", xml)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=f"P0-2 大谱表结构丢失：从不输出 <staves>，两个 staff 变成两个独立分谱。见 {AUDIT_DOC}",
-)
 def test_grand_staff_output_keeps_staves_element() -> None:
     """大谱表：回写后仍应声明 staves 数量。"""
     _, _, xml = _roundtrip(GRAND_STAFF_XML)
 
-    assert "<staves>" in xml
+    root = ET.fromstring(xml)
+    [part] = root.findall("part")
+    attrs = part.find("measure/attributes")
+    assert attrs.findtext("staves") == "2"
+    assert [
+        (el.get("number"), el.findtext("sign")) for el in attrs.findall("clef")
+    ] == [
+        ("1", "G"),
+        ("2", "F"),
+    ]
+    assert [e.text for e in part.findall("measure/note/staff")] == ["1", "2"]
+    assert part.findtext("measure/backup/duration") == str(
+        4 * int(attrs.findtext("divisions"))
+    )
+    assert _pitches_by_part(musicxml_to_scores(xml)) == _pitches_by_part(
+        musicxml_to_scores(GRAND_STAFF_XML)
+    )
 
 
 def test_grand_staff_split_preserves_original_part_name() -> None:
@@ -537,3 +534,25 @@ def test_single_part_name_survives_jianpu_text_roundtrip() -> None:
     original, restored, _ = _roundtrip(SINGLE_PART_XML)
 
     assert [s.part_name for s in restored] == [s.part_name for s in original]
+
+
+def test_two_pianos_start_distinct_staff_groups() -> None:
+    text = "\n".join(
+        f'// @part {i} name="Piano (staff {staff})"\n1=C\n4/4\nw1 |'
+        for i, staff in enumerate((1, 2, 1, 2), 1)
+    )
+    scores = [part.score for part in parse_jianpu_parts(text)]
+    xml = ET.fromstring(scores_to_musicxml(scores))
+    assert [p.findtext("measure/attributes/staves") for p in xml.findall("part")] == [
+        "2",
+        "2",
+    ]
+    assert [p.part_staff for p in scores] == ["1", "2", "1", "2"]
+
+
+def test_same_name_does_not_join_independent_performers() -> None:
+    parts = musicxml_to_scores(GRAND_STAFF_XML)
+    parts[1].musicxml_part_id = "P2"
+    xml = ET.fromstring(scores_to_musicxml(parts))
+    assert len(xml.findall("part")) == 2
+    assert xml.find(".//staves") is None

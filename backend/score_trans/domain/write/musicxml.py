@@ -25,13 +25,15 @@ from ..constants import (
 )
 from ..performance_marks import event_mark_ids, get_performance_mark
 from ..pitch_spelling import jianpu_pitch_to_written
+from .grand_staff import combine_staves, group_staves
 
 
 def scores_to_musicxml(
     scores: list[JianpuScore],
     title: str | None = None,
 ) -> str:
-    rendered_scores = scores or [JianpuScore()]
+    groups = group_staves(scores or [JianpuScore()])
+    rendered_scores = [combine_staves(group) for group in groups]
     first_score = rendered_scores[0]
     instrument_profile = normalize_instrument_profile(first_score.instrument_profile)
     root = ET.Element("score-partwise", {"version": "4.0"})
@@ -88,7 +90,9 @@ def scores_to_musicxml(
 
     for index, score in enumerate(rendered_scores, start=1):
         part = ET.SubElement(root, "part", {"id": f"P{index}"})
-        _append_score_measures(part, score, emit_tempo_map=index == 1)
+        _append_score_measures(
+            part, score, emit_tempo_map=index == 1, staff_count=len(groups[index - 1])
+        )
 
     ET.indent(root, space="  ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(
@@ -107,11 +111,20 @@ def _score_part_name(score: JianpuScore) -> str:
     }.get(instrument_profile, "Music")
 
 
+def _append_clef(
+    attrs: ET.Element, sign: str, line: int, number: str | None = None
+) -> None:
+    clef = ET.SubElement(attrs, "clef", {"number": number} if number else {})
+    ET.SubElement(clef, "sign").text = sign
+    ET.SubElement(clef, "line").text = str(line)
+
+
 def _append_score_measures(
     part: ET.Element,
     score: JianpuScore,
     *,
     emit_tempo_map: bool,
+    staff_count: int,
 ) -> None:
     divisions = _score_divisions(score)
     previous_key: str | None = None
@@ -148,9 +161,12 @@ def _append_score_measures(
                 ET.SubElement(time, "beats").text = str(measure_beats)
                 ET.SubElement(time, "beat-type").text = str(measure_beat_type)
             if index == 1:
-                clef = ET.SubElement(attrs, "clef")
-                ET.SubElement(clef, "sign").text = score.clef_sign or "G"
-                ET.SubElement(clef, "line").text = str(score.clef_line or 2)
+                if staff_count > 1:
+                    ET.SubElement(attrs, "staves").text = str(staff_count)
+                    for number, (sign, line) in score.clefs_by_staff.items():
+                        _append_clef(attrs, sign, line, number)
+                else:
+                    _append_clef(attrs, score.clef_sign or "G", score.clef_line or 2)
             if source_measure.multi_rest_count > 1:
                 style = ET.SubElement(attrs, "measure-style")
                 ET.SubElement(style, "multiple-rest").text = str(
