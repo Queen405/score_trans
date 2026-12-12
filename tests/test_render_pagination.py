@@ -222,7 +222,7 @@ def test_measure_number_modes() -> None:
     all_svg = render_score_svg(score, RenderOptions(measure_number_mode="all"))
     none_svg = render_score_svg(
         score,
-        RenderOptions(show_measure_numbers=False, measure_number_mode="none"),
+        RenderOptions(measure_number_mode="none"),
     )
     row_svg = render_score_svg(score, RenderOptions(measure_number_mode="row_start"))
 

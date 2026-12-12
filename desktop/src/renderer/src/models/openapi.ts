@@ -1667,8 +1667,6 @@ export type components = {
              * @default []
              */
             render_page_ocr_texts?: components["schemas"]["RenderPageOcrText"][];
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Source Pages
              * @default []
@@ -2045,11 +2043,6 @@ export type components = {
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
             /**
-             * Show Measure Numbers
-             * @default true
-             */
-            show_measure_numbers?: boolean;
-            /**
              * Target Key
              * @default C
              */
@@ -2255,11 +2248,6 @@ export type components = {
              * @enum {string}
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
-            /**
-             * Show Measure Numbers
-             * @default true
-             */
-            show_measure_numbers?: boolean;
             /**
              * Target Key
              * @default C
@@ -2636,8 +2624,6 @@ export type components = {
             musicxml_file_id: string;
             /** Page Image File Id */
             page_image_file_id?: string | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -2781,15 +2767,10 @@ export type components = {
             jianpu_text: string;
             /**
              * Measure Number Mode
-             * @default all
+             * @default none
              * @enum {string}
              */
             measure_number_mode?: "all" | "row_start" | "none";
-            /**
-             * Show Measure Numbers
-             * @default false
-             */
-            show_measure_numbers?: boolean | null;
             /**
              * Show Title
              * @default false
@@ -3571,8 +3552,6 @@ export type components = {
              * @enum {string}
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -3674,8 +3653,6 @@ export type components = {
             musicxml_file_id: string;
             /** Page Image File Id */
             page_image_file_id: string;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -4050,8 +4027,6 @@ export type components = {
             musicxml_file_id: string;
             /** Page Image File Id */
             page_image_file_id?: string | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -4223,8 +4198,6 @@ export type components = {
             ocr_text?: string | null;
             /** Page Image File Id */
             page_image_file_id?: string | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Text Anchors
              * @default []
@@ -4608,11 +4581,6 @@ export type components = {
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
             /**
-             * Show Measure Numbers
-             * @default true
-             */
-            show_measure_numbers?: boolean;
-            /**
              * Target Key
              * @default auto
              */
@@ -4740,8 +4708,6 @@ export type components = {
             pdf_upload_dpi?: number | null;
             /** Polyphony Mode */
             polyphony_mode?: ("auto" | "preserve" | "flatten") | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /** Target Key */
             target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto" | null;
             /** Work Dir */

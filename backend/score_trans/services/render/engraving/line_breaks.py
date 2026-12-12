@@ -87,7 +87,7 @@ def _break_systems(
     brace_starts: tuple[int, ...] = (),
     part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
-    show_measure_numbers: bool = True,
+    reserve_number_space: bool = True,
     layout_cache: RenderPlanCache | None = None,
 ) -> list[_System]:
     if not cells:
@@ -140,7 +140,7 @@ def _break_systems(
             brace_starts=brace_starts,
             part_names=part_names if row_index == 0 else None,
             ending_spans_by_part=ending_spans_by_part,
-            show_measure_numbers=show_measure_numbers,
+            reserve_number_space=reserve_number_space,
         )
         system = _System(
             row,
@@ -151,7 +151,7 @@ def _break_systems(
             continuing_spanners=continuation_states[start],
         )
         _pack_system_parts(
-            system, style, part_groups or [], show_measure_numbers=show_measure_numbers
+            system, style, part_groups or [], reserve_number_space=reserve_number_space
         )
         systems.append(system)
         start = end

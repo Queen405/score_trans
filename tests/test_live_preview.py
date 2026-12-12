@@ -346,7 +346,7 @@ def test_live_api_honors_hidden_measure_numbers() -> None:
         json={
             "jianpu_text": text,
             "cursor_offset": text.index("1 2"),
-            "show_measure_numbers": False,
+            "measure_number_mode": "none",
         },
     )
 

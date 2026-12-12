@@ -80,7 +80,6 @@ class RenderJianpuSvgRequest(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -97,7 +96,6 @@ class RenderJianpuTextSvgRequest(A4LayoutRequest):
     page_image_file_id: str | None = None
     ocr_text: str | None = None
     include_ocr_text: bool = True
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -108,9 +106,8 @@ class LiveJianpuSvgRequest(NoteTypographyRequest):
     jianpu_text: str
     cursor_offset: int | None = None
     title: str | None = None
-    show_measure_numbers: bool | None = False
     show_title: bool = False
-    measure_number_mode: MeasureNumberMode = "all"
+    measure_number_mode: MeasureNumberMode = "none"
     initial_measure_number: int = Field(default=1, ge=1)
     jianpu_break_beams_at_beat: bool = True
 
@@ -143,7 +140,6 @@ class FinalRenderRequest(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -162,7 +158,6 @@ class PreservingLayoutRequest(BaseModel):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -197,7 +192,6 @@ class BatchRenderRequest(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None

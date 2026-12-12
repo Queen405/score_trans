@@ -36,15 +36,15 @@ def test_generation_requests_accept_accidental_mode() -> None:
     assert "accidental_mode" in schemas["AiTranscribeRequest"]["properties"]
 
 
-def test_generation_requests_accept_show_measure_numbers() -> None:
+def test_generation_requests_accept_measure_number_mode() -> None:
     schemas = create_app().openapi()["components"]["schemas"]
 
-    assert "show_measure_numbers" in schemas["SettingsResponse"]["properties"]
+    assert "show_measure_numbers" not in schemas["SettingsResponse"]["properties"]
     assert "measure_number_mode" in schemas["SettingsResponse"]["properties"]
     assert "jianpu_syntax_highlight" in schemas["SettingsResponse"]["properties"]
     assert "jianpu_measure_duration_check" in schemas["SettingsResponse"]["properties"]
     assert "jianpu_auto_transpose" in schemas["SettingsResponse"]["properties"]
-    assert "show_measure_numbers" in schemas["SettingsUpdateRequest"]["properties"]
+    assert "show_measure_numbers" not in schemas["SettingsUpdateRequest"]["properties"]
     assert "measure_number_mode" in schemas["SettingsUpdateRequest"]["properties"]
     assert "jianpu_syntax_highlight" in schemas["SettingsUpdateRequest"]["properties"]
     assert (
@@ -52,15 +52,22 @@ def test_generation_requests_accept_show_measure_numbers() -> None:
         in schemas["SettingsUpdateRequest"]["properties"]
     )
     assert "jianpu_auto_transpose" in schemas["SettingsUpdateRequest"]["properties"]
-    assert "show_measure_numbers" in schemas["PipelineByFileIdRequest"]["properties"]
+    assert (
+        "show_measure_numbers" not in schemas["PipelineByFileIdRequest"]["properties"]
+    )
     assert "measure_number_mode" in schemas["PipelineByFileIdRequest"]["properties"]
-    assert "show_measure_numbers" in schemas["RenderJianpuSvgRequest"]["properties"]
+    assert "show_measure_numbers" not in schemas["RenderJianpuSvgRequest"]["properties"]
     assert "measure_number_mode" in schemas["RenderJianpuSvgRequest"]["properties"]
-    assert "show_measure_numbers" in schemas["RenderJianpuTextSvgRequest"]["properties"]
+    assert (
+        "show_measure_numbers"
+        not in schemas["RenderJianpuTextSvgRequest"]["properties"]
+    )
     assert "measure_number_mode" in schemas["RenderJianpuTextSvgRequest"]["properties"]
-    assert "show_measure_numbers" in schemas["FinalRenderRequest"]["properties"]
+    assert "show_measure_numbers" not in schemas["FinalRenderRequest"]["properties"]
     assert "measure_number_mode" in schemas["FinalRenderRequest"]["properties"]
-    assert "show_measure_numbers" in schemas["PreservingLayoutRequest"]["properties"]
+    assert (
+        "show_measure_numbers" not in schemas["PreservingLayoutRequest"]["properties"]
+    )
     assert "measure_number_mode" in schemas["PreservingLayoutRequest"]["properties"]
 
 
@@ -198,7 +205,7 @@ def test_target_key_schema_exposes_supported_keys() -> None:
     assert property_schema["default"] == "auto"
 
 
-def test_settings_persists_show_measure_numbers(tmp_path: Path) -> None:
+def test_settings_persists_measure_number_mode(tmp_path: Path) -> None:
     app = create_app()
     dao = SettingsDao(tmp_path / "settings.db")
     service = SettingsService(dao)
@@ -208,23 +215,20 @@ def test_settings_persists_show_measure_numbers(tmp_path: Path) -> None:
 
     response = client.get("/settings")
     assert response.status_code == 200
-    assert response.json()["show_measure_numbers"] is True
     assert response.json()["measure_number_mode"] == "row_start"
 
     response = client.put(
         "/settings", json={"measure_number_mode": "row_start", "target_key": "F#"}
     )
     assert response.status_code == 200
-    assert response.json()["show_measure_numbers"] is True
     assert response.json()["measure_number_mode"] == "row_start"
     assert response.json()["target_key"] == "F#"
 
     response = client.get("/settings")
     assert response.json()["measure_number_mode"] == "row_start"
 
-    response = client.put("/settings", json={"show_measure_numbers": False})
+    response = client.put("/settings", json={"measure_number_mode": "none"})
     assert response.status_code == 200
-    assert response.json()["show_measure_numbers"] is False
     assert response.json()["measure_number_mode"] == "none"
 
 

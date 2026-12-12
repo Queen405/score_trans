@@ -143,7 +143,6 @@ class SettingsActions:
         config = tool_config(all_settings)
         measure_number_mode = _measure_number_mode(
             all_settings.get("measure_number_mode"),
-            all_settings.get_bool("show_measure_numbers", True),
         )
         vertical_gap_pixels = {}
         for field in VERTICAL_GAP_PX_FIELDS:
@@ -179,7 +178,6 @@ class SettingsActions:
             target_key=_target_key(all_settings.get("target_key")),
             accidental_mode=_accidental_mode(all_settings.get("accidental_mode")),
             polyphony_mode=_polyphony_mode(all_settings.get("polyphony_mode")),
-            show_measure_numbers=measure_number_mode != "none",
             measure_number_mode=measure_number_mode,
             jianpu_syntax_highlight=all_settings.get_bool(
                 "jianpu_syntax_highlight", True
@@ -329,9 +327,7 @@ def _target_key(value: str | None) -> TargetKeyOrAuto:
     return "auto"
 
 
-def _measure_number_mode(
-    value: str | None, show_measure_numbers: bool
-) -> MeasureNumberMode:
+def _measure_number_mode(value: str | None) -> MeasureNumberMode:
     if value in {"all", "row_start", "none"}:
         return value
-    return "row_start" if show_measure_numbers else "none"
+    return "row_start"

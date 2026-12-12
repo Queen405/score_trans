@@ -384,7 +384,7 @@ def test_slide_arc_contributes_to_publication_vertical_space() -> None:
     def system_above(score: JianpuScore) -> float:
         style = PublicationStyle()
         systems = _break_systems(
-            _build_cells([[score]], style), style, 1, show_measure_numbers=False
+            _build_cells([[score]], style), style, 1, reserve_number_space=False
         )
         vertical = systems[0].vertical
         assert vertical is not None

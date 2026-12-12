@@ -79,7 +79,6 @@ _BACKEND_STRING_KEYS = (
     "target_key",
     "accidental_mode",
     "measure_number_mode",
-    "show_measure_numbers",
     "jianpu_syntax_highlight",
     "jianpu_content_scale_percent",
     "jianpu_system_gap_percent",

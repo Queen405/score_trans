@@ -9,9 +9,9 @@ from ..common.types import (
     PolyphonyMode,
     TargetKeyOrAuto,
 )
+from ..convert.schemas import MusicXmlBatchPage
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest
-from ..convert.schemas import MusicXmlBatchPage
 
 
 class CorrectableEntityDTO(BaseModel):
@@ -72,7 +72,6 @@ class ConversionOptionsDTO(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile = "general"
-    show_measure_numbers: bool = True
     measure_number_mode: MeasureNumberMode = "all"
     title: str | None = None
 

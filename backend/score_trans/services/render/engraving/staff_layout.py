@@ -56,7 +56,7 @@ def _system_part_layouts(
     brace_starts: tuple[int, ...] = (),
     part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
-    show_measure_numbers: bool = True,
+    reserve_number_space: bool = True,
 ) -> list[_PartLayout]:
     layouts: list[_PartLayout] = []
     starts_with_repeat = any(
@@ -192,7 +192,7 @@ def _system_part_layouts(
         )
         annotation_top = math.inf
         repeat_number_baselines: dict[int, float] = {}
-        if show_measure_numbers and index == 0:
+        if reserve_number_space and index == 0:
             previous_repeat_end = False
             for cell in cells:
                 if not cell.measures or (measure := cell.measures[0]) is None:
@@ -384,12 +384,12 @@ def _pack_system_parts(
     style: PublicationStyle,
     groups: list[tuple[int, int]],
     *,
-    show_measure_numbers: bool,
+    reserve_number_space: bool,
 ) -> None:
     """Pack the parts and the system around the same visible envelopes."""
     bounds = [
         _part_vertical_envelope(
-            system, index, style, show_measure_numbers=show_measure_numbers
+            system, index, style, reserve_number_space=reserve_number_space
         )
         for index in range(len(system.parts))
     ]
@@ -432,7 +432,7 @@ def _part_vertical_envelope(
     part_index: int,
     style: PublicationStyle,
     *,
-    show_measure_numbers: bool,
+    reserve_number_space: bool,
 ) -> tuple[float, float]:
     """Visible staff envelope, relative to its origin; no legacy row reserves."""
     part = system.parts[part_index]
@@ -490,7 +490,7 @@ def _part_vertical_envelope(
         pitch_overrides = part.pitch_overrides.get(cell.index)
 
         annotation_labels: list[tuple[str, float]] = []
-        if show_measure_numbers and part_index == 0:
+        if reserve_number_space and part_index == 0:
             annotation_labels.append(
                 (str(measure.display_number), style.measure_number_size)
             )

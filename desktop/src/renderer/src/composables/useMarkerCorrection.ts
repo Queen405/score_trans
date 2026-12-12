@@ -344,7 +344,6 @@ export function useMarkerCorrection({
           polyphony_mode: settings.polyphonyMode,
           instrument_profile: 'general',
           title: page.textAttachments.find((item) => item.role === 'title')?.text || undefined,
-          show_measure_numbers: settings.showMeasureNumbers,
           measure_number_mode: settings.measureNumberMode,
           ...currentLayoutConfig.value,
         },

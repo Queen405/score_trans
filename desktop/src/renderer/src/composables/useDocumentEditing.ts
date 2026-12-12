@@ -68,7 +68,7 @@ export function useDocumentEditing({ publication, journal, jianpuText, closeLayo
         request: {
           jianpu_text: text,
           cursor_offset: cursorOffset,
-          show_measure_numbers: false,
+          measure_number_mode: 'none',
           initial_measure_number: initialNumber,
           jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
           jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,

@@ -11,6 +11,7 @@ from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.parse.live_jianpu import select_live_measure
 from ...domain.playback_timeline import score_parts
 from ...models.common.errors import JianpuValidationError, RenderError
+from ...models.common.types import MeasureNumberMode
 from ...models.render.layout import (
     A4_UNITS_PER_MM,
     CSS_PX_PER_MM,
@@ -142,7 +143,7 @@ def render_measure_edit_draft(
             svg=render_scores_svg(
                 scores,
                 RenderOptions(
-                    show_measure_numbers=False,
+                    measure_number_mode="none",
                     show_title=False,
                     show_page_number=False,
                     break_beams_at_beat=req.break_beams_at_beat,
@@ -166,7 +167,6 @@ def render_score_page(
         [score],
         fit_content_height=True,
         title=options.title or score.title,
-        show_measure_numbers=options.show_measure_numbers,
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
         show_title=options.show_title,
@@ -196,7 +196,6 @@ def render_scores_svg(
         scores,
         fit_content_height=True,
         title=options.title or first.title,
-        show_measure_numbers=options.show_measure_numbers,
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
         show_title=options.show_title,
@@ -221,7 +220,6 @@ def render_scores_page_svg(
     pages = PublicationRenderer(style).render_scores(
         scores,
         title=options.title or first.title,
-        show_measure_numbers=options.show_measure_numbers,
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
     )
@@ -259,7 +257,6 @@ def render_score_page_svg(
     pages = PublicationRenderer(style).render_scores(
         [score],
         title=options.title or score.title,
-        show_measure_numbers=options.show_measure_numbers,
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
     )
@@ -304,7 +301,6 @@ def render_scores_a4_publication_pages(
     return renderer.render_scores(
         scores,
         title=options.title,
-        show_measure_numbers=options.show_measure_numbers,
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
         verify_geometry=verify_geometry,
@@ -324,7 +320,6 @@ def render_scores_a4_pages(
     pages = renderer.render_scores(
         scores,
         title=options.title,
-        show_measure_numbers=options.show_measure_numbers,
         measure_number_mode=options.measure_number_mode,
         initial_measure_number=options.initial_measure_number,
     )
@@ -339,8 +334,7 @@ def render_scores_a4_pages_to_files(
     output_path: Path,
     *,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
     layout: A4LayoutOptions | None = None,
 ) -> list[RenderedA4FilePage]:
@@ -348,7 +342,6 @@ def render_scores_a4_pages_to_files(
         scores,
         output_path,
         title=title,
-        show_measure_numbers=show_measure_numbers,
         measure_number_mode=measure_number_mode,
         initial_measure_number=initial_measure_number,
         layout=layout,
@@ -360,8 +353,7 @@ def render_scores_a4_page_results_to_files(
     output_path: Path,
     *,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
     layout: A4LayoutOptions | None = None,
     playback_group_offset: int = 0,
@@ -371,9 +363,7 @@ def render_scores_a4_page_results_to_files(
 ) -> list[RenderedA4FilePage]:
     options = RenderOptions(
         title=title or (scores[0].title if scores else None),
-        show_measure_numbers=show_measure_numbers is not False,
-        measure_number_mode=measure_number_mode
-        or ("none" if show_measure_numbers is False else "all"),
+        measure_number_mode=measure_number_mode,
         initial_measure_number=initial_measure_number,
     )
     layout = layout or A4LayoutOptions()
@@ -381,7 +371,6 @@ def render_scores_a4_page_results_to_files(
     pages = renderer.render_scores(
         scores,
         title=options.title,
-        show_measure_numbers=options.show_measure_numbers,
         measure_number_mode=options.measure_number_mode,
         playback_group_offset=playback_group_offset,
         playback_tick_offset=playback_tick_offset,
@@ -449,16 +438,14 @@ def render_jianpu_file_to_svg(
     output_path: Path,
     *,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
 ) -> Path:
     svg = render_jianpu_svg(
         input_path.read_text(encoding="utf-8"),
         RenderOptions(
             title=title,
-            show_measure_numbers=show_measure_numbers is not False,
-            measure_number_mode=measure_number_mode or "all",
+            measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         ),
     )
@@ -474,8 +461,7 @@ def render_jianpu_page_file_to_svg(
     page_width: float,
     page_height: float,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
 ) -> Path:
     svg = render_jianpu_page_svg(
@@ -485,8 +471,7 @@ def render_jianpu_page_file_to_svg(
         title=title,
         options=RenderOptions(
             title=title,
-            show_measure_numbers=show_measure_numbers is not False,
-            measure_number_mode=measure_number_mode or "all",
+            measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         ),
     )
@@ -500,16 +485,14 @@ def render_score_file_to_svg(
     output_path: Path,
     *,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
 ) -> Path:
     svg = render_score_svg(
         score,
         RenderOptions(
             title=title or score.title,
-            show_measure_numbers=show_measure_numbers is not False,
-            measure_number_mode=measure_number_mode or "all",
+            measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         ),
     )
@@ -525,8 +508,7 @@ def render_score_page_file_to_svg(
     page_width: float,
     page_height: float,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
 ) -> Path:
     svg = render_score_page_svg(
@@ -535,8 +517,7 @@ def render_score_page_file_to_svg(
         page_height=page_height,
         options=RenderOptions(
             title=title or score.title,
-            show_measure_numbers=show_measure_numbers is not False,
-            measure_number_mode=measure_number_mode or "all",
+            measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         ),
     )
@@ -550,8 +531,7 @@ def render_scores_file_to_svg(
     output_path: Path,
     *,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
 ) -> Path:
     """多声部版本，与 render_score_file_to_svg 对应。"""
@@ -560,8 +540,7 @@ def render_scores_file_to_svg(
         scores,
         RenderOptions(
             title=title or first.title,
-            show_measure_numbers=show_measure_numbers is not False,
-            measure_number_mode=measure_number_mode or "all",
+            measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         ),
     )
@@ -577,8 +556,7 @@ def render_scores_page_file_to_svg(
     page_width: float,
     page_height: float,
     title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
+    measure_number_mode: MeasureNumberMode = "all",
     initial_measure_number: int | None = 1,
 ) -> Path:
     """多声部版本，与 render_score_page_file_to_svg 对应。"""
@@ -589,8 +567,7 @@ def render_scores_page_file_to_svg(
         page_height=page_height,
         options=RenderOptions(
             title=title or first.title,
-            show_measure_numbers=show_measure_numbers is not False,
-            measure_number_mode=measure_number_mode or "all",
+            measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         ),
     )
@@ -647,8 +624,8 @@ def _a4_renderer(
     def pixels_in_page_units(pixels: float) -> float:
         return page_units(pixels / CSS_PX_PER_MM)
 
-    def use_pixels(pixels: float | None, legacy_gap: float) -> float:
-        return legacy_gap if pixels is None else pixels_in_page_units(pixels)
+    def use_pixels(pixels: float | None, calculated_gap: float) -> float:
+        return calculated_gap if pixels is None else pixels_in_page_units(pixels)
 
     fixed_layout = bool(layout.measures_per_system)
     # Higher fixed-column modes intentionally use a tighter horizontal grid.

@@ -30,8 +30,6 @@ from ...services.files.upload_service import UploadService
 from ...services.ocr.providers import create_configured_ocr_provider
 from ...services.render.batch import (
     BatchPublication,
-    _request_measure_number_mode,
-    _request_show_measure_numbers,
 )
 from ...services.render.main import (
     render_jianpu_svg,
@@ -74,8 +72,7 @@ class RenderActions:
             target_key=req.target_key,
             accidental_mode=req.accidental_mode,
             instrument_profile=req.instrument_profile,
-            show_measure_numbers=_request_show_measure_numbers(req),
-            measure_number_mode=_request_measure_number_mode(req),
+            measure_number_mode=req.measure_number_mode,
             initial_measure_number=req.initial_measure_number,
             title=req.title,
             layout=A4LayoutOptions.from_request(req),
@@ -120,8 +117,7 @@ class RenderActions:
                 input_path,
                 svg_path,
                 title=req.title,
-                show_measure_numbers=_request_show_measure_numbers(req),
-                measure_number_mode=_request_measure_number_mode(req),
+                measure_number_mode=req.measure_number_mode,
                 initial_measure_number=req.initial_measure_number,
                 **anchor_options,
                 layout=A4LayoutOptions.from_request(req),
@@ -132,8 +128,7 @@ class RenderActions:
                 input_path,
                 svg_path,
                 title=req.title,
-                show_measure_numbers=_request_show_measure_numbers(req),
-                measure_number_mode=_request_measure_number_mode(req),
+                measure_number_mode=req.measure_number_mode,
                 initial_measure_number=req.initial_measure_number,
                 **anchor_options,
                 layout=A4LayoutOptions.from_request(req),
@@ -157,7 +152,6 @@ class RenderActions:
             title="",
             width=800,
             margin=24,
-            show_measure_numbers=bool(req.show_measure_numbers),
             measure_number_mode=req.measure_number_mode,
             initial_measure_number=req.initial_measure_number,
             show_title=False,
@@ -225,8 +219,7 @@ class RenderActions:
             target_key=req.target_key,
             accidental_mode=req.accidental_mode,
             instrument_profile=req.instrument_profile,
-            show_measure_numbers=_request_show_measure_numbers(req),
-            measure_number_mode=_request_measure_number_mode(req),
+            measure_number_mode=req.measure_number_mode,
             initial_measure_number=req.initial_measure_number,
             title=req.title,
             layout=A4LayoutOptions.from_request(req),
@@ -270,8 +263,7 @@ class RenderActions:
             target_key=req.target_key,
             accidental_mode=req.accidental_mode,
             instrument_profile=req.instrument_profile,
-            show_measure_numbers=_request_show_measure_numbers(req),
-            measure_number_mode=_request_measure_number_mode(req),
+            measure_number_mode=req.measure_number_mode,
             title=req.title,
         )
         return FinalRenderResponse(

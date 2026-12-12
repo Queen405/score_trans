@@ -154,7 +154,7 @@ def test_ending_continuation_label_clears_previous_system_lyrics() -> None:
                 title="",
                 width=800,
                 margin=24,
-                show_measure_numbers=True,
+                measure_number_mode="all",
                 show_title=False,
                 show_page_number=False,
             ),

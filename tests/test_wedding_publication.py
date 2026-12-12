@@ -82,7 +82,7 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
             )
         for system in page:
             bounds = [
-                _part_vertical_envelope(system, i, style, show_measure_numbers=True)
+                _part_vertical_envelope(system, i, style, reserve_number_space=True)
                 for i in range(3)
             ]
             gaps = [

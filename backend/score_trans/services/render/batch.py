@@ -14,9 +14,6 @@ from ...models.common.errors import (
     JianpuMeasureCountError,
     JianpuValidationError,
 )
-from ...models.common.types import (
-    MeasureNumberMode,
-)
 from ...models.render.schemas import (
     BatchRenderPageRequest,
     BatchRenderRequest,
@@ -81,20 +78,6 @@ def _batch_render_cache_text(req: BatchRenderRequest) -> str:
     )
 
 
-def _request_measure_number_mode(req) -> MeasureNumberMode:
-    if getattr(req, "show_measure_numbers", None) is False:
-        return "none"
-    return getattr(req, "measure_number_mode", "all")
-
-
-def _show_measure_numbers(mode: MeasureNumberMode) -> bool:
-    return mode != "none"
-
-
-def _request_show_measure_numbers(req) -> bool:
-    return _show_measure_numbers(_request_measure_number_mode(req))
-
-
 @dataclass(slots=True)
 class BatchPublication:
     uploads: UploadService
@@ -152,8 +135,7 @@ class BatchPublication:
         return self.text_renderer.render_service.build_scores_a4_publication_pages(
             scores,
             title=_effective_title(req.title, scores),
-            show_measure_numbers=_request_show_measure_numbers(req),
-            measure_number_mode=_request_measure_number_mode(req),
+            measure_number_mode=req.measure_number_mode,
             initial_measure_number=None,
             layout=layout,
             break_beams_at_beat=req.jianpu_break_beams_at_beat,

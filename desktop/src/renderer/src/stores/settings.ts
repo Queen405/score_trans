@@ -59,7 +59,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const targetKey = ref<TargetKey>('auto')
   const accidentalMode = ref<AccidentalMode>('auto')
   const polyphonyMode = ref<PolyphonyMode>('auto')
-  const showMeasureNumbers = ref(true)
   const measureNumberMode = ref<MeasureNumberMode>('row_start')
   const jianpuSyntaxHighlight = ref(true)
   const jianpuMeasureDurationCheck = ref(true)
@@ -376,7 +375,6 @@ export const useSettingsStore = defineStore('settings', () => {
           target_key: next.targetKey,
           accidental_mode: next.accidentalMode,
           polyphony_mode: next.polyphonyMode,
-          show_measure_numbers: next.measureNumberMode !== 'none',
           measure_number_mode: next.measureNumberMode,
           jianpu_syntax_highlight: next.jianpuSyntaxHighlight,
           jianpu_measure_duration_check: next.jianpuMeasureDurationCheck,
@@ -572,9 +570,7 @@ export const useSettingsStore = defineStore('settings', () => {
     targetKey.value = data.target_key ?? 'auto'
     accidentalMode.value = data.accidental_mode ?? 'auto'
     polyphonyMode.value = data.polyphony_mode ?? 'auto'
-    measureNumberMode.value =
-      data.measure_number_mode ?? (data.show_measure_numbers === false ? 'none' : 'row_start')
-    showMeasureNumbers.value = measureNumberMode.value !== 'none'
+    measureNumberMode.value = data.measure_number_mode ?? 'row_start'
     jianpuSyntaxHighlight.value = data.jianpu_syntax_highlight ?? true
     jianpuMeasureDurationCheck.value = data.jianpu_measure_duration_check ?? true
     jianpuContentScalePercent.value = data.jianpu_content_scale_percent ?? 88
@@ -762,7 +758,6 @@ export const useSettingsStore = defineStore('settings', () => {
     targetKey,
     accidentalMode,
     polyphonyMode,
-    showMeasureNumbers,
     measureNumberMode,
     jianpuSyntaxHighlight,
     jianpuMeasureDurationCheck,

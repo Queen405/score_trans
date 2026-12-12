@@ -39,11 +39,5 @@ def apply_settings(values: SettingsSnapshot, request: SettingsUpdateRequest) -> 
             values[key_name] = key
         values[f"{role}_api_key"] = values.get(key_name, "")
 
-    if request.measure_number_mode is not None:
-        fields["show_measure_numbers"] = request.measure_number_mode != "none"
-    elif request.show_measure_numbers is not None:
-        fields["measure_number_mode"] = (
-            "all" if request.show_measure_numbers else "none"
-        )
     for name, value in fields.items():
         values[name] = str(int(value)) if isinstance(value, bool) else str(value)

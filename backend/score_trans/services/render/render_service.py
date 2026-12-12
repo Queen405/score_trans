@@ -2,6 +2,7 @@ from pathlib import Path
 
 from ...models.common.types import MeasureNumberMode
 from ...models.score import JianpuScore
+from .engraving.incremental import RenderPlanCache
 from .main import (
     RenderedA4FilePage,
     RenderedA4Page,
@@ -11,15 +12,14 @@ from .main import (
     render_score_page_file_to_svg,
     render_scores_a4_page_results_to_files,
     render_scores_a4_pages,
-    render_scores_a4_publication_pages,
     render_scores_a4_pages_to_files,
+    render_scores_a4_publication_pages,
     render_scores_file_to_svg,
     render_scores_page_file_to_svg,
     write_rendered_a4_pages_to_files,
 )
 from .options import A4LayoutOptions, RenderOptions
-from .engraving.incremental import RenderPlanCache
-from .render_cache import CachedRender, RENDER_PAGE_CACHE, document_hash
+from .render_cache import RENDER_PAGE_CACHE, CachedRender, document_hash
 
 
 def _layout(
@@ -65,15 +65,13 @@ class PublicationRenderService:
         score: JianpuScore,
         output_path: str | Path,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
     ) -> Path:
         return render_score_file_to_svg(
             score,
             Path(output_path),
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         )
@@ -86,8 +84,7 @@ class PublicationRenderService:
         page_width: float,
         page_height: float,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
     ) -> Path:
         return render_score_page_file_to_svg(
@@ -96,7 +93,6 @@ class PublicationRenderService:
             page_width=page_width,
             page_height=page_height,
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         )
@@ -106,8 +102,7 @@ class PublicationRenderService:
         scores: list[JianpuScore],
         output_path: str | Path,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
     ) -> Path:
         """多声部版本，与 render_score_svg 对应。"""
@@ -115,7 +110,6 @@ class PublicationRenderService:
             scores,
             Path(output_path),
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         )
@@ -128,8 +122,7 @@ class PublicationRenderService:
         page_width: float,
         page_height: float,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
     ) -> Path:
         """多声部版本，与 render_score_page_svg 对应。"""
@@ -139,7 +132,6 @@ class PublicationRenderService:
             page_width=page_width,
             page_height=page_height,
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         )
@@ -149,8 +141,7 @@ class PublicationRenderService:
         scores: list[JianpuScore],
         output_path: str | Path,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
         content_scale_percent: int = 67,
         system_gap_percent: int = 92,
@@ -164,7 +155,6 @@ class PublicationRenderService:
             scores,
             Path(output_path),
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
             layout=_select_layout(
@@ -182,8 +172,7 @@ class PublicationRenderService:
         self,
         scores: list[JianpuScore],
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
         content_scale_percent: int = 67,
         system_gap_percent: int = 92,
@@ -201,16 +190,12 @@ class PublicationRenderService:
         document returns the previous pages directly, and a changed one reuses
         the previous per-row caches so only affected rows are redrawn.
         """
-        mode = measure_number_mode or (
-            "none" if show_measure_numbers is False else "all"
-        )
         if cache_key is None or cache_text is None:
             return render_scores_a4_publication_pages(
                 scores,
                 RenderOptions(
                     title=title or (scores[0].title if scores else None),
-                    show_measure_numbers=mode != "none",
-                    measure_number_mode=mode,
+                    measure_number_mode=measure_number_mode,
                     initial_measure_number=initial_measure_number,
                 ),
                 _select_layout(
@@ -234,8 +219,7 @@ class PublicationRenderService:
         )
         render_options = RenderOptions(
             title=title or (scores[0].title if scores else None),
-            show_measure_numbers=mode != "none",
-            measure_number_mode=mode,
+            measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         )
         # Every parameter that can change the output must be in the identity,
@@ -246,7 +230,6 @@ class PublicationRenderService:
                 (
                     selected_layout,
                     render_options.title,
-                    render_options.show_measure_numbers,
                     render_options.measure_number_mode,
                     render_options.initial_measure_number,
                 )
@@ -292,8 +275,7 @@ class PublicationRenderService:
         self,
         scores: list[JianpuScore],
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
         content_scale_percent: int = 67,
         system_gap_percent: int = 92,
@@ -303,15 +285,11 @@ class PublicationRenderService:
         measures_per_system: int = 0,
         layout: A4LayoutOptions | None = None,
     ) -> list[RenderedA4Page]:
-        mode = measure_number_mode or (
-            "none" if show_measure_numbers is False else "all"
-        )
         return render_scores_a4_pages(
             scores,
             RenderOptions(
                 title=title or (scores[0].title if scores else None),
-                show_measure_numbers=mode != "none",
-                measure_number_mode=mode,
+                measure_number_mode=measure_number_mode,
                 initial_measure_number=initial_measure_number,
             ),
             _select_layout(
@@ -330,8 +308,7 @@ class PublicationRenderService:
         scores: list[JianpuScore],
         output_path: str | Path,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
         content_scale_percent: int = 67,
         system_gap_percent: int = 92,
@@ -349,7 +326,6 @@ class PublicationRenderService:
             scores,
             Path(output_path),
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
             layout=_select_layout(
@@ -372,15 +348,13 @@ class PublicationRenderService:
         input_path: str | Path,
         output_path: str | Path,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
     ) -> Path:
         return render_jianpu_file_to_svg(
             Path(input_path),
             Path(output_path),
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         )
@@ -393,8 +367,7 @@ class PublicationRenderService:
         page_width: float,
         page_height: float,
         title: str | None = None,
-        show_measure_numbers: bool | None = None,
-        measure_number_mode: MeasureNumberMode | None = None,
+        measure_number_mode: MeasureNumberMode = "all",
         initial_measure_number: int | None = 1,
     ) -> Path:
         return render_jianpu_page_file_to_svg(
@@ -403,7 +376,6 @@ class PublicationRenderService:
             page_width=page_width,
             page_height=page_height,
             title=title,
-            show_measure_numbers=show_measure_numbers,
             measure_number_mode=measure_number_mode,
             initial_measure_number=initial_measure_number,
         )

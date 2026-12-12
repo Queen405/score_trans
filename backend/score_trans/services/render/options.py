@@ -80,7 +80,6 @@ class RenderOptions:
     note_font_size: float = DEFAULT_NOTE_FONT_SIZE
     accidental_font_size: float = DEFAULT_ACCIDENTAL_FONT_SIZE
     lyric_font_size: float = 18.0
-    show_measure_numbers: bool = True
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int | None = 1
     show_title: bool = True

@@ -66,8 +66,7 @@ async def run_pipeline_by_file_id(
         accidental_mode=req.accidental_mode,
         instrument_profile=req.instrument_profile,
         polyphony_mode=req.polyphony_mode,
-        show_measure_numbers=_request_show_measure_numbers(req),
-        measure_number_mode=_request_measure_number_mode(req),
+        measure_number_mode=req.measure_number_mode,
         content_scale_percent=req.jianpu_content_scale_percent,
         system_gap_percent=req.jianpu_system_gap_percent,
         short_note_gap_percent=req.jianpu_short_note_gap_percent,
@@ -87,7 +86,6 @@ async def run_pipeline(
     accidental_mode: AccidentalMode = Form("auto"),
     instrument_profile: InstrumentProfile = Form("general"),
     polyphony_mode: PolyphonyMode = Form("auto"),
-    show_measure_numbers: bool = Form(True),
     measure_number_mode: MeasureNumberMode = Form("all"),
     jianpu_content_scale_percent: int = Form(
         DEFAULT_CONTENT_SCALE_PERCENT,
@@ -153,8 +151,7 @@ async def run_pipeline(
         accidental_mode=accidental_mode,
         instrument_profile=instrument_profile,
         polyphony_mode=polyphony_mode,
-        show_measure_numbers=measure_number_mode != "none" and show_measure_numbers,
-        measure_number_mode="none" if not show_measure_numbers else measure_number_mode,
+        measure_number_mode=measure_number_mode,
         content_scale_percent=jianpu_content_scale_percent,
         system_gap_percent=jianpu_system_gap_percent,
         short_note_gap_percent=jianpu_short_note_gap_percent,
@@ -193,13 +190,3 @@ async def run_pipeline(
         ),
         title=title,
     )
-
-
-def _request_measure_number_mode(req: PipelineByFileIdRequest) -> MeasureNumberMode:
-    if req.show_measure_numbers is False:
-        return "none"
-    return req.measure_number_mode
-
-
-def _request_show_measure_numbers(req: PipelineByFileIdRequest) -> bool:
-    return _request_measure_number_mode(req) != "none"

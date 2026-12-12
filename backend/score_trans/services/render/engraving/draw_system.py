@@ -59,7 +59,6 @@ def _draw_system(
     *,
     part_groups: list[tuple[int, int]],
     brace_groups: set[tuple[int, int]],
-    show_measure_numbers: bool,
     measure_number_mode: MeasureNumberMode,
     first_system_on_page: bool,
     show_part_names: bool,
@@ -241,13 +240,9 @@ def _draw_system(
                         ),
                     )
                 continue
-            draw_number = (
-                part_index == 0
-                and show_measure_numbers
-                and (
-                    measure_number_mode == "all"
-                    or (measure_number_mode == "row_start" and cell_index == 0)
-                )
+            draw_number = part_index == 0 and (
+                measure_number_mode == "all"
+                or (measure_number_mode == "row_start" and cell_index == 0)
             )
             previous_measure = (
                 system.cells[cell_index - 1].measures[part_index]

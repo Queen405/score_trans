@@ -105,7 +105,6 @@ class CorrectionService:
             render_scores,
             output_dir / "corrected.svg",
             title=document_title,
-            show_measure_numbers=options.show_measure_numbers,
             measure_number_mode=options.measure_number_mode,
             content_scale_percent=options.jianpu_content_scale_percent,
             system_gap_percent=options.jianpu_system_gap_percent,

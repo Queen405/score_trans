@@ -514,7 +514,6 @@ def test_published_defaults_json_parses_and_matches_schema() -> None:
         "target_key",
         "accidental_mode",
         "measure_number_mode",
-        "show_measure_numbers",
         "jianpu_syntax_highlight",
         "jianpu_measure_duration_check",
         "jianpu_auto_transpose",
@@ -562,7 +561,6 @@ def test_settings_defaults_seeds_baseline_values() -> None:
     assert defaults["accidental_mode"] == "auto"
     assert defaults["polyphony_mode"] == "auto"
     assert defaults["measure_number_mode"] == "row_start"
-    assert defaults["show_measure_numbers"] == "1"
     assert defaults["jianpu_syntax_highlight"] == "1"
     assert defaults["jianpu_measure_duration_check"] == "1"
     assert defaults["jianpu_auto_transpose"] == "1"
@@ -741,9 +739,8 @@ def test_baseline_does_not_overwrite_existing_user_values(tmp_path) -> None:
     assert dao.get("enable_omr_ocr") == "0"
 
 
-def test_show_measure_numbers_and_mode_stay_consistent(tmp_path) -> None:
+def test_default_measure_number_mode_is_row_start(tmp_path) -> None:
     dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
-    assert dao.get("show_measure_numbers") == "1"
     assert dao.get("measure_number_mode") == "row_start"
 
 

@@ -86,7 +86,6 @@ class PublicationRenderer:
         scores: list[JianpuScore],
         *,
         title: str | None = None,
-        show_measure_numbers: bool = True,
         measure_number_mode: MeasureNumberMode = "all",
         page_width: float | None = None,
         page_height: float | None = None,
@@ -157,7 +156,7 @@ class PublicationRenderer:
             brace_starts=tuple(start for start, _ in sorted(brace_groups)),
             part_names=part_names,
             ending_spans_by_part=ending_spans_by_part,
-            show_measure_numbers=show_measure_numbers,
+            reserve_number_space=measure_number_mode != "none",
             layout_cache=plan_cache if plan_cache is not None else out_cache,
         )
         fixed_layout = bool(style.measures_per_system)
@@ -303,7 +302,6 @@ class PublicationRenderer:
                     note_index_in=next_note_index,
                     spanners=document_spanners,
                     flags={
-                        "show_measure_numbers": show_measure_numbers,
                         "measure_number_mode": measure_number_mode,
                         "first_system_on_page": system_index == 0,
                         "show_part_names": page_index == 0 and system_index == 0,
@@ -344,7 +342,6 @@ class PublicationRenderer:
                         next_note_index,
                         part_groups=part_groups,
                         brace_groups=brace_groups,
-                        show_measure_numbers=show_measure_numbers,
                         measure_number_mode=measure_number_mode,
                         first_system_on_page=system_index == 0,
                         show_part_names=page_index == 0 and system_index == 0,
