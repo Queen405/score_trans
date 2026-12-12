@@ -34,7 +34,6 @@ interface BatchTranscriptionOptions {
   maybeRenderCompletedBatchForPage: (pageId: string, savedBatch?: HistoryBatch) => Promise<void>
 }
 
-
 /** 每批只运行一次按源页顺序的转写。保留未合入页和重试所需的 MusicXML。 */
 export function useBatchTranscription({
   isClosed, markPageProcessing, batchPagesForPage, syncStoreFromHistoryPage,

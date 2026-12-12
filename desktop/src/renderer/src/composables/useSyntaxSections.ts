@@ -43,7 +43,6 @@ interface SyntaxSection {
   entries: SyntaxEntry[]
 }
 
-
 /** 按当前界面语言生成章节、速查条目和搜索所需的关键词。 */
 export function useSyntaxSections() {
   const docSections = computed<DocSection[]>(() => [

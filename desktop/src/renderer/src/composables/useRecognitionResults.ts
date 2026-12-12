@@ -24,7 +24,6 @@ interface RecognitionResultsOptions {
   maybeRenderCompletedBatchForPage: (pageId: string, savedBatch?: HistoryBatch) => Promise<void>
 }
 
-
 /** 将 AI 文本或识别失败写回原历史页，等待整批可用后再通知排版。 */
 export function useRecognitionResults({
   readyOmrPages, clearBatchRenderPagesForPage, patchRecognitionPage,

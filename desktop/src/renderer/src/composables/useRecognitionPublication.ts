@@ -24,7 +24,6 @@ interface RecognitionPublicationOptions {
   isClosed: () => boolean
 }
 
-
 /** 识别完成后按批次校验和排版，版本变化时丢弃旧结果。自动出版与交互预览使用各自的校验策略。 */
 export function useRecognitionPublication({ instrumentProfile, recognitionWaitControllers, isClosed }: RecognitionPublicationOptions) {
   const store = useWorkspaceStore()

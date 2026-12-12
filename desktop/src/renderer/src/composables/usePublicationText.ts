@@ -17,7 +17,6 @@ interface PublicationTextOptions {
   emit: TextEmit
 }
 
-
 /** 将屏幕拖动量换回原图坐标。手工文字和来源附件分别提交。 */
 export function usePublicationText({ props, imgW, imgH, containerRef, zp, emit }: PublicationTextOptions) {
   const selectedId = ref('')

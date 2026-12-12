@@ -32,7 +32,6 @@ interface MarkerCorrectionOptions {
   jianpuEditorRef: Readonly<Ref<{ getSelectionRange: () => { start: number; end: number } | null; selectRange: (start: number, end: number, options?: { flash?: boolean }) => boolean } | null>>
 }
 
-
 /** 候选选择和删除共用一次编辑会话。切换源页时中止旧请求，提交时保留用户对正文的并行编辑。 */
 export function useMarkerCorrection({
   selectedSourceId, handleOriginalSourceClick, currentPageJianpuText, jianpuText,

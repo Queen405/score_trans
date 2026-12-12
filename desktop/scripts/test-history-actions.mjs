@@ -1,3 +1,4 @@
+import { createLoader } from './lib/load-source.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
@@ -170,19 +171,15 @@ test('a page name opens immediately when clean and confirms a switch before savi
 test('history list renders before its count and ignores an older count response', async () => {
   const counts = [deferred(), deferred()]
   const batches = [{ id: 1 }]
-  const histBatches = ref([])
-  const histLoading = ref(false)
-  const historyListPending = ref(false)
-  const historyTotal = ref(null)
   let countRequest = 0
-  const loadHistory = convertViewFunction('loadHistory', {
-    historyListRequestSeq: 0, HISTORY_PAGE_SIZE: 20, histBatches, histLoading,
-    historyListPending, historyTotal, historyLoadingMore: ref(false), historyHasMore: ref(false),
-    expandedBatchId: ref(null), syncExpandedBatchSummary() {},
-    log: { addError: (error) => assert.fail(error) }, t: (_, { msg }) => msg,
-    historyApi: { list: async () => batches, count: () => counts[countRequest++].promise },
-    requireData: (promise) => promise,
+  const load = createLoader({
+    '../stores/log': { useLogStore: () => ({ addError: (error) => assert.fail(error) }) },
+    '../api/history': { historyApi: { list: async () => batches, count: () => counts[countRequest++].promise } },
+    '../api/client': { requireData: promise => promise },
+    '../i18n': { t: (_, { msg }) => msg },
   })
+  const { loadHistory, histBatches, histLoading, historyListPending, historyTotal } =
+    load('composables/useHistoryList.ts').useHistoryList(() => {})
 
   const firstLoad = loadHistory()
   await settle()

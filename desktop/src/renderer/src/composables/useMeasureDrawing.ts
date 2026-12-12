@@ -6,7 +6,6 @@ interface MeasureDrawingOptions {
   svgRoot: () => SVGSVGElement | null
 }
 
-
 /** 只替换当前小节的绘图。保留原小节线、周围小节与来源坐标，撤销时还原同一批节点。 */
 export function useMeasureDrawing({ svgRoot }: MeasureDrawingOptions) {
   function replaceMeasureDrawing(

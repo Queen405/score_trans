@@ -33,7 +33,6 @@ interface FinalRenderOptions {
   handleJianpuOutputBlocked: (action: 'render', error: unknown) => boolean
 }
 
-
 /** 预览允许局部语法错误。导出先验证整谱，返回时再次核对发起请求的批次和修订。 */
 export function useFinalRender({
   publication, journal, canRenderCurrentScore, svgPreviewRef, jianpuText,

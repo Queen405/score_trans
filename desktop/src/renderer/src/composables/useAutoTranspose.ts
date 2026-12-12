@@ -21,7 +21,6 @@ interface AutoTransposeOptions {
   emit: TransposeEmit
 }
 
-
 /** 防抖期间记录转调前后的文本。保存前等待最后一次转调，过期响应不能覆盖新的编辑。 */
 export function useAutoTranspose({ props, transposing, textareaRef, emit }: AutoTransposeOptions) {
   const settings = useSettingsStore()

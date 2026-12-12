@@ -38,7 +38,6 @@ interface WorkspaceCommandsOptions {
   canSaveCurrentPage: Readonly<Ref<boolean>>
 }
 
-
 /** 保存、还原和合并只对发起操作时的批次生效。切换前先提交草稿，再决定是否替换当前工作区。 */
 export function useWorkspaceCommands({
   publication, journal, outputErrors, jianpuText, confirmDiscardUnsaved, editMode,

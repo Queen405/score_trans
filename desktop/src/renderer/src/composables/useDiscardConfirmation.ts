@@ -6,7 +6,6 @@ interface DiscardConfirmationOptions {
   hasPendingMeasureEdit: () => boolean
 }
 
-
 /** 一次只保留一个待确认的替换请求，后来的操作先结束上一次等待。 */
 export function useDiscardConfirmation({ hasPendingMeasureEdit }: DiscardConfirmationOptions) {
   const store = useWorkspaceStore()

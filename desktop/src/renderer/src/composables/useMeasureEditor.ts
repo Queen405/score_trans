@@ -36,7 +36,6 @@ interface MeasureEditorOptions {
   containerRef: Ref<HTMLElement | undefined>
 }
 
-
 /** 小节热区使用谱面的坐标系，编辑框按屏幕定位。确认同一草稿时复用正在提交的请求。 */
 export function useMeasureEditor({ mountedSvgFileId, props, svgRoot, emit, svgHostRef, zp, containerRef }: MeasureEditorOptions) {
   const measureTextareaRef = ref<HTMLTextAreaElement>()

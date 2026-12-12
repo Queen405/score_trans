@@ -181,22 +181,18 @@ import { loadViewState, saveViewState, type ViewState } from '../composables/use
 import { useSettingsStore } from '../stores/settings'
 import { parseOcrText } from '../utils/ocrText'
 import { sanitizeSvg } from '../utils/svgSanitizer'
-import { findMeasureGroup } from '../utils/publicationMeasureSvg'
 import { type MeasureChange } from '../utils/measureEdits'
 import type { LayoutPreviewGuides } from '../utils/layoutPreview'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
 import type { BatchMeasurePreviewResponse } from '../models/contracts'
 import { playbackTargets } from '../utils/playbackNavigation'
 import { LatestAsyncGate } from '../utils/latestAsyncGate'
-import {
-  nearestSourceHitCandidate,
-  scopedPublicationNoteSourceId,
-  transformSourceHitBox,
-  type SourceHitBox,
-} from '../utils/sourceAnchorSelection'
+import { type SourceHitBox } from '../utils/sourceAnchorSelection'
 import type { TextAttachmentUpdate } from '../models/workspace'
 import { usePublicationText } from '../composables/usePublicationText'
 import { useMeasureEditor } from '../composables/useMeasureEditor'
+import { usePublicationLinks } from '../composables/usePublicationLinks'
+import { useMeasureNavigation } from '../composables/useMeasureNavigation'
 
 
 const props = withDefaults(defineProps<{
@@ -258,8 +254,6 @@ const imgW = ref(0)
 const imgH = ref(0)
 const svgReady = ref(false)
 const svgError = ref('')
-const sourceLinkHover = ref(false)
-const noteGlyphBBoxCache = new WeakMap<SVGGraphicsElement, SourceHitBox>()
 const {
   selectedId, editingId, editingText, ocrBlocks, selectBlock, ocrBlockStyle,
   eventToImagePoint, addBlockAtCursor, startDrag, startResize, onDragMove, endDrag,
@@ -271,7 +265,6 @@ const showOcrOverlay = ref(settings.showOcrOverlay && props.ocrOverlayAllowed)
 let svgLoadGeneration = 0
 const svgLoadGate = new LatestAsyncGate()
 let svgLoadController: AbortController | null = null
-let lastScorePointer: MouseEvent | null = null
 const mountedSvgFileId = ref('')
 const visibleLayoutGuide = computed(() => {
   const guide = props.layoutGuide
@@ -288,144 +281,18 @@ const {
   handleMeasureOutsideClick, measureEditorStyle, hasPendingMeasureEdit,
   isMeasureEditorOpen,
 } = useMeasureEditor({ mountedSvgFileId, props, svgRoot, emit, svgHostRef, zp, containerRef })
+const {
+  sourceLinkHover, resetScorePointer, handleScoreClick, handleScoreMouseMove,
+  clearSourceLinkHover, onKeyUp, onKeyDown, sourceIdsOf, rootCoordinateBBox, targetBBox,
+} = usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emit, editingId, selectedId, removeBlock })
 
-let diagnosticMeasureFrame: SVGGElement | null = null
-let diagnosticMeasureTimer: ReturnType<typeof setTimeout> | null = null
-
-function noteSourceId(target: SVGGraphicsElement | null): string | null {
-  if (!target?.classList.contains('source-anchor')) return null
-  const noteIds = (target.getAttribute('data-source-role-note') ?? '')
-    .split(/\s+/)
-    .filter(Boolean)
-  const restIds = (target.getAttribute('data-source-role-rest') ?? '')
-    .split(/\s+/)
-    .filter(Boolean)
-  return noteIds[0] ?? restIds[0] ?? null
-}
-
-interface ScoreSourceHit {
-  target: SVGGraphicsElement
-  noteGlyph: SVGGraphicsElement | null
-  box: SourceHitBox
-}
-
-function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
-  const svg = svgRoot()
-  const point = eventToImagePoint(event)
-  if (!svg || !point) return null
-
-  // Use each digit's own visible ink box. Resolve this before trusting the DOM
-  // event target: invisible accessibility text can overlap another chord tone.
-  const padding = 5 / Math.max(0.01, zp.scale.value)
-  const candidates = Array.from(
-    svg.querySelectorAll<SVGGraphicsElement>('.source-anchor [data-source-role="note"]'),
-  ).flatMap((noteGlyph) => {
-    const target = noteGlyph.closest<SVGGraphicsElement>('.source-anchor')
-    const box = targetBBox(noteGlyph, svg)
-    return target && noteSourceId(target) && box
-      ? [{ value: { target, noteGlyph, box }, box }]
-      : []
-  })
-  const hit = nearestSourceHitCandidate(candidates, point, padding)?.value
-  if (hit) return hit
-
-  // Duration lines, octave dots, and accidentals retain their owning event as
-  // a fallback even when they lie outside the digit's padded hit box.
-  // Measure hot zones sit above the score, so the raw event target can be a
-  // zone rather than a note; look through the stack for the real anchor.
-  const eventTarget = event.target as { closest?: (selector: string) => SVGGraphicsElement | null }
-  let direct = eventTarget.closest?.('.source-anchor') ?? null
-  if (!direct) {
-    const stack = document.elementsFromPoint(event.clientX, event.clientY)
-    for (const element of stack) {
-      const anchor = element.closest<SVGGraphicsElement>('.source-anchor') ?? null
-      if (anchor && noteSourceId(anchor)) {
-        direct = anchor
-        break
-      }
-    }
-  }
-  if (direct && noteSourceId(direct)) {
-    const directCandidates = Array.from(
-      direct.querySelectorAll<SVGGraphicsElement>('[data-source-role="note"]'),
-    ).flatMap((noteGlyph) => {
-      const box = targetBBox(noteGlyph, svg)
-      return box ? [{ value: { target: direct, noteGlyph, box }, box }] : []
-    })
-    return nearestSourceHitCandidate(
-      directCandidates,
-      point,
-      Number.POSITIVE_INFINITY,
-    )?.value ?? null
-  }
-  return null
-}
-
-function handleScoreClick(event: MouseEvent): void {
-  if (!props.sourceInteractionsEnabled) return
-  if (!(event.ctrlKey || event.metaKey)) return
-  event.preventDefault()
-  event.stopPropagation()
-  const hit = scoreTargetAtPoint(event)
-  updateSourceLinkHover(event)
-  // The destination staff flashes after navigation; flashing the clicked
-  // Jianpu glyph here made both sides pulse at the same time.
-
-  // A chord has several note glyphs inside one event anchor. Prefer the
-  // actually clicked pitch, but retain the event anchor's source-page scope.
-  const noteGlyph = hit?.noteGlyph ?? null
-  const glyphSourceId = (noteGlyph?.getAttribute('data-source-ids') ?? '')
-    .split(/\s+/)
-    .find(Boolean)
-  const scopedGroupId = noteSourceId(hit?.target ?? null)
-  emit('locate-source', scopedPublicationNoteSourceId(glyphSourceId, scopedGroupId))
-}
-
-function updateSourceLinkHover(event: MouseEvent, forceEnabled = false): void {
-  if (!props.sourceInteractionsEnabled) {
-    clearSourceLinkHover()
-    return
-  }
-  const enabled = forceEnabled || event.ctrlKey || event.metaKey
-  const hit = enabled ? scoreTargetAtPoint(event) : null
-  sourceLinkHover.value = hit !== null
-  const svg = svgRoot()
-  svg?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
-  if (!sourceLinkHover.value || !svg || !hit) return
-  const box = hit.box
-  const pad = 1.5
-  const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-  frame.setAttribute('class', 'source-link-hover-overlay')
-  frame.setAttribute('x', String(box.x - pad))
-  frame.setAttribute('y', String(box.y - pad))
-  frame.setAttribute('width', String(box.width + pad * 2))
-  frame.setAttribute('height', String(box.height + pad * 2))
-  svg.appendChild(frame)
-}
-
-function handleScoreMouseMove(event: MouseEvent): void {
-  lastScorePointer = event
-  updateSourceLinkHover(event)
-}
-
-function clearSourceLinkHover(): void {
-  sourceLinkHover.value = false
-  svgRoot()?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
-}
-
-function onKeyUp(event: KeyboardEvent): void {
-  if (event.key === 'Control' || event.key === 'Meta') clearSourceLinkHover()
-}
-
-function onKeyDown(event: KeyboardEvent): void {
-  if ((event.ctrlKey || event.metaKey) && lastScorePointer) {
-    updateSourceLinkHover(lastScorePointer, true)
-  }
-  if (!props.editableOcr || editingId.value || !selectedId.value) return
-  if (event.key !== 'Delete' && event.key !== 'Backspace') return
-  event.preventDefault()
-  removeBlock(selectedId.value)
-}
+const {
+  clearDiagnosticMeasureHighlight, hasDiagnosticMeasureHighlight,
+  highlightDiagnosticMeasure, firstVisibleMeasure, revealMeasure,
+} = useMeasureNavigation({
+  svgRoot, zp, rootCoordinateBBox, svgLoadGate, mountedSvgFileId, hasPendingMeasureEdit,
+  cancelMeasureEdit, measureKey, keepTargetVisible, containerRef, props,
+})
 
 async function loadSvg(url: string): Promise<void> {
   const generation = ++svgLoadGeneration
@@ -443,11 +310,10 @@ async function loadSvg(url: string): Promise<void> {
     imgH.value = 0
     svgHostRef.value?.replaceChildren()
   }
-  clearSourceLinkHover()
+  resetScorePointer()
   clearMeasureHotZones()
   measureEditor.value = null
   measureDraft.value = ''
-  lastScorePointer = null
   clearPlaybackHighlight()
   if (!retainPaper) zp.unbind()
 
@@ -591,136 +457,6 @@ async function highlightSource(sourceId: string): Promise<boolean> {
   return true
 }
 
-function sourceIdsOf(element: SVGGraphicsElement): string[] {
-  return (element.getAttribute('data-source-ids') ?? '').split(/\s+/).filter(Boolean)
-}
-
-function rootCoordinateBBox(
-  target: SVGGraphicsElement,
-  coordinateSpace: SVGGraphicsElement,
-): SourceHitBox | null {
-  try {
-    return coordinateBBox(target.getBBox(), target, coordinateSpace)
-  } catch {
-    return null
-  }
-}
-
-function coordinateBBox(
-  box: SourceHitBox,
-  coordinateElement: SVGGraphicsElement | SVGSVGElement,
-  coordinateSpace: SVGGraphicsElement,
-): SourceHitBox | null {
-  try {
-    const targetMatrix = coordinateElement.getScreenCTM()
-    const spaceMatrix = coordinateSpace.getScreenCTM()
-    if (!targetMatrix || !spaceMatrix) return null
-    return transformSourceHitBox(box, spaceMatrix.inverse().multiply(targetMatrix))
-  } catch {
-    return null
-  }
-}
-
-function clearDiagnosticMeasureHighlight(): void {
-  if (diagnosticMeasureTimer !== null) clearTimeout(diagnosticMeasureTimer)
-  diagnosticMeasureTimer = null
-  diagnosticMeasureFrame?.remove()
-  diagnosticMeasureFrame = null
-}
-
-function hasDiagnosticMeasureHighlight(): boolean {
-  return diagnosticMeasureFrame !== null
-}
-
-function diagnosticMeasureFrameBounds(content: SVGGElement, key: string, slot: SourceHitBox) {
-  const groups = content.querySelectorAll<SVGGElement>(
-    `:scope > g[data-measure-key="${key}"], :scope > g[data-preview-measure-key="${key}"]`,
-  )
-  const ink = Array.from(groups)
-    .filter(group => group.getAttribute('opacity') !== '0')
-    .flatMap(group => Array.from(group.querySelectorAll<SVGGraphicsElement>(
-      '[data-note-token], .duration-line, .extension-line',
-    )))
-    .map(node => rootCoordinateBBox(node, content))
-    .filter((bounds): bounds is SourceHitBox => !!bounds && bounds.height >= 0)
-  const scale = Math.abs(content.getScreenCTM()?.a ?? 0) || zp.scale.value
-  const unit = 1 / scale
-  const insetX = Math.min(2 * unit, slot.width / 4)
-  // The editable slot extends above the score ink for hit testing. Keep the
-  // flash around the notes and rhythm marks so it stays on the affected voice.
-  const top = Math.max(slot.y, Math.min(...ink.map(bounds => bounds.y)) - 3 * unit)
-  const bottom = Math.min(slot.y + slot.height, Math.max(...ink.map(bounds => bounds.y + bounds.height)) + 3 * unit)
-  const y = top < bottom ? top : slot.y
-  const height = top < bottom ? bottom - top : slot.height
-  return { x: slot.x + insetX, y, width: slot.width - 2 * insetX, height }
-}
-
-async function highlightDiagnosticMeasure(
-  fileId: string, box: RenderPageMeasureBox, severity: 'warning' | 'error', signal: AbortSignal,
-): Promise<boolean> {
-  await nextTick()
-  if (!(await svgLoadGate.waitForLatest())) return false
-  // Let the freshly mounted page apply its saved zoom and pan before revealing the measure.
-  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  if (signal.aborted || mountedSvgFileId.value !== fileId || hasPendingMeasureEdit()) return false
-  const svg = svgRoot()
-  const content = svg?.querySelector<SVGGElement>('.publication-content')
-  if (!svg || !content) return false
-  const geometry = box
-  if (!geometry || geometry.width <= 0 || geometry.height <= 0) return false
-
-  cancelMeasureEdit()
-  clearDiagnosticMeasureHighlight()
-  const key = measureKey(box)
-  const bounds = diagnosticMeasureFrameBounds(content, key, geometry)
-  const namespace = 'http://www.w3.org/2000/svg'
-  const frame = document.createElementNS(namespace, 'g')
-  frame.setAttribute('class', `measure-diagnostic-highlight ${severity}`)
-  frame.setAttribute('data-diagnostic-measure-key', key)
-  frame.setAttribute('aria-hidden', 'true')
-  const fill = document.createElementNS(namespace, 'rect')
-  fill.setAttribute('class', 'measure-diagnostic-fill')
-  fill.setAttribute('x', String(bounds.x))
-  fill.setAttribute('y', String(bounds.y))
-  fill.setAttribute('width', String(bounds.width))
-  fill.setAttribute('height', String(bounds.height))
-  const accent = document.createElementNS(namespace, 'line')
-  accent.setAttribute('class', 'measure-diagnostic-accent')
-  accent.setAttribute('x1', String(bounds.x))
-  accent.setAttribute('x2', String(bounds.x))
-  accent.setAttribute('y1', String(bounds.y))
-  accent.setAttribute('y2', String(bounds.y + bounds.height))
-  frame.append(fill, accent)
-  const paper = content.querySelector(':scope > .page-background')
-  if (paper) paper.after(frame)
-  else content.prepend(frame)
-  diagnosticMeasureFrame = frame
-  diagnosticMeasureTimer = setTimeout(clearDiagnosticMeasureHighlight, 3000)
-  keepTargetVisible(frame, true)
-  return true
-}
-
-function firstVisibleMeasure(): RenderPageMeasureBox | undefined {
-  const svg = svgRoot()
-  const viewport = containerRef.value?.getBoundingClientRect()
-  if (!svg || !viewport || mountedSvgFileId.value !== props.svgFileId) return
-  return props.measureBoxes.find((box) => {
-    const bounds = findMeasureGroup(svg, measureKey(box))?.getBoundingClientRect()
-    return bounds && bounds.left < viewport.right && bounds.right > viewport.left
-      && bounds.top < viewport.bottom && bounds.bottom > viewport.top
-  })
-}
-
-async function revealMeasure(fileId: string, box: RenderPageMeasureBox): Promise<void> {
-  await nextTick()
-  if (!(await svgLoadGate.waitForLatest()) || mountedSvgFileId.value !== fileId) return
-  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  const svg = svgRoot()
-  if (!svg || mountedSvgFileId.value !== fileId) return
-  const group = findMeasureGroup(svg, measureKey(box))
-  if (group) keepTargetVisible(group)
-}
-
 defineExpose({
   highlightSource, highlightDiagnosticMeasure, hasDiagnosticMeasureHighlight,
   flushMeasureEdit, hasPendingMeasureEdit, isMeasureEditorOpen, firstVisibleMeasure, revealMeasure,
@@ -839,40 +575,6 @@ function flashBoxes(boxes: SourceHitBox[]): void {
     rect.addEventListener("animationend", cleanup, { once: true })
     setTimeout(cleanup, 1300)
   }
-}
-
-function targetBBox(
-  target: SVGGraphicsElement,
-  svg: SVGSVGElement,
-): { x: number; y: number; width: number; height: number } | null {
-  if (target.getAttribute('data-source-role') === 'note') {
-    const cached = noteGlyphBBoxCache.get(target)
-    if (cached) return cached
-    // The SVG serializer already scales data-bbox into page coordinates. Use
-    // the visible glyph paths themselves so nested page/glyph transforms and
-    // font-metric rounding cannot move the hit area to another staff.
-    const boxes = Array.from(target.querySelectorAll<SVGGraphicsElement>('path'))
-      .map((path) => rootCoordinateBBox(path, svg))
-      .filter((box): box is SourceHitBox => box !== null)
-    if (boxes.length) {
-      const left = Math.min(...boxes.map((box) => box.x))
-      const top = Math.min(...boxes.map((box) => box.y))
-      const right = Math.max(...boxes.map((box) => box.x + box.width))
-      const bottom = Math.max(...boxes.map((box) => box.y + box.height))
-      const box = { x: left, y: top, width: right - left, height: bottom - top }
-      noteGlyphBBoxCache.set(target, box)
-      return box
-    }
-  }
-  const raw = target.getAttribute('data-bbox')
-  if (raw) {
-    const parts = raw.split(/\s+/).map(Number)
-    if (parts.length === 4 && parts.every((value) => Number.isFinite(value))) {
-      const box = { x: parts[0]!, y: parts[1]!, width: parts[2]!, height: parts[3]! }
-      return box
-    }
-  }
-  return rootCoordinateBBox(target, svg)
 }
 
 watch(svgUrl, (url, prevUrl) => {

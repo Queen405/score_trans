@@ -16,7 +16,6 @@ interface JianpuSnapshotsOptions {
   setFinalSvgFileIds: (ids: string[]) => void
 }
 
-
 /** 历史快照恢复以批次为单位，确认未保存编辑后再替换正文。 */
 export function useJianpuSnapshots({ currentHistoryBatchId, confirmDiscardUnsaved, isViewingFinal, setFinalSvgFileIds }: JianpuSnapshotsOptions) {
   const store = useWorkspaceStore()

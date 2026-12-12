@@ -28,7 +28,6 @@ interface MeasureJournalOptions {
   currentHistoryBatchId: () => number | null
 }
 
-
 /** 小节编辑基于原始 SVG 和源页区间。确认时只登记覆盖记录，整曲重排后才释放基准。 */
 export function useMeasureJournal({
   jianpuText, finalSvgFileIds, playbackPosition, finalSvgFileId, isViewingFinal,

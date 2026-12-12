@@ -19,7 +19,6 @@ interface DocumentEditingOptions {
   errorLine: Ref<number>
 }
 
-
 /** 区分程序回填与用户输入。同一轮更新中，只有和回填内容完全一致的文本才跳过脏标记。 */
 export function useDocumentEditing({ publication, journal, jianpuText, closeLayoutEditor, errorLine }: DocumentEditingOptions) {
   const store = useWorkspaceStore()

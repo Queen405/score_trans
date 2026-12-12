@@ -13,8 +13,6 @@ interface OutputErrorsOptions {
   errorLine: Ref<number>
 }
 
-
-
 export type ConvertAction = 'reset' | 'restore' | 'export' | 'render'
 /** 把输出失败映射到编辑器行号。仅清理本次请求里确实缺失的文件。 */
 export function useOutputErrors({ publication, jianpuText, errorLine }: OutputErrorsOptions) {

@@ -34,7 +34,6 @@ import { useBatchTranscription } from './useBatchTranscription'
 import { useRecognitionPublication } from './useRecognitionPublication'
 import { useRecognitionPages } from './useRecognitionPages'
 
-
 /** 协调一次工作区内的识别任务。按稳定的源页身份等待结果，跨页转写按谱面顺序执行。 */
 export function useRecognition() {
   const store = useWorkspaceStore()

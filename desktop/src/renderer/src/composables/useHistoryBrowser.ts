@@ -1,4 +1,6 @@
-import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { useHistoryList } from './useHistoryList'
+import { useRestoredFiles } from './useRestoredFiles'
+import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useRecognitionStore } from '../stores/recognition'
 import { useSettingsStore } from '../stores/settings'
@@ -6,9 +8,8 @@ import { type JianpuLayoutConfig } from '../utils/jianpuLayout'
 import { useLogStore } from '../stores/log'
 import { historyApi } from '../api/history'
 import { requireData } from '../api/client'
-import { filesApi } from '../api/files'
 import type { HistoryBatchListItem, HistoryBatch, HistoryPage } from '../models/types'
-import type { TaskPage, TaskPageStatus } from '../models/workspace'
+import type { TaskPageStatus } from '../models/workspace'
 import { splitJianpuAndOcr } from '../utils/ocrText'
 import { parseJianpuPageSections, restoreJianpuPageText, serializeJianpuPageSections } from '../utils/jianpuPageSections'
 import { liveRecognitionTaskPatch } from '../utils/liveRecognitionState'
@@ -28,7 +29,6 @@ interface HistoryBrowserOptions {
   editorTransposing: Readonly<Ref<boolean>>
   editMode: Ref<boolean>
 }
-
 
 /** 历史面板独占列表、详情和选择序号。双击命名取消临时选择，确认打开后才修复文件。 */
 export function useHistoryBrowser({
@@ -71,13 +71,6 @@ export function useHistoryBrowser({
   } | null = null
 
   const historyOpen = ref(false)
-  const histBatches = ref<HistoryBatchListItem[]>([])
-  const HISTORY_PAGE_SIZE = 20
-  const histLoading = ref(false)
-  const historyTotal = ref<number | null>(null)
-  const historyHasMore = ref(false)
-  const historyListPending = ref(false)
-  const historyLoadingMore = ref(false)
   const expandedBatchId = ref<number | null>(null)
   const expandedPages = ref<HistoryPage[]>([])
   const expandedBatchJianpuText = ref('')
@@ -87,13 +80,22 @@ export function useHistoryBrowser({
   const isReordering = ref(false)
   let stopHistoryUpdatedListener: (() => void) | null = null
   let stopHistoryPagePatchedListener: (() => void) | null = null
-  let historyListRequestSeq = 0
   const historyDetailEpoch = createRequestEpoch()
   let expandedBatchDetail: HistoryBatch | null = null
   let historyDetailVersion = 0
   let restoreSelection = 0
   let restoredPages = new Map<number, HistoryPage>()
-  let restoreCheckSeq = 0
+  useRestoredFiles(id => restoredPages.get(id))
+  const {
+    histBatches, histLoading, historyTotal, historyHasMore, historyListPending, historyLoadingMore,
+    loadHistory, onHistoryScroll, loadMoreHistory, clearHistoryList,
+  } = useHistoryList(refreshExpanded => {
+    syncExpandedBatchSummary()
+    const openId = expandedBatchId.value
+    if (openId !== null && refreshExpanded) {
+      void refreshExpandedBatch(openId, { clear: false, showLoading: false })
+    }
+  })
 
   const canReorderBatch = computed(() => {
     if (expandedPages.value.length < 2) return false
@@ -120,11 +122,6 @@ export function useHistoryBrowser({
     cancelHistoryNameClick()
     restoreSelection++
 
-
-
-
-
-
     stopHistoryUpdatedListener?.()
     stopHistoryUpdatedListener = null
     stopHistoryPagePatchedListener?.()
@@ -138,83 +135,11 @@ export function useHistoryBrowser({
     if (historyOpen.value) loadHistory(false, { refreshExpanded: false })
   }
 
-  async function loadHistory(
-    showLoading = true,
-    options: { refreshExpanded?: boolean } = {},
-  ): Promise<void> {
-    const seq = ++historyListRequestSeq
-    const refreshExpanded = options.refreshExpanded ?? showLoading
-    if (showLoading) {
-      histLoading.value = true
-    }
-    historyListPending.value = true
-    historyLoadingMore.value = false
-    const limit = Math.max(HISTORY_PAGE_SIZE, histBatches.value.length)
-    try {
-      void historyApi.count().then(({ data }) => {
-        if (seq === historyListRequestSeq) historyTotal.value = data
-      })
-      const batches = await requireData(historyApi.list(limit))
-      if (seq !== historyListRequestSeq) return
-      histBatches.value = batches
-      historyHasMore.value = batches.length === limit
-      syncExpandedBatchSummary()
-      const openId = expandedBatchId.value
-      if (openId !== null && refreshExpanded) {
-        void refreshExpandedBatch(openId, { clear: false, showLoading: false })
-      }
-    } catch (e: unknown) {
-      if (seq === historyListRequestSeq) {
-        log.addError(t('convert.history.loadFailed', { msg: e instanceof Error ? e.message : String(e) }))
-      }
-    } finally {
-      if (seq === historyListRequestSeq) {
-        histLoading.value = false
-        historyListPending.value = false
-      }
-    }
-  }
-
-  function onHistoryScroll(event: Event): void {
-    const list = event.currentTarget as HTMLElement
-    if (list.scrollHeight - list.clientHeight - list.scrollTop <= 1) void loadMoreHistory()
-  }
-
-  async function loadMoreHistory(): Promise<void> {
-    const beforeId = histBatches.value.at(-1)?.id
-    if (!historyHasMore.value || historyListPending.value || beforeId === undefined) return
-    const seq = historyListRequestSeq
-    historyListPending.value = true
-    historyLoadingMore.value = true
-    try {
-      const batches = await requireData(historyApi.list(HISTORY_PAGE_SIZE, beforeId))
-      if (seq !== historyListRequestSeq) return
-      histBatches.value = [...histBatches.value, ...batches]
-      historyHasMore.value = batches.length === HISTORY_PAGE_SIZE
-    } catch (e: unknown) {
-      if (seq === historyListRequestSeq) {
-        const msg = e instanceof Error ? e.message : String(e)
-        log.addError(t('convert.history.loadFailed', { msg }))
-      }
-    } finally {
-      if (seq === historyListRequestSeq) {
-        historyListPending.value = false
-        historyLoadingMore.value = false
-      }
-    }
-  }
-
   async function handleDeleteAll(): Promise<void> {
     await requireData(historyApi.deleteAll())
     store.markAllHistoryBatchesDeleted()
     recognitionTimeline.forgetBatch()
-    historyListRequestSeq++
-    histLoading.value = false
-    historyListPending.value = false
-    historyLoadingMore.value = false
-    historyHasMore.value = false
-    historyTotal.value = 0
-    histBatches.value = []
+    clearHistoryList()
     expandedBatchId.value = null
     expandedPages.value = []
     expandedBatchJianpuText.value = ''
@@ -529,85 +454,6 @@ export function useHistoryBrowser({
     }
     message.info(t('convert.history.updatingRetry'))
     return null
-  }
-
-  watch(() => store.currentPage?.id, () => {
-    restoreCheckSeq++
-    const id = store.currentPage?.historyPageId
-    const entry = id == null ? undefined : restoredPages.get(id)
-    if (entry) void validateRestoredBatchFiles([entry])
-  }, { flush: 'post' })
-
-  async function validateRestoredBatchFiles(pages: HistoryPage[]): Promise<void> {
-    const seq = ++restoreCheckSeq
-    const fileIds = pages
-      .flatMap((entry) => [
-        entry.input_file_id,
-        entry.source_document_file_id,
-        entry.musicxml_file_id,
-        entry.svg_file_id,
-        entry.overlay_file_id,
-        entry.source_map_file_id,
-        entry.omr_file_id,
-      ])
-      .filter((id): id is string => Boolean(id))
-    if (!fileIds.length) return
-
-    try {
-      const exists = await requireData(filesApi.existsMany(fileIds))
-      if (seq !== restoreCheckSeq) return
-      const warnings: string[] = []
-      for (const entry of pages) {
-        const patch: Partial<TaskPage> = {}
-        if (entry.input_file_id && !exists[entry.input_file_id]) {
-          patch.inputFileId = ''
-          patch.originalFileId = ''
-          patch.originalFileName = ''
-          warnings.push(`${entry.input_file_name}: ${t('convert.history.fileInvalid')}`)
-        }
-        if (entry.source_document_file_id && !exists[entry.source_document_file_id]) {
-          patch.sourceDocumentFileId = ''
-          patch.sourceDocumentName = ''
-          patch.sourcePageIndex = -1
-          patch.sourceRotation = 0
-        }
-        if (entry.musicxml_file_id && !exists[entry.musicxml_file_id]) {
-          patch.musicxmlFileId = ''
-          warnings.push(`${entry.input_file_name}: ${t('convert.history.musicxmlInvalid')}`)
-        }
-        if (entry.svg_file_id && !exists[entry.svg_file_id]) {
-          patch.svgFileId = ''
-          patch.svgFileIds = []
-          warnings.push(`${entry.input_file_name}: ${t('convert.history.svgInvalid')}`)
-        }
-        if (entry.overlay_file_id && !exists[entry.overlay_file_id]) {
-          patch.overlayFileId = ''
-          warnings.push(`${entry.input_file_name}: ${t('convert.history.overlayInvalid')}`)
-        }
-        if (entry.source_map_file_id && !exists[entry.source_map_file_id]) {
-          patch.sourceMapFileId = ''
-          patch.textAnchors = []
-          patch.deletedSourceIds = []
-          warnings.push(`${entry.input_file_name}: ${t('convert.history.clickmapInvalid')}`)
-        }
-        if (entry.omr_file_id && !exists[entry.omr_file_id]) {
-          patch.omrFileId = ''
-          patch.deletedSourceIds = []
-          warnings.push(`${entry.input_file_name}: ${t('convert.history.omrInvalid')}`)
-        }
-        if (Object.keys(patch).length) {
-          store.patchPageByHistoryPageId(entry.id, patch)
-        }
-      }
-      if (warnings.length) {
-        log.addLog(t('convert.history.partialInvalid', { warnings: warnings.join(', ') }), 'warn')
-        message.warning(t('convert.history.partialInvalidMsg', { warnings: warnings.join('; ') }))
-      }
-    } catch (e: unknown) {
-      if (seq === restoreCheckSeq) {
-        log.addLog(t('convert.history.validateFailed', { msg: e instanceof Error ? e.message : String(e) }), 'warn')
-      }
-    }
   }
 
   function replaceExpandedHistoryPage(page: HistoryPage): void {

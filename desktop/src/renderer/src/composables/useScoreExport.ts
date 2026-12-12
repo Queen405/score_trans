@@ -20,7 +20,6 @@ interface ScoreExportOptions {
   extractErrorLineFromMessage: (msg: string) => number
 }
 
-
 /** 导出前提交未决编辑。图片与 PDF 等待出版校验，MusicXML 和 MIDI 使用同一份当前正文。 */
 export function useScoreExport({
   isRenderingFinal, flushPendingEdits, errorLine, jianpuText, renderExportSvgIds,

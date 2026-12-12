@@ -31,7 +31,6 @@ interface LayoutEditorOptions {
   readPageNavigation: (ids: string[], signal: AbortSignal) => Promise<(PageNavigation | null)[] | null>
 }
 
-
 /** 排版草稿独立于已确认的页面。提交时按可见小节定位，取消不改变原版面。 */
 export function useLayoutEditor({
   publication, journal, canRenderCurrentScore, svgPreviewRef, jianpuText,

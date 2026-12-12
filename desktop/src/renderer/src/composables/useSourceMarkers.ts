@@ -28,8 +28,6 @@ interface SourceMarkersOptions {
   props: SourceMarkerProps
 }
 
-
-
 interface SourceElement {
   source_id: string
   hit_path: string

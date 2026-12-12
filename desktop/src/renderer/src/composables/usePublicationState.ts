@@ -12,7 +12,6 @@ interface PublicationStateOptions {
   jianpuText: Ref<string>
 }
 
-
 /** 从当前批次派生排版输入和渲染页身份。源页索引与排版后的页码分别维护。 */
 export function usePublicationState({ jianpuText }: PublicationStateOptions) {
   const settings = useSettingsStore()

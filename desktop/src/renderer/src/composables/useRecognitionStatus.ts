@@ -8,7 +8,6 @@ interface RecognitionStatusOptions {
   publication: ReturnType<typeof usePublicationState>
 }
 
-
 /** 识别进度可以来自同批其他页，叠加图只能来自当前页当前任务。 */
 export function useRecognitionStatus({ publication }: RecognitionStatusOptions) {
   const store = useWorkspaceStore()

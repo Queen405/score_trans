@@ -10,7 +10,6 @@ interface AssistantWindowOptions {
   props: Readonly<{ workspaceActive: boolean }>
 }
 
-
 /** 助手浮窗的拖动、停靠与展开动画。一个实例独占指针状态和动画计时器。 */
 export function useAssistantWindow({ openThinkKeys, autoScrollEnabled, scrollToBottom, props }: AssistantWindowOptions) {
   const assistant = useAssistantStore()

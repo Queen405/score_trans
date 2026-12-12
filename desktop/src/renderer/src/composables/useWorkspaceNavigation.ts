@@ -39,7 +39,6 @@ interface WorkspaceNavigationOptions {
   playbackPosition: Ref<{tick: number; onsetTick: number; ppq: number}>
 }
 
-
 /** 原谱按来源页定位，排版谱按渲染页定位。每次换谱取消旧索引请求，避免晚到的结果移动当前视口。 */
 export function useWorkspaceNavigation({
   publication, journal, jianpuText, jianpuEditorRef, hasPendingMeasureEdit,
