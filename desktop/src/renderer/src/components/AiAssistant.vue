@@ -135,6 +135,16 @@
               <ChatbubbleEllipsesOutline />
             </n-icon>
             <span>{{ t('components.aiAssistant.emptyHint') }}</span>
+            <div v-if="!draft.trim()" class="ai-suggestions">
+              <button
+                v-for="key in ['start', 'recognition', 'layout', 'export']"
+                :key="key"
+                type="button"
+                @click="fillHelp(t(`components.aiAssistant.questions.${key}`))"
+              >
+                {{ t(`components.aiAssistant.questions.${key}`) }}
+              </button>
+            </div>
           </div>
           <div
             v-for="message in displayedMessages"
@@ -197,6 +207,15 @@
         </div>
 
         <div class="ai-compose">
+          <button
+            v-if="issueQuestion && !draft.trim() && !assistant.sending"
+            class="ai-troubleshoot"
+            type="button"
+            :title="t('components.aiAssistant.troubleshootHint')"
+            @click="fillHelp(issueQuestion)"
+          >
+            {{ t('components.aiAssistant.troubleshoot') }}
+          </button>
           <label class="ai-context">
             <input
               v-model="includeCurrentJianpu"
@@ -248,9 +267,8 @@ import { computed, ref } from 'vue'
 import type { ObjectDirective } from 'vue'
 import { NButton, NIcon, NInput, NPopconfirm, NSpin, useMessage } from 'naive-ui'
 import { useAssistantStore } from '../stores/assistant'
-import { useWorkspaceStore } from '../stores/workspace'
+import { useAssistantDraft } from '../composables/useAssistantDraft'
 import { useSettingsStore } from '../stores/settings'
-import { parseJianpuPageSections } from '../utils/jianpuPageSections'
 import { t } from '../i18n'
 import { AddOutline, ChatbubbleEllipsesOutline, CloseOutline, SendOutline, TimeOutline, TrashOutline } from '@vicons/ionicons5'
 import { useAssistantWindow } from '../composables/useAssistantWindow'
@@ -260,29 +278,10 @@ const props = withDefaults(defineProps<{ workspaceActive?: boolean }>(), {
   workspaceActive: true,
 })
 const assistant = useAssistantStore()
-const task = useWorkspaceStore()
 const settings = useSettingsStore()
 const notification = useMessage()
 const sessionsOpen = ref(true)
-const draft = ref('')
-const includeCurrentJianpu = ref(true)
-const includeJianpuLabel = computed(() => {
-  const pages = task.currentBatchPages
-  const page = task.currentPage
-  const base = t('components.aiAssistant.attachCurrentJianpu')
-  if (!page) return base
-  const index = pages.indexOf(page)
-  const name = page.inputFileName
-  if (!name) {
-    return index >= 0 && pages.length > 1
-      ? base + t('components.aiAssistant.attachWithPage', { current: index + 1, total: pages.length })
-      : base
-  }
-  const suffix = pages.length > 1
-    ? t('components.aiAssistant.attachPageWithName', { current: index + 1, total: pages.length, name })
-    : t('components.aiAssistant.attachWithName', { name })
-  return base + suffix
-})
+const { draft, includeCurrentJianpu, includeJianpuLabel, issueQuestion, fillHelp, attachment } = useAssistantDraft()
 const messageBody = ref<HTMLElement | null>(null)
 const autoScrollEnabled = ref(true)
 const requestThinking = ref(true)
@@ -334,28 +333,7 @@ async function send(): Promise<void> {
     return
   }
   try {
-    let score: string | undefined
-    let pageNumber: number | undefined
-    if (includeCurrentJianpu.value) {
-      score = task.currentBatchJianpuText
-      const pages = task.currentBatchPages
-      const selected = task.currentPage
-      const index = selected ? pages.indexOf(selected) : -1
-      if (score.trim() && pages.length > 1 && index < 0) {
-        throw new Error(t('components.aiAssistant.attachPageUnavailable'))
-      }
-      if (score.trim() && index >= 0) {
-        const sections = parseJianpuPageSections(score)
-        if (sections[0].markerLine) {
-          if (!sections[index] || sections.some((section, order) => section.pageIndex !== order)) {
-            throw new Error(t('components.aiAssistant.attachPageUnavailable'))
-          }
-          pageNumber = index + 1
-        } else if (pages.length > 1) {
-          throw new Error(t('components.aiAssistant.attachPageUnavailable'))
-        }
-      }
-    }
+    const { score, pageNumber } = attachment()
     draft.value = ''
     autoScrollEnabled.value = true
     const pendingReply = assistant.send(

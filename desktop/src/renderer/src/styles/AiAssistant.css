@@ -257,6 +257,39 @@
 .ai-empty {
   flex-direction: column;
   gap: 8px;
+  text-align: center;
+}
+
+.ai-suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  width: min(100%, 380px);
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ai-suggestions button,
+.ai-troubleshoot {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.ai-troubleshoot {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--accent);
+}
+
+.ai-suggestions button:hover,
+.ai-troubleshoot:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .ai-empty-small {

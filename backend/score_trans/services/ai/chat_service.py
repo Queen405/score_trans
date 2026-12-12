@@ -159,14 +159,19 @@ class AiChatService:
         content = prepare_question(
             current_user_message, jianpu_text, workspace_page_number
         )
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": build_jianpu_assistant_system_prompt(content)}
-        ]
         history_limit = max(0, MAX_CONTEXT_MESSAGES - 1)
-        for memory in self.dao.recent_messages(session_id, history_limit):
-            messages.append({"role": memory.role, "content": memory.content})
-        messages.append({"role": "user", "content": content})
-        return messages
+        history = self.dao.recent_messages(session_id, history_limit)
+        prior_questions = tuple(
+            item.content for item in reversed(history) if item.role == "user"
+        )
+        prompt = build_jianpu_assistant_system_prompt(
+            content, question=current_user_message, prior_questions=prior_questions
+        )
+        return [
+            {"role": "system", "content": prompt},
+            *({"role": item.role, "content": item.content} for item in history),
+            {"role": "user", "content": content},
+        ]
 
 
 def _title_from_message(message: str) -> str:
