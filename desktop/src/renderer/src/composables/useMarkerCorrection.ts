@@ -13,6 +13,7 @@ import { precedingMusicXmlPages } from '../utils/musicXmlBatch'
 import { replaceJianpuSectionBody } from '../utils/jianpuPageSections'
 import { hashJianpuText, hasJianpuTextEdits, preserveEditedJianpuText } from '../utils/jianpuTextState'
 import { reconcileTextAnchors } from '../utils/textAnchorTracking'
+import { appliedGlyphSourceId } from '../utils/sourceAnchorSelection'
 import { candidateMatchesTag } from '../utils/shapeDescriptor'
 import { transposeOctave } from '../utils/jianpuTranspose'
 import { createWorkspacePersistence } from '../utils/workspacePersistence'
@@ -230,16 +231,12 @@ export function useMarkerCorrection({
 
   /** 未识别字形应用后会成为乐谱里的真实音符：点击它定位到简谱对应位置。 */
   async function locateGlyphInJianpu(glyphId: string): Promise<void> {
-    // 插入音符的来源被解析成 glyph 自身的 id（s1:g7），旧数据则可能是 MusicXML 元素 id（st__n-s1-g7）
-    const keys = [glyphId, `st__n-${glyphId.replace(/:/g, '-')}`]
-    const anchor = store.textAnchors.find(
-      (item) => keys.some((key) => item.source_id === key || item.source_id.startsWith(`${key}__`)),
-    )
-    if (!anchor) {
+    const sourceId = appliedGlyphSourceId(store.textAnchors, glyphId)
+    if (!sourceId) {
       message.info(t('convert.marker.glyphNotApplied'))
       return
     }
-    await handleOriginalSourceClick(anchor.source_id)
+    await handleOriginalSourceClick(sourceId)
     // 定位会清空 selectedGlyphId，这里补回来，让符号保持选中框
     selectedGlyphId.value = glyphId
   }

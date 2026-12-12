@@ -8,8 +8,8 @@ from score_trans.domain.jianpu import musicxml_to_jianpu
 from score_trans.models.correct.schemas import CorrectionRequest
 from score_trans.services.correct.clef_transform import transform_pitch
 from score_trans.services.correct.entity_service import (
-    CANDIDATE_TAGS,
     DELETABLE_TAGS,
+    STRUCTURAL_TAGS,
     CorrectableEntity,
     _rank_candidates,
 )
@@ -206,8 +206,10 @@ def test_correction_request_accepts_empty_deleted_source_ids() -> None:
     assert request.deleted_source_ids == []
 
 
-def test_every_exposed_correctable_entity_is_left_click_deletable() -> None:
-    assert CANDIDATE_TAGS <= DELETABLE_TAGS
+def test_structural_marks_are_editable_without_exposing_whole_chords() -> None:
+    assert STRUCTURAL_TAGS <= DELETABLE_TAGS
+    assert {"head", "slur", "tie"} <= DELETABLE_TAGS
+    assert "chord" not in DELETABLE_TAGS
 
 
 def test_candidate_ranking_normalizes_audiveris_inter_grades() -> None:

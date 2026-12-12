@@ -2253,11 +2253,6 @@ export type components = {
             bounds_x: number;
             /** Bounds Y */
             bounds_y: number;
-            /**
-             * Can Delete
-             * @default true
-             */
-            can_delete?: boolean;
             /** Candidates */
             candidates?: components["schemas"]["CandidateDTO"][];
             /**

@@ -12,9 +12,7 @@ STRUCTURAL_TAGS: frozenset[str] = frozenset(
     {"clef", "time-whole", "time-custom", "key"}
 )
 
-# Only expose entities for which the MusicXML patcher has a precise operation.
-# Marks such as ties/slurs are removed from their MusicXML notation nodes; they
-# must never be implemented by deleting the note that carries them.
+# 仅向编辑器开放可以精确删除的实体。连线和记号只删除对应节点，必须保留承载它们的音符。
 DELETABLE_TAGS: frozenset[str] = frozenset(
     {
         "clef",
@@ -34,27 +32,6 @@ DELETABLE_TAGS: frozenset[str] = frozenset(
         "caesura",
         "slur",
         "tie",
-        "tuplet",
-        "fingering",
-        "plucking",
-        "bow",
-        "arpeggiato",
-        "augmentation-dot",
-        "wedge",
-        "pedal",
-    }
-)
-CANDIDATE_TAGS: frozenset[str] = frozenset(
-    {
-        *DELETABLE_TAGS,
-        "dynamics",
-        "articulation",
-        "ornament",
-        "fermata",
-        "pause",
-        "breath-mark",
-        "caesura",
-        "slur",
         "tuplet",
         "fingering",
         "plucking",
@@ -213,7 +190,6 @@ class CorrectableEntity:
     candidates: tuple[tuple[str, float, str], ...] = ()
     staff: str | None = None
     pitch: float | None = None
-    can_delete: bool = True
     part_id: str | None = None
     measure_number: str | None = None
 
@@ -260,7 +236,7 @@ def extract_entities(
         entities: list[CorrectableEntity] = []
         for inter in omr_sheet.inters:
             entity_tag = "time-whole" if inter.tag == "time-pair" else inter.tag
-            if entity_tag not in CANDIDATE_TAGS:
+            if entity_tag not in DELETABLE_TAGS:
                 continue
             mapped = mapped_by_inter.get(inter.id)
             if mapped is None:
@@ -303,7 +279,6 @@ def extract_entities(
                     ),
                     staff=staff,
                     pitch=pitch,
-                    can_delete=entity_tag in DELETABLE_TAGS,
                     part_id=mapped.measure.part_id if mapped.measure else None,
                     measure_number=mapped.measure.number if mapped.measure else None,
                 )

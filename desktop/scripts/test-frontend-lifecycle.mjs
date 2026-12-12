@@ -1,3 +1,4 @@
+import { createLoader } from './lib/load-source.mjs'
 import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
@@ -97,7 +98,7 @@ test('marker candidate maps preserve the native overlay and use contour hit path
   assert.doesNotMatch(originalPreviewSource, /<rect[\s\S]*?entity-box/)
   assert.match(originalPreviewSource, /:d="element\.hit_path"/)
   assert.match(convertSource, /@select-source="handleOriginalSourceClick"/)
-  // 删除/恢复由语义命中层单击驱动（仅 can_delete 实体），面板只做候选选择
+  // 删除/恢复由语义命中层单击驱动，面板只做候选选择
   assert.match(convertSource, /@toggle-delete="toggleEntityDelete"/)
   assert.match(originalPreviewSource, /if \(entity\) \{[\s\S]*?emit\('toggleDelete', sourceId\)/)
 })
@@ -578,7 +579,6 @@ test('applied unrecognized glyphs behave like recognized marks', () => {
   assert.match(originalPreviewSource, /sourceSheet\.value\?\.glyphs \?\? \[\]/)
   // 点击已应用的 glyph 定位到简谱，并保留选中框
   assert.match(convertSource, /async function locateGlyphInJianpu\(glyphId: string\)/)
-  assert.match(convertSource, /st__n-\$\{glyphId\.replace\(\/:\/g, '-'\)\}/)
   assert.match(convertSource, /if \(!editMode\.value\) \{\s*\n\s*void locateGlyphInJianpu\(glyphId\)/)
 })
 
@@ -611,10 +611,11 @@ test('left click in edit mode toggles deletion without selecting the mark', () =
     originalPreviewSource,
     /if \(entity\) \{[\s\S]*?emit\('toggleDelete', sourceId\)/,
   )
-  assert.doesNotMatch(
-    originalPreviewSource,
-    /if \(entity\?\.can_delete\) \{\s*emit\('selectSource'/,
+  const toggle = originalPreviewSource.slice(
+    originalPreviewSource.indexOf("emit('toggleDelete', sourceId)"),
+    originalPreviewSource.indexOf('selectSource(sourceId, event)', originalPreviewSource.indexOf("emit('toggleDelete', sourceId)")),
   )
+  assert.match(toggle, /\breturn\b/)
   // 删除虚线层必须在命中层之上
   assert.match(
     originalPreviewSource,
@@ -702,4 +703,15 @@ test('applied deleted source ids display their marks only with the overlay enabl
   // 待删除标记用主题危险色的虚线覆盖层，且不参与点击
   assert.match(originalPreviewSource, /\.deleted-mark \{[\s\S]*?var\(--danger\)[\s\S]*?stroke-dasharray: 5 3;/)
   assert.match(originalPreviewSource, /\.deleted-mark-layer \{[\s\S]*?pointer-events: none;/)
+})
+
+
+test('applied glyph selection respects exact source ids and invalid anchors', () => {
+  const { appliedGlyphSourceId } = createLoader()('utils/sourceAnchorSelection.ts')
+  const anchors = [{ source_id: 's1:g70' }, { source_id: 's2:g7' }, { source_id: 's1:g7', valid: false }]
+  assert.equal(appliedGlyphSourceId(anchors, 's1:g7'), undefined)
+  anchors.push({ source_id: 's1:g7__ornament' })
+  assert.equal(appliedGlyphSourceId(anchors, 's1:g7'), 's1:g7__ornament')
+  anchors.push({ source_id: 's1:g7' })
+  assert.equal(appliedGlyphSourceId(anchors, 's1:g7'), 's1:g7')
 })

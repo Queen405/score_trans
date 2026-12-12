@@ -51,7 +51,7 @@ def _parse_ocr_text(payload: str) -> list[TextBlock]:
             "other",
         }:
             role = "other"
-        font_size = item.get("fontSize", item.get("font_size"))
+        font_size = item.get("fontSize")
         try:
             font_size = float(font_size) if font_size is not None else None
         except (TypeError, ValueError):

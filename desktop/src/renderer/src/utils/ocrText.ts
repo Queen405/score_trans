@@ -24,14 +24,14 @@ export function parseOcrText(payload: string): OcrTextBlock[] {
           ? item.bbox.map((value: unknown) => Number(value))
           : null,
         role: String(item?.role || 'other'),
-        fontSize: Number.isFinite(Number(item?.fontSize ?? item?.font_size))
-          ? Number(item?.fontSize ?? item?.font_size)
+        fontSize: Number.isFinite(Number(item?.fontSize))
+          ? Number(item?.fontSize)
           : undefined,
-        sourcePageIndex: Number.isInteger(Number(item?.sourcePageIndex ?? item?.source_page_index))
-          ? Number(item?.sourcePageIndex ?? item?.source_page_index)
+        sourcePageIndex: Number.isInteger(Number(item?.sourcePageIndex))
+          ? Number(item?.sourcePageIndex)
           : undefined,
         sourceAttachmentId: String(
-          item?.sourceAttachmentId ?? item?.source_attachment_id ?? '',
+          item?.sourceAttachmentId ?? '',
         ) || undefined,
         anchor: item?.anchor && typeof item.anchor === 'object'
           ? item.anchor as TextPlacementAnchor
@@ -85,6 +85,5 @@ export function splitJianpuAndOcr(text: string): { jianpuText: string; ocrText: 
   return {
     jianpuText: jianpuLines.join('\n').trim(),
     ocrText: serializeOcrText(blocks),
-    
   }
 }

@@ -143,7 +143,6 @@ def _to_entities_response(sheets: list[CorrectableSheet]) -> EntitiesResponse:
                             ),
                             "audiveris_inter_grade",
                         ),
-                        can_delete=entity.can_delete,
                     )
                     for entity in sheet.entities
                 ],
