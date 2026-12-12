@@ -1138,7 +1138,7 @@
       "COMPLEX | scheduleGlyphLayout.nextTick()": 14
     },
     "desktop/src/renderer/src/components/WorkspaceToolbar.vue": {
-      "VUE | <module>": 610
+      "VUE | <module>": 566
     },
     "desktop/src/renderer/src/components/settings/useSettingsBrowser.ts": {
       "COMPLEX | useSettingsBrowser.reset": 13,
@@ -1168,7 +1168,7 @@
       "FUNCTION | useEditorPlayback": 57
     },
     "desktop/src/renderer/src/composables/editor/useEditorViewport.ts": {
-      "FUNCTION | useEditorViewport": 139
+      "FUNCTION | useEditorViewport": 135
     },
     "desktop/src/renderer/src/composables/preview/usePdfPreview.ts": {
       "FUNCTION | usePdfPreview": 114
@@ -1392,14 +1392,8 @@
       "COMPLEX | useZoomPan.onResize": 11,
       "FUNCTION | useZoomPan": 211
     },
-    "desktop/src/renderer/src/i18n/locales/en-US/convert.ts": {
-      "FILE | <module>": 321
-    },
     "desktop/src/renderer/src/i18n/locales/en-US/syntax.ts": {
       "FILE | <module>": 836
-    },
-    "desktop/src/renderer/src/i18n/locales/zh-CN/convert.ts": {
-      "FILE | <module>": 319
     },
     "desktop/src/renderer/src/i18n/locales/zh-CN/syntax.ts": {
       "FILE | <module>": 835
