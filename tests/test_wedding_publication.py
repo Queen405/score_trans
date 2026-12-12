@@ -16,8 +16,8 @@ from score_trans.services.render.engraving.pagination import (
 )
 from score_trans.services.render.engraving.staff_groups import _part_groups
 from score_trans.services.render.engraving.staff_layout import _part_vertical_envelope
-from score_trans.services.render.main import _a4_renderer
 from score_trans.services.render.options import A4LayoutOptions, RenderOptions
+from score_trans.services.render.publication_style import _a4_renderer
 
 FIXTURE = Path(__file__).parent / "fixtures/publication/wedding-three-part.jianpu"
 

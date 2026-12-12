@@ -19,8 +19,8 @@ from ..jianpu_tokens import (
     consume_duration_suffix,
     duration_prefix,
 )
+from ..mark_catalog import PERFORMANCE_MARKS
 from ..performance_marks import (
-    PERFORMANCE_MARKS,
     event_mark_ids,
     get_performance_mark,
     mark_for_token,

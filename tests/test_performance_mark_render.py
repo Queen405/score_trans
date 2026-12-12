@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.svgLib.path import parse_path
-from score_trans.domain.performance_marks import PERFORMANCE_MARKS, PerformanceMark
+from score_trans.domain.mark_catalog import PERFORMANCE_MARKS, PerformanceMark
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
 from score_trans.services.render.engraving.mark_layout import mark_layouts
 from score_trans.services.render.engraving.pitch_layout import pitch_layouts

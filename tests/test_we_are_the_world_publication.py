@@ -23,8 +23,8 @@ from score_trans.services.render.engraving.pitch_layout import pitch_layouts
 from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.engraving.staff_groups import _part_groups
 from score_trans.services.render.engraving.style import PublicationStyle
-from score_trans.services.render.main import _a4_renderer
 from score_trans.services.render.options import A4LayoutOptions, RenderOptions
+from score_trans.services.render.publication_style import _a4_renderer
 
 FIXTURE = Path(__file__).parent / "fixtures/publication/we-are-world-piano.jianpu"
 

@@ -466,7 +466,7 @@ def test_tuplet_ratios_survive_columns_from_another_voice_and_justification() ->
 
 @pytest.mark.parametrize("size", [70, 100, 140])
 def test_note_size_changes_scale_rhythm_lines_and_dashes_with_digits(size: int) -> None:
-    from score_trans.services.render.main import _a4_renderer
+    from score_trans.services.render.publication_style import _a4_renderer
 
     score = parse_jianpu_score("1=C\n2/4\nq[5'+3+1,]. s[5'+3+1,] 1 | h[5+3+1] |")
     page = _a4_renderer(
