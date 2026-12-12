@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.glyph.Glyph;
@@ -158,6 +163,13 @@ public class TimeWholeInter
                                          Double grade,
                                          Staff staff)
     {
+        // Two stacked digits span nearly the full staff. A short group of tremolo
+        // strokes can otherwise be read as a new meter and displace a whole chord.
+        if ((staff.getLineCount() == 5) && !ShapeSet.SingleWholeTimes.contains(shape)
+                && (glyph.getHeight() < (3 * staff.getSpecificInterline()))) {
+            return null;
+        }
+
         TimeWholeInter time = new TimeWholeInter(glyph, shape, grade);
         time.setStaff(staff);
 

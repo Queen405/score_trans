@@ -13,6 +13,7 @@ from score_trans.services.correct.entity_service import (
 from score_trans.services.correct.musicxml_patch import (
     apply_candidate_selections,
 )
+from score_trans.services.overlay.omr_parser import _parse_inter
 
 from tests.fixtures.correct_helpers import _candidate_entity, _entity
 
@@ -53,14 +54,23 @@ def test_candidate_family_filter_rejects_cross_family_shapes(
     assert _candidates_for_family(candidates, tag) == (candidates[0],)
 
 
-def test_time_nine_eight_candidate_updates_signature() -> None:
-    """9/8 是合法拍号，不能退化成不可应用的 TIME_CUSTOM。"""
+@pytest.mark.parametrize(
+    ("beats", "shape"), [("4", "TIME_FOUR_EIGHT"), ("9", "TIME_NINE_EIGHT")]
+)
+def test_stacked_time_candidate_updates_signature(beats: str, shape: str) -> None:
+    """叠放拍号应保留原始分子与分母，纠错回写时也不能约分。"""
+    inter = _parse_inter(
+        ET.fromstring(
+            f'<time-pair time-rational="{beats}/8"><bounds w="12" h="24"/></time-pair>'
+        )
+    )
+    assert inter is not None and inter.shape == shape
     entity = replace(
         _entity("s1:i9", "time-whole", "t-s1-i9"),
         shape="TIME_THREE_FOUR",
         candidates=(
             ("TIME_THREE_FOUR", 0.9, "audiveris_inter_grade"),
-            ("TIME_NINE_EIGHT", 0.7, "audiveris_shape_classifier_composite"),
+            (shape, 0.7, "audiveris_shape_classifier_composite"),
         ),
     )
     xml = """<score-partwise><part><measure number="1">
@@ -68,10 +78,10 @@ def test_time_nine_eight_candidate_updates_signature() -> None:
     </measure></part></score-partwise>"""
 
     corrected = ET.fromstring(
-        apply_candidate_selections(xml, {"s1:i9": "TIME_NINE_EIGHT"}, {"s1:i9": entity})
+        apply_candidate_selections(xml, {"s1:i9": shape}, {"s1:i9": entity})
     )
 
-    assert corrected.findtext(".//time/beats") == "9"
+    assert corrected.findtext(".//time/beats") == beats
     assert corrected.findtext(".//time/beat-type") == "8"
 
 

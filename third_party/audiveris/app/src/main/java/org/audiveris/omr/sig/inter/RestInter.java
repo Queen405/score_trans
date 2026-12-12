@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.constant.Constant;
@@ -32,6 +37,7 @@ import org.audiveris.omr.sheet.SystemInfo;
 import org.audiveris.omr.sheet.rhythm.Measure;
 import org.audiveris.omr.sig.relation.Containment;
 import org.audiveris.omr.sig.relation.Link;
+import org.audiveris.omr.sig.relation.TremoloWholeRelation;
 import org.audiveris.omr.sig.ui.AdditionTask;
 import org.audiveris.omr.sig.ui.UITask;
 import org.audiveris.omr.util.HorizontalSide;
@@ -150,7 +156,8 @@ public class RestInter
     /**
      * Try to create a Rest inter.
      * <p>
-     * A rest cannot be too close abscissa-wise to a head-chord.
+     * A rest cannot overlap a head-chord at the same abscissa. A rectangular rest
+     * above or below a whole chord must also be distinguished from a tremolo stroke.
      *
      * @param glyph            underlying glyph
      * @param shape            precise shape
@@ -181,7 +188,8 @@ public class RestInter
         }
 
         // Check horizontal position WRT head-chords
-        final int minDx = system.getSheet().getScale().toPixels(constants.minInterChordDx);
+        final Scale scale = system.getSheet().getScale();
+        final int minDx = scale.toPixels(constants.minInterChordDx);
         final Rectangle glyphBox = glyph.getBounds();
         final Point2D restCenter = GeoUtil.center2D(glyphBox);
         final Rectangle fatBox = new Rectangle(glyphBox);
@@ -201,16 +209,38 @@ public class RestInter
         });
 
         for (Inter chord : measureChords) {
-            if (fatBox.intersects(chord.getBounds())) {
-                double dx = chord.getCenter2D().getX() - restCenter.getX();
+            // Removing a stem can leave half of a double tremolo looking like a breve rest.
+            if ((shape == Shape.BREVE_REST) && (chord instanceof HeadChordInter headChord)) {
+                final StemInter stem = headChord.getStem();
 
-                if (Math.abs(dx) < minDx) {
-                    if (glyph.isVip() || logger.isDebugEnabled()) {
-                        logger.info("Discarded stuck rest candidate glyph#{}", glyph.getId());
-                    }
-
-                    return null; // Failure
+                if ((stem != null) && touchesStem(glyphBox, stem.getBounds(), scale.getMaxStem())) {
+                    return null;
                 }
+            }
+
+            final double dx = Math.abs(chord.getCenter2D().getX() - restCenter.getX());
+
+            if (dx >= minDx) {
+                continue;
+            }
+
+            if (fatBox.intersects(chord.getBounds())) {
+                if (glyph.isVip() || logger.isDebugEnabled()) {
+                    logger.info("Discarded stuck rest candidate glyph#{}", glyph.getId());
+                }
+
+                return null;
+            }
+
+            if (((shape == Shape.HALF_REST) || (shape == Shape.WHOLE_REST))
+                    && (chord instanceof HeadChordInter headChord) && headChord.isWholeHead()
+                    && isTremoloStroke(
+                            glyph,
+                            chord.getBounds(),
+                            scale,
+                            system.getSheet().getSkew().getSlope(),
+                            system.getProfile())) {
+                return null;
             }
         }
 
@@ -221,6 +251,55 @@ public class RestInter
         restStaff.addNote(restInter);
 
         return restInter;
+    }
+
+    //-----------------//
+    // isTremoloStroke //
+    //-----------------//
+    /**
+     * Check for an oblique stroke aligned with a whole chord.
+     * The outer stroke of a multiple tremolo may lie farther from the chord than
+     * the stroke directly linked to the head.
+     *
+     * @param glyph    candidate rest
+     * @param chordBox bounds of the whole chord
+     * @param scale    sheet scale
+     * @param skew     sheet slope
+     * @param profile  system profile
+     * @return true for a likely tremolo stroke
+     */
+    static boolean isTremoloStroke (Glyph glyph,
+                                    Rectangle chordBox,
+                                    Scale scale,
+                                    double skew,
+                                    int profile)
+    {
+        final Rectangle box = glyph.getBounds();
+        final double dx = Math.abs(box.getCenterX() - chordBox.getCenterX());
+
+        return (dx <= scale.toPixels(TremoloWholeRelation.getCenterDxMaximum(profile)))
+                && (GeoUtil.yGap(box, chordBox) <= scale.toPixels(constants.maxTremoloGap))
+                && TremoloInter.isTremoloWidth(box.width, scale)
+                && ((glyph.getSlope() - skew) < constants.minRestSlope.getValue());
+    }
+
+    //-------------//
+    // touchesStem //
+    //-------------//
+    /**
+     * Check whether a stem runs alongside the full height of a rest candidate.
+     *
+     * @param rest   bounds of the candidate
+     * @param stem   bounds of the stem
+     * @param margin horizontal allowance for stem removal
+     * @return true if the candidate could be a fragment attached to this stem
+     */
+    static boolean touchesStem (Rectangle rest,
+                                Rectangle stem,
+                                int margin)
+    {
+        return (stem.y <= rest.y) && (stem.getMaxY() >= rest.getMaxY())
+                && (GeoUtil.xGap(stem, rest) <= margin);
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------
@@ -239,5 +318,14 @@ public class RestInter
         private final Scale.Fraction minInterChordDx = new Scale.Fraction(
                 0.5,
                 "Minimum horizontal delta between two chords");
+
+        private final Scale.Fraction maxTremoloGap = new Scale.Fraction(
+                2.5,
+                "Maximum vertical gap from a whole chord to the outermost tremolo stroke");
+
+        private final Constant.Double minRestSlope = new Constant.Double(
+                "tangent",
+                -0.15,
+                "Minimum slope of a rectangular rest aligned with a whole chord");
     }
 }

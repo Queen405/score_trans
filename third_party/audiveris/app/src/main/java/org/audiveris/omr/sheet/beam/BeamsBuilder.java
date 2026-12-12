@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.beam;
 
 import org.audiveris.omr.constant.Constant;
@@ -1128,6 +1133,16 @@ public class BeamsBuilder
             int x = (side == LEFT) ? spotBox.x : ((spotBox.x + spotBox.width) - 1);
             Point2D extPt = LineUtil.intersectionAtX(median, x);
 
+            // A nearby sharp can supply enough ink to pass the overall area check.
+            // For small beams, column samples are too sensitive to staff removal.
+            if (!beam.isSmall()) {
+                final double end = (side == LEFT) ? median.getX1() : median.getX2();
+
+                if (hasExtensionGap(pixelFilter, median, beam.getHeight(), (int) Math.rint(end), x)) {
+                    return false;
+                }
+            }
+
             return extendToPoint(beam, side, extPt);
         }
 
@@ -1628,6 +1643,59 @@ public class BeamsBuilder
         return constants.cueBeamRatio.getValue();
     }
 
+    //-----------------//
+    // hasExtensionGap //
+    //-----------------//
+    /**
+     * Check the continuity of a proposed beam extension to a spot.
+     * A staff line crossing the gap may leave a few foreground pixels in a column.
+     *
+     * @param image  staff-free image
+     * @param median beam median to extrapolate
+     * @param height beam thickness
+     * @param start  abscissa of the current beam end
+     * @param stop   abscissa of the proposed end
+     * @return true if consecutive sparse columns separate the beam from the spot
+     */
+    static boolean hasExtensionGap (ByteProcessor image,
+                                    Line2D median,
+                                    double height,
+                                    int start,
+                                    int stop)
+    {
+        if (Math.abs(stop - start) < height) {
+            return false;
+        }
+
+        final int dir = Integer.compare(stop, start);
+        final int half = (int) Math.rint(height / 2);
+        final int limit = Math.max(2, (int) Math.ceil(height * constants.minGapRatio.getValue()));
+        final double minimum = 2 * half * constants.minColumnRatio.getValue();
+        int gap = 0;
+
+        for (int x = start; x != stop; x += dir) {
+            final int center = (int) Math.rint(LineUtil.yAtX(median, x));
+            int ink = 0;
+
+            for (int y = center - half; y < center + half; y++) {
+                if ((x >= 0) && (x < image.getWidth()) && (y >= 0) && (y < image.getHeight())
+                        && (image.get(x, y) == 0)) {
+                    ink++;
+                }
+            }
+
+            if (ink < minimum) {
+                if (++gap >= limit) {
+                    return true;
+                }
+            } else {
+                gap = 0;
+            }
+        }
+
+        return false;
+    }
+
     //~ Inner Classes ------------------------------------------------------------------------------
 
     //-----------//
@@ -1753,6 +1821,14 @@ public class BeamsBuilder
         private final Constant.Ratio minExtBlackRatio = new Constant.Ratio(
                 0.6,
                 "Minimum ratio of black pixels inside beam extension");
+
+        private final Constant.Ratio minColumnRatio = new Constant.Ratio(
+                0.4,
+                "Minimum foreground ratio in a column of a beam extension");
+
+        private final Constant.Ratio minGapRatio = new Constant.Ratio(
+                0.25,
+                "Minimum gap width relative to beam thickness for a detached spot");
 
         private final Scale.Fraction cueMinBeamHeadDy = new Scale.Fraction(
                 1.0,

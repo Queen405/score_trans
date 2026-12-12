@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.stem;
 
 import org.audiveris.omr.constant.Constant;
@@ -763,17 +768,24 @@ public class BeamLinker
 
     //~ Static Methods -----------------------------------------------------------------------------
 
-    //------------------------------//
-    // allowSmallHeadOnStandardBeam //
-    //------------------------------//
+    //------------------//
+    // acceptsSmallHead //
+    //------------------//
     /**
-     * Tell the engine if it must accept to connect a standard beam with a small head.
+     * Check size compatibility for both stem lookup directions and graph reduction.
      *
-     * @return true if allowed
+     * @param beam the candidate beam
+     * @return true if the beam can carry a small head
      */
-    public static boolean allowSmallHeadOnStandardBeam ()
+    public static boolean acceptsSmallHead (AbstractBeamInter beam)
     {
-        return constants.allowSmallHeadOnStandardBeam.isSet();
+        if (beam.isSmall() || constants.allowSmallHeadOnStandardBeam.isSet()) {
+            return true;
+        }
+
+        final BeamGroupInter group = beam.getGroup();
+
+        return (group != null) && group.hasCueSpacing();
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------
@@ -1340,13 +1352,11 @@ public class BeamLinker
                     final Shape headShape = head.getShape();
 
                     // Small heads may not be allowed on standard beams
-                    if (!allowSmallHeadOnStandardBeam()) {
-                        if (headShape.isSmallHead() && !beam.isSmall()) {
-                            if (beam.isVip() || head.isVip()) {
-                                logger.info("VIP no size match between {} and {}", beam, head);
-                            }
-                            continue;
+                    if (headShape.isSmallHead() && !acceptsSmallHead(beam)) {
+                        if (beam.isVip() || head.isVip()) {
+                            logger.info("VIP no size match between {} and {}", beam, head);
                         }
+                        continue;
                     }
 
                     // Check head is far enough from beam group end

@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.constant.Constant;
@@ -651,6 +656,37 @@ public class BeamGroupInter
         final AbstractChordInter ch = getFirstChord();
 
         return (ch != null) ? ch.getVoice() : null;
+    }
+
+    //---------------//
+    // hasCueSpacing //
+    //---------------//
+    /**
+     * Report whether two full beams share both ends and have cue-size spacing.
+     * A sheet dominated by grace notes may have their thickness as its main beam scale.
+     *
+     * @return true if the group provides evidence for small heads
+     */
+    public boolean hasCueSpacing ()
+    {
+        final Scale scale = sig.getSystem().getSheet().getScale();
+
+        // A second staff size can explain the same spacing with ordinary heads.
+        if (scale.getSmallInterline() != null) {
+            return false;
+        }
+
+        final List<AbstractBeamInter> beams = getBeams();
+
+        for (int i = 1; i < beams.size(); i++) {
+            for (int j = 0; j < i; j++) {
+                if (isCuePair(beams.get(i), beams.get(j), scale.getInterline())) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     //-------------//
@@ -1338,6 +1374,53 @@ public class BeamGroupInter
                 constants.cueMaxSlopeDiff.getValue());
     }
 
+    //-----------//
+    // isCuePair //
+    //-----------//
+    /**
+     * Check beam spacing at both ends, independently of the common slope.
+     *
+     * @param one       first beam
+     * @param two       second beam
+     * @param interline staff interline in pixels
+     * @return true for a pair of distinct, aligned cue beams
+     */
+    static boolean isCuePair (AbstractBeamInter one,
+                              AbstractBeamInter two,
+                              int interline)
+    {
+        final double maxHeight = constants.maxCueHeight.getValue() * interline;
+
+        if (one.isHook() || two.isHook()
+                || (Math.max(one.getHeight(), two.getHeight()) > maxHeight)) {
+            return false;
+        }
+
+        final Line2D a = one.getMedian();
+        final Line2D b = two.getMedian();
+        final double dx = constants.maxCueEndDx.getValue() * interline;
+
+        if ((Math.abs(a.getX1() - b.getX1()) > dx) || (Math.abs(a.getX2() - b.getX2()) > dx)) {
+            return false;
+        }
+
+        final double left = Math.max(a.getX1(), b.getX1());
+        final double right = Math.min(a.getX2(), b.getX2());
+
+        if (left >= right) {
+            return false;
+        }
+
+        final double dy1 = LineUtil.yAtX(a, left) - LineUtil.yAtX(b, left);
+        final double dy2 = LineUtil.yAtX(a, right) - LineUtil.yAtX(b, right);
+        final double minDy = (one.getHeight() + two.getHeight()) / 2;
+        final double maxDy = constants.maxCueSpacing.getValue() * interline;
+
+        // A beam and its competing interpretation can have nearly identical medians.
+        return (dy1 * dy2 > 0) && (Math.min(Math.abs(dy1), Math.abs(dy2)) > minDy)
+                && (Math.max(Math.abs(dy1), Math.abs(dy2)) <= maxDy);
+    }
+
     //----------------//
     // populateSystem //
     //----------------//
@@ -1377,6 +1460,18 @@ public class BeamGroupInter
         private final Scale.Fraction minXOverlap = new Scale.Fraction(
                 0.7,
                 "Minimum horizontal overlap between subsequent beams of a group");
+
+        private final Scale.Fraction maxCueHeight = new Scale.Fraction(
+                0.47,
+                "Maximum height of a beam used to detect cue groups");
+
+        private final Scale.Fraction maxCueEndDx = new Scale.Fraction(
+                0.3,
+                "Maximum horizontal shift between corresponding cue beam ends");
+
+        private final Scale.Fraction maxCueSpacing = new Scale.Fraction(
+                0.73,
+                "Maximum center spacing of two cue beams");
 
         private final Scale.Fraction cueMinXOverlap = new Scale.Fraction(
                 0.7,

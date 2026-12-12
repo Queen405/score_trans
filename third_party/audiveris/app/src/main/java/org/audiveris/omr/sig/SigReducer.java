@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig;
 
 import org.audiveris.omr.constant.Constant;
@@ -204,7 +209,7 @@ public class SigReducer
      * <ul>
      * <li>All (standard) black, all (standard) void, all small black or all small void.
      * <li>All (standard) beams or all small beams.
-     * <li>(standard) beams with (standard) heads only.
+     * <li>Standard beams with standard heads, unless small heads are allowed.
      * <li>Small beams with small heads only.
      * <li>A stem is in exclusion with any intersected head it is not linked with.
      * </ul>
@@ -357,17 +362,11 @@ public class SigReducer
                             }
                         }
                     }
-                } else {
-                    // Standard beams may exclude small (oval) heads
-                    if (!BeamLinker.allowSmallHeadOnStandardBeam()) {
-                        for (Shape small : ShapeSet.HeadsOvalSmall) {
-                            final Set<Inter> smallHeadSet = heads.get(small);
-
-                            if (smallHeadSet != null) {
-                                exclude(beamSet, smallHeadSet, INCOMPATIBLE);
-                            }
-                        }
-                    }
+                } else if (!smallHeads.isEmpty()) {
+                    final Set<Inter> incompatible = beamSet.stream()
+                            .filter(b -> !BeamLinker.acceptsSmallHead((AbstractBeamInter) b))
+                            .collect(Collectors.toCollection(LinkedHashSet::new));
+                    exclude(incompatible, smallHeads, INCOMPATIBLE);
                 }
             }
         }

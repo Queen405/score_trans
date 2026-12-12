@@ -15,6 +15,7 @@ from ..jianpu_tokens import (
     duration_affixes,
     tuplet_normal_notes,
 )
+from ..mark_catalog import PERFORMANCE_MARKS
 from ..performance_marks import event_mark_ids, mark_token
 
 _CONTINUOUS_SLIDE_TOKEN = mark_token("continuous-slide") or "lh"
@@ -317,5 +318,15 @@ def _event_to_tuplet_body(
             prefixes.append(f"^{token}")
     if event.slide_stop:
         prefixes.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
-    body = "".join(prefixes) + body
+    # 连音组按最长记号匹配。震音 ^l 和权重 h 必须分开，否则会读成连线滑音 ^lh。
+    separator = ""
+    if prefixes and prefixes[-1].startswith("^"):
+        last = prefixes[-1][1:]
+        combined = last + body
+        if any(
+            len(mark.token) > len(last) and combined.startswith(mark.token)
+            for mark in PERFORMANCE_MARKS
+        ):
+            separator = " "
+    body = separator.join([*prefixes, body])
     return " ".join([*_grace_mark_tokens(event, accidental_mode), body])

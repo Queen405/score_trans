@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.time;
 
 import org.audiveris.omr.classifier.Evaluation;
@@ -30,9 +35,11 @@ import org.audiveris.omr.glyph.GlyphIndex;
 import org.audiveris.omr.glyph.Glyphs;
 import org.audiveris.omr.glyph.Grades;
 import org.audiveris.omr.glyph.Shape;
+import org.audiveris.omr.glyph.ShapeSet;
 import org.audiveris.omr.math.GeoOrder;
 import org.audiveris.omr.math.IntegerFunction;
 import org.audiveris.omr.run.Orientation;
+import org.audiveris.omr.run.Run;
 import org.audiveris.omr.run.RunTable;
 import org.audiveris.omr.run.RunTableFactory;
 import org.audiveris.omr.sheet.Picture;
@@ -61,6 +68,7 @@ import java.awt.Color;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
@@ -524,6 +532,79 @@ public class HeaderTimeBuilder
         }
     }
 
+    //~ Static Methods -----------------------------------------------------------------------------
+
+    //-------------//
+    // hasLongStem //
+    //-------------//
+    /**
+     * Check for a continuous stem through the two halves of a numeric time signature.
+     * A digit occupies about half the height, whereas the stem of a chord with
+     * tremolo strokes can span nearly the entire glyph.
+     *
+     * @param table vertical runs of the candidate glyph
+     * @return true if a run spans more than three quarters of the glyph height
+     */
+    static boolean hasLongStem (RunTable table)
+    {
+        if (table.getOrientation() != Orientation.VERTICAL) {
+            return false;
+        }
+
+        final int height = table.getHeight();
+
+        for (int x = 0; x < table.getWidth(); x++) {
+            final Run run = table.getRunAt(x, height / 2);
+
+            if ((run != null) && ((4 * run.getLength()) > (3 * height))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    //--------------------//
+    // hasTremoloStrokes //
+    //--------------------//
+    /**
+     * Check for a head followed by tremolo strokes in the lower part of the glyph.
+     * Such a combination can be classified as a complete numeric time signature.
+     * When the stem spans the glyph, the staff boundary may clip the last stroke.
+     *
+     * @param table vertical runs of the candidate glyph
+     * @return true if the strokes span more than half the glyph width
+     */
+    static boolean hasTremoloStrokes (RunTable table)
+    {
+        if (table.getOrientation() != Orientation.VERTICAL) {
+            return false;
+        }
+
+        final int height = table.getHeight();
+        final int minStrokes = hasLongStem(table) ? 2 : 3;
+        int columns = 0;
+
+        for (int x = 0; x < table.getWidth(); x++) {
+            int strokes = 0;
+
+            for (Iterator<Run> it = table.iterator(x); it.hasNext();) {
+                final Run run = it.next();
+
+                if ((run.getStart() >= (0.4 * height)) && (run.getLength() >= (0.08 * height))
+                        && (run.getLength() <= (0.2 * height))) {
+                    strokes++;
+                }
+            }
+
+            if (strokes >= minStrokes) {
+                columns++;
+            }
+        }
+
+        return (2 * columns) > table.getWidth();
+    }
+
     //~ Inner Classes ------------------------------------------------------------------------------
 
     //-------------//
@@ -699,6 +780,14 @@ public class HeaderTimeBuilder
                 if (wholeShapes.contains(shape)) {
                     final double grade = Grades.intrinsicRatio * eval.grade;
                     logger.debug("   WHOLE eval {} for glyph#{}", eval, glyph.getId());
+
+                    // Leave a doubtful chord available for the subsequent head and stem steps.
+                    if (!ShapeSet.SingleWholeTimes.contains(shape)
+                            && (hasTremoloStrokes(glyph.getRunTable())
+                                    || ((grade < Grades.goodInterGrade)
+                                            && hasLongStem(glyph.getRunTable())))) {
+                        break;
+                    }
 
                     Inter bestInter = bestMap.get(shape);
 

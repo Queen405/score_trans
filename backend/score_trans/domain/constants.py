@@ -110,3 +110,25 @@ METRONOME_SYMBOL_TO_MUSICXML_UNIT = {
 
 # Internal MusicXML note-id segment: an explicit correction removed a tuplet.
 MUSICXML_NO_IMPLICIT_TUPLET_ID = "st-no-implicit-tuplet"
+
+# Audiveris 叠放拍号按原始分子和分母匹配，4/8 与 2/4 在谱面上是不同的记号。
+OMR_TIME_SIGNATURES: dict[str, tuple[int, int, str | None]] = {
+    "COMMON_TIME": (4, 4, "common"),
+    "CUT_TIME": (2, 2, "cut"),
+    "TIME_FOUR_FOUR": (4, 4, None),
+    "TIME_TWO_TWO": (2, 2, None),
+    "TIME_TWO_FOUR": (2, 4, None),
+    "TIME_THREE_FOUR": (3, 4, None),
+    "TIME_FIVE_FOUR": (5, 4, None),
+    "TIME_SIX_FOUR": (6, 4, None),
+    "TIME_THREE_EIGHT": (3, 8, None),
+    "TIME_FOUR_EIGHT": (4, 8, None),
+    "TIME_SIX_EIGHT": (6, 8, None),
+    "TIME_NINE_EIGHT": (9, 8, None),
+    "TIME_TWELVE_EIGHT": (12, 8, None),
+}
+OMR_TIME_PAIRS = {
+    f"{beats}/{beat_type}": shape
+    for shape, (beats, beat_type, symbol) in OMR_TIME_SIGNATURES.items()
+    if symbol is None
+}

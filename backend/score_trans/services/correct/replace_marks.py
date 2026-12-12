@@ -6,6 +6,7 @@ import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 
+from ...domain.constants import OMR_TIME_SIGNATURES
 from ...utils.warnings import localized_warning
 from .edit_tuplet import _edit_tuplet
 from .entity_service import CorrectableEntity
@@ -166,21 +167,7 @@ def _replace_time_candidate(
         target = _ancestor(root, target, _q(ns, "time"))
     if target is None:
         raise ValueError(f"标记 {entity.source_id} 未定位到拍号")
-    values = {
-        "COMMON_TIME": (4, 4, "common"),
-        "CUT_TIME": (2, 2, "cut"),
-        "TIME_FOUR_FOUR": (4, 4, None),
-        "TIME_TWO_TWO": (2, 2, None),
-        "TIME_TWO_FOUR": (2, 4, None),
-        "TIME_THREE_FOUR": (3, 4, None),
-        "TIME_FIVE_FOUR": (5, 4, None),
-        "TIME_SIX_FOUR": (6, 4, None),
-        "TIME_THREE_EIGHT": (3, 8, None),
-        "TIME_SIX_EIGHT": (6, 8, None),
-        "TIME_NINE_EIGHT": (9, 8, None),
-        "TIME_TWELVE_EIGHT": (12, 8, None),
-    }
-    value = values.get(selected_shape.upper())
+    value = OMR_TIME_SIGNATURES.get(selected_shape.upper())
     if value is None:
         raise ValueError(f"暂不支持拍号候选：{selected_shape}")
     beats, beat_type, symbol = value

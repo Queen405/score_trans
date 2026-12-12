@@ -689,6 +689,15 @@ test('marker edit mode keeps the original overlay and clicks semantic hit paths 
   assert.match(originalPreviewSource, /dimmed: showOverlay && canShowOverlay/)
 })
 
+test('stacked 4/8 keeps its label in the time signature inspector', async () => {
+  const descriptor = await importTranspiledTypeScript(path.resolve(
+    here,
+    '../src/renderer/src/utils/shapeDescriptor.ts',
+  ))
+  assert.equal(descriptor.candidateMatchesTag('TIME_FOUR_EIGHT', 'time-whole'), true)
+  assert.equal(descriptor.shapeVariantText('TIME_FOUR_EIGHT'), '4/8')
+})
+
 test('marker inspector has specific names for dynamics and accidentals', async () => {
   const descriptor = await importTranspiledTypeScript(path.resolve(
     here,

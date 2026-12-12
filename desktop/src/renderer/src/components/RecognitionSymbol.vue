@@ -46,6 +46,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { TIME_TEXT } from '../utils/shapeDescriptor'
 import NoteheadSymbol from './NoteheadSymbol.vue'
 
 type GlyphText = {
@@ -224,15 +225,7 @@ const symbol = computed(() => {
   if (shape.startsWith('KEY_SHARP_')) return '♯'.repeat(Number(shape.slice('KEY_SHARP_'.length)) || 1)
   if (shape.startsWith('KEY_FLAT_')) return '♭'.repeat(Number(shape.slice('KEY_FLAT_'.length)) || 1)
   if (shape === 'KEY_CANCEL') return '♮'
-  const timeLabels: Record<string, string> = {
-    TIME_FOUR_FOUR: '4/4', TIME_TWO_TWO: '2/2', TIME_TWO_FOUR: '2/4',
-    TIME_THREE_FOUR: '3/4', TIME_FIVE_FOUR: '5/4', TIME_SIX_FOUR: '6/4',
-    TIME_THREE_EIGHT: '3/8', TIME_SIX_EIGHT: '6/8', TIME_NINE_EIGHT: '9/8',
-    TIME_TWELVE_EIGHT: '12/8',
-  }
-  if (timeLabels[shape]) return timeLabels[shape]
-  if (shape === 'COMMON_TIME') return 'C'
-  if (shape === 'CUT_TIME') return '¢'
+  if (TIME_TEXT[shape]) return TIME_TEXT[shape]
   if (shape.startsWith('DYNAMICS_')) return shape.slice('DYNAMICS_'.length).toLowerCase()
   if (shape === 'SF' || shape === 'SFZ') return shape.toLowerCase()
   if (shape === 'TUPLET_THREE') return '3'

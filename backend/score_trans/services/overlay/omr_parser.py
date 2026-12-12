@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from zipfile import ZipFile
 
+from ...domain.constants import OMR_TIME_PAIRS
 from ...utils.safe_xml import safe_xml_fromstring, safe_zip_member_bytes
 
 
@@ -123,7 +124,7 @@ def _parse_inter(element: ET.Element) -> InterData | None:
     if tag == "key":
         shape = _key_shape(element) or shape
     if tag == "time-pair":
-        shape = _time_pair_shape(element.get("time-rational")) or "UNKNOWN_TIME"
+        shape = OMR_TIME_PAIRS.get(element.get("time-rational", ""), "UNKNOWN_TIME")
     grade = _best_grade(element)
     bounds = _read_bounds(element)
     if bounds is None:
@@ -166,23 +167,6 @@ def _key_shape(element: ET.Element) -> str | None:
     if value == 0:
         return "KEY_CANCEL"
     return f"KEY_{'FLAT' if value < 0 else 'SHARP'}_{abs(value)}"
-
-
-def _time_pair_shape(value: str | None) -> str | None:
-    if not value:
-        return None
-    return {
-        "4/4": "TIME_FOUR_FOUR",
-        "2/2": "TIME_TWO_TWO",
-        "2/4": "TIME_TWO_FOUR",
-        "3/4": "TIME_THREE_FOUR",
-        "5/4": "TIME_FIVE_FOUR",
-        "6/4": "TIME_SIX_FOUR",
-        "3/8": "TIME_THREE_EIGHT",
-        "6/8": "TIME_SIX_EIGHT",
-        "9/8": "TIME_NINE_EIGHT",
-        "12/8": "TIME_TWELVE_EIGHT",
-    }.get(value)
 
 
 def _read_staves(root: ET.Element) -> list[StaffData]:

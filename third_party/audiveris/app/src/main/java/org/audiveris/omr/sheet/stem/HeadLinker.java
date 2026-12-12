@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.stem;
 
 import org.audiveris.omr.glyph.Glyph;
@@ -994,7 +999,8 @@ public class HeadLinker
 
                             // TODO: perhaps intersecting theoLine is too strict?
                             if (median.intersectsLine(theoLine)) {
-                                if (head.getShape().isSmallHead()) {
+                                if (head.getShape().isSmallHead()
+                                        && !BeamLinker.acceptsSmallHead(beam)) {
                                     // Exclude beam, stop just before group
                                     AbstractBeamInter b = (AbstractBeamInter) beams.get(0);
                                     final Line2D border = b.getBorder(vSide.opposite());

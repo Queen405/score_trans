@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------------------------//
 //                                                                                                //
-//                    Score Trans addition to Audiveris - created 2026-10-28.                     //
+//        Score Trans addition to Audiveris - created 2026-10-28, updated 2026-12-12.              //
 //                                                                                                //
 //------------------------------------------------------------------------------------------------//
 //
@@ -66,6 +66,24 @@ final class ScoreTransCandidates
 {
     private static final Logger logger = LoggerFactory.getLogger(
             ScoreTransCandidates.class);
+
+    // Stacked pairs such as 4/8 and 9/8 have no single glyph in the classifier.
+    private record TimePair (int numerator, int denominator, String shape)
+    {
+    }
+
+    private static final List<TimePair> TIME_PAIRS = List.of(
+            new TimePair(4, 4, "TIME_FOUR_FOUR"),
+            new TimePair(2, 2, "TIME_TWO_TWO"),
+            new TimePair(2, 4, "TIME_TWO_FOUR"),
+            new TimePair(3, 4, "TIME_THREE_FOUR"),
+            new TimePair(5, 4, "TIME_FIVE_FOUR"),
+            new TimePair(6, 4, "TIME_SIX_FOUR"),
+            new TimePair(3, 8, "TIME_THREE_EIGHT"),
+            new TimePair(4, 8, "TIME_FOUR_EIGHT"),
+            new TimePair(6, 8, "TIME_SIX_EIGHT"),
+            new TimePair(9, 8, "TIME_NINE_EIGHT"),
+            new TimePair(12, 8, "TIME_TWELVE_EIGHT"));
 
     private ScoreTransCandidates ()
     {
@@ -212,16 +230,12 @@ final class ScoreTransCandidates
     {
         final Map<Integer, Double> numeratorScores = timeNumberScores(pair.getNum(), sheet);
         final Map<Integer, Double> denominatorScores = timeNumberScores(pair.getDen(), sheet);
-        final int[][] signatures = {
-                {4, 4}, {2, 2}, {2, 4}, {3, 4}, {5, 4}, {6, 4},
-                {3, 8}, {6, 8}, {9, 8}, {12, 8},
-        };
         final Map<String, ExportCandidate> candidates = new LinkedHashMap<>();
-        for (int[] signature : signatures) {
-            final Double numerator = numeratorScores.get(signature[0]);
-            final Double denominator = denominatorScores.get(signature[1]);
+        for (TimePair signature : TIME_PAIRS) {
+            final Double numerator = numeratorScores.get(signature.numerator());
+            final Double denominator = denominatorScores.get(signature.denominator());
             if (numerator == null || denominator == null) continue;
-            final String shape = timeShape(signature[0], signature[1]);
+            final String shape = signature.shape();
             final double score = Math.sqrt(Math.max(0.0, numerator) * Math.max(0.0, denominator));
             candidates.put(shape, new ExportCandidate(
                     shape, score, "audiveris_shape_classifier_composite"));
@@ -267,23 +281,6 @@ final class ScoreTransCandidates
             case TIME_TWELVE -> 12;
             case TIME_SIXTEEN -> 16;
             default -> null;
-        };
-    }
-
-    private static String timeShape (int numerator, int denominator)
-    {
-        return switch (numerator + "/" + denominator) {
-            case "4/4" -> "TIME_FOUR_FOUR";
-            case "2/2" -> "TIME_TWO_TWO";
-            case "2/4" -> "TIME_TWO_FOUR";
-            case "3/4" -> "TIME_THREE_FOUR";
-            case "5/4" -> "TIME_FIVE_FOUR";
-            case "6/4" -> "TIME_SIX_FOUR";
-            case "3/8" -> "TIME_THREE_EIGHT";
-            case "6/8" -> "TIME_SIX_EIGHT";
-            case "9/8" -> "TIME_NINE_EIGHT";
-            case "12/8" -> "TIME_TWELVE_EIGHT";
-            default -> "TIME_CUSTOM";
         };
     }
 
@@ -334,19 +331,13 @@ final class ScoreTransCandidates
             return (fifths < 0 ? "KEY_FLAT_" : "KEY_SHARP_") + Math.abs(fifths);
         }
         if (inter instanceof TimePairInter pair && pair.getTimeRational() != null) {
-            return switch (pair.getTimeRational().toString()) {
-                case "4/4" -> "TIME_FOUR_FOUR";
-                case "2/2" -> "TIME_TWO_TWO";
-                case "2/4" -> "TIME_TWO_FOUR";
-                case "3/4" -> "TIME_THREE_FOUR";
-                case "5/4" -> "TIME_FIVE_FOUR";
-                case "6/4" -> "TIME_SIX_FOUR";
-                case "3/8" -> "TIME_THREE_EIGHT";
-                case "6/8" -> "TIME_SIX_EIGHT";
-                case "9/8" -> "TIME_NINE_EIGHT";
-                case "12/8" -> "TIME_TWELVE_EIGHT";
-                default -> "TIME_CUSTOM";
-            };
+            final TimeRational time = pair.getTimeRational();
+            for (TimePair signature : TIME_PAIRS) {
+                if (signature.numerator() == time.num && signature.denominator() == time.den) {
+                    return signature.shape();
+                }
+            }
+            return "TIME_CUSTOM";
         }
         return String.valueOf(inter.getShape());
     }
@@ -423,7 +414,9 @@ final class ScoreTransCandidates
             case "alter" -> ShapeSet.Accidentals.getShapes().contains(Shape.valueOf(shape));
             case "clef" -> ShapeSet.Clefs.contains(Shape.valueOf(shape));
             case "key" -> shape.startsWith("KEY_") || shape.equals("KEY_CANCEL");
-            case "time-whole", "time-custom" -> ShapeSet.WholeTimes.contains(Shape.valueOf(shape));
+            case "time-whole", "time-custom" -> "COMMON_TIME".equals(shape)
+                    || "CUT_TIME".equals(shape)
+                    || TIME_PAIRS.stream().anyMatch(pair -> pair.shape().equals(shape));
             case "dynamic" -> shape.startsWith("DYNAMICS_") || shape.equals("SFZ")
                     || shape.equals("SF");
             case "wedge" -> shape.equals("CRESCENDO") || shape.equals("DIMINUENDO");

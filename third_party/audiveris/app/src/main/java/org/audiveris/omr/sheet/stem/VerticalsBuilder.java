@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.stem;
 
 import org.audiveris.omr.OMR;
@@ -213,7 +218,7 @@ public class VerticalsBuilder
                 system,
                 sheet.getFilamentIndex(),
                 null,
-                scale.getMaxStem(),
+                StemChecker.getMaxThickness(scale),
                 scale.toPixels(
                         (Scale.Fraction) constants.getConstant(
                                 constants.minCoreSectionLength,

@@ -34,9 +34,28 @@ positions in the source image.
 | --- | --- | --- |
 | Batch CLI | `omr/CLI.java`, `omr/Main.java` | Added the `-score-trans-overlay` batch option and wiring; removed Tesseract/Leptonica startup checks. |
 | Overlay export | `omr/score/ScoreTransOverlayExporter.java`, `ScoreTransHitGeometry.java`, `ScoreTransGlyphs.java`, `ScoreTransCandidates.java` (new) | Exports a transparent PNG overlay of recognised symbols and a JSON source map aligned with the MusicXML output. |
-| Candidate registry | `omr/score/ScoreTransCandidateRegistry.java` (new) | Records note-head candidates and persists them per sheet so the desktop app can offer alternative readings. |
+| Candidate registry | `omr/score/ScoreTransCandidateRegistry.java` (new), `omr/sheet/note/HeadsStep.java` | Clusters note-head candidates using a separate spatial index per system. Combines parallel results in system order. Preserves scan order and nearest-candidate tie breaking when writing the sheet. |
 | Provenance | `omr/score/ScoreTransProvenance.java` (new) | Produces deterministic IDs and source locations for MusicXML elements. |
-| MusicXML builder | `omr/score/PartwiseBuilder.java` | Writes provenance IDs for mapped clefs, keys, notes, time signatures, wedges, and pedals. Synthetic signatures and rests retain their MusicXML content without an ID. |
+| MusicXML builder | `omr/score/PartwiseBuilder.java` | Writes provenance IDs for mapped clefs, keys, notes, time signatures, wedges, and pedals. Synthetic signatures and rests retain their MusicXML content without an ID. Skips wedge events attached to chords without a time offset or reference note so the measure can still be exported. |
+| Ledger recognition | `omr/sheet/ledger/LedgersBuilder.java`, `LedgersFilter.java`, `LedgersPostAnalysis.java` | Uses the interline to limit ledger thickness on one-pixel staff lines. Keeps ledger candidates spanning weak beam hooks and includes the nominal interline in the spacing check. |
+| Note recognition | `omr/sheet/note/NoteHeadsBuilder.java`, `omr/sig/inter/HeadInter.java`, `omr/sheet/ProcessingSwitches.java` | Tries both vertical directions on lines and a second whole-note template at nominal staff size for weak matches. Uses the selected template for glyph retrieval. Checks weak heads for sharp strokes and time digits. Enables cross heads by default and checks the contrast of diagonal strokes on pitched staves. |
+| MusicXML divisions | `omr/score/Page.java` | Includes a quarter note when computing the time unit, even on pages with only long durations. |
+| Percussion export | `omr/score/PartwiseBuilder.java` | Scopes percussion instruments to their logical part. Preserves unpitched notes, durations and beams when a later system has a percussion clef without a drum set in the part header. |
+| Beam scale | `omr/sheet/ScaleBuilder.java` | Checks a suspected larger interline against repeated staff spacing. Uses long horizontal strips to distinguish beam thickness from frequent short text strokes on single-scale sheets. |
+| Beam extension | `omr/sheet/beam/BeamsBuilder.java` | Checks for a gap before extending a beam to a nearby spot, keeping detached accidentals out of the beam. |
+| Isolated tremolo strokes | `omr/sheet/symbol/TremolosBuilder.java` | Uses diagonal contrast to distinguish single strokes from horizontal rests. Checks displaced whole heads in separate columns. |
+| Thin stems | `omr/sheet/stem/StemChecker.java`, `VerticalsBuilder.java`, `StemsRetriever.java` | Allows a one-pixel stem to straddle two columns during seed collection, checking and linking. Preserves the measured thickness for beam detection and head template placement. |
+| Beamed grace notes | `omr/sig/inter/BeamGroupInter.java`, `omr/sheet/note/NoteHeadsBuilder.java`, `omr/sheet/stem/BeamLinker.java`, `HeadLinker.java`, `StemsRetriever.java`, `omr/sig/SigReducer.java` | Checks repeated pairs of closely spaced beams on single-scale sheets for small black heads at stem seeds. Uses the same beam size criterion for stem linking and exclusion. |
+| Grace durations | `omr/sig/inter/AbstractFlagInter.java`, `SmallChordInter.java`, `omr/sig/relation/ChordGraceRelation.java` | Allows compact compound flags on grace stems. Links a reliable melodic grace head to a following standard chord on the same staff across a wider pitch interval. Skips empty chords when looking for a grace link. |
+| Tremolos and rests | `omr/sheet/ProcessingSwitches.java`, `omr/sig/inter/RestInter.java` | Enables tremolo recognition by default. Distinguishes detached strokes near whole chords and fragments alongside stems from rectangular rests. |
+| Tremolo groups | `omr/sheet/symbol/TremolosBuilder.java` (new), `LinksStep.java`, `DotFactory.java`, `omr/sig/inter/TremoloInter.java` | Measures stroke groups on the staff-free image before aggregation. Validates the attachment to a stem or whole head before replacing partial symbols. Rejects repeat dots cut from a stemmed chord. |
+| Stacked time signatures | `omr/score/ScoreTransCandidates.java` | Uses the same signature list for 4/8 recognition, candidate ranking and overlay labels without changing the glyph classifier. |
+| Tremolo attachment | `omr/sig/inter/TremoloInter.java` | Measures the gap to the actual vertical span of the stroke for both stems and whole heads. Rejects candidates below the relation grade threshold before replacing fragments. |
+| Connection grades | `omr/sig/relation/AbstractConnection.java` | Treats exact contact as full support for a zero gap tolerance, avoiding undefined grades on tremolo stems. |
+| Chords near tremolos | `omr/sheet/ledger/LedgersFilter.java`, `omr/sheet/note/NoteHeadsBuilder.java`, `omr/sheet/time/HeaderTimeBuilder.java` | Retains long thin ledgers clipped by a hook. Checks for staggered sharp strokes at weak head locations and rejects numeric time glyphs containing repeated tremolo strokes. |
+| Staff headers | `omr/sheet/time/HeaderTimeBuilder.java` | Rejects weak numeric time signatures crossed by a continuous stem, leaving the chord available for head recognition. |
+| Key signatures | `omr/sheet/key/KeyBuilder.java`, `omr/sig/inter/KeyInter.java` | Limits the key search to the image width and rejects changes for clefs without a pitch sequence. Keeps an isolated trailing accidental available for note recognition when the first key item is missing. |
+| Mid-system time changes | `omr/sheet/time/BasicTimeBuilder.java`, `TimeBuilder.java`, `omr/sheet/symbol/InterFactory.java`, `omr/sig/inter/AbstractTimeInter.java`, `TimeWholeInter.java` | Evaluates touching digits separately after barlines, accepts 4/8 and distinguishes stacked digits from short tremolo strokes. Resolves competing readings of a digit and delegates conflict removal to the time column so both members of a validated pair survive. |
 | Sheet model | `omr/sheet/Sheet.java`, `omr/sheet/note/NoteHeadsBuilder.java` | Stores candidate locations on the sheet and records candidates while heads are built. |
 | Glyph model | `omr/glyph/Glyph.java`, `omr/glyph/Shape.java` | Exposes glyph identity/bounds needed by the overlay exporter. |
 | Symbol interpreters | `omr/sig/inter/DynamicsInter.java`, `LyricItemInter.java`, `MetronomeInter.java`, `StaffBarlineInter.java` | Small robustness fixes for symbol interpretation. |
@@ -85,6 +104,9 @@ JAVA_HOME=/path/to/jdk-25 ./gradlew :app:installDist --no-daemon
 
 The resulting distribution is `app/build/install/app`. `build-app.py` copies it to
 `build-resources/third_party/audiveris` and adds `LICENSE` and this file.
+
+Run the recognition regression tests with `./gradlew :app:test` or
+`gradlew.bat :app:test` on Windows.
 
 ## No warranty
 
