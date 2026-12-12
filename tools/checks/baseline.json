@@ -1286,12 +1286,6 @@
     "desktop/src/renderer/src/api/client.ts": {
       "FUNCTION | uploadFileData": 44
     },
-    "desktop/src/renderer/src/api/export.ts": {
-      "TS-DOM | downloadBlob | URL.createObjectURL": 1,
-      "TS-DOM | downloadBlob | URL.revokeObjectURL": 1,
-      "TS-DOM | downloadBlob | document": 1,
-      "TS-RESULT | downloadBlob | return": 1
-    },
     "desktop/src/renderer/src/api/history.ts": {
       "TS-QUEUE | <module> | createKeyedAsyncQueue": 1
     },
@@ -1602,10 +1596,7 @@
       "FUNCTION | useRestoredFiles.validateRestoredBatchFiles": 71
     },
     "desktop/src/renderer/src/composables/useScoreExport.ts": {
-      "COMPLEX | useScoreExport.exportScore": 20,
-      "DEPTH | useScoreExport.exportScore": 4,
-      "FUNCTION | useScoreExport": 149,
-      "FUNCTION | useScoreExport.exportScore": 78
+      "FUNCTION | useScoreExport": 83
     },
     "desktop/src/renderer/src/composables/useSourceMarkers.ts": {
       "COMPLEX | useSourceMarkers.computed().Object.entries(props.appliedCandidateSelections ??()": 11,
