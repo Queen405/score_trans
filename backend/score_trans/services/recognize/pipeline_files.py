@@ -4,9 +4,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from ...services.overlay.overlay_service import (
-    OverlayService,
-)
+from ...services.overlay.overlay_service import OverlayService
 
 logger = logging.getLogger(__name__)
 

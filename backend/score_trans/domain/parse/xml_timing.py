@@ -16,9 +16,7 @@ from ..xml_utils import (
     _text,
 )
 from .xml_pitch import _musicxml_note_type_duration
-from .xml_tuplets import (
-    _InferredTupletNote,
-)
+from .xml_tuplets import _InferredTupletNote
 
 
 @dataclass(slots=True)

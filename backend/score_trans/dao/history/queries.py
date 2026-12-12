@@ -12,9 +12,7 @@ from ...models.history.entities import (
     HistoryPage,
     HistorySourceType,
 )
-from .codecs import (
-    load_string_list,
-)
+from .codecs import load_string_list
 from .rows import row_to_batch_rows, row_to_page
 
 

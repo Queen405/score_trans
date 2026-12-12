@@ -6,13 +6,9 @@ from dataclasses import replace
 
 from ....models.common.types import MeasureNumberMode
 from ....models.render.layout import PUBLICATION_ENGINE_VERSION
-from ....models.score import (
-    JianpuScore,
-)
+from ....models.score import JianpuScore
 from .document_layout import plan_document
-from .incremental import (
-    RenderPlanCache,
-)
+from .incremental import RenderPlanCache
 from .layout_types import PublicationPage, _OpenSpanners
 from .page_render import PageRenderer
 from .row_render import RowCursor

@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from score_trans.config.settings import (
-    MIDI_TICKS_PER_BEAT,
-)
+from score_trans.config.settings import MIDI_TICKS_PER_BEAT
 
 from ...domain.constants import KEY_TO_TONIC, MAJOR_SCALE
 from ...domain.midi_ornaments import midi_note_windows

@@ -14,9 +14,7 @@ from ....domain.playback_timeline import (
     measure_boundaries,
     score_parts,
 )
-from ....domain.voices import (
-    split_staff_name,
-)
+from ....domain.voices import split_staff_name
 from ....models.common.errors import RenderError
 from ....models.common.types import MeasureNumberMode
 from ....models.score import (
@@ -24,9 +22,7 @@ from ....models.score import (
     Measure,
 )
 from .cells import _build_cells, _document_chord_layer_style
-from .incremental import (
-    RenderPlanCache,
-)
+from .incremental import RenderPlanCache
 from .layout_types import (
     _PageHeaders,
     _System,

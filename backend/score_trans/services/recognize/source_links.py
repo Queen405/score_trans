@@ -5,9 +5,7 @@ import logging
 from pathlib import Path
 
 from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
-from ...services.overlay.overlay_service import (
-    find_unanchored_source_ids,
-)
+from ...services.overlay.overlay_service import find_unanchored_source_ids
 
 logger = logging.getLogger(__name__)
 

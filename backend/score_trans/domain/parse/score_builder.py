@@ -25,9 +25,7 @@ from .notation_types import (
     _LyricLine,
     _Token,
 )
-from .parse_events import (
-    _parse_event_token,
-)
+from .parse_events import _parse_event_token
 from .parse_tuplets import _is_tuplet_token, _parse_tuplet_token
 from .recover_bar import recover_boundary, recover_measure
 from .recovery import (

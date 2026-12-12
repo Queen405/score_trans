@@ -5,16 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ....domain.playback_timeline import (
-    event_onsets,
-)
-from ....domain.voices import (
-    lane_key,
-)
+from ....domain.playback_timeline import event_onsets
+from ....domain.voices import lane_key
 from ....models.common.types import InstrumentProfile
-from ....models.score import (
-    Event,
-)
+from ....models.score import Event
 from .barlines import (
     _active_lane_offset,
     _draw_barline,

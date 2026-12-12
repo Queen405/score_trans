@@ -8,17 +8,13 @@ from ...models.score import (
     Event,
     Measure,
 )
-from ...models.syntax.schemas import (
-    SyntaxDiagnostic,
-)
+from ...models.syntax.schemas import SyntaxDiagnostic
 from .mute_lane import mute_playback_lane
 from .notation_types import (
     _contextual_syntax_error,
     _Token,
 )
-from .recovery import (
-    _normalize_parsed_measure,
-)
+from .recovery import _normalize_parsed_measure
 from .score_state import MeasureDraft, ScoreState
 
 

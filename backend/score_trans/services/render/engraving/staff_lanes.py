@@ -9,9 +9,7 @@ from ....domain.voices import (
     lane_key,
 )
 from ....models.score import Event, Measure
-from .barlines import (
-    _measure_bar_offsets,
-)
+from .barlines import _measure_bar_offsets
 from .beams import _rhythm_line_offset
 from .duration_layout import _rhythm_line_count
 from .geometry import measure_event_ink

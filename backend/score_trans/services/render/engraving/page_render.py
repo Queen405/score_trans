@@ -5,9 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ....config.settings import MIDI_TICKS_PER_BEAT
-from ....domain.playback_timeline import (
-    to_tick,
-)
+from ....domain.playback_timeline import to_tick
 from .document_layout import DocumentLayout
 from .incremental import (
     RenderPlanCache,
@@ -18,9 +16,7 @@ from .layout_types import (
     PublicationPage,
     _System,
 )
-from .measure_numbers import (
-    _append_ranges,
-)
+from .measure_numbers import _append_ranges
 from .page_headers import _page_chrome
 from .pagination import (
     _page_layout_features,

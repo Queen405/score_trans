@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from ...models.history.entities import (
-    JianpuSnapshot,
-)
+from ...models.history.entities import JianpuSnapshot
 
 MAX_SNAPSHOTS = 3
 

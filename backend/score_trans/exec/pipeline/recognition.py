@@ -22,9 +22,7 @@ from ...services.files.file_service import FileService
 from ...services.jianpu.conversion import MusicXmlConverter
 from ...services.jianpu.recognized_page import prepare_page
 from ...services.ocr.core import OCRProvider
-from ...services.overlay.overlay_service import (
-    OverlayService,
-)
+from ...services.overlay.overlay_service import OverlayService
 from ...services.recognize.pipeline_files import (
     copy_musicxml_output,
     find_omr_file,

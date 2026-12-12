@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import math
 
-from ....domain.endings import (
-    EndingSpan,
-)
+from ....domain.endings import EndingSpan
 from ....domain.voices import (
     LaneKey,
     lane_key,
@@ -18,9 +16,7 @@ from .barlines import (
     _ordinary_bar_span,
     _voice_bar_sections,
 )
-from .fonts import (
-    font_registry,
-)
+from .fonts import font_registry
 from .geometry import measure_event_ink
 from .layout_types import (
     _BARLINE_THICK_RATIO,

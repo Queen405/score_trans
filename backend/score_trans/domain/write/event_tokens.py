@@ -7,9 +7,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from math import gcd, lcm
 
-from ...models.common.types import (
-    AccidentalMode,
-)
+from ...models.common.types import AccidentalMode
 from ...models.score import Event, Measure
 from ..accidentals import pitch_to_token
 from ..jianpu_tokens import (

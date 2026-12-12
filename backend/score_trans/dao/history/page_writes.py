@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from ...models.history.entities import (
-    HistoryPage,
-)
+from ...models.history.entities import HistoryPage
 from ...models.history.schemas import PageUpdate
 from .codecs import (
     dump_string_dict,

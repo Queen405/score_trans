@@ -8,9 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ...models.common.types import (
-    PolyphonyMode,
-)
+from ...models.common.types import PolyphonyMode
 from ...models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure
 from ..constants import DYNAMICS
 from ..voices import (

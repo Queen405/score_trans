@@ -6,9 +6,7 @@ import json
 import re
 import sqlite3
 
-from ...models.history.entities import (
-    HistoryBatch,
-)
+from ...models.history.entities import HistoryBatch
 from .queries import load_batch_rows
 
 

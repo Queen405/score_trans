@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ....domain.voices import (
-    LaneKey,
-)
+from ....domain.voices import LaneKey
 from ....models.score import (
     Event,
     Measure,
@@ -17,9 +15,7 @@ from .barlines import (
     _inset_barline,
     _voice_bar_sections,
 )
-from .fonts import (
-    font_registry,
-)
+from .fonts import font_registry
 from .layout_types import (
     _BARLINE_THICK_RATIO,
     _MEASURE_ATTRIBUTE_INSET,

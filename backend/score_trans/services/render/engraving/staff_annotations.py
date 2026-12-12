@@ -14,12 +14,8 @@ from ....domain.voices import (
 )
 from ....models.score import Event, Measure
 from .attributes import _measure_number_baseline
-from .barlines import (
-    _barline_stroke,
-)
-from .fonts import (
-    font_registry,
-)
+from .barlines import _barline_stroke
+from .fonts import font_registry
 from .geometry import measure_event_ink
 from .layout_types import (
     _BARLINE_THICK_RATIO,

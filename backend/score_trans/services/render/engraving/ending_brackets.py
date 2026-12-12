@@ -6,9 +6,7 @@ from ....domain.endings import (
     EndingSpan,
     ending_display_label,
 )
-from .layout_types import (
-    _System,
-)
+from .layout_types import _System
 from .primitives import _line, _text
 from .scene import BBox, PublicationScene
 from .style import NOTATION_STROKE_SCALE, PublicationStyle

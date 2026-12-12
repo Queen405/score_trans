@@ -5,9 +5,7 @@ from __future__ import annotations
 from fractions import Fraction
 
 from ...models.score import JianpuScore, Measure, TextBlock
-from ..jianpu_tokens import (
-    DURATION_PREFIXES,
-)
+from ..jianpu_tokens import DURATION_PREFIXES
 
 
 def _lyric_timing_tokens(duration: Fraction, text: str | None = None) -> list[str]:

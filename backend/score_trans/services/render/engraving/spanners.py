@@ -7,12 +7,8 @@ from dataclasses import replace
 from fractions import Fraction
 
 from ....domain.pitch_spelling import jianpu_pitch_to_written
-from ....domain.voices import (
-    LaneKey,
-)
-from ....models.score import (
-    JianpuPitch,
-)
+from ....domain.voices import LaneKey
+from ....models.score import JianpuPitch
 from .layout_types import _SPANNER_STROKE, SpanLayout, _Anchor, _OpenSpanners
 from .pitch_layout import pitch_layouts
 from .scene import BBox, PublicationScene, SceneNode

@@ -4,12 +4,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from ...models.score import (
-    Event,
-)
-from ..performance_marks import (
-    normalize_event_marks,
-)
+from ...models.score import Event
+from ..performance_marks import normalize_event_marks
 from ..pitch_spelling import jianpu_pitch_to_written
 from .notation_types import (
     _contextual_syntax_error,

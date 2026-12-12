@@ -14,9 +14,7 @@ from ...models.common.types import (
 )
 from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.pipeline.schemas import PipelineResponse
-from ...models.render.layout import (
-    A4LayoutRequest,
-)
+from ...models.render.layout import A4LayoutRequest
 from ...models.render.schemas import RenderedSvgPage
 from ...models.tasks.entities import (
     OmrObserver,
