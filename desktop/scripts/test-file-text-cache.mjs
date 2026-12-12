@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import test from 'node:test'
-import ts from 'typescript'
+import { createLoader } from './lib/load-source.mjs'
 
-const filename = new URL('../src/renderer/src/utils/fileTextCache.ts', import.meta.url)
-const source = fs.readFileSync(filename, 'utf8').replace("import { fetchFileBlob } from '../api/client'", '')
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-}).outputText
-const { createFileTextCache } = await import(
-  `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
-)
+const { createFileTextCache } = createLoader()('utils/fileTextCache.ts')
+
+test('preview callers share the authenticated text loader', async () => {
+  const requests = []
+  const load = createLoader({
+    '../api/client': {
+      fetchFileBlob: async id => { requests.push(id); return { data: new Blob(['乐谱']) } },
+      requireData: async result => (await result).data,
+    },
+  })
+  const { fetchCachedFileText } = load('composables/previewText.ts')
+  const results = await Promise.all([fetchCachedFileText('id'), fetchCachedFileText('id')])
+  assert.deepEqual(requests, ['id'])
+  assert.deepEqual(results, ['乐谱', '乐谱'])
+})
 
 test('20-page preview and playback loads share each SVG request', async () => {
   let calls = 0

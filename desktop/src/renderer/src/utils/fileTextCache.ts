@@ -1,5 +1,3 @@
-import { fetchFileBlob } from '../api/client'
-
 type TextLoader = (fileId: string) => Promise<string>
 type Waiter = (fileId: string, signal?: AbortSignal) => Promise<string>
 
@@ -49,14 +47,4 @@ export function createFileTextCache(
     }
     return waitWithAbort(request, signal)
   }
-}
-
-const fileTextCache = createFileTextCache(async (fileId) => {
-  const response = await fetchFileBlob(fileId)
-  if (response.error) throw response.error
-  return response.data.text()
-})
-
-export function fetchCachedFileText(fileId: string, signal?: AbortSignal): Promise<string> {
-  return fileTextCache(fileId, signal)
 }

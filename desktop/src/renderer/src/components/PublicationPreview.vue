@@ -226,7 +226,7 @@
 import { NIcon } from 'naive-ui'
 import LayoutGuideOverlay from './LayoutGuideOverlay.vue'
 import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
-import { fetchCachedFileText } from '../utils/fileTextCache'
+import { fetchCachedFileText } from '../composables/previewText'
 import { t } from '../i18n'
 import { AlertCircleOutline, CheckmarkOutline, CloseOutline, ImageOutline } from '@vicons/ionicons5'
 import { useZoomPan } from '../composables/useZoomPan'

@@ -1529,9 +1529,6 @@
       "COMPLEX | buildSourcePageRenderRequests.pages\n    .map()": 12,
       "FUNCTION | buildBatchRenderRequests": 59
     },
-    "desktop/src/renderer/src/utils/fileTextCache.ts": {
-      "TS-UTILITY | <module> | ../api/client": 1
-    },
     "desktop/src/renderer/src/utils/historyPageState.ts": {
       "COMPLEX | historyPageContent": 17
     },
