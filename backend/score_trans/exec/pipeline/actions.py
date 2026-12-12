@@ -30,6 +30,7 @@ from ..tasks.actions import TaskActions
 from ..tasks.recognition import RecognitionTrace
 from .recognition import (
     FullPipelineAction,
+    PipelineRun,
     ScorePipelineOutputs,
     require_rendered_pages,
 )
@@ -126,19 +127,14 @@ class PipelineActions:
         outputs = self.pipeline.execute(
             input_path,
             output_dir,
-            config=config,
-            target_key=req.target_key,
-            accidental_mode=req.accidental_mode,
-            polyphony_mode=req.polyphony_mode,
-            instrument_profile=req.instrument_profile,
-            measure_number_mode=req.measure_number_mode,
-            layout=layout,
-            title=req.title,
-            enable_omr_ocr=enable_omr_ocr,
-            progress_callback=progress_callback,
-            **({"observer": observer} if observer is not None else {}),
+            run=PipelineRun(
+                config=config,
+                options=req,
+                enable_omr_ocr=enable_omr_ocr,
+                progress_callback=progress_callback,
+                observer=observer,
+            ),
         )
-
         require_rendered_pages(outputs.pages)
         report_progress(progress_callback, "pipeline", 96, msg("progress.register"))
         return self._register_outputs(outputs, layout, req)

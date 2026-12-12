@@ -5,14 +5,11 @@ from pathlib import Path
 
 from ...models.common.errors import RenderError
 from ...models.common.messages import LocalizedMessage, msg
-from ...models.common.types import (
-    IMAGE_SUFFIXES,
-    AccidentalMode,
-    InstrumentProfile,
-    MeasureNumberMode,
-    PolyphonyMode,
-)
-from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
+from ...models.common.types import IMAGE_SUFFIXES
+from ...models.pipeline.schemas import PipelineOptions
+from ...models.provenance.entities import JianpuDocument
+from ...models.score import JianpuScore
+from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import (
     OmrObserver,
@@ -40,6 +37,18 @@ from ...services.render.publication_pages import RenderedA4FilePage
 from ...services.render.render_service import PublicationRenderService
 from ...utils.warnings import collect_warnings, dedupe_preserve_order
 from ..recognize.actions import RecognizeScoreAction
+
+
+@dataclass(frozen=True, slots=True)
+class PipelineRun:
+    """一次识别的运行资源和回调，不能写入乐谱或历史记录。"""
+
+    config: ToolConfig
+    options: PipelineOptions = field(default_factory=PipelineOptions)
+    enable_omr_ocr: bool = False
+    ocr_provider: OCRProvider | None = None
+    progress_callback: ProgressCallback | None = None
+    observer: OmrObserver | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,93 +121,90 @@ class FullPipelineAction:
             musicxml_path, overlay_path, source_map_path, overlay_svg_path
         )
 
+    def _convert(
+        self,
+        source: Path,
+        files: _ScoreInput,
+        run: PipelineRun,
+    ) -> tuple[
+        JianpuDocument, list[JianpuScore], list[SourceTextAttachment], SourceMap | None
+    ]:
+        options = run.options
+        # 文字识别始终读取原始图像，保留原谱坐标。
+        ocr = run.enable_omr_ocr and source.suffix.lower() in IMAGE_SUFFIXES
+        progress = run.progress_callback
+        scores = self.converter.build_scores(
+            files.musicxml,
+            target_key=options.target_key,
+            instrument_profile=options.instrument_profile,
+            image_path=source if ocr else None,
+            ocr_provider=run.ocr_provider,
+            **({"progress_callback": progress} if ocr and progress is not None else {}),
+        )
+        source_map = load_source_map(files.source_map)
+        document, render_scores, attachments = prepare_page(
+            scores,
+            source,
+            source_map,
+            with_ocr=ocr,
+            title=options.title,
+            accidental_mode=options.accidental_mode,
+            polyphony_mode=options.polyphony_mode,
+            progress_callback=progress,
+        )
+        return document, render_scores, attachments, source_map
+
+    def _render(
+        self, scores: list[JianpuScore], output: Path, options: PipelineOptions
+    ) -> list[RenderedA4FilePage]:
+        pages = self.renderer.render_scores_a4_svg_pages(
+            scores,
+            output,
+            title=options.title or (scores[0].title if scores else None),
+            measure_number_mode=options.measure_number_mode,
+            layout=A4LayoutOptions.from_request(options),
+        )
+        require_rendered_pages(pages)
+        return pages
+
     def execute(
         self,
         input_path: str | Path,
         output_dir: str | Path,
         *,
-        config: ToolConfig,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile = "general",
-        measure_number_mode: MeasureNumberMode = "all",
-        layout: A4LayoutOptions | None = None,
-        title: str | None = None,
-        ocr_provider: OCRProvider | None = None,
-        enable_omr_ocr: bool = False,
-        progress_callback: ProgressCallback | None = None,
-        observer: OmrObserver | None = None,
+        run: PipelineRun,
     ) -> ScorePipelineOutputs:
         source = Path(input_path).resolve()
         out_dir = Path(output_dir).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
-
-        files = self._prepare_input(
-            source, out_dir, config, progress_callback, observer
-        )
-        # 文字识别始终读取原始图像，保留原谱坐标。
-        ocr_image_path = (
-            source
-            if enable_omr_ocr and source.suffix.lower() in IMAGE_SUFFIXES
-            else None
-        )
-        report_progress(progress_callback, "convert", 55, msg("progress.convert"))
+        progress = run.progress_callback
+        files = self._prepare_input(source, out_dir, run.config, progress, run.observer)
+        report_progress(progress, "convert", 55, msg("progress.convert"))
         with collect_warnings() as captured:
-            scores = self.converter.build_scores(
-                files.musicxml,
-                target_key=target_key,
-                instrument_profile=instrument_profile,
-                image_path=ocr_image_path,
-                ocr_provider=ocr_provider,
-                **(
-                    {"progress_callback": progress_callback}
-                    if ocr_image_path is not None and progress_callback is not None
-                    else {}
-                ),
-            )
-            source_map = load_source_map(files.source_map)
-            document, render_scores, text_attachments = prepare_page(
-                scores,
-                source,
-                source_map,
-                with_ocr=ocr_image_path is not None,
-                title=title,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-                progress_callback=progress_callback,
-            )
+            doc, scores, attachments, source_map = self._convert(source, files, run)
             text_path = out_dir / f"{source.stem}_jianpu.txt"
-            self.file_service.write_text(text_path, document.text)
-            svg_path = out_dir / f"{source.stem}_jianpu.svg"
-            report_progress(progress_callback, "render", 82, msg("progress.preview"))
-            rendered_pages = self.renderer.render_scores_a4_svg_pages(
-                render_scores,
-                svg_path,
-                title=title or (render_scores[0].title if render_scores else None),
-                measure_number_mode=measure_number_mode,
-                layout=layout,
+            self.file_service.write_text(text_path, doc.text)
+            report_progress(progress, "render", 82, msg("progress.preview"))
+            pages = self._render(
+                scores, out_dir / f"{source.stem}_jianpu.svg", run.options
             )
+            omr_warnings = unmapped_omr_warnings(source_map, doc.anchors)
 
-            require_rendered_pages(rendered_pages)
-            omr_warnings = unmapped_omr_warnings(source_map, document.anchors)
-        warnings = dedupe_preserve_order([*captured, *omr_warnings])
-        ocr_text = serialize_text_attachments(text_attachments)
-        report_progress(progress_callback, "render", 94, msg("progress.rendered"))
-        omr_path = find_omr_file(out_dir / "omr")
+        ocr_text = serialize_text_attachments(attachments)
+        report_progress(progress, "render", 94, msg("progress.rendered"))
         return ScorePipelineOutputs(
             musicxml_path=files.musicxml,
             jianpu_text_path=text_path,
-            pages=rendered_pages,
+            pages=pages,
             ocr_text=ocr_text,
             overlay_path=files.overlay,
             source_map_path=files.source_map,
             overlay_svg_path=files.overlay_svg,
-            omr_path=omr_path,
-            text_anchors=document.anchors,
-            text_attachments=text_attachments,
-            text_hash=document.text_hash,
-            warnings=warnings,
+            omr_path=find_omr_file(out_dir / "omr"),
+            text_anchors=doc.anchors,
+            text_attachments=attachments,
+            text_hash=doc.text_hash,
+            warnings=dedupe_preserve_order([*captured, *omr_warnings]),
         )
 
 

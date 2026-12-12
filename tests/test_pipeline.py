@@ -8,11 +8,12 @@ from score_trans.domain.jianpu import jianpu_to_musicxml
 from score_trans.exec.pipeline.actions import PipelineActions
 from score_trans.exec.pipeline.recognition import (
     FullPipelineAction,
+    PipelineRun,
     ScorePipelineOutputs,
 )
 from score_trans.models.common.errors import RenderError
 from score_trans.models.common.messages import msg, technical
-from score_trans.models.pipeline.schemas import PipelineResponse
+from score_trans.models.pipeline.schemas import PipelineOptions, PipelineResponse
 from score_trans.models.provenance.schemas import SourceMap, TextAnchor
 from score_trans.models.score import OCRTextBlock
 from score_trans.models.settings.config import ToolConfig
@@ -23,7 +24,7 @@ from score_trans.services.recognize.pipeline_files import (
     generate_overlay,
 )
 from score_trans.services.recognize.source_links import unmapped_omr_warnings
-from score_trans.services.render import A4LayoutOptions, PublicationRenderService
+from score_trans.services.render import PublicationRenderService
 from score_trans.services.render.publication_pages import RenderedA4FilePage
 
 
@@ -83,7 +84,7 @@ class CapturingPipeline:
         self.enable_omr_ocr: bool | None = None
 
     def execute(self, *args, **kwargs) -> ScorePipelineOutputs:
-        self.enable_omr_ocr = kwargs["enable_omr_ocr"]
+        self.enable_omr_ocr = kwargs["run"].enable_omr_ocr
         return self.outputs
 
 
@@ -164,9 +165,10 @@ def test_full_pipeline_writes_pipeline_outputs(tmp_path) -> None:
     outputs = FullPipelineAction(recognizer=recognizer).execute(
         source,
         tmp_path / "out",
-        config=ToolConfig(audiveris_path="fake-audiveris"),
-        target_key="C",
-        title="Pipeline Test",
+        run=PipelineRun(
+            config=ToolConfig(audiveris_path="fake-audiveris"),
+            options=PipelineOptions(target_key="C", title="Pipeline Test"),
+        ),
     )
 
     assert outputs.musicxml_path.name == "scan.musicxml"
@@ -191,9 +193,10 @@ def test_full_pipeline_imports_musicxml_without_running_omr(tmp_path: Path) -> N
     outputs = FullPipelineAction(recognizer=recognizer).execute(
         source,
         tmp_path / "out",
-        config=ToolConfig(audiveris_path="fake-audiveris"),
-        target_key="C",
-        title="导入 MusicXML",
+        run=PipelineRun(
+            config=ToolConfig(audiveris_path="fake-audiveris"),
+            options=PipelineOptions(target_key="C", title="导入 MusicXML"),
+        ),
     )
 
     assert recognizer.calls == []
@@ -221,28 +224,30 @@ def test_full_pipeline_forwards_a4_layout_controls(tmp_path: Path) -> None:
     ).execute(
         source,
         tmp_path / "out",
-        config=ToolConfig(audiveris_path="fake-audiveris"),
-        layout=A4LayoutOptions(
-            content_scale_percent=75,
-            system_gap_percent=88,
-            short_note_gap_percent=85,
-            beat_gap_percent=140,
-            break_beams_at_beat=True,
-            measures_per_system=5,
-            margin_top_mm=15.5,
-            margin_bottom_mm=9,
-            margin_left_mm=16,
-            margin_right_mm=17,
-            header_gap_mm=7.5,
-            footer_protection_mm=4,
-            note_size_percent=120,
-            lyric_size_percent=85,
-            title_size_percent=130,
-            annotation_size_percent=95,
-            part_gap_percent=120,
-            voice_gap_percent=130,
-            lyric_line_gap_percent=140,
-            lyric_note_gap_percent=150,
+        run=PipelineRun(
+            config=ToolConfig(audiveris_path="fake-audiveris"),
+            options=PipelineOptions(
+                jianpu_content_scale_percent=75,
+                jianpu_system_gap_percent=88,
+                jianpu_short_note_gap_percent=85,
+                jianpu_beat_gap_percent=140,
+                jianpu_break_beams_at_beat=True,
+                jianpu_measures_per_system=5,
+                jianpu_margin_top_mm=15.5,
+                jianpu_margin_bottom_mm=9,
+                jianpu_margin_left_mm=16,
+                jianpu_margin_right_mm=17,
+                jianpu_header_gap_mm=7.5,
+                jianpu_footer_protection_mm=4,
+                jianpu_note_size_percent=120,
+                jianpu_lyric_size_percent=85,
+                jianpu_title_size_percent=130,
+                jianpu_annotation_size_percent=95,
+                jianpu_part_gap_percent=120,
+                jianpu_voice_gap_percent=130,
+                jianpu_lyric_line_gap_percent=140,
+                jianpu_lyric_note_gap_percent=150,
+            ),
         ),
     )
 
@@ -279,10 +284,12 @@ def test_full_pipeline_can_hide_measure_numbers(tmp_path) -> None:
     outputs = FullPipelineAction(recognizer=recognizer).execute(
         source,
         tmp_path / "out",
-        config=ToolConfig(audiveris_path="fake-audiveris"),
-        target_key="C",
-        measure_number_mode="none",
-        title="Pipeline Test",
+        run=PipelineRun(
+            config=ToolConfig(audiveris_path="fake-audiveris"),
+            options=PipelineOptions(
+                target_key="C", measure_number_mode="none", title="Pipeline Test"
+            ),
+        ),
     )
 
     svg = outputs.pages[0].path.read_text(encoding="utf-8")
@@ -303,7 +310,7 @@ def test_full_pipeline_rejects_empty_render_output(tmp_path: Path) -> None:
         ).execute(
             source,
             tmp_path / "out",
-            config=ToolConfig(audiveris_path="fake-audiveris"),
+            run=PipelineRun(config=ToolConfig(audiveris_path="fake-audiveris")),
         )
 
 
@@ -410,11 +417,13 @@ def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> Non
     outputs = FullPipelineAction(recognizer=recognizer).execute(
         source,
         tmp_path / "out",
-        config=ToolConfig(audiveris_path="fake-audiveris"),
-        target_key="C",
-        ocr_provider=provider,
-        enable_omr_ocr=True,
-        progress_callback=lambda stage, _percent, _message: stages.append(stage),
+        run=PipelineRun(
+            config=ToolConfig(audiveris_path="fake-audiveris"),
+            ocr_provider=provider,
+            enable_omr_ocr=True,
+            progress_callback=lambda stage, _percent, _message: stages.append(stage),
+            options=PipelineOptions(target_key="C"),
+        ),
     )
 
     svg = outputs.pages[0].path.read_text(encoding="utf-8")
@@ -454,9 +463,11 @@ def test_full_pipeline_skips_ocr_but_keeps_conversion_outputs_when_disabled(
     ).execute(
         source,
         tmp_path / "out",
-        config=ToolConfig(audiveris_path="fake-audiveris"),
-        enable_omr_ocr=False,
-        ocr_provider=provider,
+        run=PipelineRun(
+            config=ToolConfig(audiveris_path="fake-audiveris"),
+            enable_omr_ocr=False,
+            ocr_provider=provider,
+        ),
     )
 
     assert provider.calls == []

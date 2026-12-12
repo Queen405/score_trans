@@ -425,10 +425,6 @@
       "FILE | <module>": 397,
       "FUNCTION | HistoryActions.save_batch": 67
     },
-    "backend/score_trans/exec/pipeline/recognition.py": {
-      "ARGS | FullPipelineAction.execute": 14,
-      "FUNCTION | FullPipelineAction.execute": 88
-    },
     "backend/score_trans/exec/recognize/actions.py": {
       "FUNCTION | RecognizeActions.recognize_from_path": 42
     },
