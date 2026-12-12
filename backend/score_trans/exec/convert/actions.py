@@ -17,6 +17,8 @@ from ...domain.text_attachments import (
 )
 from ...domain.voices import collect_voice_plan
 from ...domain.write.jianpu_text import scores_to_jianpu_document
+from ...models.common.errors import MissingFileError
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.common.types import (
     IMAGE_SUFFIXES,
     AccidentalMode,
@@ -36,10 +38,10 @@ from ...models.convert.schemas import (
 )
 from ...models.provenance.entities import JianpuDocument
 from ...models.score import DocumentState, JianpuScore
+from ...models.tasks.entities import ProgressCallback, report_progress
 from ...services.files.file_service import FileService
 from ...services.files.image_info import image_dimensions
 from ...services.files.upload_service import UploadService
-from ...models.tasks.entities import ProgressCallback, report_progress
 from ...services.ocr.core import OCRProvider
 from ...services.ocr.providers import create_configured_ocr_provider
 from ...services.settings.settings_service import SettingsService
@@ -137,9 +139,9 @@ class MusicXmlToJianpuAction:
         if image_path is not None:
             # Text extraction is delegated to the configured Python OCR provider.
             provider = ocr_provider or create_configured_ocr_provider()
-            report_progress(progress_callback, "ocr", 60, "OCR 识别谱面文字")
+            report_progress(progress_callback, "ocr", 60, msg("progress.ocr"))
             blocks = provider.recognize(Path(image_path))
-            report_progress(progress_callback, "ocr_done", 65, "OCR 文字识别完成")
+            report_progress(progress_callback, "ocr_done", 65, msg("progress.ocrDone"))
             for score in scores:
                 score.text_blocks.extend(blocks)
         return scores
@@ -199,7 +201,7 @@ class _PendingPage:
     scores: list[JianpuScore]
     options: MusicXmlNotationOptions
     reset_tempo: bool
-    warnings: list[str]
+    warnings: list[LocalizedMessage]
 
 
 class ConvertActions:
@@ -293,7 +295,7 @@ class ConvertActions:
     ) -> MusicXmlToJianpuResponse:
         path = self.uploads.get_path(req.musicxml_file_id)
         if not path or not path.exists():
-            raise FileNotFoundError(f"文件不存在：{req.musicxml_file_id}")
+            raise MissingFileError(req.musicxml_file_id)
 
         image_path = None
         if req.page_image_file_id and self.settings.get_bool("enable_omr_ocr", False):
@@ -335,7 +337,7 @@ class ConvertActions:
         elif req.jianpu_file_id:
             path = self.uploads.get_path(req.jianpu_file_id)
             if not path or not path.exists():
-                raise FileNotFoundError(f"文件不存在：{req.jianpu_file_id}")
+                raise MissingFileError(req.jianpu_file_id)
             xml_text = self.jianpu_to_musicxml.execute_file(path, title=req.title)
         else:
             raise ValueError("必须提供 jianpu_text 或 jianpu_file_id")

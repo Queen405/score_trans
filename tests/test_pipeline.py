@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from pathlib import Path
 from zipfile import ZipFile
@@ -14,6 +16,7 @@ from score_trans.exec.pipeline.actions import (
     _unmapped_omr_warnings,
 )
 from score_trans.models.common.errors import RenderError
+from score_trans.models.common.messages import msg, technical
 from score_trans.models.pipeline.schemas import PipelineResponse
 from score_trans.models.provenance.schemas import SourceMap, TextAnchor
 from score_trans.models.score import OCRTextBlock
@@ -129,9 +132,7 @@ def test_unmapped_omr_warnings_identify_noteheads_without_text_anchors() -> None
         [TextAnchor(source_id="s1:i11", start_utf16=0, end_utf16=1, role="accidental")],
     )
 
-    assert warnings == [
-        "第 1 页有 1 个识别音头未进入 MusicXML，未自动写入简谱；请修正原谱后重新识别。"
-    ]
+    assert warnings == [msg("warning.unmapped", page=1, count=1)]
 
 
 def test_pipeline_auxiliary_failures_are_logged_and_degraded(
@@ -363,7 +364,7 @@ def test_pipeline_actions_read_compressed_mxl_as_musicxml(tmp_path: Path) -> Non
                 jianpu_text_path=text_path,
                 jianpu_svg_paths=[svg_path],
                 render_map_paths=[],
-                warnings=["OMR warning"],
+                warnings=[technical("warning.other", "OMR warning")],
             )
         ),
     )
@@ -371,7 +372,7 @@ def test_pipeline_actions_read_compressed_mxl_as_musicxml(tmp_path: Path) -> Non
     response = actions.run_pipeline_from_path(input_path)
 
     assert response.musicxml_text == xml
-    assert response.warnings == ["OMR warning"]
+    assert response.warnings == [technical("warning.other", "OMR warning")]
 
 
 def test_full_pipeline_runs_ocr_for_image_and_outputs_a4_layout(tmp_path) -> None:

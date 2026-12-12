@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from ...models.common.messages import LocalizedMessage
 from ..common.types import (
     AccidentalMode,
     InstrumentProfile,
@@ -50,7 +51,7 @@ class MusicXmlToJianpuResponse(BaseModel):
     jianpu_text: str
     text_anchors: list[TextAnchor] = Field(default_factory=list)
     text_hash: str = ""
-    warnings: list[str] = Field(default_factory=list)
+    warnings: list[LocalizedMessage] = Field(default_factory=list)
 
 
 class MusicXmlBatchConvertRequest(MusicXmlNotationOptions):

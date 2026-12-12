@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from ...models.common.messages import LocalizedMessage
 from ..common.types import (
     AccidentalMode,
     InstrumentProfile,
@@ -9,8 +10,8 @@ from ..common.types import (
     PolyphonyMode,
     TargetKeyOrAuto,
 )
-from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..convert.schemas import MusicXmlNotationOptions
+from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest
 from ..render.schemas import RenderedSvgPage
 
@@ -42,5 +43,5 @@ class PipelineResponse(BaseModel):
     text_anchors: list[TextAnchor] = []
     text_attachments: list[SourceTextAttachment] = []
     text_hash: str = ""
-    warnings: list[str] = []
+    warnings: list[LocalizedMessage] = []
     notation_options: MusicXmlNotationOptions | None = None

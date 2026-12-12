@@ -17,8 +17,8 @@ from ...domain.text_attachments import (
 )
 from ...domain.voices import preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
-from ...models.common.errors import RenderError
-from ...models.convert.schemas import MusicXmlNotationOptions
+from ...models.common.errors import MissingFileError, RenderError
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.common.protocols import UploadFileLike
 from ...models.common.types import (
     IMAGE_SUFFIXES,
@@ -27,14 +27,15 @@ from ...models.common.types import (
     MeasureNumberMode,
     PolyphonyMode,
 )
+from ...models.convert.schemas import MusicXmlNotationOptions
+from ...models.pipeline.schemas import PipelineResponse
+from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
 from ...models.render.layout import (
     DEFAULT_NOTE_WEIGHT,
     DEFAULT_RENDER_NOTE_FONT,
     NoteFont,
+    a4_layout_key,
 )
-from ...models.pipeline.schemas import PipelineResponse
-from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
-from ...models.render.layout import a4_layout_key
 from ...models.render.schemas import RenderedSvgPage
 from ...models.score import TextBlock
 from ...models.settings.config import ToolConfig
@@ -57,7 +58,7 @@ from ...services.recognize.audiveris_service import read_audiveris_musicxml
 from ...services.render.options import A4LayoutOptions
 from ...services.render.render_service import PublicationRenderService
 from ...services.settings.settings_service import SettingsService
-from ...utils.warnings import collect_warnings, dedupe_preserve_order
+from ...utils.warnings import collect_warnings, dedupe_preserve_order, localized_warning
 from ..api_key_check import ensure_ocr_api_key_or_raise
 from ..convert.actions import MusicXmlToJianpuAction
 from ..recognize.actions import RecognizeScoreAction
@@ -148,7 +149,7 @@ class ScorePipelineOutputs:
     text_anchors: list[TextAnchor] | None = None
     text_attachments: list[SourceTextAttachment] | None = None
     text_hash: str = ""
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[LocalizedMessage] = field(default_factory=list)
 
     @property
     def jianpu_svg_path(self) -> Path:
@@ -205,13 +206,13 @@ class FullPipelineAction:
         overlay_svg_path: Path | None = None
         if _is_musicxml_input(source):
             # 导入已有 MusicXML：跳过 OMR，直接用输入文件进入转换+渲染。
-            report_progress(progress_callback, "convert", 30, "导入 MusicXML")
+            report_progress(progress_callback, "convert", 30, msg("progress.importXml"))
             musicxml_path = _copy_musicxml_output(source, out_dir, source.stem)
         else:
-            report_progress(progress_callback, "omr", 10, "准备 OMR 识别")
+            report_progress(progress_callback, "omr", 10, msg("progress.prepare"))
             options = {"observer": observer} if observer is not None else {}
             recognized = self.recognizer.execute(source, omr_dir, config, **options)
-            report_progress(progress_callback, "omr", 45, "OMR 识别完成")
+            report_progress(progress_callback, "omr", 45, msg("progress.recognized"))
             musicxml_path = _copy_musicxml_output(
                 Path(recognized), out_dir, source.stem
             )
@@ -225,7 +226,7 @@ class FullPipelineAction:
             )
         # The compatibility flag controls Python OCR on the original raster image.
         ocr_image_path = source if enable_omr_ocr and _is_ocr_image(source) else None
-        report_progress(progress_callback, "convert", 55, "转换 MusicXML")
+        report_progress(progress_callback, "convert", 55, msg("progress.convert"))
         with collect_warnings() as captured:
             scores = self.converter.build_scores(
                 musicxml_path,
@@ -255,7 +256,7 @@ class FullPipelineAction:
             if title:
                 for score in scores:
                     score.title = title
-            report_progress(progress_callback, "convert", 72, "生成单页简谱草稿")
+            report_progress(progress_callback, "convert", 72, msg("progress.draft"))
             text_path = out_dir / f"{source.stem}_jianpu.txt"
             document = scores_to_jianpu_document(
                 scores,
@@ -272,7 +273,7 @@ class FullPipelineAction:
                 )
             ]
             svg_path = out_dir / f"{source.stem}_jianpu.svg"
-            report_progress(progress_callback, "render", 82, "渲染单页简谱预览")
+            report_progress(progress_callback, "render", 82, msg("progress.preview"))
             rendered_pages = self.renderer.render_scores_a4_svg_pages(
                 render_scores,
                 svg_path,
@@ -293,7 +294,7 @@ class FullPipelineAction:
         omr_warnings = _unmapped_omr_warnings(source_map, document.anchors)
         warnings = dedupe_preserve_order([*captured, *omr_warnings])
         ocr_text = _serialize_text_attachments(text_attachments)
-        report_progress(progress_callback, "render", 94, "渲染完成")
+        report_progress(progress_callback, "render", 94, msg("progress.rendered"))
         omr_path = _find_omr_file(out_dir / "omr")
         return ScorePipelineOutputs(
             input_path=source,
@@ -400,7 +401,7 @@ class PipelineActions:
     ) -> TaskSubmitResponse:
         input_path = self.uploads.get_path(file_id)
         if not input_path or not input_path.exists():
-            raise FileNotFoundError(f"文件不存在：{file_id}")
+            raise MissingFileError(file_id)
         enable_omr_ocr = self.settings.get_bool("enable_omr_ocr", True)
         if enable_omr_ocr:
             ensure_ocr_api_key_or_raise()
@@ -519,7 +520,7 @@ class PipelineActions:
         if enable_omr_ocr is None:
             enable_omr_ocr = config.enable_omr_ocr
 
-        report_progress(progress_callback, "pipeline", 5, "创建输出目录")
+        report_progress(progress_callback, "pipeline", 5, msg("progress.create"))
         output_dir = config.work_dir / "pipeline" / uuid.uuid4().hex[:12]
         output_dir.mkdir(parents=True, exist_ok=True)
         outputs = self.pipeline.execute(
@@ -546,7 +547,7 @@ class PipelineActions:
         )
         _require_rendered_pages(outputs.jianpu_svg_paths)
 
-        report_progress(progress_callback, "pipeline", 96, "注册输出文件")
+        report_progress(progress_callback, "pipeline", 96, msg("progress.register"))
         musicxml_id = self.uploads.register(outputs.musicxml_path)
         musicxml_text = read_audiveris_musicxml(outputs.musicxml_path)
         omr_file_id = (
@@ -709,22 +710,26 @@ def _warn_unanchored_source_elements(
     )
     for page, source_ids in missing.items():
         if page > 0:
-            logger.warning(
+            localized_warning(
+                logger,
+                "warning.anchor",
                 "第 %d 页有 %d 个原谱标记未关联到简谱文本锚点，可在原谱校正模式查看",
-                page,
-                len(source_ids),
+                page=page,
+                count=len(source_ids),
             )
         else:
-            logger.warning(
+            localized_warning(
+                logger,
+                "warning.anchorUnknown",
                 "有 %d 个原谱标记未关联到简谱文本锚点（来源标记缺少页码），可在原谱校正模式查看",
-                len(source_ids),
+                count=len(source_ids),
             )
 
 
 def _unmapped_omr_warnings(
     source_map: SourceMap | None,
     anchors: list[TextAnchor],
-) -> list[str]:
+) -> list[LocalizedMessage]:
     if source_map is None:
         return []
 
@@ -735,7 +740,7 @@ def _unmapped_omr_warnings(
         for sheet in source_map.sheets
         for element in sheet.elements
     }
-    warnings: list[str] = []
+    warnings: list[LocalizedMessage] = []
     for page, source_ids in missing_by_page.items():
         notehead_count = sum(
             elements_by_id.get(source_id) is not None
@@ -744,10 +749,10 @@ def _unmapped_omr_warnings(
         )
         if notehead_count <= 0:
             continue
-        page_label = f"第 {page} 页" if page > 0 else "原谱"
         warnings.append(
-            f"{page_label}有 {notehead_count} 个识别音头未进入 MusicXML，"
-            "未自动写入简谱；请修正原谱后重新识别。"
+            msg("warning.unmapped", page=page, count=notehead_count)
+            if page > 0
+            else msg("warning.unmappedSource", count=notehead_count)
         )
     return warnings
 
