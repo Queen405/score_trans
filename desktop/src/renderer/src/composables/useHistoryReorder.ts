@@ -58,41 +58,33 @@ export function useHistoryReorder(details: HistoryDetails, cancelHistoryNameClic
     const batchId = expandedBatchId.value
     if (!batchId) return
 
-    const newPages = [...expandedPages.value]
-    const [moved] = newPages.splice(fromIndex, 1)
-    newPages.splice(toIndex, 0, moved)
-
-    const pageSources = newPages.map((p) => ({
-      inputFileName: p.input_file_name,
-      jianpuText: p.jianpu_text,
-    }))
-
-    const restoredText = restoreJianpuPageText(expandedBatchJianpuText.value, pageSources)
+    // 先按原页序补齐空段落，移动时把源页 ID 和编辑过的正文视为一对。
+    const original = expandedPages.value
+    const restoredText = restoreJianpuPageText(expandedBatchJianpuText.value, original.map(page => ({
+      inputFileName: page.input_file_name,
+      jianpuText: page.jianpu_text,
+    })))
     const sections = parseJianpuPageSections(restoredText)
 
-    if (sections.length !== newPages.length) {
+    if (sections.length !== original.length) {
       message.error(t('convert.history.orderMismatch'))
       return
     }
 
-    const [movedSection] = sections.splice(fromIndex, 1)
-    sections.splice(toIndex, 0, movedSection)
-    sections.forEach((section, i) => { section.pageIndex = i })
-
-    const newBatchText = serializeJianpuPageSections(sections)
-    const orderedPageIds = newPages.map((p) => p.id)
-    const pageUpdates = sections.map((section) => ({
-      jianpuText: section.body,
-    }))
+    const rows = original.map((page, i) => ({ id: page.id, section: sections[i]! }))
+    const [moved] = rows.splice(fromIndex, 1)
+    rows.splice(toIndex, 0, moved)
+    const newBatchText = serializeJianpuPageSections(
+      rows.map(({ section }, pageIndex) => ({ ...section, pageIndex })),
+    )
+    const orderedPageIds = rows.map(row => row.id)
+    const pageUpdates = rows.map(row => ({ jianpuText: row.section.body }))
 
     isReordering.value = true
     try {
       const result = await requireData(historyApi.reorderPages(batchId, {
         jianpu_text: newBatchText,
-        pages: orderedPageIds.map((pageId, i) => ({
-          page_id: pageId,
-          jianpu_text: pageUpdates[i]!.jianpuText,
-        })),
+        pages: rows.map(({ id, section }) => ({ page_id: id, jianpu_text: section.body })),
       }))
 
       details.acceptReorder(result, newBatchText)
