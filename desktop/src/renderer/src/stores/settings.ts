@@ -218,7 +218,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const saving = ref(false)
   const saveError = ref<string | null>(null)
   const draftReady = ref(false)
-  const draftBaseline = ref('')
+  const draftBaseline = ref<SettingsDraft | null>(null)
 
   const apiKeyMissingVisible = ref(false)
   const apiKeyMissingKind = ref<ProviderKind | null>(null)
@@ -303,9 +303,10 @@ export const useSettingsStore = defineStore('settings', () => {
     ai: 0,
     assistant: 0,
   }
+  const providerKinds = Object.keys(providerLoadVersion) as ProviderKind[]
 
-  const draftDirty = computed(
-    () => draftReady.value && draftFingerprint(draft) !== draftBaseline.value,
+  const draftDirty = computed(() =>
+    draftReady.value && !!draftBaseline.value && draftFingerprint(draft) !== draftFingerprint(draftBaseline.value),
   )
   const jianpuLayoutRequest = computed(() => ({
     ...jianpuGapPixels.value,
@@ -359,6 +360,11 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function beginEdit(): void {
+    for (const kind of providerKinds) {
+      providerLoadVersion[kind]++
+      providerDetailLoading[kind] = false
+      providerDetailError[kind] = null
+    }
     assignDraft({
       audiverisPath: audiverisPath.value,
       javaHome: javaHome.value,
@@ -439,11 +445,8 @@ export const useSettingsStore = defineStore('settings', () => {
       model: assistantModel.value,
     })
 
-    providerDetailError.ocr = null
-    providerDetailError.ai = null
-    providerDetailError.assistant = null
     draftReady.value = true
-    draftBaseline.value = draftFingerprint(draft)
+    draftBaseline.value = cloneDraft(draft)
     saveError.value = null
   }
 
@@ -920,6 +923,7 @@ export const useSettingsStore = defineStore('settings', () => {
     saving,
     saveError,
     draft,
+    draftBaseline,
     draftReady,
     draftDirty,
     draftProviderDetails,
