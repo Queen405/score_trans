@@ -3075,11 +3075,14 @@ function handleJianpuOutputBlocked(action: ConvertAction, error: unknown): boole
 }
 
 async function exportScore(): Promise<void> {
-  if (store.isBusy || isRenderingFinal.value || !(await flushPendingEdits())) return
+  if (store.isBusy || isRenderingFinal.value) return
+  // Reserve this export before an asynchronous transpose or measure edit can yield.
+  const format = exportFormat.value
+  const batchId = store.currentBatchId
   store.setBusy(true)
   errorLine.value = -1
   try {
-    const format = exportFormat.value
+    if (!(await flushPendingEdits()) || store.currentBatchId !== batchId) return
     if (format === 'mid') {
       const filename = getExportFilename('mid')
       const batchText = jianpuText.value

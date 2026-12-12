@@ -1035,6 +1035,62 @@ test('opening the render view rebuilds missing pages, including a later cache lo
   assert.deepEqual(renderRequests, [store.currentBatchJianpuText, store.currentBatchJianpuText])
 })
 
+test('export uses the clicked format once while the pending edit is being committed', async () => {
+  const pending = deferred()
+  const exportFormat = ref('pdf')
+  const saved = []
+  const store = { isBusy: false, currentBatchId: 'a', setBusy(value) { this.isBusy = value } }
+  const run = convertViewFunction('exportScore', {
+    store, exportFormat, isRenderingFinal: ref(false), errorLine: ref(-1),
+    flushPendingEdits: () => pending.promise,
+    renderExportSvgIds: async () => ['page'],
+    finalRenderPageIndex: ref(0),
+    getExportFilename: ext => 'score.' + ext,
+    exportApi: {
+      exportRenderedPdf: async () => ({ file_id: 'pdf' }),
+      exportRenderedImages: async () => ({ files: [{ file_id: 'png', filename: 'score.png' }] }),
+    },
+    requireData: result => result,
+    finalizeExport: async ({ fileId }, name) => saved.push([fileId, name]),
+    log: { addLog() {} }, message: { success() {} }, t: key => key,
+  })
+  const first = run()
+  const second = run()
+  exportFormat.value = 'png'
+  pending.resolve(true)
+  await Promise.all([first, second])
+  assert.deepEqual(saved, [['pdf', 'score.pdf']])
+  assert.equal(store.isBusy, false)
+})
+
+test('a failed edit flush reports the export error and releases the busy state', async () => {
+  const store = { isBusy: false, currentBatchId: 'a', setBusy(value) { this.isBusy = value } }
+  const errors = []
+  const run = convertViewFunction('exportScore', {
+    store, exportFormat: ref('pdf'), isRenderingFinal: ref(false), errorLine: ref(-1),
+    flushPendingEdits: async () => { throw new Error('transpose failed') },
+    isRenderAborted: () => false, handleJianpuOutputBlocked: () => false, extractErrorLine: () => -1,
+    log: { addError: entry => errors.push(entry.key) }, message: { error() {} },
+  })
+  await run()
+  assert.deepEqual(errors, ['convert.message.exportFailed'])
+  assert.equal(store.isBusy, false)
+})
+
+test('export stops if the active batch changes while committing an edit', async () => {
+  const store = { isBusy: false, currentBatchId: 'a', setBusy(value) { this.isBusy = value } }
+  const run = convertViewFunction('exportScore', {
+    store, exportFormat: ref('pdf'), isRenderingFinal: ref(false), errorLine: ref(-1),
+    flushPendingEdits: async () => {
+      store.currentBatchId = 'b'
+      return true
+    },
+    renderExportSvgIds: () => assert.fail('must not export a different batch'),
+  })
+  await run()
+  assert.equal(store.isBusy, false)
+})
+
 test('rendered export checks syntax before reusing a cached preview', async () => {
   const pages = ['cached-preview']
   let diagnostics = [{ severity: 'error', message: 'Invalid note' }]
