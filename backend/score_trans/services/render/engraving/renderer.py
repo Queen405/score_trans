@@ -12,6 +12,7 @@ from ....domain.endings import (
 )
 from ....domain.playback_timeline import (
     measure_boundaries,
+    score_parts,
     to_tick,
 )
 from ....domain.voices import (
@@ -37,7 +38,6 @@ from .line_breaks import _break_systems
 from .measure_numbers import (
     _append_ranges,
     _assign_display_measure_numbers,
-    _normalize_parts,
     _playback_group_map,
 )
 from .page_headers import _page_chrome, _plan_page_headers
@@ -99,7 +99,7 @@ class PublicationRenderer:
         out_cache: RenderPlanCache | None = None,
     ) -> list[PublicationPage]:
         style = self._style_for_page(page_width, page_height)
-        parts = _normalize_parts(scores)
+        parts = score_parts(scores)
         if initial_measure_number is not None:
             _assign_display_measure_numbers(parts, initial_measure_number)
         if not parts:

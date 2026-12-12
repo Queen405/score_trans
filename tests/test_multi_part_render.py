@@ -227,7 +227,7 @@ def test_midi_group_sequence_matches_render_groups(tmp_path: Path) -> None:
 def test_multi_page_parts_merge_by_within_page_rank() -> None:
     """跨 @page 时全局 part_index 仍应合并为连续的两个声部。"""
     from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-    from score_trans.services.render.engraving.measure_numbers import _normalize_parts
+    from score_trans.domain.playback_timeline import score_parts
 
     text = (
         '// @page 1 name="p1"\n'
@@ -238,7 +238,7 @@ def test_multi_page_parts_merge_by_within_page_rank() -> None:
         '// @part 2 name="低"\n1=C\n3/8\n6 |\n'
     )
     scores = [part.score for part in parse_jianpu_parts(text)]
-    parts = _normalize_parts(scores)
+    parts = score_parts(scores)
 
     assert len(parts) == 2
     assert [len(part) for part in parts] == [2, 2]

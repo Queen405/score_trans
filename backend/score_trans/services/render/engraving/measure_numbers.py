@@ -8,17 +8,12 @@ from ....domain.playback_timeline import (
     event_onsets,
     measure_boundaries,
     score_onset_groups,
-    score_parts,
 )
 from ....models.score import (
     JianpuScore,
     Measure,
 )
 from .layout_types import MeasureRange, _Cell
-
-
-def _normalize_parts(scores: list[JianpuScore]) -> list[list[JianpuScore]]:
-    return score_parts(scores)
 
 
 def _assign_display_measure_numbers(
@@ -87,7 +82,7 @@ def _append_ranges(target: list[MeasureRange], cells: list[_Cell]) -> None:
             if measure is None:
                 continue
             page = measure.source_page_index or 0
-            number = _measure_number(measure.display_number)
+            number = measure_number_as_int(measure.display_number)
             end = (
                 number + max(measure.repeat_count, measure.multi_rest_count) - 1
                 if number is not None
@@ -114,6 +109,6 @@ def _append_ranges(target: list[MeasureRange], cells: list[_Cell]) -> None:
             break
 
 
-def _measure_number(value: object) -> int | None:
+def measure_number_as_int(value: object) -> int | None:
     text = str(value or "").strip()
     return int(text) if text.isdigit() else None

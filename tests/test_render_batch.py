@@ -426,3 +426,48 @@ def test_batch_title_is_native_and_does_not_duplicate_ocr_overlay(
     assert [block.text for block in response.pages[0].text_blocks] == ["作曲者", "♩=92"]
     # Placement deduplication must not remove source OCR metadata from the request.
     assert page.text_attachments == attachments
+
+
+def test_partial_rerender_reuses_files_but_preserves_all_measure_boxes(
+    tmp_path, monkeypatch
+):
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+    from score_trans.services.render import publication_pages
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    actions = RenderActions(uploads)
+    flattened = []
+    flatten = publication_pages._flatten_measures
+
+    def trace(parts):
+        flattened.append(len(parts))
+        return flatten(parts)
+
+    monkeypatch.setattr(publication_pages, "_flatten_measures", trace)
+
+    def render(last):
+        text = "1=C\n4/4\n" + "1 2 3 4 | " * 99 + f"1 2 3 {last} |"
+        return actions.render_batch_a4(
+            BatchRenderRequest(
+                pages=[BatchRenderPageRequest(jianpu_text=text)],
+                jianpu_measures_per_system=4,
+            )
+        ).pages
+
+    initial = render(4)
+    assert len(initial) > 1
+    assert flattened == [1]
+    repeated = render(4)
+    changed = render(5)
+    assert flattened == [1, 1, 1]
+    assert changed[-1].svg_file_id != initial[-1].svg_file_id
+    assert changed[0].svg_file_id == initial[0].svg_file_id
+    for before, cached, after in zip(initial, repeated, changed, strict=True):
+        assert before.svg_file_id == cached.svg_file_id
+        assert before.render_map_file_id == cached.render_map_file_id
+        assert before.measure_boxes == cached.measure_boxes == after.measure_boxes
+        assert uploads.get_path(after.svg_file_id).is_file()
+        assert uploads.get_path(after.render_map_file_id).is_file()

@@ -55,7 +55,7 @@ class PublicationRenderService:
             initial_measure_number=initial_measure_number,
             layout=layout,
         )
-        return self.write_a4_publication_pages(pages, scores, output_path)
+        return write_rendered_a4_pages_to_files(pages, scores, Path(output_path))
 
     def build_scores_a4_publication_pages(
         self,
@@ -110,16 +110,3 @@ class PublicationRenderService:
             cache_key, CachedRender(text_hash=text_hash, pages=pages, plan=plan)
         )
         return pages
-
-    def write_a4_publication_pages(
-        self,
-        pages: list[PublicationPage],
-        scores: list[JianpuScore],
-        output_path: str | Path,
-    ) -> list[RenderedA4FilePage]:
-        """Write pages produced by ``build_scores_a4_publication_pages``."""
-        return write_rendered_a4_pages_to_files(
-            pages,
-            scores,
-            Path(output_path),
-        )

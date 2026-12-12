@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ...domain.playback_timeline import score_parts
 from ...models.common.types import MeasureNumberMode
 from ...models.score import JianpuScore
 from .engraving.layout_types import PublicationPage
@@ -13,7 +12,12 @@ from .main import (
     render_scores_page_svg,
 )
 from .options import RenderOptions
-from .publication_pages import RenderedA4FilePage, _measure_boxes, _ranges
+from .publication_pages import (
+    RenderedA4FilePage,
+    _measure_boxes,
+    _ranges,
+    part_measures,
+)
 
 
 def write_pages(
@@ -51,7 +55,7 @@ def write_rendered_a4_pages_to_files(
 ) -> list[RenderedA4FilePage]:
     """只写已经完成排版的页面。以同一批场景生成 SVG 和定位框，避免两次分页结果不一致。"""
     paths = write_pages(pages, output_path)
-    parts = score_parts(scores) if scores else []
+    parts = part_measures(scores)
     return [
         RenderedA4FilePage(
             path=path,

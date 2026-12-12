@@ -1,22 +1,62 @@
-"""将本次写出的 SVG 和映射批量注册。未变更的页面继续引用各自的原文件。"""
+"""按整谱页序拼回已注册文件。保存时只写变化页，坐标和附件始终取自本次排版。"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from ...models.common.errors import (
-    RenderError,
-)
-from ...models.provenance.schemas import (
-    RenderedTextBlock,
-)
+from ...models.common.errors import RenderError
+from ...models.provenance.schemas import RenderedTextBlock
 from ...models.render.schemas import (
     RenderedSvgPage,
     RenderPageMeasureBox,
     RenderPageMeasureRange,
 )
-from ...services.files.upload_service import UploadService
-from ...services.render import RenderedA4FilePage
+from ..files.upload_service import UploadService
+from .publication_pages import (
+    A4_PAGE_HEIGHT,
+    A4_PAGE_WIDTH,
+    RenderedA4FilePage,
+    RenderedA4Page,
+)
+
+PageIds = tuple[str, str | None]
+
+
+def _register_files(
+    uploads: UploadService, pairs: list[tuple[Path, Path | None]]
+) -> list[PageIds]:
+    """一次更新索引，严格按每页的 SVG、来源映射顺序取回 ID。"""
+    paths = [path for pair in pairs for path in pair if path is not None]
+    if not paths:
+        return []
+    ids = iter(uploads.register_many(paths))
+    return [
+        (next(ids), next(ids) if mapping is not None else None) for _, mapping in pairs
+    ]
+
+
+def _registered_page(
+    index: int,
+    ids: PageIds,
+    page: RenderedA4FilePage | RenderedA4Page,
+    *,
+    reused: bool = False,
+) -> RenderedSvgPage:
+    # 缓存命中沿用已写出的定位文件，不在回执中另行补写播放区间。
+    return RenderedSvgPage(
+        page_index=index,
+        svg_file_id=ids[0],
+        render_map_file_id=ids[1],
+        page_width=A4_PAGE_WIDTH,
+        page_height=A4_PAGE_HEIGHT,
+        layout_key=page.layout_key,
+        note_index_start=None if reused else page.note_index_start,
+        note_index_end=None if reused else page.note_index_end,
+        note_group_start=None if reused else page.note_group_start,
+        note_group_end=None if reused else page.note_group_end,
+        playback_start_tick=None if reused else page.playback_start_tick,
+        playback_end_tick=None if reused else page.playback_end_tick,
+    )
 
 
 def register_pages(
@@ -24,159 +64,37 @@ def register_pages(
 ) -> list[RenderedSvgPage]:
     if not rendered_pages:
         raise RenderError("渲染未生成任何 SVG 页面")
-    paths_to_register: list[Path] = []
-    for rendered_page in rendered_pages:
-        paths_to_register.append(rendered_page.path)
-        if rendered_page.render_map_path is not None:
-            paths_to_register.append(rendered_page.render_map_path)
-    file_ids = uploads.register_many(paths_to_register)
-    cursor = 0
-    pages: list[RenderedSvgPage] = []
-    for index, rendered_page in enumerate(rendered_pages):
-        svg_file_id = file_ids[cursor]
-        cursor += 1
-        render_map_file_id: str | None = None
-        if rendered_page.render_map_path is not None:
-            render_map_file_id = file_ids[cursor]
-            cursor += 1
-        pages.append(
-            RenderedSvgPage(
-                svg_file_id=svg_file_id,
-                page_index=index,
-                page_width=1240,
-                page_height=1754,
-                render_map_file_id=render_map_file_id,
-                note_index_start=rendered_page.note_index_start,
-                note_index_end=rendered_page.note_index_end,
-                note_group_start=rendered_page.note_group_start,
-                note_group_end=rendered_page.note_group_end,
-                playback_start_tick=rendered_page.playback_start_tick,
-                playback_end_tick=rendered_page.playback_end_tick,
-                layout_key=rendered_page.layout_key,
-            )
-        )
-    return pages
+    ids = _register_files(
+        uploads, [(p.path, p.render_map_path) for p in rendered_pages]
+    )
+    return [_registered_page(i, ids[i], page) for i, page in enumerate(rendered_pages)]
 
 
 def register_batch_pages(
     uploads: UploadService,
-    rendered_pages: list[RenderedA4FilePage],
+    pages: list[RenderedA4Page],
+    changed: dict[int, Path],
+    reused: dict[int, PageIds],
     page_ocr_texts: dict[int, str],
     measure_ranges_by_page: list[list[RenderPageMeasureRange]],
-    rendered_text_blocks: dict[int, list[RenderedTextBlock]] | None = None,
-    *,
-    page_count: int | None = None,
-    changed_indices: list[int] | None = None,
-    reused_ids: dict[int, tuple[str, str | None]] | None = None,
-    measure_boxes_by_page: list[list] | None = None,
-    layout_key: str | None = None,
+    rendered_text_blocks: dict[int, list[RenderedTextBlock]],
 ) -> list[RenderedSvgPage]:
-    """Register freshly written pages, keeping the files of unchanged ones.
-
-    ``rendered_pages`` only covers ``changed_indices``; every other page
-    reuses the file ids in ``reused_ids`` and skips writing and registering.
-    """
-    if page_count is None:
-        if not rendered_pages:
-            raise RenderError("渲染未生成任何 SVG 页面")
-        page_count = len(rendered_pages)
-        changed_indices = list(range(page_count))
-    if not page_count:
+    if not pages:
         raise RenderError("渲染未生成任何 SVG 页面")
-    changed = list(changed_indices or [])
-    reused = dict(reused_ids or {})
-    by_index = dict(zip(changed, rendered_pages, strict=True))
-    # Register every SVG and render-map in one batch: persisting the index
-    # per file costs O(files x index size) and dominated the whole render.
-    paths_to_register: list[Path] = []
-    for index in changed:
-        rendered_page = by_index[index]
-        paths_to_register.append(rendered_page.path)
-        if rendered_page.render_map_path is not None:
-            paths_to_register.append(rendered_page.render_map_path)
-    file_ids = uploads.register_many(paths_to_register) if paths_to_register else []
-    cursor = 0
-    pages: list[RenderedSvgPage] = []
-    for index in range(page_count):
-        if index in reused:
-            svg_file_id, render_map_file_id = reused[index]
-            rendered_page = None
-        else:
-            rendered_page = by_index[index]
-            svg_file_id = file_ids[cursor]
-            cursor += 1
-            render_map_file_id = None
-            if rendered_page.render_map_path is not None:
-                render_map_file_id = file_ids[cursor]
-                cursor += 1
-        pages.append(
-            RenderedSvgPage(
-                svg_file_id=svg_file_id,
-                page_index=index,
-                page_width=1240,
-                page_height=1754,
-                measure_ranges=measure_ranges_by_page[index]
-                if index < len(measure_ranges_by_page)
-                else [],
-                measure_boxes=[
-                    RenderPageMeasureBox(
-                        index=box.index,
-                        part_index=box.part_index,
-                        x=box.x,
-                        y=box.y,
-                        width=box.width,
-                        height=box.height,
-                        measure_number=box.measure_number,
-                        source_start=box.source_start,
-                        source_end=box.source_end,
-                        raw_text=box.raw_text,
-                        source_page_index=box.source_page_index,
-                    )
-                    for box in (
-                        measure_boxes_by_page[index]
-                        if measure_boxes_by_page is not None
-                        and index < len(measure_boxes_by_page)
-                        else (
-                            getattr(rendered_page, "measure_boxes", [])
-                            if rendered_page is not None
-                            else []
-                        )
-                    )
-                ],
-                ocr_text=page_ocr_texts.get(index, ""),
-                render_map_file_id=render_map_file_id,
-                note_index_start=(
-                    rendered_page.note_index_start
-                    if rendered_page is not None
-                    else None
-                ),
-                note_index_end=(
-                    rendered_page.note_index_end if rendered_page is not None else None
-                ),
-                note_group_start=(
-                    rendered_page.note_group_start
-                    if rendered_page is not None
-                    else None
-                ),
-                note_group_end=(
-                    rendered_page.note_group_end if rendered_page is not None else None
-                ),
-                playback_start_tick=(
-                    rendered_page.playback_start_tick
-                    if rendered_page is not None
-                    else None
-                ),
-                playback_end_tick=(
-                    rendered_page.playback_end_tick
-                    if rendered_page is not None
-                    else None
-                ),
-                text_blocks=(rendered_text_blocks or {}).get(index, []),
-                layout_key=(
-                    rendered_page.layout_key
-                    if rendered_page is not None
-                    else (layout_key or "")
-                ),
-            )
-        )
-    return pages
+    registered = _register_files(
+        uploads,
+        [(path, path.with_suffix(".render-map.json")) for path in changed.values()],
+    )
+    ids = {**reused, **dict(zip(changed, registered, strict=True))}
+    result = []
+    for i, page in enumerate(pages):
+        entry = _registered_page(i, ids[i], page, reused=i in reused)
+        entry.measure_ranges = measure_ranges_by_page[i]
+        entry.measure_boxes = [
+            RenderPageMeasureBox.model_validate(box, from_attributes=True)
+            for box in page.measure_boxes
+        ]
+        entry.ocr_text = page_ocr_texts.get(i, "")
+        entry.text_blocks = rendered_text_blocks.get(i, [])
+        result.append(entry)
+    return result

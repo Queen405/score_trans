@@ -8,7 +8,6 @@ from dataclasses import replace
 from ...domain.jianpu import parse_jianpu_score
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.parse.live_jianpu import select_live_measure
-from ...domain.playback_timeline import score_parts
 from ...models.common.errors import JianpuValidationError, RenderError
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
@@ -20,7 +19,7 @@ from .engraving.incremental import RenderPlanCache
 from .engraving.layout_types import PublicationPage
 from .engraving.renderer import PublicationRenderer
 from .options import A4LayoutOptions, RenderOptions
-from .publication_pages import RenderedA4Page, _public_page
+from .publication_pages import RenderedA4Page, _public_page, part_measures
 from .publication_style import _a4_renderer, _style_from_options
 
 
@@ -169,7 +168,7 @@ def project_a4_publication_pages(
     scores: list[JianpuScore],
 ) -> list[RenderedA4Page]:
     """Project full pages into the public shape, keeping measure boxes."""
-    parts = score_parts(scores) if scores else []
+    parts = part_measures(scores)
     return [_public_page(page, parts=parts) for page in pages]
 
 

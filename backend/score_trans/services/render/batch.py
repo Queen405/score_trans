@@ -20,7 +20,6 @@ from ...models.render.schemas import (
 )
 from ...models.score import DocumentState, JianpuScore
 from ...services.files.upload_service import UploadService
-from ...services.render import RenderedA4FilePage
 from ...services.render.main import (
     PublicationPage,
     project_a4_publication_pages,
@@ -37,6 +36,8 @@ from .page_text import (
     _resolved_render_page_ocr_texts,
     combine_page_text,
 )
+from .publication_files import write_pages
+from .publication_pages import A4MeasureRange
 from .score_input import (
     TextPublication,
     XmlPublication,
@@ -49,7 +50,6 @@ from .source_ranges import (
     _renumber_scores_continuously,
     _request_source_page_index,
     _source_ranges_for_scores,
-    _SourcePageRange,
     _tag_score_source_page,
 )
 
@@ -197,26 +197,20 @@ class BatchPublication:
         changed_indices = [
             index for index in range(len(page_hashes)) if index not in reused_ids
         ]
-        rendered_pages: list[RenderedA4FilePage] = []
-        if changed_indices:
-            rendered_pages = (
-                self.text_renderer.render_service.write_a4_publication_pages(
-                    [publication_pages[index] for index in changed_indices],
-                    scores,
-                    svg_path,
-                )
-            )
+        # 来源框已经由整谱投影算好。只把发生变化的场景写盘，避免对同一份乐谱再次展开分谱。
+        changed_paths = (
+            write_pages([publication_pages[i] for i in changed_indices], svg_path)
+            if changed_indices
+            else []
+        )
         pages = register_batch_pages(
             self.uploads,
-            rendered_pages,
+            layout_pages,
+            dict(zip(changed_indices, changed_paths, strict=True)),
+            reused_ids,
             page_ocr_texts,
             measure_ranges_by_page,
             placement.rendered_blocks_by_page,
-            page_count=len(publication_pages),
-            changed_indices=changed_indices,
-            reused_ids=reused_ids,
-            measure_boxes_by_page=[page.measure_boxes for page in layout_pages],
-            layout_key=layout.key,
         )
         RENDER_PAGE_CACHE.put_files(
             cache_key,
@@ -238,7 +232,7 @@ class BatchPublication:
         self,
         req: BatchRenderRequest,
         rendered_scores: list[JianpuScore],
-    ) -> list[_SourcePageRange]:
+    ) -> list[A4MeasureRange]:
         source_pages = req.source_pages or req.pages
         if source_pages == req.pages:
             return _source_ranges_for_scores(rendered_scores)

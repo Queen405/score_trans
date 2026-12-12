@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from ...models.render.schemas import (
     BatchRenderPageRequest,
     RenderPageMeasureRange,
 )
 from ...models.score import JianpuScore
-from ...services.render import A4MeasureRange
-
-
-@dataclass(slots=True)
-class _SourcePageRange:
-    source_page_index: int
-    start_measure_number: int | None
-    end_measure_number: int | None
+from .engraving.measure_numbers import measure_number_as_int
+from .publication_pages import A4MeasureRange
 
 
 def _join_batch_parts(
@@ -88,20 +80,20 @@ def _source_page_for_index(
     return None
 
 
-def _source_ranges_for_scores(scores: list[JianpuScore]) -> list[_SourcePageRange]:
-    ranges: list[_SourcePageRange] = []
+def _source_ranges_for_scores(scores: list[JianpuScore]) -> list[A4MeasureRange]:
+    ranges: list[A4MeasureRange] = []
     for index, score in enumerate(scores):
         starts: list[int] = []
         ends: list[int] = []
         for measure in score.measures:
-            start = _measure_number_as_int(measure.display_number)
+            start = measure_number_as_int(measure.display_number)
             if start is None:
                 continue
             repeat_count = max(1, int(getattr(measure, "repeat_count", 1) or 1))
             starts.append(start)
             ends.append(start + repeat_count - 1)
         ranges.append(
-            _SourcePageRange(
+            A4MeasureRange(
                 source_page_index=(
                     next(
                         (
@@ -121,18 +113,18 @@ def _source_ranges_for_scores(scores: list[JianpuScore]) -> list[_SourcePageRang
 
 def _page_measure_ranges(
     page_ranges: list[A4MeasureRange],
-    source_ranges: list[_SourcePageRange],
+    source_ranges: list[A4MeasureRange],
 ) -> list[RenderPageMeasureRange]:
     page_start, page_end = _measure_bounds(page_ranges)
-    if page_start is None or page_end is None or not source_ranges:
+
+    def original_ranges() -> list[RenderPageMeasureRange]:
         return [
-            RenderPageMeasureRange(
-                source_page_index=item.source_page_index,
-                start_measure_number=item.start_measure_number,
-                end_measure_number=item.end_measure_number,
-            )
+            RenderPageMeasureRange.model_validate(item, from_attributes=True)
             for item in page_ranges
         ]
+
+    if page_start is None or page_end is None or not source_ranges:
+        return original_ranges()
     ranges: list[RenderPageMeasureRange] = []
     for item in source_ranges:
         if item.start_measure_number is None or item.end_measure_number is None:
@@ -147,14 +139,7 @@ def _page_measure_ranges(
                     end_measure_number=end,
                 )
             )
-    return ranges or [
-        RenderPageMeasureRange(
-            source_page_index=item.source_page_index,
-            start_measure_number=item.start_measure_number,
-            end_measure_number=item.end_measure_number,
-        )
-        for item in page_ranges
-    ]
+    return ranges or original_ranges()
 
 
 def _measure_bounds(
@@ -173,11 +158,6 @@ def _measure_bounds(
     if not starts or not ends:
         return None, None
     return min(starts), max(ends)
-
-
-def _measure_number_as_int(value: object) -> int | None:
-    text = str(value or "").strip()
-    return int(text) if text.isdigit() else None
 
 
 def _renumber_score(score: JianpuScore, start: int) -> None:

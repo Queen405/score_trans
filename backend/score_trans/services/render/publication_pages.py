@@ -5,13 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ...models.score import JianpuScore
+from ...domain.playback_timeline import score_parts
+from ...models.score import JianpuScore, Measure
 from .engraving.layout_types import MeasureRange, PublicationPage
+from .engraving.measure_numbers import _flatten_measures, measure_number_as_int
 from .engraving.scene import MeasureBox
 
 A4_PAGE_WIDTH = 1240
-
-
 A4_PAGE_HEIGHT = 1754
 
 
@@ -68,11 +68,12 @@ class RenderedA4FilePage:
     layout_key: str = ""
 
 
-def _public_page(
-    page: PublicationPage,
-    *,
-    parts: list[list[JianpuScore]] | None = None,
-) -> RenderedA4Page:
+def part_measures(scores: list[JianpuScore]) -> list[list[Measure]]:
+    """小节序号在每个分谱内从零开始。全曲只展开一次，供各页命中框查询。"""
+    return [_flatten_measures(part) for part in score_parts(scores)]
+
+
+def _public_page(page: PublicationPage, parts: list[list[Measure]]) -> RenderedA4Page:
     return RenderedA4Page(
         svg=page.svg,
         measure_ranges=_ranges(page.measure_ranges),
@@ -88,29 +89,15 @@ def _public_page(
 
 
 def _measure_boxes(
-    boxes: list[MeasureBox],
-    *,
-    parts: list[list[JianpuScore]] | None = None,
+    boxes: list[MeasureBox], *, parts: list[list[Measure]]
 ) -> list[A4MeasureBox]:
-    """Convert scene measure boxes into public boxes with source ranges.
-
-    ``MeasureBox.index`` is the flattened measure index *within its part*, so
-    resolving the source range needs the same flattening the renderer used.
-    Without ``parts`` the geometry is still returned; only the source range is
-    left unset, which keeps callers that do not need editing intact.
-    """
-    flattened: list[list] = []
-    if parts is not None:
-        flattened = [
-            [measure for score in part for measure in score.measures] for part in parts
-        ]
     result: list[A4MeasureBox] = []
     for box in boxes:
         measure = None
-        if box.part_index < len(flattened):
-            part_measures = flattened[box.part_index]
-            if 0 <= box.index < len(part_measures):
-                measure = part_measures[box.index]
+        if 0 <= box.part_index < len(parts) and 0 <= box.index < len(
+            parts[box.part_index]
+        ):
+            measure = parts[box.part_index][box.index]
         result.append(
             A4MeasureBox(
                 index=box.index,
@@ -119,31 +106,15 @@ def _measure_boxes(
                 y=box.y,
                 width=box.width,
                 height=box.height,
-                measure_number=_measure_number(measure),
+                measure_number=measure_number_as_int(measure.display_number)
+                if measure is not None
+                else None,
                 source_start=getattr(measure, "source_start_utf16", None),
                 source_end=getattr(measure, "source_end_utf16", None),
-                raw_text=_measure_raw_text(measure),
                 source_page_index=getattr(measure, "source_page_index", None),
             )
         )
     return result
-
-
-def _measure_number(measure) -> int | None:
-    if measure is None:
-        return None
-    text = str(getattr(measure, "display_number", "") or "").strip()
-    return int(text) if text.isdigit() else None
-
-
-def _measure_raw_text(measure) -> str:
-    """Best-effort source text for a measure, reconstructed from its events.
-
-    The A4 path parses from text but does not retain per-measure raw slices, so
-    the client derives the exact slice from ``source_start``/``source_end``.
-    Returning an empty string keeps the contract honest instead of guessing.
-    """
-    return ""
 
 
 def _ranges(ranges: list[MeasureRange]) -> list[A4MeasureRange]:
