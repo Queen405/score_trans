@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from typing import Any
+
 from pydantic import BaseModel, Field
+
+from ..common.messages import LocalizedMessage
 
 
 class TaskStatusEvent(BaseModel):
@@ -10,8 +13,8 @@ class TaskStatusEvent(BaseModel):
     stage: str
     percent: int
     updated_at: float
-    message: str = ""
-    error: str | None = None
+    message: LocalizedMessage | None = None
+    error: LocalizedMessage | None = None
 
 
 class TaskResultResponse(TaskStatusEvent):

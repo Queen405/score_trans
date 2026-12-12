@@ -8,10 +8,9 @@ from threading import Event
 from typing import Any
 
 import httpx
-from pydantic import BaseModel
 import pytest
-
 import score_trans.api.app as app_module
+from pydantic import BaseModel
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import (
     get_pipeline_actions,
@@ -23,10 +22,11 @@ from score_trans.dao.tasks.task_dao import TaskDao
 from score_trans.exec.pipeline.actions import PipelineActions
 from score_trans.exec.recognize.actions import RecognizeActions
 from score_trans.exec.settings.actions import SettingsActions
-from score_trans.exec.tasks.background import run_sync_task, schedule_background_task
 from score_trans.exec.tasks.actions import TaskActions
-from score_trans.models.tasks.entities import TaskProgress, TaskStatus
+from score_trans.exec.tasks.background import run_sync_task, schedule_background_task
+from score_trans.models.common.messages import msg
 from score_trans.models.settings.config import ToolConfig
+from score_trans.models.tasks.entities import TaskProgress, TaskStatus
 from score_trans.services.files.upload_service import UploadService
 from score_trans.services.settings.settings_service import SettingsService
 from score_trans.services.tasks.task_service import TaskManager
@@ -52,7 +52,7 @@ def test_global_stream_reports_progress_without_result() -> None:
                 status=TaskStatus.RUNNING,
                 stage="work",
                 percent=42,
-                message="working",
+                message=msg("progress.start"),
             )
             await manager.complete(task_id, {"ok": True})
 
@@ -80,7 +80,7 @@ def test_run_sync_task_updates_task_to_completed() -> None:
         task_id = actions.create_task()
 
         def action(progress):
-            progress("work", 33, "working")
+            progress("work", 33, msg("progress.start"))
             return FakeResult(value="done")
 
         await run_sync_task(task_id, actions, action)
@@ -226,7 +226,7 @@ def test_task_manager_marks_interrupted_tasks_failed_on_recovery(tmp_path) -> No
             status=TaskStatus.RUNNING,
             stage="omr",
             percent=99,
-            message="识别中",
+            message=msg("progress.start"),
         )
     )
 
@@ -242,7 +242,7 @@ def test_task_manager_marks_interrupted_tasks_failed_on_recovery(tmp_path) -> No
     assert recovered.status == TaskStatus.FAILED
     assert recovered.percent == 99
     assert recovered.expires_at == 230.0
-    assert "重启" in (recovered.error or "")
+    assert recovered.error == msg("progress.restart")
 
 
 def test_task_dao_load_active_only_returns_recoverable_statuses(tmp_path) -> None:
@@ -281,7 +281,7 @@ def test_task_dao_unknown_status_becomes_failed_diagnostic(tmp_path) -> None:
 
     assert progress is not None
     assert progress.status == TaskStatus.FAILED
-    assert "paused-by-old-version" in (progress.error or "")
+    assert progress.error and "paused-by-old-version" in (progress.error.detail or "")
 
 
 def test_schedule_background_task_tracks_until_done() -> None:

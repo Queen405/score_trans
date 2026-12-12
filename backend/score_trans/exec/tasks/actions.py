@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import TaskStatus
 from ...models.tasks.schemas import TaskBatchStatusResponse, TaskResultResponse
 from ...services.tasks.task_service import TaskManager, status_event
@@ -29,20 +30,24 @@ class TaskActions:
         await self.manager.update(task_id, **kwargs)
 
     async def start(
-        self, task_id: str, *, stage: str = "start", message: str = "任务已开始"
+        self,
+        task_id: str,
+        *,
+        stage: str = "start",
+        message: LocalizedMessage | None = None,
     ) -> None:
         await self.update(
             task_id,
             status=TaskStatus.RUNNING,
             stage=stage,
             percent=0,
-            message=message,
+            message=message or msg("progress.taskStart"),
         )
 
     async def complete(self, task_id: str, result: dict) -> None:
         await self.manager.complete(task_id, result)
 
-    async def fail(self, task_id: str, error: str) -> None:
+    async def fail(self, task_id: str, error: LocalizedMessage) -> None:
         await self.manager.fail(task_id, error)
 
     def global_events(self) -> AsyncGenerator[str, None]:

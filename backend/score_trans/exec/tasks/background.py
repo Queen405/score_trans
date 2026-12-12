@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from typing import Any
 
+from ...models.common.errors import failure
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import ProgressCallback, TaskStatus
 from ...services.settings.settings_service import SettingsService
 from .actions import TaskActions
@@ -85,7 +87,7 @@ async def run_sync_task(
     loop = asyncio.get_running_loop()
     cancelled = threading.Event()
 
-    def progress(stage: str, percent: int, message: str) -> None:
+    def progress(stage: str, percent: int, message: LocalizedMessage) -> None:
         if cancelled.is_set():
             return
         if trace is not None:
@@ -110,7 +112,9 @@ async def run_sync_task(
     async def execute() -> Any:
         await tasks.start(task_id)
         if trace is not None:
-            await asyncio.to_thread(trace.record, "running", "start", "开始识别")
+            await asyncio.to_thread(
+                trace.record, "running", "start", msg("progress.start")
+            )
         return await asyncio.to_thread(action, progress)
 
     try:
@@ -123,21 +127,21 @@ async def run_sync_task(
         cancelled.set()
         if trace is not None:
             await asyncio.to_thread(
-                trace.record, "failed", "interrupted", "后端退出，识别中断"
+                trace.record, "failed", "interrupted", msg("progress.interrupted")
             )
-        await tasks.fail(task_id, "任务被服务关闭中断")
+        await tasks.fail(task_id, msg("progress.shutdown"))
         raise
     except Exception as exc:
         if trace is not None:
-            await asyncio.to_thread(trace.record, "failed", "failed", "识别失败")
-        await tasks.fail(task_id, _error_message(exc))
+            await asyncio.to_thread(
+                trace.record, "failed", "failed", msg("progress.failed")
+            )
+        await tasks.fail(task_id, failure(exc, trace.engine if trace else "task"))
         return
 
     if trace is not None:
         message = (
-            "已取得 MusicXML，等待同批次按页序转写"
-            if trace.engine == "omr"
-            else "AI 已返回简谱，等待写入历史"
+            msg("progress.wait") if trace.engine == "omr" else msg("progress.waitAi")
         )
         await asyncio.to_thread(trace.record, "waiting", "engine_done", message)
     await tasks.complete(task_id, _result_to_dict(result))
@@ -151,12 +155,3 @@ def _result_to_dict(result: Any) -> dict[str, Any]:
     if isinstance(result, dict):
         return result
     return {"value": result}
-
-
-def _error_message(exc: Exception) -> str:
-    detail = getattr(exc, "detail", None)
-    if isinstance(detail, str):
-        return detail
-    if detail is not None:
-        return str(detail)
-    return str(exc)

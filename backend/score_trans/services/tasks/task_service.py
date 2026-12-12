@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
-from dataclasses import replace
-import math
 import logging
+import math
 import time
 import uuid
+from collections.abc import AsyncGenerator
+from dataclasses import replace
 from typing import Any
 
 from ...dao.tasks.task_dao import TaskDao
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import TaskProgress, TaskStatus
 from ...models.tasks.schemas import TaskBatchStatusResponse, TaskStatusEvent
 
@@ -64,7 +65,7 @@ class TaskManager:
             active = self._dao.load_active(now)
             for progress in active:
                 if progress.status not in (TaskStatus.COMPLETED, TaskStatus.FAILED):
-                    message = "任务因后端服务重启而中断，请重新识别"
+                    message = msg("progress.restart")
                     progress.status = TaskStatus.FAILED
                     progress.message = message
                     progress.error = message
@@ -136,11 +137,11 @@ class TaskManager:
             task_id,
             status=TaskStatus.COMPLETED,
             percent=100,
-            message="任务完成",
+            message=msg("progress.taskDone"),
             result=result,
         )
 
-    async def fail(self, task_id: str, error: str) -> None:
+    async def fail(self, task_id: str, error: LocalizedMessage) -> None:
         await self.update(task_id, status=TaskStatus.FAILED, error=error, message=error)
 
     async def global_events(self) -> AsyncGenerator[str, None]:
