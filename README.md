@@ -36,6 +36,8 @@ title=初次练习
 
 ## 参与开发
 
+改动前阅读[开发规范](docs/coding-standards.md)，提交前执行[统一检查并审查差异](docs/code-review.md)。
+
 从[开发环境](docs/development.md)开始。提交前按[维护与回归指南](docs/maintenance.md)选择检查项。模块分工见 [MVC 架构](docs/architecture.md)和[代码导航](docs/file-by-file.md)。安装包与更新渠道由[发布流程](RELEASE.md)管理。
 
 ## 许可与来源

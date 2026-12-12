@@ -16,6 +16,7 @@ PAGES = [
     ROOT / name
     for name in (
         "README.md",
+        "backend/AGENTS.md",
         "CONTEXT.md",
         "RELEASE.md",
         "THIRD_PARTY_NOTICES.md",

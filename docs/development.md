@@ -90,7 +90,7 @@ export SCORE_TRANS_API_TOKEN="$(.venv/Scripts/python.exe -c 'import secrets; pri
 
 ## 6. 提交前检查
 
-以下命令在根目录执行。每次 pytest 运行使用新目录，避免重用其他工作树的测试目录。Ruff 版本与[质量工作流](../.github/workflows/ci.yml)一致。
+先在根目录运行 `.venv/Scripts/python.exe -B tools/check.py --changed`，范围和 Hook 配置见[统一检查](code-review.md)。下列命令用于单独排查。每次 pytest 运行使用新目录，避免重用其他工作树的测试目录。测试依赖中的 Ruff 版本与[质量工作流](../.github/workflows/ci.yml)一致。
 
 ```bash
 mkdir -p D:/tmp/score_trans/tests

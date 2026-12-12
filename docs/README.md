@@ -21,6 +21,7 @@
 | 准备依赖、启动项目、运行测试 | [开发环境](development.md) · [配置与存储](environment.md) |
 | 理清源页、历史页与渲染页 | [术语与数据关系](../CONTEXT.md) |
 | 确定代码归属、查找入口 | [MVC 架构](architecture.md) · [代码导航](file-by-file.md) · [桌面端开发约定](../desktop/AGENTS.md) |
+| 编写和审查代码 | [开发规范](coding-standards.md) · [审查与自动检查](code-review.md) · [后端开发约定](../backend/AGENTS.md) |
 | 修改功能并验证回归 | [维护与回归指南](maintenance.md) · [演奏记号视觉检查](../tools/mark_review/README.md) |
 | 构建、验收和恢复发布 | [打包与验收](packaging.md) · [发布手册](../RELEASE.md) |
 | 查找源码与许可文件 | [许可文件索引](licensing.md) · [第三方声明](../THIRD_PARTY_NOTICES.md) |
