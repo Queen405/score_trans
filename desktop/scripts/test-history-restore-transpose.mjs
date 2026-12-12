@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { setup, before, edited, transposed, success, settle, deferred, convertViewFunction } from './lib/history-fixture.mjs'
-import { nextTick, ref } from 'vue'
+import { setup, before, edited, transposed, success, settle } from './lib/history-fixture.mjs'
+import { nextTick } from 'vue'
 
 test('pasting the first score keeps its written key and allows saving', async (t) => {
   const ctx = setup(t)
@@ -271,60 +271,4 @@ test('disabling auto-transpose invalidates an in-flight result without blocking 
   assert.equal(ctx.model.value, edited)
   assert.equal(await ctx.restore(), true)
   assert.equal(ctx.saved[0].jianpu_text, edited)
-})
-
-test('export uses the clicked format once while the pending edit is being committed', async () => {
-  const pending = deferred()
-  const exportFormat = ref('pdf')
-  const saved = []
-  const store = { isBusy: false, currentBatchId: 'a', setBusy(value) { this.isBusy = value } }
-  const run = convertViewFunction('exportScore', {
-    store, exportFormat, isRenderingFinal: ref(false), errorLine: ref(-1),
-    flushPendingEdits: () => pending.promise,
-    renderExportSvgIds: async () => ['page'],
-    finalRenderPageIndex: ref(0),
-    getExportFilename: ext => 'score.' + ext,
-    exportApi: {
-      exportRenderedPdf: async () => ({ file_id: 'pdf' }),
-      exportRenderedImages: async () => ({ files: [{ file_id: 'png', filename: 'score.png' }] }),
-    },
-    requireData: result => result,
-    finalizeExport: async ({ fileId }, name) => saved.push([fileId, name]),
-    log: { addLog() {} }, message: { success() {} }, t: key => key,
-  })
-  const first = run()
-  const second = run()
-  exportFormat.value = 'png'
-  pending.resolve(true)
-  await Promise.all([first, second])
-  assert.deepEqual(saved, [['pdf', 'score.pdf']])
-  assert.equal(store.isBusy, false)
-})
-
-test('a failed edit flush reports the export error and releases the busy state', async () => {
-  const store = { isBusy: false, currentBatchId: 'a', setBusy(value) { this.isBusy = value } }
-  const errors = []
-  const run = convertViewFunction('exportScore', {
-    store, exportFormat: ref('pdf'), isRenderingFinal: ref(false), errorLine: ref(-1),
-    flushPendingEdits: async () => { throw new Error('transpose failed') },
-    isRenderAborted: () => false, handleJianpuOutputBlocked: () => false, extractErrorLine: () => -1,
-    log: { addError: entry => errors.push(entry.key) }, message: { error() {} },
-  })
-  await run()
-  assert.deepEqual(errors, ['convert.message.exportFailed'])
-  assert.equal(store.isBusy, false)
-})
-
-test('export stops if the active batch changes while committing an edit', async () => {
-  const store = { isBusy: false, currentBatchId: 'a', setBusy(value) { this.isBusy = value } }
-  const run = convertViewFunction('exportScore', {
-    store, exportFormat: ref('pdf'), isRenderingFinal: ref(false), errorLine: ref(-1),
-    flushPendingEdits: async () => {
-      store.currentBatchId = 'b'
-      return true
-    },
-    renderExportSvgIds: () => assert.fail('must not export a different batch'),
-  })
-  await run()
-  assert.equal(store.isBusy, false)
 })

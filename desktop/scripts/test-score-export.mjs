@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createLoader } from './lib/load-source.mjs'
 
-function exportHarness(t, { text = '1 2 3', outputDir = '', fail = false } = {}) {
+function exportHarness(t, { text = '1 2 3', outputDir = '', fail = false, flushPendingEdits = async () => true } = {}) {
   const calls = []
+  const errors = []
   const store = {
     currentBatchId: 'batch', currentBatchLabel: 'score',
     currentBatchPages: [{ musicxmlFileId: 'one' }, { musicxmlFileId: 'two' }],
@@ -31,7 +32,7 @@ function exportHarness(t, { text = '1 2 3', outputDir = '', fail = false } = {})
   const load = createLoader({
     '../stores/workspace': { useWorkspaceStore: () => store },
     '../stores/settings': { useSettingsStore: () => ({ outputDir, targetKey: 'G' }) },
-    '../stores/log': { useLogStore: () => ({ addLog() {}, addError() {} }) },
+    '../stores/log': { useLogStore: () => ({ addLog() {}, addError(entry) { errors.push(entry.key) } }) },
     'naive-ui': { useMessage: () => ({ success() {}, error() { calls.push(['error']) } }) },
     '../i18n': { t: key => key, present: String },
     '../api/client': {
@@ -43,7 +44,7 @@ function exportHarness(t, { text = '1 2 3', outputDir = '', fail = false } = {})
   const controller = load('composables/useScoreExport.ts').useScoreExport({
     isRenderingFinal: { value: false }, errorLine: {}, jianpuText: { value: text },
     finalRenderPageIndex: { value: 1 }, renderExportSvgIds: async () => ['a', 'b'],
-    flushPendingEdits: async () => true, handleJianpuOutputBlocked: () => false, extractErrorLine: () => -1,
+    flushPendingEdits, handleJianpuOutputBlocked: () => false, extractErrorLine: () => -1,
   })
   async function run(format) {
     controller.exportFormat.value = format
@@ -51,7 +52,7 @@ function exportHarness(t, { text = '1 2 3', outputDir = '', fail = false } = {})
     assert.equal(store.isBusy, false)
     return calls
   }
-  return { run, store }
+  return { run, store, controller, calls, errors }
 }
 
 test('PNG downloads the active page and releases its URL even if the click fails', async t => {
@@ -83,3 +84,38 @@ for (const [format, method] of [['mid', 'exportMidi'], ['musicxml', 'exportMusic
     assert.deepEqual(call[1].musicxml_file_ids, ['one', 'two'])
   })
 }
+
+test('export uses the clicked format once while the pending edit is being committed', async t => {
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const { controller, store, calls } = exportHarness(t, { flushPendingEdits: () => pending })
+  const first = controller.exportScore()
+  const second = controller.exportScore()
+  assert.equal(store.isBusy, true)
+  controller.exportFormat.value = 'png'
+  release(true)
+  await Promise.all([first, second])
+  assert.deepEqual(calls, [
+    ['exportRenderedPdf', ['a', 'b'], 'score.pdf'],
+    ['download', 'score.pdf', 'blob:score'], ['release', 'blob:score'],
+  ])
+  assert.equal(store.isBusy, false)
+})
+
+test('a failed edit flush reports the export error and releases the busy state', async t => {
+  const { run, errors } = exportHarness(t, {
+    flushPendingEdits: async () => { throw new Error('transpose failed') },
+  })
+  assert.deepEqual(await run('pdf'), [['error']])
+  assert.deepEqual(errors, ['convert.message.exportFailed'])
+})
+
+test('export stops if the active batch changes while committing an edit', async t => {
+  const { run, store } = exportHarness(t, {
+    flushPendingEdits: async () => {
+      store.currentBatchId = 'another-batch'
+      return true
+    },
+  })
+  assert.deepEqual(await run('pdf'), [])
+})
