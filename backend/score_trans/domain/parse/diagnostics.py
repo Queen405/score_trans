@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from bisect import bisect_left
+from collections.abc import Callable
 
 from ...models.common.messages import msg, technical
 from ...models.syntax.schemas import (
@@ -18,15 +18,13 @@ from ..jianpu_tokens import (
 from ..performance_marks import (
     mark_for_token,
 )
+from .diagnostic_mask import DiagnosticMask
 from .diagnostic_ranges import (
     _measure_number_spans,
     _part_bounds_from_markers,
     _relabel_measure_numbers,
-    _relabel_part_error_measure,
 )
-from .validation_session import ValidationSession
 from .lexer import (
-    _is_key_or_time_token,
     _is_tempo_token,
     _key_signature_value,
     _parse_tempo_token,
@@ -41,7 +39,6 @@ from .notation_types import (
     ParsedJianpuPart,
     _LyricLine,
     _syntax_error,
-    _TextPositionIndex,
     _Token,
     _utf16_length,
 )
@@ -68,16 +65,21 @@ from .section_markers import (
     _PART_MARKER_START_RE,
     _strip_page_marker_lines,
 )
+from .validation_session import ValidationSession
 
 
 def validate_jianpu_document(
-    text: str, *, check_measure_durations: bool = False
+    text: str,
+    *,
+    check_measure_durations: bool = False,
+    checkpoint: Callable[[], None] | None = None,
 ) -> tuple[list[SyntaxDiagnostic], list[LyricLineSummary], list[SyntaxDiagnostic]]:
     """Validate notation and lyrics together using one request-local parse session."""
-    session = ValidationSession(text.lstrip("\ufeff"))
+    session = ValidationSession(text.lstrip("\ufeff"), checkpoint)
     diagnostics = _validate_jianpu_text(
         session, check_measure_durations=check_measure_durations
     )
+    session.checkpoint()
     lyrics, warnings = _validate_jianpu_lyrics(session)
     return diagnostics, lyrics, warnings
 
@@ -165,7 +167,9 @@ def _check_tokens(
     except ValueError as exc:
         diagnostics.append(_document_syntax_diagnostic(normalized, str(exc)))
         token_lines = []
-    for token in token_lines:
+    for index, token in enumerate(token_lines):
+        if index % 128 == 0:
+            session.checkpoint()
         try:
             _validate_jianpu_token(token)
         except JianpuSyntaxError as exc:
@@ -205,16 +209,15 @@ def _recover_parts(
     check_measure_durations: bool,
 ) -> tuple[str, list[ParsedJianpuPart]] | None:
     normalized = session.text
-    mask: _DiagnosticMask | None = None
+    mask: DiagnosticMask | None = None
     duration_text = normalized
     if diagnostics:
-        mask = _DiagnosticMask(normalized, token_lines, session.positions, diagnostics)
+        mask = DiagnosticMask(normalized, token_lines, session.positions, diagnostics)
         duration_text = mask.text()
     for _attempt in range(100):
         try:
             return duration_text, session.parts(duration_text)
         except JianpuSyntaxError as exc:
-            _relabel_part_error_measure(duration_text, exc.token, session=session)
             diagnostic = exc.diagnostic()
         except ValueError as exc:
             diagnostic = _document_syntax_diagnostic(normalized, str(exc))
@@ -230,7 +233,7 @@ def _recover_parts(
         if not _record_parse_error(diagnostics, diagnostic, check_measure_durations):
             return None
         if mask is None:
-            mask = _DiagnosticMask(normalized, token_lines, session.positions)
+            mask = DiagnosticMask(normalized, token_lines, session.positions)
         mask.add(diagnostic)
         masked = mask.text()
         if masked == duration_text:
@@ -285,6 +288,7 @@ def _validate_jianpu_lyrics(
     summaries: list[LyricLineSummary] = []
     warnings: list[SyntaxDiagnostic] = []
     for part in parts:
+        session.checkpoint()
         start = session.positions.codepoint(part.body_start_utf16)
         end = session.positions.codepoint(part.body_end_utf16)
         lines, _ = _extract_lyric_blocks(
@@ -334,76 +338,6 @@ def _part_lyric_diagnostics(
                     )
                 )
     return summaries, warnings
-
-
-class _DiagnosticMask:
-    """Apply diagnostic masks in discovery order, without rescanning old ranges."""
-
-    def __init__(
-        self,
-        text: str,
-        tokens: list[_Token],
-        positions: _TextPositionIndex,
-        issues: list[SyntaxDiagnostic] | None = None,
-    ) -> None:
-        self.original = text
-        self.characters = list(text)
-        self.positions = positions
-        self.tokens = sorted(
-            (
-                token
-                for token in tokens
-                if token.start_utf16 is not None and token.end_utf16 is not None
-            ),
-            key=lambda token: token.start_utf16 or 0,
-        )
-        self.starts = [token.start_utf16 or 0 for token in self.tokens]
-        for issue in issues or ():
-            self.add(issue)
-
-    def text(self) -> str:
-        return "".join(self.characters)
-
-    def add(self, diagnostic: SyntaxDiagnostic) -> None:
-        if diagnostic.end <= diagnostic.start:
-            return
-        start = self.positions.codepoint(diagnostic.start)
-        end = self.positions.codepoint(diagnostic.end)
-        for index in range(start, end):
-            if self.characters[index] not in {"\n", "\r"}:
-                self.characters[index] = " " * (
-                    self.positions.offsets[index + 1] - self.positions.offsets[index]
-                )
-        if diagnostic.description.key == "diagnostic.laneOverflow":
-            self._keep_structure(diagnostic)
-
-    def _keep_structure(self, diagnostic: SyntaxDiagnostic) -> None:
-        first = bisect_left(self.starts, diagnostic.start)
-        last = bisect_left(self.starts, diagnostic.end)
-        body_index: int | None = None
-        for token in self.tokens[first:last]:
-            assert token.start_utf16 is not None and token.end_utf16 is not None
-            if token.end_utf16 > diagnostic.end or token.start_utf16 >= token.end_utf16:
-                continue
-            start = self.positions.codepoint(token.start_utf16)
-            raw = token.value
-            if (
-                raw in {"|", "||", "|:", ":|"}
-                or raw in _ENDING_CLOSE_TOKENS
-                or _ENDING_OPEN_PATTERN.fullmatch(raw)
-                or re.fullmatch(r"\*\d+", raw)
-                or _is_key_or_time_token(raw)
-                or _is_tempo_token(raw)
-            ):
-                end = self.positions.codepoint(token.end_utf16)
-                self.characters[start:end] = list(self.original[start:end])
-            elif body_index is None:
-                body_index = start
-        if body_index is not None:
-            self.characters[body_index] = "0".ljust(
-                self.positions.offsets[body_index + 1]
-                - self.positions.offsets[body_index]
-            )
 
 
 def _document_syntax_diagnostic(text: str, raw_message: str) -> SyntaxDiagnostic:

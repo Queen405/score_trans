@@ -10,6 +10,7 @@ from ...models.score import (
     JianpuScore,
 )
 from ..voices import split_staff_name
+from .diagnostic_ranges import _relabel_part_error_measure
 from .lexer import _read_new_syntax
 from .notation_types import (
     JianpuOptions,
@@ -117,10 +118,18 @@ def _unmarked_part(
     ]
 
 
+def _offset_measures(score: JianpuScore, base_utf16: int) -> None:
+    for measure in score.measures:
+        if measure.source_start_utf16 is not None:
+            measure.source_start_utf16 += base_utf16
+        if measure.source_end_utf16 is not None:
+            measure.source_end_utf16 += base_utf16
+
+
 def _parse_section(
     text: str,
     section: PartSection,
-    part_index: int,
+    parsed: list[ParsedJianpuPart],
     page_count: int,
     *,
     title: str | None,
@@ -128,6 +137,7 @@ def _parse_section(
     recovery: _PreviewRecovery | None,
     session: ValidationSession | None,
 ) -> ParsedJianpuPart:
+    part_index = len(parsed)
     start, end = section.start, section.end
     page_index = section.page_index
     part_text = _strip_page_marker_lines(text[start:end])
@@ -150,15 +160,14 @@ def _parse_section(
                 _close_open_ending=close_ending,
             )
     except JianpuSyntaxError as exc:
-        raise _remap_part_syntax_error(exc, text, start) from exc
+        error = _remap_part_syntax_error(exc, text, start)
+        if session is not None:
+            _relabel_part_error_measure(error.token, parsed, page_index)
+        raise error from exc
     if recovery is not None:
         _attach_recovered_syntax_errors(score, recovery, text, start)
     base_utf16 = _utf16_length(text[:start])
-    for measure in score.measures:
-        if measure.source_start_utf16 is not None:
-            measure.source_start_utf16 += base_utf16
-        if measure.source_end_utf16 is not None:
-            measure.source_end_utf16 += base_utf16
+    _offset_measures(score, base_utf16)
 
     score.part_index = part_index
     score.part_name, score.part_staff = split_staff_name(section.name)
@@ -221,7 +230,7 @@ def parse_jianpu_parts(
         part = _parse_section(
             text,
             section,
-            len(parts),
+            parts,
             page_count,
             title=title,
             document_state=document_state,

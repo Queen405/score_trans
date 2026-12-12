@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from re import Match
 
@@ -16,8 +17,9 @@ from .section_markers import _ParsedPageMarker
 class ValidationSession:
     """Private to one validation request; never shares mutable scores across requests."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, checkpoint: Callable[[], None] | None = None) -> None:
         self.text = text
+        self.checkpoint = checkpoint or (lambda: None)
         self.positions = _TextPositionIndex(text)
         self._markers: tuple[list[_ParsedPageMarker], list[Match[str]]] | None = None
         self._scores: dict[
@@ -30,6 +32,7 @@ class ValidationSession:
         self._counts: dict[str, int | None] = {}
 
     def prepare(self) -> list[SyntaxDiagnostic]:
+        self.checkpoint()
         issues: list[SyntaxDiagnostic] = []
         self._markers = document_markers(self.text, diagnostics=issues)
         return issues
@@ -50,6 +53,7 @@ class ValidationSession:
         state: DocumentState,
         close_open_ending: bool = True,
     ) -> JianpuScore:
+        self.checkpoint()
         key = (
             text,
             title,
@@ -82,6 +86,7 @@ class ValidationSession:
         return replace(score, measures=[replace(measure) for measure in score.measures])
 
     def parts(self, text: str) -> list[ParsedJianpuPart]:
+        self.checkpoint()
         result = (
             self._original_parts
             if text == self.text

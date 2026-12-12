@@ -28,26 +28,23 @@ def _assign_measure_number_bases(
     parts: list[ParsedJianpuPart],
     *,
     initial_measure_number: int = 1,
-) -> None:
+) -> int:
     """为每个 part 写入整篇文档内的连续起始小节号（F3）。
 
     规则与渲染路径 `exec/render/actions.py:_render_batch_multi_part`
     及前端 `jianpuPageSections.ts:walkJianpuMeasures` 完全一致：
     按页推进，每页取该页各声部「小节数（含 repeat_count）」的最大值累加，
-    页内所有声部共用同一个起始号。
+    页内所有声部共用同一个起始号。返回下一页起始号。
     """
     cursor = initial_measure_number
     for _page_index, group in _iter_page_part_groups(parts):
-        span = max(
-            (
-                sum(measure.repeat_count for measure in part.score.measures)
-                for part in group
-            ),
-            default=0,
-        )
         for part in group:
             part.measure_number_base = cursor
-        cursor += span
+        cursor += max(
+            sum(measure.repeat_count for measure in part.score.measures)
+            for part in group
+        )
+    return cursor
 
 
 def _measure_duration_diagnostics(

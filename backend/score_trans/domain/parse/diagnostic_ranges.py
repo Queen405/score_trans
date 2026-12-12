@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from .validation_session import ValidationSession
-from .notation_types import _Token, _utf16_length
+from bisect import bisect_right
+from typing import TYPE_CHECKING
+
+from .notation_types import ParsedJianpuPart, _Token, _utf16_length
 from .part_checks import _assign_measure_number_bases
 from .part_sections import part_ranges
 from .section_markers import (
@@ -13,6 +15,9 @@ from .section_markers import (
     _find_page_markers,
     _strip_page_marker_lines,
 )
+
+if TYPE_CHECKING:
+    from .validation_session import ValidationSession
 
 
 def _measure_number_spans(
@@ -100,6 +105,23 @@ def _estimate_measure_spans(
     return spans
 
 
+def _tokens_by_part(
+    tokens: list[_Token],
+    spans: list[tuple[int, int, int]],
+) -> list[list[_Token]]:
+    """将每个词元分配给所属的声部，避免每段都扫描整份谱面。"""
+    starts = [start for start, _, _ in spans]
+    groups: list[list[_Token]] = [[] for _ in spans]
+    for token in tokens:
+        offset = token.start_utf16
+        if offset is None or not token.measure:
+            continue
+        index = bisect_right(starts, offset) - 1
+        if index >= 0 and offset < spans[index][1]:
+            groups[index].append(token)
+    return groups
+
+
 def _relabel_measure_numbers(
     tokens: list[_Token],
     spans: list[tuple[int, int, int]],
@@ -107,14 +129,8 @@ def _relabel_measure_numbers(
     """把 token 的整篇累计小节号改写为按页连续的显示号（原地修改）。"""
     if not spans:
         return
-    for start, end, base in spans:
-        inside = [
-            token
-            for token in tokens
-            if token.start_utf16 is not None
-            and token.measure
-            and start <= token.start_utf16 < end
-        ]
+    groups = _tokens_by_part(tokens, spans)
+    for inside, (_, _, base) in zip(groups, spans, strict=True):
         if not inside:
             continue
         first = min(int(token.measure) for token in inside)
@@ -123,17 +139,10 @@ def _relabel_measure_numbers(
 
 
 def _relabel_part_error_measure(
-    text: str, token: _Token, *, session: ValidationSession
+    token: _Token, parsed: list[ParsedJianpuPart], page_index: int
 ) -> None:
-    """把第二轮按声部分段解析抛错的段内局部小节号改写为按页连续显示号。
-
-    无标记文档整篇解析，局部号即显示号，直接返回；有标记时用
-    `_measure_number_spans` 的分段（解析失败自动退化逐段估算；第二轮按
-    文档序抛错，出错段之前的段可解析成功，base 精确）定位 token 所在段。
-    """
-    if token.start_utf16 is None or not (token.measure or "").isdigit():
-        return
-    for start, end, base in _measure_number_spans(text, [], session=session):
-        if start <= token.start_utf16 < end:
-            token.measure = str(base + int(token.measure) - 1)
-            return
+    """报错前的完整页已经成功解析，直接使用实际跨度，不再重复估算整份文档。"""
+    if token.measure and token.measure.isdigit():
+        previous = [p for p in parsed if p.page_index < page_index]
+        base = _assign_measure_number_bases(previous)
+        token.measure = str(base + int(token.measure) - 1)
