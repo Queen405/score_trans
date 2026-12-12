@@ -1,5 +1,16 @@
 # Release Guide — Score Trans
 
+## Before packaging
+
+The quality workflow runs `tools/release.py check-version` on the default branch
+and version tags. It checks both version files and rejects a remote tag that
+already points to a different commit. Pick a new version for a new build.
+For interrupted delivery, resume the original snapshot. The release lock still
+protects tag creation and manifest promotion.
+
+The Windows checks include the renderer build, `pnpm test:file-cache` and
+`pnpm test:workspace`. The website has its own repository and release process.
+
 ## Normal release
 
 1. Set desktop/package.json and desktop/latest.json to the same x.y.z version

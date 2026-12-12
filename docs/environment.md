@@ -42,11 +42,18 @@ $env:SCORE_TRANS_AUDIVERIS="D:\CODE\MyProjects\score_trans\third_party\audiveris
 
 ## 工作目录与输出
 
-| 变量 | 说明 | 默认值 / 示例 |
-|------|------|---------------|
-| `SCORE_TRANS_WORKDIR` | 上传、识别、历史记录等工作目录根。 | `work` |
+| 变量 | 用途 |
+|---|---|
+| `SCORE_TRANS_DATA_DIR` | 业务数据根，数据库位于其 `work` 子目录 |
+| `SCORE_TRANS_CACHE_DIR` | 缓存根，上传源文件与渲染产物保存在 `uploads` 子目录 |
+| `SCORE_TRANS_WORKDIR` | 独立运行后端时的工作目录设置 |
+| `SCORE_TRANS_ELECTRON_USER_DATA_DIR` | Electron 用户目录的绝对路径，含 `storage-paths.json` |
 
----
+桌面用户修改数据或缓存目录后，新位置先记为待切换。下次启动在接受请求前复制现有数据库和注册文件。数据库使用 SQLite 备份读取已提交的 WAL，执行 `quick_check` 后再切换。遇到非空目标、源与目标嵌套或拷贝失败时停止切换，保留原文件。
+
+历史库只接受空库或当前结构版本 19。程序不会自动迁移其他版本。切换目录只复制当前文件，不转换旧谱或旧数据库格式。
+
+清理缓存保留历史引用、当前后端会话已登记或打开的文件，以及仍在写入的分页产物。这些会话文件可能要到下次启动后才能被清理。
 
 ## OMR 图像预处理与资源上限
 

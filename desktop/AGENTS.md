@@ -2,9 +2,9 @@
 
 ## Stack
 
-- **Electron 33** + **Vue 3.5** (Composition API, `<script setup>`) + **TypeScript**
+- **Electron 43** + **Vue 3.5** (Composition API, `<script setup>`) + **TypeScript**
 - **Pinia** (Composition API style `defineStore`) + **Naive UI** + **@vicons/ionicons5**
-- **electron-vite** 构建，**electron-builder** 打包（Windows NSIS）
+- **electron-vite** 构建，**electron-builder** 打包（Windows x64 和 macOS arm64）
 - **pnpm** 包管理
 
 ## Directory Structure
@@ -14,6 +14,7 @@ desktop/src/
   main/               Electron 主进程
     index.ts           窗口创建、IPC handler、app 生命周期
     backend.ts         BackendProcess：启动 FastAPI 后端（开发用 uvicorn，生产用 exe）
+  shared/ipc.ts       主进程、预加载和渲染端共享的通道与数据类型
   preload/
     index.ts           contextBridge 暴露 window.api（最小化/最大化/关闭、获取后端 URL、选择目录）
   renderer/src/
@@ -49,15 +50,19 @@ import { NButton, NIcon, NCode, NInputNumber, useMessage } from 'naive-ui'
 - 修改 Pydantic 请求/响应模型后运行 `pnpm generate:api-types`；CI 使用 `pnpm check:api-types` 检测契约漂移
 
 ### Pinia Store 约定
-- `workspace.ts` 是核心 Score Workspace 状态：管理多页输入（`pages[]`, `currentPageIndex`），当前页数据同步到顶层 refs（`inputFileId`, `jianpuText` 等）
-- `settings.ts` 管理全局配置，`load()` 从后端读取，`save()` 写回
-- `log.ts` 收集运行日志，`errorCount` 计算属性用于 badge 显示
+
+- `workspace.ts` 对外提供工作台操作。`workspacePages.ts` 持有源页，`workspaceBatches.ts` 持有批次。当前页字段从源页派生，禁止维护第二份当前页副本。
+- `settings.ts` 处理加载和 `applyDraft()`。`settingsStorage.ts` 区分已生效和待重启的目录。`settingsDraft.ts` 负责草稿转换。
+- `useWorkspaceCommands`、`useDocumentEditing`、`useMeasureJournal` 分别控制保存、编辑同步和小节记录。局部确认与重开沿用现有版面。交互预览必须保留可显示的小节和错误定位。
+- `useRecognition` 管理提交与恢复。按 `result.kind` 校验任务类型。并发识别的结果仍按源页次序转换。
 
 ### 页面导航
-App.vue 用 `activeTab` + `v-show` 切换三个主视图（recognize / convert / settings），不做路由。
+
+`App.vue` 使用 `activeTab` 和 `v-show` 切换识别、工作台、语法及设置。切换到其他页时，助手和后台任务继续运行。
 
 ### IPC 通信
-preload 暴露 `window.api`，主进程通过 `ipcMain.handle` 处理。当前只有窗口控制和目录选择。
+
+`src/shared/ipc.ts` 约束通道、参数和返回类型。主进程校验外部 URL、路径、导出内容与关闭请求。预加载脚本通过 `contextBridge` 只暴露 `window.api`。渲染进程不直接调用 Electron。
 
 ## Adding a New View
 
@@ -69,7 +74,7 @@ preload 暴露 `window.api`，主进程通过 `ipcMain.handle` 处理。当前�
 
 ## Common Pitfalls
 
-- **`n-input-number` 未注册**：ConvertView 中用到 `NInputNumber` 但忘记 import，会导致组件不渲染且控制台 warn。添加任何 Naive UI 组件都要确认 import。
+- 模板内使用的 Naive UI 组件应在同一组件显式导入，特别注意拆分模板后的短横线标签。
 - **窗口控制**：`frame: false` 自定义标题栏，`window.api.minimizeWindow()` 等通过 IPC 调用。
 - **主题**：跟随系统 `prefers-color-scheme`，通过 `prefersDark` ref 切换 `theme-dark` / `theme-light` class。
 
@@ -92,20 +97,25 @@ pnpm typecheck
 # 前端纯函数/状态工具测试
 pnpm test:utils
 
+# 验证实际渲染页面和 Electron 文件缓存
+pnpm build
+pnpm test:workspace
+pnpm test:file-cache
+
 # 生成或校验后端 API 契约
 pnpm generate:api-types
 pnpm check:api-types
 ```
 
-> **Note**: 工具与状态逻辑测试使用 Node `node:test`；CI 通过锁定的 playwright-core 验证实际安装后的 Electron 应用。组件级 Vitest 和完整 UI E2E 尚未配置。
->
-> `pnpm test:utils` 由 `scripts/run-unit-tests.mjs` 自动发现顶层 `test-*.mjs`。普通新测试不要维护手工文件名单；Electron、发布和真实网络测试使用独立命令，并在 runner 中登记排除原因。
+`pnpm test:utils` 自动发现顶层 `scripts/test-*.mjs`。优先用 `scripts/lib/load-source.mjs` 装载真实模块。`test:workspace` 在 Edge 中连接临时后端，覆盖局部编辑、保存、重开和主动重排。安装包冒烟与联网发布验证另行执行。
+
+新语法要同时检查编辑器、双语帮助、独立官网、AI 助手、视觉转写、QQ Bot 和项目手册。详见 [模块维护指南](../docs/refactoring-plan.md)。
 
 ## Release / 发版流程
 
 发布流程见根目录 `RELEASE.md`，打包细节见 `docs/packaging.md`。
 
-- 新客户端从腾讯云 COS（`score-trans-1320022301.cos.ap-beijing.myqcloud.com`）的 `download/latest.json` 获取更新信息，地址硬编码在 `src/main/updater.ts`。
+- 新客户端从腾讯云 COS（`score-trans-1320022301.cos.ap-beijing.myqcloud.com`）的 `download/latest.json` 获取更新信息，默认地址位于 `src/main/updater.ts`。
 - `desktop/latest.json` 是发布输入，必须与 `package.json` 保持 `x.y.z` 版本一致；其中 `url` 字段应指向 COS 安装包直链。
 - `tools/release.py` 生成并校验不可变草稿快照、上传验证 COS 安装包、公开归档，最后按版本顺序推广更新清单。GitHub 和 COS 使用同一份清单。
 - 发布失败后从默认分支手动运行 Package and release，选择 `resume` 和原 tag；恢复复用原产物，不覆盖公开资产。`pnpm upload:cos` 默认仅上传版本化安装包，清单只能由串行发布任务推广。

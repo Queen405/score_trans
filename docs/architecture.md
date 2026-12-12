@@ -1,6 +1,6 @@
 # Score Trans 项目架构
 
-> 初始分析：2026-06-05 | 架构复核：2026-06-28
+工作区的数据归属和重构验收见 [模块维护指南](refactoring-plan.md)。
 
 ## 1. 项目概览
 
@@ -10,7 +10,7 @@
 ## 2. 技术栈
 
 - **框架**：FastAPI + Uvicorn
-- **数据库**：SQLite（settings.db + history.db）
+- **数据库**：SQLite（settings.db、history.db、ai_chat.db、tasks.db）
 - **OMR 引擎**：Audiveris（subprocess 调用，需 JDK 25）
 - **AI 转录**：httpx + 多 provider（DashScope / SenseNova / Agnes / OpenAI 兼容 / Mock），无 LangChain 依赖
 - **文字 OCR**：httpx 调用 OpenAI 兼容 API（默认 DeepSeek-OCR）
@@ -22,24 +22,27 @@
 api/         → 路由模块，纯 HTTP 边界
 exec/        → Actions 编排类
 services/    → 服务子包（ocr, ai, render, recognize, export, files, history, settings, correct, overlay, tasks, storage, syntax, jianpu）
-domain/      → 纯算法（parse/, write/, accidentals, constants, jianpu, jianpu_tokens, measure_counts, musicxml, performance_marks, pitch_spelling, provenance, reconciliation, rekey, text_attachments, text_placement, xml_utils）
+domain/      → 纯算法（parse/, write/, accidentals, constants, jianpu, jianpu_tokens, measure_counts, mark_catalog, performance_marks, pitch_spelling, provenance, reconciliation, rekey, text_attachments, text_placement, xml_utils）
 models/      → Pydantic DTO + dataclass 实体
 dao/         → history、settings、tasks、ai chat 等 SQLite DAO
 config/      → .env 加载 + ai_prompt.yaml
 utils/       → 工具模块（bbox, dict_tools, env, json_parsing, media, openai_response, pdf, safe_xml, text）
 ```
 
-### 依赖方向
+### MVC 与依赖方向
 
-```
-api  →  exec  →  services  →  dao / domain / models
-```
+界面负责展示与输入，组合函数和 Actions 协调操作。乐谱、设置和历史数据的规则分别归领域模型、服务和 DAO 管理。Electron 主进程只处理需要系统权限的操作。
 
-- `api/` 只依赖 `exec/`（通过 `dependencies.py` 工厂函数）
-- `exec/` 编排 `services/` 和 `domain/`
-- `services/` 可调用 `domain/`（纯算法）和 `dao/`（持久化）
-- `domain/` 以纯算法为主，但 `domain/xml_utils.py` 和文件门面仍有文件/MXL I/O，属于待整改边界
-- `dao/` 只依赖 `models/` 和标准库
+| 目录 | 允许导入的其他项目层 | 责任 |
+|---|---|---|
+| `api` | `exec`、`models`、`config` | HTTP、状态码和错误响应 |
+| `exec` | `services`、`models`、`utils`、`config` | 请求顺序、任务提交和取消 |
+| `services` | `domain`、`dao`、`models`、`utils`、`config` | 文件、外部引擎和业务服务 |
+| `domain` | `models`、`utils` | 已解码乐谱的纯计算 |
+| `dao` | `models`、`utils` | SQL 与事务 |
+| `models` | 无 | DTO、异常、协议和实体 |
+
+`tests/test_architecture.py` 检查导入方向，`exec` 没有直连 `domain` 的例外。XML/MXL 的文件读取归 `services/files/musicxml.py`。领域层只接收文本、节点或乐谱模型。
 
 ## 4. API 端点清单
 
@@ -50,9 +53,9 @@ api  →  exec  →  services  →  dao / domain / models
 | convert | `/convert` | `POST /musicxml-to-jianpu`, `POST /musicxml-to-jianpu/batch`, `POST /jianpu-to-musicxml` | MusicXML ↔ 简谱互转，批次按原谱页序继承状态 |
 | recognize | `/recognize` | `POST /` | 乐谱图片/PDF → MusicXML（OMR） |
 | render | `/render` | 多个端点（jianpu-svg / jianpu-text-svg / batch-a4 / final-output 等） | 简谱 → SVG 渲染 |
-| pipeline | `/pipeline` | `POST /` | 一键全流程 |
+| pipeline | `/pipeline` | `POST /`、`POST /by-file-id` | 提交识别与排版任务 |
 | ai | `/ai` | `POST /transcribe`、聊天会话 | AI 视觉 LLM 转录与助手对话 |
-| export | `/export` | `POST /midi`, `POST /musicxml`, `POST /text`, `POST /pdf`, `POST /png` 等 | 导出 MIDI / MusicXML / 文本 / PDF / PNG |
+| export | `/export` | `POST /midi`、`POST /musicxml`、`POST /pdf`、`POST /rendered-pdf`、`POST /rendered-images` 等 | 导出 MIDI / MusicXML / 文本 / PDF / PNG |
 | history | `/history` | 多个端点（批次/页面/渲染页/OCR CRUD） | 历史记录管理 |
 | settings | `/settings` | `GET /`, `PUT /`, 缓存清理 | 应用配置读写 |
 | syntax | `/syntax` | `POST /validate` | 简谱语法诊断 |
@@ -71,21 +74,12 @@ api  →  exec  →  services  →  dao / domain / models
 
 ## 5. 核心数据流
 
-### Pipeline 全流程
+### 原谱识别
 
-```
-用户上传图片/PDF
-  → UploadService.save()
-  → RecognizeScoreAction.execute()
-    → AudiverisService.recognize()（subprocess）
-    → 得到 MusicXML
-  → MusicXmlToJianpuAction.build_scores()
-    → domain/musicxml.musicxml_path_to_scores() → JianpuScore 列表
-    → Python OCR provider 提取标题、歌词、表情等文字块
-  → score_to_jianpu_text() → 简谱文本
-  → PublicationRenderService.render_score_svg() → SVG + 渲染映射
-  → 返回 { musicxml_file_id, jianpu_text, jianpu_file_id, svg_file_id, render_map_file_id }
-```
+1. 上传取得 `file_id`。桌面端通过 `/pipeline/by-file-id` 提交任务，直接上传的调用方使用 `/pipeline`。
+2. `FullPipelineAction` 组织识别、文字提取和转换。`services/recognize` 负责 Java 参数、进程、进度、重试与乐章合并。
+3. `services/jianpu/conversion.py` 调用领域解析和写出。`PublicationRenderService` 建立页面场景，`publication_files.py` 从同一批场景写出 SVG 和定位文件。
+4. 返回任务详情时以 `result.kind` 区分 `recognition`、`pipeline` 和 `transcription`。桌面工作台按源页顺序处理跨页继承，恢复任务时复用已提交的 ID。
 
 Audiveris 以无窗口批处理方式执行栅格谱面的 OMR 符号识别，并导出 MusicXML、透明叠加图和
 来源映射。上传 PDF 时，Python 先将它拆成 PNG 再提交给
@@ -95,15 +89,7 @@ MusicXML，Python OCR 在 pipeline、convert 和 render 路径中按请求使用
 
 ### AI 转录流程
 
-```
-用户上传图片/PDF
-  → AiActions.transcribe_score()
-    → AiTranscriptionService.transcribe()
-      → prepare_score_pages()（PDF→PNG 或直接用图片）
-      → 每页: VisionJianpuProvider.transcribe_page()（调视觉 LLM）
-      → clean_jianpu_text() + validate + merge
-    → 合并简谱文本
-```
+`services/ai/transcription` 分开处理预处理、逐页规范化、语义校验与合并。分页和分谱是并行文档结构的一部分。每页保留声部和时值，合并时按源页顺序传递调号、拍号和速度。对话、视觉转写与文字 OCR 共享请求构造，分别处理各自的响应和重试。
 
 ## 6. 核心领域模型
 
@@ -128,41 +114,23 @@ JianpuScore（乐谱）
 
 | 工具 | 用途 | 调用方式 |
 |---|---|---|
-| Audiveris | OMR 识别（乐谱→MusicXML） | subprocess（gradlew.bat） |
-| JDK 25 | Audiveris 运行时 | 环境变量 JAVA_HOME |
+| Audiveris | OMR 识别（乐谱→MusicXML） | 开发环境使用 Gradle，打包后使用内置运行时 |
+| JDK 25 | Audiveris 运行时 | SCORE_TRANS_JAVA_HOME 或打包运行时 |
 | 视觉 LLM | AI 转录乐谱→简谱 | HTTP API（httpx，多 provider） |
 | Python OCR API | 提取乐谱文字块 | HTTP API（httpx） |
 
 ## 8. 前端架构
 
-```
-Electron main / preload
-          ↓ IPC
-Vue views / components
-          ↓
-Pinia stores（workspace / settings / assistant / log）
-          ↓
-typed API adapters（统一返回 ApiResult<T>）
-          ↓
-FastAPI OpenAPI contract
-```
+- `desktop/src/shared/ipc.ts` 定义进程间调用的参数与响应。主进程登记处理器，预加载脚本只暴露 `window.api`。
+- `views` 组装视图，`components` 处理交互，`composables` 控制每个操作的生命周期。`useWorkspaceStore` 保留统一入口，`workspacePages.ts` 和 `workspaceBatches.ts` 分别管理源页与批次。
+- `models/openapi.ts` 由 FastAPI 生成。`api/client.ts` 返回 `{ data, error }`，调用方在能展示错误或重试的位置使用 `requireData`。`api/sse.ts` 只解码与释放流，各业务流程独立安排超时、重连和轮询。
+- `/render/batch-a4` 的整谱输入包括排版、记谱设置、小节号模式和起始序号。`layout_key` 只描述纸张与排版，不能单独判断渲染结果可否复用。
+- 局部编辑通过 `/render/batch-measure-preview` 和小节修改记录更新当前小节。保存、切页和重开复用已确认的版面。主动重渲染才重新排版。交互预览保留可用小节及错误定位，正式导出先校验。
 
-- `stores/workspace.ts` 是 Score Workspace Module，集中维护 Source Page、Recognition Batch、历史记录身份和 Render Page 状态。
-- `utils/batchRender.ts` 集中构造批量渲染请求，避免 Recognize、Convert、Export 三个页面分别解释分页语义。
-- `models/openapi.ts` 由 FastAPI OpenAPI 自动生成；`models/contracts.ts` 提供稳定的前端语义别名，`models/types.ts` 只保留兼容重导出与纯前端类型。
-- `api/client.ts` 定义统一的 `{ data, error }` Interface；各 API adapter 不向组件抛异常，组件/Store 在工作流边界通过 `requireData()` 接回原有错误展示流程。
+## 9. 组合根与存储
 
-## 9. 组合根与公开接口
+`exec/composition.py` 复用进程内的文件、历史和设置服务。`api/dependencies.py` 提供请求依赖。数据目录和缓存目录的切换过程见 [环境配置](environment.md)。源页、历史页和排版页的定义见 [领域用语](../CONTEXT.md)。
 
-- `exec/composition.py` 是后端进程级组合根，复用上传、文件、历史和设置等有状态服务；请求级 Actions 仍由 `api/dependencies.py` 创建。
-- `services/render/__init__.py` 只公开渲染门面所需类型，具体 SVG 函数从 `services/render/main.py` 显式导入，减少包级 Interface 泄漏。
-- 根目录 `CONTEXT.md` 定义 Source Page、History Page、Render Page 等领域语言，避免“page”在跨层协作中继续混用。
+## 10. 自动化检查
 
-## 10. 自动化质量门禁
-
-`.github/workflows/ci.yml` 在 Windows 环境执行：
-
-1. Ruff 与全部 Pytest；
-2. ESLint、Vue TypeScript 类型检查与前端工具测试；
-3. OpenAPI 生成类型漂移检查；
-4. Electron/Vue 生产构建。
+Windows 质量任务执行 Ruff、pytest、ESLint、OpenAPI 一致性、Vue 类型检查、工具测试、桌面构建、Electron 文件缓存与工作台流程。默认分支和版本标签在打包前检查版本占用。独立官网在自己的仓库构建并运行浏览器测试。具体命令见 [开发指南](development.md)。

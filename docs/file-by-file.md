@@ -12,7 +12,7 @@
 | backend/score_trans/services | 外部工具、渲染、OCR、AI、文件、历史和任务服务 |
 | backend/score_trans/domain | 简谱/MusicXML 解析、写出和领域计算 |
 | backend/score_trans/models | DTO、实体、协议、错误和跨层类型 |
-| backend/score_trans/dao | SQLite 持久化和迁移 |
+| backend/score_trans/dao | SQLite 持久化和事务 |
 | backend/score_trans/config | 环境变量、默认设置和 AI prompt 配置 |
 | backend/score_trans/utils | XML、PDF、JSON、文本和环境加载辅助 |
 
@@ -40,7 +40,7 @@
 | 文件 | 职责 |
 |---|---|
 | domain/jianpu.py | 简谱转换门面；组合 parse/write，不承担 HTTP |
-| domain/musicxml.py | MusicXML 转换门面和稳定 re-export |
+| services/files/musicxml.py | 读取并解码 XML 和压缩谱面 |
 | domain/parse/jianpu_text.py | 简谱文本解析、分页、声部、语法诊断 |
 | domain/parse/musicxml.py | MusicXML 到 JianpuScore 的解析和 provenance |
 | domain/write/jianpu_text.py | JianpuScore 到简谱文本的写出 |
@@ -49,12 +49,12 @@
 | domain/voices.py | 声部内多声线（voice）检测与分组：真复调判据（同 staff 跨 voice 时间重叠）、lane 排序 |
 | domain/accidentals.py | 变音记号和调式转换 |
 | domain/pitch_spelling.py | 音名、调号、书写音高转换与等音重拼 |
-| domain/rekey.py | 换调号时按绝对音高重记谱，保留排版与非音符 token；删除调号按管辖调回退，无法转调时回传跳过原因 |
-| domain/performance_marks.py | 演奏记号目录与查找 |
+| domain/rekey.py | 按调号范围分段，使用 rekey_keys.py、rekey_pitch.py 和 rekey_anchors.py 分别处理调号、音高与 UTF-16 区间；删除调号按管辖调回退，无法转调时回传跳过原因 |
+| domain/mark_catalog.py、performance_marks.py | 演奏记号目录与查找 |
 | domain/provenance.py | source anchor 和 provenance 合并 |
 | domain/text_attachments.py | OCR 文字附件和源区域关联 |
 | domain/text_placement.py | A4 文字附件布局 |
-| domain/xml_utils.py | 安全 XML/MXL 读取辅助；文件 I/O 迁移候选 |
+| domain/xml_utils.py | XML 命名空间、节点名和文本提取 |
 
 ## Services
 
@@ -77,12 +77,16 @@
 
 ### 重要渲染文件
 
-- services/render/engraving/renderer.py：布局、分页、绘制和 spanner，当前最大后端文件。
-- services/render/engraving/geometry.py：音符、记号、歌词和文字附件几何。
-- services/render/engraving/scene.py：SVG 场景和 render-map 数据。
-- services/render/main.py：稳定的公开渲染函数。
-- services/render/render_service.py：文件型渲染门面。
-- services/render/options.py：仍被 main.py 和 render_service.py 使用的 RenderOptions。
+| services/render 下的路径 | 职责 |
+|---|---|
+| main.py、score_input.py | 简谱与原谱输入，预览和固定尺寸输出 |
+| batch.py、render_service.py、render_cache.py | 批次编排、页面复用和重新布局 |
+| options.py、publication_style.py | 请求换算、字体、单位和间距 |
+| engraving/renderer.py | 组织场景，保持全曲音符索引连续 |
+| engraving/line_breaks.py、pagination.py、staff_layout.py | 分行、分页、声部纵向几何 |
+| engraving/draw_system.py、draw_measure.py、draw_event.py | 逐行、逐小节、逐事件绘制 |
+| engraving/scene.py、svg_backend.py | 场景和 SVG 序列化 |
+| publication_pages.py、publication_files.py、page_files.py | 小节与页面投影、写盘和文件注册 |
 
 ## Models 与 DAO
 
@@ -92,20 +96,20 @@
 | models/*/schemas.py | API 请求/响应模型 |
 | models/history/entities.py | HistoryBatch、HistoryPage 等持久化实体 |
 | models/common/errors.py | 外部工具、OCR、AI、渲染和校验错误 |
-| models/common/paths.py | 项目、用户数据、缓存和旧目录迁移路径 |
+| models/common/paths.py | 项目、用户数据和缓存路径 |
 | models/jianpu/types.py | RekeyResult 与跳过原因，供 domain/service/api 共用 |
-| dao/history/history_dao.py | history schema、迁移、批次/页面 CRUD |
-| dao/settings/settings_dao.py | key-value 设置和旧设置迁移 |
+| dao/history/history_dao.py | 批次与页面事务，建表、映射、命名与写入分别见同目录 schema、rows、codecs、names 和 writes |
+| dao/settings/settings_dao.py | 键值设置与事务快照 |
 | dao/tasks/task_dao.py | 后台任务状态 |
 | dao/ai/chat_dao.py | AI 会话和消息 |
-| dao/storage.py | 旧 SQLite 文件迁移 |
+| dao/snapshot.py、services/storage/relocation.py | 用户切换目录时复制当前数据库和上传文件 |
 
 ## 桌面端
 
 | 目录 | 职责 |
 |---|---|
-| desktop/src/main | Electron 主进程、后端生命周期、导出 IPC、存储迁移 |
-| desktop/src/preload | window.api capability 类型和 contextBridge |
+| desktop/src/main | Electron 主进程、后端生命周期、导出 IPC、目录选择与重启切换 |
+| desktop/src/shared/ipc.ts、desktop/src/preload | 进程通信契约和 window.api |
 | desktop/src/renderer/src/api | typed API adapter，返回 ApiResult |
 | desktop/src/renderer/src/models | OpenAPI 生成类型、contracts 语义别名、types 稳定重导出 |
 | desktop/src/renderer/src/stores/workspace.ts | 多页、批次、历史身份和渲染 stale 状态 |
@@ -126,5 +130,5 @@
 1. 新增代码先确认是否属于现有职责，避免创建新的薄门面。
 2. 删除文件前必须搜索生产、测试、动态注册和文档链接。
 3. models/openapi.ts 是生成文件，不手工删字段；应从 Pydantic schema 改起再生成。
-4. 旧数据迁移、OCR 旧格式和渲染兼容逻辑不能按文件名直接删除。
+4. 功能替换时同步清除失去调用方的分支、类型、测试和资源。用户实际文件不参与代码清理。
 5. 大文件优先按职责移动，行为稳定后再删除重复代码。
