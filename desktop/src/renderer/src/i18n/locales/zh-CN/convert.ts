@@ -52,6 +52,7 @@ const convert = {
     snapshots: '历史版本',
     reset: '重置',
     export: '导出',
+    exportFormat: '选择导出格式',
   },
   layout: {
     title: '本批次谱面排版',

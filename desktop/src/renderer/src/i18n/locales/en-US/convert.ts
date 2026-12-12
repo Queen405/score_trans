@@ -54,6 +54,7 @@ const convert: typeof zhConvert = {
     snapshots: 'History versions',
     reset: 'Reset',
     export: 'Export',
+    exportFormat: 'Choose export format',
   },
   layout: {
     title: 'Layout for this batch',

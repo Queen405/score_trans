@@ -438,33 +438,55 @@
             {{ t('convert.toolbar.reset') }}
           </n-button>
           <div class="ws-toolbar-export">
-            <n-button
-              class="ws-command"
-              size="small"
-              quaternary
-              color="var(--accent)"
-              :loading="store.isBusy"
-              :disabled="!canRenderCurrentScore || layoutEditorOpen || isRenderingFinal"
+            <button
+              class="ws-export-action"
+              type="button"
+              :aria-busy="store.isBusy"
+              :disabled="store.isBusy || !canRenderCurrentScore || layoutEditorOpen || isRenderingFinal"
               @click="exportScore"
             >
-              <template #icon>
+              <n-spin
+                v-if="store.isBusy"
+                :size="17"
+                stroke="currentColor"
+              />
+              <svg
+                v-else
+                class="ws-command-icon"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path d="M8 2v7m-2.5-2.5L8 9l2.5-2.5M2.5 9v4h11V9" />
+              </svg>
+              {{ t('convert.toolbar.export') }} {{ exportFormats[exportFormat] }}
+            </button>
+            <n-dropdown
+              v-model:show="exportMenuOpen"
+              trigger="click"
+              placement="bottom-end"
+              :options="formatOptions"
+              :value="exportFormat"
+              :disabled="layoutEditorOpen"
+              @select="exportFormat = $event"
+            >
+              <button
+                class="ws-export-format"
+                type="button"
+                aria-haspopup="menu"
+                :aria-expanded="exportMenuOpen"
+                :aria-label="t('convert.toolbar.exportFormat')"
+                :title="t('convert.toolbar.exportFormat')"
+                :disabled="layoutEditorOpen"
+              >
                 <svg
                   class="ws-command-icon"
                   viewBox="0 0 16 16"
                   aria-hidden="true"
                 >
-                  <path d="M8 1.5v8m-3.25-3.25L8 9.5l3.25-3.25M2 10v3.5h12V10" />
+                  <path d="m3 6 5 5 5-5" />
                 </svg>
-              </template>
-              {{ t('convert.toolbar.export') }}
-            </n-button>
-            <n-select
-              v-model:value="exportFormat"
-              :options="formatOptions"
-              :disabled="layoutEditorOpen"
-              size="small"
-              class="ws-export-format"
-            />
+              </button>
+            </n-dropdown>
           </div>
         </div>
       </div>
@@ -1019,7 +1041,7 @@ import {
   RefreshOutline,
   TrashOutline,
 } from '@vicons/ionicons5'
-import { NButton, NPopover, NSelect, NIcon, NModal, NPopconfirm, NSpin, useMessage } from 'naive-ui'
+import { NButton, NDropdown, NPopover, NIcon, NModal, NPopconfirm, NSpin, useMessage } from 'naive-ui'
 import { t, present } from '../i18n'
 import { notice, errorNotice, type LocalizedMessage } from '../i18n/notice'
 
@@ -1434,13 +1456,10 @@ const measurePageTexts = computed<Record<number, string>>(() => {
 })
 const initialMeasureNumber = ref(1)
 const initialMeasureNumberStorageKey = 'score-trans.initial-measure-number'
-const exportFormat = ref('pdf')
-const formatOptions = [
-  { label: 'PDF', value: 'pdf' },
-  { label: 'PNG', value: 'png' },
-  { label: 'MIDI', value: 'mid' },
-  { label: 'MusicXML', value: 'musicxml' },
-]
+const exportFormats = { pdf: 'PDF', png: 'PNG', mid: 'MIDI', musicxml: 'MusicXML' }
+const formatOptions = Object.entries(exportFormats).map(([key, label]) => ({ key, label }))
+const exportFormat = ref<keyof typeof exportFormats>('pdf')
+const exportMenuOpen = ref(false)
 
 const historyOpen = ref(false)
 const recognitionTimeline = useRecognitionStore()
@@ -4822,7 +4841,7 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
 .ws-toolbar-export {
   display: flex;
   align-items: center;
-  gap: 4px;
+  flex: none;
 }
 
 .ws-toolbar-export::before {
@@ -4830,13 +4849,64 @@ defineExpose({ flushPendingEdits, hasPendingMeasureEdit, selectSyntaxDiagnostic 
   width: 1px;
   height: 16px;
   background: var(--border-light);
-  margin-inline: 3px;
+  margin-inline: 3px 12px;
 }
 
-.ws-export-format {
-  width: 128px;
-  min-width: 128px;
-  flex-shrink: 0;
+.ws-toolbar-export button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 31px;
+  padding: 0 12px;
+  border: none;
+  background: #0567b9;
+  color: #fff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-export-action {
+  border-radius: 4px 0 0 4px;
+}
+
+.ws-toolbar-export .ws-command-icon {
+  stroke-width: 1;
+}
+
+.ws-export-action .ws-command-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.ws-toolbar-export .ws-export-format {
+  width: 29px;
+  padding: 0;
+  border-left: 1px solid #ffffff52;
+  border-radius: 0 4px 4px 0;
+}
+
+.ws-export-format .ws-command-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.ws-toolbar-export button:hover:not(:disabled),
+.ws-export-format[aria-expanded='true'] {
+  background: #055aa2;
+}
+
+.ws-toolbar-export button:focus-visible {
+  outline: 1px solid white;
+  outline-offset: -3px;
+}
+
+.ws-toolbar-export button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .ws-toolbar-icon {
