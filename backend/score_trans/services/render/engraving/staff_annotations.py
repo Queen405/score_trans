@@ -23,10 +23,10 @@ from .layout_types import (
     _PartLabel,
 )
 from .page_headers import _wrap_title
+from .rest_bar import rest_ink
 from .spanners import _slide_above_reserve
 from .style import PublicationStyle
 from .tuplets import _tuplet_reserve
-from .visual_events import _multi_rest_axis
 
 
 def staff_annotations(
@@ -106,15 +106,8 @@ def staff_content_top(
     )
     for measure in measures:
         if measure.multi_rest_count > 1:
-            _, ink_top, _, _ = font_registry().ink_bounds(
-                str(measure.multi_rest_count),
-                style.note_size,
-                style.note_font_weight,
-                font=style.note_font_face,
-            )
-            top_ink = min(
-                top_ink, _multi_rest_axis(style) - style.note_size * 0.395 + ink_top
-            )
+            ink = rest_ink(style, measure.multi_rest_count)
+            top_ink = min(top_ink, style.event_baseline + ink.top)
     if style.measures_per_system:
         top_ink = min(top_ink, annotation_top)
 

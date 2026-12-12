@@ -9,10 +9,7 @@ from ....domain.playback_timeline import event_onsets
 from ....domain.voices import lane_key
 from ....models.common.types import InstrumentProfile
 from ....models.score import Event
-from .barlines import (
-    _active_lane_offset,
-    _draw_barline,
-)
+from .barlines import _active_lane_offset
 from .beams import _draw_rhythm_lines
 from .draw_event import _draw_event_group
 from .lanes import _lane_probe, _measure_render_lanes
@@ -30,7 +27,7 @@ from .measure_frame import (
     _BarEdges,
     _draw_end_bar,
     _draw_labels,
-    _draw_multi_rest,
+    _draw_start_bar,
 )
 from .measure_text import _draw_measure_text
 from .positions import _event_positions, _shared_cell_positions
@@ -178,23 +175,15 @@ def _draw_measure(
     style, measure, part_layout = frame.style, frame.measure, frame.part_layout
     x, y, width = frame.x, frame.y, frame.width
     visual_events = _visual_events(measure)
-    edges = _bar_edges(frame, bars.repeat_start_x, visual_events)
+    edges = _bar_edges(frame, bars, visual_events)
     bar_top, bar_bottom = part_layout.bar_top, part_layout.bar_bottom
-    if measure.repeat_start and not bars.start_repeat_joined:
-        for top, bottom in edges.sections or ((bar_top, bar_bottom),):
-            _draw_barline(
-                scene,
-                edges.start,
-                y + top,
-                y + bottom,
-                style,
-                kind="repeat-start",
-                note_baseline=edges.baseline,
-            )
-
+    _draw_start_bar(scene, frame, bars, edges)
     _draw_labels(scene, frame, labels, edges.start)
-    if measure.multi_rest_count > 1:
-        _draw_multi_rest(scene, frame, edges)
+    if measure.multi_rest_count > 1 and edges.rest_bar is not None:
+        for node in edges.rest_bar.nodes(
+            style, y + style.event_baseline, measure.multi_rest_count
+        ):
+            scene.add(node)
     note_index, anchors = _draw_lanes(
         scene, frame, grid, edges, visual_events, note_index, spanners, tuplet_lanes
     )

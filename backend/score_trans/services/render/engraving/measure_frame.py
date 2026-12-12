@@ -17,6 +17,7 @@ from .barlines import (
 )
 from .fonts import font_registry
 from .layout_types import (
+    _BARLINE_GAP_RATIO,
     _BARLINE_THICK_RATIO,
     _MEASURE_ATTRIBUTE_INSET,
     _REPEAT_DOT_RADIUS_RATIO,
@@ -25,10 +26,11 @@ from .layout_types import (
     _Anchor,
     _PartLayout,
 )
-from .primitives import _line, _text
+from .primitives import _text
+from .rest_bar import RestBar
 from .scene import PublicationScene
 from .style import PublicationStyle
-from .visual_events import _multi_rest_axis, _visual_events
+from .visual_events import _visual_events
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,46 +72,39 @@ class _BarEdges:
     clip_right: float
     baseline: float | None
     sections: tuple[tuple[float, float], ...]
+    rest_bar: RestBar | None
 
 
 def _bar_edges(
-    frame: MeasureFrame, repeat_start_x: float | None, visual_events: list[Event]
+    frame: MeasureFrame, bars: BarPlan, visual_events: list[Event]
 ) -> _BarEdges:
     style, measure, part_layout = frame.style, frame.measure, frame.part_layout
     x, y, width = frame.x, frame.y, frame.width
     note_baseline = y + style.event_baseline if len(part_layout.lanes) < 2 else None
-    start_bar_x = repeat_start_x if repeat_start_x is not None else x
-    start_bar_x = _inset_barline(
-        start_bar_x, style.page_width, _barline_stroke(style) * _BARLINE_THICK_RATIO
-    )
-    end_bar_x = _inset_barline(
-        x + width, style.page_width, _barline_stroke(style) * _BARLINE_THICK_RATIO
-    )
-    active_bar_sections = _voice_bar_sections(part_layout.lanes, visual_events, style)
+    start_bar_x = bars.repeat_start_x if bars.repeat_start_x is not None else x
     barline_stroke = _barline_stroke(style)
-    clip_left = x + max(
-        style.barline_gutter,
-        start_bar_x
-        - x
-        + (_REPEAT_START_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
-        + style.accidental_clearance
-        if measure.repeat_start
-        else 0.0,
-    )
-    clip_right = (
-        x
-        + width
-        - max(
-            style.barline_gutter,
-            x
-            + width
-            - end_bar_x
-            + (_REPEAT_END_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
-            + style.accidental_clearance
-            if measure.repeat_end
-            else 0.0,
-        )
-    )
+    thick = barline_stroke * _BARLINE_THICK_RATIO
+    start_bar_x = _inset_barline(start_bar_x, style.page_width, thick)
+    end_bar_x = _inset_barline(x + width, style.page_width, thick)
+    active_bar_sections = _voice_bar_sections(part_layout.lanes, visual_events, style)
+    clip_left = x + style.barline_gutter
+    clip_right = x + width - style.barline_gutter
+    rest_left = x + barline_stroke / 2
+    rest_right = x + width - barline_stroke / 2
+    if measure.repeat_start:
+        dots = (_REPEAT_START_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
+        clip_left = max(clip_left, start_bar_x + dots + style.accidental_clearance)
+        rest_left = clip_left
+    if measure.repeat_end:
+        dots = (_REPEAT_END_DOT_OFFSET + _REPEAT_DOT_RADIUS_RATIO) * barline_stroke
+        clip_right = min(clip_right, end_bar_x - dots - style.accidental_clearance)
+        rest_right = clip_right
+    elif bars.draw_terminal:
+        rest_right = end_bar_x - thick / 2 - (_BARLINE_GAP_RATIO + 1) * barline_stroke
+
+    rest_bar = None
+    if measure.multi_rest_count > 1:
+        rest_bar = RestBar.fit(rest_left, rest_right, style.note_size)
 
     return _BarEdges(
         start_bar_x,
@@ -118,7 +113,26 @@ def _bar_edges(
         clip_right,
         note_baseline,
         active_bar_sections,
+        rest_bar,
     )
+
+
+def _draw_start_bar(
+    scene: PublicationScene, frame: MeasureFrame, bars: BarPlan, edges: _BarEdges
+) -> None:
+    if not frame.measure.repeat_start or bars.start_repeat_joined:
+        return
+    part = frame.part_layout
+    for top, bottom in edges.sections or ((part.bar_top, part.bar_bottom),):
+        _draw_barline(
+            scene,
+            edges.start,
+            frame.y + top,
+            frame.y + bottom,
+            frame.style,
+            kind="repeat-start",
+            note_baseline=edges.baseline,
+        )
 
 
 def _draw_labels(
@@ -204,47 +218,6 @@ def _draw_labels(
                 weight=style.score_label_weight,
             )
         )
-
-
-def _draw_multi_rest(
-    scene: PublicationScene, frame: MeasureFrame, edges: _BarEdges
-) -> None:
-    style, measure, y = frame.style, frame.measure, frame.y
-    clip_left, clip_right = edges.clip_left, edges.clip_right
-    size = style.note_size
-    axis = y + _multi_rest_axis(style)
-    center = (clip_left + clip_right) / 2
-    half = min(size * 1.5, (clip_right - clip_left) / 2)
-    cap = size * 0.325
-    strokes = [
-        _line(
-            "multi-rest-bar",
-            center - half,
-            axis,
-            center + half,
-            axis,
-            size * 0.24,
-        )
-    ]
-    strokes.extend(
-        _line("multi-rest-cap", edge, axis - cap, edge, axis + cap, size * 0.12)
-        for edge in (center - half, center + half)
-    )
-    for stroke in strokes:
-        stroke.attrs["stroke"] = "#171717"
-        scene.add(stroke)
-    scene.add(
-        _text(
-            "multi-rest-count",
-            center,
-            axis - cap - size * 0.07,
-            str(measure.multi_rest_count),
-            size,
-            anchor="middle",
-            font=style.note_font_face,
-            weight=style.note_font_weight,
-        )
-    )
 
 
 def _draw_end_bar(

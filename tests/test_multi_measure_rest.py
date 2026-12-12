@@ -12,6 +12,36 @@ from score_trans.domain.write.jianpu_text import scores_to_jianpu_text
 from score_trans.domain.write.musicxml import scores_to_musicxml
 from score_trans.services.export.export_service import ExportService
 from score_trans.services.render.main import render_scores_a4_publication_pages
+from score_trans.services.render.options import A4LayoutOptions
+
+
+@pytest.mark.parametrize(("token", "label"), [("w0 |*2", "2"), ("w0 |*41", "41")])
+def test_rest_bar_follows_measure_width(token: str, label: str) -> None:
+    scores = parse_jianpu_scores(f"4/4\nw1 | {token} w2 | w3 | w4 | w5 |")
+    widths = []
+    for columns in (6, 3):
+        page = render_scores_a4_publication_pages(
+            scores, layout=A4LayoutOptions(measures_per_system=columns)
+        )[0]
+        root = ET.fromstring(page.svg)
+        edges = [
+            float(n.attrib["x1"]) for n in root.iter() if n.get("class") == "measure"
+        ]
+        (bar,) = [n for n in root.iter() if n.get("class") == "multi-rest-bar"]
+        (count,) = [n for n in root.iter() if n.get("class") == "multi-rest-count"]
+        assert count.get("aria-label") == label
+        left, right = float(bar.attrib["x1"]), float(bar.attrib["x2"])
+        assert edges[0] < left < right < edges[1]
+        assert right - left > 0.8 * (edges[1] - edges[0])
+        assert (left + right) / 2 == pytest.approx((edges[0] + edges[1]) / 2, abs=0.01)
+        x, _, width, _ = map(float, count.attrib["data-bbox"].split())
+        center = (left + right) / 2 * page.scene.coordinate_scale
+        assert x + width / 2 == pytest.approx(center, abs=1)
+        assert not [
+            i for i in page.scene.geometry_issues if "multi-rest-bar" in i["classes"]
+        ]
+        widths.append(right - left)
+    assert widths[1] > widths[0] * 1.5
 
 
 def _source_xml(meter: str = "4/4", span: int = 8) -> str:

@@ -11,11 +11,6 @@ from ....models.score import (
     Measure,
 )
 from .duration_layout import _is_dotted_quarter_rest
-from .style import PublicationStyle
-
-
-def _multi_rest_axis(style: PublicationStyle) -> float:
-    return style.event_baseline - style.note_size * 0.32
 
 
 def _event_token(event: Event) -> str:
