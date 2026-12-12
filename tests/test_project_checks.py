@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import subprocess
+
 import pytest
 
+from tools.checks import project
 from tools.checks.backend import inspect
 from tools.checks.rules import consolidate
 
@@ -55,3 +59,37 @@ def alpha() -> None:
         "alpha": 1,
         "alpha.beta": 3,
     }
+
+
+def test_git_scope_contains_staged_untracked_and_deleted_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(project, "ROOT", tmp_path)
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    for name in ["one.py", "two.py", "three.py"]:
+        (tmp_path / name).write_text("x = 1")
+    git("add", ".")
+    git(
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "fixture",
+    )
+    base = project.revision()
+    (tmp_path / "one.py").write_text("x = 2")
+    git("add", "one.py")
+    (tmp_path / "two.py").unlink()
+    (tmp_path / "新 文件.ts").write_text("const x = 1")
+    (tmp_path / "three.py").write_text("x = 3")
+    assert project.changes(base) == {"one.py", "two.py", "新 文件.ts", "three.py"}
+    assert project.blobs(base, {"one.py", "新 文件.ts"}) == {"one.py": "x = 1"}
+    assert not project.source("third_party/vendor/code.py")
