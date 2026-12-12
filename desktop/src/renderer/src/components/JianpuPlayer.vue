@@ -134,33 +134,25 @@
 </template>
 
 <script setup lang="ts">
-import { notice, errorNotice } from '../i18n/notice'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { NSelect, NSlider, useMessage } from 'naive-ui'
-import { t, present } from '../i18n'
+import { NSelect, NSlider } from 'naive-ui'
+import { useMidiPreview } from '../composables/useMidiPreview'
+import { t } from '../i18n'
 import { usePlayer } from '../composables/usePlayer'
-import { ApiError, getFileURL, requireData } from '../api/client'
-import { exportApi } from '../api/export'
-import { useLogStore } from '../stores/log'
-import { useSettingsStore } from '../stores/settings'
 import {
   loadPlayerVolume,
   savePlayerVolume,
 } from '../utils/playerPreferences'
 import { playerVolumeDbToRatio } from '../utils/playerVolume'
-import { buildPlayerLoadId } from '../utils/playerLoadId'
 import { PLAYBACK_RATES } from '../utils/jianpuPlayback'
-import type { MutedPlaybackLane } from '../models/types'
-import { playbackTextHash, type PlaybackHighlight } from '../utils/midiSourceMap'
+import type { PlaybackHighlight } from '../utils/midiSourceMap'
 
-const settings = useSettingsStore()
 
 const props = defineProps<{
   /** MusicXML file ID (used to generate MIDI on demand) */
   musicxmlFileIds?: readonly string[]
   /** Jianpu text (alternative to MusicXML for MIDI generation) */
   jianpuText?: string
-  /** Direct MIDI file ID (skip generation) */
   /** Recognition batch identity; a new batch resets playback to 1x. */
   sessionKey?: string | null
 }>()
@@ -173,12 +165,8 @@ const emit = defineEmits<{
 }>()
 
 const player = usePlayer()
-const message = useMessage()
-const logStore = useLogStore()
 const progressRef = ref<HTMLElement>()
-const isGenerating = ref(false)
 const visible = computed(() => !!props.musicxmlFileIds?.length || !!props.jianpuText?.trim())
-const playbackSourceId = computed(() => buildPlayerLoadId(props))
 const rateOptions = PLAYBACK_RATES.map((rate) => ({ label: `${rate}x`, value: rate }))
 
 const volumeRatio = computed(() => playerVolumeDbToRatio(player.volume.value))
@@ -187,113 +175,7 @@ const initialVolumeRatio = loadPlayerVolume()
 const isMuted = ref(initialVolumeRatio === 0)
 let lastVolumeRatio = initialVolumeRatio > 0 ? initialVolumeRatio : 0.8
 
-// Load MIDI when source changes
-let currentLoadId = ''
-let loadGeneration = 0
-let mutedLanes: MutedPlaybackLane[] = []
-
-async function loadFromProps(): Promise<void> {
-  const loadId = playbackSourceId.value
-  if (loadId === currentLoadId) return
-  currentLoadId = loadId
-  const gen = ++loadGeneration
-  mutedLanes = []
-
-  // Need to generate MIDI from backend
-  if (props.jianpuText?.trim()) {
-    try {
-      const result = await requireData(exportApi.exportMidiText({
-        jianpu_text: props.jianpuText,
-        filename: 'player.mid',
-        playback_preview: true,
-        title: t('components.jianpuPlayer.midiTitle'),
-      }))
-      if (gen !== loadGeneration) return
-      await loadMidiForGeneration(getFileURL(result.file_id), gen)
-      if (gen === loadGeneration) mutedLanes = result.muted_lanes ?? []
-    } catch (error: unknown) {
-      reportMidiError(error, gen)
-    }
-    return
-  }
-
-  if (props.musicxmlFileIds?.length) {
-    try {
-      const result = await requireData(exportApi.exportMidi({
-        musicxml_file_ids: [...props.musicxmlFileIds],
-        filename: 'player.mid',
-        target_key: settings.targetKey,
-      }))
-      if (gen !== loadGeneration) return
-      await loadMidiForGeneration(getFileURL(result.file_id), gen)
-    } catch (error: unknown) {
-      reportMidiError(error, gen)
-    }
-  }
-}
-
-async function loadMidiForGeneration(url: string, generation: number): Promise<void> {
-  const expectedHash = props.jianpuText?.trim() ? await playbackTextHash(props.jianpuText) : undefined
-  if (generation !== loadGeneration) return
-  await player.loadMidi(url, expectedHash)
-  if (generation !== loadGeneration) return
-  if (player.error.value) throw new Error(player.error.value)
-}
-
-function reportMidiError(error: unknown, generation: number): void {
-  if (generation !== loadGeneration) return
-  const detail = errorNotice(error)
-  if (detail.key === 'diagnostic.endingMismatch') {
-    // 该结构错误已在语法诊断面板中报告，避免重复写运行日志或弹窗。
-    player.unload()
-    return
-  }
-  if (error instanceof ApiError && error.code === 'no_playable_notes') {
-    player.unload()
-    message.warning(t('components.jianpuPlayer.noPlayableNotes'))
-    return
-  }
-  if (error instanceof ApiError && error.code === 'jianpu_syntax') {
-    player.unload()
-    const msg = notice('components.jianpuPlayer.syntaxErrorCannotGenerate', { detail })
-    logStore.addError(msg)
-    message.error(present(msg))
-    return
-  }
-  player.unload()
-  const msg = notice('components.jianpuPlayer.midiLoadFailed', { detail })
-  logStore.addError(msg)
-  message.error(present(msg))
-}
-
-async function togglePlay(): Promise<void> {
-  if (player.isPlaying.value) {
-    player.pause()
-    return
-  }
-  if (!player.isReady.value) {
-    const source = playbackSourceId.value
-    const session = props.sessionKey
-    currentLoadId = ''
-    isGenerating.value = true
-    try {
-      await loadFromProps()
-    } finally {
-      isGenerating.value = false
-    }
-    if (!player.isReady.value || source !== playbackSourceId.value || session !== props.sessionKey) return
-  }
-  if (mutedLanes.length) {
-    const locations = mutedLanes.map((lane) => ({ key: 'components.jianpuPlayer.mutedLane', params: {
-      page: lane.page, part: lane.part, name: lane.part_name ? ` (${lane.part_name})` : '',
-      measure: lane.measure, lane: lane.lane,
-    } }))
-    const msg = notice('components.jianpuPlayer.mutedPlayback', { locations })
-    logStore.addLog(msg, 'warn')
-    message.warning(present(msg))
-  }
-  await player.play()
-}
+const { isGenerating, togglePlay } = useMidiPreview(props, player)
 
 function stopPlayback(): void {
   player.stop()
@@ -353,18 +235,13 @@ function updateProgressFromMouse(event: MouseEvent): void {
   player.seekTo(ratio)
 }
 
-// Stop player when changing songs
 onMounted(() => {
   player.setVolumeRatio(initialVolumeRatio)
-  void loadFromProps()
 })
 
 onUnmounted(() => {
-  ++loadGeneration
   onProgressUp()
 })
-
-// Watch for source changes; edited text is regenerated on the next play.
 
 watch(player.playbackHighlight, (highlight) => {
   emit('update:playbackHighlight', highlight)
@@ -378,21 +255,6 @@ watch(player.currentPlaybackGroupIndex, (index) => {
   emit('update:currentNoteIndex', index)
   emit('update:playbackGroupIndex', index)
 }, { immediate: true })
-
-watch([playbackSourceId, () => props.sessionKey, () => props.jianpuText],
-  ([source, session, text], [oldSource, oldSession, oldText]) => {
-    if (source === oldSource && session === oldSession) return
-    ++loadGeneration
-    player.unload()
-    currentLoadId = ''
-    mutedLanes = []
-    if (session !== oldSession && oldSession !== undefined) player.setRate(1)
-    // Text edits invalidate the old MIDI. Do not regenerate until the next
-    // play click, including when the backing MusicXML changes simultaneously.
-    if (text === oldText) {
-      void loadFromProps()
-    }
-  })
 
 </script>
 

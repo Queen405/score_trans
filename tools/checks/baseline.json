@@ -1167,9 +1167,7 @@
       "VUE | <module>": 500
     },
     "desktop/src/renderer/src/components/JianpuPlayer.vue": {
-      "TS-VIEW | <module> | ../api/client": 1,
-      "TS-VIEW | <module> | ../api/export": 1,
-      "VUE | <module>": 577
+      "VUE | <module>": 439
     },
     "desktop/src/renderer/src/components/MarkerInspector.vue": {
       "VUE | <module>": 446
