@@ -96,3 +96,15 @@ test('chat delivers events in order and distinguishes cancellation from a networ
   assert.ok((await aiApi.streamChat({}, {})).error)
   assert.equal((await aiApi.streamChat({}, {}, AbortSignal.abort())).error, null)
 })
+
+test('cancellation in the first frame stops remaining events in the same chunk', async () => {
+  const controller = new AbortController()
+  const events = []
+  const body = stream('data: {"n":1}\n\ndata: {"n":2}\n\n')
+  await readServerEvents(body, controller.signal, frame => {
+    events.push(frame.data.n)
+    controller.abort()
+  })
+  assert.deepEqual(events, [1])
+  assert.equal(body.locked, false)
+})

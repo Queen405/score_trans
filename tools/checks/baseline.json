@@ -1098,9 +1098,6 @@
     "desktop/src/renderer/src/App.vue": {
       "VUE | <module>": 441
     },
-    "desktop/src/renderer/src/api/sse.ts": {
-      "DEPTH | readServerEvents": 4
-    },
     "desktop/src/renderer/src/components/AiAssistant.vue": {
       "COMPLEX | send": 21,
       "DEPTH | send": 5,

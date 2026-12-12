@@ -15,6 +15,16 @@ function decodeBlock<T>(block: string): ServerEvent<T> | null {
   return data && typeof data === 'object' ? { event, data: data as T } : null
 }
 
+function deliverFrames<T>(
+  frames: string[], signal: AbortSignal | undefined, receive: (frame: ServerEvent<T>) => void,
+): void {
+  for (const frame of frames) {
+    if (signal?.aborted) return
+    const parsed = decodeBlock<T>(frame)
+    if (parsed) receive(parsed)
+  }
+}
+
 /**
  * 服务端事件按空行分隔。一次读取可能在汉字或 CRLF 的中间结束，
  * 所以解码器和未完成的事件都属于本次连接。心跳只刷新超时，不触发业务回调。
@@ -37,11 +47,7 @@ export async function readServerEvents<T>(
       if (!done) onActivity?.()
       const frames = (pending + decoder.decode(value, { stream: !done })).split(/\r?\n\r?\n/)
       pending = done ? '' : frames.pop() ?? ''
-      for (const frame of frames) {
-        if (signal?.aborted) return
-        const parsed = decodeBlock<T>(frame)
-        if (parsed) receive(parsed)
-      }
+      deliverFrames(frames, signal, receive)
       if (done) return
     }
   } finally {
