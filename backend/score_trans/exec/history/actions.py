@@ -27,6 +27,7 @@ from ...models.history.schemas import (
     DeleteAllResponse,
     HistoryDisplayName,
     JianpuSnapshotItem,
+    PageCreate,
     PageResponse,
     PageUpdate,
     RenderPageOcrText,
@@ -91,16 +92,7 @@ class HistoryActions:
         self, *, limit: int | None = None, before_id: int | None = None
     ) -> list[BatchListItem]:
         return [
-            BatchListItem(
-                id=batch.id,
-                created_at=batch.created_at,
-                page_count=batch.page_count,
-                status=batch.status,
-                first_file_name=batch.first_file_name,
-                last_completed_at=batch.last_completed_at,
-                source_types=batch.source_types,
-                display_name=batch.display_name,
-            )
+            BatchListItem.model_validate(batch, from_attributes=True)
             for batch in self.service.list_batch_summaries(
                 limit=limit, before_id=before_id
             )
@@ -115,47 +107,7 @@ class HistoryActions:
             if len(req.pages) != 1 or req.pages[0].input_file_id:
                 raise ValueError("手写简谱批次需要一个没有上传文件的历史页")
 
-        pages = [
-            HistoryPage(
-                input_file_name=p.input_file_name,
-                input_file_id=p.input_file_id,
-                source_document_file_id=p.source_document_file_id,
-                source_document_name=p.source_document_name,
-                source_page_index=p.source_page_index,
-                source_rotation=p.source_rotation,
-                task_id=p.task_id,
-                musicxml_file_id=p.musicxml_file_id,
-                jianpu_text=p.jianpu_text,
-                ocr_text=p.ocr_text,
-                text_attachments=p.text_attachments,
-                svg_file_id=p.svg_file_id,
-                engine_version=p.engine_version if p.svg_file_id else "",
-                document_revision=p.document_revision or p.text_hash,
-                overlay_svg_file_id=p.overlay_svg_file_id,
-                overlay_file_id=p.overlay_file_id,
-                source_map_file_id=p.source_map_file_id,
-                text_hash=p.text_hash,
-                text_anchors=p.text_anchors,
-                text_anchor_baseline_text=(
-                    p.text_anchor_baseline_text
-                    if p.text_anchor_baseline_text is not None
-                    else p.jianpu_text
-                ),
-                text_anchor_baseline_anchors=(
-                    p.text_anchor_baseline_anchors
-                    if p.text_anchor_baseline_anchors is not None
-                    else p.text_anchors
-                ),
-                status=p.status,
-                error_message=p.error_message,
-                omr_file_id=p.omr_file_id,
-                original_musicxml=p.original_musicxml,
-                working_musicxml=p.working_musicxml,
-                deleted_source_ids=p.deleted_source_ids,
-                recognition_candidate_selections=p.recognition_candidate_selections,
-            )
-            for p in req.pages
-        ]
+        pages = [_new_page(page) for page in req.pages]
         if manual_id:
             page = pages[0]
             self._update_manual_jianpu_page(page, req.jianpu_text)
@@ -266,45 +218,18 @@ class HistoryActions:
         return restored
 
     def update_history_page(self, page_id: int, req: PageUpdate) -> PageResponse:
-        baseline_text = req.text_anchor_baseline_text
-        if baseline_text is None and req.jianpu_text is not None:
-            baseline_text = req.jianpu_text
-        baseline_anchors = req.text_anchor_baseline_anchors
-        if baseline_anchors is None and req.text_anchors is not None:
-            baseline_anchors = req.text_anchors
+        # 传入新正文或锚点时，未显式给出的基准跟随本次值，空列表表示主动清除。
+        req = req.model_copy()
+        if req.text_anchor_baseline_text is None:
+            req.text_anchor_baseline_text = req.jianpu_text
+        if req.text_anchor_baseline_anchors is None:
+            req.text_anchor_baseline_anchors = req.text_anchors
         previous = (
             self.service.get_page(page_id)
             if req.task_id == "" and req.status in ("completed", "failed")
             else None
         )
-        page = self.service.update_page(
-            page_id,
-            input_file_name=req.input_file_name,
-            input_file_id=req.input_file_id,
-            source_rotation=req.source_rotation,
-            task_id=req.task_id,
-            musicxml_file_id=req.musicxml_file_id,
-            jianpu_text=req.jianpu_text if req.jianpu_text is not None else None,
-            ocr_text=req.ocr_text,
-            text_attachments=req.text_attachments,
-            svg_file_id=req.svg_file_id,
-            engine_version=req.engine_version,
-            document_revision=req.document_revision,
-            overlay_svg_file_id=req.overlay_svg_file_id,
-            overlay_file_id=req.overlay_file_id,
-            source_map_file_id=req.source_map_file_id,
-            text_hash=req.text_hash,
-            text_anchors=req.text_anchors,
-            text_anchor_baseline_text=baseline_text,
-            text_anchor_baseline_anchors=baseline_anchors,
-            status=req.status,
-            error_message=req.error_message,
-            omr_file_id=req.omr_file_id,
-            original_musicxml=req.original_musicxml,
-            working_musicxml=req.working_musicxml,
-            deleted_source_ids=req.deleted_source_ids,
-            recognition_candidate_selections=req.recognition_candidate_selections,
-        )
+        page = self.service.update_page(page_id, req)
         if not page:
             raise FileNotFoundError("Page not found")
         if previous is not None and previous.task_id:
@@ -335,13 +260,7 @@ class HistoryActions:
 
     def list_jianpu_snapshots(self, batch_id: int) -> list[JianpuSnapshotItem]:
         return [
-            JianpuSnapshotItem(
-                id=snapshot.id,
-                batch_id=snapshot.batch_id,
-                jianpu_text=snapshot.jianpu_text,
-                source=snapshot.source,
-                created_at=snapshot.created_at,
-            )
+            JianpuSnapshotItem.model_validate(snapshot, from_attributes=True)
             for snapshot in self.service.list_snapshots(batch_id)
         ]
 
@@ -353,37 +272,19 @@ class HistoryActions:
 
         def saved_page(page: BatchSavePage) -> HistoryPage:
             previous = existing_pages.get(page.page_id, HistoryPage())
-            return HistoryPage(
-                id=page.page_id,
-                task_id=page.task_id,
-                musicxml_file_id=page.musicxml_file_id,
-                notation_options=page.notation_options,
-                jianpu_text=page.jianpu_text,
-                ocr_text=page.ocr_text,
-                text_attachments=page.text_attachments,
-                svg_file_id=page.svg_file_id,
-                overlay_file_id=page.overlay_file_id,
-                source_map_file_id=page.source_map_file_id,
-                text_hash=page.text_hash,
-                text_anchors=page.text_anchors,
-                text_anchor_baseline_text=(
-                    page.text_anchor_baseline_text
-                    if page.text_anchor_baseline_text is not None
-                    else previous.text_anchor_baseline_text or previous.jianpu_text
-                ),
-                text_anchor_baseline_anchors=(
-                    page.text_anchor_baseline_anchors
-                    if page.text_anchor_baseline_anchors is not None
-                    else previous.text_anchor_baseline_anchors or previous.text_anchors
-                ),
-                status=page.status,
-                error_message=page.error_message,
-                omr_file_id=page.omr_file_id,
-                original_musicxml=page.original_musicxml or "",
-                working_musicxml=page.working_musicxml or "",
-                deleted_source_ids=page.deleted_source_ids,
-                recognition_candidate_selections=page.recognition_candidate_selections,
-            )
+            values = dict(page)
+            values["id"] = values.pop("page_id")
+            values["original_musicxml"] = page.original_musicxml or ""
+            values["working_musicxml"] = page.working_musicxml or ""
+            if page.text_anchor_baseline_text is None:
+                values["text_anchor_baseline_text"] = (
+                    previous.text_anchor_baseline_text or previous.jianpu_text
+                )
+            if page.text_anchor_baseline_anchors is None:
+                values["text_anchor_baseline_anchors"] = (
+                    previous.text_anchor_baseline_anchors or previous.text_anchors
+                )
+            return HistoryPage(**values)
 
         pages = [saved_page(page) for page in req.pages]
         if existing.manual_jianpu_id:
@@ -454,18 +355,7 @@ class HistoryActions:
         )
         if not batch:
             raise FileNotFoundError("Batch not found")
-        return BatchRenderStateResponse(
-            id=batch.id,
-            render_page_file_ids=batch.render_page_file_ids,
-            engine_version=batch.engine_version,
-            render_layout_key=batch.render_layout_key,
-            render_layout_override=batch.render_layout_override,
-            render_page_ocr_texts=[
-                RenderPageOcrText(page_index=item.page_index, ocr_text=item.ocr_text)
-                for item in batch.render_page_ocr_texts
-            ],
-            render_output_stale=batch.render_output_stale,
-        )
+        return BatchRenderStateResponse.model_validate(batch, from_attributes=True)
 
     def reorder_pages(self, batch_id: int, req: BatchPageOrderRequest) -> BatchResponse:
         page_orders = [(item.page_id, item.jianpu_text) for item in req.pages]
@@ -486,47 +376,28 @@ class HistoryActions:
         return DeleteAllResponse(deleted_count=deleted)
 
 
+def _new_page(page: PageCreate) -> HistoryPage:
+    # 浅拷贝只取请求模型声明的字段。附件和来源锚点仍是类型化对象，交给 DAO 统一编码。
+    values = dict(page)
+    if not page.svg_file_id:
+        values["engine_version"] = ""
+    values["document_revision"] = page.document_revision or page.text_hash
+    if page.text_anchor_baseline_text is None:
+        values["text_anchor_baseline_text"] = page.jianpu_text
+    if page.text_anchor_baseline_anchors is None:
+        values["text_anchor_baseline_anchors"] = page.text_anchors
+    return HistoryPage(**values)
+
+
 def _page_to_response(
     page: HistoryPage, *, include_musicxml: bool = True
 ) -> PageResponse:
-    return PageResponse(
-        id=page.id,
-        batch_id=page.batch_id,
-        display_name=page.display_name,
-        input_file_name=page.input_file_name,
-        input_file_id=page.input_file_id,
-        source_document_file_id=page.source_document_file_id,
-        source_document_name=page.source_document_name,
-        source_page_index=page.source_page_index,
-        source_rotation=page.source_rotation,
-        task_id=page.task_id,
-        musicxml_file_id=page.musicxml_file_id,
-        notation_options=page.notation_options,
-        jianpu_text=page.jianpu_text,
-        ocr_text=page.ocr_text,
-        text_attachments=page.text_attachments,
-        svg_file_id=page.svg_file_id,
-        engine_version=page.engine_version,
-        document_revision=page.document_revision,
-        overlay_svg_file_id=page.overlay_svg_file_id,
-        overlay_file_id=page.overlay_file_id,
-        source_map_file_id=page.source_map_file_id,
-        text_hash=page.text_hash,
-        text_anchors=page.text_anchors,
-        text_anchor_baseline_text=page.text_anchor_baseline_text,
-        text_anchor_baseline_anchors=page.text_anchor_baseline_anchors,
-        status=page.status,
-        error_message=page.error_message,
-        completed_at=page.completed_at,
-        omr_file_id=page.omr_file_id,
-        original_musicxml=page.original_musicxml if include_musicxml else "",
-        working_musicxml=page.working_musicxml if include_musicxml else "",
-        working_musicxml_sha256=(
-            working_musicxml_sha256(page.working_musicxml) if include_musicxml else None
-        ),
-        deleted_source_ids=page.deleted_source_ids,
-        recognition_candidate_selections=page.recognition_candidate_selections,
-    )
+    result = PageResponse.model_validate(page, from_attributes=True)
+    if include_musicxml:
+        result.working_musicxml_sha256 = working_musicxml_sha256(page.working_musicxml)
+    else:
+        result.original_musicxml = result.working_musicxml = ""
+    return result
 
 
 def _batch_to_response(
@@ -547,10 +418,7 @@ def _batch_to_response(
         render_layout_override=batch.render_layout_override,
         document_revision=batch.document_revision,
         render_page_ocr_texts=[
-            RenderPageOcrText(
-                page_index=item.page_index,
-                ocr_text=item.ocr_text,
-            )
+            RenderPageOcrText.model_validate(item, from_attributes=True)
             for item in batch.render_page_ocr_texts
         ],
         render_output_stale=batch.render_output_stale,

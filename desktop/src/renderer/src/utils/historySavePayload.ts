@@ -61,6 +61,26 @@ function renderState(input: BatchPersistenceSnapshotInput) {
   }
 }
 
+// 新建和更新使用同一份源页内容。缺少 MusicXML 时，只有更新请求需要省略字段以保留数据库原值。
+function pageContent(page: TaskPage) {
+  return {
+    ocr_text: page.ocrText,
+    text_attachments: page.textAttachments,
+    svg_file_id: page.svgFileId,
+    overlay_file_id: page.overlayFileId,
+    source_map_file_id: page.sourceMapFileId,
+    text_hash: page.textHash,
+    text_anchors: page.textAnchors,
+    text_anchor_baseline_text: page.textAnchorBaselineText,
+    text_anchor_baseline_anchors: page.textAnchorBaselineAnchors,
+    status: page.status,
+    error_message: page.errorMessage,
+    omr_file_id: page.omrFileId,
+    deleted_source_ids: page.deletedSourceIds,
+    recognition_candidate_selections: page.recognitionCandidateSelections,
+  }
+}
+
 export function buildBatchPersistenceSnapshot(
   input: BatchPersistenceSnapshotInput,
 ): BatchPersistenceSnapshot {
@@ -103,22 +123,9 @@ export function buildBatchPersistenceSnapshot(
             || input.pendingPageIds?.has(page.id)
             ? page.jianpuText
             : pageTextAt(index),
-          ocr_text: page.ocrText,
-          text_attachments: page.textAttachments,
-          svg_file_id: page.svgFileId,
-          overlay_file_id: page.overlayFileId,
-          source_map_file_id: page.sourceMapFileId,
-          text_hash: page.textHash,
-          text_anchors: page.textAnchors,
-          text_anchor_baseline_text: page.textAnchorBaselineText,
-          text_anchor_baseline_anchors: page.textAnchorBaselineAnchors,
-          status: page.status,
-          error_message: page.errorMessage,
-          omr_file_id: page.omrFileId,
+          ...pageContent(page),
           original_musicxml: page.originalMusicxml || undefined,
           working_musicxml: page.workingMusicxml || undefined,
-          deleted_source_ids: page.deletedSourceIds,
-          recognition_candidate_selections: page.recognitionCandidateSelections,
         })),
         ...commonRenderState,
       },
@@ -140,22 +147,9 @@ export function buildBatchPersistenceSnapshot(
         task_id: page.taskId,
         musicxml_file_id: page.musicxmlFileId,
         jianpu_text: pageTextAt(index),
-        ocr_text: page.ocrText,
-        text_attachments: page.textAttachments,
-        svg_file_id: page.svgFileId,
-        overlay_file_id: page.overlayFileId,
-        source_map_file_id: page.sourceMapFileId,
-        text_hash: page.textHash,
-        text_anchors: page.textAnchors,
-        text_anchor_baseline_text: page.textAnchorBaselineText,
-        text_anchor_baseline_anchors: page.textAnchorBaselineAnchors,
-        status: page.status,
-        error_message: page.errorMessage,
-        omr_file_id: page.omrFileId,
+        ...pageContent(page),
         original_musicxml: page.originalMusicxml,
         working_musicxml: page.workingMusicxml,
-        deleted_source_ids: page.deletedSourceIds,
-        recognition_candidate_selections: page.recognitionCandidateSelections,
       })),
       ...commonRenderState,
     },

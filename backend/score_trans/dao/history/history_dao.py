@@ -5,7 +5,6 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from typing import Literal
 
 from ...models.common.errors import HistoryWriteConflict
 from ...models.common.paths import USER_WORK_DIR
@@ -18,8 +17,7 @@ from ...models.history.entities import (
     HistorySourceType,
     JianpuSnapshot,
 )
-from ...models.history.schemas import BatchSaveExpectation
-from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
+from ...models.history.schemas import BatchSaveExpectation, PageUpdate
 from ...models.render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
 from .codecs import (
     dump_render_layout_override,
@@ -38,6 +36,7 @@ from .writes import (
     batch_status,
     keep_transcription_edits,
     page_save_version,
+    page_updates,
     push_snapshot_locked,
     refresh_batch_status,
     save_page_locked,
@@ -615,91 +614,11 @@ class HistoryDao:
             created_at=row["created_at"],
         )
 
-    def update_page(
-        self,
-        page_id: int,
-        *,
-        input_file_name: str | None = None,
-        input_file_id: str | None = None,
-        source_rotation: Literal[0, 90, 180, 270] | None = None,
-        task_id: str | None = None,
-        jianpu_text: str | None = None,
-        ocr_text: str | None = None,
-        text_attachments: list[SourceTextAttachment] | None = None,
-        svg_file_id: str | None = None,
-        engine_version: str | None = None,
-        document_revision: str | None = None,
-        overlay_svg_file_id: str | None = None,
-        overlay_file_id: str | None = None,
-        source_map_file_id: str | None = None,
-        text_hash: str | None = None,
-        text_anchors: list[TextAnchor] | None = None,
-        text_anchor_baseline_text: str | None = None,
-        text_anchor_baseline_anchors: list[TextAnchor] | None = None,
-        musicxml_file_id: str | None = None,
-        status: str | None = None,
-        error_message: str | None = None,
-        omr_file_id: str | None = None,
-        original_musicxml: str | None = None,
-        working_musicxml: str | None = None,
-        deleted_source_ids: list[str] | None = None,
-        recognition_candidate_selections: dict[str, str] | None = None,
-    ) -> HistoryPage | None:
-        updates: list[str] = []
-        values: list[str | int | None] = []
-        for field, value in (
-            ("input_file_name", input_file_name),
-            ("input_file_id", input_file_id),
-            ("source_rotation", source_rotation),
-            ("task_id", task_id),
-            ("jianpu_text", jianpu_text),
-            ("ocr_text", ocr_text),
-            (
-                "text_attachments",
-                dump_text_attachments(text_attachments)
-                if text_attachments is not None
-                else None,
-            ),
-            ("svg_file_id", svg_file_id),
-            ("engine_version", engine_version),
-            ("document_revision", document_revision),
-            ("overlay_svg_file_id", overlay_svg_file_id),
-            ("overlay_file_id", overlay_file_id),
-            ("source_map_file_id", source_map_file_id),
-            ("text_hash", text_hash),
-            (
-                "text_anchors",
-                dump_text_anchors(text_anchors) if text_anchors is not None else None,
-            ),
-            ("text_anchor_baseline_text", text_anchor_baseline_text),
-            (
-                "text_anchor_baseline_anchors",
-                dump_text_anchors(text_anchor_baseline_anchors)
-                if text_anchor_baseline_anchors is not None
-                else None,
-            ),
-            ("musicxml_file_id", musicxml_file_id),
-            ("status", status),
-            ("error_message", error_message),
-            ("omr_file_id", omr_file_id),
-            ("original_musicxml", original_musicxml),
-            ("working_musicxml", working_musicxml),
-            (
-                "deleted_source_ids",
-                dump_string_list(deleted_source_ids)
-                if deleted_source_ids is not None
-                else None,
-            ),
-            (
-                "recognition_candidate_selections",
-                dump_string_dict(recognition_candidate_selections)
-                if recognition_candidate_selections is not None
-                else None,
-            ),
-        ):
-            if value is not None:
-                updates.append(f"{field} = ?")
-                values.append(value)
+    def update_page(self, page_id: int, patch: PageUpdate) -> HistoryPage | None:
+        # 列名只取自固定的 DTO 定义。None 表示保留，空文本、空数组和 0 都要写入。
+        columns = page_updates(patch)
+        updates = [f"{name} = ?" for name in columns]
+        values = list(columns.values())
         with closing(self._connect()) as conn, conn:
             exists = conn.execute(
                 "SELECT id, batch_id, completed_at FROM history_page WHERE id = ?",
@@ -707,7 +626,7 @@ class HistoryDao:
             ).fetchone()
             if not exists:
                 return None
-            if status in ("completed", "failed") and not exists["completed_at"]:
+            if patch.status in ("completed", "failed") and not exists["completed_at"]:
                 updates.append("completed_at = datetime('now', 'localtime')")
             if updates:
                 values.append(page_id)
@@ -715,11 +634,6 @@ class HistoryDao:
                     f"UPDATE history_page SET {', '.join(updates)} WHERE id = ?",
                     values,
                 )
-                if svg_file_id is not None:
-                    conn.execute(
-                        "UPDATE history_page SET engine_version = ? WHERE id = ?",
-                        (PUBLICATION_ENGINE_VERSION, page_id),
-                    )
                 refresh_batch_status(conn, exists["batch_id"])
                 conn.commit()
             row = conn.execute(

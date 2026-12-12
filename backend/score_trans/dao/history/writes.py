@@ -9,6 +9,7 @@ from ...models.history.entities import (
     HistoryPage,
     working_musicxml_sha256,
 )
+from ...models.history.schemas import PageUpdate
 from ...models.render.layout import PUBLICATION_ENGINE_VERSION
 from ...utils.jianpu_pages import pages_with_jianpu_body
 from .codecs import (
@@ -162,3 +163,24 @@ def batch_status(statuses: list[str]) -> str:
     if "transcription_pending" in statuses:
         return "waiting"
     return "completed"
+
+
+def page_updates(patch: PageUpdate) -> dict[str, str | int]:
+    """同一次更新写入正文、附件和渲染版本。JSON 列使用与批次保存相同的编码。"""
+    columns: dict[str, str | int] = {}
+    for name in PageUpdate.model_fields:
+        value = getattr(patch, name)
+        if value is None:
+            continue
+        if name in {"text_anchors", "text_anchor_baseline_anchors"}:
+            value = dump_text_anchors(value)
+        elif name == "text_attachments":
+            value = dump_text_attachments(value)
+        elif name == "deleted_source_ids":
+            value = dump_string_list(value)
+        elif name == "recognition_candidate_selections":
+            value = dump_string_dict(value)
+        columns[name] = value
+    if patch.svg_file_id is not None:
+        columns["engine_version"] = PUBLICATION_ENGINE_VERSION
+    return columns
