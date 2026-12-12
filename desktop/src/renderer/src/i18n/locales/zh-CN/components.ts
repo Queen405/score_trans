@@ -57,7 +57,6 @@ q2 q2 q2 q1 h2 |`,
     uploadingLog: '正在上传：{name}',
     uploadSuccessLog: '上传成功：{name}',
     uploadFailedRetry: '上传失败，请重试',
-    uploadFailedLog: '上传失败：{message}',
   },
   jianpuPlayer: {
     generatingMidi: '生成 MIDI 中…',

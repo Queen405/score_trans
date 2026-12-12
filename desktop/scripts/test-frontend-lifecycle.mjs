@@ -145,10 +145,10 @@ test('uploader and recognition coordination state is instance scoped', () => {
 
 test('uploader reports individual upload failures while continuing the queue', () => {
   assert.match(uploaderSource, /const \{ upload, uploading, progress, phase, error \} = useFileUpload\(\)/)
-  assert.match(uploaderSource, /const uploadErrors = ref<string\[\]>\(\[\]\)/)
+  assert.match(uploaderSource, /const uploadErrors = ref<Notice\[\]>\(\[\]\)/)
   assert.match(uploaderSource, /v-if="uploadErrors\.length"/)
-  assert.match(uploaderSource, /const detail = error\.value \|\| t\('components\.fileUploader\.uploadFailedRetry'\)/)
-  assert.match(uploaderSource, /log\.addError\(t\('components\.fileUploader\.uploadFailedLog', \{ message \}\)\)/)
+  assert.match(uploaderSource, /notice\('issue\.uploadFailed'/)
+  assert.match(uploaderSource, /log\.addError\(message\)/)
   assert.doesNotMatch(uploaderSource, /if \(!result\)\s*throw/)
 })
 
