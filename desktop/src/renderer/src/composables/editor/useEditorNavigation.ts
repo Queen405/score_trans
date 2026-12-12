@@ -31,6 +31,21 @@ function useLineFlash(duration: number) {
   return { key, active, show, cancel }
 }
 
+/** 视口变高时浏览器会把旧滚动位置压回新上限。此时用户仍停留在指定页。 */
+function usePageJumpLine(viewport: ReturnType<typeof useEditorViewport>, getText: () => string) {
+  const line = ref<number | null>(null)
+  watch(getText, () => { line.value = null }, { flush: 'sync' })
+  watch(viewport.scrollTop, (top, previous) => {
+    const el = viewport.textareaRef.value
+    if (el && line.value !== null) {
+      const limit = Math.max(0, el.scrollHeight - el.clientHeight)
+      if (previous > limit && Math.abs(top - limit) < 1) return
+    }
+    line.value = null
+  }, { flush: 'sync' })
+  return line
+}
+
 /** 短页会共用底部滚动位置。明确跳页后保留目标，用户滚动或修改正文时重新计算。 */
 function useEditorPages(
   viewport: ReturnType<typeof useEditorViewport>,
@@ -40,8 +55,7 @@ function useEditorPages(
   flash: (line: number, reveal: (el: HTMLTextAreaElement) => void) => void,
 ) {
   const { textareaRef, scrollTop, editorMetrics } = viewport
-  const jumpLine = ref<number | null>(null)
-  watch([scrollTop, getText], () => { jumpLine.value = null }, { flush: 'sync' })
+  const jumpLine = usePageJumpLine(viewport, getText)
 
   const currentPageIndex = computed(() => {
     const pages = getPages()

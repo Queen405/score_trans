@@ -225,6 +225,28 @@ test('页码框等待输入法确认，并按不连续的源码页码导航', { 
   assert.deepEqual(errors, [])
 })
 
+test('视口增高压缩滚动范围后，显式跳转的短页仍是翻页起点', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors } = await openWorkspace(t, { width: 1240, height: 740 })
+  await button('新建简谱').click()
+  const editor = workspace.locator('.editor-shell textarea')
+  const score = [1, 4, 7, 13].map(n => '// @page ' + n + '\n1=C 4/4\n1 2 3 4 |').join('\n')
+  await editor.fill(score)
+  const field = workspace.getByRole('textbox', { name: '源码页码' })
+  await field.fill('7')
+  await field.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.editor-shell textarea').scrollTop > 0)
+  await page.setViewportSize({ width: 1240, height: 1060 })
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.editor-shell textarea')
+    return el.clientHeight === el.scrollHeight && el.scrollTop === 0
+  })
+  assert.equal(await field.inputValue(), '7')
+  await workspace.locator('.page-navigator').getByRole('button', { name: '下一页' }).click()
+  assert.equal(await field.inputValue(), '13')
+  assert.equal(await editor.evaluate(el => el.selectionStart), score.indexOf('// @page 13'))
+  assert.deepEqual(errors, [])
+})
+
 test('工作台真实渲染、局部修改、保存和重开保持分页', { timeout: 90_000 }, async t => {
   const { page, workspace, button, errors } = await openWorkspace(t, { width: 1580, height: 1020 })
   let renders = 0
