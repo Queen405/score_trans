@@ -17,7 +17,7 @@ import { reconcileTextAnchors } from '../utils/textAnchorTracking'
 import { appliedGlyphSourceId } from '../utils/sourceAnchorSelection'
 import { candidateMatchesTag } from '../utils/shapeDescriptor'
 import { transposeOctave } from '../utils/jianpuTranspose'
-import { createWorkspacePersistence } from '../utils/workspacePersistence'
+import type { WorkspacePersistence } from './persistence/coordinator'
 import { useMessage } from 'naive-ui'
 import { t, present } from '../i18n'
 import type { Ref } from 'vue'
@@ -29,7 +29,7 @@ interface MarkerCorrectionOptions {
   jianpuText: Ref<string>
   currentBatchLocalIndex: Readonly<Ref<number>>
   currentLayoutConfig: Readonly<Ref<JianpuLayoutConfig>>
-  workspacePersistence: ReturnType<typeof createWorkspacePersistence>
+  workspacePersistence: WorkspacePersistence
   setFinalSvgFileIds: (ids: string[]) => void
   jianpuEditorRef: Readonly<Ref<{ getSelectionRange: () => { start: number; end: number } | null; selectRange: (start: number, end: number, options?: { flash?: boolean }) => boolean } | null>>
 }

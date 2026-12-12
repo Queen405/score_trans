@@ -467,14 +467,12 @@ import { computed, ref, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
-import { historyApi } from '../api/history'
 import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
 import MarkerInspector from '../components/MarkerInspector.vue'
 import PublicationPreview from '../components/PublicationPreview.vue'
 import LiveJianpuPreview from '../components/LiveJianpuPreview.vue'
 import { parseJianpuPageSections } from '../utils/jianpuPageSections'
-import { notifyHistoryUpdated } from '../utils/historyEvents'
-import { createWorkspacePersistence } from '../utils/workspacePersistence'
+import { workspacePersistence } from '../composables/workspacePersistence'
 import { ImageOutline, CheckmarkOutline, CloseOutline, PencilOutline, RefreshOutline } from '@vicons/ionicons5'
 import { NButton, NIcon, NModal, NSpin } from 'naive-ui'
 import { t } from '../i18n'
@@ -507,7 +505,6 @@ const {
   finishWorkspaceResize, resizeWorkspaceWithKeyboard, startLiveResize,
 } = useWorkspacePanes()
 const syntaxStore = useSyntaxDiagnosticsStore()
-const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
 const {
   discardConfirmVisible, discardConfirmAction, discardActionLabel,
   confirmDiscardUnsaved, settleDiscardConfirmation,

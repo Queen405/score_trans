@@ -1,39 +1,8 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import test from 'node:test'
-import ts from 'typescript'
-import { fileURLToPath } from 'node:url'
+import { createLoader } from './lib/load-source.mjs'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-
-function compileModule(sourcePath, replacements = []) {
-  let compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-    fileName: sourcePath,
-  }).outputText
-  for (const [from, to] of replacements) compiled = compiled.replaceAll(from, to)
-  return `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
-}
-
-const syntaxUrl = compileModule(path.resolve(here, '../src/renderer/src/utils/jianpuSyntax.ts'))
-const sectionsUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/jianpuPageSections.ts'),
-  [["from './jianpuSyntax'", `from '${syntaxUrl}'`]],
-)
-const payloadUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/historySavePayload.ts'),
-  [["from './jianpuPageSections'", `from '${sectionsUrl}'`]],
-)
-const measureEditsUrl = compileModule(path.resolve(here, '../src/renderer/src/utils/measureEdits.ts'))
-const persistenceUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/workspacePersistence.ts'),
-  [
-    ["from './historySavePayload'", `from '${payloadUrl}'`],
-    ["from './measureEdits'", `from '${measureEditsUrl}'`],
-  ],
-)
-const { createWorkspacePersistence } = await import(persistenceUrl)
+const { createWorkspacePersistence } = createLoader()('composables/persistence/coordinator.ts')
 
 function page(index, historyBatchId = 10) {
   return {
@@ -568,3 +537,35 @@ for (const kind of ['ocr', 'jianpu', 'attachments', 'layout', 'files']) {
     assert.deepEqual(store.acknowledgements[0][0], { jianpu: 1, ocr: 2, attachments: 3, layout: 4 })
   })
 }
+
+test('saving snapshots source fields before an in-place page edit', async () => {
+  const item = page(0)
+  const store = fakeStore([item])
+  const saved = response(10, [item])
+  let release
+  const inFlight = new Promise(resolve => { release = resolve })
+  const controller = createWorkspacePersistence({ saveBatch: () => inFlight })
+  const pending = controller.saveBatch(store, item.batchId)
+  item.jianpuText = '6 7 |'
+  release({ data: saved })
+  await pending
+  assert.deepEqual(store.patches, [])
+})
+
+test('a lost create response cannot start an unbounded create loop when IDs cannot bind', async () => {
+  const draft = { ...page(0, null), manualJianpu: true }
+  const store = fakeStore([draft])
+  let creates = 0
+  const client = {
+    async create() {
+      assert.equal(++creates, 1)
+      return { data: { ...response(42, [draft]), jianpu_text: 'old' } }
+    },
+  }
+  await assert.rejects(
+    createWorkspacePersistence(client).saveBatch(store, draft.batchId),
+    /inconsistent history identity/,
+  )
+  assert.equal(creates, 1)
+  assert.deepEqual(store.acknowledgements, [])
+})

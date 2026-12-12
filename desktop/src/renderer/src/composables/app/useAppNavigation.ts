@@ -4,9 +4,7 @@ import { t, present } from '../../i18n'
 import { useWorkspaceStore } from '../../stores/workspace'
 import { useLogStore } from '../../stores/log'
 import { useSettingsStore } from '../../stores/settings'
-import { historyApi } from '../../api/history'
-import { notifyHistoryUpdated } from '../../utils/historyEvents'
-import { createWorkspacePersistence } from '../../utils/workspacePersistence'
+import { workspacePersistence } from '../workspacePersistence'
 import type ConvertView from '../../views/ConvertView.vue'
 import type { Ref } from 'vue'
 
@@ -30,7 +28,6 @@ export function useAppNavigation({ convertViewRef }: AppNavigationOptions) {
   const settings = useSettingsStore()
   const logStore = useLogStore()
 
-  const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
 
   const activeTab = ref<AppTab>('recognize')
   const previousWorkspaceTab = ref<WorkspaceTab>('recognize')

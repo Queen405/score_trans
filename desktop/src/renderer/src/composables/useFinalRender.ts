@@ -16,7 +16,7 @@ import { splitJianpuAndOcr } from '../utils/ocrText'
 import { isRenderAborted } from '../utils/renderAbort'
 import { restoreJianpuPageText } from '../utils/jianpuPageSections'
 import { renderResponsePageIds, renderResponsePageOcrTexts } from '../utils/batchRender'
-import { createWorkspacePersistence } from '../utils/workspacePersistence'
+import type { WorkspacePersistence } from './persistence/coordinator'
 import { useMessage } from 'naive-ui'
 import type { Ref } from 'vue'
 import type { usePublicationState } from './usePublicationState'
@@ -29,7 +29,7 @@ interface FinalRenderOptions {
   svgPreviewRef: Readonly<Ref<InstanceType<typeof PublicationPreview> | null>>
   jianpuText: Ref<string>
   flushPendingEdits: (mode?: 'save' | 'preview' | 'persist') => Promise<boolean>
-  workspacePersistence: ReturnType<typeof createWorkspacePersistence>
+  workspacePersistence: WorkspacePersistence
   handleJianpuOutputBlocked: (action: 'render', error: unknown) => boolean
 }
 

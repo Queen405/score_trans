@@ -1193,7 +1193,7 @@
       "FUNCTION | useSettingsBrowser": 136
     },
     "desktop/src/renderer/src/composables/app/useAppNavigation.ts": {
-      "FUNCTION | useAppNavigation": 160
+      "FUNCTION | useAppNavigation": 159
     },
     "desktop/src/renderer/src/composables/editor/useEditorHighlight.ts": {
       "COMPLEX | useEditorHighlight.computed().props.modelValue.split('\\n').map()": 20,
@@ -1606,22 +1606,9 @@
       "COMPLEX | sequenceEdits": 12,
       "COMPLEX | shortestEditScript": 14
     },
-    "desktop/src/renderer/src/utils/workspacePersistence.ts": {
-      "COMPLEX | createWorkspacePersistence.persistBatch": 59,
-      "COMPLEX | createWorkspacePersistence.saveAllUnsavedBatches": 17,
-      "COMPLEX | createWorkspacePersistence.saveRenderState": 11,
-      "COMPLEX | matchesManualBatchCreate": 15,
-      "DEPTH | createWorkspacePersistence.saveAllUnsavedBatches": 4,
-      "FILE | <module>": 404,
-      "FUNCTION | createWorkspacePersistence": 259,
-      "FUNCTION | createWorkspacePersistence.persistBatch": 125,
-      "FUNCTION | createWorkspacePersistence.saveAllUnsavedBatches": 58,
-      "FUNCTION | createWorkspacePersistence.saveRenderState": 43
-    },
     "desktop/src/renderer/src/views/ConvertView.vue": {
       "COMPLEX | handleNewJianpu": 11,
-      "TS-VIEW | <module> | ../api/history": 1,
-      "VUE | <module>": 750
+      "VUE | <module>": 739
     },
     "desktop/src/renderer/src/views/RecognizeView.vue": {
       "VUE | <module>": 556

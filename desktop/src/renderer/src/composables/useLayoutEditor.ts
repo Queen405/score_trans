@@ -10,7 +10,7 @@ import { useBatchLayoutPreview } from './useBatchLayoutPreview'
 import { isRenderAborted } from '../utils/renderAbort'
 import { type LayoutPagePreview } from '../utils/layoutPreview'
 import { renderResponsePageIds, renderResponsePageOcrTexts } from '../utils/batchRender'
-import { createWorkspacePersistence } from '../utils/workspacePersistence'
+import type { WorkspacePersistence } from './persistence/coordinator'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
 import type { Ref } from 'vue'
@@ -24,7 +24,7 @@ interface LayoutEditorOptions {
   svgPreviewRef: Readonly<Ref<InstanceType<typeof PublicationPreview> | null>>
   jianpuText: Ref<string>
   flushPendingEdits: (mode?: 'save' | 'preview' | 'persist') => Promise<boolean>
-  workspacePersistence: ReturnType<typeof createWorkspacePersistence>
+  workspacePersistence: WorkspacePersistence
   editMode: Ref<boolean>
   hasFreshRenderCache: () => boolean
   playbackPosition: Readonly<Ref<{tick: number}>>

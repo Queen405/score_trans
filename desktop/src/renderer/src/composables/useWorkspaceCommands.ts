@@ -13,7 +13,7 @@ import { isRenderAborted } from '../utils/renderAbort'
 import { ensureRecognizedPageTempoHeader, ensureRecognizedTempoHeader, replaceJianpuSectionBody } from '../utils/jianpuPageSections'
 import { hashJianpuText } from '../utils/jianpuTextState'
 import { reconcileTextAnchors } from '../utils/textAnchorTracking'
-import { createWorkspacePersistence } from '../utils/workspacePersistence'
+import type { WorkspacePersistence } from './persistence/coordinator'
 import { useMessage } from 'naive-ui'
 import { t, present } from '../i18n'
 import { useMeasureJournal } from './useMeasureJournal'
@@ -33,7 +33,7 @@ interface WorkspaceCommandsOptions {
   candidateSelections: Ref<Record<string, string>>
   ensureCurrentMusicXml: () => Promise<void>
   currentBatchLocalIndex: Readonly<Ref<number>>
-  workspacePersistence: ReturnType<typeof createWorkspacePersistence>
+  workspacePersistence: WorkspacePersistence
   errorLine: Ref<number>
   flushPendingEdits: (mode?: 'save' | 'preview' | 'persist') => Promise<boolean>
   canSaveCurrentPage: Readonly<Ref<boolean>>

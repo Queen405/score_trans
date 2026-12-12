@@ -179,7 +179,7 @@ function setup(t, entrypoint = 'convert', {
     const persist = convertViewFunction('persistUnsavedBeforeReplace', {
       store, log, message, jianpuEditorRef: { value: { flushPendingAutoTranspose: flushPendingEdits } },
       jianpuInlineEditorRef: { value: null }, svgPreviewRef: { value: null },
-      workspacePersistence: load('utils/workspacePersistence.ts').createWorkspacePersistence(historyApi),
+      workspacePersistence: load('composables/persistence/coordinator.ts').createWorkspacePersistence(historyApi),
       isRenderAborted: () => false,
       t: load('i18n/index.ts').t,
     }, ['flushPendingEdits', 'handleMissingMusicxml'])

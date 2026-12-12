@@ -215,7 +215,7 @@ test('opening the render view rebuilds missing pages, including a later cache lo
   const { parseJianpuPageSections } = load('utils/jianpuPageSections.ts')
   const layoutConfig = ref(makeLayoutConfig())
   const layoutKey = layout.jianpuLayoutConfigKey(layoutConfig.value)
-  const workspacePersistence = load('utils/workspacePersistence.ts').createWorkspacePersistence({
+  const workspacePersistence = load('composables/persistence/coordinator.ts').createWorkspacePersistence({
     async saveBatch(id, request) {
       return { data: { ...request, id, pages: request.pages.map((page) => ({ ...page, id: page.page_id })) } }
     },

@@ -56,7 +56,7 @@
 
 | 操作 | 实现 |
 | --- | --- |
-| 保存和恢复批次 | [保存策略](../desktop/src/renderer/src/utils/workspacePersistence.ts)、[历史浏览](../desktop/src/renderer/src/composables/useHistoryBrowser.ts)、[历史动作](../backend/score_trans/exec/history/actions.py) |
+| 保存和恢复批次 | [保存策略](../desktop/src/renderer/src/composables/persistence/coordinator.ts)、[历史浏览](../desktop/src/renderer/src/composables/useHistoryBrowser.ts)、[历史动作](../backend/score_trans/exec/history/actions.py) |
 | 历史事务 | [事务入口](../backend/score_trans/dao/history/history_dao.py)、[查询](../backend/score_trans/dao/history/queries.py)、[批次](../backend/score_trans/dao/history/batch_writes.py)、[页面](../backend/score_trans/dao/history/page_writes.py)、[快照](../backend/score_trans/dao/history/snapshots.py)、[重排](../backend/score_trans/dao/history/reorder.py) |
 | 设置和目录 | [设置状态](../desktop/src/renderer/src/stores/settings.ts)、[目录配置](../desktop/src/main/storage.ts)、[切换目录](../backend/score_trans/services/storage/relocation.py) |
 | 构建与更新 | [资源构建](../build-app.py)、[打包配置](../desktop/electron-builder.yml)、[发布程序](../tools/release.py)、[更新检查](../desktop/src/main/updater.ts) |
