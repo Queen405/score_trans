@@ -32,13 +32,20 @@ export type BatchPersistenceSnapshot =
     request: HistoryCreateRequest
   }
 
-function pageTextAt(text: string, pages: TaskPage[], index: number): string {
-  if (pages[index]?.manualJianpu) return text
-  const sections = parseJianpuPageSections(text)
-  return sections.find((section) => section.pageIndex === index)?.body
-    ?? sections[index]?.body
-    ?? pages[index]?.jianpuText
-    ?? ''
+/** 一次保存只拆一次整谱。按页号取首个正文，未标号的页按源页顺序取。 */
+function pageTextReader({ jianpuText, pages }: BatchPersistenceSnapshotInput) {
+  let sections: ReturnType<typeof parseJianpuPageSections> | undefined
+  const bodies = new Map<number, string>()
+  return (index: number): string => {
+    if (pages[index]?.manualJianpu) return jianpuText
+    if (!sections) {
+      sections = parseJianpuPageSections(jianpuText)
+      for (const { pageIndex, body } of sections) {
+        if (!bodies.has(pageIndex)) bodies.set(pageIndex, body)
+      }
+    }
+    return bodies.get(index) ?? sections[index]?.body ?? pages[index]?.jianpuText ?? ''
+  }
 }
 
 function renderState(input: BatchPersistenceSnapshotInput) {
@@ -74,6 +81,7 @@ export function buildBatchPersistenceSnapshot(
     throw new Error('Batch pages have inconsistent history identity')
   }
 
+  const pageTextAt = pageTextReader(input)
   const commonRenderState = renderState(input)
   if (hasCompleteHistoryIdentity) {
     const historyBatchId = input.pages[0]!.historyBatchId!
@@ -94,7 +102,7 @@ export function buildBatchPersistenceSnapshot(
           jianpu_text: input.source === 'auto' || page.status === 'transcription_pending'
             || input.pendingPageIds?.has(page.id)
             ? page.jianpuText
-            : pageTextAt(input.jianpuText, input.pages, index),
+            : pageTextAt(index),
           ocr_text: page.ocrText,
           text_attachments: page.textAttachments,
           svg_file_id: page.svgFileId,
@@ -131,7 +139,7 @@ export function buildBatchPersistenceSnapshot(
         source_rotation: page.sourceRotation,
         task_id: page.taskId,
         musicxml_file_id: page.musicxmlFileId,
-        jianpu_text: pageTextAt(input.jianpuText, input.pages, index),
+        jianpu_text: pageTextAt(index),
         ocr_text: page.ocrText,
         text_attachments: page.textAttachments,
         svg_file_id: page.svgFileId,

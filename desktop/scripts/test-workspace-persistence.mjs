@@ -551,3 +551,24 @@ test('save response keeps an explicitly empty canonical anchor list', async () =
 
   assert.deepEqual(store.patches[0][1].textAnchorBaselineAnchors, [])
 })
+
+for (const kind of ['ocr', 'jianpu', 'attachments', 'layout', 'files']) {
+  test(`recognition save cannot replace a newer ${kind} edit`, async () => {
+    const pages = [page(0)]
+    const store = fakeStore(pages)
+    const edited = store.captureBatchChangeRevision()
+    store.captureBatchChangeRevision = () => ({ ...edited })
+    store.setBatchRenderPageFileIds = store.setBatchRenderPageOcrTexts =
+      store.setBatchLayoutOverride = () => assert.fail('stale receipt')
+    const persistence = createWorkspacePersistence({
+      async saveBatch(id) {
+        if (kind === 'files') store.batchRenderPageFileIds['local-batch'] = ['edited']
+        else edited[kind]++
+        return { data: response(id, pages), error: null }
+      },
+    })
+    await persistence.saveBatch(store, 'local-batch')
+    if (kind === 'jianpu' || kind === 'attachments') assert.deepEqual(store.patches, [])
+    assert.deepEqual(store.acknowledgements[0][0], { jianpu: 1, ocr: 2, attachments: 3, layout: 4 })
+  })
+}
