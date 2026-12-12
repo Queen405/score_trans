@@ -910,7 +910,7 @@ import { useSettingsStore } from '../stores/settings'
 import {
   isRenderLayoutStale,
   cloneJianpuLayoutConfig,
-  jianpuLayoutConfigKey,
+  publicationKey,
   resolveJianpuLayoutConfig,
   type JianpuLayoutConfig,
 } from '../utils/jianpuLayout'
@@ -1275,7 +1275,8 @@ const currentLayoutConfig = computed(() => resolveJianpuLayoutConfig(
   settings.jianpuLayoutRequest,
   store.currentBatchLayoutOverride,
 ))
-const currentLayoutKey = computed(() => jianpuLayoutConfigKey(currentLayoutConfig.value))
+const initialMeasureNumber = ref(1)
+const currentLayoutKey = computed(() => publicationKey(currentLayoutConfig.value, settings, initialMeasureNumber.value))
 const layoutEditorOpen = ref(false)
 const canStartNewJianpu = computed(() => !store.isBusy
   && !layoutEditorOpen.value && store.backgroundTaskCount === 0)
@@ -1316,10 +1317,14 @@ const visibleLayoutPages = computed(() => {
 const layoutEditorSessionId = ref<string | null>(null)
 let layoutEditorSessionCounter = 0
 const layoutDraftKey = computed(() => layoutDraft.value
-  ? jianpuLayoutConfigKey(layoutDraft.value)
+  ? publicationKey(layoutDraft.value, settings, initialMeasureNumber.value)
   : '')
 const layoutPreviewSuccessfulKey = computed(() => layoutPreviewSuccessfulRequest.value
-  ? jianpuLayoutConfigKey(layoutPreviewSuccessfulRequest.value as JianpuLayoutConfig)
+  ? publicationKey(layoutPreviewSuccessfulRequest.value as JianpuLayoutConfig, {
+    targetKey: layoutPreviewSuccessfulRequest.value.target_key!,
+    accidentalMode: layoutPreviewSuccessfulRequest.value.accidental_mode!,
+    measureNumberMode: layoutPreviewSuccessfulRequest.value.measure_number_mode!,
+  }, layoutPreviewSuccessfulRequest.value.initial_measure_number!)
   : '')
 const canApplyLayout = computed(() => {
   if (!layoutEditorOpen.value || !layoutDraft.value || layoutApplying.value) return false
@@ -1433,7 +1438,6 @@ const measurePageTexts = computed<Record<number, string>>(() => {
   }
   return map
 })
-const initialMeasureNumber = ref(1)
 const initialMeasureNumberStorageKey = 'score-trans.initial-measure-number'
 const exportFormat = ref('pdf')
 const formatOptions = [
@@ -3453,7 +3457,7 @@ async function applyLayoutEditor(): Promise<void> {
     const ocrTexts = preview
       ? renderResponsePageOcrTexts(preview.pages)
       : baseline.ocrTexts.map((item) => ({ ...item }))
-    const layoutKey = preview?.pages[0]?.layout_key || layoutDraftKey.value
+    const layoutKey = layoutDraftKey.value
     const saved = await workspacePersistence.saveRenderState(store, batchId, {
       renderPageFileIds: ids,
       renderPageOcrTexts: ocrTexts,
@@ -3535,11 +3539,11 @@ async function renderExportSvgIds(): Promise<string[]> {
 
   if (!hasFreshRenderCache()) return renderFinalBatch(true)
   const ids = store.currentBatchRenderPageFileIds
-  const { data } = await filesApi.existsMany(ids)
+  const data = await requireData(filesApi.existsMany(ids))
   if (renderInputRevision() !== revision || ids !== store.currentBatchRenderPageFileIds) {
     throw new DOMException('Render input changed', 'AbortError')
   }
-  if (!hasFreshRenderCache() || ids.some((id) => data?.[id] === false)) return renderFinalBatch(true)
+  if (!hasFreshRenderCache() || ids.some((id) => data[id] !== true)) return renderFinalBatch(true)
   setFinalSvgFileIds(ids)
   return finalSvgFileIds.value
 }
@@ -3597,13 +3601,12 @@ async function renderFinalBatch(strictSyntax = false): Promise<string[]> {
 
 async function applyFinalBatch(
   result: BatchRenderResponse,
-  requestedLayoutKey: string,
+  layoutKey: string,
   batchId: string | null,
   persist = true,
   expectedRevision?: string,
 ): Promise<string[]> {
   const ids = renderResponsePageIds(result.pages, result.svg_file_id)
-  const layoutKey = result.pages[0]?.layout_key || requestedLayoutKey
   clearMeasureJournal()
   previousEngineRender.value = null
   measureIndexUnavailable.value = false

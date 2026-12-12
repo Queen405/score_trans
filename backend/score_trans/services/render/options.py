@@ -1,63 +1,65 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from decimal import Decimal
 
 from score_trans.models.common.types import MeasureNumberMode
 from score_trans.models.render.layout import (
+    DEFAULT_ANNOTATION_SIZE_PERCENT,
     DEFAULT_BEAT_GAP_PERCENT,
     DEFAULT_BREAK_BEAMS_AT_BEAT,
     DEFAULT_CONTENT_SCALE_PERCENT,
-    DEFAULT_MEASURES_PER_SYSTEM,
-    DEFAULT_MARGIN_TOP_MM,
+    DEFAULT_FOOTER_PROTECTION_MM,
+    DEFAULT_HEADER_GAP_MM,
+    DEFAULT_LYRIC_LINE_GAP_PERCENT,
+    DEFAULT_LYRIC_NOTE_GAP_PERCENT,
+    DEFAULT_LYRIC_SIZE_PERCENT,
     DEFAULT_MARGIN_BOTTOM_MM,
     DEFAULT_MARGIN_LEFT_MM,
     DEFAULT_MARGIN_RIGHT_MM,
-    DEFAULT_HEADER_GAP_MM,
-    DEFAULT_FOOTER_PROTECTION_MM,
+    DEFAULT_MARGIN_TOP_MM,
+    DEFAULT_MEASURES_PER_SYSTEM,
     DEFAULT_NOTE_SIZE_PERCENT,
-    DEFAULT_RENDER_NOTE_FONT,
     DEFAULT_NOTE_WEIGHT,
-    NoteFont,
-    DEFAULT_LYRIC_SIZE_PERCENT,
-    DEFAULT_TITLE_SIZE_PERCENT,
-    DEFAULT_ANNOTATION_SIZE_PERCENT,
     DEFAULT_PART_GAP_PERCENT,
-    DEFAULT_VOICE_GAP_PERCENT,
-    DEFAULT_LYRIC_LINE_GAP_PERCENT,
-    DEFAULT_LYRIC_NOTE_GAP_PERCENT,
+    DEFAULT_RENDER_NOTE_FONT,
     DEFAULT_SHORT_NOTE_GAP_PERCENT,
     DEFAULT_SYSTEM_GAP_PERCENT,
+    DEFAULT_TITLE_SIZE_PERCENT,
+    DEFAULT_VOICE_GAP_PERCENT,
+    MAX_ANNOTATION_SIZE_PERCENT,
     MAX_BEAT_GAP_PERCENT,
     MAX_CONTENT_SCALE_PERCENT,
+    MAX_FOOTER_PROTECTION_MM,
+    MAX_HEADER_GAP_MM,
+    MAX_LYRIC_SIZE_PERCENT,
     MAX_MARGIN_MM,
     MAX_NOTE_SIZE_PERCENT,
     MAX_NOTE_WEIGHT,
-    MAX_LYRIC_SIZE_PERCENT,
-    MAX_TITLE_SIZE_PERCENT,
-    MAX_ANNOTATION_SIZE_PERCENT,
-    MAX_VERTICAL_GAP_PERCENT,
-    MAX_VERTICAL_GAP_PX,
-    MAX_HEADER_GAP_MM,
-    MAX_FOOTER_PROTECTION_MM,
     MAX_SHORT_NOTE_GAP_PERCENT,
     MAX_SYSTEM_GAP_PERCENT,
+    MAX_TITLE_SIZE_PERCENT,
+    MAX_VERTICAL_GAP_PERCENT,
+    MAX_VERTICAL_GAP_PX,
+    MIN_ANNOTATION_SIZE_PERCENT,
     MIN_BEAT_GAP_PERCENT,
     MIN_CONTENT_SCALE_PERCENT,
-    MIN_PART_GAP_PERCENT,
-    MIN_PAGE_MM,
+    MIN_LYRIC_SIZE_PERCENT,
     MIN_NOTE_SIZE_PERCENT,
     MIN_NOTE_WEIGHT,
-    MIN_LYRIC_SIZE_PERCENT,
-    MIN_TITLE_SIZE_PERCENT,
-    MIN_ANNOTATION_SIZE_PERCENT,
-    MIN_VERTICAL_GAP_PERCENT,
+    MIN_PAGE_MM,
+    MIN_PART_GAP_PERCENT,
     MIN_SHORT_NOTE_GAP_PERCENT,
     MIN_SYSTEM_GAP_PERCENT,
+    MIN_TITLE_SIZE_PERCENT,
+    MIN_VERTICAL_GAP_PERCENT,
     VERTICAL_GAP_PX_FIELDS,
+    NoteFont,
     a4_layout_key,
     round_gap_pixels,
 )
 
+from ...models.render.layout import A4LayoutRequest
 from .engraving.style import DEFAULT_ACCIDENTAL_FONT_SIZE, DEFAULT_NOTE_FONT_SIZE
 
 
@@ -118,6 +120,16 @@ class A4LayoutOptions:
     lyric_note_gap_px: float | None = None
     note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
     note_weight: int = DEFAULT_NOTE_WEIGHT
+
+    @classmethod
+    def from_request(cls, request: A4LayoutRequest) -> A4LayoutOptions:
+        """识别、预览与正式输出共用同一份版式字段，忽略子请求里的正文与来源。"""
+        return cls(
+            **{
+                field.name: getattr(request, f"jianpu_{field.name}")
+                for field in fields(cls)
+            }
+        )
 
     def __post_init__(self) -> None:
         for field in VERTICAL_GAP_PX_FIELDS:
@@ -300,7 +312,7 @@ class A4LayoutOptions:
             self.break_beams_at_beat,
             self.measures_per_system,
             ":".join(
-                f"{value:g}"
+                _number_token(value)
                 for value in (
                     self.margin_top_mm,
                     self.margin_bottom_mm,
@@ -338,3 +350,10 @@ class A4LayoutOptions:
                 else f":note-weight-{self.note_weight}"
             ),
         )
+
+
+def _number_token(value: int | float) -> str:
+    """保留毫米值的有效位，避免两个相邻的小数都被格式化为六位有效数字。"""
+    if not value:
+        return "0"
+    return format(Decimal(str(value)).normalize(), "f")

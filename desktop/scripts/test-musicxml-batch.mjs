@@ -330,7 +330,7 @@ function publicationFixture({ diagnostics = [], validate, save, render } = {}) {
   }
   const inputs = {
     store, settings: {}, instrumentProfile: { value: 'general' },
-    resolveJianpuLayoutConfig: () => ({}), jianpuLayoutConfigKey: () => 'layout',
+    resolveJianpuLayoutConfig: () => ({}), publicationKey: () => 'layout',
     batchPagesForPage: () => pages, historyBatchIdForPages: () => 43,
     isRecognitionBatchReadyForRender: (statuses) => statuses.every((status) => status === 'completed'),
     batchRenderInFlight: new Map(), recognitionWaitControllers: new Set(), recognitionUnmounted: false,

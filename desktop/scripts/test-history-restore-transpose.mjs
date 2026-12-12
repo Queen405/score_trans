@@ -298,7 +298,7 @@ function setup(t, entrypoint = 'convert', {
           jianpu_text: pages.map((page) => page.jianpu_text).join('\n'),
           render_page_file_ids: Array.from({ length: pageCount }, (_, index) => `rendered-${index}`),
           render_page_ocr_texts: [],
-          render_layout_key: load('utils/jianpuLayout.ts').jianpuLayoutConfigKey(layoutOverride ?? settings.jianpuLayoutRequest),
+          render_layout_key: load('utils/jianpuLayout.ts').publicationKey(layoutOverride ?? settings.jianpuLayoutRequest, settings, 1),
           render_layout_override: layoutOverride,
           render_output_stale: forceRender,
           engine_version: 'publication-57',
@@ -381,7 +381,7 @@ function setup(t, entrypoint = 'convert', {
     }, ['flushPendingEdits', 'actionLabel'])
     restore = () => persist('restore')
   } else {
-    const { isRenderLayoutStale, jianpuLayoutConfigKey } = load('utils/jianpuLayout.ts')
+    const { isRenderLayoutStale, publicationKey } = load('utils/jianpuLayout.ts')
     const renderFinalBatch = async () => {
       renderRequests.push('render')
       if (renderGate) throw (await renderGate).error
@@ -394,7 +394,7 @@ function setup(t, entrypoint = 'convert', {
       expandedBatchId: ref(20), expandedPages: ref([]), isViewingFinal,
       expandedBatchDetail: null, restoreSelection: 0, restoredPages: new Map(),
       finalRenderPageIndex: ref(0),
-      currentLayoutKey: { get value() { return jianpuLayoutConfigKey(settings.jianpuLayoutRequest) } },
+      currentLayoutKey: { get value() { return publicationKey(settings.jianpuLayoutRequest, settings, 1) } },
       persistUnsavedBeforeReplace: async () => true,
       fetchStableHistoryBatch: async () => (await historyApi.get()).data,
       filesApi: mocks[path.join(root, 'api/files.ts')].filesApi,
@@ -819,11 +819,11 @@ test(`convert-history: workspace restores before settings finish, then reuses th
   const ctx = setup(t, 'convert-history', { enabled: false })
   const settingsReady = deferred()
   const layout = makeLayoutConfig({ jianpu_content_scale_percent: 77 })
-  const { jianpuLayoutConfigKey } = createLoader({})('utils/jianpuLayout.ts')
+  const { publicationKey } = createLoader({})('utils/jianpuLayout.ts')
   const get = ctx.historyApi.get
   ctx.historyApi.get = async () => {
     const result = await get()
-    result.data.render_layout_key = jianpuLayoutConfigKey(layout)
+    result.data.render_layout_key = publicationKey(layout, ctx.settings, 1)
     return result
   }
   ctx.settings.loaded = false

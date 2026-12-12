@@ -255,7 +255,7 @@ class PublicationRenderService:
         previous = RENDER_PAGE_CACHE.get(cache_key)
         if previous is not None and previous.text_hash == text_hash:
             return previous.pages
-        plan = previous.plan if previous is not None else RenderPlanCache()
+        plan = previous.plan.fork() if previous is not None else RenderPlanCache()
         pages = render_scores_a4_publication_pages(
             scores,
             render_options,

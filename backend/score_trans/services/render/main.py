@@ -333,30 +333,6 @@ def render_scores_a4_pages(
     ]
 
 
-def render_score_a4_pages_to_files(
-    score: JianpuScore,
-    output_path: Path,
-    *,
-    title: str | None = None,
-    show_measure_numbers: bool | None = None,
-    measure_number_mode=None,
-    initial_measure_number: int | None = 1,
-    layout: A4LayoutOptions | None = None,
-    playback_group_offset: int = 0,
-    playback_tick_offset: int = 0,
-    show_title: bool = True,
-) -> list[RenderedA4FilePage]:
-    return render_scores_a4_pages_to_files(
-        [score],
-        output_path,
-        title=title,
-        show_measure_numbers=show_measure_numbers,
-        measure_number_mode=measure_number_mode,
-        initial_measure_number=initial_measure_number,
-        layout=layout,
-    )
-
-
 def render_scores_a4_pages_to_files(
     scores: list[JianpuScore],
     output_path: Path,

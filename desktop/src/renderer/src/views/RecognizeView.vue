@@ -400,7 +400,7 @@ import {
 import { useFileUpload } from '../composables/useFileUpload'
 import { uploadedInputPages } from '../utils/uploadedInput'
 import {
-  jianpuLayoutConfigKey,
+  publicationKey,
   resolveJianpuLayoutConfig,
 } from '../utils/jianpuLayout'
 import type { UploadedInputPage } from '../models/types'
@@ -2098,7 +2098,7 @@ async function maybeRenderCompletedBatchForPage(pageId: string, savedBatch?: His
       if (!isCurrent()) return
       const ids = result.pages.map((page) => page.svg_file_id).filter(Boolean)
       if (!ids.length) throw new Error(t('recognize.publication.empty'))
-      const layoutKey = result.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
+      const layoutKey = publicationKey(layoutConfig, settings, 1)
       const ocrTexts = renderResponsePageOcrTexts(result.pages)
       if (historyBatchId !== null && saved) {
         await requireData(historyApi.updateRenderState(historyBatchId, {

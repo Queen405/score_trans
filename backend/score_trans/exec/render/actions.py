@@ -35,14 +35,16 @@ from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
     BatchMeasurePreviewResponse,
-    MeasureEditBox,
-    MeasureEditIndexRequest,
-    MeasureEditIndexResponse,
     BatchRenderPageRequest,
     BatchRenderRequest,
     BatchRenderResponse,
     FinalRenderRequest,
     FinalRenderResponse,
+    LiveJianpuSvgRequest,
+    LiveJianpuSvgResponse,
+    MeasureEditBox,
+    MeasureEditIndexRequest,
+    MeasureEditIndexResponse,
     NormalizeJianpuTextRequest,
     NormalizeJianpuTextResponse,
     PreservingLayoutRequest,
@@ -52,30 +54,29 @@ from ...models.render.schemas import (
     RenderJianpuSvgResponse,
     RenderJianpuTextSvgRequest,
     RenderJianpuTextSvgResponse,
-    LiveJianpuSvgRequest,
-    LiveJianpuSvgResponse,
     RenderPageMeasureBox,
     RenderPageMeasureRange,
 )
-from ...utils.safe_xml import safe_xml_file_text, safe_xml_fromstring
-from ...services.render.page_navigation import read_page_navigation
-from ...services.render.main import PublicationPage, project_a4_publication_pages
 from ...models.score import DocumentState, JianpuScore, TextBlock
 from ...services.files.image_info import image_dimensions
+from ...services.files.upload_service import UploadService
+from ...services.ocr.providers import create_configured_ocr_provider
+from ...services.render import A4MeasureRange, RenderedA4FilePage
+from ...services.render.main import (
+    PublicationPage,
+    project_a4_publication_pages,
+    render_jianpu_svg,
+    render_live_measure_preview,
+)
+from ...services.render.options import A4LayoutOptions, RenderOptions
+from ...services.render.page_navigation import read_page_navigation
 from ...services.render.render_cache import (
     RENDER_PAGE_CACHE,
     CachedPageFiles,
     svg_hash,
 )
-from ...services.files.upload_service import UploadService
-from ...services.ocr.providers import create_configured_ocr_provider
-from ...services.render import A4MeasureRange, RenderedA4FilePage
-from ...services.render.main import (
-    render_jianpu_svg,
-    render_live_measure_preview,
-)
-from ...services.render.options import A4LayoutOptions, RenderOptions
 from ...services.render.render_service import PublicationRenderService
+from ...utils.safe_xml import safe_xml_file_text, safe_xml_fromstring
 from ..convert.actions import MusicXmlToJianpuAction
 
 
@@ -432,7 +433,7 @@ class RenderActions:
             measure_number_mode=_request_measure_number_mode(req),
             initial_measure_number=req.initial_measure_number,
             title=req.title,
-            **_a4_layout_kwargs(req),
+            layout=A4LayoutOptions.from_request(req),
             break_beams_at_beat=req.jianpu_break_beams_at_beat,
         )
         pages = self._register_rendered_pages(paths)
@@ -487,7 +488,7 @@ class RenderActions:
                 measure_number_mode=_request_measure_number_mode(req),
                 initial_measure_number=req.initial_measure_number,
                 **anchor_options,
-                **_a4_layout_kwargs(req),
+                layout=A4LayoutOptions.from_request(req),
                 break_beams_at_beat=req.jianpu_break_beams_at_beat,
             )
         else:
@@ -499,7 +500,7 @@ class RenderActions:
                 measure_number_mode=_request_measure_number_mode(req),
                 initial_measure_number=req.initial_measure_number,
                 **anchor_options,
-                **_a4_layout_kwargs(req),
+                layout=A4LayoutOptions.from_request(req),
                 break_beams_at_beat=req.jianpu_break_beams_at_beat,
             )
         pages = self._register_rendered_pages(paths)
@@ -668,7 +669,10 @@ class RenderActions:
         return _join_batch_parts(page_scores_list, req.initial_measure_number)
 
     def _build_batch_publication_pages(
-        self, req: BatchRenderRequest, scores: list[JianpuScore]
+        self,
+        req: BatchRenderRequest,
+        scores: list[JianpuScore],
+        layout: A4LayoutOptions,
     ) -> list[PublicationPage]:
         return self.text_renderer.render_service.build_scores_a4_publication_pages(
             scores,
@@ -676,7 +680,7 @@ class RenderActions:
             show_measure_numbers=_request_show_measure_numbers(req),
             measure_number_mode=_request_measure_number_mode(req),
             initial_measure_number=None,
-            **_a4_layout_kwargs(req),
+            layout=layout,
             break_beams_at_beat=req.jianpu_break_beams_at_beat,
             cache_key=f"batch-a4:{self.uploads.base_dir}",
             cache_text=_batch_render_cache_text(req),
@@ -693,7 +697,8 @@ class RenderActions:
         # placement and the file write below. Keying the render cache on the
         # request text lets an unchanged document skip layout entirely and a
         # changed one redraw only the affected rows.
-        publication_pages = self._build_batch_publication_pages(req, scores)
+        layout = A4LayoutOptions.from_request(req)
+        publication_pages = self._build_batch_publication_pages(req, scores, layout)
         layout_pages = project_a4_publication_pages(publication_pages, scores)
         measure_ranges_by_page = [
             _page_measure_ranges(page.measure_ranges, source_ranges)
@@ -744,7 +749,7 @@ class RenderActions:
                     [publication_pages[index] for index in changed_indices],
                     scores,
                     svg_path,
-                    layout=_a4_layout_kwargs(req)["layout"],
+                    layout=layout,
                 )
             )
         pages = self._register_rendered_page_results(
@@ -756,7 +761,7 @@ class RenderActions:
             changed_indices=changed_indices,
             reused_ids=reused_ids,
             measure_boxes_by_page=[page.measure_boxes for page in layout_pages],
-            layout_key=_a4_layout_kwargs(req)["layout"].key,
+            layout_key=layout.key,
         )
         RENDER_PAGE_CACHE.put_files(
             cache_key,
@@ -808,7 +813,7 @@ class RenderActions:
             measure_number_mode=_request_measure_number_mode(req),
             initial_measure_number=req.initial_measure_number,
             title=req.title,
-            **_a4_layout_kwargs(req),
+            layout=A4LayoutOptions.from_request(req),
             break_beams_at_beat=req.jianpu_break_beams_at_beat,
         )
         pages = self._register_rendered_pages(paths)
@@ -1086,41 +1091,6 @@ class RenderActions:
                 )
             )
         return pages
-
-
-def _a4_layout_kwargs(req) -> dict[str, object]:
-    return {
-        "layout": A4LayoutOptions(
-            content_scale_percent=req.jianpu_content_scale_percent,
-            system_gap_percent=req.jianpu_system_gap_percent,
-            short_note_gap_percent=req.jianpu_short_note_gap_percent,
-            beat_gap_percent=req.jianpu_beat_gap_percent,
-            break_beams_at_beat=req.jianpu_break_beams_at_beat,
-            measures_per_system=req.jianpu_measures_per_system,
-            margin_top_mm=req.jianpu_margin_top_mm,
-            margin_bottom_mm=req.jianpu_margin_bottom_mm,
-            margin_left_mm=req.jianpu_margin_left_mm,
-            margin_right_mm=req.jianpu_margin_right_mm,
-            header_gap_mm=req.jianpu_header_gap_mm,
-            footer_protection_mm=req.jianpu_footer_protection_mm,
-            note_font=req.jianpu_note_font,
-            note_weight=req.jianpu_note_weight,
-            note_size_percent=req.jianpu_note_size_percent,
-            lyric_size_percent=req.jianpu_lyric_size_percent,
-            title_size_percent=req.jianpu_title_size_percent,
-            annotation_size_percent=req.jianpu_annotation_size_percent,
-            part_gap_percent=req.jianpu_part_gap_percent,
-            voice_gap_percent=req.jianpu_voice_gap_percent,
-            lyric_line_gap_percent=req.jianpu_lyric_line_gap_percent,
-            balance_systems=req.jianpu_balance_systems,
-            system_gap_px=req.jianpu_system_gap_px,
-            part_gap_px=req.jianpu_part_gap_px,
-            voice_gap_px=req.jianpu_voice_gap_px,
-            lyric_line_gap_px=req.jianpu_lyric_line_gap_px,
-            lyric_note_gap_px=req.jianpu_lyric_note_gap_px,
-            lyric_note_gap_percent=req.jianpu_lyric_note_gap_percent,
-        )
-    }
 
 
 def _validate_multi_part_measure_counts(scores: list[JianpuScore]) -> None:

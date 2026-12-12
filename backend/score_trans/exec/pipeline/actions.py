@@ -18,7 +18,6 @@ from ...domain.text_attachments import (
 from ...domain.voices import preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.errors import RenderError
-from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.common.protocols import UploadFileLike
 from ...models.common.types import (
     IMAGE_SUFFIXES,
@@ -27,14 +26,13 @@ from ...models.common.types import (
     MeasureNumberMode,
     PolyphonyMode,
 )
-from ...models.render.layout import (
-    DEFAULT_NOTE_WEIGHT,
-    DEFAULT_RENDER_NOTE_FONT,
-    NoteFont,
-)
+from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.pipeline.schemas import PipelineResponse
 from ...models.provenance.schemas import SourceMap, SourceTextAttachment, TextAnchor
-from ...models.render.layout import a4_layout_key
+from ...models.render.layout import (
+    A4LayoutRequest,
+    a4_layout_key,
+)
 from ...models.render.schemas import RenderedSvgPage
 from ...models.score import TextBlock
 from ...models.settings.config import ToolConfig
@@ -68,69 +66,6 @@ from ..tasks.recognition import RecognitionTrace
 logger = logging.getLogger(__name__)
 
 _MUSICXML_SUFFIXES: frozenset[str] = frozenset({".musicxml", ".mxl", ".xml"})
-
-
-def pipeline_layout_options(
-    *,
-    content_scale_percent: int,
-    system_gap_percent: int,
-    short_note_gap_percent: int,
-    beat_gap_percent: int,
-    break_beams_at_beat: bool,
-    measures_per_system: int,
-    margin_top_mm: float,
-    margin_bottom_mm: float,
-    margin_left_mm: float,
-    margin_right_mm: float,
-    header_gap_mm: float,
-    footer_protection_mm: float,
-    note_size_percent: int,
-    lyric_size_percent: int,
-    title_size_percent: int,
-    annotation_size_percent: int,
-    part_gap_percent: int,
-    voice_gap_percent: int,
-    lyric_line_gap_percent: int,
-    lyric_note_gap_percent: int,
-    balance_systems: bool = True,
-    note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT,
-    note_weight: int = DEFAULT_NOTE_WEIGHT,
-    system_gap_px: float | None = None,
-    part_gap_px: float | None = None,
-    voice_gap_px: float | None = None,
-    lyric_line_gap_px: float | None = None,
-    lyric_note_gap_px: float | None = None,
-) -> A4LayoutOptions:
-    return A4LayoutOptions(
-        content_scale_percent=content_scale_percent,
-        system_gap_percent=system_gap_percent,
-        short_note_gap_percent=short_note_gap_percent,
-        beat_gap_percent=beat_gap_percent,
-        break_beams_at_beat=break_beams_at_beat,
-        measures_per_system=measures_per_system,
-        margin_top_mm=margin_top_mm,
-        margin_bottom_mm=margin_bottom_mm,
-        margin_left_mm=margin_left_mm,
-        margin_right_mm=margin_right_mm,
-        header_gap_mm=header_gap_mm,
-        footer_protection_mm=footer_protection_mm,
-        note_font=note_font,
-        note_weight=note_weight,
-        note_size_percent=note_size_percent,
-        lyric_size_percent=lyric_size_percent,
-        title_size_percent=title_size_percent,
-        annotation_size_percent=annotation_size_percent,
-        part_gap_percent=part_gap_percent,
-        voice_gap_percent=voice_gap_percent,
-        lyric_line_gap_percent=lyric_line_gap_percent,
-        lyric_note_gap_percent=lyric_note_gap_percent,
-        balance_systems=balance_systems,
-        system_gap_px=system_gap_px,
-        part_gap_px=part_gap_px,
-        voice_gap_px=voice_gap_px,
-        lyric_line_gap_px=lyric_line_gap_px,
-        lyric_note_gap_px=lyric_note_gap_px,
-    )
 
 
 @dataclass(slots=True)
@@ -395,7 +330,7 @@ class PipelineActions:
         beat_gap_percent: int = 100,
         break_beams_at_beat: bool = False,
         measures_per_system: int = 0,
-        layout: A4LayoutOptions | None = None,
+        layout: A4LayoutRequest,
         title: str | None = None,
     ) -> TaskSubmitResponse:
         input_path = self.uploads.get_path(file_id)
@@ -432,7 +367,7 @@ class PipelineActions:
                 beat_gap_percent=beat_gap_percent,
                 break_beams_at_beat=break_beams_at_beat,
                 measures_per_system=measures_per_system,
-                layout=layout,
+                layout=A4LayoutOptions.from_request(layout),
                 title=title,
                 enable_omr_ocr=enable_omr_ocr,
                 progress_callback=progress,
@@ -460,7 +395,7 @@ class PipelineActions:
         beat_gap_percent: int = 100,
         break_beams_at_beat: bool = False,
         measures_per_system: int = 0,
-        layout: A4LayoutOptions | None = None,
+        layout: A4LayoutRequest,
         title: str | None = None,
     ) -> TaskSubmitResponse:
         enable_omr_ocr = self.settings.get_bool("enable_omr_ocr", False)
@@ -484,7 +419,7 @@ class PipelineActions:
                 beat_gap_percent=beat_gap_percent,
                 break_beams_at_beat=break_beams_at_beat,
                 measures_per_system=measures_per_system,
-                layout=layout,
+                layout=A4LayoutOptions.from_request(layout),
                 title=title,
                 enable_omr_ocr=enable_omr_ocr,
                 progress_callback=progress,
