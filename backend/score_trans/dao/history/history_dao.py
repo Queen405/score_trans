@@ -17,12 +17,10 @@ from ...models.history.entities import (
     HistoryRenderPageOcrText,
     HistorySourceType,
     JianpuSnapshot,
-    working_musicxml_sha256,
 )
 from ...models.history.schemas import BatchSaveExpectation
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
-from ...utils.jianpu_pages import pages_with_jianpu_body
 from .codecs import (
     dump_render_layout_override,
     dump_render_page_ocr_texts,
@@ -32,30 +30,21 @@ from .codecs import (
     dump_text_attachments,
     load_string_list,
 )
+from .names import BATCH_NAME_CANDIDATES, allocate_batch_display_name
 from .rows import row_to_batch_rows, row_to_page
 from .schema import initialize_schema
+from .writes import (
+    MAX_SNAPSHOTS,
+    batch_status,
+    keep_transcription_edits,
+    page_save_version,
+    push_snapshot_locked,
+    refresh_batch_status,
+    save_page_locked,
+)
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
-_MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
-_DEFAULT_BATCH_NAME = "未命名批次"
-_BATCH_NAME_CANDIDATES = """
-    SELECT b.id, b.display_name, (
-        SELECT p.input_file_name FROM history_page p WHERE p.batch_id = b.id
-        ORDER BY p.position, p.id LIMIT 1
-    ) AS first_file_name
-    FROM history_batch b
-"""
-
-
-def _available_batch_name(requested: str, occupied: set[str]) -> str:
-    if requested.casefold() not in occupied:
-        return requested
-    base = re.sub(r" \([0-9]+\)$", "", requested) or requested
-    number = 2
-    while f"{base} ({number})".casefold() in occupied:
-        number += 1
-    return f"{base} ({number})"
 
 
 def _history_source_type(filename: str) -> HistorySourceType | None:
@@ -227,30 +216,15 @@ class HistoryDao:
                 return None
             return row_to_page(row)
 
-    @staticmethod
-    def _allocate_batch_display_name(
-        conn: sqlite3.Connection,
-        requested: str | None,
-        *,
-        exclude_id: int | None = None,
-    ) -> str:
-        rows = conn.execute(
-            "SELECT display_name FROM history_batch WHERE display_name IS NOT NULL AND id IS NOT ?",
-            (exclude_id,),
-        )
-        taken = {row["display_name"].casefold() for row in rows}
-        name = (requested or "").strip() or _DEFAULT_BATCH_NAME
-        return _available_batch_name(name, taken)
-
     def set_batch_display_name(self, batch_id: int, name: str | None) -> str | None:
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
-                _BATCH_NAME_CANDIDATES + " WHERE b.id = ?", (batch_id,)
+                BATCH_NAME_CANDIDATES + " WHERE b.id = ?", (batch_id,)
             ).fetchone()
             if row is None:
                 return None
-            allocated = self._allocate_batch_display_name(
+            allocated = allocate_batch_display_name(
                 conn,
                 (name or "").strip() or row["first_file_name"],
                 exclude_id=batch_id,
@@ -314,7 +288,7 @@ class HistoryDao:
     ) -> HistoryBatch:
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            display_name = self._allocate_batch_display_name(
+            display_name = allocate_batch_display_name(
                 conn, pages[0].input_file_name if pages else None
             )
             cursor = conn.execute(
@@ -396,13 +370,13 @@ class HistoryDao:
                         dump_string_dict(page.recognition_candidate_selections),
                     ),
                 )
-            batch_status = _batch_status([p.status for p in pages])
+            status = batch_status([p.status for p in pages])
             conn.execute(
                 "UPDATE history_batch SET status = ? WHERE id = ?",
-                (batch_status, batch_id),
+                (status, batch_id),
             )
             if manual_jianpu_id is not None:
-                self._push_snapshot_locked(conn, batch_id, jianpu_text, "save")
+                push_snapshot_locked(conn, batch_id, jianpu_text, "save")
             conn.commit()
             row = conn.execute(
                 "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
@@ -428,7 +402,7 @@ class HistoryDao:
                        WHERE batch_id = ? ORDER BY position, id""",
                     (batch_id,),
                 ).fetchall()
-                pending = _keep_transcription_edits(row, jianpu_text, pages, None)
+                pending = keep_transcription_edits(row, jianpu_text, pages, None)
             conn.execute(
                 """UPDATE history_batch SET jianpu_text = ?, render_output_stale = 1,
                        pending_jianpu_page_ids = COALESCE(?, pending_jianpu_page_ids)
@@ -458,88 +432,8 @@ class HistoryDao:
                 "SELECT 1 FROM history_batch WHERE id = ?", (batch_id,)
             ).fetchone():
                 return
-            self._push_snapshot_locked(conn, batch_id, jianpu_text, source)
+            push_snapshot_locked(conn, batch_id, jianpu_text, source)
             conn.commit()
-
-    @staticmethod
-    def _push_snapshot_locked(
-        conn: sqlite3.Connection,
-        batch_id: int,
-        jianpu_text: str,
-        source: str,
-    ) -> None:
-        latest = conn.execute(
-            "SELECT jianpu_text FROM history_jianpu_snapshot "
-            "WHERE batch_id = ? ORDER BY id DESC LIMIT 1",
-            (batch_id,),
-        ).fetchone()
-        if latest and latest["jianpu_text"] == jianpu_text:
-            return
-        conn.execute(
-            "INSERT INTO history_jianpu_snapshot "
-            "(batch_id, jianpu_text, source) VALUES (?, ?, ?)",
-            (batch_id, jianpu_text, source),
-        )
-        conn.execute(
-            "DELETE FROM history_jianpu_snapshot WHERE batch_id = ? "
-            "AND id NOT IN (SELECT id FROM history_jianpu_snapshot "
-            "WHERE batch_id = ? ORDER BY id DESC LIMIT ?)",
-            (batch_id, batch_id, _MAX_SNAPSHOTS),
-        )
-
-    @staticmethod
-    def _save_page_locked(
-        conn: sqlite3.Connection, page: HistoryPage, *, replace_working_musicxml: bool
-    ) -> None:
-        conn.execute(
-            """
-            UPDATE history_page
-            SET task_id = ?, musicxml_file_id = ?,
-                notation_options = COALESCE(?, notation_options), jianpu_text = ?, ocr_text = ?,
-                text_attachments = ?, svg_file_id = ?, overlay_file_id = ?,
-                source_map_file_id = ?, text_hash = ?, text_anchors = ?,
-                text_anchor_baseline_text = ?, text_anchor_baseline_anchors = ?, status = ?,
-                completed_at = CASE WHEN status = 'processing' AND ? = 'completed'
-                    THEN datetime('now', 'localtime') ELSE completed_at END,
-                error_message = ?, omr_file_id = ?,
-                original_musicxml = COALESCE(NULLIF(?, ''), original_musicxml),
-                working_musicxml = COALESCE(?, working_musicxml),
-                deleted_source_ids = ?, recognition_candidate_selections = ?
-            WHERE id = ?
-            """,
-            (
-                page.task_id,
-                page.musicxml_file_id,
-                page.notation_options.model_dump_json()
-                if page.notation_options
-                else None,
-                page.jianpu_text,
-                page.ocr_text,
-                dump_text_attachments(page.text_attachments),
-                page.svg_file_id,
-                page.overlay_file_id,
-                page.source_map_file_id,
-                page.text_hash,
-                dump_text_anchors(page.text_anchors),
-                page.text_anchor_baseline_text,
-                dump_text_anchors(page.text_anchor_baseline_anchors),
-                page.status,
-                page.status,
-                page.error_message,
-                page.omr_file_id,
-                page.original_musicxml,
-                page.working_musicxml
-                if replace_working_musicxml
-                else (page.working_musicxml or None),
-                dump_string_list(page.deleted_source_ids),
-                dump_string_dict(page.recognition_candidate_selections),
-                page.id,
-            ),
-        )
-        conn.execute(
-            "UPDATE history_page SET engine_version = ? WHERE id = ?",
-            (PUBLICATION_ENGINE_VERSION if page.svg_file_id else "", page.id),
-        )
 
     def save_batch(
         self,
@@ -580,7 +474,7 @@ class HistoryDao:
                         json.loads(batch_row["pending_jianpu_page_ids"])
                     )
                     or [page.model_dump() for page in expected.pages]
-                    != [_page_save_version(row) for row in current_pages]
+                    != [page_save_version(row) for row in current_pages]
                 ):
                     raise HistoryWriteConflict("识别批次已更新，无法应用过期的转换结果")
                 provided_ids = [page.id for page in pages]
@@ -596,11 +490,11 @@ class HistoryDao:
                 ):
                     raise ValueError("待合并页面必须属于当前批次，且不能重复")
                 if source == "save":
-                    pending_jianpu_page_ids = _keep_transcription_edits(
+                    pending_jianpu_page_ids = keep_transcription_edits(
                         batch_row, jianpu_text, current_pages, pending_jianpu_page_ids
                     )
                 for page in pages:
-                    self._save_page_locked(
+                    save_page_locked(
                         conn,
                         page,
                         replace_working_musicxml=bool(batch_row["manual_jianpu_id"]),
@@ -629,9 +523,9 @@ class HistoryDao:
                         batch_id,
                     ),
                 )
-                self._refresh_batch_status(conn, batch_id)
+                refresh_batch_status(conn, batch_id)
                 if source != "auto":
-                    self._push_snapshot_locked(conn, batch_id, jianpu_text, source)
+                    push_snapshot_locked(conn, batch_id, jianpu_text, source)
             except Exception:
                 conn.rollback()
                 raise
@@ -707,7 +601,7 @@ class HistoryDao:
                 "SELECT id, batch_id, jianpu_text, source, created_at "
                 "FROM history_jianpu_snapshot WHERE batch_id = ? "
                 "ORDER BY id DESC LIMIT ?",
-                (batch_id, _MAX_SNAPSHOTS),
+                (batch_id, MAX_SNAPSHOTS),
             ).fetchall()
             return [self._row_to_snapshot(r) for r in rows]
 
@@ -826,7 +720,7 @@ class HistoryDao:
                         "UPDATE history_page SET engine_version = ? WHERE id = ?",
                         (PUBLICATION_ENGINE_VERSION, page_id),
                     )
-                self._refresh_batch_status(conn, exists["batch_id"])
+                refresh_batch_status(conn, exists["batch_id"])
                 conn.commit()
             row = conn.execute(
                 "SELECT * FROM history_page WHERE id = ?", (page_id,)
@@ -921,16 +815,6 @@ class HistoryDao:
             conn.commit()
             return cursor.rowcount
 
-    def _refresh_batch_status(self, conn: sqlite3.Connection, batch_id: int) -> None:
-        rows = conn.execute(
-            "SELECT status FROM history_page WHERE batch_id = ?", (batch_id,)
-        ).fetchall()
-        status = _batch_status([row["status"] for row in rows])
-        conn.execute(
-            "UPDATE history_batch SET status = ?, page_count = ? WHERE id = ?",
-            (status, len(rows), batch_id),
-        )
-
     def _row_to_batch(
         self,
         conn: sqlite3.Connection,
@@ -950,60 +834,3 @@ class HistoryDao:
             (row["id"],),
         ).fetchall()
         return row_to_batch_rows(row, page_rows)
-
-
-def _page_save_version(row: sqlite3.Row) -> dict[str, object]:
-    version = dict(row)
-    version["working_musicxml_sha256"] = working_musicxml_sha256(
-        version.pop("working_musicxml") or ""
-    )
-    return version
-
-
-def _keep_transcription_edits(
-    batch: sqlite3.Row,
-    text: str,
-    pages: list[sqlite3.Row],
-    pending_ids: list[int] | None,
-) -> list[int] | None:
-    waiting = {
-        index: page["page_id"]
-        for index, page in enumerate(pages, start=1)
-        if page["status"] == "transcription_pending"
-    }
-    if not waiting:
-        return pending_ids
-
-    previously_pending = set(json.loads(batch["pending_jianpu_page_ids"]))
-    retain = previously_pending.intersection(waiting.values())
-    if batch["jianpu_text"] != text:
-        cleared = pages_with_jianpu_body(batch["jianpu_text"]) - pages_with_jianpu_body(
-            text
-        )
-        retain.update(
-            page_id for number, page_id in waiting.items() if number in cleared
-        )
-    if not retain:
-        return pending_ids
-
-    pending = previously_pending if pending_ids is None else set(pending_ids)
-    pending.update(retain)
-    return [page["page_id"] for page in pages if page["page_id"] in pending]
-
-
-def _batch_status(statuses: list[str]) -> str:
-    active_statuses = {"pending", "processing"}
-    known_statuses = {
-        "completed",
-        "failed",
-        "unrecognized",
-        "transcription_pending",
-        *active_statuses,
-    }
-    if any(status == "failed" or status not in known_statuses for status in statuses):
-        return "failed"
-    if any(status in active_statuses for status in statuses):
-        return "processing"
-    if "transcription_pending" in statuses:
-        return "waiting"
-    return "completed"

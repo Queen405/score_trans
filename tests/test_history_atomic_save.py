@@ -321,13 +321,18 @@ def test_save_batch_requires_each_batch_page_exactly_once(tmp_path) -> None:
 
 def test_save_batch_rolls_back_page_batch_and_snapshot_on_write_failure(
     tmp_path,
+    monkeypatch,
 ) -> None:
-    class FailingHistoryDao(HistoryDao):
-        def _push_snapshot_locked(self, conn, batch_id, jianpu_text, source):
-            super()._push_snapshot_locked(conn, batch_id, jianpu_text, source)
-            raise RuntimeError("injected failure")
+    from score_trans.dao.history import history_dao
 
-    dao = FailingHistoryDao(tmp_path / "history.db")
+    write_snapshot = history_dao.push_snapshot_locked
+
+    def fail_after_insert(conn, batch_id, jianpu_text, source):
+        write_snapshot(conn, batch_id, jianpu_text, source)
+        raise RuntimeError("injected failure")
+
+    monkeypatch.setattr(history_dao, "push_snapshot_locked", fail_after_insert)
+    dao = HistoryDao(tmp_path / "history.db")
     service = HistoryService(dao=dao)
     batch = service.create_batch(
         [HistoryPage(input_file_name="a.png")], jianpu_text="old"
