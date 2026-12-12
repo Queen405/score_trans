@@ -117,17 +117,10 @@ export function useEditorViewport(props: { modelValue: string; scrollPersistence
     if (!el) return
 
     const metrics = editorMetrics.value
-    const top = metrics.paddingTop + span.line * metrics.lineHeight
-    const bottom = top + metrics.lineHeight
     const left = metrics.paddingLeft + span.startColumn * metrics.charWidth
     const right = metrics.paddingLeft + span.endColumn * metrics.charWidth
 
-    if (top < el.scrollTop) {
-      el.scrollTop = Math.max(0, top - metrics.lineHeight)
-    } else if (bottom > el.scrollTop + el.clientHeight) {
-      el.scrollTop = bottom - el.clientHeight + metrics.lineHeight
-    }
-
+    scrollLineIntoView(el, span.line)
     if (left < el.scrollLeft) {
       el.scrollLeft = Math.max(0, left - metrics.charWidth * 2)
     } else if (right > el.scrollLeft + el.clientWidth) {
