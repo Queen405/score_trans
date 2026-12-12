@@ -3,13 +3,13 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
 from ...models.common.errors import HistoryWriteConflict
-from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
+from ...models.common.paths import USER_WORK_DIR
 from ...models.common.types import IMAGE_SUFFIXES
-from ...models.convert.schemas import MusicXmlNotationOptions
 from ...models.history.entities import (
     HistoryBatch,
     HistoryBatchSummary,
@@ -19,16 +19,23 @@ from ...models.history.entities import (
     JianpuSnapshot,
     working_musicxml_sha256,
 )
-from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.history.schemas import BatchSaveExpectation
-from ...models.render.layout import A4LayoutRequest, PUBLICATION_ENGINE_VERSION
+from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
+from ...models.render.layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
 from ...utils.jianpu_pages import pages_with_jianpu_body
-from ..storage import migrate_legacy_sqlite
+from .codecs import (
+    dump_render_layout_override,
+    dump_render_page_ocr_texts,
+    dump_string_dict,
+    dump_string_list,
+    dump_text_anchors,
+    dump_text_attachments,
+    load_string_list,
+)
+from .rows import row_to_batch_rows, row_to_page
+from .schema import initialize_schema
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
-LEGACY_DB_PATH = LEGACY_WORK_DIR / "history.db"
-# v16 removes the recognition timeline tables used by development builds.
-_SCHEMA_VERSION = 19
 _MAX_SNAPSHOTS = 3
 _MIN_SQLITE_VERSION = (3, 35, 0)
 _DEFAULT_BATCH_NAME = "未命名批次"
@@ -80,24 +87,9 @@ class HistoryDao:
     def __init__(self, db_path: str | Path | None = None) -> None:
         self._require_supported_sqlite()
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
-        if db_path is None:
-            migrate_legacy_sqlite(self.db_path, LEGACY_DB_PATH)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._backup_before_migration()
-        self._init_db()
-
-    def _backup_before_migration(self) -> None:
-        if not self.db_path.exists():
-            return
-        with sqlite3.connect(str(self.db_path)) as source:
-            version = int(source.execute("PRAGMA user_version").fetchone()[0])
-            if version >= _SCHEMA_VERSION:
-                return
-            backup_path = self.db_path.with_suffix(f".v{version}.bak")
-            if backup_path.exists():
-                return
-            with sqlite3.connect(str(backup_path)) as target:
-                source.backup(target)
+        with closing(self._connect()) as conn, conn:
+            initialize_schema(conn)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path))
@@ -117,116 +109,8 @@ class HistoryDao:
             f"{minimum} or newer (found {sqlite3.sqlite_version})"
         )
 
-    def _init_db(self) -> None:
-        with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                if self._table_exists(conn, "history_batch"):
-                    self._migrate_db(conn)
-                else:
-                    self._create_tables(conn)
-                    self._drop_legacy_history_tables(conn)
-                    self._ensure_indexes(conn)
-                    conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
-            except Exception:
-                conn.rollback()
-                raise
-            else:
-                conn.commit()
-
-    @staticmethod
-    def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
-        return (
-            conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?",
-                (table_name,),
-            ).fetchone()
-            is not None
-        )
-
-    @staticmethod
-    def _create_tables(conn: sqlite3.Connection) -> None:
-        conn.execute(
-            """
-            CREATE TABLE history_batch (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                display_name TEXT,
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-                page_count INTEGER NOT NULL DEFAULT 0,
-                jianpu_text TEXT NOT NULL DEFAULT '',
-                manual_jianpu_id TEXT,
-                pending_jianpu_page_ids TEXT NOT NULL DEFAULT '[]',
-                render_page_file_ids TEXT NOT NULL DEFAULT '[]',
-                render_page_ocr_texts TEXT NOT NULL DEFAULT '[]',
-                render_output_stale INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL DEFAULT 'completed'
-                ,engine_version TEXT NOT NULL DEFAULT ''
-                ,document_revision TEXT NOT NULL DEFAULT ''
-                ,render_layout_key TEXT NOT NULL DEFAULT ''
-                ,render_layout_override TEXT DEFAULT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE history_page (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                batch_id INTEGER NOT NULL REFERENCES history_batch(id) ON DELETE CASCADE,
-                display_name TEXT,
-                input_file_name TEXT NOT NULL DEFAULT '',
-                input_file_id TEXT NOT NULL DEFAULT '',
-                source_document_file_id TEXT NOT NULL DEFAULT '',
-                source_document_name TEXT NOT NULL DEFAULT '',
-                source_page_index INTEGER NOT NULL DEFAULT -1,
-                source_rotation INTEGER NOT NULL DEFAULT 0,
-                task_id TEXT NOT NULL DEFAULT '',
-                musicxml_file_id TEXT NOT NULL DEFAULT '',
-                notation_options TEXT,
-                jianpu_text TEXT NOT NULL DEFAULT '',
-                ocr_text TEXT NOT NULL DEFAULT '',
-                text_attachments TEXT NOT NULL DEFAULT '[]',
-                svg_file_id TEXT NOT NULL DEFAULT '',
-                overlay_svg_file_id TEXT NOT NULL DEFAULT '',
-                overlay_file_id TEXT NOT NULL DEFAULT '',
-                source_map_file_id TEXT NOT NULL DEFAULT '',
-                text_hash TEXT NOT NULL DEFAULT '',
-                text_anchors TEXT NOT NULL DEFAULT '[]',
-                text_anchor_baseline_text TEXT NOT NULL DEFAULT '',
-                text_anchor_baseline_anchors TEXT NOT NULL DEFAULT '[]',
-                status TEXT NOT NULL DEFAULT 'completed',
-                error_message TEXT NOT NULL DEFAULT '',
-                completed_at TEXT NOT NULL DEFAULT '',
-                position INTEGER NOT NULL DEFAULT 0
-                ,engine_version TEXT NOT NULL DEFAULT ''
-                ,document_revision TEXT NOT NULL DEFAULT ''
-                ,omr_file_id TEXT NOT NULL DEFAULT ''
-                ,original_musicxml TEXT NOT NULL DEFAULT ''
-                ,working_musicxml TEXT NOT NULL DEFAULT ''
-                ,deleted_source_ids TEXT NOT NULL DEFAULT '[]'
-                ,recognition_candidate_selections TEXT NOT NULL DEFAULT '{}'
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE history_jianpu_snapshot (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                batch_id INTEGER NOT NULL REFERENCES history_batch(id) ON DELETE CASCADE,
-                jianpu_text TEXT NOT NULL DEFAULT '',
-                source TEXT NOT NULL DEFAULT 'save',
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_jianpu_snapshot_batch_id_id
-            ON history_jianpu_snapshot(batch_id, id DESC)
-            """
-        )
-
     def count_batches(self) -> int:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             return int(conn.execute("SELECT COUNT(*) FROM history_batch").fetchone()[0])
 
     def list_batch_summaries(
@@ -237,7 +121,7 @@ class HistoryDao:
             -1 if limit is None else limit,
         )
         summaries: dict[int, HistoryBatchSummary] = {}
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 f"""
                 WITH batch_slice AS (
@@ -281,7 +165,7 @@ class HistoryDao:
         return list(summaries.values())
 
     def list_batches(self) -> list[HistoryBatch]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             batch_rows = conn.execute(
                 "SELECT * FROM history_batch ORDER BY id DESC"
             ).fetchall()
@@ -297,7 +181,7 @@ class HistoryDao:
         for page_row in page_rows:
             pages_by_batch.setdefault(int(page_row["batch_id"]), []).append(page_row)
         return [
-            self._row_to_batch_rows(
+            row_to_batch_rows(
                 batch_row,
                 pages_by_batch.get(int(batch_row["id"]), []),
             )
@@ -307,7 +191,7 @@ class HistoryDao:
     def referenced_file_ids(self) -> set[str]:
         """Return every upload file ID retained by history records."""
         referenced: set[str] = set()
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             page_rows = conn.execute(
                 f"SELECT {', '.join(_PAGE_FILE_ID_COLUMNS)} FROM history_page"
             ).fetchall()
@@ -320,13 +204,13 @@ class HistoryDao:
                 str(row[column]) for column in _PAGE_FILE_ID_COLUMNS if row[column]
             )
         for row in batch_rows:
-            referenced.update(_load_render_page_file_ids(row["render_page_file_ids"]))
+            referenced.update(load_string_list(row["render_page_file_ids"]))
         return referenced
 
     def get_batch(
         self, batch_id: int, *, include_musicxml: bool = True
     ) -> HistoryBatch | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
             ).fetchone()
@@ -335,13 +219,13 @@ class HistoryDao:
             return self._row_to_batch(conn, row, include_musicxml=include_musicxml)
 
     def get_page(self, page_id: int) -> HistoryPage | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT * FROM history_page WHERE id = ?", (page_id,)
             ).fetchone()
             if not row:
                 return None
-            return self._row_to_page(row)
+            return row_to_page(row)
 
     @staticmethod
     def _allocate_batch_display_name(
@@ -359,7 +243,7 @@ class HistoryDao:
         return _available_batch_name(name, taken)
 
     def set_batch_display_name(self, batch_id: int, name: str | None) -> str | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 _BATCH_NAME_CANDIDATES + " WHERE b.id = ?", (batch_id,)
@@ -378,7 +262,7 @@ class HistoryDao:
             return allocated
 
     def set_page_display_name(self, page_id: int, name: str | None) -> bool:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cursor = conn.execute(
                 "UPDATE history_page SET display_name = ? WHERE id = ?",
                 (name, page_id),
@@ -386,7 +270,7 @@ class HistoryDao:
             return cursor.rowcount == 1
 
     def get_manual_jianpu_batch(self, manual_jianpu_id: str) -> HistoryBatch | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT * FROM history_batch WHERE manual_jianpu_id = ?",
                 (manual_jianpu_id,),
@@ -396,7 +280,7 @@ class HistoryDao:
     def restore_page_musicxml(
         self, page_id: int, file_id: str, original: str
     ) -> HistoryPage | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 UPDATE history_page
@@ -415,7 +299,7 @@ class HistoryDao:
             row = conn.execute(
                 "SELECT * FROM history_page WHERE id = ?", (page_id,)
             ).fetchone()
-            return self._row_to_page(row) if row else None
+            return row_to_page(row) if row else None
 
     def create_batch(
         self,
@@ -428,7 +312,7 @@ class HistoryDao:
         render_layout_override: A4LayoutRequest | None = None,
         manual_jianpu_id: str | None = None,
     ) -> HistoryBatch:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             display_name = self._allocate_batch_display_name(
                 conn, pages[0].input_file_name if pages else None
@@ -446,12 +330,12 @@ class HistoryDao:
                     display_name,
                     len(pages),
                     jianpu_text,
-                    _dump_render_page_file_ids(render_page_file_ids or []),
-                    _dump_render_page_ocr_texts(render_page_ocr_texts or []),
+                    dump_string_list(render_page_file_ids or []),
+                    dump_render_page_ocr_texts(render_page_ocr_texts or []),
                     int(render_output_stale),
                     PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
                     render_layout_key if render_page_file_ids else "",
-                    _dump_render_layout_override(render_layout_override),
+                    dump_render_layout_override(render_layout_override),
                     manual_jianpu_id,
                 ),
             )
@@ -494,13 +378,13 @@ class HistoryDao:
                         page.engine_version if page.svg_file_id else "",
                         page.document_revision,
                         page.overlay_svg_file_id,
-                        _dump_text_attachments(page.text_attachments),
+                        dump_text_attachments(page.text_attachments),
                         page.overlay_file_id,
                         page.source_map_file_id,
                         page.text_hash,
-                        _dump_text_anchors(page.text_anchors),
+                        dump_text_anchors(page.text_anchors),
                         page.text_anchor_baseline_text,
-                        _dump_text_anchors(page.text_anchor_baseline_anchors),
+                        dump_text_anchors(page.text_anchor_baseline_anchors),
                         page.status,
                         page.error_message,
                         page.completed_at,
@@ -508,8 +392,8 @@ class HistoryDao:
                         page.omr_file_id,
                         page.original_musicxml,
                         page.working_musicxml,
-                        _dump_string_list(page.deleted_source_ids),
-                        _dump_string_dict(page.recognition_candidate_selections),
+                        dump_string_list(page.deleted_source_ids),
+                        dump_string_dict(page.recognition_candidate_selections),
                     ),
                 )
             batch_status = _batch_status([p.status for p in pages])
@@ -528,7 +412,7 @@ class HistoryDao:
     def update_batch_jianpu_text(
         self, batch_id: int, jianpu_text: str, *, source: str = "save"
     ) -> HistoryBatch | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
@@ -569,7 +453,7 @@ class HistoryDao:
         Deduplicates against the most recent snapshot and keeps only the newest
         three records per batch. Empty text is still recorded.
         """
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             if not conn.execute(
                 "SELECT 1 FROM history_batch WHERE id = ?", (batch_id,)
             ).fetchone():
@@ -631,14 +515,14 @@ class HistoryDao:
                 else None,
                 page.jianpu_text,
                 page.ocr_text,
-                _dump_text_attachments(page.text_attachments),
+                dump_text_attachments(page.text_attachments),
                 page.svg_file_id,
                 page.overlay_file_id,
                 page.source_map_file_id,
                 page.text_hash,
-                _dump_text_anchors(page.text_anchors),
+                dump_text_anchors(page.text_anchors),
                 page.text_anchor_baseline_text,
-                _dump_text_anchors(page.text_anchor_baseline_anchors),
+                dump_text_anchors(page.text_anchor_baseline_anchors),
                 page.status,
                 page.status,
                 page.error_message,
@@ -647,8 +531,8 @@ class HistoryDao:
                 page.working_musicxml
                 if replace_working_musicxml
                 else (page.working_musicxml or None),
-                _dump_string_list(page.deleted_source_ids),
-                _dump_string_dict(page.recognition_candidate_selections),
+                dump_string_list(page.deleted_source_ids),
+                dump_string_dict(page.recognition_candidate_selections),
                 page.id,
             ),
         )
@@ -669,11 +553,10 @@ class HistoryDao:
         render_output_stale: bool,
         render_layout_key: str,
         render_layout_override: A4LayoutRequest | None = None,
-        load_batch: bool = True,
         expected: BatchSaveExpectation | None = None,
         pending_jianpu_page_ids: list[int] | None = None,
     ) -> HistoryBatch | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
                 batch_row = conn.execute(
@@ -734,15 +617,15 @@ class HistoryDao:
                     """,
                     (
                         jianpu_text,
-                        _dump_render_page_file_ids(render_page_file_ids),
+                        dump_string_list(render_page_file_ids),
                         json.dumps(pending_jianpu_page_ids)
                         if pending_jianpu_page_ids is not None
                         else None,
-                        _dump_render_page_ocr_texts(render_page_ocr_texts),
+                        dump_render_page_ocr_texts(render_page_ocr_texts),
                         int(render_output_stale),
                         PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
                         render_layout_key if render_page_file_ids else "",
-                        _dump_render_layout_override(render_layout_override),
+                        dump_render_layout_override(render_layout_override),
                         batch_id,
                     ),
                 )
@@ -771,7 +654,7 @@ class HistoryDao:
         load_batch: bool = True,
         expected_render_state_revision: str | None = None,
     ) -> HistoryBatch | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT * FROM history_batch WHERE id = ?", (batch_id,)
@@ -791,12 +674,12 @@ class HistoryDao:
                 WHERE id = ?
                 """,
                 (
-                    _dump_render_page_file_ids(render_page_file_ids),
-                    _dump_render_page_ocr_texts(render_page_ocr_texts),
+                    dump_string_list(render_page_file_ids),
+                    dump_render_page_ocr_texts(render_page_ocr_texts),
                     int(render_output_stale),
                     PUBLICATION_ENGINE_VERSION if render_page_file_ids else "",
                     render_layout_key if render_page_file_ids else "",
-                    _dump_render_layout_override(render_layout_override),
+                    dump_render_layout_override(render_layout_override),
                     batch_id,
                 ),
             )
@@ -819,7 +702,7 @@ class HistoryDao:
             return self._row_to_batch(conn, row)
 
     def list_snapshots(self, batch_id: int) -> list[JianpuSnapshot]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT id, batch_id, jianpu_text, source, created_at "
                 "FROM history_jianpu_snapshot WHERE batch_id = ? "
@@ -879,7 +762,7 @@ class HistoryDao:
             ("ocr_text", ocr_text),
             (
                 "text_attachments",
-                _dump_text_attachments(text_attachments)
+                dump_text_attachments(text_attachments)
                 if text_attachments is not None
                 else None,
             ),
@@ -892,12 +775,12 @@ class HistoryDao:
             ("text_hash", text_hash),
             (
                 "text_anchors",
-                _dump_text_anchors(text_anchors) if text_anchors is not None else None,
+                dump_text_anchors(text_anchors) if text_anchors is not None else None,
             ),
             ("text_anchor_baseline_text", text_anchor_baseline_text),
             (
                 "text_anchor_baseline_anchors",
-                _dump_text_anchors(text_anchor_baseline_anchors)
+                dump_text_anchors(text_anchor_baseline_anchors)
                 if text_anchor_baseline_anchors is not None
                 else None,
             ),
@@ -909,13 +792,13 @@ class HistoryDao:
             ("working_musicxml", working_musicxml),
             (
                 "deleted_source_ids",
-                _dump_string_list(deleted_source_ids)
+                dump_string_list(deleted_source_ids)
                 if deleted_source_ids is not None
                 else None,
             ),
             (
                 "recognition_candidate_selections",
-                _dump_string_dict(recognition_candidate_selections)
+                dump_string_dict(recognition_candidate_selections)
                 if recognition_candidate_selections is not None
                 else None,
             ),
@@ -923,7 +806,7 @@ class HistoryDao:
             if value is not None:
                 updates.append(f"{field} = ?")
                 values.append(value)
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             exists = conn.execute(
                 "SELECT id, batch_id, completed_at FROM history_page WHERE id = ?",
                 (page_id,),
@@ -948,7 +831,7 @@ class HistoryDao:
             row = conn.execute(
                 "SELECT * FROM history_page WHERE id = ?", (page_id,)
             ).fetchone()
-            return self._row_to_page(row)
+            return row_to_page(row)
 
     def reorder_pages(
         self,
@@ -956,7 +839,7 @@ class HistoryDao:
         jianpu_text: str,
         page_orders: list[tuple[int, str]],
     ) -> HistoryBatch | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             batch_row = conn.execute(
                 "SELECT pending_jianpu_page_ids FROM history_batch WHERE id = ?",
                 (batch_id,),
@@ -1027,13 +910,13 @@ class HistoryDao:
             return self._row_to_batch(conn, row)
 
     def delete_batch(self, batch_id: int) -> bool:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cursor = conn.execute("DELETE FROM history_batch WHERE id = ?", (batch_id,))
             conn.commit()
             return cursor.rowcount > 0
 
     def delete_all(self) -> int:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cursor = conn.execute("DELETE FROM history_batch")
             conn.commit()
             return cursor.rowcount
@@ -1046,260 +929,6 @@ class HistoryDao:
         conn.execute(
             "UPDATE history_batch SET status = ?, page_count = ? WHERE id = ?",
             (status, len(rows), batch_id),
-        )
-
-    @staticmethod
-    def _migrate_db(conn: sqlite3.Connection) -> None:
-        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        if version > _SCHEMA_VERSION:
-            raise RuntimeError(
-                "History database schema is newer than this application "
-                f"(database={version}, supported={_SCHEMA_VERSION})"
-            )
-        conn.execute("DROP TABLE IF EXISTS history_recognition_event")
-        conn.execute("DROP TABLE IF EXISTS history_recognition_attempt")
-        if version == _SCHEMA_VERSION:
-            HistoryDao._ensure_indexes(conn)
-            return
-
-        columns = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(history_page)").fetchall()
-        }
-        if "display_name" not in columns:
-            conn.execute("ALTER TABLE history_page ADD COLUMN display_name TEXT")
-        if "ocr_text" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''"
-            )
-        if "notation_options" not in columns:
-            conn.execute("ALTER TABLE history_page ADD COLUMN notation_options TEXT")
-        for column, definition in (
-            ("source_document_file_id", "TEXT NOT NULL DEFAULT ''"),
-            ("source_document_name", "TEXT NOT NULL DEFAULT ''"),
-            ("source_page_index", "INTEGER NOT NULL DEFAULT -1"),
-            ("source_rotation", "INTEGER NOT NULL DEFAULT 0"),
-        ):
-            if column not in columns:
-                conn.execute(
-                    f"ALTER TABLE history_page ADD COLUMN {column} {definition}"
-                )
-        if "task_id" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN task_id TEXT NOT NULL DEFAULT ''"
-            )
-        if "completed_at" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN completed_at TEXT NOT NULL DEFAULT ''"
-            )
-        if "position" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN position INTEGER NOT NULL DEFAULT 0"
-            )
-            conn.execute(
-                """
-                UPDATE history_page
-                SET position = (
-                    SELECT COUNT(*)
-                    FROM history_page AS p2
-                    WHERE p2.batch_id = history_page.batch_id
-                      AND p2.id < history_page.id
-                )
-                """
-            )
-        if "overlay_svg_file_id" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN overlay_svg_file_id TEXT NOT NULL DEFAULT ''"
-            )
-        for column, definition in (
-            ("overlay_file_id", "TEXT NOT NULL DEFAULT ''"),
-            ("source_map_file_id", "TEXT NOT NULL DEFAULT ''"),
-            ("text_hash", "TEXT NOT NULL DEFAULT ''"),
-            ("text_anchors", "TEXT NOT NULL DEFAULT '[]'"),
-            ("text_anchor_baseline_text", "TEXT NOT NULL DEFAULT ''"),
-            ("text_anchor_baseline_anchors", "TEXT NOT NULL DEFAULT '[]'"),
-            ("text_attachments", "TEXT NOT NULL DEFAULT '[]'"),
-        ):
-            if column not in columns:
-                conn.execute(
-                    f"ALTER TABLE history_page ADD COLUMN {column} {definition}"
-                )
-        if version < 9:
-            conn.execute(
-                """
-                UPDATE history_page
-                SET text_anchor_baseline_text = jianpu_text,
-                    text_anchor_baseline_anchors = text_anchors
-                """
-            )
-        batch_columns = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(history_batch)").fetchall()
-        }
-        if "display_name" not in batch_columns:
-            conn.execute("ALTER TABLE history_batch ADD COLUMN display_name TEXT")
-        if "render_page_file_ids" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN render_page_file_ids TEXT NOT NULL DEFAULT '[]'"
-            )
-        if "jianpu_text" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN jianpu_text TEXT NOT NULL DEFAULT ''"
-            )
-        if "manual_jianpu_id" not in batch_columns:
-            conn.execute("ALTER TABLE history_batch ADD COLUMN manual_jianpu_id TEXT")
-        if "pending_jianpu_page_ids" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN pending_jianpu_page_ids TEXT NOT NULL DEFAULT '[]'"
-            )
-        if "render_page_ocr_texts" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN render_page_ocr_texts TEXT NOT NULL DEFAULT '[]'"
-            )
-        if "render_output_stale" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN render_output_stale INTEGER NOT NULL DEFAULT 0"
-            )
-        if "engine_version" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN engine_version TEXT NOT NULL DEFAULT ''"
-            )
-        if "document_revision" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN document_revision TEXT NOT NULL DEFAULT ''"
-            )
-        if "engine_version" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN engine_version TEXT NOT NULL DEFAULT ''"
-            )
-        if "document_revision" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN document_revision TEXT NOT NULL DEFAULT ''"
-            )
-        if "render_layout_key" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN render_layout_key TEXT NOT NULL DEFAULT ''"
-            )
-        if "render_layout_override" not in batch_columns:
-            conn.execute(
-                "ALTER TABLE history_batch ADD COLUMN render_layout_override TEXT DEFAULT NULL"
-            )
-        if "omr_file_id" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN omr_file_id TEXT NOT NULL DEFAULT ''"
-            )
-        if "original_musicxml" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN original_musicxml TEXT NOT NULL DEFAULT ''"
-            )
-        if "working_musicxml" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN working_musicxml TEXT NOT NULL DEFAULT ''"
-            )
-        if "deleted_source_ids" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN deleted_source_ids TEXT NOT NULL DEFAULT '[]'"
-            )
-        if "recognition_candidate_selections" not in columns:
-            conn.execute(
-                "ALTER TABLE history_page ADD COLUMN recognition_candidate_selections TEXT NOT NULL DEFAULT '{}'"
-            )
-        if version < 2:
-            conn.execute(
-                "UPDATE history_page SET svg_file_id = '', engine_version = ''"
-            )
-            conn.execute(
-                "UPDATE history_batch SET render_page_file_ids = '[]', engine_version = ''"
-            )
-        if version < 5:
-            HistoryDao._clear_history_for_v5(conn)
-        if version < 8:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS history_jianpu_snapshot (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    batch_id INTEGER NOT NULL REFERENCES history_batch(id) ON DELETE CASCADE,
-                    jianpu_text TEXT NOT NULL DEFAULT '',
-                    source TEXT NOT NULL DEFAULT 'save',
-                    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_jianpu_snapshot_batch_id_id
-                ON history_jianpu_snapshot(batch_id, id DESC)
-                """
-            )
-        if version < 19:
-            HistoryDao._deduplicate_batch_names(conn)
-        HistoryDao._ensure_indexes(conn)
-        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
-
-    @staticmethod
-    def _clear_history_for_v5(conn: sqlite3.Connection) -> None:
-        conn.execute("DELETE FROM history_page")
-        conn.execute("DELETE FROM history_batch")
-        if HistoryDao._table_exists(conn, "sqlite_sequence"):
-            conn.execute(
-                "DELETE FROM sqlite_sequence WHERE name IN ('history_page', 'history_batch')"
-            )
-        columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(history_page)")
-        }
-        if "start_measure_number" in columns:
-            conn.execute("ALTER TABLE history_page DROP COLUMN start_measure_number")
-        HistoryDao._drop_legacy_history_tables(conn)
-
-    @staticmethod
-    def _deduplicate_batch_names(conn: sqlite3.Connection) -> None:
-        names = [
-            (
-                row["id"],
-                (row["display_name"] or "").strip()
-                or (row["first_file_name"] or "").strip()
-                or _DEFAULT_BATCH_NAME,
-            )
-            for row in conn.execute(_BATCH_NAME_CANDIDATES + " ORDER BY b.id")
-        ]
-        reserved = {name.casefold() for _, name in names}
-        assigned: set[str] = set()
-        for batch_id, name in names:
-            if name.casefold() in assigned:
-                name = _available_batch_name(name, reserved)
-                reserved.add(name.casefold())
-            assigned.add(name.casefold())
-            conn.execute(
-                "UPDATE history_batch SET display_name = ? WHERE id = ?",
-                (name, batch_id),
-            )
-
-    @staticmethod
-    def _drop_legacy_history_tables(conn: sqlite3.Connection) -> None:
-        conn.execute("DROP TABLE IF EXISTS history")
-        conn.execute("DROP TABLE IF EXISTS history_legacy_backup")
-
-    @staticmethod
-    def _ensure_indexes(conn: sqlite3.Connection) -> None:
-        conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_history_batch_display_name "
-            "ON history_batch(display_name COLLATE NOCASE)"
-        )
-        conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_history_manual_jianpu_id "
-            "ON history_batch(manual_jianpu_id)"
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_history_page_batch_id_id
-            ON history_page(batch_id, id)
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_jianpu_snapshot_batch_id_id
-            ON history_jianpu_snapshot(batch_id, id DESC)
-            """
         )
 
     def _row_to_batch(
@@ -1320,144 +949,7 @@ class HistoryDao:
             "WHERE batch_id = ? ORDER BY position ASC, id ASC",
             (row["id"],),
         ).fetchall()
-        return self._row_to_batch_rows(row, page_rows)
-
-    def _row_to_batch_rows(
-        self,
-        row: sqlite3.Row,
-        page_rows: list[sqlite3.Row],
-    ) -> HistoryBatch:
-        batch = HistoryBatch(
-            id=row["id"],
-            display_name=row["display_name"],
-            created_at=row["created_at"],
-            page_count=row["page_count"],
-            status=row["status"],
-            jianpu_text=row["jianpu_text"] if "jianpu_text" in row.keys() else "",
-            manual_jianpu_id=row["manual_jianpu_id"],
-            render_page_file_ids=_load_render_page_file_ids(
-                row["render_page_file_ids"]
-                if "render_page_file_ids" in row.keys()
-                else "[]"
-            ),
-            render_page_ocr_texts=_load_render_page_ocr_texts(
-                row["render_page_ocr_texts"]
-                if "render_page_ocr_texts" in row.keys()
-                else "[]"
-            ),
-            render_output_stale=bool(
-                row["render_output_stale"] if "render_output_stale" in row.keys() else 0
-            ),
-            engine_version=(
-                row["engine_version"] if "engine_version" in row.keys() else ""
-            ),
-            render_layout_key=(
-                row["render_layout_key"] if "render_layout_key" in row.keys() else ""
-            ),
-            render_layout_override=_load_render_layout_override(
-                row["render_layout_override"]
-                if "render_layout_override" in row.keys()
-                else None
-            ),
-            document_revision=(
-                row["document_revision"] if "document_revision" in row.keys() else ""
-            ),
-        )
-        batch.pages = [self._row_to_page(pr) for pr in page_rows]
-        pending_ids = set(json.loads(row["pending_jianpu_page_ids"]))
-        batch.pending_jianpu_page_ids = [
-            page.id for page in batch.pages if page.id in pending_ids
-        ]
-        return batch
-
-    @staticmethod
-    def _row_to_page(row: sqlite3.Row) -> HistoryPage:
-        return HistoryPage(
-            id=row["id"],
-            batch_id=row["batch_id"],
-            display_name=row["display_name"],
-            input_file_name=row["input_file_name"],
-            input_file_id=row["input_file_id"],
-            source_document_file_id=(
-                row["source_document_file_id"]
-                if "source_document_file_id" in row.keys()
-                else ""
-            ),
-            source_document_name=(
-                row["source_document_name"]
-                if "source_document_name" in row.keys()
-                else ""
-            ),
-            source_page_index=(
-                row["source_page_index"] if "source_page_index" in row.keys() else -1
-            ),
-            source_rotation=(
-                row["source_rotation"] if "source_rotation" in row.keys() else 0
-            ),
-            task_id=row["task_id"] if "task_id" in row.keys() else "",
-            musicxml_file_id=row["musicxml_file_id"],
-            notation_options=(
-                MusicXmlNotationOptions.model_validate_json(row["notation_options"])
-                if "notation_options" in row.keys() and row["notation_options"]
-                else None
-            ),
-            jianpu_text=row["jianpu_text"],
-            ocr_text=row["ocr_text"] if "ocr_text" in row.keys() else "",
-            text_attachments=_load_text_attachments(
-                row["text_attachments"] if "text_attachments" in row.keys() else "[]"
-            ),
-            svg_file_id=row["svg_file_id"],
-            engine_version=(
-                row["engine_version"] if "engine_version" in row.keys() else ""
-            ),
-            document_revision=(
-                row["document_revision"] if "document_revision" in row.keys() else ""
-            ),
-            overlay_svg_file_id=row["overlay_svg_file_id"]
-            if "overlay_svg_file_id" in row.keys()
-            else "",
-            overlay_file_id=(
-                row["overlay_file_id"] if "overlay_file_id" in row.keys() else ""
-            ),
-            source_map_file_id=(
-                row["source_map_file_id"] if "source_map_file_id" in row.keys() else ""
-            ),
-            text_hash=row["text_hash"] if "text_hash" in row.keys() else "",
-            text_anchors=_load_text_anchors(
-                row["text_anchors"] if "text_anchors" in row.keys() else "[]"
-            ),
-            text_anchor_baseline_text=(
-                row["text_anchor_baseline_text"]
-                if "text_anchor_baseline_text" in row.keys()
-                else ""
-            ),
-            text_anchor_baseline_anchors=_load_text_anchors(
-                row["text_anchor_baseline_anchors"]
-                if "text_anchor_baseline_anchors" in row.keys()
-                else "[]"
-            ),
-            status=row["status"],
-            error_message=row["error_message"],
-            completed_at=row["completed_at"] if "completed_at" in row.keys() else "",
-            position=row["position"] if "position" in row.keys() else 0,
-            omr_file_id=row["omr_file_id"] if "omr_file_id" in row.keys() else "",
-            original_musicxml=(
-                row["original_musicxml"] if "original_musicxml" in row.keys() else ""
-            ),
-            working_musicxml=(
-                row["working_musicxml"] if "working_musicxml" in row.keys() else ""
-            ),
-            deleted_source_ids=_load_string_list(
-                row["deleted_source_ids"]
-                if "deleted_source_ids" in row.keys()
-                else "[]"
-            ),
-            recognition_candidate_selections=_load_string_dict(
-                row["recognition_candidate_selections"]
-                if "recognition_candidate_selections" in row.keys()
-                else "{}"
-            ),
-        )
+        return row_to_batch_rows(row, page_rows)
 
 
 def _page_save_version(row: sqlite3.Row) -> dict[str, object]:
@@ -1515,138 +1007,3 @@ def _batch_status(statuses: list[str]) -> str:
     if "transcription_pending" in statuses:
         return "waiting"
     return "completed"
-
-
-def _dump_render_layout_override(layout: A4LayoutRequest | None) -> str | None:
-    if layout is None:
-        return None
-    return json.dumps(layout.model_dump(mode="json"), ensure_ascii=False)
-
-
-def _load_render_layout_override(payload: str | None) -> A4LayoutRequest | None:
-    if not payload:
-        return None
-    return A4LayoutRequest.model_validate(json.loads(payload))
-
-
-def _dump_render_page_file_ids(file_ids: list[str]) -> str:
-    return _dump_string_list(file_ids)
-
-
-def _load_render_page_file_ids(payload: str) -> list[str]:
-    return _load_string_list(payload)
-
-
-def _dump_string_list(items: list[str]) -> str:
-    return json.dumps([item for item in items if item], ensure_ascii=False)
-
-
-def _load_string_list(payload: str) -> list[str]:
-    try:
-        raw = json.loads(payload or "[]")
-    except json.JSONDecodeError:
-        return []
-    if not isinstance(raw, list):
-        return []
-    return [str(item) for item in raw if str(item)]
-
-
-def _dump_string_dict(items: dict[str, str]) -> str:
-    return json.dumps(items, ensure_ascii=False, separators=(",", ":"))
-
-
-def _load_string_dict(payload: str) -> dict[str, str]:
-    try:
-        raw = json.loads(payload or "{}")
-    except json.JSONDecodeError:
-        return {}
-    if not isinstance(raw, dict):
-        return {}
-    return {
-        str(key): str(value) for key, value in raw.items() if isinstance(value, str)
-    }
-
-
-def _dump_render_page_ocr_texts(items: list[HistoryRenderPageOcrText]) -> str:
-    return json.dumps(
-        [
-            {"page_index": int(item.page_index), "ocr_text": item.ocr_text}
-            for item in items
-            if item.page_index >= 0
-        ],
-        ensure_ascii=False,
-    )
-
-
-def _load_render_page_ocr_texts(payload: str) -> list[HistoryRenderPageOcrText]:
-    try:
-        raw = json.loads(payload or "[]")
-    except json.JSONDecodeError:
-        return []
-    if not isinstance(raw, list):
-        return []
-    items: list[HistoryRenderPageOcrText] = []
-    for entry in raw:
-        if not isinstance(entry, dict):
-            continue
-        try:
-            page_index = int(entry.get("page_index", -1))
-        except (TypeError, ValueError):
-            continue
-        if page_index < 0:
-            continue
-        items.append(
-            HistoryRenderPageOcrText(
-                page_index=page_index,
-                ocr_text=str(entry.get("ocr_text") or ""),
-            )
-        )
-    return items
-
-
-def _dump_text_anchors(items: list[TextAnchor]) -> str:
-    return json.dumps(
-        [item.model_dump() for item in items],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-
-
-def _load_text_anchors(payload: str) -> list[TextAnchor]:
-    try:
-        raw = json.loads(payload or "[]")
-    except json.JSONDecodeError:
-        return []
-    if not isinstance(raw, list):
-        return []
-    anchors: list[TextAnchor] = []
-    for item in raw:
-        try:
-            anchors.append(TextAnchor.model_validate(item))
-        except ValueError:
-            continue
-    return anchors
-
-
-def _dump_text_attachments(items: list[SourceTextAttachment]) -> str:
-    return json.dumps(
-        [item.model_dump() for item in items],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-
-
-def _load_text_attachments(payload: str) -> list[SourceTextAttachment]:
-    try:
-        raw = json.loads(payload or "[]")
-    except json.JSONDecodeError:
-        return []
-    if not isinstance(raw, list):
-        return []
-    attachments: list[SourceTextAttachment] = []
-    for item in raw:
-        try:
-            attachments.append(SourceTextAttachment.model_validate(item))
-        except ValueError:
-            continue
-    return attachments

@@ -12,21 +12,15 @@ from score_trans.config.settings import MAX_UPLOAD_FILE_BYTES
 
 from ...models.common.errors import UploadTooLargeError
 from ...models.common.paths import (
-    LEGACY_WORK_DIR,
-    PROJECT_ROOT,
     USER_CACHE_ROOT,
-    USER_WORK_DIR,
 )
 from ...models.common.protocols import UploadFileLike
 from ...models.settings.config import ToolConfig
-from .image_info import strip_image_metadata
 from ..settings.settings_service import SettingsService
-
+from .image_info import strip_image_metadata
 
 _INDEX_LOCK = threading.Lock()
 _INDEX_CACHE: dict[Path, tuple[int, int, dict[str, Path]]] = {}
-_MIGRATION_LOCK = threading.Lock()
-_MIGRATED_UPLOAD_DIRS: set[Path] = set()
 _COPY_CHUNK_BYTES = 1024 * 1024
 _ROTATABLE_IMAGE_FORMATS: dict[str, str] = {
     ".jpg": "JPEG",
@@ -57,15 +51,12 @@ class UploadService:
     ) -> None:
         if max_upload_bytes <= 0:
             raise ValueError("max_upload_bytes must be greater than zero")
-        migrate_legacy = config is None
         self.config = config or SettingsService().load()
         self.max_upload_bytes = max_upload_bytes
         work_dir = self.config.work_dir
         if not work_dir.is_absolute():
             work_dir = USER_CACHE_ROOT / work_dir
         self.base_dir = (work_dir / "uploads").resolve()
-        if migrate_legacy:
-            _migrate_legacy_uploads_once(self.base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self._index_path = self.base_dir / "index.json"
         self._files: dict[str, Path] = {}
@@ -92,17 +83,6 @@ class UploadService:
                 _INDEX_CACHE[self._index_path] = (*cache_key, dict(self._files))
 
     def _resolve_index_path(self, path: Path) -> Path:
-        if path.is_absolute():
-            return path.resolve()
-
-        cache_path = USER_CACHE_ROOT / path
-        if cache_path.exists():
-            return cache_path.resolve()
-
-        project_path = PROJECT_ROOT / path
-        if project_path.exists():
-            return project_path.resolve()
-
         return path.resolve()
 
     def _persist_index(
@@ -402,40 +382,3 @@ def _read_index(index_path: Path) -> dict[str, str]:
         for key, value in raw.items()
         if isinstance(key, str) and isinstance(value, str)
     }
-
-
-def _migrate_legacy_uploads(target: Path) -> None:
-    for legacy in (LEGACY_WORK_DIR / "uploads", USER_WORK_DIR / "uploads"):
-        if not legacy.is_dir() or _same_path(target, legacy):
-            continue
-
-        target.mkdir(parents=True, exist_ok=True)
-        try:
-            for child in legacy.iterdir():
-                if child.name == "index.json":
-                    continue
-                destination = target / child.name
-                if destination.exists():
-                    continue
-                if child.is_dir():
-                    shutil.copytree(child, destination)
-                elif child.is_file():
-                    shutil.copy2(child, destination)
-        except OSError:
-            continue
-
-
-def _migrate_legacy_uploads_once(target: Path) -> None:
-    resolved_target = target.resolve()
-    with _MIGRATION_LOCK:
-        if resolved_target in _MIGRATED_UPLOAD_DIRS:
-            return
-        _migrate_legacy_uploads(resolved_target)
-        _MIGRATED_UPLOAD_DIRS.add(resolved_target)
-
-
-def _same_path(left: Path, right: Path) -> bool:
-    try:
-        return left.resolve() == right.resolve()
-    except OSError:
-        return False

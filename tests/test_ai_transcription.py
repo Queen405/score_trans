@@ -951,43 +951,6 @@ def test_ai_chat_dao_accepts_system_messages(tmp_path: Path) -> None:
     assert dao.list_messages(session.id) == [message]
 
 
-def test_ai_chat_dao_migrates_legacy_role_constraint_without_data_loss(
-    tmp_path: Path,
-) -> None:
-    db_path = tmp_path / "legacy-ai-chat.db"
-    with sqlite3.connect(db_path) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE ai_chat_session (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL DEFAULT '新对话',
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-                updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            );
-            CREATE TABLE ai_chat_message (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id TEXT NOT NULL REFERENCES ai_chat_session(id) ON DELETE CASCADE,
-                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            );
-            INSERT INTO ai_chat_session (id, title) VALUES ('legacy', '旧会话');
-            INSERT INTO ai_chat_message (session_id, role, content)
-            VALUES ('legacy', 'user', '保留的旧消息');
-            """
-        )
-
-    dao = AiChatDao(db_path)
-    system = dao.add_message("legacy", "system", "迁移后的系统消息")
-
-    messages = dao.list_messages("legacy")
-    assert [(item.role, item.content) for item in messages] == [
-        ("user", "保留的旧消息"),
-        ("system", "迁移后的系统消息"),
-    ]
-    assert system.id > messages[0].id
-
-
 def test_ai_chat_connections_enable_wal_and_busy_timeout(tmp_path: Path) -> None:
     dao = AiChatDao(tmp_path / "ai_chat.db")
 

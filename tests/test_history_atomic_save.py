@@ -1,16 +1,16 @@
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
-
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import get_history_actions
 from score_trans.dao.history.history_dao import HistoryDao
 from score_trans.exec.history.actions import HistoryActions
+from score_trans.models.common.errors import HistoryWriteConflict
+from score_trans.models.convert.schemas import MusicXmlNotationOptions
 from score_trans.models.history.entities import HistoryPage, working_musicxml_sha256
 from score_trans.models.history.schemas import (
     BatchExpectedPage,
@@ -21,8 +21,6 @@ from score_trans.models.history.schemas import (
     PageUpdate,
     RenderPageOcrText,
 )
-from score_trans.models.common.errors import HistoryWriteConflict
-from score_trans.models.convert.schemas import MusicXmlNotationOptions
 from score_trans.models.provenance.schemas import TextAnchor
 from score_trans.models.render.layout import A4LayoutRequest
 from score_trans.models.settings.config import ToolConfig
@@ -79,51 +77,6 @@ def _save_request(batch, *, source: str = "save") -> BatchSaveRequest:
             jianpu_title_size_percent=120,
         ),
     )
-
-
-def test_save_all_migrates_v14_without_notation_options(tmp_path: Path) -> None:
-    db_path = tmp_path / "history.db"
-    batch = HistoryService(db_path).create_batch(
-        [HistoryPage(jianpu_text="kept |", working_musicxml="<working/>")],
-        jianpu_text="kept batch",
-    )
-    page_id = batch.pages[0].id
-    # Early v14 app builds wrote the pending-page column, but no notation options.
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("ALTER TABLE history_page DROP COLUMN notation_options")
-        conn.execute(
-            "UPDATE history_batch SET pending_jianpu_page_ids = ?", (f"[{page_id}]",)
-        )
-        conn.execute("PRAGMA user_version = 14")
-
-    service = HistoryService(db_path)
-    app = create_app(auth_disabled=True)
-    app.dependency_overrides[get_history_actions] = lambda: HistoryActions(service)
-    request = _save_request(batch)
-    request.pages[0].notation_options = MusicXmlNotationOptions(target_key="G")
-
-    with TestClient(app) as client:
-        before = client.get(f"/history/{batch.id}").json()
-        assert before["jianpu_text"] == "kept batch"
-        assert before["pages"][0]["working_musicxml"] == "<working/>"
-        assert before["pending_jianpu_page_ids"] == [page_id]
-        saved = client.patch(
-            f"/history/{batch.id}/save-all", json=request.model_dump(mode="json")
-        )
-        assert saved.status_code == 200
-        assert saved.json()["pages"][0]["notation_options"]["target_key"] == "G"
-        assert saved.json()["pending_jianpu_page_ids"] == [page_id]
-
-    backup = db_path.with_suffix(".v14.bak")
-    assert backup.is_file()
-    with sqlite3.connect(backup) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 14
-        assert (
-            conn.execute(
-                "SELECT jianpu_text FROM history_page WHERE id = ?", (page_id,)
-            ).fetchone()[0]
-            == "kept |"
-        )
 
 
 def test_save_batch_persists_complete_snapshot_and_snapshot_record(tmp_path) -> None:

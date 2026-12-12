@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from io import BytesIO
 import json
-from pathlib import Path
 import sys
+from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -56,62 +56,6 @@ def test_upload_manager_persists_registered_mapping(tmp_path: Path) -> None:
     assert restored_path is not None
     assert restored_path.exists()
     assert restored_path.read_text(encoding="utf-8") == "<score-partwise/>"
-
-
-def test_explicit_work_dir_skips_global_legacy_migration(
-    tmp_path: Path, monkeypatch
-) -> None:
-    def fail_migration(_target: Path) -> None:
-        raise AssertionError(
-            "custom work directories must not import global legacy files"
-        )
-
-    monkeypatch.setattr(
-        upload_service_module,
-        "_migrate_legacy_uploads_once",
-        fail_migration,
-    )
-
-    UploadService(ToolConfig(work_dir=tmp_path / "work"))
-
-
-def test_default_legacy_migration_runs_once_per_target(
-    tmp_path: Path, monkeypatch
-) -> None:
-    target = (tmp_path / "uploads").resolve()
-    migrated: list[Path] = []
-    monkeypatch.setattr(
-        upload_service_module,
-        "_migrate_legacy_uploads",
-        lambda path: migrated.append(path),
-    )
-
-    upload_service_module._migrate_legacy_uploads_once(target)
-    upload_service_module._migrate_legacy_uploads_once(target)
-
-    assert migrated == [target]
-
-
-def test_upload_manager_restores_legacy_relative_index_paths(
-    tmp_path: Path, monkeypatch
-) -> None:
-    monkeypatch.setattr(upload_service_module, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setattr(upload_service_module, "USER_CACHE_ROOT", tmp_path)
-    uploads_dir = tmp_path / "work" / "uploads"
-    file_dir = uploads_dir / "legacy123"
-    file_dir.mkdir(parents=True)
-    page = file_dir / "page.png"
-    page.write_bytes(b"png")
-    (uploads_dir / "index.json").write_text(
-        json.dumps({"legacy123": "work/uploads/legacy123/page.png"}),
-        encoding="utf-8",
-    )
-
-    manager = UploadService(ToolConfig(work_dir=Path("work")))
-    restored_path = manager.get_path("legacy123")
-
-    assert restored_path == page.resolve()
-    assert restored_path.read_bytes() == b"png"
 
 
 def test_upload_manager_merges_index_across_instances(tmp_path: Path) -> None:

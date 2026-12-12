@@ -5,12 +5,10 @@ from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from ...models.common.paths import LEGACY_WORK_DIR, USER_WORK_DIR
+from ...models.common.paths import USER_WORK_DIR
 from ...models.settings.snapshot import SettingsSnapshot
-from ..storage import migrate_legacy_sqlite
 
 DEFAULT_DB_PATH = USER_WORK_DIR / "settings.db"
-LEGACY_DB_PATH = LEGACY_WORK_DIR / "settings.db"
 
 TABLE_NAME = "settings"
 
@@ -26,8 +24,6 @@ class SettingsDao:
     ) -> None:
         self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
         self.defaults = dict(defaults or {})
-        if db_path is None:
-            migrate_legacy_sqlite(self.db_path, LEGACY_DB_PATH)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 

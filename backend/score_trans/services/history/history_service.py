@@ -11,8 +11,8 @@ from ...models.history.entities import (
     HistoryRenderPageOcrText,
     JianpuSnapshot,
 )
-from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.history.schemas import BatchSaveExpectation
+from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.render.layout import A4LayoutRequest
 
 
@@ -102,7 +102,6 @@ class HistoryService:
         render_output_stale: bool,
         render_layout_key: str,
         render_layout_override: A4LayoutRequest | None = None,
-        load_batch: bool = True,
         expected: BatchSaveExpectation | None = None,
         pending_jianpu_page_ids: list[int] | None = None,
     ) -> HistoryBatch | None:
@@ -116,7 +115,6 @@ class HistoryService:
             render_output_stale=render_output_stale,
             render_layout_key=render_layout_key,
             render_layout_override=render_layout_override,
-            load_batch=load_batch,
             expected=expected,
             pending_jianpu_page_ids=pending_jianpu_page_ids,
         )
