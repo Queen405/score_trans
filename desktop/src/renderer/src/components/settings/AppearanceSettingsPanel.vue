@@ -103,19 +103,3 @@ function onLocaleChange(value: string): void {
   }
 }
 </script>
-
-<style scoped>
-.sv-layout-control {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) 108px;
-  align-items: center;
-  gap: 16px;
-  max-width: 560px;
-}
-
-@media (max-width: 720px) {
-  .sv-layout-control {
-    grid-template-columns: minmax(0, 1fr) 96px;
-  }
-}
-</style>

@@ -5,7 +5,7 @@ import {
   apiFailure,
   apiFetch,
   apiSuccess,
-  BASE_URL,
+  getBaseURL,
   type ApiResult,
 } from './client'
 import type {
@@ -51,7 +51,7 @@ export const aiApi = {
     signal?: AbortSignal,
   ): Promise<ApiResult<void>> {
     try {
-      const response = await authenticatedFetch(`${BASE_URL()}/ai/chat/stream`, {
+      const response = await authenticatedFetch(`${getBaseURL()}/ai/chat/stream`, {
         method: 'POST',
         json: req,
         signal,

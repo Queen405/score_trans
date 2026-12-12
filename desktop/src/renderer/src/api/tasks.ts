@@ -3,7 +3,7 @@ import {
   ApiError,
   authenticatedFetch,
   apiFetch,
-  BASE_URL,
+  getBaseURL,
   requireData,
   toApiResult,
   type ApiResult,
@@ -245,7 +245,7 @@ class TaskSession {
       }
       try {
         renew()
-        const response = await authenticatedFetch(BASE_URL() + '/tasks/events', {
+        const response = await authenticatedFetch(getBaseURL() + '/tasks/events', {
           headers: { Accept: 'text/event-stream' },
           cache: 'no-store',
           signal: connectionSignal,

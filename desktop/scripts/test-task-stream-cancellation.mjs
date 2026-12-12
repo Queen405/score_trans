@@ -38,7 +38,7 @@ async function waitUntil(fn, timeout = 4000) {
 async function loadTaskClient() {
 
   class ApiError extends Error {}
-  const BASE_URL = () => 'http://backend'
+  const getBaseURL = () => 'http://backend'
   const toApiResult = async promise => {
     try { return { data: await promise, error: null } }
     catch (error) { return { data: null, error } }
@@ -80,7 +80,7 @@ async function loadTaskClient() {
     }
 
   const load = createLoader({
-    './client': { ApiError, BASE_URL, toApiResult, requireData, apiFetch, authenticatedFetch },
+    './client': { ApiError, getBaseURL, toApiResult, requireData, apiFetch, authenticatedFetch },
     '../i18n': await import(i18nStubUrl),
   })
   return load('api/tasks.ts')

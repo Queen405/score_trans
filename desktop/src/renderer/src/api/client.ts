@@ -262,5 +262,3 @@ export async function fetchMediaBlob(url: string, signal?: AbortSignal): Promise
     return apiFailure(error)
   }
 }
-
-export { getBaseURL as BASE_URL }
