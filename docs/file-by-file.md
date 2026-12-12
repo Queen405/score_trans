@@ -110,9 +110,12 @@
 | desktop/src/renderer/src/models | OpenAPI 生成类型、contracts 语义别名、types 稳定重导出 |
 | desktop/src/renderer/src/stores/workspace.ts | 多页、批次、历史身份和渲染 stale 状态 |
 | desktop/src/renderer/src/stores/settings.ts | 设置加载、草稿和保存 |
+| desktop/src/renderer/src/views/SettingsView.vue | 设置分类导航、跨分类搜索、分组折叠与保存操作 |
+| desktop/src/renderer/src/components/settings/ | 双语设置目录、逐项撤销、设置控件、与批次编辑器共用的版式控件和 A4 例谱预览 |
 | desktop/src/renderer/src/views/ConvertView.vue | 编辑、渲染、导出、历史恢复和保存 |
 | desktop/src/renderer/src/views/RecognizeView.vue | 上传、识别任务、批次渲染和历史同步 |
-| desktop/src/renderer/src/views/SyntaxView.vue | 语法指南和示例 |
+| desktop/src/renderer/src/views/SyntaxView.vue | 双语语法指南、左侧章节目录、搜索与可调整宽度的分栏 |
+| desktop/src/renderer/src/views/syntax/ | 语法条目和例谱、查询与导航、谱面预览及独立试听。中英文说明见 i18n/locales 下的 syntax.ts |
 | desktop/src/renderer/src/components/JianpuEditor.vue | 简谱编辑、诊断高亮和分页导航 |
 | desktop/src/renderer/src/components/PublicationPreview.vue | 最终 A4 谱面预览、小节点击区域和原位源码编辑 |
 | desktop/src/renderer/src/components/JianpuPlayer.vue | MIDI 生成和播放 |
