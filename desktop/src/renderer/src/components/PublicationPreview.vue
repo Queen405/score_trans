@@ -82,30 +82,53 @@
       </div>
       <div
         v-if="measureEditor"
+        ref="measureSelectionRef"
+        class="measure-selection"
+        aria-hidden="true"
+      />
+      <div
+        v-if="measureEditor"
+        ref="measurePopupRef"
         class="measure-editor"
-        :style="measureEditorStyle"
+        :class="{ 'has-error': measureDraftError }"
         @mousedown.stop
         @click.stop
+        @dblclick.stop
+        @keydown="handleMeasureKey"
       >
-        <textarea
-          ref="measureTextareaRef"
-          v-model="measureDraft"
-          class="measure-editor-textarea"
-          :rows="measureEditorRows"
-          :style="{ height: `${10 + 18 * measureEditorRows}px` }"
-          :aria-label="t('convert.panel.jianpuEdit')"
-          spellcheck="false"
-          :aria-busy="measureEditor.pendingDraft !== null"
-          :readonly="measureEditor.pendingDraft !== null"
-          @select="captureMeasureEditorState"
-          @keyup="captureMeasureEditorState"
-          @click="captureMeasureEditorState"
-          @input="captureMeasureEditorState"
-          @keydown.esc.prevent="cancelMeasureEdit"
-          @keydown.ctrl.enter.prevent="confirmMeasureEdit"
-          @keydown.meta.enter.prevent="confirmMeasureEdit"
-        />
-        <div v-if="measureDraftError" class="measure-draft-error" role="status">{{ measureDraftError }}</div>
+        <div
+          class="measure-field"
+          :class="{ 'is-composing': composingMeasure }"
+          @wheel.stop
+        >
+          <pre
+            ref="measureHighlightRef"
+            class="measure-highlight"
+            aria-hidden="true"
+          ><span
+            v-for="(token, index) in measureTokens"
+            :key="index"
+            :class="'token-' + token.type"
+          >{{ token.text }}</span></pre>
+          <textarea
+            ref="measureTextareaRef"
+            v-model="measureDraft"
+            class="measure-editor-textarea"
+            wrap="off"
+            :aria-label="t('convert.panel.jianpuEdit')"
+            spellcheck="false"
+            :aria-busy="measureEditor.pendingDraft !== null"
+            :aria-invalid="!!measureDraftError"
+            :readonly="measureEditor.pendingDraft !== null"
+            @select="captureMeasureEditorState"
+            @keyup="captureMeasureEditorState"
+            @click="captureMeasureEditorState"
+            @input="captureMeasureEditorState"
+            @scroll="syncMeasureScroll"
+            @compositionstart="composingMeasure = true"
+            @compositionend="composingMeasure = false"
+          />
+        </div>
         <div class="measure-editor-actions">
           <button
             type="button"
@@ -113,20 +136,41 @@
             :disabled="measureEditor.pendingDraft !== null"
             :title="t('common.action.cancel')"
             :aria-label="t('common.action.cancel')"
+            aria-keyshortcuts="Escape"
+            @mousedown.prevent
             @click="cancelMeasureEdit"
           >
-            ✕
+            <n-icon
+              :size="16"
+              :component="CloseOutline"
+            />
           </button>
           <button
             type="button"
             class="measure-editor-action is-primary"
+            :disabled="measureEditor.pendingDraft !== null || !!measureDraftError"
             :title="t('components.publicationPreview.done')"
             :aria-label="t('components.publicationPreview.done')"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
             @mousedown.prevent
             @click="confirmMeasureEdit"
           >
-            ✓
+            <n-icon
+              :size="16"
+              :component="CheckmarkOutline"
+            />
           </button>
+        </div>
+        <div
+          v-if="measureDraftError"
+          class="measure-draft-error"
+          role="status"
+        >
+          <n-icon
+            :size="15"
+            :component="AlertCircleOutline"
+          />
+          <span>{{ measureDraftError }}</span>
         </div>
       </div>
     </div>
@@ -168,7 +212,7 @@ import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import type { CSSProperties } from 'vue'
 import { fetchCachedFileText } from '../utils/fileTextCache'
 import { t } from '../i18n'
-import { ImageOutline } from '@vicons/ionicons5'
+import { AlertCircleOutline, CheckmarkOutline, CloseOutline, ImageOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
 import { useZoomPan } from '../composables/useZoomPan'
 import { loadViewState, saveViewState, type ViewState } from '../composables/useViewPersistence'
@@ -177,6 +221,7 @@ import { parseOcrText, serializeOcrText, type OcrTextBlock } from '../utils/ocrT
 import { sanitizeSvg } from '../utils/svgSanitizer'
 import { findMeasureGroup, legacyMeasureGeometry, measureNoteBaseline } from '../utils/publicationMeasureSvg'
 import { isPitchOnlyMeasureEdit, type MeasureChange } from '../utils/measureEdits'
+import { measureEditorLayout, measureEditorTokens } from '../utils/measureEditor'
 import type { LayoutPreviewGuides } from '../utils/layoutPreview'
 import LayoutGuideOverlay from './LayoutGuideOverlay.vue'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
@@ -292,6 +337,10 @@ function selectBlock(id: string): void {
 // inherit the group's scale transform; the editor itself is an HTML overlay
 // positioned from the rect's on-screen box.
 const measureTextareaRef = ref<HTMLTextAreaElement>()
+const measurePopupRef = ref<HTMLElement>()
+const measureSelectionRef = ref<HTMLElement>()
+const measureHighlightRef = ref<HTMLElement>()
+const composingMeasure = ref(false)
 interface MeasureEditorSession {
   box: RenderPageMeasureBox
   original: string
@@ -303,7 +352,9 @@ interface MeasureEditorSession {
 }
 const measureEditor = ref<MeasureEditorSession | null>(null)
 const measureDraft = ref('')
-const measureEditorRows = computed(() => Math.min(6, measureDraft.value.split('\n').length))
+const measureTokens = computed(() => settings.jianpuSyntaxHighlight
+  ? measureEditorTokens(measureDraft.value)
+  : [{ type: 'plain', text: measureDraft.value }])
 const mountedSvgFileId = ref('')
 const visibleLayoutGuide = computed(() => {
   const guide = props.layoutGuide
@@ -523,6 +574,7 @@ watch([measureEditor, measureDraft, () => props.svgFileId], ([editor, draft, fil
       const result = await props.previewMeasure?.({ box: editor.box, original: editor.original, draft }, controller.signal)
       if (result && !controller.signal.aborted && props.svgFileId === fileId && editor.pendingDraft === null) {
         showMeasureDraft(editor, result)
+        positionMeasureEditor()
       }
     } catch {
       // The last source edit remains in the textarea while the preview retries.
@@ -556,17 +608,17 @@ function clearMeasureHotZones(): void {
 
 /** Highlight the measure whose editor is open; clear it when it closes. */
 function syncMeasureSelection(): void {
+  adjacentInk = []
+  originalInk = []
   const svg = svgRoot()
   if (!svg) return
   const editor = measureEditor.value
   const activeKey = editor ? measureKey(editor.box) : null
   svg.querySelectorAll('.measure-hot-zone').forEach((node) => {
-    if (node.getAttribute('data-measure-key') === activeKey) {
-      node.classList.add('is-selected')
-    } else {
-      node.classList.remove('is-selected')
-    }
+    node.classList.toggle('is-selected', node.getAttribute('data-measure-key') === activeKey)
   })
+  if (activeKey) collectMeasureInk(svg, activeKey)
+  positionMeasureEditor()
 }
 
 function canEditMeasure(box: RenderPageMeasureBox): boolean {
@@ -750,65 +802,98 @@ function handleMeasureOutsideClick(event: MouseEvent): void {
   void confirmMeasureEdit()
 }
 
-// The editor is a fixed-size box pinned just below its measure, so it does not
-// grow with the page zoom the way an in-SVG overlay would.
-const MEASURE_EDITOR_MIN_WIDTH = 260
-const MEASURE_EDITOR_GAP = 6
-// Padding, borders, the gap and the two action buttons: everything in the popup
-// that is not the draft text itself.
-const MEASURE_EDITOR_CHROME = 130
-const MEASURE_EDITOR_HEIGHT = 40
-
-let measureEditorCharWidthCache = 0
-/** Advance of one character in the editor's monospace font, measured once. */
-function measureEditorCharWidth(): number {
-  if (measureEditorCharWidthCache > 0) return measureEditorCharWidthCache
-  const context = document.createElement('canvas').getContext('2d')
-  if (!context) return 7.8
-  context.font = '13px ui-monospace, SFMono-Regular, Consolas, monospace'
-  measureEditorCharWidthCache = context.measureText('0'.repeat(40)).width / 40
-  return measureEditorCharWidthCache
+function handleMeasureKey(event: KeyboardEvent): void {
+  if (event.isComposing || composingMeasure.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelMeasureEdit()
+  } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault()
+    if (!measureDraftError.value) void confirmMeasureEdit()
+  }
 }
 
-// Position the editor under the measure, following zoom and pan. The zoom
-// values are read explicitly so the computed re-evaluates when the view moves.
-const measureEditorStyle = computed<CSSProperties>(() => {
-  const editor = measureEditor.value
-  if (!editor) return { display: 'none' }
-  // Reactive dependencies: zoom/pan must reposition the editor.
-  void zp.scale.value
-  void zp.tx.value
-  void zp.ty.value
-  const svg = svgRoot()
+function syncMeasureScroll(): void {
+  const textarea = measureTextareaRef.value
+  const highlight = measureHighlightRef.value
+  if (!textarea || !highlight) return
+  highlight.scrollTop = textarea.scrollTop
+  highlight.scrollLeft = textarea.scrollLeft
+}
+
+// The page stays fixed while editing. Cache its visible ink in SVG page coordinates,
+// so zoom and pan need only transform the boxes, without remeasuring every glyph.
+let adjacentInk: SourceHitBox[] = []
+let originalInk: SourceHitBox[] = []
+
+function collectMeasureInk(svg: SVGSVGElement, key: string): void {
+  const groups = svg.querySelectorAll<SVGGElement>(
+    '.publication-content > g[data-measure-key], .publication-content > .measure-inline-preview',
+  )
+  for (const group of groups) {
+    const preview = group.getAttribute('data-preview-measure-key')
+    const selected = (preview ?? group.getAttribute('data-measure-key')) === key
+    if (preview === key || (!selected && group.getAttribute('opacity') === '0')) continue
+    for (const node of Array.from(group.children)) {
+      if (!(node instanceof SVGGraphicsElement) || node.getAttribute('opacity') === '0') continue
+      if (selected && node.classList.contains('measure-no')) continue
+      // Inline previews are fitted to the original slot, so their stored page boxes no longer apply.
+      const bounds = preview ? rootCoordinateBBox(node, svg) : targetBBox(node, svg)
+      if (bounds && bounds.height > 0) (selected ? originalInk : adjacentInk).push(bounds)
+    }
+  }
+}
+
+function positionMeasureEditor(): void {
+  const popup = measurePopupRef.value
+  const frame = measureSelectionRef.value
   const container = containerRef.value
-  if (!svg || !container) return { display: 'none' }
+  const svg = svgRoot()
+  const editor = measureEditor.value
+  if (!editor || !popup || !frame || !container || !svg) return
   const key = measureKey(editor.box)
-  const rect = svg.querySelector<SVGGraphicsElement>(`.measure-hot-zone[data-measure-key="${key}"]`)
-  if (!rect) return { display: 'none' }
-  const box = rect.getBoundingClientRect()
+  const zone = svg.querySelector(`.measure-hot-zone[data-measure-key="${key}"]`)
+  const matrix = svg.getScreenCTM()
+  if (!zone || !matrix || !container.clientWidth) {
+    popup.hidden = frame.hidden = true
+    return
+  }
+  popup.hidden = frame.hidden = false
   const host = container.getBoundingClientRect()
-  // Always one line: size the popup to the draft so it grows sideways, and
-  // only fall back to scrolling once the draft exceeds what the viewport allows.
-  const textWidth = Math.max(8, measureDraft.value.length) * measureEditorCharWidth()
-  const desired = textWidth + MEASURE_EDITOR_CHROME
-  const width = Math.min(desired, Math.max(MEASURE_EDITOR_MIN_WIDTH, host.width - 8))
-  const estimatedHeight = MEASURE_EDITOR_HEIGHT
-  // Centre horizontally on the measure, then keep it inside the viewport.
-  let left = box.left - host.left + (box.width - width) / 2
-  left = Math.max(4, Math.min(left, host.width - width - 4))
-  let top = box.bottom - host.top + MEASURE_EDITOR_GAP
-  // Flip above the measure when there is no room below it.
-  if (top + estimatedHeight > host.height - 4) {
-    const above = box.top - host.top - MEASURE_EDITOR_GAP - estimatedHeight
-    if (above >= 4) top = above
-    else top = Math.max(4, host.height - estimatedHeight - 4)
+  const rect = zone.getBoundingClientRect()
+  const slot = {
+    left: rect.left - host.left, right: rect.right - host.left,
+    top: rect.top - host.top, bottom: rect.bottom - host.top,
   }
-  return {
-    left: `${left}px`,
-    top: `${top}px`,
-    width: `${width}px`,
-  }
-})
+  // The page transform is a translation and a uniform zoom.
+  const project = (box: SourceHitBox) => ({
+    left: matrix.e - host.left + box.x * matrix.a,
+    right: matrix.e - host.left + (box.x + box.width) * matrix.a,
+    top: matrix.f - host.top + box.y * matrix.d,
+    bottom: matrix.f - host.top + (box.y + box.height) * matrix.d,
+  })
+  const preview = svg.querySelector(`g[data-preview-measure-key="${key}"] > g`)?.getBoundingClientRect()
+  const original = originalInk.map(project)
+  const ink = preview?.height
+    ? { top: preview.top - host.top, bottom: preview.bottom - host.top }
+    : {
+        top: Math.min(...original.map(box => box.top)),
+        bottom: Math.max(...original.map(box => box.bottom)),
+      }
+  ink.top = Math.max(ink.top, slot.top)
+  ink.bottom = Math.min(ink.bottom, slot.bottom)
+  const bounds = measureEditorLayout(
+    host, popup.getBoundingClientRect(), slot, ink.top < ink.bottom ? ink : slot, adjacentInk.map(project),
+  )
+  popup.style.left = `${Math.round(bounds.left)}px`
+  popup.style.top = `${Math.round(bounds.top)}px`
+  const { left, top, width, height } = bounds.selection
+  Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` })
+  syncMeasureScroll()
+}
+
+// Reposition in the same Vue update when pasting a wider draft or showing an error.
+watch([zp.scale, zp.tx, zp.ty, measureDraft, measureDraftError], positionMeasureEditor, { flush: 'post' })
 
 function ocrBlockStyle(block: OcrTextBlock): CSSProperties {
   const bbox = block.bbox ?? [12, 12, 120, 36]
@@ -1655,10 +1740,16 @@ watch([() => props.measureBoxes, () => props.editableMeasures, () => props.accep
   mountMeasureHotZones()
 })
 
-// Keep the highlighted measure in step with the open editor.
-watch(measureEditor, () => {
+// Observe the real dimensions, including multi-line drafts and validation messages.
+watch(measureEditor, (editor, _, onCleanup) => {
+  composingMeasure.value = false
   syncMeasureSelection()
-})
+  if (!editor || !measurePopupRef.value || !containerRef.value) return
+  const observer = new ResizeObserver(positionMeasureEditor)
+  observer.observe(measurePopupRef.value)
+  observer.observe(containerRef.value)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
 onMounted(() => {
   if (svgReady.value) {
@@ -1914,114 +2005,166 @@ onUnmounted(() => {
   transition: fill 0.12s, stroke 0.12s;
 }
 
-.svg-inline :deep(.measure-hot-zone:hover) {
+.svg-inline :deep(.measure-hot-zone:hover:not(.is-selected)) {
   fill: rgba(37, 99, 235, 0.06);
   stroke: rgba(37, 99, 235, 0.45);
 }
 
-/* The measure being edited stays highlighted while its editor is open, so the
-   popup does not look detached from what it edits. */
-.svg-inline :deep(.measure-hot-zone.is-selected) {
-  fill: rgba(37, 99, 235, 0.12);
-  stroke: rgba(37, 99, 235, 0.85);
-  stroke-width: 2;
+/* The visual frame hugs the staff. Keep the full SVG hit area for navigation. */
+.measure-selection {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1.25px solid #266de5;
+  background: #2563eb1a;
 }
 
 .measure-editor {
   position: absolute;
   z-index: 6;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  column-gap: 10px;
   box-sizing: border-box;
-  padding: 5px 7px;
-  border: 1.5px solid var(--accent);
-  border-radius: 7px;
-  background: #fff;
-  box-shadow:
-    0 4px 14px rgba(15, 23, 42, 0.18),
-    0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+  width: max-content;
+  min-width: min(206px, 100% - 16px);
+  max-width: calc(100% - 16px);
+  padding: 3px 3px 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: light-dark(#fff, #222326);
+  color: light-dark(#0b3a69, #e3efff);
+  box-shadow: 0 2px 5px #0002, 0 5px 15px #0002;
+  font: 14px/22px "Cascadia Mono", "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
+  font-variant-ligatures: none;
 }
+
+.measure-editor:focus-within {
+  border-color: #3894e3;
+}
+
+.measure-field {
+  position: relative;
+  min-width: 0;
+}
+
+.measure-highlight,
+.measure-editor-textarea {
+  box-sizing: border-box;
+  display: block;
+  margin: 0;
+  padding: 0 13px 0 0;
+  border: 0;
+  font: inherit;
+  font-variant-ligatures: none;
+  letter-spacing: inherit;
+  white-space: pre;
+  tab-size: 2;
+  scrollbar-width: none;
+}
+
+.measure-highlight {
+  min-height: 1lh;
+  max-height: 6lh;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Leave a line for the caret after a trailing newline. */
+.measure-highlight::after { content: '\200b'; }
+.token-duration { color: light-dark(#8549a2, #d9a4ef); }
+.token-octave { color: light-dark(#0667ba, #8fc9ff); }
+.token-barline, .token-repeat { color: light-dark(#875a08, #e4bc76); }
+.token-operator, .token-metadata, .token-dynamic, .token-ornament { color: light-dark(#007763, #82d6bd); }
+.token-comment { color: var(--text-tertiary); }
 
 .measure-editor-textarea {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 28px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   outline: none;
-  background: #fff;
-  color: #181818;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-  font-size: 13px;
-  line-height: 18px;
-  white-space: pre;
-  overflow: auto;
+  background: transparent;
+  color: transparent;
+  caret-color: light-dark(#222, #f0f4fb);
   resize: none;
+  overflow: auto;
+  user-select: text;
 }
 
-.theme-dark .measure-editor {
-  background: var(--bg-elevated);
+.measure-editor-textarea::selection {
+  color: transparent;
+  background: #2079be66;
 }
 
-.theme-dark .measure-editor-textarea {
-  background: var(--bg-base);
-  color: var(--text-primary);
-}
-
-.measure-editor-textarea:focus {
-  border-color: var(--accent);
-}
-
+.is-composing .measure-highlight { visibility: hidden; }
+.is-composing .measure-editor-textarea { color: inherit; }
 
 .measure-editor-actions {
   display: flex;
-  flex: none;
+  align-items: center;
   gap: 3px;
 }
 
+.measure-editor-actions::before {
+  content: "";
+  width: 1px;
+  height: 16px;
+  margin-right: 1px;
+  background: #898f984f;
+}
+
 .measure-editor-action {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 5px;
+  border: none;
+  border-radius: 3px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-  transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.08s;
 }
 
 .measure-editor-action:hover {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  color: var(--text-primary);
+  background: light-dark(#e9edf2, #383a3f);
 }
 
-.measure-editor-action:active {
-  transform: scale(0.9);
+.measure-editor-action.is-primary { background: #086bb9; color: white; }
+.measure-editor-action.is-primary:hover { background: #117dcc; }
+.measure-editor-action.is-primary:active { background: #065a9e; }
+.measure-editor-action:focus-visible { outline: 1px solid currentColor; outline-offset: -2px; }
+.measure-editor-action:disabled { background: #8882; color: var(--text-tertiary); cursor: default; }
+
+.measure-editor.has-error {
+  --measure-error: light-dark(#b92c13, #ffb39e);
+  border-color: var(--measure-error);
 }
 
-.measure-editor-action.is-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+.measure-draft-error {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 4px 2px 0;
+  color: var(--measure-error);
+  font: 12px/18px var(--font-family, sans-serif);
+  overflow-wrap: anywhere;
+  contain: inline-size;
+  max-height: 6lh;
+  overflow-y: auto;
 }
 
-.measure-editor-action.is-primary:hover {
-  /* The primary button is already filled, so darkening the fill is what reads
-     as hover here; a border-only change is invisible against it. */
-  border-color: color-mix(in srgb, var(--accent) 78%, #000);
-  background: color-mix(in srgb, var(--accent) 78%, #000);
-  color: #fff;
+@media (forced-colors: active) {
+  .measure-highlight { visibility: hidden; }
+  .measure-editor-textarea { color: CanvasText; }
+  .measure-editor-textarea::selection { color: HighlightText; background: Highlight; }
+  .measure-selection { border-color: Highlight; }
 }
 
 .svg-loading {
@@ -2139,13 +2282,8 @@ onUnmounted(() => {
   background: var(--accent-light);
   color: var(--accent);
 }
-.measure-draft-error {
-  order: 1;
-  flex-basis: 100%;
-  color: #b42318;
-}
 
-:deep(.measure-hot-zone.has-local-edit) {
+:deep(.measure-hot-zone.has-local-edit:not(.is-selected)) {
   stroke: #d97706;
   stroke-dasharray: 4 3;
 }
