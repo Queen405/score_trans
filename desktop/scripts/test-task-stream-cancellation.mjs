@@ -180,17 +180,19 @@ test('recognition unmount owns task waits and clears its live recognition pages'
 })
 
 test('recognition validates completed task results before using pipeline or AI fields', () => {
-  const recognizeSource = componentSources(path.resolve(here, '../src/renderer/src/views/RecognizeView.vue')).source
-  assert.doesNotMatch(recognizeSource, /waitForTaskResult<[A-Za-z]+Response>/)
-  assert.match(
-    recognizeSource,
-    /const result = await waitForTaskResult\(submitted\.task_id, target\.pageId\)[\s\S]*if \(!isPipelineResponse\(result\)\)/,
-  )
-  assert.match(
-    recognizeSource,
-    /const response = await waitForTaskResult\(submitted\.task_id, target\.pageId\)[\s\S]*if \(!isAiTranscribeResponse\(response\)\)/,
-  )
-  assert.doesNotMatch(recognizeSource, /return completed\.result as/)
+  const { isPipelineResponse, isAiTranscribeResponse } = createLoader()('utils/recognitionResults.ts')
+  const result = {
+    kind: 'pipeline', musicxml_file_id: 'a', jianpu_text: '1 |', svg_file_id: 'b',
+    render_pages: [{ svg_file_id: 'b' }, { svg_file_id: 'c' }],
+  }
+  assert.equal(isPipelineResponse(result), true)
+  assert.equal(isPipelineResponse({ ...result, kind: 'recognition' }), false)
+  assert.equal(isPipelineResponse({ ...result, render_pages: [] }), false)
+  assert.equal(isPipelineResponse({ ...result, render_pages: [null] }), false)
+  assert.equal(isPipelineResponse({ ...result, svg_file_id: 'other' }), false)
+  const response = { kind: 'transcription', merged_jianpu_text: '1 |', pages: [] }
+  assert.equal(isAiTranscribeResponse(response), true)
+  assert.equal(isAiTranscribeResponse({ ...response, kind: 'pipeline' }), false)
 })
 
 test('live recognition state is released after its owning page is cleared', async () => {

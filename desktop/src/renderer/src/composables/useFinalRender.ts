@@ -203,7 +203,7 @@ export function useFinalRender({
     persist = true,
     expectedRevision?: string,
   ): Promise<string[]> {
-    const ids = renderResponsePageIds(result.pages, result.svg_file_id)
+    const ids = renderResponsePageIds(result.pages)
     clearMeasureJournal()
     previousEngineRender.value = null
     measureIndexUnavailable.value = false

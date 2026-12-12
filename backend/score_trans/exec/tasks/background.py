@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from ...models.tasks.entities import ProgressCallback, TaskStatus
+from ...models.tasks.schemas import TaskResult
 from ...services.settings.settings_service import SettingsService
 from .actions import TaskActions
 from .recognition import RecognitionTrace
 
-SyncTask = Callable[[ProgressCallback], Any]
+SyncTask = Callable[[ProgressCallback], TaskResult]
 
 
 class OmrTaskLimiter:
@@ -107,7 +108,7 @@ async def run_sync_task(
         except Exception:
             return
 
-    async def execute() -> Any:
+    async def execute() -> TaskResult:
         await tasks.start(task_id)
         if trace is not None:
             await asyncio.to_thread(trace.record, "running", "start", "开始识别")
@@ -119,6 +120,7 @@ async def run_sync_task(
                 result = await execute()
         else:
             result = await execute()
+        payload = result.model_dump(exclude_none=True)
     except asyncio.CancelledError:
         cancelled.set()
         if trace is not None:
@@ -140,17 +142,7 @@ async def run_sync_task(
             else "AI 已返回简谱，等待写入历史"
         )
         await asyncio.to_thread(trace.record, "waiting", "engine_done", message)
-    await tasks.complete(task_id, _result_to_dict(result))
-
-
-def _result_to_dict(result: Any) -> dict[str, Any]:
-    if hasattr(result, "model_dump"):
-        return result.model_dump(exclude_none=True)
-    if hasattr(result, "dict"):
-        return result.dict(exclude_none=True)
-    if isinstance(result, dict):
-        return result
-    return {"value": result}
+    await tasks.complete(task_id, payload)
 
 
 def _error_message(exc: Exception) -> str:

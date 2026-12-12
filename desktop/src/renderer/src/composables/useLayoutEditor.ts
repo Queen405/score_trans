@@ -59,7 +59,7 @@ export function useLayoutEditor({
   const layoutPreviewFileIds = computed(() => {
     const preview = layoutPreviewResponse.value
     return preview
-      ? renderResponsePageIds(preview.pages, preview.svg_file_id)
+      ? renderResponsePageIds(preview.pages)
       : (layoutEditorBaseline.value?.fileIds ?? [])
   })
   const layoutPreviewOcrTexts = computed(() => {
@@ -194,7 +194,7 @@ export function useLayoutEditor({
       const preview = layoutPreviewRequired.value ? layoutPreviewResponse.value : null
       if (layoutPreviewRequired.value && !preview) return
       const ids = preview
-        ? renderResponsePageIds(preview.pages, preview.svg_file_id)
+        ? renderResponsePageIds(preview.pages)
         : [...baseline.fileIds]
       const ocrTexts = preview
         ? renderResponsePageOcrTexts(preview.pages)

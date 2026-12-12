@@ -1,3 +1,4 @@
+import { renderResponsePageIds } from '../utils/batchRender'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
@@ -23,7 +24,7 @@ import { historyPagePatchFromPage } from '../utils/historyPageState'
 import { recognitionApi } from '../api/recognition'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
-import { type RecognitionTarget, errorMessage, isPreviewable, renderPageIds, returnedPipelineOcrText, historyBatchIdForPages } from '../utils/recognitionResults'
+import { type RecognitionTarget, errorMessage, isPreviewable, returnedPipelineOcrText, historyBatchIdForPages } from '../utils/recognitionResults'
 interface BatchTranscriptionOptions {
   isClosed: () => boolean
   markPageProcessing: (target: RecognitionTarget, message: string, percent: number, status?: string) => void
@@ -295,7 +296,7 @@ export function useBatchTranscription({
         ? splitJianpuAndOcr(result.jianpu_text).jianpuText.trim() === doc.jianpu_text.trim()
         : page.jianpuText === text && page.textHash === textHash)
       const svgFileIds = preservePreview
-        ? (result ? renderPageIds(result.render_pages, result.svg_file_id) : page.svgFileIds)
+        ? (result ? renderResponsePageIds(result.render_pages) : page.svgFileIds)
         : []
       if (keepDraft || retainedIds.has(page.id)) {
         pending.add(page.id)

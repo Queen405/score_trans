@@ -41,26 +41,26 @@ export function instrumentProfileFromText(text: string): InstrumentProfile | nul
   return (match?.[1] as InstrumentProfile | undefined) ?? null
 }
 
+// 同时检查结果种类和必要字段，避免把仅含 MusicXML 的识别任务当成完整转写。
 export function isPipelineResponse(value: unknown): value is PipelineResponse {
   if (!value || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
-  return typeof record.musicxml_file_id === 'string'
-    && typeof record.jianpu_text === 'string'
+  return record.kind === 'pipeline' && typeof record.musicxml_file_id === 'string'
+    && typeof record.jianpu_text === 'string' && Array.isArray(record.render_pages)
+    && record.render_pages.length > 0
+    && record.render_pages.every(page => typeof page?.svg_file_id === 'string' && page.svg_file_id.length > 0)
+    && record.svg_file_id === record.render_pages[0].svg_file_id
 }
 
 export function isAiTranscribeResponse(value: unknown): value is AiTranscribeResponse {
   if (!value || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
-  return typeof record.merged_jianpu_text === 'string' && Array.isArray(record.pages)
-}
-
-export function renderPageIds(pages: PipelineResponse['render_pages'], fallback: string): string[] {
-  const ids = (pages ?? []).map((page) => page.svg_file_id).filter(Boolean)
-  return ids.length ? ids : (fallback ? [fallback] : [])
+  return record.kind === 'transcription' && typeof record.merged_jianpu_text === 'string'
+    && Array.isArray(record.pages)
 }
 
 export function returnedPipelineOcrText(result: PipelineResponse): string {
-  return result.ocr_text || result.render_pages?.find((page) => page.ocr_text)?.ocr_text || ''
+  return result.ocr_text || result.render_pages.find((page) => page.ocr_text)?.ocr_text || ''
 }
 
 export function historyBatchIdForPages(batchPages: TaskPage[]): number | null {

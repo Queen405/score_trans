@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from ..common.types import (
@@ -27,13 +29,14 @@ class PipelineByFileIdRequest(A4LayoutRequest):
 
 
 class PipelineResponse(BaseModel):
+    kind: Literal["pipeline"] = "pipeline"
     musicxml_file_id: str
     musicxml_text: str = ""
     omr_file_id: str | None = None
     jianpu_text: str
     jianpu_file_id: str
     svg_file_id: str
-    render_pages: list[RenderedSvgPage] = []
+    render_pages: list[RenderedSvgPage] = Field(min_length=1)
     ocr_text: str = ""
     overlay_file_id: str | None = None
     source_map_file_id: str | None = None

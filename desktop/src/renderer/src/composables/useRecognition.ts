@@ -410,7 +410,7 @@ export function useRecognition() {
     }
   }
 
-  async function waitForTaskResult(taskId: string, pageId: string): Promise<unknown> {
+  async function waitForTaskResult(taskId: string, pageId: string): Promise<NonNullable<TaskResultResponse['result']>> {
     const controller = new AbortController()
     recognitionWaitControllers.add(controller)
     let completed: TaskResultResponse

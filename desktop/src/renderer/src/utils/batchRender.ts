@@ -133,12 +133,8 @@ function sourceTitle(page: BatchRenderSourcePage | undefined): string | undefine
   return page?.textAttachments?.find((item) => item.role === 'title' && item.text.trim())?.text.trim()
 }
 
-export function renderResponsePageIds(
-  pages: RenderedSvgPage[] | null | undefined,
-  fallback: string,
-): string[] {
-  const ids = (pages ?? []).map((page) => page.svg_file_id).filter(Boolean)
-  return ids.length ? ids : (fallback ? [fallback] : [])
+export function renderResponsePageIds(pages: RenderedSvgPage[]): string[] {
+  return pages.map(page => page.svg_file_id)
 }
 
 export function renderResponsePageOcrTexts(

@@ -1240,22 +1240,13 @@ export type components = {
         };
         /** AiTranscribedPage */
         AiTranscribedPage: {
-            /**
-             * Confidence
-             * @default null
-             */
+            /** Confidence */
             confidence?: number | null;
             /** Jianpu Text */
             jianpu_text: string;
-            /**
-             * Key
-             * @default null
-             */
+            /** Key */
             key?: string | null;
-            /**
-             * Meter
-             * @default null
-             */
+            /** Meter */
             meter?: string | null;
             /** Page Image File Id */
             page_image_file_id: string;
@@ -1263,15 +1254,9 @@ export type components = {
             page_image_filename: string;
             /** Page Index */
             page_index: number;
-            /**
-             * Tempo
-             * @default null
-             */
+            /** Tempo */
             tempo?: string | number | null;
-            /**
-             * Title
-             * @default null
-             */
+            /** Title */
             title?: string | null;
             /** Validation Errors */
             validation_errors?: string[];
@@ -1319,6 +1304,11 @@ export type components = {
         AiTranscribeResponse: {
             /** Jianpu File Id */
             jianpu_file_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "transcription";
             /** Merged Jianpu Text */
             merged_jianpu_text: string;
             /** Pages */
@@ -1329,10 +1319,7 @@ export type components = {
             source_filename: string;
             /** Target Key */
             target_key: string;
-            /**
-             * Title
-             * @default null
-             */
+            /** Title */
             title?: string | null;
             /** Warnings */
             warnings?: string[];
@@ -2938,10 +2925,7 @@ export type components = {
              * @enum {string}
              */
             accidental_mode?: "auto" | "sharp" | "flat";
-            /**
-             * Instrument Profile
-             * @default null
-             */
+            /** Instrument Profile */
             instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Polyphony Mode
@@ -3566,6 +3550,11 @@ export type components = {
             jianpu_file_id: string;
             /** Jianpu Text */
             jianpu_text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pipeline";
             /** Musicxml File Id */
             musicxml_file_id: string;
             /**
@@ -3573,37 +3562,21 @@ export type components = {
              * @default
              */
             musicxml_text?: string;
-            /** @default null */
             notation_options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /**
              * Ocr Text
              * @default
              */
             ocr_text?: string;
-            /**
-             * Omr File Id
-             * @default null
-             */
+            /** Omr File Id */
             omr_file_id?: string | null;
-            /**
-             * Overlay File Id
-             * @default null
-             */
+            /** Overlay File Id */
             overlay_file_id?: string | null;
-            /**
-             * Overlay Svg File Id
-             * @default null
-             */
+            /** Overlay Svg File Id */
             overlay_svg_file_id?: string | null;
-            /**
-             * Render Pages
-             * @default []
-             */
-            render_pages?: components["schemas"]["RenderedSvgPage"][];
-            /**
-             * Source Map File Id
-             * @default null
-             */
+            /** Render Pages */
+            render_pages: components["schemas"]["RenderedSvgPage"][];
+            /** Source Map File Id */
             source_map_file_id?: string | null;
             /** Svg File Id */
             svg_file_id: string;
@@ -3725,6 +3698,11 @@ export type components = {
         };
         /** RecognizeResponse */
         RecognizeResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "recognition";
             /** Musicxml File Id */
             musicxml_file_id: string;
             /** Musicxml Filename */
@@ -3734,25 +3712,13 @@ export type components = {
              * @default
              */
             musicxml_text?: string;
-            /**
-             * Omr File Id
-             * @default null
-             */
+            /** Omr File Id */
             omr_file_id?: string | null;
-            /**
-             * Overlay File Id
-             * @default null
-             */
+            /** Overlay File Id */
             overlay_file_id?: string | null;
-            /**
-             * Overlay Svg File Id
-             * @default null
-             */
+            /** Overlay Svg File Id */
             overlay_svg_file_id?: string | null;
-            /**
-             * Source Map File Id
-             * @default null
-             */
+            /** Source Map File Id */
             source_map_file_id?: string | null;
         };
         /**
@@ -3773,10 +3739,7 @@ export type components = {
         };
         /** RenderedSvgPage */
         RenderedSvgPage: {
-            /**
-             * Document Revision
-             * @default null
-             */
+            /** Document Revision */
             document_revision?: string | null;
             /**
              * Engine Version
@@ -3798,30 +3761,15 @@ export type components = {
              * @default []
              */
             measure_ranges?: components["schemas"]["RenderPageMeasureRange"][];
-            /**
-             * Note Group End
-             * @default null
-             */
+            /** Note Group End */
             note_group_end?: number | null;
-            /**
-             * Note Group Start
-             * @default null
-             */
+            /** Note Group Start */
             note_group_start?: number | null;
-            /**
-             * Note Index End
-             * @default null
-             */
+            /** Note Index End */
             note_index_end?: number | null;
-            /**
-             * Note Index Start
-             * @default null
-             */
+            /** Note Index Start */
             note_index_start?: number | null;
-            /**
-             * Ocr Text
-             * @default null
-             */
+            /** Ocr Text */
             ocr_text?: string | null;
             /** Page Height */
             page_height: number;
@@ -3829,20 +3777,11 @@ export type components = {
             page_index: number;
             /** Page Width */
             page_width: number;
-            /**
-             * Playback End Tick
-             * @default null
-             */
+            /** Playback End Tick */
             playback_end_tick?: number | null;
-            /**
-             * Playback Start Tick
-             * @default null
-             */
+            /** Playback Start Tick */
             playback_start_tick?: number | null;
-            /**
-             * Render Map File Id
-             * @default null
-             */
+            /** Render Map File Id */
             render_map_file_id?: string | null;
             /** Svg File Id */
             svg_file_id: string;
@@ -3856,10 +3795,7 @@ export type components = {
         RenderedTextBlock: {
             anchor: components["schemas"]["TextPlacementAnchor"];
             bbox: components["schemas"]["BoundingBox"];
-            /**
-             * Font Size
-             * @default null
-             */
+            /** Font Size */
             font_size?: number | null;
             /** Id */
             id: string;
@@ -4237,10 +4173,7 @@ export type components = {
             height: number;
             /** Index */
             index: number;
-            /**
-             * Measure Number
-             * @default null
-             */
+            /** Measure Number */
             measure_number?: number | null;
             /** Part Index */
             part_index: number;
@@ -4249,20 +4182,11 @@ export type components = {
              * @default
              */
             raw_text?: string;
-            /**
-             * Source End
-             * @default null
-             */
+            /** Source End */
             source_end?: number | null;
-            /**
-             * Source Page Index
-             * @default null
-             */
+            /** Source Page Index */
             source_page_index?: number | null;
-            /**
-             * Source Start
-             * @default null
-             */
+            /** Source Start */
             source_start?: number | null;
             /** Width */
             width: number;
@@ -4273,17 +4197,11 @@ export type components = {
         };
         /** RenderPageMeasureRange */
         RenderPageMeasureRange: {
-            /**
-             * End Measure Number
-             * @default null
-             */
+            /** End Measure Number */
             end_measure_number?: number | null;
             /** Source Page Index */
             source_page_index: number;
-            /**
-             * Start Measure Number
-             * @default null
-             */
+            /** Start Measure Number */
             start_measure_number?: number | null;
         };
         /** RenderPageOcrText */
@@ -4729,24 +4647,17 @@ export type components = {
         /** SourceTextAttachment */
         SourceTextAttachment: {
             anchor: components["schemas"]["TextPlacementAnchor"];
-            /**
-             * Font Size
-             * @default null
-             */
+            /** Font Size */
             font_size?: number | null;
             /** Id */
             id: string;
-            /**
-             * Ocr Confidence
-             * @default null
-             */
+            /** Ocr Confidence */
             ocr_confidence?: number | null;
             /**
              * Role
              * @default other
              */
             role?: string;
-            /** @default null */
             source_bbox?: components["schemas"]["BoundingBox"] | null;
             /** Text */
             text: string;
@@ -4876,9 +4787,7 @@ export type components = {
             /** Percent */
             percent: number;
             /** Result */
-            result?: {
-                [key: string]: unknown;
-            } | null;
+            result?: (components["schemas"]["AiTranscribeResponse"] | components["schemas"]["PipelineResponse"] | components["schemas"]["RecognizeResponse"]) | null;
             /** Stage */
             stage: string;
             /** Status */
@@ -4941,10 +4850,7 @@ export type components = {
              * @enum {string}
              */
             kind: "source_element" | "score_start" | "score_end" | "source_relative";
-            /**
-             * Mapping Confidence
-             * @default null
-             */
+            /** Mapping Confidence */
             mapping_confidence?: number | null;
             /**
              * Offset X
@@ -4956,15 +4862,9 @@ export type components = {
              * @default 0
              */
             offset_y?: number;
-            /**
-             * Relative Y
-             * @default null
-             */
+            /** Relative Y */
             relative_y?: number | null;
-            /**
-             * Source Id
-             * @default null
-             */
+            /** Source Id */
             source_id?: string | null;
         };
         /** UploadPage */

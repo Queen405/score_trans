@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from score_trans.models.common.types import (
@@ -37,6 +39,7 @@ class AiTranscribedPage(BaseModel):
 
 
 class AiTranscribeResponse(BaseModel):
+    kind: Literal["transcription"] = "transcription"
     source_file_id: str
     source_filename: str
     target_key: str

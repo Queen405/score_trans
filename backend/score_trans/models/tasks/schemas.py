@@ -1,7 +1,12 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated
+
 from pydantic import BaseModel, Field
+
+from ..ai.schemas import AiTranscribeResponse
+from ..pipeline.schemas import PipelineResponse
+from ..recognize.schemas import RecognizeResponse
 
 
 class TaskStatusEvent(BaseModel):
@@ -14,8 +19,15 @@ class TaskStatusEvent(BaseModel):
     error: str | None = None
 
 
+# 结果仅出现在任务详情中。进度广播和批量状态查询不携带谱面正文。
+TaskResult = Annotated[
+    AiTranscribeResponse | PipelineResponse | RecognizeResponse,
+    Field(discriminator="kind"),
+]
+
+
 class TaskResultResponse(TaskStatusEvent):
-    result: dict[str, Any] | None = None
+    result: TaskResult | None = None
 
 
 class TaskBatchStatusRequest(BaseModel):

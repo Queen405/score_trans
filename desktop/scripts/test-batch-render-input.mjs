@@ -110,13 +110,13 @@ test('combined batch render keeps source pages separate', () => {
   assert.equal(batchRender.buildSourcePageRenderRequests(pages, '简谱').length, 1)
 })
 
-test('render response helpers normalize fallback ids and OCR text', () => {
+test('render response helpers use the complete page list and OCR text', () => {
   const pages = [
     { svg_file_id: 'svg-1', page_index: 0, page_width: 1, page_height: 1 },
   ]
 
-  assert.deepEqual(batchRender.renderResponsePageIds(pages, 'fallback'), ['svg-1'])
-  assert.deepEqual(batchRender.renderResponsePageIds([], 'fallback'), ['fallback'])
+  assert.deepEqual(batchRender.renderResponsePageIds(pages), ['svg-1'])
+  assert.deepEqual(batchRender.renderResponsePageIds([]), [])
   assert.deepEqual(
     batchRender.renderResponsePageOcrTexts(pages),
     [{ page_index: 0, ocr_text: '' }],
