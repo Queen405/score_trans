@@ -159,7 +159,10 @@ def test_chat_checks_current_page_and_validates_complete_replies(
 
     assert "^xc＝二胡：下颤音" in provider.messages[0]["content"]
     assert r"\mf^.1" in provider.messages[0]["content"]
-    assert "小节线后用 {.} 表示带右竖钩结束，{~.} 表示开口结束" in provider.messages[0]["content"]
+    assert (
+        "小节线后用 {.} 表示带右竖钩结束，{~.} 表示开口结束"
+        in provider.messages[0]["content"]
+    )
     attached = provider.messages[-1]["content"]
     report = _report(attached)
     assert report["页首生效调拍"] == "1=Eb，3/4"
