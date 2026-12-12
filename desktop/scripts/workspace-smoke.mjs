@@ -71,17 +71,15 @@ async function startBackend(t, origin) {
   })
 }
 
-test('工作台真实渲染、局部修改、保存和重开保持分页', { timeout: 90_000 }, async t => {
+async function openWorkspace(t, viewport) {
   const origin = await openRenderer(t)
   const baseURL = await startBackend(t, origin)
   const browser = await chromium.launch({ channel: 'msedge', headless: true })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1580, height: 1020 } })
+  const page = await browser.newPage({ viewport })
   page.setDefaultTimeout(10000)
   const errors = []
-  let renders = 0
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message, e.stack?.slice(0, 600)) })
-  page.on('request', req => { if (req.url().endsWith('/render/batch-a4')) renders++ })
   await page.addInitScript(({ baseURL, token }) => {
     window.api = {
       getBackendConnection: async () => ({ baseURL, token }),
@@ -96,6 +94,13 @@ test('工作台真实渲染、局部修改、保存和重开保持分页', { tim
   const workspace = page.locator('.workspace')
   const button = name => workspace.getByRole('button', { name, exact: true })
   await page.getByRole('button', { name: '工作台', exact: true }).click()
+  return { page, workspace, button, errors }
+}
+
+test('工作台真实渲染、局部修改、保存和重开保持分页', { timeout: 90_000 }, async t => {
+  const { page, workspace, button, errors } = await openWorkspace(t, { width: 1580, height: 1020 })
+  let renders = 0
+  page.on('request', req => { if (req.url().endsWith('/render/batch-a4')) renders++ })
   await button('新建简谱').click()
   const editor = workspace.locator('.editor-shell textarea')
   await editor.fill('title=分谱回归\n1=C\n4/4\n1 2 3 4 | 5 6 7 1 |')
