@@ -6,7 +6,7 @@ import type { BatchRenderRequest, BatchRenderResponse } from '../models/types'
 import { createRequestEpoch } from '../utils/asyncCoordination'
 import { isRenderAborted } from '../utils/renderAbort'
 
-interface BatchLayoutPreviewInput {
+export interface BatchLayoutPreviewInput {
   sessionId: string | null
   enabled: boolean
   request: BatchRenderRequest

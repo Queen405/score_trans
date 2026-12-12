@@ -1,0 +1,450 @@
+.svg-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+.preview-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  cursor: default;
+  position: relative;
+}
+
+.preview-viewport-paper {
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.preview-paper {
+  width: min(100cqw, calc(100cqh * 210 / 297));
+  aspect-ratio: 210 / 297;
+  background: var(--score-preview-paper, #fff);
+}
+
+.preview-paper-error {
+  position: absolute;
+  inset-inline: 12px;
+  top: 8px;
+  z-index: 1;
+  text-align: center;
+  color: var(--danger, #ef4444);
+  font-size: 12px;
+}
+
+.zp-inner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-block;
+}
+
+.svg-inline,
+.svg-inline :deep(svg) {
+  display: block;
+  /* Without this, hovering the score's own <text> glyphs shows the text
+     cursor even where no hot zone covers them. */
+  user-select: none;
+}
+
+.svg-inline :deep(svg) {
+  max-width: none;
+  max-height: none;
+}
+
+.theme-dark .svg-inline :deep(.page-background) {
+  fill: var(--score-preview-paper);
+}
+
+.svg-inline.source-link-active,
+.svg-inline.source-link-active :deep(.source-anchor) {
+  cursor: pointer;
+}
+
+/* 字形已经绘成路径，隐藏的文本只用于定位。 */
+.svg-inline :deep(.publication-content text[opacity="0"][aria-hidden="true"]) {
+  display: none;
+}
+
+.svg-inline :deep(.playback-group-highlight) {
+  fill: rgba(224, 82, 82, 0.08);
+  stroke: #e05252;
+  stroke-width: 2;
+  rx: 3;
+  pointer-events: none;
+}
+
+.svg-inline :deep(.playback-note.playback-current .note),
+.svg-inline :deep(.source-anchor.source-current .note),
+.svg-inline :deep(.playback-note.playback-current .accidental),
+.svg-inline :deep(.source-anchor.source-current .accidental),
+.svg-inline :deep(.playback-note.playback-current .dynamic),
+.svg-inline :deep(.source-anchor.source-current .dynamic),
+.svg-inline :deep(.playback-note.playback-current .ornament),
+.svg-inline :deep(.source-anchor.source-current .ornament),
+.svg-inline :deep(.playback-note.playback-current .technical),
+.svg-inline :deep(.source-anchor.source-current .technical),
+.svg-inline :deep(.playback-note.playback-current .technique-mark),
+.svg-inline :deep(.source-anchor.source-current .technique-mark),
+.svg-inline :deep(.playback-note.playback-current .performance-mark-fill),
+.svg-inline :deep(.source-anchor.source-current .performance-mark-fill),
+.svg-inline :deep(.playback-note.playback-current .lyric),
+.svg-inline :deep(.source-anchor.source-current .lyric) {
+  fill: #d97706;
+}
+
+.svg-inline :deep([data-source-role].source-current path),
+.svg-inline :deep([data-source-role].source-current text) {
+  fill: #d97706;
+}
+
+.svg-inline :deep(line[data-source-role].source-current),
+.svg-inline :deep(path[data-source-role].source-current) {
+  stroke: #d97706;
+}
+
+.svg-inline :deep(.playback-note.playback-current .performance-mark-stroke),
+.svg-inline :deep(.source-anchor.source-current .performance-mark-stroke) {
+  stroke: #d97706;
+}
+
+.svg-inline :deep(.playback-note.playback-current .duration-line),
+.svg-inline :deep(.source-anchor.source-current .duration-line),
+.svg-inline :deep(.playback-note.playback-current .extension-line),
+.svg-inline :deep(.source-anchor.source-current .extension-line),
+.svg-inline :deep(.playback-note.playback-current .tie),
+.svg-inline :deep(.source-anchor.source-current .tie),
+.svg-inline :deep(.playback-note.playback-current .slur),
+.svg-inline :deep(.source-anchor.source-current .slur),
+.svg-inline :deep(.playback-note.playback-current .articulation),
+.svg-inline :deep(.source-anchor.source-current .articulation) {
+  stroke: #d97706;
+}
+
+.svg-inline :deep(.playback-note.playback-current .octave-dot),
+.svg-inline :deep(.source-anchor.source-current .octave-dot),
+.svg-inline :deep(.playback-note.playback-current .rhythm-dot),
+.svg-inline :deep(.source-anchor.source-current .rhythm-dot),
+.svg-inline :deep(.playback-note.playback-current .staccato),
+.svg-inline :deep(.source-anchor.source-current .staccato) {
+  fill: #d97706;
+}
+
+.svg-inline :deep([data-source-role="octave-dot"].source-current) {
+  fill: #d97706;
+}
+
+.svg-inline :deep([data-source-role="tie"].source-current),
+.svg-inline :deep([data-source-role="slur"].source-current) {
+  fill: #d97706;
+  stroke: #d97706;
+}
+
+.svg-inline :deep(.source-link-hover-overlay) {
+  fill: rgba(37, 99, 235, 0.14);
+  stroke: #2563eb;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.svg-inline :deep(.measure-diagnostic-highlight) {
+  --measure-diagnostic-fill: var(--diagnostic-warning-fill);
+  --measure-diagnostic-accent: var(--diagnostic-warning-accent);
+  pointer-events: none;
+  animation: measure-diagnostic-pulse 3s ease-out both;
+}
+
+.svg-inline :deep(.measure-diagnostic-highlight.error) {
+  --measure-diagnostic-fill: var(--diagnostic-error-fill);
+  --measure-diagnostic-accent: var(--diagnostic-error-accent);
+}
+
+.svg-inline :deep(.measure-diagnostic-fill) {
+  fill: var(--measure-diagnostic-fill);
+}
+
+.svg-inline :deep(.measure-diagnostic-accent) {
+  stroke: var(--measure-diagnostic-accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+@keyframes measure-diagnostic-pulse {
+  0% { opacity: 0; }
+  10%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .svg-inline :deep(.measure-diagnostic-highlight) { animation: none; }
+}
+
+.svg-inline :deep(.source-flash-overlay) {
+  fill: rgba(217, 119, 6, 0.22);
+  stroke: #d97706;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  animation: source-flash 1.2s ease-out forwards;
+}
+
+@keyframes source-flash {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  40% { opacity: 0; }
+  55% { opacity: 1; }
+  85% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+.svg-inline :deep(.measure-hot-zone) {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1.5;
+  /* A click opens the measure editor, so show the clickable affordance. The
+     text cursor implied the score itself was selectable text. */
+  cursor: pointer;
+  transition: fill 0.12s, stroke 0.12s;
+}
+
+.svg-inline :deep(.measure-hot-zone:hover) {
+  fill: rgba(37, 99, 235, 0.06);
+  stroke: rgba(37, 99, 235, 0.45);
+}
+
+/* The measure being edited stays highlighted while its editor is open, so the
+   popup does not look detached from what it edits. */
+.svg-inline :deep(.measure-hot-zone.is-selected) {
+  fill: rgba(37, 99, 235, 0.12);
+  stroke: rgba(37, 99, 235, 0.85);
+  stroke-width: 2;
+}
+
+.measure-editor {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1.5px solid var(--accent);
+  border-radius: 7px;
+  background: #fff;
+  box-shadow:
+    0 4px 14px rgba(15, 23, 42, 0.18),
+    0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.measure-editor-textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  outline: none;
+  background: #fff;
+  color: #181818;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: pre;
+  overflow: auto;
+  resize: none;
+}
+
+.theme-dark .measure-editor {
+  background: var(--bg-elevated);
+}
+
+.theme-dark .measure-editor-textarea {
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+.measure-editor-textarea:focus {
+  border-color: var(--accent);
+}
+
+
+.measure-editor-actions {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+
+.measure-editor-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.08s;
+}
+
+.measure-editor-action:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.measure-editor-action:active {
+  transform: scale(0.9);
+}
+
+.measure-editor-action.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.measure-editor-action.is-primary:hover {
+  /* The primary button is already filled, so darkening the fill is what reads
+     as hover here; a border-only change is invisible against it. */
+  border-color: color-mix(in srgb, var(--accent) 78%, #000);
+  background: color-mix(in srgb, var(--accent) 78%, #000);
+  color: #fff;
+}
+
+.svg-loading {
+  width: 160px;
+  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.svg-error {
+  color: var(--danger, #ef4444);
+}
+
+.ocr-edit-block {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  user-select: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #111827;
+  font-family: "Microsoft YaHei", SimSun, Arial, sans-serif;
+  text-align: left;
+  padding: 0 2px;
+  line-height: 1;
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.ocr-edit-block:hover,
+.ocr-edit-block.selected {
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.68);
+}
+
+.ocr-edit-input {
+  width: 100%;
+  user-select: text;
+  min-width: 80px;
+  height: 100%;
+  border: 0;
+  outline: 1px solid var(--accent);
+  background: #fff;
+  color: #111827;
+  font: inherit;
+  padding: 0 2px;
+}
+
+.ocr-resize-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid var(--accent);
+  background: #fff;
+  cursor: nwse-resize;
+}
+
+.svg-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.zoom-bar {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  z-index: 5;
+}
+
+.zoom-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  min-width: 32px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.zoom-btn:hover {
+  background: var(--accent-light);
+  color: var(--accent);
+}
+
+.zoom-btn.active {
+  background: var(--accent-light);
+  color: var(--accent);
+}
+.measure-draft-error {
+  order: 1;
+  flex-basis: 100%;
+  color: #b42318;
+}
+
+:deep(.measure-hot-zone.has-local-edit) {
+  stroke: #d97706;
+  stroke-dasharray: 4 3;
+}

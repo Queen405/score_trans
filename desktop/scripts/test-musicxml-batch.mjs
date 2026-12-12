@@ -239,7 +239,7 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
   const errors = []
   const preview = []
   const stage = bindRecognitionFunctions({
-    recognitionUnmounted: false, readyOmrPages: new Map(), omrFinalizationInFlight: new Map(),
+    isClosed: () => false, readyOmrPages: new Map(), omrFinalizationInFlight: new Map(),
     batchPagesForPage: () => pages.slice(), historyBatchIdForPages: () => 1,
     store: {
       pages, batchJianpuTextFor: () => editable, captureBatchChangeRevision: () => revision,
@@ -330,7 +330,7 @@ function publicationFixture({ diagnostics = [], validate, save, render } = {}) {
     resolveJianpuLayoutConfig: () => ({}), publicationKey: () => 'layout',
     batchPagesForPage: () => pages, historyBatchIdForPages: () => 43,
     isRecognitionBatchReadyForRender: (statuses) => statuses.every((status) => status === 'completed'),
-    batchRenderInFlight: new Map(), recognitionWaitControllers: new Set(), recognitionUnmounted: false,
+    batchRenderInFlight: new Map(), recognitionWaitControllers: new Set(), isClosed: () => false,
     publicationStatuses: statuses, syncBatchJianpuTextForPage() {}, restoreJianpuPageText,
     publicationStatusText: (status) => status.phase,
     buildBatchRenderRequests: (items) => items.map((item) => ({ jianpu_text: item.jianpuText })),
