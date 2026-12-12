@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from ...models.common.errors import ExternalToolError
 from ...models.common.messages import technical
-from ...models.common.paths import java_binary_name
+from ...utils.installation import java_binary_name
 from ...models.settings.config import ToolConfig
 
 

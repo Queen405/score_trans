@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ...models.common.paths import USER_CACHE_ROOT
+from ...config.paths import USER_CACHE_ROOT
 from ...models.correct.schemas import (
     CandidateDTO,
     CorrectableEntityDTO,

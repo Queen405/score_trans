@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from ...config.settings import ASSISTANT_API_KEY, ASSISTANT_PROVIDER
+from ...config.paths import CHAT_DB
 from ...dao.ai.chat_dao import AiChatDao
 from ...dao.settings.settings_dao import SettingsDao
 from ...models.ai.entities import AiChatMessage, AiChatSession
@@ -33,7 +34,7 @@ class AiChatService:
         settings: SettingsDao | None = None,
         provider: ChatProvider | None = None,
     ) -> None:
-        self.dao = dao or AiChatDao()
+        self.dao = dao or AiChatDao(CHAT_DB)
         self.settings = settings or configured_settings_dao()
         self.provider = provider or self._create_provider()
 

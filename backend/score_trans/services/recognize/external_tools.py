@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from ...models.common.errors import ExternalToolError
 from ...models.common.messages import msg
-from ...models.common.paths import java_binary_name
+from ...utils.installation import java_binary_name
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObservation, OmrObserver
 from .audiveris_command import _audiveris_args, _java_env, _validated_max_heap

@@ -758,7 +758,7 @@ def test_empty_seeded_paths_trigger_auto_resolution(tmp_path) -> None:
 def test_audiveris_default_replaces_a_launcher_from_another_checkout(
     tmp_path, monkeypatch
 ):
-    from score_trans.models.common.paths import gradlew_script_name
+    from score_trans.utils.installation import gradlew_script_name
     from score_trans.services.settings import settings_service
 
     other = tmp_path / "other-checkout"

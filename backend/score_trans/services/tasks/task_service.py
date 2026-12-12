@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import Any
 
+from ...config.paths import TASKS_DB
 from ...dao.tasks.task_dao import TaskDao
 from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import TaskProgress, TaskStatus
@@ -49,7 +50,7 @@ class TaskManager:
         self._tasks: dict[str, TaskProgress] = {}
         self._terminal_ttl_seconds = terminal_ttl_seconds
         self._time = time_func
-        self._dao = dao or TaskDao()
+        self._dao = dao or TaskDao(TASKS_DB)
         self._subscriber_queue_size = subscriber_queue_size
         # Global broadcast channel for all task state changes
         self._subscribers: list[asyncio.Queue[TaskStatusEvent]] = []

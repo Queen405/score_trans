@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 import pytest
 from score_trans.models.common.errors import ExternalToolError
-from score_trans.models.common.paths import java_binary_name
+from score_trans.utils.installation import java_binary_name
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.files.musicxml import read_musicxml_text
 from score_trans.services.recognize import (

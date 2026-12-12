@@ -4,6 +4,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from ...config.paths import HISTORY_DB
 from ...dao.history.history_dao import HistoryDao
 from ...models.settings.config import ToolConfig
 from ..files.upload_service import UploadService
@@ -65,7 +66,7 @@ class CacheService:
         )
 
     def _referenced_file_ids(self) -> set[str]:
-        history = self.history or HistoryDao()
+        history = self.history or HistoryDao(HISTORY_DB)
         return history.referenced_file_ids()
 
 

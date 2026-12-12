@@ -24,9 +24,9 @@ from score_trans.config.settings import (
 )
 
 from ...dao.settings.settings_dao import SettingsDao
-from ...models.common.paths import (
+from ...config.paths import USER_CACHE_ROOT
+from ...utils.installation import (
     PROJECT_ROOT,
-    USER_CACHE_ROOT,
     gradlew_script_name,
     java_binary_name,
 )

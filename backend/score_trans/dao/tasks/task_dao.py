@@ -7,18 +7,15 @@ from pathlib import Path
 from typing import Any
 
 from ...models.common.messages import LocalizedMessage, original, technical
-from ...models.common.paths import USER_WORK_DIR
 from ...models.tasks.entities import TaskProgress, TaskStatus
 from ...models.tasks.schemas import TaskStatusEvent
-
-DEFAULT_DB_PATH = USER_WORK_DIR / "tasks.db"
 
 
 class TaskDao:
     """SQLite persistence for background task state."""
 
-    def __init__(self, db_path: str | Path | None = None) -> None:
-        self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
+    def __init__(self, db_path: str | Path) -> None:
+        self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 

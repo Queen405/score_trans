@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from ...models.common.paths import USER_DATA_ROOT
+from ...config.paths import USER_DATA_ROOT
 from ...models.common.types import (
     SUPPORTED_TARGET_KEYS,
     AccidentalMode,

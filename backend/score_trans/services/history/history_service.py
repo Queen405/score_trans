@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ...config.paths import HISTORY_DB
 from ...dao.history.history_dao import HistoryDao
 from ...models.history.entities import (
     HistoryBatch,
@@ -18,7 +19,7 @@ class HistoryService:
     def __init__(
         self, db_path: str | Path | None = None, dao: HistoryDao | None = None
     ) -> None:
-        self.dao = dao or HistoryDao(db_path)
+        self.dao = dao or HistoryDao(db_path or HISTORY_DB)
 
     def list_batches(self) -> list[HistoryBatch]:
         return self.dao.list_batches()

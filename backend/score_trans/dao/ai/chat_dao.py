@@ -4,14 +4,11 @@ import sqlite3
 from pathlib import Path
 
 from ...models.ai.entities import AiChatMessage, AiChatSession
-from ...models.common.paths import USER_WORK_DIR
-
-DEFAULT_DB_PATH = USER_WORK_DIR / "ai_chat.db"
 
 
 class AiChatDao:
-    def __init__(self, db_path: str | Path | None = None) -> None:
-        self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
+    def __init__(self, db_path: str | Path) -> None:
+        self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 

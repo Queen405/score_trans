@@ -5,40 +5,23 @@ from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from ...models.common.paths import USER_WORK_DIR
 from ...models.settings.snapshot import SettingsSnapshot
 
-DEFAULT_DB_PATH = USER_WORK_DIR / "settings.db"
 
 TABLE_NAME = "settings"
 
 
 class SettingsDao:
-    _instance: "SettingsDao | None" = None
-
     def __init__(
         self,
-        db_path: str | Path | None = None,
+        db_path: str | Path,
         *,
         defaults: Mapping[str, str] | None = None,
     ) -> None:
-        self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
+        self.db_path = Path(db_path)
         self.defaults = dict(defaults or {})
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
-
-    @classmethod
-    def default(
-        cls,
-        defaults: Mapping[str, str] | None = None,
-    ) -> "SettingsDao":
-        if cls._instance is None:
-            cls._instance = cls(defaults=defaults)
-        elif defaults and any(
-            cls._instance.defaults.get(key) != value for key, value in defaults.items()
-        ):
-            cls._instance.ensure_defaults(defaults)
-        return cls._instance
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path))

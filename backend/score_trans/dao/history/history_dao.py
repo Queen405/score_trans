@@ -8,7 +8,6 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from ...models.common.paths import USER_WORK_DIR
 from ...models.history.entities import (
     HistoryBatch,
     HistoryBatchSummary,
@@ -33,14 +32,13 @@ from .writes import (
     save_page_locked,
 )
 
-DEFAULT_DB_PATH = USER_WORK_DIR / "history.db"
 _MIN_SQLITE_VERSION = (3, 35, 0)
 
 
 class HistoryDao:
-    def __init__(self, db_path: str | Path | None = None) -> None:
+    def __init__(self, db_path: str | Path) -> None:
         self._require_supported_sqlite()
-        self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
+        self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as conn, conn:
             initialize_schema(conn)

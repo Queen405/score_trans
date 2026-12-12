@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+from threading import Lock
+
+from ...config.paths import SETTINGS_DB
 
 from ...dao.settings.settings_dao import SettingsDao
-from ...models.common.paths import CONFIG_DIR
+from ...config import CONFIG_DIR
 from ...models.render.layout import VERTICAL_GAP_PX_FIELDS
 
 _BASELINE_PATH = CONFIG_DIR / "published_defaults.json"
@@ -141,5 +144,19 @@ def settings_defaults() -> dict[str, str]:
     return defaults
 
 
+_settings: SettingsDao | None = None
+_settings_lock = Lock()
+
+
 def configured_settings_dao() -> SettingsDao:
-    return SettingsDao.default(settings_defaults())
+    """首次初始化与补充新版默认项共用同一保护，已保存的用户选择不会被覆盖。"""
+    global _settings
+    defaults = settings_defaults()
+    with _settings_lock:
+        if _settings is None:
+            _settings = SettingsDao(SETTINGS_DB, defaults=defaults)
+        elif any(
+            _settings.defaults.get(key) != value for key, value in defaults.items()
+        ):
+            _settings.ensure_defaults(defaults)
+        return _settings

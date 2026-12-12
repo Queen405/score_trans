@@ -11,7 +11,7 @@ from typing import BinaryIO
 from score_trans.config.settings import MAX_UPLOAD_FILE_BYTES
 
 from ...models.common.errors import MissingFileError, UploadTooLargeError
-from ...models.common.paths import (
+from ...config.paths import (
     USER_CACHE_ROOT,
 )
 from ...models.common.protocols import UploadFileLike
