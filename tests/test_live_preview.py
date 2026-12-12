@@ -28,6 +28,36 @@ def test_current_measure_error_still_fails() -> None:
         render_live_measure_preview(text, text.index("INVALID"))
 
 
+def test_live_preview_keeps_whole_rest_runs_and_the_next_measure_number() -> None:
+    text = "4/4\nw0 |*41\nw0 |*9\nw1 |"
+    for token, first, count in [("w0", 1, 41), ("41", 1, 41), ("*9", 42, 9)]:
+        offset = text.index(token)
+        selection = select_live_measure(text, offset)
+        assert selection.initial_measure_number == first
+        svg = render_live_measure_preview(text, offset).svg
+        assert svg.count('class="multi-rest-bar"') == 1
+        assert f'aria-label="{count}"' in svg
+        assert f'data-playback-end-tick="{count * 1920}"' in svg
+    assert select_live_measure(text, text.index("w1")).initial_measure_number == 51
+
+
+def test_live_preview_at_end_of_multimeasure_rest_shows_the_whole_run() -> None:
+    text = "3/4\nw1 | w0 |*7"
+    selection = select_live_measure(text, len(text))
+    assert selection.initial_measure_number == 2
+    assert len(selection.score.measures) == 7
+
+
+def test_lyric_cursor_inside_rest_run_selects_its_first_measure() -> None:
+    text = "title=🌼\n1=C\n4/4\nw0 |*3 w1 |\n/L: 0 | 0 | 0 | 花 /"
+    inside = select(text, "0 | 花", initial_measure_number=12)
+    assert inside.initial_measure_number == 12
+    assert len(inside.score.measures) == 3
+    following = select(text, "花", initial_measure_number=12)
+    assert following.initial_measure_number == 15
+    assert len(following.score.measures) == 1
+
+
 def select(text: str, needle: str, **kwargs):
     cursor = len(text[: text.rindex(needle)].encode("utf-16-le")) // 2
     return select_live_measure(text, cursor, **kwargs)

@@ -7,11 +7,11 @@ from dataclasses import dataclass, replace
 
 from ...models.common.messages import msg
 from ...models.render.live import LiveMeasureSelection
-from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore, Measure
+from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore
 from ...models.syntax.schemas import SyntaxDiagnostic
 from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
-from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
 from .lexer import _read_new_syntax
+from .live_measure import preview_measure_index, preview_measures
 from .lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
 from .notation_types import (
     JianpuSyntaxError,
@@ -211,43 +211,6 @@ def _parse_live_segment(
     return _commit(_parse(masked))
 
 
-def _project_ending_to_live_measure(
-    measures: list[Measure], measure_index: int
-) -> Measure:
-    """Clip the full-score ending context onto the one-measure live preview."""
-    measure = measures[measure_index]
-    span = next(
-        (
-            item
-            for item in ending_spans(
-                measures, max_measures=MAX_NOTATION_ENDING_MEASURES
-            )
-            if item.start <= measure_index <= item.stop
-        ),
-        None,
-    )
-    projected = replace(
-        measure,
-        ending_start=None,
-        ending_resume=None,
-        ending_stop=None,
-        ending_discontinue=None,
-    )
-    if span is None:
-        return projected
-    if measure_index == span.start:
-        projected.ending_start = span.number
-    else:
-        projected.ending_resume = span.number
-    if measure_index == span.stop and not span.discontinue:
-        projected.ending_stop = span.number
-    else:
-        # A clipped segment never gains a right hook merely because the live
-        # preview contains only one measure. Actual discontinue has the same ink.
-        projected.ending_discontinue = span.number
-    return projected
-
-
 def select_live_measure(
     text: str, cursor_offset: int, *, initial_measure_number: int = 1
 ) -> LiveMeasureSelection:
@@ -348,23 +311,11 @@ def select_live_measure(
         lyric_block_start_cp is not None
         and segment.start <= lyric_block_start_cp < segment.end
     )
-    if cursor_in_lyrics and block_in_selected:
-        # 光标在歌词区：歌词第 k 个小节线性映射到该声部第 k 个物理小节。
-        measure_index = min(lyric_measure_index, len(part.score.measures) - 1)
-    else:
-        measure_index = 0
-        for index, measure in enumerate(part.score.measures):
-            if (
-                measure.source_end_utf16 is not None
-                and measure.source_end_utf16 <= cursor
-            ):
-                measure_index = index + 1
-            elif (
-                measure.source_start_utf16 is not None
-                and measure.source_start_utf16 <= cursor
-            ):
-                measure_index = index
-        measure_index = min(measure_index, len(part.score.measures) - 1)
+    measure_index = preview_measure_index(
+        part.score.measures,
+        cursor,
+        lyric_measure_index if cursor_in_lyrics and block_in_selected else None,
+    )
     if measure_index in recovery.errors:
         raise _remap_part_syntax_error(
             recovery.errors[measure_index], source, segment.start
@@ -372,12 +323,11 @@ def select_live_measure(
     number = part.measure_number_base + sum(
         m.repeat_count for m in part.score.measures[:measure_index]
     )
-    measure = _project_ending_to_live_measure(part.score.measures, measure_index)
     return LiveMeasureSelection(
         score=replace(
             part.score,
             title="",
-            measures=[measure],
+            measures=preview_measures(part.score.measures, measure_index),
             instrument_profile=recovery.profiles.get(
                 measure_index, part.score.instrument_profile
             ),
