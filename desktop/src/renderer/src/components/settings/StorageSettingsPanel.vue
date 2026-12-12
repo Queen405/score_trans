@@ -92,7 +92,8 @@ import {
 } from 'naive-ui'
 import { useLogStore } from '../../stores/log'
 import { useSettingsStore } from '../../stores/settings'
-import { t } from '../../i18n'
+import { notice, errorNotice } from '../../i18n/notice'
+import { t, present } from '../../i18n'
 import SettingsFormRow from './SettingsFormRow.vue'
 import DirectorySettingInput from './DirectorySettingInput.vue'
 
@@ -115,12 +116,12 @@ async function clearCache(): Promise<void> {
   clearingCache.value = true
   try {
     const result = await settings.clearCache()
-    log.addLog(t('settings.storage.clearedLog', { size: formatBytes(result.freed_bytes) }))
+    log.addLog(notice('settings.storage.clearedLog', { size: formatBytes(result.freed_bytes) }))
     message.success(t('settings.storage.cleared', { size: formatBytes(result.freed_bytes) }))
   } catch (error: unknown) {
-    const text = error instanceof Error ? error.message : String(error)
-    log.addError(t('settings.storage.clearFailed', { text }))
-    message.error(text)
+    const text = errorNotice(error)
+    log.addError(notice('settings.storage.clearFailed', { text }))
+    message.error(present(text))
   } finally {
     clearingCache.value = false
   }

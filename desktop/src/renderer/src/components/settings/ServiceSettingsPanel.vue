@@ -60,7 +60,8 @@
 import { computed, watch } from 'vue'
 import { NInput, NSelect, useMessage } from 'naive-ui'
 import { useLogStore } from '../../stores/log'
-import { t } from '../../i18n'
+import { notice, errorNotice } from '../../i18n/notice'
+import { t, present } from '../../i18n'
 import {
   useSettingsStore,
   type ProviderKind,
@@ -146,9 +147,9 @@ function savedApiKey(kind: ProviderKind): string {
 function refreshProviderDetails(kind: ProviderKind): void {
   if (!settings.draftReady) return
   void settings.loadDraftProviderDetails(kind).catch((error: unknown) => {
-    const text = error instanceof Error ? error.message : String(error)
-    log.addError(t('settings.service.loadFailed', { text }))
-    message.error(text)
+    const text = errorNotice(error)
+    log.addError(notice('settings.service.loadFailed', { text }))
+    message.error(present(text))
   })
 }
 </script>

@@ -168,7 +168,8 @@ import {
 } from '@vicons/ionicons5'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
-import { t } from '../i18n'
+import { notice, errorNotice } from '../i18n/notice'
+import { t, present } from '../i18n'
 import AppearanceSettingsPanel from '../components/settings/AppearanceSettingsPanel.vue'
 import ConversionSettingsPanel from '../components/settings/ConversionSettingsPanel.vue'
 import JianpuLayoutSettingsPanel from '../components/settings/GlobalJianpuLayoutSettingsPanel.vue'
@@ -303,15 +304,15 @@ function cancel(): void {
 async function save(): Promise<void> {
   try {
     const restartNeeded = await settings.applyDraft()
-    log.addLog(t('settings.view.saved'))
+    log.addLog(notice('settings.view.saved'))
     message.success(restartNeeded ? t('settings.view.savedRestart') : t('settings.view.saved'))
     if (restartNeeded) {
       restartModalVisible.value = true
     }
   } catch (error: unknown) {
-    const text = error instanceof Error ? error.message : String(error)
-    log.addError(t('settings.view.saveFailed', { text }))
-    message.error(text)
+    const text = errorNotice(error)
+    log.addError(notice('settings.view.saveFailed', { text }))
+    message.error(present(text))
   }
 }
 
