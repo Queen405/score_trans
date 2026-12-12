@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 
 from ...models.common.types import (
-    ACCEPTED_INSTRUMENT_PROFILES,
+    SUPPORTED_INSTRUMENT_PROFILES,
     InstrumentProfile,
     normalize_instrument_profile,
 )
@@ -72,12 +72,8 @@ def _extract_instrument_profile(root: ET.Element, ns: str) -> InstrumentProfile:
         name = (field.get("name") or "").strip().lower()
         value = (_text(field) or "").strip().lower()
         if (
-            name
-            in {
-                "score-trans-instrument-profile",
-                "score-trans:instrument-profile",
-            }
-            and value in ACCEPTED_INSTRUMENT_PROFILES
+            name == "score-trans-instrument-profile"
+            and value in SUPPORTED_INSTRUMENT_PROFILES
         ):
             return normalize_instrument_profile(value)
     part_name = _text(

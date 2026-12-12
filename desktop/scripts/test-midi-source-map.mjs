@@ -14,9 +14,9 @@ const compile = (source) => ts.transpileModule(source, { compilerOptions: { modu
 const sourceMapUrl = urlOf(compile(fs.readFileSync(path.join(root, 'desktop/src/renderer/src/utils/midiSourceMap.ts'), 'utf8')))
 const { readMidiSourceMap, sourcePlaybackPosition, sourceRangeSpans, playbackTextHash } = await import(sourceMapUrl)
 const marker = (ticks, data) => ({ ticks, type: 'marker', text: 'score-trans-playback:' + JSON.stringify(data) })
-const header = marker(0, { kind: 'document', version: 1, source_kind: 'score', text_hash: null })
+const header = marker(0, { kind: 'document', version: 2, source_kind: 'score', text_hash: null })
 const visits = [header, marker(0, { kind: 'measure', score_tick: 0, end_tick: 1920 }), marker(1920, { kind: 'measure', score_tick: 0, end_tick: 3840 }), marker(3840, { kind: 'measure', score_tick: 1920, end_tick: 5760 })]
-const meta = [...visits, ...Array.from({ length: 12 }, (_, i) => marker(i * 480, { kind: 'onset', score_tick: (i < 4 ? i : i - 4) * 480, score_group: i < 4 ? i : i - 4, ranges: [] }))]
+const meta = [...visits, ...Array.from({ length: 12 }, (_, i) => marker(i * 480, { kind: 'onset', score_tick: (i < 4 ? i : i - 4) * 480, score_group: i < 4 ? i : i - 4, ranges: [], events: [{ event_id: String(i), part_index: 0, staff: null, voice: '1', end_tick: (i + 1) * 480, ranges: [] }] }))]
 
 test('repeat boundary, seek, rests and final boundary map to source coordinates', () => {
   const map = readMidiSourceMap(meta)
@@ -32,7 +32,7 @@ test('repeat boundary, seek, rests and final boundary map to source coordinates'
 })
 
 test('invalid or unknown mapping never returns guessed highlight positions', () => {
-  const invalid = [[], [{...header, text: 'score-trans-playback:{'}], [{...header, text: header.text.replace('"version":1', '"version":2')}, ...meta.slice(1)], [...meta, meta[1]], meta.filter((m) => m !== meta[0]), [...meta, marker(500, {kind:'onset',score_tick:-1,score_group:0,ranges:[]})]]
+  const invalid = [[], [{...header, text: 'score-trans-playback:{'}], [{...header, text: header.text.replace('"version":2', '"version":1')}, ...meta.slice(1)], [...meta, meta[1]], meta.filter((m) => m !== meta[0]), [...meta, marker(500, {kind:'onset',score_tick:-1,score_group:0,ranges:[]})]]
   for (const data of invalid) assert.equal(readMidiSourceMap(data), null)
   assert.equal(sourcePlaybackPosition(null, 0, 0, 480).groupIndex, -1)
 })
@@ -123,7 +123,6 @@ test('grace attacks and rolled chord tones map back to the owning score onset', 
   globalThis.__repeatFetch = async () => response(bytes)
   const player = usePlayer()
   await player.loadMidi('ornaments', await playbackTextHash(text))
-  assert.equal(player.intervalTrackingReady.value, true)
   player.seekToTime(.47)
   assert.equal(player.playbackPosition.value.onsetTick, 0)
   assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['1'])
@@ -171,13 +170,13 @@ test('late MIDI fetch and unload cannot overwrite the latest source map', async 
   assert.equal(player.sourceMapReady.value,false)
 })
 
-test('legacy MIDI still plays while source highlights remain disabled', async () => {
-  const legacy = new Midi(midiBytes)
-  legacy.header.meta = []
-  const bytes = Buffer.from(legacy.toArray())
+test('MIDI without a map still plays while source highlights remain disabled', async () => {
+  const unmapped = new Midi(midiBytes)
+  unmapped.header.meta = []
+  const bytes = Buffer.from(unmapped.toArray())
   globalThis.__repeatFetch=async()=>response(bytes)
   const player=usePlayer()
-  await player.loadMidi('legacy')
+  await player.loadMidi('unmapped')
   assert.equal(player.isReady.value,true)
   assert.equal(player.sourceMapReady.value,false)
   player.seekToTime(2)
@@ -275,26 +274,7 @@ test('repeat and loop jumps restore all active ranges with new occurrence identi
   assert.equal(player.playbackHighlight.value.focusRange, null)
 })
 
-test('v1 remains usable for score navigation but cannot guess sustained text ranges', async () => {
-  const legacy = new Midi(midiBytes)
-  legacy.header.meta = legacy.header.meta.map((marker) => {
-    const data = JSON.parse(marker.text.slice('score-trans-playback:'.length))
-    if (data.kind === 'document') data.version = 1
-    delete data.events
-    return { ...marker, text: 'score-trans-playback:' + JSON.stringify(data) }
-  })
-  globalThis.__repeatFetch = async () => response(Buffer.from(legacy.toArray()))
-  const player = usePlayer()
-  await player.loadMidi('v1')
-  assert.equal(player.sourceMapReady.value, true)
-  assert.equal(player.intervalTrackingReady.value, false)
-  player.seekToTime(2)
-  assert.equal(player.currentPlaybackGroupIndex.value, 0)
-  assert.deepEqual(player.playbackHighlight.value.ranges, [])
-  player.unload()
-})
-
-test('invalid event intervals invalidate v2 without affecting v1 decoding', () => {
+test('invalid event intervals invalidate the playback map', () => {
   const valid = new Midi(midiBytes).header.meta
   for (const corrupt of [
     (data, tick) => { data.events[0].end_tick = tick },
@@ -321,7 +301,6 @@ w1 | BAD | w3 |`
   globalThis.__repeatFetch = async () => response(bytes)
   const player = usePlayer()
   await player.loadMidi('recovered', await playbackTextHash(text))
-  assert.equal(player.intervalTrackingReady.value, true)
   assert.equal(player.duration.value, 6)
   player.seekToTime(2.5)
   assert.equal(player.playbackPosition.value.tick, 5 * 480)
@@ -340,7 +319,6 @@ test('recovered polyphonic MIDI highlights only the sounding voice', async () =>
   globalThis.__repeatFetch = async () => response(bytes)
   const player = usePlayer()
   await player.loadMidi('recovered-voice', await playbackTextHash(text))
-  assert.equal(player.intervalTrackingReady.value, true)
   player.seekToTime(0.5)
   assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w5'])
   player.seekToTime(2.5)

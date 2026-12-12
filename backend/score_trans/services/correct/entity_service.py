@@ -408,7 +408,7 @@ def load_source_map(source_map_path: str | Path) -> SourceMap:
     path = Path(source_map_path)
     data = json.loads(path.read_text(encoding="utf-8"))
     source_map = SourceMap.model_validate(data)
-    if source_map.version not in {1, 2, 3} or not source_map.sheets:
+    if not source_map.sheets:
         raise ValueError("来源映射缺少可编辑的谱面数据")
     return source_map
 

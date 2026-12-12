@@ -37,8 +37,7 @@ export function isPreviewable(fileName: string): boolean {
 }
 
 export function instrumentProfileFromText(text: string): InstrumentProfile | null {
-  const match = text.match(/^\s*instrument\s*=\s*(general|erhu|ruan|zhongruan|guzheng)\s*$/m)
-  if (match?.[1] === 'zhongruan') return 'ruan'
+  const match = text.match(/^\s*instrument\s*=\s*(general|erhu|ruan|guzheng)\s*$/m)
   return (match?.[1] as InstrumentProfile | undefined) ?? null
 }
 

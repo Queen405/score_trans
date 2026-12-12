@@ -109,7 +109,7 @@ export function useSyntaxSections() {
           syntax: 'instrument=erhu',
           name: t('syntax.entries.metadata.instrument.name'),
           description: t('syntax.entries.metadata.instrument.desc'),
-          keywords: ['普通', '二胡', '阮', '古筝', '中阮', 'zhongruan'],
+          keywords: ['普通', '二胡', '阮', '古筝', '中阮'],
         },
         { syntax: 'tempo=120', name: t('syntax.entries.metadata.tempo.name'), description: t('syntax.entries.metadata.tempo.desc') },
         { syntax: 'tempo=80', name: t('syntax.entries.metadata.midwayTempo.name'), description: t('syntax.entries.metadata.midwayTempo.desc') },

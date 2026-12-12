@@ -96,7 +96,7 @@ const syntax = {
       title: { name: '谱名', desc: '可选，显示在谱面顶部。' },
       instrument: {
         name: '乐器模式',
-        desc: '可使用 general、erhu、ruan 或 guzheng；zhongruan 作为 ruan 的别名同样可用。',
+        desc: '可使用 general、erhu、ruan 或 guzheng。',
       },
       tempo: { name: '速度', desc: '20–300 的整数 BPM；省略时按 120 播放。' },
       midwayTempo: {
@@ -339,7 +339,7 @@ const syntax = {
     },
     instrument: {
       name: '乐器模式',
-      desc: '普通、二胡、阮或古筝（zhongruan 同 ruan）。',
+      desc: '普通、二胡、阮或古筝。',
     },
     lyricComment: {
       name: '歌词 / 注释',

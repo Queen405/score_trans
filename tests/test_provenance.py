@@ -224,7 +224,7 @@ def test_native_overlay_contract_is_validated(tmp_path: Path) -> None:
     source_map.write_text(
         json.dumps(
             {
-                "version": 1,
+                "version": 3,
                 "sheets": [
                     {
                         "sheet_index": 1,

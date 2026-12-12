@@ -52,7 +52,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   const currentTime = ref(0)
   const playbackPosition = ref({ tick: -1, onsetTick: -1, ppq: 480 })
   const sourceMapReady = ref(false)
-  const intervalTrackingReady = ref(false)
   const playbackHighlight = ref<PlaybackHighlight>(emptyPlaybackHighlight())
   let sourceMap: MidiSourceMap | null = null
   let activeEvents = new ActivePlaybackEvents(null)
@@ -159,7 +158,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     clearSchedule()
     sourceMap = null
     sourceMapReady.value = false
-    intervalTrackingReady.value = false
     activeEvents = new ActivePlaybackEvents(null)
     isLoading.value = true
     error.value = null
@@ -209,7 +207,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
       rebuildNoteGroups()
       if (sourceMap && noteGroups.some((g) => !sourceMap!.onsets.has(g.tick))) sourceMap = null
       sourceMapReady.value = sourceMap !== null
-      intervalTrackingReady.value = sourceMap?.version === 2
       activeEvents = new ActivePlaybackEvents(sourceMap)
 
       nominalDuration = Math.max(maxEnd, midiData.duration, sourceMap ? midiData.header.ticksToSeconds(sourceMap.measures.at(-1)!.endTick) : 0)
@@ -302,7 +299,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     loadController = null
     sourceMap = null
     sourceMapReady.value = false
-    intervalTrackingReady.value = false
     activeEvents = new ActivePlaybackEvents(null)
     isLoading.value = false
     stop()
@@ -515,7 +511,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     playbackPosition: readonlyRef(playbackPosition),
     playbackHighlight: readonlyRef(playbackHighlight),
     sourceMapReady: readonlyRef(sourceMapReady),
-    intervalTrackingReady: readonlyRef(intervalTrackingReady),
     currentTimeFormatted,
     durationFormatted,
     notes,

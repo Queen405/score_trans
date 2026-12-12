@@ -10,24 +10,19 @@ MeasureNumberMode = Literal["all", "row_start", "none"]
 PolyphonyMode = Literal["auto", "preserve", "flatten"]
 
 
-InstrumentProfile = Literal["general", "erhu", "ruan", "guzheng", "zhongruan"]
+InstrumentProfile = Literal["general", "erhu", "ruan", "guzheng"]
 SUPPORTED_INSTRUMENT_PROFILES: tuple[InstrumentProfile, ...] = (
     "general",
     "erhu",
     "ruan",
     "guzheng",
 )
-ACCEPTED_INSTRUMENT_PROFILES: tuple[InstrumentProfile, ...] = (
-    *SUPPORTED_INSTRUMENT_PROFILES,
-    "zhongruan",
-)
 
 
 def normalize_instrument_profile(profile: str) -> InstrumentProfile:
-    normalized = "ruan" if profile == "zhongruan" else profile
-    if normalized not in SUPPORTED_INSTRUMENT_PROFILES:
+    if profile not in SUPPORTED_INSTRUMENT_PROFILES:
         raise ValueError(f"不支持的乐器模式：{profile}")
-    return cast(InstrumentProfile, normalized)
+    return cast(InstrumentProfile, profile)
 
 
 TargetKey = Literal[

@@ -88,7 +88,7 @@ test('PDF preview re-renders without changing the OMR coordinate system', () => 
 })
 
 test('marker candidate maps preserve the native overlay and use contour hit paths', () => {
-  assert.match(originalPreviewSource, /\[1, 2, 3\]\.includes\(parsed\.version\)/)
+  assert.match(originalPreviewSource, /parsed\.version === 3/)
   assert.match(originalPreviewSource, /dimmed: showOverlay && canShowOverlay/)
   assert.match(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*opacity:\s*0\.75;/)
   assert.doesNotMatch(originalPreviewSource, /\.scan-img\.dimmed\s*\{[^}]*filter:/)

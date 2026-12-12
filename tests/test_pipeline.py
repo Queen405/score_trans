@@ -86,7 +86,7 @@ class CapturingPipeline:
 def test_unmapped_omr_warnings_identify_noteheads_without_text_anchors() -> None:
     source_map = SourceMap.model_validate(
         {
-            "version": 1,
+            "version": 3,
             "sheets": [
                 {
                     "sheet_index": 1,

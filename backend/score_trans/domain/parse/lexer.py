@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 from ...models.common.types import (
-    ACCEPTED_INSTRUMENT_PROFILES,
     SUPPORTED_INSTRUMENT_PROFILES,
     normalize_instrument_profile,
 )
@@ -123,7 +122,7 @@ def _read_new_syntax(
                         options.tempo = tempo
                     continue
                 if key == "instrument":
-                    if value not in ACCEPTED_INSTRUMENT_PROFILES:
+                    if value not in SUPPORTED_INSTRUMENT_PROFILES:
                         raise JianpuSyntaxError(
                             _token_with_offsets(
                                 stripped,

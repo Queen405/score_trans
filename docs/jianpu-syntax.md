@@ -14,7 +14,7 @@
 | `4/4` | **拍号**。分子为每小节拍数，分母为以几分音符为一拍。 | `3/4`、`6/8` |
 | `title=` | **标题**。可包含空格，不需要引号。 | `title=小星星` |
 | `tempo=` | **速度**。20–300 的整数 BPM；省略时按 120 播放。 | `tempo=120` |
-| `instrument=` | **乐器模式**（可选）。决定可用的演奏技巧标记：`general`（普通）、`erhu`（二胡）、`ruan`（阮）、`guzheng`（古筝）。`zhongruan`（中阮）作为 `ruan` 的别名同样可用。 | `instrument=erhu` |
+| `instrument=` | **乐器模式**（可选）。决定可用的演奏技巧标记：`general`（普通）、`erhu`（二胡）、`ruan`（阮）、`guzheng`（古筝）。中阮使用 `instrument=ruan`。 | `instrument=erhu` |
 
 **示例 — 一首完整曲头：**
 

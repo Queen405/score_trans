@@ -45,3 +45,52 @@ def test_join_page_boundaries_and_preserve_names() -> None:
     merged = merge_page_jianpu_texts([HANDS, '// @page 1 name="B.png"\n' + HANDS])
     assert '// @page 2 name="B.png"' in merged
     assert [p.page_index for p in parse_jianpu_parts(merged)] == [0, 0, 1, 1]
+
+
+def test_ruan_across_prompts_preview_and_musicxml(tmp_path: Path) -> None:
+    from score_trans.dao.ai.chat_dao import AiChatDao
+    from score_trans.dao.settings.settings_dao import SettingsDao
+    from score_trans.domain.jianpu import jianpu_to_musicxml
+    from score_trans.domain.parse.diagnostics import validate_jianpu_document
+    from score_trans.domain.parse.musicxml import musicxml_to_scores
+    from score_trans.services.ai.chat_service import AiChatService
+    from score_trans.services.ai.core.prompts import build_jianpu_prompt
+    from score_trans.services.render.main import render_live_measure_preview
+
+    text = "instrument=ruan\n1=C\n4/4\n^l 1 2 3 4 |"
+    assert validate_jianpu_document(text)[0] == []
+    assert render_live_measure_preview(text, text.index("^l")).svg.startswith("<svg")
+    score = musicxml_to_scores(jianpu_to_musicxml(text))[0]
+    assert score.instrument_profile == "ruan"
+    assert [e.pitches[0].degree for e in score.measures[0].events] == [1, 2, 3, 4]
+    assert [e.start for e in score.measures[0].events] == [0, 1, 2, 3]
+    assert all(e.duration == 1 for e in score.measures[0].events)
+
+    service = AiChatService(
+        dao=AiChatDao(tmp_path / "chat.db"),
+        settings=SettingsDao(tmp_path / "settings.db"),
+    )
+    session = service.create_session()
+    request = service._build_messages(
+        session.id,
+        current_user_message="中阮怎么标记？",
+        jianpu_text=text,
+        workspace_page_number=1,
+    )
+    assert request[0]["role"] == "system"
+    assert "instrument=ruan" in request[0]["content"]
+    assert "zhongruan" not in request[0]["content"]
+    for compact in (True, False):
+        prompt = build_jianpu_prompt(
+            target_key="C", title=None, page_index=0, extra_prompt=None, compact=compact
+        )
+        assert "instrument=ruan" in prompt and "zhongruan" not in prompt
+        provider = MockVisionJianpuProvider([VisionPageResult(jianpu_text=text)])
+        result = AiTranscriptionService(provider).transcribe(
+            tmp_path / "ruan.png", tmp_path, render_dpi=72, instrument_profile="ruan"
+        )
+        assert not result.warnings
+        assert (
+            parse_jianpu_parts(result.merged_jianpu_text)[0].score.instrument_profile
+            == "ruan"
+        )

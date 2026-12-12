@@ -1,14 +1,12 @@
 export interface PlayerLoadSource {
-  midiFileId?: string
   musicxmlFileIds?: readonly string[]
   jianpuText?: string
 }
 
-/** The effective playback source, including the fallback for a cached MIDI. */
+/** 简谱正文存在时跨页共用同一播放源，只有正文为空才使用 MusicXML 文件列表。 */
 export function buildPlayerLoadId(source: PlayerLoadSource): string {
   const text = source.jianpuText?.trim() ? source.jianpuText : ''
   return JSON.stringify([
-    source.midiFileId ?? '',
     text,
     text ? [] : source.musicxmlFileIds ?? [],
   ])

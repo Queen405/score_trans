@@ -27,7 +27,7 @@ def _source_map(shapes: list[tuple[str, str]]) -> SourceMap:
     ]
     return SourceMap.model_validate(
         {
-            "version": 1,
+            "version": 3,
             "sheets": [
                 {
                     "sheet_index": 1,

@@ -1295,7 +1295,7 @@ export type components = {
              * @default general
              * @enum {string}
              */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
             /** Max Pages */
             max_pages?: number | null;
             /**
@@ -1526,7 +1526,7 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Jianpu Annotation Size Percent
              * @default 100
@@ -1904,7 +1904,7 @@ export type components = {
              * @default general
              * @enum {string}
              */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
             /**
              * Jianpu Annotation Size Percent
              * @default 100
@@ -2115,7 +2115,7 @@ export type components = {
              * @default general
              * @enum {string}
              */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
             /**
              * Jianpu Annotation Size Percent
              * @default 100
@@ -2498,7 +2498,7 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Jianpu Annotation Size Percent
              * @default 100
@@ -2678,7 +2678,7 @@ export type components = {
              * Id
              * @enum {string}
              */
-            id: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            id: "general" | "erhu" | "ruan" | "guzheng";
             /** Marks */
             marks?: components["schemas"]["PerformanceMarkCatalogItem"][];
             /** Name */
@@ -2894,7 +2894,7 @@ export type components = {
              */
             accidental_mode?: "auto" | "sharp" | "flat";
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /** Pages */
             pages: components["schemas"]["MusicXmlBatchPage"][];
             /**
@@ -2961,7 +2961,7 @@ export type components = {
              * Instrument Profile
              * @default null
              */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Polyphony Mode
              * @default auto
@@ -2983,7 +2983,7 @@ export type components = {
              */
             accidental_mode?: "auto" | "sharp" | "flat";
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /** Musicxml File Id */
             musicxml_file_id: string;
             /** Page Image File Id */
@@ -3431,7 +3431,7 @@ export type components = {
              * @default general
              * @enum {string}
              */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
             /**
              * Jianpu Annotation Size Percent
              * @default 100
@@ -3663,7 +3663,7 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Measure Number Mode
              * @default all
@@ -3912,7 +3912,7 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Jianpu Annotation Size Percent
              * @default 100

@@ -265,7 +265,7 @@
                 >
                   <div class="profile-meta">
                     <span>{{ t('syntax.profiles.meta') }}</span>
-                    <code>instrument={{ profileIdForText(profile.id) }}</code>
+                    <code>instrument={{ profile.id }}</code>
                   </div>
 
                   <div
@@ -439,7 +439,7 @@ const activeTableSection = computed(
 const normalizedQuery = computed(() => normalizeText(searchQuery.value))
 
 const orderedProfiles = computed(() => {
-  const order = ['general', 'erhu', 'ruan', 'zhongruan', 'guzheng']
+  const order = ['general', 'erhu', 'ruan', 'guzheng']
   return [...profiles.value].sort(
     (left, right) => order.indexOf(left.id) - order.indexOf(right.id),
   )
@@ -562,17 +562,13 @@ function normalizeText(value: string): string {
   return value.trim().toLocaleLowerCase('zh-CN')
 }
 
-function profileIdForText(profileId: string): string {
-  return profileId === 'zhongruan' ? 'ruan' : profileId
-}
-
 async function loadProfiles(): Promise<void> {
   loadingProfiles.value = true
   profileError.value = ''
   try {
     profiles.value = await requireData(notationApi.listInstrumentProfiles())
     const preferredProfile = profiles.value.find(
-      (profile) => profileIdForText(profile.id) === 'general',
+      (profile) => profile.id === 'general',
     )
     if (!profiles.value.some((profile) => profile.id === activeProfile.value)) {
       activeProfile.value = preferredProfile?.id ?? profiles.value[0]?.id ?? 'general'

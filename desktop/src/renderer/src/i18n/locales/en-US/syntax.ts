@@ -104,7 +104,7 @@ const syntax: typeof zhSyntax = {
       title: { name: 'Score Title', desc: 'Optional, shown at the top of the score.' },
       instrument: {
         name: 'Instrument Mode',
-        desc: 'Use general, erhu, ruan, or guzheng; zhongruan is also accepted as an alias of ruan.',
+        desc: 'Use general, erhu, ruan, or guzheng.',
       },
       tempo: {
         name: 'Tempo',
@@ -404,7 +404,7 @@ const syntax: typeof zhSyntax = {
     },
     instrument: {
       name: 'Instrument Mode',
-      desc: 'General, erhu, ruan, or guzheng (zhongruan same as ruan).',
+      desc: 'General, erhu, ruan, or guzheng.',
     },
     lyricComment: {
       name: 'Lyric / Comment',

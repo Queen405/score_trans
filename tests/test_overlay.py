@@ -169,7 +169,7 @@ def test_overlay_service_returns_empty_for_missing_omr(tmp_path: Path) -> None:
     assert result == []
 
 
-def test_native_overlay_accepts_version_two_source_map(tmp_path: Path) -> None:
+def test_native_overlay_accepts_current_source_map(tmp_path: Path) -> None:
     """Candidate metadata must not disable the native recognition overlay."""
     import base64
     import json
@@ -184,7 +184,7 @@ def test_native_overlay_accepts_version_two_source_map(tmp_path: Path) -> None:
     (tmp_path / "score-link-map.json").write_text(
         json.dumps(
             {
-                "version": 2,
+                "version": 3,
                 "sheets": [
                     {
                         "sheet_index": 1,

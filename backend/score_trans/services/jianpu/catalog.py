@@ -17,7 +17,6 @@ _PROFILE_NAMES: dict[InstrumentProfile, str] = {
     "erhu": "二胡",
     "ruan": "阮",
     "guzheng": "古筝",
-    "zhongruan": "阮",
 }
 
 _RUAN_MARK_ORDER = (

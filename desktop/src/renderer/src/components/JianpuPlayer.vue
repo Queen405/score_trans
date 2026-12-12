@@ -49,10 +49,6 @@
         v-if="player.isReady.value && !player.sourceMapReady.value"
         class="player-time"
       >{{ t('components.jianpuPlayer.noSourceMap') }}</span>
-      <span
-        v-else-if="player.isReady.value && !player.intervalTrackingReady.value"
-        class="player-time"
-      >{{ t('components.jianpuPlayer.noIntervalTracking') }}</span>
       <span class="player-time">{{ player.currentTimeFormatted.value }} / {{ player.durationFormatted.value }}</span>
     </div>
 
@@ -164,7 +160,6 @@ const props = defineProps<{
   /** Jianpu text (alternative to MusicXML for MIDI generation) */
   jianpuText?: string
   /** Direct MIDI file ID (skip generation) */
-  midiFileId?: string
   /** Recognition batch identity; a new batch resets playback to 1x. */
   sessionKey?: string | null
 }>()
@@ -181,7 +176,7 @@ const message = useMessage()
 const logStore = useLogStore()
 const progressRef = ref<HTMLElement>()
 const isGenerating = ref(false)
-const visible = computed(() => !!props.musicxmlFileIds?.length || !!props.jianpuText?.trim() || !!props.midiFileId)
+const visible = computed(() => !!props.musicxmlFileIds?.length || !!props.jianpuText?.trim())
 const playbackSourceId = computed(() => buildPlayerLoadId(props))
 const rateOptions = PLAYBACK_RATES.map((rate) => ({ label: `${rate}x`, value: rate }))
 
@@ -196,25 +191,12 @@ let currentLoadId = ''
 let loadGeneration = 0
 let mutedLanes: MutedPlaybackLane[] = []
 
-async function loadFromProps(skipDirect = false): Promise<void> {
+async function loadFromProps(): Promise<void> {
   const loadId = playbackSourceId.value
-  if (!skipDirect && loadId === currentLoadId) return
+  if (loadId === currentLoadId) return
   currentLoadId = loadId
   const gen = ++loadGeneration
   mutedLanes = []
-
-  if (props.midiFileId && !skipDirect) {
-    try {
-      await loadMidiForGeneration(getFileURL(props.midiFileId), gen)
-      if (gen !== loadGeneration) return
-      if (!player.intervalTrackingReady.value && (props.jianpuText?.trim() || props.musicxmlFileIds?.length)) {
-        await loadFromProps(true)
-      }
-    } catch (error: unknown) {
-      reportMidiError(error, gen)
-    }
-    return
-  }
 
   // Need to generate MIDI from backend
   if (props.jianpuText?.trim()) {
