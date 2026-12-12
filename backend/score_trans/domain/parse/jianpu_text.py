@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from ...models.score import (
     DocumentState,
@@ -16,7 +16,6 @@ from .notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
     ParsedToken,
-    _TextPositionIndex,
     _utf16_length,
 )
 from .part_checks import (
@@ -37,6 +36,10 @@ from .section_markers import (
     _ParsedPageMarker,
     _strip_page_marker_lines,
 )
+
+
+if TYPE_CHECKING:
+    from .validation_session import ValidationSession
 
 
 def parse_jianpu(text: str) -> tuple[JianpuOptions, list[ParsedToken]]:
@@ -71,100 +74,6 @@ def parse_jianpu(text: str) -> tuple[JianpuOptions, list[ParsedToken]]:
 
 def parse_jianpu_scores(text: str, *, title: str | None = None) -> list[JianpuScore]:
     return [part.score for part in parse_jianpu_parts(text, title=title)]
-
-
-class _ValidationSession:
-    """Private to one validation request; never shares mutable scores across requests."""
-
-    def __init__(self, text: str) -> None:
-        self.text = text
-        self.positions = _TextPositionIndex(text)
-        self._scores: dict[
-            tuple[str, str | None, str, int, int, int, bool, bool],
-            tuple[JianpuScore, DocumentState],
-        ] = {}
-        self._original_parts: list[ParsedJianpuPart] | ValueError | None = None
-        self._last_text: str | None = None
-        self._last_parts: list[ParsedJianpuPart] | ValueError | None = None
-        self._counts: dict[str, int | None] = {}
-
-    def parse_score(
-        self,
-        text: str,
-        *,
-        title: str | None,
-        state: DocumentState,
-        close_open_ending: bool = True,
-    ) -> JianpuScore:
-        key = (
-            text,
-            title,
-            state.key,
-            state.beats,
-            state.beat_type,
-            state.tempo,
-            state.tempo_explicit,
-            close_open_ending,
-        )
-        saved = self._scores.get(key)
-        if saved is None:
-            score = parse_jianpu_score(
-                text,
-                title=title,
-                _document_state=state,
-                _close_open_ending=close_open_ending,
-            )
-            self._scores[key] = (score, replace(state))
-        else:
-            score, end_state = saved
-            state.key = end_state.key
-            state.beats = end_state.beats
-            state.beat_type = end_state.beat_type
-            state.tempo = end_state.tempo
-            state.tempo_explicit = end_state.tempo_explicit
-        # Only the score and measure metadata are changed by strict part assembly
-        # (absolute offsets, page metadata, cross-page endings). Events are read-only
-        # in validation, so do not deep-copy the musical event graph on every retry.
-        return replace(score, measures=[replace(measure) for measure in score.measures])
-
-    def parts(self, text: str) -> list[ParsedJianpuPart]:
-        result = (
-            self._original_parts
-            if text == self.text
-            else (self._last_parts if text == self._last_text else None)
-        )
-        if result is None:
-            try:
-                result = parse_jianpu_parts(text, _validation_session=self)
-            except JianpuSyntaxError as exc:
-                result = JianpuSyntaxError(
-                    replace(exc.token), exc.localized, severity=exc.severity
-                )
-            except ValueError as exc:
-                result = ValueError(str(exc))
-            if text == self.text:
-                self._original_parts = result
-            else:
-                self._last_text, self._last_parts = text, result
-        if isinstance(result, JianpuSyntaxError):
-            # The caller may relabel the token with its global measure number.
-            raise JianpuSyntaxError(
-                replace(result.token), result.localized, severity=result.severity
-            )
-        if isinstance(result, ValueError):
-            raise ValueError(str(result))
-        return result
-
-    def estimate_count(self, text: str) -> int | None:
-        if text not in self._counts:
-            try:
-                score = self.parse_score(text, title=None, state=DocumentState())
-                self._counts[text] = sum(
-                    measure.repeat_count for measure in score.measures
-                )
-            except Exception:  # noqa: BLE001 — preserve the malformed-part fallback
-                self._counts[text] = None
-        return self._counts[text]
 
 
 def _unmarked_part(
@@ -217,7 +126,7 @@ def _parse_section(
     title: str | None,
     document_state: DocumentState,
     recovery: _PreviewRecovery | None,
-    session: _ValidationSession | None,
+    session: ValidationSession | None,
 ) -> ParsedJianpuPart:
     start, end = section.start, section.end
     page_index = section.page_index
@@ -274,7 +183,7 @@ def parse_jianpu_parts(
     recover: bool = False,
     recover_playback: bool = False,
     _document_state: DocumentState | None = None,
-    _validation_session: _ValidationSession | None = None,
+    _validation_session: ValidationSession | None = None,
 ) -> list[ParsedJianpuPart]:
     """按文档顺序继承调号、拍号与速度。局部预览错误保留小节，试听只静音错误声部。"""
     if _validation_session is not None and (recover or recover_playback):
@@ -284,7 +193,10 @@ def parse_jianpu_parts(
     document_state = _document_state or DocumentState()
     text = text.lstrip("\ufeff")
 
-    page_markers, markers = document_markers(text)
+    session = _validation_session
+    page_markers, markers = (
+        session.markers_for(text) if session else document_markers(text)
+    )
     if not markers:
         return _unmarked_part(
             text,
@@ -320,6 +232,21 @@ def parse_jianpu_parts(
             title = part.score.title
         parts.append(part)
 
+    _finish_parts(
+        text, parts, page_count, recover=recover, recover_playback=recover_playback
+    )
+    return parts
+
+
+def _finish_parts(
+    text: str,
+    parts: list[ParsedJianpuPart],
+    page_count: int,
+    *,
+    recover: bool,
+    recover_playback: bool,
+) -> None:
+    """完成跨页连接与分谱间校验，保留原始页数。"""
     _stitch_cross_page_endings(parts)
     _validate_multi_rest_parts(text, parts, recover=recover)
     if recover_playback:
@@ -329,7 +256,6 @@ def parse_jianpu_parts(
     for part in parts:
         part.score.part_count = part_count
         part.score.page_count = page_count
-    return parts
 
 
 def parse_jianpu_score(

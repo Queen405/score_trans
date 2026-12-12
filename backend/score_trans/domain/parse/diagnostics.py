@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from bisect import bisect_left
 
@@ -11,7 +10,6 @@ from ...models.syntax.schemas import (
     LyricLineSummary,
     SyntaxDiagnostic,
 )
-from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
 from ..jianpu_tokens import (
     MAX_MULTI_REST_MEASURES,
     TUPLET_OPEN_PATTERN,
@@ -26,7 +24,7 @@ from .diagnostic_ranges import (
     _relabel_measure_numbers,
     _relabel_part_error_measure,
 )
-from .jianpu_text import _ValidationSession
+from .validation_session import ValidationSession
 from .lexer import (
     _is_key_or_time_token,
     _is_tempo_token,
@@ -42,7 +40,6 @@ from .notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
     _LyricLine,
-    _source_token,
     _syntax_error,
     _TextPositionIndex,
     _Token,
@@ -69,8 +66,6 @@ from .section_markers import (
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
-    _find_page_markers,
-    _first_invalid_marker_line,
     _strip_page_marker_lines,
 )
 
@@ -79,7 +74,7 @@ def validate_jianpu_document(
     text: str, *, check_measure_durations: bool = False
 ) -> tuple[list[SyntaxDiagnostic], list[LyricLineSummary], list[SyntaxDiagnostic]]:
     """Validate notation and lyrics together using one request-local parse session."""
-    session = _ValidationSession(text.lstrip("\ufeff"))
+    session = ValidationSession(text.lstrip("\ufeff"))
     diagnostics = _validate_jianpu_text(
         session, check_measure_durations=check_measure_durations
     )
@@ -94,19 +89,73 @@ def validate_jianpu_text(
 ) -> list[SyntaxDiagnostic]:
     """Validate token syntax while preserving strict export parsing."""
     return _validate_jianpu_text(
-        _ValidationSession(text.lstrip("\ufeff")),
+        ValidationSession(text.lstrip("\ufeff")),
         check_measure_durations=check_measure_durations,
     )
 
 
 def _validate_jianpu_text(
-    session: _ValidationSession, *, check_measure_durations: bool
+    session: ValidationSession, *, check_measure_durations: bool
 ) -> list[SyntaxDiagnostic]:
+    # 分页标记是下一页编号、声部与原文位置的边界，不能被错误恢复掩码抹掉。
+    try:
+        page_errors = session.prepare()
+    except JianpuSyntaxError as exc:
+        return [exc.diagnostic()]
+    normalized = session.text
+    token_lines, diagnostics = _check_tokens(session, bool(page_errors))
+    if diagnostics and not check_measure_durations:
+        return page_errors + diagnostics
+    result = _recover_parts(session, token_lines, diagnostics, check_measure_durations)
+    if result is None:
+        return page_errors + diagnostics
+    duration_text, duration_parts = result
+    _assign_measure_number_bases(duration_parts)
+
+    diagnostics.extend(
+        _ending_nested_repeat_warnings(session.positions, duration_parts)
+    )
+    if _PART_MARKER_START_RE.search(normalized) or _PAGE_MARKER_START_RE.search(
+        normalized
+    ):
+        try:
+            _validate_part_ending_houses(duration_text, duration_parts, token_lines)
+        except JianpuSyntaxError as exc:
+            diagnostic = exc.diagnostic()
+            if not check_measure_durations:
+                return page_errors + [diagnostic]
+            if not any(item.id == diagnostic.id for item in diagnostics):
+                diagnostics.append(diagnostic)
+
+        try:
+            _validate_part_measure_counts(duration_text, duration_parts)
+        except JianpuSyntaxError as exc:
+            diagnostic = exc.diagnostic()
+            if not check_measure_durations:
+                return page_errors + [diagnostic]
+            if not any(item.id == diagnostic.id for item in diagnostics):
+                diagnostics.append(diagnostic)
+    if check_measure_durations:
+        diagnostics.extend(
+            _measure_duration_diagnostics(
+                session.positions,
+                duration_parts,
+                excluded_ranges=[(item.start, item.end) for item in diagnostics],
+            )
+        )
+    return page_errors + diagnostics
+
+
+def _check_tokens(
+    session: ValidationSession,
+    has_missing_parts: bool,
+) -> tuple[list[_Token], list[SyntaxDiagnostic]]:
     normalized = session.text
     diagnostics: list[SyntaxDiagnostic] = []
     try:
-        _validate_marker_structure(normalized)
-        token_lines = _read_validation_tokens(normalized, diagnostics)
+        token_lines = _read_validation_tokens(
+            normalized, diagnostics, has_missing_parts
+        )
         _relabel_measure_numbers(
             token_lines, _measure_number_spans(normalized, token_lines, session=session)
         )
@@ -123,97 +172,82 @@ def _validate_jianpu_text(
             diagnostics.append(exc.diagnostic())
             if _is_structural_syntax_error(exc):
                 break
-    if diagnostics and not check_measure_durations:
-        return diagnostics
+    return token_lines, diagnostics
+
+
+def _record_parse_error(
+    diagnostics: list[SyntaxDiagnostic], issue: SyntaxDiagnostic, check_durations: bool
+) -> bool:
+    """记录诊断，只有可局部遮盖的正文错误才允许重试。"""
+    if any(item.id == issue.id for item in diagnostics):
+        return False
+    if issue.end <= issue.start and diagnostics:
+        return False
+    diagnostics.append(issue)
+    return (
+        check_durations
+        and issue.end > issue.start
+        and issue.description.key
+        not in {
+            "diagnostic.partOrder",
+            "diagnostic.partName",
+            "diagnostic.partJson",
+            "diagnostic.multiRestParts",
+            "diagnostic.beforePart",
+        }
+    )
+
+
+def _recover_parts(
+    session: ValidationSession,
+    token_lines: list[_Token],
+    diagnostics: list[SyntaxDiagnostic],
+    check_measure_durations: bool,
+) -> tuple[str, list[ParsedJianpuPart]] | None:
+    normalized = session.text
     mask: _DiagnosticMask | None = None
     duration_text = normalized
     if diagnostics:
-        mask = _DiagnosticMask(normalized, token_lines, session.positions)
-        for diagnostic in diagnostics:
-            mask.add(diagnostic)
+        mask = _DiagnosticMask(normalized, token_lines, session.positions, diagnostics)
         duration_text = mask.text()
-    has_markers = _PART_MARKER_START_RE.search(
-        normalized
-    ) or _PAGE_MARKER_START_RE.search(normalized)
-    duration_parts: list[ParsedJianpuPart] = []
     for _attempt in range(100):
         try:
-            duration_parts = session.parts(duration_text)
+            return duration_text, session.parts(duration_text)
         except JianpuSyntaxError as exc:
             _relabel_part_error_measure(duration_text, exc.token, session=session)
             diagnostic = exc.diagnostic()
         except ValueError as exc:
             diagnostic = _document_syntax_diagnostic(normalized, str(exc))
         except Exception as exc:  # noqa: BLE001 — 兜底，防止内部错误逃逸成 HTTP 500
-            if diagnostics:
-                return diagnostics
-            return [
-                _document_syntax_diagnostic(
-                    normalized, f"内部解析错误（{type(exc).__name__}）：{exc}"
+            if not diagnostics:
+                diagnostics.append(
+                    _document_syntax_diagnostic(
+                        normalized, f"内部解析错误（{type(exc).__name__}）：{exc}"
+                    )
                 )
-            ]
-        else:
-            break
+            return None
 
-        if not check_measure_durations:
-            return [diagnostic]
-        if diagnostic.end <= diagnostic.start or any(
-            item.id == diagnostic.id for item in diagnostics
-        ):
-            return diagnostics or [diagnostic]
-        diagnostics.append(diagnostic)
+        if not _record_parse_error(diagnostics, diagnostic, check_measure_durations):
+            return None
         if mask is None:
             mask = _DiagnosticMask(normalized, token_lines, session.positions)
         mask.add(diagnostic)
         masked = mask.text()
         if masked == duration_text:
-            return diagnostics
+            return None
         duration_text = masked
-    else:
-        return diagnostics
-
-    _assign_measure_number_bases(duration_parts)
-
-    diagnostics.extend(
-        _ending_nested_repeat_warnings(session.positions, duration_parts)
-    )
-    if has_markers:
-        try:
-            _validate_part_ending_houses(duration_text, duration_parts, token_lines)
-        except JianpuSyntaxError as exc:
-            diagnostic = exc.diagnostic()
-            if not check_measure_durations:
-                return [diagnostic]
-            if not any(item.id == diagnostic.id for item in diagnostics):
-                diagnostics.append(diagnostic)
-
-    if has_markers:
-        try:
-            _validate_part_measure_counts(duration_text, duration_parts)
-        except JianpuSyntaxError as exc:
-            diagnostic = exc.diagnostic()
-            if not check_measure_durations:
-                return [diagnostic]
-            if not any(item.id == diagnostic.id for item in diagnostics):
-                diagnostics.append(diagnostic)
-    if check_measure_durations:
-        diagnostics.extend(
-            _measure_duration_diagnostics(
-                session.positions,
-                duration_parts,
-                excluded_ranges=[(item.start, item.end) for item in diagnostics],
-            )
-        )
-    return diagnostics
+    return None
 
 
 def _read_validation_tokens(
-    text: str, diagnostics: list[SyntaxDiagnostic]
+    text: str, diagnostics: list[SyntaxDiagnostic], has_missing_parts: bool
 ) -> list[_Token]:
-    if not (_PART_MARKER_RE.search(text) and _LYRIC_BLOCK_START.search(text)):
+    if not has_missing_parts and not (
+        _PART_MARKER_RE.search(text) and _LYRIC_BLOCK_START.search(text)
+    ):
         return _read_new_syntax(text)[1]
 
-    # Lyrics belong to a single part, including when every part has a lyric block.
+    # 歌词属于具体分谱。缺分谱的页只报告页级错误，不让残缺正文影响有效页。
     tokens: list[_Token] = []
     for start, end, _ in _part_bounds_from_markers(text):
         try:
@@ -237,7 +271,7 @@ def _read_validation_tokens(
 
 
 def _validate_jianpu_lyrics(
-    session: _ValidationSession,
+    session: ValidationSession,
 ) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
     normalized = session.text
     if not _LYRIC_BLOCK_START.search(normalized):
@@ -306,7 +340,11 @@ class _DiagnosticMask:
     """Apply diagnostic masks in discovery order, without rescanning old ranges."""
 
     def __init__(
-        self, text: str, tokens: list[_Token], positions: _TextPositionIndex
+        self,
+        text: str,
+        tokens: list[_Token],
+        positions: _TextPositionIndex,
+        issues: list[SyntaxDiagnostic] | None = None,
     ) -> None:
         self.original = text
         self.characters = list(text)
@@ -320,6 +358,8 @@ class _DiagnosticMask:
             key=lambda token: token.start_utf16 or 0,
         )
         self.starts = [token.start_utf16 or 0 for token in self.tokens]
+        for issue in issues or ():
+            self.add(issue)
 
     def text(self) -> str:
         return "".join(self.characters)
@@ -363,46 +403,6 @@ class _DiagnosticMask:
             self.characters[body_index] = "0".ljust(
                 self.positions.offsets[body_index + 1]
                 - self.positions.offsets[body_index]
-            )
-
-
-def _validate_marker_structure(text: str) -> None:
-    page_markers = _find_page_markers(text)
-    if len(page_markers) != len(list(_PAGE_MARKER_START_RE.finditer(text))):
-        offending = _first_invalid_marker_line(
-            text, _PAGE_MARKER_RE, _PAGE_MARKER_START_RE
-        )
-        raise JianpuSyntaxError(
-            offending,
-            msg("diagnostic.pageFormat"),
-        )
-    for index, marker in enumerate(page_markers, start=1):
-        if marker.number != index:
-            raise JianpuSyntaxError(
-                _source_token(text, marker.start, marker.end),
-                msg("diagnostic.pageOrder", expected=index, actual=marker.number),
-            )
-    part_markers = list(_PART_MARKER_RE.finditer(text))
-    if len(part_markers) != len(list(_PART_MARKER_START_RE.finditer(text))):
-        offending = _first_invalid_marker_line(
-            text, _PART_MARKER_RE, _PART_MARKER_START_RE
-        )
-        raise JianpuSyntaxError(
-            offending,
-            msg("diagnostic.partFormat"),
-        )
-    for index, match in enumerate(part_markers, start=1):
-        try:
-            parsed_name = json.loads(match.group("name"))
-        except json.JSONDecodeError as exc:
-            raise JianpuSyntaxError(
-                _source_token(text, match.start(), match.end()),
-                msg("diagnostic.partJson", index=index),
-            ) from exc
-        if not isinstance(parsed_name, str):
-            raise JianpuSyntaxError(
-                _source_token(text, match.start(), match.end()),
-                msg("diagnostic.partName", index=index),
             )
 
 

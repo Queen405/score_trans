@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from .jianpu_text import _ValidationSession
+from .validation_session import ValidationSession
 from .notation_types import _Token, _utf16_length
 from .part_checks import _assign_measure_number_bases
+from .part_sections import part_ranges
 from .section_markers import (
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
@@ -18,7 +19,7 @@ def _measure_number_spans(
     text: str,
     tokens: list[_Token] | None = None,
     *,
-    session: _ValidationSession,
+    session: ValidationSession,
 ) -> list[tuple[int, int, int]]:
     """各声部段的 (start_utf16, end_utf16, 连续起始小节号)。
 
@@ -49,37 +50,12 @@ def _part_bounds_from_markers(text: str) -> list[tuple[int, int, bool]]:
 
     不依赖解析成功；切分规则与 `parse_jianpu_parts`（含 F2 的 @page 切断与页眉前移）一致。
     """
-    page_markers = _find_page_markers(text)
+    pages = _find_page_markers(text)
     markers = list(_PART_MARKER_RE.finditer(text))
-    bounds: list[tuple[int, int, bool]] = []
-    current_page_start = -1
-    pending_header_start: int | None = None
-    for index, match in enumerate(markers):
-        preceding_pages = [pm for pm in page_markers if pm.start < match.start()]
-        page_start = preceding_pages[-1].start if preceding_pages else -1
-        is_page_first = page_start != current_page_start
-        current_page_start = page_start
-        start = match.end()
-        if text[start : start + 2] == "\r\n":
-            start += 2
-        elif start < len(text) and text[start] in {"\n", "\r"}:
-            start += 1
-        if pending_header_start is not None:
-            start = min(start, pending_header_start)
-            pending_header_start = None
-        end = markers[index + 1].start() if index + 1 < len(markers) else len(text)
-        next_page_start = next(
-            (pm.start for pm in page_markers if start < pm.start < end),
-            None,
-        )
-        if next_page_start is not None:
-            end = next_page_start
-            header_newline = text.find("\n", next_page_start)
-            pending_header_start = (
-                len(text) if header_newline < 0 else header_newline + 1
-            )
-        bounds.append((start, end, is_page_first))
-    return bounds
+    return [
+        (start, end, ordinal == 1)
+        for start, end, _, ordinal in part_ranges(text, pages, markers)
+    ]
 
 
 def _estimate_measure_spans(
@@ -87,7 +63,7 @@ def _estimate_measure_spans(
     bounds: list[tuple[int, int, bool]],
     tokens: list[_Token],
     *,
-    session: _ValidationSession,
+    session: ValidationSession,
 ) -> list[tuple[int, int, int]]:
     """解析失败时估算各声部段的连续起始号。
 
@@ -147,7 +123,7 @@ def _relabel_measure_numbers(
 
 
 def _relabel_part_error_measure(
-    text: str, token: _Token, *, session: _ValidationSession
+    text: str, token: _Token, *, session: ValidationSession
 ) -> None:
     """把第二轮按声部分段解析抛错的段内局部小节号改写为按页连续显示号。
 
