@@ -7,7 +7,7 @@
 # extraResources maps the prebuilt backend + third_party bundles (produced in
 # build-resources/ by the build flow) into the app's resources/ directory, where
 # paths.py resolves PROJECT_ROOT = resources/ and settings.py reads
-# resources/third_party/{audiveris,jre,gradle_home}.
+# resources/third_party/{audiveris,jre}.
 
 appId: com.scoretrans.app
 productName: Score Trans
@@ -17,9 +17,10 @@ directories:
   output: dist-electron
   buildResources: build
 
-# Use electron-builder defaults for `files` (includes out/ + production
-# node_modules, excludes devDeps and build artifacts). The renderer/main/preload
-# bundles live in out/ (see package.json "main": ./out/main/index.js).
+# Vite bundles the renderer, main and preload dependencies into out/.
+files:
+  - "out/**/*"
+  - LICENSE
 
 extraResources:
   - from: ../build-resources/LICENSE
