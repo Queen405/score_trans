@@ -777,3 +777,35 @@ test('a delayed source map body cannot replace the markers of the next page', as
     scope.stop()
   }
 })
+
+test('leaving a lazy syntax result cancels its pending scroll and highlight', async () => {
+  let dispose
+  const load = createLoader({
+    vue: {
+      ref: value => ({ value }),
+      nextTick: () => Promise.resolve(),
+      onBeforeUnmount: cleanup => { dispose = cleanup },
+    },
+  })
+  const { useSyntaxNavigation } = load('composables/syntax/useSyntaxNavigation.ts')
+  const nav = useSyntaxNavigation({ searchQuery: { value: 'keyword' }, activeProfile: { value: 'general' } })
+  const scrolls = []
+  const waiting = Promise.withResolvers()
+  const original = globalThis.window
+  globalThis.window = { requestAnimationFrame: resolve => waiting.resolve(resolve) }
+  try {
+    nav.bodyRef.value = { querySelectorAll: () => [], scrollTo: () => scrolls.push('top') }
+    const pending = nav.openSearchResult({ sectionId: 'performance-marks', key: 'late' })
+    const frame = await waiting.promise
+    nav.selectSection('quick-start')
+    frame()
+    await pending
+    assert.equal(nav.activeSection.value, 'quick-start')
+    assert.equal(nav.isHighlighted('late'), false)
+    assert.deepEqual(scrolls, ['top'])
+  } finally {
+    dispose()
+    if (original === undefined) delete globalThis.window
+    else globalThis.window = original
+  }
+})

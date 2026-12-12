@@ -381,52 +381,26 @@
 <script setup lang="ts">
 import MarkPreviewImage from '../components/MarkPreviewImage.vue'
 import SyntaxHighlightText from '../components/SyntaxHighlightText.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import { CheckmarkOutline, CopyOutline, SearchOutline } from '@vicons/ionicons5'
-import { NButton, NEmpty, NIcon, NInput, NSkeleton, NTabPane, NTabs, NTooltip, useMessage } from 'naive-ui'
-import { requireData } from '../api/client'
-import { notationApi } from '../api/notation'
+import { NButton, NEmpty, NIcon, NInput, NSkeleton, NTabPane, NTabs, NTooltip } from 'naive-ui'
 import { performanceMarkImage } from '../utils/performanceMarkImages'
 import { t } from '../i18n'
-import type { InstrumentProfileCatalog } from '../models/types'
 import { quickStartExample, quickStartLines, quickStartLineNumbers } from '../utils/quickStartScore'
-import { useSyntaxSections, type SectionId } from '../composables/useSyntaxSections'
+import { useSyntaxSections } from '../composables/useSyntaxSections'
+import { useSyntaxCopy } from '../composables/syntax/useSyntaxCopy'
+import { useSyntaxProfiles } from '../composables/syntax/useSyntaxProfiles'
+import { useSyntaxSearch } from '../composables/syntax/useSyntaxSearch'
+import { useSyntaxNavigation } from '../composables/syntax/useSyntaxNavigation'
 
 const { docSections, syntaxSections, quickReferenceEntries } = useSyntaxSections()
+const { copiedBlock, copyExample } = useSyntaxCopy()
 
-interface SearchItem {
-  key: string
-  groupKey: string
-  groupTitle: string
-  sectionId: SectionId
-  sectionTitle: string
-  syntax: string
-  name: string
-  description: string
-  keywords: string[]
-  profileId?: string
-  markId?: string
-}
+const { activeProfile, loadingProfiles, profileError, orderedProfiles, loadProfiles } = useSyntaxProfiles()
 
-interface SearchGroup {
-  key: string
-  title: string
-  items: SearchItem[]
-}
+const { searchQuery, normalizedQuery, searchGroups, searchResultCount } = useSyntaxSearch({ syntaxSections, orderedProfiles })
 
-const message = useMessage()
-const bodyRef = ref<HTMLElement | null>(null)
-const searchQuery = ref('')
-const highlightKey = ref('')
-let highlightTimer: ReturnType<typeof setTimeout> | null = null
-let frameHandle: number | null = null
-const activeSection = ref<SectionId>('quick-start')
-const profiles = ref<InstrumentProfileCatalog[]>([])
-const activeProfile = ref<string>('general')
-const loadingProfiles = ref(true)
-const profileError = ref('')
-const copiedBlock = ref<string | null>(null)
-let copyResetTimer: ReturnType<typeof setTimeout> | null = null
+const { bodyRef, activeSection, isHighlighted, selectSection, openSearchResult } = useSyntaxNavigation({ searchQuery, activeProfile })
 
 const activeMeta = computed(
   () => docSections.value.find((section) => section.id === activeSection.value) ?? docSections.value[0],
@@ -435,253 +409,6 @@ const activeMeta = computed(
 const activeTableSection = computed(
   () => syntaxSections.value.find((section) => section.id === activeSection.value) ?? null,
 )
-
-const normalizedQuery = computed(() => normalizeText(searchQuery.value))
-
-const orderedProfiles = computed(() => {
-  const order = ['general', 'erhu', 'ruan', 'guzheng']
-  return [...profiles.value].sort(
-    (left, right) => order.indexOf(left.id) - order.indexOf(right.id),
-  )
-})
-
-const searchGroups = computed<SearchGroup[]>(() => {
-  if (!normalizedQuery.value) return []
-
-  const items: SearchItem[] = [
-    {
-      key: 'quick-start-example',
-      groupKey: 'quick-start',
-      groupTitle: t('syntax.quickStartExample.groupTitle'),
-      sectionId: 'quick-start',
-      sectionTitle: t('syntax.quickStartExample.sectionTitle'),
-      syntax: 'title=卡农 …',
-      name: t('syntax.quickStartExample.name'),
-      description: t('syntax.quickStartExample.description'),
-      keywords: [quickStartExample],
-    },
-    ...syntaxSections.value.flatMap((section) =>
-      section.entries.map((entry) => ({
-        key: `${section.id}-${entry.syntax}`,
-        groupKey: section.id,
-        groupTitle: section.title,
-        sectionId: section.id,
-        sectionTitle: section.title,
-        syntax: entry.syntax,
-        name: entry.name,
-        description: entry.description,
-        keywords: entry.keywords ?? [],
-      })),
-    ),
-    ...orderedProfiles.value.flatMap((profile) => {
-      const groupKey = `profile-${profile.id}`
-      const sectionTitle = `${profile.name}${t('syntax.profiles.techniquesSuffix')}`
-      const marks: SearchItem[] = (profile.marks ?? []).map((mark) => ({
-        key: `${groupKey}-${mark.id}`,
-        groupKey,
-        groupTitle: sectionTitle,
-        sectionId: 'performance-marks',
-        sectionTitle,
-        syntax: mark.syntax,
-        name: mark.name,
-        description: mark.description,
-        keywords: [mark.category, mark.placement, mark.target ?? ''],
-        profileId: profile.id,
-  markId: mark.id,
-      }))
-      const rangeExamples: SearchItem[] = (profile.range_examples ?? []).map((example, index) => ({
-        key: `${groupKey}-range-${index}`,
-        groupKey,
-        groupTitle: sectionTitle,
-        sectionId: 'performance-marks',
-        sectionTitle,
-        syntax: example.syntax,
-        name: t('syntax.profiles.range'),
-        description: example.description,
-        keywords: ['范围', '整小节'],
-        profileId: profile.id,
-      }))
-      const combinationExamples: SearchItem[] = (profile.combination_examples ?? []).map(
-        (example, index) => ({
-          key: `${groupKey}-combination-${index}`,
-          groupKey,
-          groupTitle: sectionTitle,
-          sectionId: 'performance-marks',
-          sectionTitle,
-          syntax: example.syntax,
-          name: t('syntax.profiles.combination'),
-          description: example.description,
-          keywords: ['组合'],
-          profileId: profile.id,
-        }),
-      )
-      return [...marks, ...rangeExamples, ...combinationExamples]
-    }),
-  ]
-
-  const matchingItems = items.filter((item) =>
-    normalizeText([
-      item.syntax,
-      item.name,
-      item.description,
-      item.sectionTitle,
-      ...item.keywords,
-    ].join(' ')).includes(normalizedQuery.value),
-  )
-
-  const groups = new Map<string, SearchGroup>()
-  for (const item of matchingItems) {
-    const group = groups.get(item.groupKey)
-    if (group) {
-      group.items.push(item)
-    } else {
-      groups.set(item.groupKey, {
-        key: item.groupKey,
-        title: item.groupTitle,
-        items: [item],
-      })
-    }
-  }
-  return [...groups.values()]
-})
-
-const searchResultCount = computed(() =>
-  searchGroups.value.reduce((total, group) => total + group.items.length, 0),
-)
-
-onMounted(() => {
-  void loadProfiles()
-})
-
-onBeforeUnmount(() => {
-  if (copyResetTimer) clearTimeout(copyResetTimer)
-  clearHighlight()
-})
-
-function normalizeText(value: string): string {
-  return value.trim().toLocaleLowerCase('zh-CN')
-}
-
-async function loadProfiles(): Promise<void> {
-  loadingProfiles.value = true
-  profileError.value = ''
-  try {
-    profiles.value = await requireData(notationApi.listInstrumentProfiles())
-    const preferredProfile = profiles.value.find(
-      (profile) => profile.id === 'general',
-    )
-    if (!profiles.value.some((profile) => profile.id === activeProfile.value)) {
-      activeProfile.value = preferredProfile?.id ?? profiles.value[0]?.id ?? 'general'
-    }
-  } catch {
-    profileError.value = t('syntax.profiles.error')
-  } finally {
-    loadingProfiles.value = false
-  }
-}
-
-function clearHighlight(): void {
-  if (highlightTimer) {
-    clearTimeout(highlightTimer)
-    highlightTimer = null
-  }
-  if (frameHandle !== null) {
-    window.cancelAnimationFrame(frameHandle)
-    frameHandle = null
-  }
-  highlightKey.value = ''
-}
-
-function scheduleHighlightClear(): void {
-  if (highlightTimer) clearTimeout(highlightTimer)
-  highlightTimer = setTimeout(() => {
-    highlightTimer = null
-    highlightKey.value = ''
-  }, 2600)
-}
-
-function isHighlighted(key: string): boolean {
-  return highlightKey.value === key
-}
-
-function scrollBodyToTop(): void {
-  bodyRef.value?.scrollTo({ top: 0 })
-}
-
-function selectSection(sectionId: SectionId): void {
-  clearHighlight()
-  activeSection.value = sectionId
-  searchQuery.value = ''
-  scrollBodyToTop()
-}
-
-function nextFrameAsync(): Promise<void> {
-  return new Promise((resolve) => {
-    frameHandle = window.requestAnimationFrame(() => {
-      frameHandle = null
-      resolve()
-    })
-  })
-}
-
-function findTargetElement(key: string): HTMLElement | null {
-  const body = bodyRef.value
-  if (!body || !key) return null
-  // 不使用 CSS 属性选择器：item.key 含 \ $ ( ) 等字符，反斜杠会被当作转义符
-  for (const node of Array.from(body.querySelectorAll<HTMLElement>('[data-search-key]'))) {
-    if (node.dataset.searchKey === key) return node
-  }
-  return null
-}
-
-async function waitForTarget(key: string, maxFrames: number): Promise<HTMLElement | null> {
-  for (let attempt = 0; attempt < maxFrames; attempt += 1) {
-    const existing = findTargetElement(key)
-    if (existing) return existing
-    await nextFrameAsync()
-  }
-  return findTargetElement(key)
-}
-
-async function revealSearchTarget(key: string, needsLazyRender: boolean): Promise<void> {
-  await nextTick()
-  // 演奏技巧区的标签面板是懒渲染的且带切换动画，需要轮询等待其出现在 DOM 中
-  const target = await waitForTarget(key, needsLazyRender ? 12 : 2)
-  if (!target) {
-    scrollBodyToTop()
-    scheduleHighlightClear()
-    return
-  }
-  target.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  scheduleHighlightClear()
-}
-
-async function openSearchResult(item: SearchItem): Promise<void> {
-  // 重复点击同一项时先渲染一帧（移除高亮类），保证动画能够重播
-  const repeated = highlightKey.value === item.key
-  clearHighlight()
-  if (repeated) await nextTick()
-
-  if (item.profileId) activeProfile.value = item.profileId
-  activeSection.value = item.sectionId
-  highlightKey.value = item.key
-  searchQuery.value = ''
-  await revealSearchTarget(item.key, item.sectionId === 'performance-marks')
-}
-
-async function copyExample(block: string, content: string): Promise<void> {
-  try {
-    await window.navigator.clipboard.writeText(content)
-    copiedBlock.value = block
-    message.success(t('syntax.message.exampleCopied'))
-    if (copyResetTimer) clearTimeout(copyResetTimer)
-    copyResetTimer = setTimeout(() => {
-      copiedBlock.value = null
-    }, 1600)
-  } catch {
-    message.error(t('syntax.message.copyFailed'))
-  }
-}
 </script>
 
 <style scoped src="../styles/SyntaxView.css"></style>

@@ -474,23 +474,16 @@ import JianpuEditor from '../components/JianpuEditor.vue'
 import { computed, ref, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
-import { useLogStore } from '../stores/log'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
 import { historyApi } from '../api/history'
 import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
 import MarkerInspector from '../components/MarkerInspector.vue'
 import PublicationPreview from '../components/PublicationPreview.vue'
 import LiveJianpuPreview from '../components/LiveJianpuPreview.vue'
-import { hasJianpuPageMarkers, parseJianpuPageSections } from '../utils/jianpuPageSections'
+import { parseJianpuPageSections } from '../utils/jianpuPageSections'
 import { notifyHistoryUpdated } from '../utils/historyEvents'
 import { createWorkspacePersistence } from '../utils/workspacePersistence'
-import {
-  ImageOutline,
-  CheckmarkOutline,
-  CloseOutline,
-  PencilOutline,
-  RefreshOutline,
-} from '@vicons/ionicons5'
+import { ImageOutline, CheckmarkOutline, CloseOutline, PencilOutline, RefreshOutline } from '@vicons/ionicons5'
 import { NButton, NIcon, NModal, NSpin } from 'naive-ui'
 import { t } from '../i18n'
 import { useWorkspacePanes } from '../composables/useWorkspacePanes'
@@ -508,7 +501,7 @@ import { useDocumentEditing } from '../composables/useDocumentEditing'
 import { useWorkspaceNavigation } from '../composables/useWorkspaceNavigation'
 import { useOutputErrors } from '../composables/useOutputErrors'
 import { useWorkspaceCommands } from '../composables/useWorkspaceCommands'
-
+import { usePageSectionFlash } from '../composables/editor/usePageSectionFlash'
 
 const store = useWorkspaceStore()
 const settings = useSettingsStore()
@@ -521,7 +514,6 @@ const {
   workspaceResize, liveEditorRatio, startWorkspaceResize, moveWorkspaceResize,
   finishWorkspaceResize, resizeWorkspaceWithKeyboard, startLiveResize,
 } = useWorkspacePanes()
-const log = useLogStore()
 const syntaxStore = useSyntaxDiagnosticsStore()
 const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
 const {
@@ -554,7 +546,8 @@ const currentPlaybackGroupIndex = ref(-1)
 const playbackHighlight = ref<PlaybackHighlight>(emptyPlaybackHighlight())
 const playbackPosition = ref({ tick: -1, onsetTick: -1, ppq: 480 })
 const errorLine = ref(-1)
-const flashLine = ref(-1)
+const { flashLine, flashCurrentPageSection } = usePageSectionFlash({ isManualJianpu })
+
 const emit = defineEmits<{ 'retry-transcription': [] }>()
 const hasUntranscribedPages = computed(() => store.currentBatchPages.some((page) => page.status === 'transcription_pending'))
 const canRenderCurrentScore = computed(() => !hasUntranscribedPages.value
@@ -717,40 +710,6 @@ async function saveBeforeNewJianpu(): Promise<void> {
   if (!canStartNewJianpu.value) return
   if (await saveJianpu() && !store.currentBatchHasUnsavedChanges && !hasPendingMeasureEdit()) {
     settleDiscardConfirmation(true)
-  }
-}
-
-/** 让编辑器跳转到指定行并闪两下；同一行可重复触发。 */
-function requestEditorFlash(line: number): void {
-  if (line < 0) return
-  flashLine.value = -1
-  void nextTick(() => { flashLine.value = line })
-}
-
-/**
- * 计算当前页（左侧图片）对应的编辑器文本段落行号，并触发闪烁。
- * 同时校验左侧图片与右侧 P1/P2 段落是否一一对应；不一致时记录告警。
- * @param source 触发来源，用于告警日志
- */
-function flashCurrentPageSection(source: string): void {
-  if (isManualJianpu.value) return
-  const text = store.currentBatchJianpuText
-  if (!hasJianpuPageMarkers(text)) return
-  const sections = parseJianpuPageSections(text)
-  const batchPages = store.currentBatchPages
-  const currentPage = store.currentPage
-  const localIdx = currentPage ? batchPages.indexOf(currentPage) : -1
-
-  if (sections.length !== batchPages.length) {
-    log.addLog(
-      t('convert.log.sectionMismatch', { source, pages: batchPages.length, sections: sections.length }),
-      'warn',
-    )
-  }
-  if (localIdx < 0) return
-  const section = sections[localIdx] ?? sections[0]
-  if (section && section.markerLineIndex >= 0) {
-    requestEditorFlash(section.markerLineIndex)
   }
 }
 
