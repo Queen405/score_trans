@@ -105,24 +105,6 @@
     </div>
     <div class="ws-toolbar-actions">
       <WorkspaceCommand
-        :label="t('convert.toolbar.liveRender')"
-        :aria-pressed="liveRenderEnabled"
-        :disabled="layoutEditorOpen"
-        @click="emit('toggleLive')"
-      >
-        <svg
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-        >
-          <path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8Z" />
-          <circle
-            cx="8"
-            cy="8"
-            r="2"
-          />
-        </svg>
-      </WorkspaceCommand>
-      <WorkspaceCommand
         :label="t('convert.toolbar.layout')"
         :aria-expanded="layoutEditorOpen"
         :loading="isRenderingFinal && !layoutEditorOpen"
@@ -292,7 +274,6 @@ const props = defineProps<{
   isManualJianpu: boolean
   currentBatchLocalIndex: number
   recognitionStageText: string
-  liveRenderEnabled: boolean
   canRenderCurrentScore: boolean
   editMode: boolean
 }>()
@@ -300,7 +281,6 @@ const emit = defineEmits<{
   history: []
   newJianpu: []
   step: [delta: -1 | 1]
-  toggleLive: []
   layout: []
   reset: []
 }>()

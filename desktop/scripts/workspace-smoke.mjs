@@ -97,7 +97,7 @@ async function openWorkspace(t, viewport) {
   return { page, workspace, button, errors }
 }
 
-test('历史侧栏的开关状态和提示同步', { timeout: 60_000 }, async t => {
+test('窄工作台保持单行，切换即时渲染不影响页码和八度操作', { timeout: 60_000 }, async t => {
   const { page, workspace, button, errors } = await openWorkspace(t, { width: 1200, height: 800 })
   const history = button('历史记录')
   assert.equal(await history.getAttribute('aria-expanded'), 'false')
@@ -106,9 +106,48 @@ test('历史侧栏的开关状态和提示同步', { timeout: 60_000 }, async t 
   await workspace.locator('#workspace-history.open').waitFor()
   assert.equal(await history.getAttribute('aria-expanded'), 'true')
   assert.equal(await history.getAttribute('title'), '收起历史侧栏')
+  const toolbar = workspace.locator('.ws-toolbar')
+  const live = button('即时渲染')
+  assert.equal(await toolbar.getByRole('button', { name: '即时渲染' }).count(), 0)
+  for (const name of ['谱面排版', '历史版本', '重置', '即时渲染']) {
+    const command = button(name)
+    assert.equal(await command.getAttribute('title'), name)
+    assert.ok(await command.locator('svg').isVisible())
+    assert.ok(await command.getByText(name, { exact: true }).isHidden())
+  }
+  assert.ok(await button('导出 PDF').isVisible())
+  assert.ok(await toolbar.evaluate(el => {
+    const left = el.querySelector('.ws-toolbar-left').getBoundingClientRect()
+    const right = el.querySelector('.ws-toolbar-actions').getBoundingClientRect()
+    return el.scrollWidth <= el.clientWidth && left.top < right.bottom && right.top < left.bottom
+  }))
+  await button('新建简谱').click()
+  const score = Array.from({ length: 8 }, (_, i) => `// @page ${i + 1}\n1=C 4/4\n1 2 3 4 |`).join('\n')
+  await workspace.locator('.editor-shell textarea').fill(score)
+  await workspace.getByRole('textbox', { name: '源码页码' }).waitFor()
+  const actions = workspace.locator('.editor-page-actions')
+  const [toggle, up, down] = await Promise.all([live, button('升八度'), button('降八度')].map(el => el.boundingBox()))
+  assert.ok(toggle.x + toggle.width <= up.x && up.x + up.width <= down.x)
+  assert.ok(await actions.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth))
+  await live.click()
+  assert.equal(await live.getAttribute('aria-pressed'), 'false')
+  assert.equal(await workspace.locator('.live-preview').count(), 0)
+  // 鼠标移开后按钮仍保留焦点，不能继续显示开启时的底色。
+  await page.mouse.move(1, 1)
+  await page.waitForFunction(() => {
+    const el = document.activeElement
+    return el.matches('.editor-commands [aria-pressed="false"]')
+      && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'
+  })
+  await live.press('Space')
+  await workspace.locator('.live-preview').waitFor()
+  assert.equal(await live.getAttribute('aria-pressed'), 'true')
   await history.click()
   assert.equal(await history.getAttribute('aria-expanded'), 'false')
   assert.equal(await workspace.locator('#workspace-history.open').count(), 0)
+  await page.setViewportSize({ width: 1580, height: 800 })
+  await toolbar.getByText('谱面排版', { exact: true }).waitFor()
+  await live.getByText('即时渲染', { exact: true }).waitFor()
   assert.deepEqual(errors, [])
 })
 

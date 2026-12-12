@@ -18,13 +18,11 @@
         :is-manual-jianpu="isManualJianpu"
         :current-batch-local-index="currentBatchLocalIndex"
         :recognition-stage-text="recognitionStageText"
-        :live-render-enabled="liveRenderEnabled"
         :can-render-current-score="canRenderCurrentScore"
         :edit-mode="editMode"
         @history="historyBrowser.toggleHistory"
         @new-jianpu="handleNewJianpu"
         @step="stepFinalRenderPage"
-        @toggle-live="toggleLiveRender"
         @layout="layoutEditorOpen ? cancelLayoutEditor() : openLayoutEditor()"
         @reset="resetAll"
       />
@@ -353,24 +351,13 @@
                   @locate-source="handleLocateSourceFromRender"
                 >
                   <template #toolbar-actions>
-                    <div class="octave-actions">
-                      <n-button
-                        size="tiny"
-                        quaternary
-                        :disabled="!store.currentBatchId || !hasJianpuText || editorTransposing || layoutEditorOpen"
-                        @click="transposeOctaveShift(1)"
-                      >
-                        {{ t('convert.editor.octaveUp') }}
-                      </n-button>
-                      <n-button
-                        size="tiny"
-                        quaternary
-                        :disabled="!store.currentBatchId || !hasJianpuText || editorTransposing || layoutEditorOpen"
-                        @click="transposeOctaveShift(-1)"
-                      >
-                        {{ t('convert.editor.octaveDown') }}
-                      </n-button>
-                    </div>
+                    <EditorCommands
+                      :live-render-enabled="liveRenderEnabled"
+                      :layout-editor-open="layoutEditorOpen"
+                      :can-transpose="!!store.currentBatchId && hasJianpuText && !editorTransposing"
+                      @toggle-live="toggleLiveRender"
+                      @transpose="transposeOctaveShift"
+                    />
                   </template>
                 </jianpu-editor>
               </div>
@@ -470,6 +457,7 @@
 
 <script setup lang="ts">
 import WorkspaceToolbar from '../components/WorkspaceToolbar.vue'
+import EditorCommands from '../components/EditorCommands.vue'
 import HistoryDrawer from '../components/HistoryDrawer.vue'
 import BatchJianpuLayoutEditor from '../components/BatchJianpuLayoutEditor.vue'
 import OriginalPreview from '../components/OriginalPreview.vue'

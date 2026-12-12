@@ -229,13 +229,6 @@
   pointer-events: none;
 }
 
-.octave-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-}
-
 .editor-mode-switch {
   display: inline-flex;
   gap: 2px;
