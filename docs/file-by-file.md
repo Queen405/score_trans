@@ -47,10 +47,11 @@
 
 | 要查的行为 | 实现 |
 | --- | --- |
-| 即时预览、批次排版 | [渲染动作](../backend/score_trans/exec/render/actions.py)、[当前小节](../backend/score_trans/domain/parse/live_jianpu.py)、[批次编排](../backend/score_trans/services/render/batch.py) |
+| 即时预览、批次排版 | [渲染动作](../backend/score_trans/exec/render/actions.py)、[分谱解析](../backend/score_trans/domain/parse/live_jianpu.py)、[光标定位与预览范围](../backend/score_trans/domain/parse/live_measure.py)、[批次编排](../backend/score_trans/services/render/batch.py) |
 | 页面规划与增量绘制 | [渲染入口](../backend/score_trans/services/render/engraving/renderer.py)、[文档规划](../backend/score_trans/services/render/engraving/document_layout.py)、[页面](../backend/score_trans/services/render/engraving/page_render.py)、[行游标](../backend/score_trans/services/render/engraving/row_render.py) |
 | 音符碰撞与连音伸展 | [最小与自然间距](../backend/score_trans/services/render/engraving/spacing.py)、[约束求解](../backend/score_trans/services/render/engraving/spacing_constraints.py)、[和弦与变音](../backend/score_trans/services/render/engraving/pitch_layout.py) |
 | 声部与文字 | [声线](../backend/score_trans/services/render/engraving/staff_lanes.py)、[标注](../backend/score_trans/services/render/engraving/staff_annotations.py)、[歌词基线](../backend/score_trans/services/render/engraving/measure_text.py) |
+| 整小节与多小节休止 | [小节合并](../backend/score_trans/services/render/engraving/measure_columns.py)、[可用宽度](../backend/score_trans/services/render/engraving/measure_frame.py)、[横杠与计数](../backend/score_trans/services/render/engraving/rest_bar.py) |
 | 绘制与来源属性 | [系统行](../backend/score_trans/services/render/engraving/draw_system.py)、[小节](../backend/score_trans/services/render/engraving/draw_measure.py)、[音符](../backend/score_trans/services/render/engraving/draw_event.py)、[连线](../backend/score_trans/services/render/engraving/spanners.py) |
 | 试听与导出 | [工作台导出](../desktop/src/renderer/src/composables/useScoreExport.ts)、[MIDI 加载](../desktop/src/renderer/src/composables/useMidiPreview.ts)、[播放器](../desktop/src/renderer/src/composables/usePlayer.ts)、[音源](../desktop/src/renderer/src/composables/usePlayerPiano.ts)、[MIDI 与页面输出](../backend/score_trans/services/export/) |
 
