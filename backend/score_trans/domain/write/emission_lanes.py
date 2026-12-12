@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from copy import deepcopy
+from dataclasses import dataclass
 from fractions import Fraction
 
 from ...models.common.types import (
     PolyphonyMode,
 )
-from ...models.score import Event, JianpuScore, Measure
+from ...models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure
 from ..constants import DYNAMICS
 from ..voices import (
     LaneKey,
@@ -220,53 +221,53 @@ def _measure_event_groups(
     return [events]
 
 
-def _measure_lead_info(
-    measure: Measure,
-    current_key: str,
-    current_beats: int,
-    current_beat_type: int,
-    current_tempo: int | None,
-    *,
-    tempo_in_header: bool = False,
-) -> tuple[list[str], str, str, int, int, int | None, str | None]:
-    lead_tokens: list[str] = []
-    tempo_line: str | None = None
-    if measure.tempo is not None and (
-        measure.tempo != current_tempo
-        or (measure.tempo_declared and not tempo_in_header)
-    ):
-        tempo_line = f"tempo={measure.tempo}"
-        current_tempo = measure.tempo
-    if measure.target_key != current_key:
-        lead_tokens.append(f"1={measure.target_key}")
-        current_key = measure.target_key
-    if (
-        measure.beats_per_measure != current_beats
-        or measure.beat_type != current_beat_type
-    ):
-        lead_tokens.append(f"{measure.beats_per_measure}/{measure.beat_type}")
-        current_beats = measure.beats_per_measure
-        current_beat_type = measure.beat_type
-    return (
-        lead_tokens,
-        "",
-        current_key,
-        current_beats,
-        current_beat_type,
-        current_tempo,
-        tempo_line,
-    )
+@dataclass(frozen=True, slots=True)
+class WrittenMeasure:
+    index: int
+    measure: Measure
+    lead_tokens: list[str]
+    tempo_line: str | None
+    prefix: str
+
+    @property
+    def body_offset(self) -> int:
+        return len(self.prefix) + (
+            len(" ".join(self.lead_tokens)) + 1 if self.lead_tokens else 0
+        )
 
 
-def _lead_skip_length(lead_tokens: list[str], prefix: str) -> int:
-    if not lead_tokens:
-        return len(prefix)
-    return len(prefix) + len(" ".join(lead_tokens)) + 1
-
-
-def _written_measures(score: JianpuScore) -> Iterator[tuple[int, Measure]]:
+def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
+    """正文和来源区间共用同一组小节声明。多小节休止只输出一行。"""
+    if not score.measures:
+        return
+    first = score.measures[0]
+    current_key = first.target_key
+    current_beats = first.beats_per_measure
+    current_beat_type = first.beat_type
+    current_tempo = score.tempo or DEFAULT_TEMPO
     index = 0
     while index < len(score.measures):
         measure = score.measures[index]
-        yield index, measure
+        tempo_in_header = index == 0 and score.tempo == measure.tempo
+        lead_tokens: list[str] = []
+        tempo_line: str | None = None
+        if measure.tempo is not None and (
+            measure.tempo != current_tempo
+            or (measure.tempo_declared and not tempo_in_header)
+        ):
+            tempo_line = f"tempo={measure.tempo}"
+            current_tempo = measure.tempo
+        if measure.target_key != current_key:
+            lead_tokens.append(f"1={measure.target_key}")
+            current_key = measure.target_key
+        if (
+            measure.beats_per_measure != current_beats
+            or measure.beat_type != current_beat_type
+        ):
+            lead_tokens.append(f"{measure.beats_per_measure}/{measure.beat_type}")
+            current_beats = measure.beats_per_measure
+            current_beat_type = measure.beat_type
+
+        prefix = "|: " if index == 0 and measure.repeat_start else ""
+        yield WrittenMeasure(index, measure, lead_tokens, tempo_line, prefix)
         index += measure.multi_rest_count

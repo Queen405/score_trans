@@ -27,7 +27,6 @@ def _events_to_tokens(
     events: list[Event],
     *,
     accidental_mode: AccidentalMode,
-    lyrics: list[str],
 ) -> list[str]:
     tokens: list[str] = []
     full_rest = _full_measure_rest(events, measure)
