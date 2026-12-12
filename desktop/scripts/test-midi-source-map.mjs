@@ -338,3 +338,16 @@ test('unload while resuming audio never restarts playback for a discarded score'
   assert.equal(transport.state, 'stopped')
   player.dispose()
 })
+
+test('a real onset wins over an ornament attack, and event IDs cannot repeat', () => {
+  const onset = (tick, id, attacks) => marker(tick, {
+    kind: 'onset', score_tick: tick, score_group: tick, ranges: [],
+    events: [{ event_id: id, part_index: 0, staff: null, voice: '1', end_tick: 480, ranges: [], attack_ticks: attacks }],
+  })
+  const main = onset(0, 'main', [120, 240])
+  const map = readMidiSourceMap([...visits, main, onset(240, 'voice')])
+  assert.equal(map.onsets.get(120).scoreTick, 0)
+  assert.equal(map.onsets.get(240).scoreTick, 240)
+  assert.equal(readMidiSourceMap([...visits, main, onset(240, 'main')]), null)
+  assert.equal(readMidiSourceMap([...visits, onset(0, 'bad', [480])]), null)
+})

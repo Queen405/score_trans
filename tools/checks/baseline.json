@@ -1543,10 +1543,7 @@
     },
     "desktop/src/renderer/src/utils/midiSourceMap.ts": {
       "COMPLEX | ActivePlaybackEvents.update": 22,
-      "COMPLEX | readMidiSourceMap": 57,
-      "DEPTH | readMidiSourceMap": 7,
-      "FUNCTION | ActivePlaybackEvents.update": 50,
-      "FUNCTION | readMidiSourceMap": 62
+      "FUNCTION | ActivePlaybackEvents.update": 50
     },
     "desktop/src/renderer/src/utils/musicXmlBatch.ts": {
       "COMPLEX | planMusicXmlBatch.pages.map()": 26,
