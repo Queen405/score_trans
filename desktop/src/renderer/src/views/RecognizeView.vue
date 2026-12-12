@@ -261,7 +261,10 @@
                 <DocumentOutline />
               </n-icon>
             </div>
-            <div class="upload-info">
+            <div
+              class="upload-info"
+              :title="page.errorMessage.map(present).join(' · ')"
+            >
               <span class="upload-name">{{ page.inputFileName }}</span>
               <div class="upload-info-footer">
                 <span :class="['upload-status', page.status]">{{ statusText(page) }}</span>
@@ -331,6 +334,7 @@
 </template>
 
 <script setup lang="ts">
+import { notice, errorNotice, distinctMessages, type LocalizedMessage, type Notice } from '../i18n/notice'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
@@ -424,7 +428,7 @@ import {
   ArrowRedoOutline,
 } from '@vicons/ionicons5'
 import { NButton, NIcon, NProgress, NSelect, NSwitch, useMessage } from 'naive-ui'
-import { t } from '../i18n'
+import { t, present } from '../i18n'
 
 type RecognitionMode = 'omr' | 'ai'
 
@@ -451,7 +455,7 @@ interface PageResult {
   text_anchor_baseline_anchors?: PipelineResponse['text_anchors']
   text_attachments?: PipelineResponse['text_attachments']
   status: string
-  error_message: string
+  error_message: LocalizedMessage[]
   omr_file_id?: string
   musicxml_text?: string
 }
@@ -500,7 +504,7 @@ const reupload = useFileUpload()
 type PublicationStatus =
   | { phase: 'checking' }
   | { phase: 'blocked'; errorCount: number; firstError: SyntaxDiagnostic }
-  | { phase: 'failed'; detail: string }
+  | { phase: 'failed'; detail: LocalizedMessage }
   | { phase: 'done'; warningCount: number }
 
 const batchRenderInFlight = new Map<string, Promise<void>>()
@@ -542,7 +546,7 @@ onMounted(async () => {
   try {
     instrumentCatalogs.value = await requireData(notationApi.listInstrumentProfiles())
   } catch (error: unknown) {
-    log.addLog(t('recognize.log.loadInstrumentFailed', { detail: errorMessage(error) }), 'warn')
+    log.addLog(notice('recognize.log.loadInstrumentFailed', { detail: errorNotice(error) }), 'warn')
   }
 })
 
@@ -565,14 +569,14 @@ const activePublicationError = computed<SyntaxDiagnostic | null>(() => {
   return null
 })
 
-function publicationStatusText(state: PublicationStatus): string {
+function publicationStatusText(state: PublicationStatus): Notice {
   switch (state.phase) {
-    case 'blocked': return t('recognize.publication.blocked', { n: state.errorCount, detail: state.firstError.message })
-    case 'failed': return t('recognize.publication.failed', { detail: state.detail })
+    case 'blocked': return notice('recognize.publication.blocked', { n: state.errorCount, detail: state.firstError.message })
+    case 'failed': return notice('recognize.publication.failed', { detail: state.detail })
     case 'done': return state.warningCount
-      ? t('recognize.publication.doneWithWarnings', { n: state.warningCount })
-      : t('recognize.publication.done')
-    case 'checking': return t('recognize.publication.checking')
+      ? notice('recognize.publication.doneWithWarnings', { n: state.warningCount })
+      : notice('recognize.publication.done')
+    case 'checking': return notice('recognize.publication.checking')
   }
 }
 
@@ -702,11 +706,11 @@ const overallProgressText = computed(() => {
   if (event?.message) {
     return pages.length > 1
       ? t('recognize.timeline.currentPageStage', { page: event.page_number, stage: event.message })
-      : event.message
+      : present(event.message)
   }
   return pages.length > 1
     ? t('recognize.progress.parallel', { n: pages.length })
-    : page.progressMessage || t('recognize.progress.background')
+    : present(page.progressMessage ?? { key: 'recognize.progress.background' })
 })
 
 watch(
@@ -773,12 +777,12 @@ async function rotatePageImage(page: TaskPage, direction: ImageRotationDirection
     }
     store.patchPageById(page.id, patch)
     if (page.historyPageId) notifyHistoryUpdated()
-    const label = t(direction === 'left'
+    const label = { key: direction === 'left'
       ? 'recognize.uploads.rotateLeft'
-      : 'recognize.uploads.rotateRight')
-    log.addLog(t('recognize.log.rotated', { name: result.filename, direction: label }))
+      : 'recognize.uploads.rotateRight' }
+    log.addLog(notice('recognize.log.rotated', { name: result.filename, direction: label }))
   } catch (error: unknown) {
-    message.error(t('recognize.message.rotateFailed', { detail: errorMessage(error) }))
+    message.error(t('recognize.message.rotateFailed', { detail: errorNotice(error) }))
   } finally {
     const next = new Set(rotatingPageIds.value)
     next.delete(page.id)
@@ -793,7 +797,7 @@ function isStartablePage(page: TaskPage): boolean {
 function statusText(page: TaskPage): string {
   if (page.status === 'processing') {
     if (page.taskProgressStatus === 'pending') return t('recognize.status.queued')
-    if (page.taskProgressStatus === 'completed') return page.progressMessage || t('recognize.progress.finalizingBatch')
+    if (page.taskProgressStatus === 'completed') return present(page.progressMessage ?? { key: 'recognize.progress.finalizingBatch' })
     const percent = pageRecognitionPercent(page)
     return percent > 0 ? `${Math.round(percent)}%` : t('recognize.status.processing')
   }
@@ -842,12 +846,12 @@ function removePageById(pageId: string): void {
   }
   removePageSelection(pageId)
   store.removePage(idx)
-  log.addLog(t('recognize.log.removed', { name: page.inputFileName }))
+  log.addLog(notice('recognize.log.removed', { name: page.inputFileName }))
 }
 
 async function onFileUploaded(input: UploadedInputPage): Promise<void> {
   store.addInputPage(input.inputFileName, input.inputFileId, input)
-  log.addLog(t('recognize.log.added', { name: input.inputFileName }))
+  log.addLog(notice('recognize.log.added', { name: input.inputFileName }))
 }
 
 function reuploadForPage(page: TaskPage): void {
@@ -858,7 +862,7 @@ function reuploadForPage(page: TaskPage): void {
   input.onchange = async () => {
     const file = input.files?.[0]
     if (!file) return
-    log.addLog(t('recognize.log.reuploading', { name: file.name }))
+    log.addLog(notice('recognize.log.reuploading', { name: file.name }))
     const result = await reupload.upload(file)
     if (result) {
       const input = uploadedInputPages(result)[0]
@@ -880,9 +884,9 @@ function reuploadForPage(page: TaskPage): void {
         ocrText: '',
         svgFileId: '',
         status: 'pending',
-        errorMessage: '',
+        errorMessage: [],
       })
-      log.addLog(t('recognize.log.reuploadSuccess', { name: inputFileName }))
+      log.addLog(notice('recognize.log.reuploadSuccess', { name: inputFileName }))
     } else {
       message.error(t('recognize.message.reuploadFailed'))
     }
@@ -949,7 +953,7 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
         for (const tg of missing) {
           store.patchPageById(tg.pageId, {
             status: 'failed',
-            errorMessage: t('recognize.message.fileLostPatch'),
+            errorMessage: [{ key: 'recognize.message.fileLostPatch' }],
           })
         }
         // Only continue with files that still exist
@@ -971,8 +975,8 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
   try {
     history = await prepareHistory(targets)
   } catch (error: unknown) {
-    const detail = errorMessage(error)
-    log.addError(t('recognize.log.historyCreateFailed', { detail }))
+    const detail = errorNotice(error)
+    log.addError(notice('recognize.log.historyCreateFailed', { detail }))
     message.error(t('recognize.message.historyCreateFailed', { detail }))
     return
   }
@@ -989,7 +993,7 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
       if (recognitionUnmounted) return
       const historyPageId = historyPageIds.get(target.pageId)
       if (!historyPageId) {
-        throw new Error(t('recognize.error.pageMissingHistory', { name: target.inputFileName }))
+        throw new ApiError({ key: 'recognize.error.pageMissingHistory', params: { name: target.inputFileName } })
       }
       registerOwnedLiveRecognitionPage(target.pageId, historyPageId)
       readyOmrPages.delete(target.pageId)
@@ -998,7 +1002,7 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
         status: 'processing',
         taskProgressStatus: 'pending',
         progressPercent: 0,
-        progressMessage: t('recognize.status.queued'),
+        progressMessage: { key: 'recognize.status.queued' },
         taskId: '',
         ...(isPreviewable(target.inputFileName) ? {
           originalFileId: target.inputFileId,
@@ -1009,13 +1013,13 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
         await requireData(historyApi.updatePage(historyPageId, {
           status: 'processing',
           task_id: '',
-          error_message: '',
+          error_message: [],
         }))
         notifyHistoryPagePatched({
           id: historyPageId,
           patch: {
             status: 'processing',
-            error_message: '',
+            error_message: [],
           },
         })
       }
@@ -1024,8 +1028,8 @@ async function submitRecognitionTargets(targets: RecognitionTarget[], mode: Reco
     for (const target of targets) {
       clearOwnedLiveRecognitionPage(target.pageId)
     }
-    const detail = errorMessage(error)
-    log.addError(t('recognize.log.historyStatusFailed', { detail }))
+    const detail = errorNotice(error)
+    log.addError(notice('recognize.log.historyStatusFailed', { detail }))
     message.error(t('recognize.message.historyStatusFailed', { detail }))
     return
   }
@@ -1065,20 +1069,20 @@ async function prepareHistory(targets: RecognitionTarget[]): Promise<PreparedHis
     return { pageIds, created: false }
   }
   if (pageIds.size) {
-    throw new Error(t('recognize.error.historyIncomplete'))
+    throw new ApiError({ key: 'recognize.error.historyIncomplete' })
   }
 
   const firstTarget = targets[0]
-  if (!firstTarget) throw new Error(t('recognize.error.noPageToRecognize'))
+  if (!firstTarget) throw new ApiError({ key: 'recognize.error.noPageToRecognize' })
   const batchPages = batchPagesForPage(firstTarget.pageId)
-  if (!batchPages.length) throw new Error(t('recognize.error.noSourcePage'))
+  if (!batchPages.length) throw new ApiError({ key: 'recognize.error.noSourcePage' })
   const batchId = batchPages[0]?.batchId
   if (
     !batchId
     || targets.some((target) => !batchPages.some((page) => page.id === target.pageId))
     || batchPages.some((page) => page.historyPageId !== null)
   ) {
-    throw new Error(t('recognize.error.notSameBatch'))
+    throw new ApiError({ key: 'recognize.error.notSameBatch' })
   }
 
   const selectedPageIds = new Set(targets.map((target) => target.pageId))
@@ -1089,10 +1093,10 @@ async function prepareHistory(targets: RecognitionTarget[]): Promise<PreparedHis
     jianpu_text: batchJianpuText,
   }))
   if (created.pages.length !== batchPages.length) {
-    throw new Error(t('recognize.error.historyPageCountMismatch', {
+    throw new ApiError({ key: 'recognize.error.historyPageCountMismatch', params: {
       expected: batchPages.length,
       actual: created.pages.length,
-    }))
+    } })
   }
 
   created.pages.forEach((historyPage, index) => {
@@ -1105,7 +1109,7 @@ async function prepareHistory(targets: RecognitionTarget[]): Promise<PreparedHis
       historyBatchId: created.id,
       ...(created.display_name ? { batchLabel: created.display_name } : {}),
       status: selected ? 'processing' : 'unrecognized',
-      errorMessage: '',
+      errorMessage: [],
     })
     if (selected) pageIds.set(sourcePage.id, historyPage.id)
   })
@@ -1117,7 +1121,7 @@ async function prepareHistory(targets: RecognitionTarget[]): Promise<PreparedHis
 let recognitionControlTail: Promise<void> = Promise.resolve()
 function recognitionControl<T>(action: () => Promise<T>): Promise<T> {
   const result = recognitionControlTail.then(() => {
-    if (recognitionUnmounted) throw new ApiError(t('runtime.api.streamCancelled'))
+    if (recognitionUnmounted) throw new ApiError({ key: 'runtime.api.streamCancelled' })
     return action()
   })
   recognitionControlTail = result.then(() => {}, () => {})
@@ -1150,24 +1154,24 @@ function submitRecognitionTask(
 }
 
 async function failInterruptedSubmission(historyPageId: number): Promise<void> {
-  const detail = t('recognize.error.submitInterrupted')
+  const detail = { key: 'recognize.error.submitInterrupted' }
   const { data } = await historyApi.updatePage(historyPageId, {
-    status: 'failed', task_id: '', error_message: detail,
+    status: 'failed', task_id: '', error_message: [detail],
   })
   store.patchPageByHistoryPageId(historyPageId, {
-    status: 'failed', taskProgressStatus: undefined, errorMessage: detail, progressMessage: detail,
+    status: 'failed', taskProgressStatus: undefined, errorMessage: [detail], progressMessage: detail,
   })
   if (data) notifyHistoryPagePatched(historyPagePatchFromPage(data))
 }
 
 async function runPipelineTarget(target: RecognitionTarget, historyPageId: number | null): Promise<void> {
-  markPageProcessing(target, t('recognize.progress.readInput'), 3)
+  markPageProcessing(target, { key: 'recognize.progress.readInput' }, 3)
   let submittedTaskId = ''
   try {
-    markPageProcessing(target, t('recognize.progress.submitOmr'), 8)
+    markPageProcessing(target, { key: 'recognize.progress.submitOmr' }, 8)
 
     const submitted = await submitRecognitionTask(target, historyPageId, () => {
-      if (!target.inputFileId) throw new Error(t('recognize.error.noInputFileId'))
+      if (!target.inputFileId) throw new ApiError({ key: 'recognize.error.noInputFileId' })
       return requireData(pipelineApi.runByFileId({
         file_id: target.inputFileId,
         history_page_id: historyPageId,
@@ -1184,19 +1188,19 @@ async function runPipelineTarget(target: RecognitionTarget, historyPageId: numbe
     if (recognitionUnmounted) return
     const result = await waitForTaskResult(submitted.task_id, target.pageId)
     if (!isPipelineResponse(result)) {
-      throw new Error(t('recognize.error.omrFormat'))
+      throw new ApiError({ key: 'recognize.error.omrFormat' })
     }
     await stagePipelineResult(target, submitted.task_id, result)
   } catch (error: unknown) {
     if (recognitionUnmounted) return
-    await failTarget(target, historyPageId, error, t('recognize.fail.recognize'))
+    await failTarget(target, historyPageId, error, 'issue.recognitionFailed')
   } finally {
     if (submittedTaskId) ownedTaskIds.delete(submittedTaskId)
   }
 }
 
 async function runAiTarget(target: RecognitionTarget, historyPageId: number | null): Promise<void> {
-  markPageProcessing(target, t('recognize.mode.ai'), 5)
+  markPageProcessing(target, { key: 'recognize.mode.ai' }, 5)
   let submittedTaskId = ''
   try {
     const submitted = await submitRecognitionTask(target, historyPageId, () => (
@@ -1214,15 +1218,15 @@ async function runAiTarget(target: RecognitionTarget, historyPageId: number | nu
     if (recognitionUnmounted) return
     const response = await waitForTaskResult(submitted.task_id, target.pageId)
     if (!isAiTranscribeResponse(response)) {
-      throw new Error(t('recognize.error.aiFormat'))
+      throw new ApiError({ key: 'recognize.error.aiFormat' })
     }
-    if (!response.pages.length) throw new Error(t('recognize.error.aiNoPage'))
+    if (!response.pages.length) throw new ApiError({ key: 'recognize.error.aiNoPage' })
 
     const warnings = collectAiWarnings(response.pages, response.warnings)
     await applyAiResult(target, response, historyPageId, warnings)
   } catch (error: unknown) {
     if (recognitionUnmounted) return
-    await failTarget(target, historyPageId, error, t('recognize.fail.aiTranscribe'))
+    await failTarget(target, historyPageId, error, 'issue.aiFailed')
   } finally {
     if (submittedTaskId) ownedTaskIds.delete(submittedTaskId)
   }
@@ -1240,7 +1244,7 @@ async function waitForTaskResult(taskId: string, pageId: string): Promise<unknow
     recognitionWaitControllers.delete(controller)
   }
   if (!completed.result) {
-    throw new Error(t('recognize.error.noResult'))
+    throw new ApiError({ key: 'recognize.error.noResult' })
   }
   return completed.result
 }
@@ -1255,18 +1259,18 @@ async function persistRecognitionTaskId(
     await requireData(historyApi.updatePage(historyPageId, {
       task_id: taskId,
       status: 'processing',
-      error_message: '',
+      error_message: [],
     }))
     notifyHistoryPagePatched({
       id: historyPageId,
       patch: {
         task_id: taskId,
         status: 'processing',
-        error_message: '',
+        error_message: [],
       },
     })
   } catch (error: unknown) {
-    log.addLog(t('recognize.log.saveTaskIdFailed', { detail: errorMessage(error) }), 'warn')
+    log.addLog(notice('recognize.log.saveTaskIdFailed', { detail: errorNotice(error) }), 'warn')
     updateLiveRecognitionPage(pageId, { taskId })
   }
 }
@@ -1319,15 +1323,15 @@ async function resumeInterruptedRecognitionTask(page: TaskPage, taskId: string):
       return
     }
     if (isAiTranscribeResponse(result)) {
-      if (!result.pages.length) throw new Error(t('recognize.error.aiNoPage'))
+      if (!result.pages.length) throw new ApiError({ key: 'recognize.error.aiNoPage' })
       const warnings = collectAiWarnings(result.pages, result.warnings)
       await applyAiResult(target, result, historyPageId, warnings)
       return
     }
-    throw new Error(t('recognize.error.unknownResult'))
+    throw new ApiError({ key: 'recognize.error.unknownResult' })
   } catch (error: unknown) {
     if (recognitionUnmounted) return
-    await failTarget(target, historyPageId, error, t('recognize.fail.resume'))
+    await failTarget(target, historyPageId, error, 'issue.resumeFailed')
   }
 }
 
@@ -1361,7 +1365,7 @@ function updatePageProgress(pageId: string, event: TaskStatusEvent): void {
     taskProgressStatus: event.status,
     progressPercent: Math.max(0, Math.min(99, Math.round(event.percent))),
     progressMessage: taskProgressText(event),
-    errorMessage: failed ? taskProgressText(event) : '',
+    errorMessage: failed ? [taskProgressText(event)] : [],
   }
   patchRecognitionPage(pageId, patch)
   updateLiveRecognitionPage(pageId, {
@@ -1369,8 +1373,8 @@ function updatePageProgress(pageId: string, event: TaskStatusEvent): void {
     status: failed ? 'failed' : 'processing',
     taskProgressStatus: event.status,
     progressPercent: patch.progressPercent ?? 0,
-    progressMessage: patch.progressMessage ?? '',
-    errorMessage: patch.errorMessage ?? '',
+    progressMessage: patch.progressMessage ?? null,
+    errorMessage: patch.errorMessage ?? [],
   })
   const page = store.pages.find((p) => p.id === pageId)
   const historyPageId = page?.historyPageId ?? getLiveRecognitionHistoryPageId(pageId)
@@ -1379,19 +1383,19 @@ function updatePageProgress(pageId: string, event: TaskStatusEvent): void {
       id: historyPageId,
       patch: {
         status: failed ? 'failed' : 'processing',
-        error_message: failed ? taskProgressText(event) : '',
+        error_message: failed ? [taskProgressText(event)] : [],
       },
     })
   }
 }
 
-function markPageProcessing(target: RecognitionTarget, messageText: string, percent: number, taskProgressStatus = "pending"): void {
+function markPageProcessing(target: RecognitionTarget, messageText: LocalizedMessage, percent: number, taskProgressStatus = "pending"): void {
   const patch: Partial<TaskPage> = {
     status: 'processing',
     taskProgressStatus,
     progressPercent: percent,
     progressMessage: messageText,
-    errorMessage: '',
+    errorMessage: [],
   }
   patchRecognitionPage(target.pageId, patch)
   updateLiveRecognitionPage(target.pageId, {
@@ -1399,14 +1403,14 @@ function markPageProcessing(target: RecognitionTarget, messageText: string, perc
     taskProgressStatus,
     progressPercent: percent,
     progressMessage: messageText,
-    errorMessage: '',
+    errorMessage: [],
   })
   const page = store.pages.find((p) => p.id === target.pageId)
   const historyPageId = page?.historyPageId ?? getLiveRecognitionHistoryPageId(target.pageId)
   if (historyPageId) {
     notifyHistoryPagePatched({
       id: historyPageId,
-      patch: { status: 'processing', error_message: '' },
+      patch: { status: 'processing', error_message: [] },
     })
   }
 }
@@ -1417,31 +1421,29 @@ async function failTarget(
   error: unknown,
   prefix: string,
 ): Promise<void> {
-  let msg = errorMessage(error)
-  if (msg === 'Failed to fetch') {
-    msg = t('recognize.error.backendDown')
-  }
+  const msg = errorNotice(error)
   readyOmrPages.delete(target.pageId)
   if (historyPageId !== null) {
     try {
       const updated = await requireData(historyApi.updatePage(historyPageId, {
-        task_id: '', status: 'failed', error_message: msg,
+        task_id: '', status: 'failed', error_message: [msg],
       }))
       notifyHistoryPagePatched(historyPagePatchFromPage(updated))
       notifyHistoryUpdated()
     } catch (error: unknown) {
-      log.addLog(t('recognize.log.saveHistoryResultFailed', { detail: errorMessage(error) }), 'warn')
+      log.addLog(notice('recognize.log.saveHistoryResultFailed', { detail: errorNotice(error) }), 'warn')
     }
   }
   await clearBatchRenderPagesForPage(target.pageId)
   patchRecognitionPage(target.pageId, {
     taskId: '', status: 'failed', progressPercent: 100,
-    progressMessage: msg, errorMessage: msg,
+    progressMessage: msg, errorMessage: [msg],
   })
   clearOwnedLiveRecognitionPage(target.pageId)
   void finalizeReadyMusicXmlBatch(target.pageId)
-  log.addError(`${prefix}：${target.inputFileName}：${msg}`)
-  message.error(`${target.inputFileName}：${msg}`)
+  const item = notice(prefix, { name: target.inputFileName, reason: msg })
+  log.addError(item)
+  message.error(present(item))
 }
 
 async function persistPageResult(
@@ -1519,7 +1521,7 @@ async function persistPageResult(
       return createdPage ?? null
     }
   } catch (error: unknown) {
-    log.addLog(t('recognize.log.saveHistoryResultFailed', { detail: errorMessage(error) }), 'warn')
+    log.addLog(notice('recognize.log.saveHistoryResultFailed', { detail: errorNotice(error) }), 'warn')
     return null
   }
 }
@@ -1553,12 +1555,10 @@ function syncStoreFromHistoryPage(pageId: string, page: HistoryPage): void {
     status: page.status as TaskPageStatus,
     progressPercent: page.status === 'processing' ? 99 : 100,
     progressMessage: page.status === 'completed'
-        ? t('recognize.progress.done')
+      ? { key: 'recognize.progress.done' }
       : page.status === 'transcription_pending'
-        ? t('recognize.transcription.pagePending')
-        : page.status === 'processing'
-          ? (page.error_message || t('recognize.progress.rerendering'))
-          : page.error_message,
+        ? { key: 'recognize.transcription.pagePending' }
+        : page.error_message[0] ?? { key: 'recognize.progress.rerendering' },
     errorMessage: page.error_message,
     omrFileId: page.omr_file_id ?? '',
     originalMusicxml: page.original_musicxml ?? '',
@@ -1580,7 +1580,7 @@ async function stagePipelineResult(
   const page = store.pages.find((entry) => entry.id === target.pageId)
   if (page?.taskId !== taskId || recognitionUnmounted) return
   readyOmrPages.set(page.id, { taskId, result })
-  markPageProcessing(target, t('recognize.progress.finalizingBatch'), 99, 'completed')
+  markPageProcessing(target, { key: 'recognize.progress.finalizingBatch' }, 99, 'completed')
   await finalizeReadyMusicXmlBatch(page.id)
 }
 
@@ -1595,11 +1595,11 @@ async function finalizeReadyMusicXmlBatch(pageId: string, retry = false): Promis
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (await finalizeMusicXmlSnapshot(pageId, batchId, retry)) return
       }
-      if (!recognitionUnmounted) throw new Error(t('recognize.error.batchChanged'))
+      if (!recognitionUnmounted) throw new ApiError({ key: 'recognize.error.batchChanged' })
     } catch (error: unknown) {
       if (recognitionUnmounted) return
-      const detail = errorMessage(error)
-      log.addLog(t('recognize.log.finalizeBatchFailed', { detail }), 'warn')
+      const detail = errorNotice(error)
+      log.addLog(notice('recognize.log.finalizeBatchFailed', { detail }), 'warn')
       if (error instanceof ApiError && error.code === 'history_write_conflict') {
         message.warning(t('recognize.error.batchChanged'))
         return
@@ -1611,7 +1611,7 @@ async function finalizeReadyMusicXmlBatch(pageId: string, retry = false): Promis
           return
         }
       } catch (saveError: unknown) {
-        log.addLog(t('recognize.log.saveHistoryResultFailed', { detail: errorMessage(saveError) }), 'warn')
+        log.addLog(notice('recognize.log.saveHistoryResultFailed', { detail: errorNotice(saveError) }), 'warn')
       }
       for (const page of batchPagesForPage(pageId)) {
         const task = readyOmrPages.get(page.id)
@@ -1630,7 +1630,7 @@ async function finalizeReadyMusicXmlBatch(pageId: string, retry = false): Promis
   }
 }
 
-async function saveUntranscribedPages(pageId: string, batchId: string, detail: string): Promise<number> {
+async function saveUntranscribedPages(pageId: string, batchId: string, detail: LocalizedMessage): Promise<number> {
   const candidates = batchPagesForPage(pageId)
   const historyBatchId = historyBatchIdForPages(candidates)
   if (candidates[0]?.batchId !== batchId || historyBatchId === null) return 0
@@ -1672,7 +1672,7 @@ async function saveUntranscribedPages(pageId: string, batchId: string, detail: s
         ...stored,
         task_id: '',
         status: 'transcription_pending',
-        error_message: [...new Set([detail, ...(result.warnings ?? [])])].join('; '),
+        error_message: distinctMessages([detail, ...(result.warnings ?? [])]),
         musicxml_file_id: result.musicxml_file_id,
         notation_options: result.notation_options,
         original_musicxml: result.musicxml_text ?? '',
@@ -1758,7 +1758,7 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
   if (persisted.pages.length !== pages.length || persisted.pages.some(
     (page, index) => page.id !== pages[index]?.historyPageId || page.task_id !== pages[index]?.taskId,
   )) {
-    throw new Error(t('recognize.error.batchChanged'))
+    throw new ApiError({ key: 'recognize.error.batchChanged' })
   }
   const sourceChanged = persisted.pages.some((savedPage, index) => {
     const local = pages[index]!
@@ -1766,13 +1766,13 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
       || (!!local.workingMusicxml && local.workingMusicxml !== savedPage.working_musicxml)
   })
   if (sourceChanged) {
-    throw new ApiError(t('recognize.error.batchChanged'), 'validation', undefined, 'history_write_conflict')
+    throw new ApiError({ key: 'recognize.error.batchChanged' }, 'validation', undefined, 'history_write_conflict')
   }
 
   const keepDraft = store.isBatchJianpuDirty(batchId)
   const savedText = hasRetryPages || persisted.pending_jianpu_page_ids?.length
     ? persisted.jianpu_text ?? '' : restoreJianpuPageText(persisted.jianpu_text ?? '', pages)
-  if (!keepDraft && savedText !== batchText) throw new Error(t('recognize.error.batchChanged'))
+  if (!keepDraft && savedText !== batchText) throw new ApiError({ key: 'recognize.error.batchChanged' })
   const hydrated = pages.map((page, index) => ({
     ...page,
     originalMusicxml: persisted.pages[index]?.original_musicxml ?? page.originalMusicxml,
@@ -1802,7 +1802,7 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
   const convertedById = new Map(converted.pages.map((page) => [page.page_id, page]))
   if (convertedById.size !== inputs.filter((page) => page.kind === 'musicxml').length
       || inputs.some((page) => page.kind === 'musicxml' && !convertedById.has(page.page_id))) {
-    throw new Error(t('recognize.error.omrFormat'))
+    throw new ApiError({ key: 'recognize.error.omrFormat' })
   }
   const nextPages = await Promise.all(hydrated.map(async (page, index) => {
     const doc = convertedById.get(page.id)
@@ -1815,7 +1815,7 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
       ? alignment.anchors
       : sourceAnchors.map((anchor) => ({ ...anchor, valid: false }))
     const textHash = text === doc.jianpu_text && doc.text_hash ? doc.text_hash : await hashJianpuText(text)
-    const warnings = [...new Set([...(result?.warnings ?? []), ...(doc.warnings ?? [])])]
+    const warnings = distinctMessages([...(result?.warnings ?? []), ...(doc.warnings ?? [])])
     const preservePreview = !keepDraft && !retainedIds.has(page.id) && index === firstScoreIndex && (result
       ? splitJianpuAndOcr(result.jianpu_text).jianpuText.trim() === doc.jianpu_text.trim()
       : page.jianpuText === text && page.textHash === textHash)
@@ -1848,7 +1848,7 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
         taskId: '',
         status: 'completed' as const,
         progressPercent: 100,
-        progressMessage: t('recognize.progress.done'),
+        progressMessage: { key: 'recognize.progress.done' },
       } : {}),
       jianpuText: text,
       jianpuDirty: false,
@@ -1858,8 +1858,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
       textAnchorBaselineAnchors: anchors,
       svgFileId: svgFileIds[0] ?? '',
       svgFileIds,
-      errorMessage: warnings.length ? warnings.join('; ')
-        : (result || page.status === 'transcription_pending' ? '' : page.errorMessage),
+      errorMessage: warnings.length ? warnings
+        : (result || page.status === 'transcription_pending' ? [] : page.errorMessage),
     }
   }))
   if (!isCurrent()) return false
@@ -1901,8 +1901,8 @@ async function finalizeMusicXmlSnapshot(pageId: string, batchId: string, retry: 
     if (draftChanged) pending.add(page.id)
     const savedPage = saved.pages.find((entry) => entry.id === page.historyPageId)
     if (savedPage) notifyHistoryPagePatched(historyPagePatchFromPage(savedPage))
-    for (const warning of convertedById.get(page.id)?.warnings ?? []) log.addLog(warning, 'warn')
-    if (ready.has(page.id)) log.addLog(t('recognize.log.recognizeDone', { name: page.inputFileName }))
+    for (const warning of page.errorMessage) log.addLog(warning, 'warn')
+    if (ready.has(page.id)) log.addLog(notice('recognize.log.recognizeDone', { name: page.inputFileName }))
   }
   if (!keepDraft && !draftChanged) store.setBatchJianpuText(nextText, false, batchId)
   for (const id of pending) store.markBatchJianpuPagePending(id, batchId)
@@ -1916,7 +1916,7 @@ async function applyAiResult(
   target: RecognitionTarget,
   response: AiTranscribeResponse,
   historyPageId: number | null,
-  warnings: string[],
+  warnings: LocalizedMessage[],
 ): Promise<void> {
     const taskId = store.pages.find(page => page.id === target.pageId)?.taskId
     const batchPageIndex = batchPagesForPage(target.pageId)
@@ -1945,8 +1945,8 @@ async function applyAiResult(
       taskId: '',
       status: 'completed',
       progressPercent: 100,
-      progressMessage: t('recognize.progress.aiDone'),
-      errorMessage: warnings.join('; '),
+      progressMessage: { key: 'recognize.progress.aiDone' },
+      errorMessage: warnings,
     })
     const pageResult: PageResult = {
       input_file_name: target.inputFileName,
@@ -1960,7 +1960,7 @@ async function applyAiResult(
       text_anchor_baseline_text: mergedJianpuText,
       text_anchor_baseline_anchors: [],
       status: 'completed',
-      error_message: warnings.join('; '),
+      error_message: warnings,
     }
     if (taskId) await recognitionApi.phase(taskId, 'saving')
     const savedPage = await persistPageResult(target, pageResult, historyPageId)
@@ -1971,25 +1971,26 @@ async function applyAiResult(
     void maybeRenderCompletedBatchForPage(target.pageId)
     clearOwnedLiveRecognitionPage(target.pageId)
     if (warnings.length) {
-      log.addLog(t('recognize.log.aiDone', { name: target.inputFileName }))
-      message.warning(warnings.slice(0, 3).join('; '))
+      log.addLog(notice('recognize.log.aiDone', { name: target.inputFileName }))
+      for (const warning of warnings) log.addLog(warning, 'warn')
+      message.warning(warnings.slice(0, 3).map(present).join(' · '))
     } else {
-      log.addLog(t('recognize.log.aiDone', { name: target.inputFileName }))
+      log.addLog(notice('recognize.log.aiDone', { name: target.inputFileName }))
       message.success(t('recognize.message.aiDone', { name: target.inputFileName }))
     }
   }
 
-function collectAiWarnings(pages: AiTranscribedPage[], responseWarnings: string[] | undefined): string[] {
-  return [
+function collectAiWarnings(pages: AiTranscribedPage[], responseWarnings: LocalizedMessage[] | undefined): LocalizedMessage[] {
+  return distinctMessages([
     ...(responseWarnings ?? []),
     ...pages.flatMap((page) => [...(page.validation_errors ?? []), ...(page.warnings ?? [])]),
-  ]
+  ])
 }
 
-function taskProgressText(event: TaskStatusEvent): string {
-  if (event.status === 'pending') return t('recognize.status.queued')
-  if (event.status === 'failed') return event.error || event.message || t('recognize.progress.taskFailed')
-  return event.message || event.stage || t('recognize.progress.processing')
+function taskProgressText(event: TaskStatusEvent): LocalizedMessage {
+  if (event.status === 'pending') return { key: 'recognize.status.queued' }
+  if (event.status === 'failed') return event.error ?? event.message ?? { key: 'recognize.progress.taskFailed' }
+  return event.message ?? { key: 'recognize.progress.processing' }
 }
 
 function renderPageIds(pages: PipelineResponse['render_pages'], fallback: string): string[] {
@@ -2097,7 +2098,7 @@ async function maybeRenderCompletedBatchForPage(pageId: string, savedBatch?: His
       }, controller.signal))
       if (!isCurrent()) return
       const ids = result.pages.map((page) => page.svg_file_id).filter(Boolean)
-      if (!ids.length) throw new Error(t('recognize.publication.empty'))
+      if (!ids.length) throw new ApiError({ key: 'recognize.publication.empty' })
       const layoutKey = result.pages[0]?.layout_key || jianpuLayoutConfigKey(layoutConfig)
       const ocrTexts = renderResponsePageOcrTexts(result.pages)
       if (historyBatchId !== null && saved) {
@@ -2123,7 +2124,7 @@ async function maybeRenderCompletedBatchForPage(pageId: string, savedBatch?: His
       log.addLog(publicationStatusText(status), status.warningCount ? 'warn' : 'info')
     } catch (error: unknown) {
       if (isRenderAborted(error) || recognitionUnmounted || (revision !== undefined && !isCurrent())) return
-      const status = { phase: 'failed' as const, detail: errorMessage(error) }
+      const status = { phase: 'failed' as const, detail: errorNotice(error) }
       record(status)
       log.addLog(publicationStatusText(status), 'warn')
     } finally {
@@ -2181,7 +2182,7 @@ async function clearBatchRenderPages(batchId: string): Promise<void> {
     }))
     notifyHistoryUpdated()
   } catch (error: unknown) {
-    log.addLog(t('recognize.log.clearRenderFailed', { detail: errorMessage(error) }), 'warn')
+    log.addLog(notice('recognize.log.clearRenderFailed', { detail: errorNotice(error) }), 'warn')
   }
 }
 
@@ -2219,16 +2220,12 @@ async function syncBatchJianpuTextForPage(pageId: string): Promise<void> {
   try {
     await requireData(historyApi.updateBatchJianpuText(historyBatchId, { jianpu_text: text, source: 'auto' }))
   } catch (error: unknown) {
-    log.addLog(t('recognize.log.saveBatchJianpuFailed', { detail: errorMessage(error) }), 'warn')
+    log.addLog(notice('recognize.log.saveBatchJianpuFailed', { detail: errorNotice(error) }), 'warn')
   }
 }
 
 function historyBatchIdForPages(batchPages: TaskPage[]): number | null {
   return batchPages.find((page) => page.historyBatchId != null)?.historyBatchId ?? null
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 defineExpose({ retryBatchTranscription })

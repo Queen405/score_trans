@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from '../i18n/notice'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { t } from '../i18n'
@@ -70,8 +71,8 @@ export interface TaskPage {
   status: TaskPageStatus
   taskProgressStatus?: string
   progressPercent: number
-  progressMessage: string
-  errorMessage: string
+  progressMessage: LocalizedMessage | null
+  errorMessage: LocalizedMessage[]
   omrFileId: string
   originalMusicxml: string
   workingMusicxml: string
@@ -112,8 +113,8 @@ export interface TaskPageInput {
   status?: TaskPageStatus
   taskProgressStatus?: string
   progressPercent?: number
-  progressMessage?: string
-  errorMessage?: string
+  progressMessage?: LocalizedMessage | null
+  errorMessage?: LocalizedMessage[]
   omrFileId?: string
   originalMusicxml?: string
   workingMusicxml?: string
@@ -155,8 +156,8 @@ function createPage(seed?: Partial<TaskPage>): TaskPage {
     textHash: '',
     status: 'pending',
     progressPercent: 0,
-    progressMessage: '',
-    errorMessage: '',
+    progressMessage: null,
+    errorMessage: [],
     omrFileId: '',
     originalMusicxml: '',
     workingMusicxml: '',
@@ -530,8 +531,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       status: 'pending',
       taskId: '',
       progressPercent: 0,
-      progressMessage: '',
-      errorMessage: '',
+      progressMessage: null,
+      errorMessage: [],
     })
   }
 
@@ -572,8 +573,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       status: 'pending',
       taskId: '',
       progressPercent: 0,
-      progressMessage: '',
-      errorMessage: '',
+      progressMessage: null,
+      errorMessage: [],
     })
   }
 
@@ -1113,8 +1114,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       status: (p.status ?? 'completed') as TaskPageStatus,
       taskProgressStatus: p.taskProgressStatus,
       progressPercent: p.progressPercent ?? 0,
-      progressMessage: p.progressMessage ?? '',
-      errorMessage: p.errorMessage ?? '',
+      progressMessage: p.progressMessage ?? null,
+      errorMessage: p.errorMessage ?? [],
       omrFileId: p.omrFileId ?? '',
       originalMusicxml: p.originalMusicxml ?? '',
       workingMusicxml: p.workingMusicxml ?? '',
@@ -1138,11 +1139,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return true
   }
 
-  function setCurrentPageStatus(status: TaskPageStatus, errorMessage = '') {
+  function setCurrentPageStatus(status: TaskPageStatus, errorMessage: LocalizedMessage[] = []) {
     patchCurrentPage({ status, errorMessage })
   }
 
-  function setPageStatus(pageId: string, status: TaskPageStatus, errorMessage = ''): boolean {
+  function setPageStatus(pageId: string, status: TaskPageStatus, errorMessage: LocalizedMessage[] = []): boolean {
     return patchPageById(pageId, { status, errorMessage })
   }
 
@@ -1360,8 +1361,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       status: (p.status ?? 'completed') as TaskPageStatus,
       taskProgressStatus: p.taskProgressStatus,
       progressPercent: p.progressPercent ?? 0,
-      progressMessage: p.progressMessage ?? '',
-      errorMessage: p.errorMessage ?? '',
+      progressMessage: p.progressMessage ?? null,
+      errorMessage: p.errorMessage ?? [],
       omrFileId: p.omrFileId ?? '',
       originalMusicxml: p.originalMusicxml ?? '',
       workingMusicxml: p.workingMusicxml ?? '',

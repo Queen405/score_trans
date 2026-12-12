@@ -11,7 +11,7 @@
         <li v-for="(event, index) in visibleEvents" :key="event.id" :class="['timeline-row', event.status]">
           <time>{{ formatTime(event.time) }}</time>
           <div class="timeline-message">
-            <span>{{ event.message }}</span>
+            <span>{{ present(event.message) }}</span>
             <span
               v-if="event.id === activeEvent?.id"
               class="timeline-spinner"
@@ -29,7 +29,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import type { RecognitionEvent } from '../api/recognition'
-import { t } from '../i18n'
+import { t, locale, present } from '../i18n'
 import { recognitionEventActive, useRecognitionStore } from '../stores/recognition'
 
 const props = withDefaults(defineProps<{
@@ -53,7 +53,7 @@ const activeEvent = computed(() => {
   return props.active && latest && recognitionEventActive(latest) ? latest : undefined
 })
 function formatTime(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleTimeString([], { hour12: false })
+  return new Date(seconds * 1000).toLocaleTimeString(locale.value, { hour12: false })
 }
 
 function eventDuration(event: RecognitionEvent, index: number): string {

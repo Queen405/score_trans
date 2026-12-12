@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from '../i18n/notice'
 export type RecognitionHistoryStatus =
   | 'pending'
   | 'processing'
@@ -32,7 +33,7 @@ export interface HistoryPageCreateSnapshot {
   ocr_text: string
   svg_file_id: string
   status: RecognitionHistoryStatus
-  error_message: string
+  error_message: LocalizedMessage[]
 }
 
 export interface HistoryBatchSnapshot {
@@ -64,7 +65,7 @@ export function buildHistoryBatchSnapshot(
       ocr_text: page.ocrText ?? '',
       svg_file_id: page.svgFileId ?? '',
       status: selectedPageIds.has(page.id) ? 'processing' : 'unrecognized',
-      error_message: '',
+      error_message: [],
     })),
   }
 }

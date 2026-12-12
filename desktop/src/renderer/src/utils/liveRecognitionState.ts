@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from '../i18n/notice'
 import type { TaskPageInput, TaskPageStatus } from '../stores/workspace'
 
 interface LiveRecognitionState {
@@ -6,8 +7,8 @@ interface LiveRecognitionState {
   status: TaskPageStatus
   taskProgressStatus?: string
   progressPercent: number
-  progressMessage: string
-  errorMessage: string
+  progressMessage: LocalizedMessage | null
+  errorMessage: LocalizedMessage[]
 }
 
 const pageToHistory = new Map<string, number>()
@@ -40,8 +41,8 @@ export function registerLiveRecognitionPage(pageId: string, historyPageId: numbe
       taskId: '',
       status: 'processing',
       progressPercent: 0,
-      progressMessage: '',
-      errorMessage: '',
+      progressMessage: null,
+      errorMessage: [],
     })
   }
 }
@@ -61,8 +62,8 @@ export function updateLiveRecognitionPage(
     taskId: '',
     status: 'processing' as TaskPageStatus,
     progressPercent: 0,
-    progressMessage: '',
-    errorMessage: '',
+    progressMessage: null,
+    errorMessage: [],
   }
   statesByHistory.set(historyPageId, { ...current, ...patch })
 }

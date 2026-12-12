@@ -99,11 +99,6 @@ const recognize: typeof zhRecognize = {
     ai: 'AI Vision Recognition',
     omr: 'OMR Recognition',
   },
-  fail: {
-    recognize: 'Recognition failed',
-    aiTranscribe: 'AI transcription failed',
-    resume: 'Failed to resume background recognition',
-  },
   error: {
     submitInterrupted: 'Task submission was interrupted. Please recognize it again.',
     pageMissingHistory: 'Page {name} is missing its history record number',

@@ -15,6 +15,7 @@ function compile(name, imports = {}) {
   return `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 }
 
+const { notice, errorNotice, distinctMessages } = await import(compile('../i18n/notice'))
 const sections = compile('jianpuPageSections', { './jianpuSyntax': compile('jianpuSyntax') })
 const { composeJianpuPageText, ensureRecognizedPageTempoHeader, restoreJianpuPageText } = await import(sections)
 const { clearedTranscriptionPageIds, musicXmlBatchExpectation, planMusicXmlBatch, precedingMusicXmlPages, readyMusicXmlBatch, sameMusicXmlBatchSources } = await import(
@@ -271,7 +272,7 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
     hashJianpuText: async () => 'hash', reconcileTextAnchors: () => ({ reconciled: true, anchors: [] }),
     splitJianpuAndOcr: (text) => ({ jianpuText: text, ocrText: '' }),
     settings: {}, log: { addLog() {} }, message: { error: (error) => errors.push(error) },
-    t: (_key, values) => values?.detail, errorMessage: String, isPreviewable: () => true,
+    t: (_key, values) => values?.detail, errorNotice, notice, distinctMessages, isPreviewable: () => true,
     markPageProcessing() {}, clearOwnedLiveRecognitionPage() {}, notifyHistoryUpdated() {},
     notifyHistoryPagePatched() {}, historyPagePatchFromPage: (p) => p,
     returnedPipelineOcrText: () => '', maybeRenderCompletedBatchForPage: (id) => preview.push(id),
@@ -355,7 +356,7 @@ function publicationFixture({ diagnostics = [], validate, save, render } = {}) {
       },
     },
     notifyHistoryUpdated() {}, log: { addLog() {} }, t: (key) => key,
-    isRenderAborted: () => false, errorMessage: (error) => error.message,
+    isRenderAborted: () => false, errorNotice,
   }
   const generate = new Function(...Object.keys(inputs), outputText + '\nreturn maybeRenderCompletedBatchForPage')(...Object.values(inputs))
   return {
@@ -427,7 +428,7 @@ test('render or save failure keeps the result out of the final preview', async (
   for (const stage of ['render', 'save']) {
     const run = publicationFixture({ [stage]: () => { throw new Error(stage + ' failed') } })
     await run.generate()
-    assert.deepEqual(run.statuses.get('six').status, { phase: 'failed', detail: stage + ' failed' })
+    assert.deepEqual(run.statuses.get('six').status, { phase: 'failed', detail: { key: 'issue.operation', detail: stage + ' failed' } })
     assert.deepEqual(run.applied, [])
   }
 })

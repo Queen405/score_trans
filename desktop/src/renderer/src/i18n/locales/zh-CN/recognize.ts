@@ -97,11 +97,6 @@ const recognize = {
     ai: 'AI 视觉识别',
     omr: 'OMR 识别',
   },
-  fail: {
-    recognize: '识别失败',
-    aiTranscribe: 'AI 转写失败',
-    resume: '恢复后台识别失败',
-  },
   error: {
     submitInterrupted: '识别任务提交中断，请重新识别',
     pageMissingHistory: '页面 {name} 缺少历史记录编号',
