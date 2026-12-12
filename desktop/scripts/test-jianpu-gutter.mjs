@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { createLoader } from './lib/load-source.mjs'
 
 const load = createLoader()
-const utils = load('utils/jianpuPageSections.ts')
+const { jianpuMeasureIndex } = load('utils/jianpuMeasureIndex.ts')
 
 // ---------------------------------------------------------------------------
 // 小节编号金样例：与 tests/test_jianpu_measure_numbering.py 使用完全相同的样例文本。
@@ -15,7 +15,7 @@ const utils = load('utils/jianpuPageSections.ts')
 const GOLDEN_HEADER = '1=C\n4/4\n'
 
 function goldenLabels(body) {
-  return utils.jianpuGutterLabels(GOLDEN_HEADER + body).filter(Boolean)
+  return jianpuMeasureIndex(GOLDEN_HEADER + body).labels.filter(Boolean)
 }
 
 test('一行内多个小节按小节线计数并显示区间', () => {
@@ -27,7 +27,7 @@ test('一行内多个小节按小节线计数并显示区间', () => {
 
 test('区间标签尊重起始小节号偏移', () => {
   assert.deepEqual(
-    utils.jianpuGutterLabels(GOLDEN_HEADER + '1 2 3 4 | 2 3 4 5 |', 5).filter(Boolean),
+    jianpuMeasureIndex(GOLDEN_HEADER + '1 2 3 4 | 2 3 4 5 |', 5).labels.filter(Boolean),
     ['5-6'],
   )
 })
@@ -70,7 +70,7 @@ test('非 :|/*N 之后的孤立小节线占一个号（整小节休止）', () =
 test('末小节可以没有小节线，标签挂在最后内容行', () => {
   assert.deepEqual(goldenLabels('1 2 3 4 |\n5 6 7 1'), ['1', '2'])
   assert.deepEqual(
-    utils.jianpuPageSummaries(GOLDEN_HEADER + '1 2 3 4 |\n5 6 7 1').map((p) => [
+    jianpuMeasureIndex(GOLDEN_HEADER + '1 2 3 4 |\n5 6 7 1').pages.map((p) => [
       p.firstMeasureNumber,
       p.lastMeasureNumber,
     ]),
@@ -124,11 +124,11 @@ test('分页分谱：各声部从本页起始号并行编号，页跨度取最�
     '3 3 3 3 |',
   ].join('\n')
 
-  assert.deepEqual(utils.jianpuGutterLabels(text), [
+  assert.deepEqual(jianpuMeasureIndex(text).labels, [
     'P1', '', '1', '2-3', '', '1', '2', 'P2', '', '4', '', '4',
   ])
   assert.deepEqual(
-    utils.jianpuPageSummaries(text).map((p) => [
+    jianpuMeasureIndex(text).pages.map((p) => [
       p.firstMeasureNumber,
       p.lastMeasureNumber,
       p.measureCount,
@@ -140,16 +140,16 @@ test('分页分谱：各声部从本页起始号并行编号，页跨度取最�
 test('超长区间标签截断为 n+', () => {
   const line = '1 | '.repeat(64).trim()
   assert.deepEqual(
-    utils.jianpuGutterLabels(GOLDEN_HEADER + line, 1000).filter(Boolean),
+    jianpuMeasureIndex(GOLDEN_HEADER + line, 1000).labels.filter(Boolean),
     ['1000+'],
   )
   // 3 字符区间不截断；4 字符区间（如 "10-1"）截断。
   assert.deepEqual(
-    utils.jianpuGutterLabels(GOLDEN_HEADER + '1 2 3 4 | 2 3 4 5 |', 100).filter(Boolean),
+    jianpuMeasureIndex(GOLDEN_HEADER + '1 2 3 4 | 2 3 4 5 |', 100).labels.filter(Boolean),
     ['100+'],
   )
   assert.deepEqual(
-    utils.jianpuGutterLabels(GOLDEN_HEADER + '1 2 3 4 | 2 3 4 5 |', 9).filter(Boolean),
+    jianpuMeasureIndex(GOLDEN_HEADER + '1 2 3 4 | 2 3 4 5 |', 9).labels.filter(Boolean),
     ['9-10'],
   )
 })
@@ -157,8 +157,8 @@ test('超长区间标签截断为 n+', () => {
 test('multi-line lyric blocks do not advance measure numbers and mask cleanly', async () => {
   const text = '1 2 3 4 | 5 6 7 1 |\n/L: 一 二 三 四 |\n五 六 七 一/\n'
 
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['1-2', '1', '2', ''])
-  assert.equal(utils.jianpuPageSummaries(text).reduce((total, page) => total + page.measureCount, 0), 2)
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-2', '1', '2', ''])
+  assert.equal(jianpuMeasureIndex(text).pages.reduce((total, page) => total + page.measureCount, 0), 2)
 
   const syntax = load('utils/jianpuSyntax.ts')
   assert.deepEqual([...syntax.lyricBlockLineIndexes(text)], [1, 2])
@@ -170,35 +170,35 @@ test('multi-line lyric blocks do not advance measure numbers and mask cleanly', 
 test('lyric gutter labels follow per-line covered measure ranges', () => {
   // 用户示例：歌词第 1 行覆盖 3 小节，后续行各 1 小节。
   const text = '1 | 2 | 3 | 4 | 5 |\n/L: a b | c d | e |\nf |\ng/\n'
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['1-5', '1-3', '4', '5', ''])
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-5', '1-3', '4', '5', ''])
 })
 
 test('lyric gutter labels use repeat-weighted display numbers like the body', () => {
   // 前向反复：小节 1 占 2 个号（1-2），小节 2 占 3 个号（3-5）。
   const text = '1 2 3 4 *2 | 5 6 7 1 *3 |\n/L: a b | c d/\n'
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['1-5', '1-5', ''])
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-5', '1-5', ''])
 })
 
 test('lyric gutter labels let content lines join their open measure', () => {
   // 跨行小节：内容行与闭合行都计入该小节。
   const text = '1 | 2 | 3 |\n/L: a | b\nc | d/\n'
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['1-3', '1-2', '2-3', ''])
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-3', '1-2', '2-3', ''])
 })
 
 test('lyric gutter labels cover lines without any bar separator', () => {
   // 整段歌词不写 `|`：每个内容行都显示当前小节号；`/L:` 前缀行与
   // 结束符独占行无内容，不显示标签。
   const text = '1 | 2 | 3 |\n/L:\n春 眠\n处处闻啼鸟\n/\n'
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['1-3', '', '1', '1', '', ''])
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-3', '', '1', '1', '', ''])
 })
 
 test('lyric gutter labels ignore & lanes and count empty measures', () => {
   assert.deepEqual(
-    utils.jianpuGutterLabels('1 | 2 |\n/L: a & b | c & d/\n'),
+    jianpuMeasureIndex('1 | 2 |\n/L: a & b | c & d/\n').labels,
     ['1-2', '1-2', ''],
   )
   assert.deepEqual(
-    utils.jianpuGutterLabels('1 | 2 | 3 |\n/L: a || b/\n'),
+    jianpuMeasureIndex('1 | 2 | 3 |\n/L: a || b/\n').labels,
     ['1-3', '1-3', ''],
   )
 })
@@ -206,24 +206,24 @@ test('lyric gutter labels ignore & lanes and count empty measures', () => {
 test('lyric gutter labels handle truncated and overflowing lyrics gracefully', () => {
   // 截断：歌词只覆盖前 2 个小节。
   assert.deepEqual(
-    utils.jianpuGutterLabels('1 | 2 | 3 | 4 | 5 |\n/L: a | b/\n'),
+    jianpuMeasureIndex('1 | 2 | 3 | 4 | 5 |\n/L: a | b/\n').labels,
     ['1-5', '1-2', ''],
   )
   // 溢出（非法文档）：超出谱面的小节行不显示标签，不崩溃。
   assert.deepEqual(
-    utils.jianpuGutterLabels('1 |\n/L: a | b\nc/\n'),
+    jianpuMeasureIndex('1 |\n/L: a | b\nc/\n').labels,
     ['1', '1', '', ''],
   )
   // 未闭合块（非法文档）：尽力扫描到文末。
   assert.deepEqual(
-    utils.jianpuGutterLabels('1 | 2 |\n/L: a | b\n'),
+    jianpuMeasureIndex('1 | 2 |\n/L: a | b\n').labels,
     ['1-2', '1-2', ''],
   )
 })
 
 test('lyric gutter labels respect the initial measure number', () => {
   assert.deepEqual(
-    utils.jianpuGutterLabels('1 | 2 |\n/L: a | b/\n', 5),
+    jianpuMeasureIndex('1 | 2 |\n/L: a | b/\n', 5).labels,
     ['5-6', '5-6', ''],
   )
 })
@@ -231,15 +231,15 @@ test('lyric gutter labels respect the initial measure number', () => {
 test('lyric gutter labels work in documents with explicit part markers', () => {
   // @part 标记行会触发空 finishPart，不能影响 measureSpans 的首声部收集。
   const text = '// @page 1 name="p1.png"\n// @part 1 name="Voice"\ntempo=120\n1=C\n2/4\nq5 q6 q7 |\nq5 q6 q7 |\n\n/L:1 2 3|\n 3 5 4|\n/\n'
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['P1', '', '', '', '', '1', '2', '', '1', '2', '', ''])
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['P1', '', '', '', '', '1', '2', '', '1', '2', '', ''])
 })
 
 test('lyric gutter labels match across multi-part documents', () => {
   const single = '1 | 2 |\n/L: a | b/\n'
   const multi = '// @part 1 name="a"\n1 | 2 |\n// @part 2 name="b"\n3 | 4 |\n/L: a | b/\n'
-  assert.deepEqual(utils.jianpuGutterLabels(single), ['1-2', '1-2', ''])
+  assert.deepEqual(jianpuMeasureIndex(single).labels, ['1-2', '1-2', ''])
   assert.deepEqual(
-    utils.jianpuGutterLabels(multi),
+    jianpuMeasureIndex(multi).labels,
     ['', '1-2', '', '1-2', '1-2', ''],
   )
 })
@@ -254,7 +254,7 @@ test('lyric block range skips // comment markers when unterminated', async () =>
 
 for (const example of JSON.parse(fs.readFileSync(new URL('../../tests/fixtures/jianpu-pages.json', import.meta.url)))) {
   test(example.name, () => {
-    assert.deepEqual(utils.jianpuPageSummaries(example.text).map(page => page.measureCount), example.counts)
-    assert.deepEqual(utils.jianpuGutterLabels(example.text), example.labels)
+    assert.deepEqual(jianpuMeasureIndex(example.text).pages.map(page => page.measureCount), example.counts)
+    assert.deepEqual(jianpuMeasureIndex(example.text).labels, example.labels)
   })
 }

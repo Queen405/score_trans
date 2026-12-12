@@ -5,10 +5,11 @@ import { createLoader } from './lib/load-source.mjs'
 const load = createLoader()
 const { diagnosticMeasure, diagnosticMeasureSource } = load('utils/diagnosticMeasure.ts')
 const utils = load('utils/jianpuPageSections.ts')
+const { jianpuMeasureIndex } = load('utils/jianpuMeasureIndex.ts')
 
 test('multi-measure rest counts its full span in the editor gutter and lyric positions', () => {
   const text = '4/4\nw0 |*8\n1 2 3 4 |\n/L: | | | | | | | |\nLa/'
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['', '1-8', '9', '1-8', '9'])
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['', '1-8', '9', '1-8', '9'])
 })
 
 test('diagnostic location distinguishes the same measure number in separate voices and source pages', () => {
@@ -43,8 +44,8 @@ test('live page-marker helpers tolerate every character-typing intermediate', ()
   const prefixes = ['/', '//', '// ', '// @', '// @p', '// @pa', '// @pag', '// @page', '// @page ']
   for (const text of prefixes) {
     assert.doesNotThrow(() => utils.hasLiveJianpuPageMarkers(text), text)
-    assert.doesNotThrow(() => utils.jianpuGutterLabels(text), text)
-    assert.doesNotThrow(() => utils.jianpuPageSummaries(text), text)
+    assert.doesNotThrow(() => jianpuMeasureIndex(text).labels, text)
+    assert.doesNotThrow(() => jianpuMeasureIndex(text).pages, text)
     assert.equal(utils.hasLiveJianpuPageMarkers(text), false, text)
   }
 
@@ -212,7 +213,7 @@ test('measure ranges continue across pages', () => {
     { jianpuText: '1 2 |\n3 4 |' },
     { jianpuText: '5 6 | *3' },
   ])
-  const summaries = utils.jianpuPageSummaries(text)
+  const summaries = jianpuMeasureIndex(text).pages
 
   assert.deepEqual(
     summaries.map((summary) => [
@@ -231,14 +232,14 @@ test('measure ranges honor a custom batch starting number', () => {
   ])
 
   assert.deepEqual(
-    utils.jianpuPageSummaries(text, 5).map((summary) => [
+    jianpuMeasureIndex(text, 5).pages.map((summary) => [
       summary.firstMeasureNumber,
       summary.lastMeasureNumber,
     ]),
     [[5, 5], [6, 6]],
   )
   assert.deepEqual(
-    utils.jianpuGutterLabels(text, 5).filter(Boolean),
+    jianpuMeasureIndex(text, 5).labels.filter(Boolean),
     ['P1', '5', 'P2', '6'],
   )
 })
@@ -274,7 +275,7 @@ test('multi-part page ranges count shared measure slots only once', () => {
   ])
 
   assert.deepEqual(
-    utils.jianpuPageSummaries(text).map((summary) => [
+    jianpuMeasureIndex(text).pages.map((summary) => [
       summary.firstMeasureNumber,
       summary.lastMeasureNumber,
       summary.measureCount,
@@ -290,15 +291,15 @@ test('gutter labels show page markers and continuous measure numbers', () => {
   ])
 
   assert.deepEqual(
-    utils.jianpuGutterLabels(text).filter(Boolean),
+    jianpuMeasureIndex(text).labels.filter(Boolean),
     ['P1', '1', 'P2', '2'],
   )
 })
 
 test('lyric block lines show their covered measure numbers and never advance the score', () => {
   const text = '1 2 3 4 | 5 6 7 1 |\n/L: 春 眠 | 晓 闻/\n'
-  assert.deepEqual(utils.jianpuGutterLabels(text), ['1-2', '1-2', ''])
-  assert.equal(utils.jianpuPageSummaries(text).reduce((total, page) => total + page.measureCount, 0), 2)
+  assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-2', '1-2', ''])
+  assert.equal(jianpuMeasureIndex(text).pages.reduce((total, page) => total + page.measureCount, 0), 2)
 })
 
 test('removing a page removes its body and renumbers following markers', () => {

@@ -5,7 +5,7 @@
       class="editor-pages"
     >
       <button
-        v-for="page in showPageSummary ? pageSummaries : []"
+        v-for="page in showPageSummary ? numbering.pages : []"
         :key="`${page.pageNumber}-${page.markerLineIndex}`"
         type="button"
         class="editor-page-link"
@@ -42,7 +42,7 @@
         class="editor-gutter"
       >
         <div
-          v-for="(label, i) in measureLabels"
+          v-for="(label, i) in numbering.labels"
           :key="i"
           class="editor-gutter-line"
           :class="{
@@ -156,7 +156,8 @@ import { ref, computed } from 'vue'
 import type { PlaybackHighlight } from '../utils/midiSourceMap'
 import type { SyntaxDiagnostic, TextAnchor } from '../models/types'
 import { t } from '../i18n'
-import { hasLiveJianpuPageMarkers, jianpuGutterLabels, jianpuPageSummaries, type JianpuPageSummary } from '../utils/jianpuPageSections'
+import { hasLiveJianpuPageMarkers } from '../utils/jianpuPageSections'
+import { jianpuMeasureIndex, type JianpuPageSummary } from '../utils/jianpuMeasureIndex'
 import type { RekeySpanMapping } from '../utils/textAnchorTracking'
 import { useAutoTranspose } from '../composables/useAutoTranspose'
 import { useEditorViewport } from '../composables/editor/useEditorViewport'
@@ -234,14 +235,11 @@ const {
 
 defineExpose({ selectRange, getSelectionRange, flushPendingAutoTranspose, focus, transposing })
 
-const measureLabels = computed(() =>
-  jianpuGutterLabels(props.modelValue, props.initialMeasureNumber),
-)
-const pageSummaries = computed(() =>
-  jianpuPageSummaries(props.modelValue, props.initialMeasureNumber),
+const numbering = computed(() =>
+  jianpuMeasureIndex(props.modelValue, props.initialMeasureNumber),
 )
 const showPageSummary = computed(() =>
-  hasLiveJianpuPageMarkers(props.modelValue) && pageSummaries.value.length > 0,
+  hasLiveJianpuPageMarkers(props.modelValue) && numbering.value.pages.length > 0,
 )
 
 function pageRangeText(page: JianpuPageSummary): string {

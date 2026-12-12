@@ -286,7 +286,7 @@ test('handwritten drafts keep page and part markers in editor and output request
   ])
   assert.match(convertSource, /:read-only="!store\.currentBatchId"/)
   assert.match(editorSource, /:readonly="readOnly \|\| transposing"/)
-  assert.match(editorSource, /jianpuPageSummaries\(props\.modelValue,/)
+  assert.match(editorSource, /jianpuMeasureIndex\(props\.modelValue,/)
   assert.match(convertSource, /:jianpu-text="jianpuText"/)
   assert.match(convertSource, /syntaxStore\.schedule\(jianpuText\.value\)/)
   assert.match(convertSource, /function buildCurrentBatchRenderRequest\([\s\S]*?text = jianpuText\.value,[\s\S]*?jianpuText: text/)

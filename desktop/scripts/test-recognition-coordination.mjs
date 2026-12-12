@@ -4,6 +4,7 @@ import { createLoader } from './lib/load-source.mjs'
 
 const load = createLoader()
 const utils = load('utils/jianpuPageSections.ts')
+const { jianpuMeasureIndex } = load('utils/jianpuMeasureIndex.ts')
 const taskState = load('utils/taskEventState.ts')
 const asyncCoordination = load('utils/asyncCoordination.ts')
 const recognitionHistory = load('utils/recognitionHistory.ts')
@@ -172,7 +173,7 @@ test('partial recognition keeps page markers for every source page', () => {
 
   assert.equal(utils.parseJianpuPageSections(text).length, 10)
   assert.deepEqual(
-    utils.jianpuGutterLabels(text).filter((label) => label.startsWith('P')),
+    jianpuMeasureIndex(text).labels.filter((label) => label.startsWith('P')),
     Array.from({ length: 10 }, (_, index) => `P${index + 1}`),
   )
 })
