@@ -744,3 +744,36 @@ test('applied glyph selection respects exact source ids and invalid anchors', ()
   anchors.push({ source_id: 's1:g7' })
   assert.equal(appliedGlyphSourceId(anchors, 's1:g7'), 's1:g7')
 })
+
+test('a delayed source map body cannot replace the markers of the next page', async () => {
+  const { effectScope, reactive, nextTick } = await import('vue')
+  const oldBody = Promise.withResolvers()
+  const reading = Promise.withResolvers()
+  const serialize = width => JSON.stringify({ version: 3, sheets: [{ width }] })
+  const load = createLoader({
+    '../api/client': {
+      fetchFileBlob: async id => ({
+        data: { text: () => {
+          if (id === 'new') return Promise.resolve(serialize(222))
+          reading.resolve()
+          return oldBody.promise
+        } },
+      }),
+    },
+  })
+  const props = reactive({ sourceMapFileId: 'old' })
+  const scope = effectScope()
+  try {
+    const { sourceSheet } = scope.run(() => load('composables/useSourceMarkers.ts').useSourceMarkers({ props }))
+    await reading.promise
+    props.sourceMapFileId = 'new'
+    await nextTick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(sourceSheet.value.width, 222)
+    oldBody.resolve(serialize(111))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(sourceSheet.value.width, 222)
+  } finally {
+    scope.stop()
+  }
+})

@@ -323,15 +323,8 @@ import FileUploader from '../components/FileUploader.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
-import { historyApi } from '../api/history'
-import { filesApi, type ImageRotationDirection } from '../api/files'
-import { fetchImageThumbnailBlob, fetchPdfPageBlob, requireData } from '../api/client'
 import type { SyntaxDiagnostic } from '../models/types'
 import type { TaskPage } from '../models/workspace'
-import { notifyHistoryUpdated } from '../utils/historyEvents'
-import { useFileUpload } from '../composables/useFileUpload'
-import { uploadedInputPages } from '../utils/uploadedInput'
-import type { UploadedInputPage } from '../models/types'
 import RecognitionTimeline from '../components/RecognitionTimeline.vue'
 import { useRecognitionStore } from '../stores/recognition'
 import {
@@ -353,7 +346,8 @@ import { NButton, NIcon, NProgress, NSelect, NSwitch, useMessage } from 'naive-u
 import { t } from '../i18n'
 import { useRecognitionLinks } from '../composables/useRecognitionLinks'
 import { useRecognition } from '../composables/useRecognition'
-
+import { useRecognitionThumbnails } from '../composables/recognition/useRecognitionThumbnails'
+import { useRecognitionImages } from '../composables/recognition/useRecognitionImages'
 
 const store = useWorkspaceStore()
 const log = useLogStore()
@@ -362,13 +356,14 @@ const { openWebsite, openGithub, qqOpen, qqWrapRef, toggleQq } = useRecognitionL
 
 const aiVisionEnabled = ref(false)
 const {
-  instrumentProfile, selectedPageIds, activePublicationError, isPreviewable,
+  instrumentProfile, selectedPageIds, activePublicationError,
   targetFromPage, instrumentProfileFromText, submitRecognitionTargets,
-  resumeInterruptedRecognitionTasks, retryBatchTranscription, errorMessage,
+  resumeInterruptedRecognitionTasks, retryBatchTranscription,
 } = useRecognition()
-
-const rotatingPageIds = ref<Set<string>>(new Set())
-const reupload = useFileUpload()
+const {
+  canRotateImage, isRotatingPage, rotatePageImage, onFileUploaded,
+  reuploadForPage,
+} = useRecognitionImages()
 
 const props = withDefaults(defineProps<{
   active?: boolean
@@ -380,50 +375,7 @@ const emit = defineEmits<{ 'review-publication': [diagnostic: SyntaxDiagnostic] 
 const recognitionTimeline = useRecognitionStore()
 onMounted(() => { void recognitionTimeline.start() })
 onUnmounted(() => recognitionTimeline.stop())
-
-const previewUrls = ref<Record<string, string>>({})
-
-function prunePreviewUrls(keep: ReadonlySet<string>): void {
-  for (const [fileId, url] of Object.entries(previewUrls.value)) {
-    if (keep.has(fileId)) continue
-    URL.revokeObjectURL(url)
-    delete previewUrls.value[fileId]
-  }
-}
-
-watch(
-  () => props.active
-    ? [...new Set(
-      store.currentBatchPages
-        .filter((page) => page.inputFileId && isPreviewable(page.inputFileName))
-        .map((page) => page.inputFileId),
-    )].join('|')
-    : '',
-  async (joinedFileIds, _previous, onCleanup) => {
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    const fileIds = new Set(joinedFileIds ? joinedFileIds.split('|') : [])
-    prunePreviewUrls(fileIds)
-    if (!joinedFileIds) return
-
-    const pdfIds = new Set(
-      store.currentBatchPages
-        .filter((page) => /\.pdf$/i.test(page.inputFileName))
-        .map((page) => page.inputFileId),
-    )
-    for (const fileId of fileIds) {
-      if (previewUrls.value[fileId]) continue
-      const result = pdfIds.has(fileId)
-        ? await fetchPdfPageBlob(fileId, { pageIndex: 0, targetWidth: 480, rotation: 0 }, controller.signal)
-        : await fetchImageThumbnailBlob(fileId, controller.signal)
-      if (controller.signal.aborted) return
-      if (!result.error) previewUrls.value[fileId] = URL.createObjectURL(result.data)
-    }
-  },
-  { immediate: true },
-)
-
-onUnmounted(() => prunePreviewUrls(new Set()))
+const { previewUrls } = useRecognitionThumbnails({ props })
 
 const batchOptions = computed(() =>
   store.batches.map((b, i) => ({
@@ -521,60 +473,6 @@ watch(
   { immediate: true },
 )
 
-function isRotatableImage(fileName: string): boolean {
-  return /\.(png|jpe?g|tiff?|webp|bmp)$/i.test(fileName)
-}
-
-function canRotateImage(page: TaskPage): boolean {
-  return !!page.inputFileId && isRotatableImage(page.inputFileName)
-}
-
-function isRotatingPage(pageId: string): boolean {
-  return rotatingPageIds.value.has(pageId)
-}
-
-async function rotatePageImage(page: TaskPage, direction: ImageRotationDirection): Promise<void> {
-  if (page.status === 'processing' || isRotatingPage(page.id)) return
-  const fileId = page.originalFileId || page.inputFileId
-  if (!fileId) return
-  const updateOriginal = !!page.originalFileId
-  rotatingPageIds.value = new Set(rotatingPageIds.value).add(page.id)
-  try {
-    const result = await requireData(filesApi.rotate(fileId, direction))
-    const patch: Partial<TaskPage> = {
-      inputFileId: result.file_id,
-      inputFileName: result.filename,
-    }
-    if (page.sourceDocumentFileId) {
-      const delta = direction === 'left' ? 270 : 90
-      patch.sourceRotation = ((page.sourceRotation + delta) % 360) as 0 | 90 | 180 | 270
-    }
-    if (updateOriginal) {
-      patch.originalFileId = result.file_id
-      patch.originalFileName = result.filename
-    }
-    if (page.historyPageId) {
-      await requireData(historyApi.updatePage(page.historyPageId, {
-        input_file_id: result.file_id,
-        input_file_name: result.filename,
-        source_rotation: patch.sourceRotation ?? page.sourceRotation,
-      }))
-    }
-    store.patchPageById(page.id, patch)
-    if (page.historyPageId) notifyHistoryUpdated()
-    const label = t(direction === 'left'
-      ? 'recognize.uploads.rotateLeft'
-      : 'recognize.uploads.rotateRight')
-    log.addLog(t('recognize.log.rotated', { name: result.filename, direction: label }))
-  } catch (error: unknown) {
-    message.error(t('recognize.message.rotateFailed', { detail: errorMessage(error) }))
-  } finally {
-    const next = new Set(rotatingPageIds.value)
-    next.delete(page.id)
-    rotatingPageIds.value = next
-  }
-}
-
 function isStartablePage(page: TaskPage): boolean {
   return !!page.inputFileId && page.status !== 'processing'
 }
@@ -632,51 +530,6 @@ function removePageById(pageId: string): void {
   removePageSelection(pageId)
   store.removePage(idx)
   log.addLog(t('recognize.log.removed', { name: page.inputFileName }))
-}
-
-async function onFileUploaded(input: UploadedInputPage): Promise<void> {
-  store.addInputPage(input.inputFileName, input.inputFileId, input)
-  log.addLog(t('recognize.log.added', { name: input.inputFileName }))
-}
-
-function reuploadForPage(page: TaskPage): void {
-  if (reupload.uploading.value) return
-  const input = document.createElement('input')
-  input.type = 'file'
-  input.accept = '.pdf,.png,.jpg,.jpeg,.tif,.tiff,.musicxml,.xml,.mxl,.txt'
-  input.onchange = async () => {
-    const file = input.files?.[0]
-    if (!file) return
-    log.addLog(t('recognize.log.reuploading', { name: file.name }))
-    const result = await reupload.upload(file)
-    if (result) {
-      const input = uploadedInputPages(result)[0]
-      if (!input) return
-      const { inputFileId, inputFileName } = input
-      const previewable = isPreviewable(inputFileName)
-      store.patchPageById(page.id, {
-        inputFileId,
-        inputFileName,
-        sourceDocumentFileId: input.sourceDocumentFileId,
-        sourceDocumentName: input.sourceDocumentName,
-        sourcePageIndex: input.sourcePageIndex,
-        sourceRotation: input.sourceRotation,
-        originalFileId: previewable ? inputFileId : '',
-        originalFileName: previewable ? inputFileName : '',
-        musicxmlFileId: '',
-        musicxmlText: '',
-        jianpuText: '',
-        ocrText: '',
-        svgFileId: '',
-        status: 'pending',
-        errorMessage: '',
-      })
-      log.addLog(t('recognize.log.reuploadSuccess', { name: inputFileName }))
-    } else {
-      message.error(t('recognize.message.reuploadFailed'))
-    }
-  }
-  input.click()
 }
 
 async function recognize(): Promise<void> {

@@ -1,5 +1,6 @@
 import type { CorrectableEntityDTO } from '../models/types'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { fetchFileBlob } from '../api/client'
 export type SourceMarkerProps = {
   fileId: string
   fileName: string
@@ -48,6 +49,28 @@ export interface SourceMap {
 /** 在原谱坐标系计算已识别、待恢复与漏识别符号的命中范围。 */
 export function useSourceMarkers({ props }: SourceMarkersOptions) {
   const sourceMap = ref<SourceMap | null>(null)
+  // 读取 Blob 文本也会让出执行权。校验时必须仍属于当前原谱页。
+  watch(
+    () => props.sourceMapFileId ?? '',
+    async (fileId, _previous, onCleanup) => {
+      sourceMap.value = null
+      if (!fileId) return
+      const controller = new AbortController()
+      onCleanup(() => controller.abort())
+      const result = await fetchFileBlob(fileId, controller.signal)
+      if (controller.signal.aborted || result.error) return
+      try {
+        const text = await result.data.text()
+        if (controller.signal.aborted) return
+        const parsed = JSON.parse(text) as SourceMap
+        if (parsed.version === 3 && Array.isArray(parsed.sheets)) sourceMap.value = parsed
+      } catch {
+        // 无效的映射不影响原图浏览。
+      }
+    },
+    { immediate: true },
+  )
+
   const sourceSheet = computed(() => sourceMap.value?.sheets?.[0] ?? null)
   const clickableSourceIdSet = computed(() => new Set(props.clickableSourceIds ?? []))
   const mappedSourceIdSet = computed(() => new Set(props.mappedSourceIds ?? []))
@@ -159,7 +182,7 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
     }))
 
   return {
-    sourceMap, sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
+    sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
     clickableElements, isElementDeleted, isPendingRestore, disabledElements,
     entitySheetWidth, entitySheetHeight, correctedOverlayEntities,
   }

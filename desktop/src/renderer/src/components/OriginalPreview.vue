@@ -240,18 +240,16 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch, nextTick, useId } from 'vue'
-import { fetchFileBlob, fetchPdfPageBlob } from '../api/client'
 import { t } from '../i18n'
 import { ImageOutline } from '@vicons/ionicons5'
-import { NIcon, useMessage } from 'naive-ui'
+import { NIcon } from 'naive-ui'
 import { useZoomPan } from '../composables/useZoomPan'
-import { pdfPreviewTargetWidth } from '../utils/pdfPreview'
-import { useSettingsStore } from '../stores/settings'
-import { useLogStore } from '../stores/log'
 import RecognitionSymbol from './RecognitionSymbol.vue'
-import { recognitionApi } from '../api/recognition'
-import { type SourceMarkerProps, useSourceMarkers, type SourceMap } from '../composables/useSourceMarkers'
-
+import { type SourceMarkerProps, useSourceMarkers } from '../composables/useSourceMarkers'
+import { useSourceFocus } from '../composables/preview/useSourceFocus'
+import { usePdfPreview } from '../composables/preview/usePdfPreview'
+import { useSourceOverlay } from '../composables/preview/useSourceOverlay'
+import { useSourceImage } from '../composables/preview/useSourceImage'
 
 const props = defineProps<SourceMarkerProps>()
 const emit = defineEmits<{
@@ -260,51 +258,27 @@ const emit = defineEmits<{
   selectGlyph: [glyphId: string, openEditor: boolean]
 }>()
 
-const settings = useSettingsStore()
-const message = useMessage()
-const log = useLogStore()
 const containerRef = ref<HTMLElement>()
 const zp = useZoomPan(containerRef, { recenterOnResize: true })
-const imgW = ref(0)
-const imgH = ref(0)
-const fileUrl = ref('')
-const pdfPreviewUrl = ref('')
-const overlayImgUrl = ref('')
-let overlaySourceId = ''
-let overlayTaskId = ''
-const showOverlay = ref(settings.showRecognitionOverlay)
+const { imgW, imgH, fileUrl, showOverlay, pdfFitUrl, isPdf, isImage } = useSourceImage({ props, zp })
+
+const { pdfPreviewUrl, hasPdfSource } = usePdfPreview({ props, imgW, zp })
+
 const {
-  sourceMap, sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
+  sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
   clickableElements, isElementDeleted, isPendingRestore, disabledElements,
   entitySheetWidth, entitySheetHeight, correctedOverlayEntities,
 } = useSourceMarkers({ props })
 
 const editorVisible = ref(false)
-const focusedSourceId = ref('')
+const { focusedSourceId, locateSource, notifyUnmapped } = useSourceFocus({ props, containerRef, imgW, zp })
+
 const editorPosition = ref<Record<string, string>>({ left: '8px', top: '8px' })
 let markerPositionObserver: InstanceType<typeof window.MutationObserver> | null = null
 let markerResizeObserver: ResizeObserver | null = null
-let focusPulseTimer: number | undefined
-let focusPulseAnimation: InstanceType<typeof window.Animation> | null = null
-let focusedHalo: InstanceType<typeof window.SVGRectElement> | null = null
-let locateGeneration = 0
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
-const SOURCE_FOCUS_ZOOM = 1.8
-const SOURCE_FOCUS_DURATION_MS = 1500
+const { overlayImgUrl, canShowOverlay } = useSourceOverlay({ props, isImage })
 
-const pdfFitUrl = computed(() =>
-  fileUrl.value ? `${fileUrl.value}#toolbar=0&navpanes=0&scrollbar=0&view=FitH` : '',
-)
-const extension = computed(() => props.fileName.split('.').pop()?.toLowerCase() ?? '')
-const isPdf = computed(() => extension.value === 'pdf')
-const isImage = computed(() => ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'webp'].includes(extension.value))
-const hasOverlay = computed(() => !!(props.overlayFileId || props.liveOverlay))
-const canShowOverlay = computed(() => hasOverlay.value && isImage.value)
-const hasPdfSource = computed(() => (
-  !!props.sourceDocumentFileId
-  && (props.sourcePageIndex ?? -1) >= 0
-  && /\.pdf$/i.test(props.sourceDocumentName ?? '')
-))
 const displayFileUrl = computed(() => pdfPreviewUrl.value || fileUrl.value)
 
 type MarkerTarget = { getBoundingClientRect: () => { left: number; right: number; top: number; bottom: number } }
@@ -393,81 +367,6 @@ function handleGlyphClick(glyphId: string, event: MouseEvent): void {
   selectGlyph(glyphId, event, false)
 }
 
-async function locateSource(sourceId: string): Promise<boolean> {
-  if (!sourceId || !props.fileId || !props.sourceMapFileId) return false
-  const generation = ++locateGeneration
-  focusPulseAnimation?.cancel()
-  focusPulseAnimation = null
-  focusedHalo?.remove()
-  focusedHalo = null
-  if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
-  focusPulseTimer = undefined
-  focusedSourceId.value = sourceId
-  const viewport = containerRef.value
-  let target: SVGGraphicsElement | null = null
-  const deadline = Date.now() + 5000
-  while ((!target || imgW.value <= 0) && generation === locateGeneration && Date.now() < deadline) {
-    await nextTick()
-    target = viewport?.querySelector<SVGGraphicsElement>(
-      `[data-source-id="${window.CSS.escape(sourceId)}"]`,
-    ) ?? null
-    if (!target || imgW.value <= 0) {
-      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
-    }
-  }
-  if (!viewport || !target || imgW.value <= 0 || generation !== locateGeneration) {
-    if (generation === locateGeneration) focusedSourceId.value = ''
-    return false
-  }
-
-  // 跨页定位时等待 onImgLoad 中的自适应缩放完成，避免它覆盖局部放大。
-  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
-  if (generation !== locateGeneration) return false
-  const viewportRect = viewport.getBoundingClientRect()
-  const targetRect = target.getBoundingClientRect()
-  const targetCenterX = targetRect.left + targetRect.width / 2 - viewportRect.left
-  const targetCenterY = targetRect.top + targetRect.height / 2 - viewportRect.top
-  const focusScale = Math.max(zp.scale.value, zp.fitScale.value * SOURCE_FOCUS_ZOOM)
-  const scaleRatio = focusScale / zp.scale.value
-  // 按音符的内容坐标同时计算缩放和平移，保证放大后目标仍精确居中。
-  zp.tx.value = viewport.clientWidth / 2 - scaleRatio * (targetCenterX - zp.tx.value)
-  zp.ty.value = viewport.clientHeight / 2 - scaleRatio * (targetCenterY - zp.ty.value)
-  zp.scale.value = focusScale
-  zp.setAutoFit(false)
-  zp.applyTransform()
-
-  // 与简谱渲染定位共用相同的琥珀色、紧凑边框和两次闪烁节奏。
-  const bounds = target.getBBox()
-  const pad = 1
-  const halo = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-  halo.setAttribute('class', 'source-flash-overlay')
-  halo.setAttribute('x', String(bounds.x - pad))
-  halo.setAttribute('y', String(bounds.y - pad))
-  halo.setAttribute('width', String(bounds.width + pad * 2))
-  halo.setAttribute('height', String(bounds.height + pad * 2))
-  target.ownerSVGElement?.prepend(halo)
-  focusedHalo = halo
-  focusPulseAnimation = halo.animate(
-    [
-      { opacity: 0 },
-      { opacity: 1, offset: 0.1 },
-      { opacity: 0, offset: 0.4 },
-      { opacity: 1, offset: 0.55 },
-      { opacity: 0, offset: 0.85 },
-      { opacity: 0 },
-    ],
-    { duration: SOURCE_FOCUS_DURATION_MS, easing: 'ease-out' },
-  )
-  focusPulseTimer = window.setTimeout(() => {
-    focusedSourceId.value = ''
-    focusPulseTimer = undefined
-    focusPulseAnimation = null
-    focusedHalo?.remove()
-    focusedHalo = null
-  }, SOURCE_FOCUS_DURATION_MS)
-  return true
-}
-
 defineExpose({ locateSource })
 
 watch(() => props.editable, (editable) => {
@@ -478,88 +377,6 @@ watch(() => [props.selectedSourceId, props.selectedGlyphId] as const, async () =
   await nextTick()
   updateEditorPosition()
 })
-
-function notifyUnmapped(): void {
-  message.info(t('components.originalPreview.noteNotMapped'))
-}
-
-interface PdfPreviewCacheEntry {
-  url: string
-  pixels: number
-}
-
-const PDF_PREVIEW_DEBOUNCE_MS = 180
-const PDF_PREVIEW_CACHE_MAX_PIXELS = 32_000_000
-const pdfPreviewCache = new Map<string, PdfPreviewCacheEntry>()
-let pdfPreviewTimer: number | undefined
-let pdfPreviewController: AbortController | null = null
-let pdfPreviewRequestSeq = 0
-
-function clearPdfPreviewCache(): void {
-  pdfPreviewRequestSeq += 1
-  if (pdfPreviewTimer !== undefined) window.clearTimeout(pdfPreviewTimer)
-  pdfPreviewTimer = undefined
-  pdfPreviewController?.abort()
-  pdfPreviewController = null
-  for (const entry of pdfPreviewCache.values()) URL.revokeObjectURL(entry.url)
-  pdfPreviewCache.clear()
-  pdfPreviewUrl.value = ''
-}
-
-function trimPdfPreviewCache(): void {
-  let pixels = [...pdfPreviewCache.values()].reduce((sum, entry) => sum + entry.pixels, 0)
-  for (const [key, entry] of pdfPreviewCache) {
-    if (pixels <= PDF_PREVIEW_CACHE_MAX_PIXELS || pdfPreviewCache.size <= 1) break
-    if (entry.url === pdfPreviewUrl.value) continue
-    pdfPreviewCache.delete(key)
-    URL.revokeObjectURL(entry.url)
-    pixels -= entry.pixels
-  }
-}
-
-async function loadPdfPreview(targetWidth: number): Promise<void> {
-  const sourceId = props.sourceDocumentFileId
-  const pageIndex = props.sourcePageIndex ?? -1
-  const rotation = props.sourceRotation ?? 0
-  if (!sourceId || pageIndex < 0) return
-  const seq = ++pdfPreviewRequestSeq
-  pdfPreviewController?.abort()
-  const key = `${sourceId}:${pageIndex}:${rotation}:${targetWidth}`
-  const cached = pdfPreviewCache.get(key)
-  if (cached) {
-    pdfPreviewCache.delete(key)
-    pdfPreviewCache.set(key, cached)
-    pdfPreviewUrl.value = cached.url
-    return
-  }
-
-  const controller = new AbortController()
-  pdfPreviewController = controller
-  const result = await fetchPdfPageBlob(sourceId, {
-    pageIndex,
-    targetWidth,
-    rotation,
-  }, controller.signal)
-  if (seq !== pdfPreviewRequestSeq || result.error) return
-  const url = URL.createObjectURL(result.data)
-  pdfPreviewCache.set(key, { url, pixels: targetWidth * targetWidth * 2 })
-  pdfPreviewUrl.value = url
-  trimPdfPreviewCache()
-}
-
-function schedulePdfPreview(): void {
-  if (!hasPdfSource.value || imgW.value <= 0 || zp.scale.value <= 0) return
-  if (pdfPreviewTimer !== undefined) window.clearTimeout(pdfPreviewTimer)
-  const targetWidth = pdfPreviewTargetWidth(
-    imgW.value,
-    zp.scale.value,
-    window.devicePixelRatio || 1,
-  )
-  pdfPreviewTimer = window.setTimeout(() => {
-    pdfPreviewTimer = undefined
-    void loadPdfPreview(targetWidth)
-  }, PDF_PREVIEW_DEBOUNCE_MS)
-}
 
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement
@@ -574,132 +391,7 @@ function onImgLoad(e: Event) {
   }
 }
 
-watch(
-  () => [
-    props.sourceDocumentFileId ?? '',
-    props.sourceDocumentName ?? '',
-    props.sourcePageIndex ?? -1,
-    props.sourceRotation ?? 0,
-  ] as const,
-  clearPdfPreviewCache,
-)
-
-watch(
-  () => [
-    hasPdfSource.value,
-    props.sourceDocumentFileId ?? '',
-    props.sourcePageIndex ?? -1,
-    props.sourceRotation ?? 0,
-    imgW.value,
-    zp.scale.value,
-  ] as const,
-  schedulePdfPreview,
-  { flush: 'post' },
-)
-
-watch(fileUrl, async (url) => {
-  if (url) {
-    await nextTick()
-    zp.unbind()
-    zp.bind()
-  }
-})
-
-watch(
-  () => [props.fileId, props.sourceMapFileId] as const,
-  () => { locateGeneration += 1 },
-)
-
-watch(
-  () => props.fileId,
-  async (fileId, _previous, onCleanup) => {
-    showOverlay.value = settings.showRecognitionOverlay
-    const controller = new AbortController()
-    let active = true
-    onCleanup(() => {
-      active = false
-      controller.abort()
-    })
-
-    clearPdfPreviewCache()
-    imgW.value = 0
-    imgH.value = 0
-    if (fileUrl.value) {
-      URL.revokeObjectURL(fileUrl.value)
-      fileUrl.value = ''
-    }
-    if (!fileId) return
-
-    const result = await fetchFileBlob(fileId, controller.signal)
-    if (!active) return
-    if (result.error) {
-      // 切换页面/组件卸载触发的 abort 不算错误
-      if (result.error.code === 'aborted') return
-      const msg = result.error.message || t('components.originalPreview.unknownError')
-      log.addError(t('components.originalPreview.sourceLoadFailedLog', { name: props.fileName, msg }))
-      message.error(t('components.originalPreview.sourceLoadFailed', { msg }))
-      return
-    }
-    fileUrl.value = URL.createObjectURL(result.data)
-  },
-  { immediate: true },
-)
-
-watch(
-  [
-    () => props.overlayFileId ?? '',
-    () => props.liveOverlay?.taskId ?? '',
-    () => props.liveOverlay?.eventId,
-    canShowOverlay,
-    () => props.fileId,
-  ] as const,
-  async ([fileId, taskId, eventId, enabled, sourceId], _previous, onCleanup) => {
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-
-    if (overlayImgUrl.value && (!enabled || overlaySourceId !== sourceId || overlayTaskId !== taskId)) {
-      URL.revokeObjectURL(overlayImgUrl.value)
-      overlayImgUrl.value = ''
-    }
-    if (!enabled) return
-
-    const result = taskId && eventId !== undefined
-      ? await recognitionApi.overlay(taskId, eventId, controller.signal)
-      : await fetchFileBlob(fileId, controller.signal)
-    if (controller.signal.aborted || result.error) return
-    if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
-    overlaySourceId = sourceId
-    overlayTaskId = taskId
-    overlayImgUrl.value = URL.createObjectURL(result.data)
-  },
-  { immediate: true },
-)
-
-watch(
-  () => props.sourceMapFileId ?? '',
-  async (fileId, _previous, onCleanup) => {
-    const controller = new AbortController()
-    let active = true
-    onCleanup(() => {
-      active = false
-      controller.abort()
-    })
-    sourceMap.value = null
-    if (!fileId) return
-    const result = await fetchFileBlob(fileId, controller.signal)
-    if (!active || result.error) return
-    try {
-      const parsed = JSON.parse(await result.data.text()) as SourceMap
-      if (parsed.version === 3 && Array.isArray(parsed.sheets)) sourceMap.value = parsed
-    } catch {
-      sourceMap.value = null
-    }
-  },
-  { immediate: true },
-)
-
 onMounted(() => {
-  zp.bind()
   const inner = containerRef.value?.querySelector<HTMLElement>('.zp-inner')
   if (inner) {
     markerPositionObserver = new window.MutationObserver(() => updateEditorPosition())
@@ -711,16 +403,9 @@ onMounted(() => {
   }
 })
 onUnmounted(() => {
-  locateGeneration += 1
-  zp.unbind()
   markerPositionObserver?.disconnect()
   markerResizeObserver?.disconnect()
-  clearPdfPreviewCache()
-  focusPulseAnimation?.cancel()
-  focusedHalo?.remove()
-  if (focusPulseTimer !== undefined) window.clearTimeout(focusPulseTimer)
-  if (fileUrl.value) URL.revokeObjectURL(fileUrl.value)
-  if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
+
 })
 </script>
 

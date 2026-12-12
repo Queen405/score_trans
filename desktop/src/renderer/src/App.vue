@@ -351,68 +351,40 @@ import LogPanel from './components/LogPanel.vue'
 import AiAssistant from './components/AiAssistant.vue'
 import SettingsView from './views/SettingsView.vue'
 import SyntaxView from './views/SyntaxView.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { GlobalThemeOverrides } from 'naive-ui'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { t, naiveDateLocale, naiveLocale } from './i18n'
 import { useWorkspaceStore } from './stores/workspace'
 import { useLogStore } from './stores/log'
 import { useSyntaxDiagnosticsStore } from './stores/syntaxDiagnostics'
-import { useSettingsStore } from './stores/settings'
-import { historyApi } from './api/history'
-import { notifyHistoryUpdated } from './utils/historyEvents'
-import { createWorkspacePersistence } from './utils/workspacePersistence'
 import type { SyntaxDiagnostic } from './models/types'
 import RecognizeView from './views/RecognizeView.vue'
 import ConvertView from './views/ConvertView.vue'
 import ApiKeyMissingDialog from './components/ApiKeyMissingDialog.vue'
-import { NButton, NConfigProvider, NMessageProvider, NModal, darkTheme } from 'naive-ui'
+import { NButton, NConfigProvider, NMessageProvider, NModal } from 'naive-ui'
 import { useUpdateCheck } from './composables/useUpdateCheck'
-
-
-type AppTab = 'recognize' | 'convert' | 'syntax' | 'settings'
-type WorkspaceTab = Exclude<AppTab, 'settings'>
-type PendingNavigation =
-  | { kind: 'tab'; tab: AppTab }
-  | { kind: 'close'; request: CloseRequest }
-interface CloseRequest {
-  requestId: number
-  intent: 'close' | 'relaunch'
-}
+import { useAppTheme } from './composables/app/useAppTheme'
+import { useWindowControls } from './composables/app/useWindowControls'
+import { useAppNavigation } from './composables/app/useAppNavigation'
 
 const store = useWorkspaceStore()
 const logStore = useLogStore()
 const syntaxStore = useSyntaxDiagnosticsStore()
-const settings = useSettingsStore()
-const workspacePersistence = createWorkspacePersistence(historyApi, notifyHistoryUpdated)
-
-const activeTab = ref<AppTab>('recognize')
-const previousWorkspaceTab = ref<WorkspaceTab>('recognize')
-const discardModalVisible = ref(false)
-const pendingNavigation = ref<PendingNavigation | null>(null)
-const closeRequest = ref<CloseRequest | null>(null)
 const convertViewRef = ref<InstanceType<typeof ConvertView> | null>(null)
 const recognizeViewRef = ref<InstanceType<typeof RecognizeView> | null>(null)
+const {
+  activeTab, discardModalVisible, closeRequest, closeConfirmVisible, closeSaving,
+  closeSaveError, hasActiveTasks, saveBeforeCloseBlocked, cancelCloseRequest,
+  discardAndClose, saveAndClose, selectTab, leaveSettings, continueEditingSettings,
+  discardSettingsChanges,
+} = useAppNavigation({ convertViewRef })
 
-async function flushPendingEdits(): Promise<void> {
-  if (await convertViewRef.value?.flushPendingEdits('persist') === false) {
-    throw new Error(t('convert.editor.measurePreviewFailed'))
-  }
-}
-
-const closeConfirmVisible = ref(false)
-const closeSaving = ref(false)
-const closeSaveError = ref('')
 const logOpen = ref(false)
-const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-const systemPrefersDark = ref(mediaQuery.matches)
-const isMaximized = ref(false)
-let removeMaximizedListener: (() => void) | null = null
-let removeCloseRequestedListener: (() => void) | null = null
+const { effectiveDark, naiveTheme, themeOverrides } = useAppTheme()
+
+const { isMaximized, minimizeWindow, toggleMaximizeWindow, closeWindow } = useWindowControls()
+
 let updateCheckTimer: ReturnType<typeof setTimeout> | null = null
 const { appVersion, updateState, updateTitle, performUpdateCheck, onUpdateDotClick } = useUpdateCheck()
-
-const hasActiveTasks = computed(() => store.isBusy || store.backgroundTaskCount > 0)
-const saveBeforeCloseBlocked = computed(() => !closeSaving.value && hasActiveTasks.value)
 
 const navItems = computed(() => [
   {
@@ -437,35 +409,7 @@ const navItems = computed(() => [
   },
 ])
 
-const effectiveDark = computed(() => {
-  if (settings.themeMode === 'system') return systemPrefersDark.value
-  return settings.themeMode === 'dark'
-})
-
-function handleThemeChange(event: MediaQueryListEvent): void {
-  systemPrefersDark.value = event.matches
-}
-
 onMounted(() => {
-  if (typeof mediaQuery.addEventListener === 'function') {
-    mediaQuery.addEventListener('change', handleThemeChange)
-  } else {
-    mediaQuery.addListener(handleThemeChange)
-  }
-
-  window.api
-    .isMaximized()
-    .then((value) => {
-      isMaximized.value = value
-    })
-    .catch(() => {
-      isMaximized.value = false
-    })
-  removeMaximizedListener = window.api.onMaximizedChanged((value) => {
-    isMaximized.value = value
-  })
-  removeCloseRequestedListener = window.api.onCloseRequested(handleCloseRequested)
-  void window.api.notifyCloseListenerReady()
   updateCheckTimer = setTimeout(() => {
     updateCheckTimer = null
     void performUpdateCheck()
@@ -473,111 +417,11 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (typeof mediaQuery.removeEventListener === 'function') {
-    mediaQuery.removeEventListener('change', handleThemeChange)
-  } else {
-    mediaQuery.removeListener(handleThemeChange)
-  }
-
-  if (removeMaximizedListener) {
-    removeMaximizedListener()
-    removeMaximizedListener = null
-  }
-  if (removeCloseRequestedListener) {
-    removeCloseRequestedListener()
-    removeCloseRequestedListener = null
-  }
   if (updateCheckTimer) {
     clearTimeout(updateCheckTimer)
     updateCheckTimer = null
   }
 })
-
-function minimizeWindow(): void {
-  void window.api.minimizeWindow()
-}
-
-function toggleMaximizeWindow(): void {
-  void window.api.toggleMaximizeWindow().then((value) => {
-    isMaximized.value = value
-  })
-}
-
-function closeWindow(): void {
-  void window.api.closeWindow()
-}
-
-function handleCloseRequested(request: CloseRequest): void {
-  if (closeRequest.value) return
-  if (settings.draftDirty) {
-    pendingNavigation.value = { kind: 'close', request }
-    discardModalVisible.value = true
-    return
-  }
-  processCloseRequest(request)
-}
-
-function processCloseRequest(request: CloseRequest): void {
-  if (!convertViewRef.value?.hasPendingMeasureEdit() && (!store.hasUnsavedChanges || !store.hasPersistableUnsavedChanges)) {
-    window.api.resolveCloseRequest(request.requestId, 'proceed')
-    return
-  }
-  closeRequest.value = request
-  closeSaveError.value = ''
-  closeConfirmVisible.value = true
-}
-
-function cancelCloseRequest(): void {
-  const request = closeRequest.value
-  closeRequest.value = null
-  closeConfirmVisible.value = false
-  closeSaveError.value = ''
-  if (request) window.api.resolveCloseRequest(request.requestId, 'cancel')
-}
-
-function discardAndClose(): void {
-  const request = closeRequest.value
-  if (!request) return
-  closeConfirmVisible.value = false
-  window.api.resolveCloseRequest(request.requestId, 'proceed')
-}
-
-async function saveAndClose(): Promise<void> {
-  const request = closeRequest.value
-  if (!request || saveBeforeCloseBlocked.value) return
-  closeSaving.value = true
-  closeSaveError.value = ''
-  store.setBusy(true)
-  try {
-    // 先兑现待执行的异步编辑（自动转调），否则它会在保存的 await 窗口里
-    // 把批次重新标脏，导致 saveAllUnsavedBatches 报「保存期间又改了」。
-    await flushPendingEdits()
-    await workspacePersistence.saveAllUnsavedBatches(store, {
-      mode: 'discard',
-    })
-    closeConfirmVisible.value = false
-    window.api.resolveCloseRequest(request.requestId, 'proceed')
-  } catch (error: unknown) {
-    const detail = error instanceof Error ? error.message : String(error)
-    const closeAction = request.intent === 'relaunch' ? t('app.close.relaunchAction') : t('app.close.closeAction')
-    closeSaveError.value = t('app.close.saveFailed', { action: closeAction, detail })
-    logStore.addError(closeSaveError.value)
-  } finally {
-    store.setBusy(false)
-    closeSaving.value = false
-  }
-}
-
-async function selectTab(tab: AppTab): Promise<void> {
-  if (tab === activeTab.value) return
-  if (convertViewRef.value?.hasPendingMeasureEdit() && await convertViewRef.value.flushPendingEdits() === false) return
-  if (activeTab.value === 'settings' && settings.draftDirty) {
-    pendingNavigation.value = { kind: 'tab', tab }
-    discardModalVisible.value = true
-    return
-  }
-  activateTab(tab)
-}
 
 async function reviewPublication(diagnostic: SyntaxDiagnostic): Promise<void> {
   const batchId = store.currentBatchId
@@ -589,160 +433,6 @@ async function reviewPublication(diagnostic: SyntaxDiagnostic): Promise<void> {
   logOpen.value = true
   await convertViewRef.value?.selectSyntaxDiagnostic(diagnostic)
 }
-
-function activateTab(tab: AppTab): void {
-  if (tab === 'settings') {
-    if (activeTab.value !== 'settings') {
-      previousWorkspaceTab.value = activeTab.value as WorkspaceTab
-    }
-  } else {
-    previousWorkspaceTab.value = tab
-  }
-  activeTab.value = tab
-}
-
-function leaveSettings(): void {
-  activateTab(previousWorkspaceTab.value)
-}
-
-watch(
-  () => settings.pendingOpenSettings,
-  (value) => {
-    if (!value) return
-    settings.pendingOpenSettings = false
-    activateTab('settings')
-  },
-)
-
-function continueEditingSettings(): void {
-  const navigation = pendingNavigation.value
-  pendingNavigation.value = null
-  discardModalVisible.value = false
-  if (navigation?.kind === 'close') {
-    window.api.resolveCloseRequest(navigation.request.requestId, 'cancel')
-  }
-}
-
-function discardSettingsChanges(): void {
-  const navigation = pendingNavigation.value
-  settings.discardDraft()
-  pendingNavigation.value = null
-  discardModalVisible.value = false
-  if (!navigation) return
-  if (navigation.kind === 'close') {
-    processCloseRequest(navigation.request)
-    return
-  }
-  activateTab(navigation.tab)
-}
-
-const naiveTheme = computed(() => (effectiveDark.value ? darkTheme : null))
-
-const lightThemeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#005fb8',
-    primaryColorHover: '#0258a8',
-    primaryColorPressed: '#034984',
-    primaryColorSuppl: '#005fb8',
-    inputColor: '#ffffff',
-    actionColor: '#f8f8f8',
-    borderColor: '#cecece',
-    dividerColor: '#e5e5e5',
-    textColor1: '#1f1f1f',
-    textColor2: '#3b3b3b',
-    textColor3: '#616161',
-    placeholderColor: '#767676',
-    borderRadius: '8px',
-    borderRadiusSmall: '6px',
-    fontFamily: "'Segoe UI Variable Text', 'PingFang SC', 'Microsoft YaHei', sans-serif",
-  },
-  Card: {
-    borderRadius: '10px',
-    color: '#ffffff',
-    borderColor: '#e5e5e5',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-  },
-  Input: {
-    borderRadius: '8px',
-    boxShadowFocus: '0 0 0 2px rgba(0,95,184,0.16)',
-  },
-  Button: {
-    borderRadiusMedium: '8px',
-    borderRadiusSmall: '6px',
-  },
-  Tag: {
-    borderRadius: '6px',
-  },
-  Tabs: {
-    tabTextColorLine: '#616161',
-    tabTextColorActiveLine: '#1f1f1f',
-    tabTextColorHoverLine: '#005fb8',
-    barColor: '#005fb8',
-  },
-}
-
-const darkThemeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#75beff',
-    primaryColorHover: '#9bceff',
-    primaryColorPressed: '#5ca7e8',
-    primaryColorSuppl: '#75beff',
-    bodyColor: '#1f1f1f',
-    cardColor: '#252525',
-    modalColor: '#252525',
-    popoverColor: '#252525',
-    inputColor: '#313131',
-    actionColor: '#2a2a2a',
-    borderColor: '#454545',
-    dividerColor: '#333333',
-    textColor1: '#d4d4d4',
-    textColor2: '#c0c0c0',
-    textColor3: '#9d9d9d',
-    placeholderColor: '#969696',
-    borderRadius: '8px',
-    borderRadiusSmall: '6px',
-    fontFamily: "'Segoe UI Variable Text', 'PingFang SC', 'Microsoft YaHei', sans-serif",
-  },
-  Card: {
-    borderRadius: '10px',
-    borderColor: '#333333',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-  },
-  Input: {
-    borderRadius: '8px',
-    boxShadowFocus: '0 0 0 2px rgba(117,190,255,0.18)',
-  },
-  Button: {
-    borderRadiusMedium: '8px',
-    borderRadiusSmall: '6px',
-    colorPrimary: '#085e9e',
-    colorHoverPrimary: '#1167a8',
-    colorPressedPrimary: '#064d83',
-    colorFocusPrimary: '#1167a8',
-    colorDisabledPrimary: '#085e9e',
-    borderPrimary: '1px solid #085e9e',
-    borderHoverPrimary: '1px solid #1167a8',
-    borderPressedPrimary: '1px solid #064d83',
-    borderFocusPrimary: '1px solid #75beff',
-    borderDisabledPrimary: '1px solid #085e9e',
-    textColorPrimary: '#f0f0f0',
-    textColorHoverPrimary: '#f0f0f0',
-    textColorPressedPrimary: '#f0f0f0',
-    textColorFocusPrimary: '#f0f0f0',
-    textColorDisabledPrimary: '#f0f0f0',
-  },
-  Tag: {
-    borderRadius: '6px',
-  },
-  Tabs: {
-    tabTextColorLine: '#9d9d9d',
-    tabTextColorActiveLine: '#d4d4d4',
-    tabTextColorHoverLine: '#75beff',
-    barColor: '#75beff',
-  },
-}
-
-const themeOverrides = computed(() => (effectiveDark.value ? darkThemeOverrides : lightThemeOverrides))
 </script>
 
 <style src="./styles/App.css"></style>

@@ -481,8 +481,8 @@ export function useRecognition() {
   }
 
   return {
-    instrumentProfile, selectedPageIds, activePublicationError, isPreviewable,
+    instrumentProfile, selectedPageIds, activePublicationError,
     targetFromPage, instrumentProfileFromText, submitRecognitionTargets,
-    resumeInterruptedRecognitionTasks, retryBatchTranscription, errorMessage,
+    resumeInterruptedRecognitionTasks, retryBatchTranscription,
   }
 }
