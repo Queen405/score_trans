@@ -184,3 +184,46 @@ test('shared provider edits, undo and removal use the same key across both servi
   await settings.applyDraft()
   assert.equal(settings.draftDirty, false)
 })
+
+test('layout preview aborts stale reads and releases the last complete page on disposal', async t => {
+  const { settings, scope, imports } = fixture(t)
+  const pending = []
+  const released = []
+  const calls = []
+  const timers = new Map()
+  t.mock.method(globalThis, 'setTimeout', fn => { timers.set(fn, fn); return fn })
+  t.mock.method(globalThis, 'clearTimeout', fn => { timers.delete(fn) })
+  t.mock.method(URL, 'createObjectURL', blob => 'blob:' + blob)
+  t.mock.method(URL, 'revokeObjectURL', url => released.push(url))
+  const { useLayoutPreview } = load('components/settings/useLayoutPreview.ts', {
+    ...imports,
+    '../../api/client': {
+      fetchFileBlob: async id => { calls.push(id); return { data: id } },
+      requireData: async result => (await result).data,
+    },
+    '../../api/render': { renderApi: {
+      batchA4: (req, signal) => new Promise(resolve => pending.push({
+        signal, resolve: id => resolve({ data: { pages: [{ svg_file_id: id }] } }),
+      })),
+    } },
+  })
+  const view = scope.run(() => useLayoutPreview({ layout: makeLayoutConfig() }))
+  function start() {
+    const fn = timers.keys().next().value
+    timers.delete(fn)
+    return fn()
+  }
+  const first = start()
+  settings.draft.locale = settings.draft.locale === 'zh-CN' ? 'en-US' : 'zh-CN'
+  await nextTick()
+  assert.equal(pending[0].signal.aborted, true)
+  const fresh = start()
+  pending[1].resolve('new')
+  await fresh
+  pending[0].resolve('old')
+  await first
+  assert.deepEqual(calls, ['new'])
+  assert.deepEqual([...view.pages.value], ['blob:new'])
+  scope.stop()
+  assert.deepEqual(released, ['blob:new'])
+})

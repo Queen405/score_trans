@@ -67,24 +67,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { NIcon, NSpin } from 'naive-ui'
 import { CloseOutline } from '@vicons/ionicons5'
-import { fetchFileBlob, requireData } from '../../api/client'
-import { renderApi } from '../../api/render'
-import { useSettingsStore } from '../../stores/settings'
 import type { JianpuLayoutConfig } from '../../utils/jianpuLayout'
-import { layoutExample } from './layoutExample'
 import { useSettingsText } from './useSettingsText'
+import { useLayoutPreview } from './useLayoutPreview'
 
 const props = defineProps<{ layout: JianpuLayoutConfig }>()
-const { draft } = useSettingsStore()
 const t = useSettingsText()
-const pages = ref<string[]>([])
-const loading = ref(false)
-const error = ref('')
-const revision = ref(0)
-const pageIndex = ref(0)
+const { pages, pageIndex, loading, error, revision } = useLayoutPreview(props)
 const reader = ref<InstanceType<typeof window.HTMLDialogElement>>()
 const margins = computed(() => {
   const layout = props.layout
@@ -99,45 +91,6 @@ function zoom(index: number) {
   reader.value?.showModal()
 }
 
-function release() {
-  pages.value.forEach(url => URL.revokeObjectURL(url))
-}
-
-// Keep the last complete frame while dragging. The example never uses workspace pages.
-watch([() => props.layout, () => draft.locale, () => draft.measureNumberMode, revision],
-  ([layout, language, measureMode], _, onCleanup) => {
-    const controller = new AbortController()
-    const { signal } = controller
-    loading.value = true
-    error.value = ''
-    const timer = setTimeout(async () => {
-      try {
-        const result = await requireData(renderApi.batchA4({
-          ...layout,
-          pages: [{ jianpu_text: layoutExample(language === 'en-US') }],
-          title: t('settings.view.previewTitle'),
-          measure_number_mode: measureMode,
-        }, signal))
-        if (signal.aborted) return
-        const blobs = await Promise.all(result.pages.map(async page =>
-          requireData(fetchFileBlob(page.svg_file_id, signal))))
-        if (signal.aborted) return
-        release()
-        pages.value = blobs.map(blob => URL.createObjectURL(blob))
-        pageIndex.value = Math.min(pageIndex.value, Math.max(0, pages.value.length - 1))
-      } catch (cause) {
-        if (!signal.aborted) error.value = cause instanceof Error ? cause.message : t('convert.layout.previewFailed')
-      } finally {
-        if (!signal.aborted) loading.value = false
-      }
-    }, 230)
-    onCleanup(() => {
-      clearTimeout(timer)
-      controller.abort()
-    })
-  }, { immediate: true })
-
-onUnmounted(release)
 </script>
 
 <style scoped>

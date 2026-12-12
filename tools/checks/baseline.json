@@ -1190,10 +1190,6 @@
     "desktop/src/renderer/src/components/WorkspaceToolbar.vue": {
       "VUE | <module>": 610
     },
-    "desktop/src/renderer/src/components/settings/SettingsLayoutPreview.vue": {
-      "TS-VIEW | <module> | ../../api/client": 1,
-      "TS-VIEW | <module> | ../../api/render": 1
-    },
     "desktop/src/renderer/src/components/settings/useSettingsBrowser.ts": {
       "COMPLEX | useSettingsBrowser.reset": 13,
       "FUNCTION | useSettingsBrowser": 136
