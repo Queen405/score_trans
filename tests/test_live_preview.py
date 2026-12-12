@@ -337,6 +337,29 @@ def test_live_preview_projects_multimeasure_ending_continuations() -> None:
             assert 'data-ending-number="1"' in svg
 
 
+def test_live_api_supports_a_narrow_score_without_changing_the_default() -> None:
+    from xml.etree.ElementTree import fromstring
+
+    from fastapi.testclient import TestClient
+    from score_trans.api.app import create_app
+
+    client = TestClient(create_app(auth_disabled=True))
+    endpoint = "/render/jianpu-live-svg"
+    request = {
+        "jianpu_text": "(1 q2 q3 5) 3 | (2 3) h1 |\n(3 5 q6 q5) 3 | (q2 q3 2) h1 ||"
+    }
+    for options, width in [({}, "800"), ({"preview_width": 484}, "484")]:
+        response = client.post(endpoint, json={**request, **options})
+        assert response.status_code == 200
+        root = fromstring(response.json()["svg"])
+        assert root.get("width") == width
+        assert len(root.findall(".//*[@class='slur']")) == 4
+
+    for width in (399, 1601):
+        response = client.post(endpoint, json={**request, "preview_width": width})
+        assert response.status_code == 422
+
+
 def test_live_api_honors_hidden_measure_numbers() -> None:
     from fastapi.testclient import TestClient
     from score_trans.api.app import create_app

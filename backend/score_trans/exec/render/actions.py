@@ -521,7 +521,7 @@ class RenderActions:
     ) -> LiveJianpuSvgResponse:
         options = RenderOptions(
             title="",
-            width=800,
+            width=req.preview_width,
             margin=24,
             show_measure_numbers=bool(req.show_measure_numbers),
             measure_number_mode=req.measure_number_mode,

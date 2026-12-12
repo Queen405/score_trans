@@ -107,6 +107,7 @@ class RenderJianpuTextSvgRequest(A4LayoutRequest):
 
 class LiveJianpuSvgRequest(NoteTypographyRequest):
     jianpu_text: str
+    preview_width: int = Field(default=800, ge=400, le=1600)
     cursor_offset: int | None = None
     title: str | None = None
     show_measure_numbers: bool | None = False

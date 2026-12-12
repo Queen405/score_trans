@@ -2786,6 +2786,11 @@ export type components = {
              */
             measure_number_mode?: "all" | "row_start" | "none";
             /**
+             * Preview Width
+             * @default 800
+             */
+            preview_width?: number;
+            /**
              * Show Measure Numbers
              * @default false
              */
