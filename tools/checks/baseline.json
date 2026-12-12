@@ -114,12 +114,12 @@
       "ARGS | _parse_live_segment": 7,
       "COMPLEX | _parse_live_segment": 11,
       "COMPLEX | _segments": 18,
-      "COMPLEX | select_live_measure": 34,
+      "COMPLEX | select_live_measure": 29,
       "DEPTH | select_live_measure": 4,
-      "FILE | <module>": 390,
+      "FILE | <module>": 340,
       "FUNCTION | _parse_live_segment": 90,
       "FUNCTION | _segments": 60,
-      "FUNCTION | select_live_measure": 140
+      "FUNCTION | select_live_measure": 127
     },
     "backend/score_trans/domain/parse/lyrics.py": {
       "ARGS | _lyric_lines": 7,
@@ -737,8 +737,8 @@
     },
     "backend/score_trans/services/render/engraving/draw_event.py": {
       "ARGS | _draw_duration": 6,
-      "ARGS | _draw_event": 14,
-      "ARGS | _draw_event_group": 21,
+      "ARGS | _draw_event": 12,
+      "ARGS | _draw_event_group": 19,
       "ARGS | _draw_extension_event": 7,
       "ARGS | _draw_marks": 7,
       "ARGS | _draw_note_or_rest": 7,
@@ -746,10 +746,10 @@
       "ARGS | _source_attributes": 9,
       "COMPLEX | _draw_event": 12,
       "COMPLEX | _source_attributes": 14,
-      "FILE | <module>": 592,
+      "FILE | <module>": 583,
       "FUNCTION | _draw_duration": 44,
-      "FUNCTION | _draw_event": 123,
-      "FUNCTION | _draw_event_group": 72,
+      "FUNCTION | _draw_event": 122,
+      "FUNCTION | _draw_event_group": 60,
       "FUNCTION | _draw_grace_notes": 67,
       "FUNCTION | _draw_pitch": 78,
       "FUNCTION | _source_attributes": 47
@@ -758,8 +758,8 @@
       "ARGS | _draw_lanes": 8,
       "ARGS | _draw_measure": 8,
       "COMPLEX | _draw_lanes": 17,
-      "FUNCTION | _draw_lanes": 108,
-      "FUNCTION | _draw_measure": 72
+      "FUNCTION | _draw_lanes": 106,
+      "FUNCTION | _draw_measure": 64
     },
     "backend/score_trans/services/render/engraving/draw_system.py": {
       "ARGS | _RowDrawing.draw_cell": 6,
@@ -774,8 +774,8 @@
       "FUNCTION | _draw_ending_brackets": 87
     },
     "backend/score_trans/services/render/engraving/geometry.py": {
-      "COMPLEX | measure_event_layout": 28,
-      "FUNCTION | measure_event_layout": 113
+      "COMPLEX | measure_event_layout": 26,
+      "FUNCTION | measure_event_layout": 104
     },
     "backend/score_trans/services/render/engraving/grace_layout.py": {
       "COMPLEX | grace_layout": 23,
@@ -830,7 +830,6 @@
     },
     "backend/score_trans/services/render/engraving/measure_frame.py": {
       "DEPTH | _draw_end_bar": 4,
-      "FUNCTION | _bar_edges": 47,
       "FUNCTION | _draw_labels": 83
     },
     "backend/score_trans/services/render/engraving/measure_numbers.py": {
@@ -1002,8 +1001,7 @@
     },
     "backend/score_trans/services/render/engraving/visual_events.py": {
       "COMPLEX | _split_long_note": 13,
-      "COMPLEX | _split_long_rest": 11,
-      "COMPLEX | _visual_events": 16
+      "COMPLEX | _visual_events": 14
     },
     "backend/score_trans/services/render/main.py": {
       "ARGS | render_scores_a4_publication_pages": 6
@@ -1128,7 +1126,7 @@
       "COMPLEX | scheduleGlyphLayout.nextTick()": 14
     },
     "desktop/src/renderer/src/components/WorkspaceToolbar.vue": {
-      "VUE | <module>": 566
+      "VUE | <module>": 546
     },
     "desktop/src/renderer/src/components/settings/useSettingsBrowser.ts": {
       "COMPLEX | useSettingsBrowser.reset": 13,
