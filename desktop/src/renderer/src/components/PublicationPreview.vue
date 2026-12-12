@@ -80,6 +80,21 @@
           :scale="zp.scale.value"
         />
       </div>
+      <template v-if="hoveredMeasure">
+        <div
+          ref="measureHoverRef"
+          class="measure-hover"
+          aria-hidden="true"
+        />
+        <!-- Use the editor's intrinsic size to reserve the same gap between staves. -->
+        <div
+          ref="measureSizerRef"
+          class="measure-popup measure-sizer"
+          aria-hidden="true"
+        >
+          <pre class="measure-highlight">{{ measureOriginalText(hoveredMeasure) }}</pre>
+        </div>
+      </template>
       <div
         v-if="measureEditor"
         ref="measureSelectionRef"
@@ -89,7 +104,7 @@
       <div
         v-if="measureEditor"
         ref="measurePopupRef"
-        class="measure-editor"
+        class="measure-popup measure-editor"
         :class="{ 'has-error': measureDraftError }"
         @mousedown.stop
         @click.stop
@@ -339,6 +354,9 @@ function selectBlock(id: string): void {
 const measureTextareaRef = ref<HTMLTextAreaElement>()
 const measurePopupRef = ref<HTMLElement>()
 const measureSelectionRef = ref<HTMLElement>()
+const measureHoverRef = ref<HTMLElement>()
+const measureSizerRef = ref<HTMLElement>()
+const hoverKey = ref('')
 const measureHighlightRef = ref<HTMLElement>()
 const composingMeasure = ref(false)
 interface MeasureEditorSession {
@@ -351,6 +369,11 @@ interface MeasureEditorSession {
   restoreFocus: boolean
 }
 const measureEditor = ref<MeasureEditorSession | null>(null)
+const hoveredMeasure = computed(() => {
+  const key = hoverKey.value
+  if (!key || (measureEditor.value && measureKey(measureEditor.value.box) === key)) return
+  return props.measureBoxes.find(box => measureKey(box) === key)
+})
 const measureDraft = ref('')
 const measureTokens = computed(() => settings.jianpuSyntaxHighlight
   ? measureEditorTokens(measureDraft.value)
@@ -603,13 +626,13 @@ function measureKey(box: RenderPageMeasureBox): string {
 }
 
 function clearMeasureHotZones(): void {
+  hoverKey.value = ''
+  pageInk = undefined
   svgRoot()?.querySelectorAll('.measure-hot-zone').forEach((node) => node.remove())
 }
 
 /** Highlight the measure whose editor is open; clear it when it closes. */
 function syncMeasureSelection(): void {
-  adjacentInk = []
-  originalInk = []
   const svg = svgRoot()
   if (!svg) return
   const editor = measureEditor.value
@@ -617,7 +640,6 @@ function syncMeasureSelection(): void {
   svg.querySelectorAll('.measure-hot-zone').forEach((node) => {
     node.classList.toggle('is-selected', node.getAttribute('data-measure-key') === activeKey)
   })
-  if (activeKey) collectMeasureInk(svg, activeKey)
   positionMeasureEditor()
 }
 
@@ -630,6 +652,7 @@ function canEditMeasure(box: RenderPageMeasureBox): boolean {
 }
 
 function mountMeasureHotZones(): void {
+  pageInk = undefined
   const svg = svgRoot()
   const content = svg?.querySelector<SVGGElement>('.publication-content')
   if (!svg || !content) return
@@ -653,6 +676,10 @@ function mountMeasureHotZones(): void {
       rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
       rect.setAttribute('class', 'measure-hot-zone')
       rect.setAttribute('data-measure-key', key)
+      rect.addEventListener('mouseenter', () => { hoverKey.value = key })
+      rect.addEventListener('mouseleave', () => {
+        if (hoverKey.value === key) hoverKey.value = ''
+      })
       rect.addEventListener('click', (event) => {
         // Ctrl/Cmd-click takes priority and locates the original staff.
         if (event.ctrlKey || event.metaKey || mountedSvgFileId.value !== props.svgFileId) return
@@ -677,6 +704,9 @@ function mountMeasureHotZones(): void {
     }
   }
   for (const rect of previous.values()) rect.remove()
+  if (hoverKey.value && !content.querySelector(`.measure-hot-zone[data-measure-key="${hoverKey.value}"]`)) {
+    hoverKey.value = ''
+  }
   syncMeasureSelection()
 }
 
@@ -821,37 +851,39 @@ function syncMeasureScroll(): void {
   highlight.scrollLeft = textarea.scrollLeft
 }
 
-// The page stays fixed while editing. Cache its visible ink in SVG page coordinates,
-// so zoom and pan need only transform the boxes, without remeasuring every glyph.
-let adjacentInk: SourceHitBox[] = []
-let originalInk: SourceHitBox[] = []
+// Cache page coordinates until the drawing changes. Moving across measures
+// should not require a new SVG layout for every glyph on the page.
+interface MeasureInk {
+  key: string
+  label: boolean
+  bounds: SourceHitBox
+}
+let pageInk: MeasureInk[] | undefined
 
-function collectMeasureInk(svg: SVGSVGElement, key: string): void {
+function collectMeasureInk(svg: SVGSVGElement): MeasureInk[] {
+  const ink: MeasureInk[] = []
   const groups = svg.querySelectorAll<SVGGElement>(
     '.publication-content > g[data-measure-key], .publication-content > .measure-inline-preview',
   )
   for (const group of groups) {
     const preview = group.getAttribute('data-preview-measure-key')
-    const selected = (preview ?? group.getAttribute('data-measure-key')) === key
-    if (preview === key || (!selected && group.getAttribute('opacity') === '0')) continue
+    const key = preview ?? group.getAttribute('data-measure-key')
+    if (!key || group.getAttribute('opacity') === '0') continue
     for (const node of Array.from(group.children)) {
       if (!(node instanceof SVGGraphicsElement) || node.getAttribute('opacity') === '0') continue
-      if (selected && node.classList.contains('measure-no')) continue
       // Inline previews are fitted to the original slot, so their stored page boxes no longer apply.
       const bounds = preview ? rootCoordinateBBox(node, svg) : targetBBox(node, svg)
-      if (bounds && bounds.height > 0) (selected ? originalInk : adjacentInk).push(bounds)
+      if (bounds && bounds.height > 0) ink.push({ key, label: node.classList.contains('measure-no'), bounds })
     }
   }
+  return ink
 }
 
-function positionMeasureEditor(): void {
-  const popup = measurePopupRef.value
-  const frame = measureSelectionRef.value
+function positionMeasureFrame(box: RenderPageMeasureBox, frame: HTMLElement, popup: HTMLElement): void {
   const container = containerRef.value
   const svg = svgRoot()
-  const editor = measureEditor.value
-  if (!editor || !popup || !frame || !container || !svg) return
-  const key = measureKey(editor.box)
+  if (!container || !svg) return
+  const key = measureKey(box)
   const zone = svg.querySelector(`.measure-hot-zone[data-measure-key="${key}"]`)
   const matrix = svg.getScreenCTM()
   if (!zone || !matrix || !container.clientWidth) {
@@ -873,27 +905,46 @@ function positionMeasureEditor(): void {
     bottom: matrix.f - host.top + (box.y + box.height) * matrix.d,
   })
   const preview = svg.querySelector(`g[data-preview-measure-key="${key}"] > g`)?.getBoundingClientRect()
-  const original = originalInk.map(project)
-  const ink = preview?.height
-    ? { top: preview.top - host.top, bottom: preview.bottom - host.top }
-    : {
-        top: Math.min(...original.map(box => box.top)),
-        bottom: Math.max(...original.map(box => box.bottom)),
-      }
+  const ink = { top: Infinity, bottom: -Infinity }
+  const neighbors: (typeof slot)[] = []
+  pageInk ??= collectMeasureInk(svg)
+  for (const item of pageInk) {
+    const bounds = project(item.bounds)
+    if (item.key !== key) {
+      neighbors.push(bounds)
+    } else if (!item.label) {
+      ink.top = Math.min(ink.top, bounds.top)
+      ink.bottom = Math.max(ink.bottom, bounds.bottom)
+    }
+  }
+  if (preview?.height) {
+    ink.top = preview.top - host.top
+    ink.bottom = preview.bottom - host.top
+  }
   ink.top = Math.max(ink.top, slot.top)
   ink.bottom = Math.min(ink.bottom, slot.bottom)
   const bounds = measureEditorLayout(
-    host, popup.getBoundingClientRect(), slot, ink.top < ink.bottom ? ink : slot, adjacentInk.map(project),
+    host, popup.getBoundingClientRect(), slot, ink.top < ink.bottom ? ink : slot, neighbors,
   )
-  popup.style.left = `${Math.round(bounds.left)}px`
-  popup.style.top = `${Math.round(bounds.top)}px`
+  if (popup === measurePopupRef.value) {
+    popup.style.left = `${Math.round(bounds.left)}px`
+    popup.style.top = `${Math.round(bounds.top)}px`
+    syncMeasureScroll()
+  }
   const { left, top, width, height } = bounds.selection
   Object.assign(frame.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` })
-  syncMeasureScroll()
 }
 
-// Reposition in the same Vue update when pasting a wider draft or showing an error.
-watch([zp.scale, zp.tx, zp.ty, measureDraft, measureDraftError], positionMeasureEditor, { flush: 'post' })
+function positionMeasureEditor(): void {
+  if (measureEditor.value && measureSelectionRef.value && measurePopupRef.value) {
+    positionMeasureFrame(measureEditor.value.box, measureSelectionRef.value, measurePopupRef.value)
+  }
+  if (hoveredMeasure.value && measureHoverRef.value && measureSizerRef.value) {
+    positionMeasureFrame(hoveredMeasure.value, measureHoverRef.value, measureSizerRef.value)
+  }
+}
+
+watch([zp.scale, zp.tx, zp.ty, measureDraft, measureDraftError, hoveredMeasure], positionMeasureEditor, { flush: 'post' })
 
 function ocrBlockStyle(block: OcrTextBlock): CSSProperties {
   const bbox = block.bbox ?? [12, 12, 120, 36]
@@ -1740,13 +1791,17 @@ watch([() => props.measureBoxes, () => props.editableMeasures, () => props.accep
   mountMeasureHotZones()
 })
 
-// Observe the real dimensions, including multi-line drafts and validation messages.
-watch(measureEditor, (editor, _, onCleanup) => {
+watch(measureEditor, () => {
   composingMeasure.value = false
   syncMeasureSelection()
-  if (!editor || !measurePopupRef.value || !containerRef.value) return
+}, { flush: 'post' })
+
+// Observe the real dimensions, including multi-line drafts and validation messages.
+watch([measurePopupRef, measureSizerRef], ([popup, sizer], _, onCleanup) => {
+  if ((!popup && !sizer) || !containerRef.value) return
   const observer = new ResizeObserver(positionMeasureEditor)
-  observer.observe(measurePopupRef.value)
+  if (popup) observer.observe(popup)
+  if (sizer) observer.observe(sizer)
   observer.observe(containerRef.value)
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
@@ -2005,12 +2060,8 @@ onUnmounted(() => {
   transition: fill 0.12s, stroke 0.12s;
 }
 
-.svg-inline :deep(.measure-hot-zone:hover:not(.is-selected)) {
-  fill: rgba(37, 99, 235, 0.06);
-  stroke: rgba(37, 99, 235, 0.45);
-}
-
 /* The visual frame hugs the staff. Keep the full SVG hit area for navigation. */
+.measure-hover,
 .measure-selection {
   position: absolute;
   z-index: 2;
@@ -2020,11 +2071,19 @@ onUnmounted(() => {
   background: #2563eb1a;
 }
 
-.measure-editor {
+.measure-hover {
+  border-color: rgba(37, 99, 235, 0.45);
+  background: rgba(37, 99, 235, 0.06);
+}
+
+.measure-popup {
+  --measure-action-size: 24px;
   position: absolute;
   z-index: 6;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* Two actions, two 3px gaps and a 2px separator. */
+  grid-template-columns: minmax(0, 1fr) calc(2 * var(--measure-action-size) + 8px);
+  grid-template-rows: minmax(var(--measure-action-size), auto);
   align-items: center;
   column-gap: 10px;
   box-sizing: border-box;
@@ -2039,6 +2098,12 @@ onUnmounted(() => {
   box-shadow: 0 2px 5px #0002, 0 5px 15px #0002;
   font: 14px/22px "Cascadia Mono", "Cascadia Code", Consolas, "Microsoft YaHei", monospace;
   font-variant-ligatures: none;
+}
+
+.measure-sizer {
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .measure-editor:focus-within {
@@ -2120,8 +2185,8 @@ onUnmounted(() => {
 .measure-editor-action {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--measure-action-size);
+  height: var(--measure-action-size);
   padding: 0;
   border: none;
   border-radius: 3px;
@@ -2164,7 +2229,7 @@ onUnmounted(() => {
   .measure-highlight { visibility: hidden; }
   .measure-editor-textarea { color: CanvasText; }
   .measure-editor-textarea::selection { color: HighlightText; background: Highlight; }
-  .measure-selection { border-color: Highlight; }
+  .measure-hover, .measure-selection { border-color: Highlight; }
 }
 
 .svg-loading {
@@ -2283,7 +2348,7 @@ onUnmounted(() => {
   color: var(--accent);
 }
 
-:deep(.measure-hot-zone.has-local-edit:not(.is-selected)) {
+:deep(.measure-hot-zone.has-local-edit:not(.is-selected):not(:hover)) {
   stroke: #d97706;
   stroke-dasharray: 4 3;
 }
