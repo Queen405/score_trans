@@ -9,30 +9,15 @@ from ...models.common.types import (
     TargetKeyOrAuto,
 )
 from ...models.render.layout import (
-    DEFAULT_CONTENT_SCALE_PERCENT,
     DEFAULT_DESKTOP_NOTE_FONT,
-    DEFAULT_FOOTER_PROTECTION_MM,
-    DEFAULT_HEADER_GAP_MM,
-    DEFAULT_LYRIC_LINE_GAP_PERCENT,
-    DEFAULT_LYRIC_NOTE_GAP_PERCENT,
-    DEFAULT_MARGIN_BOTTOM_MM,
-    DEFAULT_MARGIN_LEFT_MM,
-    DEFAULT_MARGIN_RIGHT_MM,
-    DEFAULT_MARGIN_TOP_MM,
     DEFAULT_NOTE_WEIGHT,
-    DEFAULT_PART_GAP_PERCENT,
-    DEFAULT_SYSTEM_GAP_PERCENT,
-    DEFAULT_VOICE_GAP_PERCENT,
     MAX_NOTE_WEIGHT,
     MAX_VERTICAL_GAP_PX,
     MIN_NOTE_WEIGHT,
-    VERTICAL_GAP_PX_FIELDS,
     NoteFont,
 )
 from ...models.settings.provider_profiles import (
-    DEEPSEEK_OFFICIAL_IDS,
     LlmProviderKind,
-    LlmProviderProfile,
 )
 from ...models.settings.schemas import (
     CacheCleanupResponse,
@@ -100,58 +85,12 @@ class SettingsActions:
         ai_provider: str | None = None,
         assistant_provider: str | None = None,
     ) -> SettingsResponse:
-        note_font = _note_font(all_settings.get("jianpu_note_font"))
-        default_weight = DEFAULT_NOTE_WEIGHT
-        note_weight = all_settings.get_int("jianpu_note_weight", default_weight)
-        if not MIN_NOTE_WEIGHT <= note_weight <= MAX_NOTE_WEIGHT:
-            note_weight = default_weight
-        saved_ocr_profile = resolve_provider_profile_or_default(
-            "ocr", all_settings.get("ocr_provider")
-        )
-        saved_ai_profile = resolve_provider_profile_or_default(
-            "ai", all_settings.get("ai_provider")
-        )
-        saved_assistant_profile = resolve_provider_profile_or_default(
-            "assistant",
-            all_settings.get("assistant_provider"),
-        )
-        ocr_profile = resolve_provider_profile_or_default(
-            "ocr", ocr_provider or saved_ocr_profile.id
-        )
-        ai_profile = resolve_provider_profile_or_default(
-            "ai", ai_provider or saved_ai_profile.id
-        )
-        assistant_profile = resolve_provider_profile_or_default(
-            "assistant",
-            assistant_provider or saved_assistant_profile.id,
-        )
-        ocr_api_key = provider_api_key(all_settings, "ocr", ocr_profile.id)
-        ai_api_key = provider_api_key(all_settings, "ai", ai_profile.id)
-        assistant_api_key = provider_api_key(
-            all_settings, "assistant", assistant_profile.id
-        )
-        ocr_base_url, ocr_model = _provider_endpoint(
-            "ocr",
-            ocr_profile,
-            saved_ocr_profile,
-            all_settings,
-        )
-        ai_base_url, ai_model = provider_endpoint(all_settings, "ai", ai_profile)
-        assistant_base_url, assistant_model = provider_endpoint(
-            all_settings, "assistant", assistant_profile
-        )
         config = tool_config(all_settings)
-        measure_number_mode = _measure_number_mode(
-            all_settings.get("measure_number_mode"),
-        )
-        vertical_gap_pixels = {}
-        for field in VERTICAL_GAP_PX_FIELDS:
-            key = f"jianpu_{field}"
-            value = all_settings.get_float(key, -1.0)
-            if 0 <= value <= MAX_VERTICAL_GAP_PX:
-                vertical_gap_pixels[key] = value
         return SettingsResponse(
-            **vertical_gap_pixels,
+            **_notation_settings(all_settings),
+            **_provider_fields(all_settings, "ocr", ocr_provider),
+            **_provider_fields(all_settings, "ai", ai_provider),
+            **_provider_fields(all_settings, "assistant", assistant_provider),
             audiveris_path=config.audiveris_path,
             java_home=config.java_home,
             audiveris_max_heap=all_settings.get("audiveris_max_heap", "3g"),
@@ -178,127 +117,64 @@ class SettingsActions:
             target_key=_target_key(all_settings.get("target_key")),
             accidental_mode=_accidental_mode(all_settings.get("accidental_mode")),
             polyphony_mode=_polyphony_mode(all_settings.get("polyphony_mode")),
-            measure_number_mode=measure_number_mode,
-            jianpu_syntax_highlight=all_settings.get_bool(
-                "jianpu_syntax_highlight", True
-            ),
-            jianpu_measure_duration_check=all_settings.get_bool(
-                "jianpu_measure_duration_check", True
-            ),
-            jianpu_auto_transpose=all_settings.get_bool("jianpu_auto_transpose", True),
-            jianpu_content_scale_percent=all_settings.get_int(
-                "jianpu_content_scale_percent", DEFAULT_CONTENT_SCALE_PERCENT
-            ),
-            jianpu_system_gap_percent=all_settings.get_int(
-                "jianpu_system_gap_percent", DEFAULT_SYSTEM_GAP_PERCENT
-            ),
-            jianpu_short_note_gap_percent=all_settings.get_int(
-                "jianpu_short_note_gap_percent", 20
-            ),
-            jianpu_beat_gap_percent=all_settings.get_int(
-                "jianpu_beat_gap_percent", 100
-            ),
-            jianpu_balance_systems=all_settings.get_bool(
-                "jianpu_balance_systems", True
-            ),
-            jianpu_break_beams_at_beat=all_settings.get_bool(
-                "jianpu_break_beams_at_beat", True
-            ),
-            jianpu_measures_per_system=all_settings.get_int(
-                "jianpu_measures_per_system", 0
-            ),
-            jianpu_margin_top_mm=all_settings.get_float(
-                "jianpu_margin_top_mm", DEFAULT_MARGIN_TOP_MM
-            ),
-            jianpu_margin_bottom_mm=all_settings.get_float(
-                "jianpu_margin_bottom_mm", DEFAULT_MARGIN_BOTTOM_MM
-            ),
-            jianpu_margin_left_mm=all_settings.get_float(
-                "jianpu_margin_left_mm", DEFAULT_MARGIN_LEFT_MM
-            ),
-            jianpu_margin_right_mm=all_settings.get_float(
-                "jianpu_margin_right_mm", DEFAULT_MARGIN_RIGHT_MM
-            ),
-            jianpu_header_gap_mm=all_settings.get_float(
-                "jianpu_header_gap_mm", DEFAULT_HEADER_GAP_MM
-            ),
-            jianpu_footer_protection_mm=all_settings.get_float(
-                "jianpu_footer_protection_mm", DEFAULT_FOOTER_PROTECTION_MM
-            ),
-            jianpu_note_font=note_font,
-            jianpu_note_weight=note_weight,
-            jianpu_note_size_percent=all_settings.get_int(
-                "jianpu_note_size_percent", 100
-            ),
-            jianpu_lyric_size_percent=all_settings.get_int(
-                "jianpu_lyric_size_percent", 100
-            ),
-            jianpu_title_size_percent=all_settings.get_int(
-                "jianpu_title_size_percent", 100
-            ),
-            jianpu_annotation_size_percent=all_settings.get_int(
-                "jianpu_annotation_size_percent", 100
-            ),
-            jianpu_part_gap_percent=all_settings.get_int(
-                "jianpu_part_gap_percent", DEFAULT_PART_GAP_PERCENT
-            ),
-            jianpu_voice_gap_percent=all_settings.get_int(
-                "jianpu_voice_gap_percent", DEFAULT_VOICE_GAP_PERCENT
-            ),
-            jianpu_lyric_line_gap_percent=all_settings.get_int(
-                "jianpu_lyric_line_gap_percent", DEFAULT_LYRIC_LINE_GAP_PERCENT
-            ),
-            jianpu_lyric_note_gap_percent=all_settings.get_int(
-                "jianpu_lyric_note_gap_percent", DEFAULT_LYRIC_NOTE_GAP_PERCENT
+            measure_number_mode=_measure_number_mode(
+                all_settings.get("measure_number_mode")
             ),
             enable_omr_ocr=all_settings.get_bool("enable_omr_ocr", False),
-            ocr_provider=ocr_profile.id,
-            ocr_provider_options=_provider_options("ocr"),
-            ocr_api_key_set=bool(ocr_api_key),
-            ocr_api_key=ocr_api_key,
-            ocr_base_url=ocr_base_url,
-            ocr_model=ocr_model,
-            ai_provider=ai_profile.id,
-            ai_provider_options=_provider_options("ai"),
-            ai_api_key_set=bool(ai_api_key),
-            ai_api_key=ai_api_key,
-            ai_base_url=ai_base_url,
-            ai_model=ai_model,
-            assistant_provider=assistant_profile.id,
-            assistant_provider_options=_provider_options("assistant"),
-            assistant_api_key_set=bool(assistant_api_key),
-            assistant_api_key=assistant_api_key,
-            assistant_base_url=assistant_base_url,
-            assistant_model=assistant_model,
         )
 
 
-def _provider_options(kind: LlmProviderKind) -> list[LlmProviderOption]:
-    return [
-        LlmProviderOption(
-            id=profile.id,
-            label=profile.label,
-            provider=profile.provider,
-            base_url=profile.base_url,
-            model=profile.model,
-            description=profile.description,
-        )
-        for profile in provider_profiles(kind)
-    ]
+def _notation_settings(values: SettingsSnapshot) -> dict[str, object]:
+    """以响应模型声明的默认值还原设置。未设置的像素间距留空，交给相对间距计算。"""
+    result: dict[str, object] = {}
+    for name, field in SettingsResponse.model_fields.items():
+        if not name.startswith("jianpu_"):
+            continue
+        default = field.default
+        if name == "jianpu_note_font":
+            result[name] = _note_font(values.get(name))
+        elif name == "jianpu_note_weight":
+            weight = values.get_int(name, DEFAULT_NOTE_WEIGHT)
+            result[name] = (
+                weight if MIN_NOTE_WEIGHT <= weight <= MAX_NOTE_WEIGHT else default
+            )
+        elif name.endswith("_gap_px"):
+            pixels = values.get_float(name, -1.0)
+            if 0 <= pixels <= MAX_VERTICAL_GAP_PX:
+                result[name] = pixels
+        elif isinstance(default, bool):
+            result[name] = values.get_bool(name, default)
+        elif isinstance(default, float):
+            result[name] = values.get_float(name, default)
+        elif isinstance(default, int):
+            result[name] = values.get_int(name, default)
+    return result
 
 
-def _provider_endpoint(
-    kind: LlmProviderKind,
-    profile: LlmProviderProfile,
-    saved_profile: LlmProviderProfile,
-    settings: dict[str, str],
-) -> tuple[str, str]:
-    if profile.id == DEEPSEEK_OFFICIAL_IDS[kind] or profile.id != saved_profile.id:
-        return profile.base_url, profile.model
-    return (
-        settings.get(f"{kind}_base_url") or profile.base_url,
-        settings.get(f"{kind}_model") or profile.model,
+def _provider_fields(
+    values: SettingsSnapshot, kind: LlmProviderKind, requested: str | None
+) -> dict[str, object]:
+    """设置页可以预览尚未保存的服务。预览时密钥与端点必须来自同一份配置。"""
+    field = f"{kind}_provider"
+    saved = resolve_provider_profile_or_default(kind, values.get(field))
+    selected = (
+        resolve_provider_profile_or_default(kind, requested) if requested else saved
     )
+    key = provider_api_key(values, kind, selected.id)
+    # OCR 使用已解析的服务 ID，未指定模型时仍能读取用户为默认服务保存的端点。
+    endpoint_settings = {**values, field: saved.id} if kind == "ocr" else values
+    url, model = provider_endpoint(endpoint_settings, kind, selected)
+    return {
+        field: selected.id,
+        f"{field}_options": [
+            LlmProviderOption.model_validate(profile, from_attributes=True)
+            for profile in provider_profiles(kind)
+        ],
+        f"{kind}_api_key_set": bool(key),
+        f"{kind}_api_key": key,
+        f"{kind}_base_url": url,
+        f"{kind}_model": model,
+    }
 
 
 def _accidental_mode(value: str | None) -> AccidentalMode:
