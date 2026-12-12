@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createLoader } from './lib/load-source.mjs'
+
+const { readServerEvents } = createLoader()('api/sse.ts')
+
+function stream(text, close = true) {
+  return new ReadableStream({
+    start(controller) {
+      // 每次只发送一个字节，覆盖 UTF-8 字符、字段名和换行之间的所有边界。
+      for (const byte of new TextEncoder().encode(text)) controller.enqueue(Uint8Array.of(byte))
+      if (close) controller.close()
+    },
+  })
+}
+
+test('SSE handles comments, mixed newlines, multiline JSON and the final frame', async () => {
+  const body = stream(':ping\r\n\r\nevent: delta\r\ndata: {\r\ndata: "content":"音符"}\r\n\r\ndata:{"id":2}')
+  const frames = []
+  await readServerEvents(body, undefined, frame => frames.push(frame))
+  assert.deepEqual(frames, [
+    { event: 'delta', data: { content: '音符' } },
+    { event: 'message', data: { id: 2 } },
+  ])
+  assert.equal(body.locked, false)
+})
+
+test('SSE abort releases an idle stream and suppresses later callbacks', async () => {
+  const controller = new AbortController()
+  const body = stream('', false)
+  const done = readServerEvents(body, controller.signal, () => assert.fail())
+  controller.abort()
+  await done
+  assert.equal(body.locked, false)
+})
+
+test('SSE malformed JSON and failing consumers both release the stream', async () => {
+  for (const payload of ['{', '{}']) {
+    const body = stream('data: ' + payload + '\n\n', false)
+    await assert.rejects(readServerEvents(body, undefined, () => { throw new Error('stop') }))
+    assert.equal(body.locked, false)
+  }
+})
+
+test('recognition stream returns the API error tuple on disconnect', async () => {
+  const load = createLoader({
+    './client': {
+      getBaseURL: () => '',
+      authenticatedFetch: async () => ({ ok: false }),
+      apiFailure: error => ({ error, data: null }),
+    },
+  })
+  const { recognitionApi } = load('api/recognition.ts')
+  const result = await recognitionApi.stream(0, new AbortController().signal, () => assert.fail())
+  assert.equal(result.data, null)
+  assert.match(result.error.message, /stream unavailable/)
+})

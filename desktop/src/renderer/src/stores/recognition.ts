@@ -47,14 +47,17 @@ export const useRecognitionStore = defineStore('recognition', () => {
     while (!signal.aborted) {
       try {
         const snapshot = await recognitionApi.feed(signal)
+        if (signal.aborted) return
         if (!snapshot.data) throw new Error('Recognition session unavailable')
         events.value = snapshot.data.events
         connected.value = true
-        await recognitionApi.stream(snapshot.data.cursor, signal, (feed) => merge(feed.events))
+        await recognitionApi.stream(snapshot.data.cursor, signal, (feed) => {
+          if (!signal.aborted) merge(feed.events)
+        })
       } catch {
-        // Reload the session snapshot on reconnect, including after backend restart.
+        // 后端重启后游标会从头计数，重连前必须重新获取快照。
       } finally {
-        connected.value = false
+        if (connection === controller) connected.value = false
       }
       if (!signal.aborted) await new Promise(resolve => window.setTimeout(resolve, 900))
     }
@@ -63,6 +66,7 @@ export const useRecognitionStore = defineStore('recognition', () => {
   function stop(): void {
     controller?.abort()
     controller = null
+    connected.value = false
   }
 
   function forgetBatch(batchId?: number): void {

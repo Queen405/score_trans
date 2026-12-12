@@ -1,3 +1,4 @@
+import { readServerEvents } from './sse'
 import {
   ApiError,
   authenticatedFetch,
@@ -243,7 +244,6 @@ class TaskSession {
         clearTimeout(deadline)
         deadline = setTimeout(() => watchdog.abort(), HEARTBEAT_TIMEOUT_MS)
       }
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
       try {
         renew()
         const response = await authenticatedFetch(BASE_URL() + '/tasks/events', {
@@ -252,35 +252,18 @@ class TaskSession {
           signal: connectionSignal,
         })
         if (!response.ok || !response.body) throw new ApiError(t('runtime.api.streamUnsupported'))
-        reader = response.body.getReader()
-        if (signal.aborted) break
         this.healthy = true
         backoff = 500
         this.schedulePoll(50)
-        const decoder = new TextDecoder()
-        let buffer = ''
-        while (!signal.aborted) {
-          const { done, value } = await reader.read()
-          if (done) break
-          renew()
-          buffer += decoder.decode(value, { stream: true })
-          const blocks = buffer.split(/\r?\n\r?\n/)
-          buffer = blocks.pop() ?? ''
-          for (const block of blocks) {
-            const status = parseStatus(block)
-            if (status) this.accept(status)
-          }
-        }
+        await readServerEvents<TaskStatusEvent>(response.body, connectionSignal, ({ data }) => {
+          if (typeof data.task_id === 'string' && Number.isFinite(data.updated_at)) this.accept(data)
+        }, renew)
       } catch {
-        // The shared status query remains available while reconnecting.
+        // 重连时用共享状态查询补齐事件，不能重新提交识别任务。
       } finally {
         clearTimeout(deadline)
         watchdog.abort()
         this.healthy = false
-        if (reader) {
-          await reader.cancel().catch(() => {})
-          reader.releaseLock()
-        }
       }
       if (signal.aborted) return
       this.schedulePoll(0)
@@ -301,15 +284,4 @@ function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
     const timer = setTimeout(done, ms)
     signal.addEventListener('abort', done, { once: true })
   })
-}
-
-function parseStatus(block: string): TaskStatusEvent | null {
-  const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n')
-  if (!data) return null
-  try {
-    const status = JSON.parse(data) as TaskStatusEvent
-    return typeof status.task_id === 'string' && Number.isFinite(status.updated_at) ? status : null
-  } catch {
-    return null
-  }
 }

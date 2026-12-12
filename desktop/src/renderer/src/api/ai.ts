@@ -1,3 +1,4 @@
+import { readServerEvents, type ServerEvent } from './sse'
 import {
   ApiError,
   authenticatedFetch,
@@ -72,25 +73,9 @@ export const aiApi = {
       }
       if (!response.body) throw new ApiError(t('runtime.api.streamUnsupported'))
 
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (signal?.aborted) {
-          await reader.cancel()
-          break
-        }
-        buffer += decoder.decode(value, { stream: true })
-        const blocks = buffer.split('\n\n')
-        buffer = blocks.pop() ?? ''
-        for (const block of blocks) {
-          handleSseBlock(block, handlers)
-        }
-      }
-      if (!signal?.aborted && buffer.trim()) handleSseBlock(buffer, handlers)
+      await readServerEvents<Record<string, unknown>>(response.body, signal, frame => {
+        handleChatEvent(frame, handlers)
+      })
       return apiSuccess(undefined)
     } catch (error) {
       if (signal?.aborted) return apiSuccess(undefined)
@@ -99,9 +84,7 @@ export const aiApi = {
   },
 }
 
-function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
-  const parsed = parseSseBlock(block)
-  if (!parsed) return
+function handleChatEvent(parsed: ServerEvent<Record<string, unknown>>, handlers: ChatStreamHandlers): void {
   if (parsed.event === 'session') {
     const sessionId = typeof parsed.data.session_id === 'string' ? parsed.data.session_id : ''
     if (sessionId) handlers.onSession?.(sessionId)
@@ -119,20 +102,5 @@ function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
   if (parsed.event === 'error') {
     const error = typeof parsed.data.error === 'string' ? parsed.data.error : t('runtime.api.aiInterrupted')
     throw new ApiError(error)
-  }
-}
-
-function parseSseBlock(block: string): { event: string; data: Record<string, unknown> } | null {
-  let event = 'message'
-  const dataLines: string[] = []
-  for (const line of block.split(/\r?\n/)) {
-    if (line.startsWith('event:')) event = line.slice(6).trim()
-    if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
-  }
-  if (!dataLines.length) return null
-  try {
-    return { event, data: JSON.parse(dataLines.join('\n')) as Record<string, unknown> }
-  } catch {
-    return null
   }
 }
