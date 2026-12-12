@@ -6,13 +6,14 @@ MusicXML 构建的声部 page_index 全为 0，自然归为一组。两种输入
 
 from __future__ import annotations
 
+from ..models.common.messages import LocalizedMessage, msg
 from ..models.score import JianpuScore
 
 
 def find_measure_count_mismatch(
     scores: list[JianpuScore],
-) -> tuple[int, str] | None:
-    """返回第一个不一致页的 (page_index, 完整消息)；全一致返回 None。
+) -> tuple[int, LocalizedMessage] | None:
+    """返回第一个不一致页的 (page_index, 结构化诊断)；全一致返回 None。
 
     组内只有 1 个声部时跳过（与「单声部不校验」的旧行为一致）。
     多页文档的消息带「第 N 页」前缀，单页不带以保持向后兼容。
@@ -35,6 +36,9 @@ def find_measure_count_mismatch(
             f"{score.part_name or f'声部{score.part_index + 1}'}={counts[i]}"
             for i, score in enumerate(group)
         )
-        page_prefix = f"第 {page_index + 1} 页" if multi_page else ""
-        return page_index, f"{page_prefix}各声部小节数量不一致：{details}"
+        if multi_page:
+            return page_index, msg(
+                "diagnostic.pagePartCounts", page=page_index + 1, counts=details
+            )
+        return page_index, msg("diagnostic.partCounts", counts=details)
     return None

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from ...models.common.messages import msg
 from ...models.syntax.schemas import (
     SyntaxDiagnostic,
     SyntaxValidateRequest,
     SyntaxValidateResponse,
 )
-from ...services.syntax.validator import SyntaxValidator
 from ...services.settings.settings_service import SettingsService
+from ...services.syntax.validator import SyntaxValidator
 
 MAX_DIAGNOSTICS = 1000
 TRUNCATED_MARKER_ID = "syntax-warning-truncated"
@@ -38,7 +39,7 @@ class SyntaxActions:
                 *diagnostics[: MAX_DIAGNOSTICS - 1],
                 SyntaxDiagnostic(
                     id=TRUNCATED_MARKER_ID,
-                    message=f"语法错误过多，仅显示前 {MAX_DIAGNOSTICS - 1} 条",
+                    message=msg("diagnostic.truncated", count=MAX_DIAGNOSTICS - 1),
                     line=diagnostics[MAX_DIAGNOSTICS - 1].line,
                     column=diagnostics[MAX_DIAGNOSTICS - 1].column,
                     start=diagnostics[MAX_DIAGNOSTICS - 1].start,

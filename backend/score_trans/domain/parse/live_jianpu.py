@@ -5,27 +5,28 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 
+from ...models.common.messages import msg
 from ...models.render.live import LiveMeasureSelection
-from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
 from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore, Measure
 from ...models.syntax.schemas import SyntaxDiagnostic
+from ..endings import MAX_NOTATION_ENDING_MEASURES, ending_spans
 from .jianpu_text import (
-    JianpuSyntaxError,
-    ParsedJianpuPart,
     _LYRIC_BLOCK_START,
     _PAGE_MARKER_RE,
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
-    _PreviewRecovery,
-    _TextPositionIndex,
+    JianpuSyntaxError,
+    ParsedJianpuPart,
     _assign_measure_number_bases,
     _find_lyric_block_end,
     _marker_token,
     _parse_score_tokens,
+    _PreviewRecovery,
     _read_new_syntax,
     _remap_part_syntax_error,
     _strip_page_marker_lines,
+    _TextPositionIndex,
     _utf16_length,
 )
 
@@ -73,7 +74,7 @@ def _segments(text: str) -> list[_Segment]:
         if not valid:
             error = JianpuSyntaxError(
                 _marker_token(text, marker.start(), marker.end()),
-                "分谱标记格式无效，无法确定当前预览的声部。",
+                msg("diagnostic.previewPart"),
             )
         if page_cursor >= 0 and not _PAGE_MARKER_RE.fullmatch(
             pages[page_cursor].group()
@@ -81,7 +82,7 @@ def _segments(text: str) -> list[_Segment]:
             page = pages[page_cursor]
             error = JianpuSyntaxError(
                 _marker_token(text, page.start(), page.end()),
-                "分页标记格式无效，无法确定当前预览的页面。",
+                msg("diagnostic.previewPage"),
             )
         result.append(_Segment(start, end, max(0, page_cursor), name, error))
     for index, page in enumerate(pages):
@@ -94,7 +95,7 @@ def _segments(text: str) -> list[_Segment]:
                     index,
                     error=JianpuSyntaxError(
                         _marker_token(text, page.start(), page.end()),
-                        "当前页面缺少分谱标记，无法确定当前预览的声部。",
+                        msg("diagnostic.previewMissingPart"),
                     ),
                 )
             )
@@ -265,7 +266,7 @@ def select_live_measure(
     ):
         raise JianpuSyntaxError(
             _marker_token(source, page_before_cursor.start(), page_before_cursor.end()),
-            "分页标记格式无效，无法确定当前预览的页面。",
+            msg("diagnostic.previewPage"),
         )
     # 歌词块定位（全文唯一；多个 /L: 属非法，取第一个做容错）。光标进入块内时
     # 改用「歌词小节 -> 物理小节」的线性映射选中小节，不再依赖 source offset。

@@ -19,6 +19,7 @@ from ...models.common.errors import (
     CodedValidationError,
     JianpuMeasureCountError,
     JianpuValidationError,
+    MissingFileError,
     RenderError,
 )
 from ...models.common.types import (
@@ -35,14 +36,16 @@ from ...models.render.navigation import PageNavigation, PageNavigationRequest
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
     BatchMeasurePreviewResponse,
-    MeasureEditBox,
-    MeasureEditIndexRequest,
-    MeasureEditIndexResponse,
     BatchRenderPageRequest,
     BatchRenderRequest,
     BatchRenderResponse,
     FinalRenderRequest,
     FinalRenderResponse,
+    LiveJianpuSvgRequest,
+    LiveJianpuSvgResponse,
+    MeasureEditBox,
+    MeasureEditIndexRequest,
+    MeasureEditIndexResponse,
     NormalizeJianpuTextRequest,
     NormalizeJianpuTextResponse,
     PreservingLayoutRequest,
@@ -52,30 +55,30 @@ from ...models.render.schemas import (
     RenderJianpuSvgResponse,
     RenderJianpuTextSvgRequest,
     RenderJianpuTextSvgResponse,
-    LiveJianpuSvgRequest,
-    LiveJianpuSvgResponse,
     RenderPageMeasureBox,
     RenderPageMeasureRange,
 )
-from ...utils.safe_xml import safe_xml_file_text, safe_xml_fromstring
-from ...services.render.page_navigation import read_page_navigation
-from ...services.render.main import PublicationPage, project_a4_publication_pages
 from ...models.score import DocumentState, JianpuScore, TextBlock
+from ...models.syntax.schemas import diagnostic_text
 from ...services.files.image_info import image_dimensions
+from ...services.files.upload_service import UploadService
+from ...services.ocr.providers import create_configured_ocr_provider
+from ...services.render import A4MeasureRange, RenderedA4FilePage
+from ...services.render.main import (
+    PublicationPage,
+    project_a4_publication_pages,
+    render_jianpu_svg,
+    render_live_measure_preview,
+)
+from ...services.render.options import A4LayoutOptions, RenderOptions
+from ...services.render.page_navigation import read_page_navigation
 from ...services.render.render_cache import (
     RENDER_PAGE_CACHE,
     CachedPageFiles,
     svg_hash,
 )
-from ...services.files.upload_service import UploadService
-from ...services.ocr.providers import create_configured_ocr_provider
-from ...services.render import A4MeasureRange, RenderedA4FilePage
-from ...services.render.main import (
-    render_jianpu_svg,
-    render_live_measure_preview,
-)
-from ...services.render.options import A4LayoutOptions, RenderOptions
 from ...services.render.render_service import PublicationRenderService
+from ...utils.safe_xml import safe_xml_file_text, safe_xml_fromstring
 from ..convert.actions import MusicXmlToJianpuAction
 
 
@@ -419,7 +422,7 @@ class RenderActions:
     def render_jianpu_svg(self, req: RenderJianpuSvgRequest) -> RenderJianpuSvgResponse:
         path = self.uploads.get_path(req.musicxml_file_id)
         if not path or not path.exists():
-            raise FileNotFoundError(f"文件不存在：{req.musicxml_file_id}")
+            raise MissingFileError(req.musicxml_file_id)
 
         svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
         paths = self.musicxml_renderer.execute_a4_pages(
@@ -464,7 +467,7 @@ class RenderActions:
         elif req.jianpu_file_id:
             input_path = self.uploads.get_path(req.jianpu_file_id)
             if not input_path or not input_path.exists():
-                raise FileNotFoundError(f"文件不存在：{req.jianpu_file_id}")
+                raise MissingFileError(req.jianpu_file_id)
         else:
             raise ValueError("必须提供 jianpu_text 或 jianpu_file_id")
 
@@ -644,9 +647,13 @@ class RenderActions:
             except JianpuMeasureCountError as exc:
                 # Keep the dedicated code so the client can show a
                 # measure-count prompt instead of the generic syntax error.
-                raise JianpuMeasureCountError(f"{page_label}：{exc}") from exc
+                wrapped = JianpuMeasureCountError(f"{page_label}：{exc}")
+                wrapped.source_page = index + 1
+                raise wrapped from exc
             except JianpuValidationError as exc:
-                raise JianpuValidationError(f"{page_label}：{exc}") from exc
+                wrapped = JianpuValidationError(f"{page_label}：{exc}")
+                wrapped.source_page = index + 1
+                raise wrapped from exc
             except CodedValidationError:
                 raise
             except ValueError as exc:
@@ -795,7 +802,7 @@ class RenderActions:
     def _render_final_a4(self, req: FinalRenderRequest) -> FinalRenderResponse:
         musicxml_path = self.uploads.get_path(req.musicxml_file_id)
         if not musicxml_path or not musicxml_path.exists():
-            raise FileNotFoundError(f"MusicXML 文件不存在：{req.musicxml_file_id}")
+            raise MissingFileError(req.musicxml_file_id, "MusicXML ")
 
         svg_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.svg"
         paths = self.musicxml_renderer.execute_a4_pages(
@@ -827,7 +834,7 @@ class RenderActions:
     ) -> FinalRenderResponse:
         musicxml_path = self.uploads.get_path(req.musicxml_file_id)
         if not musicxml_path or not musicxml_path.exists():
-            raise FileNotFoundError(f"MusicXML 文件不存在：{req.musicxml_file_id}")
+            raise MissingFileError(req.musicxml_file_id, "MusicXML ")
 
         image_path = None
         page_width = 1600.0
@@ -879,7 +886,7 @@ class RenderActions:
         if page.musicxml_file_id:
             musicxml_path = self.uploads.get_path(page.musicxml_file_id)
             if not musicxml_path or not musicxml_path.exists():
-                raise FileNotFoundError(f"MusicXML 文件不存在：{page.musicxml_file_id}")
+                raise MissingFileError(page.musicxml_file_id, "MusicXML ")
             scores = self.musicxml_renderer.build_scores(
                 musicxml_path,
                 target_key=req.target_key,
@@ -899,7 +906,7 @@ class RenderActions:
             else:
                 input_path = self.uploads.get_path(page.jianpu_file_id or "")
                 if not input_path or not input_path.exists():
-                    raise FileNotFoundError(f"文件不存在：{page.jianpu_file_id}")
+                    raise MissingFileError(page.jianpu_file_id)
                 text = input_path.read_text(encoding="utf-8")
             parts = parse_jianpu_parts(
                 text,
@@ -1127,7 +1134,9 @@ def _validate_multi_part_measure_counts(scores: list[JianpuScore]) -> None:
     mismatch = find_measure_count_mismatch(scores)
     if mismatch is None:
         return
-    raise JianpuMeasureCountError(mismatch[1])
+    error = JianpuMeasureCountError(diagnostic_text(mismatch[1]))
+    error.localized = mismatch[1]
+    raise error
 
 
 def _parse_ocr_text(payload: str) -> list[TextBlock]:

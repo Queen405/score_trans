@@ -144,7 +144,8 @@ def test_timed_lyric_overflow_is_a_warning_and_summary_counts_words() -> None:
         }
     ]
     assert any(
-        item["severity"] == "warning" and "歌词时值超出小节范围" in item["message"]
+        item["severity"] == "warning"
+        and item["message"]["key"] == "diagnostic.lyricOut"
         for item in response.json()["diagnostics"]
     )
 
@@ -438,10 +439,11 @@ def test_validate_syntax_route_returns_structured_diagnostics() -> None:
         "diagnostics": [
             {
                 "id": "syntax-error-3-1-8-10",
-                "message": (
-                    "不支持的简谱 token：45，请使用 1-7、0、#1、qs1、"
-                    "q1、[1+3+5] 等新语法"
-                ),
+                "message": {
+                    "key": "diagnostic.token",
+                    "params": {"value": "45"},
+                    "detail": None,
+                },
                 "line": 3,
                 "column": 1,
                 "start": 8,
@@ -477,7 +479,8 @@ def test_validate_syntax_reports_lyric_overflow_and_summary() -> None:
         }
     ]
     assert any(
-        item["severity"] == "warning" and "歌词时值超出小节范围" in item["message"]
+        item["severity"] == "warning"
+        and item["message"]["key"] == "diagnostic.lyricOut"
         for item in response.json()["diagnostics"]
     )
 
@@ -1027,7 +1030,10 @@ def test_multi_part_ending_mismatch_is_a_located_syntax_error() -> None:
     client = TestClient(create_app(auth_disabled=True))
     response = client.post("/syntax/validate", json={"jianpu_text": text})
     assert response.status_code == 200
-    assert response.json()["diagnostics"][0]["message"] == diagnostic.message
+    assert (
+        response.json()["diagnostics"][0]["message"]
+        == diagnostic.description.model_dump()
+    )
     assert response.json()["diagnostics"][0]["measure"] == "10"
 
 

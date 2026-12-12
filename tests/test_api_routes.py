@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import time
 from pathlib import Path
@@ -5,7 +7,6 @@ from uuid import uuid4
 from xml.etree import ElementTree
 
 import pytest
-
 from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
 from score_trans.api.dependencies import (
@@ -30,16 +31,17 @@ from score_trans.exec.syntax.actions import (
     SyntaxActions,
 )
 from score_trans.models.common.errors import RenderError
+from score_trans.models.common.messages import msg
+from score_trans.models.export.schemas import ExportMidiRequest, ExportResponse
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.history.schemas import PageUpdate
-from score_trans.models.syntax.schemas import LyricLineSummary, SyntaxDiagnostic
-from score_trans.models.export.schemas import ExportMidiRequest, ExportResponse
 from score_trans.models.render.schemas import (
     RenderJianpuSvgRequest,
     RenderJianpuSvgResponse,
 )
 from score_trans.models.settings.config import ToolConfig
 from score_trans.models.settings.schemas import CacheCleanupResponse
+from score_trans.models.syntax.schemas import LyricLineSummary, SyntaxDiagnostic
 from score_trans.services.files.upload_service import UploadService
 from score_trans.services.history.history_service import HistoryService
 from score_trans.services.settings.settings_service import SettingsService
@@ -662,7 +664,7 @@ def test_syntax_measure_duration_warnings_follow_saved_setting(tmp_path: Path) -
     ]
     assert len(diagnostics) == 1
     assert diagnostics[0]["severity"] == "warning"
-    assert "少拍" in diagnostics[0]["message"]
+    assert diagnostics[0]["message"]["key"] == "diagnostic.underfull"
 
     response = client.put(
         "/settings",
@@ -687,15 +689,15 @@ def test_syntax_measure_duration_warnings_follow_saved_setting(tmp_path: Path) -
         "error",
         "warning",
     ]
-    assert "声线超拍" in publication_diagnostics[0]["message"]
-    assert "少拍" in publication_diagnostics[1]["message"]
+    assert publication_diagnostics[0]["message"]["key"] == "diagnostic.laneOverflow"
+    assert publication_diagnostics[1]["message"]["key"] == "diagnostic.underfull"
 
     diagnostics = client.post(
         "/syntax/validate",
         json={"jianpu_text": "1=C\n4/4\n45 1 2 | 1 2 3 4 5 |"},
     ).json()["diagnostics"]
     assert [item["severity"] for item in diagnostics] == ["error"]
-    assert "不支持的简谱 token：45" in diagnostics[0]["message"]
+    assert diagnostics[0]["message"]["key"] == "diagnostic.token"
 
 
 def test_syntax_validate_truncates_diagnostics_above_limit(tmp_path: Path) -> None:
@@ -717,7 +719,7 @@ def test_syntax_validate_truncates_diagnostics_above_limit(tmp_path: Path) -> No
     assert all(item["id"] != TRUNCATED_MARKER_ID for item in diagnostics[:-1])
     marker = diagnostics[-1]
     assert marker["id"] == TRUNCATED_MARKER_ID
-    assert str(MAX_DIAGNOSTICS - 1) in marker["message"]
+    assert marker["message"]["params"]["count"] == MAX_DIAGNOSTICS - 1
 
 
 def test_publication_diagnostic_limit_keeps_blocking_errors() -> None:
@@ -729,7 +731,7 @@ def test_publication_diagnostic_limit_keeps_blocking_errors() -> None:
         ]:
             warning = SyntaxDiagnostic(
                 id="warning",
-                message="Warning",
+                message=msg("warning.other"),
                 line=1,
                 column=1,
                 start=0,

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from ...models.common.errors import JianpuValidationError
+from ...models.common.messages import LocalizedMessage, msg, technical
 from ...models.common.types import (
     ACCEPTED_INSTRUMENT_PROFILES,
     SUPPORTED_INSTRUMENT_PROFILES,
@@ -15,8 +16,8 @@ from ...models.common.types import (
     normalize_instrument_profile,
 )
 from ...models.score import (
-    Beat,
     DEFAULT_TEMPO,
+    Beat,
     DocumentState,
     Event,
     GracePosition,
@@ -31,6 +32,7 @@ from ...models.syntax.schemas import (
     LyricLineSummary,
     SyntaxDiagnostic,
     SyntaxSeverity,
+    diagnostic_text,
 )
 from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
 from ..constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
@@ -49,7 +51,6 @@ from ..jianpu_tokens import (
     tuplet_token_pattern,
 )
 from ..measure_counts import find_measure_count_mismatch
-from ..voices import split_staff_name
 from ..performance_marks import (
     PERFORMANCE_MARKS,
     event_mark_ids,
@@ -59,6 +60,7 @@ from ..performance_marks import (
 )
 from ..pitch_spelling import jianpu_pitch_to_written
 from ..playback_timeline import find_house_number_mismatch
+from ..voices import split_staff_name
 
 MIN_TEMPO = 20
 MAX_TEMPO = 300
@@ -134,21 +136,22 @@ class JianpuSyntaxError(JianpuValidationError):
     def __init__(
         self,
         token: _Token,
-        message: str,
+        message: LocalizedMessage,
         *,
         severity: SyntaxSeverity = "error",
     ) -> None:
         self.token = token
         self.severity: SyntaxSeverity = severity
-        self.detail = message
-        super().__init__(f"第 {token.line} 行第 {token.column} 列：{message}")
+        self.localized = message
+        self.detail = diagnostic_text(message)
+        super().__init__(f"第 {token.line} 行第 {token.column} 列：{self.detail}")
 
     def diagnostic(self) -> SyntaxDiagnostic:
         start = self.token.start_utf16 if self.token.start_utf16 is not None else 0
         end = self.token.end_utf16 if self.token.end_utf16 is not None else start
         return SyntaxDiagnostic(
             id=f"syntax-error-{self.token.line}-{self.token.column}-{start}-{end}",
-            message=self.detail,
+            message=self.localized,
             line=self.token.line,
             column=self.token.column,
             start=start,
@@ -248,12 +251,12 @@ def _find_page_markers(text: str) -> list[_ParsedPageMarker]:
             except json.JSONDecodeError as exc:
                 raise JianpuSyntaxError(
                     _marker_token(text, match.start(), match.end()),
-                    "分页标记名称不是有效 JSON 字符串",
+                    msg("diagnostic.pageJson"),
                 ) from exc
             if not isinstance(parsed_name, str):
                 raise JianpuSyntaxError(
                     _marker_token(text, match.start(), match.end()),
-                    "分页标记名称必须是字符串",
+                    msg("diagnostic.pageName"),
                 )
             input_file_name = parsed_name
         markers.append(
@@ -385,7 +388,7 @@ class _ValidationSession:
                 result = parse_jianpu_parts(text, _validation_session=self)
             except JianpuSyntaxError as exc:
                 result = JianpuSyntaxError(
-                    replace(exc.token), exc.detail, severity=exc.severity
+                    replace(exc.token), exc.localized, severity=exc.severity
                 )
             except ValueError as exc:
                 result = ValueError(str(exc))
@@ -396,7 +399,7 @@ class _ValidationSession:
         if isinstance(result, JianpuSyntaxError):
             # The caller may relabel the token with its global measure number.
             raise JianpuSyntaxError(
-                replace(result.token), result.detail, severity=result.severity
+                replace(result.token), result.localized, severity=result.severity
             )
         if isinstance(result, ValueError):
             raise ValueError(str(result))
@@ -633,7 +636,7 @@ def _part_lyric_diagnostics(
                 warnings.append(
                     SyntaxDiagnostic(
                         id=f"lyric-overflow-{part.part_index}-{line.verse}-{measure_index}-{start}",
-                        message="歌词时值超出小节范围，未显示该歌词。",
+                        message=msg("diagnostic.lyricOut"),
                         line=line.source_line,
                         column=1,
                         start=line.source_start,
@@ -828,7 +831,7 @@ class _DiagnosticMask:
                 self.characters[index] = " " * (
                     self.positions.offsets[index + 1] - self.positions.offsets[index]
                 )
-        if "声线超拍：" in diagnostic.message:
+        if diagnostic.description.key == "diagnostic.laneOverflow":
             self._keep_structure(diagnostic)
 
     def _keep_structure(self, diagnostic: SyntaxDiagnostic) -> None:
@@ -897,15 +900,17 @@ def _measure_duration_diagnostics(
     for part in parts:
         measure_scope_start: int | None = None
         for measure_index, measure in enumerate(part.score.measures, start=1):
-            measure_scope_end = measure.source_end_utf16
-            for error in measure.validation_errors:
+            previous_end = measure_scope_start
+            if measure.source_end_utf16 is not None:
+                measure_scope_start = measure.source_end_utf16
+            if measure.validation_errors:
                 start = measure.source_start_utf16
-                end = measure_scope_end
+                end = measure.source_end_utf16
                 if start is None or end is None:
                     continue
                 scope_start = (
-                    measure_scope_start
-                    if measure_scope_start is not None
+                    previous_end
+                    if previous_end is not None
                     else positions.line_start(start)
                 )
                 if any(
@@ -919,7 +924,7 @@ def _measure_duration_diagnostics(
                     + (measure.display_number or measure_index)
                     - 1
                 )
-                message = _format_measure_duration_warning(error)
+                message = measure_duration_message(measure)
                 diagnostics.append(
                     SyntaxDiagnostic(
                         id=(
@@ -935,8 +940,6 @@ def _measure_duration_diagnostics(
                         measure=str(measure_number),
                     )
                 )
-            if measure_scope_end is not None:
-                measure_scope_start = measure_scope_end
     return diagnostics
 
 
@@ -971,10 +974,7 @@ def _ending_nested_repeat_warnings(
                             "syntax-warning-nested-ending-repeat-"
                             f"{part.part_index}-{measure_index}-{start}-{end}"
                         ),
-                        message=(
-                            "反复开始 |: 出现在跳房子内：当前版本播放时按线性展开，"
-                            "不做跳跃。"
-                        ),
+                        message=(msg("diagnostic.nestedRepeat")),
                         line=line,
                         column=column,
                         start=start,
@@ -986,12 +986,10 @@ def _ending_nested_repeat_warnings(
     return warnings
 
 
-def _format_measure_duration_warning(error: str) -> str:
-    match = re.fullmatch(r"小节(少拍|超拍)：实际 (.+)，目标 (.+)", error)
-    if match is None:
-        return error
-    kind, actual, target = match.groups()
-    return f"{kind}：实际 {actual} 拍，目标 {target} 拍"
+def measure_duration_message(measure: Measure) -> LocalizedMessage:
+    actual, target = measure.span_duration, measure.duration
+    key = "diagnostic.underfull" if actual < target else "diagnostic.overfull"
+    return msg(key, actual=str(actual), target=str(target))
 
 
 def _iter_page_part_groups(
@@ -1072,7 +1070,7 @@ def _validate_part_ending_houses(
         ) or _part_marker_token(text, anchor_part.part_index)
         token.measure = str(display_measure)
         raise JianpuSyntaxError(
-            token, f"第 {display_measure} 小节各声部的跳房子标记不一致"
+            token, msg("diagnostic.endingMismatch", measure=display_measure)
         )
 
 
@@ -1080,7 +1078,7 @@ def _validate_part_measure_counts(text: str, parts: list[ParsedJianpuPart]) -> N
     mismatch = find_measure_count_mismatch([part.score for part in parts])
     if mismatch is None:
         return
-    page_index, message = mismatch
+    page_index, description = mismatch
     anchor_part = next(
         (part for part in parts if part.page_index == page_index),
         parts[0],
@@ -1103,8 +1101,13 @@ def _validate_part_measure_counts(text: str, parts: list[ParsedJianpuPart]) -> N
             for part, span in zip(group, spans, strict=True)
             if span == min_span
         )
-        message = f"{message}（{shortest}从第 {first_missing} 小节起缺失）"
-    raise JianpuSyntaxError(token, message)
+        description = msg(
+            description.key + "Missing",
+            **description.params,
+            part=shortest,
+            first=first_missing,
+        )
+    raise JianpuSyntaxError(token, description)
 
 
 def _validate_marker_structure(text: str) -> None:
@@ -1115,13 +1118,13 @@ def _validate_marker_structure(text: str) -> None:
         )
         raise JianpuSyntaxError(
             offending,
-            '分页标记格式无效，请使用 // @page 1 或 // @page 1 name="文件名"',
+            msg("diagnostic.pageFormat"),
         )
     for index, marker in enumerate(page_markers, start=1):
         if marker.number != index:
             raise JianpuSyntaxError(
                 _marker_token(text, marker.start, marker.end),
-                f"分页标记序号不连续：期望 @page {index}，实际 @page {marker.number}",
+                msg("diagnostic.pageOrder", expected=index, actual=marker.number),
             )
     part_markers = list(_PART_MARKER_RE.finditer(text))
     if len(part_markers) != len(list(_PART_MARKER_START_RE.finditer(text))):
@@ -1130,7 +1133,7 @@ def _validate_marker_structure(text: str) -> None:
         )
         raise JianpuSyntaxError(
             offending,
-            '分谱标记格式无效，请使用 // @part 1 name="声部名称"',
+            msg("diagnostic.partFormat"),
         )
     for index, match in enumerate(part_markers, start=1):
         try:
@@ -1138,12 +1141,12 @@ def _validate_marker_structure(text: str) -> None:
         except json.JSONDecodeError as exc:
             raise JianpuSyntaxError(
                 _marker_token(text, match.start(), match.end()),
-                f"第 {index} 个分谱名称不是有效 JSON 字符串",
+                msg("diagnostic.partJson", index=index),
             ) from exc
         if not isinstance(parsed_name, str):
             raise JianpuSyntaxError(
                 _marker_token(text, match.start(), match.end()),
-                f"第 {index} 个分谱名称必须是字符串",
+                msg("diagnostic.partName", index=index),
             )
 
 
@@ -1170,7 +1173,7 @@ def _document_syntax_diagnostic(text: str, raw_message: str) -> SyntaxDiagnostic
     end = start + _utf16_length(content)
     return SyntaxDiagnostic(
         id=f"syntax-error-{line}-{column}-{start}-{end}",
-        message=message,
+        message=technical("issue.syntax", message),
         line=line,
         column=column,
         start=start,
@@ -1183,7 +1186,7 @@ def _validate_jianpu_token(token: _Token) -> None:
     if raw.startswith("|*"):
         if not multi_rest_count(raw):
             raise _syntax_error(
-                token, f"多小节休止的小节数须为 2–{MAX_MULTI_REST_MEASURES}"
+                token, msg("diagnostic.multiRestCount", limit=MAX_MULTI_REST_MEASURES)
             )
         return
     measure_mark = _measure_level_mark(raw)
@@ -1200,23 +1203,21 @@ def _validate_jianpu_token(token: _Token) -> None:
     if raw.startswith("{"):
         raise _syntax_error(
             token,
-            f"房子标记格式无效：{raw}，正确写法如 {{1.}}、{{2.}}；显式闭合用 {{.}} 或 {{~.}}。",
+            msg("diagnostic.endingFormat", value=raw),
         )
     if re.fullmatch(r"\d+/\d+", raw):
-        raise _syntax_error(token, f"拍号无效：{raw}，分子分母必须为正整数")
+        raise _syntax_error(token, msg("diagnostic.meter", value=raw))
     if _is_tempo_token(raw):
         _parse_tempo_token(token)
         return
     if measure_mark is not None:
         raise _syntax_error(
             token,
-            f"不支持的小节级演奏标记：{raw}。请使用 (^l)、(^.)、(^>)、(^r)、(^f)",
+            msg("diagnostic.measureMark", value=raw),
         )
     if raw.startswith("\\"):
         if _match_dynamic_prefix(raw[1:]) is None:
-            raise _syntax_error(
-                token, f"不支持的力度标记：{raw}，请使用 \\p、\\mp、\\f、\\ff 等"
-            )
+            raise _syntax_error(token, msg("diagnostic.dynamic", value=raw))
         return
     if raw.startswith("^"):
         name = raw[1:]
@@ -1229,7 +1230,7 @@ def _validate_jianpu_token(token: _Token) -> None:
             return
         inline_marks, event_part = _consume_tuplet_inline_marks(raw)
         if not inline_marks or not event_part:
-            raise _syntax_error(token, f"不支持的演奏标记：{raw}")
+            raise _syntax_error(token, msg("diagnostic.mark", value=raw))
         event_offset = raw.find(event_part)
         _parse_event_token(
             _Token(
@@ -1247,14 +1248,16 @@ def _validate_jianpu_token(token: _Token) -> None:
         _parse_tuplet_token(token)
         return
     if re.match(TUPLET_OPEN_PATTERN, raw):
-        raise _syntax_error(token, "连音组缺少结束标记 $")
+        raise _syntax_error(token, msg("diagnostic.tupletEnd"))
     _parse_event_token(token)
 
 
 def _is_structural_syntax_error(error: JianpuSyntaxError) -> bool:
-    return any(
-        marker in error.detail
-        for marker in ("连音组", "和弦", "缺少结束标记", "多小节休止")
+    return (
+        error.localized.key.startswith(
+            ("diagnostic.tuplet", "diagnostic.chord", "diagnostic.multiRest")
+        )
+        or error.localized.key == "diagnostic.markChord"
     )
 
 
@@ -1325,14 +1328,13 @@ def parse_jianpu_parts(
     if len(page_markers) != len(page_marker_lines):
         raise JianpuSyntaxError(
             _first_invalid_marker_line(text, _PAGE_MARKER_RE, _PAGE_MARKER_START_RE),
-            '分页标记格式无效，请使用 // @page 1 或 // @page 1 name="文件名"，'
-            '名称中的引号需要写成 \\"',
+            msg("diagnostic.pageQuotes"),
         )
     for i, page_marker in enumerate(page_markers):
         if page_marker.number != i + 1:
             raise JianpuSyntaxError(
                 _marker_token(text, page_marker.start, page_marker.end),
-                f"分页标记序号不连续：期望 @page {i + 1}，实际 @page {page_marker.number}",
+                msg("diagnostic.pageOrder", expected=i + 1, actual=page_marker.number),
             )
 
     markers = list(_PART_MARKER_RE.finditer(text))
@@ -1340,8 +1342,7 @@ def parse_jianpu_parts(
     if len(markers) != len(marker_lines):
         raise JianpuSyntaxError(
             _first_invalid_marker_line(text, _PART_MARKER_RE, _PART_MARKER_START_RE),
-            '分谱标记格式无效，请使用 // @part 1 name="声部名称"，'
-            '名称中的引号需要写成 \\"',
+            msg("diagnostic.partQuotes"),
         )
     if not markers:
         recovery = (
@@ -1382,7 +1383,7 @@ def parse_jianpu_parts(
     ):
         raise JianpuSyntaxError(
             _marker_token(text, markers[0].start(), markers[0].end()),
-            "第一个分谱标记之前不能包含简谱正文",
+            msg("diagnostic.beforePart"),
         )
 
     # F6：用了 @part 的文档里，每一页都必须有自己的 @part，否则该页正文会被
@@ -1397,8 +1398,7 @@ def parse_jianpu_parts(
         if not any(page_marker.end <= m.start() < next_page_start for m in markers):
             raise JianpuSyntaxError(
                 _marker_token(text, page_marker.start, page_marker.end),
-                f"第 {page_marker.number} 页缺少分谱标记，请在该页 // @page 之后添加 "
-                f'// @part 1 name="声部名称"',
+                msg("diagnostic.missingPart", page=page_marker.number),
             )
 
     parts: list[ParsedJianpuPart] = []
@@ -1420,19 +1420,23 @@ def parse_jianpu_parts(
         if marker_number != page_part_index:
             raise JianpuSyntaxError(
                 _marker_token(text, match.start(), match.end()),
-                f"分谱标记序号不连续：期望 @part {page_part_index}，实际 @part {marker_number}",
+                msg(
+                    "diagnostic.partOrder",
+                    expected=page_part_index,
+                    actual=marker_number,
+                ),
             )
         try:
             part_name = json.loads(match.group("name"))
         except json.JSONDecodeError as exc:
             raise JianpuSyntaxError(
                 _marker_token(text, match.start(), match.end()),
-                f"第 {i + 1} 个分谱名称不是有效 JSON 字符串",
+                msg("diagnostic.partJson", index=i + 1),
             ) from exc
         if not isinstance(part_name, str):
             raise JianpuSyntaxError(
                 _marker_token(text, match.start(), match.end()),
-                f"第 {i + 1} 个分谱名称必须是字符串",
+                msg("diagnostic.partName", index=i + 1),
             )
         start = match.end()
         if text[start : start + 2] == "\r\n":
@@ -1572,7 +1576,7 @@ def _validate_multi_rest_parts(
             )
             token = _part_marker_token(text, part.part_index)
             token.measure = str(index + part.measure_number_base)
-            raise JianpuSyntaxError(token, "各声部须在相同小节使用相同长度的多小节休止")
+            raise JianpuSyntaxError(token, msg("diagnostic.multiRestParts"))
 
 
 def _stitch_cross_page_endings(parts: list[ParsedJianpuPart]) -> None:
@@ -1650,7 +1654,7 @@ def _remap_part_syntax_error(
             ),
             measure=token.measure,
         ),
-        error.detail,
+        error.localized,
     )
 
 
@@ -1736,9 +1740,14 @@ class _PreviewRecovery:
             and not local
             and (
                 _playback_structure_token(error.token.value)
-                or "声线超拍" in error.detail
-                or "房子" in error.detail
-                or "反复" in error.detail
+                or error.localized.key.startswith(
+                    (
+                        "diagnostic.laneOverflow",
+                        "diagnostic.ending",
+                        "diagnostic.multiRestEnd",
+                        "diagnostic.multiRestRepeat",
+                    )
+                )
             )
         ):
             raise error
@@ -1746,20 +1755,20 @@ class _PreviewRecovery:
         raw = error.token.value.strip()
         setting = None
         if raw.startswith("1=") or re.match(r"^1\s*=", raw):
-            setting = "调号"
+            setting = "key"
         elif re.fullmatch(r"\d+/\d+", raw):
-            setting = "拍号"
+            setting = "meter"
         elif raw.startswith("tempo"):
-            setting = "速度"
+            setting = "tempo"
         elif raw.startswith("instrument"):
-            setting = "乐器模式"
+            setting = "instrument"
         if setting:
             diagnostic = error.diagnostic()
             self.context_warnings[setting] = diagnostic.model_copy(
                 update={
                     "id": "live-context-" + diagnostic.id,
                     "severity": "warning",
-                    "message": f"此前{setting}设置无效，当前预览沿用最近有效设置（未设置时使用默认值）。",
+                    "description": msg("diagnostic.context." + setting),
                 }
             )
 
@@ -1881,7 +1890,7 @@ def _extract_lyric_blocks(
                     _utf16_length(text[: match.start()]),
                     _utf16_length(text[: match.end()]),
                 ),
-                "旧歌词语法已移除，请使用 /L: .../ 歌词块",
+                msg("diagnostic.oldLyrics"),
             )
         return [], text
     start_match = starts[0]
@@ -1894,7 +1903,7 @@ def _extract_lyric_blocks(
                 _utf16_length(text[: start_match.start()]),
                 _utf16_length(text[: start_match.end()]),
             ),
-            "歌词块必须单独写在一行",
+            msg("diagnostic.lyricLine"),
         )
     if len(starts) > 1:
         second = starts[1]
@@ -1908,7 +1917,7 @@ def _extract_lyric_blocks(
                 _utf16_length(text[: second.start()]),
                 _utf16_length(text[: second.end()]),
             ),
-            "只允许一个 /L: 歌词块",
+            msg("diagnostic.lyricDuplicate"),
         )
     line = text.count("\n", 0, start_match.start()) + 1
     column = start_match.start() - text.rfind("\n", 0, start_match.start())
@@ -1923,7 +1932,7 @@ def _extract_lyric_blocks(
                 _utf16_length(text[: start_match.start()]),
                 _utf16_length(text[: start_match.end()]),
             ),
-            "歌词块缺少结束符 /",
+            msg("diagnostic.lyricEnd"),
         )
         if recovery is None or recovery.playback:
             raise unterminated_error
@@ -1947,7 +1956,7 @@ def _extract_lyric_blocks(
                 _utf16_length(text[:trailing]),
                 _utf16_length(text[: trailing + 1]),
             ),
-            "歌词块必须放在简谱正文之后，结束符 / 后不能有内容",
+            msg("diagnostic.lyricTail"),
         )
 
     masked_for_legacy = (
@@ -1971,7 +1980,7 @@ def _extract_lyric_blocks(
                 _utf16_length(text[: match.start()]),
                 _utf16_length(text[: match.end()]),
             ),
-            "旧歌词语法已移除；歌词统一写在一个 /L: .../ 块中",
+            msg("diagnostic.lyricBlock"),
         )
 
     body = text[start_match.end() : end]
@@ -1991,7 +2000,7 @@ def _extract_lyric_blocks(
                 _utf16_length(text[:slash]),
                 _utf16_length(text[: slash + 1]),
             ),
-            "歌词正文不能包含保留符号 /",
+            msg("diagnostic.lyricSlash"),
         )
 
     # 换行等同空白：小节由 `|` 划分，与谱面正文规则一致。以下在原始 body 上
@@ -2015,7 +2024,7 @@ def _extract_lyric_blocks(
                 _utf16_length(text[: start_match.start()]),
                 _utf16_length(text[: start_match.end()]),
             ),
-            "歌词块不能为空",
+            msg("diagnostic.lyricEmpty"),
         )
         if recovery is None or recovery.playback:
             raise error
@@ -2055,7 +2064,7 @@ def _extract_lyric_blocks(
                     _utf16_length(text[:anchor]),
                     _utf16_length(text[:anchor_end]),
                 ),
-                "每个歌词小节必须有相同数量的 & 分隔流",
+                msg("diagnostic.lyricLanes"),
             )
         measure_lanes: list[list[tuple[Fraction, Fraction, str]]] = []
         for raw_lane, lane_offset in raw_lanes:
@@ -2088,7 +2097,7 @@ def _extract_lyric_blocks(
                                 _utf16_length(text[:word_start]),
                                 _utf16_length(text[:word_end]),
                             ),
-                            "歌词分数时值必须是正分数，例如 1/3${la}$ 或 1/3$0$",
+                            msg("diagnostic.lyricFraction"),
                         )
                     assert fractional is not None
                     word = fractional["content"] or "0"
@@ -2104,7 +2113,7 @@ def _extract_lyric_blocks(
                                 _utf16_length(text[:word_start]),
                                 _utf16_length(text[:word_end]),
                             ),
-                            f"无效的歌词时值前缀「{prefix}」",
+                            msg("diagnostic.lyricPrefix", prefix=prefix),
                         )
                     duration, _ = consume_duration_prefix(prefix)
                     word = content
@@ -2118,7 +2127,7 @@ def _extract_lyric_blocks(
                             _utf16_length(text[:word_start]),
                             _utf16_length(text[:word_end]),
                         ),
-                        "歌词花括号格式错误，正确写法如 h{Twinkle}、q{star}",
+                        msg("diagnostic.lyricBraces"),
                     )
                 else:
                     duration, word = consume_duration_prefix(raw_word)
@@ -2146,7 +2155,7 @@ def _extract_lyric_blocks(
                             _utf16_length(text[:word_start]),
                             _utf16_length(text[:word_end]),
                         ),
-                        "歌词时值前缀后缺少歌词；空拍请使用 q0、s0 等写法",
+                        msg("diagnostic.missingLyric"),
                     )
                 entries.append((cursor, duration, word))
                 cursor += duration
@@ -2344,7 +2353,7 @@ def _parse_score_tokens(
             separator = lane_separator_tokens.get(current_lane)
             raise _contextual_syntax_error(
                 separator or boundary_token,
-                f"声线分隔符 & 之后的第 {current_lane} 声线不能为空",
+                msg("diagnostic.emptyLane", lane=current_lane),
             )
         if not current_events and not current_blocks:
             reset_lane_state()
@@ -2391,7 +2400,7 @@ def _parse_score_tokens(
             if len(indexes) != 1:
                 error = _contextual_syntax_error(
                     lane_error_token(lane, boundary_token),
-                    "全小节休止符 w0 必须独占当前声线，不能与其他音符或休止符混用",
+                    msg("diagnostic.restAlone"),
                 )
                 if recovery is None or not recovery.playback:
                     raise error
@@ -2416,8 +2425,12 @@ def _parse_score_tokens(
                 if end > target:
                     raise _contextual_syntax_error(
                         lane_error_token(lane, boundary_token),
-                        f"第 {lane} 声线超拍：实际 {end}，小节时值 {target}。"
-                        "请检查 & 分隔的每条声线时长不超过小节总时值。",
+                        msg(
+                            "diagnostic.laneOverflow",
+                            lane=lane,
+                            actual=str(end),
+                            target=str(target),
+                        ),
                     )
         source_end_utf16 = (
             boundary_token.end_utf16
@@ -2463,10 +2476,7 @@ def _parse_score_tokens(
                             f"-{warning_token.start_utf16}"
                             f"-{warning_token.end_utf16}"
                         ),
-                        message=(
-                            "反复开始 |: 出现在跳房子内：当前版本播放时按线性展开，"
-                            "不做跳跃。"
-                        ),
+                        message=(msg("diagnostic.nestedRepeat")),
                         line=warning_token.line,
                         column=warning_token.column,
                         start=warning_token.start_utf16 or 0,
@@ -2520,7 +2530,7 @@ def _parse_score_tokens(
         if pending_grace:
             if event.kind != "note":
                 raise _contextual_syntax_error(
-                    pending_grace_token, "倚音标记后必须跟随音符，不能跟随休止符"
+                    pending_grace_token, msg("diagnostic.graceRest")
                 )
             for position, target in (
                 ("before", event.grace_before),
@@ -2529,7 +2539,7 @@ def _parse_score_tokens(
                 if position in pending_grace:
                     if target:
                         raise _contextual_syntax_error(
-                            pending_grace_token, "同一个音符的同侧倚音须合并为一组"
+                            pending_grace_token, msg("diagnostic.graceDuplicate")
                         )
                     target.extend(pending_grace[position])
         pending_grace.clear()
@@ -2576,9 +2586,7 @@ def _parse_score_tokens(
             pending_slide = False
             pending_slide_token = None
         if event.slide_stop and event.kind != "note":
-            raise _contextual_syntax_error(
-                token, "连线滑音 ^lh 后必须跟随音符，不能跟休止符"
-            )
+            raise _contextual_syntax_error(token, msg("diagnostic.slideRest"))
         if (
             event.slide_stop
             and current_lane in playback_disconnected_lanes
@@ -2588,9 +2596,7 @@ def _parse_score_tokens(
         if event.slide_stop:
             lane_last_pitched = last_pitched_by_lane.get(current_lane)
             if lane_last_pitched is None:
-                raise _contextual_syntax_error(
-                    token, "连线滑音 ^lh 前没有可连接的起始音"
-                )
+                raise _contextual_syntax_error(token, msg("diagnostic.slideStart"))
             if recovery is not None:
                 slide_undo.append(
                     (
@@ -2612,17 +2618,13 @@ def _parse_score_tokens(
                 and not event.slur_start
                 and not open_slur_by_lane.get(current_lane)
             ):
-                raise _contextual_syntax_error(
-                    token, "此前小节有语法错误，连音线的起点不可确定"
-                )
+                raise _contextual_syntax_error(token, msg("diagnostic.slurStart"))
             if (
                 event.tie_stop
                 and not event.tie_start
                 and not open_tie_by_lane.get(current_lane)
             ):
-                raise _contextual_syntax_error(
-                    token, "此前小节有语法错误，延音线的起点不可确定"
-                )
+                raise _contextual_syntax_error(token, msg("diagnostic.tieStart"))
         if event.slur_start:
             open_slur_by_lane[current_lane] = True
         if event.slur_stop and open_slur_by_lane.get(current_lane):
@@ -2774,9 +2776,9 @@ def _parse_score_tokens(
                 pending_repeat_count = max(1, int(raw[1:]))
                 continue
             elif _playback_structure_token(raw):
-                raise JianpuSyntaxError(token, "错误声线中存在无法安全恢复的谱面结构")
+                raise JianpuSyntaxError(token, msg("diagnostic.laneRecovery"))
             elif "|" in raw or "&" in raw:
-                raise JianpuSyntaxError(token, "无法确定错误声线的小节边界")
+                raise JianpuSyntaxError(token, msg("diagnostic.laneBoundary"))
             else:
                 if discarded_duration is not None:
                     duration = _playback_token_duration(token)
@@ -2824,69 +2826,64 @@ def _parse_score_tokens(
                 options.instrument_profile = normalize_instrument_profile(
                     raw.split("=", 1)[1]
                 )
-                recovery.setting_valid("乐器模式")
+                recovery.setting_valid("instrument")
                 continue
             key_signature = _key_signature_value(raw)
             if key_signature is not None:
                 if current_events:
                     raise _syntax_error(
                         token,
-                        f"调号 {raw} 必须写在该小节音符之前，不能写在音符后面。"
-                        "请把调号移到小节开头或紧跟在小节线 | 之后。",
+                        msg("diagnostic.keyPosition", value=raw),
                     )
                 if score.measures and not token.standalone_line:
                     remember_measure_token(token)
                 if recovery is not None:
-                    recovery.setting_valid("调号")
+                    recovery.setting_valid("key")
                 current_key = key_signature
                 continue
             if _is_tempo_token(raw):
                 if current_events:
                     raise _syntax_error(
                         token,
-                        f"速度 {raw} 必须写在该小节音符之前，不能写在音符后面。"
-                        "请把速度移到小节开头或紧跟在小节线 | 之后。",
+                        msg("diagnostic.tempoPosition", value=raw),
                     )
                 if score.measures and not token.standalone_line:
                     remember_measure_token(token)
                 current_tempo = _parse_tempo_token(token)
                 tempo_explicit = True
                 if recovery is not None:
-                    recovery.setting_valid("速度")
+                    recovery.setting_valid("tempo")
                 continue
             time_signature = _time_signature_value(raw)
             if time_signature is not None:
                 if current_events:
                     raise _syntax_error(
                         token,
-                        f"拍号 {raw} 必须写在该小节音符之前，不能写在音符后面。"
-                        "请把拍号移到小节开头或紧跟在小节线 | 之后。",
+                        msg("diagnostic.meterPosition", value=raw),
                     )
                 if score.measures and not token.standalone_line:
                     remember_measure_token(token)
                 if recovery is not None:
-                    recovery.setting_valid("拍号")
+                    recovery.setting_valid("meter")
                 current_beats, current_beat_type = time_signature
                 continue
             if re.fullmatch(r"\d+/\d+", raw):
-                raise _syntax_error(token, f"拍号无效：{raw}，分子分母必须为正整数")
+                raise _syntax_error(token, msg("diagnostic.meter", value=raw))
             if raw == "&":
                 if pending_grace:
                     raise _contextual_syntax_error(
-                        pending_grace_token, "倚音标记后必须跟随同一声线的主音"
+                        pending_grace_token, msg("diagnostic.graceVoice")
                     )
                 # 声线分隔：结束当前声线，下一条声线从小节起点重新开始计时。
                 if not current_event_lanes:
                     raise _syntax_error(
                         token,
-                        "声线分隔符 & 不能出现在小节开头，请先写第 1 声线的内容",
+                        msg("diagnostic.laneFirst"),
                     )
                 if events_in_current_lane == 0:
-                    raise _syntax_error(
-                        token, "声线分隔符 & 不能连续出现，每条声线至少一个事件"
-                    )
+                    raise _syntax_error(token, msg("diagnostic.laneRepeated"))
                 if pending_slide:
-                    raise _syntax_error(token, "连线滑音 ^lh 不能跨声线连接")
+                    raise _syntax_error(token, msg("diagnostic.slideVoice"))
                 current_lane += 1
                 lane_separator_tokens[current_lane] = token
                 events_in_current_lane = 0
@@ -2896,7 +2893,8 @@ def _parse_score_tokens(
                 count = multi_rest_count(raw)
                 if not count:
                     raise _syntax_error(
-                        token, f"多小节休止的小节数须为 2–{MAX_MULTI_REST_MEASURES}"
+                        token,
+                        msg("diagnostic.multiRestCount", limit=MAX_MULTI_REST_MEASURES),
                     )
                 if (
                     not current_events
@@ -2927,9 +2925,7 @@ def _parse_score_tokens(
                     or pending_ornaments
                     or pending_technical
                 ):
-                    raise _syntax_error(
-                        token, "多小节休止须写成 w0 |*N，各声线须同时全小节休止"
-                    )
+                    raise _syntax_error(token, msg("diagnostic.multiRestFormat"))
                 flush_measure(boundary_token=token)
                 first_rest = score.measures[-1]
                 first_rest.multi_rest_count = count
@@ -2984,7 +2980,7 @@ def _parse_score_tokens(
             if raw == ":|":
                 flush_measure(boundary_token=token)
                 if score.measures and len(score.measures) == last_multi_rest_end:
-                    raise _syntax_error(token, "多小节休止不能承载反复结束标记")
+                    raise _syntax_error(token, msg("diagnostic.multiRestEnd"))
                 if score.measures:
                     score.measures[-1].repeat_end = True
                     if open_ending is not None:
@@ -3004,7 +3000,7 @@ def _parse_score_tokens(
                     and not next_repeat_start
                 ):
                     if len(score.measures) == last_multi_rest_end:
-                        raise _syntax_error(token, "多小节休止不能叠加小节反复次数")
+                        raise _syntax_error(token, msg("diagnostic.multiRestRepeat"))
                     previous = score.measures[-1]
                     previous.repeat_count = repeat_count
                     if token.end_utf16 is not None and (
@@ -3023,14 +3019,12 @@ def _parse_score_tokens(
                 if current_events or current_blocks:
                     raise _syntax_error(
                         token,
-                        f"房子标记 {raw} 必须写在小节第一个音符之前，"
-                        "请把它移到小节开头或紧跟在小节线 | 之后。",
+                        msg("diagnostic.endingPosition", value=raw),
                     )
                 if pending_ending_start is not None:
                     raise _syntax_error(
                         token,
-                        f"房子标记 {raw} 之前没有任何小节内容："
-                        "相邻的两栋房子之间至少要有一个小节。",
+                        msg("diagnostic.endingAdjacent", value=raw),
                     )
                 number = normalize_ending_number(ending_open.group(1))
                 previous = score.measures[-1] if score.measures else None
@@ -3042,8 +3036,10 @@ def _parse_score_tokens(
                 if number in used_ending_numbers and not continues_after_repeat:
                     raise _syntax_error(
                         token,
-                        f"房子编号 {number.replace(',', ', ')} 在同一反复组内重复；"
-                        "请改用递增编号，或在 || 之后开始新的段落。",
+                        msg(
+                            "diagnostic.endingDuplicate",
+                            number=number.replace(",", ", "),
+                        ),
                     )
                 if open_ending is not None and score.measures:
                     # 自动闭合：下一栋房子出现时，前房子在前一小节结束。
@@ -3058,8 +3054,7 @@ def _parse_score_tokens(
                 if current_events or current_blocks or pending_ending_start is not None:
                     raise _syntax_error(
                         token,
-                        f"闭房子标记 {raw} 必须紧跟在小节线之后（闭合刚结束的小节），"
-                        "不能写在小节内容中间。",
+                        msg("diagnostic.endingClose", value=raw),
                     )
                 previous = score.measures[-1] if score.measures else None
                 number = open_ending
@@ -3070,7 +3065,9 @@ def _parse_score_tokens(
                 ):
                     number = previous.ending_stop
                 if number is None or previous is None:
-                    raise _syntax_error(token, f"闭房子标记 {raw} 之前没有开着的房子。")
+                    raise _syntax_error(
+                        token, msg("diagnostic.endingNotOpen", value=raw)
+                    )
                 if raw == _ENDING_DISCONTINUE_TOKEN:
                     previous.ending_stop = None
                     previous.ending_discontinue = number
@@ -3083,8 +3080,7 @@ def _parse_score_tokens(
             if raw.startswith("{"):
                 raise _syntax_error(
                     token,
-                    f"房子标记格式无效：{raw}，正确写法如 {{1.}}、{{2.}}；"
-                    "显式闭合用 {.} 或 {~.}。",
+                    msg("diagnostic.endingFormat", value=raw),
                 )
 
             measure_mark = _measure_level_mark(raw)
@@ -3094,13 +3090,12 @@ def _parse_score_tokens(
                 if not mark:
                     raise _syntax_error(
                         token,
-                        f"不支持的小节级演奏标记：{raw}。"
-                        "请使用 (^l)、(^.)、(^>)、(^r)、(^f)",
+                        msg("diagnostic.measureMark", value=raw),
                     )
                 if current_events:
                     raise _syntax_error(
                         token,
-                        f"小节级演奏标记 {raw} 必须写在当前小节第一个音符或休止符之前。",
+                        msg("diagnostic.measureMarkPosition", value=raw),
                     )
                 if kind == "ornament":
                     _append_unique_mark(measure_ornaments, mark)
@@ -3115,7 +3110,7 @@ def _parse_score_tokens(
                     if not inline_marks or not event_part:
                         raise _syntax_error(
                             token,
-                            f"不支持的力度标记：{raw}，请使用 \\p、\\mp、\\f、\\ff 等",
+                            msg("diagnostic.dynamic", value=raw),
                         )
                     event_offset = raw.find(event_part)
                     event_token = _Token(
@@ -3145,7 +3140,7 @@ def _parse_score_tokens(
             if raw.startswith("^zy"):
                 raise _syntax_error(
                     token,
-                    "旧 ^zy 装饰音缺少独立音高，请改用 ^q{2}、^q{2,3} 或 ^h{2,3}",
+                    msg("diagnostic.graceLegacy"),
                 )
             if raw in {"^rl", "^re"}:
                 remember_measure_token(token)
@@ -3160,7 +3155,7 @@ def _parse_score_tokens(
                 remember_measure_token(token)
                 position, pitches = grace
                 if position in pending_grace:
-                    raise _syntax_error(token, "同一个音符的同侧倚音须合并为一组")
+                    raise _syntax_error(token, msg("diagnostic.graceDuplicate"))
                 pending_grace[position] = pitches
                 pending_grace_token = token
                 continue
@@ -3170,7 +3165,7 @@ def _parse_score_tokens(
                 if mark_for_token(name) is None and _ornament_name(name) is None:
                     inline_marks, event_part = _consume_tuplet_inline_marks(raw)
                     if not inline_marks or not event_part:
-                        raise _syntax_error(token, f"不支持的演奏标记：{raw}")
+                        raise _syntax_error(token, msg("diagnostic.mark", value=raw))
                     event_offset = raw.find(event_part)
                     event_token = _Token(
                         event_part,
@@ -3271,7 +3266,7 @@ def _parse_score_tokens(
             recover_measure(token_lines[-1] if token_lines else None)
     if pending_slide:
         error = _contextual_syntax_error(
-            pending_slide_token, "连线滑音 ^lh 后必须跟随目标音符"
+            pending_slide_token, msg("diagnostic.slideTarget")
         )
         if recovery is None:
             raise error
@@ -3286,7 +3281,7 @@ def _parse_score_tokens(
                 recovery.muted_lanes.setdefault(index, set()).add(current_lane)
     if pending_trill_start or pending_trill_stop:
         error = _contextual_syntax_error(
-            pending_trill_token, "长颤音起止标记后必须跟随一个音符"
+            pending_trill_token, msg("diagnostic.trillTarget")
         )
         if recovery is None:
             raise error
@@ -3298,7 +3293,7 @@ def _parse_score_tokens(
         pending_trill_token = None
     if pending_grace:
         error = _contextual_syntax_error(
-            pending_grace_token, "倚音标记后必须跟随一个主音"
+            pending_grace_token, msg("diagnostic.graceTarget")
         )
         if recovery is None:
             raise error
@@ -3320,9 +3315,10 @@ def _parse_score_tokens(
         # {N.} 之后没有任何小节内容（房子是空的）。
         error = _contextual_syntax_error(
             pending_ending_token,
-            "房子标记 "
-            f"{pending_ending_token.value if pending_ending_token else ''} "
-            "后没有任何小节内容。",
+            msg(
+                "diagnostic.endingEmpty",
+                value=pending_ending_token.value if pending_ending_token else "",
+            ),
         )
         if recovery is None:
             raise error
@@ -3350,7 +3346,7 @@ def _parse_score_tokens(
             update={
                 "id": "live-lyrics-" + diagnostic.id,
                 "severity": "warning",
-                "message": "此前小节有语法错误，歌词对齐无法确定，当前预览暂不显示歌词。",
+                "description": msg("diagnostic.lyricAlignment"),
             }
         )
         for index in range(first_error + 1, len(score.measures)):
@@ -3373,7 +3369,7 @@ def _parse_score_tokens(
                     ),
                     None,
                 ),
-                "多小节休止范围内不能有歌词",
+                msg("diagnostic.multiRestLyrics"),
             )
             if recovery is None or recovery.playback:
                 raise error
@@ -3437,7 +3433,7 @@ def _read_new_syntax(
             start = line_start_utf16 + _utf16_length(original_line[: column - 1])
             raise JianpuSyntaxError(
                 _Token(stripped.split()[0], line_no, column, start, start + 3),
-                "旧歌词语法已移除，请使用 /L: .../ 歌词块",
+                msg("diagnostic.oldLyrics"),
             )
         try:
             if "=" in stripped and not stripped.startswith(
@@ -3494,8 +3490,11 @@ def _read_new_syntax(
                                 line_utf16_starts[line_no - 1],
                                 original_line,
                             ),
-                            f"不支持的乐器模式 {value}，"
-                            "请使用 " + "、".join(SUPPORTED_INSTRUMENT_PROFILES),
+                            msg(
+                                "diagnostic.instrument",
+                                value=value,
+                                options="、".join(SUPPORTED_INSTRUMENT_PROFILES),
+                            ),
                         )
                     if (
                         recovery is not None
@@ -3542,7 +3541,7 @@ def _read_new_syntax(
                                 line_utf16_starts[line_no - 1],
                                 original_line,
                             ),
-                            f"拍号无效：{stripped}，分子分母必须为正整数",
+                            msg("diagnostic.meter", value=stripped),
                         )
                     options.beats = int(beats)
                     options.beat_type = int(beat_type)
@@ -3677,7 +3676,7 @@ def _parse_tempo_token(token: _Token) -> int:
     if not MIN_TEMPO <= tempo <= MAX_TEMPO or str(tempo) != value:
         raise JianpuSyntaxError(
             token,
-            f"tempo 必须是 {MIN_TEMPO} 到 {MAX_TEMPO} 之间的整数：{value}",
+            msg("diagnostic.tempo", minimum=MIN_TEMPO, maximum=MAX_TEMPO, value=value),
         )
     return tempo
 
@@ -3750,9 +3749,9 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         else:
             total = Fraction(group_length)
     except (ValueError, ZeroDivisionError):
-        raise _syntax_error(token, "连音组总时值必须是正分数，例如 2/3$1 2$") from None
+        raise _syntax_error(token, msg("diagnostic.tupletFraction")) from None
     if total <= 0:
-        raise _syntax_error(token, "连音组总时值必须大于零")
+        raise _syntax_error(token, msg("diagnostic.tupletDuration"))
     # Code-point offset of the tuplet body inside ``raw_value`` so inner tokens
     # can be re-anchored to the outer token's UTF-16 offsets.
     body_offset = (
@@ -3762,9 +3761,7 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
     )
     body = inner.strip()
     if "&" in body:
-        raise _syntax_error(
-            token, "连音组内不允许声线分隔符 &，声线切换只能在小节顶层进行"
-        )
+        raise _syntax_error(token, msg("diagnostic.tupletLane"))
     parts = _split_tuplet_body(body)
     pending_dynamic: str | None = None
     pending_articulations: list[str] = []
@@ -3782,13 +3779,13 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         if grace is not None:
             position, pitches = grace
             if position in pending_grace:
-                raise _syntax_error(token, "同一个音符的同侧倚音须合并为一组")
+                raise _syntax_error(token, msg("diagnostic.graceDuplicate"))
             pending_grace[position] = pitches
             continue
         if part.startswith("^") and _match_mark_token(part[1:]) is None:
             raise _syntax_error(
                 token,
-                f"不支持的演奏标记：{_leading_mark_token(part)}",
+                msg("diagnostic.mark", value=_leading_mark_token(part)),
             )
         mark = _tuplet_standalone_mark(part)
         if mark is not None:
@@ -3806,7 +3803,7 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
             continue
         inline_marks, event_part = _consume_tuplet_inline_marks(part)
         if not event_part:
-            raise _syntax_error(token, f"连音组标记 {part} 后面必须跟随音符或休止符")
+            raise _syntax_error(token, msg("diagnostic.tupletTarget", value=part))
         event_offset_in_part = (len(part) - len(part.lstrip())) + (
             len(part.strip()) - len(event_part)
         )
@@ -3832,9 +3829,7 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         event = _parse_event_token(part_token)
         if pending_grace:
             if event.kind != "note":
-                raise _syntax_error(
-                    part_token, "倚音标记后必须跟随音符，不能跟随休止符"
-                )
+                raise _syntax_error(part_token, msg("diagnostic.graceRest"))
             event.grace_before.extend(pending_grace.get("before", []))
             event.grace_after.extend(pending_grace.get("after", []))
             pending_grace.clear()
@@ -3881,11 +3876,11 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         pending_technical = []
         parsed.append((event, event_part))
     if pending_grace:
-        raise _syntax_error(token, "倚音标记后必须跟随一个主音")
+        raise _syntax_error(token, msg("diagnostic.graceTarget"))
     if not parsed:
-        raise _syntax_error(token, "连音组不能为空")
+        raise _syntax_error(token, msg("diagnostic.tupletEmpty"))
     if any(event.measure_rest for event, _ in parsed):
-        raise _syntax_error(token, "全小节休止符不能写在连音组内")
+        raise _syntax_error(token, msg("diagnostic.tupletRest"))
     if len(parsed) == 1:
         event = parsed[0][0]
         event.duration = total
@@ -4057,7 +4052,7 @@ def _parse_grace_mark(
     if not parts or any(not part for part in parts):
         raise _syntax_error(
             token,
-            "倚音不能为空，请写成 ^q{2}、^q{2,3} 或 ^h{2,3}",
+            msg("diagnostic.graceEmpty"),
         )
     pitches = [_parse_pitch(part, token) for part in parts]
     position: GracePosition = "before" if match.group("position") == "q" else "after"
@@ -4086,13 +4081,13 @@ def _parse_event_token(token: _Token) -> Event:
     if has_duration_prefix and work.startswith("."):
         raise _syntax_error(
             token,
-            f"时值前缀后的附点 `{token.value}` 非法，附点必须写在音级之后，例如 h4'. 而不是 h.4'",
+            msg("diagnostic.dot", value=token.value),
         )
     duration, work, dotted = consume_duration_suffix(base_duration, work)
     if work.startswith("[") and work.endswith("]"):
         parts = [part.strip() for part in work[1:-1].split("+") if part.strip()]
         if not parts:
-            raise _syntax_error(token, "和弦不能为空，请写成 [1+3+5]")
+            raise _syntax_error(token, msg("diagnostic.chordEmpty"))
         event = Event(
             kind="note",
             duration=duration,
@@ -4116,7 +4111,7 @@ def _parse_event_token(token: _Token) -> Event:
     ):
         raise _syntax_error(
             token,
-            "全小节休止符 w0 必须保持独立，不能加附点、延长线、延音线或圆滑线",
+            msg("diagnostic.restSuffix"),
         )
     if inline_marks:
         _apply_inline_marks(event, inline_marks)
@@ -4176,8 +4171,7 @@ def _parse_pitch(raw: str, token: _Token) -> JianpuPitch:
     if value not in {"1", "2", "3", "4", "5", "6", "7"}:
         raise _syntax_error(
             token,
-            f"不支持的简谱 token：{token.value}，请使用 1-7、0、#1、qs1、"
-            "q1、[1+3+5] 等新语法",
+            msg("diagnostic.token", value=token.value),
         )
     return JianpuPitch(
         int(value),
@@ -4232,7 +4226,7 @@ def _apply_lyrics(
                     # 第二轮 catch 的 _relabel_part_error_measure 换算显示号。
                     measure=str(sum(m.repeat_count for m in score.measures) + 1),
                 ),
-                "歌词小节数不能超过谱面小节数",
+                msg("diagnostic.lyricOverflow"),
             )
         for measure_index, entries in enumerate(line.measures[: len(score.measures)]):
             measure = score.measures[measure_index]
@@ -4330,17 +4324,13 @@ def _set_slide_direction(
 ) -> None:
     if len(start.pitches) != 1 or len(stop.pitches) != 1:
         if instrument_profile == "guzheng":
-            raise _contextual_syntax_error(
-                token, "古筝有时值滑音 ^lh 只能连接两个单音，不能连接和弦"
-            )
+            raise _contextual_syntax_error(token, msg("diagnostic.chordSlide"))
         return
     start_rank = start.pitches[0].rank
     stop_rank = stop.pitches[0].rank
     if start_rank == stop_rank:
         if instrument_profile == "guzheng":
-            raise _contextual_syntax_error(
-                token, "古筝有时值滑音 ^lh 的起止音高不能相同"
-            )
+            raise _contextual_syntax_error(token, msg("diagnostic.slidePitch"))
         return
     direction = "up" if stop_rank > start_rank else "down"
     start.slide_direction = direction
@@ -4369,11 +4359,11 @@ def _validate_instrument_mark_target(
         label = mark.label_for(instrument_profile)
         if event.kind != "note":
             raise _contextual_syntax_error(
-                token, f"{label}演奏标记 ^{mark.token} 后必须跟随音符"
+                token, msg("diagnostic.markNote", label=label, token=mark.token)
             )
         if mark.target == "chord" and not event.is_chord:
             raise _contextual_syntax_error(
-                token, f"演奏标记 ^{mark.token}（{label}）后必须跟随和弦，例如 [3+5]"
+                token, msg("diagnostic.markChord", token=mark.token, label=label)
             )
 
 
@@ -4394,11 +4384,13 @@ def _unique_marks(*mark_groups: list[str]) -> list[str]:
     return result
 
 
-def _syntax_error(token: _Token, message: str) -> ValueError:
+def _syntax_error(token: _Token, message: LocalizedMessage) -> ValueError:
     return JianpuSyntaxError(token, message)
 
 
-def _contextual_syntax_error(token: _Token | None, message: str) -> ValueError:
+def _contextual_syntax_error(
+    token: _Token | None, message: LocalizedMessage
+) -> ValueError:
     if token is None:
         return JianpuSyntaxError(
             _Token(value="", line=1, column=1, start_utf16=0, end_utf16=0),
