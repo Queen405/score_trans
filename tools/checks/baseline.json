@@ -1224,21 +1224,6 @@
       "COMPLEX | useBatchLayoutPreview.runNext": 19,
       "FUNCTION | useBatchLayoutPreview": 105
     },
-    "desktop/src/renderer/src/composables/useBatchTranscription.ts": {
-      "COMPLEX | useBatchTranscription.finalizeMusicXmlSnapshot": 47,
-      "COMPLEX | useBatchTranscription.finalizeMusicXmlSnapshot.hydrated.map()": 35,
-      "COMPLEX | useBatchTranscription.finalizeReadyMusicXmlBatch.<callback>": 12,
-      "COMPLEX | useBatchTranscription.saveUntranscribedPages": 18,
-      "COMPLEX | useBatchTranscription.saveUntranscribedPages.persisted.pages.map()": 28,
-      "DEPTH | useBatchTranscription.saveUntranscribedPages": 4,
-      "FILE | <module>": 396,
-      "FUNCTION | useBatchTranscription": 357,
-      "FUNCTION | useBatchTranscription.finalizeMusicXmlSnapshot": 172,
-      "FUNCTION | useBatchTranscription.finalizeMusicXmlSnapshot.hydrated.map()": 58,
-      "FUNCTION | useBatchTranscription.finalizeReadyMusicXmlBatch": 45,
-      "FUNCTION | useBatchTranscription.saveUntranscribedPages": 96,
-      "FUNCTION | useBatchTranscription.saveUntranscribedPages.persisted.pages.map()": 44
-    },
     "desktop/src/renderer/src/composables/useDocumentEditing.ts": {
       "COMPLEX | useDocumentEditing.watch()": 21,
       "FUNCTION | useDocumentEditing": 163

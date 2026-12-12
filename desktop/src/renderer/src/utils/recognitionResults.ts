@@ -38,6 +38,10 @@ export function isAiTranscribeResponse(value: unknown): value is AiTranscribeRes
     && Array.isArray(record.pages)
 }
 
+export function sourceOverlayId(page: { overlay_file_id?: string | null; overlay_svg_file_id?: string | null }): string {
+  return page.overlay_file_id || page.overlay_svg_file_id || ''
+}
+
 export function returnedPipelineOcrText(result: PipelineResponse): string {
   return result.ocr_text || result.render_pages.find((page) => page.ocr_text)?.ocr_text || ''
 }

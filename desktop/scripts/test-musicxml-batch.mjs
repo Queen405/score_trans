@@ -1,3 +1,4 @@
+import { createLoader } from './lib/load-source.mjs'
 import { componentSources } from './lib/component-sources.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -15,9 +16,9 @@ function compile(name, imports = {}) {
   return `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 }
 
-const { notice, errorNotice, distinctMessages } = await import(compile('../i18n/notice'))
+const { errorNotice } = await import(compile('../i18n/notice'))
 const sections = compile('jianpuPageSections', { './jianpuSyntax': compile('jianpuSyntax') })
-const { composeJianpuPageText, ensureRecognizedPageTempoHeader, restoreJianpuPageText } = await import(sections)
+const { composeJianpuPageText, restoreJianpuPageText } = await import(sections)
 const { clearedTranscriptionPageIds, musicXmlBatchExpectation, planMusicXmlBatch, precedingMusicXmlPages, readyMusicXmlBatch, sameMusicXmlBatchSources } = await import(
   compile('musicXmlBatch', { './jianpuPageSections': sections }),
 )
@@ -210,16 +211,27 @@ test('an in-flight result cannot use a different order, task or correction', () 
 })
 
 function bindRecognitionFunctions(bindings) {
-  const path = new URL('../src/renderer/src/views/RecognizeView.vue', import.meta.url)
-  const script = componentSources(path).script
-  const ast = ts.createSourceFile('RecognizeView.ts', script, ts.ScriptTarget.Latest, true)
-  const names = new Set(['stagePipelineResult', 'finalizeReadyMusicXmlBatch', 'finalizeMusicXmlSnapshot'])
-  const declarations = ast.statements.filter((node) => ts.isFunctionDeclaration(node) && names.has(node.name.text))
-  assert.equal(declarations.length, names.size)
-  const { outputText } = ts.transpileModule(declarations.map((node) => node.getText(ast)).join('\n'), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const stubs = {
+    'api/history': { historyApi: bindings.historyApi },
+    'api/client': { requireData: bindings.requireData, ApiError: Error },
+    'api/convert': { convertApi: bindings.convertApi },
+    'api/recognition': { recognitionApi: bindings.recognitionApi },
+    'utils/historyEvents': { notifyHistoryUpdated() {}, notifyHistoryPagePatched() {} },
+    'utils/historyPageState': { historyPagePatchFromPage: p => p },
+    'utils/jianpuTextState': { hashJianpuText: bindings.hashJianpuText },
+    'utils/textAnchorTracking': { reconcileTextAnchors: bindings.reconcileTextAnchors },
+  }
+  const load = createLoader({
+    ...Object.fromEntries(Object.entries(stubs).flatMap(([mod, stub]) => [
+      ['../' + mod, stub], ['../../' + mod, stub],
+    ])),
+    '../stores/workspace': { useWorkspaceStore: () => bindings.store },
+    '../stores/settings': { useSettingsStore: () => bindings.settings },
+    '../stores/log': { useLogStore: () => bindings.log },
+    'naive-ui': { useMessage: () => bindings.message },
+    '../i18n': { t: bindings.t },
   })
-  return new Function(...Object.keys(bindings), `${outputText}\nreturn stagePipelineResult;`)(...Object.values(bindings))
+  return load('composables/useBatchTranscription.ts').useBatchTranscription(bindings).stagePipelineResult
 }
 
 test('workbench finalizes out-of-order OMR tasks and stages results when the editor changes mid-request', async () => {
@@ -240,8 +252,8 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
   const errors = []
   const preview = []
   const stage = bindRecognitionFunctions({
-    isClosed: () => false, readyOmrPages: new Map(), omrFinalizationInFlight: new Map(),
-    batchPagesForPage: () => pages.slice(), historyBatchIdForPages: () => 1,
+    isClosed: () => false,
+    batchPagesForPage: () => pages.slice(),
     store: {
       pages, batchJianpuTextFor: () => editable, captureBatchChangeRevision: () => revision,
       isBatchJianpuDirty: () => revision > 0, batchJianpuPendingPageIdsFor: () => [...pending],
@@ -266,19 +278,16 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
         return { pages: req.pages.map((p) => ({ page_id: p.page_id, jianpu_text: score })) }
       },
     },
-    musicXmlBatchExpectation, planMusicXmlBatch, readyMusicXmlBatch, sameMusicXmlBatchSources,
-    composeJianpuPageText, ensureRecognizedPageTempoHeader, restoreJianpuPageText,
-    buildBatchPersistenceSnapshot, requireData: (value) => value,
+    requireData: value => value,
     hashJianpuText: async () => 'hash', reconcileTextAnchors: () => ({ reconciled: true, anchors: [] }),
-    splitJianpuAndOcr: (text) => ({ jianpuText: text, ocrText: '' }),
     settings: {}, log: { addLog() {} }, message: { error: (error) => errors.push(error) },
-    t: (_key, values) => values?.detail, errorNotice, notice, distinctMessages, isPreviewable: () => true,
-    markPageProcessing() {}, clearOwnedLiveRecognitionPage() {}, notifyHistoryUpdated() {},
-    notifyHistoryPagePatched() {}, historyPagePatchFromPage: (p) => p,
-    returnedPipelineOcrText: () => '', maybeRenderCompletedBatchForPage: (id) => preview.push(id),
+    t: (_key, values) => values?.detail,
+    markPageProcessing() {}, clearOwnedLiveRecognitionPage() {},
+    maybeRenderCompletedBatchForPage: (id) => preview.push(id),
   })
   const complete = (id) => stage({ pageId: String(id) }, `task-${id}`, {
     musicxml_file_id: `xml-${id}`, jianpu_text: score,
+    svg_file_id: 'svg', render_pages: [{ svg_file_id: 'svg', ocr_text: '识别文字' }],
   })
   await complete(2)
   assert.deepEqual(requests, [])
@@ -294,6 +303,7 @@ test('workbench finalizes out-of-order OMR tasks and stages results when the edi
   assert.equal(editable, manual)
   assert.deepEqual(pages.map((p) => p.taskId), ['', ''])
   assert.deepEqual([...pending], ['1', '2'])
+  assert.deepEqual(pages.map(p => p.ocrText), ['识别文字', '识别文字'])
   assert.deepEqual(preview, ['1'])
 })
 
@@ -428,4 +438,37 @@ test('render or save failure keeps the result out of the final preview', async (
     assert.deepEqual(run.statuses.get('six').status, { phase: 'failed', detail: { key: 'issue.operation', detail: stage + ' failed' } })
     assert.deepEqual(run.applied, [])
   }
+})
+
+test('a failed transcription never overwrites corrected MusicXML when retrying a history conflict', async () => {
+  const source = page(1, { batchId: 'batch', inputFileId: 'file', sourceRotation: 0 })
+  const saved = []
+  let version = 'first'
+  const historyApi = {
+    get: async () => ({ pages: [{
+      id: 1, task_id: source.taskId, input_file_id: 'file', source_rotation: 0,
+      working_musicxml_sha256: version,
+    }] }),
+    saveBatch: async (_, req) => {
+      saved.push(req)
+      version = 'edited'
+      return { error: { code: 'history_write_conflict' } }
+    },
+  }
+  const load = createLoader({
+    '../../api/history': { historyApi },
+    '../../api/client': { requireData: request => request },
+    '../../utils/historyEvents': {}, '../../utils/historyPageState': {},
+  })
+  const { saveUntranscribedPages } = load('composables/recognition/pendingTranscriptions.ts')
+  const accepted = await saveUntranscribedPages({
+    batchPagesForPage: () => [source], isClosed: () => false,
+    readyOmrPages: new Map([['1', { taskId: source.taskId, result: {
+      jianpu_text: score, musicxml_text: '<before/>', render_pages: [{ ocr_text: '歌词' }],
+    } }]]),
+  }, '1', 'batch', { key: 'issue.operation' })
+  assert.equal(accepted, 0)
+  assert.equal(saved.length, 1)
+  assert.equal(saved[0].pages[0].working_musicxml, '<before/>')
+  assert.equal(saved[0].pages[0].status, 'transcription_pending')
 })
