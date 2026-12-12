@@ -12,10 +12,7 @@ from score_trans.services.render.engraving.renderer import (
     _spanner,
 )
 from score_trans.services.render.engraving.scene import BBox, PublicationScene
-from score_trans.services.render.engraving.style import (
-    NOTATION_STROKE_SCALE,
-    PublicationStyle,
-)
+from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.engraving.svg_backend import scene_to_svg
 
 
@@ -83,7 +80,21 @@ def test_slurs_and_ties_use_tapered_filled_outlines() -> None:
         assert path.attrib["fill"] == "#171717"
         assert "stroke-width" not in path.attrib
         commands = path.attrib["d"].split()
-        thickness = float(commands[-2]) - float(commands[2])
+        # Both outlines converge at the tip. Measure their width at the summit.
+        assert commands[1:3] == commands[-3:-1]
+        if kind == "slur":
+            outer, inner = path.attrib["d"].split(" C ")[1:]
+            # At t=1/2 the two cubic control points each have weight 3/8.
+            thickness = sum(
+                (float(inner.split()[i]) - float(outer.split()[i])) * 3 / 8
+                for i in (1, 3)
+            )
+            ratio = 0.09
+        else:
+            # The tie has two horizontal segments between its curved ends.
+            outer, inner, _ = path.attrib["d"].split(" H ")
+            thickness = float(inner.split()[-1]) - float(outer.split()[-1])
+            ratio = 0.07
         assert thickness == pytest.approx(
-            PublicationStyle().note_size * 0.025 * NOTATION_STROKE_SCALE, abs=0.001
+            PublicationStyle().note_size * ratio, abs=0.001
         )
