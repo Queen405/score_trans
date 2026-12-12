@@ -146,7 +146,7 @@ def read_note_lyrics(
             TextBlock(
                 text=lyric_text,
                 role="lyric",
-                measure_number=measure.display_measure_number,
+                measure_number=measure.display_number,
                 start=cursor,
                 placement="below",
                 lyric_verse=verse,

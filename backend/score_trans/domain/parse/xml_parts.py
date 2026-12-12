@@ -127,7 +127,7 @@ def _parse_single_part(
         effective_target = current_key if follow_modulation else target_key
         measure = Measure(
             source_number=xml_measure.get("number", str(index)),
-            display_measure_number=display_number,
+            display_number=display_number,
             duration=Fraction(current_beats * 4, current_beat_type),
             beats_per_measure=current_beats,
             beat_type=current_beat_type,
@@ -215,7 +215,7 @@ def _split_part_by_staff(score: JianpuScore) -> list[JianpuScore]:
             ]
             staff_measure = Measure(
                 source_number=measure.source_number,
-                display_measure_number=measure.display_measure_number,
+                display_number=measure.display_number,
                 duration=measure.duration,
                 beats_per_measure=measure.beats_per_measure,
                 beat_type=measure.beat_type,

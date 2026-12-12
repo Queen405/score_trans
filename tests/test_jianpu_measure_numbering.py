@@ -106,3 +106,17 @@ def test_measure_numbering_across_pages_and_parts() -> None:
         ("A", 1, 1),
         ("B", 1, 1),
     ]
+
+
+def test_display_number_preserves_source_and_measure_defaults_are_independent() -> None:
+    from score_trans.models.score import Measure
+
+    first = Measure("A")
+    other = Measure("B", display_number=0)
+    assert first.display_number == "A"
+    assert other.display_number == 0
+    first.display_number = 12
+    first.validation_errors.append("changed")
+    assert first.source_number == "A"
+    assert not other.validation_errors
+    assert first.events is not other.events and first.beats is not other.beats

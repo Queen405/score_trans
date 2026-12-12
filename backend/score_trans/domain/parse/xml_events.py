@@ -99,9 +99,7 @@ def _read_measure_events(
             continue
         cursor = clock.cursor
         if tag == "direction":
-            blocks = _direction_text_blocks(
-                child, ns, measure.display_measure_number, cursor
-            )
+            blocks = _direction_text_blocks(child, ns, measure.display_number, cursor)
             measure.text_blocks.extend(blocks)
             pending_dynamics.extend(
                 (cursor, block.text.strip())

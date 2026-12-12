@@ -219,7 +219,7 @@
     "backend/score_trans/domain/parse/xml_events.py": {
       "ARGS | _read_measure_events": 6,
       "COMPLEX | _read_measure_events": 22,
-      "FUNCTION | _read_measure_events": 110
+      "FUNCTION | _read_measure_events": 108
     },
     "backend/score_trans/domain/parse/xml_note_marks.py": {
       "ARGS | read_note_marks": 7,
@@ -462,11 +462,6 @@
     },
     "backend/score_trans/models/render/layout.py": {
       "ARGS | a4_layout_key": 7
-    },
-    "backend/score_trans/models/score.py": {
-      "ARGS | Measure.__init__": 29,
-      "FILE | <module>": 305,
-      "FUNCTION | Measure.__init__": 66
     },
     "backend/score_trans/services/ai/chat_service.py": {
       "FUNCTION | AiChatService.stream_message": 43

@@ -50,7 +50,6 @@ def test_musicxml_to_score_preserves_non_numeric_measure_number() -> None:
     measure = musicxml_to_scores(xml)[0].measures[0]
 
     assert measure.source_number == "A"
-    assert measure.display_measure_number == "A"
     assert measure.display_number == "A"
 
 

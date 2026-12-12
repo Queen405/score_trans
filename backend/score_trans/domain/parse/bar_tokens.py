@@ -72,7 +72,7 @@ def consume_multi_rest(state: ScoreState, token: _Token) -> bool:
             continuation = replace(
                 first_rest,
                 source_number=str(state.bar.measure_number),
-                display_measure_number=state.bar.measure_number,
+                display_number=state.bar.measure_number,
                 events=[replace(event) for event in first_rest.events],
                 beats=[],
                 text_blocks=[],

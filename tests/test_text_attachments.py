@@ -42,7 +42,7 @@ def _score() -> JianpuScore:
         measures=[
             Measure(
                 source_number="1",
-                display_measure_number=1,
+                display_number=1,
                 duration=Fraction(4, 1),
                 events=[event],
             )

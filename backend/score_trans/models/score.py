@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from fractions import Fraction
 from typing import Literal
 
@@ -154,11 +154,12 @@ class Beat:
     events: list[Event] = field(default_factory=list)
 
 
-@dataclass(slots=True, init=False)
+@dataclass(slots=True)
 class Measure:
     source_number: str
-    display_measure_number: str | int
-    duration: Fraction
+    _: KW_ONLY
+    display_number: str | int | None = None
+    duration: Fraction = Fraction(0, 1)
     beats: list[Beat] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
     text_blocks: list[TextBlock] = field(default_factory=list)
@@ -187,80 +188,10 @@ class Measure:
     # 内容被丢弃，只保留占位；严格解析路径始终为 None。
     syntax_error: str | None = None
 
-    def __init__(
-        self,
-        source_number: str,
-        display_measure_number: str | int | None = None,
-        duration: Fraction = Fraction(0, 1),
-        beats: list[Beat] | None = None,
-        events: list[Event] | None = None,
-        text_blocks: list[TextBlock] | None = None,
-        validation_errors: list[str] | None = None,
-        beats_per_measure: int = 4,
-        beat_type: int = 4,
-        tempo: int | None = None,
-        source_key: str = "C",
-        target_key: str = "C",
-        repeat_start: bool = False,
-        repeat_end: bool = False,
-        display_number: str | int | None = None,
-        repeat_count: int = 1,
-        ending_start: str | None = None,
-        ending_resume: str | None = None,
-        ending_stop: str | None = None,
-        ending_discontinue: str | None = None,
-        section_end: bool = False,
-        new_page: bool = False,
-        new_system: bool = False,
-        source_page_index: int | None = None,
-        source_start_utf16: int | None = None,
-        source_end_utf16: int | None = None,
-        syntax_error: str | None = None,
-        tempo_declared: bool = False,
-        multi_rest_count: int = 1,
-    ) -> None:
-        if display_measure_number is None:
-            display_measure_number = (
-                display_number if display_number is not None else source_number
-            )
-        self.source_number = source_number
-        self.display_measure_number = display_measure_number
-        self.duration = duration
-        self.beats = beats if beats is not None else []
-        self.events = events if events is not None else []
-        self.text_blocks = text_blocks if text_blocks is not None else []
-        self.validation_errors = (
-            validation_errors if validation_errors is not None else []
-        )
-        self.beats_per_measure = beats_per_measure
-        self.beat_type = beat_type
-        self.tempo = tempo
-        self.tempo_declared = tempo_declared
-        self.source_key = source_key
-        self.target_key = target_key
-        self.repeat_start = repeat_start
-        self.repeat_end = repeat_end
-        self.repeat_count = repeat_count
-        self.multi_rest_count = multi_rest_count
-        self.ending_start = ending_start
-        self.ending_resume = ending_resume
-        self.ending_stop = ending_stop
-        self.ending_discontinue = ending_discontinue
-        self.section_end = section_end
-        self.new_page = new_page
-        self.new_system = new_system
-        self.source_page_index = source_page_index
-        self.source_start_utf16 = source_start_utf16
-        self.source_end_utf16 = source_end_utf16
-        self.syntax_error = syntax_error
-
-    @property
-    def display_number(self) -> str | int:
-        return self.display_measure_number
-
-    @display_number.setter
-    def display_number(self, value: str | int) -> None:
-        self.display_measure_number = value
+    def __post_init__(self) -> None:
+        # 版面可以重编号，原始小节号仍用于定位 MusicXML。
+        if self.display_number is None:
+            self.display_number = self.source_number
 
     @property
     def span_duration(self) -> Fraction:
