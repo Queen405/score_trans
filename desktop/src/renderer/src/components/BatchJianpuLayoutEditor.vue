@@ -276,16 +276,6 @@ onMounted(() => {
   min-width: 0;
 }
 
-.batch-layout-eyebrow {
-  display: block;
-  overflow: hidden;
-  margin-bottom: 3px;
-  color: var(--text-tertiary);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .batch-layout-heading h2 {
   display: inline;
   margin: 0 12px 0 0;
@@ -293,11 +283,6 @@ onMounted(() => {
   font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.02em;
-}
-
-.batch-layout-mode {
-  color: var(--text-tertiary);
-  font-size: 11px;
 }
 
 .batch-layout-header-actions {
@@ -508,8 +493,5 @@ onMounted(() => {
     gap: 6px;
   }
 
-  .batch-layout-mode {
-    display: none;
-  }
 }
 </style>

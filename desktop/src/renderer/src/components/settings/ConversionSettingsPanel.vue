@@ -31,46 +31,18 @@
           </div>
         </settings-form-row>
 
-        <settings-form-row :label="t('settings.conversion.accidentalMode')">
+        <settings-form-row
+          v-for="mode in modes"
+          :key="mode.field"
+          :label="t(mode.label)"
+        >
           <n-radio-group
-            v-model:value="settings.draft.accidentalMode"
+            v-model:value="settings.draft[mode.field]"
             class="sv-theme-options sv-theme-options--fill"
             size="small"
           >
             <n-radio-button
-              v-for="option in accidentalModeOptions"
-              :key="option.value"
-              :value="option.value"
-            >
-              {{ option.label }}
-            </n-radio-button>
-          </n-radio-group>
-        </settings-form-row>
-
-        <settings-form-row :label="t('settings.conversion.measureNumber')">
-          <n-radio-group
-            v-model:value="settings.draft.measureNumberMode"
-            class="sv-theme-options sv-theme-options--fill"
-            size="small"
-          >
-            <n-radio-button
-              v-for="option in measureNumberModeOptions"
-              :key="option.value"
-              :value="option.value"
-            >
-              {{ option.label }}
-            </n-radio-button>
-          </n-radio-group>
-        </settings-form-row>
-
-        <settings-form-row :label="t('settings.conversion.polyphony')">
-          <n-radio-group
-            v-model:value="settings.draft.polyphonyMode"
-            class="sv-theme-options sv-theme-options--fill"
-            size="small"
-          >
-            <n-radio-button
-              v-for="option in polyphonyModeOptions"
+              v-for="option in mode.options"
               :key="option.value"
               :value="option.value"
             >
@@ -80,37 +52,12 @@
         </settings-form-row>
 
         <settings-form-row
-          :label="t('settings.conversion.enableOmrOcr')"
+          v-for="item in switches"
+          :key="item.field"
+          :label="t(item.label)"
         >
           <n-switch
-            v-model:value="settings.draft.enableOmrOcr"
-            size="small"
-          />
-        </settings-form-row>
-
-        <settings-form-row
-          :label="t('settings.conversion.syntaxHighlight')"
-        >
-          <n-switch
-            v-model:value="settings.draft.jianpuSyntaxHighlight"
-            size="small"
-          />
-        </settings-form-row>
-
-        <settings-form-row
-          :label="t('settings.conversion.measureDurationCheck')"
-        >
-          <n-switch
-            v-model:value="settings.draft.jianpuMeasureDurationCheck"
-            size="small"
-          />
-        </settings-form-row>
-
-        <settings-form-row
-          :label="t('settings.conversion.autoTranspose')"
-        >
-          <n-switch
-            v-model:value="settings.draft.jianpuAutoTranspose"
+            v-model:value="settings.draft[item.field]"
             size="small"
           />
         </settings-form-row>
@@ -253,6 +200,18 @@ const measureNumberModeOptions = computed<{ label: string; value: MeasureNumberM
   { label: t('settings.conversion.measureHide'), value: 'none' },
 ])
 
+const modes = computed(() => [
+  { field: 'accidentalMode', label: 'settings.conversion.accidentalMode', options: accidentalModeOptions.value },
+  { field: 'measureNumberMode', label: 'settings.conversion.measureNumber', options: measureNumberModeOptions.value },
+  { field: 'polyphonyMode', label: 'settings.conversion.polyphony', options: polyphonyModeOptions.value },
+] as const)
+
+const switches = [
+  { field: 'enableOmrOcr', label: 'settings.conversion.enableOmrOcr' },
+  { field: 'jianpuSyntaxHighlight', label: 'settings.conversion.syntaxHighlight' },
+  { field: 'jianpuMeasureDurationCheck', label: 'settings.conversion.measureDurationCheck' },
+  { field: 'jianpuAutoTranspose', label: 'settings.conversion.autoTranspose' },
+] as const
 </script>
 
 <style scoped>

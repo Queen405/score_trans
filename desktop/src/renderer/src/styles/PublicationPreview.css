@@ -5,16 +5,6 @@
   position: relative;
 }
 
-.preview-viewport {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  cursor: default;
-  position: relative;
-}
-
 .preview-viewport-paper {
   container-type: size;
   display: grid;
@@ -35,13 +25,6 @@
   text-align: center;
   color: var(--danger, #ef4444);
   font-size: 12px;
-}
-
-.zp-inner {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: inline-block;
 }
 
 .svg-inline,
@@ -396,48 +379,6 @@
   font-size: 13px;
 }
 
-.zoom-bar {
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-  z-index: 5;
-}
-
-.zoom-label {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  min-width: 32px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.zoom-btn {
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-.zoom-btn:hover {
-  background: var(--accent-light);
-  color: var(--accent);
-}
-
-.zoom-btn.active {
-  background: var(--accent-light);
-  color: var(--accent);
-}
 .measure-draft-error {
   order: 1;
   flex-basis: 100%;

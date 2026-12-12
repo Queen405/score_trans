@@ -392,16 +392,6 @@ const {
   white-space: nowrap;
 }
 
-.hist-waiting-label {
-  font-size: 10px;
-  color: #1f2937;
-  background: var(--warning);
-  padding: 1px 5px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  font-weight: 600;
-}
-
 .hist-expand-icon {
   color: var(--text-tertiary);
   transition: transform 0.15s ease;
@@ -493,14 +483,6 @@ const {
   padding: 1px 5px;
   border-radius: 999px;
   flex-shrink: 0;
-}
-
-.hist-page-waiting {
-  background: var(--accent-light);
-}
-
-.hist-page-waiting:hover {
-  background: var(--accent-light-hover, var(--accent-light));
 }
 
 .hist-page-name {

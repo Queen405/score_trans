@@ -724,4 +724,5 @@ onUnmounted(() => {
 })
 </script>
 
+<style scoped src="../styles/PreviewViewport.css"></style>
 <style scoped src="../styles/OriginalPreview.css"></style>

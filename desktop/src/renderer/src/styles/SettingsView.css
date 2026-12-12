@@ -95,15 +95,6 @@
   color: var(--text-secondary);
 }
 
-.sv-sidebar-note {
-  margin-top: auto;
-  padding: 18px 12px 0;
-  border-top: 1px solid var(--border-light);
-  color: var(--text-tertiary);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .sv-main {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) 68px;
@@ -120,12 +111,6 @@
   gap: 24px;
   padding: 32px 48px 24px;
   border-bottom: 1px solid var(--border-light);
-}
-
-.sv-breadcrumb {
-  margin-bottom: 8px;
-  color: var(--text-tertiary);
-  font-size: 12px;
 }
 
 .sv-page-header h1 {
@@ -502,8 +487,7 @@
     padding-inline: 10px;
   }
 
-  .sv-sidebar-header,
-  .sv-sidebar-note {
+  .sv-sidebar-header {
     padding-inline: 9px;
   }
 

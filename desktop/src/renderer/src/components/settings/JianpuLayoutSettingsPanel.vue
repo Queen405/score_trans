@@ -85,123 +85,22 @@
             </n-input-number>
           </div>
         </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.marginTop')">
+        <settings-form-row
+          v-for="control in margins"
+          :key="control.field"
+          :label="t(control.label)"
+        >
           <div class="sv-layout-control">
             <n-slider
-              v-model:value="layout.jianpu_margin_top_mm"
+              v-model:value="layout[control.field]"
               :min="0"
-              :max="50"
+              :max="control.max"
               :step="0.5"
             />
             <n-input-number
-              v-model:value="layout.jianpu_margin_top_mm"
+              v-model:value="layout[control.field]"
               :min="0"
-              :max="50"
-              :step="0.5"
-              size="small"
-            >
-              <template #suffix>
-                mm
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.marginBottom')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_margin_bottom_mm"
-              :min="0"
-              :max="50"
-              :step="0.5"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_margin_bottom_mm"
-              :min="0"
-              :max="50"
-              :step="0.5"
-              size="small"
-            >
-              <template #suffix>
-                mm
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.marginLeft')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_margin_left_mm"
-              :min="0"
-              :max="50"
-              :step="0.5"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_margin_left_mm"
-              :min="0"
-              :max="50"
-              :step="0.5"
-              size="small"
-            >
-              <template #suffix>
-                mm
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.marginRight')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_margin_right_mm"
-              :min="0"
-              :max="50"
-              :step="0.5"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_margin_right_mm"
-              :min="0"
-              :max="50"
-              :step="0.5"
-              size="small"
-            >
-              <template #suffix>
-                mm
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.headerGap')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_header_gap_mm"
-              :min="0"
-              :max="30"
-              :step="0.5"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_header_gap_mm"
-              :min="0"
-              :max="30"
-              :step="0.5"
-              size="small"
-            >
-              <template #suffix>
-                mm
-              </template>
-            </n-input-number>
-          </div>
-        </settings-form-row>
-        <settings-form-row :label="t('settings.appearance.footerProtection')">
-          <div class="sv-layout-control">
-            <n-slider
-              v-model:value="layout.jianpu_footer_protection_mm"
-              :min="0"
-              :max="30"
-              :step="0.5"
-            />
-            <n-input-number
-              v-model:value="layout.jianpu_footer_protection_mm"
-              :min="0"
-              :max="30"
+              :max="control.max"
               :step="0.5"
               size="small"
             >
@@ -400,6 +299,15 @@ const shortNoteGapDisabled = computed(() => props.disabledRhythmGaps.includes('j
 const beatGapDisabled = computed(() => props.disabledRhythmGaps.includes('jianpu_beat_gap_percent'))
 
 const overallDistance = computed(() => jianpuLayoutDistance(props.modelValue, 'jianpu_content_scale_percent'))
+
+const margins = [
+  { field: 'jianpu_margin_top_mm', label: 'settings.appearance.marginTop', max: 50 },
+  { field: 'jianpu_margin_bottom_mm', label: 'settings.appearance.marginBottom', max: 50 },
+  { field: 'jianpu_margin_left_mm', label: 'settings.appearance.marginLeft', max: 50 },
+  { field: 'jianpu_margin_right_mm', label: 'settings.appearance.marginRight', max: 50 },
+  { field: 'jianpu_header_gap_mm', label: 'settings.appearance.headerGap', max: 30 },
+  { field: 'jianpu_footer_protection_mm', label: 'settings.appearance.footerProtection', max: 30 },
+] as const
 
 const typographyFields = [
   { field: 'jianpu_note_size_percent', label: 'settings.appearance.noteSize' },

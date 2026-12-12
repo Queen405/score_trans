@@ -65,22 +65,13 @@ export function useWorkspaceBatches(
     const batchId = currentBatchId.value
     return batchId ? (batchStates.value[batchId]?.layoutOverride ?? null) : null
   })
-  const currentBatchRenderPageOcrDirty = currentBatchRenderOutputStale
   const currentBatchHasUnsavedChanges = computed(() => {
     const batchId = currentBatchId.value
     return batchId ? isBatchUnsaved(batchId) : jianpuDirty.value
   })
-  const currentBatchOcrUserEdited = computed(() => {
-    const batchId = currentBatchId.value
-    return batchId ? isBatchChangeKindUnsaved(batchId, 'ocr') : false
-  })
-  const currentBatchAttachmentUserEdited = computed(() => {
-    const batchId = currentBatchId.value
-    return batchId ? isBatchChangeKindUnsaved(batchId, 'attachments') : false
-  })
   const hasUnsavedChanges = computed(() => {
     if (!currentBatchId.value && jianpuDirty.value) return true
-    // 只统计仍存在于 pages 的 batchId：已被 loadBatch/replacePage 整页替换掉的
+    // 只统计仍存在于 pages 的 batchId：已被 loadBatch 整页替换掉的
     // 旧 batchId 是孤儿脏条目，无法保存也不应阻断关闭。
     const live = new Set(
       pages.value.map((p) => p.batchId).filter((id): id is string => Boolean(id)),
@@ -421,10 +412,7 @@ export function useWorkspaceBatches(
       currentBatchRenderOutputStale,
       currentBatchRenderLayoutKey,
       currentBatchLayoutOverride,
-      currentBatchRenderPageOcrDirty,
       currentBatchHasUnsavedChanges,
-      currentBatchOcrUserEdited,
-      currentBatchAttachmentUserEdited,
       hasUnsavedChanges,
       hasPersistableUnsavedChanges,
       currentBatchJianpuText,

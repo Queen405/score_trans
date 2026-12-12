@@ -202,8 +202,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   // ── Computed ──
   const hasMusicxml = computed(() => !!musicxmlFileId.value)
-  const hasInput = computed(() => !!inputFileId.value)
-  const hasOriginal = computed(() => !!originalFileId.value)
   const pageCount = computed(() => currentBatchPages.value.length)
   const canPrevPage = computed(() => {
     const localIdx = currentBatchPages.value.indexOf(pages.value[currentPageIndex.value])
@@ -273,29 +271,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     } else if (currentPageIndex.value >= pages.value.length) {
       currentPageIndex.value = pages.value.length - 1
     }
-  }
-
-  function replacePage(index: number, replacementPages: TaskPageInput[], selectOffset = 0): void {
-    if (index < 0 || index >= pages.value.length) return
-    const sourcePage = pages.value[index]!
-    const nextPages = replacementPages.map((p) => restorePage(p, {
-      batchId: p.batchId || sourcePage.batchId,
-      batchLabel: p.batchLabel || sourcePage.batchLabel,
-      batchSealed: p.batchSealed ?? sourcePage.batchSealed,
-    }))
-    pages.value.splice(index, 1, ...nextPages)
-    if (!pages.value.length) {
-      currentPageIndex.value = -1
-      return
-    }
-    currentPageIndex.value = Math.max(0, Math.min(index + selectOffset, pages.value.length - 1))
-  }
-
-  function replacePageById(pageId: string, replacementPages: TaskPageInput[], selectOffset = 0): boolean {
-    const index = pages.value.findIndex((page) => page.id === pageId)
-    if (index < 0) return false
-    replacePage(index, replacementPages, selectOffset)
-    return true
   }
 
   function setBusy(value: boolean) {
@@ -491,8 +466,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     currentBatchLabel,
     backgroundTaskCount,
     hasMusicxml,
-    hasInput,
-    hasOriginal,
     pageCount,
     currentPage,
     canPrevPage,
@@ -511,8 +484,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     setMusicxml,
     setOcrText,
     removePage,
-    replacePage,
-    replacePageById,
     setBusy,
     beginBackgroundTask,
     endBackgroundTask,

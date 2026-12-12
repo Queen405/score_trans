@@ -429,13 +429,6 @@ const {
   opacity: 0.5;
 }
 
-.toolbar-sep {
-  width: 1px;
-  height: 20px;
-  background: var(--border);
-  margin: 0 4px;
-}
-
 .page-nav {
   display: flex;
   flex-shrink: 0;

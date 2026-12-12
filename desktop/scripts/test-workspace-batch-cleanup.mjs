@@ -99,7 +99,7 @@ test('removing a middle page reindexes batch OCR state and removes only that pag
     { page_index: 1, ocr_text: 'dirty-3' },
   ])
   assert.deepEqual(store.batchStates[batchId]?.ocrDirty, { 0: true, 1: true })
-  assert.equal(store.currentBatchRenderPageOcrDirty, true)
+  assert.equal(store.currentBatchRenderOutputStale, true)
   assert.deepEqual(store.currentBatchJianpuPendingPageIds, [])
   assert.equal(store.pages.length, 2)
 })
@@ -165,7 +165,7 @@ test('store acknowledges only captured edits and keeps a later edit dirty', () =
 
   store.acknowledgeBatchChanges(captured, undefined, batchId)
 
-  assert.equal(store.currentBatchAttachmentUserEdited, true)
+  assert.equal(store.isBatchChangeKindUnsaved(batchId, 'attachments'), true)
   assert.equal(store.hasUnsavedChanges, true)
 })
 
@@ -191,13 +191,13 @@ test('workspace load and replacement preserve independent text-anchor baselines'
   assert.equal(store.pages[0].textAnchorBaselineText, '😀 1 |')
   assert.equal(store.pages[0].textAnchorBaselineAnchors[0].start_utf16, 3)
 
-  store.replacePage(0, [{
+  store.loadBatch([{
     inputFileName: 'replacement.png',
     inputFileId: 'replacement',
     jianpuText: '😀 2 |',
     textAnchorBaselineText: '😀 2 |',
     textAnchorBaselineAnchors: [{ ...baselineAnchors[0], start_utf16: 3 }],
-  }])
+  }], 0)
 
   assert.equal(store.pages[0].textAnchorBaselineText, '😀 2 |')
   assert.equal(store.pages[0].textAnchorBaselineAnchors[0].start_utf16, 3)

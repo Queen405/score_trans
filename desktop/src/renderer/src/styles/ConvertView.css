@@ -14,7 +14,6 @@
 }
 
 .jianpu-live-layout { height:100%; width:100%; min-height:0; display:grid; gap:0; }
-.jianpu-inline-host { height:100%; width:100%; min-height:0; overflow:hidden; }
 .jianpu-live-editor { min-height:0; overflow:hidden; display:flex; flex-direction:column; }
 .jianpu-live-divider {
   cursor: row-resize;
@@ -276,24 +275,6 @@
 .editor-mode-button:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
-}
-
-.panel-head-meta {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: 6px;
-  padding-right: 6px;
-  border-right: 1px solid var(--border-light);
-}
-
-.meta-label {
-  font-weight: 400;
-  color: var(--text-tertiary);
-  font-size: 10px;
-  text-transform: none;
-  letter-spacing: 0;
-  white-space: nowrap;
 }
 
 .panel-filename {
