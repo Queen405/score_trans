@@ -20,6 +20,7 @@ from .notation_types import (
     _MALFORMED_BRACE_LYRIC_PATTERN,
     JianpuSyntaxError,
     _LyricLine,
+    _source_token,
     _Token,
     _utf16_length,
 )
@@ -58,64 +59,27 @@ def _extract_lyric_blocks(
     unreliable.
     """
     starts = list(_LYRIC_BLOCK_START.finditer(text))
-    legacy_match = re.search(r"(?m)^\s*L\d*:", text)
     if not starts:
-        if legacy_match:
-            match = legacy_match
-            line = text.count("\n", 0, match.start()) + 1
-            column = match.start() - text.rfind("\n", 0, match.start())
+        match = re.search(r"(?m)^\s*L\d*:", text)
+        if match:
             raise JianpuSyntaxError(
-                _Token(
-                    match.group().strip(),
-                    line,
-                    column,
-                    _utf16_length(text[: match.start()]),
-                    _utf16_length(text[: match.end()]),
-                ),
+                _source_token(text, *match.span(), match.group().strip()),
                 "旧歌词语法已移除，请使用 /L: .../ 歌词块",
             )
         return [], text
+
     start_match = starts[0]
+    header = _source_token(text, *start_match.span())
     if text[text.rfind("\n", 0, start_match.start()) + 1 : start_match.start()].strip():
-        raise JianpuSyntaxError(
-            _Token(
-                "/L:",
-                text.count("\n", 0, start_match.start()) + 1,
-                start_match.start() - text.rfind("\n", 0, start_match.start()),
-                _utf16_length(text[: start_match.start()]),
-                _utf16_length(text[: start_match.end()]),
-            ),
-            "歌词块必须单独写在一行",
-        )
+        raise JianpuSyntaxError(header, "歌词块必须单独写在一行")
     if len(starts) > 1:
-        second = starts[1]
-        second_line = text.count("\n", 0, second.start()) + 1
-        second_column = second.start() - text.rfind("\n", 0, second.start())
         raise JianpuSyntaxError(
-            _Token(
-                "/L:",
-                second_line,
-                second_column,
-                _utf16_length(text[: second.start()]),
-                _utf16_length(text[: second.end()]),
-            ),
-            "只允许一个 /L: 歌词块",
+            _source_token(text, *starts[1].span()), "只允许一个 /L: 歌词块"
         )
-    line = text.count("\n", 0, start_match.start()) + 1
-    column = start_match.start() - text.rfind("\n", 0, start_match.start())
     close_offset = _find_lyric_block_end(text, start_match.end())
     unterminated_error: JianpuSyntaxError | None = None
     if close_offset is None:
-        unterminated_error = JianpuSyntaxError(
-            _Token(
-                "/L:",
-                line,
-                column,
-                _utf16_length(text[: start_match.start()]),
-                _utf16_length(text[: start_match.end()]),
-            ),
-            "歌词块缺少结束符 /",
-        )
+        unterminated_error = JianpuSyntaxError(header, "歌词块缺少结束符 /")
         if recovery is None or recovery.playback:
             raise unterminated_error
         # The block is still being typed (or an old history entry lost its
@@ -128,20 +92,13 @@ def _extract_lyric_blocks(
     trailing_text = text[block_end:].strip()
     if trailing_text:
         trailing = block_end + (len(text[block_end:]) - len(text[block_end:].lstrip()))
-        trailing_line = text.count("\n", 0, trailing) + 1
-        trailing_column = trailing - text.rfind("\n", 0, trailing)
         raise JianpuSyntaxError(
-            _Token(
-                "/",
-                trailing_line,
-                trailing_column,
-                _utf16_length(text[:trailing]),
-                _utf16_length(text[: trailing + 1]),
-            ),
+            _source_token(text, trailing, trailing + 1, "/"),
             "歌词块必须放在简谱正文之后，结束符 / 后不能有内容",
         )
 
-    masked_for_legacy = (
+    # 遮蔽歌词时保留原始行列。复用这份结果进行正文扫描和错误恢复。
+    masked = (
         text[: start_match.start()]
         + "".join(
             char if char in "\r\n" else " "
@@ -149,19 +106,10 @@ def _extract_lyric_blocks(
         )
         + text[block_end:]
     )
-    legacy_match = re.search(r"(?m)^\s*L\d*:", masked_for_legacy)
-    if legacy_match:
-        match = legacy_match
-        legacy_line = text.count("\n", 0, match.start()) + 1
-        legacy_column = match.start() - text.rfind("\n", 0, match.start())
+    match = re.search(r"(?m)^\s*L\d*:", masked)
+    if match:
         raise JianpuSyntaxError(
-            _Token(
-                match.group().strip(),
-                legacy_line,
-                legacy_column,
-                _utf16_length(text[: match.start()]),
-                _utf16_length(text[: match.end()]),
-            ),
+            _source_token(text, *match.span(), match.group().strip()),
             "旧歌词语法已移除；歌词统一写在一个 /L: .../ 块中",
         )
 
@@ -172,24 +120,13 @@ def _extract_lyric_blocks(
     )
     if invalid_slash is not None:
         slash = invalid_slash.start() + start_match.end()
-        slash_line = text.count("\n", 0, slash) + 1
-        slash_column = slash - text.rfind("\n", 0, slash)
         raise JianpuSyntaxError(
-            _Token(
-                "/",
-                slash_line,
-                slash_column,
-                _utf16_length(text[:slash]),
-                _utf16_length(text[: slash + 1]),
-            ),
+            _source_token(text, slash, slash + 1),
             "歌词正文不能包含保留符号 /",
         )
 
     # 换行等同空白：小节由 `|` 划分，与谱面正文规则一致。以下在原始 body 上
     # 带偏移解析，使内容错误能锚定到出错小节/词的实际行列。
-    def line_col(pos: int) -> tuple[int, int]:
-        return text.count("\n", 0, pos) + 1, pos - text.rfind("\n", 0, pos)
-
     raw_measures: list[tuple[str, int]] = []
     measure_pos = start_match.end()
     for measure_part in body.split("|"):
@@ -198,24 +135,11 @@ def _extract_lyric_blocks(
     if raw_measures and not raw_measures[-1][0].strip():
         raw_measures.pop()
     if not raw_measures:
-        error = JianpuSyntaxError(
-            _Token(
-                "/L:",
-                line,
-                column,
-                _utf16_length(text[: start_match.start()]),
-                _utf16_length(text[: start_match.end()]),
-            ),
-            "歌词块不能为空",
-        )
+        error = JianpuSyntaxError(header, "歌词块不能为空")
         if recovery is None or recovery.playback:
             raise error
         recovery.errors[0] = error
-        masked = list(text)
-        for index in range(start_match.start(), block_end):
-            if masked[index] not in "\r\n":
-                masked[index] = " "
-        return [], "".join(masked)
+        return [], masked
 
     lane_count: int | None = None
     parsed: list[list[list[tuple[Fraction, Fraction, str]]]] = []
@@ -237,15 +161,8 @@ def _extract_lyric_blocks(
             anchor_end = measure_offset + len(raw_measure.rstrip())
             if anchor_end <= anchor:
                 anchor_end = anchor + 1
-            error_line, error_column = line_col(anchor)
             raise JianpuSyntaxError(
-                _Token(
-                    raw_measure.strip() or "&",
-                    error_line,
-                    error_column,
-                    _utf16_length(text[:anchor]),
-                    _utf16_length(text[:anchor_end]),
-                ),
+                _source_token(text, anchor, anchor_end, raw_measure.strip() or "&"),
                 "每个歌词小节必须有相同数量的 & 分隔流",
             )
         measure_lanes: list[list[tuple[Fraction, Fraction, str]]] = []
@@ -270,15 +187,8 @@ def _extract_lyric_blocks(
                     except ZeroDivisionError:
                         duration = Fraction(0)
                     if duration <= 0:
-                        error_line, error_column = line_col(word_start)
                         raise JianpuSyntaxError(
-                            _Token(
-                                raw_word,
-                                error_line,
-                                error_column,
-                                _utf16_length(text[:word_start]),
-                                _utf16_length(text[:word_end]),
-                            ),
+                            _source_token(text, word_start, word_end, raw_word),
                             "歌词分数时值必须是正分数，例如 1/3${la}$ 或 1/3$0$",
                         )
                     assert fractional is not None
@@ -286,29 +196,15 @@ def _extract_lyric_blocks(
                 elif brace_match:
                     prefix, content = brace_match.group("prefix", "content")
                     if duration_prefix(prefix) != prefix:
-                        error_line, error_column = line_col(word_start)
                         raise JianpuSyntaxError(
-                            _Token(
-                                raw_word,
-                                error_line,
-                                error_column,
-                                _utf16_length(text[:word_start]),
-                                _utf16_length(text[:word_end]),
-                            ),
+                            _source_token(text, word_start, word_end, raw_word),
                             f"无效的歌词时值前缀「{prefix}」",
                         )
                     duration, _ = consume_duration_prefix(prefix)
                     word = content
                 elif _MALFORMED_BRACE_LYRIC_PATTERN.match(raw_word):
-                    error_line, error_column = line_col(word_start)
                     raise JianpuSyntaxError(
-                        _Token(
-                            raw_word,
-                            error_line,
-                            error_column,
-                            _utf16_length(text[:word_start]),
-                            _utf16_length(text[:word_end]),
-                        ),
+                        _source_token(text, word_start, word_end, raw_word),
                         "歌词花括号格式错误，正确写法如 h{Twinkle}、q{star}",
                     )
                 else:
@@ -328,15 +224,8 @@ def _extract_lyric_blocks(
                     cursor += duration
                     continue
                 if not word:
-                    error_line, error_column = line_col(word_start)
                     raise JianpuSyntaxError(
-                        _Token(
-                            raw_word,
-                            error_line,
-                            error_column,
-                            _utf16_length(text[:word_start]),
-                            _utf16_length(text[:word_end]),
-                        ),
+                        _source_token(text, word_start, word_end, raw_word),
                         "歌词时值前缀后缺少歌词；空拍请使用 q0、s0 等写法",
                     )
                 entries.append((cursor, duration, word))
@@ -372,17 +261,13 @@ def _extract_lyric_blocks(
         _LyricLine(
             verse=lane_index + 1,
             measures=[measure[lane_index] for measure in parsed],
-            source_line=line,
+            source_line=header.line,
             source_start=_utf16_length(text[: start_match.start()]),
             source_end=_utf16_length(text[:block_end]),
         )
         for lane_index in range(lane_count or 0)
     ]
-    masked = list(text)
-    for index in range(start_match.start(), block_end):
-        if masked[index] not in "\r\n":
-            masked[index] = " "
-    return lyrics, "".join(masked)
+    return lyrics, masked
 
 
 def _apply_lyrics(

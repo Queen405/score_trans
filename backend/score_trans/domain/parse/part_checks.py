@@ -16,10 +16,11 @@ from .notation_types import (
     _ENDING_OPEN_PATTERN,
     JianpuSyntaxError,
     ParsedJianpuPart,
+    _source_token,
     _TextPositionIndex,
     _Token,
 )
-from .section_markers import _PART_MARKER_RE, _marker_token
+from .section_markers import _PART_MARKER_RE
 
 
 def _assign_measure_number_bases(
@@ -175,13 +176,13 @@ def _iter_page_part_groups(
         index = end
 
 
-def _part_marker_token(text: str, part_index: int) -> _Token:
+def _part_source_token(text: str, part_index: int) -> _Token:
     """第 `part_index` 个 `@part` 标记对应的 token（parts 与标记同序）。"""
     markers = list(_PART_MARKER_RE.finditer(text))
     if part_index >= len(markers):
         return _Token(value="", line=1, column=1, start_utf16=0, end_utf16=0)
     match = markers[part_index]
-    return _marker_token(text, match.start(), match.end())
+    return _source_token(text, match.start(), match.end())
 
 
 def _validate_part_ending_houses(
@@ -231,7 +232,7 @@ def _validate_part_ending_houses(
                 )
             ),
             None,
-        ) or _part_marker_token(text, anchor_part.part_index)
+        ) or _part_source_token(text, anchor_part.part_index)
         token.measure = str(display_measure)
         raise JianpuSyntaxError(
             token, f"第 {display_measure} 小节各声部的跳房子标记不一致"
@@ -247,7 +248,7 @@ def _validate_part_measure_counts(text: str, parts: list[ParsedJianpuPart]) -> N
         (part for part in parts if part.page_index == page_index),
         parts[0],
     )
-    token = _part_marker_token(text, anchor_part.part_index)
+    token = _part_source_token(text, anchor_part.part_index)
     group = [part for part in parts if part.page_index == page_index]
     spans = [
         sum(measure.repeat_count for measure in part.score.measures) for part in group
@@ -305,7 +306,7 @@ def _validate_multi_rest_parts(
                 for part, head in zip(page, heads, strict=True)
                 if head is not None and head.multi_rest_count == count
             )
-            token = _part_marker_token(text, part.part_index)
+            token = _part_source_token(text, part.part_index)
             token.measure = str(index + part.measure_number_base)
             raise JianpuSyntaxError(token, "各声部须在相同小节使用相同长度的多小节休止")
 

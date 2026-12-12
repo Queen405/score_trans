@@ -189,3 +189,16 @@ def _contextual_syntax_error(token: _Token | None, message: str) -> ValueError:
             message,
         )
     return JianpuSyntaxError(token, message)
+
+
+def _source_token(text: str, start: int, end: int, value: str | None = None) -> _Token:
+    """行列按原文字符计数，编辑器选区按 UTF-16 计数。错误文案中的符号可能与原文切片不同。"""
+    line = text.count("\n", 0, start) + 1
+    line_start = text.rfind("\n", 0, start) + 1
+    return _Token(
+        value=text[start:end] if value is None else value,
+        line=line,
+        column=start - line_start + 1,
+        start_utf16=_utf16_length(text[:start]),
+        end_utf16=_utf16_length(text[:end]),
+    )

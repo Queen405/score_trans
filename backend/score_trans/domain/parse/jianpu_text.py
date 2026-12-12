@@ -18,6 +18,7 @@ from .notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
     ParsedToken,
+    _source_token,
     _TextPositionIndex,
     _utf16_length,
 )
@@ -41,7 +42,6 @@ from .section_markers import (
     _first_invalid_marker_line,
     _header_title,
     _is_config_line,
-    _marker_token,
     _strip_page_marker_lines,
 )
 
@@ -216,7 +216,7 @@ def parse_jianpu_parts(
     for i, page_marker in enumerate(page_markers):
         if page_marker.number != i + 1:
             raise JianpuSyntaxError(
-                _marker_token(text, page_marker.start, page_marker.end),
+                _source_token(text, page_marker.start, page_marker.end),
                 f"分页标记序号不连续：期望 @page {i + 1}，实际 @page {page_marker.number}",
             )
 
@@ -266,7 +266,7 @@ def parse_jianpu_parts(
         for line in prefix_without_page_markers.splitlines()
     ):
         raise JianpuSyntaxError(
-            _marker_token(text, markers[0].start(), markers[0].end()),
+            _source_token(text, markers[0].start(), markers[0].end()),
             "第一个分谱标记之前不能包含简谱正文",
         )
 
@@ -281,7 +281,7 @@ def parse_jianpu_parts(
         )
         if not any(page_marker.end <= m.start() < next_page_start for m in markers):
             raise JianpuSyntaxError(
-                _marker_token(text, page_marker.start, page_marker.end),
+                _source_token(text, page_marker.start, page_marker.end),
                 f"第 {page_marker.number} 页缺少分谱标记，请在该页 // @page 之后添加 "
                 f'// @part 1 name="声部名称"',
             )
@@ -304,19 +304,19 @@ def parse_jianpu_parts(
         page_part_index += 1
         if marker_number != page_part_index:
             raise JianpuSyntaxError(
-                _marker_token(text, match.start(), match.end()),
+                _source_token(text, match.start(), match.end()),
                 f"分谱标记序号不连续：期望 @part {page_part_index}，实际 @part {marker_number}",
             )
         try:
             part_name = json.loads(match.group("name"))
         except json.JSONDecodeError as exc:
             raise JianpuSyntaxError(
-                _marker_token(text, match.start(), match.end()),
+                _source_token(text, match.start(), match.end()),
                 f"第 {i + 1} 个分谱名称不是有效 JSON 字符串",
             ) from exc
         if not isinstance(part_name, str):
             raise JianpuSyntaxError(
-                _marker_token(text, match.start(), match.end()),
+                _source_token(text, match.start(), match.end()),
                 f"第 {i + 1} 个分谱名称必须是字符串",
             )
         start = match.end()

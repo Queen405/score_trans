@@ -15,6 +15,7 @@ from .lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
 from .notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
+    _source_token,
     _TextPositionIndex,
     _utf16_length,
 )
@@ -25,7 +26,6 @@ from .section_markers import (
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
-    _marker_token,
     _strip_page_marker_lines,
 )
 
@@ -72,7 +72,7 @@ def _segments(text: str) -> list[_Segment]:
                 valid = None
         if not valid:
             error = JianpuSyntaxError(
-                _marker_token(text, marker.start(), marker.end()),
+                _source_token(text, marker.start(), marker.end()),
                 "分谱标记格式无效，无法确定当前预览的声部。",
             )
         if page_cursor >= 0 and not _PAGE_MARKER_RE.fullmatch(
@@ -80,7 +80,7 @@ def _segments(text: str) -> list[_Segment]:
         ):
             page = pages[page_cursor]
             error = JianpuSyntaxError(
-                _marker_token(text, page.start(), page.end()),
+                _source_token(text, page.start(), page.end()),
                 "分页标记格式无效，无法确定当前预览的页面。",
             )
         result.append(_Segment(start, end, max(0, page_cursor), name, error))
@@ -93,7 +93,7 @@ def _segments(text: str) -> list[_Segment]:
                     end,
                     index,
                     error=JianpuSyntaxError(
-                        _marker_token(text, page.start(), page.end()),
+                        _source_token(text, page.start(), page.end()),
                         "当前页面缺少分谱标记，无法确定当前预览的声部。",
                     ),
                 )
@@ -264,7 +264,7 @@ def select_live_measure(
         page_before_cursor.group()
     ):
         raise JianpuSyntaxError(
-            _marker_token(source, page_before_cursor.start(), page_before_cursor.end()),
+            _source_token(source, page_before_cursor.start(), page_before_cursor.end()),
             "分页标记格式无效，无法确定当前预览的页面。",
         )
     # 歌词块定位（全文唯一；多个 /L: 属非法，取第一个做容错）。光标进入块内时

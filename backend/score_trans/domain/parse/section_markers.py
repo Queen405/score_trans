@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 
 from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
-from .notation_types import JianpuSyntaxError, _Token, _utf16_length
+from .notation_types import JianpuSyntaxError, _source_token, _Token, _utf16_length
 
 _PART_MARKER_RE = re.compile(
     r"^[ \t]*//[ \t]*@part[ \t]+(?P<number>\d+)[ \t]+"
@@ -36,18 +36,6 @@ class _ParsedPageMarker:
     end: int
 
 
-def _marker_token(text: str, start: int, end: int) -> _Token:
-    line = text.count("\n", 0, start) + 1
-    line_start = text.rfind("\n", 0, start) + 1
-    return _Token(
-        value=text[start:end],
-        line=line,
-        column=start - line_start + 1,
-        start_utf16=_utf16_length(text[:start]),
-        end_utf16=_utf16_length(text[:end]),
-    )
-
-
 def _find_page_markers(text: str) -> list[_ParsedPageMarker]:
     markers: list[_ParsedPageMarker] = []
     for match in _PAGE_MARKER_RE.finditer(text):
@@ -59,12 +47,12 @@ def _find_page_markers(text: str) -> list[_ParsedPageMarker]:
                 parsed_name = json.loads(raw_name)
             except json.JSONDecodeError as exc:
                 raise JianpuSyntaxError(
-                    _marker_token(text, match.start(), match.end()),
+                    _source_token(text, match.start(), match.end()),
                     "分页标记名称不是有效 JSON 字符串",
                 ) from exc
             if not isinstance(parsed_name, str):
                 raise JianpuSyntaxError(
-                    _marker_token(text, match.start(), match.end()),
+                    _source_token(text, match.start(), match.end()),
                     "分页标记名称必须是字符串",
                 )
             input_file_name = parsed_name
@@ -110,8 +98,8 @@ def _first_invalid_marker_line(
     full_starts = {match.start() for match in full_re.finditer(text)}
     for match in start_re.finditer(text):
         if match.start() not in full_starts:
-            return _marker_token(text, match.start(), match.end())
-    return _marker_token(text, 0, 0)
+            return _source_token(text, match.start(), match.end())
+    return _source_token(text, 0, 0)
 
 
 _CONFIG_ONLY_LINE = re.compile(

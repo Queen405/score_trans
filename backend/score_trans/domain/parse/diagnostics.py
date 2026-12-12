@@ -41,6 +41,7 @@ from .notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
     _LyricLine,
+    _source_token,
     _syntax_error,
     _TextPositionIndex,
     _Token,
@@ -69,7 +70,6 @@ from .section_markers import (
     _PART_MARKER_START_RE,
     _find_page_markers,
     _first_invalid_marker_line,
-    _marker_token,
     _strip_page_marker_lines,
 )
 
@@ -378,7 +378,7 @@ def _validate_marker_structure(text: str) -> None:
     for index, marker in enumerate(page_markers, start=1):
         if marker.number != index:
             raise JianpuSyntaxError(
-                _marker_token(text, marker.start, marker.end),
+                _source_token(text, marker.start, marker.end),
                 f"分页标记序号不连续：期望 @page {index}，实际 @page {marker.number}",
             )
     part_markers = list(_PART_MARKER_RE.finditer(text))
@@ -395,12 +395,12 @@ def _validate_marker_structure(text: str) -> None:
             parsed_name = json.loads(match.group("name"))
         except json.JSONDecodeError as exc:
             raise JianpuSyntaxError(
-                _marker_token(text, match.start(), match.end()),
+                _source_token(text, match.start(), match.end()),
                 f"第 {index} 个分谱名称不是有效 JSON 字符串",
             ) from exc
         if not isinstance(parsed_name, str):
             raise JianpuSyntaxError(
-                _marker_token(text, match.start(), match.end()),
+                _source_token(text, match.start(), match.end()),
                 f"第 {index} 个分谱名称必须是字符串",
             )
 

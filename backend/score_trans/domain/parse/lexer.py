@@ -36,7 +36,7 @@ def _read_new_syntax(
 
     注意：token 的 `measure` 是**整篇文档的累计小节线计数**。按页连续的显示号
     由 `_relabel_measure_numbers` 事后重打，因为准确的分段需要 `parse_jianpu_parts`
-    的结果，而解析会失败（文档本身有语法错误时正是最需要正确号号的场景）。
+    的结果，而解析会失败（文档本身有语法错误时正是最需要正确小节号的场景）。
     """
     options = JianpuOptions()
     tokens: list[_Token] = []
@@ -60,8 +60,7 @@ def _read_new_syntax(
         line_start_utf16 += _utf16_length(raw_line_with_ending)
     for line_no, raw_with_ending in enumerate(raw_lines, start=1):
         original_line = raw_with_ending.rstrip("\r\n")
-        raw_line = original_line
-        raw_line = _strip_inline_comment(raw_line)
+        raw_line = _strip_inline_comment(original_line)
         stripped = raw_line.strip()
         if not stripped:
             continue
@@ -76,6 +75,13 @@ def _read_new_syntax(
                 _Token(stripped.split()[0], line_no, column, start, start + 3),
                 "旧歌词语法已移除，请使用 /L: .../ 歌词块",
             )
+        # 头字段占据一整行，调号、拍号、速度和乐器共用同一个原文位置。
+        header_position = (
+            line_no,
+            raw_line.find(stripped),
+            line_utf16_starts[line_no - 1],
+            original_line,
+        )
         try:
             if "=" in stripped and not stripped.startswith(
                 ("|", ":", "[", "\\", "^", "$")
@@ -83,14 +89,10 @@ def _read_new_syntax(
                 key, value = [part.strip() for part in stripped.split("=", 1)]
                 if key == "1" and _is_key_name(value):
                     if saw_score_tokens or saw_key:
-                        column = raw_line.find(stripped)
                         tokens.append(
                             _token_with_offsets(
                                 stripped,
-                                line_no,
-                                column,
-                                line_utf16_starts[line_no - 1],
-                                original_line,
+                                *header_position,
                                 measure=str(current_measure),
                                 standalone_line=True,
                             )
@@ -107,10 +109,7 @@ def _read_new_syntax(
                 if key == "tempo" and re.fullmatch(r"[^\s|]+", value):
                     tempo_token = _token_with_offsets(
                         stripped,
-                        line_no,
-                        raw_line.find(stripped),
-                        line_utf16_starts[line_no - 1],
-                        original_line,
+                        *header_position,
                         measure=str(current_measure),
                         standalone_line=saw_score_tokens,
                     )
@@ -126,10 +125,7 @@ def _read_new_syntax(
                         raise JianpuSyntaxError(
                             _token_with_offsets(
                                 stripped,
-                                line_no,
-                                raw_line.find(stripped),
-                                line_utf16_starts[line_no - 1],
-                                original_line,
+                                *header_position,
                             ),
                             f"不支持的乐器模式 {value}，"
                             "请使用 " + "、".join(SUPPORTED_INSTRUMENT_PROFILES),
@@ -142,10 +138,7 @@ def _read_new_syntax(
                         tokens.append(
                             _token_with_offsets(
                                 "instrument=" + value,
-                                line_no,
-                                raw_line.find(stripped),
-                                line_utf16_starts[line_no - 1],
-                                original_line,
+                                *header_position,
                                 measure=str(current_measure),
                                 standalone_line=True,
                             )
@@ -156,14 +149,10 @@ def _read_new_syntax(
             if re.fullmatch(r"\d+/\d+", stripped):
                 beats, beat_type = stripped.split("/", 1)
                 if saw_score_tokens:
-                    column = raw_line.find(stripped)
                     tokens.append(
                         _token_with_offsets(
                             stripped,
-                            line_no,
-                            column,
-                            line_utf16_starts[line_no - 1],
-                            original_line,
+                            *header_position,
                             measure=str(current_measure),
                             standalone_line=True,
                         )
@@ -174,10 +163,7 @@ def _read_new_syntax(
                         raise JianpuSyntaxError(
                             _token_with_offsets(
                                 stripped,
-                                line_no,
-                                raw_line.find(stripped),
-                                line_utf16_starts[line_no - 1],
-                                original_line,
+                                *header_position,
                             ),
                             f"拍号无效：{stripped}，分子分母必须为正整数",
                         )
@@ -186,15 +172,14 @@ def _read_new_syntax(
                     options.meter_explicit = True
                 continue
         except JianpuSyntaxError as exc:
-            if recovery is None:
-                raise
-            if recovery.playback:
+            if recovery is None or recovery.playback:
                 raise
             recovery.lexical_errors[exc.token.start_utf16 or 0] = exc
             tokens.append(exc.token)
             saw_token_since_bar = True
             saw_score_tokens = True
             continue
+        original_column = max(original_line.find(raw_line), 0)
         for match in re.finditer(
             (
                 rf"\{{[^}}]*\}}|{tuplet_token_pattern('[^$;|]*')}|{MULTI_REST_BAR.pattern}|\|\||\|:|:\||\||&|[^\s|&]+"
@@ -206,8 +191,6 @@ def _read_new_syntax(
             raw_token = match.group(0)
             if _is_measure_label_token(raw_token):
                 continue
-            original_column = original_line.find(raw_line)
-            original_column = max(original_column, 0)
             token = _token_with_offsets(
                 raw_token,
                 line_no,
