@@ -7,8 +7,6 @@ from fractions import Fraction
 
 from ...models.score import (
     Event,
-    GracePosition,
-    JianpuPitch,
     TupletSpan,
 )
 from ..constants import DYNAMICS
@@ -33,10 +31,138 @@ from .parse_events import (
     _parse_grace_mark,
     _unique_marks,
 )
+from .score_state import PendingMarks
 
 
 def _is_tuplet_token(value: str) -> bool:
     return TUPLET_TOKEN.fullmatch(value.strip()) is not None
+
+
+def _inner_token(token: _Token, event_part: str, offset: int) -> _Token:
+    start = (
+        token.start_utf16 + _utf16_length(token.value[:offset])
+        if token.start_utf16 is not None
+        else None
+    )
+    return _Token(
+        event_part,
+        token.line,
+        token.column + offset,
+        start_utf16=start,
+        end_utf16=start + _utf16_length(event_part) if start is not None else None,
+        measure=token.measure,
+    )
+
+
+def _group_events(
+    token: _Token, body: str, body_offset: int
+) -> list[tuple[Event, str]]:
+    if "&" in body:
+        raise _syntax_error(
+            token, "连音组内不允许声线分隔符 &，声线切换只能在小节顶层进行"
+        )
+    parts = _split_tuplet_body(body)
+
+    pending = PendingMarks()
+    parsed: list[tuple[Event, str]] = []
+    search_from = 0
+    for part in parts:
+        part_offset = body.find(part, search_from)
+        if part_offset < 0:
+            part_offset = search_from
+        search_from = part_offset + len(part)
+        grace = _parse_grace_mark(part, token)
+        if grace is not None:
+            position, pitches = grace
+            if position in pending.grace:
+                raise _syntax_error(token, "同一个音符的同侧倚音须合并为一组")
+            pending.grace[position] = pitches
+            continue
+        if part.startswith("^") and _match_mark_token(part[1:]) is None:
+            raise _syntax_error(
+                token,
+                f"不支持的演奏标记：{_leading_mark_token(part)}",
+            )
+        mark = _tuplet_standalone_mark(part)
+        if mark is not None:
+            kind, name = mark
+            if kind == "dynamic":
+                pending.dynamic = name
+            elif kind == "ornament":
+                _append_unique_mark(pending.ornaments, name)
+            elif kind == "technical":
+                _append_unique_mark(pending.technical, name)
+            elif kind == "spanner":
+                pending.slide = True
+            else:
+                _append_unique_mark(pending.articulations, name)
+            continue
+        inline_marks, event_part = _consume_tuplet_inline_marks(part)
+        if not event_part:
+            raise _syntax_error(token, f"连音组标记 {part} 后面必须跟随音符或休止符")
+        event_offset_in_part = (len(part) - len(part.lstrip())) + (
+            len(part.strip()) - len(event_part)
+        )
+        event_offset_in_value = body_offset + part_offset + event_offset_in_part
+
+        part_token = _inner_token(token, event_part, event_offset_in_value)
+        event = _parse_event_token(part_token)
+        if pending.grace:
+            if event.kind != "note":
+                raise _syntax_error(
+                    part_token, "倚音标记后必须跟随音符，不能跟随休止符"
+                )
+            event.grace_before.extend(pending.grace.get("before", []))
+            event.grace_after.extend(pending.grace.get("after", []))
+            pending.grace.clear()
+        inline_articulations = [
+            name for kind, name in inline_marks if kind == "articulation"
+        ]
+        inline_ornaments = [name for kind, name in inline_marks if kind == "ornament"]
+        inline_technical = [name for kind, name in inline_marks if kind == "technical"]
+        has_slide = pending.slide or any(
+            kind == "spanner" for kind, _name in inline_marks
+        )
+        inline_dynamic = next(
+            (name for kind, name in reversed(inline_marks) if kind == "dynamic"),
+            None,
+        )
+        if inline_dynamic or pending.dynamic:
+            event.dynamic = inline_dynamic or pending.dynamic
+        event_articulations = list(
+            event.articulations or ([event.articulation] if event.articulation else [])
+        )
+        event_articulations = _unique_marks(
+            event_articulations,
+            pending.articulations,
+            inline_articulations,
+        )
+        if event_articulations:
+            event.articulations = event_articulations
+            event.articulation = event_articulations[0]
+        event.ornaments = _unique_marks(
+            list(event.ornaments),
+            pending.ornaments,
+            inline_ornaments,
+        )
+        event.technical = _unique_marks(
+            list(event.technical),
+            pending.technical,
+            inline_technical,
+        )
+        event.slide_stop = has_slide
+        normalize_event_marks(event)
+
+        pending = PendingMarks()
+        parsed.append((event, event_part))
+    if pending.grace:
+        raise _syntax_error(token, "倚音标记后必须跟随一个主音")
+    if not parsed:
+        raise _syntax_error(token, "连音组不能为空")
+    if any(event.measure_rest for event, _ in parsed):
+        raise _syntax_error(token, "全小节休止符不能写在连音组内")
+
+    return parsed
 
 
 def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
@@ -56,139 +182,16 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
         raise _syntax_error(token, "连音组总时值必须是正分数，例如 2/3$1 2$") from None
     if total <= 0:
         raise _syntax_error(token, "连音组总时值必须大于零")
-    # Code-point offset of the tuplet body inside ``raw_value`` so inner tokens
-    # can be re-anchored to the outer token's UTF-16 offsets.
+
+    # 组内记号沿用外层词元在完整文本中的偏移。
     body_offset = (
         (len(raw_value) - len(raw_value.lstrip()))
         + match.start("body")
         + (len(inner) - len(inner.lstrip()))
     )
     body = inner.strip()
-    if "&" in body:
-        raise _syntax_error(
-            token, "连音组内不允许声线分隔符 &，声线切换只能在小节顶层进行"
-        )
-    parts = _split_tuplet_body(body)
-    pending_dynamic: str | None = None
-    pending_articulations: list[str] = []
-    pending_ornaments: list[str] = []
-    pending_technical: list[str] = []
-    pending_grace: dict[GracePosition, list[JianpuPitch]] = {}
-    parsed: list[tuple[Event, str]] = []
-    search_from = 0
-    for part in parts:
-        part_offset = body.find(part, search_from)
-        if part_offset < 0:
-            part_offset = search_from
-        search_from = part_offset + len(part)
-        grace = _parse_grace_mark(part, token)
-        if grace is not None:
-            position, pitches = grace
-            if position in pending_grace:
-                raise _syntax_error(token, "同一个音符的同侧倚音须合并为一组")
-            pending_grace[position] = pitches
-            continue
-        if part.startswith("^") and _match_mark_token(part[1:]) is None:
-            raise _syntax_error(
-                token,
-                f"不支持的演奏标记：{_leading_mark_token(part)}",
-            )
-        mark = _tuplet_standalone_mark(part)
-        if mark is not None:
-            kind, name = mark
-            if kind == "dynamic":
-                pending_dynamic = name
-            elif kind == "ornament":
-                _append_unique_mark(pending_ornaments, name)
-            elif kind == "technical":
-                _append_unique_mark(pending_technical, name)
-            elif kind == "spanner":
-                pending_technical.append("__slide_from_previous__")
-            else:
-                _append_unique_mark(pending_articulations, name)
-            continue
-        inline_marks, event_part = _consume_tuplet_inline_marks(part)
-        if not event_part:
-            raise _syntax_error(token, f"连音组标记 {part} 后面必须跟随音符或休止符")
-        event_offset_in_part = (len(part) - len(part.lstrip())) + (
-            len(part.strip()) - len(event_part)
-        )
-        event_offset_in_value = body_offset + part_offset + event_offset_in_part
-        part_token = _Token(
-            event_part,
-            token.line,
-            token.column + event_offset_in_value,
-            start_utf16=(
-                token.start_utf16 + _utf16_length(raw_value[:event_offset_in_value])
-                if token.start_utf16 is not None
-                else None
-            ),
-            end_utf16=(
-                token.start_utf16
-                + _utf16_length(raw_value[:event_offset_in_value])
-                + _utf16_length(event_part)
-                if token.start_utf16 is not None
-                else None
-            ),
-            measure=token.measure,
-        )
-        event = _parse_event_token(part_token)
-        if pending_grace:
-            if event.kind != "note":
-                raise _syntax_error(
-                    part_token, "倚音标记后必须跟随音符，不能跟随休止符"
-                )
-            event.grace_before.extend(pending_grace.get("before", []))
-            event.grace_after.extend(pending_grace.get("after", []))
-            pending_grace.clear()
-        inline_articulations = [
-            name for kind, name in inline_marks if kind == "articulation"
-        ]
-        inline_ornaments = [name for kind, name in inline_marks if kind == "ornament"]
-        inline_technical = [name for kind, name in inline_marks if kind == "technical"]
-        has_slide = "__slide_from_previous__" in pending_technical or any(
-            kind == "spanner" for kind, _name in inline_marks
-        )
-        inline_dynamic = next(
-            (name for kind, name in reversed(inline_marks) if kind == "dynamic"),
-            None,
-        )
-        if inline_dynamic or pending_dynamic:
-            event.dynamic = inline_dynamic or pending_dynamic
-        event_articulations = list(
-            event.articulations or ([event.articulation] if event.articulation else [])
-        )
-        event_articulations = _unique_marks(
-            event_articulations,
-            pending_articulations,
-            inline_articulations,
-        )
-        if event_articulations:
-            event.articulations = event_articulations
-            event.articulation = event_articulations[0]
-        event.ornaments = _unique_marks(
-            list(event.ornaments),
-            pending_ornaments,
-            inline_ornaments,
-        )
-        event.technical = _unique_marks(
-            list(event.technical),
-            [mark for mark in pending_technical if mark != "__slide_from_previous__"],
-            inline_technical,
-        )
-        event.slide_stop = has_slide
-        normalize_event_marks(event)
-        pending_dynamic = None
-        pending_articulations = []
-        pending_ornaments = []
-        pending_technical = []
-        parsed.append((event, event_part))
-    if pending_grace:
-        raise _syntax_error(token, "倚音标记后必须跟随一个主音")
-    if not parsed:
-        raise _syntax_error(token, "连音组不能为空")
-    if any(event.measure_rest for event, _ in parsed):
-        raise _syntax_error(token, "全小节休止符不能写在连音组内")
+
+    parsed = _group_events(token, body, body_offset)
     if len(parsed) == 1:
         event = parsed[0][0]
         event.duration = total
@@ -200,8 +203,8 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
     actual_count, normal_count = tuplet_ratio(weights, total)
     scale = total / sum(weights)
     group_id = f"{token.line}:{token.column}"
-    events: list[tuple[Event, str]] = []
-    for index, (event, source_token) in enumerate(parsed):
+
+    for index, (event, _) in enumerate(parsed):
         event.duration *= scale
         event.tuplet_id = group_id
         event.tuplet_count = actual_count
@@ -216,12 +219,11 @@ def _parse_tuplet_token(token: _Token) -> list[tuple[Event, str]]:
                 stop=event.tuplet_stop,
             )
         ]
-        events.append((event, source_token))
     if match["slur_start"]:
-        events[0][0].slur_start = True
+        parsed[0][0].slur_start = True
     if match["slur_stop"]:
-        events[-1][0].slur_stop = True
-    return events
+        parsed[-1][0].slur_stop = True
+    return parsed
 
 
 def _split_tuplet_body(body: str) -> list[str]:

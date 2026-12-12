@@ -39,6 +39,106 @@ from .score_headers import consume_header, consume_lane
 from .score_state import ScoreState, remember_measure_token
 
 
+def _discard_token(
+    state: ScoreState, token: _Token, token_index: int, boundary: bool
+) -> bool:
+    """试听恢复到下一条声线，预览恢复到下一个小节。边界本身仍参与正常解析。"""
+    raw = token.value
+    if (
+        state.errors.discarding
+        and state.recovery is not None
+        and state.recovery.playback
+    ):
+        if raw == "&" or boundary:
+            finish_playback_lane(state)
+            state.errors.discarding = False
+        elif re.fullmatch(r"\*\d+", raw):
+            state.repeat.repeat_count = max(1, int(raw[1:]))
+            return True
+        elif _playback_structure_token(raw):
+            raise JianpuSyntaxError(token, "错误声线中存在无法安全恢复的谱面结构")
+        elif "|" in raw or "&" in raw:
+            raise JianpuSyntaxError(token, "无法确定错误声线的小节边界")
+        else:
+            if state.errors.discarded_duration is not None:
+                duration = _playback_token_duration(token)
+                state.errors.discarded_duration = (
+                    None
+                    if duration is None
+                    else state.errors.discarded_duration + duration
+                )
+            return True
+    if state.errors.discarding:
+        if re.fullmatch(r"\*\d+", raw):
+            state.repeat.repeat_count = max(1, int(raw[1:]))
+        if not boundary:
+            return True
+        recover_boundary(state, token, token_index)
+        return True
+
+    return False
+
+
+def _consume_token(state: ScoreState, token: _Token, token_index: int) -> None:
+    raw = token.value
+    if (
+        state.recovery is not None
+        and token.start_utf16 in state.recovery.lexical_errors
+    ):
+        raise state.recovery.lexical_errors[token.start_utf16]
+    if (
+        state.repeat.skip_empty_bar_after_repeat_end
+        and raw not in {"|", "||"}
+        and _ENDING_OPEN_PATTERN.fullmatch(raw) is None
+        and raw not in _ENDING_CLOSE_TOKENS
+    ):
+        # 房子记号不解除“:| 之后空小节吞并”状态：{2.} | 的空小节
+        # 被吞掉，房子挂到下一个真正产出的小节（复刻 |: 语义，
+        # 并与小节号估算路径的非内容 token 豁免对齐）。
+        state.repeat.skip_empty_bar_after_repeat_end = False
+    if (
+        consume_header(state, token)
+        or consume_lane(state, token)
+        or consume_multi_rest(state, token)
+        or consume_barline(state, token, token_index)
+        or consume_ending(state, token, token_index)
+        or consume_dynamic(state, token)
+        or consume_mark(state, token)
+    ):
+        return
+    if _is_tuplet_token(raw):
+        for event, source_token in _parse_tuplet_token(token):
+            append_event(state, event, source_token, token)
+        return
+
+    append_event(state, _parse_event_token(token), raw, token)
+
+
+def _discard_playback_lane(state: ScoreState, token: _Token) -> None:
+    duration = (
+        None
+        if any(
+            event.measure_rest and lane == state.bar.lane
+            for event, lane in zip(state.bar.events, state.bar.event_lanes, strict=True)
+        )
+        else _playback_token_duration(token)
+    )
+    # 连音组可能在报错前写入部分音符，静音时要扣除已写入的时值。
+    partial = sum(
+        (
+            event.duration
+            for event, lane in zip(state.bar.events, state.bar.event_lanes, strict=True)
+            if lane == state.bar.lane and event.source_start_utf16 == token.start_utf16
+        ),
+        Fraction(0),
+    )
+    state.errors.discarded_duration = (
+        None if duration is None else state.bar.cursor - partial + duration
+    )
+    mute_playback_lane(state, state.bar.lane)
+    state.errors.discarding = True
+
+
 def _parse_score_tokens(
     options: JianpuOptions,
     token_lines: list[_Token],
@@ -83,70 +183,13 @@ def _parse_score_tokens(
     for token_index, token in enumerate(token_lines):
         raw = token.value
         boundary = raw in {"|", "||", "|:", ":|"} or raw.startswith("|*")
-        if (
-            state.errors.discarding
-            and state.recovery is not None
-            and state.recovery.playback
+
+        if state.errors.discarding and _discard_token(
+            state, token, token_index, boundary
         ):
-            if raw == "&" or boundary:
-                finish_playback_lane(state)
-                state.errors.discarding = False
-            elif re.fullmatch(r"\*\d+", raw):
-                state.repeat.repeat_count = max(1, int(raw[1:]))
-                continue
-            elif _playback_structure_token(raw):
-                raise JianpuSyntaxError(token, "错误声线中存在无法安全恢复的谱面结构")
-            elif "|" in raw or "&" in raw:
-                raise JianpuSyntaxError(token, "无法确定错误声线的小节边界")
-            else:
-                if state.errors.discarded_duration is not None:
-                    duration = _playback_token_duration(token)
-                    state.errors.discarded_duration = (
-                        None
-                        if duration is None
-                        else state.errors.discarded_duration + duration
-                    )
-                continue
-        if state.errors.discarding:
-            if re.fullmatch(r"\*\d+", raw):
-                state.repeat.repeat_count = max(1, int(raw[1:]))
-            if not boundary:
-                continue
-            recover_boundary(state, token, token_index)
             continue
         try:
-            if (
-                state.recovery is not None
-                and token.start_utf16 in state.recovery.lexical_errors
-            ):
-                raise state.recovery.lexical_errors[token.start_utf16]
-            if (
-                state.repeat.skip_empty_bar_after_repeat_end
-                and raw not in {"|", "||"}
-                and _ENDING_OPEN_PATTERN.fullmatch(raw) is None
-                and raw not in _ENDING_CLOSE_TOKENS
-            ):
-                # 房子记号不解除“:| 之后空小节吞并”状态：{2.} | 的空小节
-                # 被吞掉，房子挂到下一个真正产出的小节（复刻 |: 语义，
-                # 并与小节号估算路径的非内容 token 豁免对齐）。
-                state.repeat.skip_empty_bar_after_repeat_end = False
-            if (
-                consume_header(state, token)
-                or consume_lane(state, token)
-                or consume_multi_rest(state, token)
-                or consume_barline(state, token, token_index)
-                or consume_ending(state, token, token_index)
-                or consume_dynamic(state, token)
-                or consume_mark(state, token)
-            ):
-                continue
-            if _is_tuplet_token(raw):
-                for event, source_token in _parse_tuplet_token(token):
-                    append_event(state, event, source_token, token)
-                continue
-
-            append_event(state, _parse_event_token(token), raw, token)
-
+            _consume_token(state, token, token_index)
         except JianpuSyntaxError as exc:
             if state.recovery is None:
                 raise
@@ -155,33 +198,8 @@ def _parse_score_tokens(
             if state.recovery.playback:
                 if boundary or "|" in raw or "&" in raw:
                     raise
-                duration = (
-                    None
-                    if any(
-                        event.measure_rest and lane == state.bar.lane
-                        for event, lane in zip(
-                            state.bar.events, state.bar.event_lanes, strict=True
-                        )
-                    )
-                    else _playback_token_duration(token)
-                )
-                # Tuplets may have appended some notes before a contextual error.
-                partial = sum(
-                    (
-                        event.duration
-                        for event, lane in zip(
-                            state.bar.events, state.bar.event_lanes, strict=True
-                        )
-                        if lane == state.bar.lane
-                        and event.source_start_utf16 == token.start_utf16
-                    ),
-                    Fraction(0),
-                )
-                state.errors.discarded_duration = (
-                    None if duration is None else state.bar.cursor - partial + duration
-                )
-                mute_playback_lane(state, state.bar.lane)
-                state.errors.discarding = True
+
+                _discard_playback_lane(state, token)
                 continue
             state.errors.discarding = True
             if boundary:

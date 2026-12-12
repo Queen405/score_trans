@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from ...models.score import (
     Event,
@@ -17,9 +18,9 @@ from .notation_types import (
     JianpuOptions,
     _Token,
 )
-from .recovery import (
-    _PreviewRecovery,
-)
+
+if TYPE_CHECKING:
+    from .recovery import _PreviewRecovery
 
 
 @dataclass(slots=True)

@@ -19,82 +19,54 @@ from .notation_types import (
 from .recovery import (
     _normalize_parsed_measure,
 )
-from .score_state import ScoreState
+from .score_state import MeasureDraft, ScoreState
 
 
-def flush_measure(
-    state: ScoreState,
-    *,
-    preserve_empty: bool = False,
-    boundary_token: _Token | None = None,
-) -> None:
-    """落小节时核验声线跨度、整小节休止与反复边界，然后统一推进编号。"""
+def _lane_error_token(state: ScoreState, fallback: _Token | None) -> _Token | None:
+    """覆盖出错小节的完整范围，防止重试时把其余内容移入下一小节。"""
+    base = state.bar.measure_first_token or fallback
+    if base is None:
+        return None
+    end_utf16 = (
+        fallback.end_utf16
+        if fallback is not None and fallback.end_utf16 is not None
+        else base.end_utf16
+    )
+    return _Token(
+        value=base.value,
+        line=base.line,
+        column=base.column,
+        start_utf16=state.bar.measure_source_start_utf16,
+        end_utf16=end_utf16,
+        measure=fallback.measure if fallback is not None else base.measure,
+    )
 
-    def reset_lane_state() -> None:
-        state.bar.lane = 1
-        state.bar.event_lanes = []
-        state.bar.events_in_current_lane = 0
-        state.bar.measure_first_token = None
-        state.bar.lane_separator_tokens = {}
 
-    def lane_error_token(lane: int, fallback: _Token | None) -> _Token | None:
-        """小节级声线错误的定位 token：行列指向小节开头，范围覆盖整小节
-        （这样 validate 的 mask 重试会遮蔽整个出错小节，不会因只遮蔽
-        小节线而把内容并入下一行小节、级联出重复的错位诊断）。
-        """
-        base = state.bar.measure_first_token or fallback
-        if base is None:
-            return None
-        end_utf16 = (
-            fallback.end_utf16
-            if fallback is not None and fallback.end_utf16 is not None
-            else base.end_utf16
+def _prepare_empty(
+    state: ScoreState, preserve_empty: bool, boundary_token: _Token | None
+) -> bool:
+    if state.repeat.repeat_applied_backward or not preserve_empty:
+        state.repeat.repeat_applied_backward = False
+        state.bar = MeasureDraft(measure_number=state.bar.measure_number)
+        return False
+    state.bar.events = [
+        Event(
+            kind="rest",
+            duration=Fraction(state.current_beats * 4, state.current_beat_type),
+            start=Fraction(0, 1),
+            generated=True,
+            hidden=True,
+            measure_rest=True,
         )
-        return _Token(
-            value=base.value,
-            line=base.line,
-            column=base.column,
-            start_utf16=state.bar.measure_source_start_utf16,
-            end_utf16=end_utf16,
-            measure=fallback.measure if fallback is not None else base.measure,
-        )
+    ]
+    state.bar.event_lanes = [1]
+    if state.bar.measure_source_start_utf16 is None and boundary_token is not None:
+        state.bar.measure_source_start_utf16 = boundary_token.start_utf16
 
-    if state.bar.lane > 1 and state.bar.events_in_current_lane == 0:
-        separator = state.bar.lane_separator_tokens.get(state.bar.lane)
-        raise _contextual_syntax_error(
-            separator or boundary_token,
-            f"声线分隔符 & 之后的第 {state.bar.lane} 声线不能为空",
-        )
-    if not state.bar.events and not state.bar.blocks:
-        reset_lane_state()
-        if state.repeat.repeat_applied_backward:
-            state.repeat.repeat_applied_backward = False
-            state.bar.measure_articulations = []
-            state.bar.measure_ornaments = []
-            state.bar.measure_source_start_utf16 = None
-            return
-        if preserve_empty:
-            state.bar.events = [
-                Event(
-                    kind="rest",
-                    duration=Fraction(state.current_beats * 4, state.current_beat_type),
-                    start=Fraction(0, 1),
-                    generated=True,
-                    hidden=True,
-                    measure_rest=True,
-                )
-            ]
-            state.bar.event_lanes = [1]
-            if (
-                state.bar.measure_source_start_utf16 is None
-                and boundary_token is not None
-            ):
-                state.bar.measure_source_start_utf16 = boundary_token.start_utf16
-        else:
-            state.bar.measure_articulations = []
-            state.bar.measure_ornaments = []
-            state.bar.measure_source_start_utf16 = None
-            return
+    return True
+
+
+def _check_lanes(state: ScoreState, boundary_token: _Token | None) -> None:
     # 全小节休止的时值由当前拍号决定。每条声线可以各自拥有一个
     # 全小节休止符，但它不能与同一声线的其他内容混排。
     for lane in range(1, state.bar.lane + 1):
@@ -112,7 +84,7 @@ def flush_measure(
             continue
         if len(indexes) != 1:
             error = _contextual_syntax_error(
-                lane_error_token(lane, boundary_token),
+                _lane_error_token(state, boundary_token),
                 "全小节休止符 w0 必须独占当前声线，不能与其他音符或休止符混用",
             )
             if state.recovery is None or not state.recovery.playback:
@@ -137,10 +109,13 @@ def flush_measure(
         for lane, end in sorted(lane_ends.items()):
             if end > target:
                 raise _contextual_syntax_error(
-                    lane_error_token(lane, boundary_token),
+                    _lane_error_token(state, boundary_token),
                     f"第 {lane} 声线超拍：实际 {end}，小节时值 {target}。"
                     "请检查 & 分隔的每条声线时长不超过小节总时值。",
                 )
+
+
+def _build_measure(state: ScoreState, boundary_token: _Token | None) -> Measure:
     source_end_utf16 = (
         boundary_token.end_utf16
         if boundary_token is not None
@@ -170,49 +145,73 @@ def flush_measure(
         source_end_utf16=source_end_utf16,
     )
     _normalize_parsed_measure(measure)
-    if state.recovery is not None:
-        state.recovery.profiles[len(state.score.measures)] = (
-            state.options.instrument_profile
-        )
-        state.recovery.warnings[len(state.score.measures)] = list(
-            state.recovery.context_warnings.values()
-        )
-        if state.repeat.nested_repeat_token is not None:
-            warning_token = state.repeat.nested_repeat_token
-            state.recovery.warnings[len(state.score.measures)].append(
-                SyntaxDiagnostic(
-                    id=(
-                        f"syntax-warning-{warning_token.line}"
-                        f"-{warning_token.column}"
-                        f"-{warning_token.start_utf16}"
-                        f"-{warning_token.end_utf16}"
-                    ),
-                    message=(
-                        "反复开始 |: 出现在跳房子内：当前版本播放时按线性展开，"
-                        "不做跳跃。"
-                    ),
-                    line=warning_token.line,
-                    column=warning_token.column,
-                    start=warning_token.start_utf16 or 0,
-                    end=warning_token.end_utf16 or warning_token.start_utf16 or 0,
-                    severity="warning",
-                    measure=warning_token.measure,
-                )
+
+    return measure
+
+
+def _record_diagnostics(state: ScoreState) -> None:
+    if state.recovery is None:
+        return
+    index = len(state.score.measures)
+    state.recovery.profiles[index] = state.options.instrument_profile
+    state.recovery.warnings[index] = list(state.recovery.context_warnings.values())
+    if state.repeat.nested_repeat_token is not None:
+        warning_token = state.repeat.nested_repeat_token
+        state.recovery.warnings[index].append(
+            SyntaxDiagnostic(
+                id=(
+                    f"syntax-warning-{warning_token.line}"
+                    f"-{warning_token.column}"
+                    f"-{warning_token.start_utf16}"
+                    f"-{warning_token.end_utf16}"
+                ),
+                message=(
+                    "反复开始 |: 出现在跳房子内：当前版本播放时按线性展开，不做跳跃。"
+                ),
+                line=warning_token.line,
+                column=warning_token.column,
+                start=warning_token.start_utf16 or 0,
+                end=warning_token.end_utf16 or warning_token.start_utf16 or 0,
+                severity="warning",
+                measure=warning_token.measure,
             )
+        )
+
+
+def flush_measure(
+    state: ScoreState,
+    *,
+    preserve_empty: bool = False,
+    boundary_token: _Token | None = None,
+) -> None:
+    """落小节时核验声线跨度、整小节休止与反复边界，然后统一推进编号。"""
+
+    if state.bar.lane > 1 and state.bar.events_in_current_lane == 0:
+        separator = state.bar.lane_separator_tokens.get(state.bar.lane)
+        raise _contextual_syntax_error(
+            separator or boundary_token,
+            f"声线分隔符 & 之后的第 {state.bar.lane} 声线不能为空",
+        )
+
+    if (
+        not state.bar.events
+        and not state.bar.blocks
+        and not _prepare_empty(state, preserve_empty, boundary_token)
+    ):
+        return
+    _check_lanes(state, boundary_token)
+    measure = _build_measure(state, boundary_token)
+    _record_diagnostics(state)
     state.score.measures.append(measure)
     state.errors.slide_undo.clear()
-    state.bar.events = []
-    state.bar.blocks = []
-    state.bar.cursor = Fraction(0, 1)
-    state.bar.measure_number += 1
+
+    # 已写入的事件与文字归成品小节所有，下一小节从全新的草稿开始。
+    state.bar = MeasureDraft(measure_number=state.bar.measure_number + 1)
     state.repeat.next_repeat_start = False
     if state.repeat.ending_start is not None:
         state.repeat.open_ending = state.repeat.ending_start
     state.repeat.ending_start = None
     state.repeat.ending_token = None
     state.repeat.nested_repeat_token = None
-    state.bar.measure_articulations = []
-    state.bar.measure_ornaments = []
+
     state.repeat.repeat_count = 1
-    state.bar.measure_source_start_utf16 = None
-    reset_lane_state()

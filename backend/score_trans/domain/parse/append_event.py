@@ -20,13 +20,10 @@ from .parse_events import (
     _unique_marks,
     _validate_instrument_mark_target,
 )
-from .score_state import ScoreState
+from .score_state import ScoreState, remember_measure_token
 
 
-def append_event(
-    state: ScoreState, event: Event, raw: str, token: _Token | None = None
-) -> None:
-    """把待决记号附到事件上，按所属声线完成连线与滑音配对。"""
+def _attach_grace_and_trill(state: ScoreState, event: Event) -> None:
     event.trill_start = event.trill_start or state.pending.trill_start
     event.trill_stop = event.trill_stop or state.pending.trill_stop
     if state.pending.trill_start:
@@ -51,11 +48,9 @@ def append_event(
                 target.extend(state.pending.grace[position])
     state.pending.grace.clear()
     state.pending.grace_token = None
-    event.source_token = raw
-    if token is not None:
-        event.source_start_utf16 = token.start_utf16
-        event.source_end_utf16 = token.end_utf16
-    event.start = state.bar.cursor
+
+
+def _apply_marks(state: ScoreState, event: Event) -> None:
     if state.pending.dynamic and event.dynamic is None:
         event.dynamic = state.pending.dynamic
         state.pending.dynamic = None
@@ -63,23 +58,19 @@ def append_event(
         event.articulations or ([event.articulation] if event.articulation else [])
     )
     event_ornaments = list(event.ornaments)
-    event_technical = list(event.technical)
-    if event.kind == "note":
-        event_articulations = _unique_marks(
-            event_articulations,
-            state.bar.measure_articulations,
-            state.pending.articulations,
-        )
-        event_ornaments = _unique_marks(
-            event_ornaments, state.bar.measure_ornaments, state.pending.ornaments
-        )
-        event_technical = _unique_marks(event_technical, state.pending.technical)
-    else:
-        event_articulations = _unique_marks(
-            event_articulations, state.pending.articulations
-        )
-        event_ornaments = _unique_marks(event_ornaments, state.pending.ornaments)
-        event_technical = _unique_marks(event_technical, state.pending.technical)
+
+    note = event.kind == "note"
+    event_articulations = _unique_marks(
+        event_articulations,
+        state.bar.measure_articulations if note else [],
+        state.pending.articulations,
+    )
+    event_ornaments = _unique_marks(
+        event_ornaments,
+        state.bar.measure_ornaments if note else [],
+        state.pending.ornaments,
+    )
+    event_technical = _unique_marks(list(event.technical), state.pending.technical)
     if event_articulations:
         event.articulations = event_articulations
         event.articulation = event_articulations[0]
@@ -90,6 +81,9 @@ def append_event(
     state.pending.articulations = []
     state.pending.ornaments = []
     state.pending.technical = []
+
+
+def _connect_slide(state: ScoreState, event: Event, token: _Token | None) -> None:
     if state.pending.slide:
         event.slide_stop = True
         state.pending.slide = False
@@ -123,6 +117,9 @@ def append_event(
             instrument_profile=state.options.instrument_profile,
             token=token,
         )
+
+
+def _connect_arcs(state: ScoreState, event: Event, token: _Token | None) -> None:
     if state.errors.connections_uncertain:
         if (
             event.slur_stop
@@ -144,15 +141,31 @@ def append_event(
         state.links.open_slur_by_lane[state.bar.lane] = True
     if event.slur_stop and state.links.open_slur_by_lane.get(state.bar.lane):
         state.links.open_slur_by_lane[state.bar.lane] = False
-    # Propagate tie across measures: if a previous note had tie_start,
-    # the next note automatically receives tie_stop even without explicit ~
-    # （按声线隔离：lane 1 末尾的 tie 只连到下一小节的 lane 1）
+
+    # 延音线只在同一声线中跨小节传播。
     if state.links.open_tie_by_lane.get(state.bar.lane) and not event.tie_stop:
         event.tie_stop = True
     if event.tie_start:
         state.links.open_tie_by_lane[state.bar.lane] = True
     elif event.tie_stop:
         state.links.open_tie_by_lane[state.bar.lane] = False
+
+
+def append_event(
+    state: ScoreState, event: Event, raw: str, token: _Token | None = None
+) -> None:
+    """把待决记号附到事件上，按所属声线完成连线与滑音配对。"""
+
+    _attach_grace_and_trill(state, event)
+    event.source_token = raw
+    if token is not None:
+        event.source_start_utf16 = token.start_utf16
+        event.source_end_utf16 = token.end_utf16
+    event.start = state.bar.cursor
+
+    _apply_marks(state, event)
+    _connect_slide(state, event, token)
+    _connect_arcs(state, event, token)
     for pitch in event.pitches:
         if pitch.accidental_text in {"n", "♮"}:
             _step, key_alter, _octave = jianpu_pitch_to_written(
@@ -166,9 +179,8 @@ def append_event(
     _validate_instrument_mark_target(
         event, state.options.instrument_profile, token=token
     )
-    if state.bar.measure_source_start_utf16 is None and token is not None:
-        state.bar.measure_source_start_utf16 = token.start_utf16
-        state.bar.measure_first_token = token
+    if token is not None:
+        remember_measure_token(state, token)
     state.repeat.repeat_applied_backward = False
     state.bar.events.append(event)
     state.bar.event_lanes.append(state.bar.lane)
