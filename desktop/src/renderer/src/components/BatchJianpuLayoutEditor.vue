@@ -47,7 +47,6 @@
               <jianpu-layout-settings-panel
                 :model-value="modelValue"
                 :disabled-rhythm-gaps="unavailableRhythmGaps"
-                compact
                 @update:model-value="emit('update:modelValue', $event)"
               />
             </div>
