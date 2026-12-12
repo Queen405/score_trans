@@ -42,6 +42,7 @@
 | 实时语法例谱 | [章节与示例](../desktop/src/renderer/src/views/syntax/catalog.ts)、[条目检索](../desktop/src/renderer/src/views/syntax/guide.ts)、[例谱绘制](../desktop/src/renderer/src/views/syntax/GuideExample.vue)、[独立试听](../desktop/src/renderer/src/views/syntax/useExampleAudio.ts) |
 | 消息与日志 | [后端消息](../backend/score_trans/models/common/messages.py)、[双语词条](../desktop/src/renderer/src/i18n/messages.json)、[界面格式化](../desktop/src/renderer/src/i18n/index.ts)、[详情](../desktop/src/renderer/src/components/MessageDetails.vue) |
 | 语法诊断与帮助 | [诊断入口](../backend/score_trans/domain/parse/diagnostics.py) | [帮助视图](../desktop/src/renderer/src/views/SyntaxView.vue)、[搜索与定位](../desktop/src/renderer/src/views/syntax/) |
+| 编辑校验与取消 | [桌面校验状态](../desktop/src/renderer/src/stores/syntaxDiagnostics.ts) | [会话调度](../backend/score_trans/services/syntax/editor_queue.py)、[解析缓存](../backend/score_trans/domain/parse/validation_session.py)、[局部错误掩码](../backend/score_trans/domain/parse/diagnostic_mask.py) |
 
 ## 排版、播放与导出
 
@@ -60,6 +61,7 @@
 | 操作 | 实现 |
 | --- | --- |
 | 保存和恢复批次 | [保存协调](../desktop/src/renderer/src/composables/persistence/coordinator.ts)、[快照](../desktop/src/renderer/src/composables/persistence/batchSnapshot.ts)、[保存回执](../desktop/src/renderer/src/composables/persistence/applyBatch.ts)、[历史浏览](../desktop/src/renderer/src/composables/useHistoryBrowser.ts)、[历史动作](../backend/score_trans/exec/history/actions.py) |
+| 历史侧栏切页 | [批次内选页与跨批恢复](../desktop/src/renderer/src/composables/useHistoryPageSelection.ts)、[当前源页附件](../desktop/src/renderer/src/composables/useRestoredFiles.ts) |
 | 历史事务 | [事务入口](../backend/score_trans/dao/history/history_dao.py)、[查询](../backend/score_trans/dao/history/queries.py)、[批次](../backend/score_trans/dao/history/batch_writes.py)、[页面](../backend/score_trans/dao/history/page_writes.py)、[快照](../backend/score_trans/dao/history/snapshots.py)、[重排](../backend/score_trans/dao/history/reorder.py) |
 | 设置和目录 | [设置状态](../desktop/src/renderer/src/stores/settings.ts)、[桌面目录](../desktop/src/main/storage.ts)、[服务数据目录](../backend/score_trans/config/paths.py)、[切换目录](../backend/score_trans/services/storage/relocation.py) |
 | 构建与更新 | [资源构建](../build-app.py)、[打包配置](../desktop/electron-builder.yml)、[发布程序](../tools/release.py)、[更新检查](../desktop/src/main/updater.ts) |

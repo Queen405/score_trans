@@ -21,6 +21,12 @@
 | 字形、间距或绘制 | SVG 属性和坐标、密集小节、多声部、歌词和跨页连接 | [渲染](../tests/test_render.py)、[出版布局](../tests/test_publication_layout.py)、[视觉检查](../tools/mark_review/README.md) |
 | 文档 | 当前目录收录、相对链接、完整例谱和记号目录 | [文档检查](../tests/test_documentation.py)、[记号覆盖](../tests/test_performance_mark_render.py) |
 
+### 多页历史与交互校验
+
+1. 从历史侧栏打开含识别失败页的批次。分别记录页名列表、原图和诊断出现的时间。编辑正文后点击同批次另一页，确认保留草稿、排版与播放状态。检查网络请求，单纯切页不应重新保存批次或启动整谱校验。双击页名取消重命名后应回到原页。
+2. 有分谱的批次缺少声部时，按页报告问题，保留分页边界和原始 UTF-16 选区。核对后续有效页的节拍、小节编号和歌词。参考[失败页回归](../tests/test_syntax_history_pages.py)。
+3. 交互校验以 `editor_session_id` 隔离窗口。同一会话只执行一个任务，只保留最新待处理请求。过期请求返回 HTTP 409，断开连接后在下一个检查点退出。正式输出使用 `purpose=publication`，独立校验。参考[并发与取消测试](../tests/test_editor_validation_queue.py)及[请求复用测试](../desktop/scripts/test-syntax-diagnostic-selection.mjs)。
+
 ### 仅运行文档检查
 
 在主仓库根目录使用 Git Bash。`test_documentation.py` 检查 Markdown 手册索引、相对链接的存在性与大小写、完整例谱的解析和诊断。`test_performance_mark_render.py` 同时核对记号 ID、写法、整小节支持和实际图元。
