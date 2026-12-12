@@ -17,10 +17,8 @@ const runtime: typeof zhRuntime = {
     taskMissing: 'Task not found or expired. Please recognize it again.',
     taskFailed: 'Task failed',
     queryStatusUnavailable: 'Cannot query task status',
-    statusQueryFailed: 'Task status query failed: {message}',
     streamUnsupported: 'This browser does not support streaming responses',
     streamInterrupted: 'Task progress stream interrupted, falling back to polling',
-    aiInterrupted: 'AI response interrupted',
   },
 }
 

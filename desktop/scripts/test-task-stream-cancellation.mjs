@@ -4,7 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { i18nStubUrl } from './lib/i18n-stub.mjs'
+import { i18nStubUrl, noticeUrl } from './lib/i18n-stub.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -43,7 +43,7 @@ function nextTurn() {
 }
 
 function status(id, state = 'pending', updated = 1, percent = 0) {
-  return { task_id: id, status: state, stage: '', percent, updated_at: updated, message: '' }
+  return { task_id: id, status: state, stage: '', percent, updated_at: updated, message: null }
 }
 
 function makeProbe(ids) {
@@ -65,8 +65,12 @@ async function waitUntil(fn, timeout = 4000) {
 }
 
 async function loadTaskClient() {
+  const client = ts.transpileModule(fs.readFileSync(path.resolve(here, '../src/renderer/src/api/client.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  }).outputText.replace("from '../i18n'", `from '${i18nStubUrl}'`)
+    .replace("from '../i18n/notice'", `from '${noticeUrl}'`)
   const clientUrl = moduleUrl(String.raw`
-    export class ApiError extends Error {}
+    export { ApiError } from '${moduleUrl(client)}'
     export const BASE_URL = () => 'http://backend'
     export const toApiResult = async promise => {
       try { return { data: await promise, error: null } }
@@ -242,8 +246,8 @@ test('live recognition state is released after its owning page is cleared', asyn
     taskId: 'task-1',
     status: 'processing',
     progressPercent: 42,
-    progressMessage: '',
-    errorMessage: '',
+    progressMessage: null,
+    errorMessage: [],
   })
 
   state.clearLiveRecognitionPage('page-1')

@@ -15,10 +15,8 @@ const runtime = {
     taskMissing: '任务不存在或已过期，请重新识别',
     taskFailed: '任务失败',
     queryStatusUnavailable: '无法查询任务状态',
-    statusQueryFailed: '任务状态查询失败：{message}',
     streamUnsupported: '浏览器不支持流式响应',
     streamInterrupted: '任务进度流中断，继续使用轮询',
-    aiInterrupted: 'AI 响应中断',
   },
 }
 

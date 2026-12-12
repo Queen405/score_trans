@@ -41,7 +41,7 @@ export const tasksApi = {
     onEvent?: (event: TaskStatusEvent) => void,
     signal?: AbortSignal,
   ): Promise<ApiResult<TaskResultResponse>> {
-    if (signal?.aborted) return toApiResult(Promise.reject(new ApiError(t('runtime.api.streamCancelled'))))
+    if (signal?.aborted) return toApiResult(Promise.reject(new ApiError({ key: 'runtime.api.streamCancelled' })))
     session ??= new TaskSession()
     return toApiResult(session.wait(taskId, onEvent, signal))
   },
@@ -70,7 +70,7 @@ class TaskSession {
       const cancel = () => {
         if (!target.waiters.delete(waiter)) return
         waiter.detach()
-        reject(new ApiError(t('runtime.api.streamCancelled')))
+        reject(new ApiError({ key: 'runtime.api.streamCancelled' }))
         if (!target.waiters.size) this.remove(target)
       }
       const waiter: Waiter = {
@@ -131,7 +131,7 @@ class TaskSession {
     if (!terminal && previous && status.updated_at <= previous.updated_at) return
     entry.latest = status
     if (status.status === 'failed') {
-      this.finish(entry, new Error(status.error || status.message || t('runtime.api.taskFailed')))
+      this.finish(entry, new ApiError(status.error ?? status.message ?? { key: 'runtime.api.taskFailed' }))
     } else if (status.status === 'completed') {
       void this.pumpResults()
     } else {
@@ -171,7 +171,7 @@ class TaskSession {
         }
         for (const id of batch.missing_task_ids) {
           const entry = expected.get(id)
-          if (entry && entry.latest?.status !== 'completed') this.finish(entry, new ApiError(t('runtime.api.taskMissing')))
+          if (entry && entry.latest?.status !== 'completed') this.finish(entry, new ApiError({ key: 'runtime.api.taskMissing' }))
         }
       }
       this.pollFailures = 0
@@ -179,7 +179,7 @@ class TaskSession {
       if (!this.controller.signal.aborted && ++this.pollFailures >= MAX_FAILURES && !this.healthy) {
         const message = error instanceof Error ? error.message : String(error)
         for (const entry of entries) {
-          if (entry.latest?.status !== 'completed') this.finish(entry, new Error(t('runtime.api.statusQueryFailed', { message })))
+          if (entry.latest?.status !== 'completed') this.finish(entry, new ApiError({ key: 'issue.poll', detail: message }))
         }
       }
     } finally {
@@ -210,11 +210,11 @@ class TaskSession {
             signal: AbortSignal.any([this.controller.signal, controller.signal, AbortSignal.timeout(30_000)]),
           }))
           if (result.status === 'failed') {
-            this.finish(entry, new Error(result.error || result.message || t('runtime.api.taskFailed')))
+            this.finish(entry, new ApiError(result.error ?? result.message ?? { key: 'runtime.api.taskFailed' }))
           } else if (result.status === 'completed') {
             this.finish(entry, result)
           } else {
-            throw new Error(t('runtime.api.queryStatusUnavailable'))
+            throw new ApiError({ key: 'runtime.api.queryStatusUnavailable' })
           }
         } catch (error) {
           if (this.controller.signal.aborted || controller.signal.aborted || this.entries.get(entry.id) !== entry) continue
@@ -251,7 +251,7 @@ class TaskSession {
           cache: 'no-store',
           signal: connectionSignal,
         })
-        if (!response.ok || !response.body) throw new ApiError(t('runtime.api.streamUnsupported'))
+        if (!response.ok || !response.body) throw new ApiError({ key: 'runtime.api.streamUnsupported' })
         reader = response.body.getReader()
         if (signal.aborted) break
         this.healthy = true

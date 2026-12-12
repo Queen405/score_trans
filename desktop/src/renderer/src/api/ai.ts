@@ -1,5 +1,6 @@
 import {
   ApiError,
+  apiErrorFromResponse,
   authenticatedFetch,
   apiFailure,
   apiFetch,
@@ -15,7 +16,6 @@ import type {
   AiTranscribeRequest,
   TaskSubmitResponse,
 } from '../models/types'
-import { t } from '../i18n'
 
 interface ChatStreamHandlers {
   onSession?: (sessionId: string) => void
@@ -67,10 +67,9 @@ export const aiApi = {
 
       if (!response.ok) {
         const payload = await response.json().catch(() => ({} as Record<string, unknown>))
-        const rawMessage = payload.error ?? payload.detail
-        throw new ApiError(typeof rawMessage === 'string' ? rawMessage : `HTTP ${response.status}`)
+        throw apiErrorFromResponse(response.status, payload)
       }
-      if (!response.body) throw new ApiError(t('runtime.api.streamUnsupported'))
+      if (!response.body) throw new ApiError({ key: 'runtime.api.streamUnsupported' })
 
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
@@ -117,8 +116,7 @@ function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
     return
   }
   if (parsed.event === 'error') {
-    const error = typeof parsed.data.error === 'string' ? parsed.data.error : t('runtime.api.aiInterrupted')
-    throw new ApiError(error)
+    throw apiErrorFromResponse(502, parsed.data)
   }
 }
 
