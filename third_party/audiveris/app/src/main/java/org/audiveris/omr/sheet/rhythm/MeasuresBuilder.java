@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.rhythm;
 
 import org.audiveris.omr.constant.ConstantSet;
@@ -30,6 +35,7 @@ import org.audiveris.omr.sheet.PartBarline;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.Staff;
 import org.audiveris.omr.sheet.SystemInfo;
+import org.audiveris.omr.sheet.time.BasicTimeBuilder;
 import org.audiveris.omr.sig.SIGraph;
 import org.audiveris.omr.sig.inter.BarlineInter;
 import org.audiveris.omr.sig.inter.HeadInter;
@@ -129,6 +135,20 @@ public class MeasuresBuilder
             int ibLast = barlines.indexOf(bLast);
             groups.add(new Group(barlines.subList(i, ibLast + 1), system));
             i = ibLast;
+        }
+
+        // A column through two touching time digits can look like a thick bar.
+        // Resolve it before it splits a measure, leaving grouped bars intact.
+        if (!system.isMultiStaff()) {
+            for (int i = groups.size() - 1; i > 0; i--) {
+                final Group group = groups.get(i);
+
+                if ((group.size() == 1) && BasicTimeBuilder.replaceBarline(
+                        groups.get(i - 1).getLast(),
+                        group.getFirst())) {
+                    groups.remove(i);
+                }
+            }
         }
 
         return groups;

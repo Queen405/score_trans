@@ -26,27 +26,24 @@
 
 package org.audiveris.omr.sheet.time;
 
-import org.audiveris.omr.classifier.Evaluation;
-import org.audiveris.omr.classifier.ShapeClassifier;
-import org.audiveris.omr.glyph.Glyph;
 import org.audiveris.omr.glyph.Grades;
-import org.audiveris.omr.run.Orientation;
-import org.audiveris.omr.run.RunTable;
-import org.audiveris.omr.run.RunTableFactory;
+import org.audiveris.omr.glyph.Shape;
 import org.audiveris.omr.score.TimeRational;
 import org.audiveris.omr.sheet.Picture;
 import org.audiveris.omr.sheet.Staff;
 import org.audiveris.omr.sheet.SystemInfo;
+import org.audiveris.omr.sig.GradeUtil;
 import org.audiveris.omr.sig.inter.AbstractTimeInter;
+import org.audiveris.omr.sig.inter.BarlineInter;
 import org.audiveris.omr.sig.inter.Inter;
 import org.audiveris.omr.sig.inter.TimeNumberInter;
 import org.audiveris.omr.sig.inter.TimeWholeInter;
+import org.audiveris.omr.sig.relation.TimeTopBottomRelation;
 import static org.audiveris.omr.util.HorizontalSide.RIGHT;
 import org.audiveris.omr.util.VerticalSide;
 
 import ij.process.ByteProcessor;
 
-import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.List;
 
@@ -112,46 +109,73 @@ public class BasicTimeBuilder
     //~ Static Methods -----------------------------------------------------------------------------
 
     //--------------//
-    // lookupNumber //
+    // isBetterPair //
     //--------------//
     /**
-     * Look for a single time number in one half of the staff.
+     * Check whether two aligned digits account for the vertical stroke better than a bar.
      *
-     * @param source staff-free image
-     * @param box    area to inspect
-     * @param staff  related staff
+     * @param top    proposed numerator
+     * @param bottom proposed denominator
+     * @param bar    competing barline
      * @param params staff-specific dimensions
-     * @return the number if confidently identified
+     * @return true if both digits are supported and their pair outranks the bar
      */
-    private static TimeNumberInter lookupNumber (ByteProcessor source,
-                                                 Rectangle box,
-                                                 Staff staff,
-                                                 Parameters params)
+    static boolean isBetterPair (TimeNumberInter top,
+                                 TimeNumberInter bottom,
+                                 BarlineInter bar,
+                                 Parameters params)
     {
-        final int interline = staff.getSpecificInterline();
-        // Leave the same vertical margin as in header time recognition.
-        box.grow(0, -params.yMargin);
-        final RunTable runs = new RunTableFactory(Orientation.VERTICAL).createTable(source, box);
-        if (runs.getWeight() < params.minHalfTimeWeight) {
-            return null;
+        if ((top == null) || (bottom == null) || (top.getSide() != VerticalSide.TOP)
+                || (bottom.getSide() != VerticalSide.BOTTOM)
+                || !AbstractTimeInter.isSupported(
+                        new TimeRational(top.getValue(), bottom.getValue()))) {
+            return false;
         }
 
-        final Point offset = new Point();
-        final RunTable table = runs.trim(offset);
-        final Glyph glyph = new Glyph(box.x + offset.x, box.y + offset.y, table);
-        final Evaluation[] evals = ShapeClassifier.getInstance().evaluate(
-                glyph,
-                interline,
-                1,
-                Grades.timeMinGrade / Grades.intrinsicRatio,
-                null);
+        final Rectangle upper = top.getBounds();
+        final Rectangle lower = bottom.getBounds();
+        final int x = bar.getCenter().x;
 
-        if ((evals.length == 0) || !halfShapes.contains(evals[0].shape)) {
-            return null;
+        return upper.contains(x, top.getCenter().y) && lower.contains(x, bottom.getCenter().y)
+                && isStrongPair(top, bottom, params, bar.getBestGrade());
+    }
+
+    //--------------//
+    // isStrongPair //
+    //--------------//
+    /**
+     * Check the alignment and mutual support of two competing time digits.
+     *
+     * @param top      proposed numerator
+     * @param bottom   proposed denominator
+     * @param params   staff-specific dimensions
+     * @param minGrade grade the pair must exceed
+     * @return true if both digits are reliable and the pair exceeds the given grade
+     */
+    static boolean isStrongPair (TimeNumberInter top,
+                                 TimeNumberInter bottom,
+                                 Parameters params,
+                                 double minGrade)
+    {
+        final Rectangle upper = top.getBounds();
+        final Rectangle lower = bottom.getBounds();
+        if ((upper.width < params.minTimeWidth) || (lower.width < params.minTimeWidth)
+                || (upper.width > params.maxTimeWidth) || (lower.width > params.maxTimeWidth)
+                || (Math.abs(upper.getCenterX() - lower.getCenterX()) > params.maxInnerSpace)) {
+            return false;
         }
 
-        final Evaluation best = evals[0];
-        return TimeNumberInter.create(glyph, best.shape, Grades.intrinsicRatio * best.grade, staff);
+        // Evaluate the same mutual support as the time column, without modifying the SIG.
+        final TimeTopBottomRelation rel = new TimeTopBottomRelation();
+        final double num = GradeUtil.contextual(
+                top.getGrade(),
+                GradeUtil.contributionOf(bottom.getGrade(), rel.getSourceRatio()));
+        final double den = GradeUtil.contextual(
+                bottom.getGrade(),
+                GradeUtil.contributionOf(top.getGrade(), rel.getTargetRatio()));
+
+        return (Math.min(num, den) >= Grades.minContextualGrade)
+                && (((num + den) / 2) > minGrade);
     }
 
     //-------------//
@@ -204,31 +228,101 @@ public class BasicTimeBuilder
             final Parameters params = new Parameters(
                     system.getSheet().getScale(),
                     staff.getSpecificInterline());
-            final TimeNumberInter top = lookupNumber(
-                    source,
-                    new Rectangle(x, mid - size, size, size),
-                    staff,
-                    params);
-            if (top == null) {
-                continue;
-            }
+            // A small gap after the bar can push the right edge of both digits out of the box.
+            for (int width : new int[] { size, size + (2 * params.yMargin) }) {
+                if ((width > size) && ((width + x > source.getWidth())
+                        || (width + x > staff.getAbscissa(RIGHT)))) {
+                    break;
+                }
 
-            final TimeNumberInter bottom = lookupNumber(
-                    source,
-                    new Rectangle(x, mid, size, size),
-                    staff,
-                    params);
-            // The split can clip one digit. Require good evidence for the pair as a whole.
-            if ((bottom != null) && (top.getSide() == VerticalSide.TOP)
-                    && (bottom.getSide() == VerticalSide.BOTTOM)
-                    && (((top.getGrade() + bottom.getGrade()) / 2) >= Grades.minContextualGrade)
-                    && AbstractTimeInter.isSupported(
-                            new TimeRational(top.getValue(), bottom.getValue()))) {
+                final TimeNumberInter top = lookupNumber(
+                        source, new Rectangle(x, mid - size, width, size), staff, params);
+                if ((top == null) || (top.getSide() != VerticalSide.TOP)) {
+                    break;
+                }
+
+                final TimeNumberInter bottom = lookupNumber(
+                        source, new Rectangle(x, mid, width, size), staff, params);
+                if ((bottom == null) || (bottom.getSide() != VerticalSide.BOTTOM)
+                        || !AbstractTimeInter.isSupported(
+                                new TimeRational(top.getValue(), bottom.getValue()))) {
+                    break;
+                }
+
+                final boolean normal = (width == size)
+                        && (((top.getGrade() + bottom.getGrade()) / 2) >= Grades.minContextualGrade);
+                if (!normal && (!top.getValue().equals(bottom.getValue())
+                        || !isStrongPair(top, bottom, params, Grades.minContextualGrade))) {
+                    continue;
+                }
+
                 for (TimeNumberInter number : List.of(top, bottom)) {
                     system.getSig().addVertex(number);
                     systemTimes.add(number);
                 }
+
+                break;
             }
         }
+    }
+
+    //----------------//
+    // replaceBarline //
+    //----------------//
+    /**
+     * Check an isolated thick bar immediately following a measure boundary.
+     * The right edges of stacked time digits can form a continuous vertical run.
+     * Keep the individual digits for normal time column processing in SYMBOLS.
+     *
+     * @param previous preceding barline
+     * @param bar      isolated barline candidate
+     * @return true if the bar was replaced by two time digits
+     */
+    public static boolean replaceBarline (BarlineInter previous,
+                                           BarlineInter bar)
+    {
+        final Staff staff = bar.getStaff();
+        if ((bar.getShape() != Shape.THICK_BARLINE) || bar.isFrozen() || bar.isManual()
+                || bar.isStaffEnd(RIGHT) || !previous.isGood() || (staff == null)
+                || staff.isTablature() || (staff.getLineCount() != 5)) {
+            return false;
+        }
+
+        final SystemInfo system = staff.getSystem();
+        final int interline = staff.getSpecificInterline();
+        final Parameters params = new Parameters(system.getSheet().getScale(), interline);
+        final Rectangle line = previous.getBounds();
+        final int x = line.x + line.width;
+        final int dx = bar.getCenter().x - x;
+        if ((x < staff.getHeaderStop()) || (dx < params.minTimeWidth)
+                || (dx > params.maxFirstSpaceWidth)) {
+            return false;
+        }
+
+        final int width = dx + params.maxInnerSpace;
+        final int height = 2 * interline;
+        final int mid = staff.getMidLine().yAt(x);
+        final ByteProcessor source = system.getSheet().getPicture().getSource(
+                Picture.SourceKey.NO_STAFF);
+        if ((x < 0) || (x + width > source.getWidth()) || (mid < height)
+                || (mid + height > source.getHeight())) {
+            return false;
+        }
+
+        final TimeNumberInter top = lookupNumber(
+                source, new Rectangle(x, mid - height, width, height), staff, params);
+        final TimeNumberInter bottom = lookupNumber(
+                source, new Rectangle(x, mid, width, height), staff, params);
+        if (!isBetterPair(top, bottom, bar, params)) {
+            return false;
+        }
+
+        bar.remove();
+        for (TimeNumberInter number : List.of(top, bottom)) {
+            number.setGlyph(system.registerGlyph(number.getGlyph(), null));
+            system.getSig().addVertex(number);
+        }
+
+        return true;
     }
 }
