@@ -15,8 +15,9 @@ from dataclasses import replace
 from fractions import Fraction
 from itertools import groupby
 
-from ..models.score import Event, JianpuScore, Measure
+from ..models.score import Event, JianpuScore, Measure, TextBlock
 from .jianpu_tokens import duration_affixes
+from .range_marks import OCTAVES
 from .playback_timeline import event_onsets, measure_boundaries
 
 # 声线键：(staff, voice)。voice 缺失时按 "1" 归一，与既有拍平逻辑一致。
@@ -194,7 +195,9 @@ def _visible_rests(start: Fraction, end: Fraction, beat: Fraction) -> list[Event
     rests: list[Event] = []
     while start < end:
         stop = min(end, (start // beat + 1) * beat)
-        rests.append(Event(kind="rest", duration=stop - start, start=start))
+        rests.append(
+            Event(kind="rest", duration=stop - start, start=start, generated=True)
+        )
         start = stop
     return rests
 
@@ -292,6 +295,7 @@ def _fill_voice_measure(
     staff: str | None,
 ) -> Measure:
     beat = Fraction(4, measure.beat_type)
+    span = max(span, beat * measure.beats_per_measure)
     if len(timed) == 1:
         start, event = timed[0]
         if (
@@ -332,7 +336,7 @@ def _fill_voice_measure(
         for event in events:
             index = min(len(beats) - 1, max(0, (event.start or Fraction(0)) // beat))
             beats[index].events.append(event)
-    return replace(measure, events=events, beats=beats)
+    return replace(measure, duration=span, events=events, beats=beats)
 
 
 def preserve_voice_scores(
@@ -377,6 +381,20 @@ def _complete_musicxml_staves(
     return result
 
 
+def _split_directions(measure: Measure, index: int, voice: str) -> list[TextBlock]:
+    """音符声线拆为单独分谱后，范围记号改用新分谱的第一声线。"""
+    blocks = []
+    for block in measure.text_blocks:
+        if block.direction_kind in {"wedge", "octave-shift"}:
+            if block.direction_voice == voice or (
+                block.direction_voice is None and index == 0
+            ):
+                blocks.append(replace(block, direction_lane=1, direction_voice="1"))
+        elif index == 0:
+            blocks.append(block)
+    return blocks
+
+
 def _preserve_voice_page(
     scores: list[JianpuScore], plan: VoicePlan
 ) -> list[JianpuScore]:
@@ -403,8 +421,7 @@ def _preserve_voice_page(
                     timed_by_voice[lane_key(event)[1]].append((start, event))
             for index, (voice, timed) in enumerate(timed_by_voice.items()):
                 row_measure = _fill_voice_measure(measure, timed, span, voice, staff)
-                if index:
-                    row_measure.text_blocks = []
+                _assign_voice_ranges(row_measure, measure, index, voice)
                 measures_by_voice[voice].append(row_measure)
         for index, measures in enumerate(measures_by_voice.values()):
             rows.append(
@@ -419,3 +436,19 @@ def _preserve_voice_page(
     for row in rows:
         row.part_count = len(rows)
     return rows
+
+
+def _assign_voice_ranges(row: Measure, source: Measure, index: int, voice: str) -> None:
+    """无声线标识的原谱标记只绘制一次，其余行直接写实际音高。"""
+    row.text_blocks = _split_directions(source, index, voice)
+    row.ranges = [
+        replace(seg, lane=1, voice="1")
+        for seg in source.ranges
+        if (seg.voice == voice if seg.voice else index == 0)
+    ]
+    octaves = [seg for seg in row.ranges if seg.sign in OCTAVES]
+    for event in row.events:
+        if event.display_octaves and not any(
+            seg.start <= (event.start or 0) < seg.end for seg in octaves
+        ):
+            event.display_octaves = 0
