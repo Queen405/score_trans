@@ -513,3 +513,50 @@ test('暗色模式下编辑标记按钮的文字和图标使用工作台亮蓝�
   }
   assert.deepEqual(errors, [])
 })
+
+test('主题切换从左上向右下过渡，跟随系统时只在实际变色时播放', { timeout: 60_000 }, async t => {
+  const { page, errors } = await openWorkspace(t, { width: 1200, height: 760 })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.locator('.sv-category-button', { hasText: '界面与外观' }).click()
+  const choose = name => page.getByRole('radio', { name, exact: true }).click()
+  await page.evaluate(() => {
+    window.sweeps = []
+    document.addEventListener('animationstart', event => {
+      if (event.animationName !== 'theme-sweep') return
+      const sweep = document.getAnimations().find(a => a.animationName === event.animationName)
+      window.sweeps.push(sweep.effect.getKeyframes().map(frame =>
+        frame.webkitMaskPositionX + ' ' + frame.webkitMaskPositionY,
+      ))
+    })
+  })
+  async function settled(theme, count) {
+    await page.locator('.app-shell.theme-' + theme).waitFor()
+    await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'))
+    assert.equal(await page.evaluate(() => window.sweeps.length), count)
+  }
+  await choose('深色')
+  await settled('dark', 1)
+  assert.deepEqual(await page.evaluate(() => window.sweeps[0]), ['100% 100%', '0% 0%'])
+  await choose('浅色')
+  await settled('light', 2)
+  await choose('跟随系统')
+  await settled('light', 2)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await settled('dark', 3)
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await settled('light', 3)
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.locator('.sv-theme-tiles').evaluate(async tiles => {
+    for (const mode of ['dark', 'light', 'dark']) {
+      tiles.querySelector('.sample-' + mode).click()
+      await Promise.resolve()
+    }
+  })
+  await page.locator('.app-shell.theme-dark').waitFor()
+  await page.locator('.settings-view').getByRole('button', { name: '取消', exact: true }).click()
+  await page.locator('.app-shell.theme-light').waitFor()
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'))
+  assert.deepEqual(errors, [])
+})

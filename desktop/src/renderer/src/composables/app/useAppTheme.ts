@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref, type Ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import type { GlobalThemeOverrides } from 'naive-ui'
 import { useSettingsStore } from '../../stores/settings'
 import { darkTheme } from 'naive-ui'
@@ -107,6 +107,34 @@ const darkThemeOverrides: GlobalThemeOverrides = {
   },
 }
 
+/** 保留旧配色直到浏览器完成截图，快速切换时只应用最新的选择。 */
+function useDisplayedTheme(target: Readonly<Ref<boolean>>) {
+  const displayed = ref(target.value)
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+  watch(target, (dark, _, onCleanup) => {
+    if (dark === displayed.value) return
+    if (document.hidden || reducedMotion.matches || !document.startViewTransition) {
+      displayed.value = dark
+      return
+    }
+
+    const transition = document.startViewTransition({
+      types: ['theme'],
+      update: async () => {
+        displayed.value = target.value
+        await nextTick()
+      },
+    })
+    // 在首帧前切换会取消截图，浏览器此时会拒绝 ready。
+    void transition.ready.catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) throw error
+    })
+    onCleanup(() => transition.skipTransition())
+  })
+  return displayed
+}
+
 /** 让系统配色的监听和应用主题共享同一生命周期。 */
 export function useAppTheme(activeTab: Readonly<Ref<string>>) {
   const settings = useSettingsStore()
@@ -114,7 +142,7 @@ export function useAppTheme(activeTab: Readonly<Ref<string>>) {
   const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
   const systemPrefersDark = ref(mediaQuery.matches)
 
-  const effectiveDark = computed(() => {
+  const targetDark = computed(() => {
     const mode = activeTab.value === 'settings' && settings.draftReady
       ? settings.draft.themeMode
       : settings.themeMode
@@ -126,6 +154,7 @@ export function useAppTheme(activeTab: Readonly<Ref<string>>) {
     systemPrefersDark.value = event.matches
   }
 
+  const effectiveDark = useDisplayedTheme(targetDark)
   const naiveTheme = computed(() => (effectiveDark.value ? darkTheme : null))
 
   const themeOverrides = computed(() => (effectiveDark.value ? darkThemeOverrides : lightThemeOverrides))
