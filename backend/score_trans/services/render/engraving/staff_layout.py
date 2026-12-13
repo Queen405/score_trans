@@ -31,13 +31,14 @@ from .spanners import _slide_above_reserve
 from .staff_annotations import (
     ending_space,
     staff_annotations,
+    slur_reserve,
     staff_content_top,
     staff_name,
 )
 from .staff_groups import _opening_geometry, _staff_brace_offset
 from .staff_lanes import lane_offsets, staff_bar_limits
 from .style import PublicationStyle
-from .tuplets import _event_tuplet_spans, _tuplet_layer_gap, _tuplet_reserve
+from .tuplets import _tuplet_reserve
 from .visual_events import _visual_events
 
 
@@ -225,6 +226,7 @@ def _part_vertical_envelope(
         max(style.stroke_width, _barline_stroke(style) * _BARLINE_THICK_RATIO) / 2
     )
     staff_y = 0.0
+    slur_depth = int((part_index, "slur") in system.continuing_spanners)
     arc_continues = any(
         (part_index, kind) in system.continuing_spanners for kind in ("slur", "tie")
     )
@@ -308,20 +310,11 @@ def _part_vertical_envelope(
             )
             top = min(top, event_baseline + box.top - _tuplet_reserve(event, style))
             bottom = max(bottom, event_baseline + box.bottom)
-            if event.slur_start or event.slur_stop:
-                top = min(
-                    top,
-                    event_baseline
-                    + box.top
-                    - style.spanner_base_clearance
-                    - style.note_size * 1.2
-                    - 1.0
-                    - (
-                        _tuplet_layer_gap(event.tuplet_count or 3, style)
-                        if _event_tuplet_spans(event)
-                        else 0.0
-                    ),
-                )
+            reserve = slur_reserve(event, slur_depth, style)
+            top = min(top, event_baseline + box.top - reserve)
+            slur_depth = max(0, slur_depth - int(event.slur_stop)) + int(
+                event.slur_start
+            )
             if (
                 event.slide_start
                 or event.slide_stop

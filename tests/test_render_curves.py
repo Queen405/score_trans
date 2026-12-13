@@ -339,6 +339,17 @@ def test_outer_slur_clears_nested_slur() -> None:
     assert outer[1] < inner[1] - 5
 
 
+def test_cross_bar_slur_has_space_below_measure_number() -> None:
+    root = _root(render_jianpu_svg("4/4 0 0 (3 s5 s6 s7 s1' | q2') q0 0 0 0 |"))
+    label = next(
+        n
+        for n in root.iter()
+        if n.get("class") == "measure-no" and n.get("aria-label") == "2"
+    )
+    arc = next(n for n in root.iter() if n.get("class") == "slur")
+    assert _bbox(label)[1] + _bbox(label)[3] < _bbox(arc)[1]
+
+
 def test_slur_preserves_a_large_endpoint_difference() -> None:
     root = _root(render_jianpu_svg("4/4 (3 4 5 3'') |"))
     path = next(n.attrib["d"] for n in root.iter() if n.get("class") == "slur")

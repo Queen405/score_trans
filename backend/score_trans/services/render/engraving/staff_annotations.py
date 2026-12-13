@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 
 from ....domain.endings import (
     EndingSpan,
@@ -26,7 +27,89 @@ from .page_headers import _wrap_title
 from .rest_bar import rest_ink
 from .spanners import _slide_above_reserve
 from .style import PublicationStyle
-from .tuplets import _tuplet_reserve
+from .tuplets import _event_tuplet_spans, _tuplet_layer_gap, _tuplet_reserve
+
+
+def slur_reserve(event: Event, depth: int, style: PublicationStyle) -> float:
+    """Bound the rise plus clearance above intervening ink before row placement."""
+    if event.slur_start or event.slur_stop:
+        extra = (
+            _tuplet_layer_gap(event.tuplet_count or 3, style)
+            if _event_tuplet_spans(event)
+            else 0.0
+        )
+        return style.spanner_base_clearance + style.note_size * 1.2 + 1.0 + extra
+    if not depth:
+        return 0.0
+    return style.note_size * (1.1 + 0.2 * (depth - 1))
+
+
+def _first_part_events(cells: list[_Cell]) -> Iterator[tuple[int, Event]]:
+    for index, cell in enumerate(cells):
+        if cell.measures and (measure := cell.measures[0]) is not None:
+            for event in measure.events:
+                yield index, event
+
+
+def _slur_bar_tops(cells: list[_Cell], style: PublicationStyle) -> dict[int, float]:
+    """Reserve label space only at barlines crossed by a first-part slur."""
+    tops: dict[int, float] = {}
+    active: dict[LaneKey, list[tuple[int, float]]] = {}
+
+    def reserve(first: int, stop: int, top: float) -> None:
+        ceiling = top - 0.65 * style.note_size
+        for cell in cells[first + 1 : stop]:
+            tops[cell.index] = min(tops.get(cell.index, math.inf), ceiling)
+
+    for index, event in _first_part_events(cells):
+        stack = active.setdefault(lane_key(event), [])
+        if not stack and not event.slur_start:
+            continue
+        ink = style.event_baseline + measure_event_ink(event, style).top
+        if event.slur_stop and stack:
+            first, top = stack.pop()
+            ink = min(top, ink)
+            reserve(first, index + 1, ink)
+        if stack:
+            stack[-1] = (stack[-1][0], min(stack[-1][1], ink))
+        if event.slur_start:
+            stack.append((index, ink))
+    for stack in active.values():
+        for first, top in stack:
+            reserve(first, len(cells), top)
+    return tops
+
+
+def _number_positions(
+    cells: list[_Cell], style: PublicationStyle, bar_top: float
+) -> tuple[float, dict[int, float]]:
+    annotation_top = math.inf
+    baselines: dict[int, float] = {}
+    slur_tops = _slur_bar_tops(cells, style)
+    previous_repeat_end = False
+    for cell in cells:
+        if not cell.measures or (measure := cell.measures[0]) is None:
+            previous_repeat_end = False
+            continue
+        _, ink_top, _, ink_bottom = font_registry().ink_bounds(
+            str(measure.display_number),
+            style.measure_number_size,
+            style.score_label_weight,
+        )
+        ceiling = slur_tops.get(cell.index, math.inf)
+        if previous_repeat_end or measure.repeat_start:
+            ceiling = min(
+                ceiling, bar_top - _barline_stroke(style) * _BARLINE_THICK_RATIO / 2
+            )
+        baseline = min(
+            _measure_number_baseline(style),
+            ceiling - style.event_clearance - ink_bottom,
+        )
+        if math.isfinite(ceiling):
+            baselines[cell.index] = baseline
+        previous_repeat_end = measure.repeat_end
+        annotation_top = min(annotation_top, baseline + ink_top)
+    return annotation_top, baselines
 
 
 def staff_annotations(
@@ -38,31 +121,11 @@ def staff_annotations(
     first_part: bool,
     reserve_number_space: bool,
 ) -> tuple[float, dict[int, float]]:
-    annotation_top = math.inf
-    repeat_number_baselines: dict[int, float] = {}
-    if reserve_number_space and first_part:
-        previous_repeat_end = False
-        for cell in cells:
-            if not cell.measures or (measure := cell.measures[0]) is None:
-                previous_repeat_end = False
-                continue
-            _, ink_top, _, ink_bottom = font_registry().ink_bounds(
-                str(measure.display_number),
-                style.measure_number_size,
-                style.score_label_weight,
-            )
-            baseline = _measure_number_baseline(style)
-            if previous_repeat_end or measure.repeat_start:
-                baseline = min(
-                    baseline,
-                    bar_top
-                    - _barline_stroke(style) * _BARLINE_THICK_RATIO / 2
-                    - style.event_clearance
-                    - ink_bottom,
-                )
-                repeat_number_baselines[cell.index] = baseline
-            previous_repeat_end = measure.repeat_end
-            annotation_top = min(annotation_top, baseline + ink_top)
+    annotation_top, repeat_number_baselines = (
+        _number_positions(cells, style, bar_top)
+        if reserve_number_space and first_part
+        else (math.inf, {})
+    )
     annotation_labels: list[tuple[str, float]] = []
     annotation_labels.extend(
         (
