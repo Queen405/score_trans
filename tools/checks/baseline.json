@@ -144,8 +144,8 @@
       "FUNCTION | MeasureCursor.advance": 52
     },
     "backend/score_trans/domain/parse/musicxml.py": {
-      "COMPLEX | musicxml_to_scores": 28,
-      "FUNCTION | musicxml_to_scores": 130
+      "COMPLEX | musicxml_to_scores": 25,
+      "FUNCTION | musicxml_to_scores": 117
     },
     "backend/score_trans/domain/parse/mute_lane.py": {
       "FUNCTION | mute_playback_lane": 50
@@ -164,18 +164,15 @@
     },
     "backend/score_trans/domain/parse/part_checks.py": {
       "COMPLEX | _measure_duration_diagnostics": 13,
-      "COMPLEX | _stitch_cross_page_endings": 13,
       "COMPLEX | _validate_multi_rest_parts": 18,
       "COMPLEX | _validate_part_ending_houses": 16,
       "COMPLEX | _validate_part_measure_counts": 11,
       "DEPTH | _ending_nested_repeat_warnings": 4,
       "DEPTH | _measure_duration_diagnostics": 4,
-      "DEPTH | _stitch_cross_page_endings": 4,
       "DEPTH | _validate_multi_rest_parts": 5,
-      "FILE | <module>": 355,
+      "FILE | <module>": 345,
       "FUNCTION | _ending_nested_repeat_warnings": 41,
       "FUNCTION | _measure_duration_diagnostics": 52,
-      "FUNCTION | _stitch_cross_page_endings": 41,
       "FUNCTION | _validate_part_ending_houses": 52
     },
     "backend/score_trans/domain/parse/part_sections.py": {
@@ -424,9 +421,6 @@
       "DEPTH | HistoryActions.save_batch": 4,
       "FILE | <module>": 397,
       "FUNCTION | HistoryActions.save_batch": 67
-    },
-    "backend/score_trans/exec/recognize/actions.py": {
-      "FUNCTION | RecognizeActions.recognize_from_path": 42
     },
     "backend/score_trans/exec/render/actions.py": {
       "COMPLEX | RenderActions.render_jianpu_text_svg": 11,
@@ -682,21 +676,14 @@
       "FUNCTION | _apply_preventive_upscale": 50,
       "FUNCTION | _run_audiveris": 76
     },
-    "backend/score_trans/services/recognize/movements.py": {
-      "COMPLEX | _merge_movement_musicxml": 14,
-      "DEPTH | _merge_movement_musicxml": 4,
-      "FUNCTION | _merge_movement_musicxml": 64
-    },
     "backend/score_trans/services/recognize/source_links.py": {
       "COMPLEX | unmapped_omr_warnings": 11
     },
     "backend/score_trans/services/render/batch.py": {
       "COMPLEX | BatchPublication._build_batch_page_scores": 17,
-      "COMPLEX | BatchPublication._build_batch_scores": 13,
       "COMPLEX | BatchPublication._render_batch_flat": 15,
-      "FILE | <module>": 312,
+      "FILE | <module>": 303,
       "FUNCTION | BatchPublication._build_batch_page_scores": 51,
-      "FUNCTION | BatchPublication._build_batch_scores": 42,
       "FUNCTION | BatchPublication._render_batch_flat": 86
     },
     "backend/score_trans/services/render/engraving/arc_geometry.py": {
@@ -831,10 +818,6 @@
     "backend/score_trans/services/render/engraving/measure_frame.py": {
       "DEPTH | _draw_end_bar": 4,
       "FUNCTION | _draw_labels": 83
-    },
-    "backend/score_trans/services/render/engraving/measure_numbers.py": {
-      "COMPLEX | _append_ranges": 13,
-      "DEPTH | _append_ranges": 4
     },
     "backend/score_trans/services/render/engraving/measure_text.py": {
       "ARGS | _draw_measure_text": 9,
