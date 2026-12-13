@@ -387,9 +387,8 @@ async function loadSvg(url: string): Promise<void> {
     if (!props.keepPaperVisible) svgReady.value = true
 
     await nextTick()
-    const mountedSvg = document.importNode(safeSvg, true)
     if (generation !== svgLoadGeneration) return
-    svgHostRef.value?.replaceChildren(mountedSvg)
+    svgHostRef.value?.replaceChildren(safeSvg)
     imgW.value = size.width
     imgH.value = size.height
     svgReady.value = true

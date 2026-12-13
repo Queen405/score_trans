@@ -73,3 +73,17 @@ test('failed requests can retry and capacity evicts the oldest value', async () 
   await cache('b')
   assert.equal(calls, 4)
 })
+
+test('preview cache bounds retained UTF-16 bytes without dropping an oversized response', async () => {
+  const requests = []
+  const load = createFileTextCache(async id => { requests.push(id); return id }, 32, 8)
+  await load('一二')
+  await load('🎵')
+  await load('一二')
+  await load('三四')
+  assert.equal(await load('12345'), '12345')
+  await load('12345')
+  await load('一二')
+  await load('🎵')
+  assert.deepEqual(requests, ['一二', '🎵', '三四', '12345', '12345', '🎵'])
+})
