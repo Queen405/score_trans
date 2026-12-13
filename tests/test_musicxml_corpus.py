@@ -97,3 +97,15 @@ def test_full_rest_at_same_onset_does_not_delay_note(tmp_path: Path) -> None:
     <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice></note>
     </measure></part></score-partwise>"""
     _assert_roundtrip(musicxml_to_scores(xml), tmp_path)
+
+
+def test_unpaired_tie_keeps_two_attacks(tmp_path: Path) -> None:
+    from score_trans.domain.jianpu import jianpu_to_musicxml
+
+    xml = jianpu_to_musicxml("1 1 2 3 |").replace(
+        "</duration>", '</duration><tie type="start"/>', 1
+    )
+    scores = musicxml_to_scores(xml)
+    assert scores[0].measures[0].events[0].tie_start
+    _assert_roundtrip(scores, tmp_path)
+    assert scores[0].measures[0].events[0].tie_start
