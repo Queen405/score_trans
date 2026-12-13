@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator
 from fractions import Fraction
 
 from ...models.common.messages import msg
-from ...models.score import Measure, RangeSegment, TextBlock
+from ...models.score import Event, Measure, RangeSegment, TextBlock
 from ..part_alignment import TrackKey, score_page_keys
 from ..range_marks import OCTAVES, sign_for
 from .notation_types import (
@@ -29,20 +30,24 @@ def _apply_octaves(measure: Measure, segment: RangeSegment, from_xml: bool) -> N
             continue
         event.display_octaves = shift
         if not from_xml:
-            for pitch in [*event.pitches, *event.grace_before, *event.grace_after]:
-                pitch.octave += shift
-                if pitch.midi is not None:
-                    pitch.midi += shift * 12
+            _shift_event(event, shift)
+
+
+def _shift_event(event: Event, shift: int) -> None:
+    for pitch in [*event.pitches, *event.grace_before, *event.grace_after]:
+        pitch.octave += shift
+        if pitch.midi is not None:
+            pitch.midi += shift * 12
 
 
 def _span(
     bars: list[Measure],
-    first: int,
-    block: TextBlock,
+    opening: tuple[int, TextBlock],
     last: int,
     end: Fraction,
     from_xml: bool,
 ) -> bool:
+    first, block = opening
     start = block.start or Fraction()
     length = sum((m.duration for m in bars[first:last]), Fraction()) + end - start
     if length <= 0:
@@ -78,39 +83,31 @@ def link_ranges(
 ) -> list[tuple[Measure, TextBlock]]:
     active: dict[tuple[int, str | None, str], tuple[int, TextBlock]] = {}
     errors: list[tuple[Measure, TextBlock]] = []
-    for i, m in enumerate(bars):
-        for b in sorted(m.text_blocks, key=lambda v: v.start or 0):
-            sign = sign_for(b)
-            if not sign:
-                continue
-            key = (
-                b.direction_lane,
-                b.direction_kind,
-                b.direction_attributes.get("number", "1"),
-            )
-            if (b.start or 0) > m.duration:
-                errors.append((m, b))
-                continue
-            if sign.endswith("!"):
-                opening = active.pop(key, None)
-                if not opening or not _span(
-                    bars, *opening, i, b.start or Fraction(), from_xml
-                ):
-                    errors.append((m, b))
-                elif sign == "8!" and not from_xml:
-                    b.direction_attributes["size"] = opening[1].direction_attributes[
-                        "size"
-                    ]
-            else:
-                if key in active:
-                    j, old = active[key]
-                    errors.append((bars[j], old))
-                    _span(bars, j, old, j, bars[j].duration, from_xml)
-                active[key] = (i, b)
-    for j, old in active.values():
-        errors.append((bars[j], old))
-        _span(bars, j, old, j, bars[j].duration, from_xml)
+    for i, b, sign, key in _boundaries(bars, errors):
+        if not sign.endswith("!"):
+            if key in active:
+                _unclosed(bars, active[key], errors, from_xml)
+            active[key] = (i, b)
+            continue
+        opening = active.pop(key, None)
+        if not opening or not _span(bars, opening, i, b.start or Fraction(), from_xml):
+            errors.append((bars[i], b))
+        elif sign == "8!" and not from_xml:
+            b.direction_attributes["size"] = opening[1].direction_attributes["size"]
+    for opening in active.values():
+        _unclosed(bars, opening, errors, from_xml)
     return errors
+
+
+def _unclosed(
+    bars: list[Measure],
+    opening: tuple[int, TextBlock],
+    errors: list[tuple[Measure, TextBlock]],
+    from_xml: bool,
+) -> None:
+    index, block = opening
+    errors.append((bars[index], block))
+    _span(bars, opening, index, bars[index].duration, from_xml)
 
 
 def finish_ranges(
@@ -146,3 +143,22 @@ def _report_range(
     if not recover:
         raise error
     measure.syntax_error = error.detail
+
+
+def _boundaries(
+    bars: list[Measure], errors: list[tuple[Measure, TextBlock]]
+) -> Iterator[tuple[int, TextBlock, str, tuple[int, str | None, str]]]:
+    for i, m in enumerate(bars):
+        for b in sorted(m.text_blocks, key=lambda v: v.start or 0):
+            sign = sign_for(b)
+            if not sign:
+                continue
+            key = (
+                b.direction_lane,
+                b.direction_kind,
+                b.direction_attributes.get("number", "1"),
+            )
+            if (b.start or 0) > m.duration:
+                errors.append((m, b))
+                continue
+            yield i, b, sign, key
