@@ -136,38 +136,6 @@
   pointer-events: none;
 }
 
-.svg-inline :deep(.measure-diagnostic-highlight) {
-  --measure-diagnostic-fill: var(--diagnostic-warning-fill);
-  --measure-diagnostic-accent: var(--diagnostic-warning-accent);
-  pointer-events: none;
-  animation: measure-diagnostic-pulse 3s ease-out both;
-}
-
-.svg-inline :deep(.measure-diagnostic-highlight.error) {
-  --measure-diagnostic-fill: var(--diagnostic-error-fill);
-  --measure-diagnostic-accent: var(--diagnostic-error-accent);
-}
-
-.svg-inline :deep(.measure-diagnostic-fill) {
-  fill: var(--measure-diagnostic-fill);
-}
-
-.svg-inline :deep(.measure-diagnostic-accent) {
-  stroke: var(--measure-diagnostic-accent);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-@keyframes measure-diagnostic-pulse {
-  0% { opacity: 0; }
-  10%, 70% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .svg-inline :deep(.measure-diagnostic-highlight) { animation: none; }
-}
-
 .svg-inline :deep(.source-flash-overlay) {
   fill: rgba(217, 119, 6, 0.22);
   stroke: #d97706;
@@ -198,6 +166,7 @@
 
 /* The visual frame hugs the staff. Keep the full SVG hit area for navigation. */
 .measure-hover,
+.measure-diagnostic-highlight,
 .measure-selection {
   position: absolute;
   z-index: 2;
@@ -210,6 +179,24 @@
 .measure-hover {
   border-color: rgba(37, 99, 235, 0.45);
   background: rgba(37, 99, 235, 0.06);
+}
+
+.measure-diagnostic-highlight {
+  --signal: 234 179 8;
+  border-color: rgb(var(--signal) / 75%);
+  background: rgb(var(--signal) / 10%);
+  animation: measure-diagnostic-pulse 1s ease-in-out 3 both;
+}
+
+.measure-diagnostic-highlight.error { --signal: 220 38 38; }
+
+@keyframes measure-diagnostic-pulse {
+  0%, 100% { opacity: 0; }
+  20%, 65% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .measure-diagnostic-highlight { animation: none; }
 }
 
 .measure-popup {

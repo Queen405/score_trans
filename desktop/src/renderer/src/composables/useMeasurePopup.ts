@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { measureEditorLayout, measureEditorTokens } from '../utils/measureEditor'
 import type { SourceHitBox } from '../utils/sourceAnchorSelection'
 import type { RenderPageMeasureBox } from '../models/types'
@@ -59,12 +59,21 @@ export function useMeasurePopup({
   const measureSelectionRef = ref<HTMLElement>()
   const measureHoverRef = ref<HTMLElement>()
   const measureSizerRef = ref<HTMLElement>()
+  const diagnostic = shallowRef<{
+    box: RenderPageMeasureBox
+    severity: 'warning' | 'error'
+    anchor: SVGRectElement
+    sequence: number
+  } | null>(null)
+  const diagnosticFrame = ref<HTMLElement>()
+  const diagnosticSizer = ref<HTMLElement>()
   const hoverKey = ref('')
   const measureHighlightRef = ref<HTMLElement>()
   const composingMeasure = ref(false)
   const hoveredMeasure = computed(() => {
     const key = hoverKey.value
     if (!key || (measureEditor.value && measureKey(measureEditor.value.box) === key)) return
+    if (diagnostic.value && measureKey(diagnostic.value.box) === key) return
     return props.measureBoxes.find(box => measureKey(box) === key)
   })
   const measureTokens = computed(() => settings.jianpuSyntaxHighlight
@@ -88,7 +97,7 @@ export function useMeasurePopup({
     const svg = svgRoot()
     if (!container || !svg) return
     const key = measureKey(box)
-    const zone = svg.querySelector(`.measure-hot-zone[data-measure-key="${key}"]`)
+    const zone = svg.querySelector(`.measure-hot-zone[data-measure-key="${key}"], [data-diagnostic-anchor="${key}"]`)
     const matrix = svg.getScreenCTM()
     if (!zone || !matrix || !container.clientWidth) {
       popup.hidden = frame.hidden = true
@@ -143,18 +152,20 @@ export function useMeasurePopup({
     if (measureEditor.value && measureSelectionRef.value && measurePopupRef.value) {
       positionMeasureFrame(measureEditor.value.box, measureSelectionRef.value, measurePopupRef.value)
     }
+    if (diagnostic.value && diagnosticFrame.value && diagnosticSizer.value) {
+      positionMeasureFrame(diagnostic.value.box, diagnosticFrame.value, diagnosticSizer.value)
+    }
     if (hoveredMeasure.value && measureHoverRef.value && measureSizerRef.value) {
       positionMeasureFrame(hoveredMeasure.value, measureHoverRef.value, measureSizerRef.value)
     }
   }
 
-  watch([zp.scale, zp.tx, zp.ty, measureDraft, measureDraftError, hoveredMeasure], positionMeasureEditor, { flush: 'post' })
+  watch([zp.scale, zp.tx, zp.ty, measureDraft, measureDraftError, hoveredMeasure, diagnostic], positionMeasureEditor, { flush: 'post' })
   // Observe the real dimensions, including multi-line drafts and validation messages.
-  watch([measurePopupRef, measureSizerRef], ([popup, sizer], _, onCleanup) => {
-    if ((!popup && !sizer) || !containerRef.value) return
+  watch([measurePopupRef, measureSizerRef, diagnosticSizer], (elements, _, onCleanup) => {
+    if (!elements.some(Boolean) || !containerRef.value) return
     const observer = new ResizeObserver(positionMeasureEditor)
-    if (popup) observer.observe(popup)
-    if (sizer) observer.observe(sizer)
+    for (const element of elements) if (element) observer.observe(element)
     observer.observe(containerRef.value)
     onCleanup(() => observer.disconnect())
   }, { flush: 'post' })
@@ -164,6 +175,7 @@ export function useMeasurePopup({
   }
 
   return {
+    diagnostic, diagnosticFrame, diagnosticSizer,
     measurePopupRef, measureSelectionRef, measureHoverRef, measureSizerRef,
     measureHighlightRef, composingMeasure, hoveredMeasure, measureTokens,
     syncMeasureScroll, hoverKey, positionMeasureEditor, invalidateInk,

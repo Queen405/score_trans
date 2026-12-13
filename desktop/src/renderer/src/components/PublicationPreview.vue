@@ -80,6 +80,22 @@
           :scale="zp.scale.value"
         />
       </div>
+      <template v-if="diagnostic">
+        <div
+          :key="diagnostic.sequence"
+          ref="diagnosticFrame"
+          :class="['measure-diagnostic-highlight', diagnostic.severity]"
+          :data-diagnostic-measure-key="measureKey(diagnostic.box)"
+          aria-hidden="true"
+        />
+        <div
+          ref="diagnosticSizer"
+          class="measure-popup measure-sizer"
+          aria-hidden="true"
+        >
+          <pre class="measure-highlight">{{ measureOriginalText(diagnostic.box) }}</pre>
+        </div>
+      </template>
       <template v-if="hoveredMeasure">
         <div
           ref="measureHoverRef"
@@ -330,6 +346,7 @@ const {
   clearSourceLinkHover, onKeyUp, onKeyDown, sourceIdsOf, rootCoordinateBBox, targetBBox,
 } = usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emit, editingId, selectedId, removeBlock })
 const {
+  diagnostic, diagnosticFrame, diagnosticSizer,
   measurePopupRef, measureSelectionRef, measureHoverRef, measureSizerRef,
   measureHighlightRef, composingMeasure, hoveredMeasure, measureTokens,
   syncMeasureScroll, handleMeasureKey, measureOriginalText,
@@ -346,7 +363,7 @@ const {
   clearDiagnosticMeasureHighlight, hasDiagnosticMeasureHighlight,
   highlightDiagnosticMeasure, firstVisibleMeasure, revealMeasure,
 } = useMeasureNavigation({
-  svgRoot, zp, rootCoordinateBBox, svgLoadGate, mountedSvgFileId, hasPendingMeasureEdit,
+  svgRoot, diagnostic, svgLoadGate, mountedSvgFileId, hasPendingMeasureEdit,
   cancelMeasureEdit, measureKey, keepTargetVisible, containerRef, props,
 })
 const { clearPlaybackHighlight, applyPlaybackHighlight } = usePublicationPlayback({ svgRoot, props, targetBBox, hasDiagnosticMeasureHighlight, keepTargetVisible })
@@ -502,6 +519,7 @@ watch([() => props.measureBoxes, () => props.editableMeasures, () => props.accep
 
 // Keep the highlighted measure in step with the open editor.
 watch(measureEditor, () => {
+  if (measureEditor.value) clearDiagnosticMeasureHighlight()
   composingMeasure.value = false
   syncMeasureSelection()
 }, { flush: 'post' })
