@@ -340,3 +340,47 @@ def test_measure_repeat_count_after_barline_is_rendered() -> None:
     ]
 
     assert repeat_counts == ["*2"]
+
+
+def test_jasmine_marcato_keeps_paired_slurs_identical() -> None:
+    root = _root(
+        render_jianpu_svg(r"2/4 \pp ^bz (s5' s6') ^. s5' s3' (s5' s6') ^. s5' s3' |")
+    )
+    first, second = [_bbox(n) for n in root.iter() if n.get("class") == "slur"]
+    mark = next(
+        n
+        for n in root.iter()
+        if n.get("data-mark") == "marcato"
+        and "performance-mark" in n.get("class", "").split()
+    )
+    assert first[1:] == pytest.approx(second[1:], abs=0.1)
+    assert _bbox(mark)[1] + _bbox(mark)[3] < first[1]
+
+
+def test_tie_is_inside_slur_with_shared_endpoints() -> None:
+    root = _root(render_jianpu_svg("2/4 (5~ ~5) |"))
+    arc = next(_bbox(n) for n in root.iter() if n.get("class") == "slur")
+    tie = next(_bbox(n) for n in root.iter() if n.get("class") == "tie")
+    assert arc[1] + arc[3] < tie[1]
+
+
+@pytest.mark.parametrize("body", ["^. (sn4 s7)", "(s7 ^. sn4)", "^- (sn4 s7)"])
+def test_gobi_short_slur_levels_with_articulation(body: str) -> None:
+    root = _root(render_jianpu_svg(f"2/4 {body} q0 0 |"))
+    arc = next(n for n in root.iter() if n.get("class") == "slur")
+    mark = next(
+        n for n in root.iter() if "performance-mark" in n.get("class", "").split()
+    )
+    fields = arc.attrib["d"].split()
+    assert float(fields[2]) == pytest.approx(float(fields[9]))
+    if mark.get("data-mark") == "staccato":
+        assert _bbox(mark)[1] + _bbox(mark)[3] < _bbox(arc)[1]
+    else:
+        assert float(fields[2]) < _bbox(mark)[1]
+
+
+def test_staccato_above_middle_of_slur() -> None:
+    root = _root(render_jianpu_svg("4/4 (1 ^. 2 3 4) |"))
+    arc = next(n for n in root.iter() if n.get("class") == "slur")
+    mark = next(n for n in root.iter() if "staccato" in n.get("class", "").split())
+    assert _bbox(mark)[1] + _bbox(mark)[3] < _bbox(arc)[1]

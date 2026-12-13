@@ -167,6 +167,7 @@ class _Anchor:
     event: Event
     continuation_start: bool = False
     notation_boxes: tuple[BBox, ...] = ()
+    staccato_group: SceneNode | None = None
     attachment_top: float | None = None
     pitch_rows: tuple[PitchLayout, ...] | None = None
     onset: Fraction | None = None
@@ -208,11 +209,18 @@ class TextLayout:
 
 
 @dataclass(slots=True)
+class _OpenSlur:
+    start: _Anchor
+    obstacles: list[BBox] = field(default_factory=list)
+    staccatos: list[_Anchor] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class _LaneSpanners:
     """单条声线的未闭合 spanner（tie/slur/slide）。"""
 
     tie: _Anchor | None = None
-    slur: _Anchor | None = None
+    slurs: list[_OpenSlur] = field(default_factory=list)
     slide: _Anchor | None = None
     trill: _Anchor | None = None
 

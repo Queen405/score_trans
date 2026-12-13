@@ -18,12 +18,12 @@ from .duration_layout import (
     _duration_extension_start,
     duration_extension_y,
 )
-from .geometry import measure_event_layout
+from .geometry import measure_event_layout, notation_ink
 from .geometry_types import MarkLayout, PitchLayout
 from .grace_layout import grace_layout
 from .layout_types import _Anchor, _OpenSpanners, _PitchOverrides
 from .mark_graphics import build_mark_graphic
-from .mark_layout import mark_layouts
+from .mark_layout import has_staccato, mark_layouts
 from .measure_frame import EventPlacement, MeasureFrame, _BarEdges
 from .pitch_layout import (
     _accidental_glyph,
@@ -93,8 +93,6 @@ def _draw_event_group(
             scene,
             spanners,
             anchor,
-            frame.x,
-            frame.x + frame.width,
             frame.style,
             lane=lane if lane is not None else lane_key(event),
         )
@@ -284,11 +282,6 @@ def _draw_event(
     )
     scene.add(group)
     scene.register_sources(source_ids, bbox)
-    notation_boxes = tuple(
-        box
-        for part, box in zip(event_layout.parts, group.ink_boxes, strict=True)
-        if part.role not in {"dynamic", "lyric"}
-    )
     attachment_top = (
         slur_attachment_top(event, style, pitch_rows=pitch_rows)
         if event.tie_start or event.tie_stop or event.slur_start or event.slur_stop
@@ -299,7 +292,8 @@ def _draw_event(
         y,
         bbox,
         event,
-        notation_boxes=notation_boxes,
+        notation_boxes=notation_ink(event_layout, group.ink_boxes),
+        staccato_group=group if has_staccato(event) else None,
         attachment_top=attachment_top,
         pitch_rows=pitch_rows,
     ), pitched

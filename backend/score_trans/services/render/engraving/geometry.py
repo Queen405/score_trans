@@ -13,6 +13,7 @@ from .duration_layout import (
 )
 from .geometry_types import EventLayout, InkBox, PitchLayout, VisualPart
 from .grace_layout import grace_layout
+from .scene import BBox
 from .mark_layout import mark_layouts
 from .pitch_layout import duration_dot_boxes, pitch_layouts
 from .style import PublicationStyle
@@ -143,3 +144,12 @@ def measure_event_ink(
     return measure_event_layout(
         event, style, subtext_offset=subtext_offset, pitch_rows=pitch_rows
     ).ink_box
+
+
+def notation_ink(layout: EventLayout, boxes: tuple[BBox, ...]) -> tuple[BBox, ...]:
+    """Exclude below-staff text from the obstacles for upper arcs."""
+    return tuple(
+        box
+        for part, box in zip(layout.parts, boxes, strict=True)
+        if part.role not in {"dynamic", "lyric"}
+    )

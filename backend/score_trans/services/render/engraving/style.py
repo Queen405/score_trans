@@ -147,6 +147,11 @@ class PublicationStyle:
         return self.minimum_event_gap * 2.0
 
     @property
+    def slur_level(self) -> float:
+        """One octave dot, its gap and a tolerance for digit overshoot."""
+        return self.event_clearance + 2 * self.octave_dot_radius + 0.03 * self.note_size
+
+    @property
     def system_clearance(self) -> float:
         """Inter-system whitespace plus enough room to separate boundary strokes."""
         return self.system_gap + 1.5 * self.stroke_width

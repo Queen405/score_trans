@@ -9,6 +9,7 @@ from ....domain.voices import LaneKey
 from ....models.score import Measure
 from .attributes import _measure_number_baseline
 from .barlines import _draw_barline
+from .fonts import font_registry
 from .document_layout import DocumentLayout
 from .draw_measure import NoteGrid, _draw_measure
 from .ending_brackets import _draw_ending_brackets
@@ -193,6 +194,19 @@ class _RowDrawing:
             draw_tempo=part_index == 0 and cell.tempo_change,
         )
 
+    def slur_left(self, part_index: int, x: float) -> float:
+        labels = self.labels(0, part_index, x)
+        measure = self.system.cells[0].measures[part_index]
+        if not labels.draw_number or measure is None:
+            return x + 3
+        style = self.layout.style
+        left, _, right, _ = font_registry().ink_bounds(
+            str(measure.display_number),
+            style.measure_number_size,
+            style.score_label_weight,
+        )
+        return max(x + 3, labels.number_x + (right - left) / 2 + style.event_clearance)
+
     def grid(
         self, cell: _Cell, part_index: int, positions: dict[Fraction, float] | None
     ) -> NoteGrid:
@@ -229,6 +243,10 @@ def _draw_system(
     )
     x = x0
     system_node_start = len(scene.nodes)
+    common_shortest = _system_common_shortest_duration(system.cells)
+    row = _RowDrawing(
+        scene, layout, system, y, opening, show_part_names, common_shortest
+    )
     for part_index, state in enumerate(spanners):
         staff_y = y + system.parts[part_index].offset
         _start_spanner_continuations(
@@ -236,13 +254,10 @@ def _draw_system(
             x0,
             staff_y + style.event_baseline,
             lane_offsets=system.parts[part_index].lanes,
+            slur_left=row.slur_left(part_index, x0),
         )
-    common_shortest = _system_common_shortest_duration(system.cells)
     tuplet_lanes: dict[tuple[int, LaneKey | None], list[list[_Anchor]]] = {}
 
-    row = _RowDrawing(
-        scene, layout, system, y, opening, show_part_names, common_shortest
-    )
     for cell_index, (_cell, width) in enumerate(
         zip(system.cells, system.widths, strict=True)
     ):

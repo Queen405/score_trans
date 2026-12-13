@@ -301,3 +301,80 @@ def test_overfull_duration_does_not_cross_the_right_measure_barline() -> None:
         (node.attrib["x1"], node.attrib["x2"], right_barline)
         for node in extension_lines
     ]
+
+
+def test_slur_levels_a_single_octave_across_barline() -> None:
+    root = _root(render_jianpu_svg("4/4 0 0 (3 s5 s6 s7 s1' | q2') q0 0 0 0 |"))
+    path = next(n.attrib["d"] for n in root.iter() if n.get("class") == "slur")
+    fields = path.split()
+    assert float(fields[2]) == pytest.approx(float(fields[9]))
+
+
+def test_slur_clears_the_top_dot_of_an_intermediate_chord() -> None:
+    root = _root(render_jianpu_svg("4/4 (2 [1'+3] 4 7) |"))
+    dot = next(n for n in root.iter() if n.get("class") == "octave-dot")
+    path = next(n.attrib["d"] for n in root.iter() if n.get("class") == "slur")
+    fields = path.split()
+    x1, y1, x2, y2, x3, y3, x4, y4 = [
+        float(fields[i]) for i in (8, 9, 11, 12, 13, 14, 15, 16)
+    ]
+    # Sample the painted lower edge independently of the layout solver.
+    cx, cy, r = (float(dot.attrib[k]) for k in ("cx", "cy", "r"))
+    heights = []
+    for step in range(1001):
+        t = step / 1000
+        u = 1 - t
+        x = u**3 * x1 + 3 * u * u * t * x2 + 3 * u * t * t * x3 + t**3 * x4
+        if abs(x - cx) <= r:
+            heights.append(
+                u**3 * y1 + 3 * u * u * t * y2 + 3 * u * t * t * y3 + t**3 * y4
+            )
+    assert max(heights) < cy - r - 3
+
+
+def test_outer_slur_clears_nested_slur() -> None:
+    root = _root(render_jianpu_svg("4/4 (2 (3 4) 7) |"))
+    inner, outer = [_bbox(n) for n in root.iter() if n.get("class") == "slur"]
+    assert outer[2] > inner[2]
+    assert outer[1] < inner[1] - 5
+
+
+def test_slur_preserves_a_large_endpoint_difference() -> None:
+    root = _root(render_jianpu_svg("4/4 (3 4 5 3'') |"))
+    path = next(n.attrib["d"] for n in root.iter() if n.get("class") == "slur")
+    fields = path.split()
+    assert float(fields[2]) - float(fields[9]) > 15
+
+
+def test_nested_slurs_clear_chords_on_both_sides_of_a_system_break() -> None:
+    score = parse_jianpu_score("4/4 (1 (2 [3+1'] 4 | 5 [6+2'] 7) 1) |")
+    score.measures[1].new_system = True
+    root = _root(render_score_svg(score))
+    arcs = [n for n in root.iter() if n.get("class") == "slur"]
+    dots = [n for n in root.iter() if n.get("class") == "octave-dot"]
+    assert len(arcs) == 4
+    assert len(dots) == 2
+    for row, dot in enumerate(dots):
+        inner, outer = arcs[2 * row : 2 * row + 2]
+        assert inner.get("data-continuation") == ("end" if row == 0 else "start")
+        assert _bbox(outer)[1] < _bbox(inner)[1] - 5
+        assert _bbox(inner)[1] + _bbox(inner)[3] < float(dot.attrib["cy"]) - float(
+            dot.attrib["r"]
+        )
+
+
+def test_incoming_slur_starts_clear_of_row_number() -> None:
+    score = parse_jianpu_score("4/4 (1 2 3 4 | 5 6 7 1') |")
+    score.measures[1].new_system = True
+    root = _root(render_score_svg(score))
+    label = next(
+        _bbox(n)
+        for n in root.iter()
+        if n.get("class") == "measure-no" and n.get("aria-label") == "2"
+    )
+    arc = next(
+        _bbox(n)
+        for n in root.iter()
+        if n.get("class") == "slur" and n.get("data-continuation") == "start"
+    )
+    assert arc[0] > label[0] + label[2]
