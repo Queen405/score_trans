@@ -172,3 +172,89 @@ def test_existing_name_survives_and_renamed_part_keeps_anchors() -> None:
         ]
 
     assert positions(before) == positions(after)
+
+
+def test_full_page_instruments_bind_across_split_systems(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class SplitRecognizer(_Recognizer):
+        def execute(
+            self, input_file: Path, output_dir: Path, config: ToolConfig
+        ) -> Path:
+            path = super().execute(input_file, output_dir, config)
+            path.write_text(
+                _xml().replace('id="P2"><part-name>Voice', 'id="P2"><part-name>Piano'),
+                encoding="utf8",
+            )
+
+            def part(pid: int, *centers: int) -> str:
+                staffs = "".join(
+                    f'<staff left="300"><lines><line><point y="{y}"/></line></lines></staff>'
+                    for y in centers
+                )
+                return f'<part id="{pid}">{staffs}</part>'
+
+            systems = [
+                part(1, 380),
+                part(3, 490) + part(4, 594),
+                part(1, 752) + part(2, 852, 966),
+            ]
+            with ZipFile(output_dir / "test.omr", "w") as book:
+                book.writestr(
+                    "sheet#1/sheet#1.xml",
+                    '<sheet><picture width="1800" height="2000"/>'
+                    + "".join("<system>" + row + "</system>" for row in systems)
+                    + "</sheet>",
+                )
+            return path
+
+    image = tmp_path / "scan.png"
+    Image.new("RGB", (900, 1000), "white").save(image)
+    provider = OpenAICompatibleOCRProvider(
+        api_key="test", model="deepseek-ai/DeepSeek-OCR"
+    )
+    calls = []
+
+    def chat(**kwargs: object) -> str:
+        calls.append(kwargs)
+        return '{"text_blocks":[{"role":"instrument","bbox":[102,175,137,188],"text":"二胡"},{"role":"instrument","bbox":[102,260,137,273],"text":"钢琴"}]}'
+
+    monkeypatch.setattr(openai_compatible, "chat_completions", chat)
+    output = FullPipelineAction(recognizer=SplitRecognizer()).execute(
+        image,
+        tmp_path / "out",
+        run=PipelineRun(
+            config=ToolConfig(), ocr_provider=provider, enable_omr_ocr=True
+        ),
+    )
+    text = output.jianpu_text_path.read_text(encoding="utf8")
+    assert len(calls) == 1
+    assert '// @part 1 name="二胡"' in text
+    assert '// @part 2 name="钢琴"' in text
+    assert "Piano" in output.musicxml_path.read_text(encoding="utf8")
+
+
+def test_repeated_staff_layout_supplies_names_to_next_page() -> None:
+    from score_trans.domain.part_names import name_attachment, unify_part_names
+    from score_trans.models.score import JianpuScore
+
+    def part(pid: int, name: str, hand: str | None = None) -> JianpuScore:
+        return JianpuScore(musicxml_part_id=f"P{pid}", part_name=name, part_staff=hand)
+
+    first = [
+        part(1, "二胡"),
+        part(2, "钢琴", "1"),
+        part(2, "钢琴", "2"),
+        part(3, "二胡"),
+        part(4, "钢琴 (staff 1)"),
+        part(5, "钢琴 (staff 2)"),
+    ]
+    second = [part(1, "Voice"), part(2, "Piano", "1"), part(2, "Piano", "2")]
+    unify_part_names(
+        [
+            (first, [name_attachment(s.musicxml_part_id, s.part_name) for s in first]),
+            (second, []),
+        ]
+    )
+    assert [s.part_name for s in second] == ["二胡", "钢琴", "钢琴"]
+    assert len(first) == 6

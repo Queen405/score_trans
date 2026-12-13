@@ -69,6 +69,10 @@ def _placeholder(name: str) -> bool:
     return not name or bool(re.fullmatch(r"(?:voice|part|声部)\s*\d*", name, re.I))
 
 
+def _can_replace(current: str, name: str) -> bool:
+    return _placeholder(current) or (current.casefold() == "piano" and name == "钢琴")
+
+
 def apply_part_names(
     scores: list[JianpuScore], items: list[SourceTextAttachment]
 ) -> None:
@@ -77,7 +81,7 @@ def apply_part_names(
     }
     for score in scores:
         name = names.get(score.musicxml_part_id or "")
-        if name and _placeholder(score.part_name):
+        if name and _can_replace(score.part_name, name):
             score.part_name = name
 
 
@@ -133,10 +137,28 @@ def _eligible_parts(
         pid = score.musicxml_part_id
         if pid and (
             _placeholder(score.part_name)
+            or score.part_name.casefold() == "piano"
             or observed.get(_PREFIX + pid) == score.part_name
         ):
             parts[pid].append(score)
     return parts
+
+
+def _layout(scores: list[JianpuScore]) -> tuple:
+    # 只折叠完全重复且包含拆分双谱表的布局签名，原有事件和分谱 ID 保持不变。
+    layout = tuple((s.musicxml_part_id, s.part_staff) for s in scores)
+    half = len(scores) // 2
+    if not half or len(scores) % 2:
+        return layout
+    expected = [
+        f"{s.part_name} (staff {s.part_staff})" if s.part_staff else s.part_name
+        for s in scores[:half]
+    ]
+    if any(s.part_staff == "2" for s in scores[:half]) and expected == [
+        s.part_name for s in scores[half:]
+    ]:
+        return layout[:half]
+    return layout
 
 
 def unify_part_names(
@@ -147,7 +169,7 @@ def unify_part_names(
         return
     groups: dict[tuple, list[JianpuScore]] = defaultdict(list)
     for scores, items in pages:
-        layout = tuple((s.musicxml_part_id, s.part_staff) for s in scores)
+        layout = _layout(scores)
         for pid, parts in _eligible_parts(scores, items).items():
             groups[layout, pid].extend(parts)
     for group in groups.values():
@@ -158,11 +180,11 @@ def _unify_group(group: list[JianpuScore]) -> None:
     names = {
         s.part_name
         for s in group
-        if not _placeholder(s.part_name)
+        if not _placeholder(s.part_name) and s.part_name.casefold() != "piano"
     }
     name = _best_name(names)
     if not name:
         return
     for score in group:
-        if score.part_name in names or _placeholder(score.part_name):
+        if score.part_name in names or _can_replace(score.part_name, name):
             score.part_name = name

@@ -10,8 +10,8 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from ...domain.instrument_positions import PartPosition
-from ...domain.part_names import part_name_attachments
+from ...domain.instrument_positions import PartPosition, located_names
+from ...domain.part_names import name_attachment, part_name_attachments
 from ...models.common.messages import msg
 from ...models.tasks.entities import ProgressCallback, report_progress
 from ...models.provenance.schemas import SourceTextAttachment
@@ -168,7 +168,9 @@ def _recognize_part_names(
     try:
         systems = _systems(omr)
         with Image.open(source) as image:
-            jpeg, targets = _missing_strip(image, systems, set(ids))
+            names = located_names(systems, scores[0].text_blocks, image.size)
+            result = [name_attachment(pid, names[pid]) for pid in ids if pid in names]
+            jpeg, targets = _missing_strip(image, systems, set(ids) - names.keys())
         if jpeg:
             result.extend(
                 part_name_attachments(provider.recognize_document(jpeg), targets)
