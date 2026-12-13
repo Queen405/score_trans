@@ -105,6 +105,7 @@ test('a structural edit rebases later offsets on the same source page only', () 
 
 test('a real local commit changes only the selected source range without repagination', async t => {
   const previews = []
+  const requests = []
   const store = {
     currentBatchId: 'active',
     currentBatchRenderOutputStale: false,
@@ -117,11 +118,12 @@ test('a real local commit changes only the selected source range without repagin
       batchMeasurePreview: async input => {
         assert.equal(input.break_beams_at_beat, false)
         previews.push(input.draft)
+        requests.push(input)
         return { data: { svg: '<svg/>' } }
       },
     } },
     '../stores/workspace': { useWorkspaceStore: () => store },
-    '../stores/settings': { useSettingsStore: () => ({ jianpuBreakBeamsAtBeat: true }) },
+    '../stores/settings': { useSettingsStore: () => ({ jianpuBreakBeamsAtBeat: true, polyphonyMode: 'flatten' }) },
     'naive-ui': { useMessage: () => ({ warning: assert.fail }) },
   })
   const { useMeasureJournal } = load('composables/useMeasureJournal.ts')
@@ -134,16 +136,34 @@ test('a real local commit changes only the selected source range without repagin
     isViewingFinal: ref(true), playbackPosition: ref({ tick: 9 }),
   }
   const session = scope.run(() => useMeasureJournal(inputs))
-  const box = { part_index: 0, index: 1, source_page_index: 0, source_start: 4, source_end: 7 }
+  const box = {
+    part_index: 0, index: 1, source_page_index: 0, source_start: 4, source_end: 7,
+    display_key: 'C', display_voices: 'preserve', display_accidentals: 'flat',
+  }
   session.measureIndex.value = { fileId: 'base', boxes: [box] }
   await session.handleMeasureCommit({ box, original: '2 |', draft: '5 |' })
   assert.deepEqual(previews, ['5 |'])
+  assert.equal(requests[0].applied_key, 'C')
+  assert.equal(requests[0].applied_voices, 'preserve')
+  assert.equal(requests[0].applied_accidentals, 'flat')
+  await session.previewMeasureEdit({ box, original: '5 |', draft: '5 |' })
+  assert.equal(requests[1].applied_voices, undefined)
+  assert.equal(requests[1].applied_accidentals, undefined)
+  assert.equal(requests[1].applied_key, undefined)
   assert.equal(text.value, '1 | 5 |')
   assert.equal(session.renderPlaybackPosition.value.tick, 9)
   assert.deepEqual(session.activeMeasureJournal.value.fileIds, ['base'])
   await session.handleMeasureCommit({ box, original: '5 |', draft: 'h5 |' })
   assert.equal(session.renderPlaybackPosition.value.tick, -1)
   assert.equal(text.value, '1 | h5 |')
+  const saved = JSON.parse(JSON.stringify(session.measureJournal.value))
+  saved.changes[0].previewSvg = ''
+  session.measureJournal.value = saved
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(requests.length, 4)
+  assert.equal(requests[3].applied_voices, 'preserve')
+  assert.equal(requests[3].applied_accidentals, 'flat')
+  assert.equal(session.visibleMeasureEdits.value[0].previewSvg, '<svg/>')
 })
 
 test('capture and restore preserve the actual textarea focus and selection', async () => {
@@ -207,7 +227,9 @@ test('drafts with new layout are mounted in the rendered measure, never inside t
   const editorEnd = source.indexOf('class="zoom-bar"', editorStart)
   const editor = source.slice(editorStart, editorEnd)
   assert.doesNotMatch(editor, /<svg|measure-draft-host|measure-draft-preview/)
-  assert.match(source, /originals\[0\]!\.before\(overlay\)/)
+  const drawing = readFileSync(new URL('../src/renderer/src/composables/useMeasureDrawing.ts', import.meta.url), 'utf8')
+  assert.match(source, /return mountRow\(svg, row, local/)
+  assert.match(drawing, /originals\[0\]!\.before\(overlay\)/)
   assert.match(source, /const undo = replaceMeasureDrawing\(editor\.box/)
 })
 

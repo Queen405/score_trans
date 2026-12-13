@@ -72,7 +72,7 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
     if (mountedSvgFileId.value !== props.svgFileId) return
     for (const change of props.acceptedMeasureEdits) renderAcceptedEdit(change)
   }
-  const { replaceMeasureDrawing, measureKey } = useMeasureDrawing({ svgRoot })
+  const { replaceMeasureDrawing, measureKey } = useMeasureDrawing({ svgRoot, boxes: () => props.measureBoxes })
 
   const popup = useMeasurePopup({
     svgRoot, rootCoordinateBBox, targetBBox, measureKey, measureEditor, measureDraft,
@@ -84,7 +84,7 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
     restoreMeasureDraft()
     measureDraftError.value = result.error ?? ''
     if (result.error || mountedSvgFileId.value !== props.svgFileId || (!result.svg && measureDraft.value.trim())) return
-    const key = measureKey(editor.box)
+    const key = measureKey(measureRows(props.measureBoxes, editor.box)[0]!)
     const accepted = props.acceptedMeasureEdits.find((change) => measureKey(change.box) === key)
     undoAcceptedEdits.get(key)?.()
     undoAcceptedEdits.delete(key)
@@ -166,8 +166,8 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
         .map((rect) => [rect.getAttribute('data-measure-key'), rect]),
     )
     const boxes = props.measureBoxes
+    const edited = new Set(props.acceptedMeasureEdits.flatMap(change => measureRows(boxes, change.box).map(measureKey)))
     for (const box of boxes) {
-      // A box without a resolvable source range cannot be edited safely.
       if (!canEditMeasure(box)) continue
       const key = measureKey(box)
       let rect = previous.get(key)
@@ -192,13 +192,12 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
         })
         content.appendChild(rect)
       }
-      const geometry = box
-      if (!geometry || geometry.width <= 0 || geometry.height <= 0) {
+      if (box.width <= 0 || box.height <= 0) {
         rect.remove()
         continue
       }
-      rect.classList.toggle('has-local-edit', props.acceptedMeasureEdits.some((change) => measureKey(change.box) === key))
-      setMeasureZoneGeometry(rect, geometry)
+      rect.classList.toggle('has-local-edit', edited.has(key))
+      setMeasureZoneGeometry(rect, box)
     }
     for (const rect of previous.values()) rect.remove()
     if (hoverKey.value && !content.querySelector(`.measure-hot-zone[data-measure-key="${hoverKey.value}"]`)) {
