@@ -1,7 +1,7 @@
 <template>
   <div
     class="settings-view"
-    :lang="settings.draft.locale"
+    :lang="language"
     :style="{ '--sv-side': sidebar.width + 'px', '--sv-detail': preview.width + 'px' }"
   >
     <aside
@@ -359,14 +359,14 @@ import StorageSettingControl from '../components/settings/StorageSettingControl.
 import ToolSettingControl from '../components/settings/ToolSettingControl.vue'
 import { categories, settingsGroups, isLayoutField, type Setting, type SettingsCategory } from '../components/settings/settingsCatalog'
 import { useSettingsBrowser } from '../components/settings/useSettingsBrowser'
-import { useSettingsText } from '../components/settings/useSettingsText'
+import { useSettingsTranslation } from '../components/settings/useSettingsText'
 
 const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const settings = useSettingsStore()
 const message = useMessage()
 const log = useLogStore()
-const t = useSettingsText()
+const { language, t } = useSettingsTranslation()
 const {
   category, query, search, layout, matches, collapsed, allCollapsed, fold, changes,
   reset, modified, issues, setInvalid, revision, canSave, providerStatus,

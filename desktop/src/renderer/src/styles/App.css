@@ -11,25 +11,25 @@ body {
   font-family: 'Segoe UI Variable Text', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
-/* 旧主题保持静止，新主题的渐变边缘沿窗口对角线扫过。 */
-:root:active-view-transition-type(theme)::view-transition {
+/* 切换主题或语言时，新界面从左上角沿对角线展开。 */
+:root:active-view-transition-type(appearance)::view-transition {
   pointer-events: none;
 }
 
-:root:active-view-transition-type(theme)::view-transition-old(root),
-:root:active-view-transition-type(theme)::view-transition-new(root) {
+:root:active-view-transition-type(appearance)::view-transition-old(root),
+:root:active-view-transition-type(appearance)::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-:root:active-view-transition-type(theme)::view-transition-new(root) {
+:root:active-view-transition-type(appearance)::view-transition-new(root) {
   mask-image: linear-gradient(to bottom right, black 48%, transparent 52%);
   mask-size: 210% 210%;
   mask-repeat: no-repeat;
-  animation: theme-sweep 520ms cubic-bezier(.35, 0, .25, 1) both;
+  animation: appearance-sweep 520ms cubic-bezier(.35, 0, .25, 1) both;
 }
 
-@keyframes theme-sweep {
+@keyframes appearance-sweep {
   from { mask-position: 100% 100%; }
   to { mask-position: 0% 0%; }
 }

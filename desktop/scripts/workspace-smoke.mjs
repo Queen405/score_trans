@@ -523,7 +523,7 @@ test('主题切换从左上向右下过渡，跟随系统时只在实际变色�
   await page.evaluate(() => {
     window.sweeps = []
     document.addEventListener('animationstart', event => {
-      if (event.animationName !== 'theme-sweep') return
+      if (event.animationName !== 'appearance-sweep') return
       const sweep = document.getAnimations().find(a => a.animationName === event.animationName)
       window.sweeps.push(sweep.effect.getKeyframes().map(frame =>
         frame.webkitMaskPositionX + ' ' + frame.webkitMaskPositionY,
@@ -584,5 +584,55 @@ test('语法和设置导航侧栏常驻，快捷键和窄窗口不会隐藏目�
     assert.equal(await nav.locator('button').filter({ hasText: 'English' }).count(), 0)
     assert.equal(await nav.getByRole('button', { name: '键盘快捷键' }).count(), 0)
   }
+  assert.deepEqual(errors, [])
+})
+
+test('语言切换在预览时播放过渡，取消不保存，保存不重复播放', { timeout: 60_000 }, async t => {
+  const { page, errors } = await openWorkspace(t, { width: 1200, height: 760 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => {
+    window.sweepCount = 0
+    document.addEventListener('animationstart', event => {
+      if (event.animationName === 'appearance-sweep') window.sweepCount++
+    })
+  })
+  const choose = name => page.getByRole('radio', { name, exact: true }).click()
+  async function preview(language, count) {
+    await page.locator('.settings-view[lang="' + language + '"]').waitFor()
+    await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'))
+    assert.equal(await page.evaluate(() => window.sweepCount), count)
+  }
+  const settings = page.getByRole('button', { name: '设置', exact: true })
+  await settings.click()
+  await page.locator('.sv-category-button', { hasText: '界面与外观' }).click()
+  await choose('English')
+  await preview('en-US', 1)
+  await choose('简体中文')
+  await preview('zh-CN', 2)
+  await choose('English')
+  await preview('en-US', 3)
+  await page.locator('.settings-view').getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.locator('.settings-view').waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => localStorage.getItem('score-trans-locale')), null)
+  await settings.click()
+  await page.locator('.sv-category-button', { hasText: '界面与外观' }).click()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await choose('English')
+  await preview('en-US', 3)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await page.waitForFunction(() => localStorage.getItem('score-trans-locale') === 'en-US')
+  await preview('en-US', 3)
+  await page.getByRole('radiogroup', { name: 'Display language' }).evaluate(group => {
+    const [chinese, english] = group.querySelectorAll('button')
+    chinese.click()
+    queueMicrotask(() => {
+      english.click()
+      queueMicrotask(() => chinese.click())
+    })
+  })
+  await page.locator('.settings-view[lang="zh-CN"]').waitFor()
+  await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'))
+  assert.equal(await page.evaluate(() => localStorage.getItem('score-trans-locale')), 'en-US')
   assert.deepEqual(errors, [])
 })

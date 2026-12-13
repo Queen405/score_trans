@@ -1,11 +1,12 @@
-import { locale, translateFor } from '../../i18n'
-import { useSettingsStore } from '../../stores/settings'
+import { translateFor } from '../../i18n'
+import { useSettingsLocale } from '../../composables/app/useAppearanceTransition'
 
-// Preview the draft language in this page only. Saving still updates the app through setLocale.
+export function useSettingsTranslation() {
+  const language = useSettingsLocale()
+  const t = (key: string, vars?: Parameters<typeof translateFor>[2]) => translateFor(language.value, key, vars)
+  return { language, t }
+}
+
 export function useSettingsText() {
-  const settings = useSettingsStore()
-  return (key: string, vars?: Parameters<typeof translateFor>[2]) => translateFor(
-    settings.draftReady ? settings.draft.locale : locale.value,
-    key, vars,
-  )
+  return useSettingsTranslation().t
 }
