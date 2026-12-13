@@ -201,6 +201,30 @@ test('原谱页码按当前批次跳转，越界和取消不切页', { timeout: 
   assert.deepEqual(errors, [])
 })
 
+test('分谱校对提示从历史恢复并只跟随所属原谱页', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors, baseURL } = await openWorkspace(t, { width: 1200, height: 800 })
+  const warning = { key: 'warning.movementParts', params: { index: 2, before: 3, after: 4 } }
+  const pages = [1, 2].map(n => ({
+    input_file_name: 'score-' + n + '.png', jianpu_text: '1=C 4/4\n1 2 3 4 |',
+    error_message: n === 1 ? [warning] : [],
+  }))
+  const saved = await page.request.post(baseURL + '/history', {
+    headers: { Authorization: 'Bearer ' + token },
+    data: { pages, jianpu_text: pages.map((p, i) => '// @page ' + (i + 1) + '\n' + p.jianpu_text).join('\n') },
+  })
+  assert.ok(saved.ok())
+  await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  const review = button('待校对')
+  await review.click()
+  await page.getByText(/第 2 段的分谱结构有变化（3 → 4）/).last().waitFor()
+  assert.ok(await workspace.locator('.ws-toolbar').evaluate(el => el.scrollWidth <= el.clientWidth))
+  await workspace.locator('.ws-toolbar-left .page-nav').getByRole('button', { name: '下一页' }).click()
+  await review.waitFor({ state: 'hidden' })
+  assert.deepEqual(errors, [])
+})
+
 test('历史侧栏在同一批次内只切换源页，保留草稿且不重新校验', { timeout: 60_000 }, async t => {
   const { page, workspace, button, errors, baseURL } = await openWorkspace(t, { width: 1560, height: 990 })
   const pages = Array.from({ length: 22 }, (_, i) => ({
