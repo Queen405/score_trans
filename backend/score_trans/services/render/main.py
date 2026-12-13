@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from ...domain.jianpu import parse_jianpu_score
+from ...domain.jianpu import parse_jianpu_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.parse.live_jianpu import select_live_measure
 from ...models.common.errors import JianpuValidationError, RenderError
@@ -27,14 +27,10 @@ def render_jianpu_svg(
     jianpu_text: str | JianpuScore, options: RenderOptions | None = None
 ) -> str:
     options = options or RenderOptions()
-    score = (
-        jianpu_text
-        if isinstance(jianpu_text, JianpuScore)
-        else parse_jianpu_score(jianpu_text, title=options.title)
-    )
-    if not isinstance(jianpu_text, JianpuScore) and options.title is None:
-        options = replace(options, title=score.title)
-    return render_score_svg(score, options)
+    if isinstance(jianpu_text, JianpuScore):
+        return render_score_svg(jianpu_text, options)
+    scores = parse_jianpu_scores(jianpu_text, title=options.title)
+    return render_scores_svg(scores, options)
 
 
 def render_live_measure_preview(
