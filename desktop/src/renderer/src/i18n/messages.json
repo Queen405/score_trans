@@ -238,6 +238,7 @@
   "warning.duplicatePitch": ["未识别音符 {id} 与和弦头同音高，跳过插入", "Skipped note {id} because its pitch matches a chord tone."],
   "warning.dynamic": ["小节 {measure} 含不支持的力度 {value}，简谱文本已忽略", "Ignored unsupported dynamic {value} in measure {measure}."],
   "warning.normalizationChanged": ["规范化改变了分谱或时值，已保留转写原文", "Normalization changed the parts or timing. The original transcription was kept."],
+  "warning.unmatchedWedge": ["第 {measure} 小节渐强或渐弱缺少匹配端点，已省略该记号。", "An unmatched crescendo or diminuendo in measure {measure} was omitted."],
   "warning.tupletOctave": ["第 {measure} 小节八度线端点在连音组内，组内按实际音高标注高低音点。", "Measure {measure} has an octave line ending or starting inside a tuplet. Its notes use sounding pitch with octave dots."],
   "warning.flatten": ["声部「{part}」包含 {count} 个 voice，flatten 模式下已拍平为单声部输出（真复调可能有损）；若需无损请使用 polyphony_mode=auto/preserve。", "Part “{part}” has {count} voices. Flattening can lose polyphony. Use auto or preserve to keep the voices."],
   "warning.grace": ["小节 {measure} 倚音缺少同声线主音", "A grace note in measure {measure} has no principal note in the same voice."],

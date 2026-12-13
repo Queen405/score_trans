@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from itertools import groupby
 
 from ...models.common.types import (
     AccidentalMode,
@@ -25,6 +26,7 @@ from .notation_body import _score_to_jianpu_text
 from .octave_ranges import prepare_octave_ranges
 from .part_groups import group_suffixes
 from .text_anchors import _text_anchors, _text_anchors_raw, _utf16_offset
+from .wedges import writable_wedges
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,7 @@ def score_to_jianpu_document(
         return scores_to_jianpu_document(
             [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
         )
-    prepared = serializable_score(score)
+    prepared = serializable_score(writable_wedges([[score]])[0][0])
     prepare_octave_ranges([prepared], polyphony_mode)
     text = _score_to_jianpu_text(
         prepared,
@@ -133,7 +135,7 @@ def scores_to_jianpu_document(
         )
 
     scores, polyphony_mode = _prepare_scores(
-        scores, polyphony_mode, voice_plan
+        scores, polyphony_mode, voice_plan, group_markers is None
     )
     if source_tempos_only:
         _source_tempos(scores, reset_source_tempo)
@@ -145,11 +147,15 @@ def _prepare_scores(
     scores: list[JianpuScore],
     polyphony_mode: PolyphonyMode,
     voice_plan: VoicePlan | None,
+    standalone: bool,
 ) -> tuple[list[JianpuScore], PolyphonyMode]:
     if polyphony_mode == "preserve":
         scores = preserve_voice_scores(scores, voice_plan=voice_plan)
         polyphony_mode = "auto"
     scores = _resolve_multi_voice(scores, polyphony_mode)
+    if standalone:
+        pages = [list(row) for _, row in groupby(scores, key=lambda s: s.page_index)]
+        scores = [s for row in writable_wedges(pages) for s in row]
     scores = [serializable_score(score) for score in scores]
     prepare_octave_ranges(scores, polyphony_mode)
     return scores, polyphony_mode
