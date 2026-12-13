@@ -25,10 +25,9 @@
   color: var(--text-primary);
   font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
 }
-.settings-view.sv-no-sidebar { grid-template-columns: minmax(0, 1fr); }
 .settings-view button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .settings-view .n-icon { flex: none; }
-.settings-view :is(.sv-action, .sv-icon-button, .sv-restore, .sv-category-button, .sv-group, .sv-footnote-link) {
+.settings-view :is(.sv-action, .sv-icon-button, .sv-category-button, .sv-group, .sv-footnote-link) {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -61,7 +60,7 @@
   font-size: 16px;
   border-radius: 4px;
 }
-.settings-view :is(.sv-action, .sv-icon-button, .sv-restore):hover:not(:disabled) {
+.settings-view :is(.sv-action, .sv-icon-button):hover:not(:disabled) {
   color: var(--text-primary);
   background: var(--sv-hover);
 }
@@ -122,7 +121,6 @@
   padding: 16px var(--sv-pad);
   border-bottom: 1px solid var(--sv-line);
 }
-.settings-view .sv-restore { padding: 0 8px; height: 35px; font-size: 13px; border-radius: 4px; }
 .settings-view .sv-search {
   display: flex;
   flex: 1;
@@ -338,8 +336,7 @@
     z-index: 6;
     box-shadow: -3px 0 16px #0001;
   }
-  .settings-view .sv-curtain,
-  .settings-view .sv-shade {
+  .settings-view .sv-curtain {
     position: absolute;
     inset: 0;
     border: 0;
@@ -348,9 +345,7 @@
   }
 }
 @media (max-width: 850px) {
-  .settings-view { grid-template-columns: minmax(0, 1fr); --sv-pad: 15px; }
-  .settings-view .sv-sidebar { position: absolute; inset: 0 auto 0 0; z-index: 8; width: min(244px, 85vw); }
-  .settings-view .sv-shade { z-index: 7; }
+  .settings-view { --sv-pad: 15px; }
   .settings-view .sv-search kbd { display: none; }
   .settings-view .sv-footer-actions { margin-left: auto; }
   .settings-view .sv-footnote { display: none; }

@@ -560,3 +560,29 @@ test('主题切换从左上向右下过渡，跟随系统时只在实际变色�
   await page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'))
   assert.deepEqual(errors, [])
 })
+
+test('语法和设置导航侧栏常驻，快捷键和窄窗口不会隐藏目录', { timeout: 60_000 }, async t => {
+  const { page, errors } = await openWorkspace(t, { width: 1200, height: 800 })
+  for (const [tab, selector, heading] of [
+    ['语法', '#syntax-directory', '快速开始'],
+    ['设置', '#settings-navigation', '界面与外观'],
+  ]) {
+    await page.setViewportSize({ width: 1200, height: 800 })
+    await page.getByRole('button', { name: tab, exact: true }).click()
+    const nav = page.locator(selector)
+    await nav.waitFor()
+    for (const key of ['Control+b', 'Meta+b']) {
+      await page.keyboard.press(key)
+      assert.ok(await nav.isVisible(), tab + key)
+    }
+    await page.setViewportSize({ width: 800, height: 700 })
+    await nav.getByRole('button', { name: heading }).click()
+    await page.keyboard.press('Control+f')
+    assert.ok(await page.locator('input:focus').count())
+    await page.keyboard.press('Escape')
+    assert.ok(await nav.isVisible())
+    assert.equal(await nav.locator('button').filter({ hasText: 'English' }).count(), 0)
+    assert.equal(await nav.getByRole('button', { name: '键盘快捷键' }).count(), 0)
+  }
+  assert.deepEqual(errors, [])
+})

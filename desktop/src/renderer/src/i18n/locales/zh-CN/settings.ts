@@ -3,7 +3,6 @@ const settings = {
     search: '搜索设置名称、功能或关键字',
     noResults: '没有匹配的设置',
     clearSearch: '清空搜索',
-    showNav: '展开目录',
     collapse: '折叠全部分组',
     expand: '展开全部分组',
     resizeNav: '拖动调整目录宽度，双击恢复默认',

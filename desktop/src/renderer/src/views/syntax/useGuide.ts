@@ -1,6 +1,6 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
-import { locale, type LocaleCode } from '../../i18n'
+import { locale as language } from '../../i18n'
 import { groupsFor, guideEntry, messages, pageFor, relatedEntries, searchGuide } from './guide'
 import type { GuidePage, GroupId, GuideEntry } from './guide'
 import type { EntryId } from './catalog'
@@ -18,7 +18,6 @@ function position(selection?: EntryId): ReadingPosition {
 
 export function useGuide() {
   const message = useMessage()
-  const language = ref<LocaleCode>(locale.value)
   const labels = computed(() => messages[language.value])
   const list = ref<HTMLElement>()
   const page = ref<GuidePage>('ref')
@@ -73,7 +72,6 @@ export function useGuide() {
     })
   }
 
-  watch(locale, value => { language.value = value })
   watch(language, reveal)
   watch(search, (value, last) => {
     if (!last && value) reading.value.scrollTop = list.value?.scrollTop ?? 0

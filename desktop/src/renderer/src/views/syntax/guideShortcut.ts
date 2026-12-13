@@ -5,11 +5,10 @@ interface GuideFocus {
   canPick: boolean
 }
 
-type GuideAction = 'search' | 'sidebar' | 'copy' | 'escape' | 'next' | 'previous' | 'pick'
+type GuideAction = 'search' | 'copy' | 'escape' | 'next' | 'previous' | 'pick'
 
 function command(key: string, shift: boolean): GuideAction | null {
   if (key === 'f') return 'search'
-  if (key === 'b') return 'sidebar'
   if (key === 'c' && shift) return 'copy'
   return null
 }

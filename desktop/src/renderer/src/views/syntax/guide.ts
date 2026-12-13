@@ -118,22 +118,21 @@ export function searchGuide(query: string, current: GuidePage): GuideGroup[] {
 }
 
 export function panelSizes(
-  width: number, windowWidth: number, showNav: boolean, showDetails: boolean,
+  width: number, windowWidth: number, showDetails: boolean,
   preferred: { nav?: number; info?: number },
 ) {
   const drawer = windowWidth <= 1050
-  const overlay = windowWidth <= 780
   const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(v)))
-  const defaultNav = overlay ? 246 : windowWidth <= 1250 ? 184 : clamp(windowWidth * 0.142, 200, 244)
+  const defaultNav = windowWidth <= 1250 ? 184 : clamp(windowWidth * 0.142, 200, 244)
   const defaultInfo = drawer ? 373 : windowWidth <= 1250 ? 318 : clamp(windowWidth * 0.24, 332, 416)
   const room = width - 480
   const navMin = 180
   const infoMin = 274
   const fixedInfo = !drawer && showDetails
-  const navLimit = overlay ? Math.floor(width * 0.9) : room - (fixedInfo ? infoMin : 0)
+  const navLimit = room - (fixedInfo ? infoMin : 0)
   const navMax = Math.max(navMin, Math.min(400, navLimit))
   const nav = clamp(preferred.nav ?? defaultNav, navMin, navMax)
-  const workWidth = width - (!overlay && showNav ? nav : 0)
+  const workWidth = width - nav
   const infoMax = Math.max(infoMin, Math.min(720, drawer ? Math.floor(workWidth * 0.97) : workWidth - 480))
   const info = clamp(preferred.info ?? defaultInfo, infoMin, infoMax)
   return {

@@ -5,7 +5,6 @@ const settings: typeof zhSettings = {
     search: 'Search settings by name or keyword',
     noResults: 'No matching settings',
     clearSearch: 'Clear search',
-    showNav: 'Show navigation',
     collapse: 'Collapse all groups',
     expand: 'Expand all groups',
     resizeNav: 'Drag to resize the navigation pane. Double-click to reset.',

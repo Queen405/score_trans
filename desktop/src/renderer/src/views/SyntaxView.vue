@@ -2,12 +2,11 @@
   <div
     ref="root"
     class="syntax-guide"
-    :class="{ 'no-left': !left, 'no-right': !showInfo }"
+    :class="{ 'no-right': !showInfo }"
     :style="{ '--side': sizes.nav.width + 'px', '--detail': sizes.info.width + 'px' }"
     :lang="language"
   >
     <aside
-      v-show="left"
       id="syntax-directory"
       class="guide-nav"
     >
@@ -58,44 +57,9 @@
           </button>
         </template>
       </nav>
-      <div class="guide-options">
-        <button
-          :title="labels.switchLanguage"
-          :lang="language === 'zh-CN' ? 'en' : 'zh-CN'"
-          @click="language = language === 'zh-CN' ? 'en-US' : 'zh-CN'"
-        >
-          <NIcon :component="LanguageOutline" />
-          {{ labels.language }}
-        </button>
-        <button
-          class="icon-button"
-          :title="labels.keys"
-          :aria-label="labels.keys"
-          @click="help?.showModal()"
-        >
-          <NIcon :component="KeypadOutline" />
-        </button>
-      </div>
     </aside>
-    <button
-      v-if="left && mobile"
-      class="nav-backdrop"
-      :aria-label="labels.hideNav"
-      @click="left = false"
-    />
     <div class="guide-main">
       <div class="toolbar">
-        <button
-          v-if="!left"
-          class="show-directory"
-          :title="labels.showNav + ' (' + modKey + '+B)'"
-          aria-controls="syntax-directory"
-          aria-expanded="false"
-          @click="toggleLeft"
-        >
-          <PanelIcon />
-          {{ labels.showNav }}
-        </button>
         <label class="search">
           <NIcon
             :component="SearchOutline"
@@ -359,36 +323,6 @@
         </aside>
       </div>
     </div>
-    <dialog
-      ref="help"
-      class="help"
-      :aria-label="labels.keys"
-      @click.self="help?.close()"
-    >
-      <div class="dlg-top">
-        <strong>{{ labels.keys }}</strong>
-        <button
-          class="icon-button"
-          :aria-label="labels.close"
-          @click="help?.close()"
-        >
-          <NIcon :component="CloseOutline" />
-        </button>
-      </div>
-      <div
-        v-for="[label, keys] in shortcuts"
-        :key="label"
-        class="hotkeys"
-      >
-        {{ label }}
-        <div class="key">
-          <kbd
-            v-for="key in keys.split(' ')"
-            :key="key"
-          >{{ key }}</kbd>
-        </div>
-      </div>
-    </dialog>
   </div>
 </template>
 
@@ -398,7 +332,7 @@ import { NDropdown, NIcon } from 'naive-ui'
 import {
   BookOutline, ChevronDownOutline, ChevronForwardOutline, CloseOutline, ColorWandOutline,
   CopyOutline, CreateOutline, DocumentTextOutline, FlashOutline, FunnelOutline, GridOutline,
-  KeypadOutline, LanguageOutline, LayersOutline, MusicalNotesOutline, SearchOutline, TextOutline, TimerOutline,
+  LayersOutline, MusicalNotesOutline, SearchOutline, TextOutline, TimerOutline,
 } from '@vicons/ionicons5'
 import SyntaxHighlightText from '../components/SyntaxHighlightText.vue'
 import PaneDivider from '../components/PaneDivider.vue'
@@ -429,18 +363,15 @@ const sections = (['start', 'ref', ...chapterPages] as const).map(id => ({
 const root = ref<HTMLElement>()
 const input = ref<HTMLInputElement>()
 const inspector = ref<HTMLElement>()
-const help = ref<InstanceType<typeof window.HTMLDialogElement>>()
 const directory = ref(true)
 const filterOpen = ref(false)
 const width = ref(window.innerWidth)
-const mobile = computed(() => width.value <= 780)
 const drawer = computed(() => width.value <= 1050)
-const left = ref(!mobile.value)
 const right = ref(!drawer.value)
 const showInfo = computed(() => !intro.value && right.value)
 const preferred = reactive<{ nav?: number; info?: number }>({})
 const areaWidth = ref(width.value)
-const sizes = computed(() => panelSizes(areaWidth.value, width.value, left.value, showInfo.value, preferred))
+const sizes = computed(() => panelSizes(areaWidth.value, width.value, showInfo.value, preferred))
 const filterLabel = computed(() => current.value.filter ? labels.value.sections[current.value.filter]
   : page.value === 'tech' && !search.value ? labels.value.allInstruments : labels.value.allSections)
 const filters = computed(() => [
@@ -448,22 +379,9 @@ const filters = computed(() => [
   ...groups.value.map(({ id }) => ({ key: id, label: labels.value.sections[id] })),
 ])
 const modKey = window.navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'
-const shortcuts = computed(() => [
-  [labels.value.search, modKey + ' F'],
-  [labels.value.navKey, modKey + ' B'],
-  [labels.value.stepKey, '↑ ↓'],
-  [labels.value.detailKey, 'Enter'],
-  [labels.value.copy, modKey + ' Shift C'],
-  [labels.value.clearKey, 'Esc'],
-])
 
 function selectFilter(key: GroupId | 'all') {
   filterBy(key === 'all' ? undefined : key)
-}
-
-function toggleLeft() {
-  left.value = !left.value
-  if (mobile.value) right.value = false
 }
 
 function toggleRight() {
@@ -472,7 +390,6 @@ function toggleRight() {
 }
 
 function navigate(id: GuidePage) {
-  if (mobile.value) left.value = false
   if (drawer.value) right.value = false
   open(id)
 }
@@ -497,14 +414,12 @@ function clearSearch() {
 
 function focusSearch(): void {
   filterOpen.value = false
-  if (mobile.value) left.value = false
   if (drawer.value) right.value = false
   input.value?.select()
 }
 
 function escapeGuide(target: HTMLElement): void {
-  if (mobile.value && left.value) left.value = false
-  else if (drawer.value && right.value) right.value = false
+  if (drawer.value && right.value) right.value = false
   else if (query.value) query.value = ''
   else if (target === input.value) input.value.blur()
   else right.value = false
@@ -512,7 +427,7 @@ function escapeGuide(target: HTMLElement): void {
 
 useGuideKeyboard(guide, {
   active: () => props.active, root, input, filterOpen,
-  focusSearch, toggleLeft, escapeGuide, pick,
+  focusSearch, escapeGuide, pick,
 })
 
 function measure() {
@@ -520,14 +435,12 @@ function measure() {
   if (root.value?.clientWidth) areaWidth.value = root.value.clientWidth
 }
 
-watch(mobile, value => { left.value = !value })
 watch(drawer, value => { right.value = !value })
 watch(search, value => { if (value && drawer.value) right.value = false })
 watch(selected, () => { if (inspector.value) inspector.value.scrollTop = 0 })
-watch([page, language, left, () => props.active], () => {
+watch([page, language, () => props.active], () => {
   filterOpen.value = false
   if (props.active) measure()
-  else help.value?.close()
 }, { flush: 'post' })
 
 onMounted(() => {

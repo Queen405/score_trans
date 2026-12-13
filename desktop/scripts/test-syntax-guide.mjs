@@ -78,28 +78,29 @@ test('example source, header and playback availability follow the notation being
   assert.equal(guideEntry('tupletDuration', 'zh-CN').notation, '2/3$q1. s2$')
 })
 
-test('pane limits keep the table usable and do not reserve space for hidden panels', () => {
-  const defaults = panelSizes(1306, 1358, true, true, {})
+test('pane limits keep the table usable and reserve space for the navigation', () => {
+  const defaults = panelSizes(1306, 1358, true, {})
   assert.equal(defaults.nav.width, 200)
   assert.equal(defaults.info.width, 332)
   for (const width of [1051, 1100, 1250, 1358, 1707, 2560]) {
     const space = width - 52
-    const sizes = panelSizes(space, width, true, true, { nav: 1000, info: 1000 })
+    const sizes = panelSizes(space, width, true, { nav: 1000, info: 1000 })
     assert.ok(space - sizes.nav.width - sizes.info.width >= 480)
     for (const panel of Object.values(sizes)) {
       assert.ok(panel.min <= panel.width && panel.width <= panel.max)
     }
   }
-  assert.equal(panelSizes(1100, 1152, false, true, { info: 650 }).info.width, 620)
-  assert.equal(panelSizes(1100, 1152, true, false, { nav: 400 }).nav.width, 400)
-  assert.ok(panelSizes(390, 390, false, true, { info: 540 }).info.width < 390)
+  assert.equal(panelSizes(1100, 1152, true, { info: 650 }).info.width, 436)
+  assert.equal(panelSizes(1100, 1152, false, { nav: 400 }).nav.width, 400)
+  assert.ok(panelSizes(748, 800, true, { info: 540 }).info.width < 748 - 180)
 })
 
 test('guide shortcuts respect IME, search text, menu ownership and focused controls', async () => {
   const { guideShortcut } = await import(moduleUrl(new URL('../src/renderer/src/views/syntax/guideShortcut.ts', import.meta.url)))
   const key = (key, event = {}, state = {}) => guideShortcut({ key, ...event }, { canPick: true, ...state })
   assert.equal(key('f', { ctrlKey: true }), 'search')
-  assert.equal(key('B', { metaKey: true }), 'sidebar')
+  assert.equal(key('b', { ctrlKey: true }), null)
+  assert.equal(key('B', { metaKey: true }), null)
   assert.equal(key('C', { ctrlKey: true, shiftKey: true }), 'copy')
   assert.equal(key('Enter', { isComposing: true }), null)
   assert.equal(key('ArrowDown', { defaultPrevented: true }), null)

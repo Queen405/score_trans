@@ -2,16 +2,13 @@
   <div
     class="settings-view"
     :lang="settings.draft.locale"
-    :class="{ 'sv-no-sidebar': !left }"
     :style="{ '--sv-side': sidebar.width + 'px', '--sv-detail': preview.width + 'px' }"
   >
     <aside
-      v-show="left"
       id="settings-navigation"
       class="sv-sidebar"
     >
       <PaneDivider
-        v-if="!mobile"
         class="resize-left"
         :size="sidebar"
         :label="t('settings.view.resizeNav')"
@@ -41,25 +38,8 @@
         </button>
       </nav>
     </aside>
-    <button
-      v-if="left && mobile"
-      class="sv-shade"
-      type="button"
-      :aria-label="t('common.action.close')"
-      @click="left = false"
-    />
     <section class="sv-main">
       <header class="sv-toolbar">
-        <button
-          v-if="!left"
-          type="button"
-          aria-controls="settings-navigation"
-          class="sv-restore"
-          :title="t('settings.view.showNav') + ' (' + modifier + '+B)'"
-          @click="left = true"
-        >
-          <PanelIcon />{{ t('settings.view.showNav') }}
-        </button>
         <div
           role="search"
           class="sv-search"
@@ -127,7 +107,7 @@
         <div
           ref="scroll"
           class="sv-page-body"
-          :inert="settings.saving || (mobile && left) || (compact && showPreview)"
+          :inert="settings.saving || (compact && showPreview)"
         >
           <div
             v-if="settings.loading"
@@ -407,9 +387,7 @@ const modifier = window.navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'
 const searchInput = ref<HTMLInputElement>()
 const scroll = ref<HTMLElement>()
 const width = ref(window.innerWidth)
-const mobile = computed(() => width.value <= 850)
 const compact = computed(() => width.value <= 1070)
-const left = ref(!mobile.value)
 const previewOpen = ref(!compact.value)
 const sideWidth = ref<number>()
 const previewWidth = ref<number>()
@@ -425,7 +403,7 @@ const sidebar = computed(() => {
   return { width: Math.min(max, sideWidth.value ?? initial), min: 186, max }
 })
 const preview = computed(() => {
-  const max = Math.min(730, Math.max(300, width.value - (left.value ? sidebar.value.width : 0) - 545))
+  const max = Math.min(730, Math.max(300, width.value - sidebar.value.width - 545))
   const initial = Math.min(510, Math.max(335, Math.round(width.value * 0.29)))
   return { width: Math.min(max, previewWidth.value ?? initial), min: 300, max }
 })
@@ -450,7 +428,6 @@ function selectCategory(target: SettingsCategory) {
   if (!search.value) scrollPositions.set(category.value, scroll.value?.scrollTop ?? 0)
   category.value = target
   query.value = ''
-  if (mobile.value) left.value = false
   if (compact.value) previewOpen.value = false
   void nextTick(() => { if (scroll.value) scroll.value.scrollTop = scrollPositions.get(target) ?? 0 })
 }
@@ -468,15 +445,12 @@ function onKey(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   if (event.ctrlKey || event.metaKey) {
     if (key === 'f') {
-      if (mobile.value) left.value = false
       if (compact.value) previewOpen.value = false
       searchInput.value?.select()
-    } else if (key === 'b') left.value = !left.value
-    else if (key === 's') void save()
+    } else if (key === 's') void save()
     else return
   } else if (key === 'escape') {
-    if (mobile.value && left.value) left.value = false
-    else if (compact.value && showPreview.value) previewOpen.value = false
+    if (compact.value && showPreview.value) previewOpen.value = false
     else if (query.value) clearSearch()
     else if (target === searchInput.value) searchInput.value.blur()
     else return
@@ -484,7 +458,6 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-watch(mobile, small => { left.value = !small })
 watch(compact, small => { previewOpen.value = !small })
 watch(search, (value, previous) => {
   if (!previous && value) scrollPositions.set(category.value, scroll.value?.scrollTop ?? 0)

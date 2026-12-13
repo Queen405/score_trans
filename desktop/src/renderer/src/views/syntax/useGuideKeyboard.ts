@@ -9,7 +9,6 @@ interface GuideKeyboard {
   input: Ref<HTMLInputElement | undefined>
   filterOpen: Ref<boolean>
   focusSearch: () => void
-  toggleLeft: () => void
   escapeGuide: (target: HTMLElement) => void
   pick: (id: EntryId) => void
 }
@@ -37,9 +36,6 @@ export function useGuideKeyboard(guide: ReturnType<typeof useGuide>, ui: GuideKe
     switch (action) {
       case 'search':
         ui.focusSearch()
-        break
-      case 'sidebar':
-        ui.toggleLeft()
         break
       case 'copy':
         if (!detail.value) return

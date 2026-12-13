@@ -175,30 +175,6 @@
   grid-template-rows: auto minmax(0, 1fr);
   container-type: inline-size;
 }
-.syntax-guide .show-directory {
-  flex: none;
-  height: 35px;
-  padding: 0 8px;
-  border-radius: 4px;
-  color: var(--sub);
-  font-size: 13px;
-}
-.syntax-guide .show-directory:hover {
-  background: var(--navitem-hover);
-  color: var(--ink);
-}
-.syntax-guide .guide-options {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 12px 6px 17px;
-  border-top: 1px solid var(--line);
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.syntax-guide .guide-options button:hover { color: var(--ink); }
-
 
 /* Split panes */
 .syntax-guide .stage {
@@ -208,8 +184,7 @@
   min-width: 0;
   position: relative;
 }
-.syntax-guide.no-right .stage,
-.syntax-guide.no-left { grid-template-columns: minmax(0, 1fr); }
+.syntax-guide.no-right .stage { grid-template-columns: minmax(0, 1fr); }
 .syntax-guide .list {
   display: flex;
   min-width: 0;
@@ -564,14 +539,6 @@
 .syntax-guide dialog .score { max-height: 48vh; }
 .syntax-guide dialog .scorehead { font-size: 19px; margin-bottom: 20px; }
 .syntax-guide dialog .music>.n-icon { display: none; }
-.syntax-guide .help { max-width: 390px; }
-.syntax-guide .hotkeys {
-  display: flex;
-  justify-content: space-between;
-  padding: 11px 21px;
-  border-bottom: 1px solid var(--faint);
-  font-size: 13.5px;
-}
 .syntax-guide .guide { padding: 6px var(--pad) 16px; max-width: calc(820px + 2 * var(--pad)); margin: auto; }
 .syntax-guide .guide h2 { font-size: 24px; font-weight: 610; }
 .syntax-guide .guide p { color: var(--sub); line-height: 1.85; margin: 10px 0 18px; }
@@ -678,15 +645,6 @@
   .syntax-guide .veil { display: block; position: absolute; inset: 0; background: #161f2b30; z-index: 4; }
 }
 @media (max-width: 780px) {
-  .syntax-guide { grid-template-columns: minmax(0, 1fr); }
-  .syntax-guide .guide-nav {
-    position: absolute;
-    z-index: 8;
-    inset: 0 auto 0 0;
-    width: min(var(--side), 90vw);
-    box-shadow: 4px 0 24px #0002;
-  }
-  .syntax-guide .nav-backdrop { position: absolute; inset: 0; z-index: 7; background: #161f2b30; }
   .syntax-guide .toolbar { padding-block: 14px; }
   .syntax-guide .guide .music { padding: 15px; }
 }
