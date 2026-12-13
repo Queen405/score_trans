@@ -23,6 +23,7 @@ from ..voices import (
 from .emission_lanes import _score_with_serializable_slurs
 from .notation_body import _score_to_jianpu_text
 from .octave_ranges import prepare_octave_ranges
+from .part_groups import group_suffixes
 from .text_anchors import _text_anchors, _text_anchors_raw, _utf16_offset
 
 logger = logging.getLogger(__name__)
@@ -122,6 +123,7 @@ def scores_to_jianpu_document(
     source_tempos_only: bool = False,
     reset_source_tempo: bool = False,
     voice_plan: VoicePlan | None = None,
+    group_markers: list[str] | None = None,
 ) -> JianpuDocument:
     if not scores:
         return score_to_jianpu_document(
@@ -151,19 +153,8 @@ def scores_to_jianpu_document(
 
     part_anchors: list[list[TextAnchor]] = []
     part_offsets: list[int] = []
-    source_staves: dict[tuple[int, str], set[str]] = {}
-    source_parts_by_name: dict[tuple[int, str], set[str]] = {}
-    for score in scores:
-        if score.musicxml_part_id and score.part_staff:
-            source_staves.setdefault(
-                (score.page_index, score.musicxml_part_id), set()
-            ).add(score.part_staff)
-        if score.musicxml_part_id and is_grand_staff_name(score.part_name):
-            name, _ = split_staff_name(score.part_name)
-            source_parts_by_name.setdefault(
-                (score.page_index, " ".join(name.casefold().split())), set()
-            ).add(score.musicxml_part_id)
-
+    source_staves, source_parts_by_name = _staff_names(scores)
+    suffixes = group_suffixes(scores) if group_markers is None else group_markers
     full_text = ""
     current_page_index = -1
     part_in_page = 0
@@ -215,7 +206,7 @@ def scores_to_jianpu_document(
             # Keep two separately imported same-named performers distinguishable.
             name = f"{name} (staff 1)"
         encoded_name = json.dumps(name, ensure_ascii=False)
-        marker = f"// @part {part_in_page} name={encoded_name}"
+        marker = f"// @part {part_in_page} name={encoded_name}{suffixes[index]}"
         full_text += marker + "\n"
         part_offsets.append(len(full_text))
         full_text += part_text
@@ -239,3 +230,22 @@ def scores_to_jianpu_document(
         anchors=all_anchors,
         text_hash=hashlib.sha256(full_text.encode("utf-8")).hexdigest(),
     )
+
+
+def _staff_names(
+    scores: list[JianpuScore],
+) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[int, str], set[str]]]:
+    source_staves: dict[tuple[int, str], set[str]] = {}
+    source_parts_by_name: dict[tuple[int, str], set[str]] = {}
+    for score in scores:
+        if score.musicxml_part_id and score.part_staff:
+            source_staves.setdefault(
+                (score.page_index, score.musicxml_part_id), set()
+            ).add(score.part_staff)
+        if score.musicxml_part_id and is_grand_staff_name(score.part_name):
+            name, _ = split_staff_name(score.part_name)
+            source_parts_by_name.setdefault(
+                (score.page_index, " ".join(name.casefold().split())), set()
+            ).add(score.musicxml_part_id)
+
+    return source_staves, source_parts_by_name

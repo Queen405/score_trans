@@ -13,7 +13,8 @@ from ...domain.text_attachments import (
     build_source_text_attachments,
 )
 from ...domain.part_names import unify_part_names
-from ...domain.voices import collect_voice_plan
+from ...domain.voices import collect_voice_plan, preserve_voice_scores
+from ...domain.write.part_groups import page_suffixes
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.messages import LocalizedMessage
 from ...models.common.types import (
@@ -229,16 +230,25 @@ def _write_batch(pending: list[_PendingPage]) -> MusicXmlBatchConvertResponse:
             for score in item.scores
         ]
     )
+    pages = [
+        preserve_voice_scores(item.scores, voice_plan=plan)
+        if item.options.polyphony_mode == "preserve"
+        else item.scores
+        for item in pending
+    ]
+    suffixes = iter(page_suffixes(pages))
     results: list[MusicXmlBatchPageResult] = []
-    for item in pending:
+    for item, rows in zip(pending, pages, strict=True):
         with collect_warnings() as captured:
             document = scores_to_jianpu_document(
-                item.scores,
+                rows,
                 accidental_mode=item.options.accidental_mode,
-                polyphony_mode=item.options.polyphony_mode,
+                polyphony_mode="auto"
+                if item.options.polyphony_mode == "preserve"
+                else item.options.polyphony_mode,
+                group_markers=[next(suffixes) for _ in rows],
                 source_tempos_only=True,
                 reset_source_tempo=item.reset_tempo,
-                voice_plan=plan,
             )
         results.append(
             MusicXmlBatchPageResult(
