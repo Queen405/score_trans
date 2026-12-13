@@ -217,7 +217,7 @@ const showPageSummary = computed(() =>
   hasLiveJianpuPageMarkers(props.modelValue) && numbering.value.pages.length > 0,
 )
 const viewport = useEditorViewport(props)
-const { gutterRef, textareaRef, syncScroll, highlightScrollStyle } = viewport
+const { gutterRef, textareaRef, syncScroll } = viewport
 const transposing = ref(false)
 const { scheduleKeyChangeCheck, flushPendingAutoTranspose } = useAutoTranspose({
   props, transposing, textareaRef, emit,
@@ -229,7 +229,7 @@ const {
   ctrlHoverAnchor, ctrlHoverOffset, handleEditorClick, handleEditorMouseMove,
   clearCtrlHover, handleEditorKeyUp,
 } = useEditorLinks(props, emit, viewport, emitCursorChange)
-const { highlightedLines } = useEditorHighlight(props, ctrlHoverAnchor)
+const { highlightedLines, highlightScrollStyle } = useEditorHighlight(props, ctrlHoverAnchor, viewport)
 const { playbackHighlightStyles } = useEditorPlayback(props, viewport)
 const {
   selectRange, getSelectionRange, focus, scrollToPage, currentPageIndex,

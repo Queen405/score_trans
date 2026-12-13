@@ -1,4 +1,4 @@
-import { computed, ref, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { loadEditorScroll, saveEditorScroll } from '../useViewPersistence'
 import { horizontalScrollIntoView } from '../../utils/editorViewport'
 
@@ -8,6 +8,7 @@ export function useEditorViewport(props: { modelValue: string; scrollPersistence
   const textareaRef = ref<HTMLTextAreaElement | null>(null)
   const scrollTop = ref(0)
   const scrollLeft = ref(0)
+  const viewportHeight = ref(0)
   const editorMetrics = ref({
     charWidth: 7.8,
     lineHeight: 22.75,
@@ -15,9 +16,6 @@ export function useEditorViewport(props: { modelValue: string; scrollPersistence
     paddingTop: 8,
   })
   let resizeObserver: ResizeObserver | null = null
-  const highlightScrollStyle = computed(() => ({
-    transform: `translate(${-scrollLeft.value}px, ${-scrollTop.value}px)`,
-  }))
   function scrollLineIntoView(el: HTMLTextAreaElement, line: number, align: 'nearest' | 'start' = 'nearest'): void {
     const metrics = editorMetrics.value
     const top = metrics.paddingTop + line * metrics.lineHeight
@@ -100,6 +98,8 @@ export function useEditorViewport(props: { modelValue: string; scrollPersistence
     const el = textareaRef.value
     if (!el) return
 
+    viewportHeight.value = el.clientHeight
+    if (!viewportHeight.value) return
     const style = window.getComputedStyle(el)
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('2d')
@@ -135,6 +135,6 @@ export function useEditorViewport(props: { modelValue: string; scrollPersistence
 
   return {
     textareaRef, gutterRef, editorMetrics, scrollTop, scrollLeft,
-    scrollLineIntoView, scrollRangeIntoView, scrollNoteIntoView, highlightScrollStyle, syncScroll
+    scrollLineIntoView, scrollRangeIntoView, scrollNoteIntoView, viewportHeight, syncScroll
   }
 }
