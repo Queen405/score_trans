@@ -15,8 +15,19 @@ def apply_text_anchors(score: JianpuScore, anchors: list[TextAnchor]) -> None:
     ]
     events.sort(key=lambda event: event.source_start_utf16 or 0)
 
+    boundaries = {
+        b.mark_offset: b
+        for m in score.measures
+        for b in m.text_blocks
+        if b.mark_offset is not None
+    }
     for anchor in anchors:
         if not anchor.valid:
+            continue
+        if anchor.role in {"wedge", "octave-shift"}:
+            block = boundaries.get(anchor.start_utf16)
+            if block and anchor.source_id not in block.direction_sources:
+                block.direction_sources.append(anchor.source_id)
             continue
         event = _event_for_anchor(events, anchor)
         if event is None:
