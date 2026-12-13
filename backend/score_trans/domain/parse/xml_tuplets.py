@@ -1,4 +1,4 @@
-"""根据显式连音边界、时值比例和符杠恢复连音组。"""
+"""根据时值比例和符杠恢复未标明边界的连音组。"""
 
 from __future__ import annotations
 
@@ -321,69 +321,3 @@ def _read_beams(note: ET.Element, ns: str) -> list[Beam]:
             )
         )
     return beams
-
-
-def _apply_tuplet_notations(
-    event: Event,
-    notations: ET.Element | None,
-    ns: str,
-    measure_number: str,
-    cursor: Fraction,
-    active_tuplets: list[tuple[str, str]],
-) -> None:
-    event.tuplet_spans = [
-        TupletSpan(id=group_id, number=number) for number, group_id in active_tuplets
-    ]
-    if notations is None:
-        _sync_primary_tuplet(event)
-        return
-
-    for tuplet in notations.findall(_q(ns, "tuplet")):
-        number = tuplet.get("number") or "1"
-        kind = tuplet.get("type")
-        if kind == "start":
-            group_id = f"{measure_number}:{number}:{cursor}:{len(active_tuplets)}"
-            active_tuplets.append((number, group_id))
-            event.tuplet_spans.append(
-                TupletSpan(id=group_id, number=number, start=True)
-            )
-        if kind == "stop":
-            active_index = next(
-                (
-                    index
-                    for index in range(len(active_tuplets) - 1, -1, -1)
-                    if active_tuplets[index][0] == number
-                ),
-                None,
-            )
-            if active_index is None:
-                continue
-            _active_number, group_id = active_tuplets[active_index]
-            span = next(
-                (item for item in event.tuplet_spans if item.id == group_id),
-                None,
-            )
-            if span is None:
-                span = TupletSpan(id=group_id, number=number)
-                event.tuplet_spans.append(span)
-            span.stop = True
-            active_tuplets.pop(active_index)
-    _sync_primary_tuplet(event)
-
-
-def _sync_primary_tuplet(event: Event) -> None:
-    if not event.tuplet_spans:
-        return
-    # 优先取带 start 的 span（真正的连音起点），其次取带 stop 的 span（终点），
-    # 最后兜底取最后一个。原实现直接取 spans[0]，但 active_tuplets 跨小节残留的
-    # 未闭合 tuplet span 会混入，导致 spans[0] 是残留项（start/stop 均为 False），
-    # 从而丢失真正的 tuplet start/stop 标记；对非边界事件（无 start/stop），
-    # 应取最后活跃的组（active_tuplets 按 start 顺序追加）而不是第一个残留项。
-    primary = next((sp for sp in event.tuplet_spans if sp.start), None)
-    if primary is None:
-        primary = next((sp for sp in event.tuplet_spans if sp.stop), None)
-    if primary is None:
-        primary = event.tuplet_spans[-1]
-    event.tuplet_id = primary.id
-    event.tuplet_start = primary.start
-    event.tuplet_stop = primary.stop

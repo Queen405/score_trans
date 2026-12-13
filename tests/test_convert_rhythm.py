@@ -385,3 +385,70 @@ def test_musicxml_unclosed_sextuplet_starts_preserve_the_four_beat_timeline() ->
         Fraction(8, 3),
     ]
     assert sum(event.duration for event in events) == 4
+
+
+def test_unclosed_tuplet_does_not_reach_ordinary_notes_or_later_groups() -> None:
+    xml = """<score-partwise><part id="P1">
+      <measure number="19"><attributes><divisions>6</divisions></attributes>
+        <note><rest/><duration>8</duration><type>half</type>
+          <time-modification><actual-notes>6</actual-notes><normal-notes>4</normal-notes></time-modification>
+          <notations><tuplet type="start" number="1"/></notations></note>
+      </measure>
+      <measure number="20">
+        <note><rest/><duration>6</duration></note>
+        <note><rest/><duration>2</duration><notations><tuplet type="start"/></notations></note>
+        <note><rest/><duration>2</duration><notations><tuplet type="stop"/></notations></note>
+        <note><rest/><duration>6</duration></note>
+      </measure></part></score-partwise>"""
+    score = musicxml_to_scores(xml)[0]
+    first = score.measures[0].events[0]
+    assert first.duration == Fraction(4, 3)
+    assert (first.tuplet_count, first.tuplet_normal_count) == (6, 4)
+    before, start, end, after = score.measures[1].events[:4]
+    assert not before.tuplet_spans and not after.tuplet_spans
+    assert before.tuplet_id is after.tuplet_id is None
+    assert len(start.tuplet_spans) == len(end.tuplet_spans) == 1
+    assert start.tuplet_id == end.tuplet_id != first.tuplet_id
+    assert start.tuplet_start and end.tuplet_stop
+
+
+def test_musicxml_tuplet_boundaries_are_scoped_to_the_voice() -> None:
+    xml = """<score-partwise><part id="P1">
+      <measure number="1">
+        <note><rest/><duration>1</duration><voice>1</voice>
+          <notations><tuplet type="start"/></notations></note>
+        <backup><duration>1</duration></backup>
+        <note><rest/><duration>1</duration><voice>2</voice></note>
+      </measure>
+      <measure number="2">
+        <note><rest/><duration>1</duration><voice>1</voice>
+          <notations><tuplet type="stop"/></notations></note>
+      </measure></part></score-partwise>"""
+    first, second = musicxml_to_scores(xml)[0].measures
+    start, other = first.events[:2]
+    assert not other.tuplet_spans and other.tuplet_id is None
+    assert start.tuplet_id == second.events[0].tuplet_id
+    assert start.tuplet_start and second.events[0].tuplet_stop
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_tuplet_stop_uses_same_notes_and_notations_as_event_reader(
+    duplicate: bool,
+) -> None:
+    stop_id = "first" if duplicate else "last"
+    xml = f"""<score-partwise><part id="P1">
+      <measure number="1">
+        <note id="first"><rest/><duration>1</duration>
+          <notations><tuplet type="start"/></notations></note>
+        <note id="{stop_id}"><rest/><duration>1</duration>
+          <notations/><notations><tuplet type="stop"/></notations></note>
+        <note><rest/><duration>1</duration></note>
+      </measure>
+      <measure number="2"><note><rest/><duration>1</duration></note></measure>
+    </part></score-partwise>"""
+    first, second = musicxml_to_scores(xml)[0].measures
+    end = 0 if duplicate else 1
+    assert first.events[end].tuplet_stop
+    assert first.events[0].tuplet_id == first.events[end].tuplet_id
+    assert not first.events[end + 1].tuplet_spans
+    assert not second.events[0].tuplet_spans
