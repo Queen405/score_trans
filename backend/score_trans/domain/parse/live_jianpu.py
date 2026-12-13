@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 from bisect import bisect_right
-from dataclasses import dataclass, replace
-from re import Match
+from dataclasses import replace
 
 from ...models.common.messages import msg
 from ...models.render.live import LiveMeasureSelection
@@ -16,6 +14,7 @@ from ..part_alignment import TrackKey, score_page_keys
 from ..voices import split_staff_name
 from .lexer import _read_new_syntax
 from .live_measure import preview_measure_index, preview_measures
+from .live_sections import _Segment, _segments
 from .lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
 from .notation_types import (
     JianpuSyntaxError,
@@ -31,79 +30,8 @@ from .recovery import _PreviewRecovery, _remap_part_syntax_error
 from .score_builder import _parse_score_tokens
 from .section_markers import (
     _PAGE_MARKER_START_RE,
-    _PART_MARKER_RE,
-    _PART_MARKER_START_RE,
     _strip_page_marker_lines,
 )
-
-
-@dataclass(slots=True)
-class _Segment:
-    start: int
-    end: int
-    page_index: int = 0
-    name: str = ""
-    error: JianpuSyntaxError | None = None
-    marker: Match[str] | None = None
-
-
-def _segments(text: str) -> list[_Segment]:
-    parts = list(_PART_MARKER_START_RE.finditer(text))
-    pages = list(_PAGE_MARKER_START_RE.finditer(text))
-    if not parts:
-        # Preserve the existing single-score semantics for documents without @part.
-        return [_Segment(0, len(text))]
-    result: list[_Segment] = []
-    populated_pages: set[int] = set()
-    page_cursor = -1
-    previous_page = -1
-    for index, marker in enumerate(parts):
-        while (
-            page_cursor + 1 < len(pages)
-            and pages[page_cursor + 1].start() < marker.start()
-        ):
-            page_cursor += 1
-        populated_pages.add(page_cursor)
-        start = marker.end()
-        end = parts[index + 1].start() if index + 1 < len(parts) else len(text)
-        if page_cursor + 1 < len(pages):
-            end = min(end, pages[page_cursor + 1].start())
-        # Later-page headers belong to that page's first part, as in strict parsing.
-        if result and page_cursor != previous_page:
-            start = pages[page_cursor].end()
-        previous_page = page_cursor
-        valid = _PART_MARKER_RE.fullmatch(text, marker.start(), marker.end())
-        error = None
-        name = ""
-        if valid:
-            try:
-                name = json.loads(valid.group("name"))
-            except json.JSONDecodeError:
-                valid = None
-        if not valid:
-            error = JianpuSyntaxError(
-                _source_token(text, marker.start(), marker.end()),
-                msg("diagnostic.previewPart"),
-            )
-        if page_cursor >= 0 and not _PAGE_MARKER_RE.fullmatch(
-            pages[page_cursor].group()
-        ):
-            page = pages[page_cursor]
-            error = JianpuSyntaxError(
-                _source_token(text, page.start(), page.end()),
-                msg("diagnostic.previewPage"),
-            )
-        result.append(_Segment(start, end, max(0, page_cursor), name, error, valid))
-    for index, page in enumerate(pages):
-        if index in populated_pages:
-            continue
-        end = pages[index + 1].start() if index + 1 < len(pages) else len(text)
-        error = JianpuSyntaxError(
-            _source_token(text, page.start(), page.end()),
-            msg("diagnostic.previewMissingPart"),
-        )
-        result.append(_Segment(page.end(), end, index, error=error))
-    return sorted(result, key=lambda segment: segment.start)
 
 
 def _remap_warning(
