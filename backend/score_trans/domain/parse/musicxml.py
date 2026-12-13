@@ -153,6 +153,28 @@ def musicxml_to_scores(
     return _physical_staves(root, ns, xml_parts, raw_scores)
 
 
+def _valid_group_number(value: object) -> bool:
+    # JSON 布尔值在 Python 中也属于 int，但不表示组号。
+    return value is None or (type(value) is int and value >= 0)
+
+
+def _restore_groups(root: ET.Element, ns: str, scores: list[JianpuScore]) -> None:
+    field = root.find(
+        f".//{_q(ns, 'miscellaneous-field')}[@name='score-trans-part-groups']"
+    )
+    if field is None or not field.text:
+        return
+    try:
+        values = json.loads(field.text)
+    except ValueError:
+        return
+    if not isinstance(values, list) or len(values) != len(scores):
+        return
+    if all(_valid_group_number(v) for v in values):
+        for score, value in zip(scores, values, strict=True):
+            score.part_group = value
+
+
 def _physical_staves(
     root: ET.Element,
     ns: str,
@@ -174,6 +196,7 @@ def _physical_staves(
         score.part_index = index
         score.part_count = part_count
 
+    _restore_groups(root, ns, final_scores)
     return final_scores
 
 

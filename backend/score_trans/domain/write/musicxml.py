@@ -45,6 +45,10 @@ def scores_to_musicxml(
         {"name": "score-trans-instrument-profile"},
     )
     profile_field.text = instrument_profile
+    if any(score.part_group is not None for score in scores):
+        ET.SubElement(
+            miscellaneous, "miscellaneous-field", {"name": "score-trans-part-groups"}
+        ).text = json.dumps([score.part_group for score in scores])
     lyric_positions: list[dict[str, object]] = []
     for score_index, score in enumerate(rendered_scores, start=1):
         for measure_index, measure in enumerate(score.measures, start=1):
