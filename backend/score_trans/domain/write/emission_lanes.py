@@ -23,6 +23,12 @@ from .event_tokens import _full_measure_rest
 logger = logging.getLogger(__name__)
 
 
+def serializable_score(score: JianpuScore) -> JianpuScore:
+    adjusted = _score_with_serializable_slurs(score)
+    _drop_unpaired_tie_starts(adjusted)
+    return adjusted
+
+
 def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
     adjusted = deepcopy(score)
     pending_start: Event | None = None
@@ -94,6 +100,19 @@ def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
             ends=dropped_stops,
         )
     return adjusted
+
+
+def _drop_unpaired_tie_starts(score: JianpuScore) -> None:
+    """简谱的 ~ 会自动连接下一音。原谱未明确续接时保留下一音的重新起奏。"""
+    pending: dict[LaneKey, Event] = {}
+    for measure in score.measures:
+        for event in measure.events:
+            key = lane_key(event)
+            previous = pending.pop(key, None)
+            if previous and not event.tie_stop:
+                previous.tie_start = False
+            if event.tie_start:
+                pending[key] = event
 
 
 def _events_grouped_by_voice(events: list[Event]) -> list[Event]:

@@ -20,7 +20,7 @@ from ..voices import (
     preserve_voice_scores,
     split_staff_name,
 )
-from .emission_lanes import _score_with_serializable_slurs
+from .emission_lanes import serializable_score
 from .notation_body import _score_to_jianpu_text
 from .octave_ranges import prepare_octave_ranges
 from .part_groups import group_suffixes
@@ -50,17 +50,17 @@ def score_to_jianpu_document(
         return scores_to_jianpu_document(
             [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
         )
-    serializable_score = _score_with_serializable_slurs(score)
-    prepare_octave_ranges([serializable_score], polyphony_mode)
+    prepared = serializable_score(score)
+    prepare_octave_ranges([prepared], polyphony_mode)
     text = _score_to_jianpu_text(
-        serializable_score,
+        prepared,
         accidental_mode=accidental_mode,
         polyphony_mode=polyphony_mode,
     )
     return JianpuDocument(
         text=text,
         anchors=_text_anchors(
-            serializable_score,
+            prepared,
             text,
             accidental_mode=accidental_mode,
             polyphony_mode=polyphony_mode,
@@ -136,7 +136,7 @@ def scores_to_jianpu_document(
         scores = preserve_voice_scores(scores, voice_plan=voice_plan)
         polyphony_mode = "auto"
     scores = _resolve_multi_voice(scores, polyphony_mode)
-    scores = [_score_with_serializable_slurs(score) for score in scores]
+    scores = [serializable_score(score) for score in scores]
     prepare_octave_ranges(scores, polyphony_mode)
     if source_tempos_only:
         for part_index, score in enumerate(scores):
