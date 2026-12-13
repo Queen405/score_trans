@@ -12,6 +12,7 @@ from ..models.provenance.schemas import (
     TextPlacementAnchor,
 )
 from ..models.score import DocumentState, Event, JianpuScore, TextBlock
+from .part_names import apply_part_names
 from .parse.notation_types import MAX_TEMPO, MIN_TEMPO
 
 _NORMALIZE_TEXT = re.compile(r"[\s，。、“”‘’：:；;,.!?！？（）()【】\[\]]+")
@@ -29,16 +30,12 @@ def apply_ocr_score_metadata(
     """Supplement missing score metadata from the OCR text on this page."""
     if not scores or not attachments:
         return
-    title = next(
-        (
-            " ".join(item.text.split())
-            for item in attachments
-            if item.role == "title" and item.text.strip()
-        ),
-        None,
-    )
-    if title and not scores[0].title:
-        scores[0].title = title
+    apply_part_names(scores, attachments)
+    if not scores[0].title:
+        for item in attachments:
+            if item.role == "title" and item.text.strip():
+                scores[0].title = " ".join(item.text.split())
+                break
 
     parts = [score for score in scores if score.measures]
     if not parts:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+from itertools import filterfalse
 import xml.etree.ElementTree as ET
 
 from ..models.provenance.schemas import (
@@ -10,6 +11,7 @@ from ..models.provenance.schemas import (
     SourceTextAttachment,
 )
 from ..models.render.schemas import RenderPageMeasureRange
+from .part_names import is_part_name
 from ..utils.safe_xml import UnsafeXmlError, safe_xml_fromstring
 
 _A4_WIDTH = 1240.0
@@ -36,7 +38,7 @@ def place_source_text_attachments(
     footer_lane = 0
 
     for source_page_index, attachments in enumerate(attachments_by_source_page):
-        for attachment in attachments:
+        for attachment in filterfalse(is_part_name, attachments):
             anchor = attachment.anchor
             if anchor.kind == "score_start":
                 page_index = 0

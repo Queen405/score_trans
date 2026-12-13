@@ -33,7 +33,7 @@ def prepare_page(
     source: Path,
     source_map: SourceMap | None,
     *,
-    with_ocr: bool,
+    part_names: list[SourceTextAttachment] | None,
     title: str | None,
     accidental_mode: AccidentalMode,
     polyphony_mode: PolyphonyMode,
@@ -49,11 +49,11 @@ def prepare_page(
         if scores
         else []
     )
-    if with_ocr:
+    if part_names is not None:
+        text_attachments.extend(part_names)
         apply_ocr_score_metadata(scores, text_attachments)
-    if title:
-        for score in scores:
-            score.title = title
+    for score in scores:
+        score.title = title or score.title
     report_progress(progress_callback, "convert", 72, msg("progress.draft"))
     document = scores_to_jianpu_document(
         scores,

@@ -20,6 +20,7 @@ from ...services.files.file_service import FileService
 from ...services.jianpu.conversion import MusicXmlConverter
 from ...services.jianpu.recognized_page import prepare_page
 from ...services.ocr.core import OCRProvider
+from ...services.ocr.part_names import supplement_page
 from ...services.overlay.overlay_service import OverlayService
 from ...services.recognize.pipeline_files import (
     copy_musicxml_output,
@@ -57,6 +58,7 @@ class _ScoreInput:
     overlay: Path | None = None
     source_map: Path | None = None
     overlay_svg: Path | None = None
+    omr: Path | None = None
 
 
 @dataclass(slots=True)
@@ -119,7 +121,11 @@ class FullPipelineAction:
         )
 
         return _ScoreInput(
-            musicxml_path, overlay_path, source_map_path, overlay_svg_path
+            musicxml_path,
+            overlay_path,
+            source_map_path,
+            overlay_svg_path,
+            find_omr_file(omr_dir),
         )
 
     def _convert(
@@ -138,16 +144,18 @@ class FullPipelineAction:
             files.musicxml,
             target_key=options.target_key,
             instrument_profile=options.instrument_profile,
-            image_path=source if ocr else None,
-            ocr_provider=run.ocr_provider,
-            **({"progress_callback": progress} if ocr and progress is not None else {}),
+        )
+        names = (
+            supplement_page(source, files.omr, scores, run.ocr_provider, progress)
+            if ocr
+            else None
         )
         source_map = load_source_map(files.source_map)
         document, render_scores, attachments = prepare_page(
             scores,
             source,
             source_map,
-            with_ocr=ocr,
+            part_names=names,
             title=options.title,
             accidental_mode=options.accidental_mode,
             polyphony_mode=options.polyphony_mode,
@@ -215,7 +223,7 @@ class FullPipelineAction:
             overlay_path=files.overlay,
             source_map_path=files.source_map,
             overlay_svg_path=files.overlay_svg,
-            omr_path=find_omr_file(out_dir / "omr"),
+            omr_path=files.omr,
             text_anchors=doc.anchors,
             text_attachments=attachments,
             text_hash=doc.text_hash,

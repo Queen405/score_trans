@@ -14,7 +14,7 @@ from ...domain.text_attachments import (
 )
 from ...domain.voices import collect_voice_plan
 from ...domain.write.jianpu_text import scores_to_jianpu_document
-from ...models.common.messages import LocalizedMessage, msg
+from ...models.common.messages import LocalizedMessage
 from ...models.common.types import (
     AccidentalMode,
     InstrumentProfile,
@@ -29,7 +29,6 @@ from ...models.convert.schemas import (
 )
 from ...models.provenance.entities import JianpuDocument
 from ...models.score import DocumentState, JianpuScore
-from ...models.tasks.entities import ProgressCallback, report_progress
 from ...services.files.image_info import image_dimensions
 from ...services.files.musicxml import musicxml_path_to_scores, read_musicxml_text
 from ...services.files.upload_service import UploadService
@@ -97,7 +96,6 @@ class MusicXmlConverter:
         image_path: str | Path | None = None,
         ocr_provider: OCRProvider | None = None,
         document_state: DocumentState | None = None,
-        progress_callback: ProgressCallback | None = None,
     ) -> list[JianpuScore]:
         scores = musicxml_path_to_scores(
             Path(musicxml_path),
@@ -108,9 +106,7 @@ class MusicXmlConverter:
         if image_path is not None:
             # Text extraction is delegated to the configured Python OCR provider.
             provider = ocr_provider or create_configured_ocr_provider()
-            report_progress(progress_callback, "ocr", 60, msg("progress.ocr"))
             blocks = provider.recognize(Path(image_path))
-            report_progress(progress_callback, "ocr_done", 65, msg("progress.ocrDone"))
             for score in scores:
                 score.text_blocks.extend(blocks)
         return scores

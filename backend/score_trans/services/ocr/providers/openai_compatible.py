@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +83,30 @@ class OpenAICompatibleOCRProvider:
         )
         self.timeout = timeout
         self.dry_run = dry_run
+
+    def recognize_document(self, jpeg: bytes) -> str:
+        """DeepSeek 文档模式需要图像在前，直接保留归一化坐标框。"""
+        url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
+        return chat_completions(
+            base_url=self.base_url,
+            api_key=self.api_key,
+            model=self.model,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image_url", "image_url": {"url": url}},
+                        {
+                            "type": "text",
+                            "text": "<|grounding|>Convert the document to markdown.",
+                        },
+                    ],
+                }
+            ],
+            temperature=0.1,
+            max_tokens=2048,
+            timeout=min(self.timeout, 30),
+        )
 
     def recognize(self, image_path: str | Path) -> list[OCRTextBlock]:
         blocks = self._recognize_with_model(image_path, self.model)
