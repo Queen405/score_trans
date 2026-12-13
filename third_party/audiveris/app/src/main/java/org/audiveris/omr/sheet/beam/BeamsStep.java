@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.beam;
 
 import org.audiveris.omr.glyph.GlyphGroup;
@@ -28,11 +33,14 @@ import org.audiveris.omr.lag.Lags;
 import org.audiveris.omr.sheet.ProcessingSwitch;
 import org.audiveris.omr.sheet.Sheet;
 import org.audiveris.omr.sheet.SystemInfo;
+import org.audiveris.omr.sig.inter.BeamInter;
 import org.audiveris.omr.step.AbstractSystemStep;
 import org.audiveris.omr.step.StepException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.List;
 
 /**
  * Class <code>BeamsStep</code> implements <b>BEAMS</b> step, which uses the spots
@@ -113,10 +121,10 @@ public class BeamsStep
                           Context context)
         throws StepException
     {
-        new BeamsBuilder(system, context.spotLag).buildBeams();
+        final List<BeamInter> candidates = new BeamsBuilder(system, context.spotLag).buildBeams();
 
         // Detection of multiple-measure rests, since they look like long horizontal beams
-        new MultipleRestsBuilder(system).process();
+        new MultipleRestsBuilder(system).process(candidates);
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------

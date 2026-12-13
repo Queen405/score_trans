@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.ui;
 
 import java.awt.Color;
@@ -137,6 +142,12 @@ public abstract class Colors
 
     /** frame: heads, beams, flags, rests, augmentation dots. */
     public static final Color SCORE_NOTES = new Color(0x008844);
+
+    /** Multiple-measure rests and their counts. */
+    public static final Color SCORE_MULTIPLE_RESTS = new Color(0x009DBF);
+
+    /** Tremolo strokes, distinct from the stems and beams they cross. */
+    public static final Color SCORE_TREMOLOS = new Color(0xE85D04);
 
     /** frame: accidentals, keys, articulations, attributes, dynamics, etc. */
     public static final Color SCORE_MODIFIERS = new Color(0x992299);

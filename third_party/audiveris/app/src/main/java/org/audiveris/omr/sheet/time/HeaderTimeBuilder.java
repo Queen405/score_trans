@@ -55,6 +55,7 @@ import org.audiveris.omr.sig.inter.Inters;
 import org.audiveris.omr.sig.inter.TimeNumberInter;
 import org.audiveris.omr.sig.inter.TimeWholeInter;
 import org.audiveris.omr.util.ChartPlotter;
+import org.audiveris.omr.util.VerticalSide;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -254,6 +255,11 @@ public class HeaderTimeBuilder
             processWhole(); //   Look for whole time sigs (common, cut or combo like 6/8)
             processHalf(NUM); // Look for top halves      (like 6/)
             processHalf(DEN); // Look for bottom halves   (like /8)
+
+            if (wholes.isEmpty() && nums.isEmpty() && !dens.isEmpty()
+                    && (range.getWidth() <= params.maxTimeWidth)) {
+                lookupClippedNumerator();
+            }
         }
     }
 
@@ -380,6 +386,36 @@ public class HeaderTimeBuilder
         }
 
         return spaces;
+    }
+
+    //------------------------//
+    // lookupClippedNumerator //
+    //------------------------//
+    /**
+     * Retry a missing numerator slightly lower when the staff-free image has lost
+     * part of the digit on the top line. The denominator must already be present.
+     */
+    private void lookupClippedNumerator ()
+    {
+        final int x = range.getStart();
+        final int height = 2 * staff.getSpecificInterline();
+        final int y = staff.getMidLine().yAt(x) - height + params.maxNumeratorShift;
+        final Rectangle box = new Rectangle(x, y, range.getWidth(), height);
+        if (!roi.contains(box)) {
+            return;
+        }
+
+        final ByteProcessor source = system.getSheet().getPicture().getSource(
+                Picture.SourceKey.NO_STAFF);
+        final TimeNumberInter top = lookupNumber(source, box, staff, params);
+
+        if ((top != null) && (top.getSide() == VerticalSide.TOP)
+                && (top.getGrade() >= Grades.minContextualGrade)) {
+            top.setBounds(top.getSymbolBounds(staff.getSpecificInterline()));
+            sig.addVertex(top);
+            nums.add(top);
+            adapters.get(NUM).bestMap.put(top.getShape(), top);
+        }
     }
 
     //------------//

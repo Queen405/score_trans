@@ -203,6 +203,49 @@ def test_import_leaves_unsafe_groups_uncompressed(change: str) -> None:
     assert len(converted[0].measures) == 9
 
 
+def test_adjacent_multiple_rests_keep_outer_repeat_boundaries() -> None:
+    root = ET.fromstring(_source_xml(span=15))
+    bars = root.findall("./part/measure")
+    bars[0].find("attributes/measure-style/multiple-rest").text = "7"
+    bars[6].append(
+        ET.fromstring(
+            '<barline location="right"><bar-style>heavy-light</bar-style></barline>'
+        )
+    )
+    bars[7].insert(
+        0,
+        ET.fromstring(
+            "<attributes><measure-style><multiple-rest>8</multiple-rest>"
+            "</measure-style></attributes>"
+        ),
+    )
+    bars[7].insert(
+        0,
+        ET.fromstring(
+            '<barline location="left"><bar-style>heavy-light</bar-style>'
+            '<repeat direction="forward"/></barline>'
+        ),
+    )
+    bars[14].append(
+        ET.fromstring(
+            '<barline location="right"><bar-style>light-heavy</bar-style>'
+            '<repeat direction="backward" times="3"/></barline>'
+        )
+    )
+
+    scores = musicxml_to_scores(ET.tostring(root, encoding="unicode"))
+    text = scores_to_jianpu_text(scores)
+    assert "w0 |*7 |:" in text
+    assert "|*8" not in text
+    parsed = parse_jianpu_scores(text)[0].measures
+    assert len(parsed) == 16
+    assert parsed[7].repeat_start
+    assert parsed[14].repeat_end and parsed[14].repeat_count == 3
+    assert all(
+        m.events[0].measure_rest and not m.events[0].hidden for m in parsed[7:15]
+    )
+
+
 @pytest.mark.parametrize(
     "body", ["1 |*8", "w0 & 1 |*8", "w0 |*1", "w0 |*1001", "w0 |*8 :|"]
 )

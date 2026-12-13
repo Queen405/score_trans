@@ -2169,14 +2169,14 @@ public class PartwiseBuilder
             // Wedges that occur after time slots, if any
             wedgeIters.push(null);
 
-            // Right Barline
-            if (!measure.isDummy()) {
-                processBarline(measure.getRightPartBarline(), RightLeftMiddle.RIGHT);
-            }
-
             // Multiple rest?
             if (stack.isMultiRest()) {
                 insertMultipleRest(stack);
+            }
+
+            // The right barline closes the last measure of an expanded multiple rest.
+            if (!measure.isDummy()) {
+                processBarline(measure.getRightPartBarline(), RightLeftMiddle.RIGHT);
             }
 
             if (!repeats.isEmpty()) {
