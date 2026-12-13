@@ -35,7 +35,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   let loadGeneration = 0
   let loadController: AbortController | null = null
   const rate = ref<PlaybackRate>(options.defaultRate ?? 1)
-  const { piano, ensurePiano, release, disposePiano, volume, setVolumeDb, setVolumeRatio } = usePlayerPiano()
+  const { piano, ensurePiano, release, disposePiano, volume, setVolumeDb, setVolumeRatio } = usePlayerPiano(() => !isLoading.value && !isReady.value)
   const loop = ref(false)
   const loopStart = ref(0)
   const loopEnd = ref(0)
