@@ -1,6 +1,7 @@
 """生成单音、和弦、倚音与连音组的简谱 token。"""
 
 from __future__ import annotations
+from ..range_marks import commands_at, written_event
 
 import re
 from dataclasses import dataclass
@@ -26,12 +27,18 @@ def _events_to_tokens(
     events: list[Event],
     *,
     accidental_mode: AccidentalMode,
+    lane: int = 1,
 ) -> list[str]:
+    events = [written_event(event) for event in events]
     tokens: list[str] = []
+    slots: dict[Fraction, int] = {}
+    cursor = Fraction()
     full_rest = _full_measure_rest(events, measure)
     index = 0
     while index < len(events):
         event = events[index]
+        slots[cursor] = len(tokens)
+        cursor += event.duration
         if event.kind == "rest" and event.hidden and event.tuplet_id is None:
             if event is full_rest:
                 tokens.append(_event_to_token(event, full_measure_rest=True))
@@ -41,30 +48,10 @@ def _events_to_tokens(
             group = _collect_tuplet_events(events, index)
             if _is_complete_tuplet(group):
                 tokens.append(_tuplet_to_token(group, accidental_mode=accidental_mode))
+                cursor += sum(e.duration for e in group[1:])
                 index += len(group)
                 continue
-        if event.dynamic:
-            tokens.append(f"\\{event.dynamic}")
-        tokens.extend(_grace_mark_tokens(event, accidental_mode))
-        if event.trill_start:
-            tokens.append("^rl")
-        if event.trill_stop:
-            tokens.append("^re")
-        articulations = list(
-            event.articulations or ([event.articulation] if event.articulation else [])
-        )
-        for mark in event_mark_ids(
-            articulations,
-            list(event.ornaments),
-            list(event.technical),
-        ):
-            if mark == "trill-mark" and event.trill_start:
-                continue
-            token = mark_token(mark)
-            if token:
-                tokens.append(f"^{token}")
-        if event.slide_stop:
-            tokens.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
+        tokens.extend(_event_prefix_tokens(event, accidental_mode))
         tokens.append(
             _event_to_token(
                 event,
@@ -73,6 +60,36 @@ def _events_to_tokens(
             )
         )
         index += 1
+    slots[cursor] = len(tokens)
+    for pos, marks in sorted(commands_at(measure, lane, slots).items(), reverse=True):
+        tokens[pos:pos] = marks
+    return tokens
+
+
+def _event_prefix_tokens(event: Event, accidental_mode: AccidentalMode) -> list[str]:
+    tokens: list[str] = []
+    if event.dynamic:
+        tokens.append(f"\\{event.dynamic}")
+    tokens.extend(_grace_mark_tokens(event, accidental_mode))
+    if event.trill_start:
+        tokens.append("^rl")
+    if event.trill_stop:
+        tokens.append("^re")
+    articulations = list(
+        event.articulations or ([event.articulation] if event.articulation else [])
+    )
+    for mark in event_mark_ids(
+        articulations,
+        list(event.ornaments),
+        list(event.technical),
+    ):
+        if mark == "trill-mark" and event.trill_start:
+            continue
+        token = mark_token(mark)
+        if token:
+            tokens.append(f"^{token}")
+    if event.slide_stop:
+        tokens.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
     return tokens
 
 

@@ -1,6 +1,7 @@
 """按实际写出的记号顺序建立字符区间和原谱对象之间的映射。"""
 
 from __future__ import annotations
+from ..range_marks import mask_commands, written_event
 
 import re
 
@@ -28,7 +29,6 @@ from .event_tokens import (
     _is_complete_tuplet,
     _tuplet_emission_plan,
 )
-from .notation_body import _VOICE_LANE_SEPARATOR
 
 
 def _text_anchors(
@@ -38,12 +38,7 @@ def _text_anchors(
     accidental_mode: AccidentalMode,
     polyphony_mode: PolyphonyMode = "auto",
 ) -> list[TextAnchor]:
-    anchors = _text_anchors_raw(
-        score,
-        text,
-        accidental_mode=accidental_mode,
-        polyphony_mode=polyphony_mode,
-    )
+    anchors = _text_anchors_raw(score, text, accidental_mode, polyphony_mode)
     for anchor in anchors:
         anchor.start_utf16 = _utf16_offset(text, anchor.start_utf16)
         anchor.end_utf16 = _utf16_offset(text, anchor.end_utf16)
@@ -54,7 +49,6 @@ def _text_anchors(
 def _text_anchors_raw(
     score: JianpuScore,
     text: str,
-    *,
     accidental_mode: AccidentalMode,
     polyphony_mode: PolyphonyMode = "auto",
 ) -> list[TextAnchor]:
@@ -112,11 +106,11 @@ def _text_anchors_raw(
             polyphony_mode,
             has_leading_declaration=bool(item.lead_tokens or item.tempo_line),
         )
+        line = mask_commands(line, measure, anchors, line_offset)
         for lane_index, events in enumerate(event_groups):
-            if lane_index > 0:
-                separator = line.find(_VOICE_LANE_SEPARATOR, event_cursor)
-                if separator >= 0:
-                    event_cursor = separator + 1
+            if lane_index:
+                event_cursor = max(event_cursor, line.find("&", event_cursor) + 1)
+            events = [written_event(event) for event in events]
             event_cursor = _collect_measure_line_anchors(
                 anchors,
                 seen,

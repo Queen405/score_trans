@@ -22,6 +22,7 @@ from ..voices import (
 )
 from .emission_lanes import _score_with_serializable_slurs
 from .notation_body import _score_to_jianpu_text
+from .octave_ranges import prepare_octave_ranges
 from .text_anchors import _text_anchors, _text_anchors_raw, _utf16_offset
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ def score_to_jianpu_document(
             [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
         )
     serializable_score = _score_with_serializable_slurs(score)
+    prepare_octave_ranges([serializable_score], polyphony_mode)
     text = _score_to_jianpu_text(
         serializable_score,
         accidental_mode=accidental_mode,
@@ -133,6 +135,7 @@ def scores_to_jianpu_document(
         polyphony_mode = "auto"
     scores = _resolve_multi_voice(scores, polyphony_mode)
     scores = [_score_with_serializable_slurs(score) for score in scores]
+    prepare_octave_ranges(scores, polyphony_mode)
     if source_tempos_only:
         for part_index, score in enumerate(scores):
             for measure in score.measures:

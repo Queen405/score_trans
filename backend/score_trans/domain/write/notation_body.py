@@ -88,8 +88,12 @@ def _measure_body(
         has_leading_declaration=bool(item.lead_tokens or item.tempo_line),
     )
     lane_body = f" {_VOICE_LANE_SEPARATOR} ".join(
-        " ".join(_events_to_tokens(measure, events, accidental_mode=accidental_mode))
-        for events in groups
+        " ".join(
+            _events_to_tokens(
+                measure, events, accidental_mode=accidental_mode, lane=lane
+            )
+        )
+        for lane, events in enumerate(groups, 1)
     )
     body = " ".join([*item.lead_tokens, lane_body] if lane_body else item.lead_tokens)
     if measure.ending_start:
