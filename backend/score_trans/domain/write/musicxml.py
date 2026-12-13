@@ -14,6 +14,7 @@ from ...models.score import (
 from ..constants import (
     KEY_TO_FIFTHS,
 )
+from .xml_notes import complete_syllables
 from .grand_staff import combine_staves, group_staves
 from .xml_directions import (
     _append_barline_xml,
@@ -88,6 +89,8 @@ def scores_to_musicxml(
         _append_score_measures(
             part, score, emit_tempo_map=index == 1, staff_count=len(groups[index - 1])
         )
+
+        complete_syllables(part)
 
     ET.indent(root, space="  ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(

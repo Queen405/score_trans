@@ -140,12 +140,7 @@ def _append_event_xml(
         elif event.tie_stop or event.tie_start:
             _append_tied(ET.SubElement(note, "notations"), event)
         if index == 0 and event.kind == "note":
-            lyrics = dict(event.lyrics)
-            if event.lyric and 1 not in lyrics:
-                lyrics[1] = event.lyric
-            for verse, text in sorted(lyrics.items()):
-                lyric = ET.SubElement(note, "lyric", {"number": str(verse)})
-                ET.SubElement(lyric, "text").text = text
+            _append_lyrics(note, event)
 
     if event.grace_after and event.kind == "note":
         _append_grace_xml(
@@ -282,3 +277,36 @@ def _append_mark_xml(parent: ET.Element, mark_id: str) -> None:
         ET.SubElement(parent, "fingering").text = mark_id.rsplit("-", 1)[-1]
         return
     ET.SubElement(parent, name)
+
+
+def _append_lyrics(note: ET.Element, event: Event) -> None:
+    lyrics = dict(event.lyrics)
+    if event.lyric and 1 not in lyrics:
+        lyrics[1] = event.lyric
+    for verse, text in sorted(lyrics.items()):
+        lyric = ET.SubElement(note, "lyric", {"number": str(verse)})
+        if text.endswith("-") and len(text) > 1:
+            ET.SubElement(lyric, "syllabic").text = "begin"
+            text = text[:-1]
+        ET.SubElement(lyric, "text").text = text
+
+
+def complete_syllables(part: ET.Element) -> None:
+    """按谱表、声线和歌词行连接跨小节英文音节。"""
+    active: set[tuple[str, str, str]] = set()
+    for note in part.iter("note"):
+        for lyric in note.findall("lyric"):
+            key = (
+                note.findtext("staff", "1"),
+                note.findtext("voice", "1"),
+                lyric.get("number", "1"),
+            )
+            syllable = lyric.find("syllabic")
+            if syllable is None:
+                syllable = ET.Element("syllabic")
+                syllable.text = "end" if key in active else "single"
+                lyric.insert(0, syllable)
+                active.discard(key)
+            else:
+                syllable.text = "middle" if key in active else "begin"
+                active.add(key)

@@ -130,6 +130,8 @@ def read_note_lyrics(
             verse = int(number) if number else lyric_index
         except ValueError:
             verse = lyric_index
+        if _text(lyric.find(_q(ns, "syllabic"))) in {"begin", "middle"}:
+            lyric_text = lyric_text.rstrip("-") + "-"
         event.lyrics[verse] = lyric_text
         if verse == 1:
             event.lyric = lyric_text
