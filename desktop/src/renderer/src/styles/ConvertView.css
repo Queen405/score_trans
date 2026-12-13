@@ -340,6 +340,10 @@
   gap: 6px;
 }
 
+.theme-dark .marker-edit-trigger {
+  color: var(--accent);
+}
+
 .edited-count {
   padding: 0 7px;
   border-radius: 999px;

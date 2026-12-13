@@ -49,13 +49,11 @@
               <n-button
                 size="tiny"
                 quaternary
+                :class="{ 'marker-edit-trigger': !editMode }"
                 :type="editMode ? 'default' : 'primary'"
                 @click="editMode ? cancelEditMode() : enterEditMode()"
               >
-                <template
-                  v-if="!editMode"
-                  #icon
-                >
+                <template v-if="!editMode" #icon>
                   <n-icon><PencilOutline /></n-icon>
                 </template>
                 {{ editMode ? t('common.action.cancel') : t('convert.marker.deleteMark') }}

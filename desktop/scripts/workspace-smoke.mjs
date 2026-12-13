@@ -488,3 +488,28 @@ test('语法谱例在深浅主题下保持相同的白纸和墨色', { timeout: 
   }
   assert.deepEqual(errors, [])
 })
+
+test('暗色模式下编辑标记按钮的文字和图标使用工作台亮蓝色', { timeout: 60_000 }, async t => {
+  const { page, button, workspace, baseURL, errors } = await openWorkspace(t, { width: 1560, height: 990 })
+  await page.evaluate(() => localStorage.setItem('score-trans-theme-mode', 'dark'))
+  await page.reload()
+  await page.getByRole('button', { name: '工作台', exact: true }).click()
+  const headers = { Authorization: 'Bearer ' + token }
+  const buffer = await readFile(join(root, 'desktop/src/renderer/src/assets/icon.png'))
+  const upload = await page.request.post(baseURL + '/files/upload', {
+    headers, multipart: { file: { name: 'score.png', mimeType: 'image/png', buffer } },
+  })
+  assert.ok(upload.ok())
+  const source = { input_file_name: 'score.png', input_file_id: (await upload.json()).file_id }
+  const saved = await page.request.post(baseURL + '/history', { headers, data: { pages: [source], jianpu_text: '' } })
+  assert.ok(saved.ok())
+  await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  const edit = button('编辑标记')
+  await edit.waitFor()
+  for (const element of [edit, edit.locator('svg')]) {
+    assert.equal(await element.evaluate(el => getComputedStyle(el).color), 'rgb(117, 190, 255)')
+  }
+  assert.deepEqual(errors, [])
+})
