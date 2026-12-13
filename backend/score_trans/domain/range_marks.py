@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from .jianpu_tokens import RANGE_TOKEN
 from fractions import Fraction
 
 from ..models.provenance.schemas import TextAnchor
 from ..models.score import Event, Measure, TextBlock
+from .jianpu_tokens import RANGE_TOKEN
 
 WEDGES = {"<": "crescendo", ">": "diminuendo", "!": "stop"}
 OCTAVES = {"8+": 1, "8-": -1, "15+": 2, "15-": -2, "8!": 0}
@@ -64,23 +64,44 @@ def commands_at(
         if not sign or block.direction_lane != lane:
             continue
         kind = block.direction_kind or ""
-        time = block.start or Fraction()
-        if sign.endswith("!"):
-            lower = openings.pop(kind, None)
-            choices = [t for t in points if lower is None or t > lower]
-        else:
-            choices = points if time == points[-1] else points[:-1]
-        if not choices:
-            choices = points
-        if kind == "octave-shift":
-            point = next((t for t in choices if t >= time), choices[-1])
-        else:
-            point = min(choices, key=lambda t: abs(t - time))
-        if not sign.endswith("!"):
-            openings[kind] = point
+        # 超拍原谱的渐强、渐弱端点仍须落在拍号允许的可写边界内。
+        legal = (
+            [
+                p
+                for p in points
+                if p <= Fraction(4 * measure.beats_per_measure, measure.beat_type)
+            ]
+            if kind == "wedge"
+            else points
+        )
+        point = _command_point(block, sign, legal, openings)
         side = {"above": "^", "below": "_"}.get(block.placement or "", "")
         commands.setdefault(slots[point], []).append(f"{chr(92)}{sign}{side}")
     return commands
+
+
+def _command_point(
+    block: TextBlock, sign: str, points: list[Fraction], openings: dict[str, Fraction]
+) -> Fraction:
+    time = block.start or Fraction()
+    kind = block.direction_kind or ""
+    if sign.endswith("!"):
+        lower = openings.pop(kind, None)
+        choices = [t for t in points if lower is None or t > lower]
+    else:
+        choices = points if time == points[-1] else points[:-1]
+    if not choices:
+        choices = points
+    point = _nearest_boundary(choices, time, kind)
+    if not sign.endswith("!"):
+        openings[kind] = point
+    return point
+
+
+def _nearest_boundary(choices: list[Fraction], time: Fraction, kind: str) -> Fraction:
+    if kind == "octave-shift":
+        return next((t for t in choices if t >= time), choices[-1])
+    return min(choices, key=lambda t: abs(t - time))
 
 
 def written_event(event: Event) -> Event:
