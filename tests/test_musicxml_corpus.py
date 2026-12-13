@@ -87,3 +87,13 @@ def test_musicxml_corpus_roundtrip(sample: Path, tmp_path: Path) -> None:
         musicxml_to_scores(sample.read_text(encoding="utf-8-sig"), target_key="auto"),
         tmp_path,
     )
+
+
+def test_full_rest_at_same_onset_does_not_delay_note(tmp_path: Path) -> None:
+    xml = """<score-partwise><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+    <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+    <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    <backup><duration>4</duration></backup>
+    <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice></note>
+    </measure></part></score-partwise>"""
+    _assert_roundtrip(musicxml_to_scores(xml), tmp_path)
