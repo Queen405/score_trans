@@ -705,3 +705,38 @@ test('识别区只保留邻近缩略图，滚动和隐藏卡片后仍可查看�
   await cards.first().locator('img').waitFor()
   assert.deepEqual(errors, [])
 })
+
+test('渲染诊断沿用悬浮范围，警告黄框和错误红框依次闪烁三次后消失', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors } = await openWorkspace(t, { width: 1520, height: 990 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await button('新建简谱').click()
+  await workspace.locator('.editor-shell textarea').fill('1=C\n4/4\n1 2 3 | 5 6 7 1 | 1 BAD 3 4 | 1 2 3 4 |')
+  await button('渲染').click()
+  if (!await page.locator('.log-drawer.open').count()) await page.locator('.log-toggle').click()
+  const target = severity => page.locator('.syntax-diagnostic.' + severity + ' .syntax-diagnostic-target').first()
+  await target('warning').waitFor()
+  await target('error').waitFor()
+  const frame = workspace.locator('.measure-diagnostic-highlight')
+  for (const [severity, index, color] of [['warning', 0, '234, 179, 8'], ['error', 2, '220, 38, 38']]) {
+    await workspace.locator('.measure-hot-zone').nth(index).hover()
+    const hover = workspace.locator('.measure-hover')
+    await hover.waitFor()
+    const bounds = await hover.boundingBox()
+    await target(severity).click()
+    await workspace.locator('.measure-diagnostic-highlight.' + severity).waitFor()
+    assert.equal(await frame.count(), 1)
+    assert.deepEqual(await frame.boundingBox(), bounds)
+    const style = await frame.evaluate(el => {
+      const css = getComputedStyle(el)
+      return [css.borderColor, css.backgroundColor, css.animationIterationCount, css.pointerEvents]
+    })
+    assert.deepEqual(style, ['rgba(' + color + ', 0.75)', 'rgba(' + color + ', 0.1)', '3', 'none'])
+  }
+  await frame.waitFor({ state: 'detached', timeout: 4000 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await target('warning').click()
+  await frame.waitFor()
+  assert.equal(await frame.evaluate(el => getComputedStyle(el).animationName), 'none')
+  await frame.waitFor({ state: 'detached', timeout: 4000 })
+  assert.deepEqual(errors, [])
+})
