@@ -4,7 +4,12 @@ from dataclasses import KW_ONLY, dataclass, field
 from fractions import Fraction
 from typing import Literal
 
-from .common.types import InstrumentProfile
+from .common.types import (
+    AccidentalMode,
+    InstrumentProfile,
+    PolyphonyMode,
+    TargetKeyOrAuto,
+)
 
 DEFAULT_TEMPO = 120
 
@@ -168,6 +173,10 @@ class Measure:
     beat_type: int = 4
     tempo: int | None = None
     tempo_declared: bool = False
+    # 固定调与原调相同时也要保留选择，供小节改调后重记。
+    display_key: TargetKeyOrAuto = "auto"
+    display_accidentals: AccidentalMode = "auto"
+    display_voices: PolyphonyMode = "auto"
     source_key: str = "C"
     target_key: str = "C"
     repeat_start: bool = False

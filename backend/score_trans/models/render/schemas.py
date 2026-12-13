@@ -6,6 +6,7 @@ from ..common.types import (
     AccidentalMode,
     InstrumentProfile,
     MeasureNumberMode,
+    PolyphonyMode,
     TargetKeyOrAuto,
 )
 from ..provenance.schemas import RenderedTextBlock, SourceTextAttachment, TextAnchor
@@ -185,6 +186,7 @@ class BatchRenderRequest(A4LayoutRequest):
     source_pages: list[BatchRenderPageRequest] = []
     render_page_ocr_texts: list[RenderPageOcrText] = []
     target_key: TargetKeyOrAuto = "auto"
+    polyphony_mode: PolyphonyMode = "auto"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
     measure_number_mode: MeasureNumberMode = "all"
@@ -204,6 +206,9 @@ class MeasureEditIndexRequest(BaseModel):
 
 
 class MeasureEditBox(RenderPageMeasureBox):
+    display_key: TargetKeyOrAuto = "auto"
+    display_accidentals: AccidentalMode = "auto"
+    display_voices: PolyphonyMode = "auto"
     key: str = "C"
     beats: int = Field(default=4, ge=1)
     beat_type: int = Field(default=4, ge=1)

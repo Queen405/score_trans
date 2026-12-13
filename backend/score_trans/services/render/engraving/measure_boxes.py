@@ -43,6 +43,9 @@ def _register_measure_box(
             source_start=measure.source_start_utf16,
             source_end=measure.source_end_utf16,
             key=measure.source_key,
+            display_accidentals=measure.display_accidentals,
+            display_voices=measure.display_voices,
+            display_key=measure.display_key,
             beats=measure.beats_per_measure,
             beat_type=measure.beat_type,
         )

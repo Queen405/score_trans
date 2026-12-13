@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ...domain.accidentals import score_with_accidental_mode
 from ...domain.parse.jianpu_text import parse_jianpu_parts
-from ...domain.render_notation import display_score
+from ...domain.render_notation import display_score, display_voices
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -61,6 +61,7 @@ def _batch_render_cache_text(req: BatchRenderRequest) -> str:
     return repr(
         (
             req.target_key,
+            req.polyphony_mode,
             req.accidental_mode,
             req.instrument_profile,
             req.initial_measure_number,
@@ -120,7 +121,12 @@ class BatchPublication:
                 _tag_score_source_page(score, source_page_index)
             page_scores_list.append(page_scores)
 
-        return _join_batch_parts(page_scores_list, req.initial_measure_number)
+        return display_voices(
+            _join_batch_parts(page_scores_list, req.initial_measure_number),
+            req.polyphony_mode,
+            req.accidental_mode,
+            display_key=req.target_key,
+        )
 
     def _build_batch_publication_pages(
         self,

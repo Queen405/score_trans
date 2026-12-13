@@ -1650,6 +1650,12 @@ export type components = {
             /** Pages */
             pages: components["schemas"]["BatchRenderPageRequest"][];
             /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
              * Render Page Ocr Texts
              * @default []
              */
@@ -2823,6 +2829,23 @@ export type components = {
              * @default 4
              */
             beats?: number;
+            /**
+             * Display Accidentals
+             * @default auto
+             * @enum {string}
+             */
+            display_accidentals?: "auto" | "sharp" | "flat";
+            /**
+             * Display Key
+             * @default auto
+             */
+            display_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+            /**
+             * Display Voices
+             * @default auto
+             * @enum {string}
+             */
+            display_voices?: "auto" | "preserve" | "flatten";
             /** Height */
             height: number;
             /** Index */

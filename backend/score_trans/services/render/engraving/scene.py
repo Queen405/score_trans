@@ -89,6 +89,9 @@ class MeasureBox:
     source_start: int | None = None
     source_end: int | None = None
     key: str = "C"
+    display_key: str = "auto"
+    display_accidentals: str = "auto"
+    display_voices: str = "auto"
     beats: int = 4
     beat_type: int = 4
 
