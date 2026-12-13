@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 from bisect import bisect_right
 from dataclasses import dataclass, replace
+from re import Match
 
 from ...models.common.messages import msg
 from ...models.render.live import LiveMeasureSelection
 from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore
 from ...models.syntax.schemas import SyntaxDiagnostic
 from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
+from ..part_alignment import TrackKey, score_page_keys
+from ..voices import split_staff_name
 from .lexer import _read_new_syntax
 from .live_measure import preview_measure_index, preview_measures
 from .lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
@@ -21,7 +24,9 @@ from .notation_types import (
     _TextPositionIndex,
     _utf16_length,
 )
-from .part_checks import _assign_measure_number_bases
+from .part_checks import _assign_measure_number_bases, _iter_page_part_groups
+from .part_groups import resolve_part_groups
+from .range_marks import finish_ranges
 from .recovery import _PreviewRecovery, _remap_part_syntax_error
 from .score_builder import _parse_score_tokens
 from .section_markers import (
@@ -39,6 +44,7 @@ class _Segment:
     page_index: int = 0
     name: str = ""
     error: JianpuSyntaxError | None = None
+    marker: Match[str] | None = None
 
 
 def _segments(text: str) -> list[_Segment]:
@@ -66,7 +72,7 @@ def _segments(text: str) -> list[_Segment]:
         if result and page_cursor != previous_page:
             start = pages[page_cursor].end()
         previous_page = page_cursor
-        valid = _PART_MARKER_RE.fullmatch(marker.group())
+        valid = _PART_MARKER_RE.fullmatch(text, marker.start(), marker.end())
         error = None
         name = ""
         if valid:
@@ -87,7 +93,7 @@ def _segments(text: str) -> list[_Segment]:
                 _source_token(text, page.start(), page.end()),
                 msg("diagnostic.previewPage"),
             )
-        result.append(_Segment(start, end, max(0, page_cursor), name, error))
+        result.append(_Segment(start, end, max(0, page_cursor), name, error, valid))
     for index, page in enumerate(pages):
         if index in populated_pages:
             continue
@@ -143,18 +149,17 @@ def _parse_live_segment(
             tempo_explicit=document_state.tempo_explicit if document_state else False
         )
         options, tokens, lyrics = _read_new_syntax(candidate, recovery=recovery)
-        key = options.key if options.key_explicit else initial_key
-        beats = options.beats if options.meter_explicit else initial_beats
-        beat_type = options.beat_type if options.meter_explicit else initial_beat_type
         score = _parse_score_tokens(
             options,
             tokens,
             lyrics,
             title="",
             initial_tempo=initial_tempo,
-            initial_key=key,
-            initial_beats=beats,
-            initial_beat_type=beat_type,
+            initial_key=options.key if options.key_explicit else initial_key,
+            initial_beats=options.beats if options.meter_explicit else initial_beats,
+            initial_beat_type=options.beat_type
+            if options.meter_explicit
+            else initial_beat_type,
             recovery=recovery,
             document_state=next_state,
         )
@@ -209,6 +214,124 @@ def _parse_live_segment(
     return _commit(_parse(masked))
 
 
+def _offset_score(score: JianpuScore, base: int) -> None:
+    for measure in score.measures:
+        for item in (measure, *measure.events):
+            if item.source_start_utf16 is not None:
+                item.source_start_utf16 += base
+            if item.source_end_utf16 is not None:
+                item.source_end_utf16 += base
+
+
+def _read_body(
+    body: str, inherited: DocumentState
+) -> tuple[JianpuScore, _PreviewRecovery]:
+    seed_tempo = inherited.tempo
+    lyric = _LYRIC_BLOCK_START.search(body)
+    score, recovery = _parse_live_segment(
+        _strip_page_marker_lines(body),
+        lyric.start() if lyric else None,
+        initial_key=inherited.key,
+        initial_beats=inherited.beats,
+        initial_beat_type=inherited.beat_type,
+        initial_tempo=inherited.tempo,
+        document_state=inherited,
+    )
+    if score.tempo is None and inherited.tempo_explicit:
+        score.tempo = seed_tempo
+    return score, recovery
+
+
+def _preview_headers(
+    positions: _TextPositionIndex, segments: list[_Segment]
+) -> list[ParsedJianpuPart]:
+    parts = []
+    for index, segment in enumerate(segments):
+        name, staff = split_staff_name(segment.name)
+        score = JianpuScore(
+            part_name=name,
+            part_staff=staff,
+            part_index=index,
+            page_index=segment.page_index,
+        )
+        parts.append(
+            ParsedJianpuPart(
+                score,
+                index,
+                segment.name,
+                positions.offsets[segment.start],
+                positions.offsets[segment.end],
+                page_index=segment.page_index,
+            )
+        )
+    return parts
+
+
+def _pending_signs(
+    score: JianpuScore, pending: set[tuple[int, str | None]], allow_start: bool
+) -> None:
+    for measure in score.measures:
+        for block in measure.text_blocks:
+            if block.mark_offset is None:
+                continue
+            key = block.direction_lane, block.direction_kind
+            if block.text.endswith("!"):
+                pending.discard(key)
+            elif allow_start:
+                pending.add(key)
+
+
+def _read_preview_part(
+    source: str, part: ParsedJianpuPart, state: DocumentState
+) -> _PreviewRecovery:
+    score, recovery = _read_body(source, state)
+    _offset_score(score, part.body_start_utf16)
+    header = part.score
+    score.part_name, score.part_staff = header.part_name, header.part_staff
+    score.part_group = header.part_group
+    score.part_index, score.page_index = header.part_index, header.page_index
+    part.score = score
+    return recovery
+
+
+def _preview_track_keys(
+    source: str, parts: list[ParsedJianpuPart], segments: list[_Segment]
+) -> list[TrackKey]:
+    """输入中的残缺标记没有合法声明，其他声部仍按原始位置校验。"""
+    valid_parts = []
+    markers = []
+    for part, segment in zip(parts, segments, strict=True):
+        if segment.marker is not None:
+            valid_parts.append(part)
+            markers.append(segment.marker)
+    resolve_part_groups(valid_parts, markers, True)
+    pages = [[p.score for p in page] for _, page in _iter_page_part_groups(parts)]
+    return [key for row in score_page_keys(pages) for key in row]
+
+
+def _preview_context(
+    source: str, positions: _TextPositionIndex, segments: list[_Segment], selected: int
+) -> tuple[list[ParsedJianpuPart], _PreviewRecovery]:
+    parts = _preview_headers(positions, segments)
+    keys = _preview_track_keys(source, parts, segments)
+    pending: set[tuple[int, str | None]] = set()
+    state = DocumentState()
+    target_recovery = _PreviewRecovery()
+    for index, segment in enumerate(segments):
+        if index > selected and not pending:
+            break
+        if index > selected and segment.error:
+            continue
+        part = parts[index]
+        recovery = _read_preview_part(source[segment.start : segment.end], part, state)
+        if index == selected:
+            target_recovery = recovery
+        if keys[index] == keys[selected]:
+            _pending_signs(part.score, pending, index <= selected)
+    finish_ranges(parts, source, True)
+    return parts, target_recovery
+
+
 def select_live_measure(
     text: str, cursor_offset: int, *, initial_measure_number: int = 1
 ) -> LiveMeasureSelection:
@@ -229,87 +352,29 @@ def select_live_measure(
             _source_token(source, page_before_cursor.start(), page_before_cursor.end()),
             msg("diagnostic.previewPage"),
         )
-    # 歌词块定位（全文唯一；多个 /L: 属非法，取第一个做容错）。光标进入块内时
-    # 改用「歌词小节 -> 物理小节」的线性映射选中小节，不再依赖 source offset。
-    lyric_start = _LYRIC_BLOCK_START.search(source)
-    lyric_block_start_cp = lyric_start.start() if lyric_start else None
-    cursor_in_lyrics = (
-        lyric_block_start_cp is not None and cursor_cp >= lyric_block_start_cp
-    )
-    lyric_measure_index = (
-        source[lyric_start.end() : cursor_cp].count("|") if cursor_in_lyrics else 0
-    )
     segments = _segments(source)
     # 后面的分谱不参与当前页的拍号、调号、速度继承及小节编号。
     selected = max(0, bisect_right(segments, cursor_cp, key=lambda s: s.start) - 1)
     target = segments[selected]
     if target.error:
         raise target.error
-    parts: list[ParsedJianpuPart] = []
-    inherited = DocumentState()
-    for index, segment in enumerate(segments[: selected + 1]):
-        body = source[segment.start : segment.end]
-        block_rel_cp = (
-            lyric_block_start_cp - segment.start
-            if lyric_block_start_cp is not None
-            and segment.start <= lyric_block_start_cp < segment.end
-            else None
-        )
-        seed_tempo = inherited.tempo
-        score, recovery = _parse_live_segment(
-            _strip_page_marker_lines(body),
-            block_rel_cp,
-            initial_key=inherited.key,
-            initial_beats=inherited.beats,
-            initial_beat_type=inherited.beat_type,
-            initial_tempo=inherited.tempo,
-            document_state=inherited,
-        )
-        base = positions.offsets[segment.start]
-        for measure in score.measures:
-            if measure.source_start_utf16 is not None:
-                measure.source_start_utf16 += base
-            if measure.source_end_utf16 is not None:
-                measure.source_end_utf16 += base
-            for event in measure.events:
-                if event.source_start_utf16 is not None:
-                    event.source_start_utf16 += base
-                if event.source_end_utf16 is not None:
-                    event.source_end_utf16 += base
-        header_tempo = score.tempo
-        if header_tempo is None and inherited.tempo_explicit:
-            score.tempo = seed_tempo
-        score.part_name = segment.name
-        score.part_index = index
-        score.page_index = segment.page_index
-        parts.append(
-            ParsedJianpuPart(
-                score=score,
-                part_index=index,
-                part_name=segment.name,
-                body_start_utf16=base,
-                body_end_utf16=base + _utf16_length(body),
-                page_index=segment.page_index,
-            )
-        )
-    part = parts[-1]
+    parts, recovery = _preview_context(source, positions, segments, selected)
+    part = parts[selected]
     _assign_measure_number_bases(parts, initial_measure_number=initial_measure_number)
     if not part.score.measures:
         return LiveMeasureSelection(
             score=part.score, initial_measure_number=part.measure_number_base
         )
-    block_in_selected = (
-        lyric_block_start_cp is not None
-        and segment.start <= lyric_block_start_cp < segment.end
+    lyric_start = _LYRIC_BLOCK_START.search(source, target.start, target.end)
+    lyric_index = (
+        source[lyric_start.end() : cursor_cp].count("|")
+        if lyric_start and cursor_cp >= lyric_start.end()
+        else None
     )
-    measure_index = preview_measure_index(
-        part.score.measures,
-        cursor,
-        lyric_measure_index if cursor_in_lyrics and block_in_selected else None,
-    )
+    measure_index = preview_measure_index(part.score.measures, cursor, lyric_index)
     if measure_index in recovery.errors:
         raise _remap_part_syntax_error(
-            recovery.errors[measure_index], source, segment.start
+            recovery.errors[measure_index], source, target.start
         )
     number = part.measure_number_base + sum(
         m.repeat_count for m in part.score.measures[:measure_index]
@@ -324,7 +389,8 @@ def select_live_measure(
             ),
         ),
         initial_measure_number=number,
-        warnings=[
+        warnings=([part.group_error] if part.group_error else [])
+        + [
             _remap_warning(w, positions, part.body_start_utf16)
             for w in recovery.warnings.get(measure_index, [])
         ],
