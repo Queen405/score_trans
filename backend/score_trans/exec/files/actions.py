@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 
@@ -39,6 +40,13 @@ _PDF_PREVIEW_MAX_DPI = 600
 _THUMBNAIL_EDGE = 640
 
 
+def _preview_scale(width: float, height: float, target_width: int) -> float:
+    pixel_limit = (_PDF_PREVIEW_MAX_PIXELS / (width * height)) ** 0.5
+    return max(
+        0.01, min(target_width / width, pixel_limit, _PDF_PREVIEW_MAX_DPI / 72.0)
+    )
+
+
 class FileActions:
     def __init__(
         self,
@@ -73,20 +81,20 @@ class FileActions:
         try:
             config = self.settings.load() if self.settings else self.uploads.config
             dpi = config.pdf_upload_dpi or UPLOAD_PDF_DPI
-            doc = fitz.open(str(pdf_path))
             pages: list[UploadPage] = []
-            stem = pdf_path.stem
-            for i in range(len(doc)):
-                page = doc.load_page(i)
-                pix = page.get_pixmap(dpi=dpi)
-                img_filename = f"{stem}_page_{i + 1:03d}.png"
-                img_path = pdf_path.parent / img_filename
-                pix.save(str(img_path))
-                img_file_id = self.uploads.register(img_path)
-                pages.append(
-                    UploadPage(file_id=img_file_id, filename=img_filename, page_index=i)
-                )
-            doc.close()
+            with closing(fitz.open(str(pdf_path))) as doc:
+                for i in range(len(doc)):
+                    img_filename = f"{pdf_path.stem}_page_{i + 1:03d}.png"
+                    img_path = pdf_path.parent / img_filename
+                    # 在解码下一页之前释放当前页的完整位图。
+                    page = doc.load_page(i)
+                    page.get_pixmap(dpi=dpi).save(str(img_path))
+                    img_file_id = self.uploads.register(img_path)
+                    pages.append(
+                        UploadPage(
+                            file_id=img_file_id, filename=img_filename, page_index=i
+                        )
+                    )
             return pages if pages else None
         except Exception as exc:
             logger.exception("PDF 页面转换失败: %s", pdf_path)
@@ -122,18 +130,7 @@ class FileActions:
                 page.set_rotation((page.rotation + rotation) % 360)
                 page_width = max(1.0, page.rect.width)
                 page_height = max(1.0, page.rect.height)
-                requested_scale = target_width / page_width
-                pixel_limited_scale = (
-                    _PDF_PREVIEW_MAX_PIXELS / (page_width * page_height)
-                ) ** 0.5
-                scale = max(
-                    0.01,
-                    min(
-                        requested_scale,
-                        pixel_limited_scale,
-                        _PDF_PREVIEW_MAX_DPI / 72.0,
-                    ),
-                )
+                scale = _preview_scale(page_width, page_height, target_width)
                 pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
                 if pix.width * pix.height > _PDF_PREVIEW_MAX_PIXELS:
                     # Pixmap 尺寸取整可能略微越过预算；从 PDF 重新绘制一次，
@@ -141,6 +138,7 @@ class FileActions:
                     scale *= (
                         _PDF_PREVIEW_MAX_PIXELS / (pix.width * pix.height)
                     ) ** 0.5 * 0.9999
+                    del pix
                     pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
                 return pix.tobytes("png"), pix.width, pix.height
         except ValueError:
