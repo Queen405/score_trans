@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import BadZipFile
 
+from ...domain.omr_movements import merge_movements
+from ...domain.xml_utils import _local_name, _namespace
 from ...models.common.errors import ExternalToolError
-from ...services.files.musicxml import read_musicxml_text
 from ...utils.safe_xml import UnsafeXmlError, safe_xml_fromstring
+from ..files.musicxml import read_musicxml_text
+
+logger = logging.getLogger(__name__)
 
 _MOVEMENT_STEM_PATTERN = re.compile(
     r"^(?P<base>.+)\.mvt(?P<number>\d+)$", re.IGNORECASE
@@ -93,35 +98,15 @@ def _merge_movement_musicxml(movements: list[Path], output_path: Path) -> None:
                 f"Audiveris 乐章输出格式不受支持：{movement.name} 不是 score-partwise。"
             )
 
-    merged_root = roots[0]
-    target_parts = _child_parts(merged_root)
-    for movement, source_root in zip(movements[1:], roots[1:], strict=True):
-        source_parts = _child_parts(source_root)
-        if len(source_parts) != len(target_parts):
-            raise ExternalToolError(
-                f"无法合并 Audiveris 乐章 {movement.name}：声部数量不一致。"
-            )
-        target_parts_by_id = {
-            part_id: part
-            for part in target_parts
-            if (part_id := part.get("id")) is not None
-        }
-        for index, source_part in enumerate(source_parts):
-            source_id = source_part.get("id")
-            target_part = (
-                target_parts_by_id.get(source_id)
-                if source_id is not None
-                else target_parts[index]
-            )
-            if target_part is None:
-                raise ExternalToolError(
-                    f"无法合并 Audiveris 乐章 {movement.name}："
-                    f"找不到声部 {source_id!r}。"
-                )
-            for child in source_part:
-                if _local_name(child.tag) == "measure":
-                    target_part.append(child)
+    merged_root, warnings = merge_movements(roots)
+    for warning in warnings:
+        logger.warning(
+            "%s %s", warning.key, warning.params, extra={"localized": warning}
+        )
+    _write_merged(merged_root, output_path)
 
+
+def _write_merged(merged_root: ET.Element, output_path: Path) -> None:
     namespace = _namespace(merged_root.tag)
     if namespace:
         ET.register_namespace("", namespace)
@@ -131,17 +116,3 @@ def _merge_movement_musicxml(movements: list[Path], output_path: Path) -> None:
         encoding="utf-8",
         xml_declaration=True,
     )
-
-
-def _child_parts(root: ET.Element) -> list[ET.Element]:
-    return [child for child in root if _local_name(child.tag) == "part"]
-
-
-def _namespace(tag: str) -> str:
-    if tag.startswith("{"):
-        return tag[1:].split("}", 1)[0]
-    return ""
-
-
-def _local_name(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1] if tag.startswith("{") else tag
