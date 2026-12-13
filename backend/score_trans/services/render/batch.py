@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ...domain.accidentals import score_with_accidental_mode
+from ...domain.parse.diagnostics import require_exportable_lyrics
 from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.parse.page_batch import PageBatch
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -91,8 +93,9 @@ class BatchPublication:
         if not req.pages:
             raise ValueError("至少需要一个待渲染页面")
         page_scores_list: list[list[JianpuScore]] = []
-        document_state = DocumentState()
+        document_state = PageBatch()
         for index, page in enumerate(req.pages):
+            document_state.source_page = index + 1
             page_label = f"第 {index + 1} 页"
             if page.input_file_name:
                 page_label = f"{page_label}（{page.input_file_name}）"
@@ -119,7 +122,12 @@ class BatchPublication:
                 _tag_score_source_page(score, source_page_index)
             page_scores_list.append(page_scores)
 
-        return _join_batch_parts(page_scores_list, req.initial_measure_number)
+        document_state.finish(recover=not req.strict_syntax)
+        scores = _join_batch_parts(page_scores_list, req.initial_measure_number)
+        return [
+            score_with_accidental_mode(s, accidental_mode=req.accidental_mode)
+            for s in scores
+        ]
 
     def _build_batch_publication_pages(
         self,
@@ -255,9 +263,9 @@ class BatchPublication:
         req: BatchRenderRequest,
         page: BatchRenderPageRequest,
         *,
-        document_state: DocumentState | None = None,
+        document_state: PageBatch | None = None,
     ) -> list[JianpuScore]:
-        state = document_state or DocumentState()
+        state = document_state.state if document_state else DocumentState()
         if page.musicxml_file_id:
             musicxml_path = self.uploads.get_path(page.musicxml_file_id)
             if not musicxml_path or not musicxml_path.exists():
@@ -269,35 +277,36 @@ class BatchPublication:
                 title=page.title or req.title,
                 document_state=state,
             )
-            rendered_scores = [
-                score_with_accidental_mode(s, accidental_mode=req.accidental_mode)
-                for s in scores
-            ]
-            _validate_multi_part_measure_counts(rendered_scores)
-            return rendered_scores
-        if page.jianpu_text or page.jianpu_file_id:
-            if page.jianpu_text:
-                text = page.jianpu_text
-            else:
-                input_path = self.uploads.get_path(page.jianpu_file_id or "")
-                if not input_path or not input_path.exists():
-                    raise MissingFileError(page.jianpu_file_id)
-                text = input_path.read_text(encoding="utf-8")
-            parts = parse_jianpu_parts(
-                text,
-                title=page.title or req.title,
-                recover=not req.strict_syntax,
-                _document_state=state,
+        elif page.jianpu_text or page.jianpu_file_id:
+            scores = self._read_text_page(req, page, document_state)
+        else:
+            raise ValueError(
+                "每个页面必须提供 musicxml_file_id、jianpu_text 或 jianpu_file_id"
             )
-            if page.text_anchors:
-                apply_text_anchors_to_parts(parts, page.text_anchors)
-            scores = [part.score for part in parts]
-            scores = [
-                score_with_accidental_mode(s, accidental_mode=req.accidental_mode)
-                for s in scores
-            ]
-            _validate_multi_part_measure_counts(scores)
-            return scores
-        raise ValueError(
-            "每个页面必须提供 musicxml_file_id、jianpu_text 或 jianpu_file_id"
+        _validate_multi_part_measure_counts(scores)
+        return scores
+
+    def _read_text_page(
+        self,
+        req: BatchRenderRequest,
+        page: BatchRenderPageRequest,
+        batch: PageBatch | None,
+    ) -> list[JianpuScore]:
+        text = page.jianpu_text
+        if not text:
+            path = self.uploads.get_path(page.jianpu_file_id or "")
+            if not path or not path.exists():
+                raise MissingFileError(page.jianpu_file_id)
+            text = path.read_text(encoding="utf-8")
+        parts = parse_jianpu_parts(
+            text,
+            title=page.title or req.title,
+            recover=not req.strict_syntax,
+            _document_state=batch.state if batch else None,
+            _batch=batch,
         )
+        if req.strict_syntax:
+            require_exportable_lyrics(text, parts)
+        if page.text_anchors:
+            apply_text_anchors_to_parts(parts, page.text_anchors)
+        return [part.score for part in parts]
