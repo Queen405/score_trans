@@ -91,7 +91,8 @@ def test_opening_repeat_clears_the_multi_part_system_connector(
     scores = [
         JianpuScore(
             part_index=part_index,
-            part_name="Voice",
+            part_name=("S", "A")[part_index],
+            part_group=1,
             measures=[
                 Measure(
                     "1",

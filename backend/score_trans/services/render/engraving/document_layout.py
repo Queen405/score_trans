@@ -163,11 +163,7 @@ def plan_document(
     boundaries = measure_boundaries([cell.measures for cell in cells])
     # 跳房子跨度按声部在全局 cell 序列上预算，绘制时按系统切片（跨系统自动续接）。
     part_count = max(1, len(parts))
-    part_names = {
-        start: split_staff_name(_part_name(parts, start))[0].strip()
-        for start, _ in part_groups
-        if part_count > 1 or any(score.part_name for score in parts[start])
-    }
+    part_names = _visible_names(parts, brace_groups)
     ending_spans_by_part = [
         ending_spans(
             [
@@ -183,7 +179,7 @@ def plan_document(
         style,
         len(parts),
         part_groups=part_groups,
-        brace_starts=tuple(start for start, _ in sorted(brace_groups)),
+        brace_groups=tuple(sorted(brace_groups)),
         part_names=part_names,
         ending_spans_by_part=ending_spans_by_part,
         reserve_number_space=measure_number_mode != "none",
@@ -213,3 +209,16 @@ def plan_document(
         playback_tick_offset=playback_tick_offset,
         measure_number_mode=measure_number_mode,
     )
+
+
+def _visible_names(
+    parts: list[list[JianpuScore]], brace_groups: set[tuple[int, int]]
+) -> dict[int, str]:
+    part_count = len(parts)
+    part_names = {
+        start: split_staff_name(_part_name(parts, start))[0].strip()
+        for start in range(part_count)
+        if (part_count > 1 or any(score.part_name for score in parts[start]))
+        and not any(a < start < b for a, b in brace_groups)
+    }
+    return part_names

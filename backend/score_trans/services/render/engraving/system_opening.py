@@ -19,6 +19,7 @@ from .primitives import _line, _text
 from .scene import PublicationScene, SceneNode
 from .staff_groups import (
     _bracket_groups,
+    _opening_edges,
     _draw_staff_brace,
     _draw_staff_bracket,
     _opening_geometry,
@@ -61,7 +62,8 @@ def _draw_opening(
     width = _staff_bracket_width(style)
     hook_rise = width * _STAFF_BRACKET_HOOK_RISE
     connector_inset = hook_rise + width * _STAFF_BRACKET_CONNECTOR_INSET
-    brace_left = connector_x - _staff_brace_offset(style)
+    nested = brace_groups.difference(brackets)
+    brace_left = (stem_x if nested else connector_x) - _staff_brace_offset(style)
 
     def opening_span(part: _PartLayout) -> tuple[float, float]:
         top, bottom = (
@@ -105,7 +107,7 @@ def _draw_opening(
             hook_tip,
             repeat_x - _barline_stroke(style) * _BARLINE_THICK_RATIO / 2 - 0.5,
         )
-    for group_start, group_end in brackets:
+    for group_start, group_end in [*brackets, *sorted(nested)]:
         first, last = system.parts[group_start], system.parts[group_end - 1]
         top, bottom = opening_span(first)[0], opening_span(last)[1]
         if (group_start, group_end) in brace_groups:
@@ -117,14 +119,9 @@ def _draw_opening(
             scene, stem_x, top + hook_rise, bottom - hook_rise, width, tip=hook_tip
         )
 
-    edges = [
-        brace_left
-        if any(first == i for first, _ in brace_groups)
-        else stem_x
-        if any(first == i for first, _ in brackets)
-        else connector_x
-        for i in range(part_count)
-    ]
+    edges = _opening_edges(
+        part_count, brace_groups, brackets, (brace_left, stem_x, connector_x)
+    )
     return _Opening(connector_x, repeat_x, connected, edges)
 
 

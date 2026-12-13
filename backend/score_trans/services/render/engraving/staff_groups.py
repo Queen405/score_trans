@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 from ....domain.voices import (
-    is_grand_staff_name,
     split_staff_name,
 )
 from ....models.score import (
@@ -61,7 +60,9 @@ def _opening_geometry(
     stem_gap = _staff_bracket_width(style) * 1.8 if grouped else 0.0
     minimum_connector = half_stroke + stem_gap
     if has_brace:
-        minimum_connector = max(minimum_connector, _staff_brace_offset(style) + 0.5)
+        minimum_connector = max(
+            minimum_connector, _staff_brace_offset(style) + stem_gap + 0.5
+        )
     connector = max(minimum_connector, left - 2.0 - repeat_shift)
     repeat_x = max(left, _barline_stroke(style) * _BARLINE_THICK_RATIO / 2)
     if repeat and connected:
@@ -170,59 +171,55 @@ def _normalized_part_name(name: str) -> str:
 
 
 def _part_groups(parts: list[list[JianpuScore]]) -> list[tuple[int, int]]:
-    """Return contiguous groups of staves belonging to the same instrument."""
-    count = len(parts)
-    if count == 0:
-        return []
+    """Explicit IDs take precedence over names. Zero always breaks a group."""
     groups: list[tuple[int, int]] = []
-    start = 0
-    previous = _normalized_part_name(_part_name(parts, 0))
-    previous_staff = _staff_number(parts[0])
-    for index in range(1, count):
-        current = _normalized_part_name(_part_name(parts, index))
-        staff = _staff_number(parts[index])
-        if current != previous or (
-            staff == 1
-            and previous_staff is not None
-            and (previous_staff > 1 or is_grand_staff_name(current))
-        ):
-            groups.append((start, index))
-            start = index
-            previous = current
-        previous_staff = staff
-    groups.append((start, count))
+    previous = None
+    for i, pages in enumerate(parts):
+        group = pages[0].part_group
+        key = (
+            group if group is not None else _normalized_part_name(_part_name(parts, i))
+        )
+        if group == 0:
+            previous = None
+            continue
+        if key == previous:
+            groups[-1] = (groups[-1][0], i + 1)
+        else:
+            groups.append((i, i + 1))
+        previous = key
     return groups
-
-
-def _staff_number(pages: list[JianpuScore]) -> int | None:
-    for score in pages:
-        staff = score.part_staff or split_staff_name(score.part_name)[1]
-        if staff and staff.isdigit():
-            return int(staff)
-    return None
 
 
 def _staff_brace_groups(
     parts: list[list[JianpuScore]], groups: list[tuple[int, int]]
 ) -> set[tuple[int, int]]:
+    """A mixed group has a square bracket plus a brace for each repeated label."""
     braces = set()
     for start, end in groups:
-        if end - start < 2:
-            continue
-        source_parts_by_page: dict[int, set[str]] = {}
-        for pages in parts[start:end]:
-            for score in pages:
-                if score.musicxml_part_id:
-                    source_parts_by_page.setdefault(score.page_index, set()).add(
-                        score.musicxml_part_id
-                    )
-        if any(len(ids) > 1 for ids in source_parts_by_page.values()):
-            continue
-        staves = [_staff_number(pages) for pages in parts[start:end]]
-        if None not in staves and len(set(staves)) == len(staves):
-            braces.add((start, end))
-        elif not source_parts_by_page and all(staff is None for staff in staves):
-            # Older history stores only the displayed part name.
-            if is_grand_staff_name(_part_name(parts, start)):
-                braces.add((start, end))
+        first = start
+        for i in range(start + 1, end + 1):
+            if i == end or _normalized_part_name(
+                _part_name(parts, i)
+            ) != _normalized_part_name(_part_name(parts, first)):
+                if i - first > 1:
+                    braces.add((first, i))
+                first = i
     return braces
+
+
+def _opening_edges(
+    part_count: int,
+    brace_groups: set[tuple[int, int]],
+    brackets: list[tuple[int, int]],
+    positions: tuple[float, float, float],
+) -> list[float]:
+    brace_left, stem_x, connector_x = positions
+    edges = [
+        brace_left
+        if any(first == i for first, _ in brace_groups)
+        else stem_x
+        if any(first <= i < end for first, end in brackets)
+        else connector_x
+        for i in range(part_count)
+    ]
+    return edges

@@ -319,10 +319,11 @@ def test_contiguous_same_instrument_staves_use_one_brace_and_label() -> None:
 
 
 def test_choir_bracket_and_piano_brace_cover_separate_groups() -> None:
-    names = ("Voice", "Voice", "Piano(staff 1)", "Piano(staff 2)")
+    names = ("S", "A", "Piano(staff 1)", "Piano(staff 2)")
     parts = [
         _part("1=C 4/4\n1 2 3 4 |", i, len(names), name) for i, name in enumerate(names)
     ]
+    parts[0].part_group = parts[1].part_group = 1
     page = PublicationRenderer().render_scores(parts)[0]
     [connector] = [
         node

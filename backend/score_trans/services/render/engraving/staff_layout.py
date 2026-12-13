@@ -34,7 +34,7 @@ from .staff_annotations import (
     staff_content_top,
     staff_name,
 )
-from .staff_groups import _opening_geometry, _staff_brace_offset
+from .staff_groups import _opening_geometry, _staff_brace_offset, _opening_edges
 from .staff_lanes import lane_offsets, staff_bar_limits
 from .style import PublicationStyle
 from .tuplets import _event_tuplet_spans, _tuplet_layer_gap, _tuplet_reserve
@@ -48,7 +48,7 @@ def _system_part_layouts(
     part_keys: list[list[LaneKey]],
     *,
     part_groups: list[tuple[int, int]] | None = None,
-    brace_starts: tuple[int, ...] = (),
+    brace_groups: tuple[tuple[int, int], ...] = (),
     part_names: dict[int, str] | None = None,
     ending_spans_by_part: list[list[EndingSpan]] | None = None,
     reserve_number_space: bool = True,
@@ -57,19 +57,9 @@ def _system_part_layouts(
     starts_with_repeat = any(
         m is not None and m.repeat_start for m in cells[0].measures
     )
-    bracketed = {
-        start
-        for start, end in part_groups or ()
-        if end - start > 1 or len(part_keys[start]) > 1
-    }
-    connector, stem_x, _ = _opening_geometry(
-        style,
-        len(part_keys) > 1 or bool(bracketed),
-        bool(bracketed),
-        starts_with_repeat,
-        has_brace=bool(brace_starts),
+    label_left, edges = _label_edges(
+        style, part_keys, part_groups or [], brace_groups, starts_with_repeat
     )
-    label_left = max(1.0, style.margin_left, connector + style.stroke_width / 2 + 2.0)
     for index, keys in enumerate(part_keys):
         measures = [
             cell.measures[index]
@@ -120,19 +110,11 @@ def _system_part_layouts(
             and part_names
             and (name := part_names.get(index))
         ):
-            label_edge = (
-                connector - _staff_brace_offset(style)
-                if index in brace_starts
-                else stem_x
-                if index in bracketed
-                else connector
-            )
-
             label, top_ink = staff_name(
                 name,
                 style,
                 visual,
-                label_edge=label_edge,
+                label_edge=edges[index],
                 label_left=label_left,
                 bar_top=bar_top,
                 annotation_top=annotation_top,
@@ -372,4 +354,33 @@ def _vertical_metrics(
         baseline_offset,
         baseline_offset,
         max(0.0, system.height - baseline_offset),
+    )
+
+
+def _label_edges(
+    style: PublicationStyle,
+    part_keys: list[list[LaneKey]],
+    part_groups: list[tuple[int, int]],
+    brace_groups: tuple[tuple[int, int], ...],
+    starts_with_repeat: bool,
+) -> tuple[float, list[float]]:
+    bracketed = {
+        start
+        for start, end in part_groups or ()
+        if end - start > 1 or len(part_keys[start]) > 1
+    }
+    brace_starts = {a for a, _ in brace_groups}
+    nested = set(brace_groups).difference(part_groups or ())
+    connector, stem_x, _ = _opening_geometry(
+        style,
+        len(part_keys) > 1 or bool(bracketed),
+        bool(bracketed),
+        starts_with_repeat,
+        has_brace=bool(brace_starts),
+    )
+    label_left = max(1.0, style.margin_left, connector + style.stroke_width / 2 + 2.0)
+    brace_left = (stem_x if nested else connector) - _staff_brace_offset(style)
+    brackets = [pair for pair in part_groups if pair[0] in bracketed]
+    return label_left, _opening_edges(
+        len(part_keys), set(brace_groups), brackets, (brace_left, stem_x, connector)
     )

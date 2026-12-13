@@ -129,7 +129,12 @@ class _RowDrawing:
             staff_y = self.y + part.offset
             if self.show_part_names and cell_index == 0:
                 _draw_part_name(
-                    scene, style, part, x, staff_y, self.opening.label_edges[part_index]
+                    scene,
+                    style,
+                    part,
+                    x,
+                    self.label_y(part_index, staff_y),
+                    self.opening.label_edges[part_index],
                 )
             measure = (
                 cell.measures[part_index] if part_index < len(cell.measures) else None
@@ -158,6 +163,18 @@ class _RowDrawing:
             )
             _record_measure(scene, frame, part_index, cell.source_index, node_start)
         return note_index
+
+    def label_y(self, index: int, y: float) -> float:
+        first = self.system.parts[index]
+        if first.name and not first.name.above:
+            for start, end in self.layout.brace_groups:
+                if index == start:
+                    last = self.system.parts[end - 1]
+                    center = (
+                        y + first.bar_top + self.y + last.offset + last.bar_bottom
+                    ) / 2
+                    return center - first.bar_top - first.name.size * 0.43
+        return y
 
     def draw_empty_part(self, part: _PartLayout, staff_y: float, right: float) -> None:
         scene, style = self.scene, self.layout.style
