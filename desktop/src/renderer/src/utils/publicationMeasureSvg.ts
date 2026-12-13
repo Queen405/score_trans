@@ -1,3 +1,13 @@
+import type { RenderPageMeasureBox } from '../models/types'
+
+export function setMeasureZoneGeometry(rect: SVGGraphicsElement, geometry: RenderPageMeasureBox): void {
+  for (const [name, value] of Object.entries({
+    x: geometry.x - 2, y: geometry.y - 2, width: geometry.width + 4, height: geometry.height + 4,
+  })) {
+    if (rect.getAttribute(name) !== String(value)) rect.setAttribute(name, String(value))
+  }
+}
+
 export function findMeasureGroup(svg: SVGSVGElement, key: string): SVGGElement | undefined {
   const groups = svg.querySelectorAll<SVGGElement>('.publication-content > g[data-measure-key]')
   return Array.from(groups).find((group) => group.getAttribute('data-measure-key') === key)

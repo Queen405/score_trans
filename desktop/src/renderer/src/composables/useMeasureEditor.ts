@@ -2,6 +2,7 @@ import { ref, watch, nextTick } from 'vue'
 import type { usePublicationLinks } from './usePublicationLinks'
 import { useMeasurePopup } from './useMeasurePopup'
 import { useZoomPan } from './useZoomPan'
+import { setMeasureZoneGeometry } from '../utils/publicationMeasureSvg'
 import { sanitizeSvg } from '../utils/svgSanitizer'
 import { type MeasureChange } from '../utils/measureEdits'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
@@ -203,11 +204,7 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
         continue
       }
       rect.classList.toggle('has-local-edit', props.acceptedMeasureEdits.some((change) => measureKey(change.box) === key))
-      for (const [name, value] of Object.entries({
-        x: geometry.x - 2, y: geometry.y - 2, width: geometry.width + 4, height: geometry.height + 4,
-      })) {
-        if (rect.getAttribute(name) !== String(value)) rect.setAttribute(name, String(value))
-      }
+      setMeasureZoneGeometry(rect, geometry)
     }
     for (const rect of previous.values()) rect.remove()
     if (hoverKey.value && !content.querySelector(`.measure-hot-zone[data-measure-key="${hoverKey.value}"]`)) {

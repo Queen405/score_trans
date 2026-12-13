@@ -20,6 +20,35 @@ interface PopupOptions {
   zp: ReturnType<typeof useZoomPan>
 }
 
+interface MeasureInk {
+  key: string
+  label: boolean
+  bounds: SourceHitBox
+}
+
+function collectMeasureInk(
+  svg: SVGSVGElement,
+  rootCoordinateBBox: PopupOptions['rootCoordinateBBox'],
+  targetBBox: PopupOptions['targetBBox'],
+): MeasureInk[] {
+  const ink: MeasureInk[] = []
+  const groups = svg.querySelectorAll<SVGGElement>(
+    '.publication-content > :is(g[data-measure-key], .measure-inline-preview):not([opacity="0"])',
+  )
+  for (const group of groups) {
+    const preview = group.getAttribute('data-preview-measure-key')
+    const key = preview ?? group.getAttribute('data-measure-key')
+    if (!key) continue
+    for (const node of Array.from(group.children)) {
+      if (!(node instanceof SVGGraphicsElement) || node.getAttribute('opacity') === '0') continue
+      // Inline previews are fitted to the original slot, so their stored page boxes no longer apply.
+      const bounds = preview ? rootCoordinateBBox(node, svg) : targetBBox(node, svg)
+      if (bounds && bounds.height > 0) ink.push({ key, label: node.classList.contains('measure-no'), bounds })
+    }
+  }
+  return ink
+}
+
 /** 从同一组墨迹测量悬浮框、选中框和编辑浮条。页面缩放只改变投影，重绘时才丢弃缓存。 */
 export function useMeasurePopup({
   svgRoot, rootCoordinateBBox, targetBBox, measureKey, measureEditor, measureDraft,
@@ -52,31 +81,7 @@ export function useMeasurePopup({
 
   // Cache page coordinates until the drawing changes. Moving across measures
   // should not require a new SVG layout for every glyph on the page.
-  interface MeasureInk {
-    key: string
-    label: boolean
-    bounds: SourceHitBox
-  }
   let pageInk: MeasureInk[] | undefined
-
-  function collectMeasureInk(svg: SVGSVGElement): MeasureInk[] {
-    const ink: MeasureInk[] = []
-    const groups = svg.querySelectorAll<SVGGElement>(
-      '.publication-content > g[data-measure-key], .publication-content > .measure-inline-preview',
-    )
-    for (const group of groups) {
-      const preview = group.getAttribute('data-preview-measure-key')
-      const key = preview ?? group.getAttribute('data-measure-key')
-      if (!key || group.getAttribute('opacity') === '0') continue
-      for (const node of Array.from(group.children)) {
-        if (!(node instanceof SVGGraphicsElement) || node.getAttribute('opacity') === '0') continue
-        // Inline previews are fitted to the original slot, so their stored page boxes no longer apply.
-        const bounds = preview ? rootCoordinateBBox(node, svg) : targetBBox(node, svg)
-        if (bounds && bounds.height > 0) ink.push({ key, label: node.classList.contains('measure-no'), bounds })
-      }
-    }
-    return ink
-  }
 
   function positionMeasureFrame(box: RenderPageMeasureBox, frame: HTMLElement, popup: HTMLElement): void {
     const container = containerRef.value
@@ -106,7 +111,7 @@ export function useMeasurePopup({
     const preview = svg.querySelector(`g[data-preview-measure-key="${key}"] > g`)?.getBoundingClientRect()
     const ink = { top: Infinity, bottom: -Infinity }
     const neighbors: (typeof slot)[] = []
-    pageInk ??= collectMeasureInk(svg)
+    pageInk ??= collectMeasureInk(svg, rootCoordinateBBox, targetBBox)
     for (const item of pageInk) {
       const bounds = project(item.bounds)
       if (item.key !== key) {
