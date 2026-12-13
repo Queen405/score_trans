@@ -1,3 +1,4 @@
+# AGPL-3.0-or-later · Queen405 · See ADDITIONAL_TERMS.md in the repository root (§7b–c).
 """Score Trans CI build script (backend + Audiveris + JRE staging).
 
 Generates the complete ``build-resources/`` directory for CI electron-builder
@@ -477,9 +478,9 @@ def _finalize_third_party() -> None:
 # Step 4 - Stage license / notice files
 # ---------------------------------------------------------------------------
 
+_ROOT_NOTICES = ("LICENSE", "NOTICE", "ADDITIONAL_TERMS.md", "THIRD_PARTY_NOTICES.md")
 _REQUIRED_COMPLIANCE_FILES = (
-    "LICENSE",
-    "THIRD_PARTY_NOTICES.md",
+    *_ROOT_NOTICES,
     "docs/licensing.md",
     "backend/LICENSE",
     "backend/NOTICE",
@@ -516,11 +517,8 @@ def stage_compliance_files() -> None:
         raise RuntimeError("Missing compliance files: " + ", ".join(missing))
 
     ensure_dir(BUILD_RESOURCES)
-    shutil.copy2(PROJECT_ROOT / "LICENSE", BUILD_RESOURCES / "LICENSE")
-    shutil.copy2(
-        PROJECT_ROOT / "THIRD_PARTY_NOTICES.md",
-        BUILD_RESOURCES / "THIRD_PARTY_NOTICES.md",
-    )
+    for name in _ROOT_NOTICES:
+        shutil.copy2(PROJECT_ROOT / name, BUILD_RESOURCES / name)
     shutil.copy2(
         PROJECT_ROOT / "docs" / "licensing.md",
         BUILD_RESOURCES / "LICENSING.md",

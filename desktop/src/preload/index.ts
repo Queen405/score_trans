@@ -1,3 +1,4 @@
+// AGPL-3.0-or-later · Queen405 · See ADDITIONAL_TERMS.md in the repository root (§7b–c).
 import { contextBridge, ipcRenderer as electronRenderer } from 'electron'
 import type {
   AppIpcRenderer, BackendConnection, CloseDecision, CloseRequest, StoragePaths, StoragePathUpdate, UpdateCheckResult,

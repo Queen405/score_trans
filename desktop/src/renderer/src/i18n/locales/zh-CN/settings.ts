@@ -36,7 +36,11 @@ const settings = {
     restartBody: '存储位置已经保存。重启后，新的用户数据和缓存目录才会生效。',
     restartLater: '稍后重启',
     restartNow: '立即重启',
-    licenseSummary: '桌面端 MIT，后端与 Audiveris 为 AGPL-3.0-or-later',
+    licenseAbout: '关于与许可',
+    licenseSummary: '可按 GNU AGPL 第 3 版或更高版本修改、再分发本软件。在法律允许的范围内不提供担保。请保留原作者署名和来源，分发修改版时标明修改及日期，并按许可提供对应源码。',
+    licenseAttribution: '版权与署名条款',
+    licenseText: 'AGPL 许可全文',
+    licenseThirdParty: '第三方许可声明',
     licenseSource: '查看源码',
   },
   category: {

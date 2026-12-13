@@ -42,4 +42,6 @@ title=初次练习
 
 ## 许可与来源
 
-各目录使用不同的许可证。参阅[许可文件索引](docs/licensing.md)、[仓库许可声明](LICENSE)和[第三方声明](THIRD_PARTY_NOTICES.md)。
+Score Trans 原创部分采用 [AGPL-3.0-or-later](LICENSE)。请保留 [Queen405 的署名和项目来源](NOTICE)，遵守[第 7 条附加条款](ADDITIONAL_TERMS.md)。分发修改版时请标明修改及日期，并按许可提供对应源码。通过网络提供修改版交互服务时，应向远程用户显著提供免费获取对应源码的途径。
+
+第三方组件保留各自许可。详见[许可及源码索引](docs/licensing.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。

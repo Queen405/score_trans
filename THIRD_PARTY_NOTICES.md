@@ -1,15 +1,16 @@
 # Third-Party Notices
 
-Score Trans is distributed under a **multi-license model**. This file lists the
-third-party components that are bundled in the installer or required at runtime,
-together with their licenses and source locations.
+Score Trans original work is licensed under **AGPL-3.0-or-later**. See
+[NOTICE](NOTICE) and the [section 7 attribution terms](ADDITIONAL_TERMS.md).
+Third-party components retain their own licenses. This list covers the
+desktop distribution and dependencies required at runtime.
 
 The short version:
 
 | Component | License | Where |
 | --- | --- | --- |
-| Score Trans desktop app (`desktop/`) | MIT | [`desktop/LICENSE`](desktop/LICENSE) |
-| Score Trans website (`website/`) | MIT | [`website/LICENSE`](https://github.com/Queen405/score-trans-website/blob/main/LICENSE) |
+| Score Trans desktop app (`desktop/`) | AGPL-3.0-or-later | [`desktop/LICENSE`](desktop/LICENSE) |
+| Score Trans website (`website/`) | AGPL-3.0-or-later | [`website/LICENSE`](https://github.com/Queen405/score-trans-website/blob/main/LICENSE) |
 | Score Trans backend (`backend/`) | AGPL-3.0-or-later | [`backend/LICENSE`](backend/LICENSE), [`backend/NOTICE`](backend/NOTICE) |
 | Modified Audiveris (`third_party/audiveris/`) | AGPL-3.0-or-later | [`third_party/audiveris/LICENSE`](third_party/audiveris/LICENSE) |
 | PyMuPDF (`pymupdf`) | AGPL-3.0 or Artifex commercial | <https://github.com/pymupdf/PyMuPDF> |
@@ -17,16 +18,24 @@ The short version:
 | Finale Jazz / Finale Jazz Text fonts | MakeMusic EULA (see below) | <https://www.makemusic.com/> |
 | Java runtime built from Eclipse Temurin JDK 25 | GPL-2.0-with-Classpath-exception | <https://adoptium.net/> |
 
+## Piano recordings
+
+The desktop app includes 30 Salamander Grand Piano V3 samples by Alexander
+Holm under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+The audio streams are unchanged. See the [sample notice](desktop/src/renderer/public/audio/piano/NOTICE.txt)
+for the source and filename changes.
+
 ## GNU Affero General Public License components
 
 The following components are licensed under **AGPL-3.0-or-later** and are
 distributed inside the installer:
 
-1. **Modified Audiveris 5.10.2** — the OMR engine. The complete corresponding
+1. **Score Trans desktop app** — original Electron and Vue code in `desktop/`.
+2. **Modified Audiveris 5.10.2** — the OMR engine. The complete corresponding
    source, including every modification, is in `third_party/audiveris/` in this
    repository and in every release tag. See
    [`third_party/audiveris/MODIFICATIONS.md`](third_party/audiveris/MODIFICATIONS.md).
-2. **Score Trans backend** — because it imports PyMuPDF in-process, the
+3. **Score Trans backend** — because it imports PyMuPDF in-process, the
    distributed backend is treated as an AGPL-3.0-or-later combined work. Its source
    is in `backend/` in this repository. See [`backend/NOTICE`](backend/NOTICE).
 
@@ -35,13 +44,12 @@ Corresponding source for a released installer:
 - Repository: <https://github.com/Queen405/score_trans>
 - The release tag matching the installer version (for example `v1.1.1`):
   <https://github.com/Queen405/score_trans/tags>
-- The source archive attached to each GitHub release.
+- The source archive for the matching tag.
 
-You may also obtain the source by writing to the contact address in the repository
-profile. If you modify the backend or Audiveris, you must keep the same AGPL
-obligations when you distribute the result. Running the modified backend as a
-network service triggers AGPL section 13: users interacting with it over a network
-must be offered the corresponding source.
+When distributing a covered modified version, preserve notices, identify
+changes and dates, and provide corresponding source as required by §§4–6.
+For modified programs supporting remote network interaction, §13 requires
+a prominent offer of corresponding source at no charge to remote users.
 
 ## PyMuPDF
 
@@ -51,13 +59,9 @@ PyMuPDF is dual-licensed:
 - **GNU Affero General Public License v3.0**, or
 - a **commercial license** from Artifex Software.
 
-Score Trans uses the AGPL option, which is why the backend is AGPL-3.0-or-later.
+Score Trans uses the AGPL option.
 The full PyMuPDF license text is shipped next to the backend as `PyMuPDF-COPYING`
 and is available at <https://github.com/pymupdf/PyMuPDF/blob/master/COPYING>.
-
-If you hold a commercial PyMuPDF license from Artifex, or replace PyMuPDF with a
-permissively licensed PDF library, you may be able to distribute the backend under
-different terms. Nothing in this repository grants such a license.
 
 ## Fonts
 
@@ -80,7 +84,7 @@ different terms. Nothing in this repository grants such a license.
   by the EULA of the product in which they are included, embedded in content as
   permitted by the font's embedding restrictions, and temporarily downloaded to a
   printer. Score Trans does not sell, sublicense, or separately distribute these
-  fonts; they remain part of the unmodified Audiveris distribution. If you plan to
+  fonts; they remain part of the bundled Audiveris distribution. If you plan to
   redistribute the fonts outside Audiveris, review the MakeMusic EULA first.
 
 ## Java runtime

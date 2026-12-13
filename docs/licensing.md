@@ -4,15 +4,18 @@
 
 ## 仓库中的声明
 
-| 范围 | 仓库声明 | 许可与说明 |
-| --- | --- | --- |
-| 桌面端原创代码 | MIT | [桌面端许可证](../desktop/LICENSE) |
-| 独立官网原创代码 | MIT | [仓库许可声明](../LICENSE)与官网仓库根目录的 `LICENSE` |
-| Python 后端 | AGPL-3.0-or-later | [后端许可证](../backend/LICENSE)与[后端声明](../backend/NOTICE) |
-| 随附的 Audiveris 修改版 | AGPL-3.0-or-later | [许可证](../third_party/audiveris/LICENSE)与[修改和构建记录](../third_party/audiveris/MODIFICATIONS.md) |
-| 文档、脚本、工具等原创文件 | MIT | [仓库许可声明及 MIT 原文](../LICENSE) |
+Score Trans 原创部分采用 **AGPL-3.0-or-later**，即 GNU AGPL 第 3 版或任何后续版本。项目允许使用、修改和再分发，在法律允许的范围内不提供担保。此前已获得的许可继续有效。
 
-字体、音频、库、标准文件和测试素材各有来源，查阅具体文件的声明。仓库根目录的许可证说明了按目录划分的范围。后端使用 PyMuPDF，应用还随包分发修改版 Audiveris。详见[第三方声明](../THIRD_PARTY_NOTICES.md)。
+| 范围 | 许可与说明 |
+|---|---|
+| 桌面端、后端、文档和构建工具的原创部分 | [AGPL 全文](../LICENSE)、[版权声明](../NOTICE)、[第 7 条附加条款](../ADDITIONAL_TERMS.md) |
+| 桌面软件与 Python 包 | [桌面许可](../desktop/LICENSE)、[后端许可](../backend/LICENSE)、[后端声明](../backend/NOTICE) |
+| 独立官网 | 原创代码和手册采用 AGPL-3.0-or-later，官网页脚提供本站源码和署名条款 |
+| 修改版 Audiveris | 保留上游 [AGPL 许可](../third_party/audiveris/LICENSE)与[修改记录](../third_party/audiveris/MODIFICATIONS.md) |
+
+分发修改版时，保留适用的版权、许可、无担保声明和合理署名，显著标明修改及日期。按第 5、6 条为受许可约束的作品提供对应源码，包括构建和安装所需的脚本。若修改后的程序支持远程网络交互，按第 13 条显著提供让远程用户免费取得该版本对应源码的途径。
+
+署名条款适用于其中指定的原创材料。第三方库、字体、录音、标准文件和测试素材保留各自的许可和权利，详见[第三方声明](../THIRD_PARTY_NOTICES.md)。不能仅凭项目许可证再许可这些材料。
 
 ## 查找对应版本的源码
 
@@ -26,7 +29,8 @@
 
 | 相对路径 | 内容 |
 | --- | --- |
-| `LICENSE` | 仓库分目录声明和 MIT 原文 |
+| `LICENSE` | GNU AGPL 第 3 版原文 |
+| `NOTICE`、`ADDITIONAL_TERMS.md` | 原作者、项目来源及署名条款 |
 | `LICENSING.md`、`THIRD_PARTY_NOTICES.md` | 本索引及第三方声明 |
 | `backend/LICENSE`、`backend/NOTICE` | 后端许可证及声明 |
 | `backend/PyMuPDF-COPYING` | 打包时收集的 PyMuPDF 许可文件 |

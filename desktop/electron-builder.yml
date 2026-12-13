@@ -12,7 +12,7 @@
 appId: com.scoretrans.app
 productName: Score Trans
 afterPack: ./scripts/prune-mac-locales.mjs
-copyright: Copyright © 2025 queen
+copyright: Copyright © 2026 Queen405
 
 directories:
   output: dist-electron
@@ -26,6 +26,10 @@ files:
 extraResources:
   - from: ../build-resources/LICENSE
     to: LICENSE
+  - from: ../build-resources/NOTICE
+    to: NOTICE
+  - from: ../build-resources/ADDITIONAL_TERMS.md
+    to: ADDITIONAL_TERMS.md
   - from: ../build-resources/THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
   - from: ../build-resources/LICENSING.md

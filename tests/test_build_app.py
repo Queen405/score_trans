@@ -254,3 +254,26 @@ def test_purge_removes_suffixed_trash(tmp_path: Path, monkeypatch) -> None:
     (stale / "old.jar").write_bytes(b"old")
     build_app._purge_trash_leftovers()
     assert not stale.exists()
+
+
+def test_stage_agpl_and_attribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = tmp_path / "backend"
+    engine = tmp_path / "third_party" / "audiveris"
+    backend.mkdir()
+    engine.mkdir(parents=True)
+    monkeypatch.setattr(build_app, "BUILD_RESOURCES", tmp_path)
+    monkeypatch.setattr(build_app, "BACKEND_DIST", backend)
+    monkeypatch.setattr(build_app, "AUVERERIS_DIR", engine)
+    build_app.stage_compliance_files()
+
+    root = build_app.PROJECT_ROOT
+    license_text = (root / "backend/LICENSE").read_text(encoding="utf-8")
+    assert "GNU AFFERO GENERAL PUBLIC LICENSE" in license_text
+    assert (root / "desktop/LICENSE").read_text(encoding="utf-8") == license_text
+    assert (tmp_path / "LICENSE").read_text(encoding="utf-8") == license_text
+    assert (backend / "PyMuPDF-COPYING").stat().st_size > 0
+    for name in ("NOTICE", "ADDITIONAL_TERMS.md", "backend/NOTICE"):
+        assert (tmp_path / name).read_bytes() == (root / name).read_bytes()
+        assert "Queen405" in (tmp_path / name).read_text(encoding="utf-8")

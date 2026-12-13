@@ -636,3 +636,22 @@ test('语言切换在预览时播放过渡，取消不保存，保存不重复�
   assert.equal(await page.evaluate(() => localStorage.getItem('score-trans-locale')), 'en-US')
   assert.deepEqual(errors, [])
 })
+
+test('设置页在窄窗口仍可离线查阅 AGPL、署名及第三方声明', { timeout: 60_000 }, async t => {
+  const { page, errors } = await openWorkspace(t, { width: 800, height: 700 })
+  await page.evaluate(() => { window.api.openExternal = async url => { window.sourceUrl = url } })
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('button', { name: '关于与许可' }).click()
+  const dialog = page.getByRole('dialog', { name: /Score Trans/ })
+  await dialog.waitFor()
+  for (const [index, text] of ['Queen405', 'GNU AFFERO GENERAL PUBLIC LICENSE', 'PyMuPDF'].entries()) {
+    const section = dialog.locator('details').nth(index)
+    await section.locator('summary').click()
+    assert.ok((await section.locator('pre').innerText()).includes(text))
+  }
+  await dialog.getByRole('button', { name: /查看源码/ }).click()
+  assert.equal(await page.evaluate(() => window.sourceUrl), 'https://github.com/Queen405/score_trans/tree/v1.0.0')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(errors, [])
+})

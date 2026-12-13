@@ -273,16 +273,7 @@
           />
           <span>{{ stateText }}</span>
         </div>
-        <p class="sv-footnote">
-          <span>Score Trans<template v-if="appVersion"> v{{ appVersion }}</template>&ensp;·&ensp;{{ t('settings.view.licenseSummary') }}&ensp;·&ensp;</span>
-          <button
-            type="button"
-            class="sv-footnote-link"
-            @click="openSourceRepo"
-          >
-            {{ t('settings.view.licenseSource') }}
-          </button>
-        </p>
+        <LicenseInfo :active="active" />
         <div class="sv-footer-actions">
           <button
             type="button"
@@ -346,6 +337,7 @@ import { notice, errorNotice } from '../i18n/notice'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
 import { present } from '../i18n'
+import LicenseInfo from '../components/settings/LicenseInfo.vue'
 import PaneDivider from '../components/PaneDivider.vue'
 import PanelIcon from '../components/PanelIcon.vue'
 import SyntaxHighlightText from '../components/SyntaxHighlightText.vue'
@@ -382,7 +374,6 @@ const navigation = [
 const categoryTitle = (key: SettingsCategory) => t('settings.category.' + categories[key])
 const fieldTitle = (field: Setting) => t('settings.' + field.label)
 const restartModalVisible = ref(false)
-const appVersion = ref('')
 const modifier = window.navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'
 const searchInput = ref<HTMLInputElement>()
 const scroll = ref<HTMLElement>()
@@ -470,7 +461,6 @@ watch(() => props.active && settings.loaded && matches.value.has('storage.locati
 }, { immediate: true })
 
 onMounted(() => {
-  void window.api.getVersion().then(version => { appVersion.value = version })
   window.addEventListener('resize', measure)
   window.addEventListener('keydown', onKey)
 })
@@ -478,11 +468,6 @@ onUnmounted(() => {
   window.removeEventListener('resize', measure)
   window.removeEventListener('keydown', onKey)
 })
-
-const SOURCE_REPO_URL = 'https://github.com/Queen405/score_trans'
-function openSourceRepo(): void {
-  void window.api.openExternal(SOURCE_REPO_URL)
-}
 
 watch(
   () => props.active,

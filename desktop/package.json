@@ -4,7 +4,7 @@
   "author": "queen",
   "packageManager": "pnpm@11.7.0",
   "description": "Score Trans - 五线谱/简谱互转桌面应用",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",

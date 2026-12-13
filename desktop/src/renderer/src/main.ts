@@ -1,3 +1,4 @@
+// AGPL-3.0-or-later · Queen405 · See ADDITIONAL_TERMS.md in the repository root (§7b–c).
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'

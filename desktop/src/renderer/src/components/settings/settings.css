@@ -348,7 +348,7 @@
   .settings-view { --sv-pad: 15px; }
   .settings-view .sv-search kbd { display: none; }
   .settings-view .sv-footer-actions { margin-left: auto; }
-  .settings-view .sv-footnote { display: none; }
+  .settings-view .sv-footnote { flex: none; }
 }
 @container (max-width: 820px) {
   .settings-view .sv-form-row { grid-template-columns: minmax(152px, 26%) minmax(0, 1fr) 20px; column-gap: 10px; }

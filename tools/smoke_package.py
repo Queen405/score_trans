@@ -72,6 +72,16 @@ def validate_resources(resources: Path) -> None:
     exe = "backend.exe" if sys.platform == "win32" else "backend"
     java = "java.exe" if sys.platform == "win32" else "java"
     required = [
+        "LICENSE",
+        "NOTICE",
+        "ADDITIONAL_TERMS.md",
+        "THIRD_PARTY_NOTICES.md",
+        "LICENSING.md",
+        "backend/LICENSE",
+        "backend/NOTICE",
+        "backend/PyMuPDF-COPYING",
+        "third_party/audiveris/LICENSE",
+        "third_party/audiveris/MODIFICATIONS.md",
         f"backend/{exe}",
         "backend/.env",
         "backend/published_defaults.json",

@@ -1,3 +1,4 @@
+// AGPL-3.0-or-later · Queen405 · See ADDITIONAL_TERMS.md in the repository root (§7b–c).
 import type { AppIpcMain, CloseDecision, CloseIntent, StoragePathUpdate, WindowEvents } from '../shared/ipc'
 import { app, BrowserWindow, shell, ipcMain as electronMain, dialog, session } from 'electron'
 import { join } from 'path'

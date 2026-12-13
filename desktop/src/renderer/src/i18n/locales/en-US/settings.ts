@@ -39,7 +39,11 @@ const settings: typeof zhSettings = {
       'Storage locations saved. The new user data and cache directories will take effect after restarting.',
     restartLater: 'Restart later',
     restartNow: 'Restart now',
-    licenseSummary: 'Desktop MIT, backend and Audiveris AGPL-3.0-or-later',
+    licenseAbout: 'About & licenses',
+    licenseSummary: 'You may modify and redistribute this software under GNU AGPL version 3 or later. No warranty is provided to the extent permitted by law. Preserve attribution and origin, mark changes and dates, and provide corresponding source as required.',
+    licenseAttribution: 'Copyright and attribution terms',
+    licenseText: 'Full AGPL text',
+    licenseThirdParty: 'Third-party notices',
     licenseSource: 'View source',
   },
   category: {
