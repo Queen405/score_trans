@@ -6,7 +6,7 @@ from ....models.score import Event
 from .duration_layout import _rhythm_bottom_from_note_bottom, _rhythm_line_count
 from .fonts import DYNAMIC_FONT_WEIGHT, FontFace, font_registry
 from .geometry_types import _DYNAMIC_GLYPHS, DynamicLayout, InkBox, PitchLayout
-from .mark_layout import _arc_adjacent_mark, mark_layouts
+from .mark_layout import mark_layouts, outside_slur
 from .pitch_layout import pitch_layouts
 from .style import PublicationStyle
 from .text_metrics import _centered_text_box
@@ -134,11 +134,7 @@ def slur_attachment_top(
     rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
     top = note_attachment_top(event, style, pitch_rows=rows)
     for layout in mark_layouts(event, style, pitch_rows=rows):
-        if (
-            layout.role == "technical"
-            or layout.mark_id == "trill-mark"
-            or _arc_adjacent_mark(event, layout.mark_id)
-        ):
+        if outside_slur(event, layout.mark_id):
             continue
         top = min(top, layout.ink_box.top)
     return top

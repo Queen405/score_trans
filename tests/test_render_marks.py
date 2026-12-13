@@ -152,10 +152,18 @@ def test_tie_clears_wide_dynamic_at_its_start() -> None:
 
 @pytest.mark.parametrize(
     ("token", "mark_id"),
-    [("^>", "accent"), ("^.", "staccato"), ("^f", "fermata"), ("^r", "trill-mark")],
+    [
+        ("^>", "accent"),
+        ("^bz", "marcato"),
+        ("^f", "fermata"),
+        ("^r", "trill-mark"),
+        ("^t", "turn"),
+        ("^.", "staccato"),
+        ("^-", "tenuto"),
+    ],
 )
 @pytest.mark.parametrize("at_start", [True, False])
-def test_arc_stays_level_and_clears_an_adjacent_mark(
+def test_slur_separates_inside_and_outside_endpoint_marks(
     token: str, mark_id: str, at_start: bool
 ) -> None:
     body = f"{token} (3 4) |" if at_start else f"(3 {token} 4) |"
@@ -170,13 +178,14 @@ def test_arc_stays_level_and_clears_an_adjacent_mark(
     x1, y1, _, _, _, _, x2, y2, *_ = [
         float(value) for value in re.findall(r"[-\d.]+", arc.attrib["d"])
     ]
-    assert y1 == pytest.approx(y2, abs=0.6)
     mark_x, mark_y, mark_w, mark_h = _bbox(mark)
-    if at_start:
-        assert mark_x + mark_w < x1
+    endpoint_x, endpoint_y = (x1, y1) if at_start else (x2, y2)
+    assert mark_x <= endpoint_x <= mark_x + mark_w
+    if mark_id == "tenuto":
+        assert endpoint_y < mark_y
     else:
-        assert mark_x > x2
-    assert abs(mark_y + mark_h - (y1 if at_start else y2)) < 8
+        assert y1 == pytest.approx(y2, abs=0.6)
+        assert mark_y + mark_h < _bbox(arc)[1]
 
 
 def test_dynamic_stays_next_to_beamed_note_in_upper_voice() -> None:
