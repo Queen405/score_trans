@@ -471,3 +471,25 @@ def test_partial_rerender_reuses_files_but_preserves_all_measure_boxes(
         assert before.measure_boxes == cached.measure_boxes == after.measure_boxes
         assert uploads.get_path(after.svg_file_id).is_file()
         assert uploads.get_path(after.render_map_file_id).is_file()
+
+
+def test_render_key_tracks_changes_without_changing_written_pitch() -> None:
+    from score_trans.domain.parse.jianpu_text import parse_jianpu_score
+    from score_trans.domain.pitch_spelling import jianpu_pitch_to_written
+    from score_trans.domain.render_notation import display_score
+
+    original = parse_jianpu_score("1=D\n4/4\n1 2 [3+5] 7 | 1=F 1 2 3 4 |")
+    rendered = display_score(original, "C", "auto")
+
+    def notes(score: JianpuScore) -> list[tuple[str, Fraction, int]]:
+        return [
+            jianpu_pitch_to_written(p.degree, p.accidental, p.octave, m.target_key)
+            for m in score.measures
+            for e in m.events
+            for p in e.pitches
+        ]
+
+    assert [m.target_key for m in original.measures] == ["D", "F"]
+    assert [m.target_key for m in rendered.measures] == ["C", "C"]
+    assert notes(original) == notes(rendered)
+    assert rendered.measures[0].events[-1].pitches[0].octave == 1

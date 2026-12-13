@@ -1666,7 +1666,7 @@ export type components = {
             strict_syntax?: boolean;
             /**
              * Target Key
-             * @default C
+             * @default auto
              */
             target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
             /** Title */

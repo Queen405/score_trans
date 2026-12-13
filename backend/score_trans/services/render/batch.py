@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from ...domain.accidentals import score_with_accidental_mode
 from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.render_notation import display_score
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
 from ...models.common.errors import (
@@ -293,8 +294,7 @@ class BatchPublication:
                 apply_text_anchors_to_parts(parts, page.text_anchors)
             scores = [part.score for part in parts]
             scores = [
-                score_with_accidental_mode(s, accidental_mode=req.accidental_mode)
-                for s in scores
+                display_score(s, req.target_key, req.accidental_mode) for s in scores
             ]
             _validate_multi_part_measure_counts(scores)
             return scores

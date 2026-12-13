@@ -184,7 +184,7 @@ class BatchRenderRequest(A4LayoutRequest):
     pages: list[BatchRenderPageRequest]
     source_pages: list[BatchRenderPageRequest] = []
     render_page_ocr_texts: list[RenderPageOcrText] = []
-    target_key: TargetKeyOrAuto = "C"
+    target_key: TargetKeyOrAuto = "auto"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
     measure_number_mode: MeasureNumberMode = "all"
