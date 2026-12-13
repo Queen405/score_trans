@@ -177,7 +177,7 @@ test('publication reuse requires matching numbering, key and accidental mode', (
   const a = layout.publicationKey(baseConfig, settings, 1)
   assert.equal(a, layout.publicationKey({ ...baseConfig }, settings, 1))
   for (const changed of [{ measureNumberMode: 'none' }, { measureNumberMode: 'row_start' },
-    { targetKey: 'D' }, { accidentalMode: 'flat' }]) {
+    { targetKey: 'D' }, { accidentalMode: 'flat' }, { polyphonyMode: 'preserve' }]) {
     assert.notEqual(a, layout.publicationKey(baseConfig, { ...settings, ...changed }, 1))
   }
   assert.notEqual(a, layout.publicationKey(baseConfig, settings, 2))

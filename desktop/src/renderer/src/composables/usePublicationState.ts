@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
-import { publicationKey, resolveJianpuLayoutConfig, type JianpuLayoutConfig } from '../utils/jianpuLayout'
+import { publicationKey, publicationNotation, resolveJianpuLayoutConfig, type JianpuLayoutConfig } from '../utils/jianpuLayout'
 import type { BatchRenderRequest } from '../models/types'
 import type { TaskPage } from '../models/workspace'
 import { buildBatchRenderRequests, renderPageOcrTextsForRequest } from '../utils/batchRender'
@@ -94,9 +94,7 @@ export function usePublicationState({ jianpuText }: PublicationStateOptions) {
         fallbackTitle: t('convert.exportTitle'),
       }),
       render_page_ocr_texts: currentRenderPageOcrTextsForRequest(),
-      target_key: settings.targetKey,
-      accidental_mode: settings.accidentalMode,
-      measure_number_mode: settings.measureNumberMode,
+      ...publicationNotation(settings),
       initial_measure_number: Math.max(1, Math.trunc(initialMeasureNumber.value || 1)),
       ...layoutConfig,
     }
