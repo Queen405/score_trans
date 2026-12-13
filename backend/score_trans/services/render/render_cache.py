@@ -18,6 +18,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...models.render.schemas import BatchRenderRequest
 from .engraving.incremental import RenderPlanCache
 
 #: Only the most recent render per key is kept; this bounds memory.
@@ -97,3 +98,26 @@ def svg_hash(svg: str) -> str:
 
 #: Shared by every request in the process.
 RENDER_PAGE_CACHE = RenderPageCache()
+
+
+def batch_render_cache_text(req: BatchRenderRequest) -> str:
+    """Include source links as well as notation in the exact render identity."""
+    return repr(
+        (
+            req.target_key,
+            req.accidental_mode,
+            req.instrument_profile,
+            req.initial_measure_number,
+            [
+                (
+                    page.jianpu_text,
+                    page.jianpu_file_id,
+                    page.musicxml_file_id,
+                    page.title,
+                    page.source_page_index,
+                    page.text_anchors,
+                )
+                for page in req.pages
+            ],
+        )
+    )

@@ -31,6 +31,7 @@ from ...services.render.options import A4LayoutOptions
 from ...services.render.render_cache import (
     RENDER_PAGE_CACHE,
     CachedPageFiles,
+    batch_render_cache_text,
     svg_hash,
 )
 from .page_files import register_batch_pages
@@ -55,29 +56,6 @@ from .source_ranges import (
     _source_ranges_for_scores,
     _tag_score_source_page,
 )
-
-
-def _batch_render_cache_text(req: BatchRenderRequest) -> str:
-    """Include source links as well as notation in the exact render identity."""
-    return repr(
-        (
-            req.target_key,
-            req.accidental_mode,
-            req.instrument_profile,
-            req.initial_measure_number,
-            [
-                (
-                    page.jianpu_text,
-                    page.jianpu_file_id,
-                    page.musicxml_file_id,
-                    page.title,
-                    page.source_page_index,
-                    page.text_anchors,
-                )
-                for page in req.pages
-            ],
-        )
-    )
 
 
 @dataclass(slots=True)
@@ -142,7 +120,7 @@ class BatchPublication:
             initial_measure_number=None,
             layout=layout,
             cache_key=f"batch-a4:{self.uploads.base_dir}",
-            cache_text=_batch_render_cache_text(req),
+            cache_text=batch_render_cache_text(req),
         )
 
     def _render_batch_flat(
