@@ -6,6 +6,7 @@ const convert: typeof zhConvert = {
   toolbar: {
     newJianpu: 'New Jianpu',
     originalPage: 'Original score page number',
+    renderPage: 'Rendered score page number',
     liveRender: 'Live render',
     layout: 'Batch layout',
     snapshots: 'History versions',

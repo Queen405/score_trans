@@ -5,6 +5,7 @@ const convert = {
   toolbar: {
     newJianpu: '新建简谱',
     originalPage: '原谱页码',
+    renderPage: '渲染页码',
     liveRender: '即时渲染',
     layout: '谱面排版',
     snapshots: '历史版本',

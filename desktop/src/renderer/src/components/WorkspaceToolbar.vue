@@ -54,34 +54,20 @@
         role="status"
       >{{ t('recognize.publication.pending') }}</span>
     </div>
-    <div
+    <WorkspacePageNavigator
       v-if="isViewingFinal && finalSvgFileIds.length"
+      :key="store.currentBatchId ?? undefined"
       class="page-nav render-page-nav"
-      role="group"
       :aria-label="t('convert.panel.finalRender')"
-    >
-      <n-button
-        size="small"
-        quaternary
-        :disabled="finalRenderPageIndex <= 0"
-        @click="emit('step', -1)"
-      >
-        <template #icon>
-          <n-icon><ChevronBackOutline /></n-icon>
-        </template>
-      </n-button>
-      <span class="page-indicator">{{ finalRenderPageIndex + 1 }} / {{ finalSvgFileIds.length }}</span>
-      <n-button
-        size="small"
-        quaternary
-        :disabled="finalRenderPageIndex >= finalSvgFileIds.length - 1"
-        @click="emit('step', 1)"
-      >
-        <template #icon>
-          <n-icon><ChevronForwardOutline /></n-icon>
-        </template>
-      </n-button>
-    </div>
+      :label="t('convert.toolbar.renderPage')"
+      :index="finalRenderPageIndex"
+      :count="finalSvgFileIds.length"
+      :can-prev="finalRenderPageIndex > 0"
+      :can-next="finalRenderPageIndex < finalSvgFileIds.length - 1"
+      :disabled="store.isBusy || layoutEditorOpen || isRenderingFinal"
+      @confirm="emit('renderPage', $event - 1)"
+      @step="emit('renderPage', finalRenderPageIndex + $event)"
+    />
     <div class="ws-toolbar-actions">
       <WorkspaceCommand
         :label="t('convert.toolbar.layout')"
@@ -235,8 +221,9 @@
 
 <script setup lang="ts">
 import { NButton, NIcon, NPopover, NDropdown, NSpin } from 'naive-ui'
-import { AddOutline, ChevronBackOutline, ChevronForwardOutline } from '@vicons/ionicons5'
+import { AddOutline } from '@vicons/ionicons5'
 import PanelIcon from './PanelIcon.vue'
+import WorkspacePageNavigator from './WorkspacePageNavigator.vue'
 import OriginalPageNavigator from './OriginalPageNavigator.vue'
 import WorkspaceCommand from './WorkspaceCommand.vue'
 import { t } from '../i18n'
@@ -260,7 +247,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   history: []
   newJianpu: []
-  step: [delta: -1 | 1]
+  renderPage: [index: number]
   layout: []
   reset: []
 }>()
@@ -466,14 +453,6 @@ const {
 .page-nav :deep(.n-button) {
   width: 26px;
   padding-inline: 0;
-}
-
-.page-indicator {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  min-width: 36px;
-  text-align: center;
-  white-space: nowrap;
 }
 
 @container workspace (max-width: 640px) {

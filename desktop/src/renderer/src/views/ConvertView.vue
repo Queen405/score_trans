@@ -22,7 +22,7 @@
         :edit-mode="editMode"
         @history="historyBrowser.toggleHistory"
         @new-jianpu="handleNewJianpu"
-        @step="stepFinalRenderPage"
+        @render-page="selectFinalRenderPage"
         @layout="layoutEditorOpen ? cancelLayoutEditor() : openLayoutEditor()"
         @reset="resetAll"
       />
@@ -584,7 +584,7 @@ const {
   previewMeasureEdit, handleMeasureCommit,
 } = journal
 const {
-  showRenderView, stepFinalRenderPage, showSourceView, requiresFinalRender,
+  showRenderView, selectFinalRenderPage, showSourceView, requiresFinalRender,
   showRenderPending, rebuildFinalPreview, generateFinalPreview, hasFreshRenderCache,
   renderExportSvgIds,
 } = useFinalRender({

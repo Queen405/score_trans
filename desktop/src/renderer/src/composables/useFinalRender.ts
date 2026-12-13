@@ -33,6 +33,30 @@ interface FinalRenderOptions {
   handleJianpuOutputBlocked: (action: 'render', error: unknown) => boolean
 }
 
+function useFinalPageNavigation(
+  { isViewingFinal, finalSvgFileIds, finalRenderPageIndex }: FinalRenderOptions['publication'],
+  flushPendingEdits: FinalRenderOptions['flushPendingEdits'],
+) {
+  const store = useWorkspaceStore()
+
+  async function canLeavePage(): Promise<boolean> {
+    const batchId = store.currentBatchId
+    return isViewingFinal.value && await flushPendingEdits('preview') && batchId === store.currentBatchId
+  }
+
+  async function selectFinalRenderPage(index: number): Promise<void> {
+    const target = finalSvgFileIds.value[index]
+    if (!target || index === finalRenderPageIndex.value || !(await canLeavePage())) return
+    if (isViewingFinal.value && finalSvgFileIds.value[index] === target) finalRenderPageIndex.value = index
+  }
+
+  async function showSourceView(): Promise<void> {
+    if (await canLeavePage()) isViewingFinal.value = false
+  }
+
+  return { selectFinalRenderPage, showSourceView }
+}
+
 /** 预览允许局部语法错误。导出先验证整谱，返回时再次核对发起请求的批次和修订。 */
 export function useFinalRender({
   publication, journal, canRenderCurrentScore, svgPreviewRef, jianpuText,
@@ -65,17 +89,8 @@ export function useFinalRender({
     isViewingFinal.value = true
   }
 
-  async function stepFinalRenderPage(direction: number): Promise<void> {
-    const batchId = store.currentBatchId
-    if (!(await flushPendingEdits('preview')) || batchId !== store.currentBatchId) return
-    finalRenderPageIndex.value = Math.min(finalSvgFileIds.value.length - 1, Math.max(0, finalRenderPageIndex.value + direction))
-  }
+  const { selectFinalRenderPage, showSourceView } = useFinalPageNavigation(publication, flushPendingEdits)
 
-  async function showSourceView(): Promise<void> {
-    if (!isViewingFinal.value) return
-    const batchId = store.currentBatchId
-    if (await flushPendingEdits('preview') && batchId === store.currentBatchId) isViewingFinal.value = false
-  }
   let lastPreviewRenderRevision: string | null = null
 
   const requiresFinalRender = computed(() => !hasFreshRenderCache() || missingRenderIds.value.size > 0 || measureIndexUnavailable.value)
@@ -236,7 +251,7 @@ export function useFinalRender({
   }
 
   return {
-    showRenderView, stepFinalRenderPage, showSourceView, requiresFinalRender,
+    showRenderView, selectFinalRenderPage, showSourceView, requiresFinalRender,
     showRenderPending, rebuildFinalPreview, generateFinalPreview, hasFreshRenderCache,
     renderExportSvgIds,
   }

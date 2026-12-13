@@ -1,40 +1,15 @@
 <template>
-  <div
-    role="group"
+  <WorkspacePageNavigator
     :aria-label="t('convert.panel.originalStaff')"
+    :label="t('convert.toolbar.originalPage')"
+    :index="index"
+    :count="store.pageCount"
+    :can-prev="store.canPrevPage"
+    :can-next="store.canNextPage"
+    :disabled="disabled"
+    @confirm="selectPage"
+    @step="$event < 0 ? store.prevPage() : store.nextPage()"
   >
-    <n-button
-      size="small"
-      quaternary
-      :aria-label="t('convert.layout.previousPage')"
-      :disabled="!store.canPrevPage || disabled"
-      @click="store.prevPage()"
-    >
-      <template #icon>
-        <n-icon><ChevronBackOutline /></n-icon>
-      </template>
-    </n-button>
-    <PageNumberInput
-      class="original-page-input"
-      :page="index + 1"
-      :label="t('convert.toolbar.originalPage')"
-      :max="store.pageCount"
-      :disabled="disabled"
-      @confirm="selectPage"
-      @step="$event < 0 ? store.prevPage() : store.nextPage()"
-    />
-    <span class="page-total">/ {{ store.pageCount }}</span>
-    <n-button
-      size="small"
-      quaternary
-      :aria-label="t('convert.layout.nextPage')"
-      :disabled="!store.canNextPage || disabled"
-      @click="store.nextPage()"
-    >
-      <template #icon>
-        <n-icon><ChevronForwardOutline /></n-icon>
-      </template>
-    </n-button>
     <n-popover
       v-if="warnings.length"
       trigger="click"
@@ -48,25 +23,29 @@
           :title="warnings.join(' · ')"
           :aria-label="t('recognize.status.review')"
         >
-          <n-icon size="16"><WarningOutline /></n-icon>
+          <n-icon size="16">
+            <WarningOutline />
+          </n-icon>
         </button>
       </template>
       <div
         v-for="warning in warnings"
         :key="warning"
-      >{{ warning }}</div>
+      >
+        {{ warning }}
+      </div>
     </n-popover>
-  </div>
+  </WorkspacePageNavigator>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronBackOutline, ChevronForwardOutline, WarningOutline } from '@vicons/ionicons5'
-import { NButton, NIcon, NPopover } from 'naive-ui'
+import { WarningOutline } from '@vicons/ionicons5'
+import { NIcon, NPopover } from 'naive-ui'
 import { present, t } from '../i18n'
 import { movementWarnings } from '../utils/recognitionResults'
 import { useWorkspaceStore } from '../stores/workspace'
-import PageNumberInput from './PageNumberInput.vue'
+import WorkspacePageNavigator from './WorkspacePageNavigator.vue'
 
 const props = defineProps<{ index: number; disabled: boolean }>()
 const store = useWorkspaceStore()
@@ -87,18 +66,5 @@ function selectPage(pageNumber: number): void {
   background: transparent;
   color: var(--warning);
   cursor: pointer;
-}
-
-.original-page-input {
-  width: 38px;
-  padding-inline: 3px;
-}
-
-.page-total {
-  margin-left: 2px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 </style>

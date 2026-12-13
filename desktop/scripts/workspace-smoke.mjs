@@ -833,3 +833,51 @@ test('整体缩放以原版面为 100%，保存后单独调整批次不改基础
   assert.equal((await response.json()).jianpu_content_scale_percent, 80)
   assert.deepEqual(errors, [])
 })
+
+test('渲染页码可直接跳页，左右页数和选中页相互独立', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, baseURL, errors } = await openWorkspace(t, { width: 1200, height: 800 })
+  const pages = [1, 2].map(n => ({
+    input_file_name: 'source-' + n + '.png',
+    jianpu_text: '1=C 4/4\n' + 'q1 q2 q3 q4 q5 q6 q7 q1 | '.repeat(150),
+  }))
+  const saved = await page.request.post(baseURL + '/history', {
+    headers: { Authorization: 'Bearer ' + token },
+    data: { pages, jianpu_text: pages.map((p, i) => `// @page ${i + 1}\n${p.jianpu_text}`).join('\n') },
+  })
+  assert.ok(saved.ok())
+  await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  const source = workspace.getByRole('textbox', { name: '原谱页码' })
+  await source.waitFor()
+  const rendered = page.waitForResponse(r => r.url().endsWith('/render/batch-a4') && r.request().method() === 'POST')
+  await button('渲染').click()
+  const count = (await (await rendered).json()).pages.length
+  assert.ok(count > 2)
+  const nav = workspace.locator('.render-page-nav')
+  const field = nav.getByRole('textbox', { name: '渲染页码' })
+  await field.waitFor()
+  assert.equal(await field.inputValue(), '1')
+  assert.equal(await nav.locator('.page-total').innerText(), '/ ' + count)
+  assert.ok(await nav.getByRole('button', { name: '上一页' }).isDisabled())
+  await field.fill(String(count))
+  await field.press('Enter')
+  await page.waitForFunction(() => Number(document.querySelector('.workspace .svg-inline svg')?.getAttribute('data-playback-start-tick')) > 0)
+  assert.equal(await field.inputValue(), String(count))
+  assert.ok(await nav.getByRole('button', { name: '下一页' }).isDisabled())
+  assert.equal(await source.inputValue(), '1')
+  await field.fill(String(count + 1))
+  await field.press('Enter')
+  assert.equal(await field.getAttribute('aria-invalid'), 'true')
+  await field.press('Escape')
+  assert.equal(await field.inputValue(), String(count))
+  await field.fill('１')
+  await field.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.render-page-nav input').value === '1')
+  await field.press('ArrowDown')
+  await page.waitForFunction(() => document.querySelector('.render-page-nav input').value === '2')
+  await nav.getByRole('button', { name: '上一页' }).click()
+  await page.waitForFunction(() => document.querySelector('.render-page-nav input').value === '1')
+  assert.equal(await source.inputValue(), '1')
+  assert.deepEqual(errors, [])
+})
