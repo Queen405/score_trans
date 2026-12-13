@@ -1,6 +1,7 @@
 """收集整谱语法问题。局部掩码保留换行和定位区间。"""
 
 from __future__ import annotations
+from ..jianpu_tokens import RANGE_TOKEN
 
 import re
 from collections.abc import Callable
@@ -361,11 +362,7 @@ def _document_syntax_diagnostic(text: str, raw_message: str) -> SyntaxDiagnostic
 
 def _validate_jianpu_token(token: _Token) -> None:
     raw = token.value
-    if raw.startswith("|*"):
-        if not multi_rest_count(raw):
-            raise _syntax_error(
-                token, msg("diagnostic.multiRestCount", limit=MAX_MULTI_REST_MEASURES)
-            )
+    if _is_boundary_sign(token):
         return
     measure_mark = _measure_level_mark(raw)
     if (
@@ -437,3 +434,14 @@ def _is_structural_syntax_error(error: JianpuSyntaxError) -> bool:
         )
         or error.localized.key == "diagnostic.markChord"
     )
+
+
+def _is_boundary_sign(token: _Token) -> bool:
+    raw = token.value
+    if raw.startswith("|*"):
+        if not multi_rest_count(raw):
+            raise _syntax_error(
+                token, msg("diagnostic.multiRestCount", limit=MAX_MULTI_REST_MEASURES)
+            )
+        return True
+    return RANGE_TOKEN.fullmatch(raw) is not None

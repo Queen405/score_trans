@@ -1,9 +1,11 @@
 """按词元位置区分小节记号、待决记号与附在音符上的行内记号。"""
 
 from __future__ import annotations
+from ..jianpu_tokens import RANGE_TOKEN
 
 from ...models.common.messages import msg
 from ..constants import DYNAMICS
+from ..range_marks import boundary
 from ..performance_marks import (
     mark_for_token,
 )
@@ -29,6 +31,12 @@ from .score_state import ScoreState, remember_measure_token
 def consume_dynamic(state: ScoreState, token: _Token) -> bool:
     """区分小节级演奏记号、独立力度及紧跟音符的力度。"""
     raw = token.value
+    if match := RANGE_TOKEN.fullmatch(raw):
+        remember_measure_token(state, token)
+        block = boundary(match["sign"], state.bar.cursor, match["side"], state.bar.lane)
+        block.mark_offset = token.start_utf16
+        state.bar.blocks.append(block)
+        return True
     measure_mark = _measure_level_mark(raw)
     if measure_mark is not None:
         remember_measure_token(state, token)

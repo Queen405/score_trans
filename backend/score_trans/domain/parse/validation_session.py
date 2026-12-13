@@ -1,6 +1,7 @@
 """单次诊断共用的分谱边界、原文位置与解析缓存。"""
 
 from __future__ import annotations
+from copy import deepcopy
 
 from collections.abc import Callable
 from dataclasses import replace
@@ -70,6 +71,7 @@ class ValidationSession:
                 text,
                 title=title,
                 _document_state=state,
+                _defer_ranges=True,
                 _close_open_ending=close_open_ending,
             )
             self._scores[key] = (score, replace(state))
@@ -83,6 +85,12 @@ class ValidationSession:
         # Only the score and measure metadata are changed by strict part assembly
         # (absolute offsets, page metadata, cross-page endings). Events are read-only
         # in validation, so do not deep-copy the musical event graph on every retry.
+        if any(
+            block.mark_offset is not None
+            for m in score.measures
+            for block in m.text_blocks
+        ):
+            return deepcopy(score)
         return replace(score, measures=[replace(measure) for measure in score.measures])
 
     def parts(self, text: str) -> list[ParsedJianpuPart]:

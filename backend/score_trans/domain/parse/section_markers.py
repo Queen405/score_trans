@@ -12,7 +12,7 @@ from .notation_types import JianpuSyntaxError, _source_token, _Token, _utf16_len
 
 _PART_MARKER_RE = re.compile(
     r"^[ \t]*//[ \t]*@part[ \t]+(?P<number>\d+)[ \t]+"
-    r'name=(?P<name>"(?:\\.|[^"\\])*")[ \t]*\r?$',
+    r'name=(?P<name>"(?:\\.|[^"\\])*")(?:[ \t]+group[ \t]*=[ \t]*(?P<group>[^ \t\r\n]*))?[ \t]*\r?$',
     re.MULTILINE,
 )
 
