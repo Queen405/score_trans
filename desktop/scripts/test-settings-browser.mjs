@@ -150,6 +150,33 @@ test('discard ignores late provider responses and key removal differs from an un
   assert.equal(updates[2].ocr_api_key, '')
 })
 
+test('saving unrelated settings preserves the active Audiveris path', async t => {
+  const { settings, settingsApi } = fixture(t)
+  const data = { ...makeLayoutConfig(), audiveris_path: 'old/lib/audiveris.jar' }
+  settingsApi.get = async () => ({ data })
+  await settings.load()
+  settings.beginEdit()
+
+  const updates = []
+  data.audiveris_path = 'current/lib/audiveris.jar'
+  settingsApi.update = async request => {
+    updates.push(JSON.parse(JSON.stringify(request)))
+    data.audiveris_path = request.audiveris_path ?? data.audiveris_path
+    return { data }
+  }
+  settings.draft.layout.jianpu_note_weight = 505
+  await settings.applyDraft()
+  assert.equal(Object.hasOwn(updates[0], 'audiveris_path'), false)
+  assert.equal(settings.draft.audiverisPath, 'current/lib/audiveris.jar')
+
+  settings.draft.audiverisPath = 'another/lib/audiveris.jar'
+  await settings.applyDraft()
+  assert.equal(updates[1].audiveris_path, 'another/lib/audiveris.jar')
+  settings.draft.audiverisPath = ''
+  await settings.applyDraft()
+  assert.equal(updates[2].audiveris_path, '')
+})
+
 test('shared provider edits, undo and removal use the same key across both services', async t => {
   const { settings, settingsApi, browser } = fixture(t)
   const profile = 'agnes_3_0_flash'

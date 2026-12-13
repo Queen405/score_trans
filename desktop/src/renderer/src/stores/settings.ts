@@ -1,3 +1,4 @@
+import { recognitionToolSettings } from './recognitionToolSettings'
 import { useSettingsStorage } from './settingsStorage'
 import { requireData } from '../api/client'
 import { defineStore } from 'pinia'
@@ -151,6 +152,7 @@ export const useSettingsStore = defineStore('settings', () => {
   async function applyDraft(): Promise<boolean> {
     if (!draftReady.value) beginEdit()
     const next = cloneDraft(draft)
+    const toolSettings = recognitionToolSettings(next, draftBaseline.value)
     // Explicitly selecting a provider resets its custom endpoint and model on the server.
     function changedProvider(kind: ProviderKind): string | undefined {
       const id = next.providers[kind].provider
@@ -170,17 +172,7 @@ export const useSettingsStore = defineStore('settings', () => {
     try {
       const data = await saveWithStorage(next.dataDir, next.cacheDir, () => requireData(
         settingsApi.update({
-          audiveris_path: next.audiverisPath,
-          java_home: next.javaHome,
-          audiveris_max_heap: next.audiverisMaxHeap as '1g' | '2g' | '3g' | '4g',
-          omr_max_parallel_pages: next.omrMaxParallelPages,
-          audiveris_max_pixel_count: next.audiverisMaxPixelCount,
-          audiveris_scan_extra_candidates: next.audiverisScanExtraCandidates,
-          audiveris_step_timeout_seconds: next.audiverisStepTimeoutSeconds,
-          audiveris_binarization_threshold: next.audiverisBinarizationThreshold,
-          pdf_upload_dpi: next.pdfUploadDpi,
-          audiveris_auto_upscale: next.audiverisAutoUpscale,
-          audiveris_min_image_edge: next.audiverisMinImageEdge,
+          ...toolSettings,
           output_dir: next.outputDir,
           target_key: next.targetKey,
           accidental_mode: next.accidentalMode,
