@@ -52,6 +52,10 @@ class TextBlock:
     staff: str | None = None
     direction_kind: str | None = None
     direction_attributes: dict[str, str] = field(default_factory=dict)
+    direction_sources: list[str] = field(default_factory=list)
+    direction_lane: int = 1
+    direction_voice: str | None = None
+    mark_offset: int | None = None
     lyric_verse: int | None = None
     duration: Fraction | None = None
 
@@ -123,6 +127,7 @@ class Event:
     staff: str | None = None
     start: Fraction | None = None
     generated: bool = False
+    display_octaves: int = 0
     source_token: str | None = None
     tuplet_id: str | None = None
     tuplet_count: int | None = None
@@ -155,6 +160,19 @@ class Beat:
 
 
 @dataclass(slots=True)
+class RangeSegment:
+    sign: str
+    start: Fraction
+    end: Fraction
+    progress: Fraction
+    finish: Fraction
+    above: bool
+    lane: int
+    source_ids: list[str] = field(default_factory=list)
+    voice: str | None = None
+
+
+@dataclass(slots=True)
 class Measure:
     source_number: str
     _: KW_ONLY
@@ -163,6 +181,7 @@ class Measure:
     beats: list[Beat] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
     text_blocks: list[TextBlock] = field(default_factory=list)
+    ranges: list[RangeSegment] = field(default_factory=list)
     validation_errors: list[str] = field(default_factory=list)
     beats_per_measure: int = 4
     beat_type: int = 4
@@ -219,6 +238,7 @@ class JianpuScore:
     part_name: str = ""
     part_count: int = 1
     part_staff: str | None = None
+    part_group: int | None = None
     musicxml_part_id: str | None = None
     clef_sign: str | None = None
     clef_line: int | None = None

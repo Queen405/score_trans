@@ -148,6 +148,8 @@ class ParsedJianpuPart:
     page_index: int = 0
     page_input_file_name: str = ""
     measure_number_base: int = 1
+    group_error: SyntaxDiagnostic | None = None
+    source_page: int | None = None
     playback_muted_lanes: dict[int, set[int]] = field(default_factory=dict)
 
 
