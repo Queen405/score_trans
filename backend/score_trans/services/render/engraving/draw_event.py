@@ -70,7 +70,7 @@ def _draw_event_group(
             scene,
             frame.style,
             event,
-            edges.place(frame, event, event_positions[event_pos]),
+            edges.place(frame, event_positions[event_pos]),
             baseline_y,
             note_index,
             note_group=note_group,
@@ -154,15 +154,12 @@ def _draw_note_or_rest(
     group: SceneNode,
     event: Event,
     style: PublicationStyle,
-    placement: EventPlacement,
+    x: float,
     y: float,
     source_ids: list[str],
     pitch_rows: tuple[PitchLayout, ...] | None,
 ) -> None:
-    x = placement.x
-    if placement.rest_bar:
-        group.children.extend(placement.rest_bar.nodes(style, y, 1))
-    elif event.kind == "rest" or not event.pitches:
+    if event.kind == "rest" or not event.pitches:
         group.children.append(
             _text(
                 "note",
@@ -225,7 +222,6 @@ def _draw_event(
         style,
         subtext_offset=subtext_offset,
         pitch_rows=pitch_rows,
-        rest_bar=placement.rest_bar,
     )
     layout_box = event_layout.ink_box
     bbox = BBox(
@@ -257,7 +253,7 @@ def _draw_event(
         ),
     )
 
-    _draw_note_or_rest(group, event, style, placement, y, source_ids, pitch_rows)
+    _draw_note_or_rest(group, event, style, x, y, source_ids, pitch_rows)
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=placement.right_limit)
     if event.dynamic and (

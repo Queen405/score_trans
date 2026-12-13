@@ -20,36 +20,12 @@ def _event_token(event: Event) -> str:
     return values[0] if len(values) == 1 else "[" + "+".join(values) + "]"
 
 
-def _generated_silence(event: Event, measure: Measure) -> bool:
-    """只有自动补齐的普通休止需要按拍展开。显式整小节休止保留一个事件。"""
-    return (
-        event.generated
-        and event.kind == "rest"
-        and not event.measure_rest
-        and event.duration >= measure.duration
-    )
-
-
 def _visual_events(measure: Measure) -> list[Event]:
     events = [
         e
         for e in measure.events
         if not (e.kind == "rest" and e.hidden and e.tuplet_id is None)
     ]
-    if len(events) == 1 and _generated_silence(events[0], measure):
-        event = events[0]
-        beat = Fraction(4, max(1, measure.beat_type))
-        count = max(1, int(measure.duration / beat))
-        return [
-            replace(
-                event,
-                duration=beat,
-                start=beat * index,
-                source_ids=list(event.source_ids) if index == 0 else [],
-                source_roles=dict(event.source_roles) if index == 0 else {},
-            )
-            for index in range(count)
-        ]
     resolved: list[Event] = []
     cursor = Fraction(0)
     for event in events:
@@ -58,13 +34,18 @@ def _visual_events(measure: Measure) -> list[Event]:
             event if event.start is not None else replace(event, start=start)
         )
         cursor = start + event.duration
-    return [piece for event in resolved for piece in _split_visual_event(event)]
+    return [
+        piece for event in resolved for piece in _split_visual_event(event, measure)
+    ]
 
 
-def _split_visual_event(event: Event) -> list[Event]:
-    if event.measure_rest:
-        # MusicXML 可用附点表示整小节时值。横杠只显示小节数，原事件仍供播放和导出使用。
-        return [replace(event, dotted=0) if event.dotted else event]
+def _split_visual_event(event: Event, measure: Measure) -> list[Event]:
+    if event.measure_rest or (
+        event.generated and event.kind == "rest" and event.duration >= measure.duration
+    ):
+        # 整小节休止按拍显示，附点只描述原始时值，来源和力度只挂在首个零上。
+        unit = Fraction(4, max(4, measure.beat_type))
+        return _rest_pieces(replace(event, measure_rest=False, dotted=0), unit)
     if event.kind == "rest":
         return _split_long_rest(event)
     return _split_long_note(event)
@@ -122,10 +103,13 @@ def _split_long_rest(event: Event) -> list[Event]:
         or event.tuplet_spans
     ):
         return [event]
-    whole = int(event.duration)
-    pieces: list[Fraction] = [Fraction(1)] * whole
-    remainder = event.duration - whole
-    if remainder > 0:
+    return _rest_pieces(event, Fraction(1))
+
+
+def _rest_pieces(event: Event, unit: Fraction) -> list[Event]:
+    count, remainder = divmod(event.duration, unit)
+    pieces = [unit] * count
+    if remainder:
         pieces.append(remainder)
     result: list[Event] = []
     cursor = event.start

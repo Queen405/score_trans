@@ -1,4 +1,4 @@
-"""整小节和多小节休止共用的横杠、端线与计数。"""
+"""多小节休止的横杠、端线与计数。"""
 
 from __future__ import annotations
 
@@ -17,13 +17,13 @@ _STROKE = 0.12
 _NUMBER = _AXIS - _CAP - 0.07
 
 
-def rest_ink(style: PublicationStyle, count: int, half_span: float = 0.0) -> InkBox:
-    """排版时预留数字和端线的空间，确定小节宽度后按实际横杠登记命中区域。"""
+def rest_ink(style: PublicationStyle, count: int) -> InkBox:
+    """排版时预留数字和端线的高度。"""
     size = style.note_size
     label = _centered_text_box(
         str(count), size, style.note_font_weight, font=style.note_font_face
     )
-    half = half_span + size * _STROKE / 2
+    half = size * _STROKE / 2
     bar = InkBox(-half, size * (_AXIS - _CAP), half, size * (_AXIS + _CAP))
     return bar.union(_translated(label, 0.0, size * _NUMBER))
 

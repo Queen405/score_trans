@@ -18,7 +18,7 @@ from score_trans.services.render.options import A4LayoutOptions
 @pytest.mark.parametrize(
     ("denominator", "units", "note_type"), [(4, 6, "half"), (8, 3, "quarter")]
 )
-def test_musicxml_measure_rest_does_not_draw_a_dot_on_the_bar(
+def test_musicxml_measure_rest_renders_beat_zeros_without_dots(
     denominator: int, units: int, note_type: str
 ) -> None:
     xml = f"""<score-partwise><part id="P1"><measure number="1">
@@ -34,16 +34,15 @@ def test_musicxml_measure_rest_does_not_draw_a_dot_on_the_bar(
     page = render_scores_a4_publication_pages(scores)[0]
     root = ET.fromstring(page.svg)
     classes = [node.get("class") for node in root.iter()]
-    assert classes.count("multi-rest-bar") == 1
+    assert "multi-rest-bar" not in classes
+    assert classes.count("note") == 3
     assert "rhythm-dot" not in classes
     assert int(root.attrib["data-playback-end-tick"]) == units * 240
     assert event.dotted == 1
     assert not page.scene.geometry_issues
 
 
-@pytest.mark.parametrize(
-    ("token", "label"), [("w0 |", "1"), ("w0 |*2", "2"), ("w0 |*41", "41")]
-)
+@pytest.mark.parametrize(("token", "label"), [("w0 |*2", "2"), ("w0 |*41", "41")])
 def test_rest_bar_follows_measure_width(token: str, label: str) -> None:
     scores = parse_jianpu_scores(f"4/4\nw1 | {token} w2 | w3 | w4 | w5 |")
     widths = []
@@ -72,7 +71,7 @@ def test_rest_bar_follows_measure_width(token: str, label: str) -> None:
     assert widths[1] > widths[0] * 1.5
 
 
-def test_rest_bar_preserves_other_voice_and_source_mapping() -> None:
+def test_single_rest_preserves_other_voice_and_source_mapping() -> None:
     scores = parse_jianpu_scores("4/4\n1 2 3 4 & \\p w0 |")
     rest = scores[0].measures[0].events[-1]
     rest.source_ids = ["rest-id"]
@@ -81,23 +80,30 @@ def test_rest_bar_preserves_other_voice_and_source_mapping() -> None:
     (anchor,) = [n for n in nodes if n.get("data-note-token") == "w0"]
     assert anchor.get("data-source-id") == "rest-id"
     assert any(n.get("class") == "dynamic" for n in anchor.iter())
-    assert sum(n.get("class") == "multi-rest-bar" for n in anchor.iter()) == 1
+    assert sum(n.get("class") == "dynamic" for n in nodes) == 1
+    assert sum(n.get("aria-label") == "0" for n in nodes) == 4
+    assert not any(n.get("class") == "multi-rest-bar" for n in nodes)
     assert sum("playback-note" in n.get("class", "") for n in nodes) == 4
     assert [box.index for box in page.scene.measure_boxes] == [0]
     assert not page.scene.geometry_issues
 
 
-def test_rest_bar_clears_repeat_dots_and_terminal_strokes() -> None:
+def test_rest_zeros_clear_repeat_dots_and_terminal_strokes() -> None:
     scores = parse_jianpu_scores("4/4\n|: w0 :| w0 |")
     page = render_scores_a4_publication_pages(scores)[0]
     nodes = list(ET.fromstring(page.svg).iter())
-    first, last = [n for n in nodes if n.get("class") == "multi-rest-bar"]
+    zeros = [n for n in nodes if n.get("class") == "note"]
+    assert len(zeros) == 8
+    positions = [
+        float(n.attrib["data-bbox"].split()[0]) / page.scene.coordinate_scale
+        for n in zeros
+    ]
     dots = [float(n.attrib["cx"]) for n in nodes if n.get("class") == "repeat-dot"]
-    assert min(dots) < float(first.attrib["x1"]) < float(first.attrib["x2"]) < max(dots)
+    assert min(dots) < positions[0] < positions[3] < max(dots)
     terminal = [
         float(n.attrib["x1"]) for n in nodes if "terminal-barline" in n.get("class", "")
     ]
-    assert float(last.attrib["x2"]) < min(terminal)
+    assert positions[7] < min(terminal)
     assert not page.scene.geometry_issues
 
 

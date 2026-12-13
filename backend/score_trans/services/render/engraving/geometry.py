@@ -15,20 +15,14 @@ from .geometry_types import EventLayout, InkBox, PitchLayout, VisualPart
 from .grace_layout import grace_layout
 from .mark_layout import mark_layouts
 from .pitch_layout import duration_dot_boxes, pitch_layouts
-from .rest_bar import RestBar, rest_ink
 from .style import PublicationStyle
 from .text_metrics import _empty_box, _note_box, _translated, lyric_text_box
 
 
 def _main_glyphs(
-    event: Event,
     style: PublicationStyle,
     pitch_rows: tuple[PitchLayout, ...],
-    rest_bar: RestBar | None,
 ) -> list[VisualPart]:
-    if event.measure_rest:
-        ink = rest_ink(style, 1, rest_bar.half_span if rest_bar else 0.0)
-        return [VisualPart("multi-rest-bar", ink)]
     if pitch_rows:
         return [VisualPart("note", row.note_box) for row in pitch_rows]
     return [VisualPart("note", _note_box("0", style))]
@@ -40,7 +34,6 @@ def measure_event_layout(
     *,
     subtext_offset: float = 0.0,
     pitch_rows: tuple[PitchLayout, ...] | None = None,
-    rest_bar: RestBar | None = None,
 ) -> EventLayout:
     """Measure every visible event component with one conservative geometry pass."""
 
@@ -53,7 +46,7 @@ def measure_event_layout(
 
     if pitch_rows is None:
         pitch_rows = pitch_layouts(event, style)
-    parts = _main_glyphs(event, style, pitch_rows, rest_bar)
+    parts = _main_glyphs(style, pitch_rows)
 
     box = _empty_box()
     for part in parts:
