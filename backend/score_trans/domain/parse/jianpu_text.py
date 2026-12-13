@@ -11,7 +11,6 @@ from ...models.score import (
     JianpuPitch,
     JianpuScore,
 )
-from ..voices import split_staff_name
 from .diagnostic_ranges import _relabel_part_error_measure
 from .lexer import _read_new_syntax
 from .notation_types import (
@@ -29,7 +28,7 @@ from .part_checks import (
     _validate_part_measure_counts,
 )
 from .part_groups import resolve_part_groups
-from .part_sections import PartSection, document_markers, part_sections
+from .part_sections import PartSection, assembled_part, document_markers, part_sections
 from .range_marks import finish_ranges
 from .recovery import (
     _attach_recovered_syntax_errors,
@@ -123,14 +122,6 @@ def _unmarked_part(
     ]
 
 
-def _offset_measures(score: JianpuScore, base_utf16: int) -> None:
-    for measure in score.measures:
-        if measure.source_start_utf16 is not None:
-            measure.source_start_utf16 += base_utf16
-        if measure.source_end_utf16 is not None:
-            measure.source_end_utf16 += base_utf16
-
-
 def _parse_section(
     text: str,
     section: PartSection,
@@ -172,23 +163,7 @@ def _parse_section(
         raise error from exc
     if recovery is not None:
         _attach_recovered_syntax_errors(score, recovery, text, start)
-    base_utf16 = _utf16_length(text[:start])
-    _offset_measures(score, base_utf16)
-
-    score.part_index = part_index
-    score.part_name, score.part_staff = split_staff_name(section.name)
-    score.page_index = page_index
-    score.page_input_file_name = section.page_input_file_name
-    return ParsedJianpuPart(
-        score=score,
-        part_index=part_index,
-        part_name=section.name,
-        body_start_utf16=base_utf16,
-        body_end_utf16=base_utf16 + _utf16_length(text[start:end]),
-        page_index=page_index,
-        page_input_file_name=section.page_input_file_name,
-        playback_muted_lanes=recovery.muted_lanes if recovery else {},
-    )
+    return assembled_part(text, section, score, part_index, recovery)
 
 
 def parse_jianpu_parts(

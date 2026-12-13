@@ -9,12 +9,17 @@ from dataclasses import dataclass
 from re import Match
 
 from ...models.common.messages import msg
+from ...models.score import JianpuScore
 from ...models.syntax.schemas import SyntaxDiagnostic
 from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
+from ..voices import split_staff_name
 from .notation_types import (
     JianpuSyntaxError,
+    ParsedJianpuPart,
     _source_token,
+    _utf16_length,
 )
+from .recovery import _PreviewRecovery
 from .section_markers import (
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
@@ -189,3 +194,39 @@ def part_sections(
             page.input_file_name if page else "",
             header,
         )
+
+
+def assembled_part(
+    text: str,
+    section: PartSection,
+    score: JianpuScore,
+    part_index: int,
+    recovery: _PreviewRecovery | None,
+) -> ParsedJianpuPart:
+    start, end = section.start, section.end
+    page_index = section.page_index
+    base_utf16 = _utf16_length(text[:start])
+    _offset_measures(score, base_utf16)
+
+    score.part_index = part_index
+    score.part_name, score.part_staff = split_staff_name(section.name)
+    score.page_index = page_index
+    score.page_input_file_name = section.page_input_file_name
+    return ParsedJianpuPart(
+        score=score,
+        part_index=part_index,
+        part_name=section.name,
+        body_start_utf16=base_utf16,
+        body_end_utf16=base_utf16 + _utf16_length(text[start:end]),
+        page_index=page_index,
+        page_input_file_name=section.page_input_file_name,
+        playback_muted_lanes=recovery.muted_lanes if recovery else {},
+    )
+
+
+def _offset_measures(score: JianpuScore, base_utf16: int) -> None:
+    for measure in score.measures:
+        if measure.source_start_utf16 is not None:
+            measure.source_start_utf16 += base_utf16
+        if measure.source_end_utf16 is not None:
+            measure.source_end_utf16 += base_utf16
