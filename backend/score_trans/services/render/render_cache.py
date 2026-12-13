@@ -60,6 +60,7 @@ class RenderPageCache:
             return self.entries.get(key)
 
     def put(self, key: str, entry: CachedRender) -> None:
+        entry.plan.discard_unused()
         with self.lock:
             if key in self.entries:
                 del self.entries[key]
