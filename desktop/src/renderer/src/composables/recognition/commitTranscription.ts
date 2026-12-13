@@ -7,6 +7,7 @@ import { notice } from '../../i18n/notice'
 import { notifyHistoryPagePatched, notifyHistoryUpdated } from '../../utils/historyEvents'
 import { historyPagePatchFromPage } from '../../utils/historyPageState'
 import { buildBatchPersistenceSnapshot } from '../../utils/historySavePayload'
+import { previewWarning } from '../../utils/recognitionResults'
 import { musicXmlBatchExpectation } from '../../utils/musicXmlBatch'
 import type { TranscriptionContext } from './transcriptionContext'
 import type { Transcription, convertTranscription } from './prepareTranscription'
@@ -53,6 +54,14 @@ function applySaved(ctx: TranscriptionContext, run: Transcription, change: Conve
   for (const id of pending) store.markBatchJianpuPagePending(id, batchId)
   store.setBatchRenderPageFileIds([], batchId)
   notifyHistoryUpdated()
+  // 一批只提示一次。失败的预览不再用相同参数自动重试，用户仍可主动渲染。
+  for (const { result } of run.ready.values()) {
+    const warning = previewWarning(result.warnings)
+    if (!warning) continue
+    ctx.warnPreview(warning)
+    if (!store.batchLayoutOverrideFor(batchId)) return
+    break
+  }
   void maybeRenderCompletedBatchForPage(pageId, saved)
 }
 

@@ -1,4 +1,4 @@
-import { notice, errorNotice } from '../i18n/notice'
+import { notice, errorNotice, type LocalizedMessage } from '../i18n/notice'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
@@ -57,7 +57,9 @@ export function useBatchTranscription(options: BatchTranscriptionOptions) {
   const { isClosed, markPageProcessing, batchPagesForPage } = options
   const store = useWorkspaceStore()
   const readyOmrPages = new Map<string, ReadyMusicXmlPage>()
-  const ctx = { ...options, store, readyOmrPages, settings: useSettingsStore(), log: useLogStore() }
+  const message = useMessage()
+  const warnPreview = (warning: LocalizedMessage) => { message.warning(t(warning.key)) }
+  const ctx = { ...options, store, readyOmrPages, settings: useSettingsStore(), log: useLogStore(), warnPreview }
   const report = useFinalizationFailure(ctx)
   const inFlight = new Map<string, Promise<void>>()
 

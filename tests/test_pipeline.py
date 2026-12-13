@@ -331,21 +331,43 @@ def test_full_pipeline_can_hide_measure_numbers(tmp_path) -> None:
     assert 'class="measure-no"' not in svg
 
 
-def test_full_pipeline_rejects_empty_render_output(tmp_path: Path) -> None:
+def test_recognition_keeps_converted_files_when_preview_is_empty(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "scan.pdf"
     source.write_bytes(b"%PDF-1.4")
     recognized = tmp_path / "audiveris-output.musicxml"
-    recognized.write_text(jianpu_to_musicxml("1=C\n4/4\n1 2 |"), encoding="utf-8")
-
-    with pytest.raises(RenderError, match="未生成任何简谱 SVG 页面"):
-        FullPipelineAction(
+    xml = jianpu_to_musicxml("1=C\n4/4\n1 2 3 4 |")
+    recognized.write_text(xml, encoding="utf-8")
+    config = ToolConfig(work_dir=tmp_path / "work", audiveris_path="fake-audiveris")
+    uploads = UploadService(config)
+    actions = PipelineActions(
+        uploads=uploads,
+        settings=StaticSettings(config),
+        pipeline=FullPipelineAction(
             recognizer=FakeRecognizer(source, recognized),
             renderer=EmptyRenderer(),
-        ).execute(
-            source,
-            tmp_path / "out",
-            run=PipelineRun(config=ToolConfig(audiveris_path="fake-audiveris")),
-        )
+        ),
+    )
+    progress = []
+    result = actions.run_pipeline_from_path(
+        source,
+        progress_callback=lambda _stage, _percent, message: progress.append(
+            message.key
+        ),
+    )
+    assert result.svg_file_id == "" and result.render_pages == []
+    assert "progress.rendered" not in progress
+    assert (
+        technical("warning.previewUnavailable", "渲染器未生成任何简谱 SVG 页面")
+        in result.warnings
+    )
+    assert (
+        result.musicxml_text.splitlines() == xml.splitlines()
+        and uploads.get_path(result.musicxml_file_id).is_file()
+    )
+    assert result.jianpu_text and uploads.get_path(result.jianpu_file_id).is_file()
+    assert result.text_hash
 
 
 def test_pipeline_actions_do_not_register_partial_outputs_when_render_is_empty(
@@ -542,3 +564,57 @@ def test_pipeline_uses_persisted_ocr_setting_snapshot(tmp_path: Path) -> None:
     actions.run_pipeline_from_path(input_path)
 
     assert pipeline.enable_omr_ocr is False
+
+
+def test_preview_failure_keeps_source_files_and_reports_real_cause(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "scan.png"
+    Image.new("RGB", (64, 64), "white").save(source)
+    recognized = tmp_path / "scan.musicxml"
+    recognized.write_text(jianpu_to_musicxml("1=C\n4/4\n1 2 3 4 |"), encoding="utf-8")
+    config = ToolConfig(work_dir=tmp_path / "work", audiveris_path="fake-audiveris")
+    uploads = UploadService(config)
+
+    class Recognizer(FakeRecognizer):
+        def execute(
+            self, input_file: Path, output_dir: Path, config: ToolConfig
+        ) -> Path:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            (output_dir / "scan.omr").write_bytes(b"omr")
+            (output_dir / "overlay_sheet1.png").write_bytes(source.read_bytes())
+            sheet = {
+                "sheet_index": 1,
+                "width": 64,
+                "height": 64,
+                "overlay_file": "overlay_sheet1.png",
+            }
+            (output_dir / "score-link-map.json").write_text(
+                json.dumps({"version": 3, "sheets": [sheet]}), encoding="utf-8"
+            )
+            return super().execute(input_file, output_dir, config)
+
+    class FailedPreview:
+        def render_scores_a4_svg_pages(
+            self, *args: object, **kwargs: object
+        ) -> list[RenderedA4FilePage]:
+            raise RenderError("小节宽度不足")
+
+    actions = PipelineActions(
+        uploads=uploads,
+        settings=StaticSettings(config),
+        pipeline=FullPipelineAction(
+            recognizer=Recognizer(source, recognized), renderer=FailedPreview()
+        ),
+    )
+    result = actions.run_pipeline_from_path(source)
+    assert technical("warning.previewUnavailable", "小节宽度不足") in result.warnings
+    assert result.render_pages == [] and not result.svg_file_id
+    for file_id in (
+        result.musicxml_file_id,
+        result.jianpu_file_id,
+        result.overlay_file_id,
+        result.source_map_file_id,
+        result.omr_file_id,
+    ):
+        assert file_id and uploads.get_path(file_id).is_file()

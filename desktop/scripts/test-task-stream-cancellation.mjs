@@ -189,6 +189,15 @@ test('recognition validates completed task results before using pipeline or AI f
   assert.equal(isPipelineResponse(result), true)
   assert.equal(isPipelineResponse({ ...result, kind: 'recognition' }), false)
   assert.equal(isPipelineResponse({ ...result, render_pages: [] }), false)
+  const withoutPreview = {
+    ...result, svg_file_id: '', render_pages: [], musicxml_text: '<score-partwise/>',
+    jianpu_file_id: 'text', warnings: [{ key: 'warning.previewHeight' }],
+  }
+  assert.equal(isPipelineResponse(withoutPreview), true)
+  assert.equal(isPipelineResponse({ ...withoutPreview, warnings: [] }), false)
+  assert.equal(isPipelineResponse({ ...withoutPreview, musicxml_file_id: '' }), false)
+  assert.equal(isPipelineResponse({ ...withoutPreview, jianpu_text: '' }), false)
+  assert.equal(isPipelineResponse({ ...withoutPreview, svg_file_id: 'old' }), false)
   assert.equal(isPipelineResponse({ ...result, render_pages: [null] }), false)
   assert.equal(isPipelineResponse({ ...result, svg_file_id: 'other' }), false)
   const response = { kind: 'transcription', merged_jianpu_text: '1 |', pages: [] }

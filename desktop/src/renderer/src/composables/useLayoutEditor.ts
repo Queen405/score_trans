@@ -11,6 +11,7 @@ import { isRenderAborted } from '../utils/renderAbort'
 import { type LayoutPagePreview } from '../utils/layoutPreview'
 import { renderResponsePageIds, renderResponsePageOcrTexts } from '../utils/batchRender'
 import type { WorkspacePersistence } from './persistence/coordinator'
+import { previewWarning } from '../utils/recognitionResults'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
 import type { Ref } from 'vue'
@@ -29,6 +30,13 @@ interface LayoutEditorOptions {
   hasFreshRenderCache: () => boolean
   playbackPosition: Readonly<Ref<{tick: number}>>
   readPageNavigation: (ids: string[], signal: AbortSignal) => Promise<(PageNavigation | null)[] | null>
+}
+
+function layoutBaseline(store: ReturnType<typeof useWorkspaceStore>, fresh: boolean) {
+  const fileIds = [...store.currentBatchRenderPageFileIds]
+  // 只有识别预览失败且从未生成版面的批次可直接调整，已有版面仍须通过版本检查。
+  if (!fresh && (fileIds.length || !store.currentBatchPages.some(page => previewWarning(page.errorMessage)))) return null
+  return { fileIds, ocrTexts: store.currentBatchRenderPageOcrTextEntries() }
 }
 
 /** 排版草稿独立于已确认的页面。提交时按可见小节定位，取消不改变原版面。 */
@@ -93,7 +101,7 @@ export function useLayoutEditor({
     if (!layoutEditorOpen.value || !layoutDraft.value || layoutApplying.value) return false
     if (!layoutPreviewRequired.value) return true
     return !layoutPreviewLoading.value
-      && !!layoutPreviewResponse.value
+      && !!layoutPreviewResponse.value?.pages.length
       && layoutPreviewSuccessfulKey.value === layoutDraftKey.value
   })
 
@@ -152,18 +160,16 @@ export function useLayoutEditor({
     isRenderingFinal.value = true
     try {
       if (!(await flushPendingEdits('preview')) || store.currentBatchId !== batchId) return
-      if (!hasFreshRenderCache() || visibleRenderMissing.value) {
+      const baseline = layoutBaseline(store, hasFreshRenderCache() && !visibleRenderMissing.value)
+      if (!baseline) {
         message.warning(t('convert.editor.rebuildBeforeLayout'))
         return
       }
-      layoutEditorBaseline.value = {
-        fileIds: [...store.currentBatchRenderPageFileIds],
-        ocrTexts: store.currentBatchRenderPageOcrTextEntries(),
-      }
+      layoutEditorBaseline.value = baseline
       layoutPreviewPageIndex.value = 0
       layoutDraft.value = cloneJianpuLayoutConfig(currentLayoutConfig.value)
       layoutDraftMode.value = 'override'
-      layoutPreviewRequired.value = false
+      layoutPreviewRequired.value = !baseline.fileIds.length
       layoutEditorSessionId.value = `${batchId}:${++layoutEditorSessionCounter}`
       layoutEditorOpen.value = true
     } catch (error: unknown) {

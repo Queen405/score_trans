@@ -55,45 +55,21 @@
           <section class="batch-layout-preview-panel">
             <header class="batch-layout-preview-header">
               <span>{{ t('convert.panel.finalRender') }}</span>
-              <div class="batch-layout-page-nav">
-                <n-button
-                  size="small"
-                  quaternary
-                  circle
-                  :disabled="pageIndex <= 0"
-                  :aria-label="t('convert.layout.previousPage')"
-                  @click="emit('update:pageIndex', pageIndex - 1)"
-                >
-                  <template #icon>
-                    <n-icon><ChevronBackOutline /></n-icon>
-                  </template>
-                </n-button>
-                <n-input-number
-                  class="batch-layout-page-input"
-                  :value="pageIndex + 1"
-                  :min="1"
-                  :max="Math.max(1, pageCount)"
-                  :show-button="false"
-                  size="small"
-                  @update:value="jumpToPage"
-                />
-                <span class="batch-layout-page-count">/ {{ pageCount }}</span>
-                <n-button
-                  size="small"
-                  quaternary
-                  circle
-                  :disabled="pageIndex >= pageCount - 1"
-                  :aria-label="t('convert.layout.nextPage')"
-                  @click="emit('update:pageIndex', pageIndex + 1)"
-                >
-                  <template #icon>
-                    <n-icon><ChevronForwardOutline /></n-icon>
-                  </template>
-                </n-button>
-              </div>
+              <BatchLayoutPageNav
+                :page-index="pageIndex"
+                :page-count="pageCount"
+                @update:page-index="emit('update:pageIndex', $event)"
+              />
             </header>
             <div class="batch-layout-preview">
+              <p
+                v-if="!svgFileId"
+                class="batch-layout-empty"
+              >
+                {{ t('convert.layout.firstPreview') }}
+              </p>
               <publication-preview
+                v-else
                 :svg-file-id="svgFileId"
                 keep-paper-visible
                 :persist-view-state="false"
@@ -144,12 +120,13 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { NButton, NIcon, NInputNumber, NSpin } from 'naive-ui'
-import { ChevronBackOutline, ChevronForwardOutline, CloseOutline } from '@vicons/ionicons5'
+import { NButton, NIcon, NSpin } from 'naive-ui'
+import { CloseOutline } from '@vicons/ionicons5'
 import { t } from '../i18n'
 import type { JianpuLayoutConfig } from '../utils/jianpuLayout'
 import { disabledRhythmGaps, layoutPreviewEffect, layoutPreviewGuides, type LayoutPagePreview } from '../utils/layoutPreview'
 import JianpuLayoutSettingsPanel from './settings/JianpuLayoutSettingsPanel.vue'
+import BatchLayoutPageNav from './BatchLayoutPageNav.vue'
 import PublicationPreview from './PublicationPreview.vue'
 
 const props = defineProps<{
@@ -216,12 +193,6 @@ const statusText = computed(() => {
   }
   return hint
 })
-
-function jumpToPage(value: number | null): void {
-  if (value === null) return
-  const page = Math.max(1, Math.min(props.pageCount, Math.trunc(value)))
-  emit('update:pageIndex', page - 1)
-}
 
 onMounted(() => {
   void nextTick(() => modalRef.value?.focus())
@@ -367,22 +338,11 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.batch-layout-page-nav {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.batch-layout-page-input {
-  width: 52px;
+.batch-layout-empty {
+  margin: auto;
+  padding: 20px;
+  color: var(--text-secondary);
   text-align: center;
-}
-
-.batch-layout-page-count {
-  min-width: 28px;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
 
 .batch-layout-preview {

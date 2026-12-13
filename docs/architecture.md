@@ -53,7 +53,8 @@ Electron 主进程管理窗口、后端生命周期、文件对话框和更新�
 2. 本地识别通过 `POST /pipeline/by-file-id` 或 `POST /pipeline` 提交。AI 视觉转写通过 `POST /ai/transcribe` 提交。任务状态和结果由 `/tasks` 系列接口读取。
 3. MusicXML 输入跳过图像识别。图像识别由 Audiveris 产生 MusicXML 和可用的原谱关联信息。启用文字识别时，OCR 读取原始图像。视觉转写的输出是简谱草稿。
 4. 桌面端按任务 ID 接受完成事件，区分 `recognition`、`pipeline`、`transcription`。多页结果按源页顺序合并。后完成的任务不能把用户等待期间编辑的正文覆盖掉。
-5. 页面注册时，每个 `RenderedA4FilePage` 将 SVG 与可选的定位文件成对传递。某页没有映射时，后面的定位文件仍然属于原来的页。
+5. 单页预览只在识别和正文转换成功后生成。若预览失败，`pipeline` 结果的 `render_pages` 为空列表，`svg_file_id` 为空字符串，`warnings` 中保留排版高度或其他预览错误。桌面端核对转换产物和警告后按正常路径保存正文、MusicXML、识别标记和来源映射。用户可在工作台调整排版，生成有效预览后才能应用。
+6. 页面注册时，每个 `RenderedA4FilePage` 将 SVG 与可选的定位文件成对传递。某页没有映射时，后面的定位文件仍然属于原来的页。
 
 ### 单张原谱被分成多个乐章
 

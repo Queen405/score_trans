@@ -15,7 +15,7 @@ from ....domain.playback_timeline import (
     score_parts,
 )
 from ....domain.voices import split_staff_name
-from ....models.common.errors import RenderError
+from ....models.common.errors import SystemHeightError
 from ....models.common.types import MeasureNumberMode
 from ....models.score import (
     JianpuScore,
@@ -84,7 +84,7 @@ def _page_layout(
             and style.margin_top + style.first_system_header_height + first_height
             > _pagination_bottom(style) + 1e-6
         ):
-            raise RenderError(
+            raise SystemHeightError(
                 "标题和首个谱行无法放在同一页，请缩小标题字号或增加可用页面高度"
             )
     if fit_content_height:

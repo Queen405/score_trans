@@ -246,6 +246,8 @@
   "warning.movementAligned": ["已按小节线重新对齐 {count} 个小节的上下谱表，请对照原谱校对。", "Rejoined the upper and lower staves across {count} measures using their barlines. Check the result against the original."],
   "warning.movementMeasures": ["第 {index} 段各分谱的小节数量不同。已按可用小节号补齐休止，请对照原谱核对节奏。", "The parts in segment {index} have different measure counts. Rests were added using the available bar numbers. Check the rhythm against the original."],
   "warning.movementParts": ["第 {index} 段的分谱结构有变化（{before} → {after}）。已分段保留并补齐休止，请核对乐器归属和进入位置。", "The parts change at segment {index} ({before} → {after}). The segments were kept in sequence with rests for absent parts. Check the instruments and their entry points."],
+  "warning.previewHeight": ["识别完成，当前排版无法容纳全部声部，请调整排版。", "Recognition complete. The current layout cannot fit all parts. Adjust the layout."],
+  "warning.previewUnavailable": ["识别完成，谱面预览生成失败。可在工作台编辑简谱并重新渲染。", "Recognition complete. Preview generation failed. You can edit the score and render it again in the workspace."],
   "warning.other": ["处理谱面时出现警告", "A warning occurred while processing the score."],
   "warning.pedal": ["跳过无法定位的踏板候选 {id}：没有同谱表音符锚点", "Skipped pedal mark {id}. No note anchor was found on the same staff."],
   "warning.pitch": ["小节 {measure} 含无音高 note，简谱文本按休止符输出", "Measure {measure} contains a note without a pitch. A rest was used instead."],

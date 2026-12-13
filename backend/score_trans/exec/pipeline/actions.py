@@ -135,7 +135,8 @@ class PipelineActions:
                 observer=observer,
             ),
         )
-        require_rendered_pages(outputs.pages)
+        if outputs.preview_warning is None:
+            require_rendered_pages(outputs.pages)
         report_progress(progress_callback, "pipeline", 96, msg("progress.register"))
         return self._register_outputs(outputs, layout, req)
 
@@ -181,7 +182,7 @@ class PipelineActions:
             omr_file_id=omr_file_id,
             jianpu_text=jianpu_text,
             jianpu_file_id=jianpu_id,
-            svg_file_id=render_pages[0].svg_file_id,
+            svg_file_id=render_pages[0].svg_file_id if render_pages else "",
             render_pages=render_pages,
             ocr_text=outputs.ocr_text,
             overlay_file_id=overlay_file_id,
@@ -190,7 +191,8 @@ class PipelineActions:
             text_anchors=outputs.text_anchors or [],
             text_attachments=outputs.text_attachments or [],
             text_hash=outputs.text_hash,
-            warnings=outputs.warnings,
+            warnings=([outputs.preview_warning] if outputs.preview_warning else [])
+            + outputs.warnings,
             notation_options=MusicXmlNotationOptions.model_validate(
                 options, from_attributes=True
             ),

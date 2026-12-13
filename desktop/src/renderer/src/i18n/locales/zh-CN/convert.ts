@@ -15,6 +15,7 @@ const convert = {
   layout: {
     title: '本批次谱面排版',
     restoreGlobal: '恢复全局',
+    firstPreview: '当前没有可用的谱面。调整左侧排版参数，预览成功后即可应用。',
     previewLoading: '正在更新谱面预览…',
     previewNoEffect: '这次调整没有改变绘制结果。',
     previewOtherPages: '这次调整改变了第 {pages} 页。',

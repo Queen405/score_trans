@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ...models.common.errors import RenderError
-from ...models.common.messages import LocalizedMessage, msg
+from ...models.common.errors import RenderError, SystemHeightError
+from ...models.common.messages import LocalizedMessage, msg, technical
 from ...models.common.types import IMAGE_SUFFIXES
 from ...models.pipeline.schemas import PipelineOptions
 from ...models.provenance.entities import JianpuDocument
@@ -73,6 +73,7 @@ class ScorePipelineOutputs:
     text_attachments: list[SourceTextAttachment] | None = None
     text_hash: str = ""
     warnings: list[LocalizedMessage] = field(default_factory=list)
+    preview_warning: LocalizedMessage | None = None
 
 
 class FullPipelineAction:
@@ -154,18 +155,32 @@ class FullPipelineAction:
         )
         return document, render_scores, attachments, source_map
 
-    def _render(
-        self, scores: list[JianpuScore], output: Path, options: PipelineOptions
-    ) -> list[RenderedA4FilePage]:
-        pages = self.renderer.render_scores_a4_svg_pages(
-            scores,
-            output,
-            title=options.title or (scores[0].title if scores else None),
-            measure_number_mode=options.measure_number_mode,
-            layout=A4LayoutOptions.from_request(options),
+    def _preview(
+        self, scores: list[JianpuScore], output: Path, run: PipelineRun
+    ) -> tuple[list[RenderedA4FilePage], LocalizedMessage | None]:
+        """仅隔离预览生成。识别、转换、文件保存和任务取消仍按原流程报错。"""
+        options = run.options
+        warning = None
+        report_progress(run.progress_callback, "render", 82, msg("progress.preview"))
+        try:
+            pages = self.renderer.render_scores_a4_svg_pages(
+                scores,
+                output,
+                title=options.title or (scores[0].title if scores else None),
+                measure_number_mode=options.measure_number_mode,
+                layout=A4LayoutOptions.from_request(options),
+            )
+            require_rendered_pages(pages)
+        except (InterruptedError, MemoryError):
+            raise
+        except SystemHeightError as exc:
+            pages, warning = [], technical("warning.previewHeight", str(exc))
+        except Exception as exc:
+            pages, warning = [], technical("warning.previewUnavailable", str(exc))
+        report_progress(
+            run.progress_callback, "render", 94, warning or msg("progress.rendered")
         )
-        require_rendered_pages(pages)
-        return pages
+        return pages, warning
 
     def execute(
         self,
@@ -186,17 +201,16 @@ class FullPipelineAction:
             doc, scores, attachments, source_map = self._convert(source, files, run)
             text_path = out_dir / f"{source.stem}_jianpu.txt"
             self.file_service.write_text(text_path, doc.text)
-            report_progress(progress, "render", 82, msg("progress.preview"))
-            pages = self._render(
-                scores, out_dir / f"{source.stem}_jianpu.svg", run.options
+            pages, preview_warning = self._preview(
+                scores, out_dir / f"{source.stem}_jianpu.svg", run
             )
             omr_warnings = unmapped_omr_warnings(source_map, doc.anchors)
 
-        report_progress(progress, "render", 94, msg("progress.rendered"))
         return ScorePipelineOutputs(
             musicxml_path=files.musicxml,
             jianpu_text_path=text_path,
             pages=pages,
+            preview_warning=preview_warning,
             ocr_text=serialize_text_attachments(attachments),
             overlay_path=files.overlay,
             source_map_path=files.source_map,

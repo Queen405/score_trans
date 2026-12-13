@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....models.common.errors import RenderError
+from ....models.common.errors import SystemHeightError
 from .duration_layout import _rhythm_line_count
 from .fonts import (
     font_registry,
@@ -142,7 +142,7 @@ def _paginate(
                 next_breaks[start] = end
 
     if page_counts[0] > count:
-        raise RenderError("单个谱表系统超出页面可用高度，请缩小谱面或增大页面")
+        raise SystemHeightError("单个谱表系统超出页面可用高度，请缩小谱面或增大页面")
     pages = []
     start = 0
     while start < count:

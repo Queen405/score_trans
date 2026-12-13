@@ -21,5 +21,6 @@ export interface TranscriptionContext extends BatchTranscriptionOptions {
   store: ReturnType<typeof useWorkspaceStore>
   log: ReturnType<typeof useLogStore>
   settings: ReturnType<typeof useSettingsStore>
+  warnPreview: (warning: LocalizedMessage) => void
   readyOmrPages: Map<string, ReadyMusicXmlPage>
 }

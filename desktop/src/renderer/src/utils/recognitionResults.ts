@@ -1,4 +1,4 @@
-import type { LocalizedMessage } from '../i18n/notice'
+import { isLocalized, type LocalizedMessage } from '../i18n/notice'
 import type { AiTranscribeResponse, InstrumentProfile, PipelineResponse } from '../models/types'
 import type { TaskPage } from '../models/workspace'
 
@@ -21,15 +21,39 @@ export function instrumentProfileFromText(text: string): InstrumentProfile | nul
   return (match?.[1] as InstrumentProfile | undefined) ?? null
 }
 
-// 同时检查结果种类和必要字段，避免把仅含 MusicXML 的识别任务当成完整转写。
+export function previewWarning(warnings: unknown): LocalizedMessage | undefined {
+  if (!Array.isArray(warnings)) return
+  return warnings.find(item => isLocalized(item)
+    && (item.key === 'warning.previewHeight' || item.key === 'warning.previewUnavailable'))
+}
+
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function hasConvertedFiles(record: Record<string, unknown>): boolean {
+  return hasText(record.jianpu_file_id) && hasText(record.musicxml_text) && hasText(record.jianpu_text)
+}
+
+function validPipelinePreview(record: Record<string, unknown>): boolean {
+  if (!Array.isArray(record.render_pages)) return false
+  if (!record.render_pages.length) {
+    return record.svg_file_id === '' && hasConvertedFiles(record) && !!previewWarning(record.warnings)
+  }
+  return record.render_pages.every(hasSvgFile) && record.svg_file_id === record.render_pages[0].svg_file_id
+}
+
+// 只有转换产物完整且明确报告预览失败时，才允许没有 SVG 的识别结果。
 export function isPipelineResponse(value: unknown): value is PipelineResponse {
   if (!value || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
-  return record.kind === 'pipeline' && typeof record.musicxml_file_id === 'string'
-    && typeof record.jianpu_text === 'string' && Array.isArray(record.render_pages)
-    && record.render_pages.length > 0
-    && record.render_pages.every(page => typeof page?.svg_file_id === 'string' && page.svg_file_id.length > 0)
-    && record.svg_file_id === record.render_pages[0].svg_file_id
+  return record.kind === 'pipeline' && hasText(record.musicxml_file_id)
+    && typeof record.jianpu_text === 'string' && validPipelinePreview(record)
+}
+
+function hasSvgFile(page: unknown): boolean {
+  return !!page && typeof page === 'object' && 'svg_file_id' in page
+    && hasText(page.svg_file_id)
 }
 
 export function isAiTranscribeResponse(value: unknown): value is AiTranscribeResponse {

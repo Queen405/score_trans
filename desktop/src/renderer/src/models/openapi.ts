@@ -3582,11 +3582,17 @@ export type components = {
             overlay_file_id?: string | null;
             /** Overlay Svg File Id */
             overlay_svg_file_id?: string | null;
-            /** Render Pages */
+            /**
+             * Render Pages
+             * @description 识别预览。渲染失败时返回空列表，warnings 中保留失败原因。
+             */
             render_pages: components["schemas"]["RenderedSvgPage"][];
             /** Source Map File Id */
             source_map_file_id?: string | null;
-            /** Svg File Id */
+            /**
+             * Svg File Id
+             * @description 首个预览页的文件 ID。仅预览失败时为空字符串。
+             */
             svg_file_id: string;
             /**
              * Text Anchors

@@ -37,6 +37,10 @@ class RenderError(RuntimeError):
     """Raised when score rendering cannot produce a usable output."""
 
 
+class SystemHeightError(RenderError):
+    """一整行谱表无法放入页面可用高度。"""
+
+
 class ValidationSuperseded(Exception):
     """当前编辑请求已撤销，不能把过期诊断当成有效结果。"""
 
