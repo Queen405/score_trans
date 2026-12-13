@@ -6,12 +6,13 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 from ...domain.omr_movements import merge_movements
+from ...domain.omr_systems import ParallelSystem, parallel_prefixes
 from ...domain.xml_utils import _local_name, _namespace
 from ...models.common.errors import ExternalToolError
-from ...utils.safe_xml import UnsafeXmlError, safe_xml_fromstring
+from ...utils.safe_xml import UnsafeXmlError, safe_xml_fromstring, safe_zip_member_bytes
 from ..files.musicxml import read_musicxml_text
 
 logger = logging.getLogger(__name__)
@@ -98,12 +99,26 @@ def _merge_movement_musicxml(movements: list[Path], output_path: Path) -> None:
                 f"Audiveris 乐章输出格式不受支持：{movement.name} 不是 score-partwise。"
             )
 
-    merged_root, warnings = merge_movements(roots)
+    parallel = _parallel_systems(output_path.with_suffix(".omr"), len(roots))
+    merged_root, warnings = merge_movements(roots, parallel)
     for warning in warnings:
         logger.warning(
             "%s %s", warning.key, warning.params, extra={"localized": warning}
         )
     _write_merged(merged_root, output_path)
+
+
+def _parallel_systems(book: Path, count: int) -> dict[int, ParallelSystem]:
+    """OMR 只提供几何证据。缺少证据时按独立片段保留，不丢弃可用的 MusicXML。"""
+    if not book.is_file():
+        return {}
+    try:
+        with ZipFile(book) as archive:
+            data = safe_zip_member_bytes(archive, "sheet#1/sheet#1.xml")
+        return parallel_prefixes(safe_xml_fromstring(data, source=book.name), count)
+    except (BadZipFile, KeyError, ValueError, OSError, ET.ParseError):
+        logger.info("无法读取该页的谱表位置，保留各片段。")
+        return {}
 
 
 def _write_merged(merged_root: ET.Element, output_path: Path) -> None:

@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from ..models.common.errors import ExternalToolError
 from ..models.common.messages import LocalizedMessage, msg
 from .omr_instruments import add_definition, map_instruments
-from .omr_measures import measure_grid, silent_bar
+from .omr_measures import measure_grid, restore_divisions, silent_bar
+from .omr_staff_pair import visible_bars
+from .omr_systems import ParallelSystem
 from .part_alignment import PartIdentity, TrackKey, track_keys
 from .xml_utils import _local_name, _namespace, _q
 
@@ -58,6 +60,32 @@ def _parts(root: ET.Element, ns: str) -> list[_Part]:
     return result
 
 
+def _placeholder(part: _Part, count: int, ns: str) -> bool:
+    """仅允许覆盖 Audiveris 明确隐藏的空谱表，保留带原谱锚点的真实休止。"""
+    return visible_bars(part.measures[:count], ns) == [False] * count
+
+
+def _place_above(
+    upper: dict[TrackKey, _Part], lower: dict[TrackKey, _Part], count: int, ns: str
+) -> bool:
+    if not upper.keys() < lower.keys() or any(
+        len(p.measures) != count for p in upper.values()
+    ):
+        return False
+    if not all(_placeholder(lower[k], count, ns) for k in upper):
+        return False
+    path = f"{_q(ns, 'attributes')}/{_q(ns, 'divisions')}"
+    for key, source in upper.items():
+        target = lower[key]
+        units = [m.findtext(path) for m in target.measures[:count] if m.findtext(path)]
+        if units and len(target.measures) > count:
+            restore_divisions(target.measures[count], ns, units[-1])
+        map_instruments(source.body, source.definition, target.definition, ns)
+        target.measures[:count] = source.measures
+        target.body[:] = target.measures
+    return True
+
+
 def _read_groups(
     roots: list[ET.Element], ns: str, warnings: list[LocalizedMessage]
 ) -> list[list[_Part]]:
@@ -73,6 +101,7 @@ def _read_groups(
 def _segments(
     roots: list[ET.Element],
     ns: str,
+    parallel: dict[int, ParallelSystem],
     warnings: list[LocalizedMessage],
 ) -> list[dict[TrackKey, _Part]]:
     groups = _read_groups(roots, ns, warnings)
@@ -80,7 +109,14 @@ def _segments(
     rows = []
     for i, (ids, parts) in enumerate(zip(keys, groups, strict=True)):
         current = dict(zip(ids, parts, strict=True))
-        if rows and current.keys() != rows[-1].keys():
+        if (
+            i in parallel
+            and rows
+            and _place_above(rows[-1], current, parallel[i].count, ns)
+        ):
+            rows.pop()
+            warnings.append(msg("warning.movementAligned", count=parallel[i].count))
+        elif rows and current.keys() != rows[-1].keys():
             warnings.append(
                 msg(
                     "warning.movementParts",
@@ -135,7 +171,7 @@ def _retag(root: ET.Element, source: str, ns: str) -> None:
 
 
 def merge_movements(
-    roots: list[ET.Element],
+    roots: list[ET.Element], parallel: dict[int, ParallelSystem]
 ) -> tuple[ET.Element, list[LocalizedMessage]]:
     """输入是刚解码的独立文档。只重排内存中的元素，保留引擎导出的原文件。"""
     ns = _namespace(roots[0].tag)
@@ -144,8 +180,10 @@ def merge_movements(
         if source != ns:
             _retag(root, source, ns)
     warnings: list[LocalizedMessage] = []
-    rows = _segments(roots, ns, warnings)
+    rows = _segments(roots, ns, parallel, warnings)
     first = next(iter(rows[0].values())).body
     root = next(r for r in roots if first in r)
     _assemble(root, rows, ns)
+    if len(rows) == 1 and len(roots) == 2 and parallel[1].pair:
+        parallel[1].pair.record(root, ns)
     return root, warnings

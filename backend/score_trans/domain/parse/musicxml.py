@@ -19,6 +19,7 @@ from ...utils.safe_xml import safe_xml_fromstring
 from ..constants import (
     KEY_TO_TONIC,
 )
+from ..omr_staff_pair import restore_staff_pair
 from ..xml_utils import (
     _namespace,
     _q,
@@ -149,6 +150,16 @@ def musicxml_to_scores(
     document_state.divisions = reference_end.divisions
     document_state.divisions_by_part = part_divisions
 
+    return _physical_staves(root, ns, xml_parts, raw_scores)
+
+
+def _physical_staves(
+    root: ET.Element,
+    ns: str,
+    xml_parts: list[ET.Element],
+    raw_scores: list[JianpuScore],
+) -> list[JianpuScore]:
+    """统一还原谱表归属，再为预览、校正和导出分配相同的分谱索引。"""
     final_scores: list[JianpuScore] = []
     for index, raw_score in enumerate(raw_scores, start=1):
         if not raw_score.part_name:
@@ -156,6 +167,7 @@ def musicxml_to_scores(
         staff_scores = _split_part_by_staff(raw_score)
         final_scores.extend(staff_scores)
 
+    restore_staff_pair(root, ns, final_scores)
     _read_multi_rest_groups(xml_parts, ns, final_scores)
     part_count = len(final_scores)
     for index, score in enumerate(final_scores):
