@@ -465,3 +465,26 @@ test('识别区关闭卡片后保存完整批次，切换历史再打开恢复�
   assert.equal(await cards.count(), 2)
   assert.deepEqual(errors, [])
 })
+
+test('语法谱例在深浅主题下保持相同的白纸和墨色', { timeout: 60_000 }, async t => {
+  const { page, errors } = await openWorkspace(t, { width: 1660, height: 970 })
+  await page.evaluate(() => localStorage.setItem('score-trans-theme-mode', 'system'))
+  await page.reload()
+  await page.getByRole('button', { name: '语法', exact: true }).click()
+  await page.locator('.syntax-guide .navitem', { hasText: '速查表' }).click()
+  await page.locator('.syntax-guide .entry .nm', { hasText: '行尾注释' }).click()
+  const preview = page.locator('.inspector .music[role=button]')
+  async function checkScore(panel) {
+    assert.equal(await panel.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)')
+    assert.equal(await panel.locator('svg.score').evaluate(el => getComputedStyle(el).fill), 'rgb(33, 38, 44)')
+  }
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme })
+    await page.locator('.theme-' + colorScheme + ' .syntax-guide').waitFor()
+    await checkScore(preview)
+    await preview.click()
+    await checkScore(page.locator('.syntax-guide dialog[open] .music'))
+    await page.keyboard.press('Escape')
+  }
+  assert.deepEqual(errors, [])
+})

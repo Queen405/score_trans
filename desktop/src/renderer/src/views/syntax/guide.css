@@ -65,9 +65,6 @@
   --code: #88c7ff;
   --green: #6acac1;
   --sign: #d2a6eb;
-  --sheet: #252628;
-  --score: #e5e7eb;
-  --blue: #78c1ff;
 }
 
 .syntax-guide button,
@@ -465,7 +462,7 @@
   justify-content: center;
   color: var(--score);
 }
-.syntax-guide .music .n-icon { position: absolute; top: 9px; right: 9px; color: var(--muted); opacity: 0; }
+.syntax-guide .music .n-icon { position: absolute; top: 9px; right: 9px; color: #636d78; opacity: 0; }
 .syntax-guide .music:hover>.n-icon { opacity: 1; }
 .syntax-guide .music:focus-visible { outline: 1px solid var(--active); }
 .syntax-guide .scorehead {
@@ -498,6 +495,7 @@
 }
 .syntax-guide .score :where([fill]:not([fill=none])) { fill: var(--score); }
 .syntax-guide .music.status { cursor: auto; color: var(--muted); align-items: center; font-size: 13px; }
+.theme-dark .syntax-guide .music.status { background: var(--soft); }
 .syntax-guide .score .duration-line,
 .syntax-guide .score .extension-line { stroke-linecap: round; }
 .syntax-guide .score .slur,
