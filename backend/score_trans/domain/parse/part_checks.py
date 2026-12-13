@@ -11,6 +11,7 @@ from ...models.syntax.schemas import (
 )
 from ..endings import ending_spans
 from ..measure_counts import find_measure_count_mismatch
+from ..part_alignment import score_page_keys
 from ..playback_timeline import find_house_number_mismatch
 from .notation_types import (
     _ENDING_CLOSE_TOKENS,
@@ -310,43 +311,35 @@ def _validate_multi_rest_parts(
 
 
 def _stitch_cross_page_endings(parts: list[ParsedJianpuPart]) -> None:
-    """把跨页续接的跳房子折回一栋。
-
-    文本是逐页写的：房子跨页时，下一页开头必须再写一次 ``{N.}``，否则
-    只看单页无法知道括号还在继续。解析因此把同一栋房子拆成两栋（谱面画
-    两个 "1."，播放也可能重复）。这里按页内声部次序串起相邻页：上一页
-    末小节还开着同号房子时，清掉下一页首小节的开房子标记，让跨度自然
-    延伸到下一页的闭合点。
-
-    解析多页文本时，页尾只有明确的闭合边界才会结束当前房子。
-    """
-    page_slots: dict[int, int] = {}
-    chains: dict[int, list[ParsedJianpuPart]] = {}
-    for part in parts:
-        slot = page_slots.get(part.page_index, 0)
-        page_slots[part.page_index] = slot + 1
-        chains.setdefault(slot, []).append(part)
+    """同一分谱在连续两页写出相同的未闭合房子时，第二页只延续前一页。"""
+    pages = [group for _, group in _iter_page_part_groups(parts)]
+    keys = score_page_keys([[p.score for p in group] for group in pages])
+    chains = {}
+    for group, row in zip(pages, keys, strict=True):
+        for part, key in zip(group, row, strict=True):
+            chains.setdefault(key, []).append(part)
     for chain in chains.values():
-        open_number: str | None = None
-        previous_page = -2
-        for part in chain:
-            measures = part.score.measures
+        _stitch_chain(chain)
+
+
+def _stitch_chain(chain: list[ParsedJianpuPart]) -> None:
+    open_number: str | None = None
+    previous_page = -2
+    for part in chain:
+        measures = part.score.measures
+        if (
+            part.page_index == previous_page + 1
+            and measures
+            and measures[0].ending_start == open_number
+        ):
+            measures[0].ending_start = None
+        else:
+            open_number = None
+        for measure in measures:
+            open_number = measure.ending_start or measure.ending_resume or open_number
             if (
-                open_number is not None
-                and part.page_index == previous_page + 1
-                and measures
-                and measures[0].ending_start == open_number
+                measure.ending_stop is not None
+                or measure.ending_discontinue is not None
             ):
-                measures[0].ending_start = None
-            else:
                 open_number = None
-            for measure in measures:
-                open_number = (
-                    measure.ending_start or measure.ending_resume or open_number
-                )
-                if (
-                    measure.ending_stop is not None
-                    or measure.ending_discontinue is not None
-                ):
-                    open_number = None
-            previous_page = part.page_index
+        previous_page = part.page_index

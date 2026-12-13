@@ -119,15 +119,6 @@ class BatchPublication:
                 _tag_score_source_page(score, source_page_index)
             page_scores_list.append(page_scores)
 
-        has_multi_part = any(len(scores) > 1 for scores in page_scores_list)
-
-        if not has_multi_part:
-            scores = [s for page_scores in page_scores_list for s in page_scores]
-            _renumber_scores_continuously(
-                scores, initial_measure_number=req.initial_measure_number
-            )
-            return scores
-
         return _join_batch_parts(page_scores_list, req.initial_measure_number)
 
     def _build_batch_publication_pages(

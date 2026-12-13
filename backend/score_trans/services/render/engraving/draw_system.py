@@ -73,6 +73,8 @@ def _record_measure(
     node_start: int,
 ) -> None:
     """命中框只覆盖该小节本次新增的节点。多小节休止不能作为单小节编辑。"""
+    if frame.measure.absent_part:
+        return
     measure_nodes = scene.nodes[node_start:]
     for node in measure_nodes:
         node.measure_key = f"{part_index}:{source_index}"

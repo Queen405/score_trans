@@ -5,22 +5,19 @@ from fractions import Fraction
 from ..models.playback import MeasureVisit
 from ..models.score import Event, JianpuScore, Measure
 from .endings import EndingSpan, ending_pass_numbers, ending_spans
+from .part_alignment import aligned_parts
 
 
 def score_parts(scores: list[JianpuScore]) -> list[list[JianpuScore]]:
-    """Join the nth staff on each source page without changing the input."""
+    """单谱连续传入时保留原顺序，多谱按逻辑声部对齐。"""
     if not scores:
         return []
-    if not any(score.part_count > 1 or score.part_index > 0 for score in scores):
+    if (
+        all(s.part_count == 1 and s.part_index == 0 for s in scores)
+        and len({s.page_index for s in scores}) == 1
+    ):
         return [scores]
-    pages: dict[int, list[JianpuScore]] = {}
-    for score in scores:
-        pages.setdefault(score.page_index, []).append(score)
-    parts: dict[int, list[JianpuScore]] = {}
-    for page in sorted(pages):
-        for rank, score in enumerate(sorted(pages[page], key=lambda s: s.part_index)):
-            parts.setdefault(rank, []).append(score)
-    return list(parts.values())
+    return aligned_parts(scores)
 
 
 def event_onsets(measure: Measure) -> list[tuple[Fraction, Event]]:

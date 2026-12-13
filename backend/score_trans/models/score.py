@@ -187,6 +187,8 @@ class Measure:
     # 容错渲染：该小节源码有语法错误，需要在小节上标出。整小节无法解析时
     # 内容被丢弃，只保留占位；严格解析路径始终为 None。
     syntax_error: str | None = None
+    # 跨页补出的静默小节不属于任何可编辑源码。
+    absent_part: bool = False
 
     def __post_init__(self) -> None:
         # 版面可以重编号，原始小节号仍用于定位 MusicXML。

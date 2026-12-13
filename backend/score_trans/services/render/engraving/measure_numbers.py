@@ -79,34 +79,33 @@ def _playback_group_map(cells: list[_Cell]) -> dict[int, dict[Fraction, int]]:
 def _append_ranges(target: list[MeasureRange], cells: list[_Cell]) -> None:
     for cell in cells:
         for measure in cell.measures:
-            if measure is None:
-                continue
-            page = measure.source_page_index or 0
-            number = measure_number_as_int(measure.display_number)
-            end = (
-                number + max(measure.repeat_count, measure.multi_rest_count) - 1
-                if number is not None
-                else None
-            )
-            existing = next(
-                (item for item in target if item.source_page_index == page), None
-            )
-            if existing is None:
-                target.append(
-                    MeasureRange(
-                        page, number, end if measure.multi_rest_count > 1 else number
-                    )
-                )
-            else:
-                if number is not None:
-                    existing.start_measure_number = min(
-                        existing.start_measure_number or number, number
-                    )
-                    existing.end_measure_number = max(
-                        existing.end_measure_number or number,
-                        end or number,
-                    )
-            break
+            if measure is not None and not measure.absent_part:
+                _include_measure(target, measure)
+                break
+
+
+def _include_measure(target: list[MeasureRange], measure: Measure) -> None:
+    """每列只采纳实际存在的源小节，跳过缺席声部的占位。"""
+    page = measure.source_page_index or 0
+    number = measure_number_as_int(measure.display_number)
+    end = (
+        number + max(measure.repeat_count, measure.multi_rest_count) - 1
+        if number is not None
+        else None
+    )
+    existing = next((item for item in target if item.source_page_index == page), None)
+    if existing is None:
+        target.append(
+            MeasureRange(page, number, end if measure.multi_rest_count > 1 else number)
+        )
+    elif number is not None:
+        existing.start_measure_number = min(
+            existing.start_measure_number or number, number
+        )
+        existing.end_measure_number = max(
+            existing.end_measure_number or number,
+            end or number,
+        )
 
 
 def measure_number_as_int(value: object) -> int | None:
