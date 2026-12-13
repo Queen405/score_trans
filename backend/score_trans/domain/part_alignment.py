@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from graphlib import CycleError, TopologicalSorter
+from heapq import heappop, heappush
 
 from ..models.score import Event, JianpuScore, Measure
 
@@ -14,6 +16,7 @@ class PartIdentity:
     staff: str = ""
     xml_id: str = ""
     clef: str = ""
+    group_hint: int | None = None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -37,6 +40,39 @@ def _known_slots(
     return {i: previous[clef] for clef, i in current.items() if clef in previous}
 
 
+def _match_declared_groups(
+    rows: list[PartIdentity],
+    indices: list[int],
+    known: list[PartIdentity],
+    matched: dict[int, int],
+    available: set[int],
+) -> None:
+    # 同名同谱表在某页只剩一件时，优先复用显式组号相同的位置。
+    for index in indices:
+        hint = rows[index].group_hint
+        if index in matched or hint is None:
+            continue
+        slot = next((i for i in sorted(available) if known[i].group_hint == hint), None)
+        if slot is not None:
+            matched[index] = slot
+            available.remove(slot)
+        elif _new_instrument(known, hint):
+            # 同名同谱表已确认属于多件乐器，后续页可能换入另一组。
+            matched[index] = len(known)
+            known.append(rows[index])
+
+
+def _new_instrument(known: list[PartIdentity], hint: int) -> bool:
+    groups = {item.group_hint for item in known}
+    return (
+        len(groups) > 1
+        and None not in groups
+        and 0 not in groups
+        and hint > 0
+        and hint not in groups
+    )
+
+
 def _match_group(
     rows: list[PartIdentity], indices: list[int], known: list[PartIdentity]
 ) -> dict[int, int]:
@@ -49,6 +85,7 @@ def _match_group(
         if index not in matched and slot in available:
             matched[index] = slot
             available.remove(slot)
+    _match_declared_groups(rows, indices, known, matched, available)
     free_slots = iter(sorted(available))
     for index in indices:
         if index in matched:
@@ -93,7 +130,11 @@ def _score_identities(
         staff = score.part_staff or (str(counts[name]) if name in numbered else "")
         identities.append(
             PartIdentity(
-                name, staff, score.musicxml_part_id or "", score.clef_sign or ""
+                name,
+                staff,
+                score.musicxml_part_id or "",
+                score.clef_sign or "",
+                score.part_group,
             )
         )
     return identities
@@ -119,6 +160,7 @@ def _silent_measure(source: Measure) -> Measure:
         events=[rest],
         beats=[],
         text_blocks=[],
+        ranges=[],
         validation_errors=[],
         source_start_utf16=None,
         source_end_utf16=None,
@@ -145,6 +187,91 @@ def _silent_page(identity: JianpuScore, reference: JianpuScore) -> JianpuScore:
     )
 
 
+class MemberOrderError(CycleError):
+    """同组成员的先后约束相互冲突。"""
+
+
+def _order_constraints(
+    keys: list[list[TrackKey]], units: dict[TrackKey, int | TrackKey]
+) -> tuple[TopologicalSorter, TopologicalSorter]:
+    """组内成员的相对顺序与组间编号分别验证，分别定位冲突。"""
+    order = TopologicalSorter()
+    inner = TopologicalSorter()
+    for key in units:
+        order.add(units[key])
+        inner.add(key)
+    ids = sorted({n for n in units.values() if isinstance(n, int)})
+    for a, b in zip(ids, ids[1:]):
+        order.add(b, a)
+    for row in keys:
+        for left, right in zip(row, row[1:]):
+            if units[left] == units[right]:
+                inner.add(right, left)
+            else:
+                order.add(units[right], units[left])
+    return order, inner
+
+
+def _stable_order(
+    order: TopologicalSorter, units: list[int | TrackKey]
+) -> list[int | TrackKey]:
+    """同一时刻可放置多个声部时，优先延续原页顺序，避免把两件乐器的谱表交叉。"""
+    ranks = {unit: i for i, unit in enumerate(units)}
+    pending: list[int] = []
+    result = []
+    order.prepare()
+    while order.is_active():
+        for unit in order.get_ready():
+            heappush(pending, ranks[unit])
+        unit = units[heappop(pending)]
+        result.append(unit)
+        order.done(unit)
+    return result
+
+
+def ordered_tracks(
+    keys: list[list[TrackKey]],
+    groups: dict[TrackKey, int | None],
+    *,
+    infer: bool = False,
+) -> list[TrackKey]:
+    """按页内先后关系合并缺席的声部。正数组作为整体参与排序。"""
+    base = list(
+        dict.fromkeys(k for row in sorted(keys, key=len, reverse=True) for k in row)
+    )
+    if not infer and not any(groups.values()):
+        return base
+    return _merge_order(keys, {key: groups.get(key) or key for key in base})
+
+
+def _merge_order(
+    keys: list[list[TrackKey]], units: dict[TrackKey, int | TrackKey]
+) -> list[TrackKey]:
+    members: dict[int | TrackKey, list[TrackKey]] = defaultdict(list)
+    for key, unit in units.items():
+        members[unit].append(key)
+    order, inner = _order_constraints(keys, units)
+    try:
+        rank = {k: i for i, k in enumerate(inner.static_order())}
+    except CycleError as error:
+        raise MemberOrderError(*error.args) from error
+    return [
+        k
+        for unit in _stable_order(order, list(members))
+        for k in sorted(members[unit], key=rank.__getitem__)
+    ]
+
+
+def _representatives(
+    sources: list[dict[TrackKey, JianpuScore]],
+) -> dict[TrackKey, JianpuScore]:
+    tracks = {}
+    for page in sorted(sources, key=len, reverse=True):
+        for key, score in page.items():
+            tracks.setdefault(key, score)
+    return tracks
+
+
 def aligned_parts(scores: list[JianpuScore]) -> list[list[JianpuScore]]:
     """每条轨道逐页占位，避免缺席整页的声部提前进入。保留原分谱与原文的对应关系。"""
     grouped: dict[int, list[JianpuScore]] = defaultdict(list)
@@ -155,15 +282,17 @@ def aligned_parts(scores: list[JianpuScore]) -> list[list[JianpuScore]]:
     sources = [
         dict(zip(row, page, strict=True)) for row, page in zip(keys, pages, strict=True)
     ]
-    tracks = {}
-    for page in sorted(sources, key=len, reverse=True):
-        for key, score in page.items():
-            tracks.setdefault(key, score)
+    tracks = _representatives(sources)
+    try:
+        ordered = ordered_tracks(keys, {k: s.part_group for k, s in tracks.items()})
+    except CycleError:
+        # 容错预览已有分组诊断，仍按原始顺序显示其余声部。
+        ordered = list(tracks)
     references = [max(page, key=lambda s: len(s.measures)) for page in pages]
     return [
         [
-            page[key] if key in page else _silent_page(identity, reference)
+            page[key] if key in page else _silent_page(tracks[key], reference)
             for page, reference in zip(sources, references, strict=True)
         ]
-        for key, identity in tracks.items()
+        for key in ordered
     ]
