@@ -44,6 +44,7 @@ positions in the source image.
 | MusicXML divisions | `omr/score/Page.java` | Includes a quarter note when computing the time unit, even on pages with only long durations. |
 | Multiple-rest boundaries | `omr/score/PartwiseBuilder.java` | Writes the right barline and any closing repeat on the last measure of the expanded rest. |
 | Barline conflicts | `omr/sheet/rhythm/MeasuresBuilder.java`, `omr/sheet/time/BasicTimeBuilder.java` | Checks isolated thick bars just after a boundary for aligned time digits before allocating measures. |
+| Staff barlines | `omr/sig/SigReducer.java` | Rechecks staff barline membership before each removal so that simultaneous exclusions cannot remove the last stroke. |
 | Clipped time digits | `omr/sheet/time/TimeBuilder.java`, `HeaderTimeBuilder.java`, `BasicTimeBuilder.java` | Checks a missing header numerator below the top line when a denominator is present. Allows aligned matching digits to support each other after a barline and checks for clipping at the right edge. |
 | Percussion export | `omr/score/PartwiseBuilder.java` | Scopes percussion instruments to their logical part. Preserves unpitched notes, durations and beams when a later system has a percussion clef without a drum set in the part header. |
 | Beam scale | `omr/sheet/ScaleBuilder.java` | Checks a suspected larger interline against repeated staff spacing. Uses long horizontal strips to distinguish beam thickness from frequent short text strokes on single-scale sheets. |

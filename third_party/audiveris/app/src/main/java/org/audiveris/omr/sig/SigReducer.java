@@ -376,21 +376,22 @@ public class SigReducer
     // analyzeFrozenInters //
     //---------------------//
     /**
-     * Browse all the frozen inters and simply delete any inter that conflicts with them.
+     * Remove candidates conflicting with frozen interpretations or established measure
+     * boundaries during LINKS.
      */
-    private void analyzeFrozenInters ()
+    static void analyzeFrozenInters (SIGraph sig)
     {
-        logger.debug("S#{} analyzeFrozenInters", system.getId());
+        logger.debug("S#{} analyzeFrozenInters", sig.getSystem().getId());
 
         Set<Inter> toDelete = new LinkedHashSet<>();
 
         for (Inter inter : sig.vertexSet()) {
-            if (inter.isFrozen()) {
+            if (isProtectedInLinks(inter)) {
                 for (Relation rel : sig.getRelations(inter, Exclusion.class)) {
                     Inter other = sig.getOppositeInter(inter, rel);
 
-                    if (other.isFrozen()) {
-                        logger.error("Conflicting frozen inters {} & {}", inter, other);
+                    if (isProtectedInLinks(other)) {
+                        logger.error("Conflicting protected inters {} & {}", inter, other);
                     } else {
                         toDelete.add(other);
 
@@ -402,7 +403,13 @@ public class SigReducer
             }
         }
 
-        sig.deleteInters(toDelete);
+        // Two strokes of the same boundary may have been queued together.
+        // Removing the first one changes which remaining stroke is protected.
+        for (Inter candidate : toDelete) {
+            if (!candidate.isRemoved() && !isProtectedInLinks(candidate)) {
+                candidate.remove();
+            }
+        }
     }
     //
     //    //------------------//
@@ -2211,6 +2218,24 @@ public class SigReducer
         return false;
     }
 
+    //--------------------//
+    // isProtectedInLinks //
+    //--------------------//
+    /**
+     * A late symbol must not remove the last stroke of an allocated staff barline.
+     * The resulting empty ensemble would have neither bounds nor an intrinsic grade.
+     *
+     * @param inter the interpretation involved in an exclusion
+     * @return true if this interpretation must be kept during link reduction
+     */
+    static boolean isProtectedInLinks (Inter inter)
+    {
+        return inter.isFrozen() || (inter instanceof StaffBarlineInter)
+                || ((inter instanceof BarlineInter)
+                        && (inter.getEnsemble() instanceof StaffBarlineInter bar)
+                        && (bar.getMembers().size() == 1));
+    }
+
     //-------------------//
     // wordMatchesSymbol //
     //-------------------//
@@ -2346,7 +2371,7 @@ public class SigReducer
         @Override
         public void checkFrozens ()
         {
-            analyzeFrozenInters();
+            analyzeFrozenInters(sig);
         }
 
         @Override
