@@ -131,6 +131,9 @@ public class BeamsBuilder
     /** Parameters to build small beam items, if so needed. */
     private ItemParameters smallParams;
 
+    /** Thick horizontal items reserved for the multiple-rest checks, outside the SIG. */
+    private final List<BeamInter> restCandidates = new ArrayList<>();
+
     /**
      * Beams (and hooks) for this system.
      * Collection is called raw to remind us it is NOT sorted
@@ -232,8 +235,10 @@ public class BeamsBuilder
     //------------//
     /**
      * Find all possible interpretations of beams among system spots.
+     *
+     * @return additional items too thick for beams but suitable for multiple rests
      */
-    public void buildBeams ()
+    public List<BeamInter> buildBeams ()
     {
         final Scale scale = sheet.getScale();
 
@@ -269,6 +274,8 @@ public class BeamsBuilder
 
         // Group system beams into beam groups
         BeamGroupInter.populateSystem(system);
+
+        return restCandidates;
     }
 
     //---------------//
@@ -701,6 +708,20 @@ public class BeamsBuilder
                         // Exclusion between beam and hook, if any
                         if (hook != null) {
                             sig.insertExclusion(hook, beam, Exclusion.ExclusionCause.OVERLAP);
+                        }
+                    } else if ((impacts == null) && !itemParams.isSmall && (lines.size() == 1)
+                            && (item.height > itemParams.maxHeightHigh)
+                            && (itemWidth >= itemParams.minBeamWidthHigh)) {
+                        // A multiple rest can be thicker than the prevailing beam height.
+                        // Keep it out of beam grouping and require both serifs in the next pass.
+                        final Scale scale = sheet.getScale();
+                        final double height = scale.toPixelsDouble(constants.restHeight);
+                        final ItemParameters restParams = new ItemParameters(scale, height, false);
+                        final Impacts rest = computeBeamImpacts(
+                                item, true, true, distImpact, restParams);
+
+                        if ((rest != null) && (rest.getGrade() >= BeamInter.getMinGrade())) {
+                            restCandidates.add(new BeamInter(rest, item.median, item.height));
                         }
                     }
                 } catch (Exception ex) {
@@ -1713,6 +1734,10 @@ public class BeamsBuilder
         private final Scale.Fraction minBeamWidthHigh = new Scale.Fraction(
                 4.0,
                 "High minimum width for a beam");
+
+        private final Scale.Fraction restHeight = new Scale.Fraction(
+                0.75,
+                "Typical height of a thick multiple rest");
 
         private final Scale.Fraction minHookWidthLow = new Scale.Fraction(
                 0.7,
