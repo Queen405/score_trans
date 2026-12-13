@@ -239,3 +239,7 @@ def tuplet_normal_notes(actual_notes: int) -> int:
     while normal_notes * 2 <= actual_notes:
         normal_notes *= 2
     return max(1, normal_notes)
+
+
+# Range marks take their time from the current voice cursor.
+RANGE_TOKEN = re.compile(r"\\(?P<sign>[<>!]|(?:8|15)[+-]|8!)(?P<side>[\^_]?)")
