@@ -22,10 +22,8 @@ from .xml_directions import (
 )
 from .xml_pitch import _note_pitch
 from .xml_sources import _first_source, _merge_event_provenance, _note_provenance
-from .xml_tuplets import (
-    _apply_tuplet_notations,
-    _read_beams,
-)
+from .xml_tuplet_spans import TupletState
+from .xml_tuplets import _read_beams
 
 
 def merge_chord_tone(
@@ -63,7 +61,7 @@ def read_note_marks(
     event: Event,
     measure: Measure,
     cursor: Fraction,
-    active_tuplets: list[tuple[str, str]],
+    tuplets: TupletState,
     *,
     inferred: bool,
 ) -> None:
@@ -84,14 +82,7 @@ def read_note_marks(
     event.staff = _text(note.find(_q(ns, "staff")))
     event.start = cursor
     notations = note.find(_q(ns, "notations"))
-    _apply_tuplet_notations(
-        event,
-        notations,
-        ns,
-        measure.source_number,
-        cursor,
-        active_tuplets,
-    )
+    tuplets.apply(event, note, ns, measure.source_number)
     if notations is not None:
         event.slur_start = any(
             slur.get("type") == "start" for slur in notations.findall(_q(ns, "slur"))

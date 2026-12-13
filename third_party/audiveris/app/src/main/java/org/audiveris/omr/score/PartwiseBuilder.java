@@ -2410,11 +2410,8 @@ public class PartwiseBuilder
 
                 // Tuplet start/stop?
                 if (isFirstInChord) {
-                    List<AbstractChordInter> embraced = tuplet.getChords();
-
-                    if ((embraced.get(0) == chord) || (embraced.get(
-                            embraced.size() - 1) == chord)) {
-                        processTuplet(tuplet);
+                    for (StartStop type : tupletBoundaries(tuplet.getChords(), chord)) {
+                        processTuplet(tuplet, type);
                     }
                 }
             }
@@ -3342,7 +3339,8 @@ public class PartwiseBuilder
     //---------------//
     // processTuplet //
     //---------------//
-    private void processTuplet (TupletInter tuplet)
+    private void processTuplet (TupletInter tuplet,
+                                StartStop type)
     {
         try {
             logger.debug("Visiting {}", tuplet);
@@ -3355,16 +3353,14 @@ public class PartwiseBuilder
             }
 
             // Placement (for start only)
-            if (tuplet.getChords().get(0) == current.note.getChord()) {
+            if (type == StartStop.START) {
                 pmTuplet.setPlacement(
                         (tuplet.getCenter().y <= current.note.getCenter().y) ? AboveBelow.ABOVE
                                 : AboveBelow.BELOW);
             }
 
             // Type
-            pmTuplet.setType(
-                    (tuplet.getChords().get(0) == current.note.getChord()) ? StartStop.START
-                            : StartStop.STOP);
+            pmTuplet.setType(type);
 
             // Number
             Integer num = tupletNumbers.get(tuplet);
@@ -3612,6 +3608,28 @@ public class PartwiseBuilder
      */
     public static void preload ()
     {
+    }
+
+    //------------------//
+    // tupletBoundaries //
+    //------------------//
+    /**
+     * Report the boundaries to write on the given chord, in MusicXML order.
+     * An implicit tuplet can embrace a single chord, which must also close the group.
+     *
+     * @param chords chords embraced by the tuplet, ordered by abscissa
+     * @param chord  current chord
+     * @return the boundaries on the first note of the chord
+     */
+    static List<StartStop> tupletBoundaries (List<AbstractChordInter> chords,
+                                             AbstractChordInter chord)
+    {
+        if (chord == chords.getFirst()) {
+            return (chord == chords.getLast()) ? List.of(StartStop.START, StartStop.STOP)
+                    : List.of(StartStop.START);
+        }
+
+        return (chord == chords.getLast()) ? List.of(StartStop.STOP) : List.of();
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------

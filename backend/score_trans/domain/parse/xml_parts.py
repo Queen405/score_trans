@@ -6,9 +6,7 @@ import logging
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-from ...models.common.types import (
-    InstrumentProfile,
-)
+from ...models.common.types import InstrumentProfile
 from ...models.score import (
     Beat,
     DocumentState,
@@ -32,6 +30,7 @@ from .xml_structure import (
     _PageDeclarations,
     _read_measure_structure,
 )
+from .xml_tuplet_spans import TupletState
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +61,7 @@ def _parse_single_part(
     current_beat_type = document_state.beat_type
     divisions = document_state.divisions
     current_tempo = document_state.tempo
-    active_tuplets: list[tuple[str, str]] = []
+    tuplets = TupletState.from_part(part, ns)
 
     for index, xml_measure in enumerate(part.findall(_q(ns, "measure")), start=1):
         measure_tempo = declarations.tempos.get(index)
@@ -150,7 +149,7 @@ def _parse_single_part(
             divisions,
             effective_target,
             measure,
-            active_tuplets,
+            tuplets,
         )
         _normalize_measure(measure, current_beats, current_beat_type)
         score.measures.append(measure)

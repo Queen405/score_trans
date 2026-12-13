@@ -15,6 +15,7 @@ from ..xml_utils import (
     _local_name,
     _q,
     _text,
+    measure_children,
 )
 from .xml_directions import (
     _direction_text_blocks,
@@ -26,6 +27,7 @@ from .xml_note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
 from .xml_pitch import _duration_from_child, _note_pitch
 from .xml_structure import _is_yes
 from .xml_timing import MeasureClock, apply_note_duration
+from .xml_tuplet_spans import TupletState
 from .xml_tuplets import (
     _infer_unmarked_sextuplets,
     _recover_unmarked_time_modified_tuplets,
@@ -73,14 +75,13 @@ def _read_measure_events(
     divisions: int,
     target_key: str,
     measure: Measure,
-    active_tuplets: list[tuple[str, str]],
+    tuplets: TupletState,
 ) -> None:
     clock = MeasureClock()
     graces = GraceNotes()
     last_event: Event | None = None
     pending_dynamics: list[tuple[Fraction, str]] = []
     parsed_notes: list[tuple[ET.Element, Event]] = []
-    seen_note_ids: set[str] = set()
     inferred_tuplets = _infer_unmarked_sextuplets(
         xml_measure,
         ns,
@@ -88,7 +89,7 @@ def _read_measure_events(
         measure.beats_per_measure,
         measure.beat_type,
     )
-    for child in list(xml_measure):
+    for child in measure_children(xml_measure, ns):
         tag = _local_name(child.tag)
         if tag in {"backup", "forward"}:
             clock.move(
@@ -111,11 +112,6 @@ def _read_measure_events(
             continue
 
         note = child
-        note_id = (note.get("id") or "").strip()
-        if note_id:
-            if note_id in seen_note_ids:
-                continue
-            seen_note_ids.add(note_id)
         lane = (
             _text(note.find(_q(ns, "staff"))) or "1",
             _text(note.find(_q(ns, "voice"))) or "1",
@@ -157,7 +153,7 @@ def _read_measure_events(
             event,
             measure,
             cursor,
-            active_tuplets,
+            tuplets,
             inferred=inferred_tuplet is not None,
         )
         apply_note_duration(note, ns, event, inferred_tuplet)

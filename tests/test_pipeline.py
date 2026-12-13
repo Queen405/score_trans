@@ -212,6 +212,40 @@ def test_full_pipeline_imports_musicxml_without_running_omr(tmp_path: Path) -> N
     assert outputs.omr_path is None
 
 
+@pytest.mark.parametrize("columns", [0, 4])
+def test_pipeline_dangling_tuplet_does_not_stretch_next_measure(
+    tmp_path: Path, columns: int
+) -> None:
+    # A single short gap would stretch every beat if the preceding group leaked.
+    notes = "".join(
+        f"<note><pitch><step>D</step><octave>4</octave></pitch>"
+        f"<duration>{duration}</duration></note>"
+        for duration in (16, 16, 16, 16, 16, 16, 1, 15)
+    )
+    source = tmp_path / "unclosed.musicxml"
+    source.write_text(
+        f"""<score-partwise><part id="P1">
+        <measure number="1">
+          <attributes><divisions>16</divisions><time><beats>7</beats><beat-type>4</beat-type></time></attributes>
+          <note><rest/><duration>16</duration>
+            <notations><tuplet type="start" number="3"/></notations></note>
+        </measure><measure number="2">{notes}</measure>
+        </part></score-partwise>""",
+        encoding="utf-8",
+    )
+    options = PipelineOptions(
+        jianpu_measures_per_system=columns,
+        jianpu_content_scale_percent=84,
+        jianpu_margin_left_mm=20,
+        jianpu_margin_right_mm=20,
+    )
+    result = FullPipelineAction().execute(
+        source, tmp_path / "out", run=PipelineRun(ToolConfig(), options)
+    )
+    assert result.pages[0].path.read_text(encoding="utf-8").count(">2</text>") >= 8
+    assert result.jianpu_text_path.is_file()
+
+
 def test_full_pipeline_forwards_a4_layout_controls(tmp_path: Path) -> None:
     source = tmp_path / "scan.pdf"
     source.write_bytes(b"%PDF-1.4")
