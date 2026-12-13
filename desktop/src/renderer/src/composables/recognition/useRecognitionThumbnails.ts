@@ -3,29 +3,53 @@ import { useWorkspaceStore } from '../../stores/workspace'
 import { fetchImageThumbnailBlob, fetchPdfPageBlob } from '../../api/client'
 import { isPreviewable } from '../../utils/recognitionResults'
 
-interface RecognitionThumbnailsOptions {
-  props: { readonly active: boolean }
+/** 只让可见卡片和前后一行持有位图，隐藏列表时释放所有预览。 */
+function useVisibleCards(props: { readonly active: boolean }) {
+  const store = useWorkspaceStore()
+  const uploadsList = ref<HTMLElement>()
+  const visible = ref(new Set<string>())
+  watch(
+    [uploadsList, () => props.active, () => store.recognitionPages.map(page => page.id).join('|')],
+    ([root, active], _, onCleanup) => {
+      if (!root || !active) {
+        visible.value.clear()
+        return
+      }
+      let disposed = false
+      const observer = new IntersectionObserver(entries => {
+        if (disposed) return
+        for (const entry of entries) {
+          const id = entry.target.getAttribute('data-page-id')
+          if (!id) continue
+          if (entry.isIntersecting) visible.value.add(id)
+          else visible.value.delete(id)
+        }
+      }, { root, rootMargin: '180px 0px' })
+      const cards = root.querySelectorAll<HTMLElement>('[data-page-id]')
+      const ids = new Set(Array.from(cards, card => card.dataset.pageId))
+      for (const id of visible.value) if (!ids.has(id)) visible.value.delete(id)
+      cards.forEach(card => observer.observe(card))
+      onCleanup(() => {
+        disposed = true
+        observer.disconnect()
+      })
+    },
+    { flush: 'post' },
+  )
+  return { uploadsList, visible }
 }
 
-/** 只为当前可见批次保留缩略图，离开页面后取消请求并释放地址。 */
-export function useRecognitionThumbnails({ props }: RecognitionThumbnailsOptions) {
+export function useRecognitionThumbnails(props: { readonly active: boolean }) {
   const store = useWorkspaceStore()
+  const { uploadsList, visible } = useVisibleCards(props)
 
   const previewUrls = ref<Record<string, string>>({})
-
-  function prunePreviewUrls(keep: ReadonlySet<string>): void {
-    for (const [fileId, url] of Object.entries(previewUrls.value)) {
-      if (keep.has(fileId)) continue
-      URL.revokeObjectURL(url)
-      delete previewUrls.value[fileId]
-    }
-  }
 
   watch(
     () => props.active
       ? [...new Set(
         store.recognitionPages
-          .filter((page) => page.inputFileId && isPreviewable(page.inputFileName))
+          .filter((page) => visible.value.has(page.id) && page.inputFileId && isPreviewable(page.inputFileName))
           .map((page) => page.inputFileId),
       )].join('|')
       : '',
@@ -33,14 +57,11 @@ export function useRecognitionThumbnails({ props }: RecognitionThumbnailsOptions
       const controller = new AbortController()
       onCleanup(() => controller.abort())
       const fileIds = new Set(joinedFileIds ? joinedFileIds.split('|') : [])
-      prunePreviewUrls(fileIds)
+      prunePreviewUrls(previewUrls.value, fileIds)
       if (!joinedFileIds) return
 
-      const pdfIds = new Set(
-        store.recognitionPages
-          .filter((page) => /\.pdf$/i.test(page.inputFileName))
-          .map((page) => page.inputFileId),
-      )
+      const pdfIds = new Set(store.recognitionPages.filter(page => /\.pdf$/i.test(page.inputFileName))
+        .map(page => page.inputFileId))
       for (const fileId of fileIds) {
         if (previewUrls.value[fileId]) continue
         const result = pdfIds.has(fileId)
@@ -53,7 +74,15 @@ export function useRecognitionThumbnails({ props }: RecognitionThumbnailsOptions
     { immediate: true },
   )
 
-  onUnmounted(() => prunePreviewUrls(new Set()))
+  onUnmounted(() => prunePreviewUrls(previewUrls.value, new Set()))
 
-  return { previewUrls }
+  return { uploadsList, previewUrls }
+}
+
+function prunePreviewUrls(urls: Record<string, string>, keep: ReadonlySet<string>): void {
+  for (const [fileId, url] of Object.entries(urls)) {
+    if (keep.has(fileId)) continue
+    URL.revokeObjectURL(url)
+    delete urls[fileId]
+  }
 }

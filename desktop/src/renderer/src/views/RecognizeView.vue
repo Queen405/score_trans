@@ -146,7 +146,7 @@
           <n-button
             size="small"
             :loading="store.activePageTaskCount > 0"
-            :disabled="!pendingRecognizableCount"
+            :disabled="!startablePages.length"
             secondary
             @click="recognizeAllPages"
           >
@@ -202,11 +202,13 @@
         </div>
         <div
           v-if="store.recognitionPages.length"
+          ref="uploadsList"
           class="uploads-list"
         >
           <div
             v-for="page in store.recognitionPages"
             :key="page.id"
+            :data-page-id="page.id"
             :class="['upload-card', page.status, {
               active: page.id === store.recognitionPage?.id,
               selected: isPageSelected(page.id),
@@ -390,7 +392,7 @@ const emit = defineEmits<{ 'review-publication': [diagnostic: SyntaxDiagnostic] 
 const recognitionTimeline = useRecognitionStore()
 onMounted(() => { void recognitionTimeline.start() })
 onUnmounted(() => recognitionTimeline.stop())
-const { previewUrls } = useRecognitionThumbnails({ props })
+const { uploadsList, previewUrls } = useRecognitionThumbnails(props)
 
 const batchOptions = computed(() =>
   store.batches.map((b, i) => ({
@@ -402,7 +404,7 @@ const batchOptions = computed(() =>
 )
 const recognitionIndex = computed(() => store.recognitionPages.indexOf(store.recognitionPage!))
 const activePages = computed(() => store.recognitionPages.filter((page) => page.status === 'processing'))
-const pendingRecognizableCount = computed(() => store.recognitionPages.filter((page) => isStartablePage(page)).length)
+const startablePages = computed(() => store.recognitionPages.filter(isStartablePage))
 const selectedPages = computed(() =>
   store.recognitionPages.filter((page) => selectedPageIds.value.has(page.id)),
 )
@@ -542,9 +544,7 @@ async function recognize(): Promise<void> {
 }
 
 async function recognizeAllPages(): Promise<void> {
-  const targets = store.recognitionPages
-    .filter((page) => isStartablePage(page))
-    .map((page) => targetFromPage(page, { resetInstrumentProfile: true }))
+  const targets = startablePages.value.map((page) => targetFromPage(page, { resetInstrumentProfile: true }))
   if (!targets.length) return
   await submitRecognitionTargets(targets, aiVisionEnabled.value ? 'ai' : 'omr')
 }
