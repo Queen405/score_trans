@@ -90,25 +90,25 @@
               @update:value="store.selectBatch($event)"
             />
             <div
-              v-if="store.pageCount"
+              v-if="store.recognitionPages.length"
               class="page-nav"
             >
               <n-button
                 size="small"
                 quaternary
-                :disabled="!store.canPrevPage"
-                @click="store.prevPage()"
+                :disabled="recognitionIndex <= 0"
+                @click="stepRecognitionPage(-1)"
               >
                 <template #icon>
                   <n-icon><ChevronBackOutline /></n-icon>
                 </template>
               </n-button>
-              <span class="page-indicator">{{ currentBatchLocalIndex + 1 }} / {{ store.pageCount }}</span>
+              <span class="page-indicator">{{ recognitionIndex + 1 }} / {{ store.recognitionPages.length }}</span>
               <n-button
                 size="small"
                 quaternary
-                :disabled="!store.canNextPage"
-                @click="store.nextPage()"
+                :disabled="recognitionIndex >= store.recognitionPages.length - 1"
+                @click="stepRecognitionPage(1)"
               >
                 <template #icon>
                   <n-icon><ChevronForwardOutline /></n-icon>
@@ -163,7 +163,7 @@
             />
           </div>
           <n-button
-            v-if="store.currentBatchPages.some((page) => page.status === 'transcription_pending')"
+            v-if="store.recognitionPages.some((page) => page.status === 'transcription_pending')"
             size="small"
             secondary
             :disabled="store.isBusy || store.backgroundTaskCount > 0"
@@ -188,18 +188,27 @@
 
       <!-- 最近上传 -->
       <div class="dashboard-card card-uploads">
-        <div class="card-title">
-          {{ t('recognize.card.uploads') }}
+        <div class="card-header">
+          <div class="card-title">{{ t('recognize.card.uploads') }}</div>
+          <n-button
+            v-if="store.recognitionPages.length < store.currentBatchPages.length"
+            text
+            type="primary"
+            size="small"
+            @click="store.showAllRecognitionPages()"
+          >
+            {{ t('recognize.uploads.showAll') }}
+          </n-button>
         </div>
         <div
-          v-if="store.currentBatchPages.length"
+          v-if="store.recognitionPages.length"
           class="uploads-list"
         >
           <div
-            v-for="page in store.currentBatchPages"
+            v-for="page in store.recognitionPages"
             :key="page.id"
             :class="['upload-card', page.status, {
-              active: page.id === store.currentPage?.id,
+              active: page.id === store.recognitionPage?.id,
               selected: isPageSelected(page.id),
             }]"
             @click="handlePageCardClick(page)"
@@ -227,7 +236,9 @@
               class="upload-del"
               type="button"
               :disabled="page.status === 'processing'"
-              @click.stop="removePageById(page.id)"
+              :title="t('recognize.uploads.hide')"
+              :aria-label="t('recognize.uploads.hide')"
+              @click.stop="hidePage(page)"
             >
               <n-icon size="12">
                 <CloseOutline />
@@ -306,15 +317,15 @@
           >
             <CloudUploadOutline />
           </n-icon>
-          <span>{{ t('recognize.uploads.empty') }}</span>
+          <span>{{ store.currentBatchPages.length ? t('recognize.uploads.allHidden') : t('recognize.uploads.empty') }}</span>
         </div>
       </div>
 
       <div class="dashboard-card card-recognition-log">
         <RecognitionTimeline
           :active="props.active"
-          :batch-id="store.currentPage?.historyBatchId ?? null"
-          :page-id="store.currentPage?.historyPageId ?? null"
+          :batch-id="store.recognitionPage?.historyBatchId ?? null"
+          :page-id="store.recognitionPage?.historyPageId ?? null"
         />
       </div>
     </div>
@@ -347,7 +358,7 @@ import {
   ArrowUndoOutline,
   ArrowRedoOutline,
 } from '@vicons/ionicons5'
-import { NButton, NIcon, NProgress, NSelect, NSwitch, useMessage } from 'naive-ui'
+import { NButton, NIcon, NProgress, NSelect, NSwitch } from 'naive-ui'
 import { t, present } from '../i18n'
 import { useRecognitionLinks } from '../composables/useRecognitionLinks'
 import { useRecognition } from '../composables/useRecognition'
@@ -356,7 +367,6 @@ import { useRecognitionImages } from '../composables/recognition/useRecognitionI
 
 const store = useWorkspaceStore()
 const log = useLogStore()
-const message = useMessage()
 const { openWebsite, openGithub, qqOpen, qqWrapRef, toggleQq } = useRecognitionLinks()
 
 const aiVisionEnabled = ref(false)
@@ -390,13 +400,11 @@ const batchOptions = computed(() =>
     value: b.id,
   })),
 )
-const currentBatchLocalIndex = computed(() =>
-  store.currentBatchPages.indexOf(store.currentPage!),
-)
-const activePages = computed(() => store.currentBatchPages.filter((page) => page.status === 'processing'))
-const pendingRecognizableCount = computed(() => store.currentBatchPages.filter((page) => isStartablePage(page)).length)
+const recognitionIndex = computed(() => store.recognitionPages.indexOf(store.recognitionPage!))
+const activePages = computed(() => store.recognitionPages.filter((page) => page.status === 'processing'))
+const pendingRecognizableCount = computed(() => store.recognitionPages.filter((page) => isStartablePage(page)).length)
 const selectedPages = computed(() =>
-  store.currentBatchPages.filter((page) => selectedPageIds.value.has(page.id)),
+  store.recognitionPages.filter((page) => selectedPageIds.value.has(page.id)),
 )
 const selectedPageCount = computed(() => selectedPages.value.length)
 const selectedProcessingCount = computed(() =>
@@ -405,13 +413,13 @@ const selectedProcessingCount = computed(() =>
 const recognizeTargetPages = computed(() => {
   const selectedStartable = selectedPages.value.filter((page) => isStartablePage(page))
   if (selectedPages.value.length) return selectedStartable
-  const page = store.currentPage
+  const page = store.recognitionPage
   return page && isStartablePage(page) ? [page] : []
 })
 const recognizeButtonLoading = computed(() =>
   selectedPages.value.length
     ? selectedProcessingCount.value > 0 && recognizeTargetPages.value.length === 0
-    : store.currentPage?.status === 'processing',
+    : store.recognitionPage?.status === 'processing',
 )
 const recognizeButtonDisabled = computed(() => recognizeTargetPages.value.length === 0)
 const recognizeButtonText = computed(() =>
@@ -432,7 +440,7 @@ function pageRecognitionPercent(page: TaskPage): number {
 }
 
 const overallProgressPercent = computed(() => {
-  const pages = store.currentBatchPages
+  const pages = store.recognitionPages
   if (!pages.length) return 0
   let progress = 0
   for (const page of pages) {
@@ -446,7 +454,7 @@ const overallProgressPercent = computed(() => {
 })
 const overallProgressText = computed(() => {
   const pages = activePages.value
-  const page = pages.find((entry) => entry.id === store.currentPage?.id) ?? pages[0]
+  const page = pages.find((entry) => entry.id === store.recognitionPage?.id) ?? pages[0]
   if (!page) return ''
   const event = latestPageRecognition(page)
   if (event?.message) {
@@ -516,24 +524,15 @@ function handlePageCardClick(page: TaskPage): void {
   selectedPageIds.value = next
 }
 
-function removePageSelection(pageId: string): void {
-  if (!selectedPageIds.value.has(pageId)) return
-  const next = new Set(selectedPageIds.value)
-  next.delete(pageId)
-  selectedPageIds.value = next
+function stepRecognitionPage(delta: number): void {
+  const page = store.recognitionPages[recognitionIndex.value + delta]
+  if (page) store.selectPageById(page.id)
 }
 
-function removePageById(pageId: string): void {
-  const idx = store.pages.findIndex((p) => p.id === pageId)
-  if (idx < 0) return
-  const page = store.pages[idx]!
-  if (page.status === 'processing') {
-    message.warning(t('recognize.message.removeProcessingPage'))
-    return
-  }
-  removePageSelection(pageId)
-  store.removePage(idx)
-  log.addLog(notice('recognize.log.removed', { name: page.inputFileName }))
+function hidePage(page: TaskPage): void {
+  if (!store.hideRecognitionPage(page.id)) return
+  selectedPageIds.value.delete(page.id)
+  log.addLog(notice('recognize.log.hidden', { name: page.inputFileName }))
 }
 
 async function recognize(): Promise<void> {
@@ -543,7 +542,7 @@ async function recognize(): Promise<void> {
 }
 
 async function recognizeAllPages(): Promise<void> {
-  const targets = store.currentBatchPages
+  const targets = store.recognitionPages
     .filter((page) => isStartablePage(page))
     .map((page) => targetFromPage(page, { resetInstrumentProfile: true }))
   if (!targets.length) return

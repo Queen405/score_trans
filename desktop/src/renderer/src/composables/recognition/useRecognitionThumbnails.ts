@@ -24,7 +24,7 @@ export function useRecognitionThumbnails({ props }: RecognitionThumbnailsOptions
   watch(
     () => props.active
       ? [...new Set(
-        store.currentBatchPages
+        store.recognitionPages
           .filter((page) => page.inputFileId && isPreviewable(page.inputFileName))
           .map((page) => page.inputFileId),
       )].join('|')
@@ -37,7 +37,7 @@ export function useRecognitionThumbnails({ props }: RecognitionThumbnailsOptions
       if (!joinedFileIds) return
 
       const pdfIds = new Set(
-        store.currentBatchPages
+        store.recognitionPages
           .filter((page) => /\.pdf$/i.test(page.inputFileName))
           .map((page) => page.inputFileId),
       )

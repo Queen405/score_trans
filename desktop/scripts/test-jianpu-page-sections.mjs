@@ -301,17 +301,3 @@ test('lyric block lines show their covered measure numbers and never advance the
   assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-2', '1-2', ''])
   assert.equal(jianpuMeasureIndex(text).pages.reduce((total, page) => total + page.measureCount, 0), 2)
 })
-
-test('removing a page removes its body and renumbers following markers', () => {
-  const text = utils.composeJianpuPageText([
-    { inputFileName: 'p1.png', jianpuText: '1 |' },
-    { inputFileName: 'p2.png', jianpuText: '2 |' },
-    { inputFileName: 'p3.png', jianpuText: '3 |' },
-  ])
-  const updated = utils.removeJianpuPageSection(text, 1)
-  const sections = utils.parseJianpuPageSections(updated)
-
-  assert.deepEqual(sections.map((section) => section.body), ['1 |', '3 |'])
-  assert.deepEqual(sections.map((section) => section.pageIndex), [0, 1])
-  assert.match(updated, /\/\/ @page 2 name="p3\.png"/)
-})

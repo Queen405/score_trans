@@ -79,13 +79,15 @@ const recognize: typeof zhRecognize = {
     unrecognized: 'Unrecognized',
   },
   uploads: {
+    hide: 'Hide from recognition only and keep in batch',
+    showAll: 'Show all',
+    allHidden: 'All pages in this batch are hidden',
     reupload: 'Re-upload',
     empty: 'No uploads yet',
     rotateLeft: 'Rotate left',
     rotateRight: 'Rotate right',
   },
   message: {
-    removeProcessingPage: 'Pages being recognized cannot be removed',
     reuploadFailed: 'Re-upload failed',
     rotateFailed: 'Failed to rotate the image: {detail}',
     fileLost: '{n} page(s) lost their original file (backend restarted or cleaned up). Please re-upload: {names}',
@@ -117,7 +119,7 @@ const recognize: typeof zhRecognize = {
     backendDown: 'Backend not started or network error; please check if the backend is running',
   },
   log: {
-    removed: 'Removed: {name}',
+    hidden: 'Hidden from recognition: {name}',
     added: 'Added: {name}',
     reuploading: 'Re-uploading: {name}',
     reuploadSuccess: 'Re-upload successful: {name}',

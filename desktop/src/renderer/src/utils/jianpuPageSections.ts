@@ -255,16 +255,3 @@ export function replaceJianpuSectionBody(
   sections.sort((left, right) => left.pageIndex - right.pageIndex)
   return serializeJianpuPageSections(sections)
 }
-
-export function removeJianpuPageSection(text: string, pageIndex: number): string {
-  if (!hasJianpuPageMarkers(text)) return pageIndex === 0 ? '' : text
-  const sections = parseJianpuPageSections(text)
-  const removeIndex = sections.findIndex((section) => section.pageIndex === pageIndex)
-  const resolvedIndex = removeIndex >= 0 ? removeIndex : pageIndex
-  if (resolvedIndex < 0 || resolvedIndex >= sections.length) return text
-  sections.splice(resolvedIndex, 1)
-  sections.forEach((section, index) => {
-    section.pageIndex = index
-  })
-  return serializeJianpuPageSections(sections)
-}

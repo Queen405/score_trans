@@ -84,51 +84,60 @@ test('new blank Jianpu stays clean and discarding it leaves the previous batch a
   assert.equal(store.currentBatchHasUnsavedChanges, false)
 })
 
-test('removing a middle page reindexes batch OCR state and removes only that page data', () => {
+test('hiding recognition cards preserves every source, pending edit, OCR and render page', () => {
   const store = createLoadedBatch(3)
   const batchId = store.currentBatchId
-  const removedId = store.pages[1].id
-  store.markBatchJianpuPagePending(removedId)
-
-  store.removePage(1)
-
-  assert.deepEqual(store.currentBatchRenderPageFileIds, ['svg-1', 'svg-3'])
-  assert.equal(store.currentBatchRenderLayoutKey, '67:92:90')
-  assert.deepEqual(store.batchRenderPageOcrTextsFor(batchId), [
-    { page_index: 0, ocr_text: 'dirty-1' },
-    { page_index: 1, ocr_text: 'dirty-3' },
-  ])
-  assert.deepEqual(store.batchStates[batchId]?.ocrDirty, { 0: true, 1: true })
-  assert.equal(store.currentBatchRenderOutputStale, true)
-  assert.deepEqual(store.currentBatchJianpuPendingPageIds, [])
-  assert.equal(store.pages.length, 2)
+  store.markBatchJianpuPagePending(store.pages[1].id)
+  const before = JSON.stringify(store.batchStates[batchId])
+  for (const index of [1, 2, 0]) {
+    assert.equal(store.hideRecognitionPage(store.pages[index].id), true)
+    assert.equal(JSON.stringify(store.batchStates[batchId]), before)
+    assert.equal(store.currentBatchPages.length, 3)
+    assert.equal(store.currentBatchId, batchId)
+  }
+  assert.equal(store.recognitionPage, null)
+  assert.deepEqual(store.recognitionPages, [])
+  store.showAllRecognitionPages()
+  assert.deepEqual(store.recognitionPages, store.currentBatchPages)
 })
 
-test('removing the last page preserves earlier batch OCR state without stale numeric keys', () => {
-  const store = createLoadedBatch(3)
+test('hiding a completed card keeps both history IDs for batch saves', () => {
+  setActivePinia(createPinia())
+  const store = useWorkspaceStore()
+  const load = createLoader()
+  const { captureBatch } = load('composables/persistence/batchSnapshot.ts')
+  const pages = ['completed', 'unrecognized'].map((status, index) => ({
+    inputFileName: index + '.png', inputFileId: 'img' + index, status,
+    historyBatchId: 10, historyPageId: 101 + index, jianpuText: index ? '' : '1 |',
+  }))
+  store.loadBatch(pages, 0, ['svg'], '1 |')
   const batchId = store.currentBatchId
-
-  store.removePage(2)
-
-  assert.deepEqual(store.currentBatchRenderPageFileIds, ['svg-1', 'svg-2'])
-  assert.deepEqual(store.batchRenderPageOcrTextsFor(batchId), [
-    { page_index: 0, ocr_text: 'dirty-1' },
-    { page_index: 1, ocr_text: 'dirty-2' },
-  ])
-  assert.deepEqual(
-    Object.keys(store.batchStates[batchId]?.ocrTexts ?? {}).map(Number),
-    [0, 1],
-  )
-  assert.deepEqual(store.batchStates[batchId]?.ocrDirty, { 0: true, 1: false })
+  const [first, second] = store.pages
+  store.hideRecognitionPage(first.id)
+  assert.equal(store.recognitionPage.id, second.id)
+  assert.equal(store.currentPage.id, first.id)
+  assert.equal(store.hasUnsavedChanges, false)
+  assert.equal(store.currentBatchJianpuText, '1 |')
+  assert.deepEqual(store.currentBatchRenderPageFileIds, ['svg'])
+  store.patchPageById(second.id, { status: 'processing' })
+  assert.equal(store.hideRecognitionPage(second.id), false)
+  store.patchPageById(second.id, { status: 'completed', jianpuText: '2 |' })
+  store.setBatchJianpuText('1 2 |', true)
+  store.hideRecognitionPage(second.id)
+  const { snapshot } = captureBatch(store, batchId, 'save', {})
+  assert.equal(snapshot.kind, 'update')
+  assert.equal(snapshot.historyBatchId, 10)
+  assert.deepEqual(snapshot.request.pages.map(page => page.page_id), [101, 102])
+  assert.equal(snapshot.request.jianpu_text, '1 2 |')
+  store.loadBatch(pages, 0)
+  assert.equal(store.recognitionPages.length, 2)
 })
 
-test('removing the final batch page deletes every per-batch record', () => {
+test('discarding the batch clears its state even with hidden cards', () => {
   const store = createLoadedBatch(1)
   const batchId = store.currentBatchId
-  store.markBatchJianpuPagePending(store.pages[0].id)
-
-  store.removePage(0)
-
+  store.hideRecognitionPage(store.currentPage.id)
+  store.discardCurrentBatch()
   assert.equal(store.pages.length, 0)
   assert.equal(store.currentBatchId, null)
   assert.equal(store.batchStates[batchId], undefined)

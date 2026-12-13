@@ -51,10 +51,11 @@ export function useHistoryPageSelection({
   async function selectLoadedPage(
     sourceId: string, current: () => boolean, click?: HistoryPageNameClick,
   ): Promise<void> {
-    if (store.currentPage?.id === sourceId) return
+    if (store.currentPage?.id === sourceId) return store.showAllRecognitionPages()
     if (hasPendingEditorAction() && !(await persistUnsavedBeforeReplace('restore'))) return
     if (!current() || store.isBusy) return
     if (click) click.previewSourceId = sourceId
+    store.showAllRecognitionPages()
     store.selectPageById(sourceId)
   }
 

@@ -77,13 +77,15 @@ const recognize = {
     unrecognized: '未识别',
   },
   uploads: {
+    hide: '仅在识别区隐藏，保留批次内容',
+    showAll: '显示全部',
+    allHidden: '本批次的页面已全部隐藏',
     reupload: '重新上传',
     empty: '暂无上传文件',
     rotateLeft: '向左旋转',
     rotateRight: '向右旋转',
   },
   message: {
-    removeProcessingPage: '后台识别中的页面暂不能移除',
     reuploadFailed: '重新上传失败',
     rotateFailed: '旋转图片失败：{detail}',
     fileLost: '{n} 个页面的原始文件已丢失（后端重启或已清理），请重新上传：{names}',
@@ -115,7 +117,7 @@ const recognize = {
     backendDown: '后端未启动或网络异常，请检查后端是否在运行',
   },
   log: {
-    removed: '已移除：{name}',
+    hidden: '已在识别区隐藏 {name}',
     added: '已加入：{name}',
     reuploading: '正在重新上传：{name}',
     reuploadSuccess: '重新上传成功：{name}',

@@ -408,3 +408,60 @@ test('工作台真实渲染、局部修改、保存和重开保持分页', { tim
   assert.equal(renders, 2)
   assert.deepEqual(errors, [])
 })
+
+test('识别区关闭卡片后保存完整批次，切换历史再打开恢复所有卡片', { timeout: 60_000 }, async t => {
+  const { page, workspace, button, errors, baseURL } = await openWorkspace(t, { width: 1560, height: 990 })
+  const headers = { Authorization: 'Bearer ' + token }
+  const score = '// @page 1\n1=C 4/4\n1 2 3 4 |\n// @page 2\n'
+  const pages = [
+    { input_file_name: 'A.png', status: 'completed', jianpu_text: '1=C 4/4\n1 2 3 4 |' },
+    { input_file_name: 'B.png', status: 'unrecognized', jianpu_text: '' },
+  ]
+  const other = await page.request.post(baseURL + '/history', {
+    headers, data: { pages: [{ input_file_name: 'other.png', jianpu_text: '5 |' }], jianpu_text: '5 |' },
+  })
+  assert.ok(other.ok())
+  const saved = await page.request.post(baseURL + '/history', { headers, data: { pages, jianpu_text: score } })
+  assert.ok(saved.ok())
+  const batch = await saved.json()
+  const tab = name => page.getByRole('button', { name, exact: true }).first().click()
+  const cards = page.locator('.recognize-view .upload-card')
+  const editor = workspace.locator('.editor-shell textarea')
+  await button('历史记录').click()
+  const heads = workspace.locator('.hist-batch-head')
+  await heads.first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  await editor.waitFor()
+  await tab('识别')
+  await cards.first().locator('.upload-del').click()
+  assert.equal(await cards.count(), 1)
+  assert.ok(await cards.first().evaluate(el => el.classList.contains('unrecognized')))
+  await tab('工作台')
+  assert.equal(await editor.inputValue(), score)
+  await editor.fill(score.replace('1 2 3 4', '5 2 3 4'))
+  const pending = page.waitForResponse(r => r.url().endsWith('/history/' + batch.id + '/save-all') && r.request().method() === 'PATCH')
+  await button('保存').click()
+  const response = await pending
+  assert.ok(response.ok())
+  assert.deepEqual((await response.json()).pages.map(p => p.id), batch.pages.map(p => p.id))
+  await tab('识别')
+  await cards.first().locator('.upload-del').click()
+  assert.equal(await cards.count(), 0)
+  await page.getByRole('button', { name: '显示全部', exact: true }).click()
+  assert.equal(await cards.count(), 2)
+  await cards.first().locator('.upload-del').click()
+  await tab('工作台')
+  await editor.fill(score.replace('1 2 3 4', '6 2 3 4'))
+  const automatic = page.waitForResponse(r => r.url().endsWith('/history/' + batch.id + '/save-all') && r.request().method() === 'PATCH')
+  await heads.last().click()
+  await workspace.locator('.hist-page-item').first().click()
+  assert.ok((await automatic).ok())
+  await workspace.locator('.panel-filename', { hasText: 'other.png' }).first().waitFor()
+  await heads.first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  await workspace.locator('.panel-filename', { hasText: 'A.png' }).first().waitFor()
+  assert.match(await editor.inputValue(), /6 2 3 4/)
+  await tab('识别')
+  assert.equal(await cards.count(), 2)
+  assert.deepEqual(errors, [])
+})

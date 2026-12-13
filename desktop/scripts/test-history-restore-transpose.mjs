@@ -188,11 +188,11 @@ test(`convert: disabled auto-transpose preserves explicitly edited notes`, async
   assert.equal(ctx.saved[0].jianpu_text, edited)
 })
 
-for (const emptyState of ['no selected batch', 'removed final page']) {
+for (const emptyState of ['no selected batch', 'discarded current batch']) {
   test(`convert: ${emptyState} edits do not block history replacement`, async (t) => {
     const ctx = setup(t, 'convert', { enabled: false })
     if (emptyState === 'no selected batch') ctx.store.reset()
-    else ctx.store.removePage(0)
+    else ctx.store.discardCurrentBatch()
     await ctx.edit('1 2 3 |')
 
     assert.equal(ctx.store.currentBatchId, null)

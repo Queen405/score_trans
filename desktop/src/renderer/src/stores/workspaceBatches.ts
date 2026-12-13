@@ -2,7 +2,6 @@ import { computed, ref, type Ref } from 'vue'
 import type { TaskPage, WorkspaceBatch } from '../models/workspace'
 import type { RenderPageOcrText } from '../models/types'
 import { cloneJianpuLayoutConfig, type JianpuLayoutConfig } from '../utils/jianpuLayout'
-import { removeJianpuPageSection } from '../utils/jianpuPageSections'
 import {
   acknowledgeRevision,
   captureEditedRevision,
@@ -97,57 +96,8 @@ export function useWorkspaceBatches(
     }
   }
 
-  function reindexBatchPageMap<T>(
-    entries: Record<number, T>,
-    removedPageIndex: number,
-  ): Record<number, T> {
-    const next: Record<number, T> = {}
-    for (const [key, value] of Object.entries(entries)) {
-      const pageIndex = Number(key)
-      if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex === removedPageIndex) continue
-      next[pageIndex > removedPageIndex ? pageIndex - 1 : pageIndex] = value
-    }
-    return next
-  }
-
   function clearBatchState(batchId: string): void {
     delete batchStates.value[batchId]
-  }
-
-
-  function removeBatchPageState(
-    batchId: string,
-    removedPageIndex: number,
-    removedPageId: string,
-    batchHasPages: boolean,
-  ): void {
-    if (!batchHasPages) {
-      clearBatchState(batchId)
-      return
-    }
-
-    const batchText = batchStates.value[batchId]?.text ?? ''
-    if (batchText) {
-      setBatchJianpuText(
-        removeJianpuPageSection(batchText, removedPageIndex),
-        true,
-        batchId,
-      )
-    }
-    const renderPageIds = batchStates.value[batchId]?.renderFileIds
-    if (renderPageIds) {
-      batchFor(batchId).renderFileIds = renderPageIds.filter((_, index) => index !== removedPageIndex)
-    }
-    batchFor(batchId).ocrTexts = reindexBatchPageMap(
-        batchStates.value[batchId]?.ocrTexts ?? {},
-        removedPageIndex,
-      )
-    batchFor(batchId).ocrDirty = reindexBatchPageMap(
-        batchStates.value[batchId]?.ocrDirty ?? {},
-        removedPageIndex,
-      )
-    batchFor(batchId).pendingPageIds = (batchStates.value[batchId]?.pendingPageIds ?? [])
-        .filter((pageId) => pageId !== removedPageId)
   }
 
   function setBatchRenderPageOcrText(
@@ -384,7 +334,7 @@ export function useWorkspaceBatches(
   }
 
   return {
-    batchFor, clearBatchState, removeBatchPageState,
+    batchFor, clearBatchState,
     publicState: {
       batchStates,
       currentBatchRenderPageFileIds,

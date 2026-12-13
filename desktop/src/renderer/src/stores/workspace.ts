@@ -1,3 +1,4 @@
+import { useWorkspaceRecognition } from './workspaceRecognition'
 import { useWorkspaceBatches } from './workspaceBatches'
 import { createRevisionState } from '../utils/unsavedChangeState'
 import { defineStore } from 'pinia'
@@ -54,7 +55,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const historyPageId = computed(() => currentPage.value?.historyPageId ?? null)
 
   const batch = useWorkspaceBatches(pages, currentBatchId, jianpuText, jianpuDirty, patchCurrentPage)
-  const { batchFor, clearBatchState, removeBatchPageState } = batch
+  const { batchFor, clearBatchState } = batch
   const {
     batchStates, setBatchRenderPageFileIds, setBatchRenderPageOcrTexts, setBatchJianpuText,
     isBatchUnsaved, batchJianpuPendingPageIdsFor, markBatchJianpuPagePending,
@@ -81,6 +82,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       : pages.value,
   )
 
+  const recognition = useWorkspaceRecognition(currentBatchId, currentBatchPages, currentPage)
   const currentBatchLabel = computed(() => {
     if (!currentBatchId.value) {
       return inputFileName.value || originalFileName.value || 'score'
@@ -236,40 +238,18 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (currentBatchId.value) discardBatch(currentBatchId.value)
   }
 
-  function releaseInactiveBatches(batchIds: readonly string[]): void {
-    for (const batchId of batchIds) {
-      if (currentBatchId.value === batchId || isBatchUnsaved(batchId)) continue
-      if (pages.value.some((page) => page.batchId === batchId && getLiveRecognitionHistoryPageId(page.id) !== null)) continue
-      discardBatch(batchId)
-    }
+  function liveRecognitionBatchIds(): Set<string> {
+    return new Set(pages.value
+      .filter(page => page.batchId && getLiveRecognitionHistoryPageId(page.id) !== null)
+      .map(page => page.batchId))
   }
 
-  function removePage(index: number): void {
-    if (index < 0 || index >= pages.value.length) return
-    const removedPage = pages.value[index]!
-    const batchLocalIndex = pages.value
-      .filter((page) => page.batchId === removedPage.batchId)
-      .indexOf(removedPage)
-    pages.value.splice(index, 1)
-    if (removedPage.batchId) {
-      const batchHasPages = pages.value.some((page) => page.batchId === removedPage.batchId)
-      removeBatchPageState(
-        removedPage.batchId,
-        batchLocalIndex,
-        removedPage.id,
-        batchHasPages,
-      )
-      if (!batchHasPages && currentBatchId.value === removedPage.batchId) {
-        currentBatchId.value = pages.value[0]?.batchId ?? null
-      }
-    }
-    if (pages.value.length === 0) {
-      currentPageIndex.value = -1
-      currentBatchId.value = null
-    } else if (currentPageIndex.value > index) {
-      currentPageIndex.value -= 1
-    } else if (currentPageIndex.value >= pages.value.length) {
-      currentPageIndex.value = pages.value.length - 1
+  function releaseInactiveBatches(batchIds: readonly string[]): void {
+    const liveBatchIds = liveRecognitionBatchIds()
+    for (const batchId of batchIds) {
+      if (currentBatchId.value === batchId || isBatchUnsaved(batchId)) continue
+      if (liveBatchIds.has(batchId)) continue
+      discardBatch(batchId)
     }
   }
 
@@ -376,9 +356,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     pendingHistoryPageIds: readonly number[] = [],
     options: { retainPreviousBatches?: boolean } = {},
   ) {
-    const liveBatchIds = new Set(pages.value
-      .filter((page) => page.batchId && getLiveRecognitionHistoryPageId(page.id) !== null)
-      .map((page) => page.batchId))
+    const liveBatchIds = liveRecognitionBatchIds()
     const historyBatchId = batchPages[0]?.historyBatchId
     const existingBatch = historyBatchId == null ? undefined : pages.value.find((page) =>
       page.historyBatchId === historyBatchId && (
@@ -413,6 +391,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       batchSealed: true,
     }))
     draft.value = { jianpuText: '', jianpuDirty: false }
+    recognition.showAllRecognitionPages()
     pages.value = [...restoredPages, ...backgroundPages]
     currentBatchId.value = bid
     batchFor(bid).layoutOverride = renderLayoutOverride ? cloneJianpuLayoutConfig(renderLayoutOverride) : null
@@ -483,7 +462,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     patchPageByHistoryPageId,
     setMusicxml,
     setOcrText,
-    removePage,
+    ...recognition,
     setBusy,
     beginBackgroundTask,
     endBackgroundTask,
