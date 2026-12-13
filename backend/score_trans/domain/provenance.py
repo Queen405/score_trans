@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ..models.provenance.schemas import TextAnchor
 from ..models.score import Event, JianpuScore
-from .parse.notation_types import ParsedJianpuPart
+
+if TYPE_CHECKING:
+    from .parse.notation_types import ParsedJianpuPart
 
 
 def apply_text_anchors(score: JianpuScore, anchors: list[TextAnchor]) -> None:
@@ -79,3 +83,14 @@ def _event_for_anchor(events: list[Event], anchor: TextAnchor) -> Event | None:
             None,
         )
     return None
+
+
+def merged_event_sources(events: list[Event]) -> tuple[list[str], dict[str, list[str]]]:
+    """Keep each source link once, including the mark it came from."""
+    sources: dict[str, None] = {}
+    roles: dict[str, dict[str, None]] = {}
+    for event in events:
+        sources.update(dict.fromkeys(event.source_ids))
+        for role, ids in event.source_roles.items():
+            roles.setdefault(role, {}).update(dict.fromkeys(ids))
+    return list(sources), {role: list(ids) for role, ids in roles.items()}

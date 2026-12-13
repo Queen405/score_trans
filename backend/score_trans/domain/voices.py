@@ -16,8 +16,8 @@ from fractions import Fraction
 from itertools import groupby
 
 from ..models.score import Event, JianpuScore, Measure
-from .jianpu_tokens import duration_affixes
 from .playback_timeline import event_onsets, measure_boundaries
+from .voice_rests import fill_voice_events
 
 # 声线键：(staff, voice)。voice 缺失时按 "1" 归一，与既有拍平逻辑一致。
 LaneKey = tuple[str | None, str]
@@ -190,138 +190,18 @@ def collect_voice_plan(scores: list[JianpuScore]) -> VoicePlan:
     }
 
 
-def _visible_rests(start: Fraction, end: Fraction, beat: Fraction) -> list[Event]:
-    rests: list[Event] = []
-    while start < end:
-        stop = min(end, (start // beat + 1) * beat)
-        rests.append(Event(kind="rest", duration=stop - start, start=start))
-        start = stop
-    return rests
-
-
-def _mergeable_rest(event: Event) -> bool:
-    return (
-        event.kind == "rest"
-        and event.duration > 0
-        and not any(
-            (
-                event.hidden,
-                event.measure_rest,
-                event.tuplet_id,
-                event.tuplet_count,
-                event.tuplet_start,
-                event.tuplet_stop,
-                event.tuplet_spans,
-                event.beams,
-                event.dynamic,
-                event.articulation,
-                event.articulations,
-                event.ornaments,
-                event.technical,
-                event.grace_before,
-                event.grace_after,
-                event.lyric,
-                event.lyrics,
-                event.tie_start,
-                event.tie_stop,
-                event.slur_start,
-                event.slur_stop,
-                event.slide_start,
-                event.slide_stop,
-                event.trill_start,
-                event.trill_stop,
-            )
-        )
-    )
-
-
-def _compact_rests(events: list[Event], text_starts: set[Fraction]) -> list[Event]:
-    """Prefer the longest consecutive rest that prints as a single zero."""
-    result: list[Event] = []
-    index = 0
-    while index < len(events):
-        first = events[index]
-        start = first.start or Fraction(0)
-        end = start + first.duration
-        best_stop = index + 1
-        duration = first.duration
-        dots = first.dotted
-        if _mergeable_rest(first):
-            for following in range(index + 1, len(events)):
-                event = events[following]
-                if not _mergeable_rest(event) or event.start != end:
-                    break
-                end += event.duration
-                total = end - start
-                # Two or more quarters need multiple printed zeros.
-                if total >= 2 or any(start < point < end for point in text_starts):
-                    break
-                try:
-                    _, suffix = duration_affixes(total, allow_whole=False)
-                except ValueError:
-                    continue
-                if "-" not in suffix:
-                    best_stop = following + 1
-                    duration = total
-                    dots = len(suffix)
-        if best_stop > index + 1:
-            source_ids: dict[str, None] = {}
-            source_roles: dict[str, dict[str, None]] = {}
-            for event in events[index:best_stop]:
-                source_ids.update(dict.fromkeys(event.source_ids))
-                for role, ids in event.source_roles.items():
-                    source_roles.setdefault(role, {}).update(dict.fromkeys(ids))
-            first = replace(
-                first,
-                duration=duration,
-                dotted=dots,
-                source_token=None,
-                source_ids=list(source_ids),
-                source_roles={role: list(ids) for role, ids in source_roles.items()},
-            )
-        result.append(first)
-        index = best_stop
-    return result
-
-
 def _fill_voice_measure(
     measure: Measure,
     timed: list[tuple[Fraction, Event]],
     span: Fraction,
-    voice: str,
-    staff: str | None,
+    lane: LaneKey,
+    *,
+    keep_measure_rests: bool,
 ) -> Measure:
+    staff, voice = lane
     beat = Fraction(4, measure.beat_type)
-    if len(timed) == 1:
-        start, event = timed[0]
-        if (
-            start == 0
-            and event.kind == "rest"
-            and not event.hidden
-            and not event.tuplet_id
-            and event.duration >= measure.duration
-        ):
-            timed = [
-                (
-                    start,
-                    replace(
-                        event,
-                        duration=min(event.duration, beat),
-                        dotted=0,
-                        measure_rest=False,
-                    ),
-                )
-            ]
-    events: list[Event] = []
-    cursor = Fraction(0)
-    for start, event in sorted(timed, key=lambda item: item[0]):
-        events.extend(_visible_rests(cursor, start, beat))
-        events.append(replace(event, start=start))
-        cursor = max(cursor, start + event.duration)
-    events.extend(_visible_rests(cursor, span, beat))
-    events = _compact_rests(
-        events,
-        {block.start for block in measure.text_blocks if block.start is not None},
+    events = fill_voice_events(
+        measure, timed, span, keep_measure_rests=keep_measure_rests
     )
     for event in events:
         event.voice = voice
@@ -336,14 +216,19 @@ def _fill_voice_measure(
 
 
 def preserve_voice_scores(
-    scores: list[JianpuScore], *, voice_plan: VoicePlan | None = None
+    scores: list[JianpuScore],
+    *,
+    voice_plan: VoicePlan | None = None,
+    keep_measure_rests: bool = False,
 ) -> list[JianpuScore]:
     """Keep a stable row per voice and fill empty time to the shared bar end."""
     plan = collect_voice_plan(scores) if voice_plan is None else voice_plan
     return [
         row
         for _, page in groupby(scores, key=lambda score: score.page_index)
-        for row in _preserve_voice_page(list(page), plan)
+        for row in _preserve_voice_page(
+            list(page), plan, keep_measure_rests=keep_measure_rests
+        )
     ]
 
 
@@ -378,7 +263,7 @@ def _complete_musicxml_staves(
 
 
 def _preserve_voice_page(
-    scores: list[JianpuScore], plan: VoicePlan
+    scores: list[JianpuScore], plan: VoicePlan, *, keep_measure_rests: bool
 ) -> list[JianpuScore]:
     cells = [
         [score.measures[i] if i < len(score.measures) else None for score in scores]
@@ -393,19 +278,9 @@ def _preserve_voice_page(
         staff = score.part_staff or next(
             (e.staff for m in score.measures for e in m.events if e.staff), None
         )
-        measures_by_voice: dict[str, list[Measure]] = {voice: [] for voice in voices}
-        for measure, span in zip(score.measures, spans):
-            timed_by_voice: dict[str, list[tuple[Fraction, Event]]] = {
-                voice: [] for voice in voices
-            }
-            for start, event in event_onsets(measure):
-                if not event.generated:
-                    timed_by_voice[lane_key(event)[1]].append((start, event))
-            for index, (voice, timed) in enumerate(timed_by_voice.items()):
-                row_measure = _fill_voice_measure(measure, timed, span, voice, staff)
-                if index:
-                    row_measure.text_blocks = []
-                measures_by_voice[voice].append(row_measure)
+        measures_by_voice = _voice_measures(
+            score, spans, staff, voices, keep_measure_rests=keep_measure_rests
+        )
         for index, measures in enumerate(measures_by_voice.values()):
             rows.append(
                 replace(
@@ -419,3 +294,38 @@ def _preserve_voice_page(
     for row in rows:
         row.part_count = len(rows)
     return rows
+
+
+def _voice_onsets(
+    measure: Measure, voices: tuple[str, ...]
+) -> dict[str, list[tuple[Fraction, Event]]]:
+    groups: dict[str, list[tuple[Fraction, Event]]] = {voice: [] for voice in voices}
+    for start, event in event_onsets(measure):
+        if not event.generated:
+            groups[lane_key(event)[1]].append((start, event))
+    return groups
+
+
+def _voice_measures(
+    score: JianpuScore,
+    spans: list[Fraction],
+    staff: str | None,
+    voices: tuple[str, ...],
+    *,
+    keep_measure_rests: bool,
+) -> dict[str, list[Measure]]:
+    measures_by_voice: dict[str, list[Measure]] = {voice: [] for voice in voices}
+    for measure, span in zip(score.measures, spans):
+        timed_by_voice = _voice_onsets(measure, voices)
+        for index, (voice, timed) in enumerate(timed_by_voice.items()):
+            row_measure = _fill_voice_measure(
+                measure,
+                timed,
+                span,
+                (staff, voice),
+                keep_measure_rests=keep_measure_rests,
+            )
+            if index:
+                row_measure.text_blocks = []
+            measures_by_voice[voice].append(row_measure)
+    return measures_by_voice
