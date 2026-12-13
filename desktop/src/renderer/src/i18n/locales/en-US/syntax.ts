@@ -1,3 +1,4 @@
+import { expressionSyntax } from './expressionSyntax'
 import type { EntryId } from '../../../views/syntax/catalog'
 import type zhSyntax from '../zh-CN/syntax'
 
@@ -46,7 +47,7 @@ const entries: Record<EntryId, [string, string, string]> = {
   part: [
     "Part marker",
     "Identify a part by number and name.",
-    "Start each part with a separate 「// @part」 line. Follow it with a number and a name in double quotes. Start numbering at 1 on each page. All parts on a page must span the same number of measures.",
+    "Start each part with a separate 「// @part」 line. Follow it with a number and a name in double quotes. Start numbering at 1 on each page. All parts on a page must span the same number of measures. Add group=2 after the name. Spaces around the equals sign are optional. Use the same group number for each member. A declaration on any page applies to that part throughout the score. Positive group numbers increase and may skip values. Keep members together. Use group=0 for an independent part. Without a declaration, adjacent matching names group automatically. When only some identically named instruments appear on a page, repeat their group numbers there. Keep the same order within each group across pages.",
   ],
   page: [
     "Page marker",
@@ -253,31 +254,7 @@ const entries: Record<EntryId, [string, string, string]> = {
     "Separate simultaneous voices in a measure with &.",
     "Each voice starts at the beginning of the measure. The first voice rests for one beat before playing 「1 2 3」. The second voice holds 「w1,」 for all four beats.",
   ],
-  soft: [
-    "Soft dynamics",
-    "More p letters indicate a softer dynamic.",
-    "Put a backslash before the dynamic marking and place it before the note. The example grows progressively louder from 「\\ppp」 through 「\\pp」 to 「\\p」.",
-  ],
-  medium: [
-    "Mezzo piano and mezzo forte",
-    "Use mp for moderately soft and mf for moderately loud.",
-    "Write 「\\mp」 for mezzo piano and 「\\mf」 for mezzo forte. The example starts moderately soft on 1 and changes to moderately loud on 3.",
-  ],
-  loud: [
-    "Loud dynamics",
-    "More f letters indicate a louder dynamic.",
-    "Place the marking before the note. 「\\f」 means forte and 「\\ff」 means fortissimo. Add up to four f letters for progressively stronger dynamics.",
-  ],
-  sudden: [
-    "Sudden dynamics",
-    "Mark a sudden accent or an immediate drop in volume.",
-    "Use 「\\fp」 for a loud attack followed immediately by soft playing, 「\\sfz」 for a sudden accent and 「\\sfp」 for an accent followed by soft playing.",
-  ],
-  emphasis: [
-    "Dynamic accents",
-    "Emphasize a particular note.",
-    "Place 「\\sf」 (sforzando), 「\\fz」 (forzando) or 「\\rfz」 (rinforzando) before the note. The score displays the abbreviation you enter.",
-  ],
+  ...expressionSyntax,
   articulation: [
     "Articulation",
     "Mark a note as short, accented or sustained.",
@@ -741,7 +718,7 @@ const entries: Record<EntryId, [string, string, string]> = {
   dynamics: [
     "Dynamics",
     "Prefix a dynamic marking with a backslash.",
-    "Place the dynamic before the note. In the example, 「\\p」 means soft, 「\\f」 means loud and 「\\sfz」 indicates a sudden accent.",
+    "Place the dynamic before the note. In the example, 「\\p」 means soft, 「\\f」 means loud and 「\\sfz」 indicates a sudden accent. Start a crescendo or diminuendo with \\< or \\> and end with \\!. Shift up or down one octave with \\8+ or \\8-, two with \\15+ or \\15-. End either with \\8!. Place separate signs before the first note and after the last note of the same voice. Do not append time offsets.",
   ],
   articulations: [
     "Articulations",

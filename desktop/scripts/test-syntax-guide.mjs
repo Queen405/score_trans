@@ -113,3 +113,11 @@ test('guide shortcuts respect IME, search text, menu ownership and focused contr
     assert.equal(key(name, {}, { filterOpen: true }), null)
   }
 })
+
+test('range signs are searchable from the expression chapter and the reference', () => {
+  for (const [term, id] of [['渐强', 'crescendo'], ['渐弱', 'diminuendo'], ['八度线', 'octaveLine']]) {
+    assert.ok(ids('expression').includes(id))
+    assert.ok(ids('ref').includes(id))
+    assert.ok(searchGuide(term, 'start').flatMap(group => group.ids).includes(id))
+  }
+})
