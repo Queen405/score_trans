@@ -109,3 +109,19 @@ def test_unpaired_tie_keeps_two_attacks(tmp_path: Path) -> None:
     assert scores[0].measures[0].events[0].tie_start
     _assert_roundtrip(scores, tmp_path)
     assert scores[0].measures[0].events[0].tie_start
+
+
+def test_unpaired_wedge_warns_and_keeps_valid_pair(tmp_path: Path) -> None:
+    from score_trans.domain.jianpu import jianpu_to_musicxml
+    from score_trans.utils.warnings import collect_warnings
+
+    xml = jianpu_to_musicxml(r"\< 1 2 \! 3 4 |").replace(
+        "</measure>",
+        '<direction><direction-type><wedge type="stop" number="3"/></direction-type></direction></measure>',
+    )
+    source = musicxml_to_scores(xml)
+    with collect_warnings() as warnings:
+        doc = scores_to_jianpu_document(source, polyphony_mode="preserve")
+    assert any(w.key == "warning.unmatchedWedge" for w in warnings)
+    assert len(parse_jianpu_scores(doc.text)[0].measures[0].ranges) == 1
+    _assert_roundtrip(source, tmp_path)
