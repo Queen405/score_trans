@@ -178,9 +178,11 @@ class FullPipelineAction:
         out_dir = Path(output_dir).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
         progress = run.progress_callback
-        files = self._prepare_input(source, out_dir, run.config, progress, run.observer)
-        report_progress(progress, "convert", 55, msg("progress.convert"))
         with collect_warnings() as captured:
+            files = self._prepare_input(
+                source, out_dir, run.config, progress, run.observer
+            )
+            report_progress(progress, "convert", 55, msg("progress.convert"))
             doc, scores, attachments, source_map = self._convert(source, files, run)
             text_path = out_dir / f"{source.stem}_jianpu.txt"
             self.file_service.write_text(text_path, doc.text)
@@ -190,13 +192,12 @@ class FullPipelineAction:
             )
             omr_warnings = unmapped_omr_warnings(source_map, doc.anchors)
 
-        ocr_text = serialize_text_attachments(attachments)
         report_progress(progress, "render", 94, msg("progress.rendered"))
         return ScorePipelineOutputs(
             musicxml_path=files.musicxml,
             jianpu_text_path=text_path,
             pages=pages,
-            ocr_text=ocr_text,
+            ocr_text=serialize_text_attachments(attachments),
             overlay_path=files.overlay,
             source_map_path=files.source_map,
             overlay_svg_path=files.overlay_svg,

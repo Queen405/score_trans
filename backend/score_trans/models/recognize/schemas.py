@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from ..common.messages import LocalizedMessage
+
 
 class RecognizeResponse(BaseModel):
     kind: Literal["recognition"] = "recognition"
@@ -14,3 +16,4 @@ class RecognizeResponse(BaseModel):
     overlay_file_id: str | None = None
     source_map_file_id: str | None = None
     overlay_svg_file_id: str | None = None
+    warnings: list[LocalizedMessage] = []

@@ -5,7 +5,7 @@ import logging
 import uuid
 from pathlib import Path
 
-from ...models.common.messages import msg
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.common.protocols import UploadFileLike
 from ...models.recognize.schemas import RecognizeResponse
 from ...models.settings.config import ToolConfig
@@ -18,6 +18,7 @@ from ...services.recognize.audiveris_service import (
     read_audiveris_musicxml,
 )
 from ...services.settings.settings_service import SettingsService
+from ...utils.warnings import collect_warnings
 from ..tasks.actions import TaskActions
 
 logger = logging.getLogger(__name__)
@@ -105,13 +106,19 @@ class RecognizeActions:
         omr_dir = config.work_dir / "audiveris" / uuid.uuid4().hex
 
         report_progress(progress_callback, "recognize", 5, msg("progress.prepare"))
-        musicxml_path = self.recognizer.execute(
-            input_path,
-            omr_dir,
-            config,
-            progress_callback=progress_callback,
-        )
+        with collect_warnings() as warnings:
+            musicxml_path = self.recognizer.execute(
+                input_path,
+                omr_dir,
+                config,
+                progress_callback=progress_callback,
+            )
         report_progress(progress_callback, "recognize", 92, msg("progress.registerXml"))
+        return self._register_recognition(omr_dir, musicxml_path, warnings)
+
+    def _register_recognition(
+        self, omr_dir: Path, musicxml_path: Path, warnings: list[LocalizedMessage]
+    ) -> RecognizeResponse:
         musicxml_id = self.uploads.register(musicxml_path)
         musicxml_text = read_audiveris_musicxml(musicxml_path)
         native_finder = getattr(self.overlay_service, "find_native_overlay", None)
@@ -125,6 +132,7 @@ class RecognizeActions:
         )
         omr_file_id = _register_omr_file(self.uploads, omr_dir)
         return RecognizeResponse(
+            warnings=warnings,
             musicxml_file_id=musicxml_id,
             musicxml_filename=musicxml_path.name,
             musicxml_text=musicxml_text,

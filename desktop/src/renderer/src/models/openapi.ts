@@ -3727,6 +3727,11 @@ export type components = {
             overlay_svg_file_id?: string | null;
             /** Source Map File Id */
             source_map_file_id?: string | null;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /**
          * RekeyAnchorMapping
