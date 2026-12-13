@@ -78,3 +78,15 @@ Python 模块在文件开头概括职责，对外函数写出参数与返回类�
 ## 变更完成前
 
 按[开发环境](development.md)运行对应的检查。涉及请求模型时重新生成 OpenAPI 类型。删除入口时一并查找路由、调用方、旧测试、文案、依赖和文档引用。提交只包含本次修改，保留其他工作的文件与用户数据。
+
+## MusicXML 实谱往返回归
+
+`tests/test_musicxml_corpus.py` 默认运行仓库内的巴赫二部创意曲、卡农和绿袖子节选。节选来自本地识别结果，保留音符、声线、谱表和时值，去除了原图、标题和版面信息。BWV 772 的第 15 小节沿用前文每四分音符 12 个时间单位的声明。
+
+可用 `SCORE_TRANS_ROUNDTRIP_CORPUS` 追加目录。测试递归读取其中的 `.musicxml` 文件，Windows 使用分号分隔目录。每份文件单独测试，路径无效或目录为空会报错。请只指向原始曲谱目录，避免将输出文件重复纳入测试。
+
+```bash
+SCORE_TRANS_ROUNDTRIP_CORPUS="D:/scores/musicxml" .venv/Scripts/python.exe -B -m pytest tests/test_musicxml_corpus.py -q --basetemp="D:/tmp/score_trans/tests/corpus-$(date +%s)-$$"
+```
+
+以保留声线并自动补 0 的方式转换，严格重新解析简谱。逐声部检查和弦成员、起拍和时值，并在反复展开后按四分音符计时，对比 MIDI 起音和结束事件的时点、音高与重数。失败时可在该用例的临时目录中检查 `source.mid`、`output.jianpu` 和 `after.mid`。真实曲谱库保留在本机。
