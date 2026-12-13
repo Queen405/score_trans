@@ -148,3 +148,11 @@ test('OCR text roundtrip preserves semantic attachment metadata', () => {
   assert.equal(roundtrip[0].anchor.source_id, 's1:i9')
   assert.equal(roundtrip[0].anchor.offset_x, 12)
 })
+
+test('desktop batch payload matches the cross-page HTTP render regression', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const fixture = new URL('../../tests/fixtures/desktop_cross_page.json', import.meta.url)
+  const { source, pages } = JSON.parse(await readFile(fixture, 'utf8'))
+  const inputs = pages.map(({ input_file_name: inputFileName }) => ({ inputFileName }))
+  assert.deepEqual(batchRender.buildBatchRenderRequests(inputs, { jianpuText: source }), pages)
+})
