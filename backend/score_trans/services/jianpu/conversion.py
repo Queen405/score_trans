@@ -12,6 +12,7 @@ from ...domain.text_attachments import (
     apply_ocr_score_metadata,
     build_source_text_attachments,
 )
+from ...domain.part_names import unify_part_names
 from ...domain.voices import collect_voice_plan
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.messages import LocalizedMessage
@@ -28,6 +29,7 @@ from ...models.convert.schemas import (
     MusicXmlNotationOptions,
 )
 from ...models.provenance.entities import JianpuDocument
+from ...models.provenance.schemas import SourceTextAttachment
 from ...models.score import DocumentState, JianpuScore
 from ...services.files.image_info import image_dimensions
 from ...services.files.musicxml import musicxml_path_to_scores, read_musicxml_text
@@ -178,11 +180,14 @@ def convert_batch(
         raise ValueError("批量转换的页面 ID 必须唯一")
     state = DocumentState()
     pending: list[_PendingPage] = []
+    segment: list[tuple[list[JianpuScore], list[SourceTextAttachment]]] = []
     seen_page = False
     reset_tempo = False
     for page in req.pages:
         if page.kind == "gap":
             state = DocumentState()
+            unify_part_names(segment)
+            segment.clear()
             reset_tempo = seen_page
             continue
         seen_page = True
@@ -202,6 +207,7 @@ def convert_batch(
             apply_ocr_score_metadata(
                 scores, page.text_attachments, document_state=conversion_state
             )
+        segment.append((scores, page.text_attachments))
         pending.append(
             _PendingPage(page.page_id, scores, options, reset_tempo, captured)
         )
@@ -210,6 +216,11 @@ def convert_batch(
             state.divisions = conversion_state.divisions
             state.divisions_by_part = conversion_state.divisions_by_part
             parse_jianpu_parts(page.jianpu_text, recover=True, _document_state=state)
+    unify_part_names(segment)
+    return _write_batch(pending)
+
+
+def _write_batch(pending: list[_PendingPage]) -> MusicXmlBatchConvertResponse:
     plan = collect_voice_plan(
         [
             score

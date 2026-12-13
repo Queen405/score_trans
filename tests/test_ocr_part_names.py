@@ -112,6 +112,33 @@ def test_coordinate_binding_rejects_duplicate_missing_and_unsafe_names() -> None
     ).rendered_blocks_by_page
 
 
+def test_later_full_names_respect_numbering_structure_and_gaps() -> None:
+    def page(i: int, first: str = "", second: str = "", count: int = 2) -> dict:
+        response = _box(first, 100) + _box(second, 600)
+        return dict(
+            page_id=str(i),
+            kind="musicxml",
+            working_musicxml=_xml(count),
+            text_attachments=part_name_attachments(response, ["P1", "P2"]),
+        )
+
+    req = MusicXmlBatchConvertRequest(
+        pages=[
+            page(1, "Cl. 1", "Tpt. 2"),
+            page(2),
+            page(3, "Bb Clarinet 1", "Bb Trumpet 1"),
+            page(4, count=1),
+            dict(page_id="gap", kind="gap"),
+            page(5),
+        ]
+    )
+    results = convert_batch(UploadService(), req).pages
+    assert all('name="B♭ Clarinet 1"' in r.jianpu_text for r in results[:3])
+    assert 'name="Tpt. 2"' in results[0].jianpu_text
+    assert 'name="Voice"' in results[1].jianpu_text
+    assert all('name="Voice"' in r.jianpu_text for r in results[3:])
+
+
 def test_existing_name_survives_and_renamed_part_keeps_anchors() -> None:
     xml = _xml().replace("<part-name>Voice", "<part-name>Violin", 1)
     names = part_name_attachments(

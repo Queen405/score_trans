@@ -45,6 +45,14 @@ function sameBody(left: string, right: string): boolean {
   return left.replace(/\r\n?/g, '\n').trim() === right.replace(/\r\n?/g, '\n').trim()
 }
 
+// 后完成的源页可能带有完整乐器名，让未编辑的前页也参与分谱对齐。
+function hasPartNames(pages: readonly TaskPage[], ready: ReadonlyMap<string, ReadyMusicXmlPage>): boolean {
+  return pages.some(page => {
+    const attachments = ready.get(page.id)?.result.text_attachments ?? page.textAttachments
+    return attachments?.some(item => item.role === 'instrument' && item.id.startsWith('part-name:'))
+  })
+}
+
 export function planMusicXmlBatch(
   pages: readonly TaskPage[],
   text: string,
@@ -54,7 +62,7 @@ export function planMusicXmlBatch(
 ) {
   const activeBodies = pageBodies(pages, text)
   const retainedIds = new Set<string>()
-  let upstreamChanged = false
+  let upstreamChanged = hasPartNames(pages, ready)
   const inputs = pages.map((page, index): MusicXmlBatchPage => {
     const current = activeBodies[index]!
     const completed = ready.get(page.id)

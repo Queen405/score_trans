@@ -472,3 +472,13 @@ test('a failed transcription never overwrites corrected MusicXML when retrying a
   assert.equal(saved[0].pages[0].working_musicxml, '<before/>')
   assert.equal(saved[0].pages[0].status, 'transcription_pending')
 })
+
+test('later instrument names include earlier unedited XML pages but preserve edited text', () => {
+  const source = { status: 'completed', jianpuText: score, textAnchorBaselineText: score, workingMusicxml: '<score/>' }
+  const pages = [page(1, source), page(2, { ...source, jianpuDirty: true }), page(3)]
+  const finished = result(3)
+  finished.result.text_attachments = [{ id: 'part-name:P1', role: 'instrument', text: 'Oboe' }]
+  const { inputs } = planMusicXmlBatch(pages, composeJianpuPageText(pages), new Map([['3', finished]]))
+  assert.deepEqual(inputs.map(input => input.kind), ['musicxml', 'text', 'musicxml'])
+  assert.equal(inputs[1].jianpu_text, score)
+})
