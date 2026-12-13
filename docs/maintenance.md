@@ -57,6 +57,12 @@ base="$(mktemp -d D:/tmp/score_trans/tests/docs-XXXXXXXX)"
 
 [页面单位换算](../backend/score_trans/services/render/publication_style.py)和[场景写盘](../backend/score_trans/services/render/publication_files.py)承担不同工作。页面写盘使用已排好的场景。`layout_key` 只描述版面，桌面端复用结果还须核对正文、记谱选项和小节号模式。`measure_number_mode` 可以是 `all`、`row_start` 或 `none`。对照[出版样本](../tests/fixtures/publication/cases.json)检查每一页。
 
+### 整体缩放的保存与验证
+
+- 全局设置、批次覆盖和 A4 请求统一使用 `jianpu_content_scale_percent`，100 表示原出版坐标的 88%。默认版式键保留首段 `88`，其余比例使用 `s` 加整数，防止与原来的绝对倍率混淆。对照渲染时不要更新既有出版基线。
+- 旧版用户设置和历史库的批次覆盖没有 `_score_scale_version`。设置库初始化时在同一事务内换算并标记。历史库只在读取时换算旧覆盖和对应版式键，不改已存正文、SVG 或批次记录。自定义倍率取最接近的整数百分比，原先按绝对尺寸保存的间距反算成新基础值，保留两位小数并受控件上限约束。
+- 用 [缩放回归](../tests/test_layout_scale.py) 检查更新、重开和二次保存。仅在不再支持读取无标记的旧库、备份及其已保存版式键之后，才可移除 [换算代码](../backend/score_trans/dao/layout_scale.py)。
+
 ## 新增模型或后台任务
 
 - [模型注册表](../backend/score_trans/services/ai/core/registry.py)管理视觉转写和助手提供方，[OCR 适配器](../backend/score_trans/services/ocr/providers/)单独处理文字。共用的[请求构造](../backend/score_trans/utils/openai_request.py)只放通用字段，模型专用参数、截断和异常留在适配器内。

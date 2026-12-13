@@ -42,6 +42,7 @@
   <div
     v-else-if="number"
     class="sv-layout-control"
+    :title="field === 'jianpu_content_scale_percent' ? t('settings.appearance.scaleHint') : undefined"
   >
     <NSlider
       :value="number.value"
@@ -139,6 +140,9 @@ const percent = computed(() => Object.hasOwn(jianpuDistanceFields, props.field)
 
 const number = computed(() => {
   const { field, modelValue: config } = props
+  if (field === 'jianpu_content_scale_percent') {
+    return { min: 25, max: 150, step: 1, precision: 0, unit: '%', value: config[field] }
+  }
   if (percent.value) {
     return { ...jianpuDistanceFields[percent.value], step: 1, precision: 2, value: config[percent.value] }
   }

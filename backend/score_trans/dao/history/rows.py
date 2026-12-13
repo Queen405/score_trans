@@ -10,6 +10,7 @@ from ...models.history.entities import (
     HistoryBatch,
     HistoryPage,
 )
+from ..layout_scale import restored_layout_key
 from .codecs import (
     _load_issues,
     load_render_layout_override,
@@ -37,7 +38,7 @@ def row_to_batch_rows(
         render_page_ocr_texts=load_render_page_ocr_texts(row["render_page_ocr_texts"]),
         render_output_stale=bool(row["render_output_stale"]),
         engine_version=(row["engine_version"]),
-        render_layout_key=(row["render_layout_key"]),
+        render_layout_key=restored_layout_key(row["render_layout_key"]),
         render_layout_override=load_render_layout_override(
             row["render_layout_override"]
         ),

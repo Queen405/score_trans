@@ -51,8 +51,8 @@ from tests.fixtures.render_helpers import (
 @pytest.mark.parametrize(
     ("field", "value"),
     (
-        ("content_scale_percent", 64),
-        ("content_scale_percent", 101),
+        ("content_scale_percent", 24),
+        ("content_scale_percent", 151),
         ("system_gap_percent", 19),
         ("system_gap_percent", 181),
         ("margin_left_mm", -1),

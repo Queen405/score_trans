@@ -6,12 +6,14 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_validator
 
 PUBLICATION_ENGINE_VERSION = "publication-123"
-DEFAULT_CONTENT_SCALE_PERCENT = 88
+# 100% 沿用原始出版坐标的 88%，与用户选择的整体缩放分开。
+BASE_CONTENT_SCALE_PERCENT = 88
+DEFAULT_CONTENT_SCALE_PERCENT = 100
 DEFAULT_SYSTEM_GAP_PERCENT = 40
 DEFAULT_SHORT_NOTE_GAP_PERCENT = 20
 DEFAULT_BEAT_GAP_PERCENT = 100
-MIN_CONTENT_SCALE_PERCENT = 65
-MAX_CONTENT_SCALE_PERCENT = 100
+MIN_CONTENT_SCALE_PERCENT = 25
+MAX_CONTENT_SCALE_PERCENT = 150
 MIN_SYSTEM_GAP_PERCENT = 20
 MAX_SYSTEM_GAP_PERCENT = 180
 MIN_SHORT_NOTE_GAP_PERCENT = 20
@@ -176,8 +178,14 @@ def a4_layout_key(
     measures_per_system: int = DEFAULT_MEASURES_PER_SYSTEM,
     layout_extras: str = "",
 ) -> str:
+    # 保持默认版面和已保存 SVG 的标识不变。其他比例使用独立标识，避免误用旧版面。
+    scale_key = (
+        str(BASE_CONTENT_SCALE_PERCENT)
+        if content_scale_percent == 100
+        else f"s{content_scale_percent}"
+    )
     return (
-        f"{content_scale_percent}:{system_gap_percent}"
+        f"{scale_key}:{system_gap_percent}"
         f":{short_note_gap_percent}:{beat_gap_percent}:{int(break_beams_at_beat)}"
         f":{measures_per_system or 'a'}"
         + (f":{layout_extras}" if layout_extras else "")

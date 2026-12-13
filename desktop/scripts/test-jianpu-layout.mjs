@@ -19,20 +19,20 @@ const layout = await import(
 )
 
 test('layout key is stable and ordered by render meaning', () => {
-  assert.equal(layout.jianpuLayoutKey(67, 92, 90, 100, false, 0), '67:92:90:100:0:a')
-  assert.equal(layout.jianpuLayoutKey(75, 88, 85, 120, false, 4), '75:88:85:120:0:4')
-  assert.equal(layout.jianpuLayoutKey(67, 92, 90, 100, true, 0), '67:92:90:100:1:a')
+  assert.equal(layout.jianpuLayoutKey(67, 92, 90, 100, false, 0), 's67:92:90:100:0:a')
+  assert.equal(layout.jianpuLayoutKey(75, 88, 85, 120, false, 4), 's75:88:85:120:0:4')
+  assert.equal(layout.jianpuLayoutKey(67, 92, 90, 100, true, 0), 's67:92:90:100:1:a')
   assert.equal(
     layout.jianpuLayoutKey(67, 92, 90, 100, false, 4, '10:7:12:12:5:2'),
-    '67:92:90:100:0:4:10:7:12:12:5:2',
+    's67:92:90:100:0:4:10:7:12:12:5:2',
   )
   assert.equal(
     layout.jianpuLayoutKey(67, 92, 90, 100, false, 4, '10:7:12:12:5:2:120:80:130:110'),
-    '67:92:90:100:0:4:10:7:12:12:5:2:120:80:130:110',
+    's67:92:90:100:0:4:10:7:12:12:5:2:120:80:130:110',
   )
   assert.equal(
     layout.jianpuLayoutKey(67, 92, 90, 100, false, 4, '10:7:12:12:5:2:100:100:100:100:150:125:110:90'),
-    '67:92:90:100:0:4:10:7:12:12:5:2:100:100:100:100:150:125:110:90',
+    's67:92:90:100:0:4:10:7:12:12:5:2:100:100:100:100:150:125:110:90',
   )
 })
 
@@ -44,7 +44,7 @@ test('missing or different layout keys make cached A4 output stale', () => {
 })
 
 const baseConfig = {
-  jianpu_content_scale_percent: 88,
+  jianpu_content_scale_percent: 100,
   jianpu_system_gap_percent: 40,
   jianpu_short_note_gap_percent: 20,
   jianpu_beat_gap_percent: 100,
@@ -69,25 +69,24 @@ const baseConfig = {
   jianpu_lyric_note_gap_percent: 90,
 }
 
-test('layout controls show A4 lengths and typography follows overall scale', () => {
-  const config = { ...baseConfig, jianpu_content_scale_percent: 100 }
-  const distance = (field) => layout.jianpuLayoutDistance(config, field)
-  assert.equal(distance('jianpu_content_scale_percent').value, 15.58)
-  assert.equal(distance('jianpu_content_scale_percent').unit, 'mm')
-  assert.equal(distance('jianpu_note_size_percent').value, 15.36)
-  assert.equal(distance('jianpu_note_size_percent').unit, 'pt')
-  assert.equal(distance('jianpu_short_note_gap_percent').value, 3.58)
-  assert.equal(distance('jianpu_beat_gap_percent').value, 8.32)
-  assert.equal(distance('jianpu_beat_gap_percent').unit, 'px')
-  assert.equal(layout.jianpuLayoutDistance(baseConfig, 'jianpu_note_size_percent').value, 13.52)
-
-  config.jianpu_measures_per_system = 8
-  assert.equal(distance('jianpu_short_note_gap_percent').value, 0.57)
-  assert.equal(distance('jianpu_beat_gap_percent').value, 1.66)
+test('typography and spacing controls retain their base values across overall scale changes', () => {
+  for (const scale of [25, 50, 88, 100, 150]) {
+    const config = { ...baseConfig, jianpu_content_scale_percent: scale }
+    const distance = field => layout.jianpuLayoutDistance(config, field)
+    assert.equal(distance('jianpu_note_size_percent').value, 13.52)
+    assert.equal(distance('jianpu_note_size_percent').unit, 'pt')
+    assert.equal(distance('jianpu_short_note_gap_percent').value, 3.15)
+    assert.equal(distance('jianpu_beat_gap_percent').value, 7.32)
+    assert.equal(distance('jianpu_beat_gap_percent').unit, 'px')
+    assert.equal(layout.jianpuGapPixels(config, 'jianpu_system_gap_px'), 2.70)
+    config.jianpu_measures_per_system = 8
+    assert.equal(distance('jianpu_short_note_gap_percent').value, 0.5)
+    assert.equal(distance('jianpu_beat_gap_percent').value, 1.46)
+  }
 })
 
 test('displayed lengths round-trip to the original layout percentages', () => {
-  for (const scale of [65, 88, 100]) {
+  for (const scale of [25, 65, 88, 100, 150]) {
     for (const measures of [0, 5, 6, 7, 8]) {
       const config = {
         ...baseConfig,
@@ -117,7 +116,7 @@ test('complete layout config produces the same key as positional inputs', () => 
       jianpu_margin_top_mm: 12.5,
       jianpu_measures_per_system: 8,
     }),
-    '76:40:20:100:1:8:12.5:5:10:10:3:2:100:100:100:100:75:80:90:90',
+    's76:40:20:100:1:8:12.5:5:10:10:3:2:100:100:100:100:75:80:90:90',
   )
 })
 

@@ -5,6 +5,8 @@ from decimal import Decimal
 
 from score_trans.models.common.types import MeasureNumberMode
 from score_trans.models.render.layout import (
+    A4LayoutRequest,
+    BASE_CONTENT_SCALE_PERCENT,
     DEFAULT_ANNOTATION_SIZE_PERCENT,
     DEFAULT_BEAT_GAP_PERCENT,
     DEFAULT_BREAK_BEAMS_AT_BEAT,
@@ -59,17 +61,12 @@ from score_trans.models.render.layout import (
     round_gap_pixels,
 )
 
-from ...models.render.layout import A4LayoutRequest
 from .engraving.style import DEFAULT_ACCIDENTAL_FONT_SIZE, DEFAULT_NOTE_FONT_SIZE
 
 
 @dataclass(slots=True)
 class RenderOptions:
-    """Public render options retained at the domain boundary.
-
-    Defaults are versioned with the publication engine rather than assembled
-    from the removed SCORE_TRANS_RENDER_* environment variables.
-    """
+    """渲染基础尺寸随出版引擎版本管理，最终输出时只应用一次整体缩放。"""
 
     title: str | None = None
     width: int = 800
@@ -247,7 +244,7 @@ class A4LayoutOptions:
 
     @property
     def content_scale(self) -> float:
-        return self.content_scale_percent / 100.0
+        return BASE_CONTENT_SCALE_PERCENT * self.content_scale_percent / 10_000
 
     @property
     def note_size_scale(self) -> float:

@@ -330,11 +330,11 @@ def test_batch_render_uses_jianpu_text_title_when_request_omits_one(
     root = ET.fromstring(svg_path.read_text(encoding="utf-8"))
     assert (
         root.attrib["data-layout-key"]
-        == "75:88:85:100:1:a:8:5:10:10:3:2:100:100:100:100:75:80:90:90"
+        == "s75:88:85:100:1:a:8:5:10:10:3:2:100:100:100:100:75:80:90:90"
     )
     assert (
         response.pages[0].layout_key
-        == "75:88:85:100:1:a:8:5:10:10:3:2:100:100:100:100:75:80:90:90"
+        == "s75:88:85:100:1:a:8:5:10:10:3:2:100:100:100:100:75:80:90:90"
     )
     text_content = " ".join(node.text or "" for node in root.iter() if node.text)
     assert "My Song" in text_content

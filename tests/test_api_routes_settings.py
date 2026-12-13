@@ -20,7 +20,7 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
 
     initial = client.get("/settings")
     assert initial.status_code == 200
-    assert initial.json()["jianpu_content_scale_percent"] == 88
+    assert initial.json()["jianpu_content_scale_percent"] == 100
     assert initial.json()["jianpu_system_gap_percent"] == 40
     assert initial.json()["jianpu_short_note_gap_percent"] == 20
     assert initial.json()["jianpu_beat_gap_percent"] == 100
@@ -114,10 +114,20 @@ def test_settings_persists_a4_layout_percentages(tmp_path: Path) -> None:
             == 422
         )
 
-    assert (
-        client.put("/settings", json={"jianpu_content_scale_percent": 64}).status_code
-        == 422
-    )
+    for scale in (25, 100, 150):
+        assert (
+            client.put(
+                "/settings", json={"jianpu_content_scale_percent": scale}
+            ).json()["jianpu_content_scale_percent"]
+            == scale
+        )
+    for invalid_scale in (24, 151, 99.5):
+        assert (
+            client.put(
+                "/settings", json={"jianpu_content_scale_percent": invalid_scale}
+            ).status_code
+            == 422
+        )
     assert (
         client.put("/settings", json={"jianpu_system_gap_percent": 19}).status_code
         == 422
@@ -144,7 +154,7 @@ def test_all_a4_request_contracts_expose_layout_controls() -> None:
     )
     for request_name in request_names:
         properties = schemas[request_name]["properties"]
-        assert properties["jianpu_content_scale_percent"]["default"] == 88
+        assert properties["jianpu_content_scale_percent"]["default"] == 100
         assert properties["jianpu_system_gap_percent"]["default"] == 40
         assert properties["jianpu_short_note_gap_percent"]["default"] == 20
         assert properties["jianpu_beat_gap_percent"]["default"] == 100

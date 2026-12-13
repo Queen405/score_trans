@@ -6,6 +6,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from ...models.settings.snapshot import SettingsSnapshot
+from ..layout_scale import SCALE_FIELD, SCALE_VERSION, upgraded_scale_fields
 
 
 TABLE_NAME = "settings"
@@ -41,7 +42,31 @@ class SettingsDao:
             self._insert_defaults(conn, self.defaults)
 
     @staticmethod
+    def _upgrade_scale(conn: sqlite3.Connection) -> None:
+        # 在填充安装默认值前换算一次，标记与数值共用同一事务。
+        inserted = conn.execute(
+            "INSERT OR IGNORE INTO settings(key, value) VALUES (?, '1')",
+            (SCALE_VERSION,),
+        )
+        if not inserted.rowcount:
+            return
+        values = dict(
+            conn.execute("SELECT key, value FROM settings WHERE key LIKE 'jianpu_%'")
+        )
+        if SCALE_FIELD in values:
+            conn.executemany(
+                "INSERT INTO settings(value, key) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                [
+                    (str(value), name)
+                    for name, value in upgraded_scale_fields(values).items()
+                ],
+            )
+
+    @staticmethod
     def _insert_defaults(conn: sqlite3.Connection, defaults: Mapping[str, str]) -> None:
+        if SCALE_FIELD in defaults:
+            SettingsDao._upgrade_scale(conn)
         conn.executemany(
             f"INSERT OR IGNORE INTO {TABLE_NAME} (key, value) VALUES (?, ?)",
             defaults.items(),

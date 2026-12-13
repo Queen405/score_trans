@@ -564,7 +564,7 @@ def test_settings_defaults_seeds_baseline_values() -> None:
     assert defaults["jianpu_syntax_highlight"] == "1"
     assert defaults["jianpu_measure_duration_check"] == "1"
     assert defaults["jianpu_auto_transpose"] == "1"
-    assert defaults["jianpu_content_scale_percent"] == "88"
+    assert defaults["jianpu_content_scale_percent"] == "100"
     assert defaults["jianpu_system_gap_percent"] == "40"
     assert defaults["jianpu_short_note_gap_percent"] == "20"
     assert defaults["jianpu_beat_gap_percent"] == "100"
@@ -692,7 +692,7 @@ def test_baseline_seeds_new_database(tmp_path) -> None:
     assert all_settings["assistant_api_key"] == ""
     assert all_settings["audiveris_path"] == ""
     assert all_settings["java_home"] == ""
-    assert all_settings["jianpu_content_scale_percent"] == "88"
+    assert all_settings["jianpu_content_scale_percent"] == "100"
     assert all_settings["jianpu_system_gap_percent"] == "40"
     assert all_settings["jianpu_short_note_gap_percent"] == "20"
 

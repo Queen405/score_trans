@@ -24,10 +24,12 @@ const gapPixelFields = Object.keys(gapPercentFields) as JianpuGapPixelField[]
 export const maxGapPixels = 50
 const cssPixelsPerMillimetre = 96 / 25.4
 const pageUnitsPerMillimetre = 1240 / 210
+// 与后端 BASE_CONTENT_SCALE_PERCENT 一致。独立控件始终显示 100% 下的基础尺寸。
+const baseContentScalePercent = 88
+const millimetresPerUnit = baseContentScalePercent / 100 / pageUnitsPerMillimetre
 const pointsPerMillimetre = 72 / 25.4
 
 export const jianpuDistanceFields = {
-  jianpu_content_scale_percent: { min: 65, max: 100, unit: 'mm' },
   jianpu_note_size_percent: { min: 70, max: 140, unit: 'pt' },
   jianpu_lyric_size_percent: { min: 60, max: 150, unit: 'pt' },
   jianpu_title_size_percent: { min: 60, max: 160, unit: 'pt' },
@@ -43,10 +45,8 @@ const fixedSpacingDensity: Partial<Record<JianpuLayoutConfig['jianpu_measures_pe
 
 function referenceDistance(config: JianpuLayoutConfig, field: JianpuDistanceField): number {
   // Match PublicationStyle and _a4_renderer. The final SVG scales all page units by content scale.
-  const millimetresPerUnit = config.jianpu_content_scale_percent / 100 / pageUnitsPerMillimetre
   const pointsPerUnit = millimetresPerUnit * pointsPerMillimetre
   switch (field) {
-    case 'jianpu_content_scale_percent': return 92 / pageUnitsPerMillimetre
     case 'jianpu_note_size_percent': return 32 * pointsPerUnit
     case 'jianpu_lyric_size_percent': return 18 * pointsPerUnit
     case 'jianpu_title_size_percent': return 50 * pointsPerUnit
@@ -107,7 +107,7 @@ export function jianpuGapPixels(config: JianpuLayoutConfig, field: JianpuGapPixe
     jianpu_lyric_line_gap_px: 8,
     jianpu_lyric_note_gap_px: 6,
   }
-  const mm = gapUnits[field] * ratio * config.jianpu_content_scale_percent / 100 / pageUnitsPerMillimetre
+  const mm = gapUnits[field] * ratio * millimetresPerUnit
   return Math.round(mm * cssPixelsPerMillimetre * 100) / 100
 }
 
@@ -120,7 +120,8 @@ export function jianpuLayoutKey(
   measuresPerSystem: 0 | 3 | 4 | 5 | 6 | 7 | 8,
   layoutExtras = '',
 ): string {
-  const base = `${contentScalePercent}:${systemGap}:${shortNoteGapPercent}:${beatGapPercent}:${breakBeamsAtBeat ? 1 : 0}:${measuresPerSystem || 'a'}`
+  const scaleKey = contentScalePercent === 100 ? baseContentScalePercent : `s${contentScalePercent}`
+  const base = `${scaleKey}:${systemGap}:${shortNoteGapPercent}:${beatGapPercent}:${breakBeamsAtBeat ? 1 : 0}:${measuresPerSystem || 'a'}`
   return layoutExtras ? `${base}:${layoutExtras}` : base
 }
 

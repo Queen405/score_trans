@@ -61,16 +61,16 @@ def test_a4_content_scale_preserves_page_and_scales_render_metadata(
     assert root.attrib["viewBox"] == "0 0 1240 1754"
     assert (
         root.attrib["data-layout-key"]
-        == "67:100:100:100:0:a:8:5:10:10:3:2:100:100:100:100:75:80:90:90"
+        == "s67:100:100:100:0:a:8:5:10:10:3:2:100:100:100:100:75:80:90:90"
     )
     content = next(
         node for node in root if node.attrib.get("class") == "publication-content"
     )
-    assert _scale(content) == pytest.approx(0.67)
+    assert _scale(content) == pytest.approx(0.67 * 0.88)
     title = next(
         node for node in content.iter() if node.attrib.get("class") == "score-title"
     )
-    assert float(title.attrib["data-font-size"]) == pytest.approx(33.5)
+    assert float(title.attrib["data-font-size"]) == pytest.approx(33.5 * 0.88)
     note = next(
         node
         for node in content.iter()

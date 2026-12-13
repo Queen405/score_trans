@@ -1090,7 +1090,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -1536,7 +1536,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -1912,7 +1912,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -2118,7 +2118,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -2491,7 +2491,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -3427,7 +3427,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -3866,7 +3866,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -4033,7 +4033,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /** Jianpu File Id */
@@ -4356,7 +4356,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**

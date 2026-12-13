@@ -71,11 +71,11 @@ def test_fixed_layout_gap_adjustments_move_actual_svg_baselines(
 
 
 @pytest.mark.parametrize("count", [0, 4])
-@pytest.mark.parametrize("scale", [65, 100])
+@pytest.mark.parametrize("scale", [25, 65, 100, 150])
 @pytest.mark.parametrize(
     ("setting", "body", "upper", "lower"),
     [
-        ("system_gap_px", "1 2 3 4 |\n" * 16, "note", "next-note-row"),
+        ("system_gap_px", "1 2 3 4 |\n" * 48, "note", "next-note-row"),
         (
             "part_gap_px",
             '1 2 3 4 |\n// @part 2 name="Piano"\n1=C\n4/4\n5 6 7 1 |',
@@ -92,7 +92,7 @@ def test_fixed_layout_gap_adjustments_move_actual_svg_baselines(
         ("lyric_note_gap_px", "1 2 3 4 |\n/L: q春 q风 q细 q雨/", "note", "lyric"),
     ],
 )
-def test_exact_pixel_gaps_move_svg_ink_by_the_same_distance(
+def test_pixel_gaps_scale_with_score_ink(
     count: int, scale: int, setting: str, body: str, upper: str, lower: str
 ) -> None:
     source = "1=C\n4/4\n" + body
@@ -126,7 +126,7 @@ def test_exact_pixel_gaps_move_svg_ink_by_the_same_distance(
         return (rows[lower] - rows[upper]) * options.content_scale
 
     delta_px = (distance(4) - distance(0)) * CSS_PX_PER_MM / A4_UNITS_PER_MM
-    assert delta_px == pytest.approx(4, abs=0.05)
+    assert delta_px == pytest.approx(4 * scale / 100, abs=0.05)
 
 
 @pytest.mark.parametrize("measures_per_system", [0, 4])

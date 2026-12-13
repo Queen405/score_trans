@@ -7,6 +7,7 @@ from dataclasses import replace
 from ...models.common.errors import RenderError
 from ...models.render.layout import (
     A4_UNITS_PER_MM,
+    BASE_CONTENT_SCALE_PERCENT,
     CSS_PX_PER_MM,
     DEFAULT_SHORT_NOTE_GAP_PERCENT,
 )
@@ -47,6 +48,23 @@ def _style_from_options(
     )
 
 
+def _base_units(mm: float) -> float:
+    # 谱内距离按 100% 的基准换算，最终与文字、线条共同经过一次 SVG 缩放。
+    return mm * A4_UNITS_PER_MM / (BASE_CONTENT_SCALE_PERCENT / 100)
+
+
+def _fixed_gap(ratio: float) -> float:
+    return _base_units(4.0 * ratio)
+
+
+def _pixels_in_page_units(pixels: float) -> float:
+    return _base_units(pixels / CSS_PX_PER_MM)
+
+
+def _use_pixels(pixels: float | None, calculated_gap: float) -> float:
+    return calculated_gap if pixels is None else _pixels_in_page_units(pixels)
+
+
 def _a4_renderer(
     options: RenderOptions, layout: A4LayoutOptions
 ) -> PublicationRenderer:
@@ -57,16 +75,6 @@ def _a4_renderer(
 
     def page_units(mm: float) -> float:
         return mm * A4_UNITS_PER_MM / scale
-
-    def fixed_gap(ratio: float) -> float:
-        # A 25-point adjustment adds one millimetre at any page scale.
-        return page_units(4.0 * ratio)
-
-    def pixels_in_page_units(pixels: float) -> float:
-        return page_units(pixels / CSS_PX_PER_MM)
-
-    def use_pixels(pixels: float | None, calculated_gap: float) -> float:
-        return calculated_gap if pixels is None else pixels_in_page_units(pixels)
 
     fixed_layout = bool(layout.measures_per_system)
     # Higher fixed-column modes intentionally use a tighter horizontal grid.
@@ -86,11 +94,11 @@ def _a4_renderer(
         margin_bottom=page_units(layout.margin_bottom_mm),
         margin_left=page_units(layout.margin_left_mm),
         margin_right=page_units(layout.margin_right_mm),
-        header_system_gap=page_units(layout.header_gap_mm),
+        header_system_gap=_base_units(layout.header_gap_mm),
         footer_clearance=page_units(layout.footer_protection_mm),
-        system_gap=use_pixels(
+        system_gap=_use_pixels(
             layout.system_gap_px,
-            fixed_gap(layout.system_gap_scale)
+            _fixed_gap(layout.system_gap_scale)
             if fixed_layout
             else base.system_gap * layout.system_gap_scale,
         ),
@@ -140,15 +148,15 @@ def _a4_renderer(
         + max(0.0, base.title_size * (layout.title_size_scale - 1.0)),
         annotation_size=base.annotation_size * layout.annotation_size_scale,
         measure_number_size=base.measure_number_size * layout.annotation_size_scale,
-        part_gap=use_pixels(
+        part_gap=_use_pixels(
             layout.part_gap_px,
-            fixed_gap(layout.part_gap_scale)
+            _fixed_gap(layout.part_gap_scale)
             if fixed_layout
             else base.part_gap * layout.part_gap_scale,
         ),
-        voice_row_gap=use_pixels(
+        voice_row_gap=_use_pixels(
             layout.voice_gap_px,
-            fixed_gap(layout.voice_gap_scale - 0.5)
+            _fixed_gap(layout.voice_gap_scale - 0.5)
             if fixed_layout
             else base.voice_row_gap * layout.voice_gap_scale,
         ),
@@ -160,13 +168,13 @@ def _a4_renderer(
         lyric_verse_gap=(
             None
             if layout.lyric_line_gap_px is None
-            else pixels_in_page_units(layout.lyric_line_gap_px)
+            else _pixels_in_page_units(layout.lyric_line_gap_px)
         ),
         text_lane_gap=base.text_lane_gap * layout.lyric_line_gap_scale,
-        lyric_clearance=use_pixels(
+        lyric_clearance=_use_pixels(
             layout.lyric_note_gap_px, base.lyric_clearance * layout.lyric_note_gap_scale
         ),
-        text_lyric_clearance=use_pixels(
+        text_lyric_clearance=_use_pixels(
             layout.lyric_note_gap_px,
             base.text_lyric_clearance * layout.lyric_note_gap_scale,
         ),

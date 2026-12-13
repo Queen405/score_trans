@@ -11,18 +11,24 @@ from ...models.history.entities import (
 )
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
 from ...models.render.layout import A4LayoutRequest
+from ..layout_scale import SCALE_VERSION, upgraded_scale_fields
 
 
 def dump_render_layout_override(layout: A4LayoutRequest | None) -> str | None:
     if layout is None:
         return None
-    return json.dumps(layout.model_dump(mode="json"), ensure_ascii=False)
+    return json.dumps(
+        {**layout.model_dump(mode="json"), SCALE_VERSION: 1}, ensure_ascii=False
+    )
 
 
 def load_render_layout_override(payload: str | None) -> A4LayoutRequest | None:
     if not payload:
         return None
-    return A4LayoutRequest.model_validate(json.loads(payload))
+    fields = json.loads(payload)
+    if isinstance(fields, dict) and SCALE_VERSION not in fields:
+        fields.update(upgraded_scale_fields(fields))
+    return A4LayoutRequest.model_validate(fields)
 
 
 def dump_string_list(items: list[str]) -> str:

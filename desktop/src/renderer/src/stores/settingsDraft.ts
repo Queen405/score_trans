@@ -50,7 +50,7 @@ interface Preferences {
 type LayoutDefaults = Omit<JianpuLayoutConfig, JianpuGapPixelField>
 
 const layoutDefaults: LayoutDefaults = {
-  jianpu_content_scale_percent: 88,
+  jianpu_content_scale_percent: 100,
   jianpu_system_gap_percent: 40,
   jianpu_short_note_gap_percent: 20,
   jianpu_beat_gap_percent: 100,
