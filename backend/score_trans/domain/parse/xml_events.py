@@ -18,7 +18,7 @@ from ..xml_utils import (
     measure_children,
 )
 from .xml_directions import (
-    _direction_text_blocks,
+    _timed_direction_blocks,
     _is_dynamic_name,
     _pending_dynamic_for_event,
 )
@@ -100,13 +100,7 @@ def _read_measure_events(
             continue
         cursor = clock.cursor
         if tag == "direction":
-            blocks = _direction_text_blocks(child, ns, measure.display_number, cursor)
-            measure.text_blocks.extend(blocks)
-            pending_dynamics.extend(
-                (cursor, block.text.strip())
-                for block in blocks
-                if block.text and _is_dynamic_name(block.text.strip())
-            )
+            _add_directions(child, ns, measure, cursor, divisions, pending_dynamics)
             continue
         if tag != "note":
             continue
@@ -171,3 +165,22 @@ def _read_measure_events(
         clock.advance(raw_duration, event.duration)
     graces.finish(measure.source_number)
     _recover_unmarked_time_modified_tuplets(parsed_notes, ns, measure.source_number)
+
+
+def _add_directions(
+    child: ET.Element,
+    ns: str,
+    measure: Measure,
+    cursor: Fraction,
+    divisions: int,
+    pending: list[tuple[Fraction, str]],
+) -> None:
+    blocks = _timed_direction_blocks(
+        child, ns, measure.display_number, cursor, divisions
+    )
+    measure.text_blocks.extend(blocks)
+    pending.extend(
+        (block.start or Fraction(), block.text.strip())
+        for block in blocks
+        if block.text and _is_dynamic_name(block.text.strip())
+    )

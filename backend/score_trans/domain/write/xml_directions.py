@@ -118,6 +118,8 @@ def _append_direction_xml(parent: ET.Element, block: TextBlock) -> None:
         ET.SubElement(direction_type, kind, dict(block.direction_attributes))
     else:
         ET.SubElement(direction_type, "words").text = block.text
+    if block.direction_voice:
+        ET.SubElement(direction, "voice").text = block.direction_voice
     if block.staff:
         ET.SubElement(direction, "staff").text = block.staff
     if sound_tempo is not None:

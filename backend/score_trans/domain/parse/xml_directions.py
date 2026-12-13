@@ -9,6 +9,7 @@ from ...models.score import (
     Event,
     TextBlock,
 )
+from .xml_sources import _note_provenance
 from ..constants import (
     DYNAMICS,
     MUSICXML_METRONOME_UNIT_TO_SYMBOL,
@@ -19,6 +20,36 @@ from ..xml_utils import (
     _q,
     _text,
 )
+
+
+def _timed_direction_blocks(
+    direction: ET.Element,
+    ns: str,
+    measure_number: str | int,
+    start: Fraction,
+    divisions: int = 1,
+) -> list[TextBlock]:
+    offset = _text(direction.find(_q(ns, "offset"))) or "0"
+    time = max(Fraction(), start + Fraction(offset) / divisions)
+    blocks = _direction_text_blocks(direction, ns, measure_number, time)
+    for block in blocks:
+        if block.direction_kind in {"wedge", "octave-shift"}:
+            voice = _text(direction.find(_q(ns, "voice")))
+            if voice:
+                block.direction_voice = voice
+                if voice.isdecimal() and len(voice) < 10:
+                    block.direction_lane = int(voice)
+            for element in (
+                direction,
+                *direction.findall(
+                    _q(ns, "direction-type") + "/" + _q(ns, block.direction_kind)
+                ),
+            ):
+                for ids in _note_provenance(element).values():
+                    block.direction_sources.extend(
+                        x for x in ids if x not in block.direction_sources
+                    )
+    return blocks
 
 
 def _direction_text_blocks(

@@ -1,6 +1,7 @@
 """从 MusicXML 文档还原乐谱，跨页继承调拍并保留原始声部归属。"""
 
 from __future__ import annotations
+from .range_marks import link_ranges
 
 import json
 import xml.etree.ElementTree as ET
@@ -195,6 +196,7 @@ def _physical_staves(
     for index, score in enumerate(final_scores):
         score.part_index = index
         score.part_count = part_count
+        link_ranges(score.measures, from_xml=True)
 
     _restore_groups(root, ns, final_scores)
     return final_scores
