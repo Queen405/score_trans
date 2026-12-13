@@ -11,7 +11,6 @@ from ...models.syntax.schemas import (
 )
 from ..endings import ending_spans
 from ..measure_counts import find_measure_count_mismatch
-from ..part_alignment import score_page_keys
 from ..playback_timeline import find_house_number_mismatch
 from .notation_types import (
     _ENDING_CLOSE_TOKENS,
@@ -308,38 +307,3 @@ def _validate_multi_rest_parts(
             token = _part_source_token(text, part.part_index)
             token.measure = str(index + part.measure_number_base)
             raise JianpuSyntaxError(token, msg("diagnostic.multiRestParts"))
-
-
-def _stitch_cross_page_endings(parts: list[ParsedJianpuPart]) -> None:
-    """同一分谱在连续两页写出相同的未闭合房子时，第二页只延续前一页。"""
-    pages = [group for _, group in _iter_page_part_groups(parts)]
-    keys = score_page_keys([[p.score for p in group] for group in pages])
-    chains = {}
-    for group, row in zip(pages, keys, strict=True):
-        for part, key in zip(group, row, strict=True):
-            chains.setdefault(key, []).append(part)
-    for chain in chains.values():
-        _stitch_chain(chain)
-
-
-def _stitch_chain(chain: list[ParsedJianpuPart]) -> None:
-    open_number: str | None = None
-    previous_page = -2
-    for part in chain:
-        measures = part.score.measures
-        if (
-            part.page_index == previous_page + 1
-            and measures
-            and measures[0].ending_start == open_number
-        ):
-            measures[0].ending_start = None
-        else:
-            open_number = None
-        for measure in measures:
-            open_number = measure.ending_start or measure.ending_resume or open_number
-            if (
-                measure.ending_stop is not None
-                or measure.ending_discontinue is not None
-            ):
-                open_number = None
-        previous_page = part.page_index

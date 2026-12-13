@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Iterator
 from fractions import Fraction
 
 from ...models.common.messages import msg
 from ...models.score import Event, Measure, RangeSegment, TextBlock
-from ..part_alignment import TrackKey, score_page_keys
 from ..range_marks import OCTAVES, sign_for
 from .notation_types import (
     JianpuSyntaxError,
@@ -16,7 +14,6 @@ from .notation_types import (
     _source_token,
     _TextPositionIndex,
 )
-from .part_checks import _iter_page_part_groups
 
 
 def _apply_octaves(measure: Measure, segment: RangeSegment, from_xml: bool) -> None:
@@ -111,19 +108,15 @@ def _unclosed(
 
 
 def finish_ranges(
-    parts: list[ParsedJianpuPart], text: str | dict[int, str], recover: bool
+    parts: list[ParsedJianpuPart], sources: dict[int, str], recover: bool
 ) -> None:
-    tracks: dict[TrackKey, list[Measure]] = defaultdict(list)
-    pages = [[p.score for p in page] for _, page in _iter_page_part_groups(parts)]
-    owners = {id(m): part for part in parts for m in part.score.measures}
-    for page, keys in zip(pages, score_page_keys(pages), strict=True):
-        for score, key in zip(page, keys, strict=True):
-            tracks[key].extend(score.measures)
-    for bars in tracks.values():
-        for measure, block in link_ranges(bars):
+    bars = [m for part in parts for m in part.score.measures]
+    errors = link_ranges(bars)
+    if errors:
+        owners = {id(m): part for part in parts for m in part.score.measures}
+        for measure, block in errors:
             part = owners[id(measure)]
-            source = text if isinstance(text, str) else text[part.page_index]
-            _report_range(part, measure, block, source, recover)
+            _report_range(part, measure, block, sources[part.page_index], recover)
 
 
 def _report_range(

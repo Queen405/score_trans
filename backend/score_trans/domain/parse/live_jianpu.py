@@ -10,7 +10,6 @@ from ...models.render.live import LiveMeasureSelection
 from ...models.score import DEFAULT_TEMPO, DocumentState, JianpuScore
 from ...models.syntax.schemas import SyntaxDiagnostic
 from ...utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
-from ..part_alignment import TrackKey, score_page_keys
 from ..voices import split_staff_name
 from .lexer import _read_new_syntax
 from .live_measure import preview_measure_index, preview_measures
@@ -23,9 +22,8 @@ from .notation_types import (
     _TextPositionIndex,
     _utf16_length,
 )
-from .part_checks import _assign_measure_number_bases, _iter_page_part_groups
-from .part_groups import resolve_part_groups
-from .range_marks import finish_ranges
+from .page_batch import PageBatch
+from .part_checks import _assign_measure_number_bases
 from .recovery import _PreviewRecovery, _remap_part_syntax_error
 from .score_builder import _parse_score_tokens
 from .section_markers import (
@@ -222,26 +220,13 @@ def _read_preview_part(
     return recovery
 
 
-def _preview_track_keys(
-    source: str, parts: list[ParsedJianpuPart], segments: list[_Segment]
-) -> list[TrackKey]:
-    """输入中的残缺标记没有合法声明，其他声部仍按原始位置校验。"""
-    valid_parts = []
-    markers = []
-    for part, segment in zip(parts, segments, strict=True):
-        if segment.marker is not None:
-            valid_parts.append(part)
-            markers.append(segment.marker)
-    resolve_part_groups(valid_parts, markers, True)
-    pages = [[p.score for p in page] for _, page in _iter_page_part_groups(parts)]
-    return [key for row in score_page_keys(pages) for key in row]
-
-
 def _preview_context(
     source: str, positions: _TextPositionIndex, segments: list[_Segment], selected: int
 ) -> tuple[list[ParsedJianpuPart], _PreviewRecovery]:
     parts = _preview_headers(positions, segments)
-    keys = _preview_track_keys(source, parts, segments)
+    document = PageBatch()
+    document.add(source, parts, [s.marker for s in segments])
+    tracks = document.align(recover=True)
     pending: set[tuple[int, str | None]] = set()
     state = DocumentState()
     target_recovery = _PreviewRecovery()
@@ -254,9 +239,9 @@ def _preview_context(
         recovery = _read_preview_part(source[segment.start : segment.end], part, state)
         if index == selected:
             target_recovery = recovery
-        if keys[index] == keys[selected]:
+        if tracks.keys[index] == tracks.keys[selected]:
             _pending_signs(part.score, pending, index <= selected)
-    finish_ranges(parts, source, True)
+    tracks.finish()
     return parts, target_recovery
 
 

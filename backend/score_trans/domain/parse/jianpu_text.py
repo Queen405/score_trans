@@ -23,13 +23,10 @@ from .notation_types import (
 from .page_batch import PageBatch
 from .part_checks import (
     _assign_measure_number_bases,
-    _stitch_cross_page_endings,
     _validate_multi_rest_parts,
     _validate_part_measure_counts,
 )
-from .part_groups import resolve_part_groups
 from .part_sections import PartSection, assembled_part, document_markers, part_sections
-from .range_marks import finish_ranges
 from .recovery import (
     _attach_recovered_syntax_errors,
     _PreviewRecovery,
@@ -83,21 +80,13 @@ def parse_jianpu_scores(text: str, *, title: str | None = None) -> list[JianpuSc
 def _unmarked_part(
     text: str,
     page_markers: list[_ParsedPageMarker],
-    *,
-    title: str | None,
-    document_state: DocumentState,
-    recover: bool,
-    recover_playback: bool,
+    context: _ParseContext,
 ) -> list[ParsedJianpuPart]:
-    recovery = (
-        _PreviewRecovery(playback=recover_playback)
-        if recover or recover_playback
-        else None
-    )
+    recovery = context.recovery()
     score = parse_jianpu_score(
         _strip_page_marker_lines(text),
-        title=title,
-        _document_state=document_state,
+        title=context.title,
+        _document_state=context.state,
         _recovery=recovery,
         _defer_ranges=True,
     )
@@ -126,13 +115,13 @@ def _parse_section(
     text: str,
     section: PartSection,
     parsed: list[ParsedJianpuPart],
+    context: _ParseContext,
     page_count: int,
-    *,
-    title: str | None,
-    document_state: DocumentState,
-    recovery: _PreviewRecovery | None,
-    session: ValidationSession | None,
 ) -> ParsedJianpuPart:
+    recovery = context.recovery()
+    title = context.title
+    session = context.session
+    document_state = context.state
     part_index = len(parsed)
     start, end = section.start, section.end
     page_index = section.page_index
@@ -174,7 +163,6 @@ def parse_jianpu_parts(
     recover_playback: bool = False,
     _document_state: DocumentState | None = None,
     _validation_session: ValidationSession | None = None,
-    _batch: PageBatch | None = None,
 ) -> list[ParsedJianpuPart]:
     """按文档顺序继承调号、拍号与速度。局部预览错误保留小节，试听只静音错误声部。"""
     if _validation_session is not None and (recover or recover_playback):
@@ -188,7 +176,7 @@ def parse_jianpu_parts(
         recover_playback,
         _validation_session,
     )
-    return _parse_document(text.lstrip("﻿"), context, _batch)
+    return _parse_document(text.lstrip("﻿"), context, None)
 
 
 @dataclass(slots=True)
@@ -199,6 +187,18 @@ class _ParseContext:
     playback: bool
     session: ValidationSession | None
 
+    def recovery(self) -> _PreviewRecovery | None:
+        if self.recover or self.playback:
+            return _PreviewRecovery(playback=self.playback)
+        return None
+
+
+def parse_jianpu_page(
+    text: str, batch: PageBatch, *, title: str | None, recover: bool
+) -> list[ParsedJianpuPart]:
+    context = _ParseContext(title, batch.state, recover, False, None)
+    return _parse_document(text.lstrip("﻿"), context, batch)
+
 
 def _parse_document(
     text: str, context: _ParseContext, batch: PageBatch | None
@@ -208,21 +208,11 @@ def _parse_document(
     if markers:
         parts = _marked_parts(text, pages, markers, context)
     else:
-        parts = _unmarked_part(
-            text,
-            pages,
-            title=context.title,
-            document_state=context.state,
-            recover=context.recover,
-            recover_playback=context.playback,
-        )
-    if batch is not None:
-        batch.add(text, parts, markers)
-    else:
-        recover = context.recover or context.playback
-        resolve_part_groups(parts, markers, recover)
-        finish_ranges(parts, text, recover)
-        _stitch_cross_page_endings(parts)
+        parts = _unmarked_part(text, pages, context)
+    document = batch or PageBatch()
+    document.add(text, parts, markers)
+    if batch is None:
+        document.align(recover=context.recover or context.playback).finish()
     if markers:
         _finish_parts(
             text,
@@ -242,28 +232,12 @@ def _marked_parts(
 ) -> list[ParsedJianpuPart]:
     parts: list[ParsedJianpuPart] = []
     page_count = len(page_markers) or 1
-    title = context.title
     for section in part_sections(text, page_markers, markers):
-        if title is None and section.header:
-            title = _header_title(section.header) or None
-        recovery = (
-            _PreviewRecovery(playback=context.playback)
-            if context.recover or context.playback
-            else None
-        )
-
-        part = _parse_section(
-            text,
-            section,
-            parts,
-            page_count,
-            title=title,
-            document_state=context.state,
-            recovery=recovery,
-            session=context.session,
-        )
-        if part.score.title and title is None:
-            title = part.score.title
+        if context.title is None and section.header:
+            context.title = _header_title(section.header) or None
+        part = _parse_section(text, section, parts, context, page_count)
+        if part.score.title and context.title is None:
+            context.title = part.score.title
         parts.append(part)
 
     return parts
@@ -320,9 +294,11 @@ def parse_jianpu_score(
     )
 
     if not _defer_ranges:
-        finish_ranges(
-            [ParsedJianpuPart(score, 0, "", 0, _utf16_length(normalized))],
+        document = PageBatch()
+        document.add(
             normalized,
-            _recovery is not None,
+            [ParsedJianpuPart(score, 0, "", 0, _utf16_length(normalized))],
+            [],
         )
+        document.align(recover=_recovery is not None).finish()
     return score

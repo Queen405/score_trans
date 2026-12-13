@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ...domain.accidentals import score_with_accidental_mode
 from ...domain.parse.diagnostics import require_exportable_lyrics
-from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.parse.jianpu_text import parse_jianpu_page, parse_jianpu_parts
 from ...domain.parse.page_batch import PageBatch
 from ...domain.provenance import apply_text_anchors_to_parts
 from ...domain.text_placement import place_source_text_attachments
@@ -100,7 +100,7 @@ class BatchPublication:
                 _tag_score_source_page(score, source_page_index)
             page_scores_list.append(page_scores)
 
-        document_state.finish(recover=not req.strict_syntax)
+        document_state.align(recover=not req.strict_syntax).finish()
         scores = _join_batch_parts(page_scores_list, req.initial_measure_number)
         return [
             score_with_accidental_mode(s, accidental_mode=req.accidental_mode)
@@ -276,13 +276,12 @@ class BatchPublication:
             if not path or not path.exists():
                 raise MissingFileError(page.jianpu_file_id)
             text = path.read_text(encoding="utf-8")
-        parts = parse_jianpu_parts(
-            text,
-            title=page.title or req.title,
-            recover=not req.strict_syntax,
-            _document_state=batch.state if batch else None,
-            _batch=batch,
-        )
+        title = page.title or req.title
+        recover = not req.strict_syntax
+        if batch is None:
+            parts = parse_jianpu_parts(text, title=title, recover=recover)
+        else:
+            parts = parse_jianpu_page(text, batch, title=title, recover=recover)
         if req.strict_syntax:
             require_exportable_lyrics(text, parts)
         if page.text_anchors:
