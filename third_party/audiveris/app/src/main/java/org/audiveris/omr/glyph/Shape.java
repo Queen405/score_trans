@@ -20,7 +20,7 @@
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
 //------------------------------------------------------------------------------------------------//
-// Modified by Score Trans on 2026-07-03: see third_party/audiveris/MODIFICATIONS.md.
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
 // This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
 //------------------------------------------------------------------------------------------------//
 
@@ -344,9 +344,9 @@ public enum Shape
     //
     // Tremolos
     //
-    TREMOLO_1("Single tremolo"),
-    TREMOLO_2("Double tremolo"),
-    TREMOLO_3("Triple tremolo"),
+    TREMOLO_1("Single tremolo", Colors.SCORE_TREMOLOS),
+    TREMOLO_2("Double tremolo", Colors.SCORE_TREMOLOS),
+    TREMOLO_3("Triple tremolo", Colors.SCORE_TREMOLOS),
 
     //
     // Miscellaneous ---
@@ -449,7 +449,7 @@ public enum Shape
     SLUR("Slur above or below notes", new Color(0x008833)),
     SLUR_ABOVE("Slur above notes", new Color(0x008833)),
     SLUR_BELOW("Slur below notes", new Color(0x008833)),
-    MULTIPLE_REST("Multiple measure rest"),
+    MULTIPLE_REST("Multiple measure rest", Colors.SCORE_MULTIPLE_RESTS),
     MULTIPLE_REST_LEFT("Multiple measure rest left"),
     MULTIPLE_REST_MIDDLE("Multiple measure rest middle"),
     MULTIPLE_REST_RIGHT("Multiple measure rest right"),

@@ -34,6 +34,8 @@ positions in the source image.
 | --- | --- | --- |
 | Batch CLI | `omr/CLI.java`, `omr/Main.java` | Added the `-score-trans-overlay` batch option and wiring; removed Tesseract/Leptonica startup checks. |
 | Overlay export | `omr/score/ScoreTransOverlayExporter.java`, `ScoreTransHitGeometry.java`, `ScoreTransGlyphs.java`, `ScoreTransCandidates.java` (new) | Exports a transparent PNG overlay of recognised symbols and a JSON source map aligned with the MusicXML output. |
+| Overlay colors | `omr/ui/Colors.java`, `omr/glyph/Shape.java` | Gives single, double and triple tremolos an orange default color in the graded overlay. Preserves grade opacity and diagnostic colors. |
+| Multiple-rest color | `omr/ui/Colors.java`, `omr/glyph/Shape.java`, `omr/sheet/ui/SheetGradedPainter.java` | Paints a multiple rest and its linked count in cyan with the same opacity. Leaves time signatures and repeat counts unchanged. |
 | Candidate registry | `omr/score/ScoreTransCandidateRegistry.java` (new), `omr/sheet/note/HeadsStep.java` | Clusters note-head candidates using a separate spatial index per system. Combines parallel results in system order. Preserves scan order and nearest-candidate tie breaking when writing the sheet. |
 | Provenance | `omr/score/ScoreTransProvenance.java` (new) | Produces deterministic IDs and source locations for MusicXML elements. |
 | MusicXML builder | `omr/score/PartwiseBuilder.java` | Writes provenance IDs for mapped clefs, keys, notes, time signatures, wedges, and pedals. Synthetic signatures and rests retain their MusicXML content without an ID. Skips wedge events attached to chords without a time offset or reference note so the measure can still be exported. |

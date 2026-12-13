@@ -19,12 +19,21 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.ui;
 
 import org.audiveris.omr.sheet.Sheet;
 import org.audiveris.omr.sheet.rhythm.Voice;
 import org.audiveris.omr.sheet.rhythm.Voices;
+import org.audiveris.omr.sig.SIGraph;
 import org.audiveris.omr.sig.inter.Inter;
+import org.audiveris.omr.sig.inter.MeasureCountInter;
+import org.audiveris.omr.sig.relation.MultipleRestCountRelation;
+import org.audiveris.omr.sig.relation.Relation;
 import org.audiveris.omr.ui.Colors;
 
 import org.slf4j.Logger;
@@ -83,6 +92,34 @@ public class SheetGradedPainter
         return new GradedSigPainter();
     }
 
+    //~ Static Methods -----------------------------------------------------------------------------
+
+    //-------------------//
+    // getColorReference //
+    //-------------------//
+    /**
+     * Use the same color and opacity for a multiple rest and its count.
+     * Other numbers, including measure repeat counts, retain their own color.
+     *
+     * @param inter the interpretation to paint
+     * @return the interpretation providing the color and grade
+     */
+    static Inter getColorReference (Inter inter)
+    {
+        if (inter instanceof MeasureCountInter && !inter.isAbnormal()
+                && (inter.getColor() != Colors.INTER_WEAK)) {
+            final SIGraph sig = inter.getSig();
+
+            if (sig != null) {
+                for (Relation rel : sig.getRelations(inter, MultipleRestCountRelation.class)) {
+                    return sig.getOppositeInter(inter, rel);
+                }
+            }
+        }
+
+        return inter;
+    }
+
     //~ Inner Classes ------------------------------------------------------------------------------
 
     //------------------//
@@ -109,7 +146,8 @@ public class SheetGradedPainter
             }
 
             // Shape-based color (or red if abnormal)
-            Color base = inter.getColor();
+            final Inter colorRef = getColorReference(inter);
+            Color base = colorRef.getColor();
 
             // Voice-based color?
             if (!inter.isAbnormal() && withVoices) {
@@ -129,7 +167,7 @@ public class SheetGradedPainter
             // Should we use translucency?
             if (withTranslucency) {
                 // Prefer contextual grade over intrinsic grade when available
-                final double grade = inter.getBestGrade();
+                final double grade = colorRef.getBestGrade();
 
                 // Alpha value [0 .. 255] is derived from grade [0.0 .. 1.0]
                 final int alpha = Math.min(255, Math.max(0, (int) Math.rint(255 * grade)));

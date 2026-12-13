@@ -22,10 +22,12 @@
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.glyph.Shape;
+import org.audiveris.omr.glyph.ShapeSet;
 import org.audiveris.omr.sheet.Profiles;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sig.relation.Link;
 import org.audiveris.omr.sig.relation.TremoloWholeRelation;
+import org.audiveris.omr.ui.Colors;
 
 import static org.junit.Assert.*;
 import org.junit.Test;
@@ -48,6 +50,22 @@ public class TremoloInterTest
             new Rectangle(40, 40, 20, 21),
             Shape.TREMOLO_1,
             0.8);
+
+    @Test
+    public void testOverlayColors ()
+    {
+        for (Shape shape : ShapeSet.Tremolos) {
+            final TremoloInter stroke = new TremoloInter(shape, 0.8);
+            assertEquals(Colors.SCORE_TREMOLOS, stroke.getColor());
+
+            stroke.setAbnormal(true);
+            assertEquals(Colors.INTER_ABNORMAL, stroke.getColor());
+        }
+
+        assertNotEquals(Shape.STEM.getColor(), Colors.SCORE_TREMOLOS);
+        assertNotEquals(Shape.BEAM.getColor(), Colors.SCORE_TREMOLOS);
+        assertNotEquals(Shape.BEAM_HOOK.getColor(), Colors.SCORE_TREMOLOS);
+    }
 
     @Test
     public void testNearestWholeHead ()
