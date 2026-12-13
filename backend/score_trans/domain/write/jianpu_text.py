@@ -132,29 +132,49 @@ def scores_to_jianpu_document(
             polyphony_mode="auto",
         )
 
+    scores, polyphony_mode = _prepare_scores(
+        scores, polyphony_mode, voice_plan
+    )
+    if source_tempos_only:
+        _source_tempos(scores, reset_source_tempo)
+    suffixes = group_suffixes(scores) if group_markers is None else group_markers
+    return _assemble(scores, suffixes, accidental_mode, polyphony_mode)
+
+
+def _prepare_scores(
+    scores: list[JianpuScore],
+    polyphony_mode: PolyphonyMode,
+    voice_plan: VoicePlan | None,
+) -> tuple[list[JianpuScore], PolyphonyMode]:
     if polyphony_mode == "preserve":
         scores = preserve_voice_scores(scores, voice_plan=voice_plan)
         polyphony_mode = "auto"
     scores = _resolve_multi_voice(scores, polyphony_mode)
     scores = [serializable_score(score) for score in scores]
     prepare_octave_ranges(scores, polyphony_mode)
-    if source_tempos_only:
-        for part_index, score in enumerate(scores):
-            for measure in score.measures:
-                if part_index or not measure.tempo_declared:
-                    measure.tempo = None
-            score.tempo = score.measures[0].tempo if score.measures else None
-            if not part_index and score.tempo is None and reset_source_tempo:
-                score.tempo = DEFAULT_TEMPO
+    return scores, polyphony_mode
 
-    has_page_info = any(s.page_input_file_name for s in scores) or (
-        scores[0].page_count > 1 if scores else False
-    )
 
+def _source_tempos(scores: list[JianpuScore], reset_source_tempo: bool) -> None:
+    for part_index, score in enumerate(scores):
+        for measure in score.measures:
+            if part_index or not measure.tempo_declared:
+                measure.tempo = None
+        score.tempo = score.measures[0].tempo if score.measures else None
+        if not part_index and score.tempo is None and reset_source_tempo:
+            score.tempo = DEFAULT_TEMPO
+
+
+def _assemble(
+    scores: list[JianpuScore],
+    suffixes: list[str],
+    accidental_mode: AccidentalMode,
+    polyphony_mode: PolyphonyMode,
+) -> JianpuDocument:
+    has_page_info = _has_pages(scores)
     part_anchors: list[list[TextAnchor]] = []
     part_offsets: list[int] = []
     source_staves, source_parts_by_name = _staff_names(scores)
-    suffixes = group_suffixes(scores) if group_markers is None else group_markers
     full_text = ""
     current_page_index = -1
     part_in_page = 0
@@ -171,40 +191,11 @@ def scores_to_jianpu_document(
             )
         )
         if has_page_info and score.page_index != current_page_index:
-            page_number = score.page_index + 1
-            name_suffix = ""
-            if score.page_input_file_name:
-                name_suffix = f" name={json.dumps(score.page_input_file_name, ensure_ascii=False)}"
-            full_text += f"// @page {page_number}{name_suffix}\n"
+            full_text += _page_header(score)
             current_page_index = score.page_index
             part_in_page = 0
         part_in_page += 1
-        name, existing_staff = split_staff_name(score.part_name)
-        staff = score.part_staff
-        if existing_staff:
-            name = score.part_name
-        elif (
-            staff
-            and staff.isdigit()
-            and (
-                not score.musicxml_part_id
-                or len(
-                    source_staves.get((score.page_index, score.musicxml_part_id), ())
-                )
-                > 1
-            )
-        ):
-            name = f"{name} (staff {staff})"
-        elif (
-            len(
-                source_parts_by_name.get(
-                    (score.page_index, " ".join(name.casefold().split())), ()
-                )
-            )
-            > 1
-        ):
-            # Keep two separately imported same-named performers distinguishable.
-            name = f"{name} (staff 1)"
+        name = _part_name(score, source_staves, source_parts_by_name)
         encoded_name = json.dumps(name, ensure_ascii=False)
         marker = f"// @part {part_in_page} name={encoded_name}{suffixes[index]}"
         full_text += marker + "\n"
@@ -212,6 +203,44 @@ def scores_to_jianpu_document(
         full_text += part_text
         if index < len(scores) - 1:
             full_text += "\n"
+    return _anchored_document(full_text, part_offsets, part_anchors)
+
+
+def _part_name(
+    score: JianpuScore,
+    source_staves: dict[tuple[int, str], set[str]],
+    source_parts_by_name: dict[tuple[int, str], set[str]],
+) -> str:
+    name, existing_staff = split_staff_name(score.part_name)
+    staff = score.part_staff
+    if existing_staff:
+        name = score.part_name
+    elif (
+        staff
+        and staff.isdigit()
+        and (
+            not score.musicxml_part_id
+            or len(source_staves.get((score.page_index, score.musicxml_part_id), ()))
+            > 1
+        )
+    ):
+        name = f"{name} (staff {staff})"
+    elif (
+        len(
+            source_parts_by_name.get(
+                (score.page_index, " ".join(name.casefold().split())), ()
+            )
+        )
+        > 1
+    ):
+        # Keep two separately imported same-named performers distinguishable.
+        name = f"{name} (staff 1)"
+    return name
+
+
+def _anchored_document(
+    full_text: str, part_offsets: list[int], part_anchors: list[list[TextAnchor]]
+) -> JianpuDocument:
     all_anchors: list[TextAnchor] = []
     for index, anchors in enumerate(part_anchors):
         offset = part_offsets[index]
@@ -249,3 +278,17 @@ def _staff_names(
             ).add(score.musicxml_part_id)
 
     return source_staves, source_parts_by_name
+
+
+def _page_header(score: JianpuScore) -> str:
+    page_number = score.page_index + 1
+    name_suffix = ""
+    if score.page_input_file_name:
+        name_suffix = (
+            f" name={json.dumps(score.page_input_file_name, ensure_ascii=False)}"
+        )
+    return f"// @page {page_number}{name_suffix}\n"
+
+
+def _has_pages(scores: list[JianpuScore]) -> bool:
+    return scores[0].page_count > 1 or any(s.page_input_file_name for s in scores)
