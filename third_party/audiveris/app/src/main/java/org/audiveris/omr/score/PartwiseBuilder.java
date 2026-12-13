@@ -988,7 +988,7 @@ public class PartwiseBuilder
 
         if (count != null) {
             if (count == 0) {
-                count = constants.multirestDefaultValue.getValue();
+                count = expandedMeasureCount(count);
                 logger.warn(
                         "{} Multirest with no measure count, using default value {}",
                         current.measure,
@@ -3608,6 +3608,16 @@ public class PartwiseBuilder
      */
     public static void preload ()
     {
+    }
+
+    /** Shared by the MusicXML writer and the source overlay when numbering expanded rests. */
+    static int expandedMeasureCount (Integer count)
+    {
+        if (count == null) {
+            return 1;
+        }
+
+        return (count == 0) ? Math.max(1, constants.multirestDefaultValue.getValue()) : count;
     }
 
     //------------------//

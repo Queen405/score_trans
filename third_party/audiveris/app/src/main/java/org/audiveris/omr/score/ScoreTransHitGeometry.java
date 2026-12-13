@@ -84,14 +84,17 @@ final class ScoreTransHitGeometry
     }
 
     /** 多小节休止可能与下一小节同号。按 PartwiseBuilder 的导出顺序区分它们。 */
-    private static int exportOrdinal (Page page, MeasureStack target)
+    static int exportOrdinal (Page page, MeasureStack target)
     {
         int ordinal = 0;
         for (SystemInfo system : page.getSystems()) {
             for (MeasureStack stack : system.getStacks()) {
                 if (stack.isCautionary()) continue;
-                ordinal++;
-                if (stack == target) return ordinal;
+                if (stack == target) return ordinal + 1;
+                // One printed rest emits a separate MusicXML measure for each silent bar.
+                ordinal += stack.isMultiRest()
+                        ? PartwiseBuilder.expandedMeasureCount(stack.getMultipleMeasureCount())
+                        : 1;
             }
         }
         return 0;
