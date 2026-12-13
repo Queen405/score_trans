@@ -211,6 +211,7 @@ const convert = {
     editIndexUnavailable: '当前页需重渲染后编辑',
     rebuildBeforeLayout: '请先重渲染当前谱面',
     measureSectionMarker: '请在源码中编辑分页和声部标记',
+    measureExtraVoices: '新增声线已在原小节内紧凑显示。点击「重渲染」可重新分配谱行空间。',
     measurePreviewFailed: '无法预览该小节，请重试',
     finishMeasureBeforeDiagnostic: '请先确认或取消当前小节的修改，再定位其他小节。',
     diagnosticMeasureUnavailable: '当前谱面无法定位这条诊断对应的小节。',
