@@ -1406,6 +1406,23 @@ export type components = {
         /** BatchMeasurePreviewRequest */
         BatchMeasurePreviewRequest: {
             /**
+             * Applied Accidentals
+             * @default auto
+             * @enum {string}
+             */
+            applied_accidentals?: "auto" | "sharp" | "flat";
+            /**
+             * Applied Key
+             * @default auto
+             */
+            applied_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+            /**
+             * Applied Voices
+             * @default auto
+             * @enum {string}
+             */
+            applied_voices?: "auto" | "preserve" | "flatten";
+            /**
              * Beat Type
              * @default 4
              */
@@ -1438,6 +1455,11 @@ export type components = {
              * @default C
              */
             key?: string;
+            /**
+             * Voice Rows
+             * @default 1
+             */
+            voice_rows?: number;
         };
         /** BatchMeasurePreviewResponse */
         BatchMeasurePreviewResponse: {
@@ -1445,6 +1467,11 @@ export type components = {
             error?: string | null;
             /** Svg */
             svg?: string | null;
+            /**
+             * Voice Rows
+             * @default 1
+             */
+            voice_rows?: number;
         };
         /** BatchPageOrderItem */
         BatchPageOrderItem: {

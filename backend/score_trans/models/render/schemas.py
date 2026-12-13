@@ -219,6 +219,10 @@ class MeasureEditIndexResponse(BaseModel):
 
 
 class BatchMeasurePreviewRequest(NoteTypographyRequest):
+    voice_rows: int = Field(default=1, ge=1, le=128)
+    applied_key: TargetKeyOrAuto = "auto"
+    applied_accidentals: AccidentalMode = "auto"
+    applied_voices: PolyphonyMode = "auto"
     draft: str = Field(max_length=32000)
     key: str = "C"
     beats: int = Field(default=4, ge=1)
@@ -227,5 +231,6 @@ class BatchMeasurePreviewRequest(NoteTypographyRequest):
 
 
 class BatchMeasurePreviewResponse(BaseModel):
+    voice_rows: int = 1
     svg: str | None = None
     error: str | None = None

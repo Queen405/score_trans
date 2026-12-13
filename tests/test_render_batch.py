@@ -556,6 +556,28 @@ def test_preserve_fills_voice_missing_on_following_page(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8").count('data-note-token="0"') == 8
 
 
+def test_applied_measure_uses_page_notation_while_draft_stays_literal() -> None:
+    from score_trans.models.render.schemas import BatchMeasurePreviewRequest
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    draft = BatchMeasurePreviewRequest(draft="1 2 |", key="D")
+    applied = draft.model_copy(
+        update={"applied_key": "C", "applied_voices": "preserve"}
+    )
+
+    def tokens(req: BatchMeasurePreviewRequest) -> list[str]:
+        result = render_measure_edit_draft(req)
+        assert result.svg
+        return [
+            n.attrib["data-note-token"]
+            for n in ET.fromstring(result.svg).iter()
+            if "data-note-token" in n.attrib
+        ]
+
+    assert tokens(draft) == ["1", "2"]
+    assert tokens(applied) == ["2", "3", "0", "0"]
+
+
 def test_preserved_whole_rest_keeps_six_eighths(tmp_path: Path) -> None:
     from score_trans.models.render.schemas import BatchRenderRequest
 
@@ -620,6 +642,88 @@ def test_missing_voice_in_six_eighths_matches_written_rest(tmp_path: Path) -> No
     assert not any(n.get("class") == "rhythm-dot" for n in root.iter())
 
 
+def test_confirmed_measure_inherits_saved_notation(tmp_path: Path) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderRequest,
+        BatchMeasurePreviewRequest,
+        MeasureEditIndexRequest,
+    )
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    actions = RenderActions(uploads=uploads)
+    draft = "1 2 3 4 |"
+    result = actions.render_batch_a4(
+        BatchRenderRequest(
+            pages=[{"jianpu_text": "1=D\n4/4\n" + draft}],
+            target_key="C",
+            accidental_mode="flat",
+            polyphony_mode="preserve",
+        )
+    )
+    (box,) = actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=result.svg_file_id)
+    ).boxes
+    assert box.display_voices == "preserve"
+    assert box.display_accidentals == "flat"
+    applied = render_measure_edit_draft(
+        BatchMeasurePreviewRequest(
+            draft=draft,
+            key=box.key,
+            applied_key=box.display_key,
+            applied_voices=box.display_voices,
+            applied_accidentals=box.display_accidentals,
+        )
+    )
+    assert applied.svg
+    path = uploads.get_path(result.svg_file_id)
+    assert path is not None
+    for root in [ET.parse(path).getroot(), ET.fromstring(applied.svg)]:
+        assert [
+            n.get("aria-label") for n in root.iter() if n.get("class") == "note"
+        ] == ["2", "3", "5", "5"]
+
+
+@pytest.mark.parametrize(("key", "expected"), [("C", "2345"), ("auto", "1234")])
+def test_measure_edit_keeps_selected_key_when_original_matches(
+    tmp_path: Path, key: str, expected: str
+) -> None:
+    from score_trans.models.render.schemas import (
+        BatchMeasurePreviewRequest,
+        BatchRenderRequest,
+        MeasureEditIndexRequest,
+    )
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    actions = RenderActions(uploads=uploads)
+
+    def render(body: str) -> str:
+        req = BatchRenderRequest(
+            pages=[{"jianpu_text": "1=C\n4/4\n" + body}], target_key=key
+        )
+        return actions.render_batch_a4(req).svg_file_id
+
+    original = render("1 2 3 4 |")
+    (box,) = actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=original)
+    ).boxes
+    assert box.display_key == key
+    draft = "1=D 1 2 3 4 |"
+    applied = render_measure_edit_draft(
+        BatchMeasurePreviewRequest(
+            draft=draft, key=box.key, applied_key=box.display_key
+        )
+    )
+    assert applied.svg
+    full = uploads.get_path(render(draft))
+    assert full is not None
+    for root in (ET.fromstring(applied.svg), ET.parse(full).getroot()):
+        assert [
+            n.get("aria-label") for n in root.iter() if n.get("class") == "note"
+        ] == list(expected)
+
+
 def test_preserved_rows_share_full_measure_even_when_silent(tmp_path: Path) -> None:
     from score_trans.models.render.schemas import (
         BatchRenderRequest,
@@ -645,3 +749,22 @@ def test_preserved_rows_share_full_measure_even_when_silent(tmp_path: Path) -> N
         (1, 0, "3 4 |"),
         (1, 1, "3 4 |"),
     ]
+
+
+def test_preview_validates_whole_measure_and_keeps_page_rows() -> None:
+    from score_trans.models.render.schemas import BatchMeasurePreviewRequest
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    req = BatchMeasurePreviewRequest(
+        draft="1 2 |", applied_voices="preserve", voice_rows=2
+    )
+    for draft in ("1 2 | & 5 6 |", " & 5 6 |", "1 2 & |"):
+        assert render_measure_edit_draft(req.model_copy(update={"draft": draft})).error
+    for draft, zeros, rows in [
+        ("1 2 |", 6, 2),
+        ("1 2 & 3 4 |", 4, 2),
+        ("1 2 & 3 4 & 5 6 |", 6, 3),
+    ]:
+        result = render_measure_edit_draft(req.model_copy(update={"draft": draft}))
+        assert result.svg and result.svg.count('aria-label="0"') == zeros
+        assert result.voice_rows == rows
