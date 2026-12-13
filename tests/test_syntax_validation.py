@@ -127,7 +127,7 @@ def test_validate_warns_on_repeat_inside_ending_house() -> None:
     assert warnings[0].measure == "3"
 
 
-def test_timed_lyric_overflow_is_a_warning_and_summary_counts_words() -> None:
+def test_timed_lyric_overflow_is_an_error_and_summary_counts_words() -> None:
     client = TestClient(create_app(auth_disabled=True))
 
     response = client.post(
@@ -143,7 +143,8 @@ def test_timed_lyric_overflow_is_a_warning_and_summary_counts_words() -> None:
         }
     ]
     assert any(
-        item["severity"] == "warning"
+        item["severity"] == "error"
+        and item["column"] == 8
         and item["message"]["key"] == "diagnostic.lyricOut"
         for item in response.json()["diagnostics"]
     )
@@ -268,11 +269,12 @@ def test_syntax_checks_lyrics_in_each_part_against_its_own_measures() -> None:
     diagnostics, summaries, warnings = validate_jianpu_document(
         text, check_measure_durations=True
     )
-    assert diagnostics == []
+    assert warnings == []
     assert [summary.words for summary in summaries] == [2, 3]
-    assert [(item.line, item.measure, item.severity) for item in warnings] == [
-        (9, "1", "warning")
+    assert [(item.line, item.measure, item.severity) for item in diagnostics] == [
+        (9, "1", "error")
     ]
+    assert text[diagnostics[0].start : diagnostics[0].end] == "time"
 
 
 @pytest.mark.parametrize("check_measure_durations", [False, True])

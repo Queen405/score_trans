@@ -82,7 +82,8 @@ def validate_jianpu_document(
     )
     session.checkpoint()
     lyrics, warnings = _validate_jianpu_lyrics(session)
-    return diagnostics, lyrics, warnings
+    diagnostics.extend(w for w in warnings if w.severity == "error")
+    return diagnostics, lyrics, [w for w in warnings if w.severity != "error"]
 
 
 def validate_jianpu_text(
@@ -285,6 +286,36 @@ def _validate_jianpu_lyrics(
     except ValueError:
         return [], []
 
+    return _lyrics_for_parts(session, parts)
+
+
+def require_exportable_lyrics(text: str, parts: list[ParsedJianpuPart]) -> None:
+    """正式导出与编辑器使用同一歌词时值判定，保留完整文档坐标。"""
+    if not _LYRIC_BLOCK_START.search(text):
+        return
+    session = ValidationSession(text.lstrip(chr(0xFEFF)))
+    _, issues = _lyrics_for_parts(session, parts)
+    for issue in issues:
+        if issue.severity == "error":
+            token = _Token(
+                session.text[
+                    session.positions.codepoint(
+                        issue.start
+                    ) : session.positions.codepoint(issue.end)
+                ],
+                issue.line,
+                issue.column,
+                issue.start,
+                issue.end,
+                measure=issue.measure,
+            )
+            raise JianpuSyntaxError(token, msg("diagnostic.lyricOut"))
+
+
+def _lyrics_for_parts(
+    session: ValidationSession, parts: list[ParsedJianpuPart]
+) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
+    normalized = session.text
     _assign_measure_number_bases(parts)
     summaries: list[LyricLineSummary] = []
     warnings: list[SyntaxDiagnostic] = []
@@ -300,19 +331,23 @@ def _validate_jianpu_lyrics(
             line.source_line += line_offset
             line.source_start += part.body_start_utf16
             line.source_end += part.body_start_utf16
-        part_summaries, part_warnings = _part_lyric_diagnostics(part, lines)
+        part_summaries, part_warnings = _part_lyric_diagnostics(
+            part, lines, line_offset
+        )
         summaries.extend(part_summaries)
         warnings.extend(part_warnings)
     return summaries, warnings
 
 
 def _part_lyric_diagnostics(
-    part: ParsedJianpuPart, lines: list[_LyricLine]
+    part: ParsedJianpuPart, lines: list[_LyricLine], line_offset: int
 ) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
     summaries: list[LyricLineSummary] = []
     warnings: list[SyntaxDiagnostic] = []
     for line in lines:
-        word_count = sum(len(entries) for entries in line.measures)
+        word_count = sum(
+            word != "0" for entries in line.measures for _, _, word, _ in entries
+        )
         summaries.append(
             LyricLineSummary(
                 verse=line.verse,
@@ -321,18 +356,18 @@ def _part_lyric_diagnostics(
         )
         for measure_index, entries in enumerate(line.measures):
             measure = part.score.measures[measure_index]
-            for start, duration, _word in entries:
+            for start, duration, _word, token in entries:
                 if start + duration <= measure.duration:
                     continue
                 warnings.append(
                     SyntaxDiagnostic(
                         id=f"lyric-overflow-{part.part_index}-{line.verse}-{measure_index}-{start}",
                         message=msg("diagnostic.lyricOut"),
-                        line=line.source_line,
-                        column=1,
-                        start=line.source_start,
-                        end=line.source_end,
-                        severity="warning",
+                        line=token.line + line_offset,
+                        column=token.column,
+                        start=part.body_start_utf16 + (token.start_utf16 or 0),
+                        end=part.body_start_utf16 + (token.end_utf16 or 0),
+                        severity="error",
                         measure=str(
                             part.measure_number_base + measure.display_number - 1
                         ),

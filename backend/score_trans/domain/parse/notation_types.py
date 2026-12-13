@@ -99,7 +99,7 @@ class _Token:
 @dataclass(slots=True)
 class _LyricLine:
     verse: int
-    measures: list[list[tuple[Fraction, Fraction, str]]]
+    measures: list[list[tuple[Fraction, Fraction, str, _Token]]]
     source_line: int = 1
     source_start: int = 0
     source_end: int = 0

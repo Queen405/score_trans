@@ -123,7 +123,8 @@ def test_validate_syntax_reports_lyric_overflow_and_summary() -> None:
         }
     ]
     assert any(
-        item["severity"] == "warning"
+        item["severity"] == "error"
+        and item["column"] == 8
         and item["message"]["key"] == "diagnostic.lyricOut"
         for item in response.json()["diagnostics"]
     )

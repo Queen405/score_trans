@@ -45,7 +45,7 @@ def _find_lyric_block_end(text: str, start: int) -> int | None:
     )
 
 
-_LyricLane = list[tuple[Fraction, Fraction, str]]
+_LyricLane = list[tuple[Fraction, Fraction, str, _Token]]
 
 
 def _lyric_word(text: str, raw_word: str, word_start: int) -> tuple[Fraction, str]:
@@ -84,7 +84,7 @@ def _lyric_word(text: str, raw_word: str, word_start: int) -> tuple[Fraction, st
         duration, word = consume_duration_prefix(raw_word)
 
         # do 和 we 等英文单词的首字母也可能是时值前缀，保留完整的英文单词。
-        if word and word.isascii() and word.isalpha() and raw_word[0] in "whqsd":
+        if word and word[0].isascii() and word[0].isalpha() and raw_word[0] in "whqsd":
             duration, word = Fraction(1), raw_word
     if not word:
         raise JianpuSyntaxError(
@@ -103,8 +103,14 @@ def _lyric_lane(text: str, raw_lane: str, lane_offset: int) -> _LyricLane:
         word_start = lane_offset + word_match.start()
 
         duration, word = _lyric_word(text, raw_word, word_start)
-        if word != "0":
-            entries.append((cursor, duration, word))
+        entries.append(
+            (
+                cursor,
+                duration,
+                word,
+                _source_token(text, word_start, word_start + len(raw_word)),
+            )
+        )
         cursor += duration
     return entries
 
@@ -302,8 +308,8 @@ def _apply_lyrics(
         for measure_index, entries in enumerate(line.measures[: len(score.measures)]):
             measure = score.measures[measure_index]
             target_duration = measure.duration
-            for start, duration, text in entries:
-                if start + duration > target_duration:
+            for start, duration, text, _ in entries:
+                if text == "0" or start >= target_duration:
                     continue
                 measure.text_blocks.append(
                     TextBlock(

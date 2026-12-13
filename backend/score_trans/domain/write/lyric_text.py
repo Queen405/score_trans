@@ -31,7 +31,11 @@ def _lyric_timing_tokens(duration: Fraction, text: str | None = None) -> list[st
         token_text = text if is_first_with_text else "0"
         # ASCII 歌词用花括号语法（h{Twinkle}），避免重新解析时被英文保护
         # 规则吞掉时值前缀。中文歌词可以直接接在前缀后（q春）。
-        if prefix and is_first_with_text and token_text.isascii():
+        if (
+            prefix
+            and is_first_with_text
+            and not (len(token_text) == 1 and "一" <= token_text <= "鿿")
+        ):
             tokens.append(f"{prefix}{{{token_text}}}")
         else:
             tokens.append(f"{prefix}{token_text}")

@@ -6,6 +6,8 @@ from ..models.common.types import AccidentalMode
 from ..models.score import JianpuScore, Measure
 from .endings import ending_spans
 from .parse.jianpu_text import parse_jianpu, parse_jianpu_score, parse_jianpu_scores
+from .parse.diagnostics import require_exportable_lyrics
+from .parse.jianpu_text import parse_jianpu_parts
 from .parse.musicxml import musicxml_to_scores
 from .playback_timeline import score_parts
 from .write.jianpu_text import scores_to_jianpu_text
@@ -41,7 +43,9 @@ def jianpu_to_musicxml(text: str, title: str | None = None) -> str:
 def parse_jianpu_musicxml_scores(
     text: str, *, title: str | None = None
 ) -> list[JianpuScore]:
-    pages = parse_jianpu_scores(text, title=title)
+    parsed = parse_jianpu_parts(text, title=title)
+    require_exportable_lyrics(text, parsed)
+    pages = [part.score for part in parsed]
     return [_join_part_pages(part) for part in score_parts(pages)]
 
 

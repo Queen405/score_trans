@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from ...domain.parse.diagnostics import require_exportable_lyrics
 from ...domain.jianpu import parse_jianpu_musicxml_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...models.common.errors import JianpuValidationError
@@ -36,6 +37,8 @@ def prepare_playback(
         if not any(part.playback_muted_lanes for part in parts):
             # A failed strict parse must never become an unreported repair.
             raise
+    if not req.playback_preview:
+        require_exportable_lyrics(req.jianpu_text, parts)
     muted: list[MutedPlaybackLane] = []
     if any(part.playback_muted_lanes for part in parts):
         normalized = req.jianpu_text.lstrip("﻿")
