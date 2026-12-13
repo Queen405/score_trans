@@ -30,6 +30,7 @@ import org.audiveris.omr.sheet.Sheet;
 import org.audiveris.omr.sheet.Staff;
 import org.audiveris.omr.sheet.SystemInfo;
 import org.audiveris.omr.sheet.rhythm.Measure;
+import org.audiveris.omr.sheet.rhythm.MeasureStack;
 import org.audiveris.omr.sig.inter.Inter;
 
 /** 原谱命中轮廓及对应小节。透明区域不扩大到整块包围盒。 */
@@ -59,17 +60,41 @@ final class ScoreTransHitGeometry
         }
         if (closestStaff == null || closestStaff.getPart() == null) return;
         final Measure measure = closestStaff.getPart().getMeasureAt(center, closestStaff);
-        if (measure == null || measure.getStack() == null
-                || closestStaff.getPart().getLogicalPart() == null) return;
-        final String number = measure.getStack().getScoreId(
-                measure.getStack().getSystem().getPage().getScore());
-        final String partId = closestStaff.getPart().getLogicalPart().getPid();
-        if (number == null || partId == null) return;
+        if (measure == null || measure.getStack() == null) return;
+        final Page page = measure.getStack().getSystem().getPage();
+        if (page == null) return;
+        // 同一张图的不同乐章都可能从 P1、第 1 小节重新编号。
+        // 合并前保留所属逻辑页，避免未识别符头的校正落到另一个乐章。
+        final boolean segmented = sheet.getPages().size() > 1;
+        if (!segmented && closestStaff.getPart().getLogicalPart() == null) return;
+        final String number = segmented ? measure.getStack().getScoreId(0)
+                : measure.getStack().getScoreId(page.getScore());
+        if (number == null) return;
+        final String partId = closestStaff.getPart().getPid();
         json.append(",\"measure\":{\"part_id\":\"")
                 .append(escape(partId))
                 .append("\",\"number\":\"")
                 .append(escape(number))
-                .append("\"}");
+                .append("\"");
+        if (segmented) {
+            json.append(",\"segment\":").append(page.getId());
+            json.append(",\"ordinal\":").append(exportOrdinal(page, measure.getStack()));
+        }
+        json.append("}");
+    }
+
+    /** 多小节休止可能与下一小节同号。按 PartwiseBuilder 的导出顺序区分它们。 */
+    private static int exportOrdinal (Page page, MeasureStack target)
+    {
+        int ordinal = 0;
+        for (SystemInfo system : page.getSystems()) {
+            for (MeasureStack stack : system.getStacks()) {
+                if (stack.isCautionary()) continue;
+                ordinal++;
+                if (stack == target) return ordinal;
+            }
+        }
+        return 0;
     }
 
     static Area glyphArea (Glyph glyph)

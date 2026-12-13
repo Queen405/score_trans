@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
+from ...domain.omr_locations import MovementLocations, source_locations
 from ...domain.omr_movements import merge_movements
 from ...domain.omr_systems import ParallelSystem, parallel_prefixes
 from ...domain.xml_utils import _local_name, _namespace
 from ...models.common.errors import ExternalToolError
+from ...models.provenance.schemas import SourceMap
 from ...utils.safe_xml import UnsafeXmlError, safe_xml_fromstring, safe_zip_member_bytes
 from ..files.musicxml import read_musicxml_text
 
@@ -100,12 +103,35 @@ def _merge_movement_musicxml(movements: list[Path], output_path: Path) -> None:
             )
 
     parallel = _parallel_systems(output_path.with_suffix(".omr"), len(roots))
+    original = source_locations(roots)
     merged_root, warnings = merge_movements(roots, parallel)
     for warning in warnings:
         logger.warning(
             "%s %s", warning.key, warning.params, extra={"localized": warning}
         )
     _write_merged(merged_root, output_path)
+    _update_locations(
+        output_path.parent / "score-link-map.json",
+        MovementLocations.resolve(merged_root, original),
+    )
+
+
+def _update_locations(path: Path, locations: MovementLocations) -> None:
+    """处理本次识别的临时映射，映射不完整时不影响可用的 MusicXML。"""
+    if not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        SourceMap.model_validate(data)
+    except (ValueError, OSError):
+        logger.info("识别映射无法读取。")
+        return
+    for sheet in data["sheets"]:
+        for item in sheet["elements"] + sheet.get("glyphs", []):
+            locations.relink(item)
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+    )
 
 
 def _parallel_systems(book: Path, count: int) -> dict[int, ParallelSystem]:
