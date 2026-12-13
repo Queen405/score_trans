@@ -113,7 +113,8 @@ def test_svg_hides_wedge_endpoints_without_removing_musicxml_directions() -> Non
         for node in _root(page.svg).iter()
         if node.get("class") == "annotation"
     ]
-    assert "cresc." in annotations
+    assert "cresc." not in annotations
+    assert page.svg.count('class="dynamic-wedge"') == 2
     assert "wedge continue" not in annotations
     assert annotations.count("wedge stop") == 1  # The explicit words are kept.
     exported = ET.fromstring(scores_to_musicxml(scores))

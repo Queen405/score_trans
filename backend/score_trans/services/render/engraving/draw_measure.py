@@ -30,6 +30,7 @@ from .measure_frame import (
     _draw_start_bar,
 )
 from .measure_text import _draw_measure_text
+from .range_ink import RowRanges
 from .positions import _event_positions, _shared_cell_positions
 from .rhythm_grid import _beat_boundaries
 from .scene import PublicationScene
@@ -42,6 +43,7 @@ class NoteGrid:
     """不同声部按共享拍点对齐，播放编号按整谱的起拍位置计算。"""
 
     part_index: int
+    ranges: RowRanges
     shared_positions: dict[Fraction, float] | None
     note_groups: dict[Fraction, int] | None
     playback_start: Fraction
@@ -185,7 +187,6 @@ def _draw_measure(
     note_index, anchors = _draw_lanes(
         scene, frame, grid, edges, visual_events, note_index, spanners, tuplet_lanes
     )
-    text_offset = part_layout.text_offset
     # 事件最终 x 坐标跨度表（共享定位/复调/拥挤回退等路径后的真实位置），
     # 供歌词/注解按 start 查找覆盖事件精确锚定。stable sort 保证同 start
     # 时先画的声线（歌词所在的 voice 1）优先。
@@ -200,11 +201,8 @@ def _draw_measure(
     )
     _draw_measure_text(
         scene,
-        measure,
-        x,
-        y + text_offset,
-        width,
-        style,
+        grid.ranges,
+        frame,
         event_spans=drawn_spans,
         shared_positions=grid.shared_positions,
         pitch_overrides=grid.pitch_overrides,

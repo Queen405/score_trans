@@ -15,14 +15,11 @@ def _measure_text_blocks(measure: Measure) -> list[TextBlock]:
     blocks = [
         block
         for block in measure.text_blocks
-        if block.text
+        if block.direction_kind not in {"wedge", "octave-shift"}
+        and block.text
         and block.bbox is None
         and block.role != "measure_number"
         and block.direction_kind != "metronome"
-        and not (
-            block.direction_kind == "wedge"
-            and block.direction_attributes.get("type") in {"stop", "continue"}
-        )
         and not (block.role == "expression" and block.text in event_dynamics)
     ]
     lyric_anchors = {

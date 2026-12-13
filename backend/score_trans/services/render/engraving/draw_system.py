@@ -11,6 +11,7 @@ from .attributes import _measure_number_baseline
 from .barlines import _draw_barline
 from .document_layout import DocumentLayout
 from .draw_measure import NoteGrid, _draw_measure
+from .range_ink import RowRanges
 from .ending_brackets import _draw_ending_brackets
 from .layout_types import (
     _Anchor,
@@ -101,6 +102,7 @@ class _RowDrawing:
     opening: _Opening
     show_part_names: bool
     common_shortest: Fraction | None
+    ranges: list[RowRanges]
 
     def draw_cell(
         self,
@@ -214,6 +216,7 @@ class _RowDrawing:
         self, cell: _Cell, part_index: int, positions: dict[Fraction, float] | None
     ) -> NoteGrid:
         return NoteGrid(
+            ranges=self.ranges[part_index],
             part_index=part_index,
             shared_positions=positions,
             note_groups=self.layout.playback_groups.get(cell.index),
@@ -258,7 +261,14 @@ def _draw_system(
     tuplet_lanes: dict[tuple[int, LaneKey | None], list[list[_Anchor]]] = {}
 
     row = _RowDrawing(
-        scene, layout, system, y, opening, show_part_names, common_shortest
+        scene,
+        layout,
+        system,
+        y,
+        opening,
+        show_part_names,
+        common_shortest,
+        [RowRanges() for _ in system.parts],
     )
     for cell_index, (_cell, width) in enumerate(
         zip(system.cells, system.widths, strict=True)
@@ -281,6 +291,8 @@ def _draw_system(
                 else None
             ),
         )
+    for ranges in row.ranges:
+        ranges.draw(scene)
     _draw_ending_brackets(scene, style, system, y, layout.ending_spans_by_part)
     _draw_system_tuplets(scene, tuplet_lanes, style, system_node_start)
     return note_index

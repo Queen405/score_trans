@@ -5,15 +5,17 @@ from __future__ import annotations
 from dataclasses import replace
 from fractions import Fraction
 
-from ....models.score import Measure
+from ....models.score import Measure, TextBlock
 from .cells import _spacing_profile
 from .fonts import font_registry
 from .geometry import measure_event_ink
 from .layout_types import TextLayout, _PitchOverrides
+from .measure_frame import MeasureFrame
 from .pitch_offsets import _event_pitch_override
 from .primitives import _text
 from .scene import BBox, PublicationScene
 from .style import PublicationStyle
+from .range_ink import _upper_range_top, RowRanges, range_layouts, lyric_links
 from .text_blocks import _measure_text_blocks
 from .text_metrics import lyric_text_box
 
@@ -93,7 +95,7 @@ def _measure_text_layout(
     pitch_overrides: _PitchOverrides | None = None,
 ) -> list[TextLayout]:
     blocks = _measure_text_blocks(measure)
-    if not blocks:
+    if not blocks and not measure.ranges:
         return []
 
     event_bottom = max(
@@ -120,6 +122,20 @@ def _measure_text_layout(
         )
     )
     layouts: list[TextLayout] = []
+    layouts.extend(
+        range_layouts(
+            measure,
+            inner_left,
+            inner_right,
+            _upper_range_top(measure, y, style, pitch_overrides),
+            y + event_bottom,
+            time_positions,
+            style,
+        )
+    )
+    event_bottom = max(
+        [event_bottom, *[item.bbox.y + item.bbox.height - y for item in layouts]]
+    )
     previous_bottom = event_bottom
     verse_baselines: dict[int, float] = {}
     lyric_lane_bottom = event_bottom
@@ -138,6 +154,7 @@ def _measure_text_layout(
         else event_bottom
     )
     for index, block in enumerate(blocks):
+        next_block = None
         font_size = block.font_size or (
             style.lyric_size if block.role == "lyric" else style.annotation_size
         )
@@ -171,21 +188,8 @@ def _measure_text_layout(
                 y + previous_bottom + style.text_lane_gap - ink_top,
             )
         if block.role == "lyric":
-            next_block = next(
-                (
-                    candidate
-                    for candidate in blocks[index + 1 :]
-                    if candidate.role == "lyric"
-                    and (candidate.lyric_verse or 1) == (block.lyric_verse or 1)
-                ),
-                None,
-            )
-            melisma = bool(
-                next_block
-                and next_block.start is not None
-                and block.duration is not None
-                and next_block.start > block.start + block.duration
-            )
+            next_block = _following_lyric(blocks, index)
+            melisma = _is_melisma(block, next_block)
             lyric_box = lyric_text_box(block.text, font_size, melisma=melisma)
             center_x = max(
                 x - lyric_box.left,
@@ -205,12 +209,8 @@ def _measure_text_layout(
                 ink_bottom - ink_top,
             )
         layouts.append(
-            TextLayout(
-                block.text,
-                bbox,
-                "lyric" if block.role == "lyric" else "annotation",
-                index,
-                font_size,
+            _positioned_text(
+                block, bbox, index, font_size, next_block, measure.duration
             )
         )
         if block.role != "lyric":
@@ -243,17 +243,17 @@ def _measure_lyric_event_bottom(
 
 def _draw_measure_text(
     scene: PublicationScene,
-    measure: Measure,
-    x: float,
-    y: float,
-    width: float,
-    style: PublicationStyle,
+    ranges: RowRanges,
+    frame: MeasureFrame,
     *,
     event_spans: list[tuple[Fraction, Fraction, float]] | None = None,
     shared_positions: dict[Fraction, float] | None = None,
     pitch_overrides: _PitchOverrides | None = None,
 ) -> None:
-    for layout in _measure_text_layout(
+    measure, style = frame.measure, frame.style
+    x, width = frame.x, frame.width
+    y = frame.y + frame.part_layout.text_offset
+    layouts = _measure_text_layout(
         measure,
         x,
         width,
@@ -262,7 +262,14 @@ def _draw_measure_text(
         event_spans=event_spans,
         shared_positions=shared_positions,
         pitch_overrides=pitch_overrides,
-    ):
+    )
+    positions = dict(shared_positions or {})
+    positions.update({start: px for start, _, px in event_spans or []})
+    lyric_links(scene, layouts, measure, positions, x + width - style.barline_gutter)
+    for layout in layouts:
+        if layout.role == "range":
+            ranges.add(scene, layout, measure.ranges[layout.lane_index])
+            continue
         ink_left, ink_top, _right, _bottom = font_registry().ink_bounds(
             layout.text,
             layout.font_size,
@@ -294,3 +301,54 @@ def _draw_measure_text(
             x + width if layout.role == "lyric" else x + width - style.barline_gutter
         )
         scene.add(node)
+
+
+def _following_lyric(blocks: list[TextBlock], index: int) -> TextBlock | None:
+    block = blocks[index]
+    return next(
+        (
+            candidate
+            for candidate in blocks[index + 1 :]
+            if candidate.role == "lyric"
+            and (candidate.lyric_verse or 1) == (block.lyric_verse or 1)
+        ),
+        None,
+    )
+
+
+def _is_melisma(block: TextBlock, next_block: TextBlock | None) -> bool:
+    return bool(
+        next_block
+        and next_block.start is not None
+        and block.duration is not None
+        and next_block.start > (block.start or Fraction()) + block.duration
+    )
+
+
+def _positioned_text(
+    block: TextBlock,
+    bbox: BBox,
+    index: int,
+    font_size: float,
+    next_block: TextBlock | None,
+    duration: Fraction,
+) -> TextLayout:
+    return TextLayout(
+        block.text.removesuffix("-")
+        if block.role == "lyric" and len(block.text) > 1
+        else block.text,
+        bbox,
+        "lyric" if block.role == "lyric" else "annotation",
+        index,
+        font_size,
+        verse=block.lyric_verse or 1,
+        start=block.start,
+        until=(
+            next_block.start
+            if next_block and next_block.start is not None
+            else duration
+        )
+        if block.role == "lyric"
+        else Fraction(),
+        hyphen=block.text.endswith("-"),
+    )

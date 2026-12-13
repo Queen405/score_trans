@@ -1,6 +1,7 @@
 """将长音及休止拆为可见片段，原始事件的时值与来源保持不变。"""
 
 from __future__ import annotations
+from ....domain.range_marks import written_event
 
 from dataclasses import replace
 from fractions import Fraction
@@ -32,7 +33,7 @@ def _generated_silence(event: Event, measure: Measure) -> bool:
 
 def _visual_events(measure: Measure) -> list[Event]:
     events = [
-        e
+        written_event(e)
         for e in measure.events
         if not (e.kind == "rest" and e.hidden and e.tuplet_id is None)
     ]

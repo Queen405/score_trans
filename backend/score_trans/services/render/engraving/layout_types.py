@@ -205,6 +205,10 @@ class TextLayout:
     lane_index: int
     font_size: float
     source_ids: tuple[str, ...] = ()
+    verse: int = 1
+    start: Fraction | None = None
+    until: Fraction = Fraction()
+    hyphen: bool = False
 
 
 @dataclass(slots=True)
