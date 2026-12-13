@@ -239,3 +239,13 @@ test('history preview support is defined in one place', () => {
   assert.equal(historyPageState.isPreviewableHistoryFile('score.PDF'), true)
   assert.equal(historyPageState.isPreviewableHistoryFile('score.musicxml'), false)
 })
+
+test('restored file checks only retain identity and file references', () => {
+  const page = {
+    id: 7, input_file_name: 'page.png', input_file_id: 'image', source_document_file_id: 'pdf',
+    musicxml_file_id: 'xml', svg_file_id: 'svg', overlay_file_id: 'layer', source_map_file_id: 'map', omr_file_id: 'omr',
+  }
+  assert.deepEqual(historyPageState.restoredFileRefs({
+    ...page, original_musicxml: '<score/>', working_musicxml: '<score/>', text_anchors: [{}], jianpu_text: '1 |',
+  }), page)
+})

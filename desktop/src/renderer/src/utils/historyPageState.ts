@@ -3,6 +3,23 @@ import type { TaskPageInput, TaskPageStatus } from '../models/workspace'
 import type { HistoryPage } from '../models/types'
 import type { HistoryPagePatchDetail } from './historyEvents'
 
+/** 恢复后的文件检查无需长期持有另一份谱面、锚点和原始 MusicXML。 */
+export function restoredFileRefs(page: HistoryPage) {
+  return {
+    id: page.id,
+    input_file_name: page.input_file_name,
+    input_file_id: page.input_file_id,
+    source_document_file_id: page.source_document_file_id,
+    musicxml_file_id: page.musicxml_file_id,
+    svg_file_id: page.svg_file_id,
+    overlay_file_id: page.overlay_file_id,
+    source_map_file_id: page.source_map_file_id,
+    omr_file_id: page.omr_file_id,
+  }
+}
+
+export type RestoredFileRefs = ReturnType<typeof restoredFileRefs>
+
 export function historyPagePatchFromPage(page: HistoryPage): HistoryPagePatchDetail {
   return {
     id: page.id,

@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import type { HistoryBatch, HistoryPage } from '../models/types'
 import type { JianpuLayoutConfig } from '../utils/jianpuLayout'
-import { restoreSourcePage } from '../utils/historyPageState'
+import { restoreSourcePage, restoredFileRefs, type RestoredFileRefs } from '../utils/historyPageState'
 import { liveRecognitionTaskPatch } from '../utils/liveRecognitionState'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -9,7 +9,7 @@ export interface HistoryPageNameClick {
   pageId: number
   previousBatchId: string | null
   previousPageId: string | null
-  previousRestoredPages: Map<number, HistoryPage>
+  previousRestoredPages: Map<number, RestoredFileRefs>
   wasViewingFinal: boolean
   previousRenderPageIndex: number
   selection: number
@@ -71,7 +71,7 @@ export function useHistoryPageSelection({
 /** 只有更换批次或当前工作区缺少目标页时，才从历史快照重建整个工作区。 */
 export function loadHistoryBatch(
   store: ReturnType<typeof useWorkspaceStore>, batch: HistoryBatch, pageIndex: number, retainPreviousBatches: boolean,
-): { retainedBatchIds: string[]; layoutVersionChanged: boolean } {
+): { retainedBatchIds: string[]; layoutVersionChanged: boolean; files: Map<number, RestoredFileRefs> } {
   const engineChanged = !!batch.current_engine_version && batch.engine_version !== batch.current_engine_version
   const renderOutputStale = !!batch.render_output_stale || engineChanged
   const pendingHistoryPageIds = batch.pending_jianpu_page_ids ?? []
@@ -95,5 +95,6 @@ export function loadHistoryBatch(
     { retainPreviousBatches },
   )
   const layoutVersionChanged = engineChanged && !batch.render_output_stale
-  return { retainedBatchIds, layoutVersionChanged }
+  const files = new Map(batch.pages.map(entry => [entry.id, restoredFileRefs(entry)]))
+  return { retainedBatchIds, layoutVersionChanged, files }
 }

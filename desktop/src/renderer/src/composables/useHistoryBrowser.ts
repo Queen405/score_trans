@@ -51,7 +51,7 @@ export function useHistoryBrowser({
   let stopHistoryUpdatedListener: (() => void) | null = null
   let stopHistoryPagePatchedListener: (() => void) | null = null
   let restoreSelection = 0
-  let restoredPages = new Map<number, HistoryPage>()
+  let restoredPages: HistoryPageNameClick['previousRestoredPages'] = new Map()
   useRestoredFiles(id => restoredPages.get(id))
 
   const list = useHistoryList((refresh): void => { details.refreshSummary(refresh) })
@@ -152,9 +152,9 @@ export function useHistoryBrowser({
     const allPages = batch.pages
     const pageIndex = allPages.findIndex((entry) => entry.id === page.id)
     if (pageIndex < 0) return
-    restoredPages = new Map(allPages.map(entry => [entry.id, entry]))
     const preview = click && historyPageNameClick === click ? click : null
-    const { retainedBatchIds, layoutVersionChanged } = loadHistoryBatch(store, batch, pageIndex, !!preview)
+    const { retainedBatchIds, layoutVersionChanged, files } = loadHistoryBatch(store, batch, pageIndex, !!preview)
+    restoredPages = files
     const restoredBatchId = store.currentBatchId
     const stillRestored = () => selection === restoreSelection && restoredBatchId === store.currentBatchId
     const flashRestoredPage = () => flashCurrentPageSection('convert.log.sourceHistoryRestore')

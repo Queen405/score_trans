@@ -5,12 +5,12 @@ import { filesApi } from '../api/files'
 import { requireData } from '../api/client'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
-import type { HistoryPage } from '../models/types'
+import type { RestoredFileRefs } from '../utils/historyPageState'
 import type { TaskPage } from '../models/workspace'
 import { t } from '../i18n'
 
 /** 按当前源页检查文件。切换后返回的缺失报告不能清掉新页刚恢复的原谱和锚点。 */
-export function useRestoredFiles(lookup: (id: number) => HistoryPage | undefined) {
+export function useRestoredFiles(lookup: (id: number) => RestoredFileRefs | undefined) {
   const store = useWorkspaceStore()
   const log = useLogStore()
   const message = useMessage()
@@ -24,7 +24,7 @@ export function useRestoredFiles(lookup: (id: number) => HistoryPage | undefined
     if (entry) void validateRestoredBatchFiles([entry])
   }, { flush: 'post' })
 
-  async function validateRestoredBatchFiles(pages: HistoryPage[]): Promise<void> {
+  async function validateRestoredBatchFiles(pages: RestoredFileRefs[]): Promise<void> {
     const seq = ++restoreCheckSeq
     const fileIds = pages
       .flatMap((entry) => [
