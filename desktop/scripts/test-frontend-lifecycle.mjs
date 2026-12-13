@@ -815,3 +815,19 @@ test('staccatissimo variants can be selected as articulations, never as ornament
     assert.equal(descriptor.candidateMatchesTag(shape, 'ornament'), false)
   }
 })
+
+test('分谱校对提示在重新转写时保留，重新识别成功后清除', async () => {
+  const load = createLoader()
+  const { transcribePage } = load('composables/recognition/transcriptionPage.ts')
+  const { recognitionStatus } = load('utils/recognitionResults.ts')
+  const warning = { key: 'warning.movementParts', params: { index: 2, before: 2, after: 3 } }
+  const doc = { jianpu_text: '1=C\n4/4\nw1 |', warnings: [{ key: 'warning.slurs' }] }
+  const page = { status: 'completed', errorMessage: [warning], svgFileIds: [], inputFileName: 'score.png' }
+  const refreshed = await transcribePage(page, doc, undefined, false, false)
+  assert.equal(refreshed.status, 'completed')
+  assert.equal(recognitionStatus(refreshed), 'review')
+  assert.equal(recognitionStatus({ ...refreshed, status: 'failed' }), 'failed')
+  const result = { ...doc, warnings: [], musicxml_file_id: 'xml', render_pages: [] }
+  const recognized = await transcribePage(refreshed, doc, result, false, false)
+  assert.equal(recognitionStatus(recognized), 'completed')
+})

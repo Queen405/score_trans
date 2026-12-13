@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from '../i18n/notice'
 import type { AiTranscribeResponse, InstrumentProfile, PipelineResponse } from '../models/types'
 import type { TaskPage } from '../models/workspace'
 
@@ -48,4 +49,13 @@ export function returnedPipelineOcrText(result: PipelineResponse): string {
 
 export function historyBatchIdForPages(batchPages: TaskPage[]): number | null {
   return batchPages.find((page) => page.historyBatchId != null)?.historyBatchId ?? null
+}
+
+export function movementWarnings(items: LocalizedMessage[] = []): LocalizedMessage[] {
+  return items.filter(({ key }) => key.startsWith('warning.movement'))
+}
+
+/** 校对提示不改变保存状态，已完成的页仍能参与批量排版。 */
+export function recognitionStatus(page: Pick<TaskPage, 'status' | 'errorMessage'>): string {
+  return page.status === 'completed' && movementWarnings(page.errorMessage).length ? 'review' : page.status
 }

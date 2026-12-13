@@ -592,6 +592,7 @@
 
 .upload-status.completed { color: var(--success); }
 .upload-status.failed { color: var(--danger); }
+.upload-status.review,
 .upload-status.processing { color: var(--warning); }
 .upload-status.waiting { color: var(--warning); }
 .upload-status.unrecognized { color: var(--text-tertiary); }

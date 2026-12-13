@@ -255,7 +255,7 @@
             >
               <span class="upload-name">{{ page.inputFileName }}</span>
               <div class="upload-info-footer">
-                <span :class="['upload-status', page.status]">{{ statusText(page) }}</span>
+                <span :class="['upload-status', recognitionStatus(page)]">{{ statusText(page) }}</span>
                 <div
                   v-if="canRotateImage(page)"
                   class="upload-rotate"
@@ -323,6 +323,7 @@
 
 <script setup lang="ts">
 import { notice } from '../i18n/notice'
+import { recognitionStatus } from '../utils/recognitionResults'
 import FileUploader from '../components/FileUploader.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -488,17 +489,16 @@ function statusText(page: TaskPage): string {
     const percent = pageRecognitionPercent(page)
     return percent > 0 ? `${Math.round(percent)}%` : t('recognize.status.processing')
   }
-  if (page.status === 'failed' && !page.inputFileId) {
-    return t('recognize.status.needReupload')
-  }
+  if (page.status === 'failed' && !page.inputFileId) return t('recognize.status.needReupload')
   const map: Record<string, string> = {
     completed: t('recognize.status.completed'),
+    review: t('recognize.status.review'),
     transcription_pending: t('recognize.transcription.pagePending'),
     failed: t('recognize.status.failed'),
     pending: t('recognize.status.pending'),
     unrecognized: t('recognize.status.unrecognized'),
   }
-  return map[page.status] ?? ''
+  return map[recognitionStatus(page)] ?? ''
 }
 
 function isPageSelected(pageId: string): boolean {

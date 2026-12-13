@@ -69,6 +69,7 @@ const recognize: typeof zhRecognize = {
     savedForRetry: 'Saved recognition results for {n} pages. You can retry transcription.',
   },
   status: {
+    review: 'Review needed',
     queued: 'Queued',
     processing: 'Processing',
     needReupload: 'Re-upload needed',

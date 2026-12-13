@@ -67,6 +67,7 @@ const recognize = {
     savedForRetry: '已保存 {n} 页识别结果，可以重试转写',
   },
   status: {
+    review: '待校对',
     queued: '排队中',
     processing: '处理中',
     needReupload: '需重新上传',
