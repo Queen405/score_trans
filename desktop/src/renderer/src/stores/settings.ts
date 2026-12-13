@@ -17,7 +17,6 @@ import {
 export const useSettingsStore = defineStore('settings', () => {
   const current = reactive(readPreferences({}))
   const { layout: jianpuLayoutRequest, ...preferences } = toRefs(current)
-  const jianpuBreakBeamsAtBeat = computed(() => current.layout.jianpu_break_beams_at_beat)
   const {
     dataDir, cacheDir, activeDataDir, activeCacheDir, storageConfigPath, storageRestartRequired,
     cacheSizeBytes, cacheSizeAvailable, cacheSizeLoading, cacheSizeError,
@@ -312,7 +311,6 @@ export const useSettingsStore = defineStore('settings', () => {
     cacheSizeError,
     storageRestartRequired,
     jianpuLayoutRequest,
-    jianpuBreakBeamsAtBeat,
     providerOptions,
     savedProviders,
     ocrApiKeySet: computed(() => savedProviders.ocr.apiKeySet),

@@ -115,6 +115,7 @@ test('a real local commit changes only the selected source range without repagin
     '../api/render': { renderApi: {
       batchA4: () => assert.fail('unexpected pagination'),
       batchMeasurePreview: async input => {
+        assert.equal(input.break_beams_at_beat, false)
         previews.push(input.draft)
         return { data: { svg: '<svg/>' } }
       },
@@ -128,7 +129,7 @@ test('a real local commit changes only the selected source range without repagin
   t.after(() => scope.stop())
   const text = ref('1 | 2 |')
   const inputs = {
-    jianpuText: text, currentLayoutConfig: ref({}), finalSvgFileId: ref('base'),
+    jianpuText: text, currentLayoutConfig: ref({ jianpu_break_beams_at_beat: false }), finalSvgFileId: ref('base'),
     finalSvgFileIds: ref(['base']), currentHistoryBatchId: () => null,
     isViewingFinal: ref(true), playbackPosition: ref({ tick: 9 }),
   }

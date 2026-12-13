@@ -54,7 +54,7 @@ test('排版与密钥草稿独立，取消不写设置，保存只提交用户�
   assert.equal(updates.length, 1)
   const [payload] = updates
   for (const field of Object.keys(layout)) assert.equal(payload[field], store.jianpuLayoutRequest[field], field)
-  assert.equal(store.jianpuBreakBeamsAtBeat, false)
+  assert.equal(store.jianpuLayoutRequest.jianpu_break_beams_at_beat, false)
   assert.equal(payload.jianpu_margin_left_mm, 14)
   assert.equal(payload.ai_api_key, 'changed')
   assert.equal('assistant_api_key' in payload, false)

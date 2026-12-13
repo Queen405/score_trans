@@ -1,6 +1,5 @@
 import { computed, ref, watch, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useSettingsStore } from '../stores/settings'
 import { type JianpuLayoutConfig } from '../utils/jianpuLayout'
 import { renderApi, type MeasureEditBox } from '../api/render'
 import {
@@ -35,7 +34,6 @@ export function useMeasureJournal({
 }: MeasureJournalOptions) {
   const store = useWorkspaceStore()
   const message = useMessage()
-  const settings = useSettingsStore()
 
   const inlineMeasureEditText = ref<string | null>(null)
   const measureIndexUnavailable = ref(false)
@@ -71,7 +69,7 @@ export function useMeasureJournal({
       if (change.fileId !== fileId || change.previewSvg || !change.text.trim() || restoredMeasurePreviews.has(key)) continue
       const result = await renderApi.batchMeasurePreview({
         draft: change.text, key: change.box.key, beats: change.box.beats, beat_type: change.box.beat_type,
-        break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+        break_beams_at_beat: currentLayoutConfig.value.jianpu_break_beams_at_beat,
         jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
         jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
       }, controller.signal)
@@ -118,7 +116,7 @@ export function useMeasureJournal({
 
   function previewKey(fileId: string, box: MeasureEditBox, draft: string): string {
     return JSON.stringify([
-      fileId, measureBoxKey(box), settings.jianpuBreakBeamsAtBeat,
+      fileId, measureBoxKey(box), currentLayoutConfig.value.jianpu_break_beams_at_beat,
       currentLayoutConfig.value.jianpu_note_font, currentLayoutConfig.value.jianpu_note_weight, draft,
     ])
   }
@@ -141,7 +139,7 @@ export function useMeasureJournal({
       key: box.key,
       beats: box.beats,
       beat_type: box.beat_type,
-      break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+      break_beams_at_beat: currentLayoutConfig.value.jianpu_break_beams_at_beat,
       jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
       jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
     }, signal)

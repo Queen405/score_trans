@@ -56,7 +56,7 @@ export function useDocumentEditing({ publication, journal, jianpuText, closeLayo
   watch(
     [
       jianpuText, liveCursorOffset, liveRenderEnabled, initialMeasureNumber,
-      () => store.currentBatchId, () => settings.jianpuBreakBeamsAtBeat,
+      () => store.currentBatchId, () => currentLayoutConfig.value.jianpu_break_beams_at_beat,
       () => currentLayoutConfig.value.jianpu_note_font, () => currentLayoutConfig.value.jianpu_note_weight,
       isViewingFinal,
     ],
@@ -69,7 +69,7 @@ export function useDocumentEditing({ publication, journal, jianpuText, closeLayo
           cursor_offset: cursorOffset,
           measure_number_mode: 'none',
           initial_measure_number: initialNumber,
-          jianpu_break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
+          jianpu_break_beams_at_beat: currentLayoutConfig.value.jianpu_break_beams_at_beat,
           jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
           jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
         },
