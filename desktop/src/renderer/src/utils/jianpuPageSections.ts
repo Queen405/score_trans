@@ -18,7 +18,7 @@ interface JianpuPageMarker {
 
 const PAGE_MARKER_PATTERN = /^\s*\/\/\s*@page\s+(\d+)(?:\s+name=("(?:\\.|[^"\\])*"))?\s*$/
 const PAGE_MARKER_PREFIX_PATTERN = /^\s*\/\/\s*@page\b/
-export const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+\s+name="(?:\\.|[^"\\])*"\s*$/
+export const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+\s+name="(?:\\.|[^"\\])*"(?:[ \t]+group[ \t]*=[ \t]*\d+)?\s*$/
 
 export function normalizeLineEndings(text: string): string {
   return text.replace(/\r\n?/g, '\n')

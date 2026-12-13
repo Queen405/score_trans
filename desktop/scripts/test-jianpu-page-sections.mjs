@@ -301,3 +301,10 @@ test('lyric block lines show their covered measure numbers and never advance the
   assert.deepEqual(jianpuMeasureIndex(text).labels, ['1-2', '1-2', ''])
   assert.equal(jianpuMeasureIndex(text).pages.reduce((total, page) => total + page.measureCount, 0), 2)
 })
+
+test('part group allows spaces around equals without crossing a line', () => {
+  for (const group of ['group = 1', 'group=1', 'group =1', 'group= 1']) {
+    assert.ok(utils.PART_MARKER_PATTERN.test('// @part 1 name="Piano (staff 1)" ' + group))
+  }
+  assert.ok(!utils.PART_MARKER_PATTERN.test('// @part 1 name="A" group=\n1'))
+})

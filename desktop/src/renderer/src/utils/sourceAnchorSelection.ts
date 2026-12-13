@@ -201,7 +201,7 @@ export function textOffsetAtLineColumn(
   return offset + Math.min(column, line.length)
 }
 
-const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+\s+name="(?:\\.|[^"\\])*"\s*$/gm
+const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+\s+name="(?:\\.|[^"\\])*"(?:[ \t]+group[ \t]*=[ \t]*\d+)?\s*$/gm
 
 export function sourceAnchorRange(
   anchors: SelectableSourceAnchor[],
