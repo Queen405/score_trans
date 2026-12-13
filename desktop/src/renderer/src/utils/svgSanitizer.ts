@@ -28,6 +28,7 @@ const DATA_ATTRIBUTES = new Set([
   'data-part-index',
   'data-measure-key',
   'data-note-token',
+  'data-voice',
   'data-source-id',
   'data-source-ids',
   'data-bbox',

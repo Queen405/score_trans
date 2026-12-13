@@ -210,3 +210,13 @@ test('drafts with new layout are mounted in the rendered measure, never inside t
   assert.match(source, /originals\[0\]!\.before\(overlay\)/)
   assert.match(source, /const undo = replaceMeasureDrawing\(editor\.box/)
 })
+
+test('voice selection excludes separators, comments and closing barlines', () => {
+  const { voiceSelection } = createLoader()('utils/measureVoices.ts')
+  const text = '1 2  // 🌼 &\n &  5 6 & w0 :|'
+  for (const [i, expected] of ['1 2', '5 6', 'w0'].entries()) {
+    const { start, end } = voiceSelection(text, i)
+    assert.equal(text.slice(start, end), expected)
+  }
+  assert.deepEqual(voiceSelection('1 2 |', 1), { start: 4, end: 4 })
+})

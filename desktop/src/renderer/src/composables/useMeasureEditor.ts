@@ -2,8 +2,9 @@ import { ref, watch, nextTick } from 'vue'
 import type { usePublicationLinks } from './usePublicationLinks'
 import { useMeasurePopup } from './useMeasurePopup'
 import { useZoomPan } from './useZoomPan'
-import { setMeasureZoneGeometry } from '../utils/publicationMeasureSvg'
+import { clickedVoice, setMeasureZoneGeometry } from '../utils/publicationMeasureSvg'
 import { sanitizeSvg } from '../utils/svgSanitizer'
+import { measureRows, voiceSelection } from '../utils/measureVoices'
 import { type MeasureChange } from '../utils/measureEdits'
 import type { PublicationMeasureEdit, RenderPageMeasureBox } from '../models/types'
 import type { BatchMeasurePreviewResponse } from '../models/contracts'
@@ -121,15 +122,8 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
   })
 
   function measureOriginalText(box: RenderPageMeasureBox): string {
-    const start = box.source_start
-    const end = box.source_end
-    if (start === null || start === undefined || end === null || end === undefined) return ''
-    const pageIndex = box.source_page_index
-    if (pageIndex === null || pageIndex === undefined) return ''
-    const pageText = props.measurePageTexts[pageIndex]
-    if (typeof pageText !== 'string') return ''
-    // Offsets are UTF-16 code units, matching JavaScript string indexes.
-    return pageText.slice(start, end)
+    if (box.source_page_index == null || box.source_start == null || box.source_end == null) return ''
+    return props.measurePageTexts[box.source_page_index]?.slice(box.source_start, box.source_end) ?? ''
   }
 
   function clearMeasureHotZones(): void {
@@ -194,7 +188,7 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
             .find((item) => measureKey(item) === key)
           if (!current) return
           event.stopPropagation()
-          selectMeasure(current)
+          selectMeasure(current, clickedVoice(svg, key, event.clientY))
         })
         content.appendChild(rect)
       }
@@ -213,36 +207,34 @@ export function useMeasureEditor({ rootCoordinateBBox, targetBBox, mountedSvgFil
     syncMeasureSelection()
   }
 
-  async function selectMeasure(box: RenderPageMeasureBox): Promise<void> {
+  async function selectMeasure(box: RenderPageMeasureBox, voice?: number): Promise<void> {
     const editor = measureEditor.value
-    if (editor && measureKey(editor.box) === measureKey(box)) {
+    if (editor && measureKey(editor.box) === measureKey(box) && voice === undefined) {
       measureTextareaRef.value?.focus({ preventScroll: true })
       return
     }
     if (!(await flushMeasureEdit())) return
     const next = props.measureBoxes.find((item) => measureKey(item) === measureKey(box))
-    if (next && canEditMeasure(next)) openMeasureEditor(next)
+    if (next && canEditMeasure(next)) openMeasureEditor(next, voice)
   }
 
-  function openMeasureEditor(box: RenderPageMeasureBox): void {
+  function openMeasureEditor(box: RenderPageMeasureBox, voice?: number): void {
     restoreMeasureDraft()
     const original = measureOriginalText(box)
+    const rows = measureRows(props.measureBoxes, box)
+    const lane = rows.length > 1 ? rows.findIndex(row => row.part_index === box.part_index) : voice
+    const selection = lane === undefined ? { start: original.length, end: original.length } : voiceSelection(original, lane)
     measureEditor.value = {
       box,
       original,
       pendingDraft: null,
-      selectionStart: original.length,
-      selectionEnd: original.length,
+      selectionStart: selection.start,
+      selectionEnd: selection.end,
       selectionDirection: 'none',
       restoreFocus: true,
     }
     measureDraft.value = original
-    void nextTick(() => {
-      const element = measureTextareaRef.value
-      if (!element) return
-      element.focus()
-      element.setSelectionRange(element.value.length, element.value.length)
-    })
+    restoreMeasureEditorState()
   }
 
   function captureMeasureEditorState(): void {

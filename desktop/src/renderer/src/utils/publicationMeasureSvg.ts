@@ -34,3 +34,20 @@ export function measureNoteBaseline(groups: readonly SVGGElement[], coordinateSp
   }
   return Number.isFinite(baseline) ? baseline : undefined
 }
+
+/** 自动模式的多个声线可能共用一个热区，按可见数字与点击位置的距离定位。 */
+export function clickedVoice(svg: SVGSVGElement, key: string, y: number): number | undefined {
+  const overlay = svg.querySelector(`.measure-inline-preview[data-preview-measure-key="${key}"]`)
+  const group = overlay ?? findMeasureGroup(svg, key)
+  if (!group) return
+  const distances = new Map<number, number>()
+  for (const note of group.querySelectorAll('[data-voice] > .note')) {
+    const voice = Number(note.parentElement?.getAttribute('data-voice'))
+    if (!Number.isInteger(voice) || voice < 1) continue
+    const rect = note.getBoundingClientRect()
+    const distance = Math.abs(y - rect.top - rect.height / 2)
+    distances.set(voice, Math.min(distance, distances.get(voice) ?? Infinity))
+  }
+  if (distances.size > 1) return [...distances].sort((a, b) => a[1] - b[1])[0]![0] - 1
+  return undefined
+}

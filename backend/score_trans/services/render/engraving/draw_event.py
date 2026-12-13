@@ -118,6 +118,8 @@ def _source_attributes(
         "data-source-ids": " ".join(source_ids),
         "data-bbox": bbox.as_data(),
     }
+    if event.voice:
+        attrs["data-voice"] = event.voice
     if source_ids:
         attrs["data-source-id"] = source_ids[0]
     if event.source_start_utf16 is not None:
