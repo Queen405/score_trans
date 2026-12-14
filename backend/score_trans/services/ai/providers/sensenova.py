@@ -15,7 +15,7 @@ _MAX_REASONING_EFFORT = "max"
 
 
 class SenseNovaVisionProvider(OpenAICompatibleVisionProvider):
-    """商汤 SenseNova 6.8 Flash — 视觉转写使用最高思考档位。"""
+    """商汤 SenseNova 6.9 Flash — 视觉转写使用最高思考档位。"""
 
     extra_body: dict[str, Any] = {"reasoning_effort": _MAX_REASONING_EFFORT}
 
@@ -26,7 +26,7 @@ class SenseNovaVisionProvider(OpenAICompatibleVisionProvider):
 
 
 class SenseNovaChatProvider(OpenAICompatibleChatProvider):
-    """商汤 SenseNova 6.8 Flash — 使用 reasoning_effort 切换思考。"""
+    """商汤 SenseNova 6.9 Flash — 使用 reasoning_effort 切换思考。"""
 
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
         if enable_thinking is None:
