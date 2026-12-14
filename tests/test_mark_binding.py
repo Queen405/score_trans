@@ -135,13 +135,13 @@ def test_overridden_dynamic_does_not_borrow_source() -> None:
 
 
 @pytest.mark.parametrize("body", [r"\p \f1 2 3 4 |", r"\p h$\f 1 2 3$ 4 5 |"])
-def test_inline_dynamic_consumes_pending_dynamic(body: str) -> None:
+def test_inline_dynamic_preserves_pending_source_for_next_note(body: str) -> None:
     nodes = _render(body, [(0, 2, "dynamic")])
     assert [
         (n.get("aria-label"), n.get("data-source-ids"))
         for n in nodes
         if n.get("class") == "dynamic"
-    ] == [("f", None)]
+    ] == [("f", None), ("p", "p3|s1:i1")]
 
 
 @pytest.mark.parametrize(

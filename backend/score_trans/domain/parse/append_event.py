@@ -54,8 +54,8 @@ def _attach_prefixes(state: ScoreState, event: Event) -> None:
         event.dynamic = state.pending.dynamic
         if state.pending.dynamic_offset is not None:
             event.prefix_offsets.append(state.pending.dynamic_offset)
-    state.pending.dynamic = None
-    state.pending.dynamic_offset = None
+        state.pending.dynamic = None
+        state.pending.dynamic_offset = None
 
 
 def _apply_marks(state: ScoreState, event: Event) -> None:
