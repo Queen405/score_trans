@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PUBLICATION_ENGINE_VERSION = "publication-126"
+PUBLICATION_ENGINE_VERSION = "publication-128"
 # 100% 沿用原始出版坐标的 88%，与用户选择的整体缩放分开。
 BASE_CONTENT_SCALE_PERCENT = 88
 DEFAULT_CONTENT_SCALE_PERCENT = 100
@@ -98,6 +98,7 @@ class A4VerticalGapRequest(BaseModel):
 
 class A4LayoutRequest(A4VerticalGapRequest, NoteTypographyRequest):
     jianpu_balance_systems: bool = True
+    jianpu_page_fill_percent: int = Field(default=90, ge=50, le=100)
     jianpu_content_scale_percent: int = Field(
         default=DEFAULT_CONTENT_SCALE_PERCENT,
         ge=MIN_CONTENT_SCALE_PERCENT,

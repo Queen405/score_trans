@@ -1165,6 +1165,11 @@ export type components = {
              */
             jianpu_note_weight?: number;
             /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
@@ -1638,6 +1643,11 @@ export type components = {
              */
             jianpu_note_weight?: number;
             /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
@@ -1720,7 +1730,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-126
+             * @default publication-128
              */
             engine_version?: string;
             /** Id */
@@ -1761,7 +1771,7 @@ export type components = {
             created_at: string;
             /**
              * Current Engine Version
-             * @default publication-126
+             * @default publication-128
              */
             current_engine_version?: string;
             /** Display Name */
@@ -1773,7 +1783,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-126
+             * @default publication-128
              */
             engine_version?: string;
             /** Id */
@@ -2020,6 +2030,11 @@ export type components = {
              */
             jianpu_note_weight?: number;
             /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
@@ -2225,6 +2240,11 @@ export type components = {
              * @default 700
              */
             jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -2598,6 +2618,11 @@ export type components = {
              * @default 700
              */
             jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -3078,7 +3103,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-126
+             * @default publication-128
              */
             engine_version?: string;
             /** Error Message */
@@ -3264,7 +3289,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-126
+             * @default publication-128
              */
             engine_version?: string;
             /** Error Message */
@@ -3552,6 +3577,11 @@ export type components = {
              */
             jianpu_note_weight?: number;
             /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
@@ -3811,7 +3841,7 @@ export type components = {
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-126
+             * @default publication-128
              */
             engine_version?: string;
             /**
@@ -3991,6 +4021,11 @@ export type components = {
              */
             jianpu_note_weight?: number;
             /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
@@ -4159,6 +4194,11 @@ export type components = {
              * @default 700
              */
             jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
             /**
              * Jianpu Part Gap Percent
              * @default 75
@@ -4486,6 +4526,11 @@ export type components = {
              */
             jianpu_note_weight?: number;
             /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
@@ -4658,6 +4703,8 @@ export type components = {
             jianpu_note_size_percent?: number | null;
             /** Jianpu Note Weight */
             jianpu_note_weight?: number | null;
+            /** Jianpu Page Fill Percent */
+            jianpu_page_fill_percent?: number | null;
             /** Jianpu Part Gap Percent */
             jianpu_part_gap_percent?: number | null;
             /** Jianpu Part Gap Px */

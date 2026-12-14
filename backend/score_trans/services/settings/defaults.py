@@ -34,6 +34,7 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "jianpu_beat_gap_percent",
     "jianpu_break_beams_at_beat",
     "jianpu_balance_systems",
+    "jianpu_page_fill_percent",
     "jianpu_measures_per_system",
     "jianpu_margin_top_mm",
     "jianpu_margin_bottom_mm",

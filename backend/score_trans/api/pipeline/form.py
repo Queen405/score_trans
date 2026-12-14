@@ -73,6 +73,7 @@ class PipelineForm:
     jianpu_break_beams_at_beat: bool = Form(True)
     jianpu_measures_per_system: MeasuresPerSystem = Form(0)
     jianpu_balance_systems: bool = Form(True)
+    jianpu_page_fill_percent: int = Form(90, ge=50, le=100)
     jianpu_margin_top_mm: float = Form(DEFAULT_MARGIN_TOP_MM, ge=0, le=50)
     jianpu_margin_bottom_mm: float = Form(DEFAULT_MARGIN_BOTTOM_MM, ge=0, le=50)
     jianpu_margin_left_mm: float = Form(DEFAULT_MARGIN_LEFT_MM, ge=0, le=50)
