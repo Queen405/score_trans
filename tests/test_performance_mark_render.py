@@ -545,8 +545,10 @@ def test_board_front_flower_has_the_crossbar_inside_its_star() -> None:
     )
     path = next(node for node in group.iter() if node.tag.endswith("path"))
 
-    assert "M -6 -6 H 6" in path.attrib["d"]
-    assert "M -7 3 H 7" in path.attrib["d"]
+    assert path.attrib["d"].count("H") == 3
+    assert "M -6 -7 H 6" in path.attrib["d"]
+    assert "M -7 2 H 7" in path.attrib["d"]
+    assert "M 0 5 C 0 10 4 12 9 12" in path.attrib["d"]
 
 
 def test_vector_mark_primitives_have_explicit_export_paint() -> None:

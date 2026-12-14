@@ -53,3 +53,10 @@ def test_zheng_slide_arrow_endpoint(body: str, left: bool) -> None:
     x, y, cx, cy, end, ey, _, _, tip, *_ = map(float, re.findall(r"-?[\d.]+", path))
     assert cy < min(y, ey)
     assert tip == pytest.approx(min(x, end) if left else max(x, end))
+
+
+def test_on_beat_flower_is_centered_on_digit() -> None:
+    root = _score("guzheng", "^zb q3 q5")
+    _, y, _, h = _box(_glyph(root, "performance-mark"))
+    _, ny, _, nh = _box(_glyph(root, "note"))
+    assert y + h / 2 == pytest.approx(ny + nh / 2, abs=1)

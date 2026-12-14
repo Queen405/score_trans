@@ -130,13 +130,13 @@ def guzheng_marks(
                 stroke_width=width,
             )
         ]
-    if renderer == "guzheng-board-front-flower":
+    if renderer == FLOWER:
         return [
             _path(
-                "M 0 -12 V 0 M -6 -9 L 6 -3 M 6 -9 L -6 -3 "
-                "M -6 -6 H 6 M -7 3 H 7 M -5 7 H 4 V 11 Q 4 14, 8 11",
+                "M 0 -13 V -1 M -5 -10 L 5 -4 M 5 -10 L -5 -4 "
+                "M -6 -7 H 6 M -7 2 H 7 M -7 5 H 7 M 0 5 C 0 10 4 12 9 12",
                 role=role,
-                stroke_width=width,
+                stroke_width=1.6,
             )
         ]
     if renderer == "guzheng-on-beat-flower":

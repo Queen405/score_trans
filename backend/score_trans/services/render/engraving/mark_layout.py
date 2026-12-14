@@ -119,7 +119,7 @@ def _ordered_marks(event: Event) -> tuple[list[str], dict[str, int]]:
     return mark_ids, mark_order
 
 
-_SIDE_MARKS = STRAIGHT_SLIDES | {FLOWER, "finger-pad-slide"}
+_SIDE_MARKS = STRAIGHT_SLIDES | {FLOWER, "finger-pad-slide", "guzheng-on-beat-flower"}
 
 
 def _side_center(
@@ -127,7 +127,7 @@ def _side_center(
 ) -> float:
     if mark_id == FLOWER:
         return digit.top - style.note_size * 0.22
-    if zheng:
+    if zheng and mark_id != "guzheng-on-beat-flower":
         return digit.top + style.note_size * 0.03
     return (digit.top + digit.bottom) / 2
 
