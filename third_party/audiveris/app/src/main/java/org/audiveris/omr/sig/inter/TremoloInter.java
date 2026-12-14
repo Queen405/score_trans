@@ -29,6 +29,7 @@ package org.audiveris.omr.sig.inter;
 import org.audiveris.omr.constant.Constant;
 import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.glyph.Glyph;
+import org.audiveris.omr.glyph.GlyphFactory;
 import org.audiveris.omr.glyph.Shape;
 import static org.audiveris.omr.glyph.Shape.TREMOLO_1;
 import static org.audiveris.omr.glyph.Shape.TREMOLO_2;
@@ -585,7 +586,11 @@ public class TremoloInter
                 try {
                     double grade = totalGrade / trems.size();
                     final Shape shape = TremoloInter.getTremoloShape(count);
-                    final TremoloInter compound = new TremoloInter(null, bounds, shape, grade);
+                    final List<Glyph> parts = trems.stream().map(Inter::getGlyph).toList();
+                    final Glyph glyph = parts.contains(null) ? null
+                            : sig.getSystem().getSheet().getGlyphIndex().registerOriginal(
+                                    GlyphFactory.buildGlyph(parts));
+                    final TremoloInter compound = new TremoloInter(glyph, bounds, shape, grade);
                     sig.addVertex(compound);
                     final Relation rel = relationClass.getDeclaredConstructor().newInstance();
                     sig.addEdge(compound, inter, rel);
