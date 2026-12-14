@@ -112,7 +112,10 @@ def resolve_part_groups(
     _inherit_voice_names(pages)
     if not any(marker.group("group") is not None for marker in markers):
         return
-    locations = {p.part_index: m for p, m in zip(parts, markers, strict=True)}
+    locations = {}
+    for part, marker in zip(parts, markers, strict=True):
+        read_part_group(part, marker, recover)
+        locations[part.part_index] = marker
     keys = score_page_keys([[part.score for part in page] for page in pages])
     declared = _inherited_groups(parts, locations, keys, recover)
     for page in pages:

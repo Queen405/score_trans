@@ -211,7 +211,8 @@ def _parse_document(
     if markers:
         parts = _marked_parts(text, pages, markers, context)
         for part, marker in zip(parts, markers, strict=True):
-            read_part_group(part, marker, context.recover or context.playback)
+            if not part.score.measures:
+                read_part_group(part, marker, context.recover or context.playback)
     else:
         parts = _unmarked_part(text, pages, context)
     document = batch or PageBatch()
