@@ -101,6 +101,8 @@ class BatchPublication:
             page_scores_list.append(page_scores)
 
         document_state.align(recover=not req.strict_syntax).finish()
+        if not any(page_scores_list):
+            raise ValueError("没有可渲染的乐谱小节")
         scores = _join_batch_parts(page_scores_list, req.initial_measure_number)
         return display_voices(
             [display_score(s, req.target_key, req.accidental_mode) for s in scores],
