@@ -182,6 +182,7 @@ class RangeSegment:
     lane: int
     source_ids: list[str] = field(default_factory=list)
     voice: str | None = None
+    end_source_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)

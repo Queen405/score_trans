@@ -631,3 +631,38 @@ def test_inter_provenance_is_unchanged() -> None:
     note = ET.fromstring('<note id="n-s1-i42"/>')
 
     assert _note_provenance(note) == {"note": ["s1:i42"]}
+
+
+def test_scoped_mark_targets_survive_text_render() -> None:
+    text = r"\< ^l (1 2) 3~ ~3 \! | 1. q2 3 0 |"
+    tokens = [
+        (r"\<", "wedge"),
+        ("^l", "ornament"),
+        ("(", "slur"),
+        (")", "slur"),
+        ("~", "tie"),
+        ("~", "tie"),
+        (".", "augmentation_dot"),
+        ("0", "rest"),
+    ]
+    anchors = []
+    cursor = 0
+    for index, (token, role) in enumerate(tokens):
+        start = text.index(token, cursor)
+        cursor = start + len(token)
+        anchors.append(
+            TextAnchor(
+                source_id=f"s1:i{index}", role=role, start_utf16=start, end_utf16=cursor
+            )
+        )
+    score = parse_jianpu_score(text)
+    apply_text_anchors(score, anchors)
+    _tag_score_source_page(score, 4)
+    root = ET.fromstring(render_score_svg(score))
+    for anchor in anchors:
+        role = "note" if anchor.role == "rest" else anchor.role
+        assert any(
+            node.get("data-source-role") == role
+            and f"p4|{anchor.source_id}" in node.get("data-source-ids", "").split()
+            for node in root.iter()
+        ), anchor

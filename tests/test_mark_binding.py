@@ -142,3 +142,41 @@ def test_inline_dynamic_consumes_pending_dynamic(body: str) -> None:
         for n in nodes
         if n.get("class") == "dynamic"
     ] == [("f", None)]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "role"),
+    [(r"\<", r"\!", "wedge"), (r"\8+", r"\8!", "octave-shift")],
+)
+def test_batch_range_endpoints_keep_page(start: str, end: str, role: str) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+    from score_trans.services.render.batch import BatchPublication
+    from score_trans.services.render.main import render_scores_a4_pages
+
+    pages = []
+    for page, token in enumerate((start, end)):
+        text = f"{start} 1 2 3 4 {end} |"
+        offset = text.index(token)
+        anchor = TextAnchor(
+            source_id="s1:i10",
+            role=role,
+            start_utf16=offset,
+            end_utf16=offset + len(token),
+        )
+        pages.append(
+            BatchRenderPageRequest(
+                jianpu_text=text, source_page_index=page, text_anchors=[anchor]
+            )
+        )
+    scores = BatchPublication(None, None, None)._build_batch_scores(
+        BatchRenderRequest(pages=pages)
+    )
+    root = ET.fromstring(render_scores_a4_pages(scores)[0].svg)
+    assert {
+        n.get("data-source-ids")
+        for n in root.iter()
+        if n.get("data-source-role") == role
+    } == {"p0|s1:i10", "p1|s1:i10"}

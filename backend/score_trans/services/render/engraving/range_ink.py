@@ -132,10 +132,11 @@ class RowRanges:
 def draw_range(scene: PublicationScene, layout: TextLayout, seg: RangeSegment) -> None:
     start = len(scene.nodes)
     _draw_range_shape(scene, layout, seg)
-    if seg.source_ids:
-        scene.register_sources(seg.source_ids, layout.bbox)
+    ids = list(dict.fromkeys([*seg.source_ids, *seg.end_source_ids]))
+    if ids:
+        scene.register_sources(ids, layout.bbox)
         for node in scene.nodes[start:]:
-            node.attrs["data-source-ids"] = " ".join(seg.source_ids)
+            node.attrs["data-source-ids"] = " ".join(ids)
             node.attrs["data-source-role"] = (
                 "wedge" if seg.sign in ("<", ">") else "octave-shift"
             )

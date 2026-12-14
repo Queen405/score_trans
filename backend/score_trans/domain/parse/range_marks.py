@@ -41,10 +41,12 @@ def _span(
     bars: list[Measure],
     opening: tuple[int, TextBlock],
     last: int,
-    end: Fraction,
+    closing: TextBlock | None,
     from_xml: bool,
 ) -> bool:
     first, block = opening
+    end = bars[last].duration if closing is None else (closing.start or Fraction())
+    end_ids = closing.direction_sources if closing else []
     start = block.start or Fraction()
     length = sum((m.duration for m in bars[first:last]), Fraction()) + end - start
     if length <= 0:
@@ -68,6 +70,7 @@ def _span(
             block.direction_lane,
             block.direction_sources,
             block.direction_voice,
+            end_ids,
         )
         m.ranges.append(seg)
         _apply_octaves(m, seg, from_xml)
@@ -87,7 +90,7 @@ def link_ranges(
             active[key] = (i, b)
             continue
         opening = active.pop(key, None)
-        if not opening or not _span(bars, opening, i, b.start or Fraction(), from_xml):
+        if not opening or not _span(bars, opening, i, b, from_xml):
             errors.append((bars[i], b))
         elif sign == "8!" and not from_xml:
             b.direction_attributes["size"] = opening[1].direction_attributes["size"]
@@ -104,7 +107,7 @@ def _unclosed(
 ) -> None:
     index, block = opening
     errors.append((bars[index], block))
-    _span(bars, opening, index, bars[index].duration, from_xml)
+    _span(bars, opening, index, None, from_xml)
 
 
 def finish_ranges(

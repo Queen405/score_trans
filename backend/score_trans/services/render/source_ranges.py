@@ -43,21 +43,19 @@ def _join_batch_parts(
 
 def _tag_score_source_page(score: JianpuScore, source_page_index: int) -> None:
     prefix = f"p{source_page_index}|"
+
+    def scoped(ids: list[str]) -> list[str]:
+        return [sid if sid.startswith(prefix) else prefix + sid for sid in ids]
+
     for measure in score.measures:
         measure.source_page_index = source_page_index
+        # Ranges can be linked after page tagging. Keep the endpoint lists shared.
+        for block in measure.text_blocks:
+            block.direction_sources[:] = scoped(block.direction_sources)
         for event in measure.events:
-            event.source_ids = [
-                source_id if source_id.startswith(prefix) else f"{prefix}{source_id}"
-                for source_id in event.source_ids
-            ]
+            event.source_ids = scoped(event.source_ids)
             event.source_roles = {
-                role: [
-                    source_id
-                    if source_id.startswith(prefix)
-                    else f"{prefix}{source_id}"
-                    for source_id in source_ids
-                ]
-                for role, source_ids in event.source_roles.items()
+                role: scoped(ids) for role, ids in event.source_roles.items()
             }
 
 
