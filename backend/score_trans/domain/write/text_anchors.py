@@ -16,6 +16,7 @@ from ..jianpu_tokens import (
     duration_prefix,
     leading_decoration_length,
 )
+from ..provenance import slot_sources
 from ..performance_marks import event_mark_ids, mark_token
 from .emission_lanes import (
     _measure_event_groups,
@@ -236,14 +237,7 @@ def _collect_measure_line_anchors(
     return event_cursor
 
 
-def _append_pitch_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    event: Event,
-    token: str,
-    absolute_start: int,
-    accidental_mode: AccidentalMode,
-) -> None:
+def _pitch_body_start(event: Event, token: str, accidental_mode: AccidentalMode) -> int:
     group_open = token.find("$")
     if group_open < 0:
         grace_prefix = " ".join(_grace_mark_tokens(event, accidental_mode))
@@ -256,9 +250,23 @@ def _append_pitch_anchors(
     else:
         body_start = group_open + 1
     body_start += len(duration_prefix(token[body_start:]))
+    return body_start
+
+
+def _append_pitch_anchors(
+    anchors: list[TextAnchor],
+    seen: set[tuple[str, int, int, str]],
+    event: Event,
+    token: str,
+    absolute_start: int,
+    accidental_mode: AccidentalMode,
+) -> None:
+    body_start = _pitch_body_start(event, token, accidental_mode)
     if event.kind == "rest":
         body_offset = token.find("0", body_start)
-        for source_id in event.source_roles.get("note", []):
+        for source_id in event.source_roles.get(
+            "rest", event.source_roles.get("note", [])
+        ):
             _append_anchor(
                 anchors,
                 seen,
@@ -269,37 +277,36 @@ def _append_pitch_anchors(
             )
     else:
         pitch_cursor = body_start
-        for pitch in event.pitches:
+        for ordinal, pitch in enumerate(event.pitches):
             pitch_token = pitch_to_token(pitch, accidental_mode=accidental_mode)
             pitch_offset = token.find(pitch_token, pitch_cursor)
             if pitch_offset < 0:
                 continue
             degree_match = re.search(r"[1-7]", pitch_token)
-            if degree_match and pitch.source_id:
-                start = absolute_start + pitch_offset + degree_match.start()
-                _append_anchor(anchors, seen, pitch.source_id, start, start + 1, "note")
-            if pitch.accidental_source_id:
-                accidental_span = _accidental_span(pitch_token)
-                if accidental_span:
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        pitch.accidental_source_id,
-                        absolute_start + pitch_offset + accidental_span[0],
-                        absolute_start + pitch_offset + accidental_span[1],
-                        "accidental",
-                    )
-                elif degree_match:
-                    # 调号已经表达了临时升降号时，仍可通过音级数字定位原谱记号。
-                    degree_start = absolute_start + pitch_offset + degree_match.start()
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        pitch.accidental_source_id,
-                        degree_start,
-                        degree_start + 1,
-                        "accidental",
-                    )
+            if not degree_match:
+                continue
+            start = absolute_start + pitch_offset + degree_match.start()
+            notes = (
+                [pitch.source_id]
+                if pitch.source_id
+                else slot_sources(event, "note", f"note:{pitch.token_index}", ordinal)
+            )
+            for source in notes:
+                _append_anchor(anchors, seen, source, start, start + 1, "note")
+            accidentals = (
+                [pitch.accidental_source_id]
+                if pitch.accidental_source_id
+                else slot_sources(
+                    event, "accidental", f"accidental:{pitch.token_index}", ordinal
+                )
+            )
+            # 隐含变音仍用音级数字定位。
+            left, right = _accidental_span(pitch_token) or degree_match.span()
+            base = absolute_start + pitch_offset
+            for source in accidentals:
+                _append_anchor(
+                    anchors, seen, source, base + left, base + right, "accidental"
+                )
             pitch_cursor = pitch_offset + len(pitch_token)
 
 
