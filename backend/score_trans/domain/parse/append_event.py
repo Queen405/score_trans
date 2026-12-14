@@ -124,6 +124,13 @@ def _connect_slide(state: ScoreState, event: Event, token: _Token | None) -> Non
 
 
 def _connect_arcs(state: ScoreState, event: Event, token: _Token | None) -> None:
+    if event.slur_stop and not state.links.open_slur_by_lane.get(state.bar.lane):
+        openings = [
+            lane for lane, active in state.links.open_slur_by_lane.items() if active
+        ]
+        if len(openings) == 1:
+            state.links.open_slur_by_lane[openings[0]] = False
+            state.links.open_slur_by_lane[state.bar.lane] = True
     if state.errors.connections_uncertain:
         if (
             event.slur_stop

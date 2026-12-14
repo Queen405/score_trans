@@ -31,21 +31,15 @@ def serializable_score(score: JianpuScore) -> JianpuScore:
 
 def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
     adjusted = deepcopy(score)
-    pending_start: Event | None = None
-    pending_lane: LaneKey | None = None
-    dropped_starts = 0
-    dropped_stops = 0
-
+    pending: dict[LaneKey, Event] = {}
+    dropped_starts = dropped_stops = 0
     for measure in adjusted.measures:
+        if measure.span_duration > measure.duration:
+            dropped_starts += len(pending)
+            pending.clear()
         measure.events = _events_grouped_by_voice(measure.events)
         for event in measure.events:
-            # 连音线只能在同一 (staff, voice) 声线内配对，跨声线强制断开，
-            # 避免大谱表两个 staff 同用 voice 编号时串线。
             current_lane = lane_key(event)
-            if pending_start is not None and current_lane != pending_lane:
-                dropped_starts += 1
-                pending_start = None
-                pending_lane = None
             if event.kind == "note" and not event.pitches:
                 localized_warning(
                     logger,
@@ -74,23 +68,21 @@ def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
             event.slur_stop = False
 
             if source_stop:
-                if pending_start is None:
+                opening = _matching_slur(pending, current_lane, event)
+                if opening is None:
                     dropped_stops += 1
                 else:
-                    pending_start.slur_start = True
+                    opening.slur_start = True
                     event.slur_stop = True
-                    pending_start = None
-                    pending_lane = None
-
             if source_start:
-                if pending_start is not None or event.slur_stop:
+                if current_lane in pending or event.slur_stop:
                     dropped_starts += 1
                 else:
-                    pending_start = event
-                    pending_lane = current_lane
-
-    if pending_start is not None:
-        dropped_starts += 1
+                    pending[current_lane] = event
+        if measure.span_duration > measure.duration:
+            dropped_starts += len(pending)
+            pending.clear()
+    dropped_starts += len(pending)
     if dropped_starts or dropped_stops:
         localized_warning(
             logger,
@@ -105,7 +97,15 @@ def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
 def _drop_unpaired_tie_starts(score: JianpuScore) -> None:
     """简谱的 ~ 会自动连接下一音。原谱未明确续接时保留下一音的重新起奏。"""
     pending: dict[LaneKey, Event] = {}
+    invalid_previous = False
     for measure in score.measures:
+        if invalid_previous:
+            for event in measure.events:
+                if not event.start:
+                    event.tie_stop = False
+        invalid_previous = (
+            measure.span_duration > measure.duration and measure_is_polyphonic(measure)
+        )
         for event in measure.events:
             key = lane_key(event)
             previous = pending.pop(key, None)
@@ -295,3 +295,20 @@ def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
         prefix = "|: " if index == 0 and measure.repeat_start else ""
         yield WrittenMeasure(index, measure, lead_tokens, tempo_line, prefix)
         index += measure.multi_rest_count
+
+
+def _matching_slur(
+    pending: dict[LaneKey, Event], lane: LaneKey, end: Event
+) -> Event | None:
+    if lane in pending and pending[lane].slur_open_id == end.slur_close_id:
+        return pending.pop(lane)
+    matches = [
+        key
+        for key, event in pending.items()
+        if key[0] == lane[0] and event.slur_open_id == end.slur_close_id
+    ]
+    if len(matches) == 1:
+        return pending.pop(matches[0])
+    if not matches and len(pending) == 1 and lane in pending:
+        return pending.pop(lane)
+    return None

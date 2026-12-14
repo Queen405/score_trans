@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from .range_marks import link_ranges
+from .xml_chord_ties import split_chord_ties
 
 import json
 import xml.etree.ElementTree as ET
@@ -196,6 +197,7 @@ def _physical_staves(
     for index, score in enumerate(final_scores):
         score.part_index = index
         score.part_count = part_count
+        split_chord_ties(score.measures)
         link_ranges(score.measures, from_xml=True)
 
     _restore_groups(root, ns, final_scores)

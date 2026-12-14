@@ -44,12 +44,12 @@ def _snap_edge(block: TextBlock, events: list[Event], measure: Measure) -> None:
                 group = tuplet
         end = cursor + sum(e.duration for e in group)
         if cursor < position < end:
-            block.start = cursor if sign_for(block) == "8!" else end
+            block.start = end if sign_for(block) == "8!" else cursor
             if len(group) > 1:
                 localized_warning(
                     logger,
                     "warning.tupletOctave",
-                    "第 %s 小节八度线端点在连音组内，组内按实际音高标注高低音点。",
+                    "第 %s 小节八度线扩至连音组边界，已补偿组内音高。",
                     measure=measure.source_number,
                 )
             return
@@ -147,6 +147,13 @@ def _prepare_track(measures: list[Measure], mode: PolyphonyMode) -> None:
     remove.update(id(block) for _, block in active.values())
     shifts: dict[int, int] = {}
     for measure, lanes in zip(measures, rows, strict=True):
+        if any(id(b) in remove for b in measure.text_blocks):
+            localized_warning(
+                logger,
+                "warning.missingOctaveEnd",
+                "第 %s 小节八度线缺少可配对的端点，已按实际音高标注。",
+                measure=measure.source_number,
+            )
         measure.text_blocks = [b for b in measure.text_blocks if id(b) not in remove]
         blocks = _octave_blocks(measure)
         for lane, events in enumerate(lanes, 1):

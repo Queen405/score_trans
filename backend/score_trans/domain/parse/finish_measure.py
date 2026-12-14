@@ -202,6 +202,8 @@ def flush_measure(
     measure = _build_measure(state, boundary_token)
     _record_diagnostics(state)
     state.score.measures.append(measure)
+    if any(not e.generated for e in measure.events):
+        state.errors.connections_uncertain = False
     state.errors.slide_undo.clear()
 
     # 已写入的事件与文字归成品小节所有，下一小节从全新的草稿开始。

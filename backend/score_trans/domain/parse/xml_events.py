@@ -9,6 +9,7 @@ from fractions import Fraction
 from ...models.score import (
     Event,
     Measure,
+    TextBlock,
 )
 from ...utils.warnings import localized_warning
 from ..xml_utils import (
@@ -20,7 +21,6 @@ from ..xml_utils import (
 from .xml_directions import (
     _timed_direction_blocks,
     _is_dynamic_name,
-    _pending_dynamic_for_event,
 )
 from .xml_grace import GraceNotes
 from .xml_note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
@@ -80,7 +80,7 @@ def _read_measure_events(
     clock = MeasureClock()
     graces = GraceNotes()
     last_event: Event | None = None
-    pending_dynamics: list[tuple[Fraction, str]] = []
+
     parsed_notes: list[tuple[ET.Element, Event]] = []
     inferred_tuplets = _infer_unmarked_sextuplets(
         xml_measure,
@@ -100,7 +100,11 @@ def _read_measure_events(
             continue
         cursor = clock.cursor
         if tag == "direction":
-            _add_directions(child, ns, measure, cursor, divisions, pending_dynamics)
+            measure.text_blocks.extend(
+                _timed_direction_blocks(
+                    child, ns, measure.display_number, cursor, divisions
+                )
+            )
             continue
         if tag != "note":
             continue
@@ -151,13 +155,6 @@ def _read_measure_events(
             inferred=inferred_tuplet is not None,
         )
         apply_note_duration(note, ns, event, inferred_tuplet)
-        dynamic = _pending_dynamic_for_event(pending_dynamics, cursor)
-        if dynamic is not None:
-            pending_dynamics = [
-                pending for pending in pending_dynamics if pending[0] > cursor
-            ]
-            if event.dynamic is None:
-                event.dynamic = dynamic
         read_note_lyrics(note, ns, event, measure, cursor)
         measure.events.append(event)
         parsed_notes.append((note, event))
@@ -165,22 +162,47 @@ def _read_measure_events(
         clock.advance(raw_duration, event.duration)
     graces.finish(measure.source_number)
     _recover_unmarked_time_modified_tuplets(parsed_notes, ns, measure.source_number)
+    _assign_dynamics(measure)
 
 
-def _add_directions(
-    child: ET.Element,
-    ns: str,
-    measure: Measure,
-    cursor: Fraction,
-    divisions: int,
-    pending: list[tuple[Fraction, str]],
-) -> None:
-    blocks = _timed_direction_blocks(
-        child, ns, measure.display_number, cursor, divisions
+def _assign_dynamics(measure: Measure) -> None:
+    """按谱表、声部与时间分配力度，避免 backup 前的音符消耗另一行的力度。"""
+    events = sorted(
+        (e for e in measure.events if not e.hidden), key=lambda e: e.start or 0
     )
-    measure.text_blocks.extend(blocks)
-    pending.extend(
-        (block.start or Fraction(), block.text.strip())
-        for block in blocks
-        if block.text and _is_dynamic_name(block.text.strip())
-    )
+    explicit = {id(e) for e in events if e.dynamic}
+    for b in sorted(measure.text_blocks, key=lambda b: b.start or 0):
+        if b.role != "expression" or not _is_dynamic_name(b.text.strip()):
+            continue
+        matches = _matching_events(events, b)
+        if not matches:
+            continue
+        simultaneous = [e for e in matches if e.start == matches[0].start]
+        target = next((e for e in simultaneous if not e.dynamic), matches[0])
+        _place_dynamic(
+            target, b.text.strip(), measure.source_number, id(target) in explicit
+        )
+
+
+def _place_dynamic(target: Event, value: str, number: str, explicit: bool) -> None:
+    if target.dynamic and target.dynamic != value:
+        localized_warning(
+            logger,
+            "warning.conflictingDynamics",
+            "第 %s 小节同一音有多个力度，已保留 %s，另一个力度为 %s。",
+            measure=number,
+            kept=target.dynamic if explicit else value,
+            other=value if explicit else target.dynamic,
+        )
+    if not explicit:
+        target.dynamic = value
+
+
+def _matching_events(events: list[Event], block: TextBlock) -> list[Event]:
+    return [
+        e
+        for e in events
+        if (e.start or 0) >= (block.start or 0)
+        and (not block.staff or (e.staff or "1") == block.staff)
+        and (not block.direction_voice or (e.voice or "1") == block.direction_voice)
+    ]

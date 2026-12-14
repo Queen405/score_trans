@@ -1,4 +1,4 @@
-"""解析普通音符与和弦附属音的记号。附属音只扩充主音的音高、符杠和来源。"""
+"""解析普通音符与和弦附属音的记号。和弦共享演奏标记，延音按音高记录。"""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from fractions import Fraction
 
 from ...models.score import (
     Event,
+    JianpuPitch,
     Measure,
     TextBlock,
 )
@@ -18,7 +19,6 @@ from ..xml_utils import (
 from .xml_directions import (
     _dynamic_text,
     _notation_marks,
-    _read_arpeggio,
 )
 from .xml_pitch import _note_pitch
 from .xml_sources import _first_source, _merge_event_provenance, _note_provenance
@@ -42,16 +42,8 @@ def merge_chord_tone(
                 for existing in last_event.beams
             ):
                 last_event.beams.append(beam)
-        notations = note.find(_q(ns, "notations"))
-        if notations is not None:
-            _read_arpeggio(last_event, notations, ns)
-            last_event.slur_start = last_event.slur_start or any(
-                slur.get("type") == "start"
-                for slur in notations.findall(_q(ns, "slur"))
-            )
-            last_event.slur_stop = last_event.slur_stop or any(
-                slur.get("type") == "stop" for slur in notations.findall(_q(ns, "slur"))
-            )
+        _read_ties(note, ns, pitch)
+        _merge_notations(last_event, note, ns)
         _merge_event_provenance(last_event, provenance)
 
 
@@ -71,46 +63,47 @@ def read_note_marks(
         event.pitches[0].accidental_source_id = _first_source(provenance, "accidental")
     _merge_event_provenance(event, provenance)
     event.dotted = 0 if inferred else len(note.findall(_q(ns, "dot")))
-    event.tie_start = any(
-        tie.get("type") == "start" for tie in note.findall(_q(ns, "tie"))
-    )
-    event.tie_stop = any(
-        tie.get("type") == "stop" for tie in note.findall(_q(ns, "tie"))
-    )
+    if event.pitches:
+        _read_ties(note, ns, event.pitches[0])
+        event.tie_start = event.pitches[0].tie_start
+        event.tie_stop = event.pitches[0].tie_stop
     event.beams = _read_beams(note, ns)
     event.voice = _text(note.find(_q(ns, "voice")))
     event.staff = _text(note.find(_q(ns, "staff")))
     event.start = cursor
-    notations = note.find(_q(ns, "notations"))
     tuplets.apply(event, note, ns, measure.source_number)
-    if notations is not None:
-        event.slur_start = any(
-            slur.get("type") == "start" for slur in notations.findall(_q(ns, "slur"))
-        )
-        event.slur_stop = any(
-            slur.get("type") == "stop" for slur in notations.findall(_q(ns, "slur"))
-        )
-        event.slide_start = any(
-            slide.get("type") == "start" for slide in notations.findall(_q(ns, "slide"))
-        )
-        event.slide_stop = any(
-            slide.get("type") == "stop" for slide in notations.findall(_q(ns, "slide"))
-        )
-        event.articulations = _notation_marks(
+    _merge_notations(event, note, ns)
+
+
+def _read_ties(note: ET.Element, ns: str, pitch: JianpuPitch) -> None:
+    ties = note.findall(_q(ns, "tie")) + note.findall(
+        f"{_q(ns, 'notations')}/{_q(ns, 'tied')}"
+    )
+    kinds = {tie.get("type") for tie in ties}
+    pitch.tie_start = bool(kinds & {"start", "continue"})
+    pitch.tie_stop = bool(kinds & {"stop", "continue"})
+
+
+def _merge_notations(event: Event, note: ET.Element, ns: str) -> None:
+    for notations in note.findall(_q(ns, "notations")):
+        _merge_arcs(event, notations, ns)
+        event.articulations += _notation_marks(
             notations.find(_q(ns, "articulations")), ns
         )
         if notations.find(_q(ns, "fermata")) is not None:
             event.articulations.insert(0, "fermata")
         event.articulation = event.articulations[0] if event.articulations else None
-        event.ornaments = _notation_marks(notations.find(_q(ns, "ornaments")), ns)
-        event.technical = _notation_marks(notations.find(_q(ns, "technical")), ns)
+        event.ornaments += _notation_marks(notations.find(_q(ns, "ornaments")), ns)
+        event.technical += _notation_marks(notations.find(_q(ns, "technical")), ns)
         _read_arpeggio(event, notations, ns)
         wavy_lines = notations.findall(f".//{_q(ns, 'wavy-line')}")
-        event.trill_start = any(line.get("type") == "start" for line in wavy_lines)
-        event.trill_stop = any(line.get("type") == "stop" for line in wavy_lines)
+        event.trill_start |= any(line.get("type") == "start" for line in wavy_lines)
+        event.trill_stop |= any(line.get("type") == "stop" for line in wavy_lines)
         if event.trill_start and "trill-mark" not in event.ornaments:
             event.ornaments.append("trill-mark")
-        event.dynamic = _dynamic_text(notations.find(_q(ns, "dynamics")), ns)
+        event.dynamic = event.dynamic or _dynamic_text(
+            notations.find(_q(ns, "dynamics")), ns
+        )
         normalize_event_marks(event)
 
 
@@ -146,3 +139,33 @@ def read_note_lyrics(
                 duration=event.duration,
             )
         )
+
+
+def _merge_arcs(event: Event, notations: ET.Element, ns: str) -> None:
+    for slur in notations.findall(_q(ns, "slur")):
+        if slur.get("type") == "start":
+            event.slur_start = True
+            event.slur_open_id = slur.get("number", "1")
+        elif slur.get("type") == "stop":
+            event.slur_stop = True
+            event.slur_close_id = slur.get("number", "1")
+    for slide in notations.findall(_q(ns, "slide")):
+        event.slide_start |= slide.get("type") == "start"
+        event.slide_stop |= slide.get("type") == "stop"
+
+
+def _read_arpeggio(event: Event, notations: ET.Element, ns: str) -> None:
+    for element in notations.findall(_q(ns, "arpeggiate")):
+        if any(
+            mark in event.technical
+            for mark in ("ascending-arpeggio", "reverse-arpeggio")
+        ):
+            return
+        mark = {"up": "ascending-arpeggio", "down": "reverse-arpeggio"}.get(
+            element.get("direction", ""), "arpeggio"
+        )
+        if "arpeggio" in event.technical:
+            if mark != "arpeggio":
+                event.technical[event.technical.index("arpeggio")] = mark
+        else:
+            event.technical.append(mark)

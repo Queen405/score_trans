@@ -76,6 +76,8 @@ class JianpuPitch:
     accidental_text: str | None = None
     source_id: str | None = None
     accidental_source_id: str | None = None
+    tie_start: bool = field(default=False, kw_only=True, compare=False)
+    tie_stop: bool = field(default=False, kw_only=True, compare=False)
     token_index: int = field(default=0, compare=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -111,6 +113,8 @@ class Event:
     dotted: int = 0
     tie_start: bool = False
     tie_stop: bool = False
+    slur_open_id: str | None = field(default=None, kw_only=True)
+    slur_close_id: str | None = field(default=None, kw_only=True)
     slur_start: bool = False
     slur_stop: bool = False
     slide_start: bool = False

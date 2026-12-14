@@ -6,7 +6,6 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 
 from ...models.score import (
-    Event,
     TextBlock,
 )
 from .xml_sources import _note_provenance
@@ -33,22 +32,21 @@ def _timed_direction_blocks(
     time = max(Fraction(), start + Fraction(offset) / divisions)
     blocks = _direction_text_blocks(direction, ns, measure_number, time)
     for block in blocks:
-        if block.direction_kind in {"wedge", "octave-shift"}:
-            voice = _text(direction.find(_q(ns, "voice")))
-            if voice:
-                block.direction_voice = voice
-                if voice.isdecimal() and len(voice) < 10:
-                    block.direction_lane = int(voice)
-            for element in (
-                direction,
-                *direction.findall(
-                    _q(ns, "direction-type") + "/" + _q(ns, block.direction_kind)
-                ),
-            ):
-                for ids in _note_provenance(element).values():
-                    block.direction_sources.extend(
-                        x for x in ids if x not in block.direction_sources
-                    )
+        if block.direction_kind not in {"wedge", "octave-shift", "dynamics"}:
+            continue
+        voice = _text(direction.find(_q(ns, "voice")))
+        if voice:
+            block.direction_voice = voice
+            if voice.isdecimal() and len(voice) < 10:
+                block.direction_lane = int(voice)
+        elements = direction.findall(
+            _q(ns, "direction-type") + "/" + _q(ns, block.direction_kind)
+        )
+        for element in [direction, *elements]:
+            for ids in _note_provenance(element).values():
+                block.direction_sources.extend(
+                    x for x in ids if x not in block.direction_sources
+                )
     return blocks
 
 
@@ -211,36 +209,6 @@ def _measure_text_block(
         direction_kind=direction_kind,
         direction_attributes=direction_attributes or {},
     )
-
-
-def _pending_dynamic_for_event(
-    pending_dynamics: list[tuple[Fraction, str]], cursor: Fraction
-) -> str | None:
-    eligible = [
-        (start, index, dynamic)
-        for index, (start, dynamic) in enumerate(pending_dynamics)
-        if start <= cursor
-    ]
-    if not eligible:
-        return None
-    return max(eligible, key=lambda item: (item[0], item[1]))[2]
-
-
-def _read_arpeggio(event: Event, notations: ET.Element, ns: str) -> None:
-    for element in notations.findall(_q(ns, "arpeggiate")):
-        if any(
-            mark in event.technical
-            for mark in ("ascending-arpeggio", "reverse-arpeggio")
-        ):
-            return
-        mark = {"up": "ascending-arpeggio", "down": "reverse-arpeggio"}.get(
-            element.get("direction", ""), "arpeggio"
-        )
-        if "arpeggio" in event.technical:
-            if mark != "arpeggio":
-                event.technical[event.technical.index("arpeggio")] = mark
-        else:
-            event.technical.append(mark)
 
 
 def _notation_marks(element: ET.Element | None, ns: str) -> list[str]:
