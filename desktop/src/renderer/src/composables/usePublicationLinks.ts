@@ -19,7 +19,7 @@ interface PublicationLinksOptions {
   removeBlock: (id: string) => void
 }
 
-/** 把鼠标位置统一换到谱面坐标。放大命中范围只方便点选，定位对象仍以原音符的来源 ID 为准。 */
+/** 把鼠标位置统一换到谱面坐标。放大命中范围只方便点选，定位对象以所点图形的来源 ID 为准。 */
 export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emit, editingId, selectedId, removeBlock }: PublicationLinksOptions) {
   const sourceLinkHover = ref(false)
   const noteGlyphBBoxCache = new WeakMap<SVGGraphicsElement, SourceHitBox>()
@@ -37,91 +37,87 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
   }
 
   interface ScoreSourceHit {
-    target: SVGGraphicsElement
-    noteGlyph: SVGGraphicsElement | null
+    id: string | null
     box: SourceHitBox
+  }
+
+  function glyphHit(glyph: SVGGraphicsElement, svg: SVGSVGElement): ScoreSourceHit | null {
+    const target = glyph.closest<SVGGraphicsElement>('.source-anchor')
+    const parentId = noteSourceId(target)
+    const source = sourceIdsOf(glyph)[0]
+    const box = targetBBox(glyph, svg)
+    if (!box) return null
+    // A mark may inherit the page prefix, never the note's identity.
+    const scope = parentId ?? target?.getAttribute('data-source-id') ?? null
+    const id = source ? scopedPublicationNoteSourceId(source, scope) : null
+    return { id, box }
+  }
+
+  function spanHit(stack: Element[], svg: SVGSVGElement): ScoreSourceHit | null {
+    for (const element of stack) {
+      if (!svg.contains(element) || element.matches('text[opacity="0"]')) continue
+      const span = element.closest<SVGGraphicsElement>(
+        '[data-source-role="tie"],[data-source-role="slur"],[data-source-role="wedge"],' +
+        '[data-source-role="octave-shift"],[data-source-role="slide"],[data-source-role="trill"]',
+      )
+      if (span) return glyphHit(span, svg)
+    }
+    return null
   }
 
   function scoreTargetAtPoint(event: MouseEvent): ScoreSourceHit | null {
     const svg = svgRoot()
     const point = eventToImagePoint(event)
     if (!svg || !point) return null
-
-    // Use each digit's own visible ink box. Resolve this before trusting the DOM
-    // event target: invisible accessibility text can overlap another chord tone.
     const padding = 5 / Math.max(0.01, zp.scale.value)
-    const candidates = Array.from(
-      svg.querySelectorAll<SVGGraphicsElement>('.source-anchor [data-source-role="note"]'),
-    ).flatMap((noteGlyph) => {
-      const target = noteGlyph.closest<SVGGraphicsElement>('.source-anchor')
-      const box = targetBBox(noteGlyph, svg)
-      return target && noteSourceId(target) && box
-        ? [{ value: { target, noteGlyph, box }, box }]
-        : []
-    })
-    const hit = nearestSourceHitCandidate(candidates, point, padding)?.value
-    if (hit) return hit
-
-    // Duration lines, octave dots, and accidentals retain their owning event as
-    // a fallback even when they lie outside the digit's padded hit box.
-    // Measure hot zones sit above the score, so the raw event target can be a
-    // zone rather than a note; look through the stack for the real anchor.
-    const eventTarget = event.target as { closest?: (selector: string) => SVGGraphicsElement | null }
-    let direct = eventTarget.closest?.('.source-anchor') ?? null
-    if (!direct) {
-      const stack = document.elementsFromPoint(event.clientX, event.clientY)
-      for (const element of stack) {
-        const anchor = element.closest<SVGGraphicsElement>('.source-anchor') ?? null
-        if (anchor && noteSourceId(anchor)) {
-          direct = anchor
-          break
-        }
-      }
-    }
-    if (direct && noteSourceId(direct)) {
-      const directCandidates = Array.from(
-        direct.querySelectorAll<SVGGraphicsElement>('[data-source-role="note"]'),
-      ).flatMap((noteGlyph) => {
-        const box = targetBBox(noteGlyph, svg)
-        return box ? [{ value: { target: direct, noteGlyph, box }, box }] : []
+    const selector = [
+      '.source-anchor [data-source-role="note"]', '.performance-mark',
+      '.dynamic', '.accidental', '.rhythm-dot', '.octave-dot', '.note',
+      '[data-source-role="rest"]', '[data-source-role="tuplet"]',
+    ].join(',')
+    const candidates = Array.from(svg.querySelectorAll<SVGGraphicsElement>(selector))
+      .flatMap((glyph) => {
+        const hit = glyphHit(glyph, svg)
+        return hit ? [{ value: hit, box: hit.box }] : []
       })
-      return nearestSourceHitCandidate(
-        directCandidates,
-        point,
-        Number.POSITIVE_INFINITY,
-      )?.value ?? null
+    // Long arcs have large empty bounding boxes. Only their ink is a target.
+    const stack = document.elementsFromPoint(event.clientX, event.clientY)
+    const span = spanHit(stack, svg)
+    if (span) return span
+    const exact = nearestSourceHitCandidate(candidates, point, 0)
+    if (exact) return exact.value
+    const duration = stack.find((el) => svg.contains(el) && el.matches('.extension-line,.duration-line'))
+    const owner = duration?.closest('.source-anchor')
+    if (owner) {
+      const glyph = owner.querySelector<SVGGraphicsElement>('[data-source-role="note"]')
+      if (glyph) return glyphHit(glyph, svg)
     }
-    return null
+    // Thin strokes can fall between integer mouse coordinates at fractional zoom.
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nearby = spanHit(document.elementsFromPoint(event.clientX + dx, event.clientY + dy), svg)
+      if (nearby) return nearby
+    }
+    return nearestSourceHitCandidate(candidates, point, padding)?.value ?? null
   }
 
   function handleScoreClick(event: MouseEvent): void {
-    if (!props.sourceInteractionsEnabled) return
+    if (!props.sourceInteractionsEnabled || event.button !== 0) return
     if (!(event.ctrlKey || event.metaKey)) return
     event.preventDefault()
     event.stopPropagation()
     const hit = scoreTargetAtPoint(event)
-    updateSourceLinkHover(event)
-    // The destination staff flashes after navigation; flashing the clicked
-    // Jianpu glyph here made both sides pulse at the same time.
-
-    // A chord has several note glyphs inside one event anchor. Prefer the
-    // actually clicked pitch, but retain the event anchor's source-page scope.
-    const noteGlyph = hit?.noteGlyph ?? null
-    const glyphSourceId = (noteGlyph?.getAttribute('data-source-ids') ?? '')
-      .split(/\s+/)
-      .find(Boolean)
-    const scopedGroupId = noteSourceId(hit?.target ?? null)
-    emit('locate-source', scopedPublicationNoteSourceId(glyphSourceId, scopedGroupId))
+    updateSourceLinkHover(event, true, hit)
+    emit('locate-source', hit?.id ?? null)
   }
 
-  function updateSourceLinkHover(event: MouseEvent, forceEnabled = false): void {
+  function updateSourceLinkHover(event: MouseEvent, forceEnabled = false, resolved?: ScoreSourceHit | null): void {
     if (!props.sourceInteractionsEnabled) {
       clearSourceLinkHover()
       return
     }
     const enabled = forceEnabled || event.ctrlKey || event.metaKey
-    const hit = enabled ? scoreTargetAtPoint(event) : null
-    sourceLinkHover.value = hit !== null
+    const hit = resolved === undefined && enabled ? scoreTargetAtPoint(event) : resolved
+    sourceLinkHover.value = Boolean(hit?.id)
     const svg = svgRoot()
     svg?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
     if (!sourceLinkHover.value || !svg || !hit) return
@@ -194,7 +190,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
     target: SVGGraphicsElement,
     svg: SVGSVGElement,
   ): { x: number; y: number; width: number; height: number } | null {
-    if (target.getAttribute('data-source-role') === 'note') {
+    if (target.matches('.note,.dynamic,.accidental')) {
       const cached = noteGlyphBBoxCache.get(target)
       if (cached) return cached
       // The SVG serializer already scales data-bbox into page coordinates. Use
@@ -213,6 +209,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
         return box
       }
     }
+    if (target.matches('.performance-mark,.rhythm-dot,.octave-dot')) return rootCoordinateBBox(target, svg)
     const raw = target.getAttribute('data-bbox')
     if (raw) {
       const parts = raw.split(/\s+/).map(Number)
