@@ -132,8 +132,7 @@ def test_page_without_part_marker_is_reported() -> None:
     assert any("缺少分谱标记" in d.message and d.line == 6 for d in diagnostics)
 
 
-def test_page_without_part_marker_is_ok_when_no_part_at_all() -> None:
-    # F6 兼容：完全无 @part 的多页文档（单声部）走整篇一个 score，不受影响。
+def test_unmarked_single_voice_preserves_pages() -> None:
     text = (
         '// @page 1 name="p1.png"\n'
         "1=C\n4/4\n"
@@ -143,6 +142,13 @@ def test_page_without_part_marker_is_ok_when_no_part_at_all() -> None:
     )
 
     assert validate_jianpu_text(text, check_measure_durations=True) == []
+    scores = parse_jianpu_scores(text)
+    assert [
+        (s.page_index, s.page_input_file_name, len(s.measures)) for s in scores
+    ] == [
+        (0, "p1.png", 1),
+        (1, "p2.png", 1),
+    ]
 
 
 def test_measure_numbers_respect_forward_repeat_in_error_report() -> None:
