@@ -20,7 +20,7 @@ from .geometry import measure_event_layout, notation_ink
 from .geometry_types import MarkLayout, PitchLayout
 from .grace_layout import grace_layout
 from .layout_types import _Anchor, _OpenSpanners, _PitchOverrides
-from .mark_graphics import build_mark_graphic
+from .mark_graphics import build_mark_graphic, mark_style
 from .mark_layout import has_staccato, mark_layouts
 from .measure_frame import EventPlacement, MeasureFrame, _BarEdges
 from .pitch_layout import (
@@ -509,7 +509,7 @@ def _draw_marks(
                     mark_id,
                     x + layout.x,
                     y + layout.y,
-                    style,
+                    mark_style(mark_id, style, chord=len(event.pitches) > 1),
                     role=role,
                     source_attrs=attrs,
                     content_height=layout.content_height,

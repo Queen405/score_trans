@@ -184,12 +184,14 @@ def test_tremolo_mark_hugs_note_bottom_right() -> None:
     )
     note_box = _bbox(note)
     mark_box = _bbox(mark)
-    assert mark_box[0] <= float(extension.attrib["x1"])
+    assert mark_box[0] + mark_box[2] < float(extension.attrib["x1"])
     assert mark_box[0] >= note_box[0] + note_box[2]
     note_bottom = note_box[1] + note_box[3]
     mark_center = mark_box[1] + mark_box[3] / 2
-    assert abs(mark_center - note_bottom) <= 1.0
-    assert mark_box[1] + mark_box[3] > note_bottom
+    assert mark_center == pytest.approx(
+        note_box[1] + note_box[3] / 2 + style.note_size * 0.14, abs=0.01
+    )
+    assert note_box[1] < mark_center < note_bottom
 
     underlined = Event(
         kind="note",
@@ -218,7 +220,9 @@ def test_tremolo_mark_hugs_note_bottom_right() -> None:
     mark_box = _bbox(mark)
     assert mark_box[0] >= note_box[0] + note_box[2]
     note_bottom = note_box[1] + note_box[3]
-    assert abs(mark_box[1] + mark_box[3] / 2 - note_bottom) <= 1.0
+    assert mark_box[1] + mark_box[3] / 2 == pytest.approx(
+        note_bottom - note_box[3] / 2 + style.note_size * 0.14, abs=0.01
+    )
     beam_top = float(beam.attrib["y1"]) - float(beam.attrib["stroke-width"]) / 2
     assert mark_box[1] + mark_box[3] < beam_top
 
@@ -234,10 +238,10 @@ def test_tremolo_mark_hugs_note_bottom_right() -> None:
     assert len(tremolo_marks) == len(rows) == 3
     for mark, row in zip(tremolo_marks, rows, strict=True):
         assert mark.ink_box.left >= row.note_box.right
-        assert (
-            abs((mark.ink_box.top + mark.ink_box.bottom) / 2 - row.note_box.bottom)
-            <= 1.0
-        )
+        expected = (
+            row.note_box.top + row.note_box.bottom
+        ) / 2 + style.note_size * style.chord_scale_y * 0.14
+        assert (mark.ink_box.top + mark.ink_box.bottom) / 2 == pytest.approx(expected)
 
 
 def test_hidden_rest_is_not_rendered_in_svg() -> None:

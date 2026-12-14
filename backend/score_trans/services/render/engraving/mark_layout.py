@@ -4,35 +4,17 @@ from __future__ import annotations
 
 from ....domain.performance_marks import event_mark_ids, get_performance_mark
 from ....models.score import Event
-from .duration_layout import _duration_extension_count, _duration_extension_start
-from .geometry_types import InkBox, MarkLayout, PitchLayout, _chord_rhythm_scale
+from .duration_layout import (
+    _duration_extension_count,
+    _duration_extension_start,
+    dotted_right,
+    tremolo_layouts,
+)
+from .geometry_types import InkBox, MarkLayout, PitchLayout
 from .mark_graphics import ARPEGGIO_RENDERERS, mark_graphic_box
 from .pitch_layout import pitch_layouts
 from .style import PublicationStyle
-from .text_metrics import _note_box, _translated
-
-
-def _below_right_anchors(
-    event: Event, rows: tuple[PitchLayout, ...], style: PublicationStyle
-) -> list[tuple[float, float]]:
-    """Per-note (right, bottom) anchors for below-right marks.
-
-    Every chord tone gets its own anchor at its note's bottom-right corner
-    (octave dots below the note extend the bottom).
-    """
-
-    if not rows:
-        rest_box = _note_box("0", style)
-        anchors = [(rest_box.right, rest_box.bottom)]
-    else:
-        anchors = []
-        for row in rows:
-            bottom = row.note_box.bottom
-            for dot_box in row.octave_boxes:
-                bottom = max(bottom, dot_box.bottom)
-            anchors.append((row.note_box.right, bottom))
-    return anchors
-
+from .text_metrics import _translated
 
 _ARC_MARK_INSET_RATIO = 0.10
 
@@ -109,17 +91,10 @@ def _mark_limits(
         for dot_box in row.octave_boxes:
             attachment_top = min(attachment_top, dot_box.top)
 
-    rhythm_scale = _chord_rhythm_scale(event, style)
-    if event.dotted:
-        horizontal_right = max(
-            horizontal_right,
-            style.duration_mark_offset * rhythm_scale
-            + (event.dotted - 1) * style.rhythm_dot_step * rhythm_scale
-            + style.rhythm_dot_radius * rhythm_scale,
-        )
+    horizontal_right = dotted_right(event, style, horizontal_right)
     extensions = _duration_extension_count(event)
     if extensions:
-        extension_start = _duration_extension_start(event, style)
+        extension_start = _duration_extension_start(event, style, rows)
         horizontal_right = max(
             horizontal_right,
             extension_start
@@ -153,11 +128,9 @@ def mark_layouts(
 
     attachment_top, horizontal_left, horizontal_right = _mark_limits(event, rows, style)
     mark_ids, mark_order = _ordered_marks(event)
+    layouts: list[MarkLayout] = []
     placement_counts: dict[str, int] = {}
     above_cursor = attachment_top - style.event_clearance
-    below_right_anchors = _below_right_anchors(event, rows, style)
-    below_right_cursors: dict[int, float] = {}
-    layouts: list[MarkLayout] = []
     slur_band_reserved = False
     arc_starts, arc_stops = _arc_sides(event)
     for mark_id in mark_ids:
@@ -167,6 +140,9 @@ def mark_layouts(
             role = "ornament"
         else:
             role = "technical"
+        if mark_id == "tremolo":
+            layouts.extend(tremolo_layouts(event, rows, style, role))
+            continue
         spec = get_performance_mark(mark_id)
         placement = spec.placement if spec else "above"
         placement_index = placement_counts.get(placement, 0)
@@ -221,28 +197,6 @@ def mark_layouts(
                 and len(rows) > 1
                 else -2.0
             )
-        elif placement == "below-right":
-            for anchor_index, (anchor_right, anchor_bottom) in enumerate(
-                below_right_anchors
-            ):
-                cursor = below_right_cursors.get(
-                    anchor_index, anchor_bottom - base_box.height / 2
-                )
-                mark_x = anchor_right + style.mark_clearance
-                mark_y = cursor - base_box.top
-                below_right_cursors[anchor_index] = (
-                    mark_y + base_box.bottom + style.mark_stack_gap
-                )
-                layouts.append(
-                    MarkLayout(
-                        mark_id,
-                        role,
-                        mark_x,
-                        mark_y,
-                        _translated(base_box, mark_x, mark_y),
-                    )
-                )
-            continue
         else:
             x = 0.0
             if (arc_starts or arc_stops) and _arc_adjacent_mark(event, mark_id):

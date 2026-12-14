@@ -13,9 +13,9 @@ from .duration_layout import (
 )
 from .geometry_types import EventLayout, InkBox, PitchLayout, VisualPart
 from .grace_layout import grace_layout
-from .scene import BBox
 from .mark_layout import mark_layouts
 from .pitch_layout import duration_dot_boxes, pitch_layouts
+from .scene import BBox
 from .style import PublicationStyle
 from .text_metrics import _empty_box, _note_box, _translated, lyric_text_box
 
@@ -69,7 +69,7 @@ def measure_event_layout(
 
     extensions = _duration_extension_count(event)
     if extensions:
-        left = _duration_extension_start(event, style)
+        left = _duration_extension_start(event, style, pitch_rows)
         right = (
             left
             + (extensions - 1) * style.extension_line_step
