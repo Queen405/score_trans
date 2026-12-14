@@ -128,7 +128,13 @@ def mark_layouts(
 
     attachment_top, horizontal_left, horizontal_right = _mark_limits(event, rows, style)
     mark_ids, mark_order = _ordered_marks(event)
-    layouts: list[MarkLayout] = []
+    # 右侧滑音等记号需要避开轮指，与记号的输入顺序无关。
+    layouts = (
+        tremolo_layouts(event, rows, style, "ornament") if "tremolo" in mark_ids else []
+    )
+    if layouts:
+        horizontal_right = max(horizontal_right, layouts[0].ink_box.right)
+        mark_ids.remove("tremolo")
     placement_counts: dict[str, int] = {}
     above_cursor = attachment_top - style.event_clearance
     slur_band_reserved = False
@@ -140,9 +146,6 @@ def mark_layouts(
             role = "ornament"
         else:
             role = "technical"
-        if mark_id == "tremolo":
-            layouts.extend(tremolo_layouts(event, rows, style, role))
-            continue
         spec = get_performance_mark(mark_id)
         placement = spec.placement if spec else "above"
         placement_index = placement_counts.get(placement, 0)

@@ -96,6 +96,15 @@ def test_tremolo_treated_as_ink_before_tuplet_extension() -> None:
     assert max(x + w for x, _, w, _ in marks) + 2 < float(dash.attrib["x1"])
 
 
+@pytest.mark.parametrize("slide", ["^ds", "^dx", "^dh"])
+def test_slide_clears_tremolo(slide: str) -> None:
+    root = _root(render_jianpu_svg(f"instrument=erhu\n4/4\n^l {slide} 1 2 3 4 |"))
+    marks = [n for n in root.iter() if "performance-mark" in n.get("class", "").split()]
+    tremolo, other = sorted(marks, key=lambda n: n.get("data-mark") != "tremolo")
+    x, _, width, _ = _bbox(tremolo)
+    assert x + width < _bbox(other)[0]
+
+
 def test_each_chord_row_retains_both_dot_sources() -> None:
     from score_trans.domain.parse.jianpu_text import parse_jianpu_score
     from score_trans.domain.provenance import apply_text_anchors
