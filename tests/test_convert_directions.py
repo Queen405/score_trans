@@ -164,7 +164,7 @@ def test_musicxml_merges_slur_from_non_primary_chord_note() -> None:
 def test_guzheng_marks_musicxml_round_trip_and_chord_marks_write_once() -> None:
     source = (
         "instrument=guzheng\n1=C\n4/4\n"
-        "^l ^sy ^sx ^zr ^bq ^zb ^sg ^xg ^cy ^sh ^xh ^zs ^zx 3 2 1 7 |\n"
+        "^l ^sy ^sx ^zr ^bq ^zb ^sg ^xg ^cy ^sh ^xh 3 2 1 7 |\n"
         "^st [3+5] ^sm [1+2] ^py [1+3+5] 3 |\n"
         "3 ^lh 5 5 ^lh 3 |"
     )
@@ -190,8 +190,6 @@ def test_guzheng_marks_musicxml_round_trip_and_chord_marks_write_once() -> None:
         "^cy",
         "^sh",
         "^xh",
-        "^zs",
-        "^zx",
         "^st",
         "^sm",
         "^py",

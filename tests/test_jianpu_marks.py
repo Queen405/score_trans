@@ -31,7 +31,7 @@ def test_continuous_slide_requires_a_previous_note() -> None:
 def test_guzheng_marks_parse_with_reused_canonical_ids() -> None:
     score = parse_jianpu_score(
         "instrument=guzheng\n1=C\n4/4\n"
-        "^l ^sy ^sx ^zr ^bq ^zb ^sg ^xg ^cy ^sh ^xh ^zs ^zx 1 |\n"
+        "^l ^sy ^sx ^zr ^bq ^zb ^sg ^xg ^cy ^sh ^xh 1 |\n"
         "^st [3+5] ^sm [1+2] ^py [1+3+5] 2 |"
     )
     first = score.measures[0].events[0]
@@ -50,8 +50,6 @@ def test_guzheng_marks_parse_with_reused_canonical_ids() -> None:
         "guzheng-vibrato",
         "scoop",
         "plop",
-        "guzheng-ornament-up-slide",
-        "guzheng-ornament-down-slide",
     } == set(first.technical)
     assert chord_events[0].technical == ["guzheng-double-tuo"]
     assert chord_events[1].technical == ["guzheng-double-mo"]
@@ -129,8 +127,6 @@ def test_performance_mark_tokens_are_unique_and_new_tokens_are_short() -> None:
         "sg",
         "xg",
         "cy",
-        "zs",
-        "zx",
     }
 
     assert len(tokens) == len(set(tokens))

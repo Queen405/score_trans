@@ -351,32 +351,27 @@ def test_instrument_profile_catalog_uses_contextual_tremolo_labels() -> None:
     assert ruan_tremolo["name"] == "轮指"
     assert guzheng_tremolo["name"] == "摇指"
     assert profiles["erhu"]["range_examples"][0]["syntax"].startswith("(^l)")
-    guzheng_ids = {
-        mark["id"]
-        for mark in profiles["guzheng"]["marks"]
-        if mark["id"]
-        in {
-            "tremolo",
-            "guzheng-sweep-tremolo",
-            "string-sweep",
-            "natural-harmonic",
-            "guzheng-double-tuo",
-            "guzheng-double-mo",
-            "arpeggio",
-            "reverse-arpeggio",
-            "guzheng-board-front-flower",
-            "guzheng-on-beat-flower",
-            "guzheng-ascending-scrape",
-            "guzheng-descending-scrape",
-            "guzheng-vibrato",
-            "scoop",
-            "plop",
-            "guzheng-ornament-up-slide",
-            "guzheng-ornament-down-slide",
-            "continuous-slide",
-        }
+    common_ids = {mark["id"] for mark in profiles["general"]["marks"]}
+    guzheng_ids = {mark["id"] for mark in profiles["guzheng"]["marks"]}
+    assert guzheng_ids == common_ids | {
+        "tremolo",
+        "guzheng-sweep-tremolo",
+        "string-sweep",
+        "natural-harmonic",
+        "guzheng-double-tuo",
+        "guzheng-double-mo",
+        "arpeggio",
+        "ascending-arpeggio",
+        "reverse-arpeggio",
+        "guzheng-board-front-flower",
+        "guzheng-on-beat-flower",
+        "guzheng-ascending-scrape",
+        "guzheng-descending-scrape",
+        "guzheng-vibrato",
+        "scoop",
+        "plop",
+        "continuous-slide",
     }
-    assert len(guzheng_ids) == 18
     ruan_marks = {
         mark["id"]: mark["name"]
         for mark in profiles["ruan"]["marks"]

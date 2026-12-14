@@ -46,8 +46,6 @@ _GUZHENG_MARK_ORDER = (
     "guzheng-vibrato",
     "scoop",
     "plop",
-    "guzheng-ornament-up-slide",
-    "guzheng-ornament-down-slide",
     "continuous-slide",
 )
 _GUZHENG_MARK_INDEX = {

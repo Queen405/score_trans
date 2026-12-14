@@ -79,8 +79,6 @@ instrument=guzheng
 | `guzheng-ascending-scrape` | 上行刮奏 | `^sg 1` | 古筝 | — |
 | `guzheng-descending-scrape` | 下行刮奏 | `^xg 1` | 古筝 | — |
 | `guzheng-vibrato` | 颤音 | `^cy 1` | 古筝 | — |
-| `guzheng-ornament-up-slide` | 装饰音上滑音 | `^zs 1` | 古筝 | — |
-| `guzheng-ornament-down-slide` | 装饰音下滑音 | `^zx 1` | 古筝 | — |
 
 ## 跨音记号
 

@@ -417,20 +417,6 @@
     "note": "3"
   },
   {
-    "id": "guzheng-ornament-up-slide",
-    "instrument": "guzheng",
-    "label": "装饰音上滑音",
-    "mark": "zs",
-    "note": "3"
-  },
-  {
-    "id": "guzheng-ornament-down-slide",
-    "instrument": "guzheng",
-    "label": "装饰音下滑音",
-    "mark": "zx",
-    "note": "3"
-  },
-  {
     "id": "tremolo-measure",
     "instrument": "guzheng",
     "label": "整小节摇指简写",

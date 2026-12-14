@@ -450,21 +450,6 @@ def test_guzheng_flowers_use_before_and_on_beat_positions() -> None:
     assert layouts["guzheng-on-beat-flower"].ink_box.left > note_box.right
 
 
-def test_guzheng_ornament_slides_have_the_correct_vertical_direction() -> None:
-    for mark_id, start_y in (
-        ("guzheng-ornament-up-slide", "6"),
-        ("guzheng-ornament-down-slide", "-6"),
-    ):
-        mark = next(item for item in PERFORMANCE_MARKS if item.id == mark_id)
-        group = _mark_group(_render_mark(mark), mark_id)
-        path = next(
-            node
-            for node in group.iter()
-            if "performance-mark-primitive" in node.attrib.get("class", "").split()
-        )
-        assert path.attrib["d"].startswith(f"M -6 {start_y} ")
-
-
 def test_arpeggio_grows_to_cover_the_complete_chord_stack() -> None:
     style = PublicationStyle()
     heights = []

@@ -171,18 +171,6 @@ def guzheng_marks(renderer: str, role: str, width: float) -> list[SceneNode] | N
                 stroke_width=width,
             )
         ]
-    if renderer in {"guzheng-ornament-up-slide", "guzheng-ornament-down-slide"}:
-        direction = 1 if renderer == "guzheng-ornament-up-slide" else -1
-        return [
-            _path(
-                f"M -6 {direction * 6} C -4 {direction}, 0 {-direction * 5}, 6 {-direction * 4} "
-                f"M 3 {-direction * 7} L 6 {-direction * 4} L 3 {-direction} "
-                f"M -8 {-direction * 4} H -4 M -8 {-direction} H -5",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-
     return None
 
 

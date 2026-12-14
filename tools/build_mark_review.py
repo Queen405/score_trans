@@ -92,8 +92,6 @@ SELF_DRAWN_IDS = {
     "guzheng-ascending-scrape",
     "guzheng-descending-scrape",
     "guzheng-vibrato",
-    "guzheng-ornament-up-slide",
-    "guzheng-ornament-down-slide",
     "arpeggio",
     "reverse-arpeggio",
 }
