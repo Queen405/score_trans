@@ -22,6 +22,13 @@ def _render(text: str, spans: list[tuple[int, int, str]]) -> list[ET.Element]:
     return list(ET.fromstring(render_score_svg(score)).iter())
 
 
+def test_overridden_dynamic_does_not_borrow_source() -> None:
+    nodes = _render(r"\p \f 1 2 3 4 |", [(0, 2, "dynamic")])
+    (dynamic,) = [n for n in nodes if n.get("class") == "dynamic"]
+    assert dynamic.get("aria-label") == "f"
+    assert dynamic.get("data-source-ids") is None
+
+
 @pytest.mark.parametrize("body", [r"\p \f1 2 3 4 |", r"\p h$\f 1 2 3$ 4 5 |"])
 def test_inline_dynamic_consumes_pending_dynamic(body: str) -> None:
     nodes = _render(body, [(0, 2, "dynamic")])
