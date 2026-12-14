@@ -281,14 +281,14 @@ test('shared source elements select their complete range in one part', () => {
   )
 })
 
-test('note anchors resolve only mapped note digits at an editor offset', () => {
+test('editor resolves valid note and rest anchors', () => {
   const anchors = [
     anchor('note-1', 2, 3),
     { ...anchor('rest-1', 4, 5), role: 'rest' },
     { ...anchor('note-2', 7, 8), valid: false },
   ]
   assert.equal(sourceNoteAnchorAtOffset(anchors, 2)?.source_id, 'note-1')
-  assert.equal(sourceNoteAnchorAtOffset(anchors, 4), null)
+  assert.equal(sourceNoteAnchorAtOffset(anchors, 4)?.source_id, 'rest-1')
   assert.equal(sourceNoteAnchorAtOffset(anchors, 7), null)
 })
 
@@ -377,4 +377,16 @@ test('shared source selection never spans different parts', () => {
     ], text),
     { start: first, end: first + 1 },
   )
+})
+
+test('every character of a mark resolves its own scoped source, never a nearby digit', () => {
+  for (const role of ['ornament', 'articulation', 'technical', 'dynamic', 'wedge', 'octave-shift', 'tie', 'slur', 'augmentation_dot', 'accidental']) {
+    const mark = { ...anchor('p4|s1:i2', 0, 2), role }
+    const anchors = [mark, anchor('p4|s1:i3', 3, 4)]
+    for (const offset of [0, 1]) {
+      assert.equal(sourceNoteAnchorNearOffset(anchors, '^l 5', offset), mark)
+    }
+    mark.valid = false
+    assert.equal(sourceNoteAnchorNearOffset(anchors, '^l 5', 1), null)
+  }
 })

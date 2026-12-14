@@ -112,18 +112,19 @@ export function nearestSourceHitCandidate<T>(
   return ranked[0]?.candidate ?? null
 }
 
-/** Resolve a character position in the editor to its mapped note anchor. */
+/** Resolve a character position in the editor to its exact source anchor. */
 export function sourceNoteAnchorAtOffset(
   anchors: SourceNoteAnchor[],
   offset: number,
 ): SourceNoteAnchor | null {
   if (!Number.isSafeInteger(offset) || offset < 0) return null
-  return anchors.find((anchor) => (
-    anchor.role === 'note'
+  const matches = anchors.filter((anchor) => (
+    anchor.source_id.trim().length > 0
     && anchor.valid !== false
     && anchor.start_utf16 <= offset
     && offset < anchor.end_utf16
-  )) ?? null
+  ))
+  return matches.find((anchor) => anchor.role === 'note') ?? matches[0] ?? null
 }
 
 /**
