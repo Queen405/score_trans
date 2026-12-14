@@ -11,7 +11,8 @@ from .duration_layout import (
     tremolo_layouts,
 )
 from .geometry_types import InkBox, MarkLayout, PitchLayout
-from .mark_graphics import ARPEGGIO_RENDERERS, mark_graphic_box
+from .mark_graphics import ARPEGGIO_RENDERERS, MarkContext, mark_graphic_box
+from .mark_paths import STRAIGHT_SLIDES, FLOWER
 from .pitch_layout import pitch_layouts
 from .style import PublicationStyle
 from .text_metrics import _translated
@@ -118,6 +119,60 @@ def _ordered_marks(event: Event) -> tuple[list[str], dict[str, int]]:
     return mark_ids, mark_order
 
 
+_SIDE_MARKS = STRAIGHT_SLIDES | {FLOWER, "finger-pad-slide"}
+
+
+def _side_center(
+    mark_id: str, digit: InkBox, style: PublicationStyle, zheng: bool
+) -> float:
+    if mark_id == FLOWER:
+        return digit.top - style.note_size * 0.22
+    if zheng:
+        return digit.top + style.note_size * 0.03
+    return (digit.top + digit.bottom) / 2
+
+
+def _chord_bounds(rows: tuple[PitchLayout, ...], arpeggio: bool) -> tuple[float, float]:
+    chord_boxes = [row.note_box for row in rows]
+    if arpeggio:
+        chord_boxes.extend(box for row in rows for box in row.octave_boxes)
+    chord_top = min((box.top for box in chord_boxes), default=-31.0)
+    chord_bottom = max((box.bottom for box in chord_boxes), default=0.0)
+    return chord_top, chord_bottom
+
+
+def _mark_box(
+    mark_id: str, rows: tuple[PitchLayout, ...], style: PublicationStyle, zheng: bool
+) -> tuple[InkBox, float | None, float, bool]:
+    spec = get_performance_mark(mark_id)
+    content_height = None
+    chord_center_y = -2.0
+    renderer = spec.renderer if spec else None
+    arpeggio = renderer in ARPEGGIO_RENDERERS
+    if arpeggio or renderer == "string-sweep":
+        chord_top, chord_bottom = _chord_bounds(rows, arpeggio)
+        content_height = chord_bottom - chord_top
+        chord_center_y = (chord_top + chord_bottom) / 2
+    mark_box = mark_graphic_box(
+        mark_id,
+        style,
+        context=MarkContext("guzheng" if zheng else "general", content_height),
+    )
+    base_box = InkBox(
+        mark_box.x,
+        mark_box.y,
+        mark_box.x + mark_box.width,
+        mark_box.y + mark_box.height,
+    )
+    return base_box, content_height, chord_center_y, arpeggio
+
+
+def _mark_role(event: Event, mark_id: str) -> str:
+    if mark_id in event.articulations or mark_id == event.articulation:
+        return "articulation"
+    return "ornament" if mark_id in event.ornaments else "technical"
+
+
 def mark_layouts(
     event: Event,
     style: PublicationStyle,
@@ -130,7 +185,9 @@ def mark_layouts(
     mark_ids, mark_order = _ordered_marks(event)
     # 右侧滑音等记号需要避开轮指，与记号的输入顺序无关。
     layouts = (
-        tremolo_layouts(event, rows, style, "ornament") if "tremolo" in mark_ids else []
+        tremolo_layouts(event, rows, style, _mark_role(event, "tremolo"))
+        if "tremolo" in mark_ids
+        else []
     )
     if layouts:
         horizontal_right = max(horizontal_right, layouts[0].ink_box.right)
@@ -140,33 +197,15 @@ def mark_layouts(
     slur_band_reserved = False
     arc_starts, arc_stops = _arc_sides(event)
     for mark_id in mark_ids:
-        if mark_id in event.articulations or mark_id == event.articulation:
-            role = "articulation"
-        elif mark_id in event.ornaments:
-            role = "ornament"
-        else:
-            role = "technical"
+        role = _mark_role(event, mark_id)
         spec = get_performance_mark(mark_id)
         placement = spec.placement if spec else "above"
+        if mark_id == "scoop" and event.guzheng_slides:
+            placement = "right"
         placement_index = placement_counts.get(placement, 0)
         placement_counts[placement] = placement_index + 1
-        content_height = None
-        chord_center_y = -2.0
-        arpeggio = spec is not None and spec.renderer in ARPEGGIO_RENDERERS
-        if arpeggio or (spec is not None and spec.renderer == "string-sweep"):
-            chord_boxes = [row.note_box for row in rows]
-            if arpeggio:
-                chord_boxes.extend(box for row in rows for box in row.octave_boxes)
-            chord_top = min((box.top for box in chord_boxes), default=-31.0)
-            chord_bottom = max((box.bottom for box in chord_boxes), default=0.0)
-            content_height = chord_bottom - chord_top
-            chord_center_y = (chord_top + chord_bottom) / 2
-        mark_box = mark_graphic_box(mark_id, style, content_height=content_height)
-        base_box = InkBox(
-            mark_box.x,
-            mark_box.y,
-            mark_box.x + mark_box.width,
-            mark_box.y + mark_box.height,
+        base_box, content_height, chord_center_y, arpeggio = _mark_box(
+            mark_id, rows, style, event.guzheng_slides
         )
         if (
             placement == "above"
@@ -216,6 +255,11 @@ def mark_layouts(
                     x = max(0.0, -limit - base_box.left)
             y = above_cursor - base_box.bottom
             above_cursor = y + base_box.top - style.mark_stack_gap
+        if rows and mark_id in _SIDE_MARKS:
+            center = _side_center(
+                mark_id, rows[0].note_box, style, event.guzheng_slides
+            )
+            y = center - (base_box.top + base_box.bottom) / 2
         ink_box = _translated(base_box, x, y)
         layouts.append(
             MarkLayout(mark_id, role, x, y, ink_box, content_height=content_height)

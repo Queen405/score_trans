@@ -8,13 +8,23 @@ from ....domain.performance_marks import get_performance_mark
 from ....models.common.errors import RenderError
 from ....models.common.types import InstrumentProfile
 from .fonts import font_registry
-from .mark_paths import arpeggio, guzheng_marks, slide_marks, string_sweep
+from .mark_paths import (
+    STRAIGHT_SLIDES,
+    RETURN_SLIDES,
+    FLOWER,
+    arpeggio,
+    guzheng_marks,
+    slide_marks,
+    string_sweep,
+    three_slashes,
+)
 from .mark_primitives import _BASE_SIZE, _circle, _path, _primitive_bounds, _text
 from .scene import BBox, SceneNode
 from .style import NOTATION_DOT_SCALE, PublicationStyle
 
 ARPEGGIO_RENDERERS = frozenset({"arpeggio", "ascending-arpeggio", "reverse-arpeggio"})
-_ACTUAL_INK = ARPEGGIO_RENDERERS | {"staccato", "three-slash"}
+_SLIDE_INK = STRAIGHT_SLIDES | RETURN_SLIDES | {FLOWER, "finger-pad-slide"}
+_ACTUAL_INK = ARPEGGIO_RENDERERS | _SLIDE_INK | {"staccato", "three-slash"}
 # SMuFL glyphs come from the pinned Bravura asset. They are converted to
 # deterministic SVG paths by the normal publication text pipeline, so preview
 # and export never depend on fonts installed on the user's machine.
@@ -132,54 +142,43 @@ def mark_style(
 
 
 def _graphic_scale(renderer: str, style: PublicationStyle) -> float:
+    if renderer in _SLIDE_INK:
+        return style.note_size / 32.0
     return 1.0 if renderer == "three-slash" else style.annotation_size / _BASE_SIZE
 
 
-def _three_slashes(size: float, role: str) -> SceneNode:
-    """以左端和中间斜线的中心高度为原点，三笔从左下向右上平行排列。"""
-    width, half_rise, step = size * 0.34, size * 0.09, size * 0.12
-    path = " ".join(
-        f"M 0 {y + half_rise:g} L {width:g} {y - half_rise:g}"
-        for y in (-step, 0.0, step)
-    )
-    return _path(path, role=role, stroke_width=max(1.0, size * 0.06))
+@dataclass(frozen=True, slots=True)
+class MarkContext:
+    instrument_profile: InstrumentProfile = "general"
+    content_height: float | None = None
+    sweep_step: int = 0
+
+    def local(self, factor: float) -> MarkContext:
+        if not self.content_height:
+            return self
+        return replace(self, content_height=self.content_height / factor)
 
 
 def mark_graphic_box(
     mark_id: str,
     style: PublicationStyle,
     *,
-    content_height: float | None = None,
+    context: MarkContext = MarkContext(),
 ) -> BBox:
     """Return the mark ink box in the event coordinate system."""
 
     spec = _spec(mark_id)
     factor = _graphic_scale(spec.renderer, style)
     if spec.renderer in _TEXT_RENDERERS:
-        return BBox(
-            spec.box.x * factor,
-            spec.box.y * factor,
-            spec.box.width * factor,
-            spec.box.height * factor,
-        )
+        return spec.box.scaled(factor)
     mark = get_performance_mark(mark_id)
     assert mark is not None
-    local_content_height = content_height / factor if content_height else None
     primitives = _primitive_nodes(
-        spec.renderer,
-        mark_id,
-        "technical",
-        style,
-        content_height=local_content_height,
+        spec.renderer, mark_id, "technical", style, context.local(factor)
     )
     actual = _primitive_bounds(primitives)
     if spec.renderer in _ACTUAL_INK:
-        return BBox(
-            actual.x * factor,
-            actual.y * factor,
-            actual.width * factor,
-            actual.height * factor,
-        )
+        return actual.scaled(factor)
     width = max(actual.width, mark.visual_width)
     height = max(actual.height, mark.visual_height)
     centered = BBox(
@@ -188,12 +187,7 @@ def mark_graphic_box(
         width,
         height,
     )
-    return BBox(
-        centered.x * factor,
-        centered.y * factor,
-        centered.width * factor,
-        centered.height * factor,
-    )
+    return centered.scaled(factor)
 
 
 def build_mark_graphic(
@@ -204,14 +198,18 @@ def build_mark_graphic(
     *,
     role: str,
     source_attrs: dict[str, str | float | int],
-    content_height: float | None = None,
-    instrument_profile: InstrumentProfile = "general",
+    context: MarkContext = MarkContext(),
 ) -> SceneNode:
     """Build one deterministic, semantically-addressable performance mark."""
 
     spec = _spec(mark_id)
     factor = _graphic_scale(spec.renderer, style)
-    local_box = mark_graphic_box(mark_id, style, content_height=content_height)
+    # 阮扫弦与排版共用通用占位框，绘制时再选择阮专用笔画。
+    layout_context = MarkContext(
+        "guzheng" if context.instrument_profile == "guzheng" else "general",
+        context.content_height,
+    )
+    local_box = mark_graphic_box(mark_id, style, context=layout_context)
     bbox = BBox(x + local_box.x, y + local_box.y, local_box.width, local_box.height)
     classes = f"performance-mark {role}"
     if spec.renderer == "staccato":
@@ -224,40 +222,16 @@ def build_mark_graphic(
         "transform": f"translate({x:g} {y:g}) scale({factor:g})",
         **source_attrs,
     }
-    group = SceneNode("g", attrs)
-    group.children.extend(
-        _primitive_nodes(
-            spec.renderer,
-            mark_id,
-            role,
-            style,
-            content_height=content_height / factor if content_height else None,
-            instrument_profile=instrument_profile,
-        )
+    children = _primitive_nodes(
+        spec.renderer, mark_id, role, style, context.local(factor)
     )
-    return group
+    return SceneNode("g", attrs, children=children)
 
 
-def _primitive_nodes(
-    renderer: str,
-    mark_id: str,
-    role: str,
-    style: PublicationStyle,
-    *,
-    content_height: float | None = None,
-    instrument_profile: InstrumentProfile = "general",
+def _simple_mark(
+    renderer: str, role: str, style: PublicationStyle, context: MarkContext
 ) -> list[SceneNode]:
     width = style.stroke_width
-    if renderer in _TEXT_RENDERERS:
-        font_size = _renderer_font_size(renderer)
-        return [
-            _text(
-                _text_label(mark_id, renderer),
-                role=role,
-                font_size=font_size,
-                music=renderer in _MUSIC_GLYPHS,
-            )
-        ]
     if renderer == "staccato":
         radius = 3.2 * NOTATION_DOT_SCALE
         return [
@@ -270,21 +244,49 @@ def _primitive_nodes(
             )
         ]
     if renderer == "three-slash":
-        return [_three_slashes(style.note_size, role)]
+        return [three_slashes(style.note_size, role)]
     if renderer == "natural-harmonic":
-        return [_circle(0, 0, 4.5, role=role, width=width)]
-    if renderer == "artificial-harmonic":
-        return [_path("M 0 -6 L 5 0 L 0 6 L -5 0 Z", role=role, stroke_width=width)]
+        circles = [_circle(0, 0, 4.5, role=role, width=width)]
+        return circles
+    return [_path("M 0 -6 L 5 0 L 0 6 L -5 0 Z", role=role, stroke_width=width)]
 
+
+def _primitive_nodes(
+    renderer: str,
+    mark_id: str,
+    role: str,
+    style: PublicationStyle,
+    context: MarkContext,
+) -> list[SceneNode]:
+    width = style.stroke_width
+    if renderer in _TEXT_RENDERERS:
+        font_size = _renderer_font_size(renderer)
+        return [
+            _text(
+                _text_label(mark_id, renderer),
+                role=role,
+                font_size=font_size,
+                music=renderer in _MUSIC_GLYPHS,
+            )
+        ]
+    if renderer in {
+        "staccato",
+        "three-slash",
+        "natural-harmonic",
+        "artificial-harmonic",
+    }:
+        return _simple_mark(renderer, role, style, context)
+    instrument_profile = context.instrument_profile
+    content_height = context.content_height
     if renderer in ARPEGGIO_RENDERERS:
         return arpeggio(renderer, role, style, content_height)
     if renderer == "string-sweep":
         return string_sweep(role, width, instrument_profile, content_height)
 
     nodes = (
-        guzheng_marks(renderer, role, width)
+        guzheng_marks(renderer, role, width, context.sweep_step)
         if renderer.startswith("guzheng-")
-        else slide_marks(renderer, role, width)
+        else slide_marks(renderer, role, width, instrument_profile == "guzheng")
     )
     if nodes is not None:
         return nodes

@@ -293,7 +293,7 @@ def test_finger_pad_slide_is_a_dotted_slide_arrow_not_invented_double_curves() -
     assert len(paths) == 1
     assert paths[0].attrib["d"].count("Q") == 1
     assert len(dots) == 1
-    assert float(dots[0].attrib["r"]) == pytest.approx(1.8)
+    assert float(dots[0].attrib["r"]) == pytest.approx(2.25)
 
 
 def test_turn_and_inverted_turn_are_distinct_standard_glyphs() -> None:

@@ -20,7 +20,7 @@ from .geometry import measure_event_layout, notation_ink
 from .geometry_types import MarkLayout, PitchLayout
 from .grace_layout import grace_layout
 from .layout_types import _Anchor, _OpenSpanners, _PitchOverrides
-from .mark_graphics import build_mark_graphic, mark_style
+from .mark_graphics import MarkContext, build_mark_graphic, mark_style
 from .mark_layout import has_staccato, mark_layouts
 from .measure_frame import EventPlacement, MeasureFrame, _BarEdges
 from .pitch_layout import (
@@ -494,13 +494,10 @@ def _draw_marks(
         layouts_by_mark.setdefault(layout.mark_id, []).append(layout)
     role_offsets = {"articulation": 0, "ornament": 0, "technical": 0}
     for mark_id, mark_group in layouts_by_mark.items():
-        if mark_id in event.articulations or mark_id == event.articulation:
-            role = "articulation"
-        elif mark_id in event.ornaments:
-            role = "ornament"
-        else:
-            role = "technical"
+        role = mark_group[0].role
         exact_ids = slot_sources(event, role, mark_id, role_offsets[role])
+        if mark_id == "guzheng-sweep-tremolo" and event.sweep_step:
+            exact_ids = list(event.sweep_sources)
         role_offsets[role] += 1
         attrs = _semantic_attrs(role, exact_ids)
         for layout in mark_group:
@@ -512,7 +509,8 @@ def _draw_marks(
                     mark_style(mark_id, style, chord=len(event.pitches) > 1),
                     role=role,
                     source_attrs=attrs,
-                    content_height=layout.content_height,
-                    instrument_profile=instrument_profile,
+                    context=MarkContext(
+                        instrument_profile, layout.content_height, event.sweep_step
+                    ),
                 )
             )

@@ -6,13 +6,25 @@ from dataclasses import replace
 
 from ....models.common.types import MeasureNumberMode
 from ....models.render.layout import PUBLICATION_ENGINE_VERSION
-from ....models.score import JianpuScore
+from ....models.score import Event, JianpuScore
 from .document_layout import plan_document
 from .incremental import RenderPlanCache
 from .layout_types import PublicationPage, _OpenSpanners
 from .page_render import PageRenderer
 from .row_render import RowCursor
 from .style import PublicationStyle
+
+
+def _zheng_events(events: list[Event]) -> list[Event]:
+    return [replace(event, guzheng_slides=True) for event in events]
+
+
+def _with_zheng_profile(score: JianpuScore) -> JianpuScore:
+    """为排版副本设置古筝滑音方向，避免修改共享的解析结果。"""
+    if score.instrument_profile != "guzheng":
+        return score
+    measures = [replace(m, events=_zheng_events(m.events)) for m in score.measures]
+    return replace(score, measures=measures)
 
 
 class PublicationRenderer:
@@ -51,7 +63,7 @@ class PublicationRenderer:
         out_cache: RenderPlanCache | None = None,
     ) -> list[PublicationPage]:
         layout = plan_document(
-            scores,
+            [_with_zheng_profile(score) for score in scores],
             self._style_for_page(page_width, page_height),
             title=title,
             show_title=show_title,

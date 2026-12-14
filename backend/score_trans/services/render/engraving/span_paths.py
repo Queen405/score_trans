@@ -55,6 +55,27 @@ def trill_path(
     return d, _bounds([(sx, base - tail_height / 2), (ex, base + tail_height / 2)], 0.0)
 
 
+def _slide_wings(
+    ex: float, ey: float, cx: float, cy: float
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    tangent_x = ex - cx
+    tangent_y = ey - cy
+    tangent_length = max(0.001, math.hypot(tangent_x, tangent_y))
+    ux = tangent_x / tangent_length
+    uy = tangent_y / tangent_length
+    head = 4.5
+    wing = 2.5
+    left = (
+        ex - ux * head + uy * wing,
+        ey - uy * head - ux * wing,
+    )
+    right = (
+        ex - ux * head - uy * wing,
+        ey - uy * head + ux * wing,
+    )
+    return left, right
+
+
 def slide_path(
     start: _Anchor, end: _Anchor, style: PublicationStyle, continuation: bool
 ) -> tuple[str, BBox]:
@@ -75,24 +96,16 @@ def slide_path(
     ey = base + (-2.0 if direction == "up" else 3.0)
     cx = (sx + ex) / 2
     cy = min(sy, ey) - max(6.0, min(14.0, span * 0.16))
+    if start.event.guzheng_slides:
+        sy = ey = base
+        cy = base - min(style.note_size * 0.86, span * 0.8)
+        if direction == "down":
+            sx, ex = ex, sx
+            continuation = start.continuation_start
     commands = [f"M {sx:g} {sy:g} Q {cx:g} {cy:g} {ex:g} {ey:g}"]
     slide_points = [(sx, sy), (cx, cy), (ex, ey)]
     if not continuation:
-        tangent_x = ex - cx
-        tangent_y = ey - cy
-        tangent_length = max(0.001, math.hypot(tangent_x, tangent_y))
-        ux = tangent_x / tangent_length
-        uy = tangent_y / tangent_length
-        head = 4.5
-        wing = 2.5
-        left = (
-            ex - ux * head + uy * wing,
-            ey - uy * head - ux * wing,
-        )
-        right = (
-            ex - ux * head - uy * wing,
-            ey - uy * head + ux * wing,
-        )
+        left, right = _slide_wings(ex, ey, cx, cy)
         commands.append(
             f"M {left[0]:g} {left[1]:g} L {ex:g} {ey:g} L {right[0]:g} {right[1]:g}"
         )

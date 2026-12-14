@@ -57,57 +57,53 @@ def _arpeggio_outline(em: float, height: float | None, *, renderer: str) -> str:
     return pen.getCommands()
 
 
-def slide_marks(renderer: str, role: str, width: float) -> list[SceneNode] | None:
-    if renderer == "scoop":
+STRAIGHT_SLIDES = frozenset({"scoop", "plop", "doit", "falloff"})
+RETURN_SLIDES = frozenset({"lower-return-slide", "upper-return-slide"})
+FLOWER = "guzheng-board-front-flower"
+
+
+def slide_marks(
+    renderer: str, role: str, width: float, zheng: bool
+) -> list[SceneNode] | None:
+    if zheng and renderer in {"scoop", "plop"}:
+        sign = -1 if renderer == "scoop" else 1
         return [
             _path(
-                "M -5 6 Q -1 5, 5 -6 M 2 -5 L 5 -6 L 4 -2",
+                f"M -6 {-6 * sign} Q 3 {-3 * sign} 6 {6 * sign} M 1 {3 * sign} L 6 {6 * sign} L 8 {sign}",
                 role=role,
                 stroke_width=width,
             )
         ]
-    if renderer == "plop":
+    if renderer in STRAIGHT_SLIDES:
+        sign = -1 if renderer in {"scoop", "doit"} else 1
         return [
             _path(
-                "M -5 -6 Q -1 -5, 5 6 M 2 5 L 5 6 L 4 2", role=role, stroke_width=width
+                f"M -9.6 {-9.6 * sign} L 9.6 {9.6 * sign} M 1.87 {7.53 * sign} L 9.6 {9.6 * sign} L 7.53 {1.87 * sign}",
+                role=role,
+                stroke_width=1.6,
             )
         ]
     if renderer == "finger-pad-slide":
         return [
-            _path(
-                "M -5 -6 Q -1 -5, 5 6 M 2 5 L 5 6 L 4 2",
-                role=role,
-                stroke_width=width,
-            ),
-            _circle(
-                0,
-                -2.5,
-                1.8,
-                role=role,
-                fill="#171717",
-                width=0,
-            ),
+            _path("M -7 -9 Q 2 -5 6 9 M 0 5 L 6 9 L 8 2", role=role, stroke_width=1.5),
+            _circle(0.75, -2.5, 2.25, role=role, fill="#171717", width=0),
         ]
-    if renderer in {"doit", "falloff"}:
-        start_y, end_y = (8, -8) if renderer == "doit" else (-8, 8)
-        return [_path(f"M -6 {start_y} L 7 {end_y}", role=role, stroke_width=width)]
-    if renderer in {"lower-return-slide", "upper-return-slide"}:
-        direction = 1 if renderer == "lower-return-slide" else -1
+    if renderer in RETURN_SLIDES:
+        sign = 1 if renderer == "lower-return-slide" else -1
         return [
             _path(
-                f"M -6 {-direction * 3} "
-                f"Q -6 {direction * 7}, 0 {direction * 7} "
-                f"Q 6 {direction * 7}, 6 {-direction * 3} "
-                f"M 3 {-direction * 5} L 6 {-direction * 3} L 4 0",
+                f"M -9 {-5 * sign} Q -8 {6 * sign} 0 {6 * sign} Q 8 {6 * sign} 9 {-5 * sign} "
+                f"M 5 {sign} L 9 {-5 * sign} L 12 {1.5 * sign}",
                 role=role,
                 stroke_width=width,
             )
         ]
-
     return None
 
 
-def guzheng_marks(renderer: str, role: str, width: float) -> list[SceneNode] | None:
+def guzheng_marks(
+    renderer: str, role: str, width: float, sweep_step: int
+) -> list[SceneNode] | None:
     if renderer == "guzheng-sweep-tremolo":
         return [
             _path(
@@ -223,3 +219,13 @@ def arpeggio(
             role=role,
         )
     ]
+
+
+def three_slashes(size: float, role: str) -> SceneNode:
+    """以左端和中间斜线的中心高度为原点，三笔从左下向右上平行排列。"""
+    width, half_rise, step = size * 0.34, size * 0.09, size * 0.12
+    path = " ".join(
+        f"M 0 {y + half_rise:g} L {width:g} {y - half_rise:g}"
+        for y in (-step, 0.0, step)
+    )
+    return _path(path, role=role, stroke_width=max(1.0, size * 0.06))

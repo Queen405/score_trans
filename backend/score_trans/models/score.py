@@ -116,6 +116,9 @@ class Event:
     slide_start: bool = False
     slide_stop: bool = False
     slide_direction: SlideDirection | None = None
+    sweep_step: int = field(default=0, kw_only=True)
+    sweep_sources: tuple[str, ...] = field(default=(), kw_only=True)
+    guzheng_slides: bool = field(default=False, kw_only=True)
     lyric: str | None = None
     lyrics: dict[int, str] = field(default_factory=dict)
     dynamic: str | None = None
