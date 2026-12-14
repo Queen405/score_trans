@@ -18,6 +18,7 @@ const convert: typeof zhConvert = {
     title: 'Layout for this batch',
     restoreGlobal: 'Use global layout',
     firstPreview: 'No preview is available. Adjust the layout on the left and apply it once the preview loads.',
+    reducedScore: 'The entire score was reduced by more than 10% to fit the selected height. Check the print size.',
     previewLoading: 'Updating score preview…',
     previewNoEffect: 'This adjustment leaves the rendered score unchanged.',
     previewOtherPages: 'This adjustment changed pages {pages}.',

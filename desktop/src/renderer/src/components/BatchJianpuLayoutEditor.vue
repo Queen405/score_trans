@@ -172,6 +172,9 @@ const guides = computed(() => layoutPreviewGuides(
 const statusText = computed(() => {
   if (props.error) return props.error
   if (props.loading) return t('convert.layout.previewLoading')
+  if (props.hasCurrentLayoutPreview && props.layoutPages[props.pageIndex]?.features.includes('reduced-score')) {
+    return t('convert.layout.reducedScore')
+  }
   if (props.mode === 'global') return t('convert.layout.applyGlobalHint')
   if (!editedField.value) return ''
   const effect = layoutPreviewEffect(
