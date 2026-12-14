@@ -266,6 +266,8 @@ class JianpuScore:
     page_index: int = 0
     page_count: int = 1
     page_input_file_name: str = ""
+    # 首个有效分谱携带整份文档的源页名，空页没有独立的分谱对象。
+    source_page_names: tuple[str, ...] = ()
     notation_text: str = field(default="", compare=False, repr=False)
 
     @property

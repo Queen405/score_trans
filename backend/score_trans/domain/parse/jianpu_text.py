@@ -36,7 +36,6 @@ from .recovery import (
 from .score_builder import _parse_score_tokens
 from .section_markers import (
     _header_title,
-    first_music_page,
     has_music_body,
     _ParsedPageMarker,
     _strip_page_marker_lines,
@@ -82,7 +81,6 @@ def parse_jianpu_scores(text: str, *, title: str | None = None) -> list[JianpuSc
 
 def _unmarked_part(
     text: str,
-    page_markers: list[_ParsedPageMarker],
     context: _ParseContext,
 ) -> list[ParsedJianpuPart]:
     recovery = context.recovery()
@@ -95,11 +93,6 @@ def _unmarked_part(
     )
     if recovery is not None:
         _attach_recovered_syntax_errors(score, recovery, text, 0)
-    if page_markers:
-        page = first_music_page(text, page_markers)
-        score.page_index = page.number - 1
-        score.page_count = len(page_markers)
-        score.page_input_file_name = page.input_file_name
     return [
         ParsedJianpuPart(
             score=score,
@@ -208,20 +201,19 @@ def _parse_document(
 ) -> list[ParsedJianpuPart]:
     session = context.session
     pages, markers = session.markers_for(text) if session else document_markers(text)
-    if markers:
-        parts = _marked_parts(text, pages, markers, context)
-        for part, marker in zip(parts, markers, strict=True):
-            if not part.score.measures:
-                read_part_group(part, marker, context.recover or context.playback)
+    if markers or pages:
+        parts = _document_sections(text, pages, markers, context)
     else:
-        parts = _unmarked_part(text, pages, context)
+        parts = _unmarked_part(text, context)
     document = batch or PageBatch()
     parts = [part for part in parts if part.score.measures]
     active = [markers[part.part_index] for part in parts] if markers else []
+    if pages and parts:
+        parts[0].score.source_page_names = tuple(page.input_file_name for page in pages)
     document.add(text, parts, active)
     if batch is None:
         document.align(recover=context.recover or context.playback).finish()
-    if markers:
+    if markers or pages:
         _finish_parts(
             text,
             parts,
@@ -253,7 +245,7 @@ def _read_page_header(text: str, start: int, end: int, context: _ParseContext) -
             raise _remap_part_syntax_error(exc, text, start) from exc
 
 
-def _marked_parts(
+def _document_sections(
     text: str,
     page_markers: list[_ParsedPageMarker],
     markers: list[Match[str]],
@@ -266,6 +258,10 @@ def _marked_parts(
         _read_page_header(text, previous_end, section.start, context)
         previous_end = section.end
         part = _parse_section(text, section, parts, context, page_count)
+        if markers and not part.score.measures:
+            read_part_group(
+                part, markers[part.part_index], context.recover or context.playback
+            )
         if part.score.title and context.title is None:
             context.title = part.score.title
         parts.append(part)

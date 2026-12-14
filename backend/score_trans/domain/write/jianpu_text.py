@@ -198,8 +198,10 @@ def _assemble(
         )
         if has_page_info and score.page_index != current_page_index:
             for skipped in range(current_page_index + 1, score.page_index):
-                full_text += f"// @page {skipped + 1}\n"
-            full_text += _page_header(score)
+                full_text += _empty_page_header(scores[0], skipped) + "\n"
+            full_text += (
+                _page_header(score.page_index, score.page_input_file_name) + "\n"
+            )
             current_page_index = score.page_index
             part_in_page = 0
         part_in_page += 1
@@ -213,7 +215,7 @@ def _assemble(
             full_text += "\n"
     if has_page_info:
         for skipped in range(current_page_index + 1, scores[0].page_count):
-            full_text += f"\n// @page {skipped + 1}"
+            full_text += "\n" + _empty_page_header(scores[0], skipped)
     return _anchored_document(full_text, part_offsets, part_anchors)
 
 
@@ -291,14 +293,14 @@ def _staff_names(
     return source_staves, source_parts_by_name
 
 
-def _page_header(score: JianpuScore) -> str:
-    page_number = score.page_index + 1
-    name_suffix = ""
-    if score.page_input_file_name:
-        name_suffix = (
-            f" name={json.dumps(score.page_input_file_name, ensure_ascii=False)}"
-        )
-    return f"// @page {page_number}{name_suffix}\n"
+def _empty_page_header(first: JianpuScore, index: int) -> str:
+    names = first.source_page_names
+    return _page_header(index, names[index] if index < len(names) else "")
+
+
+def _page_header(index: int, name: str) -> str:
+    suffix = f" name={json.dumps(name, ensure_ascii=False)}" if name else ""
+    return f"// @page {index + 1}{suffix}"
 
 
 def _has_pages(scores: list[JianpuScore]) -> bool:

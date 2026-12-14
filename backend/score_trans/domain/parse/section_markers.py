@@ -125,14 +125,6 @@ def has_music_body(text: str) -> bool:
     return any(not _is_config_line(line.strip()) for line in text.splitlines())
 
 
-def first_music_page(text: str, pages: list[_ParsedPageMarker]) -> _ParsedPageMarker:
-    for index, page in enumerate(pages):
-        end = pages[index + 1].start if index + 1 < len(pages) else len(text)
-        if has_music_body(text[page.end : end]):
-            return page
-    return pages[0]
-
-
 def _header_title(text: str) -> str | None:
     """Return the last title directive in a page header."""
     value: str | None = None

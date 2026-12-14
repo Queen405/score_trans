@@ -182,6 +182,12 @@ def part_ranges(
 def part_sections(
     text: str, page_markers: list[_ParsedPageMarker], markers: list[Match[str]]
 ) -> Iterator[PartSection]:
+    if not markers:
+        for i, marker in enumerate(page_markers):
+            start = marker.start if i else 0
+            end = page_markers[i + 1].start if i + 1 < len(page_markers) else len(text)
+            yield PartSection("", start, end, i, marker.input_file_name)
+        return
     for i, (start, end, page, ordinal) in enumerate(
         part_ranges(text, page_markers, markers)
     ):
