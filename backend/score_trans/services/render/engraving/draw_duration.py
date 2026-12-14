@@ -46,7 +46,8 @@ def _draw_duration(
             dots = slot_sources(
                 event, "augmentation_dot", f"augmentation_dot:{dot_index}", dot_index
             )
-            dot_index += 1
+            # 每个和弦音都绘制同一组附点，各行复用相同的源码位置。
+            dot_index = (dot_index + 1) % event.dotted
             if box.x + box.width > limit:
                 continue
             group.children.append(
