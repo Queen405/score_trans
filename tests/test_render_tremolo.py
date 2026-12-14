@@ -2,8 +2,29 @@
 
 from __future__ import annotations
 
+import re
+
+import pytest
+from score_trans.services.render.engraving.mark_graphics import build_mark_graphic
+from score_trans.services.render.engraving.style import PublicationStyle
 
 from tests.fixtures.render_helpers import _root
+
+
+@pytest.mark.parametrize("size", [20, 32, 42])
+def test_slash_geometry_matches_note_size(size: int) -> None:
+    style = PublicationStyle(note_size=size)
+    mark = build_mark_graphic("tremolo", 0, 0, style, role="ornament", source_attrs={})
+    path = mark.children[0].attrs
+    assert path["stroke-width"] == pytest.approx(max(1, size * 0.06))
+    values = list(map(float, re.findall(r"-?\d+(?:\.\d+)?", str(path["d"]))))
+    assert len(values) == 12
+    for i in range(3):
+        x, y, end_x, end_y = values[i * 4 : i * 4 + 4]
+        assert x == pytest.approx(values[0])
+        assert end_x - x == pytest.approx(size * 0.34)
+        assert y - end_y == pytest.approx(size * 0.18)
+        assert y - values[1] == pytest.approx(i * size * 0.12)
 
 
 def test_each_chord_row_retains_both_dot_sources() -> None:

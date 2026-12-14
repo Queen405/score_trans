@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ....domain.performance_marks import get_performance_mark
 from ....models.common.errors import RenderError
@@ -14,6 +14,7 @@ from .scene import BBox, SceneNode
 from .style import NOTATION_DOT_SCALE, PublicationStyle
 
 ARPEGGIO_RENDERERS = frozenset({"arpeggio", "ascending-arpeggio", "reverse-arpeggio"})
+_ACTUAL_INK = ARPEGGIO_RENDERERS | {"staccato", "three-slash"}
 # SMuFL glyphs come from the pinned Bravura asset. They are converted to
 # deterministic SVG paths by the normal publication text pipeline, so preview
 # and export never depend on fonts installed on the user's machine.
@@ -121,6 +122,29 @@ def _spec(mark_id: str) -> _GraphicSpec:
     return _GraphicSpec(renderer, BBox(0, 0, mark.visual_width, mark.visual_height))
 
 
+def mark_style(
+    mark_id: str, style: PublicationStyle, *, chord: bool
+) -> PublicationStyle:
+    """和弦轮指按和弦数字的纵向字号等比缩放。"""
+    if chord and mark_id == "tremolo":
+        return replace(style, note_size=style.note_size * style.chord_scale_y)
+    return style
+
+
+def _graphic_scale(renderer: str, style: PublicationStyle) -> float:
+    return 1.0 if renderer == "three-slash" else style.annotation_size / _BASE_SIZE
+
+
+def _three_slashes(size: float, role: str) -> SceneNode:
+    """以左端和中间斜线的中心高度为原点，三笔从左下向右上平行排列。"""
+    width, half_rise, step = size * 0.34, size * 0.09, size * 0.12
+    path = " ".join(
+        f"M 0 {y + half_rise:g} L {width:g} {y - half_rise:g}"
+        for y in (-step, 0.0, step)
+    )
+    return _path(path, role=role, stroke_width=max(1.0, size * 0.06))
+
+
 def mark_graphic_box(
     mark_id: str,
     style: PublicationStyle,
@@ -130,7 +154,7 @@ def mark_graphic_box(
     """Return the mark ink box in the event coordinate system."""
 
     spec = _spec(mark_id)
-    factor = style.annotation_size / _BASE_SIZE
+    factor = _graphic_scale(spec.renderer, style)
     if spec.renderer in _TEXT_RENDERERS:
         return BBox(
             spec.box.x * factor,
@@ -149,7 +173,7 @@ def mark_graphic_box(
         content_height=local_content_height,
     )
     actual = _primitive_bounds(primitives)
-    if spec.renderer == "staccato" or spec.renderer in ARPEGGIO_RENDERERS:
+    if spec.renderer in _ACTUAL_INK:
         return BBox(
             actual.x * factor,
             actual.y * factor,
@@ -186,7 +210,7 @@ def build_mark_graphic(
     """Build one deterministic, semantically-addressable performance mark."""
 
     spec = _spec(mark_id)
-    factor = style.annotation_size / _BASE_SIZE
+    factor = _graphic_scale(spec.renderer, style)
     local_box = mark_graphic_box(mark_id, style, content_height=content_height)
     bbox = BBox(x + local_box.x, y + local_box.y, local_box.width, local_box.height)
     classes = f"performance-mark {role}"
@@ -246,13 +270,7 @@ def _primitive_nodes(
             )
         ]
     if renderer == "three-slash":
-        return [
-            _path(
-                "M 0 8 L 4 0 M 4 8 L 8 0 M 8 8 L 12 0",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+        return [_three_slashes(style.note_size, role)]
     if renderer == "natural-harmonic":
         return [_circle(0, 0, 4.5, role=role, width=width)]
     if renderer == "artificial-harmonic":
