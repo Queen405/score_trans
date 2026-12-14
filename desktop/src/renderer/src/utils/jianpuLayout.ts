@@ -137,6 +137,7 @@ export function cloneJianpuLayoutConfig(
   const copy = {
     ...config,
     jianpu_balance_systems: config.jianpu_balance_systems ?? true,
+    jianpu_page_fill_percent: config.jianpu_page_fill_percent ?? 90,
     jianpu_note_font: font,
     jianpu_note_weight: config.jianpu_note_weight ?? defaultJianpuNoteWeight,
   }
@@ -198,6 +199,7 @@ export function jianpuLayoutConfigKey(config: JianpuLayoutConfig): string {
       gapToken('jianpu_lyric_note_gap_px'),
     ].map(value => typeof value === 'number' ? decimalToken(value) : value).join(':')
       + (config.jianpu_balance_systems === false ? ':precise' : '')
+      + (config.jianpu_balance_systems !== false && (config.jianpu_page_fill_percent ?? 90) !== 90 ? ':fill' + config.jianpu_page_fill_percent : '')
       + (config.jianpu_note_font && config.jianpu_note_font !== 'arimo' ? ':font-' + config.jianpu_note_font : '')
       + weightSuffix,
   )

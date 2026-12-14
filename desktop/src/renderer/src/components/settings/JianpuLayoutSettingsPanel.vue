@@ -15,6 +15,7 @@
         <div class="sv-form-stack">
           <SettingsFormRow
             v-for="field in group.fields"
+            v-show="field.id !== 'jianpu_page_fill_percent' || modelValue.jianpu_balance_systems"
             :key="field.id"
             :label="t('settings.' + field.label)"
           >

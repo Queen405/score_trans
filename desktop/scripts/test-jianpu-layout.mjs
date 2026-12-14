@@ -50,7 +50,7 @@ const baseConfig = {
   jianpu_beat_gap_percent: 100,
   jianpu_break_beams_at_beat: true,
   jianpu_measures_per_system: 0,
-  jianpu_balance_systems: true,
+  jianpu_balance_systems: true, jianpu_page_fill_percent: 90,
   jianpu_margin_top_mm: 8,
   jianpu_margin_bottom_mm: 5,
   jianpu_margin_left_mm: 10,
@@ -184,4 +184,13 @@ test('publication reuse requires matching numbering, key and accidental mode', (
   for (const [value, expected] of [[0.0000001, '0.0000001'], [8.1234567, '8.1234567']]) {
     assert.equal(layout.jianpuLayoutConfigKey({ ...baseConfig, jianpu_margin_top_mm: value }).split(':')[6], expected)
   }
+})
+
+test('page fill defaults to 90 and only changes the balanced layout key', () => {
+  const { jianpu_page_fill_percent, ...old } = baseConfig
+  assert.equal(layout.cloneJianpuLayoutConfig(old).jianpu_page_fill_percent, 90)
+  const key = layout.jianpuLayoutConfigKey
+  assert.notEqual(key(old), key({ ...old, jianpu_page_fill_percent: 75 }))
+  const exact = { ...old, jianpu_balance_systems: false }
+  assert.equal(key(exact), key({ ...exact, jianpu_page_fill_percent: 75 }))
 })

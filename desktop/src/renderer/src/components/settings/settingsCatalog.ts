@@ -30,6 +30,7 @@ export const layoutGroups = {
   layoutPage: {
     jianpu_measures_per_system: 'measuresPerSystem',
     jianpu_balance_systems: 'pageSpacing',
+    jianpu_page_fill_percent: 'pageFill',
     jianpu_content_scale_percent: 'contentScale',
     jianpu_margin_top_mm: 'marginTop',
     jianpu_margin_bottom_mm: 'marginBottom',

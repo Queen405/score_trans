@@ -140,6 +140,9 @@ const percent = computed(() => Object.hasOwn(jianpuDistanceFields, props.field)
 
 const number = computed(() => {
   const { field, modelValue: config } = props
+  if (field === 'jianpu_page_fill_percent') {
+    return { min: 50, max: 100, step: 1, precision: 0, unit: '%', value: config[field] }
+  }
   if (field === 'jianpu_content_scale_percent') {
     return { min: 25, max: 150, step: 1, precision: 0, unit: '%', value: config[field] }
   }

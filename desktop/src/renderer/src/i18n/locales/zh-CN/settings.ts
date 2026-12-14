@@ -158,6 +158,7 @@ const settings = {
     shortNoteGap: '短音符基准间距',
     beatGap: '分拍附加间距上限',
     breakBeamsAtBeat: '按拍组断开减时线',
+    pageFill: '目标纵向占用率',
     pageSpacing: '页内排布',
     balancedSpacing: '均衡排版',
     preciseSpacing: '精确间距',

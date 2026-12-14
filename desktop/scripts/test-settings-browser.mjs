@@ -47,7 +47,7 @@ function fixture(t) {
 
 test('the five settings categories expose all rows and labels in both languages', () => {
   assert.deepEqual(Object.keys(categories).map(category => ids(visibleSettings(category, '')).length),
-    [9, 14, 9, 23, 4])
+    [9, 14, 9, 24, 4])
   assert.equal(new Set(settingsGroups.map(group => group.title)).size, settingsGroups.length)
   for (const group of settingsGroups) {
     for (const key of [group.title, ...group.fields.map(f => f.label)]) {

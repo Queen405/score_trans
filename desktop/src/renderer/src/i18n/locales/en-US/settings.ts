@@ -161,6 +161,7 @@ const settings: typeof zhSettings = {
     shortNoteGap: 'Short-note reference spacing',
     beatGap: 'Maximum extra beat spacing',
     breakBeamsAtBeat: 'Break rhythm lines by beat group',
+    pageFill: 'Target page height usage',
     pageSpacing: 'Page spacing',
     balancedSpacing: 'Balanced',
     preciseSpacing: 'Exact gaps',

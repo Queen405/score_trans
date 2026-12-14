@@ -56,6 +56,7 @@ const layoutDefaults: LayoutDefaults = {
   jianpu_beat_gap_percent: 100,
   jianpu_break_beams_at_beat: true,
   jianpu_balance_systems: true,
+  jianpu_page_fill_percent: 90,
   jianpu_measures_per_system: 0,
   jianpu_margin_top_mm: 8,
   jianpu_margin_bottom_mm: 5,

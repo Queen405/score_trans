@@ -189,7 +189,7 @@
               <div v-show="!collapsed.has(group.title)">
                 <SettingsFormRow
                   v-for="field in group.fields"
-                  v-show="matches.get(group.title)?.has(field.id)"
+                  v-show="matches.get(group.title)?.has(field.id) && (field.id !== 'jianpu_page_fill_percent' || layout.jianpu_balance_systems)"
                   :key="field.id + ':' + (revision[field.id] || 0)"
                   :data-field="field.id"
                   :label="fieldTitle(field)"
