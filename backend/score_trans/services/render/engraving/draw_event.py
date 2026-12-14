@@ -255,7 +255,7 @@ def _draw_event(
 
     _draw_note_or_rest(group, event, style, x, y, pitch_rows)
     _draw_grace_notes(group, event, x, y, style)
-    _draw_duration(group, event, (x, y), style, right_limit=placement.right_limit)
+    _draw_duration(group, event, placement.right_limit, style, event_layout)
     if event.dynamic and (
         dynamic := dynamic_layout(event, style, pitch_rows=pitch_rows)
     ):
