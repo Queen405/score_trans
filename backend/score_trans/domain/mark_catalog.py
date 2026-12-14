@@ -458,8 +458,8 @@ PERFORMANCE_MARKS: tuple[PerformanceMark, ...] = (
         aliases=("guzheng:sweep-tremolo",),
         musicxml_section="technical",
         custom_musicxml="guzheng:sweep-tremolo",
-        visual_width=24.0,
-        visual_height=18.0,
+        visual_width=14.0,
+        visual_height=12.0,
     ),
     PerformanceMark(
         "string-sweep",

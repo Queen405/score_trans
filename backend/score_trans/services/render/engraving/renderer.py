@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from ....models.common.types import MeasureNumberMode
 from ....models.render.layout import PUBLICATION_ENGINE_VERSION
+from ....domain.provenance import slot_sources
 from ....models.score import Event, JianpuScore
 from .document_layout import plan_document
 from .incremental import RenderPlanCache
@@ -16,11 +17,33 @@ from .style import PublicationStyle
 
 
 def _zheng_events(events: list[Event]) -> list[Event]:
-    return [replace(event, guzheng_slides=True) for event in events]
+    """扫摇的双弧和交替折线共享起音的定位，遇休止或小节线结束。"""
+    result = []
+    groups: dict[tuple[str | None, str | None], tuple[int, tuple[str, ...]]] = {}
+    mark = "guzheng-sweep-tremolo"
+    for event in events:
+        item = replace(event, guzheng_slides=True)
+        key = (event.staff, event.voice)
+        if event.kind != "note":
+            groups.pop(key, None)
+        elif mark in event.technical:
+            sources = tuple(
+                slot_sources(event, "technical", mark, event.technical.index(mark))
+            )
+            groups[key] = (1, sources)
+        elif key in groups:
+            step, sources = groups.pop(key)
+            if step < 3:
+                groups[key] = (step + 1, sources)
+            item.technical = [*event.technical, mark]
+            item.sweep_step = step
+            item.sweep_sources = sources
+        result.append(item)
+    return result
 
 
 def _with_zheng_profile(score: JianpuScore) -> JianpuScore:
-    """为排版副本设置古筝滑音方向，避免修改共享的解析结果。"""
+    """为排版副本设置古筝滑音方向和扫摇分组，避免修改共享的解析结果。"""
     if score.instrument_profile != "guzheng":
         return score
     measures = [replace(m, events=_zheng_events(m.events)) for m in score.measures]

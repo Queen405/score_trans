@@ -105,15 +105,11 @@ def guzheng_marks(
     renderer: str, role: str, width: float, sweep_step: int
 ) -> list[SceneNode] | None:
     if renderer == "guzheng-sweep-tremolo":
-        return [
-            _path(
-                "M -15 0 Q -12 -5 -9 0 M -15 -2 Q -12 -9 -9 -2 "
-                "M -5 -4 V 1 H 0 V -4 M 4 -4 V 1 H 9 V -4 "
-                "M 13 -4 V 1 H 18 V -4",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+        if sweep_step == 0:
+            path = "M -6 3 Q 0 -9 6 3 M -3 3 Q 0 -3 3 3"
+        else:
+            path = "M -4 -3 V 3 H 4 V -3" if sweep_step % 2 else "M -4 3 V -3 H 4 V 3"
+        return [_path(path, role=role, stroke_width=width)]
     if renderer == "guzheng-double-tuo":
         return [
             _path(

@@ -601,8 +601,8 @@ const entries: Record<EntryId, [string, string, string]> = {
   ],
   guzhengStrumWithTremolo: [
     "扫摇",
-    "中指扫弦，同时用大指摇指。",
-    "在音符前写「^sy」。中指扫弦，同时用大指摇指。",
+    "中指扫弦，同时用大指摇指。每组最多覆盖同一小节内四个连续音。",
+    "在音符前写「^sy」。中指扫弦，同时用大指摇指。每组最多覆盖同一小节内四个连续音。",
   ],
   guzhengStrum: [
     "扫弦",

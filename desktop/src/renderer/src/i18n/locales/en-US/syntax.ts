@@ -602,8 +602,8 @@ const entries: Record<EntryId, [string, string, string]> = {
   ],
   guzhengStrumWithTremolo: [
     "Strum with tremolo",
-    "Strum with the middle finger while playing thumb tremolo.",
-    "Place 「^sy」 before the note. Strum with the middle finger while playing thumb tremolo.",
+    "Strum with the middle finger while playing thumb tremolo. Each group covers up to four consecutive notes in the measure.",
+    "Place 「^sy」 before the note. Strum with the middle finger while playing thumb tremolo. Each group covers up to four consecutive notes in the measure.",
   ],
   guzhengStrum: [
     "Strum",

@@ -55,6 +55,19 @@ def test_zheng_slide_arrow_endpoint(body: str, left: bool) -> None:
     assert tip == pytest.approx(min(x, end) if left else max(x, end))
 
 
+def test_guzheng_sweep_follows_notes_until_rest_or_next_group() -> None:
+    root = _score("guzheng", "^sy s1 s1 s1 s1 s2 ^sy s3 s0 s4")
+    paths = [
+        _glyph(n, "performance-mark-primitive").attrib["d"]
+        for n in root.iter()
+        if n.get("data-mark") == "guzheng-sweep-tremolo"
+        and "performance-mark" in n.get("class", "").split()
+    ]
+    assert len(paths) == 5
+    assert paths[0] == paths[4] and paths[0].count("Q") == 2
+    assert paths[1] == paths[3] != paths[2]
+
+
 def test_on_beat_flower_is_centered_on_digit() -> None:
     root = _score("guzheng", "^zb q3 q5")
     _, y, _, h = _box(_glyph(root, "performance-mark"))
@@ -70,3 +83,19 @@ def test_harmonic_dot_only_for_guzheng(profile: str) -> None:
     assert circles[0].get("fill") == "none"
     if profile == "guzheng":
         assert circles[1].get("fill") != "none"
+
+
+@pytest.mark.parametrize("part", ["voice", "staff"])
+def test_sweep_stays_in_its_voice_and_preserves_source(part: str) -> None:
+    score = parse_jianpu_score("""instrument=guzheng
+4/4
+^sy 1 2 3 4 |""")
+    events = score.measures[0].events
+    events[0].source_roles["technical"] = ["sweep-origin"]
+    for index, event in enumerate(events):
+        setattr(event, part, str(index % 2 + 1))
+    root = ET.fromstring(render_score_svg(score))
+    marks = [n for n in root.iter() if n.get("aria-label") == "guzheng-sweep-tremolo"]
+    assert len(marks) == 2
+    assert all(n.get("data-source-ids") == "sweep-origin" for n in marks)
+    assert all(not event.technical for event in events[1:])
