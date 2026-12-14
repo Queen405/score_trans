@@ -91,3 +91,56 @@ test('leaving the editor forgets the pointer even when Ctrl is pressed again', t
   listeners.keydown({ key: 'Control' })
   assert.equal(links.ctrlHoverAnchor.value, null)
 })
+
+test('original score selection highlights only exact graphics, including standalone spans', async t => {
+  const load = createLoader({ vue: { ...vue, onUnmounted() {} } })
+  const { usePublicationFocus } = load('composables/preview/usePublicationFocus.ts')
+  const current = new Set()
+  const frames = []
+  globalThis.document = { createElementNS: () => ({
+    setAttribute(key, value) { this[key] = value }, addEventListener() {},
+  }) }
+  t.after(() => { delete globalThis.document })
+  function graphic(role, id, x, classes = []) {
+    return {
+      id, x, children: [], contains: () => false,
+      getAttribute: key => key === 'data-source-role' ? role : null,
+      classList: {
+        contains: name => classes.includes(name),
+        add() { current.add(x) }, remove() { current.delete(x) },
+      },
+      closest: () => null, querySelectorAll: () => [],
+    }
+  }
+  const anchor = graphic(null, 'p0|mark p0|7', 99, ['source-anchor'])
+  const targets = [graphic('note', 'p0|7', 7), graphic('articulation', 'p0|mark', 10),
+    graphic('articulation', 'p1|mark', 11), graphic('note', 'p0|7', 12, ['beam-line']),
+    graphic('wedge', 'p0|span', 20), graphic('wedge', 'p0|span', 30),
+    graphic('note', 'p0|a p0|b', 40), graphic('note', 'p0|a p0|b', 41),
+    graphic('octave-dot', 'p0|a p0|b', 42), graphic('note', 'p0|chord', 50),
+    graphic('octave-dot', 'p0|chord', 51), graphic('tie', 'p0|start p0|stop', 60),
+    graphic('slur', 'p0|arc', 70)]
+  const svg = {
+    querySelectorAll(selector) {
+      if (selector === '.source-anchor') return [anchor]
+      if (selector === '.source-current') return [anchor, ...targets].filter(g => current.has(g.x))
+      if (selector === '.source-flash-overlay') return [...frames]
+      return targets
+    },
+    appendChild(rect) {
+      rect.remove = () => frames.splice(frames.indexOf(rect), 1)
+      frames.push(rect)
+    },
+  }
+  const focus = usePublicationFocus({
+    svgRoot: () => svg, svgLoadGate: { waitForLatest: async () => true },
+    sourceIdsOf: el => el.id.split(' '), containerRef: {},
+    targetBBox: el => ({ x: el.x, y: 0, width: 3, height: 4 }),
+  })
+  for (const [id, expected] of [['p0|mark', [10]], ['p0|7', [7]], ['p0|span', [20, 30]],
+    ['p0|a', []], ['p0|chord', [50, 51]], ['p0|stop', [60]], ['p0|arc', [70]], ['missing', []]]) {
+    assert.equal(await focus.highlightSource(id), expected.length > 0)
+    assert.deepEqual([...current], expected)
+    assert.deepEqual(frames.map(frame => Number(frame.x) + 1), expected)
+  }
+})
