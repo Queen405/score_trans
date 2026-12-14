@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PUBLICATION_ENGINE_VERSION = "publication-124"
+PUBLICATION_ENGINE_VERSION = "publication-126"
 # 100% 沿用原始出版坐标的 88%，与用户选择的整体缩放分开。
 BASE_CONTENT_SCALE_PERCENT = 88
 DEFAULT_CONTENT_SCALE_PERCENT = 100
