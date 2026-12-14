@@ -63,68 +63,49 @@
 }
 
 .svg-inline :deep(.playback-note.playback-current .note),
-.svg-inline :deep(.source-anchor.source-current .note),
 .svg-inline :deep(.playback-note.playback-current .accidental),
-.svg-inline :deep(.source-anchor.source-current .accidental),
 .svg-inline :deep(.playback-note.playback-current .dynamic),
-.svg-inline :deep(.source-anchor.source-current .dynamic),
 .svg-inline :deep(.playback-note.playback-current .ornament),
-.svg-inline :deep(.source-anchor.source-current .ornament),
 .svg-inline :deep(.playback-note.playback-current .technical),
-.svg-inline :deep(.source-anchor.source-current .technical),
 .svg-inline :deep(.playback-note.playback-current .technique-mark),
-.svg-inline :deep(.source-anchor.source-current .technique-mark),
 .svg-inline :deep(.playback-note.playback-current .performance-mark-fill),
-.svg-inline :deep(.source-anchor.source-current .performance-mark-fill),
-.svg-inline :deep(.playback-note.playback-current .lyric),
-.svg-inline :deep(.source-anchor.source-current .lyric) {
+.svg-inline :deep(.playback-note.playback-current .lyric) {
   fill: #d97706;
 }
 
-.svg-inline :deep([data-source-role].source-current path),
-.svg-inline :deep([data-source-role].source-current text) {
-  fill: #d97706;
-}
-
-.svg-inline :deep(line[data-source-role].source-current),
-.svg-inline :deep(path[data-source-role].source-current) {
-  stroke: #d97706;
-}
-
-.svg-inline :deep(.playback-note.playback-current .performance-mark-stroke),
-.svg-inline :deep(.source-anchor.source-current .performance-mark-stroke) {
+.svg-inline :deep(.playback-note.playback-current .performance-mark-stroke) {
   stroke: #d97706;
 }
 
 .svg-inline :deep(.playback-note.playback-current .duration-line),
-.svg-inline :deep(.source-anchor.source-current .duration-line),
 .svg-inline :deep(.playback-note.playback-current .extension-line),
-.svg-inline :deep(.source-anchor.source-current .extension-line),
 .svg-inline :deep(.playback-note.playback-current .tie),
-.svg-inline :deep(.source-anchor.source-current .tie),
 .svg-inline :deep(.playback-note.playback-current .slur),
-.svg-inline :deep(.source-anchor.source-current .slur),
-.svg-inline :deep(.playback-note.playback-current .articulation),
-.svg-inline :deep(.source-anchor.source-current .articulation) {
+.svg-inline :deep(.playback-note.playback-current .articulation) {
   stroke: #d97706;
 }
 
 .svg-inline :deep(.playback-note.playback-current .octave-dot),
-.svg-inline :deep(.source-anchor.source-current .octave-dot),
 .svg-inline :deep(.playback-note.playback-current .rhythm-dot),
-.svg-inline :deep(.source-anchor.source-current .rhythm-dot),
-.svg-inline :deep(.playback-note.playback-current .staccato),
-.svg-inline :deep(.source-anchor.source-current .staccato) {
+.svg-inline :deep(.playback-note.playback-current .staccato) {
   fill: #d97706;
 }
 
-.svg-inline :deep([data-source-role="octave-dot"].source-current) {
+/* 仅给选中图形的实际笔画着色，保留空心或纯描边记号的透明填充。 */
+.svg-inline :deep([data-source-role].source-current:not([fill="none"])),
+.svg-inline :deep([data-source-role].source-current path:not([fill="none"])),
+.svg-inline :deep([data-source-role].source-current .performance-mark-fill) {
   fill: #d97706;
 }
 
-.svg-inline :deep([data-source-role="tie"].source-current),
-.svg-inline :deep([data-source-role="slur"].source-current) {
-  fill: #d97706;
+.svg-inline :deep([data-source-role].source-current:is(.slide, .tuplet-bracket)) {
+  fill: none;
+  stroke: #d97706;
+}
+
+.svg-inline :deep([data-source-role].source-current[stroke]:not([stroke="none"])),
+.svg-inline :deep([data-source-role].source-current [stroke]:not([stroke="none"])),
+.svg-inline :deep([data-source-role].source-current .performance-mark-stroke) {
   stroke: #d97706;
 }
 
