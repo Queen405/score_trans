@@ -23,8 +23,11 @@ package org.audiveris.omr.sheet.symbol;
 
 import org.audiveris.omr.constant.Constant;
 import org.audiveris.omr.constant.ConstantSet;
+import org.audiveris.omr.glyph.Glyph;
 import org.audiveris.omr.glyph.Grades;
 import org.audiveris.omr.glyph.Shape;
+import org.audiveris.omr.run.Orientation;
+import org.audiveris.omr.run.RunTable;
 import org.audiveris.omr.sheet.Picture;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.SystemInfo;
@@ -178,7 +181,7 @@ class TremolosBuilder
         }
 
         final TremoloInter tremolo = TremoloInter.createValidAdded(
-                pattern.bounds,
+                pattern.strokeGlyph(image, anchor instanceof StemInter stem ? stem : null),
                 pattern.count,
                 pattern.grade,
                 anchor);
@@ -266,7 +269,7 @@ class TremolosBuilder
                         width,
                         span + height);
 
-                return new Pattern(bounds, n, Grades.intrinsicRatio * best);
+                return new Pattern(bounds, n, Grades.intrinsicRatio * best, bestY, pitch);
             }
         }
 
@@ -433,6 +436,66 @@ class TremolosBuilder
     /** A group of parallel strokes measured in the staff-free image. */
     record Pattern (Rectangle bounds,
                     int count,
-                    double grade)
-    {}
+                    double grade,
+                    int firstY,
+                    int pitch)
+    {
+        /** Follow each measured stroke without picking up the stem or adjacent symbols. */
+        Glyph strokeGlyph (ByteProcessor image, StemInter stem)
+        {
+            // The anchor can be slightly off center. Follow connected ink up to the
+            // outer sample columns used by evaluate().
+            final int margin = pitch / 4;
+            final int left = bounds.x - extension(image, bounds.x, -1, margin);
+            final int right = bounds.x + bounds.width - 1;
+            final int width = right + extension(image, right, 1, margin) - left + 1;
+            final RunTable runs = new RunTable(Orientation.VERTICAL, width, bounds.height);
+            final int radius = (pitch - 1) / 2;
+            for (int col = 0; col < width; col++) {
+                final int x = left + col;
+                for (int i = 0; i < count; i++) {
+                    final int y = strokeY(x, i);
+                    if (!strokePixel(image, stem, x, y)) {
+                        continue;
+                    }
+                    int top = y;
+                    int bottom = y;
+                    while (top > Math.max(bounds.y, y - radius)
+                            && strokePixel(image, stem, x, top - 1)) {
+                        top--;
+                    }
+                    while (bottom < Math.min(bounds.y + bounds.height - 1, y + radius)
+                            && strokePixel(image, stem, x, bottom + 1)) {
+                        bottom++;
+                    }
+                    runs.addRun(col, top - bounds.y, bottom - top + 1);
+                }
+            }
+            return new Glyph(left, bounds.y, runs);
+        }
+
+        private static boolean strokePixel (ByteProcessor image, StemInter stem, int x, int y)
+        {
+            return image.get(x, y) == 0 && (stem == null || !stem.contains(new Point(x, y)));
+        }
+
+        private int strokeY (int x, int index)
+        {
+            final int dx = x - (bounds.x + bounds.width / 2);
+            return firstY + index * pitch + (int) Math.rint(constants.slope.getValue() * dx);
+        }
+
+        private int extension (ByteProcessor image, int edge, int direction, int limit)
+        {
+            for (int step = 0; step <= limit; step++) {
+                final int x = edge + step * direction;
+                for (int i = 0; i < count; i++) {
+                    if (image.get(x, strokeY(x, i)) != 0) {
+                        return Math.max(0, step - 1);
+                    }
+                }
+            }
+            return limit;
+        }
+    }
 }

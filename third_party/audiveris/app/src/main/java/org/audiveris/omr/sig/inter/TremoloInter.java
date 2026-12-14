@@ -656,26 +656,31 @@ public class TremoloInter
     /**
      * Validate the attachment of a group of strokes detected on the staff-free image.
      *
-     * @param bounds bounds of the complete group
+     * @param glyph ink of the complete group
      * @param count  number of strokes
      * @param grade  intrinsic grade
      * @param anchor stem or whole head used for the lookup
      * @return the linked tremolo or null
      */
-    public static TremoloInter createValidAdded (Rectangle bounds,
+    public static TremoloInter createValidAdded (Glyph glyph,
                                                  int count,
                                                  double grade,
                                                  Inter anchor)
     {
         final SystemInfo system = anchor.getSig().getSystem();
-        final TremoloInter tremolo = new TremoloInter(null, bounds, getTremoloShape(count), grade);
+        final TremoloInter tremolo = new TremoloInter(
+                glyph, glyph.getBounds(), getTremoloShape(count), grade);
         final Scale scale = system.getSheet().getScale();
         final List<Inter> anchors = List.of(anchor);
         final Link link = (anchor instanceof StemInter)
                 ? tremolo.lookupStemLink(anchors, scale, system.getProfile())
                 : tremolo.lookupWholeLink(anchors, scale, system.getProfile());
 
-        return (link != null) ? createWithLink(tremolo, link, system) : null;
+        if (link == null) {
+            return null;
+        }
+        tremolo.setGlyph(system.getSheet().getGlyphIndex().registerOriginal(glyph));
+        return createWithLink(tremolo, link, system);
     }
 
     //----------------//

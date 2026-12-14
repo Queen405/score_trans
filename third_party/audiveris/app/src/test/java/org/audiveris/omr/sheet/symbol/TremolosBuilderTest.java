@@ -21,6 +21,12 @@
 // </editor-fold>
 package org.audiveris.omr.sheet.symbol;
 
+import org.audiveris.omr.glyph.Glyph;
+import org.audiveris.omr.sig.inter.StemInter;
+
+import java.awt.Point;
+import java.awt.Rectangle;
+
 import static org.junit.Assert.*;
 import org.junit.Test;
 
@@ -38,6 +44,52 @@ public class TremolosBuilderTest
     private static final int X = 32;
 
     //~ Methods ------------------------------------------------------------------------------------
+
+    @Test
+    public void testStrokeInk ()
+    {
+        final ByteProcessor image = newImage();
+        for (int y : new int[] { 30, 45, 60 }) {
+            addStroke(image, y);
+        }
+        final TremolosBuilder.Pattern pattern = TremolosBuilder.lookup(
+                image, X, 10, 90, INTERLINE, false);
+        final Glyph whole = pattern.strokeGlyph(image, null);
+        assertTrue(whole.contains(new Point(X, 30)));
+        assertTrue(whole.contains(new Point(X + 10, 43)));
+        assertTrue(whole.contains(new Point(X + 13, 42)));
+        assertFalse(whole.contains(new Point(X + 14, 42)));
+        assertTrue(whole.contains(new Point(X - 10, 62)));
+        assertFalse(whole.contains(new Point(X, 37)));
+        assertFalse(whole.contains(new Point(X - 10, 24)));
+
+        final StemInter stem = new StemInter(null, 0.8);
+        stem.setBounds(new Rectangle(X - 1, 10, 3, 80));
+        image.fillRect(X - 1, 10, 3, 80);
+        final Glyph attached = pattern.strokeGlyph(image, stem);
+        assertFalse(attached.contains(new Point(X, 45)));
+        assertTrue(attached.contains(new Point(X + 5, 45)));
+        assertTrue(attached.contains(new Point(X - 5, 45)));
+    }
+
+    @Test
+    public void testSlantedStemExcludedFromEntireStroke ()
+    {
+        final ByteProcessor image = newImage();
+        addStroke(image, 45);
+        final TremolosBuilder.Pattern pattern = TremolosBuilder.lookup(
+                image, X, 10, 90, INTERLINE, false);
+        final StemInter stem = new StemInter(null, 0.8);
+        stem.setBounds(new Rectangle(X - 1, 10, 3, 80));
+        stem.setMedian(new Point(X - 4, 10), new Point(X + 4, 90));
+        final Glyph strokes = pattern.strokeGlyph(image, stem);
+        for (int y = 40; y <= 50; y++) {
+            for (int x = X - 4; x <= X + 4; x++) {
+                final Point p = new Point(x, y);
+                assertFalse("Stem selected at " + p, stem.contains(p) && strokes.contains(p));
+            }
+        }
+    }
 
     @Test
     public void testMultipleStrokes ()
