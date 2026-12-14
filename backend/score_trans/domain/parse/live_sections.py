@@ -13,6 +13,7 @@ from .section_markers import (
     _PAGE_MARKER_START_RE,
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
+    has_music_body,
 )
 
 
@@ -91,6 +92,9 @@ def _empty_pages(
         if index in populated_pages:
             continue
         end = pages[index + 1].start() if index + 1 < len(pages) else len(text)
+        if not has_music_body(text[page.end() : end]):
+            result.append(_Segment(page.end(), end, index))
+            continue
         error = JianpuSyntaxError(
             _source_token(text, page.start(), page.end()),
             msg("diagnostic.previewMissingPart"),

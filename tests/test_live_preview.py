@@ -45,7 +45,9 @@ def test_preview_only_parses_up_to_the_cursor_part(
     assert count == 2
     count = 0
     with pytest.raises(JianpuSyntaxError, match="缺少分谱"):
-        select_live_measure('// @page 1\n// @page 2\n// @part 1 name="A"\nw1 |', 0)
+        select_live_measure(
+            '// @page 1\nw1 |\n// @page 2\n// @part 1 name="A"\nw1 |', 0
+        )
     assert count == 0
 
 
@@ -432,3 +434,9 @@ def test_live_api_honors_hidden_measure_numbers() -> None:
 
     assert response.status_code == 200
     assert 'class="measure-no"' not in response.json()["svg"]
+
+
+def test_blank_page_returns_an_empty_selection() -> None:
+    text = '// @page 1\n// @page 2\n// @part 1 name="A"\nw1 |'
+    assert not select_live_measure(text, 0).score.measures
+    assert select_live_measure(text, text.index("w1")).initial_measure_number == 1
