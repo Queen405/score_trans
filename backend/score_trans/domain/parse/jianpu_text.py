@@ -228,7 +228,8 @@ def _parse_document(
     return parts
 
 
-def _read_page_header(prefix: str, context: _ParseContext) -> None:
+def _read_page_header(text: str, start: int, end: int, context: _ParseContext) -> None:
+    prefix = text[start:end]
     if has_music_body(prefix):
         return
     if context.title is None:
@@ -237,7 +238,15 @@ def _read_page_header(prefix: str, context: _ParseContext) -> None:
         line.strip() and not line.strip().startswith("//")
         for line in prefix.splitlines()
     ):
-        parse_jianpu_score(prefix, _document_state=context.state, _defer_ranges=True)
+        try:
+            parse_jianpu_score(
+                prefix,
+                _document_state=context.state,
+                _defer_ranges=True,
+                _recovery=context.recovery(),
+            )
+        except JianpuSyntaxError as exc:
+            raise _remap_part_syntax_error(exc, text, start) from exc
 
 
 def _marked_parts(
@@ -250,14 +259,13 @@ def _marked_parts(
     page_count = len(page_markers) or 1
     previous_end = 0
     for section in part_sections(text, page_markers, markers):
-        prefix = text[previous_end : section.start]
+        _read_page_header(text, previous_end, section.start, context)
         previous_end = section.end
-        _read_page_header(prefix, context)
         part = _parse_section(text, section, parts, context, page_count)
         if part.score.title and context.title is None:
             context.title = part.score.title
         parts.append(part)
-
+    _read_page_header(text, previous_end, len(text), context)
     return parts
 
 
