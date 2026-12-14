@@ -274,7 +274,6 @@ def parse_jianpu_score(
     normalized = text.lstrip("\ufeff")
     options, token_lines, lyrics = _read_new_syntax(normalized, recovery=_recovery)
     document_state = _document_state or DocumentState()
-    initial_key = options.key if options.key_explicit else document_state.key
     initial_beats = options.beats if options.meter_explicit else document_state.beats
     initial_beat_type = (
         options.beat_type if options.meter_explicit else document_state.beat_type
@@ -285,7 +284,7 @@ def parse_jianpu_score(
         lyrics,
         title=title,
         initial_tempo=document_state.tempo,
-        initial_key=initial_key,
+        initial_key=options.key if options.key_explicit else document_state.key,
         initial_beats=initial_beats,
         initial_beat_type=initial_beat_type,
         recovery=_recovery,
@@ -293,6 +292,7 @@ def parse_jianpu_score(
         document_state=document_state,
     )
 
+    score.notation_text = normalized
     if not _defer_ranges:
         document = PageBatch()
         document.add(

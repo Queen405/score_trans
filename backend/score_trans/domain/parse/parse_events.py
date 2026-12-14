@@ -6,9 +6,7 @@ import re
 from fractions import Fraction
 
 from ...models.common.messages import msg
-from ...models.common.types import (
-    InstrumentProfile,
-)
+from ...models.common.types import InstrumentProfile
 from ...models.score import (
     Event,
     GracePosition,
@@ -136,7 +134,7 @@ def _parse_event_token(token: _Token) -> Event:
         event = Event(
             kind="note",
             duration=duration,
-            pitches=[_parse_pitch(part, token) for part in parts],
+            pitches=[_parse_pitch(part, token, i) for i, part in enumerate(parts)],
         )
         event.pitches.sort(key=lambda pitch: pitch.rank, reverse=True)
     elif work == "0":
@@ -163,7 +161,7 @@ def _parse_event_token(token: _Token) -> Event:
     return event
 
 
-def _parse_pitch(raw: str, token: _Token) -> JianpuPitch:
+def _parse_pitch(raw: str, token: _Token, index: int = 0) -> JianpuPitch:
     accidental = Fraction(0, 1)
     accidental_text: str | None = None
     value = raw
@@ -214,15 +212,13 @@ def _parse_pitch(raw: str, token: _Token) -> JianpuPitch:
     octave = value.count("'") - value.count(",")
     value = value.replace("'", "").replace(",", "")
     if value not in {"1", "2", "3", "4", "5", "6", "7"}:
-        raise _syntax_error(
-            token,
-            msg("diagnostic.token", value=token.value),
-        )
+        raise _syntax_error(token, msg("diagnostic.token", value=token.value))
     return JianpuPitch(
         int(value),
         octave=octave,
         accidental=accidental,
         accidental_text=accidental_text,
+        token_index=index,
     )
 
 

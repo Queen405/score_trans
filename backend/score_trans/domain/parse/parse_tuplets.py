@@ -99,13 +99,12 @@ def _group_events(
         inline_marks, event_part = _consume_tuplet_inline_marks(part)
         if not event_part:
             raise _syntax_error(token, msg("diagnostic.tupletTarget", value=part))
-        event_offset_in_part = (len(part) - len(part.lstrip())) + (
-            len(part.strip()) - len(event_part)
-        )
+        event_offset_in_part = len(part.rstrip()) - len(event_part)
         event_offset_in_value = body_offset + part_offset + event_offset_in_part
 
         part_token = _inner_token(token, event_part, event_offset_in_value)
         event = _parse_event_token(part_token)
+        event.member_offset = _utf16_length(token.value[:event_offset_in_value])
         if pending.grace:
             if event.kind != "note":
                 raise _syntax_error(part_token, msg("diagnostic.graceRest"))

@@ -76,6 +76,7 @@ class JianpuPitch:
     accidental_text: str | None = None
     source_id: str | None = None
     accidental_source_id: str | None = None
+    token_index: int = field(default=0, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         self.accidental = Fraction(self.accidental)
@@ -144,6 +145,11 @@ class Event:
     beams: list[Beam] = field(default_factory=list)
     source_ids: list[str] = field(default_factory=list)
     source_roles: dict[str, list[str]] = field(default_factory=dict)
+    # Index into each role's ID list, keyed by mark ID, pitch token or dot position.
+    source_slots: dict[str, int] = field(
+        default_factory=dict, compare=False, repr=False
+    )
+    member_offset: int = field(default=0, compare=False, repr=False)
     source_start_utf16: int | None = None
     source_end_utf16: int | None = None
     measure_rest: bool = False
@@ -255,6 +261,7 @@ class JianpuScore:
     page_index: int = 0
     page_count: int = 1
     page_input_file_name: str = ""
+    notation_text: str = field(default="", compare=False, repr=False)
 
     @property
     def beat_duration(self) -> Fraction:
