@@ -62,6 +62,15 @@ def test_chord_source_order_and_unmapped_tone() -> None:
     )
 
 
+@pytest.mark.parametrize("prefix", ["", "^."])
+def test_only_second_dot_has_source(prefix: str) -> None:
+    start = len(prefix) + 2
+    nodes = _render(prefix + "1.. s2 3 4 |", [(start, start + 1, "augmentation_dot")])
+    assert [
+        n.get("data-source-ids") for n in nodes if n.get("class") == "rhythm-dot"
+    ] == [None, "p3|s1:i1"]
+
+
 def test_tuplet_member_owns_its_mark_and_pitch() -> None:
     text = "h$^l 1 ^t ^l [2+5] 3$ 1 2 |"
     start = text.rindex("^l")

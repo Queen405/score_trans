@@ -14,11 +14,8 @@ from ....models.common.types import InstrumentProfile
 from ....domain.provenance import slot_sources
 from ....models.score import Event
 from .attachments import dynamic_layout, slur_attachment_top
-from .duration_layout import (
-    _duration_extension_count,
-    _duration_extension_start,
-    duration_extension_y,
-)
+from .draw_duration import _draw_duration
+from .duration_layout import duration_extension_y
 from .geometry import measure_event_layout, notation_ink
 from .geometry_types import MarkLayout, PitchLayout
 from .grace_layout import grace_layout
@@ -29,7 +26,6 @@ from .measure_frame import EventPlacement, MeasureFrame, _BarEdges
 from .pitch_layout import (
     _accidental_glyph,
     _accidental_text,
-    duration_dot_boxes,
     pitch_layouts,
 )
 from .pitch_offsets import _event_pitch_override
@@ -259,7 +255,7 @@ def _draw_event(
 
     _draw_note_or_rest(group, event, style, x, y, pitch_rows)
     _draw_grace_notes(group, event, x, y, style)
-    _draw_duration(group, event, x, y, style, right_limit=placement.right_limit)
+    _draw_duration(group, event, (x, y), style, right_limit=placement.right_limit)
     if event.dynamic and (
         dynamic := dynamic_layout(event, style, pitch_rows=pitch_rows)
     ):
@@ -411,52 +407,6 @@ def _draw_pitch(
                     attrs=_semantic_attrs("octave-dot", note_ids),
                 )
             )
-
-
-def _draw_duration(
-    group: SceneNode,
-    event: Event,
-    x: float,
-    y: float,
-    style: PublicationStyle,
-    *,
-    right_limit: float | None = None,
-) -> None:
-    extensions = _duration_extension_count(event)
-    extension_y = y + duration_extension_y(style)
-    if extensions:
-        extension_start = _duration_extension_start(event, style)
-        for index in range(extensions):
-            ex1 = x + extension_start + index * style.extension_line_step
-            ex2 = ex1 + style.extension_line_length
-            if right_limit is not None:
-                ex2 = min(ex2, right_limit)
-            if ex2 <= ex1:
-                continue
-            group.children.append(
-                _line(
-                    "extension-line",
-                    ex1,
-                    extension_y,
-                    ex2,
-                    extension_y,
-                    style.stroke_width,
-                )
-            )
-    for box in duration_dot_boxes(event, style):
-        dot_x = x + (box.left + box.right) / 2
-        radius = box.width / 2
-        if right_limit is not None and dot_x + radius > right_limit:
-            continue
-        group.children.append(
-            _circle(
-                "rhythm-dot",
-                dot_x,
-                y + (box.top + box.bottom) / 2,
-                radius,
-                fill=True,
-            )
-        )
 
 
 def _draw_grace_notes(
