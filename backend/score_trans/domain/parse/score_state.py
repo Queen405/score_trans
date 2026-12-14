@@ -28,6 +28,8 @@ class PendingMarks:
     """只挂到下一个事件的力度、演奏法、倚音及滑音。"""
 
     dynamic: str | None = None
+    dynamic_offset: int | None = None
+    mark_offsets: list[int] = field(default_factory=list)
     articulations: list[str] = field(default_factory=list)
     ornaments: list[str] = field(default_factory=list)
     technical: list[str] = field(default_factory=list)

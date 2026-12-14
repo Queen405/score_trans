@@ -47,10 +47,19 @@ def _attach_grace_and_trill(state: ScoreState, event: Event) -> None:
     state.pending.grace_token = None
 
 
-def _apply_marks(state: ScoreState, event: Event) -> None:
+def _attach_prefixes(state: ScoreState, event: Event) -> None:
+    event.prefix_offsets = state.pending.mark_offsets
+    state.pending.mark_offsets = []
     if state.pending.dynamic and event.dynamic is None:
         event.dynamic = state.pending.dynamic
-        state.pending.dynamic = None
+        if state.pending.dynamic_offset is not None:
+            event.prefix_offsets.append(state.pending.dynamic_offset)
+    state.pending.dynamic = None
+    state.pending.dynamic_offset = None
+
+
+def _apply_marks(state: ScoreState, event: Event) -> None:
+    _attach_prefixes(state, event)
     event_articulations = list(
         event.articulations or ([event.articulation] if event.articulation else [])
     )

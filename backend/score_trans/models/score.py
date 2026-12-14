@@ -149,6 +149,7 @@ class Event:
     source_slots: dict[str, int] = field(
         default_factory=dict, compare=False, repr=False
     )
+    prefix_offsets: list[int] = field(default_factory=list, compare=False, repr=False)
     member_offset: int = field(default=0, compare=False, repr=False)
     source_start_utf16: int | None = None
     source_end_utf16: int | None = None

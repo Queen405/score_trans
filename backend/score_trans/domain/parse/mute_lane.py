@@ -7,7 +7,7 @@ from fractions import Fraction
 from ...models.score import (
     Event,
 )
-from .score_state import ScoreState
+from .score_state import PendingMarks, ScoreState
 
 
 def mute_playback_lane(
@@ -50,16 +50,7 @@ def mute_playback_lane(
     if lane == state.bar.lane:
         state.bar.cursor = rest.duration
         state.bar.events_in_current_lane = 1
-        state.pending.dynamic = None
-        state.pending.articulations.clear()
-        state.pending.ornaments.clear()
-        state.pending.technical.clear()
-        state.pending.grace.clear()
-        state.pending.grace_token = None
-        state.pending.trill_start = state.pending.trill_stop = False
-        state.pending.trill_token = None
-        state.pending.slide = False
-        state.pending.slide_token = None
+        state.pending = PendingMarks()
 
 
 def finish_playback_lane(state: ScoreState) -> None:

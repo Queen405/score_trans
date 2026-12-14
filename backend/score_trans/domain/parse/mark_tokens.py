@@ -69,6 +69,7 @@ def consume_dynamic(state: ScoreState, token: _Token) -> bool:
             _append_inline(state, token, inline_marks, event_part)
             return True
         state.pending.dynamic = dynamic
+        state.pending.dynamic_offset = token.start_utf16
         return True
     return False
 
@@ -112,6 +113,8 @@ def consume_mark(state: ScoreState, token: _Token) -> bool:
             state.pending.slide = True
             state.pending.slide_token = token
             return True
+        if token.start_utf16 is not None:
+            state.pending.mark_offsets.append(token.start_utf16)
         if kind == "ornament":
             state.pending.ornaments.append(mark)
         elif kind == "technical":
