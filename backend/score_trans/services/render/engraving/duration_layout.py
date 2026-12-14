@@ -6,7 +6,6 @@ import math
 from fractions import Fraction
 
 from ....domain.jianpu_tokens import dotted_duration, tuplet_normal_notes
-from ....domain.performance_marks import get_performance_mark
 from ....models.score import Event
 from .geometry_types import (
     InkBox,
@@ -38,30 +37,6 @@ def _rhythm_line_count(event: Event) -> int:
     return count
 
 
-def _rhythm_line_gap(event: Event, style: PublicationStyle) -> float:
-    gap = style.rhythm_line_gap
-    # A below-right mark is centred on the digit's lower edge. Reserve room
-    # for its lower half when a beam continues horizontally past that edge.
-    mark_depth = max(
-        (
-            mark_graphic_box(mark_id, style).height / 2
-            for mark_id in (
-                *event.articulations,
-                *event.ornaments,
-                *event.technical,
-                event.articulation,
-            )
-            if mark_id
-            and (spec := get_performance_mark(mark_id))
-            and spec.placement == "below-right"
-        ),
-        default=0.0,
-    )
-    if mark_depth:
-        return max(gap, mark_depth + style.rhythm_line_stroke_width)
-    return gap
-
-
 def _rhythm_bottom_from_note_bottom(
     event: Event, note_bottom: float, style: PublicationStyle
 ) -> float:
@@ -70,7 +45,7 @@ def _rhythm_bottom_from_note_bottom(
         return note_bottom
     return (
         note_bottom
-        + _rhythm_line_gap(event, style)
+        + style.rhythm_line_gap
         + (rhythm_lines - 1) * style.rhythm_line_level_step
         + style.rhythm_line_stroke_width / 2
     )

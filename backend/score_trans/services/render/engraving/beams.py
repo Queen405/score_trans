@@ -7,7 +7,7 @@ from fractions import Fraction
 from ....models.score import (
     Event,
 )
-from .duration_layout import _rhythm_line_count, _rhythm_line_gap
+from .duration_layout import _rhythm_line_count
 from .layout_types import _SPANNER_STROKE, SpanLayout, _Anchor
 from .pitch_layout import pitch_layouts
 from .primitives import _line
@@ -312,7 +312,7 @@ def _rhythm_line_base(anchor: _Anchor, style: PublicationStyle | None = None) ->
 def _rhythm_line_offset(event: Event, style: PublicationStyle) -> float:
     rows = pitch_layouts(event, style)
     note_bottom = max((row.note_box.bottom for row in rows), default=0.0)
-    return note_bottom + _rhythm_line_gap(event, style)
+    return note_bottom + style.rhythm_line_gap
 
 
 def _rhythm_events_connect(previous: Event, current: Event) -> bool:
