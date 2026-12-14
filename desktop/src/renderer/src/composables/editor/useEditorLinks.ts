@@ -11,18 +11,22 @@ export function useEditorLinks(
   emitCursorChange: () => void,
 ) {
   const { textareaRef, editorMetrics } = viewport
-  const ctrlHoverOffset = ref<number | null>(null)
+  const ctrlPressed = ref(false)
   const pointerTextPosition = ref<{ offset: number; horizontalBias: number } | null>(null)
-  const ctrlHoverAnchor = computed(() => ctrlHoverOffset.value === null
-    ? null
-    : sourceNoteAnchorNearOffset(props.sourceAnchors, props.modelValue, ctrlHoverOffset.value))
+  const ctrlHoverAnchor = computed(() => ctrlPressed.value ? anchorAt(pointerTextPosition.value) : null)
+  const ctrlHoverOffset = computed(() => ctrlHoverAnchor.value?.start_utf16 ?? null)
+
+  function anchorAt(position: typeof pointerTextPosition.value) {
+    return position && sourceNoteAnchorNearOffset(
+      props.sourceAnchors, props.modelValue, position.offset, position.horizontalBias,
+    )
+  }
 
   function textPositionAtPointer(
     event: MouseEvent,
   ): { offset: number; horizontalBias: number } | null {
     const textarea = textareaRef.value
     if (!textarea) return null
-
     const rect = textarea.getBoundingClientRect()
     const x = event.clientX - rect.left - editorMetrics.value.paddingLeft + textarea.scrollLeft
     const y = event.clientY - rect.top - editorMetrics.value.paddingTop + textarea.scrollTop
@@ -40,57 +44,32 @@ export function useEditorLinks(
 
   function handleEditorMouseMove(event: MouseEvent): void {
     pointerTextPosition.value = textPositionAtPointer(event)
-    const position = pointerTextPosition.value
-    if (!(event.ctrlKey || event.metaKey)) {
-      ctrlHoverOffset.value = null
-      return
-    }
-    ctrlHoverOffset.value = position && sourceNoteAnchorNearOffset(
-      props.sourceAnchors,
-      props.modelValue,
-      position.offset,
-      position.horizontalBias,
-    ) ? position.offset : null
+    ctrlPressed.value = event.ctrlKey || event.metaKey
   }
 
   function clearCtrlHover(): void {
-    ctrlHoverOffset.value = null
+    pointerTextPosition.value = null
+    ctrlPressed.value = false
   }
 
   function handleEditorKeyUp(event: KeyboardEvent): void {
     emitCursorChange()
-    if (event.key === 'Control' || event.key === 'Meta') clearCtrlHover()
+    handleWindowKeyUp(event)
   }
 
   function handleWindowKeyDown(event: KeyboardEvent): void {
-    const position = pointerTextPosition.value
-    if ((event.key === 'Control' || event.key === 'Meta') && position) {
-      ctrlHoverOffset.value = sourceNoteAnchorNearOffset(
-        props.sourceAnchors,
-        props.modelValue,
-        position.offset,
-        position.horizontalBias,
-      ) ? position.offset : null
-    }
+    if (event.key === 'Control' || event.key === 'Meta') ctrlPressed.value = true
   }
 
   function handleWindowKeyUp(event: KeyboardEvent): void {
-    if (event.key === 'Control' || event.key === 'Meta') clearCtrlHover()
+    if (event.key === 'Control' || event.key === 'Meta') ctrlPressed.value = false
   }
 
   function handleEditorClick(event: MouseEvent): void {
     emitCursorChange()
-    if (!(event.ctrlKey || event.metaKey)) return
+    if (event.button !== 0 || !(event.ctrlKey || event.metaKey)) return
     event.preventDefault()
-    const position = textPositionAtPointer(event)
-    const anchor = position === null
-      ? null
-      : sourceNoteAnchorNearOffset(
-          props.sourceAnchors,
-          props.modelValue,
-          position.offset,
-          position.horizontalBias,
-        )
+    const anchor = anchorAt(textPositionAtPointer(event))
     emit('locate-source', anchor?.source_id ?? null)
   }
 
