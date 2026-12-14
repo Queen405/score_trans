@@ -136,6 +136,11 @@ def _source_attributes(
             attrs["data-playback-tick"] = playback_tick
         if note_group is not None:
             attrs["data-note-group"] = note_group
+    _add_mark_sources(event, attrs)
+    return attrs
+
+
+def _add_mark_sources(event: Event, attrs: dict[str, str | float | int]) -> None:
     marks = list(
         dict.fromkeys([*event.articulations, *event.ornaments, *event.technical])
     )
@@ -147,8 +152,6 @@ def _source_attributes(
         if role_ids:
             attrs[f"data-source-role-{role}"] = " ".join(role_ids)
 
-    return attrs
-
 
 def _draw_note_or_rest(
     group: SceneNode,
@@ -156,7 +159,6 @@ def _draw_note_or_rest(
     style: PublicationStyle,
     x: float,
     y: float,
-    source_ids: list[str],
     pitch_rows: tuple[PitchLayout, ...] | None,
 ) -> None:
     if event.kind == "rest" or not event.pitches:
@@ -172,7 +174,8 @@ def _draw_note_or_rest(
                 font=style.note_font_face,
                 weight=style.note_font_weight,
                 attrs=_semantic_attrs(
-                    "note", event.source_roles.get("note", source_ids)
+                    "note",
+                    event.source_roles.get("rest", event.source_roles.get("note", [])),
                 ),
             )
         )
@@ -253,7 +256,7 @@ def _draw_event(
         ),
     )
 
-    _draw_note_or_rest(group, event, style, x, y, source_ids, pitch_rows)
+    _draw_note_or_rest(group, event, style, x, y, pitch_rows)
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=placement.right_limit)
     if event.dynamic and (
