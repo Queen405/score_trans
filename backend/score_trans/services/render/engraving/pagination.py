@@ -85,18 +85,12 @@ def _fixed_pair_pitch(
     )
 
 
-def _paginate(
+def _row_heights(
     systems: list[_System],
     style: PublicationStyle,
-    *,
-    show_title: bool,
-    fixed_pitch: float | None = None,
-    compact: bool = False,
-) -> list[list[_System]]:
-    """Minimize page count, breaking ties at the latest feasible row."""
-    if not systems:
-        return [[]]
-
+    fixed_pitch: float | None,
+    compact: bool,
+) -> tuple[list[float], list[float], list[float]]:
     reserves: list[float] = []
     if fixed_pitch is None:
         heights = [system.height for system in systems]
@@ -115,6 +109,24 @@ def _paginate(
         if compact:
             reserves = _fixed_gap_reserves(systems, style, pitches)
 
+    return heights, added_heights, reserves
+
+
+def _paginate(
+    systems: list[_System],
+    style: PublicationStyle,
+    *,
+    show_title: bool,
+    fixed_pitch: float | None = None,
+    compact: bool = False,
+) -> list[list[_System]]:
+    """Minimize page count, breaking ties at the latest feasible row."""
+    if not systems:
+        return [[]]
+
+    heights, added_heights, reserves = _row_heights(
+        systems, style, fixed_pitch, compact
+    )
     count = len(systems)
     bottom = _pagination_bottom(style)
     page_counts = [count + 1] * count + [0]
@@ -134,7 +146,8 @@ def _paginate(
                     reserve += reserves[last - 1]
             # Only the existing optical spacing reserve can be reclaimed.
             if height - min(reserve, 0.5 * style.note_size) > available + 1e-6:
-                break
+                if last != start or not style.page_fill_ratio:
+                    break
             end = last + 1
             candidate_count = 1 + page_counts[end]
             if candidate_count <= page_counts[start]:

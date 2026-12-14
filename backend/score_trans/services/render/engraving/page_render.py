@@ -66,6 +66,8 @@ class PageRenderer:
             scene.layout_features = _page_layout_features(
                 page_systems, fixed_layout=bool(style.measures_per_system)
             )
+            if self.layout.fit_scale < 0.9:
+                scene.layout_features += ("reduced-score",)
         _page_chrome(
             scene,
             style,
@@ -124,21 +126,27 @@ class PageRenderer:
 
         return page_svg
 
-    def render(self, page_index: int, cursor: RowCursor) -> PublicationPage:
+    def _origins(self, page_index: int) -> list[float]:
         layout = self.layout
-        page_systems = layout.pages[page_index]
-        scene = self._new_scene(page_index, page_systems)
-        page_groups = self._playback(scene, page_systems)
-        note_start = cursor.note_index
-        system_origins, _ = _page_system_positions(
-            page_systems,
+        if layout.page_origins is not None:
+            return layout.page_origins[page_index]
+        return _page_system_positions(
+            layout.pages[page_index],
             layout.style,
             page_index=page_index,
             page_count=len(layout.pages),
             show_title=layout.first_header,
             fixed_pitch=layout.fixed_pitch,
             fit_content_height=self.fit_content_height,
-        )
+        )[0]
+
+    def render(self, page_index: int, cursor: RowCursor) -> PublicationPage:
+        layout = self.layout
+        page_systems = layout.pages[page_index]
+        scene = self._new_scene(page_index, page_systems)
+        page_groups = self._playback(scene, page_systems)
+        note_start = cursor.note_index
+        system_origins = self._origins(page_index)
         page_ranges: list[MeasureRange] = []
         signatures = []
         for index, (system, y) in enumerate(

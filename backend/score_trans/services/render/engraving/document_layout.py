@@ -24,6 +24,7 @@ from ....models.score import (
 from .cells import _build_cells, _document_chord_layer_style
 from .incremental import RenderPlanCache
 from .layout_types import (
+    _Cell,
     _PageHeaders,
     _System,
 )
@@ -33,6 +34,7 @@ from .measure_numbers import (
     _flatten_measures,
     _playback_group_map,
 )
+from .page_fill import balance_pages
 from .page_headers import _plan_page_headers
 from .pagination import (
     _fixed_systems_height,
@@ -62,6 +64,29 @@ class DocumentLayout:
     playback_tick_offset: int
     measure_number_mode: MeasureNumberMode
 
+    page_origins: list[list[float]] | None = None
+    fit_scale: float = 1.0
+
+
+def _check_header(
+    systems: list[_System], style: PublicationStyle, original_header_height: float
+) -> None:
+    if not systems or style.page_fill_ratio:
+        return
+    first_height = systems[0].height
+    if style.measures_per_system:
+        first_height = _fixed_systems_height(
+            systems[:1], style, _minimum_system_pitch(style)
+        )
+    if (
+        style.first_system_header_height > original_header_height + 1e-6
+        and style.margin_top + style.first_system_header_height + first_height
+        > _pagination_bottom(style) + 1e-6
+    ):
+        raise SystemHeightError(
+            "标题和首个谱行无法放在同一页，请缩小标题字号或增加可用页面高度"
+        )
+
 
 def _page_layout(
     systems: list[_System],
@@ -72,21 +97,8 @@ def _page_layout(
     fit_content_height: bool,
 ) -> tuple[PublicationStyle, float | None, list[list[_System]]]:
     fixed_layout = bool(style.measures_per_system)
-    if systems and first_header and not fit_content_height:
-        first_system = systems[0]
-        first_height = (
-            _fixed_systems_height([first_system], style, _minimum_system_pitch(style))
-            if fixed_layout
-            else first_system.height
-        )
-        if (
-            style.first_system_header_height > original_header_height + 1e-6
-            and style.margin_top + style.first_system_header_height + first_height
-            > _pagination_bottom(style) + 1e-6
-        ):
-            raise SystemHeightError(
-                "标题和首个谱行无法放在同一页，请缩小标题字号或增加可用页面高度"
-            )
+    if first_header and not fit_content_height:
+        _check_header(systems, style, original_header_height)
     if fit_content_height:
         footer_height = style.page_height - _pagination_bottom(style)
         if fixed_layout:
@@ -117,6 +129,19 @@ def _page_layout(
         pages = _paginate(systems, style, show_title=first_header)
 
     return style, fixed_pitch, pages or [[]]
+
+
+def _part_endings(cells: list[_Cell], part_count: int) -> list[list[EndingSpan]]:
+    return [
+        ending_spans(
+            [
+                cell.measures[part_index] if part_index < len(cell.measures) else None
+                for cell in cells
+            ],
+            max_measures=MAX_NOTATION_ENDING_MEASURES,
+        )
+        for part_index in range(part_count)
+    ]
 
 
 def plan_document(
@@ -161,19 +186,8 @@ def plan_document(
         for cell_index, groups in _playback_group_map(cells).items()
     }
     boundaries = measure_boundaries([cell.measures for cell in cells])
-    # 跳房子跨度按声部在全局 cell 序列上预算，绘制时按系统切片（跨系统自动续接）。
-    part_count = max(1, len(parts))
     part_names = _visible_names(parts, brace_groups)
-    ending_spans_by_part = [
-        ending_spans(
-            [
-                cell.measures[part_index] if part_index < len(cell.measures) else None
-                for cell in cells
-            ],
-            max_measures=MAX_NOTATION_ENDING_MEASURES,
-        )
-        for part_index in range(part_count)
-    ]
+    ending_spans_by_part = _part_endings(cells, len(parts))
     systems = _break_systems(
         cells,
         style,
@@ -193,7 +207,7 @@ def plan_document(
         original_header_height=original_header_height,
         fit_content_height=fit_content_height,
     )
-    return DocumentLayout(
+    layout = DocumentLayout(
         style=style,
         headers=headers,
         pages=pages,
@@ -209,6 +223,9 @@ def plan_document(
         playback_tick_offset=playback_tick_offset,
         measure_number_mode=measure_number_mode,
     )
+    if style.page_fill_ratio and not fit_content_height:
+        return balance_pages(layout, document_title, show_title)
+    return layout
 
 
 def _visible_names(

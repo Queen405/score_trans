@@ -109,6 +109,7 @@ class PublicationStyle:
     break_beams_at_beat: bool = True
     # 0 selects automatic breaking; 3/4/5 share aligned document columns.
     balance_systems: bool = True
+    page_fill_ratio: float = 0.0
     measures_per_system: int = 0
     slide_endpoint_offset: float = 13.0
     slur_height: float = 18.0

@@ -100,7 +100,7 @@ class PublicationRenderer:
         )
         pages = PageRenderer(
             layout=layout,
-            coordinate_scale=self.coordinate_scale,
+            coordinate_scale=self.coordinate_scale * layout.fit_scale,
             layout_key=self.layout_key,
             page_index_offset=page_index_offset,
             show_page_number=show_page_number,

@@ -65,6 +65,17 @@ def _use_pixels(pixels: float | None, calculated_gap: float) -> float:
     return calculated_gap if pixels is None else _pixels_in_page_units(pixels)
 
 
+def _density_scale(layout: A4LayoutOptions) -> float:
+    # Higher fixed-column modes intentionally use a tighter horizontal grid.
+    # Note glyphs and vertical rhythm keep their configured size; only spacing
+    # contracts, and hard ink bounds still decide whether a row may contain 8 bars.
+    return {
+        6: 0.85,
+        7: 0.70,
+        8: 0.40,
+    }.get(layout.measures_per_system, 1.0)
+
+
 def _a4_renderer(
     options: RenderOptions, layout: A4LayoutOptions
 ) -> PublicationRenderer:
@@ -77,15 +88,7 @@ def _a4_renderer(
         return mm * A4_UNITS_PER_MM / scale
 
     fixed_layout = bool(layout.measures_per_system)
-    # Higher fixed-column modes intentionally use a tighter horizontal grid.
-    # Note glyphs and vertical rhythm keep their configured size; only spacing
-    # contracts, and hard ink bounds still decide whether a row may contain 8 bars.
-    density_gap_scale = {
-        6: 0.85,
-        7: 0.70,
-        8: 0.40,
-    }.get(layout.measures_per_system, 1.0)
-
+    density_gap_scale = _density_scale(layout)
     style = replace(
         base,
         page_width=base.page_width / scale,
@@ -112,6 +115,9 @@ def _a4_renderer(
         fixed_beat_gap_ratio=layout.beat_gap_scale / 2.0,
         break_beams_at_beat=layout.break_beams_at_beat,
         balance_systems=layout.balance_systems,
+        page_fill_ratio=layout.page_fill_percent / 100
+        if layout.balance_systems
+        else 0.0,
         measures_per_system=layout.measures_per_system,
         note_size=base.note_size * layout.note_size_scale,
         accidental_size=base.accidental_size * layout.note_size_scale,

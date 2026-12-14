@@ -109,6 +109,7 @@ class A4LayoutOptions:
     lyric_line_gap_percent: int = DEFAULT_LYRIC_LINE_GAP_PERCENT
     lyric_note_gap_percent: int = DEFAULT_LYRIC_NOTE_GAP_PERCENT
     balance_systems: bool = True
+    page_fill_percent: int = 90
     system_gap_px: float | None = None
     part_gap_px: float | None = None
     voice_gap_px: float | None = None
@@ -127,7 +128,7 @@ class A4LayoutOptions:
             }
         )
 
-    def __post_init__(self) -> None:
+    def _normalize_pixels(self) -> None:
         for field in VERTICAL_GAP_PX_FIELDS:
             value = getattr(self, field)
             if value is None:
@@ -137,7 +138,11 @@ class A4LayoutOptions:
             if not 0 <= value <= MAX_VERTICAL_GAP_PX:
                 raise ValueError(f"{field} must be between 0 and {MAX_VERTICAL_GAP_PX}")
             object.__setattr__(self, field, round_gap_pixels(value))
+
+    def __post_init__(self) -> None:
+        self._normalize_pixels()
         ranges = (
+            ("page_fill_percent", self.page_fill_percent, 50, 100),
             (
                 "content_scale_percent",
                 self.content_scale_percent,
@@ -332,6 +337,11 @@ class A4LayoutOptions:
                 )
             )
             + ("" if self.balance_systems else ":precise")
+            + (
+                f":fill{self.page_fill_percent}"
+                if self.balance_systems and self.page_fill_percent != 90
+                else ""
+            )
             + (
                 f":font-{self.note_font}"
                 if self.note_font != DEFAULT_RENDER_NOTE_FONT
