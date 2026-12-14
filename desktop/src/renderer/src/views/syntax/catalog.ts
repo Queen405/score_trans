@@ -243,12 +243,6 @@ export const examples = {
   guzhengAscendingGlissando: { notation: "^sg", example: "instrument=guzheng\n^sg 1 2 3 5 ||" },
   guzhengDescendingGlissando: { notation: "^xg", example: "instrument=guzheng\n^xg 1 2 3 5 ||" },
   guzhengVibrato: { notation: "^cy", example: "instrument=guzheng\n^cy 1 2 3 5 ||" },
-  guzhengUpwardPitchBend: { notation: "^zs", example: "instrument=guzheng\n^zs 1 2 3 5 ||", keywords: ["装饰音上滑音"] },
-  guzhengDownwardPitchBend: {
-    notation: "^zx",
-    example: "instrument=guzheng\n^zx 1 2 3 5 ||",
-    keywords: ["装饰音下滑音"],
-  },
   notesRests: { notation: "1–7 / 0", example: "1 2 3 0 | 5 6 7 1' ||", keywords: ["音级 / 休止符"] },
   octaves: { notation: "1' / 1,", example: "5, 1 3 5 | 1' 5 h3 ||", keywords: ["高 / 低八度"] },
   accidentals: { notation: "#1 / b7 / x4 / bb7 / n4", example: "#1 2 b7 n7 ||", keywords: ["变音"] },
@@ -299,8 +293,7 @@ export const chapters = {
     'guzhengSlideDown', 'guzhengStrumWithTremolo', 'guzhengStrum', 'guzhengDoubleThumbStroke',
     'guzhengDoubleIndexStroke', 'guzhengArpeggio', 'guzhengAscendingArpeggio',
     'guzhengDescendingArpeggio', 'guzhengBeforeBeatFlourish', 'guzhengOnBeatFlourish',
-    'guzhengAscendingGlissando', 'guzhengDescendingGlissando', 'guzhengVibrato',
-    'guzhengUpwardPitchBend', 'guzhengDownwardPitchBend'],
+    'guzhengAscendingGlissando', 'guzhengDescendingGlissando', 'guzhengVibrato'],
 } as const satisfies Record<string, readonly EntryId[]>
 
 export const referenceGroups = {

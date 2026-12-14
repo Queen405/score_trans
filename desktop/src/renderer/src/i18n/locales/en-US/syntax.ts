@@ -660,16 +660,6 @@ const entries: Record<EntryId, [string, string, string]> = {
     "A short wavy line indicates left-hand vibrato.",
     "Place 「^cy」 before the note. A short wavy line indicates left-hand vibrato.",
   ],
-  guzhengUpwardPitchBend: [
-    "Upward pitch bend",
-    "Pluck first, then press the string to raise the pitch.",
-    "Place 「^zs」 before the note. Pluck first, then press the string to raise the pitch.",
-  ],
-  guzhengDownwardPitchBend: [
-    "Downward pitch bend",
-    "Press the string before plucking, then release it to lower the pitch.",
-    "Place 「^zx」 before the note. Press the string before plucking, then release it to lower the pitch.",
-  ],
   notesRests: [
     "Notes and rests",
     "Use 1 to 7 for scale degrees and 0 for a rest.",

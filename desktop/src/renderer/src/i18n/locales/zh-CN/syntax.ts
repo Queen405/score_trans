@@ -659,16 +659,6 @@ const entries: Record<EntryId, [string, string, string]> = {
     "左手轻颤琴弦，谱面以短波浪线标记。",
     "在音符前写「^cy」。左手轻颤琴弦，谱面以短波浪线标记。",
   ],
-  guzhengUpwardPitchBend: [
-    "装饰性上滑音",
-    "先弹弦，再按弦使音高上升。",
-    "在音符前写「^zs」。先弹弦，再按弦使音高上升。",
-  ],
-  guzhengDownwardPitchBend: [
-    "装饰性下滑音",
-    "先按弦再弹弦，随后放松使音高下降。",
-    "在音符前写「^zx」。先按弦再弹弦，随后放松使音高下降。",
-  ],
   notesRests: [
     "音级与休止符",
     "1 至 7 表示音级，0 表示休止。",
