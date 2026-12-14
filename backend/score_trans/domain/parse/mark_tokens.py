@@ -66,28 +66,7 @@ def consume_dynamic(state: ScoreState, token: _Token) -> bool:
                     token,
                     msg("diagnostic.dynamic", value=raw),
                 )
-            event_offset = raw.find(event_part)
-            event_token = _Token(
-                event_part,
-                token.line,
-                token.column + event_offset,
-                start_utf16=(
-                    token.start_utf16 + _utf16_length(raw[:event_offset])
-                    if token.start_utf16 is not None
-                    else None
-                ),
-                end_utf16=(
-                    token.start_utf16
-                    + _utf16_length(raw[:event_offset])
-                    + _utf16_length(event_part)
-                    if token.start_utf16 is not None
-                    else None
-                ),
-                measure=token.measure,
-            )
-            event = _parse_event_token(event_token)
-            _apply_inline_marks(event, inline_marks)
-            append_event(state, event, raw, token)
+            _append_inline(state, token, inline_marks, event_part)
             return True
         state.pending.dynamic = dynamic
         return True
@@ -126,28 +105,7 @@ def consume_mark(state: ScoreState, token: _Token) -> bool:
             inline_marks, event_part = _consume_tuplet_inline_marks(raw)
             if not inline_marks or not event_part:
                 raise _syntax_error(token, msg("diagnostic.mark", value=raw))
-            event_offset = raw.find(event_part)
-            event_token = _Token(
-                event_part,
-                token.line,
-                token.column + event_offset,
-                start_utf16=(
-                    token.start_utf16 + _utf16_length(raw[:event_offset])
-                    if token.start_utf16 is not None
-                    else None
-                ),
-                end_utf16=(
-                    token.start_utf16
-                    + _utf16_length(raw[:event_offset])
-                    + _utf16_length(event_part)
-                    if token.start_utf16 is not None
-                    else None
-                ),
-                measure=token.measure,
-            )
-            event = _parse_event_token(event_token)
-            _apply_inline_marks(event, inline_marks)
-            append_event(state, event, raw, token)
+            _append_inline(state, token, inline_marks, event_part)
             return True
         kind, mark = _mark_kind_name(name)
         if kind == "spanner":
@@ -162,3 +120,34 @@ def consume_mark(state: ScoreState, token: _Token) -> bool:
             state.pending.articulations.append(mark)
         return True
     return False
+
+
+def _append_inline(
+    state: ScoreState,
+    token: _Token,
+    inline_marks: list[tuple[str, str]],
+    event_part: str,
+) -> None:
+    raw = token.value
+    event_offset = raw.find(event_part)
+    event_token = _Token(
+        event_part,
+        token.line,
+        token.column + event_offset,
+        start_utf16=(
+            token.start_utf16 + _utf16_length(raw[:event_offset])
+            if token.start_utf16 is not None
+            else None
+        ),
+        end_utf16=(
+            token.start_utf16
+            + _utf16_length(raw[:event_offset])
+            + _utf16_length(event_part)
+            if token.start_utf16 is not None
+            else None
+        ),
+        measure=token.measure,
+    )
+    event = _parse_event_token(event_token)
+    _apply_inline_marks(event, inline_marks)
+    append_event(state, event, raw, token)
