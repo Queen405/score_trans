@@ -12,7 +12,7 @@ from ....models.score import JianpuPitch
 from .layout_types import SpanLayout, _Anchor, _OpenSlur, _OpenSpanners
 from .pitch_layout import pitch_layouts
 from .scene import BBox, PublicationScene, SceneNode
-from .slurs import _finish_slurs, _route_slurs
+from .slurs import _finish_slurs, route_voice_slurs
 from .span_arcs import slur_path, tie_path
 from .span_paths import slide_path, trill_path
 from .span_sources import _register_span_node, _span_attrs, _span_node
@@ -107,7 +107,7 @@ def _route_spanners(
         if start:
             setattr(lane_state, kind, anchor)
 
-    _route_slurs(scene, lane_state.slurs, anchor, style)
+    route_voice_slurs(scene, state, lane_state.slurs, anchor, style)
 
 
 def _place_span(

@@ -19,11 +19,28 @@ from .style import PublicationStyle
 from .text_metrics import _note_box, _translated
 
 
+def triplet_fragment(event: Event) -> bool:
+    """只将可精确表示成单个三连音成员的分数音显示为局部三连音。"""
+    if (
+        event.tuplet_id
+        or event.tuplet_count
+        or event.tuplet_spans
+        or event.kind != "note"
+    ):
+        return False
+    duration = event.duration
+    return (duration.numerator == 1 and duration.denominator in (3, 6, 12, 24)) or (
+        duration.denominator == 3 and duration.numerator in (2, 4)
+    )
+
+
 def _rhythm_line_count(event: Event) -> int:
     if event.kind == "extension" or event.measure_rest:
         return 0
     duration = event.duration
-    if event.tuplet_count:
+    if triplet_fragment(event):
+        duration *= Fraction(3, 2)
+    elif event.tuplet_count:
         normal_count = event.tuplet_normal_count or tuplet_normal_notes(
             event.tuplet_count
         )

@@ -11,6 +11,7 @@ from ....models.score import (
     Event,
     TupletSpan,
 )
+from .duration_layout import triplet_fragment
 from .fonts import (
     font_registry,
 )
@@ -46,18 +47,10 @@ def _draw_system_tuplets(
         offset = 0
         # Keep each measure's split brackets and start/end markers.
         for anchors in segments:
-            spans: dict[str, list[int]] = {}
-            for index, anchor in enumerate(anchors):
-                for span in _event_tuplet_spans(anchor.event):
-                    spans.setdefault(span.id, []).append(index)
+            spans = _span_indices(anchors)
             for span_id, indices in spans.items():
                 notes = [anchors[index] for index in indices]
-                count = notes[0].event.tuplet_count or len(notes)
-                center = (notes[0].x + notes[-1].x) / 2
-                half_width = max(
-                    (notes[-1].x - notes[0].x) / 2 + style.tuplet_arc_extend,
-                    _tuplet_number_gap_half(count, style) + style.tuplet_arc_height,
-                )
+                count, center, half_width = _group_geometry(notes, style)
                 groups.append(
                     _TupletGroup(
                         span_id,
@@ -107,6 +100,28 @@ def _draw_system_tuplets(
             for anchor in anchors
             for box in anchor.notation_boxes
         )
+
+
+def _span_indices(anchors: list[_Anchor]) -> dict[str, list[int]]:
+    spans: dict[str, list[int]] = {}
+    for index, anchor in enumerate(anchors):
+        for span in _event_tuplet_spans(anchor.event):
+            key = f"fragment-{index}" if triplet_fragment(anchor.event) else span.id
+            spans.setdefault(key, []).append(index)
+    return spans
+
+
+def _group_geometry(
+    notes: list[_Anchor], style: PublicationStyle
+) -> tuple[int, float, float]:
+    event = notes[0].event
+    count = event.tuplet_count or (3 if triplet_fragment(event) else len(notes))
+    center = (notes[0].x + notes[-1].x) / 2
+    half_width = max(
+        (notes[-1].x - notes[0].x) / 2 + style.tuplet_arc_extend,
+        _tuplet_number_gap_half(count, style) + style.tuplet_arc_height,
+    )
+    return count, center, half_width
 
 
 def _tuplet_number_ink(count: int, style: PublicationStyle) -> InkBox:
@@ -319,6 +334,8 @@ def _draw_tuplets(
 
 
 def _event_tuplet_spans(event: Event) -> tuple[TupletSpan, ...]:
+    if triplet_fragment(event):
+        return (TupletSpan("triplet-fragment", start=True, stop=True),)
     if event.tuplet_spans:
         return tuple(event.tuplet_spans)
     if event.tuplet_id:
@@ -334,6 +351,10 @@ def _event_tuplet_spans(event: Event) -> tuple[TupletSpan, ...]:
 
 def _tuplet_span_for_event(event: Event, span_id: str) -> TupletSpan | None:
     return next(
-        (span for span in _event_tuplet_spans(event) if span.id == span_id),
+        (
+            span
+            for span in _event_tuplet_spans(event)
+            if span.id == span_id or triplet_fragment(event)
+        ),
         None,
     )
