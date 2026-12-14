@@ -16,6 +16,8 @@ import { useHistoryReorder } from './useHistoryReorder'
 import { useHistoryRename } from './useHistoryRename'
 import { useHistoryDeletion } from './useHistoryDeletion'
 
+const HISTORY_NAME_CLICK_DELAY = 500
+
 interface HistoryBrowserOptions {
   publication: ReturnType<typeof usePublicationState>
   persistUnsavedBeforeReplace: (action: 'restore') => Promise<boolean>
@@ -36,7 +38,6 @@ export function useHistoryBrowser({
   const log = useLogStore()
   const { previousEngineRender, isViewingFinal, layoutEditorOpen, finalRenderPageIndex, setFinalSvgFileIds, currentPageSvgIds } = publication
 
-  const HISTORY_NAME_CLICK_DELAY = 500
   const pendingHistoryPageId = ref<number | null>(null)
   let historyPageNameClick: HistoryPageNameClick | null = null
   let historyNameClickTimer: ReturnType<typeof setTimeout> | undefined
@@ -57,13 +58,13 @@ export function useHistoryBrowser({
   const list = useHistoryList((refresh): void => { details.refreshSummary(refresh) })
   const details = useHistoryDetails(list)
   const { expandedBatchId, expandedPages, fetchStableHistoryBatch } = details
-  const { loadedSourceId, selectLoadedPage, needsConfirmedHistoryPageClick, undoSourcePreview } =
-    useHistoryPageSelection({
-      expandedBatchId, persistUnsavedBeforeReplace,
-      hasPendingEditorAction: () => hasPendingMeasureEdit() || editorTransposing.value || layoutEditorOpen.value || editMode.value,
-    })
+  const pendingEdit = () => hasPendingMeasureEdit() || editorTransposing.value || layoutEditorOpen.value || editMode.value
+  const { loadedSourceId, selectLoadedPage, needsConfirmedHistoryPageClick, undoSourcePreview } = useHistoryPageSelection({ expandedBatchId, persistUnsavedBeforeReplace, hasPendingEditorAction: pendingEdit })
   const deletion = useHistoryDeletion(list, details)
-  const { isReordering, ...reorder } = useHistoryReorder(details, cancelHistoryNameClick)
+  const { isReordering, ...reorder } = useHistoryReorder(details, cancelHistoryNameClick, pendingEdit, () => {
+    setFinalSvgFileIds([])
+    isViewingFinal.value = false
+  })
   const { beginRename, ...rename } = useHistoryRename(details, isReordering)
 
   onMounted(() => {

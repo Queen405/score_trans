@@ -5,13 +5,13 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
 import { historyApi } from '../api/history'
 import { requireData } from '../api/client'
-import { parseJianpuPageSections, restoreJianpuPageText, serializeJianpuPageSections } from '../utils/jianpuPageSections'
+import { planPageOrder } from '../utils/historyPageOrder'
 import { t } from '../i18n'
 import { useMessage } from 'naive-ui'
 
 /** 拖动只属于开始时的批次。保存结果可以更新原批次，但不能替换用户后来展开的详情。 */
-export function useHistoryReorder(details: HistoryDetails, cancelHistoryNameClick: () => void) {
-  const { expandedBatchId, expandedPages, loadingBatchId, expandedBatchJianpuText } = details
+export function useHistoryReorder(details: HistoryDetails, cancelHistoryNameClick: () => void, blocked = () => false, clearPreview?: () => void) {
+  const { expandedBatchId, expandedPages, loadingBatchId } = details
   const store = useWorkspaceStore()
   const message = useMessage()
   const log = useLogStore()
@@ -19,7 +19,7 @@ export function useHistoryReorder(details: HistoryDetails, cancelHistoryNameClic
   const dragOverIndex = ref<number | null>(null)
   const isReordering = ref(false)
   const canReorderBatch = computed(() => {
-    if (expandedPages.value.length < 2) return false
+    if (store.isBusy || blocked() || expandedPages.value.length < 2) return false
     if (loadingBatchId.value !== null || isReordering.value) return false
     return !expandedPages.value.some((page) =>
       page.status === 'pending'
@@ -59,37 +59,27 @@ export function useHistoryReorder(details: HistoryDetails, cancelHistoryNameClic
     const batchId = expandedBatchId.value
     if (!batchId) return
 
-    // 先按原页序补齐空段落，移动时把源页 ID 和编辑过的正文视为一对。
-    const original = expandedPages.value
-    const restoredText = restoreJianpuPageText(expandedBatchJianpuText.value, original.map(page => ({
-      inputFileName: page.input_file_name,
-      jianpuText: page.jianpu_text,
-    })))
-    const sections = parseJianpuPageSections(restoredText)
-
-    if (sections.length !== original.length) {
+    const plan = prepareOrder(store, details, batchId, fromIndex, toIndex)
+    if (!plan) {
       message.error(t('convert.history.orderMismatch'))
       return
     }
-
-    const rows = original.map((page, i) => ({ id: page.id, section: sections[i]! }))
-    const [moved] = rows.splice(fromIndex, 1)
-    rows.splice(toIndex, 0, moved)
-    const newBatchText = serializeJianpuPageSections(
-      rows.map(({ section }, pageIndex) => ({ ...section, pageIndex })),
-    )
-    const orderedPageIds = rows.map(row => row.id)
-    const pageUpdates = rows.map(row => ({ jianpuText: row.section.body }))
-
+    const { saved, currentLocal, draft } = plan
     isReordering.value = true
     try {
-      const result = await requireData(historyApi.reorderPages(batchId, {
-        jianpu_text: newBatchText,
-        pages: rows.map(({ id, section }) => ({ page_id: id, jianpu_text: section.body })),
-      }))
-
-      details.acceptReorder(result, newBatchText)
-      store.reorderBatchPages(batchId, orderedPageIds, pageUpdates, newBatchText)
+      const result = await requireData(historyApi.reorderPages(batchId, saved))
+      details.acceptReorder(result, saved.jianpu_text)
+      // 回执到达时重新读取编辑器，保留等待期间的编辑及未保存标记。
+      const active = currentLocal()
+      const edited = !!active && store.isBatchJianpuDirty(active)
+      const latest = edited ? draft(active) : saved
+      if (!latest) {
+        message.error(t('convert.history.orderMismatch'))
+        return
+      }
+      store.reorderBatchPages(batchId, latest.pages.map(p => p.page_id),
+        latest.pages.map(p => ({ jianpuText: p.jianpu_text })), latest.jianpu_text, edited)
+      if (active && active === store.currentBatchId) clearPreview?.()
       message.success(t('convert.history.orderUpdated'))
     } catch (e: unknown) {
       const msg = errorNotice(e)
@@ -107,4 +97,27 @@ export function useHistoryReorder(details: HistoryDetails, cancelHistoryNameClic
     draggedPageIndex, dragOverIndex, canReorderBatch, isReordering,
     handlePageDragStart, handlePageDragOver, handlePageDrop, handlePageDragEnd,
   }
+}
+
+function prepareOrder(
+  store: ReturnType<typeof useWorkspaceStore>, details: HistoryDetails,
+  batchId: number, fromIndex: number, toIndex: number,
+) {
+  const original = details.expandedPages.value.slice()
+  const loaded = store.pages.filter(p => p.historyBatchId === batchId)
+  if (loaded.length && (loaded.length !== original.length || loaded.some((p, i) => p.historyPageId !== original[i]?.id))) {
+    return
+  }
+  const order = original.map((_, i) => i)
+  order.splice(toIndex, 0, ...order.splice(fromIndex, 1))
+  const currentLocal = () => store.pages.find(p => p.historyBatchId === batchId)?.batchId
+  const draft = (id: string) => planPageOrder(original, store.batchJianpuTextFor(id), order, true)
+  const local = currentLocal()
+  const dirty = local && store.isBatchJianpuDirty(local)
+  const snapshot = local && !dirty ? store.batchJianpuTextFor(local) : details.expandedBatchJianpuText.value
+  const saved = planPageOrder(original, snapshot, order)
+  if (!saved || (local && dirty && !draft(local))) {
+    return
+  }
+  return { saved, currentLocal, draft }
 }

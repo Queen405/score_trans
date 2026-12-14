@@ -1,3 +1,4 @@
+import { orderedSourcePages } from '../utils/historyPageOrder'
 import { useWorkspaceRecognition } from './workspaceRecognition'
 import { useWorkspaceBatches } from './workspaceBatches'
 import { createRevisionState } from '../utils/unsavedChangeState'
@@ -297,46 +298,33 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     orderedHistoryPageIds: number[],
     pageUpdates: { jianpuText: string }[],
     batchJianpuText: string,
+    dirty = false,
   ): void {
     const batchPage = pages.value.find((p) => p.historyBatchId === historyBatchId)
     if (!batchPage) return
     const localBatchId = batchPage.batchId
 
-    const pageMap = new Map<number, TaskPage>()
     const pending = batchJianpuPendingPageIdsFor(localBatchId)
-    for (const page of pages.value) {
-      if (page.historyBatchId === historyBatchId && page.historyPageId) {
-        pageMap.set(page.historyPageId, page)
-      }
-    }
-
-    const reordered: TaskPage[] = []
-    for (let i = 0; i < orderedHistoryPageIds.length; i++) {
-      const histId = orderedHistoryPageIds[i]!
-      const page = pageMap.get(histId)
-      if (!page) continue
-      const update = pageUpdates[i]
-      reordered.push({
-        ...page,
-        jianpuText: pending.includes(page.id) ? page.jianpuText : update?.jianpuText ?? page.jianpuText,
-      })
-    }
+    const reordered = orderedSourcePages(
+      pages.value.filter(page => page.batchId === localBatchId), orderedHistoryPageIds, pageUpdates, pending,
+    )
+    if (!reordered) return
 
     const currentPageId = pages.value[currentPageIndex.value]?.id
     const firstBatchIndex = pages.value.findIndex(
       (p) => p.historyBatchId === historyBatchId,
     )
-    const otherPages = pages.value.filter((p) => p.historyBatchId !== historyBatchId)
+    const otherPages = pages.value.filter((p) => p.batchId !== localBatchId)
     pages.value = [
       ...otherPages.slice(0, Math.max(0, firstBatchIndex)),
       ...reordered,
       ...otherPages.slice(Math.max(0, firstBatchIndex)),
     ]
 
-    setBatchJianpuText(batchJianpuText, false, localBatchId)
+    setBatchJianpuText(batchJianpuText, dirty, localBatchId)
     for (const id of pending) markBatchJianpuPagePending(id, localBatchId)
     setBatchRenderPageFileIds([], localBatchId)
-    setBatchRenderPageOcrTexts([], false, localBatchId)
+    setBatchRenderPageOcrTexts([], true, localBatchId)
 
     if (currentPageId) {
       const newIdx = pages.value.findIndex((p) => p.id === currentPageId)

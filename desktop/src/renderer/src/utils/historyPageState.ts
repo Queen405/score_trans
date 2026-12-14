@@ -1,3 +1,4 @@
+import { reconcileTextAnchors } from './textAnchorTracking'
 import { splitJianpuAndOcr } from './ocrText'
 import type { TaskPageInput, TaskPageStatus } from '../models/workspace'
 import type { HistoryPage } from '../models/types'
@@ -85,8 +86,14 @@ export function historyPageContent(page: HistoryPage, jianpuText = page.jianpu_t
 export function restoreSourcePage(entry: HistoryPage): TaskPageInput {
   const split = splitJianpuAndOcr(entry.jianpu_text || '')
   const previewable = isPreviewableHistoryFile(entry.input_file_name)
+  const content = historyPageContent(entry, split.jianpuText)
+  if (content.textAnchorBaselineAnchors?.length && content.textAnchorBaselineText && content.textAnchorBaselineText !== split.jianpuText) {
+    content.textAnchors = reconcileTextAnchors(
+      content.textAnchorBaselineText, split.jianpuText, content.textAnchorBaselineAnchors, content.textAnchors,
+    ).anchors
+  }
   return {
-    ...historyPageContent(entry, split.jianpuText),
+    ...content,
     inputFileName: entry.input_file_name,
     inputFileId: entry.input_file_id,
     originalFileName: previewable ? entry.input_file_name : '',

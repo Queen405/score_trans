@@ -197,11 +197,11 @@ test('history list renders before its count and ignores an older count response'
   assert.equal(historyTotal.value, 21)
 })
 
-function reorderFixture(text) {
+function reorderFixture(text, workspace) {
   const reorder = deferred()
   const requests = []
   const changes = []
-  const store = { pages: [], reorderBatchPages: (batch, ids) => changes.push([batch, ids]) }
+  const store = workspace ?? { pages: [], reorderBatchPages: (batch, ids) => changes.push([batch, ids]) }
   function batch(id) {
     return {
       id, jianpu_text: text ?? '// @page 1\n1 |\n// @page 2\n2 |',
@@ -256,4 +256,100 @@ test('批次只有页标记时，先补回对应的源页正文再重排一次',
     { page_id: 41, jianpu_text: '1 |' },
   ])
   assert.equal(requests[0].jianpu_text, '// @page 1 name="2.png"\n2 |\n// @page 2 name="1.png"\n1 |')
+})
+
+test('换序保留曲名、继承速度并允许失败页缺少正文段', async () => {
+  const { detail, drag, requests, reorder, batch } = reorderFixture('// @page 1 name="2.png"\ntitle=春\ntempo=66\n2 |')
+  await detail.changeExpandedBatch(4)
+  detail.expandedPages.value[0].status = 'failed'
+  drag.handlePageDragStart({}, 1)
+  drag.handlePageDrop(0)
+  reorder.resolve(batch(4))
+  await settle()
+  assert.equal(requests[0].pages[1].jianpu_text, '')
+  assert.match(requests[0].pages[0].jianpu_text, /title=春/)
+})
+
+test('后页移至开头仍继承前页曲名、调拍和速度', async () => {
+  const text = '// @page 1\ntitle=春\ntempo=66\n1=F\n3/4\n1 |\n// @page 2\n2 |'
+  const { detail, drag, requests, reorder, batch } = reorderFixture(text)
+  await detail.changeExpandedBatch(4)
+  drag.handlePageDragStart({}, 1)
+  drag.handlePageDrop(0)
+  reorder.resolve(batch(4))
+  await settle()
+  const body = requests[0].pages[0].jianpu_text
+  for (const field of ['title=春', 'tempo=66', '1=F', '3/4', '2 |']) assert.ok(body.includes(field))
+  assert.equal(requests[0].jianpu_text.match(/title=春/g).length, 1)
+})
+
+for (const phase of ['before', 'during']) {
+  test('排序保留未保存编辑与选页 ' + phase, async () => {
+    const { createRequire } = await import('node:module')
+    const { createPinia, setActivePinia } = createRequire(import.meta.url)('pinia')
+    setActivePinia(createPinia())
+    const store = createLoader({ '../i18n': { t: key => key } })('stores/workspace.ts').useWorkspaceStore()
+    const { detail, drag, requests, reorder, batch } = reorderFixture(undefined, store)
+    await detail.changeExpandedBatch(4)
+    store.loadBatch(batch(4).pages.map(p => ({
+      historyBatchId: 4, historyPageId: p.id, inputFileName: p.input_file_name, jianpuText: p.jianpu_text,
+    })), 0, ['old'], batch(4).jianpu_text)
+    const edit = () => store.setBatchJianpuText(batch(4).jianpu_text.replace('1 |', '7 |'), true)
+    if (phase === 'before') edit()
+    drag.handlePageDragStart({}, 0)
+    drag.handlePageDrop(1)
+    if (phase === 'during') edit()
+    reorder.resolve(batch(4))
+    await settle()
+    assert.equal(requests[0].pages[1].jianpu_text, '1 |')
+    assert.equal(store.currentBatchJianpuText, '// @page 1\n2 |\n// @page 2\n7 |')
+    assert.equal(store.currentBatchJianpuDirty, true)
+    assert.equal(store.currentBatchRenderOutputStale, true)
+    assert.equal(store.currentPageIndex, 1)
+    assert.equal(store.currentPage.historyPageId, 41)
+  })
+}
+
+test('换序后重开按新正文校准原谱锚点，待同步页保留原始内容', () => {
+  const load = createLoader()
+  const { orderedSourcePages } = load('utils/historyPageOrder.ts')
+  const { restoreSourcePage } = load('utils/historyPageState.ts')
+  const anchor = { source_id: 's1:i2', start_utf16: 0, end_utf16: 1, valid: true }
+  const body = 'title=春\ntempo=66\n2 |'
+  const page = restoreSourcePage({
+    id: 42, input_file_name: '2.png', jianpu_text: body, text_anchor_baseline_text: '2 |',
+    text_anchor_baseline_anchors: [anchor], text_anchors: [anchor],
+  })
+  assert.equal(page.textAnchors[0].start_utf16, body.indexOf('2'))
+  const pending = { id: 'p1', historyPageId: 41, jianpuText: '1 |' }
+  const ordered = orderedSourcePages([pending, page], [42, 41], [{ jianpuText: body }, { jianpuText: '' }], ['p1'])
+  assert.equal(ordered[1], pending)
+})
+
+test('换序保留跨页连线原始端点，不改写音符或歌词', () => {
+  const { planPageOrder } = createLoader()('utils/historyPageOrder.ts')
+  const pages = [1, 2, 3].map(id => ({ id, input_file_name: id + '.png', jianpu_text: '' }))
+  const text = '// @page 1\n(1 2 3~ |\n// @page 2\n~3 4 5) |\n/L: 春 风 来/\n// @page 3\n6 7 1 |'
+  const plan = planPageOrder(pages, text, [2, 0, 1])
+  assert.deepEqual(plan.pages.map(x => x.jianpu_text), ['6 7 1 |', '(1 2 3~ |', '~3 4 5) |\n/L: 春 风 来/'])
+  assert.equal(planPageOrder(pages, '// @page 1\n1 |\n// @page 1\n2 |', [2, 0, 1]), null)
+})
+
+test('排序等待中重新打开同批次后，不覆盖新工作区的编辑', async () => {
+  const changes = []
+  const store = {
+    pages: [{ historyBatchId: 4, historyPageId: 41, batchId: 'old' }, { historyBatchId: 4, historyPageId: 42, batchId: 'old' }],
+    batchJianpuTextFor: id => '// @page 1\n' + (id === 'new' ? '7' : '1') + ' |\n// @page 2\n2 |',
+    isBatchJianpuDirty: id => id === 'new',
+    reorderBatchPages: (...args) => changes.push(args),
+  }
+  const { detail, drag, reorder, batch } = reorderFixture(undefined, store)
+  await detail.changeExpandedBatch(4)
+  drag.handlePageDragStart({}, 0)
+  drag.handlePageDrop(1)
+  store.pages = store.pages.map(page => ({ ...page, batchId: 'new' }))
+  reorder.resolve(batch(4))
+  await settle()
+  assert.equal(changes[0][3], '// @page 1\n2 |\n// @page 2\n7 |')
+  assert.equal(changes[0][4], true)
 })
