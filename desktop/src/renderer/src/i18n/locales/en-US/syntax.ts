@@ -52,7 +52,7 @@ const entries: Record<EntryId, [string, string, string]> = {
   page: [
     "Page marker",
     "Mark a source page without restarting measure numbers.",
-    "Put 「// @page」 on a separate line before the music for each page. Number pages consecutively from 1. The file name is optional.",
+    "Put 「// @page」 on a separate line before the music for each page. Number pages consecutively from 1. The file name is optional. Blank and header-only pages may omit part markers. Parts without measures are skipped. Written rests remain. In multipart scores, pages with music require // @part.",
   ],
   degrees: [
     "Scale degrees",
