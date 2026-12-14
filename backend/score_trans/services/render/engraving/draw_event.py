@@ -11,6 +11,7 @@ from ....domain.voices import (
     lane_key,
 )
 from ....models.common.types import InstrumentProfile
+from ....domain.provenance import slot_sources
 from ....models.score import Event
 from .attachments import dynamic_layout, slur_attachment_top
 from .duration_layout import (
@@ -558,9 +559,7 @@ def _draw_marks(
             role = "ornament"
         else:
             role = "technical"
-        role_ids = event.source_roles.get(role, [])
-        role_index = role_offsets[role]
-        exact_ids = [role_ids[role_index]] if role_index < len(role_ids) else role_ids
+        exact_ids = slot_sources(event, role, mark_id, role_offsets[role])
         role_offsets[role] += 1
         attrs = _semantic_attrs(role, exact_ids)
         for layout in mark_group:

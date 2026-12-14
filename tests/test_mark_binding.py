@@ -22,6 +22,36 @@ def _render(text: str, spans: list[tuple[int, int, str]]) -> list[ET.Element]:
     return list(ET.fromstring(render_score_svg(score)).iter())
 
 
+@pytest.mark.parametrize(
+    ("prefix", "role", "expected"),
+    [
+        ("^t ^l", "ornament", "tremolo"),
+        ("^> ^.", "articulation", "staccato"),
+    ],
+)
+def test_inserted_mark_does_not_steal_source(
+    prefix: str, role: str, expected: str
+) -> None:
+    nodes = _render(prefix + " 1 2 3 4 |", [(3, 5, role)])
+    marks = {
+        n.get("data-mark"): n.get("data-source-ids")
+        for n in nodes
+        if "performance-mark" in n.get("class", "").split()
+    }
+    assert len(marks) == 2
+    assert marks[expected] == "p3|s1:i1"
+    assert list(marks.values()).count(None) == 1
+
+
+def test_mark_anchors_can_arrive_in_reverse_order() -> None:
+    nodes = _render("^t ^l 1 2 3 4 |", [(0, 2, "ornament"), (3, 5, "ornament")])
+    assert {
+        n.get("data-mark"): n.get("data-source-ids")
+        for n in nodes
+        if "performance-mark" in n.get("class", "").split()
+    } == {"turn": "p3|s1:i1", "tremolo": "p3|s1:i2"}
+
+
 def test_overridden_dynamic_does_not_borrow_source() -> None:
     nodes = _render(r"\p \f 1 2 3 4 |", [(0, 2, "dynamic")])
     (dynamic,) = [n for n in nodes if n.get("class") == "dynamic"]
