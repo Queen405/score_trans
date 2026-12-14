@@ -35,20 +35,14 @@ def _bad_order(groups: list[int | None]) -> int | None:
     return None
 
 
-def _read_groups(
-    parts: list[ParsedJianpuPart], markers: list[Match[str]], recover: bool
-) -> dict[int, Match[str]]:
-    locations = {}
-    for part, marker in zip(parts, markers, strict=True):
-        locations[part.part_index] = marker
-        raw = marker.group("group")
-        if raw is None:
-            continue
-        if raw.isascii() and raw.isdecimal() and len(raw) <= 4300:
-            part.score.part_group = int(raw)
-        else:
-            _report(marker, part, "diagnostic.groupNumber", recover)
-    return locations
+def read_part_group(part: ParsedJianpuPart, marker: Match[str], recover: bool) -> None:
+    raw = marker.group("group")
+    if raw is None:
+        return
+    if raw.isascii() and raw.isdecimal() and len(raw) <= 4300:
+        part.score.part_group = int(raw)
+    else:
+        _report(marker, part, "diagnostic.groupNumber", recover)
 
 
 def _inherited_groups(
@@ -118,7 +112,7 @@ def resolve_part_groups(
     _inherit_voice_names(pages)
     if not any(marker.group("group") is not None for marker in markers):
         return
-    locations = _read_groups(parts, markers, recover)
+    locations = {p.part_index: m for p, m in zip(parts, markers, strict=True)}
     keys = score_page_keys([[part.score for part in page] for page in pages])
     declared = _inherited_groups(parts, locations, keys, recover)
     for page in pages:

@@ -26,6 +26,7 @@ from .part_checks import (
     _validate_multi_rest_parts,
     _validate_part_measure_counts,
 )
+from .part_groups import read_part_group
 from .part_sections import PartSection, assembled_part, document_markers, part_sections
 from .recovery import (
     _attach_recovered_syntax_errors,
@@ -209,6 +210,8 @@ def _parse_document(
     pages, markers = session.markers_for(text) if session else document_markers(text)
     if markers:
         parts = _marked_parts(text, pages, markers, context)
+        for part, marker in zip(parts, markers, strict=True):
+            read_part_group(part, marker, context.recover or context.playback)
     else:
         parts = _unmarked_part(text, pages, context)
     document = batch or PageBatch()
