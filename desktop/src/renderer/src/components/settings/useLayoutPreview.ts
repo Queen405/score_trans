@@ -24,8 +24,8 @@ export function useLayoutPreview(props: { layout: JianpuLayoutConfig }) {
   const revision = ref(0)
   const release = () => pages.value.forEach(url => URL.revokeObjectURL(url))
 
-  watch([() => props.layout, () => draft.locale, () => draft.measureNumberMode, revision],
-    ([layout, language, measureMode], _, onCleanup) => {
+  watch([() => props.layout, () => draft.locale, () => draft.measureNumberMode, () => draft.targetKey, () => draft.polyphonyMode, revision],
+    ([layout, language, measureMode, targetKey, polyphonyMode], _, onCleanup) => {
       const controller = new AbortController()
       const { signal } = controller
       loading.value = true
@@ -35,6 +35,7 @@ export function useLayoutPreview(props: { layout: JianpuLayoutConfig }) {
           const blobs = await loadPages({
             ...layout, pages: [{ jianpu_text: layoutExample(language === 'en-US') }],
             title: t('settings.view.previewTitle'), measure_number_mode: measureMode,
+            target_key: targetKey, polyphony_mode: polyphonyMode,
           }, signal)
           if (signal.aborted) return
           const next = blobs.map(blob => URL.createObjectURL(blob))

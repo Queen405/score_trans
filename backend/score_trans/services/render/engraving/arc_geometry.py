@@ -3,6 +3,7 @@ from __future__ import annotations
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.svgLib.path import parse_path
 
+from .arc_clearance import clear_slur
 from .scene import BBox
 
 
@@ -25,63 +26,94 @@ def _control_lift(height: float, drop: float) -> float:
 
 
 def note_arc(
-    x1: float,
-    y1: float,
-    x2: float,
-    y2: float,
+    start: tuple[float, float],
+    end: tuple[float, float],
     em: float,
     *,
     from_previous_row: bool = False,
     to_next_row: bool = False,
     bow: bool = False,
+    obstacles: list[BBox] | None = None,
 ) -> tuple[str, BBox]:
-    thickness = max(1.2, em * 0.09)
     if bow:
-        path = _tie_bow(x1, y1, x2, y2, em, from_previous_row, to_next_row)
+        path = _tie_bow(*start, *end, em, from_previous_row, to_next_row)
     elif from_previous_row or to_next_row:
-        height = em * 0.45
-        run = height * 1.2
-        if from_previous_row and to_next_row:
-            top = y1 - height
-            path = f"M {x1:g} {top:g} H {x2:g} v {thickness:g} H {x1:g} Z"
-        elif from_previous_row:
-            top = y2 - height
-            corner = max(x1, x2 - run)
-            control = corner + (x2 - corner) * 0.55
-            path = (
-                f"M {x1:g} {top:g} H {corner:g} "
-                f"Q {control:g} {top:g} {x2:g} {y2:g} "
-                f"Q {control:g} {top + thickness:g} {corner:g} {top + thickness:g} "
-                f"H {x1:g} Z"
-            )
-        else:
-            top = y1 - height
-            corner = min(x2, x1 + run)
-            control = x1 + (corner - x1) * 0.45
-            path = (
-                f"M {x1:g} {y1:g} Q {control:g} {top:g} {corner:g} {top:g} "
-                f"H {x2:g} v {thickness:g} H {corner:g} "
-                f"Q {control:g} {top + thickness:g} {x1:g} {y1:g} Z"
-            )
+        path = _continued_slur(start, end, em, from_previous_row, to_next_row)
     else:
-        span = abs(x2 - x1)
-        ratio = min(1.0, span / (2.5 * em))
-        height = 0.5 * em * ratio * (2 - ratio)
-        drop = abs(y1 - y2)
-        outer = _control_lift(height, drop)
-        inner = _control_lift(height - thickness, drop)
-        left = x1 * 0.75 + x2 * 0.25
-        right = x2 * 0.75 + x1 * 0.25
-        path = (
-            f"M {x1:g} {y1:g} "
-            f"C {left:g} {y1 - outer:g} {right:g} {y2 - outer:g} {x2:g} {y2:g} "
-            f"C {right:g} {y2 - inner:g} {left:g} {y1 - inner:g} {x1:g} {y1:g} Z"
-        )
+        path = _slur_curve(start, end, em, obstacles)
     bounds = BoundsPen(None)
     parse_path(path, bounds)
     assert bounds.bounds is not None
     left, top, right, bottom = bounds.bounds
     return path, BBox(left, top, right - left, bottom - top)
+
+
+def _continued_slur(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    em: float,
+    from_previous_row: bool,
+    to_next_row: bool,
+) -> str:
+    x1, y1 = start
+    x2, y2 = end
+    thickness = max(1.2, em * 0.09)
+    height = em * 0.45
+    run = height * 1.2
+    if from_previous_row and to_next_row:
+        top = y1 - height
+        path = f"M {x1:g} {top:g} H {x2:g} v {thickness:g} H {x1:g} Z"
+    elif from_previous_row:
+        top = y2 - height
+        corner = max(x1, x2 - run)
+        control = corner + (x2 - corner) * 0.55
+        path = (
+            f"M {x1:g} {top:g} H {corner:g} "
+            f"Q {control:g} {top:g} {x2:g} {y2:g} "
+            f"Q {control:g} {top + thickness:g} {corner:g} {top + thickness:g} "
+            f"H {x1:g} Z"
+        )
+    else:
+        top = y1 - height
+        corner = min(x2, x1 + run)
+        control = x1 + (corner - x1) * 0.45
+        path = (
+            f"M {x1:g} {y1:g} Q {control:g} {top:g} {corner:g} {top:g} "
+            f"H {x2:g} v {thickness:g} H {corner:g} "
+            f"Q {control:g} {top + thickness:g} {x1:g} {y1:g} Z"
+        )
+    return path
+
+
+def _slur_curve(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    em: float,
+    obstacles: list[BBox] | None,
+) -> str:
+    x1, y1 = start
+    x2, y2 = end
+    thickness = max(1.2, em * 0.09)
+    span = abs(x2 - x1)
+    ratio = min(1.0, span / (2.5 * em))
+    height = 0.5 * em * ratio * (2 - ratio)
+    drop = abs(y1 - y2)
+    outer = _control_lift(height, drop)
+    inner = _control_lift(height - thickness, drop)
+    if obstacles:
+        lift, shift = clear_slur((x1, y1), (x2, y2), obstacles, em, inner)
+        outer += lift
+        inner += lift
+        y1 -= shift
+        y2 -= shift
+    left = x1 * 0.75 + x2 * 0.25
+    right = x2 * 0.75 + x1 * 0.25
+    path = (
+        f"M {x1:g} {y1:g} "
+        f"C {left:g} {y1 - outer:g} {right:g} {y2 - outer:g} {x2:g} {y2:g} "
+        f"C {right:g} {y2 - inner:g} {left:g} {y1 - inner:g} {x1:g} {y1:g} Z"
+    )
+    return path
 
 
 def _tie_bow(

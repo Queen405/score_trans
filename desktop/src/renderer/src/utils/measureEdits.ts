@@ -5,6 +5,7 @@ export interface MeasureChange {
   box: MeasureEditBox
   original: string
   text: string
+  voiceRows?: number
   previewSvg: string
 }
 
@@ -17,6 +18,10 @@ export interface MeasureJournal {
 
 export function measureBoxKey(box: Pick<MeasureEditBox, 'part_index' | 'index'>): string {
   return `${box.part_index}:${box.index}`
+}
+
+function sameOriginalMeasure(source: MeasureEditBox, box: MeasureEditBox): boolean {
+  return source.index === box.index && source.source_start === box.source_start && source.source_end === box.source_end
 }
 
 export function sameRenderFiles(a: readonly string[], b: readonly string[]): boolean {
@@ -37,7 +42,7 @@ export function rebaseMeasureBox(box: MeasureEditBox, changes: readonly MeasureC
   for (const change of changes) {
     const source = change.box
     if (source.source_page_index !== box.source_page_index || source.source_start == null || source.source_end == null) continue
-    if (measureBoxKey(source) === measureBoxKey(box)) {
+    if (sameOriginalMeasure(source, box)) {
       length = change.text.length
     } else if (source.source_end <= start) {
       offset += change.text.length - change.original.length

@@ -471,3 +471,334 @@ def test_partial_rerender_reuses_files_but_preserves_all_measure_boxes(
         assert before.measure_boxes == cached.measure_boxes == after.measure_boxes
         assert uploads.get_path(after.svg_file_id).is_file()
         assert uploads.get_path(after.render_map_file_id).is_file()
+
+
+def test_render_notation_preserves_pitch_and_fills_voice_gaps(tmp_path: Path) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    actions = RenderActions(uploads=uploads)
+    text = "1=D\n4/4\n1 2 3 7 & 5 6 |"
+    page = BatchRenderPageRequest(jianpu_text=text)
+    for mode, key, zeros in [
+        ("auto", "auto", 0),
+        ("preserve", "C", 2),
+        ("auto", "C", 0),
+        ("flatten", "C", 0),
+    ]:
+        request = BatchRenderRequest(pages=[page], target_key=key, polyphony_mode=mode)
+        result = actions.render_batch_a4(request)
+        path = uploads.get_path(result.svg_file_id)
+        assert path is not None
+        root = ET.parse(path).getroot()
+        tokens = [
+            n.get("data-note-token") for n in root.iter() if n.get("data-note-token")
+        ]
+        assert tokens.count("0") == zeros
+        assert tokens[0] == (
+            "[2+6]" if mode == "flatten" else "1" if key == "auto" else "2"
+        )
+        assert len(result.pages[0].measure_boxes) == (2 if mode == "preserve" else 1)
+        if mode == "preserve":
+            slices = [
+                text[b.source_start : b.source_end].strip()
+                for b in result.pages[0].measure_boxes
+            ]
+            assert slices == ["1 2 3 7 & 5 6 |"] * 2
+        assert page.jianpu_text == text
+
+
+def test_render_key_tracks_changes_without_changing_written_pitch() -> None:
+    from score_trans.domain.parse.jianpu_text import parse_jianpu_score
+    from score_trans.domain.pitch_spelling import jianpu_pitch_to_written
+    from score_trans.domain.render_notation import display_score
+
+    original = parse_jianpu_score("1=D\n4/4\n1 2 [3+5] 7 | 1=F 1 2 3 4 |")
+    rendered = display_score(original, "C", "auto")
+
+    def notes(score: JianpuScore) -> list[tuple[str, Fraction, int]]:
+        return [
+            jianpu_pitch_to_written(p.degree, p.accidental, p.octave, m.target_key)
+            for m in score.measures
+            for e in m.events
+            for p in e.pitches
+        ]
+
+    assert [m.target_key for m in original.measures] == ["D", "F"]
+    assert [m.target_key for m in rendered.measures] == ["C", "C"]
+    assert notes(original) == notes(rendered)
+    assert rendered.measures[0].events[-1].pitches[0].octave == 1
+
+
+def test_preserve_fills_voice_missing_on_following_page(tmp_path: Path) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderPageRequest,
+        BatchRenderRequest,
+    )
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    req = BatchRenderRequest(
+        pages=[
+            BatchRenderPageRequest(jianpu_text=t)
+            for t in ("4/4 1 2 3 4 & 5 6 |", "1 2 |")
+        ],
+        polyphony_mode="preserve",
+    )
+    result = RenderActions(uploads=uploads).render_batch_a4(req)
+    assert [
+        box.source_page_index for page in result.pages for box in page.measure_boxes
+    ].count(1) == 2
+    path = uploads.get_path(result.svg_file_id)
+    assert path is not None
+    assert path.read_text(encoding="utf-8").count('data-note-token="0"') == 8
+
+
+def test_applied_measure_uses_page_notation_while_draft_stays_literal() -> None:
+    from score_trans.models.render.schemas import BatchMeasurePreviewRequest
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    draft = BatchMeasurePreviewRequest(draft="1 2 |", key="D")
+    applied = draft.model_copy(
+        update={"applied_key": "C", "applied_voices": "preserve"}
+    )
+
+    def tokens(req: BatchMeasurePreviewRequest) -> list[str]:
+        result = render_measure_edit_draft(req)
+        assert result.svg
+        return [
+            n.attrib["data-note-token"]
+            for n in ET.fromstring(result.svg).iter()
+            if "data-note-token" in n.attrib
+        ]
+
+    assert tokens(draft) == ["1", "2"]
+    assert tokens(applied) == ["2", "3", "0", "0"]
+
+
+def test_preserved_whole_rest_keeps_six_eighths(tmp_path: Path) -> None:
+    from score_trans.models.render.schemas import BatchRenderRequest
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    request = BatchRenderRequest(
+        pages=[{"jianpu_text": "6/8\nw0 | w0 |*2"}], polyphony_mode="preserve"
+    )
+    result = RenderActions(uploads=uploads).render_batch_a4(request)
+    path = uploads.get_path(result.svg_file_id)
+    assert path is not None
+    root = ET.parse(path).getroot()
+    assert sum(n.get("aria-label") == "0" for n in root.iter()) == 6
+    assert [
+        n.get("aria-label") for n in root.iter() if n.get("class") == "multi-rest-count"
+    ] == ["2"]
+
+
+@pytest.mark.parametrize("body", [r"w1 & \p 5 6 7 1 |", r"w1 & 0 \p 5 6 7 |"])
+def test_flatten_keeps_independent_durations_and_dynamics(body: str) -> None:
+    from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
+    from score_trans.domain.render_notation import display_voices
+    from score_trans.services.render.main import render_scores_a4_publication_pages
+
+    source = parse_jianpu_scores("4/4\n" + body)
+    parts = display_voices(source, "flatten")
+    events = parts[0].measures[0].events
+    assert events[0].duration == source[0].measures[0].events[0].duration == 4
+    page = render_scores_a4_publication_pages(parts)[0]
+    assert page.svg.count('class="dynamic"') == 1
+    assert page.svg.count('class="extension-line"') == 3
+
+
+def test_flatten_synchronous_chord_keeps_secondary_mark() -> None:
+    from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
+    from score_trans.domain.render_notation import display_voices
+
+    parts = parse_jianpu_scores("4/4\n" + r"1 2 3 4 & \p 5 6 7 1 |")
+    for event, name in zip(parts[0].measures[0].events[::4], ["top", "bottom"]):
+        event.source_ids = [name]
+        event.source_roles = {"note": [name]}
+    merged = display_voices(parts, "flatten")[0].measures[0]
+    assert merged.events[0].source_roles["note"] == ["top", "bottom"]
+    assert len(merged.events) == 4
+    assert [p.degree for p in merged.events[0].pitches] == [1, 5]
+    assert merged.events[0].dynamic == "p"
+    assert len(parts[0].measures[0].events) == 8
+
+
+def test_missing_voice_in_six_eighths_matches_written_rest(tmp_path: Path) -> None:
+    from score_trans.models.render.schemas import BatchRenderRequest
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    request = BatchRenderRequest(
+        pages=[{"jianpu_text": "6/8\nq1 q2 q3 q4 q5 q6 & w0 | w0 |"}],
+        polyphony_mode="preserve",
+    )
+    result = RenderActions(uploads=uploads).render_batch_a4(request)
+    path = uploads.get_path(result.svg_file_id)
+    assert path is not None
+    root = ET.parse(path).getroot()
+    assert sum(n.get("aria-label") == "0" for n in root.iter()) == 18
+    assert not any(n.get("class") == "rhythm-dot" for n in root.iter())
+
+
+def test_confirmed_measure_inherits_saved_notation(tmp_path: Path) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderRequest,
+        BatchMeasurePreviewRequest,
+        MeasureEditIndexRequest,
+    )
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    actions = RenderActions(uploads=uploads)
+    draft = "1 2 3 4 |"
+    result = actions.render_batch_a4(
+        BatchRenderRequest(
+            pages=[{"jianpu_text": "1=D\n4/4\n" + draft}],
+            target_key="C",
+            accidental_mode="flat",
+            polyphony_mode="preserve",
+        )
+    )
+    (box,) = actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=result.svg_file_id)
+    ).boxes
+    assert box.display_voices == "preserve"
+    assert box.display_accidentals == "flat"
+    applied = render_measure_edit_draft(
+        BatchMeasurePreviewRequest(
+            draft=draft,
+            key=box.key,
+            applied_key=box.display_key,
+            applied_voices=box.display_voices,
+            applied_accidentals=box.display_accidentals,
+        )
+    )
+    assert applied.svg
+    path = uploads.get_path(result.svg_file_id)
+    assert path is not None
+    for root in [ET.parse(path).getroot(), ET.fromstring(applied.svg)]:
+        assert [
+            n.get("aria-label") for n in root.iter() if n.get("class") == "note"
+        ] == ["2", "3", "5", "5"]
+
+
+@pytest.mark.parametrize(("key", "expected"), [("C", "2345"), ("auto", "1234")])
+def test_measure_edit_keeps_selected_key_when_original_matches(
+    tmp_path: Path, key: str, expected: str
+) -> None:
+    from score_trans.models.render.schemas import (
+        BatchMeasurePreviewRequest,
+        BatchRenderRequest,
+        MeasureEditIndexRequest,
+    )
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    actions = RenderActions(uploads=uploads)
+
+    def render(body: str) -> str:
+        req = BatchRenderRequest(
+            pages=[{"jianpu_text": "1=C\n4/4\n" + body}], target_key=key
+        )
+        return actions.render_batch_a4(req).svg_file_id
+
+    original = render("1 2 3 4 |")
+    (box,) = actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=original)
+    ).boxes
+    assert box.display_key == key
+    draft = "1=D 1 2 3 4 |"
+    applied = render_measure_edit_draft(
+        BatchMeasurePreviewRequest(
+            draft=draft, key=box.key, applied_key=box.display_key
+        )
+    )
+    assert applied.svg
+    full = uploads.get_path(render(draft))
+    assert full is not None
+    for root in (ET.fromstring(applied.svg), ET.parse(full).getroot()):
+        assert [
+            n.get("aria-label") for n in root.iter() if n.get("class") == "note"
+        ] == list(expected)
+
+
+def test_preserved_rows_share_full_measure_even_when_silent(tmp_path: Path) -> None:
+    from score_trans.models.render.schemas import (
+        BatchRenderRequest,
+        MeasureEditIndexRequest,
+    )
+
+    text = "4/4\n1 2 & 5 6 | 3 4 |"
+    actions = RenderActions(
+        uploads=UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    )
+    result = actions.render_batch_a4(
+        BatchRenderRequest(pages=[{"jianpu_text": text}], polyphony_mode="preserve")
+    )
+    boxes = actions.measure_edit_index(
+        MeasureEditIndexRequest(svg_file_id=result.svg_file_id)
+    ).boxes
+    assert [
+        (b.index, b.part_index, text[b.source_start : b.source_end].strip())
+        for b in boxes
+    ] == [
+        (0, 0, "1 2 & 5 6 |"),
+        (0, 1, "1 2 & 5 6 |"),
+        (1, 0, "3 4 |"),
+        (1, 1, "3 4 |"),
+    ]
+
+
+def test_preview_validates_whole_measure_and_keeps_page_rows() -> None:
+    from score_trans.models.render.schemas import BatchMeasurePreviewRequest
+    from score_trans.services.render.main import render_measure_edit_draft
+
+    req = BatchMeasurePreviewRequest(
+        draft="1 2 |", applied_voices="preserve", voice_rows=2
+    )
+    for draft in ("1 2 | & 5 6 |", " & 5 6 |", "1 2 & |"):
+        assert render_measure_edit_draft(req.model_copy(update={"draft": draft})).error
+    for draft, zeros, rows in [
+        ("1 2 |", 6, 2),
+        ("1 2 & 3 4 |", 4, 2),
+        ("1 2 & 3 4 & 5 6 |", 6, 3),
+    ]:
+        result = render_measure_edit_draft(req.model_copy(update={"draft": draft}))
+        assert result.svg and result.svg.count('aria-label="0"') == zeros
+        assert result.voice_rows == rows
+
+
+def test_flatten_does_not_shift_an_independent_octave_voice() -> None:
+    from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
+    from score_trans.domain.render_notation import display_voices
+    from score_trans.services.render.engraving.visual_events import _visual_events
+
+    scores = parse_jianpu_scores(r"\8+ 1 2 3 4 \8! & 5 6 7 1 |")
+    bar = display_voices(scores, "flatten")[0].measures[0]
+    assert [p.octave for e in _visual_events(bar) for p in e.pitches] == [0] * 8
+
+
+def test_preserve_keeps_only_the_correct_rows_ranges_across_source_pages(
+    tmp_path: Path,
+) -> None:
+    from score_trans.models.render.schemas import BatchRenderRequest
+
+    pages = [
+        {
+            "jianpu_text": '// @part 1 name="Piano" group=1\n'
+            + r"1 2 3 4 & \< (5 6 7 1 |"
+        },
+        {"jianpu_text": '// @part 1 name="Piano"\n' + r"1 2 3 4 & 1 2 3 4) \! |"},
+    ]
+    uploads = UploadService(ToolConfig(work_dir=tmp_path / "work"))
+    result = RenderActions(uploads=uploads).render_batch_a4(
+        BatchRenderRequest(pages=pages, polyphony_mode="preserve", strict_syntax=True)
+    )
+    path = uploads.get_path(result.svg_file_id)
+    assert path is not None
+    svg = path.read_text(encoding="utf-8")
+    assert svg.count('class="dynamic-wedge"') == 2
+    assert svg.count('class="slur"') == 1
+    assert 'class="system-brace"' in svg

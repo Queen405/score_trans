@@ -15,7 +15,7 @@ import { buildBatchRenderRequests, renderResponsePageOcrTexts } from '../utils/b
 import { isRecognitionBatchReadyForRender, recognitionBatchPagesForPage } from '../utils/recognitionHistory'
 import { notifyHistoryUpdated } from '../utils/historyEvents'
 import { getLiveRecognitionHistoryPageId } from '../utils/liveRecognitionState'
-import { publicationKey, resolveJianpuLayoutConfig } from '../utils/jianpuLayout'
+import { publicationKey, publicationNotation, resolveJianpuLayoutConfig } from '../utils/jianpuLayout'
 import { t } from '../i18n'
 import type { Ref } from 'vue'
 import { type RecognitionTarget, instrumentProfileFromText, historyBatchIdForPages } from '../utils/recognitionResults'
@@ -73,7 +73,7 @@ export function useRecognitionPublication({ instrumentProfile, recognitionWaitCo
         page.sourceRotation, page.musicxmlFileId, page.jianpuText, page.textHash, page.ocrText,
       ]),
       resolveJianpuLayoutConfig(settings.jianpuLayoutRequest, store.batchLayoutOverrideFor(batchId)),
-      settings.targetKey, settings.accidentalMode, settings.measureNumberMode, instrumentProfile.value,
+      settings.targetKey, settings.accidentalMode, settings.polyphonyMode, settings.measureNumberMode, instrumentProfile.value,
     ])
   }
 
@@ -151,13 +151,11 @@ export function useRecognitionPublication({ instrumentProfile, recognitionWaitCo
           source_pages: sourcePages,
           strict_syntax: true,
           render_page_ocr_texts: batchRenderPageOcrTextsForRequest(batchId),
-          target_key: settings.targetKey,
-          accidental_mode: settings.accidentalMode,
+          ...publicationNotation(settings),
           instrument_profile: currentPages
             .map((page) => instrumentProfileFromText(page.jianpuText))
             .find((profile): profile is InstrumentProfile => profile !== null)
             ?? instrumentProfile.value,
-          measure_number_mode: settings.measureNumberMode,
           initial_measure_number: 1,
           ...layoutConfig,
         }, controller.signal))

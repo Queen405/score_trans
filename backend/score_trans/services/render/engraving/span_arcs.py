@@ -124,49 +124,82 @@ def _clear_tie(
     )
 
 
-def arc_path(
-    kind: str,
+def _level_short_slur(start: _Anchor, end: _Anchor, style: PublicationStyle) -> bool:
+    """Short single-note arcs clear inner marks as a unit, even with accidentals."""
+    if end.x - start.x > 2.5 * style.note_size:
+        return False
+    first, last = start.event.pitches, end.event.pitches
+    return len(first) == len(last) == 1 and abs(first[0].octave - last[0].octave) <= 1
+
+
+def slur_path(
     start: _Anchor,
     end: _Anchor,
     style: PublicationStyle,
+    continuing: bool,
+    obstacles: list[BBox],
+) -> tuple[str, BBox]:
+    incoming = start.continuation_start
+    left = start.x if incoming else start.x + arc_endpoint_inset(start.event, style)
+    right = end.x if continuing else end.x - arc_endpoint_inset(end.event, style)
+    start_y = _endpoint_y(start, None, "slur", style)
+    end_y = _endpoint_y(end, None, "slur", style)
+    if incoming or continuing:
+        ceiling = (
+            min((box.y for box in obstacles), default=float("inf"))
+            - 0.15 * style.note_size
+        )
+        if incoming and continuing and obstacles:
+            start_y = end_y = ceiling
+        else:
+            start_y = min(start_y, ceiling)
+            end_y = min(end_y, ceiling)
+    elif abs(start_y - end_y) <= style.slur_level or _level_short_slur(
+        start, end, style
+    ):
+        start_y = end_y = min(start_y, end_y)
+    return note_arc(
+        (left, start_y),
+        (right, end_y),
+        style.note_size,
+        from_previous_row=incoming,
+        to_next_row=continuing,
+        obstacles=obstacles,
+    )
+
+
+def tie_path(
+    anchors: tuple[_Anchor, _Anchor],
+    style: PublicationStyle,
     *,
     continuation: bool,
-    continuation_start: bool,
     chord_tone: tuple[int, int] | None,
     row_top: float | None,
 ) -> tuple[str, BBox]:
+    start, end = anchors
+    continuation_start = start.continuation_start
     if continuation and continuation_start:
         start_y = (
             row_top - style.note_size * 0.1
             if row_top is not None
-            else _endpoint_y(start, None, kind, style)
+            else _endpoint_y(start, None, "tie", style)
         )
         end_y = start_y
     else:
-        start_y = (
-            0.0
-            if continuation_start
-            else _endpoint_y(start, chord_tone[0] if chord_tone else None, kind, style)
-        )
-        end_y = (
-            0.0
-            if continuation
-            else _endpoint_y(end, chord_tone[1] if chord_tone else None, kind, style)
-        )
+        left, right = chord_tone or (None, None)
+        start_y = 0.0 if continuation_start else _endpoint_y(start, left, "tie", style)
+        end_y = 0.0 if continuation else _endpoint_y(end, right, "tie", style)
     start_inset = 0.0 if continuation_start else arc_endpoint_inset(start.event, style)
     end_inset = 0.0 if continuation else arc_endpoint_inset(end.event, style)
 
     first = _ArcEnd(start, start_y, start_inset, continuation_start)
     last = _ArcEnd(end, end_y, end_inset, continuation)
-    if kind == "tie":
-        first, last = _clear_tie(first, last, style)
+    first, last = _clear_tie(first, last, style)
     return note_arc(
-        start.x + first.inset,
-        first.y,
-        end.x - last.inset,
-        last.y,
+        (start.x + first.inset, first.y),
+        (end.x - last.inset, last.y),
         style.note_size,
         from_previous_row=continuation_start,
         to_next_row=continuation,
-        bow=kind == "tie",
+        bow=True,
     )

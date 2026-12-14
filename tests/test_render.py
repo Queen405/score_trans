@@ -125,22 +125,25 @@ def test_dotted_quarter_rest_renders_as_one_zero(token: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("meter", "ticks"), [("3/4", 1440), ("4/4", 1920), ("3/8", 720)]
+    ("meter", "ticks"),
+    [("3/4", 1440), ("4/4", 1920), ("6/4", 2880), ("3/8", 720), ("6/8", 1440)],
 )
 def test_w0_render_uses_current_meter_capacity(meter: str, ticks: int) -> None:
     root = _root(render_jianpu_svg(f"1=C\n{meter}\nw0 |"))
     assert int(root.attrib["data-playback-end-tick"]) == ticks
-    assert [
-        n.get("aria-label") for n in root.iter() if n.get("class") == "multi-rest-count"
-    ] == ["1"]
+    zeros = [n for n in root.iter() if n.get("class") == "note"]
+    assert [n.get("aria-label") for n in zeros] == ["0"] * int(meter.split("/")[0])
     assert not any(
-        n.get("class") in {"note", "extension-line", "duration-line"}
+        n.get("class") in {"multi-rest-count", "multi-rest-bar", "extension-line"}
         for n in root.iter()
     )
+    assert any(
+        "duration-line" in n.get("class", "") for n in root.iter()
+    ) == meter.endswith("/8")
     anchors = [n for n in root.iter() if n.get("data-note-token") == "w0"]
     assert len(anchors) == 1
     assert anchors[0].get("data-source-start-utf16") == "8"
-    assert sum(n.get("class") == "multi-rest-cap" for n in anchors[0].iter()) == 2
+    assert any(n.get("aria-label") == "0" for n in anchors[0].iter())
 
 
 def test_long_rests_render_as_repeated_zeros_without_extension_lines() -> None:

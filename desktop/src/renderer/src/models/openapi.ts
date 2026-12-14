@@ -1406,6 +1406,23 @@ export type components = {
         /** BatchMeasurePreviewRequest */
         BatchMeasurePreviewRequest: {
             /**
+             * Applied Accidentals
+             * @default auto
+             * @enum {string}
+             */
+            applied_accidentals?: "auto" | "sharp" | "flat";
+            /**
+             * Applied Key
+             * @default auto
+             */
+            applied_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+            /**
+             * Applied Voices
+             * @default auto
+             * @enum {string}
+             */
+            applied_voices?: "auto" | "preserve" | "flatten";
+            /**
              * Beat Type
              * @default 4
              */
@@ -1438,6 +1455,11 @@ export type components = {
              * @default C
              */
             key?: string;
+            /**
+             * Voice Rows
+             * @default 1
+             */
+            voice_rows?: number;
         };
         /** BatchMeasurePreviewResponse */
         BatchMeasurePreviewResponse: {
@@ -1445,6 +1467,11 @@ export type components = {
             error?: string | null;
             /** Svg */
             svg?: string | null;
+            /**
+             * Voice Rows
+             * @default 1
+             */
+            voice_rows?: number;
         };
         /** BatchPageOrderItem */
         BatchPageOrderItem: {
@@ -1650,6 +1677,12 @@ export type components = {
             /** Pages */
             pages: components["schemas"]["BatchRenderPageRequest"][];
             /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
              * Render Page Ocr Texts
              * @default []
              */
@@ -1666,7 +1699,7 @@ export type components = {
             strict_syntax?: boolean;
             /**
              * Target Key
-             * @default C
+             * @default auto
              */
             target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
             /** Title */
@@ -1687,7 +1720,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-123
+             * @default publication-124
              */
             engine_version?: string;
             /** Id */
@@ -1728,7 +1761,7 @@ export type components = {
             created_at: string;
             /**
              * Current Engine Version
-             * @default publication-123
+             * @default publication-124
              */
             current_engine_version?: string;
             /** Display Name */
@@ -1740,7 +1773,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-123
+             * @default publication-124
              */
             engine_version?: string;
             /** Id */
@@ -2823,6 +2856,23 @@ export type components = {
              * @default 4
              */
             beats?: number;
+            /**
+             * Display Accidentals
+             * @default auto
+             * @enum {string}
+             */
+            display_accidentals?: "auto" | "sharp" | "flat";
+            /**
+             * Display Key
+             * @default auto
+             */
+            display_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+            /**
+             * Display Voices
+             * @default auto
+             * @enum {string}
+             */
+            display_voices?: "auto" | "preserve" | "flatten";
             /** Height */
             height: number;
             /** Index */
@@ -3028,7 +3078,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-123
+             * @default publication-124
              */
             engine_version?: string;
             /** Error Message */
@@ -3214,7 +3264,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-123
+             * @default publication-124
              */
             engine_version?: string;
             /** Error Message */
@@ -3761,7 +3811,7 @@ export type components = {
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-123
+             * @default publication-124
              */
             engine_version?: string;
             /**

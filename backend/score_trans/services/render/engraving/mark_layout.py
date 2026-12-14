@@ -40,7 +40,34 @@ _ARC_MARK_INSET_RATIO = 0.10
 _ARC_ADJACENT_MARKS = frozenset({"accent", "staccato", "fermata", "trill-mark"})
 
 
+_OUTSIDE_SLUR = frozenset(
+    {
+        "accent",
+        "marcato",
+        "staccato",
+        "fermata",
+        "trill-mark",
+        "upper-trill",
+        "lower-trill",
+        "turn",
+        "inverted-turn",
+    }
+)
+
+
+def has_staccato(event: Event) -> bool:
+    return "staccato" in event.articulations or event.articulation == "staccato"
+
+
+def outside_slur(event: Event, mark_id: str) -> bool:
+    return (event.slur_start or event.slur_stop) and (
+        mark_id in _OUTSIDE_SLUR or mark_id in event.technical
+    )
+
+
 def _arc_adjacent_mark(event: Event, mark_id: str) -> bool:
+    if event.slur_start or event.slur_stop:
+        return False
     return mark_id in _ARC_ADJACENT_MARKS and not (
         mark_id == "trill-mark" and (event.trill_start or event.trill_stop)
     )
@@ -103,6 +130,19 @@ def _mark_limits(
     return attachment_top, horizontal_left, horizontal_right
 
 
+def _ordered_marks(event: Event) -> tuple[list[str], dict[str, int]]:
+    """Place inner marks first, retaining source order for hit testing."""
+    mark_ids = list(
+        dict.fromkeys([*event.articulations, *event.ornaments, *event.technical])
+    )
+    if event.articulation and event.articulation not in mark_ids:
+        mark_ids.insert(0, event.articulation)
+
+    mark_order = {mark: index for index, mark in enumerate(mark_ids)}
+    mark_ids.sort(key=lambda mark: outside_slur(event, mark))
+    return mark_ids, mark_order
+
+
 def mark_layouts(
     event: Event,
     style: PublicationStyle,
@@ -112,12 +152,7 @@ def mark_layouts(
     rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
 
     attachment_top, horizontal_left, horizontal_right = _mark_limits(event, rows, style)
-    mark_ids = list(
-        dict.fromkeys([*event.articulations, *event.ornaments, *event.technical])
-    )
-    if event.articulation and event.articulation not in mark_ids:
-        mark_ids.insert(0, event.articulation)
-
+    mark_ids, mark_order = _ordered_marks(event)
     placement_counts: dict[str, int] = {}
     above_cursor = attachment_top - style.event_clearance
     below_right_anchors = _below_right_anchors(event, rows, style)
@@ -156,12 +191,12 @@ def mark_layouts(
         )
         if (
             placement == "above"
-            and (event.slur_start or event.slur_stop)
-            and (role == "technical" or mark_id == "trill-mark")
-            and not _arc_adjacent_mark(event, mark_id)
             and not slur_band_reserved
+            and outside_slur(event, mark_id)
         ):
-            above_cursor -= max(30.0, style.slur_height) + style.spanner_base_clearance
+            above_cursor -= style.note_size * (
+                0.95 if event.tie_start or event.tie_stop else 0.52
+            )
             slur_band_reserved = True
         if placement == "left":
             clearance = style.note_size * 0.09 if arpeggio else style.mark_clearance
@@ -228,4 +263,5 @@ def mark_layouts(
         layouts.append(
             MarkLayout(mark_id, role, x, y, ink_box, content_height=content_height)
         )
+    layouts.sort(key=lambda layout: mark_order[layout.mark_id])
     return tuple(layouts)

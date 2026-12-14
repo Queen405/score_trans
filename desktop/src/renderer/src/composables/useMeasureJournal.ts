@@ -1,6 +1,6 @@
 import { computed, ref, watch, nextTick } from 'vue'
+import { measureRows } from '../utils/measureVoices'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useSettingsStore } from '../stores/settings'
 import { type JianpuLayoutConfig } from '../utils/jianpuLayout'
 import { renderApi, type MeasureEditBox } from '../api/render'
 import {
@@ -17,6 +17,41 @@ import { parseJianpuPageSections, jianpuPageSectionBodyOffset } from '../utils/j
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
 import type { Ref } from 'vue'
+
+function measureInput(box: MeasureEditBox, layout: JianpuLayoutConfig, draft: string) {
+  return {
+    draft, key: box.key, beats: box.beats, beat_type: box.beat_type,
+    break_beams_at_beat: layout.jianpu_break_beams_at_beat,
+    jianpu_note_font: layout.jianpu_note_font,
+    jianpu_note_weight: layout.jianpu_note_weight,
+  }
+}
+
+function appliedNotation(box: MeasureEditBox) {
+  return {
+    applied_key: box.display_key,
+    applied_voices: box.display_voices,
+    applied_accidentals: box.display_accidentals,
+  }
+}
+
+// A measure box's source range is relative to the source page body that
+// produced it, and one output page can span several source pages. Resolve the
+// body offset per box from its own source_page_index before splicing.
+function resolveMeasureFullRange(
+  box: RenderPageMeasureBox, text: string,
+): { start: number; end: number } | null {
+  if (box.source_start == null || box.source_end == null) return null
+  const sections = parseJianpuPageSections(text)
+  if (!sections.length) return null
+  const order = sections.findIndex((section) => section.pageIndex === box.source_page_index)
+  if (order < 0) return null
+  const base = jianpuPageSectionBodyOffset(text, sections, order)
+  const start = base + box.source_start
+  const end = base + box.source_end
+  if (start < 0 || end > text.length || start > end) return null
+  return { start, end }
+}
 
 interface MeasureJournalOptions {
   jianpuText: Ref<string>
@@ -35,7 +70,6 @@ export function useMeasureJournal({
 }: MeasureJournalOptions) {
   const store = useWorkspaceStore()
   const message = useMessage()
-  const settings = useSettingsStore()
 
   const inlineMeasureEditText = ref<string | null>(null)
   const measureIndexUnavailable = ref(false)
@@ -70,34 +104,14 @@ export function useMeasureJournal({
       const key = previewKey(change.fileId, change.box, change.text)
       if (change.fileId !== fileId || change.previewSvg || !change.text.trim() || restoredMeasurePreviews.has(key)) continue
       const result = await renderApi.batchMeasurePreview({
-        draft: change.text, key: change.box.key, beats: change.box.beats, beat_type: change.box.beat_type,
-        break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
-        jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
-        jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
+        ...appliedNotation(change.box),
+        voice_rows: change.voiceRows,
+        ...measureInput(change.box, currentLayoutConfig.value, change.text),
       }, controller.signal)
       if (!controller.signal.aborted && result.data?.svg) restoredMeasurePreviews.set(key, result.data.svg)
     }
     if (!controller.signal.aborted) previewRevision.value++
   })
-
-  // A measure box's source range is relative to the source page body that
-  // produced it, and one output page can span several source pages. Resolve the
-  // body offset per box from its own source_page_index before splicing.
-  function resolveMeasureFullRange(
-    box: RenderPageMeasureBox,
-  ): { start: number; end: number } | null {
-    if (box.source_start == null || box.source_end == null) return null
-    const text = jianpuText.value
-    const sections = parseJianpuPageSections(text)
-    if (!sections.length) return null
-    const order = sections.findIndex((section) => section.pageIndex === box.source_page_index)
-    if (order < 0) return null
-    const base = jianpuPageSectionBodyOffset(text, sections, order)
-    const start = base + box.source_start
-    const end = base + box.source_end
-    if (start < 0 || end > text.length || start > end) return null
-    return { start, end }
-  }
 
   function sameMeasure(a: RenderPageMeasureBox, b: RenderPageMeasureBox): boolean {
     return a.part_index === b.part_index && a.index === b.index
@@ -110,7 +124,7 @@ export function useMeasureJournal({
       && item.source_start === edit.box.source_start
       && item.source_end === edit.box.source_end,
     )
-    const range = box && resolveMeasureFullRange(box)
+    const range = box && resolveMeasureFullRange(box, jianpuText.value)
     const text = jianpuText.value
     if (!range || text.slice(range.start, range.end) !== edit.original) return null
     return text.slice(0, range.start) + edit.draft + text.slice(range.end)
@@ -118,7 +132,7 @@ export function useMeasureJournal({
 
   function previewKey(fileId: string, box: MeasureEditBox, draft: string): string {
     return JSON.stringify([
-      fileId, measureBoxKey(box), settings.jianpuBreakBeamsAtBeat,
+      fileId, measureBoxKey(box), currentLayoutConfig.value.jianpu_break_beams_at_beat,
       currentLayoutConfig.value.jianpu_note_font, currentLayoutConfig.value.jianpu_note_weight, draft,
     ])
   }
@@ -127,23 +141,21 @@ export function useMeasureJournal({
 
   async function previewMeasureEdit(
     edit: PublicationMeasureEdit,
-    signal?: AbortSignal,
+    signal?: AbortSignal, applied = false,
   ): Promise<BatchMeasurePreviewResponse | null> {
     const box = measureIndex.value.boxes.find((item) => sameMeasure(item, edit.box))
     if (!box || measureIndex.value.fileId !== finalSvgFileId.value) return null
     if (/^\s*\/\/\s*@(page|part)\b/m.test(edit.draft)) {
       return { error: t('convert.editor.measureSectionMarker') }
     }
-    const key = previewKey(finalSvgFileId.value, box, edit.draft)
+    const rows = measureRows(measureIndex.value.boxes, box)
+    const notation = applied ? appliedNotation(box) : rows.length > 1 ? { applied_voices: box.display_voices } : undefined
+    const key = JSON.stringify([previewKey(finalSvgFileId.value, box, edit.draft), notation])
     if (lastMeasurePreview?.key === key) return lastMeasurePreview.result
     const response = await renderApi.batchMeasurePreview({
-      draft: edit.draft,
-      key: box.key,
-      beats: box.beats,
-      beat_type: box.beat_type,
-      break_beams_at_beat: settings.jianpuBreakBeamsAtBeat,
-      jianpu_note_font: currentLayoutConfig.value.jianpu_note_font,
-      jianpu_note_weight: currentLayoutConfig.value.jianpu_note_weight,
+      ...notation,
+      voice_rows: rows.length,
+      ...measureInput(box, currentLayoutConfig.value, edit.draft),
     }, signal)
     if (response.data && !signal?.aborted) lastMeasurePreview = { key, result: response.data }
     return response.data ?? null
@@ -159,11 +171,30 @@ export function useMeasureJournal({
     persistMeasureJournal()
   }
 
+  function recordMeasureChange(
+    payload: PublicationMeasureEdit, box: MeasureEditBox, text: string, voiceRows: number,
+    preview: BatchMeasurePreviewResponse,
+  ): void {
+    const fileId = finalSvgFileId.value
+    const previous = measureJournal.value
+    const existing = previous?.changes.find((change) => sameMeasure(change.box, box))
+    const original = existing?.original ?? payload.original
+    const changes = previous?.changes.filter((change) => !sameMeasure(change.box, box)) ?? []
+    if (payload.draft !== original) {
+      changes.push({ fileId, box, voiceRows, original, text: payload.draft, previewSvg: preview.svg ?? '' })
+      if ((preview.voice_rows ?? 1) > voiceRows) message.info(t('convert.editor.measureExtraVoices'))
+    }
+    const baselineText = previous?.baselineText ?? jianpuText.value
+    measureJournal.value = changes.length ? { fileIds: [...finalSvgFileIds.value], baselineText, text, changes } : null
+    store.setBatchRenderOutputStale(text !== baselineText)
+  }
+
   async function handleMeasureCommit(payload: PublicationMeasureEdit & {
     onSettled?: (accepted: boolean) => void
   }): Promise<void> {
     const text = resolveMeasureEdit(payload)
-    const box = measureIndex.value.boxes.find((item) => sameMeasure(item, payload.box))
+    const rows = measureRows(measureIndex.value.boxes, payload.box)
+    const box = measureIndex.value.boxes.find(item => sameMeasure(item, rows[0]!))
     if (text === null || !box || !isViewingFinal.value) {
       payload.onSettled?.(false)
       return
@@ -173,22 +204,13 @@ export function useMeasureJournal({
     const previousText = jianpuText.value
     let accepted = false
     try {
-      const preview = await previewMeasureEdit(payload)
+      const preview = await previewMeasureEdit(payload, undefined, true)
       if (workspaceId !== store.currentBatchId || previousText !== jianpuText.value || fileId !== finalSvgFileId.value) return
       if (!preview || preview.error) {
         message.warning(preview?.error || t('convert.editor.measurePreviewFailed'))
         return
       }
-      const previous = measureJournal.value
-      const existing = previous?.changes.find((change) => sameMeasure(change.box, box))
-      const original = existing?.original ?? payload.original
-      const changes = previous?.changes.filter((change) => !sameMeasure(change.box, box)) ?? []
-      if (payload.draft !== original) {
-        changes.push({ fileId, box, original, text: payload.draft, previewSvg: preview.svg ?? '' })
-      }
-      const baselineText = previous?.baselineText ?? previousText
-      measureJournal.value = changes.length ? { fileIds: [...finalSvgFileIds.value], baselineText, text, changes } : null
-      store.setBatchRenderOutputStale(text !== baselineText)
+      recordMeasureChange(payload, box, text, rows.length, preview)
       inlineMeasureEditText.value = text
       jianpuText.value = text
       await nextTick()

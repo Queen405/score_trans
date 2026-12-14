@@ -192,14 +192,19 @@ def collect_voice_plan(scores: list[JianpuScore]) -> VoicePlan:
 
 
 def preserve_voice_scores(
-    scores: list[JianpuScore], *, voice_plan: VoicePlan | None = None
+    scores: list[JianpuScore],
+    *,
+    voice_plan: VoicePlan | None = None,
+    keep_measure_rests: bool = False,
 ) -> list[JianpuScore]:
     """Keep a stable row per voice and fill empty time to the shared bar end."""
     plan = collect_voice_plan(scores) if voice_plan is None else voice_plan
     return [
         row
         for _, page in groupby(scores, key=lambda score: score.page_index)
-        for row in _preserve_voice_page(list(page), plan)
+        for row in _preserve_voice_page(
+            list(page), plan, keep_measure_rests=keep_measure_rests
+        )
     ]
 
 
@@ -248,7 +253,7 @@ def _split_directions(measure: Measure, index: int, voice: str) -> list[TextBloc
 
 
 def _preserve_voice_page(
-    scores: list[JianpuScore], plan: VoicePlan
+    scores: list[JianpuScore], plan: VoicePlan, *, keep_measure_rests: bool
 ) -> list[JianpuScore]:
     cells = [
         [score.measures[i] if i < len(score.measures) else None for score in scores]
@@ -263,18 +268,9 @@ def _preserve_voice_page(
         staff = score.part_staff or next(
             (e.staff for m in score.measures for e in m.events if e.staff), None
         )
-        measures_by_voice: dict[str, list[Measure]] = {voice: [] for voice in voices}
-        for measure, span in zip(score.measures, spans):
-            timed_by_voice: dict[str, list[tuple[Fraction, Event]]] = {
-                voice: [] for voice in voices
-            }
-            for start, event in event_onsets(measure):
-                if not event.generated:
-                    timed_by_voice[lane_key(event)[1]].append((start, event))
-            for index, (voice, timed) in enumerate(timed_by_voice.items()):
-                row_measure = fill_voice_measure(measure, timed, span, voice, staff)
-                _assign_voice_ranges(row_measure, measure, index, voice)
-                measures_by_voice[voice].append(row_measure)
+        measures_by_voice = _voice_measures(
+            score, spans, staff, voices, keep_measure_rests=keep_measure_rests
+        )
         for index, measures in enumerate(measures_by_voice.values()):
             rows.append(
                 replace(
@@ -288,6 +284,40 @@ def _preserve_voice_page(
     for row in rows:
         row.part_count = len(rows)
     return rows
+
+
+def _voice_onsets(
+    measure: Measure, voices: tuple[str, ...]
+) -> dict[str, list[tuple[Fraction, Event]]]:
+    groups: dict[str, list[tuple[Fraction, Event]]] = {voice: [] for voice in voices}
+    for start, event in event_onsets(measure):
+        if not event.generated:
+            groups[lane_key(event)[1]].append((start, event))
+    return groups
+
+
+def _voice_measures(
+    score: JianpuScore,
+    spans: list[Fraction],
+    staff: str | None,
+    voices: tuple[str, ...],
+    *,
+    keep_measure_rests: bool,
+) -> dict[str, list[Measure]]:
+    measures_by_voice: dict[str, list[Measure]] = {voice: [] for voice in voices}
+    for measure, span in zip(score.measures, spans):
+        timed_by_voice = _voice_onsets(measure, voices)
+        for index, (voice, timed) in enumerate(timed_by_voice.items()):
+            row_measure = fill_voice_measure(
+                measure,
+                timed,
+                span,
+                (staff, voice),
+                keep_measure_rests=keep_measure_rests,
+            )
+            _assign_voice_ranges(row_measure, measure, index, voice)
+            measures_by_voice[voice].append(row_measure)
+    return measures_by_voice
 
 
 def _assign_voice_ranges(row: Measure, source: Measure, index: int, voice: str) -> None:

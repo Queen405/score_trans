@@ -18,12 +18,12 @@ from .duration_layout import (
     _duration_extension_start,
     duration_extension_y,
 )
-from .geometry import measure_event_layout
+from .geometry import measure_event_layout, notation_ink
 from .geometry_types import MarkLayout, PitchLayout
 from .grace_layout import grace_layout
 from .layout_types import _Anchor, _OpenSpanners, _PitchOverrides
 from .mark_graphics import build_mark_graphic
-from .mark_layout import mark_layouts
+from .mark_layout import has_staccato, mark_layouts
 from .measure_frame import EventPlacement, MeasureFrame, _BarEdges
 from .pitch_layout import (
     _accidental_glyph,
@@ -70,7 +70,7 @@ def _draw_event_group(
             scene,
             frame.style,
             event,
-            edges.place(frame, event, event_positions[event_pos]),
+            edges.place(frame, event_positions[event_pos]),
             baseline_y,
             note_index,
             note_group=note_group,
@@ -93,8 +93,6 @@ def _draw_event_group(
             scene,
             spanners,
             anchor,
-            frame.x,
-            frame.x + frame.width,
             frame.style,
             lane=lane if lane is not None else lane_key(event),
         )
@@ -120,6 +118,8 @@ def _source_attributes(
         "data-source-ids": " ".join(source_ids),
         "data-bbox": bbox.as_data(),
     }
+    if event.voice:
+        attrs["data-voice"] = event.voice
     if source_ids:
         attrs["data-source-id"] = source_ids[0]
     if event.source_start_utf16 is not None:
@@ -154,15 +154,12 @@ def _draw_note_or_rest(
     group: SceneNode,
     event: Event,
     style: PublicationStyle,
-    placement: EventPlacement,
+    x: float,
     y: float,
     source_ids: list[str],
     pitch_rows: tuple[PitchLayout, ...] | None,
 ) -> None:
-    x = placement.x
-    if placement.rest_bar:
-        group.children.extend(placement.rest_bar.nodes(style, y, 1))
-    elif event.kind == "rest" or not event.pitches:
+    if event.kind == "rest" or not event.pitches:
         group.children.append(
             _text(
                 "note",
@@ -225,7 +222,6 @@ def _draw_event(
         style,
         subtext_offset=subtext_offset,
         pitch_rows=pitch_rows,
-        rest_bar=placement.rest_bar,
     )
     layout_box = event_layout.ink_box
     bbox = BBox(
@@ -257,7 +253,7 @@ def _draw_event(
         ),
     )
 
-    _draw_note_or_rest(group, event, style, placement, y, source_ids, pitch_rows)
+    _draw_note_or_rest(group, event, style, x, y, source_ids, pitch_rows)
     _draw_grace_notes(group, event, x, y, style)
     _draw_duration(group, event, x, y, style, right_limit=placement.right_limit)
     if event.dynamic and (
@@ -288,11 +284,6 @@ def _draw_event(
     )
     scene.add(group)
     scene.register_sources(source_ids, bbox)
-    notation_boxes = tuple(
-        box
-        for part, box in zip(event_layout.parts, group.ink_boxes, strict=True)
-        if part.role not in {"dynamic", "lyric"}
-    )
     attachment_top = (
         slur_attachment_top(event, style, pitch_rows=pitch_rows)
         if event.tie_start or event.tie_stop or event.slur_start or event.slur_stop
@@ -303,7 +294,8 @@ def _draw_event(
         y,
         bbox,
         event,
-        notation_boxes=notation_boxes,
+        notation_boxes=notation_ink(event_layout, group.ink_boxes),
+        staccato_group=group if has_staccato(event) else None,
         attachment_top=attachment_top,
         pitch_rows=pitch_rows,
     ), pitched

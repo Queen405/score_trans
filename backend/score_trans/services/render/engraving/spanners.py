@@ -9,12 +9,13 @@ from fractions import Fraction
 from ....domain.pitch_spelling import jianpu_pitch_to_written
 from ....domain.voices import LaneKey
 from ....models.score import JianpuPitch
-from .layout_types import _SPANNER_STROKE, SpanLayout, _Anchor, _OpenSpanners
+from .layout_types import SpanLayout, _Anchor, _OpenSlur, _OpenSpanners
 from .pitch_layout import pitch_layouts
 from .scene import BBox, PublicationScene, SceneNode
-from .span_arcs import arc_path
+from .slurs import _finish_slurs, _route_slurs
+from .span_arcs import slur_path, tie_path
 from .span_paths import slide_path, trill_path
-from .span_sources import _register_span_node, _span_attrs
+from .span_sources import _register_span_node, _span_attrs, _span_node
 from .style import PublicationStyle
 
 
@@ -41,20 +42,18 @@ def _route_spanners(
     scene: PublicationScene,
     state: _OpenSpanners,
     anchor: _Anchor,
-    left: float,
-    right: float,
     style: PublicationStyle,
     *,
     lane: LaneKey = (None, "1"),
 ) -> None:
     event = anchor.event
     lane_state = state.lane(lane)
-    if (lane, "tie") in state.continuations or (lane, "slur") in state.continuations:
+    if (lane, "tie") in state.continuations:
         state.row_tops[lane] = min(
             min((box.y for box in anchor.notation_boxes), default=anchor.bbox.y),
             state.row_tops.get(lane, math.inf),
         )
-    for kind in ("tie", "slur", "slide", "trill"):
+    for kind in ("tie", "slide", "trill"):
         start = bool(getattr(event, f"{kind}_start"))
         stop = bool(getattr(event, f"{kind}_stop"))
         current = getattr(lane_state, kind)
@@ -102,12 +101,24 @@ def _route_spanners(
                 style=style,
                 continuation_start=current.continuation_start,
             )
-            scene.add(node)
-            _register_span_node(scene, node)
+            _place_span(scene, node, lane_state.slurs)
             setattr(state.lane(source_lane), kind, None)
             state.continuations.discard((source_lane, kind))
         if start:
             setattr(lane_state, kind, anchor)
+
+    _route_slurs(scene, lane_state.slurs, anchor, style)
+
+
+def _place_span(
+    scene: PublicationScene, node: SceneNode, slurs: list[_OpenSlur]
+) -> None:
+    scene.add(node)
+    _register_span_node(scene, node)
+    if slurs and node.attrs.get("data-span-kind") == "tie":
+        slurs[-1].obstacles.append(
+            BBox(*map(float, str(node.attrs["data-bbox"]).split()))
+        )
 
 
 def _start_spanner_continuations(
@@ -116,8 +127,19 @@ def _start_spanner_continuations(
     baseline: float,
     *,
     lane_offsets: dict[LaneKey, float] | None = None,
+    slur_left: float,
 ) -> None:
     state.row_tops.clear()
+    for lane, pending in state.lanes.items():
+        for slur in pending.slurs:
+            y = baseline + (lane_offsets or {}).get(lane, 0.0)
+            slur.start = _Anchor(
+                slur_left,
+                y,
+                BBox(slur_left, y, 1, 1),
+                slur.start.event,
+                continuation_start=True,
+            )
     for lane, kind in tuple(state.continuations):
         lane_state = state.lanes.get(lane)
         current = getattr(lane_state, kind) if lane_state is not None else None
@@ -151,7 +173,7 @@ def _finish_spanners(
     ending_at: Fraction | None = None,
 ) -> None:
     for lane, lane_state in state.lanes.items():
-        for kind in ("tie", "slur", "slide", "trill"):
+        for kind in ("tie", "slide", "trill"):
             current = getattr(lane_state, kind)
             if current is None:
                 continue
@@ -177,13 +199,12 @@ def _finish_spanners(
                 end,
                 style=style,
                 continuation=True,
-                continuation_start=current.continuation_start
-                and kind in {"tie", "slur"},
+                continuation_start=current.continuation_start and kind == "tie",
                 row_top=state.row_tops.get(lane),
             )
-            scene.add(node)
-            _register_span_node(scene, node)
+            _place_span(scene, node, lane_state.slurs)
             state.continuations.add((lane, kind))
+        _finish_slurs(scene, lane_state.slurs, right, style)
 
 
 def _slide_above_reserve(style: PublicationStyle) -> float:
@@ -260,41 +281,14 @@ def _spanner(
         d, bounds = trill_path(start, end, resolved_style, continuation_start)
     elif kind == "slide":
         d, bounds = slide_path(start, end, resolved_style, continuation)
+    elif kind == "slur":
+        d, bounds = slur_path(start, end, resolved_style, continuation, [])
     else:
-        d, bounds = arc_path(
-            kind,
-            start,
-            end,
+        d, bounds = tie_path(
+            (start, end),
             resolved_style,
             continuation=continuation,
-            continuation_start=continuation_start,
             chord_tone=chord_tone,
             row_top=row_top,
         )
-    source_ids = tuple(
-        dict.fromkeys(
-            [
-                *start.event.source_roles.get(f"{kind}_start", []),
-                *end.event.source_roles.get(f"{kind}_stop", []),
-            ]
-        )
-    )
-
-    layout = SpanLayout(
-        kind,
-        bounds,
-        source_ids,
-        "end" if continuation else "start" if continuation_start else "none",
-    )
-    attrs: dict[str, str | float | int] = {
-        "class": "trill-wavy" if kind == "trill" else kind,
-        "d": d,
-        **_span_attrs(layout, role=kind),
-    }
-    if kind == "slide":
-        attrs["stroke-width"] = _SPANNER_STROKE
-    if continuation:
-        attrs["data-continuation"] = "end"
-    elif continuation_start:
-        attrs["data-continuation"] = "start"
-    return SceneNode("path", attrs)
+    return _span_node(kind, start, end, (d, bounds), (continuation, continuation_start))

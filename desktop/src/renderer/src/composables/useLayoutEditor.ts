@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
-import { cloneJianpuLayoutConfig, publicationKey, type JianpuLayoutConfig } from '../utils/jianpuLayout'
+import { cloneJianpuLayoutConfig, publicationKey, previewPublicationKey, type JianpuLayoutConfig } from '../utils/jianpuLayout'
 import { type PageNavigation } from '../api/render'
 import { sameRenderFiles } from '../utils/measureEdits'
 import type { RenderPageOcrText } from '../models/types'
@@ -91,11 +91,7 @@ export function useLayoutEditor({
     ? publicationKey(layoutDraft.value, settings, initialMeasureNumber.value)
     : '')
   const layoutPreviewSuccessfulKey = computed(() => layoutPreviewSuccessfulRequest.value
-    ? publicationKey(layoutPreviewSuccessfulRequest.value as JianpuLayoutConfig, {
-      targetKey: layoutPreviewSuccessfulRequest.value.target_key!,
-      accidentalMode: layoutPreviewSuccessfulRequest.value.accidental_mode!,
-      measureNumberMode: layoutPreviewSuccessfulRequest.value.measure_number_mode!,
-    }, layoutPreviewSuccessfulRequest.value.initial_measure_number!)
+    ? previewPublicationKey(layoutPreviewSuccessfulRequest.value)
     : '')
   const canApplyLayout = computed(() => {
     if (!layoutEditorOpen.value || !layoutDraft.value || layoutApplying.value) return false

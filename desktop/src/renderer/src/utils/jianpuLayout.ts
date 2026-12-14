@@ -1,4 +1,4 @@
-import type { A4LayoutRequest, AccidentalMode, TargetKey, MeasureNumberMode } from '../models/types'
+import type { BatchRenderRequest, A4LayoutRequest, AccidentalMode, TargetKey, MeasureNumberMode, PolyphonyMode } from '../models/types'
 
 const gapPercentFields = {
   jianpu_system_gap_px: 'jianpu_system_gap_percent',
@@ -212,7 +212,26 @@ function decimalToken(value: number): string {
 interface PublicationSettings {
   targetKey: TargetKey
   accidentalMode: AccidentalMode
+  polyphonyMode: PolyphonyMode
   measureNumberMode: MeasureNumberMode
+}
+
+export function publicationNotation(settings: PublicationSettings) {
+  return {
+    target_key: settings.targetKey,
+    accidental_mode: settings.accidentalMode,
+    polyphony_mode: settings.polyphonyMode,
+    measure_number_mode: settings.measureNumberMode,
+  }
+}
+
+export function previewPublicationKey(request: BatchRenderRequest): string {
+  return publicationKey(request as JianpuLayoutConfig, {
+    targetKey: request.target_key ?? 'auto',
+    accidentalMode: request.accidental_mode ?? 'auto',
+    polyphonyMode: request.polyphony_mode ?? 'auto',
+    measureNumberMode: request.measure_number_mode ?? 'all',
+  }, request.initial_measure_number ?? 1)
 }
 
 /** 版式相同的两张谱仍可能有不同的小节号和调号。历史与导出按实际输出选项复用。 */
@@ -221,7 +240,7 @@ export function publicationKey(
 ): string {
   return JSON.stringify([
     jianpuLayoutConfigKey(layout),
-    settings.targetKey, settings.accidentalMode, settings.measureNumberMode,
+    settings.targetKey, settings.accidentalMode, settings.measureNumberMode, settings.polyphonyMode,
     Math.max(1, Math.trunc(initialMeasureNumber || 1)),
   ])
 }

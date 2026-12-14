@@ -105,6 +105,7 @@ def batch_render_cache_text(req: BatchRenderRequest) -> str:
     return repr(
         (
             req.target_key,
+            req.polyphony_mode,
             req.accidental_mode,
             req.instrument_profile,
             req.initial_measure_number,

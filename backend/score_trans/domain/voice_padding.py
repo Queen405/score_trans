@@ -7,6 +7,7 @@ from fractions import Fraction
 
 from ..models.score import Event, Measure
 from .jianpu_tokens import duration_affixes
+from .provenance import merged_event_sources
 
 
 def _visible_events(
@@ -134,23 +135,15 @@ def fill_voice_measure(
     measure: Measure,
     timed: list[tuple[Fraction, Event]],
     span: Fraction,
-    voice: str,
-    staff: str | None,
+    lane: tuple[str | None, str],
+    *,
+    keep_measure_rests: bool,
 ) -> Measure:
+    staff, voice = lane
     beat = Fraction(4, measure.beat_type)
-    span = max(span, beat * measure.beats_per_measure)
-    timed = _visible_events(timed, measure.duration, beat)
-    events: list[Event] = []
-    cursor = Fraction(0)
-    for start, event in sorted(timed, key=lambda item: item[0]):
-        events.extend(_visible_rests(cursor, start, beat))
-        events.append(replace(event, start=start))
-        cursor = max(cursor, start + event.duration)
-    events.extend(_visible_rests(cursor, span, beat))
-    events = _compact_rests(
-        events,
-        {block.start for block in measure.text_blocks if block.start is not None},
-    )
+    if not keep_measure_rests:
+        span = max(span, beat * measure.beats_per_measure)
+    events = _filled_events(measure, timed, span, keep_measure_rests)
     for event in events:
         event.voice = voice
         event.staff = staff
@@ -163,18 +156,57 @@ def fill_voice_measure(
     return replace(measure, duration=span, events=events, beats=beats)
 
 
+def _filled_events(
+    measure: Measure,
+    timed: list[tuple[Fraction, Event]],
+    span: Fraction,
+    keep_measure_rests: bool,
+) -> list[Event]:
+    beat = Fraction(4, measure.beat_type)
+    if keep_measure_rests and span > 0:
+        rest = _full_bar_rest(timed, span)
+        if rest is not None:
+            return [rest]
+    timed = _visible_events(timed, measure.duration, beat)
+    events: list[Event] = []
+    cursor = Fraction(0)
+    for start, event in sorted(timed, key=lambda item: item[0]):
+        events.extend(_visible_rests(cursor, start, beat))
+        events.append(replace(event, start=start))
+        cursor = max(cursor, start + event.duration)
+    events.extend(_visible_rests(cursor, span, beat))
+    events = _compact_rests(
+        events,
+        {block.start for block in measure.text_blocks if block.start is not None},
+    )
+    return events
+
+
 def _merge_rests(events: list[Event], duration: Fraction, dots: int) -> Event:
-    source_ids: dict[str, None] = {}
-    source_roles: dict[str, dict[str, None]] = {}
-    for event in events:
-        source_ids.update(dict.fromkeys(event.source_ids))
-        for role, ids in event.source_roles.items():
-            source_roles.setdefault(role, {}).update(dict.fromkeys(ids))
+    source_ids, source_roles = merged_event_sources(events)
     return replace(
         events[0],
         duration=duration,
         dotted=dots,
         source_token=None,
-        source_ids=list(source_ids),
-        source_roles={role: list(ids) for role, ids in source_roles.items()},
+        source_ids=source_ids,
+        source_roles=source_roles,
     )
+
+
+def _full_bar_rest(timed: list[tuple[Fraction, Event]], span: Fraction) -> Event | None:
+    """排版保留整小节休止，由视觉层按拍子展开或绘制多小节休止。"""
+    if not timed:
+        return Event("rest", span, start=Fraction(), measure_rest=True)
+    if len(timed) != 1:
+        return None
+    start, event = timed[0]
+    if (
+        start
+        or event.kind != "rest"
+        or event.hidden
+        or event.tuplet_id
+        or event.duration != span
+    ):
+        return None
+    return replace(event, start=start, measure_rest=True)

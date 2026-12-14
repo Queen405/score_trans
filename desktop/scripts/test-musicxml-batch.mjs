@@ -337,7 +337,8 @@ function publicationFixture({ diagnostics = [], validate, save, render } = {}) {
     setBatchRenderPageOcrTexts() {}, markBatchRenderPageOcrClean() {},
   }
   const inputs = {
-    store, settings: {}, instrumentProfile: { value: 'general' },
+    store, settings: { polyphonyMode: 'preserve', targetKey: 'C' }, instrumentProfile: { value: 'general' },
+    publicationNotation: createLoader({})('utils/jianpuLayout.ts').publicationNotation,
     resolveJianpuLayoutConfig: () => ({}), publicationKey: () => 'layout',
     batchPagesForPage: () => pages, historyBatchIdForPages: () => 43,
     isRecognitionBatchReadyForRender: (statuses) => statuses.every((status) => status === 'completed'),
@@ -390,6 +391,8 @@ test('publication errors preserve the recognition results and a saved correction
   diagnostics = []
   await run.generate()
   assert.equal(run.saves[0].expected_render_state_revision, 'corrected-43')
+  assert.equal(run.requests[0].polyphony_mode, 'preserve')
+  assert.equal(run.requests[0].target_key, 'C')
   assert.equal(run.statuses.get('six').status.phase, 'done')
 })
 

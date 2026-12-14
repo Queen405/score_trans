@@ -8,6 +8,7 @@ from dataclasses import replace
 from ...domain.jianpu import parse_jianpu_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.parse.live_jianpu import select_live_measure
+from ...domain.render_notation import display_score, display_voices
 from ...models.common.errors import JianpuValidationError, RenderError
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,
@@ -53,6 +54,17 @@ def render_live_measure_preview(
     )
 
 
+def _measure_preview_options(req: BatchMeasurePreviewRequest) -> RenderOptions:
+    return RenderOptions(
+        measure_number_mode="none",
+        show_title=False,
+        show_page_number=False,
+        break_beams_at_beat=req.break_beams_at_beat,
+        note_font=req.jianpu_note_font,
+        note_weight=req.jianpu_note_weight,
+    )
+
+
 def render_measure_edit_draft(
     req: BatchMeasurePreviewRequest,
 ) -> BatchMeasurePreviewResponse:
@@ -69,19 +81,22 @@ def render_measure_edit_draft(
                 beat_type=req.beat_type,
             ),
         )
-        scores = [part.score for part in parts]
+        scores = display_voices(
+            [
+                display_score(part.score, req.applied_key, req.applied_accidentals)
+                for part in parts
+            ],
+            req.applied_voices,
+            req.applied_accidentals,
+            display_key=req.applied_key,
+            voice_rows=req.voice_rows,
+        )
         return BatchMeasurePreviewResponse(
+            voice_rows=len(scores),
             svg=render_scores_svg(
                 scores,
-                RenderOptions(
-                    measure_number_mode="none",
-                    show_title=False,
-                    show_page_number=False,
-                    break_beams_at_beat=req.break_beams_at_beat,
-                    note_font=req.jianpu_note_font,
-                    note_weight=req.jianpu_note_weight,
-                ),
-            )
+                _measure_preview_options(req),
+            ),
         )
     except (JianpuValidationError, RenderError, ValueError) as error:
         return BatchMeasurePreviewResponse(error=str(error))
