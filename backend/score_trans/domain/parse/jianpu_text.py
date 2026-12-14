@@ -35,6 +35,8 @@ from .recovery import (
 from .score_builder import _parse_score_tokens
 from .section_markers import (
     _header_title,
+    first_music_page,
+    has_music_body,
     _ParsedPageMarker,
     _strip_page_marker_lines,
 )
@@ -93,7 +95,7 @@ def _unmarked_part(
     if recovery is not None:
         _attach_recovered_syntax_errors(score, recovery, text, 0)
     if page_markers:
-        page = page_markers[0]
+        page = first_music_page(text, page_markers)
         score.page_index = page.number - 1
         score.page_count = len(page_markers)
         score.page_input_file_name = page.input_file_name
@@ -210,7 +212,9 @@ def _parse_document(
     else:
         parts = _unmarked_part(text, pages, context)
     document = batch or PageBatch()
-    document.add(text, parts, markers)
+    parts = [part for part in parts if part.score.measures]
+    active = [markers[part.part_index] for part in parts] if markers else []
+    document.add(text, parts, active)
     if batch is None:
         document.align(recover=context.recover or context.playback).finish()
     if markers:
@@ -224,6 +228,18 @@ def _parse_document(
     return parts
 
 
+def _read_page_header(prefix: str, context: _ParseContext) -> None:
+    if has_music_body(prefix):
+        return
+    if context.title is None:
+        context.title = _header_title(prefix) or None
+    if any(
+        line.strip() and not line.strip().startswith("//")
+        for line in prefix.splitlines()
+    ):
+        parse_jianpu_score(prefix, _document_state=context.state, _defer_ranges=True)
+
+
 def _marked_parts(
     text: str,
     page_markers: list[_ParsedPageMarker],
@@ -232,9 +248,11 @@ def _marked_parts(
 ) -> list[ParsedJianpuPart]:
     parts: list[ParsedJianpuPart] = []
     page_count = len(page_markers) or 1
+    previous_end = 0
     for section in part_sections(text, page_markers, markers):
-        if context.title is None and section.header:
-            context.title = _header_title(section.header) or None
+        prefix = text[previous_end : section.start]
+        previous_end = section.end
+        _read_page_header(prefix, context)
         part = _parse_section(text, section, parts, context, page_count)
         if part.score.title and context.title is None:
             context.title = part.score.title

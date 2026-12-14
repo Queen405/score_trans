@@ -25,6 +25,7 @@ from .section_markers import (
     _PART_MARKER_RE,
     _PART_MARKER_START_RE,
     _find_page_markers,
+    has_music_body,
     _first_invalid_marker_line,
     _is_config_line,
     _ParsedPageMarker,
@@ -39,7 +40,6 @@ class PartSection:
     end: int
     page_index: int
     page_input_file_name: str
-    header: str
 
 
 def document_markers(
@@ -115,6 +115,8 @@ def missing_part_errors(
         )
         part_index = bisect_left(starts, page_marker.end)
         if part_index == len(starts) or starts[part_index] >= next_page_start:
+            if not has_music_body(text[page_marker.end : next_page_start]):
+                continue
             yield JianpuSyntaxError(
                 _source_token(text, page_marker.start, page_marker.end),
                 msg("diagnostic.missingPart", page=page_marker.number),
@@ -185,14 +187,12 @@ def part_sections(
     ):
         match = markers[i]
         name = _part_name(text, match, i, ordinal)
-        header = text[page.end if page else 0 : match.start()] if ordinal == 1 else ""
         yield PartSection(
             name,
             start,
             end,
             page.number - 1 if page else 0,
             page.input_file_name if page else "",
-            header,
         )
 
 

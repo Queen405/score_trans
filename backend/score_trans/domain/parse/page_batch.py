@@ -43,7 +43,7 @@ class PageBatch:
     def add(
         self, text: str, parts: list[ParsedJianpuPart], markers: list[Match[str] | None]
     ) -> None:
-        offset = len(self._sources)
+        offset = max(self._sources, default=-1) + 1
         for part, marker in zip(parts, markers or [None] * len(parts), strict=True):
             if self.source_page is not None:
                 # 分批请求的渲染和定位仍使用页内坐标。只给跨页解析的视图分配全局编号。

@@ -197,6 +197,8 @@ def _assemble(
             )
         )
         if has_page_info and score.page_index != current_page_index:
+            for skipped in range(current_page_index + 1, score.page_index):
+                full_text += f"// @page {skipped + 1}\n"
             full_text += _page_header(score)
             current_page_index = score.page_index
             part_in_page = 0
@@ -209,6 +211,9 @@ def _assemble(
         full_text += part_text
         if index < len(scores) - 1:
             full_text += "\n"
+    if has_page_info:
+        for skipped in range(current_page_index + 1, scores[0].page_count):
+            full_text += f"\n// @page {skipped + 1}"
     return _anchored_document(full_text, part_offsets, part_anchors)
 
 

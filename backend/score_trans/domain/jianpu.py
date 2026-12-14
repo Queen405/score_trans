@@ -44,6 +44,8 @@ def parse_jianpu_musicxml_scores(
     text: str, *, title: str | None = None
 ) -> list[JianpuScore]:
     parsed = parse_jianpu_parts(text, title=title)
+    if not parsed:
+        raise ValueError("没有可导出的乐谱小节")
     require_exportable_lyrics(text, parsed)
     pages = [part.score for part in parsed]
     return [_join_part_pages(part) for part in score_parts(pages)]
@@ -86,7 +88,10 @@ def normalize_jianpu_text(
     title: str | None = None,
     accidental_mode: AccidentalMode = "auto",
 ) -> str:
+    parsed = parse_jianpu_scores(text, title=title)
+    if not parsed:
+        return text
     return scores_to_jianpu_text(
-        parse_jianpu_scores(text, title=title),
+        parsed,
         accidental_mode=accidental_mode,
     )
