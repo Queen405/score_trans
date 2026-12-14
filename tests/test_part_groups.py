@@ -115,3 +115,71 @@ def test_piano_group_whitespace(attribute: str) -> None:
     assert [s.part_group for s in scores] == [1, 1]
     assert scores_to_jianpu_document(scores).text.count("group=1") == 2
     assert 'class="system-brace"' in render_scores_a4_publication_pages(scores)[0].svg
+
+
+def voice_page(number: int, count: int) -> str:
+    return page(number, "V" * count, [None] * count).replace('name="V"', 'name="Voice"')
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_default_names_inherit_by_number_on_complete_pages(first: bool) -> None:
+    from score_trans.domain.part_alignment import aligned_parts
+
+    explicit = page(1 if first else 2, "AAB", [1, 1, 0])
+    defaults = voice_page(2 if first else 1, 3)
+    scores = parse_jianpu_scores(explicit + defaults if first else defaults + explicit)
+    assert [s.part_name for s in scores] == list("AABAAB")
+    assert [s.part_group for s in scores] == [1, 1, 0] * 2
+    tracks = aligned_parts(scores)
+    assert len(tracks) == 3
+    assert not any(m.absent_part for track in tracks for s in track for m in s.measures)
+
+
+def test_voice_requires_explicit_group_to_draw_brace() -> None:
+    text = voice_page(1, 3)
+    for declaration, count in [("", 0), (" group=1", 1)]:
+        scores = parse_jianpu_scores(text.replace('"Voice"', '"Voice"' + declaration))
+        svg = render_scores_a4_publication_pages(scores)[0].svg
+        assert svg.count('class="system-brace"') == count
+
+
+def test_missing_and_replaced_parts_keep_their_identity() -> None:
+    from score_trans.domain.part_alignment import aligned_parts
+
+    text = page(1, "AB", [None, None]) + page(2, "AC", [None, None]) + voice_page(3, 1)
+    scores = parse_jianpu_scores(text)
+    assert scores[-1].part_name == "Voice"
+    assert len(aligned_parts(scores)) == 4
+
+
+def test_voice_placeholder_does_not_override_explicit_conflicts() -> None:
+    text = page(1, "AB", [1, 1]) + voice_page(2, 2).replace(
+        '"Voice"', '"Voice" group=2'
+    )
+    assert validate_jianpu_document(text)[0]
+    with pytest.raises(ValueError):
+        parse_jianpu_scores(text)
+
+
+def test_default_names_do_not_guess_when_explicit_order_changes() -> None:
+    text = page(1, "AB", [None, None]) + page(2, "BA", [None, None]) + voice_page(3, 2)
+    assert [s.part_name for s in parse_jianpu_scores(text)[-2:]] == ["Voice", "Voice"]
+
+
+def test_voice_does_not_copy_a_name_that_moved() -> None:
+    text = (page(1, "AV", [None] * 2) + page(2, "VA", [None] * 2)).replace(
+        '"V"', '"Voice"'
+    )
+    assert [s.part_name for s in parse_jianpu_scores(text)] == [
+        "A",
+        "Voice",
+        "Voice",
+        "A",
+    ]
+
+
+def test_unrelated_replacement_does_not_disable_other_columns() -> None:
+    text = page(1, "AB", [1, 2]) + voice_page(2, 2) + page(3, "AC", [1, 3])
+    scores = parse_jianpu_scores(text)
+    assert (scores[2].part_name, scores[2].part_group) == ("A", 1)
+    assert scores[3].part_name == "Voice"

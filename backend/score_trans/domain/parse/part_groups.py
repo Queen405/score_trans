@@ -73,13 +73,52 @@ def _inherited_groups(
     return declared
 
 
+def _inherit_voice_names(pages: list[list[ParsedJianpuPart]]) -> None:
+    """完整页的 @part 编号逐页从 1 开始。存在换位或换乐器的证据时不按序推断。"""
+    width = max(map(len, pages), default=0)
+    complete = [page for page in pages if len(page) == width]
+    if len(complete) < 2:
+        return
+    columns = list(zip(*complete, strict=True))
+    names = [_column_names(column) for column in columns]
+    for column, known in zip(columns, names, strict=True):
+        if len(known) != 1:
+            continue
+        identity, name = next(iter(known.items()))
+        slots = [i for i, choices in enumerate(names) if identity in choices]
+        # 多个编号共用同名时，必须有一页同时列出这些成员，避免将换位当成重奏。
+        if not any(
+            all(_identity(page[i]) == identity for i in slots) for page in complete
+        ):
+            continue
+        for part in column:
+            if _identity(part) == ("voice", identity[1]):
+                part.score.part_name = name
+
+
+def _identity(part: ParsedJianpuPart) -> tuple[str, str | None]:
+    return " ".join(part.score.part_name.casefold().split()), part.score.part_staff
+
+
+def _column_names(
+    column: tuple[ParsedJianpuPart, ...],
+) -> dict[tuple[str, str | None], str]:
+    names = {}
+    for part in column:
+        key = _identity(part)
+        if key[0] and key[0] != "voice":
+            names.setdefault(key, part.score.part_name)
+    return names
+
+
 def resolve_part_groups(
     parts: list[ParsedJianpuPart], markers: list[Match[str]], recover: bool
 ) -> None:
+    pages = [row for _, row in _iter_page_part_groups(parts)]
+    _inherit_voice_names(pages)
     if not any(marker.group("group") is not None for marker in markers):
         return
     locations = _read_groups(parts, markers, recover)
-    pages = [row for _, row in _iter_page_part_groups(parts)]
     keys = score_page_keys([[part.score for part in page] for page in pages])
     declared = _inherited_groups(parts, locations, keys, recover)
     for page in pages:

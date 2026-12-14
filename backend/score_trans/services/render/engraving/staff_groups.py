@@ -179,7 +179,7 @@ def _part_groups(parts: list[list[JianpuScore]]) -> list[tuple[int, int]]:
         key = (
             group if group is not None else _normalized_part_name(_part_name(parts, i))
         )
-        if group == 0:
+        if group == 0 or key == "voice":
             previous = None
             continue
         if key == previous:
