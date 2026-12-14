@@ -233,7 +233,7 @@ def test_assistant_provider_profiles_include_agnes_and_sensenova() -> None:
     sensenova = resolve_provider_profile("assistant", "sensenova_6_8_flash")
     assert sensenova.provider == "sensenova"
     assert sensenova.base_url == "https://token.sensenova.cn/v1"
-    assert sensenova.model == "sensenova-6.8-flash"
+    assert sensenova.model == "sensenova-6.9-flash"
 
 
 def test_ai_provider_profiles_include_agnes_and_sensenova() -> None:
@@ -250,7 +250,7 @@ def test_ai_provider_profiles_include_agnes_and_sensenova() -> None:
     sensenova = resolve_provider_profile("ai", "sensenova_6_8_flash")
     assert sensenova.provider == "sensenova"
     assert sensenova.base_url == "https://token.sensenova.cn/v1"
-    assert sensenova.model == "sensenova-6.8-flash"
+    assert sensenova.model == "sensenova-6.9-flash"
 
 
 def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoints(
@@ -405,7 +405,7 @@ def test_removed_model_settings_cannot_supply_endpoints_or_keys(
     chat = AiChatService(dao=AiChatDao(tmp_path / "ai-chat.db"), settings=dao).provider
     assert (chat.base_url, chat.model, chat.api_key) == (
         "https://token.sensenova.cn/v1",
-        "sensenova-6.8-flash",
+        "sensenova-6.9-flash",
         "",
     )
     with pytest.raises(ValueError, match="未知工作台 AI 助手 provider"):

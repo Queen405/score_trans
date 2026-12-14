@@ -9,7 +9,7 @@ from ._chat import OpenAICompatibleChatProvider
 from .openai_compatible import OpenAICompatibleVisionProvider
 
 _VISION_BASE_URL = "https://token.sensenova.cn/v1"
-_VISION_DEFAULT_MODEL = "sensenova-6.8-flash"
+_VISION_DEFAULT_MODEL = "sensenova-6.9-flash"
 _VISION_TIMEOUT = 180.0
 _MAX_REASONING_EFFORT = "max"
 

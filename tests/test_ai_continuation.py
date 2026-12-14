@@ -564,7 +564,7 @@ def _install_post(monkeypatch, responses: list[FakePostResponse]) -> list[dict]:
             "agnes-3.0-flash",
             {"chat_template_kwargs": {"enable_thinking": True}},
         ),
-        ("sensenova_6_8_flash", "sensenova-6.8-flash", {"reasoning_effort": "max"}),
+        ("sensenova_6_8_flash", "sensenova-6.9-flash", {"reasoning_effort": "max"}),
     ],
 )
 def test_vision_retries_with_compact_prompt_when_truncated(

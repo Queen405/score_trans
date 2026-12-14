@@ -203,7 +203,7 @@ def test_sensenova_chat_provider_maps_thinking_to_reasoning_effort() -> None:
 
     provider = SenseNovaChatProvider(
         base_url="https://token.sensenova.cn/v1",
-        model="sensenova-6.8-flash",
+        model="sensenova-6.9-flash",
         api_key="test-key",
     )
 
@@ -240,7 +240,7 @@ def test_stream_accepts_sensenova_reasoning_field(monkeypatch) -> None:
     chunks = chat_completion_chunks(
         base_url="https://token.sensenova.cn/v1",
         api_key="test-key",
-        model="sensenova-6.8-flash",
+        model="sensenova-6.9-flash",
         messages=[{"role": "user", "content": "hi"}],
     )
     assert "".join(chunk.text for chunk in chunks) == "<think>one two</think>\n\nanswer"
@@ -344,7 +344,7 @@ def test_disabled_sensenova_stream_only_emits_and_saves_the_answer(
         settings=SettingsDao(tmp_path / "settings.db"),
         provider=SenseNovaChatProvider(
             base_url="https://token.sensenova.cn/v1",
-            model="sensenova-6.8-flash",
+            model="sensenova-6.9-flash",
             api_key="test-key",
         ),
     )
