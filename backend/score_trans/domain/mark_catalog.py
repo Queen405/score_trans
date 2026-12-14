@@ -244,7 +244,7 @@ PERFORMANCE_MARKS: tuple[PerformanceMark, ...] = (
             ("ruan", "泛音"),
             ("guzheng", "泛音"),
         ),
-        "小型空心正圆。",
+        "古筝用圈中点，二胡和阮用空心圆。",
         profiles=("erhu", "ruan", "guzheng"),
         aliases=("harmonic",),
         musicxml_section="technical",

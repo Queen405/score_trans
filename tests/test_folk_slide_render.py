@@ -60,3 +60,13 @@ def test_on_beat_flower_is_centered_on_digit() -> None:
     _, y, _, h = _box(_glyph(root, "performance-mark"))
     _, ny, _, nh = _box(_glyph(root, "note"))
     assert y + h / 2 == pytest.approx(ny + nh / 2, abs=1)
+
+
+@pytest.mark.parametrize("profile", ["erhu", "ruan", "guzheng"])
+def test_harmonic_dot_only_for_guzheng(profile: str) -> None:
+    mark = _glyph(_score(profile, "^zr 5"), "performance-mark")
+    circles = [n for n in mark.iter() if n.tag.endswith("circle")]
+    assert len(circles) == (2 if profile == "guzheng" else 1)
+    assert circles[0].get("fill") == "none"
+    if profile == "guzheng":
+        assert circles[1].get("fill") != "none"

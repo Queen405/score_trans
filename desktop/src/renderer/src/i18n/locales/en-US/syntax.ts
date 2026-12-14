@@ -587,8 +587,8 @@ const entries: Record<EntryId, [string, string, string]> = {
   ],
   guzhengHarmonic: [
     "Harmonic",
-    "An open circle above the note indicates a harmonic.",
-    "Place 「^zr」 before the note. An open circle above the note indicates a harmonic.",
+    "A circle with a central dot above the note indicates a harmonic.",
+    "Place 「^zr」 before the note. A circle with a central dot above the note indicates a harmonic.",
   ],
   guzhengSlideUp: [
     "Slide up",

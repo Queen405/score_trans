@@ -247,6 +247,8 @@ def _simple_mark(
         return [three_slashes(style.note_size, role)]
     if renderer == "natural-harmonic":
         circles = [_circle(0, 0, 4.5, role=role, width=width)]
+        if context.instrument_profile == "guzheng":
+            circles.append(_circle(0, 0, 1.45, role=role, fill="#171717", width=0))
         return circles
     return [_path("M 0 -6 L 5 0 L 0 6 L -5 0 Z", role=role, stroke_width=width)]
 

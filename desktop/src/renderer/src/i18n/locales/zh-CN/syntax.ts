@@ -586,8 +586,8 @@ const entries: Record<EntryId, [string, string, string]> = {
   ],
   guzhengHarmonic: [
     "泛音",
-    "音符上方的空心圆表示泛音。",
-    "在音符前写「^zr」。音符上方的空心圆表示泛音。",
+    "音符上方的圈中点表示泛音。",
+    "在音符前写「^zr」。音符上方的圈中点表示泛音。",
   ],
   guzhengSlideUp: [
     "上滑音",
