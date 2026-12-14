@@ -160,6 +160,7 @@ def _collect_measure_line_anchors(
             group_close = line.find("$", group_open + 1) if group_open >= 0 else -1
             if group_close >= 0:
                 event_cursor = group_open + 1
+                _append_tuplet_anchors(anchors, seen, group, line_offset + group_open)
             slur_start = group_open - len(plan.length_prefix) - 1
             slur_end = group_close + 1
             for group_event, token in zip(group, plan.bodies):
@@ -184,39 +185,22 @@ def _collect_measure_line_anchors(
                     accidental_mode,
                 )
                 event_cursor = position + len(token)
-            if (
-                plan.external_start is not None
-                and slur_start >= 0
-                and line[slur_start] == "("
-            ):
-                for source_id in group[plan.external_start].source_roles.get(
-                    "slur_start", []
+            endpoints = (
+                (plan.external_start, slur_start, "(", "slur_start"),
+                (plan.external_stop, slur_end, ")", "slur_stop"),
+            )
+            for member, offset, symbol, role in endpoints:
+                if (
+                    member is None
+                    or not 0 <= offset < len(line)
+                    or line[offset] != symbol
                 ):
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        source_id,
-                        line_offset + slur_start,
-                        line_offset + slur_start + 1,
-                        "slur",
-                    )
-            if (
-                plan.external_stop is not None
-                and group_close >= 0
-                and slur_end < len(line)
-                and line[slur_end] == ")"
-            ):
-                for source_id in group[plan.external_stop].source_roles.get(
-                    "slur_stop", []
-                ):
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        source_id,
-                        line_offset + slur_end,
-                        line_offset + slur_end + 1,
-                        "slur",
-                    )
+                    continue
+                if role == "slur_stop" and group_close < 0:
+                    continue
+                start = line_offset + offset
+                for source in group[member].source_roles.get(role, []):
+                    _append_anchor(anchors, seen, source, start, start + 1, "slur")
             if group_close >= 0:
                 event_cursor = slur_end + int(plan.external_stop is not None)
             index += len(group)
@@ -466,6 +450,17 @@ def _rendered_event_token_count(event: Event) -> int:
     if event.slide_stop:
         count += 1
     return count
+
+
+def _append_tuplet_anchors(
+    anchors: list[TextAnchor],
+    seen: set[tuple[str, int, int, str]],
+    group: list[Event],
+    opening: int,
+) -> None:
+    for member in group:
+        for source in member.source_roles.get("tuplet", []):
+            _append_anchor(anchors, seen, source, opening, opening + 1, "tuplet")
 
 
 def _append_anchor(

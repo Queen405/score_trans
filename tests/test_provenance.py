@@ -90,6 +90,7 @@ def test_unmarked_complete_sextuplet_beams_restore_text_render_and_provenance() 
 def test_tuplet_tremolo_and_weighted_chord_keep_separate_anchors() -> None:
     score = parse_jianpu_score("instrument=ruan\n1=C\n4/4\nh$^l [4+2] ^l h[4+2]$ 1 2 |")
     chord = score.measures[0].events[1]
+    chord.source_roles["tuplet"] = ["s1:i61"]
     chord.source_roles["ornament"] = ["s1:i62"]
     chord.pitches[0].source_id = "s1:i63"
     document = score_to_jianpu_document(score)
@@ -100,6 +101,7 @@ def test_tuplet_tremolo_and_weighted_chord_keep_separate_anchors() -> None:
         )
         for item in document.anchors
     }
+    assert spans["s1:i61"] == "$"
     assert spans["s1:i62"] == "^l"
     assert spans["s1:i63"] == "4"
 
