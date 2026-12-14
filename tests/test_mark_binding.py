@@ -43,6 +43,45 @@ def test_inserted_mark_does_not_steal_source(
     assert list(marks.values()).count(None) == 1
 
 
+def test_chord_source_order_and_unmapped_tone() -> None:
+    nodes = _render(
+        "[1+#3+b5] 2 3 4 |",
+        [(3, 4, "accidental"), (6, 7, "accidental"), (4, 5, "note")],
+    )
+    ids = {
+        n.get("aria-label"): n.get("data-source-ids")
+        for n in nodes
+        if n.get("class") in ("accidental", "note")
+    }
+    assert ids["♭"] == "p3|s1:i2"
+    assert ids["♯"] == "p3|s1:i1"
+    assert ids["1"] is None and ids["5"] is None
+    assert any(
+        n.get("aria-label") == "3" and n.get("data-source-ids") == "p3|s1:i3"
+        for n in nodes
+    )
+
+
+def test_tuplet_member_owns_its_mark_and_pitch() -> None:
+    text = "h$^l 1 ^t ^l [2+5] 3$ 1 2 |"
+    start = text.rindex("^l")
+    second = text.index("2")
+    nodes = _render(
+        text, [(start, start + 2, "ornament"), (second, second + 1, "note")]
+    )
+    marks = [
+        n.get("data-source-ids")
+        for n in nodes
+        if n.get("data-mark") == "tremolo" and "performance-mark" in n.get("class", "")
+    ]
+    assert marks == [None, "p3|s1:i1", "p3|s1:i1"]
+    assert [
+        n.get("aria-label")
+        for n in nodes
+        if n.get("class") == "note" and n.get("data-source-ids") == "p3|s1:i2"
+    ] == ["2"]
+
+
 def test_mark_anchors_can_arrive_in_reverse_order() -> None:
     nodes = _render("^t ^l 1 2 3 4 |", [(0, 2, "ornament"), (3, 5, "ornament")])
     assert {

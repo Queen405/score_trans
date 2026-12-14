@@ -182,8 +182,8 @@ def _draw_note_or_rest(
         )
     else:
         rows = pitch_layouts(event, style) if pitch_rows is None else pitch_rows
-        for pitch_index, row in enumerate(rows):
-            _draw_pitch(group, style, event, row, pitch_index, x, y + row.y)
+        for index, row in enumerate(rows):
+            _draw_pitch(group, style, event, row, index, x, y + row.y)
 
 
 def _draw_event(
@@ -347,29 +347,20 @@ def _draw_pitch(
     style: PublicationStyle,
     event: Event,
     row: PitchLayout,
-    pitch_index: int,
+    index: int,
     x: float,
     y: float,
 ) -> None:
     pitch = row.pitch
-    role_note_ids = event.source_roles.get("note", [])
-    # Text round-trips retain the ordered note-role provenance but not the
-    # per-pitch fields. Recover the exact chord-tone mapping when it is complete.
-    if pitch.source_id:
-        note_ids = [pitch.source_id]
-    elif len(role_note_ids) == len(event.pitches):
-        note_ids = [role_note_ids[pitch_index]]
-    else:
-        note_ids = role_note_ids
-    accidental_ids = event.source_roles.get("accidental", [])
+    note_ids = (
+        [pitch.source_id]
+        if pitch.source_id
+        else slot_sources(event, "note", f"note:{pitch.token_index}", index)
+    )
     exact_accidental_ids = (
         [pitch.accidental_source_id]
         if pitch.accidental_source_id
-        else (
-            [accidental_ids[pitch_index]]
-            if pitch_index < len(accidental_ids)
-            else accidental_ids
-        )
+        else slot_sources(event, "accidental", f"accidental:{pitch.token_index}", index)
     )
     glyph_scale_x = style.chord_scale_x if row.chorded else 1.0
     glyph_scale_y = style.chord_scale_y if row.chorded else 1.0
