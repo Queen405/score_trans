@@ -156,3 +156,10 @@ test('desktop batch payload matches the cross-page HTTP render regression', asyn
   const inputs = pages.map(({ input_file_name: inputFileName }) => ({ inputFileName }))
   assert.deepEqual(batchRender.buildBatchRenderRequests(inputs, { jianpuText: source }), pages)
 })
+
+test('a blank source page must not reinsert previously recognized music', () => {
+  const pages = [{ musicxmlFileId: 'old-xml' }, { inputFileName: 'p2.png' }]
+  const jianpuText = '// @page 1\n// @page 2\n// @part 1 name="A"\nw0 |'
+  const result = batchRender.buildBatchRenderRequests(pages, { jianpuText })
+  assert.deepEqual(result.map(page => page.source_page_index), [1])
+})

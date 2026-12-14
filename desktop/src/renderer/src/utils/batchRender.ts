@@ -68,20 +68,7 @@ export function buildBatchRenderRequests(
             || sourceTitle(page),
         })
       }
-      if (page?.musicxmlFileId) {
-        return compactRequest({
-          input_file_name: section.inputFileName || page.inputFileName,
-          musicxml_file_id: page.musicxmlFileId,
-          page_image_file_id: sourceImageId,
-          source_map_file_id: page.sourceMapFileId || undefined,
-          source_page_index: sourcePageIndex,
-          ocr_text: page.ocrText || undefined,
-          text_attachments: page.textAttachments,
-          text_anchors: page.textAnchors ?? [],
-          include_ocr_text: false,
-          title: options.title || sourceTitle(page) || options.fallbackTitle,
-        })
-      }
+      // 用户已提供分页文本，空页不再从旧识别结果补回乐谱。
       return null
     })
     .filter((page): page is BatchRenderPageRequest => page !== null)
