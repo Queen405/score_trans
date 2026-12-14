@@ -100,6 +100,33 @@ def test_mark_anchors_can_arrive_in_reverse_order() -> None:
     } == {"turn": "p3|s1:i1", "tremolo": "p3|s1:i2"}
 
 
+@pytest.mark.parametrize(
+    ("text", "token", "role"),
+    [
+        ("^l                 1 2 3 4 |", "^l", "ornament"),
+        ("^l ^> ^. ^f ^r ^- ^t 1 2 3 4 |", "^l", "ornament"),
+        ("^t ^l 1 2 3 4 |", "^l", "ornament"),
+        ("1.. s2 3 4 |", ".", "augmentation_dot"),
+        ("1 (h$2 3 4$) 5 |", ")", "slur"),
+        ("[1+#3+b5] 2 3 4 |", "#", "accidental"),
+    ],
+)
+def test_rewrite_preserves_exact_source(text: str, token: str, role: str) -> None:
+    from score_trans.domain.write.jianpu_text import score_to_jianpu_document
+
+    start = text.rindex(token)
+    score = parse_jianpu_score(text)
+    anchor = TextAnchor(
+        source_id="s1:i10", role=role, start_utf16=start, end_utf16=start + len(token)
+    )
+    apply_text_anchors(score, [anchor])
+    doc = score_to_jianpu_document(score)
+    (actual,) = doc.anchors
+    assert actual.source_id == anchor.source_id
+    assert actual.start_utf16 == doc.text.rindex(token)
+    assert doc.text[actual.start_utf16 : actual.end_utf16] == token
+
+
 def test_overridden_dynamic_does_not_borrow_source() -> None:
     nodes = _render(r"\p \f 1 2 3 4 |", [(0, 2, "dynamic")])
     (dynamic,) = [n for n in nodes if n.get("class") == "dynamic"]

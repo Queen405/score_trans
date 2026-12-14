@@ -338,19 +338,15 @@ def _append_event_anchors(
             start = absolute_start + offset
             _append_anchor(anchors, seen, source_id, start, start + 1, role)
     if event.dotted:
-        dot_offsets = [index for index, value in enumerate(token) if value == "."]
-        if dot_offsets:
-            dot_sources = event.source_roles.get("augmentation_dot", [])
-            for dot_offset, source_id in zip(
-                dot_offsets, dot_sources[: event.dotted], strict=False
-            ):
+        offsets = [i for i, value in enumerate(token) if value == "."]
+        for index, offset in enumerate(offsets[-event.dotted :]):
+            sources = slot_sources(
+                event, "augmentation_dot", f"augmentation_dot:{index}", index
+            )
+            for source in sources:
+                start = absolute_start + offset
                 _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + dot_offset,
-                    absolute_start + dot_offset + 1,
-                    "augmentation_dot",
+                    anchors, seen, source, start, start + 1, "augmentation_dot"
                 )
 
     # 连音组内的力度和奏法记号也要参与来源定位。
@@ -394,8 +390,8 @@ def _append_prefix_role_anchors(
         ("technical", list(event.technical)),
     )
     for role, marks in role_marks:
-        sources = event.source_roles.get(role, [])
-        for source_id, mark in zip(sources, marks):
+        for ordinal, mark in enumerate(marks):
+            sources = slot_sources(event, role, mark, ordinal)
             mark_text = mark_token(mark)
             if not mark_text:
                 continue
@@ -405,14 +401,11 @@ def _append_prefix_role_anchors(
                 offset = prefix.find(rendered)
             if offset < 0:
                 continue
-            _append_anchor(
-                anchors,
-                seen,
-                source_id,
-                absolute_start + offset,
-                absolute_start + offset + len(rendered),
-                role,
-            )
+            start = absolute_start + offset
+            for source in sources:
+                _append_anchor(
+                    anchors, seen, source, start, start + len(rendered), role
+                )
             search_from = offset + len(rendered)
 
 
