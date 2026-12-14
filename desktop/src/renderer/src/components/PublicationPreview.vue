@@ -8,8 +8,10 @@
       class="preview-viewport"
       :class="{ 'preview-viewport-paper': keepPaperVisible }"
       @click="handleScoreClick"
+      @mousedown.middle="resetScorePointer"
       @mousemove="handleScoreMouseMove"
-      @mouseleave="clearSourceLinkHover"
+      @mouseup.middle="handleScoreMouseMove"
+      @mouseleave="resetScorePointer"
       @dblclick="addBlockAtCursor"
     >
       <div

@@ -27,13 +27,9 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
 
   function noteSourceId(target: SVGGraphicsElement | null): string | null {
     if (!target?.classList.contains('source-anchor')) return null
-    const noteIds = (target.getAttribute('data-source-role-note') ?? '')
-      .split(/\s+/)
-      .filter(Boolean)
-    const restIds = (target.getAttribute('data-source-role-rest') ?? '')
-      .split(/\s+/)
-      .filter(Boolean)
-    return noteIds[0] ?? restIds[0] ?? null
+    const note = target.getAttribute('data-source-role-note')?.match(/\S+/)
+    const rest = target.getAttribute('data-source-role-rest')?.match(/\S+/)
+    return note?.[0] ?? rest?.[0] ?? null
   }
 
   interface ScoreSourceHit {
@@ -133,6 +129,9 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
   }
 
   function handleScoreMouseMove(event: MouseEvent): void {
+    if (event.buttons & 4) {
+      return resetScorePointer()
+    }
     lastScorePointer = event
     updateSourceLinkHover(event)
   }
@@ -222,7 +221,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
   }
   function resetScorePointer(): void {
     lastScorePointer = null
-    clearSourceLinkHover()
+    if (sourceLinkHover.value) clearSourceLinkHover()
   }
 
   return {

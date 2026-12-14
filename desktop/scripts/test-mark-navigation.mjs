@@ -144,3 +144,27 @@ test('original score selection highlights only exact graphics, including standal
     assert.deepEqual(frames.map(frame => Number(frame.x) + 1), expected)
   }
 })
+
+test('middle-button pan skips source lookup and resumes at release', t => {
+  const { usePublicationLinks } = createLoader()('composables/usePublicationLinks.ts')
+  const hits = []
+  globalThis.document = { elementsFromPoint: () => [] }
+  t.after(() => { delete globalThis.document })
+  const links = usePublicationLinks({
+    svgRoot: () => ({ querySelectorAll: () => [] }),
+    zp: { scale: vue.ref(1) },
+    eventToImagePoint: event => { hits.push(event.clientX); return { x: 0, y: 0 } },
+    props: { sourceInteractionsEnabled: true },
+  })
+  links.sourceLinkHover.value = true
+  links.handleScoreMouseMove({ buttons: 4, ctrlKey: true, clientX: 10 })
+  links.onKeyDown({ ctrlKey: true, key: 'Control' })
+  links.handleScoreMouseMove({ buttons: 5, metaKey: true, clientX: 20 })
+  assert.equal(links.sourceLinkHover.value, false)
+  assert.deepEqual(hits, [])
+  links.handleScoreMouseMove({ buttons: 0, ctrlKey: true, clientX: 30 })
+  assert.deepEqual(hits, [30])
+  links.resetScorePointer()
+  links.onKeyDown({ ctrlKey: true, key: 'Control' })
+  assert.deepEqual(hits, [30])
+})
