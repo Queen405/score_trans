@@ -136,13 +136,21 @@
             size="small"
             :loading="recognizeButtonLoading"
             :disabled="recognizeButtonDisabled"
-            @click="recognize"
+            @click="recognize()"
           >
             <template #icon>
               <n-icon><ScanOutline /></n-icon>
             </template>
             {{ recognizeButtonText }}
           </n-button>
+          <NDropdown
+            v-if="!aiVisionEnabled"
+            trigger="click"
+            :options="options"
+            @select="recognize"
+          >
+            <NButton size="small" :disabled="recognizeButtonDisabled">{{ names[selected] }} ▾</NButton>
+          </NDropdown>
           <n-button
             size="small"
             :loading="store.activePageTaskCount > 0"
@@ -335,6 +343,8 @@
 </template>
 
 <script setup lang="ts">
+import { useEngines } from '../composables/useEngines'
+import type { Engine } from '../api/engines'
 import { notice } from '../i18n/notice'
 import { recognitionStatus } from '../utils/recognitionResults'
 import FileUploader from '../components/FileUploader.vue'
@@ -360,7 +370,7 @@ import {
   ArrowUndoOutline,
   ArrowRedoOutline,
 } from '@vicons/ionicons5'
-import { NButton, NIcon, NProgress, NSelect, NSwitch } from 'naive-ui'
+import { NButton, NDropdown, NIcon, NProgress, NSelect, NSwitch } from 'naive-ui'
 import { t, present } from '../i18n'
 import { useRecognitionLinks } from '../composables/useRecognitionLinks'
 import { useRecognition } from '../composables/useRecognition'
@@ -537,16 +547,24 @@ function hidePage(page: TaskPage): void {
   log.addLog(notice('recognize.log.hidden', { name: page.inputFileName }))
 }
 
-async function recognize(): Promise<void> {
-  const targets = recognizeTargetPages.value.map((page) => targetFromPage(page, { resetInstrumentProfile: true }))
+const { selected, state, options, names, install, refresh } = useEngines()
+async function submitPages(pages: TaskPage[], temporary?: Engine): Promise<void> {
+  const targets = pages.map(page => targetFromPage(page, { resetInstrumentProfile: true }))
   if (!targets.length) return
-  await submitRecognitionTargets(targets, aiVisionEnabled.value ? 'ai' : 'omr')
+  if (aiVisionEnabled.value) return submitRecognitionTargets(targets, 'ai')
+  await refresh()
+  const engine = temporary ?? selected.value
+  const needsEngine = targets.some(item => !/\.(xml|mxl|musicxml)$/i.test(item.inputFileName))
+  if (needsEngine && !state.value.installed?.[engine] && !await install(engine)) return
+  await submitRecognitionTargets(targets, 'omr', engine)
+}
+
+async function recognize(temporary?: Engine): Promise<void> {
+  await submitPages(recognizeTargetPages.value, temporary)
 }
 
 async function recognizeAllPages(): Promise<void> {
-  const targets = startablePages.value.map((page) => targetFromPage(page, { resetInstrumentProfile: true }))
-  if (!targets.length) return
-  await submitRecognitionTargets(targets, aiVisionEnabled.value ? 'ai' : 'omr')
+  await submitPages(startablePages.value)
 }
 
 defineExpose({ retryBatchTranscription })

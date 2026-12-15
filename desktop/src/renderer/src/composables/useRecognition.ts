@@ -1,3 +1,4 @@
+import type { Engine } from '../api/engines'
 import { notice, errorNotice } from '../i18n/notice'
 import { onUnmounted, ref } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -101,13 +102,11 @@ export function useRecognition() {
       pageId: page.id,
       inputFileName: page.inputFileName,
       inputFileId: fileId,
-      instrumentProfile: options.resetInstrumentProfile
-        ? instrumentProfile.value
-        : (savedProfile ?? instrumentProfile.value),
+      instrumentProfile: (!options.resetInstrumentProfile && savedProfile) || instrumentProfile.value,
     }
   }
 
-  async function submitRecognitionTargets(targets: RecognitionTarget[], mode: RecognitionMode): Promise<void> {
+  async function submitRecognitionTargets(targets: RecognitionTarget[], mode: RecognitionMode, engine?: Engine): Promise<void> {
     if (mode === 'ai' && !settings.aiApiKeySet) {
       settings.notifyApiKeyMissing('ai')
       return
@@ -219,7 +218,7 @@ export function useRecognition() {
     for (const target of targets) {
       const historyPageId = historyPageIds.get(target.pageId) ?? null
       store.beginBackgroundTask()
-      void runTarget(target, historyPageId, mode).finally(() => store.endBackgroundTask())
+      void runTarget(target, historyPageId, mode, engine).finally(() => store.endBackgroundTask())
     }
 
     message.success(t('recognize.message.submitted', { n: targets.length, label }))
@@ -339,7 +338,7 @@ export function useRecognition() {
   }
 
   async function runTarget(
-    target: RecognitionTarget, historyPageId: number | null, mode: RecognitionMode,
+    target: RecognitionTarget, historyPageId: number | null, mode: RecognitionMode, engine?: Engine,
   ): Promise<void> {
     const ai = mode === 'ai'
     markPageProcessing(target, { key: ai ? 'recognize.mode.ai' : 'recognize.progress.readInput' }, ai ? 5 : 3)
@@ -357,6 +356,7 @@ export function useRecognition() {
         }
         if (ai) return requireData(aiApi.transcribe({ ...input, normalize: true }))
         return requireData(pipelineApi.runByFileId({
+          omr_engine: engine,
           ...input,
           polyphony_mode: settings.polyphonyMode,
           measure_number_mode: settings.measureNumberMode,
