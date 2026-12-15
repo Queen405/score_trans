@@ -23,6 +23,7 @@ const assistantComponentSource = source('../src/renderer/src/components/AiAssist
 const assistantStoreSource = source('../src/renderer/src/stores/assistant.ts')
 const editorSource = source('../src/renderer/src/components/JianpuEditor.vue')
 const convertSource = source('../src/renderer/src/views/ConvertView.vue')
+const originalPaneSource = source('../src/renderer/src/components/WorkspaceOriginalPane.vue')
 const originalPreviewSource = source('../src/renderer/src/components/OriginalPreview.vue')
 const publicationPreviewSource = source('../src/renderer/src/components/PublicationPreview.vue')
 
@@ -99,7 +100,7 @@ test('marker candidate maps preserve the native overlay and use contour hit path
   assert.match(originalPreviewSource, /:d="element\.hit_path"/)
   assert.match(convertSource, /@select-source="handleOriginalSourceClick"/)
   // 删除/恢复由语义命中层单击驱动，面板只做候选选择
-  assert.match(convertSource, /@toggle-delete="toggleEntityDelete"/)
+  assert.match(originalPaneSource, /@toggle-delete="toggleEntityDelete"/)
   assert.match(originalPreviewSource, /if \(entity\) \{[\s\S]*?emit\('toggleDelete', sourceId\)/)
 })
 
@@ -233,7 +234,8 @@ test('convert guards destructive actions and shows the current unsaved state', (
   assert.match(convertSource, /t\('convert\.panel\.unsavedHint'\)/)
   assert.match(convertSource, /await confirmDiscardUnsaved\('reset'\)/)
   assert.match(convertSource, /await confirmDiscardUnsaved\('restore'\)/)
-  assert.match(convertSource, /:mask-closable="false"/)
+  assert.match(convertSource, /<DiscardConfirmation[^>]*@settle="settleDiscardConfirmation"/)
+  assert.match(source("../src/renderer/src/components/DiscardConfirmation.vue"), /:mask-closable="false"/)
 })
 
 test('assistant store cleans pending temp messages on abort and error paths', () => {
@@ -575,12 +577,12 @@ test('syntax validation blocks output with a user-visible log and toast', () => 
 
 test('delete-markers mode toggles label, cancels pending load, and gates apply on baseline diff', () => {
   // 入口/取消 二态标签
-  assert.match(convertSource, /\{\{ editMode \? t\('common\.action\.cancel'\) : t\('convert\.marker\.deleteMark'\) \}\}/)
+  assert.match(originalPaneSource, /\{\{ editMode \? t\('common\.action\.cancel'\) : t\('convert\.marker\.deleteMark'\) \}\}/)
   // 应用按钮文案与加载态守卫
   assert.match(convertSource, /const loadingEntities = ref\(false\)/)
-  assert.match(convertSource, /:disabled="loadingEntities \|\| !canEditMarkers"/)
+  assert.match(originalPaneSource, /:disabled="loadingEntities \|\| !canEditMarkers"/)
   assert.match(
-    convertSource,
+    originalPaneSource,
     /@click="applyCorrections\(\)"[\s\S]*?>\s*\{\{ t\('convert\.marker\.apply'\) \}\}\s*<\/n-button>/,
   )
   // 拆分进入/取消；取消时终止未完成加载并恢复已应用基线
@@ -634,7 +636,7 @@ test('candidate selection only previews and commits on apply', () => {
   )
   // 计数改为「已编辑」，覆盖删除与候选两种改动
   assert.match(convertSource, /const editedCount = computed\(/)
-  assert.match(convertSource, /t\('convert\.marker\.editedCount', \{ count: editedCount \}\)/)
+  assert.match(originalPaneSource, /t\('convert\.marker\.editedCount', \{ count: editedCount \}\)/)
   // 删除优先于候选：删除时暂存候选，恢复后可以继续应用同一候选。
   assert.match(convertSource, /if \(deletedEntityIds\.value\.has\(sourceId\)\) continue/)
   assert.doesNotMatch(convertSource, /delete selections\[sourceId\]/)
@@ -681,12 +683,12 @@ test('marker edit mode keeps the original overlay and clicks semantic hit paths 
   assert.match(originalPreviewSource, /@click\.stop="handleSourceClick\(element\.source_id, \$event\)"/)
   assert.match(originalPreviewSource, /@keydown\.enter\.prevent="selectSource\(element\.source_id, \$event\)"/)
   assert.match(originalPreviewSource, /class="marker-editor-anchor"/)
-  assert.match(convertSource, /template #marker-editor/)
+  assert.match(originalPaneSource, /template #marker-editor/)
   assert.match(originalPreviewSource, /\.source-hit-layer\.editing \.source-hit\.source-hit--glyph:hover[\s\S]*?var\(--warning\)/)
   assert.match(originalPreviewSource, /\.source-hit-layer\.editing \.source-hit\.selected:not\(\.source-hit--deleted\)[\s\S]*?var\(--accent\)/)
   // 候选面板是独立组件：已识别标记与漏识别 glyph 共用同一套候选项渲染
-  assert.match(convertSource, /<MarkerInspector[\s\S]*?:candidates="selectedEntityCandidates"/)
-  assert.match(convertSource, /<MarkerInspector[\s\S]*?:candidates="selectedGlyphCandidates"/)
+  assert.match(originalPaneSource, /<MarkerInspector[\s\S]*?:candidates="selectedEntityCandidates"/)
+  assert.match(originalPaneSource, /<MarkerInspector[\s\S]*?:candidates="selectedGlyphCandidates"/)
   assert.match(markerInspectorSource, /<RecognitionSymbol\s+:shape="candidate\.shape"/)
   // 简洁候选列表保留可读的无障碍名称、置信度与明确的选中状态
   assert.match(markerInspectorSource, /:aria-label="`\$\{index \+ 1\}\. \$\{labelFor\(candidate\.shape\)\}, \$\{formatScorePercent\(candidate\.score\)\}`"/)
@@ -741,7 +743,7 @@ test('marker inspector has specific names for dynamics and accidentals', async (
 })
 
 test('applied deleted source ids display their marks only with the overlay enabled', () => {
-  assert.match(convertSource, /:applied-deleted-source-ids="appliedDeletedSourceIds"/)
+  assert.match(originalPaneSource, /:applied-deleted-source-ids="appliedDeletedSourceIds"/)
   assert.match(convertSource, /const appliedDeletedSourceIds = computed\(\(\) => store\.currentPage\?\.deletedSourceIds \?\? \[\]\)/)
   assert.match(originalPreviewSource, /appliedDeletedSourceIds\?: string\[\]/)
   assert.match(originalPreviewSource, /class="deleted-mark-layer"/)

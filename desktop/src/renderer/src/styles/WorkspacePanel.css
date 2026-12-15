@@ -1,0 +1,32 @@
+.ws-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: 34px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+/* 面板标题是大写小标签，按钮文案保持原样，避免英文界面变成全大写 */
+.ws-panel-head :deep(.n-button) {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ws-panel-body {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.ws-panel-body :deep(.preview-viewport) {
+  border-radius: 0;
+}

@@ -67,79 +67,6 @@
   user-select: none;
 }
 
-.ws-divider {
-  position: absolute;
-  z-index: 3;
-  inset-block: 0;
-  left: var(--workspace-left-width);
-  width: 10px;
-  transform: translateX(-50%);
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.ws-divider::before,
-.ws-divider::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--border);
-  transition: background 0.2s;
-}
-
-.ws-divider::before {
-  inset-block: 0;
-  width: 1px;
-}
-
-.ws-divider::after {
-  top: 50%;
-  width: 5px;
-  height: 56px;
-  transform: translate(-50%, -50%);
-  border-radius: 3px;
-  box-shadow: 0 0 0 3px var(--bg-surface);
-}
-
-.ws-divider:hover::before,
-.ws-divider:hover::after,
-.ws-divider:focus-visible::before,
-.ws-divider:focus-visible::after,
-.ws-layout-resizing .ws-divider::before,
-.ws-layout-resizing .ws-divider::after {
-  background: var(--accent);
-}
-
-.ws-center-guide {
-  position: absolute;
-  z-index: 4;
-  inset-block: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  border-left: 1px dashed var(--accent);
-  pointer-events: none;
-}
-
-.ws-center-guide-snapped {
-  border-left: 2px solid var(--accent);
-}
-
-.ws-center-guide-label {
-  position: absolute;
-  top: 10px;
-  left: -1px;
-  transform: translateX(-50%);
-  padding: 3px 8px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  background: var(--bg-surface);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .ws-panel {
   display: grid;
   grid-row: 1 / -1;
@@ -147,34 +74,6 @@
   min-width: 0;
   background: var(--bg-elevated);
   overflow: hidden;
-}
-
-.ws-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
-  min-height: 34px;
-  padding: 4px 8px 4px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-surface);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-
-.panel-head-title {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-/* 面板标题是大写小标签，按钮文案保持原样，避免英文界面变成全大写 */
-.ws-panel-head :deep(.n-button) {
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .panel-head-label {
@@ -271,20 +170,6 @@
   outline-offset: -1px;
 }
 
-.panel-filename {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  font-weight: 400;
-  color: var(--text-tertiary);
-  font-size: 10px;
-  letter-spacing: 0;
-  text-align: right;
-  text-overflow: ellipsis;
-  text-transform: none;
-  white-space: nowrap;
-}
-
 .custom-layout-badge {
   display: inline-flex;
   align-items: center;
@@ -300,62 +185,8 @@
   white-space: nowrap;
 }
 
-.discard-confirm-copy {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.discard-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.ws-panel-body {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-}
-
-.ws-panel-body :deep(.preview-viewport) {
-  border-radius: 0;
-}
-
 .ws-right :deep(.svg-preview > .zoom-bar) {
   right: 36px;
-}
-
-.ws-panel-body > .original-preview {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* 编辑入口与提交按钮放在面板标题行内，保持单行高度 */
-.marker-edit-controls {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.theme-dark .marker-edit-trigger {
-  color: var(--accent);
-}
-
-.edited-count {
-  padding: 0 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
-  line-height: 16px;
-  text-transform: none;
-  white-space: nowrap;
 }
 
 .empty-hint {
@@ -378,11 +209,6 @@
   .ws-panel {
     grid-row: auto;
     grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .ws-divider,
-  .ws-center-guide {
-    display: none;
   }
 
   .ws-right {
