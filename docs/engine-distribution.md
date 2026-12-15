@@ -7,13 +7,19 @@
 | 已验证范围 | 实际结果 |
 | --- | --- |
 | 本机 HTTP 下载与安装 | 用临时 Ed25519 密钥签名，安装 Audiveris 和 Java 25，以及 Copista CPU 和 CUDA 两种运行环境。测试未使用生产 COS |
-| 识别 | Copista 两种环境分别完成四张谱面。莫扎特 K.545 的 Audiveris 结果含 331 个文本锚点、327 个可校对实体。Copista 两种环境各有 242 个实体。对象类别不同，数量不能衡量准确率 |
-| 真实阶段叠加 | 关联历史页后调用 POST /pipeline/by-file-id，通过 GET /history/recognition/events 接收事件。莫扎特在 CPU 和 CUDA 上均返回 detect_done、refine_done、context_done、final_done，分别取得四张透明 PNG。复检由引擎实际执行情况决定 |
+| 识别 | Copista 两种环境分别完成四张谱面。莫扎特 K.545 的 Audiveris 结果含 331 个文本锚点、327 个可校对实体。Copista 两种环境各有 242 个可校对实体和 192 个只读标记。对象类别不同，数量不能衡量准确率 |
+| 真实阶段叠加 | 关联历史页后调用 POST /pipeline/by-file-id，通过 GET /history/recognition/events 接收事件。莫扎特在 CPU 和 CUDA 上均返回 detect_done、refine_done、context_done、final_done，相同 PNG 由服务去重。本次两种环境均取得三张不同的透明 PNG，上下文与最终图相同。复检按需执行 |
 | 校对 | 无 .omr 时从 Copista SourceMap v3 获取置信度和定位。两种环境删除首个音符后，音高元素从 229 降至 228，休止符从 13 增至 14。候选限于可映射的二分和四分音符，分数下限 0.01 |
+
+### Copista 原谱标记
+
+新 core 将首检、复检、上下文、最终映射中的符号按原图暗色像素着色。小节区域、合成对象和上下文否决的候选不作为最终符号。符干沿符头附近连续墨迹推断，无独立分数。长连线过滤孤立笔画。与谱线交叉、浅色扫描、倾斜符干和检测框不准处仍可能漏色或串色。
+
+SourceMap v3 的 elements 保留有 MusicXML 定位的音符和休止符。inspections 保存其他符号的轮廓、检测分数和类别，仅在编辑标记模式下右键查看。前端禁止删除，后端拒绝删除和候选替换。旧结果需用新 core 重新识别。发布时 CPU 与 CUDA 共用同一个新 core，使用新版本及新摘要。
 
 ### 构建与发布
 
-1. 准备平台暂存目录。Audiveris 的 core 内放 lib/audiveris.jar 和依赖，java 内放带 bin/java 的 Java 25 运行时。Copista 的 core 包含本项目 engines/copista 下的 worker.py、adapter.py、许可与声明、上游 Copisteria 1.3.4 的 src、models/yolo_v7_taxonomy.json 以及用于自检的 probe.png。仅对暂存目录应用 reader.patch。模型文件见下文。Python、公共依赖、ONNX Runtime 和 CUDA 动态库分目录存放。
+1. 准备平台暂存目录。Audiveris 的 core 内放 lib/audiveris.jar 和依赖，java 内放带 bin/java 的 Java 25 运行时。Copista 的 core 包含本项目 engines/copista 下的 worker.py、ink.py、adapter.py、许可与声明、上游 Copisteria 1.3.4 的 src、models/yolo_v7_taxonomy.json 以及用于自检的 probe.png。仅对暂存目录应用 reader.patch。模型文件见下文。Python、公共依赖、ONNX Runtime 和 CUDA 动态库分目录存放。
 2. 在暂存根目录创建 components.json。下例所有字符串路径均相对该目录，发布时填写实际版本并在同一清单合并所有目标平台。
 
 ```json
