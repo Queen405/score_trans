@@ -131,8 +131,9 @@
             </NButton>
           </div>
           <template v-else-if="active && settings.draftReady">
+            <EngineManager v-if="category === 'tools-storage' || /copista|audiveris|引擎/i.test(search)" />
             <div
-              v-if="!matches.size"
+              v-if="!matches.size && !/copista|audiveris|引擎/i.test(search)"
               class="sv-state-view"
               role="status"
             >
@@ -326,6 +327,7 @@
 </template>
 
 <script setup lang="ts">
+import EngineManager from "../components/settings/EngineManager.vue"
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NButton, NIcon, NModal, NSpin, useMessage } from 'naive-ui'
 import {

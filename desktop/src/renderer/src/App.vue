@@ -5,7 +5,7 @@
     :locale="naiveLocale"
     :date-locale="naiveDateLocale"
   >
-    <n-message-provider>
+    <n-message-provider><n-dialog-provider>
       <div :class="['app-shell', effectiveDark ? 'theme-dark' : 'theme-light']">
         <div
           class="titlebar"
@@ -344,7 +344,7 @@
         </template>
       </n-modal>
       <ApiKeyMissingDialog />
-    </n-message-provider>
+    </n-dialog-provider></n-message-provider>
   </n-config-provider>
 </template>
 
@@ -363,7 +363,7 @@ import type { SyntaxDiagnostic } from './models/types'
 import RecognizeView from './views/RecognizeView.vue'
 import ConvertView from './views/ConvertView.vue'
 import ApiKeyMissingDialog from './components/ApiKeyMissingDialog.vue'
-import { NButton, NConfigProvider, NMessageProvider, NModal } from 'naive-ui'
+import { NButton, NConfigProvider, NDialogProvider, NMessageProvider, NModal } from 'naive-ui'
 import { useUpdateCheck } from './composables/useUpdateCheck'
 import { useAppTheme } from './composables/app/useAppTheme'
 import { useWindowControls } from './composables/app/useWindowControls'

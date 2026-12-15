@@ -1,3 +1,4 @@
+import { engineState, selectedEngine } from '../../stores/engineState'
 import { computed, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useSettingsStore } from '../../stores/settings'
@@ -10,6 +11,15 @@ import {
   type SettingId, type SettingsCategory, type SettingsGroup,
 } from './settingsCatalog'
 import { useSettingsText } from './useSettingsText'
+
+function engineGroup(group: SettingsGroup) {
+  const audiveris = selectedEngine.value === 'audiveris'
+  const fields = group.fields.filter(({ id }) => {
+    if (id === 'javaHome' || id === 'audiverisPath') return !engineState.value.installed && audiveris
+    return audiveris || !(id.startsWith('audiveris') || id === 'omrMaxParallelPages')
+  })
+  return { ...group, fields }
+}
 
 export function useSettingsBrowser() {
   const settings = useSettingsStore()
@@ -33,7 +43,7 @@ export function useSettingsBrowser() {
     return visibleSettings(category.value, search.value, kind => [
       settings.draftProviderDetails[kind].model,
       ...settings.providerOptions[kind].flatMap(item => [item.label, englishProviderName(item)]),
-    ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir })
+    ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir }).map(engineGroup).filter(group => group.fields.length)
   })
   const matches = computed(() => new Map(matching.value.map(g => [g.title, new Set(g.fields.map(f => f.id))])))
   const allCollapsed = computed(() => matching.value.every(g => collapsed.value.has(g.title)))

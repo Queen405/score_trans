@@ -1,6 +1,7 @@
 import type zhSettings from '../zh-CN/settings'
 
 const settings: typeof zhSettings = {
+  engine: { title: 'Recognition engines', default: 'Default', choose: 'Set default', missing: 'Not installed', install: 'Download and install', cancel: 'Cancel', check: 'Check for updates', update: 'Update or repair', remove: 'Uninstall', removeConfirm: 'Uninstall this engine and keep score history?', unsupported: 'Unavailable for this platform', confirm: 'Full download {download} MB, extracted size {space} MB. Installed components will be reused.', hint: 'CPU and CUDA share model files. Switch manually if GPU fails. Java and image preprocessing settings apply to Audiveris.' },
   view: {
     search: 'Search settings by name or keyword',
     noResults: 'No matching settings',
@@ -48,7 +49,7 @@ const settings: typeof zhSettings = {
   },
   category: {
     services: 'Services & models',
-    toolsStorage: 'Tools & storage',
+    toolsStorage: 'Engines & storage',
     conversion: 'Conversion & export',
     appearance: 'Appearance',
     jianpuLayout: 'Jianpu layout',
