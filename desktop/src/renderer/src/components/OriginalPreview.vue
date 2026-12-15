@@ -317,7 +317,8 @@ function selectSource(sourceId: string, event: Event): void {
     updateEditorPosition(event.currentTarget as unknown as MarkerTarget)
     requestAnimationFrame(() => updateEditorPosition())
   }
-  emit('selectSource', sourceId)
+  const mark = clickableElements.value.find((item) => item.source_id === sourceId)
+  emit('selectSource', mark?.target ?? sourceId)
 }
 
 function handleSourceClick(sourceId: string, event: Event): void {
@@ -336,7 +337,11 @@ function handleSourceClick(sourceId: string, event: Event): void {
 }
 
 function openMarkerEditor(sourceId: string, event: MouseEvent): void {
-  if (!props.editable || props.busy) return
+  if (props.busy) return
+  if (!props.editable) {
+    selectSource(sourceId, event)
+    return
+  }
   editorVisible.value = true
   updateEditorPosition(event.currentTarget as unknown as MarkerTarget)
   emit('selectSource', sourceId)

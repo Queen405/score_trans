@@ -33,12 +33,14 @@ interface SourceElement {
   source_id: string
   hit_path: string
   shape?: string | null
+  target?: string
 }
 
 interface SourceMapSheet {
   width: number
   height: number
   elements: SourceElement[]
+  inspections?: (SourceElement & { target_ids?: string[] })[]
   glyphs?: { glyph_id: string; hit_path: string; suspicious?: boolean }[]
 }
 
@@ -189,11 +191,14 @@ function markerTargets(
 ): SourceElement[] {
   const entities = props.editable ? props.entities ?? [] : []
   const editableIds = new Set(entities.map((entity) => entity.source_id))
-  const inspections = entities.flatMap((entity) =>
+  const inspections = props.editable ? entities.flatMap((entity) =>
     entity.tag === 'inspection' && entity.hit_path
       ? [{ source_id: entity.source_id, hit_path: entity.hit_path }]
       : [],
-  )
+  ) : (sheet?.inspections ?? []).flatMap((mark) => {
+    const target = mark.target_ids?.find((id) => clickableIds.has(id) && !deletedIds.has(id))
+    return target ? [{ ...mark, target }] : []
+  })
   const linked = sheet?.elements.filter((element) => {
     const mapped = clickableIds.has(element.source_id)
       || editableIds.has(element.source_id)
