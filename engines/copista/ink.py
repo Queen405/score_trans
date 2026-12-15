@@ -124,7 +124,10 @@ def ink_mask(page: Image.Image, box: Box, name: str) -> Image.Image:
 
 
 def render(
-    page: Image.Image, marks: Iterable[Mark], path: Path, mapped: set[int] | None = None
+    page: Image.Image,
+    marks: Iterable[Mark],
+    path: Path,
+    mapped: dict[int, str] | None = None,
 ) -> list[dict]:
     canvas = Image.new("RGBA", page.size)
     inspections = []
@@ -143,7 +146,11 @@ def render(
         if name.startswith("note_") and name not in {"note_whole", "note_breve"}:
             for stem in stems(page, box):
                 canvas.paste(GREEN, stem)
-        if mapped is not None and index not in mapped and mask.getbbox():
+        if mapped is None or not mask.getbbox():
+            continue
+        if index in mapped:
+            mapped[index] = hit_path(mask, x, y)
+        else:
             inspections.append(
                 dict(
                     source_id=f"s1:mark{index}",

@@ -200,7 +200,9 @@ def test_copista_ink_and_inspection_paths(tmp_path: Path) -> None:
         (4, "curve", [-1, 54, 102, 73], 0.92),
         (5, "flag", [100, 4, 110, 20], 0.8),
     ]
-    inspections = render(page, marks, out, {1})
+    mapped = {1: ""}
+    inspections = render(page, marks, out, mapped)
+    assert mapped[1] == "M11 30h8v7h-8Z"
     assert {m["shape"] for m in inspections} == {
         "barLine_single",
         "accid_flat",
@@ -314,6 +316,8 @@ def test_copista_structural_marks_and_ambiguous_dots_stay_read_only() -> None:
     _, linked, inspections = bind(xml, items, marks, layout)
     assert not linked
     assert len(inspections) == len(shapes)
-    assert not any("target_ids" in mark or "approximate" in mark for mark in inspections)
+    assert not any(
+        "target_ids" in mark or "approximate" in mark for mark in inspections
+    )
     _, linked, inspections = bind(xml, items, marks[:-1], layout)
     assert [e["shape"] for e in linked] == ["AUGMENTATION_DOT"]

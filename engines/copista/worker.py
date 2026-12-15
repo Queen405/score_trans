@@ -50,7 +50,7 @@ def candidates(a: dict) -> list:
     return [dict(shape=symbol(dict(a, typ=other)), score=score, score_kind="onnx")]
 
 
-def source(a: dict) -> dict:
+def source(a: dict, path: str) -> dict:
     x, y, right, bottom = a["box"]
     w, h = right - x, bottom - y
     i = a["id"]
@@ -60,7 +60,7 @@ def source(a: dict) -> dict:
         shape=symbol(a),
         grade=a["score"],
         bounds=dict(x=x, y=y, width=w, height=h),
-        hit_path=f"M{x} {y}h{w}v{h}h{-w}Z",
+        hit_path=path,
         musicxml_locator=dict(contains=f"n-s1-i{i}"),
         measure=dict(part_id=a["part"], number=a["number"]),
         candidates=candidates(a),
@@ -112,9 +112,10 @@ def export(rd, dets, im, out: Path, version: str) -> None:
         write._note = original
         write._direction = emit_direction
     mapped = {a["si"] for a in items}
-    inspections = render(im, recognized(rd, mapped), out / "final.png", mapped)
+    paths = dict.fromkeys(mapped, "")
+    inspections = render(im, recognized(rd, mapped), out / "final.png", paths)
     xml, linked, inspections = bind(xml, items, inspections, rd.layout)
-    elements = [source(a) for a in items if "part" in a] + linked
+    elements = [source(a, paths[a["si"]]) for a in items if "part" in a] + linked
     if not elements:
         raise ValueError("No musical symbols found")
     positions = []
