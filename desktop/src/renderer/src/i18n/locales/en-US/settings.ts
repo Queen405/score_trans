@@ -6,7 +6,7 @@ const settings: typeof zhSettings = {
     resetPath: 'Reset folder',
     copy: 'Copy installed components to {path} and switch after verification? Original files will be kept. Allow enough free space.',
     changed: 'Installation folder saved',
-    title: 'Recognition engines', default: 'Default', choose: 'Set default', missing: 'Not installed', install: 'Download and install', cancel: 'Cancel', check: 'Check for updates', update: 'Update or repair', remove: 'Uninstall', removeConfirm: 'Uninstall this engine and keep score history?', unsupported: 'Unavailable for this platform', confirm: 'Full download {download} MB, extracted size {space} MB. Installed components will be reused.', hint: 'CPU and CUDA share models in the same folder. Folder changes apply immediately. Components use the ScoreTrans-components subfolder. Switch manually if GPU fails. Java and image preprocessing settings apply to Audiveris.' },
+    title: 'Recognition engines', default: 'Default', choose: 'Set default', missing: 'Not installed', install: 'Download and install', cancel: 'Cancel', check: 'Check for updates', update: 'Update or repair', remove: 'Uninstall', removeConfirm: 'Uninstall this engine and keep score history?', unsupported: 'Unavailable for this platform', confirm: 'Full download {download} MB, extracted size {space} MB. Installed components will be reused.' },
   view: {
     search: 'Search settings by name or keyword',
     noResults: 'No matching settings',

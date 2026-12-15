@@ -49,7 +49,6 @@
         {{ t('settings.engine.removeConfirm') }}
       </NPopconfirm>
     </div>
-    <small>{{ t('settings.engine.hint') }}</small>
   </section>
 </template>
 <script setup lang="ts">
