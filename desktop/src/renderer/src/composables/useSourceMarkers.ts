@@ -34,6 +34,7 @@ interface SourceElement {
   hit_path: string
   shape?: string | null
   inspection?: boolean
+  bounds?: { x: number; y: number; width: number; height: number }
 }
 
 interface SourceMapSheet {

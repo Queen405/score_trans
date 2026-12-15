@@ -118,7 +118,7 @@
               :key="element.source_id"
             >
               <path
-                :d="element.hit_path"
+                :d="recovered.get(element.source_id) ?? element.hit_path"
                 class="source-hit"
                 :style="copista ? { strokeWidth: markerStroke(element.shape) } : undefined"
                 :class="{
@@ -137,7 +137,8 @@
                 </title>
               </path>
               <path
-                :d="element.hit_path"
+                :d="paths.get(element.source_id) ?? element.hit_path"
+                :stroke-linecap="copista ? 'round' : undefined"
                 class="source-hit-outline"
                 aria-hidden="true"
               />
@@ -262,6 +263,7 @@ import RecognitionSymbol from './RecognitionSymbol.vue'
 import { type SourceMarkerProps, useSourceMarkers } from '../composables/useSourceMarkers'
 import { useSourceFocus } from '../composables/preview/useSourceFocus'
 import { usePdfPreview } from '../composables/preview/usePdfPreview'
+import { useCopistaContours } from '../composables/preview/useCopistaContours'
 import { useSourceOverlay } from '../composables/preview/useSourceOverlay'
 import { useSourceImage } from '../composables/preview/useSourceImage'
 
@@ -293,6 +295,10 @@ let markerResizeObserver: ResizeObserver | null = null
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 const { overlayImgUrl, canShowOverlay } = useSourceOverlay({ props, isImage })
 
+const { recovered, paths } = useCopistaContours(
+  computed(() => copista.value ? sourceSheet.value : null),
+  computed(() => props.liveOverlay ? '' : overlayImgUrl.value),
+)
 const displayFileUrl = computed(() => pdfPreviewUrl.value || fileUrl.value)
 
 type MarkerTarget = { getBoundingClientRect: () => { left: number; right: number; top: number; bottom: number } }
