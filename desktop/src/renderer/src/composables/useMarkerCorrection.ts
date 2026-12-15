@@ -108,12 +108,11 @@ export function useMarkerCorrection({
   let entityLoadController: AbortController | null = null
 
   const canEditMarkers = computed(() => (
-    !!store.omrFileId
-    && !!store.sourceMapFileId
+    !!store.sourceMapFileId
     && !!store.originalMusicxml
     && /\.(png|jpe?g|tiff?|webp)$/i.test(store.originalFileName)
   ))
-  const canLoadMarkerData = computed(() => !!store.omrFileId && !!store.sourceMapFileId)
+  const canLoadMarkerData = computed(() => !!store.sourceMapFileId)
   const canOpenMarkerEditor = computed(() => (
     !!store.originalFileId
     && /\.(png|jpe?g|tiff?|webp)$/i.test(store.originalFileName)
@@ -180,7 +179,7 @@ export function useMarkerCorrection({
     const pageId = store.currentPage?.id
     const omrFileId = store.omrFileId
     const sourceMapFileId = store.sourceMapFileId
-    if (!pageId || !omrFileId || !sourceMapFileId) return
+    if (!pageId || !sourceMapFileId) return
     const { data, error } = await correctApi.getEntities(
       omrFileId,
       sourceMapFileId,

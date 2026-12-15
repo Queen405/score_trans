@@ -6,7 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ...domain.omr_marks import accepts_candidate
-from ...models.provenance.schemas import BoundingBox, SourceGlyph, SourceMap
+from ...models.provenance.schemas import (
+    BoundingBox,
+    SourceGlyph,
+    SourceMap,
+    SourceElement,
+)
 from ..overlay.omr_parser import InterData, OmrParser, SheetModel
 
 STRUCTURAL_TAGS: frozenset[str] = frozenset(
@@ -102,6 +107,7 @@ class CorrectableEntity:
     pitch: float | None = None
     part_id: str | None = None
     measure_number: str | None = None
+    score_kind: str = "audiveris_inter_grade"
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,3 +312,37 @@ def entity_index(sheets: list[CorrectableSheet]) -> dict[str, CorrectableEntity]
                 raise ValueError(f"来源映射包含重复标记：{entity.source_id}")
             result[entity.source_id] = entity
     return result
+
+
+def copista_entities(source_map: SourceMap) -> list[CorrectableSheet]:
+    return [
+        CorrectableSheet(
+            s.sheet_index,
+            s.width,
+            s.height,
+            tuple(_copista_entity(e, s.sheet_index) for e in s.elements),
+        )
+        for s in source_map.sheets
+    ]
+
+
+def _copista_entity(e: SourceElement, index: int) -> CorrectableEntity:
+    return CorrectableEntity(
+        source_id=e.source_id,
+        inter_id=str(e.inter_id),
+        score_kind="onnx",
+        sheet_index=index,
+        tag="rest" if e.shape.endswith("_REST") else "head",
+        shape=e.shape,
+        grade=e.grade,
+        bounds=tuple(
+            round(v) for v in (e.bounds.x, e.bounds.y, e.bounds.width, e.bounds.height)
+        ),
+        is_structural=False,
+        musicxml_attribute="id",
+        musicxml_locator=e.musicxml_locator.contains,
+        hit_path=e.hit_path,
+        candidates=tuple((c.shape, c.score, c.score_kind) for c in e.candidates),
+        part_id=e.measure.part_id if e.measure else None,
+        measure_number=e.measure.number if e.measure else None,
+    )

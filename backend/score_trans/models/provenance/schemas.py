@@ -65,6 +65,10 @@ class SourceGlyph(BaseModel):
 
 
 class SourceMap(BaseModel):
+    recognizer: str = "audiveris"
+    release: str = ""
+    device: str = ""
+    positions: list[tuple[int, str, float, float]] = Field(default_factory=list)
     version: Literal[3] = 3
     sheets: list[SourceMapSheet] = Field(default_factory=list)
 

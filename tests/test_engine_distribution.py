@@ -115,3 +115,41 @@ def test_cancel_install_keeps_previous_state(monkeypatch: pytest.MonkeyPatch) ->
     assert "取消" in state.error
     assert not state.installed and not state.busy
     registry.CANCEL.clear()
+
+
+def test_copista_entities_without_omr(tmp_path: Path) -> None:
+    from score_trans.exec.correct.actions import CorrectActions
+
+    mapping = tmp_path / "score-link-map.json"
+    entity = dict(
+        source_id="s1:i1",
+        inter_id=1,
+        shape="NOTEHEAD_VOID",
+        grade=0.998,
+        bounds=dict(x=317, y=306, width=19, height=16),
+        hit_path="M317 306Z",
+        musicxml_locator=dict(contains="n-s1-i1"),
+    )
+    sheet = dict(
+        sheet_index=1,
+        width=1000,
+        height=1400,
+        overlay_file="final.png",
+        elements=[entity],
+    )
+    mapping.write_text(
+        json.dumps(dict(version=3, recognizer="copista", sheets=[sheet]))
+    )
+
+    class Files:
+        def get_path(self, key: str) -> Path:
+            assert key == "source-map"
+            return mapping
+
+    result = CorrectActions(uploads=Files()).get_entities("", "source-map")
+    item = result.sheets[0].entities[0]
+    assert (item.source_id, item.current_score_kind, item.grade) == (
+        "s1:i1",
+        "onnx",
+        0.998,
+    )

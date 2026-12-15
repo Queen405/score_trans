@@ -15,6 +15,7 @@ from ...models.correct.schemas import (
 )
 from ...services.correct.correction_service import CorrectionService
 from ...services.correct.entity_service import (
+    copista_entities,
     CorrectableSheet,
     entity_index,
     extract_entities,
@@ -95,13 +96,16 @@ class CorrectActions:
         omr_file_id: str,
         source_map_file_id: str,
     ) -> list[CorrectableSheet]:
-        omr_path = self.uploads.get_path(omr_file_id)
-        if not omr_path or not Path(omr_path).is_file():
-            raise FileNotFoundError(f"OMR 文件不存在：{omr_file_id}")
         source_map_path = self.uploads.get_path(source_map_file_id)
         if not source_map_path or not Path(source_map_path).is_file():
             raise FileNotFoundError(f"来源映射文件不存在：{source_map_file_id}")
-        sheets = extract_entities(omr_path, load_source_map(source_map_path))
+        mapping = load_source_map(source_map_path)
+        if mapping.recognizer == "copista":
+            return copista_entities(mapping)
+        omr_path = self.uploads.get_path(omr_file_id)
+        if not omr_path or not Path(omr_path).is_file():
+            raise FileNotFoundError(f"OMR 文件不存在：{omr_file_id}")
+        sheets = extract_entities(omr_path, mapping)
         if not sheets or not any(
             sheet.entities or sheet.suspicious_glyphs for sheet in sheets
         ):
@@ -141,7 +145,7 @@ def _to_entities_response(sheets: list[CorrectableSheet]) -> EntitiesResponse:
                                 for shape, _score, kind in entity.candidates
                                 if shape == entity.shape
                             ),
-                            "audiveris_inter_grade",
+                            entity.score_kind,
                         ),
                     )
                     for entity in sheet.entities
