@@ -131,9 +131,22 @@
             </NButton>
           </div>
           <template v-else-if="active && settings.draftReady">
-            <EngineManager v-if="category === 'tools-storage' || /copista|audiveris|引擎/i.test(search)" />
+            <EngineManager v-if="showEngines" @configure="configureEngine" />
+            <div v-if="category === 'tools-storage' && !search" ref="parameters">
+              <SettingsFormRow :label="t('settings.engine.parameters')">
+                <SettingsChoice
+                  v-model="engineTab"
+                  :label="t('settings.engine.parameters')"
+                  :options="[
+                    { value: 'audiveris', label: 'Audiveris' },
+                    { value: 'copista', label: 'Copista-28M' },
+                    { value: 'general', label: t('settings.engine.general') },
+                  ] as const"
+                />
+              </SettingsFormRow>
+            </div>
             <div
-              v-if="!matches.size && !/copista|audiveris|引擎/i.test(search)"
+              v-if="!matches.size && !showEngines"
               class="sv-state-view"
               role="status"
             >
@@ -168,7 +181,7 @@
                   :component="collapsed.has(group.title) ? ChevronForwardOutline : ChevronDownOutline"
                 />
                 <template v-if="search">
-                  <span class="sv-crumb">{{ categoryTitle(group.category) }}</span>
+                  <span class="sv-crumb">{{ categoryTitle(group.category) }}{{ group.engineTab === 'audiveris' ? ' · Audiveris' : '' }}</span>
                   <NIcon
                     :component="ChevronForwardOutline"
                     :size="12"
@@ -327,7 +340,8 @@
 </template>
 
 <script setup lang="ts">
-import EngineManager from "../components/settings/EngineManager.vue"
+import EngineManager from '../components/settings/EngineManager.vue'
+import SettingsChoice from '../components/settings/SettingsChoice.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NAlert, NButton, NIcon, NModal, NSpin, useMessage } from 'naive-ui'
 import {
@@ -351,7 +365,7 @@ import SettingsFormRow from '../components/settings/SettingsFormRow.vue'
 import SettingsLayoutPreview from '../components/settings/SettingsLayoutPreview.vue'
 import StorageSettingControl from '../components/settings/StorageSettingControl.vue'
 import ToolSettingControl from '../components/settings/ToolSettingControl.vue'
-import { categories, settingsGroups, isLayoutField, type Setting, type SettingsCategory } from '../components/settings/settingsCatalog'
+import { categories, settingsGroups, isLayoutField, type EngineTab, type Setting, type SettingsCategory } from '../components/settings/settingsCatalog'
 import { useSettingsBrowser } from '../components/settings/useSettingsBrowser'
 import { useSettingsTranslation } from '../components/settings/useSettingsText'
 
@@ -362,9 +376,25 @@ const message = useMessage()
 const log = useLogStore()
 const { language, t } = useSettingsTranslation()
 const {
-  category, query, search, layout, matches, collapsed, allCollapsed, fold, changes,
+  category, engineTab, query, search, layout, matches, collapsed, allCollapsed, fold, changes,
   reset, modified, issues, setInvalid, revision, canSave, providerStatus,
 } = useSettingsBrowser()
+
+const showEngines = computed(() => search.value
+  ? /copista|audiveris|引擎|engine/i.test(search.value)
+  : category.value === 'tools-storage')
+const parameters = ref<HTMLElement>()
+
+async function configureEngine(tab: EngineTab) {
+  if (search.value) selectCategory('tools-storage')
+  engineTab.value = tab
+  for (const group of settingsGroups) {
+    if (group.engineTab === tab) collapsed.value.delete(group.title)
+  }
+  await nextTick()
+  parameters.value?.scrollIntoView({ block: 'nearest' })
+  parameters.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+}
 
 const navigation = [
   { key: 'services', icon: CloudOutline },
