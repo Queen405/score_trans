@@ -839,3 +839,20 @@ test('inspection marks support context menu but never toggle deletion', () => {
   assert.match(click, /if \(entity\?\.tag === 'inspection'\) return[\s\S]*emit\('toggleDelete', sourceId\)/)
   assert.match(originalPreviewSource, /@contextmenu.stop.prevent="openMarkerEditor\(element.source_id, \$event\)"/)
 })
+
+test('Copista navigation never substitutes nearby notes or the first beam member', () => {
+  const { markerTargets } = createLoader({ '../api/client': {} })('composables/useSourceMarkers.ts')
+  const note = { source_id: 'n', shape: 'NOTEHEAD_BLACK', hit_path: 'M0 0Z' }
+  const inspections = [
+    { source_id: 'bar', approximate: true, target_ids: ['n'] },
+    { source_id: 'beam', target_ids: ['n', 'other'] },
+  ].map(mark => ({ ...mark, tag: 'inspection', hit_path: 'M1 1Z' }))
+  const sheet = { elements: [note], inspections }
+  const ids = new Set(['n', 'other'])
+  const edit = { editable: true, entities: inspections }
+  assert.deepEqual(markerTargets({}, sheet, ids, new Set()), [note])
+  assert.deepEqual(markerTargets({}, sheet, ids, ids), [])
+  assert.deepEqual(markerTargets(edit, sheet, ids, ids).map(m => m.source_id), ['bar', 'beam', 'n'])
+  assert.match(originalPreviewSource, /emit\('selectSource', sourceId\)/)
+  assert.doesNotMatch(originalPreviewSource, /mark\?\.target/)
+})

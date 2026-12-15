@@ -317,8 +317,7 @@ function selectSource(sourceId: string, event: Event): void {
     updateEditorPosition(event.currentTarget as unknown as MarkerTarget)
     requestAnimationFrame(() => updateEditorPosition())
   }
-  const mark = clickableElements.value.find((item) => item.source_id === sourceId)
-  emit('selectSource', mark?.target ?? sourceId)
+  emit('selectSource', sourceId)
 }
 
 function handleSourceClick(sourceId: string, event: Event): void {
