@@ -109,6 +109,8 @@
                 <MarkerInspector
                   v-if="editMode && selectedEntity"
                   mode="entity"
+                  :attention="selectedEntity.attention"
+                  :low-confidence="selectedEntity.low_confidence"
                   :tag="selectedEntity.tag"
                   :shape="selectedEntity.shape"
                   :original-shape="selectedEntity.shape"

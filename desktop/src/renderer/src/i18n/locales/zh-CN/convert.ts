@@ -71,6 +71,8 @@ const convert = {
     closeInspector: '关闭候选面板',
     currentScore: '当前分数',
     inspectOnly: '仅供查看。此标记没有独立的校对位置，无法删除或替换。',
+    weakDetection: '低置信度候选 · 仅供检查',
+    attentionWeights: '上下文注意力权重',
     detectionScore: '检测分数',
     copista: {
       accid: '变音记号',

@@ -113,8 +113,14 @@
         v-else
         class="marker-inspector__empty"
       >
-        {{ tag === 'inspection' ? t('convert.marker.inspectOnly') : t('convert.marker.noTopFive') }}
+        {{ lowConfidence ? t('convert.marker.weakDetection') : tag === 'inspection' ? t('convert.marker.inspectOnly') : t('convert.marker.noTopFive') }}
       </p>
+      <div v-if="attention.length" class="marker-attention">
+        <strong>{{ t('convert.marker.attentionWeights') }}</strong>
+        <div v-for="(item, index) in attention" :key="index">
+          {{ item.shape }} ({{ item.x }}, {{ item.y }}) · {{ formatScorePercent(item.weight) }}
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -138,6 +144,8 @@ const props = withDefaults(defineProps<{
   tag?: string | null
   shape?: string
   originalShape?: string
+  lowConfidence?: boolean
+  attention?: { shape: string; weight: number; x: number; y: number }[]
   currentScore?: number
   candidates?: MarkerCandidate[]
   selectedShape?: string
@@ -147,6 +155,7 @@ const props = withDefaults(defineProps<{
   tag: null,
   shape: '',
   originalShape: '',
+  attention: () => [],
   currentScore: 0,
   candidates: () => [],
   selectedShape: '',
@@ -217,6 +226,13 @@ function labelFor(shape: string): string {
 </script>
 
 <style scoped>
+.marker-attention {
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
 .marker-inspector {
   width: 100%;
   max-height: 100%;

@@ -72,6 +72,8 @@ const convert: typeof zhConvert = {
     closeInspector: 'Close candidate panel',
     currentScore: 'Current score',
     inspectOnly: 'Read only. This mark has no independent editing target.',
+    weakDetection: 'Low-confidence candidate · Read only',
+    attentionWeights: 'Context attention weights',
     detectionScore: 'Detection score',
     copista: {
       accid: 'Accidental',
