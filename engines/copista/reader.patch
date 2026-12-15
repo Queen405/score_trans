@@ -37,7 +37,7 @@
              if attention:
                  # the last two layers, heads averaged: where each token looked
 -                att = torch.stack([t[0].mean(0) for t in out["_attn"][-2:]]).mean(0).float().cpu().numpy()
-+                att = torch.stack([t[0].mean(0) for t in out["_attn"][-2:]]).mean(0)
++                att = np.stack([t[0].mean(0) for t in out["_attn"][-2:]]).mean(0)
              for j in own:
                  si = int(syms[j])
                  # heads of the detector's family and of the model's final class (it may move a symbol across)

@@ -20,9 +20,18 @@ class Det(Detector):
         self.slices = {a["name"]: (a["offset"], a["size"]) for a in meta["attrs"]}
         self.vocab = {a["name"]: a["vocab"] for a in meta["attrs"]}
 
-    def run_array(self, arr, s, conf=0.05):
+    def run_array(self, arr, s, conf=0.05, candidates=False):
         x = np.pad(arr, [(0, -i % 32) for i in arr.shape], constant_values=1)
         f, obj, reg = self.t.run(None, {"image": x[None, None]})
+        rows = self.decode(f, obj, reg, s, conf)
+        self.candidates = []
+        if candidates and conf > 0.01:
+            self.candidates = [
+                r for r in self.decode(f, obj, reg, s, 0.01) if r["conf"] < conf
+            ]
+        return rows
+
+    def decode(self, f, obj, reg, s, conf):
         h = expit(obj[0, 0])
         y, x = np.nonzero((h == maximum_filter(h, 3)) & (h > conf * 0.5))
         if not len(x):
@@ -67,13 +76,20 @@ class Det(Detector):
 class Ev:
     feat_dim = 0
 
-    def __init__(self, e):
+    def __init__(self, e, diagnostic):
+        self.diagnostic = diagnostic
+        self.analysis = None
         self.e = e
 
     def __call__(self, b, need_attn=False):
         b["pad"] = np.zeros(len(b["fam"]), bool)
         feed = {k: b[k][None].astype(v) for k, v in meta["evidence"]["inputs"].items()}
-        out = dict(zip(meta["evidence"]["outputs"], self.e.run(None, feed)))
+        if need_attn and self.analysis is None:
+            self.analysis = self.diagnostic()
+        outputs = (self.analysis if need_attn else self.e).run(None, feed)
+        out = dict(zip(meta["evidence"]["outputs"], outputs))
+        if need_attn:
+            out["_attn"] = outputs[-2:]
         out["_evidence"] = {k[3:]: v for k, v in out.items() if k.startswith("ev_")}
         self.pri = {k[4:]: v for k, v in out.items() if k.startswith("pri_")}
         return out
@@ -104,7 +120,13 @@ def load(models: Path, cuda: Path | None):
             else {}
         )
         sess = ort.InferenceSession(
-            str(models / f"copista-{name}.onnx"), opts, providers=[(provider, config)]
+            str(
+                Path(__file__).with_name("attention.onnx")
+                if name == "attention"
+                else models / f"copista-{name}.onnx"
+            ),
+            opts,
+            providers=[(provider, config)],
         )
         if sess.get_providers()[0] != provider:
             raise RuntimeError("CUDA unavailable. Select CPU manually.")
@@ -118,4 +140,6 @@ def load(models: Path, cuda: Path | None):
             sess.run = lambda outputs, inputs: run(outputs, inputs, options)
         return sess
 
-    return Det(session("28m-trunk"), session("28m-verifier")), Ev(session("evidence"))
+    return Det(session("28m-trunk"), session("28m-verifier")), Ev(
+        session("evidence"), lambda: session("attention")
+    )
