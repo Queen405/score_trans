@@ -266,3 +266,12 @@
 .zoom-btn.active {
   font-weight: 600;
 }
+
+.source-hit-layer.editing .source-hit--inspection:hover {
+  cursor: help;
+  fill: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.source-hit-layer.editing .source-hit--inspection:hover + .source-hit-outline {
+  stroke: var(--accent);
+}

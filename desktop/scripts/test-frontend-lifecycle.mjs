@@ -856,3 +856,16 @@ test('Copista navigation never substitutes nearby notes or the first beam member
   assert.match(originalPreviewSource, /emit\('selectSource', sourceId\)/)
   assert.doesNotMatch(originalPreviewSource, /mark\?\.target/)
 })
+
+test('Copista places notes above spanning curves and shields passive ink without changing Audiveris', () => {
+  const { markerLayers } = createLoader({ '../api/client': {} })('composables/useSourceMarkers.ts')
+  const note = { shape: 'NOTEHEAD_BLACK', hit_path: 'M0 0Z' }
+  const slur = { shape: 'SLUR', hit_path: 'M0 2Z' }
+  const bar = { hit_path: 'M1 1Z' }
+  const entries = [note, slur]
+  assert.deepEqual(markerLayers(entries, true, [bar]), [
+    { mask: '', marks: [slur] }, { mask: bar.hit_path, marks: [note] },
+  ])
+  assert.deepEqual(markerLayers(entries, false), [{ mask: '', marks: entries }])
+  assert.deepEqual(markerLayers(entries, true)[1].mask, '')
+})

@@ -33,6 +33,7 @@ interface SourceElement {
   source_id: string
   hit_path: string
   shape?: string | null
+  inspection?: boolean
 }
 
 interface SourceMapSheet {
@@ -44,6 +45,7 @@ interface SourceMapSheet {
 }
 
 export interface SourceMap {
+  recognizer?: string
   version: number
   sheets: SourceMapSheet[]
 }
@@ -106,6 +108,10 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
 
   const clickableElements = computed(() => markerTargets(
     props, sourceSheet.value, clickableSourceIdSet.value, appliedDeletedSourceIdSet.value,
+  ))
+  const copista = computed(() => sourceMap.value?.recognizer === 'copista')
+  const hitLayers = computed(() => markerLayers(
+    clickableElements.value, copista.value, props.editable ? [] : sourceSheet.value?.inspections,
   ))
   function isElementDeleted(sourceId: string): boolean {
     return appliedDeletedSourceIdSet.value.has(sourceId)
@@ -176,7 +182,7 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
 
   return {
     sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
-    clickableElements, isElementDeleted, isPendingRestore, disabledElements,
+    hitLayers, copista, isElementDeleted, isPendingRestore, disabledElements,
     entitySheetWidth, entitySheetHeight, correctedOverlayEntities,
   }
 }
@@ -192,7 +198,7 @@ export function markerTargets(
   const editableIds = new Set(entities.map((entity) => entity.source_id))
   const inspections = props.editable ? entities.flatMap((entity) =>
     entity.tag === 'inspection' && entity.hit_path
-      ? [{ source_id: entity.source_id, hit_path: entity.hit_path }]
+      ? [{ source_id: entity.source_id, hit_path: entity.hit_path, inspection: true }]
       : [],
   ) : []
   const linked = sheet?.elements.filter((element) => {
@@ -203,6 +209,23 @@ export function markerTargets(
     if (deletedIds.has(element.source_id)) return props.editable
     return true
   }) ?? []
-  // SVG 后绘制的符头优先命中，避免长连线挡住校对。
   return [...inspections, ...linked]
+}
+
+const spans = new Set(['SLUR', 'TIE', 'CRESCENDO', 'DIMINUENDO'])
+
+/** SVG 后绘制者先命中。只读墨迹隔开长线和独立记号，避免点击穿透。 */
+export function markerLayers(elements: SourceElement[], copista: boolean, passive: SourceElement[] = []) {
+  if (!copista) return [{ mask: '', marks: elements }]
+  const lines: SourceElement[] = []
+  const symbols: SourceElement[] = []
+  for (const element of elements) {
+    if (!element.hit_path) continue
+    if (spans.has(element.shape ?? '')) lines.push(element)
+    else symbols.push(element)
+  }
+  return [
+    { mask: '', marks: lines },
+    { mask: passive.map(mark => mark.hit_path).join(''), marks: symbols },
+  ]
 }

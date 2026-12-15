@@ -102,33 +102,47 @@
             class="source-hit source-hit--disabled"
             @click.stop="notifyUnmapped"
           />
-          <g
-            v-for="element in clickableElements"
-            :key="element.source_id"
+          <template
+            v-for="(layer, index) in hitLayers"
+            :key="index"
           >
             <path
-              :d="element.hit_path"
-              class="source-hit"
-              :class="{
-                selected: element.source_id === selectedSourceId,
-                'source-hit--deleted': editable && isElementDeleted(element.source_id),
-              }"
-              :data-source-id="element.source_id"
-              tabindex="0"
-              @click.stop="handleSourceClick(element.source_id, $event)"
-              @contextmenu.stop.prevent="openMarkerEditor(element.source_id, $event)"
-              @keydown.enter.prevent="selectSource(element.source_id, $event)"
-            >
-              <title v-if="editable && isElementDeleted(element.source_id)">
-                {{ t('convert.marker.restore') }}
-              </title>
-            </path>
-            <path
-              :d="element.hit_path"
-              class="source-hit-outline"
+              v-if="layer.mask"
+              :d="layer.mask"
+              fill="transparent"
+              pointer-events="fill"
               aria-hidden="true"
             />
-          </g>
+            <g
+              v-for="element in layer.marks"
+              :key="element.source_id"
+            >
+              <path
+                :d="element.hit_path"
+                class="source-hit"
+                :style="copista ? { strokeWidth: markerStroke(element.shape) } : undefined"
+                :class="{
+                  'source-hit--inspection': element.inspection,
+                  selected: element.source_id === selectedSourceId,
+                  'source-hit--deleted': editable && isElementDeleted(element.source_id),
+                }"
+                :data-source-id="element.source_id"
+                tabindex="0"
+                @click.stop="handleSourceClick(element.source_id, $event)"
+                @contextmenu.stop.prevent="openMarkerEditor(element.source_id, $event)"
+                @keydown.enter.prevent="selectSource(element.source_id, $event)"
+              >
+                <title v-if="editable && isElementDeleted(element.source_id)">
+                  {{ t('convert.marker.restore') }}
+                </title>
+              </path>
+              <path
+                :d="element.hit_path"
+                class="source-hit-outline"
+                aria-hidden="true"
+              />
+            </g>
+          </template>
         </svg>
         <svg
           v-if="visibleSuspiciousGlyphs.length && isImage"
@@ -266,7 +280,7 @@ const { pdfPreviewUrl, hasPdfSource } = usePdfPreview({ props, imgW, zp })
 
 const {
   sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
-  clickableElements, isElementDeleted, isPendingRestore, disabledElements,
+  hitLayers, copista, isElementDeleted, isPendingRestore, disabledElements,
   entitySheetWidth, entitySheetHeight, correctedOverlayEntities,
 } = useSourceMarkers({ props })
 
@@ -308,6 +322,14 @@ function updateEditorPosition(target: MarkerTarget | null = null): void {
       : Math.max(8, Math.min(viewport.clientWidth - panelWidth - 8, markerCenterX - panelWidth / 2))
   const top = Math.max(8, Math.min(viewport.clientHeight - panelHeight - 8, markerCenterY - 40))
   editorPosition.value = { left: `${left}px`, top: `${top}px` }
+}
+
+function markerStroke(shape?: string | null): number {
+  // 仅为小点保留少量容差，缩小时按原图比例收窄。
+  if (shape === 'AUGMENTATION_DOT' || shape === 'STACCATO') {
+    return Math.min(3, 3 * zp.scale.value * imgW.value / (sourceSheet.value?.width || 1))
+  }
+  return 0
 }
 
 function selectSource(sourceId: string, event: Event): void {
