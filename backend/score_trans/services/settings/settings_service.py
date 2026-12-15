@@ -120,6 +120,12 @@ class SettingsService:
     def update(self, req: SettingsUpdateRequest) -> Iterator[SettingsSnapshot]:
         with self.dao.edit() as values:
             apply_settings(values, req)
+            if (
+                req.copista_confidence is not None
+                or req.copista_candidate_floor is not None
+            ):
+                _, floor = _copista_thresholds(values)
+                values["copista_candidate_floor"] = str(floor)
             yield values
 
     def get_bool(self, key: str, default: bool = False) -> bool:
@@ -132,9 +138,14 @@ class SettingsService:
         self.dao.set(key, value)
 
 
-def tool_config(values: SettingsSnapshot) -> ToolConfig:
+def _copista_thresholds(values: SettingsSnapshot) -> tuple[int, float]:
     confidence = min(50, max(1, values.get_int("copista_confidence", 5)))
     floor = values.get_float("copista_candidate_floor", 1.0)
+    return confidence, min(confidence - 0.1, max(0.1, round(floor, 1)))
+
+
+def tool_config(values: SettingsSnapshot) -> ToolConfig:
+    confidence, floor = _copista_thresholds(values)
     return ToolConfig(
         audiveris_path=_resolve_audiveris_path(values.get("audiveris_path")),
         java_home=_resolve_existing_path(values.get("java_home"), _default_java_home()),
@@ -161,7 +172,7 @@ def tool_config(values: SettingsSnapshot) -> ToolConfig:
         ),
         pdf_upload_dpi=values.get_int("pdf_upload_dpi", 0),
         copista_confidence=confidence,
-        copista_candidate_floor=min(confidence - 0.1, max(0.1, round(floor, 1))),
+        copista_candidate_floor=floor,
         copista_candidates=values.get_bool("copista_candidates"),
         copista_attention=values.get_bool("copista_attention"),
         audiveris_auto_upscale=values.get_bool(

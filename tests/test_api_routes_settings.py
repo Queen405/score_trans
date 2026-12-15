@@ -375,3 +375,5 @@ def test_copista_recognition_settings(tmp_path: Path) -> None:
         )
     assert client.put("/settings", json={"copista_confidence": 1}).is_success
     assert client.get("/settings").json()["copista_candidate_floor"] == 0.9
+    assert client.put("/settings", json={"copista_confidence": 5}).is_success
+    assert client.get("/settings").json()["copista_candidate_floor"] == 0.9
