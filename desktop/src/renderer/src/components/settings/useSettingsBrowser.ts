@@ -23,30 +23,13 @@ function engineGroup(group: SettingsGroup, candidates: boolean) {
   return { ...group, fields }
 }
 
-export function useSettingsBrowser() {
-  const settings = useSettingsStore()
-  const t = useSettingsText()
-  const message = useMessage()
-  const log = useLogStore()
+type Settings = ReturnType<typeof useSettingsStore>
+
+function useGroupSearch(settings: Settings) {
   const category = ref<SettingsCategory>('services')
   const query = ref('')
   const search = computed(() => query.value.trim().toLowerCase())
   const collapsed = ref(new Set<string>())
-  const issues = ref(new Map<SettingId, string>())
-  const revision = ref<Partial<Record<SettingId, number>>>({})
-  const layout = computed({
-    get: () => settings.draft.layout,
-    set: value => { settings.draft.layout = { ...value } },
-  })
-  const savedLayout = computed(() => (settings.draftBaseline ?? settings.draft).layout)
-
-  watch(() => settings.draft.copistaCandidates, enabled => {
-    if (!enabled) issues.value.delete('copistaCandidateFloor')
-  })
-  watch(() => [settings.draft.copistaConfidence, settings.draft.copistaCandidateFloor], ([upper, lower]) => {
-    if (lower >= upper) settings.draft.copistaCandidateFloor = upper - 0.1
-  })
-
   const matching = computed(() => {
     const { audiverisPath, javaHome, dataDir, cacheDir, outputDir } = settings.draft
     return visibleSettings(category.value, search.value, kind => [
@@ -69,10 +52,45 @@ export function useSettingsBrowser() {
   }
 
   watch(search, () => collapsed.value.clear())
+  return { category, query, search, matches, collapsed, allCollapsed, fold }
+}
+
+function useFieldValidation(settings: Settings) {
+  const issues = ref(new Map<SettingId, string>())
+  const revision = ref<Partial<Record<SettingId, number>>>({})
+  watch(() => settings.draft.copistaCandidates, enabled => {
+    if (!enabled) issues.value.delete('copistaCandidateFloor')
+  })
+  watch(() => [settings.draft.copistaConfidence, settings.draft.copistaCandidateFloor], ([upper, lower]) => {
+    if (lower >= upper) settings.draft.copistaCandidateFloor = upper - 0.1
+  })
+
   watch(() => settings.draftBaseline, () => {
     issues.value.clear()
     revision.value = {}
   })
+
+  function setInvalid(id: SettingId, issue: string) {
+    if (issue) issues.value.set(id, issue)
+    else issues.value.delete(id)
+  }
+
+  const canSave = computed(() => settings.draftDirty && !settings.saving && !issues.value.size &&
+    !providerKinds.some(kind => settings.providerDetailLoading[kind] || settings.providerDetailError[kind]))
+
+  function clearIssue(field: SettingId) {
+    if (issues.value.delete(field)) revision.value[field] = (revision.value[field] ?? 0) + 1
+  }
+
+  return { issues, revision, setInvalid, clearIssue, canSave }
+}
+
+function useDraftChanges(settings: Settings) {
+  const layout = computed({
+    get: () => settings.draft.layout,
+    set: value => { settings.draft.layout = { ...value } },
+  })
+  const savedLayout = computed(() => (settings.draftBaseline ?? settings.draft).layout)
 
   function modified(group: SettingsGroup, field: SettingId) {
     const saved = settings.draftBaseline
@@ -103,46 +121,22 @@ export function useSettingsBrowser() {
     return { total, counts }
   })
 
-  function restore<K extends keyof SettingsDraft>(field: K, saved: SettingsDraft) {
-    settings.draft[field] = saved[field]
-  }
+  return { layout, savedLayout, modified, changes }
+}
 
-  async function reset(group: SettingsGroup, field: SettingId) {
-    const saved = settings.draftBaseline
-    if (!saved) return
-    if (issues.value.delete(field)) revision.value[field] = (revision.value[field] ?? 0) + 1
-    if (isLayoutField(field)) {
-      const next = { ...layout.value, [field]: savedLayout.value[field] }
-      // 未指定的绝对间距由比例换算。撤销时也要恢复字段是否存在。
-      if (!(field in savedLayout.value)) Reflect.deleteProperty(next, field)
-      layout.value = next
-      return
+function useProviderControls(settings: Settings) {
+  const t = useSettingsText()
+  const message = useMessage()
+  const log = useLogStore()
+  async function restoreProvider(kind: ProviderKind, saved: SettingsDraft) {
+    settings.draft.providers[kind].provider = saved.providers[kind].provider
+    try {
+      await settings.loadDraftProviderDetails(kind)
+    } catch (error) {
+      const text = errorNotice(error)
+      log.addError(notice('settings.service.loadFailed', { text }))
+      message.error(present(text))
     }
-    const kind = group.provider
-    switch (field) {
-      case 'provider':
-        if (!kind) return
-        settings.draft.providers[kind].provider = saved.providers[kind].provider
-        try {
-          await settings.loadDraftProviderDetails(kind)
-        } catch (error) {
-          const text = errorNotice(error)
-          log.addError(notice('settings.service.loadFailed', { text }))
-          message.error(present(text))
-        }
-        break
-      case 'apiKey':
-        if (kind) settings.setDraftApiKey(kind, settings.draftProviderDetails[kind].apiKey)
-        break
-      case 'model':
-      case 'cacheUsage': break
-      default: restore(field, saved)
-    }
-  }
-
-  function setInvalid(id: SettingId, issue: string) {
-    if (issue) issues.value.set(id, issue)
-    else issues.value.delete(id)
   }
 
   function providerStatus(kind: ProviderKind) {
@@ -158,11 +152,44 @@ export function useSettingsBrowser() {
       : { tone: 'empty', label: t('settings.service.statusEmpty') }
   }
 
-  const canSave = computed(() => settings.draftDirty && !settings.saving && !issues.value.size &&
-    !providerKinds.some(kind => settings.providerDetailLoading[kind] || settings.providerDetailError[kind]))
+  return { restoreProvider, providerStatus }
+}
 
-  return {
-    category, query, search, layout, matches, collapsed, allCollapsed, fold, changes,
-    reset, modified, issues, setInvalid, revision, canSave, providerStatus,
+export function useSettingsBrowser() {
+  const settings = useSettingsStore()
+  const search = useGroupSearch(settings)
+  const { clearIssue, ...validation } = useFieldValidation(settings)
+  const { layout, savedLayout, modified, changes } = useDraftChanges(settings)
+  const { restoreProvider, providerStatus } = useProviderControls(settings)
+
+  function restore<K extends keyof SettingsDraft>(field: K, saved: SettingsDraft) {
+    settings.draft[field] = saved[field]
   }
+
+  async function reset(group: SettingsGroup, field: SettingId) {
+    const saved = settings.draftBaseline
+    if (!saved) return
+    clearIssue(field)
+    if (isLayoutField(field)) {
+      const next = { ...layout.value, [field]: savedLayout.value[field] }
+      // 未指定的绝对间距由比例换算。撤销时也要恢复字段是否存在。
+      if (!(field in savedLayout.value)) Reflect.deleteProperty(next, field)
+      layout.value = next
+      return
+    }
+    const kind = group.provider
+    switch (field) {
+      case 'provider':
+        if (kind) await restoreProvider(kind, saved)
+        break
+      case 'apiKey':
+        if (kind) settings.setDraftApiKey(kind, settings.draftProviderDetails[kind].apiKey)
+        break
+      case 'model':
+      case 'cacheUsage': break
+      default: restore(field, saved)
+    }
+  }
+
+  return { ...search, ...validation, layout, changes, reset, modified, providerStatus }
 }
