@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
+import score_trans.domain.write.pitch_anchors as pitch_anchors
 import score_trans.domain.write.text_anchors as jianpu_writer
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
 from score_trans.domain.parse.musicxml import musicxml_to_scores
@@ -507,8 +508,8 @@ def test_tuplet_without_id_is_bounded_by_declared_count() -> None:
 
 
 def test_accidental_span_supports_postfix_double_accidentals() -> None:
-    assert jianpu_writer._accidental_span("1bb") == (1, 3)
-    assert jianpu_writer._accidental_span("2x") == (1, 2)
+    assert pitch_anchors._accidental_span("1bb") == (1, 3)
+    assert pitch_anchors._accidental_span("2x") == (1, 2)
 
 
 def test_tie_provenance_produces_clickable_tie_anchors() -> None:

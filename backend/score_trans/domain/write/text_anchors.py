@@ -11,11 +11,8 @@ from ...models.common.types import (
 )
 from ...models.provenance.schemas import TextAnchor
 from ...models.score import Event, JianpuScore, Measure
-from ..accidentals import pitch_to_token
-from ..jianpu_tokens import (
-    duration_prefix,
-    leading_decoration_length,
-)
+from .pitch_anchors import _append_pitch_anchors, _append_grace_anchors
+from .anchor_ranges import AnchorRanges
 from ..provenance import slot_sources
 from ..performance_marks import event_mark_ids, mark_token
 from .emission_lanes import (
@@ -26,7 +23,6 @@ from .event_tokens import (
     _collect_tuplet_events,
     _event_to_token,
     _full_measure_rest,
-    _grace_mark_tokens,
     _is_complete_tuplet,
     _tuplet_emission_plan,
 )
@@ -67,8 +63,7 @@ def _text_anchors_raw(
     if first_measure_line < 0:
         return []
 
-    anchors: list[TextAnchor] = []
-    seen: set[tuple[str, int, int, str]] = set()
+    anchors = AnchorRanges()
     line_offset = sum(len(line) for line in lines[:first_measure_line])
 
     line_index = first_measure_line
@@ -89,7 +84,6 @@ def _text_anchors_raw(
                     position = positions[min(lane, len(positions) - 1)]
                     _append_event_anchors(
                         anchors,
-                        seen,
                         event,
                         "w0",
                         line_offset + position,
@@ -107,14 +101,13 @@ def _text_anchors_raw(
             polyphony_mode,
             has_leading_declaration=bool(item.lead_tokens or item.tempo_line),
         )
-        line = mask_commands(line, measure, anchors, line_offset)
+        line = mask_commands(line, measure, anchors.items, line_offset)
         for lane_index, events in enumerate(event_groups):
             if lane_index:
                 event_cursor = max(event_cursor, line.find("&", event_cursor) + 1)
             events = [written_event(event) for event in events]
             event_cursor = _collect_measure_line_anchors(
                 anchors,
-                seen,
                 line,
                 line_offset,
                 event_cursor,
@@ -124,12 +117,11 @@ def _text_anchors_raw(
             )
         line_offset += len(lines[line_index])
         line_index += 1
-    return anchors
+    return anchors.items
 
 
 def _collect_measure_line_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
+    anchors: AnchorRanges,
     line: str,
     line_offset: int,
     event_cursor: int,
@@ -161,7 +153,7 @@ def _collect_measure_line_anchors(
             group_close = line.find("$", group_open + 1) if group_open >= 0 else -1
             if group_close >= 0:
                 event_cursor = group_open + 1
-                _append_tuplet_anchors(anchors, seen, group, line_offset + group_open)
+                _append_tuplet_anchors(anchors, group, line_offset + group_open)
             slur_start = group_open - len(plan.length_prefix) - 1
             slur_end = group_close + 1
             for group_event, token in zip(group, plan.bodies):
@@ -176,7 +168,6 @@ def _collect_measure_line_anchors(
                     continue
                 _append_event_anchors(
                     anchors,
-                    seen,
                     group_event,
                     token,
                     line_offset + position,
@@ -201,7 +192,7 @@ def _collect_measure_line_anchors(
                     continue
                 start = line_offset + offset
                 for source in group[member].source_roles.get(role, []):
-                    _append_anchor(anchors, seen, source, start, start + 1, "slur")
+                    anchors.add(source, start, start + 1, "slur")
             if group_close >= 0:
                 event_cursor = slur_end + int(plan.external_stop is not None)
             index += len(group)
@@ -223,7 +214,6 @@ def _collect_measure_line_anchors(
             continue
         _append_event_anchors(
             anchors,
-            seen,
             event,
             token,
             line_offset + position,
@@ -237,84 +227,8 @@ def _collect_measure_line_anchors(
     return event_cursor
 
 
-def _pitch_body_start(event: Event, token: str, accidental_mode: AccidentalMode) -> int:
-    group_open = token.find("$")
-    if group_open < 0:
-        grace_prefix = " ".join(_grace_mark_tokens(event, accidental_mode))
-        body_start = (
-            len(grace_prefix) + 1
-            if grace_prefix and token.startswith(grace_prefix + " ")
-            else 0
-        )
-        body_start += leading_decoration_length(token[body_start:])
-    else:
-        body_start = group_open + 1
-    body_start += len(duration_prefix(token[body_start:]))
-    return body_start
-
-
-def _append_pitch_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    event: Event,
-    token: str,
-    absolute_start: int,
-    accidental_mode: AccidentalMode,
-) -> None:
-    body_start = _pitch_body_start(event, token, accidental_mode)
-    if event.kind == "rest":
-        body_offset = token.find("0", body_start)
-        for source_id in event.source_roles.get(
-            "rest", event.source_roles.get("note", [])
-        ):
-            _append_anchor(
-                anchors,
-                seen,
-                source_id,
-                absolute_start + body_offset,
-                absolute_start + body_offset + 1,
-                "rest",
-            )
-    else:
-        pitch_cursor = body_start
-        for ordinal, pitch in enumerate(event.pitches):
-            pitch_token = pitch_to_token(pitch, accidental_mode=accidental_mode)
-            pitch_offset = token.find(pitch_token, pitch_cursor)
-            if pitch_offset < 0:
-                continue
-            degree_match = re.search(r"[1-7]", pitch_token)
-            if not degree_match:
-                continue
-            start = absolute_start + pitch_offset + degree_match.start()
-            notes = (
-                [pitch.source_id]
-                if pitch.source_id
-                else slot_sources(event, "note", f"note:{pitch.token_index}", ordinal)
-            )
-            for source in notes:
-                _append_anchor(anchors, seen, source, start, start + 1, "note")
-            accidentals = (
-                [pitch.accidental_source_id]
-                if pitch.accidental_source_id
-                else []
-                if any(p.accidental_source_id for p in event.pitches)
-                else slot_sources(
-                    event, "accidental", f"accidental:{pitch.token_index}", ordinal
-                )
-            )
-            # 隐含变音仍用音级数字定位。
-            left, right = _accidental_span(pitch_token) or degree_match.span()
-            base = absolute_start + pitch_offset
-            for source in accidentals:
-                _append_anchor(
-                    anchors, seen, source, base + left, base + right, "accidental"
-                )
-            pitch_cursor = pitch_offset + len(pitch_token)
-
-
 def _append_event_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
+    anchors: AnchorRanges,
     event: Event,
     token: str,
     absolute_start: int,
@@ -324,7 +238,7 @@ def _append_event_anchors(
     accidental_mode: AccidentalMode,
 ) -> None:
 
-    _append_pitch_anchors(anchors, seen, event, token, absolute_start, accidental_mode)
+    _append_pitch_anchors(anchors, event, token, absolute_start, accidental_mode)
     for enabled, offset, role, source_role in (
         (event.slur_start, token.find("("), "slur", "slur_start"),
         (event.slur_stop, token.rfind(")"), "slur", "slur_stop"),
@@ -338,7 +252,7 @@ def _append_event_anchors(
             sources = event.source_roles.get(source_role.replace("tie", "slur"), [])
         for source_id in sources:
             start = absolute_start + offset
-            _append_anchor(anchors, seen, source_id, start, start + 1, role)
+            anchors.add(source_id, start, start + 1, role)
     if event.dotted:
         offsets = [i for i, value in enumerate(token) if value == "."]
         for index, offset in enumerate(offsets[-event.dotted :]):
@@ -347,81 +261,42 @@ def _append_event_anchors(
             )
             for source in sources:
                 start = absolute_start + offset
-                _append_anchor(
-                    anchors, seen, source, start, start + 1, "augmentation_dot"
-                )
+                anchors.add(source, start, start + 1, "augmentation_dot")
 
     # 连音组内的力度和奏法记号也要参与来源定位。
     prefix = line[segment_start : token_start + len(token)]
     prefix_base = absolute_start - (token_start - segment_start)
-    _append_grace_anchors(anchors, seen, event, prefix, prefix_base, accidental_mode)
+    _append_grace_anchors(anchors, event, prefix, prefix_base, accidental_mode)
     _append_prefix_role_anchors(
         anchors,
-        seen,
         event,
         prefix,
         prefix_base,
     )
 
 
-def _append_grace_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    event: Event,
-    prefix: str,
-    base: int,
-    mode: AccidentalMode,
-) -> None:
-    for sign, pitches in (("^q{", event.grace_before), ("^h{", event.grace_after)):
-        offset = prefix.find(sign)
-        if not pitches or offset < 0:
-            continue
-        offset += len(sign)
-        for pitch in pitches:
-            token = pitch_to_token(pitch, accidental_mode=mode)
-            if not prefix.startswith(token, offset):
-                break
-            start = base + offset
-            if pitch.source_id:
-                _append_anchor(
-                    anchors, seen, pitch.source_id, start, start + len(token), "note"
-                )
-            if pitch.accidental_source_id:
-                left, right = _accidental_span(token) or (0, len(token))
-                _append_anchor(
-                    anchors,
-                    seen,
-                    pitch.accidental_source_id,
-                    start + left,
-                    start + right,
-                    "accidental",
-                )
-            offset += len(token) + 1
+def _append_dynamic(
+    anchors: AnchorRanges, event: Event, prefix: str, absolute_start: int
+) -> int:
+    if not event.dynamic:
+        return 0
+    token = rf"\{event.dynamic}"
+    offset = prefix.find(token)
+    if offset < 0:
+        return 0
+    start = absolute_start + offset
+    for source in event.source_roles.get("dynamic", []):
+        anchors.add(source, start, start + len(token), "dynamic")
+    return offset + len(token)
 
 
 def _append_prefix_role_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
+    anchors: AnchorRanges,
     event: Event,
     prefix: str,
     absolute_start: int,
 ) -> None:
-    search_from = 0
-    if event.dynamic:
-        dynamic_token = f"\\{event.dynamic}"
-        offset = prefix.find(dynamic_token, search_from)
-        if offset >= 0:
-            for source_id in event.source_roles.get("dynamic", []):
-                _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + offset,
-                    absolute_start + offset + len(dynamic_token),
-                    "dynamic",
-                )
-            search_from = offset + len(dynamic_token)
-
+    search_from = _append_dynamic(anchors, event, prefix, absolute_start)
     role_marks = (
         ("articulation", list(event.articulations)),
         ("ornament", list(event.ornaments)),
@@ -444,22 +319,8 @@ def _append_prefix_role_anchors(
                 continue
             start = absolute_start + offset
             for source in sources:
-                _append_anchor(
-                    anchors, seen, source, start, start + len(rendered), role
-                )
+                anchors.add(source, start, start + len(rendered), role)
             search_from = offset + len(rendered)
-
-
-def _accidental_span(token: str) -> tuple[int, int] | None:
-    degree = re.search(r"[1-7]", token)
-    if degree is None:
-        return None
-    if degree.start() > 0:
-        return (0, degree.start())
-    suffix = re.search(r"(?:bb|x|#|b)$", token)
-    if suffix:
-        return suffix.span()
-    return None
 
 
 def _advance_past_text_tokens(line: str, cursor: int, *, count: int = 1) -> int:
@@ -494,38 +355,13 @@ def _rendered_event_token_count(event: Event) -> int:
 
 
 def _append_tuplet_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
+    anchors: AnchorRanges,
     group: list[Event],
     opening: int,
 ) -> None:
     for member in group:
         for source in member.source_roles.get("tuplet", []):
-            _append_anchor(anchors, seen, source, opening, opening + 1, "tuplet")
-
-
-def _append_anchor(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    source_id: str,
-    start: int,
-    end: int,
-    role: str,
-) -> None:
-    if start < 0 or end <= start:
-        return
-    key = (source_id, start, end, role)
-    if key in seen:
-        return
-    seen.add(key)
-    anchors.append(
-        TextAnchor(
-            source_id=source_id,
-            start_utf16=start,
-            end_utf16=end,
-            role=role,
-        )
-    )
+            anchors.add(source, opening, opening + 1, "tuplet")
 
 
 def _utf16_offset(text: str, offset: int) -> int:
