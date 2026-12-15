@@ -16,6 +16,7 @@ dependencies = [
     "pymupdf>=1.25",
     "mido>=1.3",
     "httpx>=0.27",
+    "cryptography>=44",
     "fonttools>=4.59",
     "pyyaml>=6.0",
 ]
