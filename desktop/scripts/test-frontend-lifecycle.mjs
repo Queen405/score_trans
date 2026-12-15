@@ -869,3 +869,18 @@ test('Copista places notes above spanning curves and shields passive ink without
   assert.deepEqual(markerLayers(entries, false), [{ mask: '', marks: entries }])
   assert.deepEqual(markerLayers(entries, true)[1].mask, '')
 })
+
+test('Copista contours omit shared edges and retain holes and separate islands', () => {
+  const { inkContour, overlayRuns } = createLoader()('utils/copistaContour.ts')
+  const green = [0, 137, 68, 255]
+  const clear = [0, 0, 0, 0]
+  const image = { width: 3, height: 3, data: [
+    green, green, green, green, clear, green, green, green, green,
+  ].flat() }
+  const runs = overlayRuns(image, 5, 7)
+  assert.equal(inkContour(runs), 'M5 7H8M6 8H7M6 9H7M5 10H8M5 7V10M8 7V10M6 8V9M7 8V9')
+  assert.equal(inkContour('M0 0h2v1h-2ZM0 1h2v1h-2Z'), 'M0 0H2M0 2H2M0 0V2M2 0V2')
+  assert.equal(inkContour('M0 0L2 3Z'), 'M0 0L2 3Z')
+  assert.equal(overlayRuns({ width: 3, height: 1, data: [...green, 19, 37, 195, 255, ...green] }, 0, 0),
+    'M0 0h1v1h-1ZM2 0h1v1h-1Z')
+})
