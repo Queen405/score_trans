@@ -5,7 +5,7 @@ import { t } from '../i18n'
 
 import { engineState as state, selectedEngine as selected } from '../stores/engineState'
 const names: Record<Engine, string> = {
-  audiveris: 'Audiveris', 'copista-cpu': 'Copista-28m · CPU', 'copista-cuda': 'Copista-28m · CUDA',
+  audiveris: 'Audiveris', 'copista-cpu': 'Copista-28M · CPU', 'copista-cuda': 'Copista-28M · CUDA',
 }
 const keys = Object.keys(names) as Engine[]
 const options = computed(() => keys.map(key => ({
