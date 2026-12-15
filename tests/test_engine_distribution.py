@@ -344,3 +344,31 @@ def test_copista_candidates_preserve_recognized_ink(tmp_path: Path) -> None:
     with Image.open(out) as overlay:
         assert overlay.getpixel((13, 13)) == GREEN
         assert overlay.getpixel((43, 13)) == ORANGE
+
+
+def test_old_copista_rejects_options_before_receiving_page(tmp_path: Path) -> None:
+    import sys
+    from score_trans.models.common.errors import ExternalToolError
+    from score_trans.models.settings.config import ToolConfig
+    from score_trans.services.recognize.copista import Worker
+
+    script = """
+import sys
+from pathlib import Path
+print('{"stage":"ready","settings":true}', flush=True)
+for page in sys.stdin:
+    with Path("jobs").open("a") as log:
+        log.write(page)
+    print('{"stage":"done"}', flush=True)
+"""
+    worker = Worker()
+    args = [sys.executable, "-c", script]
+    call = (args, tmp_path / "page.png", tmp_path, "test", None)
+    config = ToolConfig(copista_candidates=True, copista_candidate_floor=2)
+    try:
+        worker.recognize(*call)
+        with pytest.raises(ExternalToolError, match="候选阈值"):
+            worker.recognize(*call, config=config)
+        assert len((tmp_path / "jobs").read_text().splitlines()) == 1
+    finally:
+        worker.close()

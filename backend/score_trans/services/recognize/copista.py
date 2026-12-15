@@ -62,7 +62,6 @@ class Worker:
 
     def _start(self, args: list[str], out: Path) -> None:
         self._stop()
-        self.supports_settings = False
         self.messages = Queue()
         with (out / "worker.log").open("wb") as log:
             proc = subprocess.Popen(
@@ -83,22 +82,41 @@ class Worker:
         self.process = proc
         threading.Thread(target=_read, args=(proc, self.messages), daemon=True).start()
 
+    def _event(self, timeout: int) -> dict:
+        line = self.messages.get(timeout=timeout)
+        if not line:
+            raise ExternalToolError("Copista 进程退出，请检查引擎安装和运行日志")
+        event = json.loads(line)
+        if "error" in event:
+            raise ExternalToolError(f"Copista: {event['error']}")
+        return event
+
+    def _ready(self, timeout: int, observer: OmrObserver | None) -> None:
+        event = self._event(timeout)
+        if event.get("stage") != "ready":
+            raise ExternalToolError("Copista 启动握手失败")
+        self.supports_floor = event.get("candidate_floor", False)
+        self.supports_settings = event.get("settings", False)
+        if observer:
+            observer(OmrObservation("ready", msg("progress.copista.ready"), None, 16))
+
+    def _validate_options(self, options: ToolConfig) -> None:
+        if (
+            options.copista_candidates
+            and options.copista_candidate_floor != 1
+            and not self.supports_floor
+        ):
+            raise ExternalToolError("请更新 Copista 引擎以调整候选阈值")
+        if not self.supports_settings and (
+            options.copista_confidence != 5
+            or options.copista_candidates
+            or options.copista_attention
+        ):
+            raise ExternalToolError("请更新 Copista 引擎以使用识别设置")
+
     def _receive(self, out: Path, observer: OmrObserver | None, timeout: int) -> None:
-        while True:
-            line = self.messages.get(timeout=timeout)
-            if not line:
-                raise ExternalToolError("Copista 进程退出，请检查引擎安装和运行日志")
-            event = json.loads(line)
-            if "error" in event:
-                raise ExternalToolError(f"Copista: {event['error']}")
-            stage = event["stage"]
-            if stage == "ready":
-                self.supports_floor = event.get("candidate_floor", False)
-                self.supports_settings = event.get("settings", False)
-            if stage == "done":
-                return
+        while (stage := self._event(timeout)["stage"]) != "done":
             progress = {
-                "ready": 16,
                 "detect": 24,
                 "refine": 32,
                 "context": 38,
@@ -138,6 +156,8 @@ class Worker:
                     or self.process.poll() is not None
                 ):
                     self._start(args, out)
+                    self._ready(timeout, observer)
+                self._validate_options(options)
                 if self.process is None or self.process.stdin is None:
                     raise ExternalToolError("Copista 启动失败")
                 self.process.stdin.write(
@@ -156,18 +176,6 @@ class Worker:
                 )
                 self.process.stdin.flush()
                 self._receive(out, observer, timeout)
-                if (
-                    options.copista_candidates
-                    and options.copista_candidate_floor != 1
-                    and not self.supports_floor
-                ):
-                    raise ExternalToolError("请更新 Copista 引擎以调整候选阈值")
-                if not self.supports_settings and (
-                    options.copista_confidence != 5
-                    or options.copista_candidates
-                    or options.copista_attention
-                ):
-                    raise ExternalToolError("请更新 Copista 引擎以使用识别设置")
             except (OSError, ValueError, Empty) as exc:
                 self._stop()
                 raise ExternalToolError(f"Copista: {exc or 'timeout'}") from exc
