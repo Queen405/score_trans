@@ -84,6 +84,7 @@ def ensure_dir(path: Path) -> Path:
 # Published defaults validation
 # ---------------------------------------------------------------------------
 
+ENGINE_PUBLIC_KEY = os.getenv("SCORE_TRANS_ENGINE_PUBLIC_KEY", "").strip()
 _PUBLISHED_DEFAULTS_SRC = (
     PROJECT_ROOT / "backend" / "score_trans" / "config" / "published_defaults.json"
 )
@@ -317,6 +318,15 @@ def build_backend() -> None:
     env_target = BACKEND_DIST / ".env"
     if env_example.exists():
         shutil.copy2(env_example, env_target)
+        if ENGINE_PUBLIC_KEY:
+            if len(bytes.fromhex(ENGINE_PUBLIC_KEY)) != 32:
+                raise ValueError("Invalid SCORE_TRANS_ENGINE_PUBLIC_KEY")
+            with env_target.open("a", encoding="utf8") as f:
+                f.write(f"\nSCORE_TRANS_ENGINE_PUBLIC_KEY={ENGINE_PUBLIC_KEY}\n")
+        else:
+            print(
+                "WARNING: engine downloads disabled without SCORE_TRANS_ENGINE_PUBLIC_KEY"
+            )
         print(f"    .env copied: {env_target}")
 
     # Copy published_defaults.json into the backend bundle

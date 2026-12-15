@@ -69,6 +69,9 @@ def validate_electron_locales(resources: Path, platform: str) -> None:
 
 
 def validate_resources(resources: Path) -> None:
+    if (resources / "third_party").exists():
+        raise ValueError("OMR resources must be installed separately")
+    engine_stage = ROOT / "build-resources" / "third_party"
     exe = "backend.exe" if sys.platform == "win32" else "backend"
     java = "java.exe" if sys.platform == "win32" else "java"
     required = [
@@ -99,12 +102,19 @@ def validate_resources(resources: Path) -> None:
             ]
         )
     for relative in required:
-        if not (resources / relative).is_file():
+        if not (
+            (
+                ROOT / "build-resources"
+                if relative.startswith("third_party/")
+                else resources
+            )
+            / relative
+        ).is_file():
             raise ValueError(f"Missing packaged resource: {relative}")
     validate_electron_locales(resources, sys.platform)
     if any((resources / "backend").rglob("_avif.*")):
         raise ValueError("Unused Pillow AVIF codec packaged")
-    runtime = resources / "third_party/jre/jdk"
+    runtime = engine_stage / "jre/jdk"
     result = subprocess.run(
         [str(runtime / "bin" / java), "--list-modules"],
         capture_output=True,
@@ -115,10 +125,10 @@ def validate_resources(resources: Path) -> None:
     modules = {line.partition("@")[0] for line in result.stdout.splitlines()}
     if "jdk.zipfs" not in modules or "jdk.compiler" in modules:
         raise ValueError(f"Unexpected Java runtime modules: {sorted(modules)}")
-    jars = list((resources / "third_party/audiveris/lib").glob("*.jar"))
+    jars = list((engine_stage / "audiveris/lib").glob("*.jar"))
     if len(jars) < 10:
         raise ValueError("Audiveris runtime dependencies missing")
-    for entry in (resources / "third_party").rglob("*"):
+    for entry in engine_stage.rglob("*"):
         if ".trash-" in entry.name or entry.name in {
             "gradle_home",
             "gradlew",
@@ -149,6 +159,20 @@ def smoke(resources: Path) -> None:
         # calls the Windows Shell API which requires the real CI user profile.
         work = Path(temporary) / "用户 smoke, path"
         work.mkdir()
+        import shutil
+
+        engines = work / "engines"
+        engines.mkdir()
+        components = {}
+        for name, folder in (("core", "audiveris"), ("java", "jre/jdk")):
+            digest = secrets.token_hex(32)
+            shutil.copytree(
+                ROOT / "build-resources/third_party" / folder, engines / digest
+            )
+            components[name] = {"size": 1, "expanded": 1, "sha256": digest}
+        (engines / "installed.json").write_text(
+            json.dumps({"audiveris": {"version": "smoke", "components": components}})
+        )
         token = secrets.token_urlsafe(32)
         env = {k: v for k, v in os.environ.items() if not k.startswith("SCORE_TRANS_")}
         env.update(

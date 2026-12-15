@@ -34,6 +34,8 @@ jobs:
       - name: Validate release version
         run: uv run python tools/release.py validate
       - name: Build and stage complete runtime
+        env:
+          SCORE_TRANS_ENGINE_PUBLIC_KEY: ${{ vars.SCORE_TRANS_ENGINE_PUBLIC_KEY }}
         run: uv run python build-app.py
       - name: Install locked frontend dependencies
         working-directory: desktop
