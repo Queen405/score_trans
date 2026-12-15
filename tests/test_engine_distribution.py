@@ -184,7 +184,7 @@ def test_copista_entities_without_omr(tmp_path: Path) -> None:
 
 def test_copista_ink_and_inspection_paths(tmp_path: Path) -> None:
     from PIL import Image
-    from engines.copista.ink import BLUE, GREEN, PURPLE, render
+    from third_party.copista.ink import BLUE, GREEN, PURPLE, render
 
     page = Image.new("L", (100, 70), 255)
     page.paste(0, (11, 30, 19, 37))
@@ -222,7 +222,7 @@ def test_copista_ink_and_inspection_paths(tmp_path: Path) -> None:
 
 def test_copista_non_note_links_and_independent_deletion() -> None:
     from types import SimpleNamespace
-    from engines.copista.origins import bind
+    from third_party.copista.origins import bind
     from score_trans.domain.parse.musicxml import musicxml_to_scores
     from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
     from score_trans.models.provenance.schemas import SourceMap
@@ -304,7 +304,7 @@ def test_copista_grace_and_trill_source_ranges() -> None:
 
 def test_copista_structural_marks_and_ambiguous_dots_stay_read_only() -> None:
     from types import SimpleNamespace
-    from engines.copista.origins import bind
+    from third_party.copista.origins import bind
 
     xml = """<score-partwise><part id="P1"><measure number="1">
     <note id="st__n-s1-i1"><dot/></note></measure></part></score-partwise>"""
@@ -327,7 +327,7 @@ def test_copista_structural_marks_and_ambiguous_dots_stay_read_only() -> None:
 
 def test_copista_candidates_preserve_recognized_ink(tmp_path: Path) -> None:
     from PIL import Image
-    from engines.copista.ink import ORANGE, GREEN, render
+    from third_party.copista.ink import ORANGE, GREEN, render
 
     page = Image.new("L", (80, 60), 255)
     page.paste(0, (10, 10, 18, 18))

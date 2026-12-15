@@ -23,7 +23,7 @@ Copista 的长连线和渐强渐弱线位于符头等独立记号下方。点击
 
 ### 构建与发布
 
-1. 准备平台暂存目录。Audiveris 的 core 内放 lib/audiveris.jar 和依赖，java 内放带 bin/java 的 Java 25 运行时。Copista 的 core 包含本项目 engines/copista 下的 worker.py、ink.py、origins.py、adapter.py、许可与声明、上游 Copisteria 1.3.4 的 src、models/yolo_v7_taxonomy.json 以及用于自检的 probe.png。仅对暂存目录依次应用 reader.patch 和 origins.patch。模型文件见下文。Python、公共依赖、ONNX Runtime 和 CUDA 动态库分目录存放。
+1. 准备平台暂存目录。Audiveris 的 core 内放 lib/audiveris.jar 和依赖，java 内放带 bin/java 的 Java 25 运行时。Copista 的 core 包含本项目 third_party/copista 下的 worker.py、ink.py、origins.py、adapter.py、许可与声明、上游 Copisteria 1.3.4 的 src、models/yolo_v7_taxonomy.json 以及用于自检的 probe.png。仅对暂存目录依次应用 reader.patch 和 origins.patch。模型文件见下文。Python、公共依赖、ONNX Runtime 和 CUDA 动态库分目录存放。
 2. 在暂存根目录创建 components.json。下例所有字符串路径均相对该目录，发布时填写实际版本并在同一清单合并所有目标平台。
 
 ```json

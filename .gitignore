@@ -36,9 +36,10 @@ website/node_modules/
 website/dist/
 website/.vite/
 
-# third_party 仅跟踪 Audiveris
+# 仅跟踪项目维护的第三方源码和适配文件
 /third_party/*
 !/third_party/audiveris/
+!/third_party/copista/
 # Eclipse Buildship writes workstation-specific JDK and init-script paths.
 third_party/audiveris/.settings/org.eclipse.buildship.core.prefs
 third_party/audiveris/.gradle/
