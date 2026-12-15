@@ -22,41 +22,31 @@ MARKS = {
 CURVES = {"ss": "s", "se": "s", "ts": "t", "te": "t"}
 
 
-def _nearby(sym, notes: list, family: str, spacing: float) -> list:
-    choices = []
-    for a in notes:
-        x, y, r, b = a["box"]
-        dx, dy = sym.cx - (x + r) / 2, sym.cy - (y + b) / 2
-        if family == "dots":
-            if not a["dots"] or not 0 < sym.cx - r < 2.5 * spacing or abs(dy) > spacing:
-                continue
-        elif family == "flag":
-            if abs(dx) > 2 * spacing or not 1.5 * spacing < abs(dy) < 7 * spacing:
-                continue
-        elif family in ("tupletNum", "tupletBracket"):
-            if abs(dx) > 4 * spacing:
-                continue
-        elif family in ("clef", "keySig", "meterSig"):
-            if dx > 0:
-                continue
-        elif family not in (
-            "curve",
-            "beam",
-            "artic",
-            "barLine",
-            "grpSym",
-            "ending",
-            "repeatMark",
-            "multiRest",
-            "arpeg",
-            "pedal",
-            "octave",
-        ):
+def _dot_links(marks: list, layout, staves: dict, notes: dict) -> dict:
+    """Only link a single printed dot to a unique dotted event and vice versa."""
+    matches = defaultdict(list)
+    for mark in marks:
+        if mark["shape"] != "dots_1":
             continue
-        choices.append(
-            (abs(dx) + abs(dy) * (1 if family == "dots" else 0.08), a["id"], a)
-        )
-    return [min(choices)[2]] if choices else []
+        si = mark["inter_id"]
+        sym = layout.syms[si]
+        if sym.staff not in staves:
+            continue
+        spacing = layout.staves[sym.staff].sp
+        candidates = []
+        for item in staves[sym.staff]:
+            _, y, right, bottom = item["box"]
+            note = notes[item["id"]]
+            if (
+                item["dots"] == 1
+                and len(note.findall("dot")) == 1
+                and 0 < sym.cx - right < 2.5 * spacing
+                and abs(sym.cy - (y + bottom) / 2) <= spacing
+            ):
+                candidates.append(note)
+        if len(candidates) == 1:
+            matches[candidates[0]].append(si)
+    return {ids[0]: [("ad", note)] for note, ids in matches.items() if len(ids) == 1}
 
 
 def _entry(mark: dict, index: int, code: str, shape: str, measure: dict) -> dict:
@@ -136,10 +126,10 @@ def bind(xml: str, items: list, marks: list, layout) -> tuple[str, list, list]:
                         direction,
                     )
                 )
+    links.update(_dot_links(marks, layout, staves, notes))
     linked, readonly = [], []
     for i, mark in enumerate(marks, len(items) + 1):
         si = mark["inter_id"]
-        sym = layout.syms[si]
         family = mark["shape"].split("_")[0]
         targets = links[si]
         if family == "curve" and targets:
@@ -158,31 +148,12 @@ def bind(xml: str, items: list, marks: list, layout) -> tuple[str, list, list]:
             ]
             if valid:
                 targets = valid
-        if not targets and sym.staff in staves:
-            near = _nearby(sym, staves[sym.staff], family, layout.staves[sym.staff].sp)
-            targets = [("region", notes[a["id"]]) for a in near]
-            if family == "dots" and near:
-                note = notes[near[0]["id"]]
-                if (
-                    len(note.findall("dot")) == 1
-                    and mark["shape"] == "dots_1"
-                    and "__ad-" not in note.get("id")
-                ):
-                    targets = [("ad", note)]
-        if not targets and staves:
-            # Navigation only. Resolve unassigned symbols to a position on the
-            # nearest nonempty staff, never to an editable XML owner.
-            staff = min(staves, key=lambda k: abs(layout.staves[k].mid - sym.cy))
-            a = min(staves[staff], key=lambda v: abs(v["box"][0] - sym.cx))
-            targets = [("region", notes[a["id"]])]
         entry = None
         if targets:
             if targets[0][0] == "wg":
                 entry = _wedge(mark, i, targets, measures)
             else:
                 entry = _attach(mark, i, targets, measures)
-            if targets[0][0] == "region":
-                mark["approximate"] = True
             mark["target_ids"] = list(
                 dict.fromkeys(
                     n.get("id").split("__")[1].replace("n-s1-", "s1:")

@@ -296,3 +296,24 @@ def test_copista_grace_and_trill_source_ranges() -> None:
     doc = scores_to_jianpu_document(musicxml_to_scores(xml))
     tokens = {a.source_id: doc.text[a.start_utf16 : a.end_utf16] for a in doc.anchors}
     assert tokens == {"s1:i1": "2", "s1:i2": "1", "s1:i3": "^r"}
+
+
+def test_copista_structural_marks_and_ambiguous_dots_stay_read_only() -> None:
+    from types import SimpleNamespace
+    from engines.copista.origins import bind
+
+    xml = """<score-partwise><part id="P1"><measure number="1">
+    <note id="st__n-s1-i1"><dot/></note></measure></part></score-partwise>"""
+    items = [dict(id=1, staff=0, copied=False, origins=[], box=[0, 0, 10, 10], dots=1)]
+    shapes = ["barLine_single", "clef_G2", "flag", "tupletNum", "dots_1", "dots_1"]
+    marks = [dict(inter_id=i, shape=name) for i, name in enumerate(shapes)]
+    layout = SimpleNamespace(
+        syms=[SimpleNamespace(staff=0, cx=13, cy=5)] * len(marks),
+        staves=[SimpleNamespace(sp=10)],
+    )
+    _, linked, inspections = bind(xml, items, marks, layout)
+    assert not linked
+    assert len(inspections) == len(shapes)
+    assert not any("target_ids" in mark or "approximate" in mark for mark in inspections)
+    _, linked, inspections = bind(xml, items, marks[:-1], layout)
+    assert [e["shape"] for e in linked] == ["AUGMENTATION_DOT"]

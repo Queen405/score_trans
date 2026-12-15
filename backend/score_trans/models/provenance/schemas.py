@@ -38,7 +38,6 @@ class LocatedMark(BaseModel):
 
 
 class InspectionMark(LocatedMark):
-    approximate: bool = False
     target_ids: list[str] = Field(default_factory=list)
 
 
