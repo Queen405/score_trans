@@ -2,6 +2,7 @@
   <div class="sv-path-input">
     <NInput
       v-model:value="directory"
+      :readonly="allowOpen"
       :input-props="{ 'aria-label': label, spellcheck: false }"
       :placeholder="placeholder"
       size="small"
@@ -9,6 +10,7 @@
     <button
       type="button"
       class="sv-action"
+      v-if="!allowOpen"
       @click="browse"
     >
       <NIcon :component="FolderOpenOutline" />

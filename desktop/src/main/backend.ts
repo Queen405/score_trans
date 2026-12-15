@@ -45,6 +45,10 @@ export class BackendProcess {
     const storagePaths = activeStoragePaths()
     const backendEnv = {
       ...env,
+      ...(app.isPackaged ? {
+        TEMP: app.getPath('temp'), TMP: app.getPath('temp'), TMPDIR: app.getPath('temp'),
+        SCORE_TRANS_EXPORT_DIR: path.join(storagePaths.dataDir, '..', 'exports'),
+      } : {}),
       SCORE_TRANS_DATA_DIR: storagePaths.dataDir,
       SCORE_TRANS_CACHE_DIR: storagePaths.cacheDir,
       SCORE_TRANS_API_TOKEN: this.apiToken,

@@ -14,7 +14,21 @@ function configPath(): string {
   return path.join(app.getPath('userData'), 'storage-paths.json')
 }
 
+function packagedRoot(): string {
+  if (ELECTRON_USER_DATA_DIR && path.isAbsolute(ELECTRON_USER_DATA_DIR)) {
+    return path.dirname(ELECTRON_USER_DATA_DIR)
+  }
+  const folder = process.platform === 'darwin'
+    ? path.resolve(process.resourcesPath, '../../..', 'ScoreTrans')
+    : path.dirname(app.getPath('exe'))
+  return path.join(folder, 'UserData')
+}
+
 function readConfig(): StorageConfig {
+  if (app.isPackaged) {
+    const root = packagedRoot()
+    return { dataDir: path.join(root, 'data'), cacheDir: path.join(root, 'cache') }
+  }
   const file = configPath()
   if (!fs.existsSync(file)) {
     const dataDir = path.join(app.getPath('home'), '.score_trans')
@@ -54,7 +68,19 @@ export function loadStoragePaths(): StoragePaths {
 }
 
 export function configureElectronStoragePaths(): void {
-  if (ELECTRON_USER_DATA_DIR) {
+  if (app.isPackaged) {
+    const root = packagedRoot()
+    for (const name of ['electron', 'downloads', 'logs', 'temp', 'exports', 'data', 'cache']) {
+      const dir = path.join(root, name)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.accessSync(dir, fs.constants.W_OK)
+    }
+    app.setPath('userData', path.join(root, 'electron'))
+    app.setPath('temp', path.join(root, 'temp'))
+    app.setPath('downloads', path.join(root, 'downloads'))
+    app.setAppLogsPath(path.join(root, 'logs'))
+    app.setPath('crashDumps', path.join(root, 'logs'))
+  } else if (ELECTRON_USER_DATA_DIR) {
     if (!path.isAbsolute(ELECTRON_USER_DATA_DIR)) {
       throw new Error('SCORE_TRANS_ELECTRON_USER_DATA_DIR must be an absolute path')
     }
@@ -68,6 +94,7 @@ export function configureElectronStoragePaths(): void {
 }
 
 export function saveStoragePaths(update: StoragePathUpdate): StoragePaths {
+  if (app.isPackaged) return activeStoragePaths()
   const { dataDir, cacheDir, pending } = readConfig()
   const current = pending ?? { dataDir, cacheDir }
   const next = {
