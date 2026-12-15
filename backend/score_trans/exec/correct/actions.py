@@ -55,6 +55,15 @@ class CorrectActions:
                 )
         sheets = self._load_entities(req.omr_file_id, req.source_map_file_id)
         entities = entity_index(sheets)
+        readonly = {
+            key for key, entity in entities.items() if entity.tag == "inspection"
+        }
+        if readonly.intersection(req.deleted_source_ids) or readonly.intersection(
+            req.candidate_selections
+        ):
+            raise ValueError("仅供查看的识别标记不能删除或替换")
+        for key in readonly:
+            del entities[key]
         glyphs = {
             glyph.glyph_id: glyph
             for sheet in sheets
@@ -133,7 +142,7 @@ def _to_entities_response(sheets: list[CorrectableSheet]) -> EntitiesResponse:
                         bounds_w=entity.bounds[2],
                         bounds_h=entity.bounds[3],
                         is_structural=entity.is_structural,
-                        musicxml_locator=entity.musicxml_locator,
+                        musicxml_locator=entity.musicxml_locator or None,
                         hit_path=entity.hit_path,
                         candidates=[
                             CandidateDTO(shape=shape, score=score, score_kind=kind)

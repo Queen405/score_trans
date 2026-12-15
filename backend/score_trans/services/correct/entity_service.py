@@ -8,6 +8,7 @@ from pathlib import Path
 from ...domain.omr_marks import accepts_candidate
 from ...models.provenance.schemas import (
     BoundingBox,
+    LocatedMark,
     SourceGlyph,
     SourceMap,
     SourceElement,
@@ -320,29 +321,35 @@ def copista_entities(source_map: SourceMap) -> list[CorrectableSheet]:
             s.sheet_index,
             s.width,
             s.height,
-            tuple(_copista_entity(e, s.sheet_index) for e in s.elements),
+            tuple(
+                _copista_entity(e, s.sheet_index) for e in (*s.elements, *s.inspections)
+            ),
         )
         for s in source_map.sheets
     ]
 
 
-def _copista_entity(e: SourceElement, index: int) -> CorrectableEntity:
+def _copista_entity(e: LocatedMark, index: int) -> CorrectableEntity:
+    linked = e if isinstance(e, SourceElement) else None
+    tag = "rest" if e.shape.endswith("_REST") else "head"
     return CorrectableEntity(
         source_id=e.source_id,
         inter_id=str(e.inter_id),
         score_kind="onnx",
         sheet_index=index,
-        tag="rest" if e.shape.endswith("_REST") else "head",
+        tag=tag if linked else "inspection",
         shape=e.shape,
         grade=e.grade,
         bounds=tuple(
             round(v) for v in (e.bounds.x, e.bounds.y, e.bounds.width, e.bounds.height)
         ),
-        is_structural=False,
-        musicxml_attribute="id",
-        musicxml_locator=e.musicxml_locator.contains,
+        is_structural=linked is None,
+        musicxml_attribute="id" if linked else "",
+        musicxml_locator=linked.musicxml_locator.contains if linked else "",
         hit_path=e.hit_path,
-        candidates=tuple((c.shape, c.score, c.score_kind) for c in e.candidates),
-        part_id=e.measure.part_id if e.measure else None,
-        measure_number=e.measure.number if e.measure else None,
+        candidates=tuple((c.shape, c.score, c.score_kind) for c in linked.candidates)
+        if linked
+        else (),
+        part_id=linked.measure.part_id if linked and linked.measure else None,
+        measure_number=linked.measure.number if linked and linked.measure else None,
     )

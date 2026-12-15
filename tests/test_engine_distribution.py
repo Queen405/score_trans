@@ -136,6 +136,16 @@ def test_copista_entities_without_omr(tmp_path: Path) -> None:
         height=1400,
         overlay_file="final.png",
         elements=[entity],
+        inspections=[
+            dict(
+                source_id="s1:mark2",
+                inter_id=2,
+                shape="beam",
+                grade=0.88,
+                bounds=entity["bounds"],
+                hit_path="M317 306h8v1h-8Z",
+            )
+        ],
     )
     mapping.write_text(
         json.dumps(dict(version=3, recognizer="copista", sheets=[sheet]))
@@ -153,3 +163,18 @@ def test_copista_entities_without_omr(tmp_path: Path) -> None:
         "onnx",
         0.998,
     )
+    from score_trans.models.correct.schemas import CorrectionRequest
+
+    mark = result.sheets[0].entities[1]
+    assert mark.tag == "inspection" and mark.grade == 0.88
+    assert mark.musicxml_locator is None and not mark.candidates and mark.hit_path
+    for delete in (True, False):
+        req = CorrectionRequest(
+            original_musicxml="<score-partwise/>",
+            omr_file_id="",
+            source_map_file_id="source-map",
+            deleted_source_ids=[mark.source_id] if delete else [],
+            candidate_selections={} if delete else {mark.source_id: "NOTEHEAD_VOID"},
+        )
+        with pytest.raises(ValueError, match="仅供查看"):
+            CorrectActions(uploads=Files()).apply_corrections(req)

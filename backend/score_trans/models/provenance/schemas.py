@@ -28,13 +28,16 @@ class ShapeCandidate(BaseModel):
     score_kind: str
 
 
-class SourceElement(BaseModel):
+class LocatedMark(BaseModel):
     source_id: str
     inter_id: int
     shape: str
     grade: float
     bounds: BoundingBox
     hit_path: str
+
+
+class SourceElement(LocatedMark):
     musicxml_locator: MusicXmlLocator
     measure: SourceMeasureLocator | None = None
     candidates: list[ShapeCandidate] = Field(default_factory=list)
@@ -45,6 +48,7 @@ class SourceMapSheet(BaseModel):
     width: int
     height: int
     overlay_file: str
+    inspections: list[LocatedMark] = Field(default_factory=list)
     elements: list[SourceElement] = Field(default_factory=list)
     glyphs: list["SourceGlyph"] = Field(default_factory=list)
 
