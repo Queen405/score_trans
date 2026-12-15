@@ -5,7 +5,7 @@ import { createLoader } from './lib/load-source.mjs'
 import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
 
 const require = createRequire(import.meta.url)
-const { effectScope, nextTick } = require('vue')
+const { effectScope, nextTick, ref } = require('vue')
 const { createPinia, setActivePinia } = require('pinia')
 const load = (file, mocks = {}) => createLoader(mocks)(file)
 
@@ -33,6 +33,7 @@ function fixture(t) {
   const settings = stores.useSettingsStore()
   settings.beginEdit()
   const imports = {
+    '../../stores/engineState': { selectedEngine: ref('audiveris'), engineState: ref({}) },
     '../../stores/settings': stores,
     '../../stores/log': { useLogStore: () => ({}) },
     '../../i18n': {}, '../../i18n/notice': {},
@@ -47,7 +48,7 @@ function fixture(t) {
 
 test('the five settings categories expose all rows and labels in both languages', () => {
   assert.deepEqual(Object.keys(categories).map(category => ids(visibleSettings(category, '')).length),
-    [9, 14, 9, 24, 4])
+    [9, 17, 9, 24, 4])
   assert.equal(new Set(settingsGroups.map(group => group.title)).size, settingsGroups.length)
   for (const group of settingsGroups) {
     for (const key of [group.title, ...group.fields.map(f => f.label)]) {
@@ -253,4 +254,18 @@ test('layout preview aborts stale reads and releases the last complete page on d
   assert.deepEqual([...view.pages.value], ['blob:new'])
   scope.stop()
   assert.deepEqual(released, ['blob:new'])
+})
+
+test('Copista exposes exactly three controls for either device', t => {
+  const { browser, imports } = fixture(t)
+  browser.category.value = 'tools-storage'
+  const engine = imports['../../stores/engineState'].selectedEngine
+  for (const device of ['copista-cpu', 'copista-cuda']) {
+    engine.value = device
+    assert.deepEqual([...browser.matches.value.get('tools.copista')],
+      ['copistaConfidence', 'copistaCandidates', 'copistaAttention'])
+    assert.equal(browser.matches.value.has('tools.performance'), false)
+  }
+  engine.value = 'audiveris'
+  assert.equal(browser.matches.value.has('tools.copista'), false)
 })

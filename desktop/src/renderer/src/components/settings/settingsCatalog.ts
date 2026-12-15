@@ -108,6 +108,11 @@ export const settingsGroups: SettingsGroup[] = [
     { id: 'audiverisPath', label: 'tools.audiveris', keywords: 'jar gradlew 识别程序 五线谱' },
     { id: 'javaHome', label: 'tools.javaHome', keywords: 'JDK 25' },
   ] },
+  { category: 'tools-storage', title: 'tools.copista', fields: [
+    { id: 'copistaConfidence', label: 'tools.copistaConfidence' },
+    { id: 'copistaCandidates', label: 'tools.copistaCandidates' },
+    { id: 'copistaAttention', label: 'tools.copistaAttention' },
+  ] },
   { category: 'tools-storage', title: 'tools.performance', fields: [
     { id: 'audiverisMaxHeap', label: 'tools.maxHeap', keywords: 'JVM Java RAM GB' },
     { id: 'omrMaxParallelPages', label: 'tools.omrMaxParallelPages', keywords: '并发 parallel' },

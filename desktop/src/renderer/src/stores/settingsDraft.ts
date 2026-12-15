@@ -33,6 +33,9 @@ interface Preferences {
   audiverisStepTimeoutSeconds: number
   audiverisBinarizationThreshold: number
   pdfUploadDpi: number
+  copistaConfidence: number
+  copistaCandidates: boolean
+  copistaAttention: boolean
   audiverisAutoUpscale: boolean
   audiverisMinImageEdge: number
   targetKey: TargetKey
@@ -119,6 +122,9 @@ export function readPreferences(data: Partial<SettingsResponse>): Preferences {
     ...recognitionPreferences(data),
     ...notationPreferences(data),
     pdfUploadDpi: data.pdf_upload_dpi ?? 0,
+    copistaConfidence: data.copista_confidence ?? 5,
+    copistaCandidates: data.copista_candidates ?? false,
+    copistaAttention: data.copista_attention ?? false,
     audiverisAutoUpscale: data.audiveris_auto_upscale ?? true,
     audiverisMinImageEdge: data.audiveris_min_image_edge ?? 2500,
     outputDir: data.output_dir ?? '',

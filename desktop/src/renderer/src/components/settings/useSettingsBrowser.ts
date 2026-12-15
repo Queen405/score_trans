@@ -15,6 +15,7 @@ import { useSettingsText } from './useSettingsText'
 function engineGroup(group: SettingsGroup) {
   const audiveris = selectedEngine.value === 'audiveris'
   const fields = group.fields.filter(({ id }) => {
+    if (id.startsWith('copista')) return !audiveris
     if (id === 'javaHome' || id === 'audiverisPath') return !engineState.value.installed && audiveris
     return audiveris || !(id.startsWith('audiveris') || id === 'omrMaxParallelPages')
   })

@@ -18,6 +18,23 @@
     :options="parallelOptions"
     :label="label"
   />
+  <SettingsNumber
+    v-else-if="field === 'copistaConfidence'"
+    v-model="draft.copistaConfidence"
+    :label="label"
+    :min="1"
+    :max="50"
+    :step="1"
+    unit="%"
+    @invalid="$emit('invalid', $event)"
+  />
+  <NSwitch
+    v-else-if="field === 'copistaCandidates' || field === 'copistaAttention'"
+    v-model:value="draft[field]"
+    :disabled="field === 'copistaCandidates' && draft.copistaConfidence <= 1"
+    :aria-label="label"
+    size="small"
+  />
   <NSwitch
     v-else-if="field === 'audiverisScanExtraCandidates' || field === 'audiverisAutoUpscale'"
     v-model:value="draft[field]"

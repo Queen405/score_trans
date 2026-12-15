@@ -18,6 +18,9 @@ export function recognitionToolSettings(
     audiveris_step_timeout_seconds: next.audiverisStepTimeoutSeconds,
     audiveris_binarization_threshold: next.audiverisBinarizationThreshold,
     pdf_upload_dpi: next.pdfUploadDpi,
+    copista_confidence: next.copistaConfidence,
+    copista_candidates: next.copistaCandidates,
+    copista_attention: next.copistaAttention,
     audiveris_auto_upscale: next.audiverisAutoUpscale,
     audiveris_min_image_edge: next.audiverisMinImageEdge,
   }
