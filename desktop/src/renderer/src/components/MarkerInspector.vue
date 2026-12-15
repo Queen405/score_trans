@@ -282,6 +282,11 @@ function labelFor(shape: string): string {
   white-space: nowrap;
 }
 
+.inspecting .marker-inspector__title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .marker-inspector__title {
   font-size: 12px;
   font-weight: 600;
