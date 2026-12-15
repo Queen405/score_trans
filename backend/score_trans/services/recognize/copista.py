@@ -11,6 +11,7 @@ import sys
 import threading
 from ...models.common.errors import ExternalToolError
 from ...models.common.messages import msg
+from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObservation, OmrObserver
 
 
@@ -43,6 +44,7 @@ class Worker:
         self.lock = threading.Lock()
         self.process: subprocess.Popen[str] | None = None
         self.timer: threading.Timer | None = None
+        self.supports_settings = False
         self.messages: Queue[str] = Queue()
 
     def _stop(self) -> None:
@@ -59,6 +61,7 @@ class Worker:
 
     def _start(self, args: list[str], out: Path) -> None:
         self._stop()
+        self.supports_settings = False
         self.messages = Queue()
         with (out / "worker.log").open("wb") as log:
             proc = subprocess.Popen(
@@ -88,6 +91,8 @@ class Worker:
             if "error" in event:
                 raise ExternalToolError(f"Copista: {event['error']}")
             stage = event["stage"]
+            if stage == "ready":
+                self.supports_settings = event.get("settings", False)
             if stage == "done":
                 return
             progress = {
@@ -116,7 +121,10 @@ class Worker:
         version: str,
         observer: OmrObserver | None,
         timeout: int = 120,
+        *,
+        config: ToolConfig | None = None,
     ) -> Path:
+        options = config or ToolConfig()
         out.mkdir(parents=True, exist_ok=True)
         with self.lock:
             if self.timer:
@@ -136,12 +144,21 @@ class Worker:
                             input=str(source.resolve()),
                             directory=str(out.resolve()),
                             version=version,
+                            confidence=options.copista_confidence,
+                            candidates=options.copista_candidates,
+                            attention=options.copista_attention,
                         )
                     )
                     + "\n"
                 )
                 self.process.stdin.flush()
                 self._receive(out, observer, timeout)
+                if not self.supports_settings and (
+                    options.copista_confidence != 5
+                    or options.copista_candidates
+                    or options.copista_attention
+                ):
+                    raise ExternalToolError("请更新 Copista 引擎以使用识别设置")
             except (OSError, ValueError, Empty) as exc:
                 self._stop()
                 raise ExternalToolError(f"Copista: {exc or 'timeout'}") from exc

@@ -28,6 +28,9 @@ class ToolConfig:
     audiveris_step_timeout_seconds: int = 120
     audiveris_binarization_threshold: int = 0
     pdf_upload_dpi: int = 0
+    copista_confidence: int = 5
+    copista_candidates: bool = False
+    copista_attention: bool = False
     audiveris_auto_upscale: bool = True
     audiveris_min_image_edge: int = 2500
     enable_omr_ocr: bool = False

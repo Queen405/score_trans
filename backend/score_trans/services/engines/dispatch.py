@@ -29,6 +29,7 @@ def recognize(
                     Path(out),
                     release.version,
                     observer,
+                    config=config,
                 )
             config = replace(
                 config,

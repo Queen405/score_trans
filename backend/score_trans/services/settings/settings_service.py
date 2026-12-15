@@ -158,6 +158,9 @@ def tool_config(values: SettingsSnapshot) -> ToolConfig:
             "audiveris_binarization_threshold", AUDIVERIS_BINARIZATION_THRESHOLD
         ),
         pdf_upload_dpi=values.get_int("pdf_upload_dpi", 0),
+        copista_confidence=min(50, max(1, values.get_int("copista_confidence", 5))),
+        copista_candidates=values.get_bool("copista_candidates"),
+        copista_attention=values.get_bool("copista_attention"),
         audiveris_auto_upscale=values.get_bool(
             "audiveris_auto_upscale", AUDIVERIS_AUTO_UPSCALE
         ),

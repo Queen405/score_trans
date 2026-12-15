@@ -337,3 +337,30 @@ def test_jianpu_text_svg_request_accepts_page_image_for_ocr_overlay() -> None:
     assert "page_image_file_id" in schema["properties"]
     assert "ocr_text" in schema["properties"]
     assert "include_ocr_text" in schema["properties"]
+
+
+def test_copista_recognition_settings(tmp_path: Path) -> None:
+    from score_trans.services.settings.settings_service import tool_config
+
+    app = create_app()
+    service = SettingsService(SettingsDao(tmp_path / "copista.db"))
+    app.dependency_overrides[get_settings_actions] = lambda: SettingsActions(service)
+    client = TestClient(app)
+    initial = client.get("/settings").json()
+    assert initial["copista_confidence"] == 5
+    assert not initial["copista_candidates"] and not initial["copista_attention"]
+    changes = {
+        "copista_confidence": 12,
+        "copista_candidates": True,
+        "copista_attention": True,
+    }
+    assert client.put("/settings", json=changes).is_success
+    for invalid in [0, 51, 2.5, True]:
+        assert (
+            client.put("/settings", json={"copista_confidence": invalid}).status_code
+            == 422
+        )
+    saved = client.get("/settings").json()
+    config = tool_config(service.get_all())
+    for key, value in changes.items():
+        assert saved[key] == getattr(config, key) == value

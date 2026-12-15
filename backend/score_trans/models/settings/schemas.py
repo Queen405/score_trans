@@ -78,6 +78,9 @@ class SettingsResponse(A4VerticalGapRequest):
     audiveris_step_timeout_seconds: int = Field(default=120, ge=1, le=2_147_483_647)
     audiveris_binarization_threshold: int = 0
     pdf_upload_dpi: int = 0
+    copista_confidence: int = Field(default=5, ge=1, le=50)
+    copista_candidates: bool = False
+    copista_attention: bool = False
     audiveris_auto_upscale: bool = True
     audiveris_min_image_edge: int = 2500
     data_dir: str
@@ -148,6 +151,9 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
     )
     audiveris_binarization_threshold: int | None = Field(default=None, ge=0, le=254)
     pdf_upload_dpi: int | None = Field(default=None, ge=0, le=600)
+    copista_confidence: Annotated[int, Field(ge=1, le=50, strict=True)] | None = None
+    copista_candidates: bool | None = None
+    copista_attention: bool | None = None
     audiveris_auto_upscale: bool | None = None
     audiveris_min_image_edge: int | None = Field(default=None, ge=0, le=10000)
     output_dir: str | None = None
