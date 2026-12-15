@@ -4,8 +4,8 @@
     role="dialog"
     :aria-label="title"
   >
-    <header class="marker-inspector__head">
-      <span class="marker-inspector__chip">
+    <header class="marker-inspector__head" :class="{ inspecting: tag === 'inspection' }">
+      <span v-if="tag !== 'inspection'" class="marker-inspector__chip">
         <RecognitionSymbol
           :shape="displayShape"
           :background="false"
@@ -21,7 +21,11 @@
           :title="title"
         >{{ title }}</span>
         <span
-          v-if="!hasCurrentScore"
+          v-if="tag === 'inspection'"
+          class="marker-inspector__subtitle"
+        >{{ displayShape }}</span>
+        <span
+          v-else-if="!hasCurrentScore"
           class="marker-inspector__subtitle"
         >{{ scoreLabel }}</span>
       </span>
@@ -109,7 +113,7 @@
         v-else
         class="marker-inspector__empty"
       >
-        {{ t('convert.marker.noTopFive') }}
+        {{ tag === 'inspection' ? t('convert.marker.inspectOnly') : t('convert.marker.noTopFive') }}
       </p>
     </div>
   </section>
@@ -160,6 +164,17 @@ const title = computed(() => {
   if (props.mode === 'glyph' && !props.selectedShape) {
     return t('convert.marker.suspiciousGlyph')
   }
+  if (props.tag === 'inspection') {
+    const [family, value, shift] = displayShape.value.split('_')
+    if (family === 'clef' && (value === 'G2' || value === 'F4')) {
+      const suffix = shift === '8b' ? '_8VB' : shift === '8a' ? '_8VA' : ''
+      return labelFor(`${value[0]}_CLEF${suffix}`)
+    }
+    if (family === 'accid' && value) return labelFor(value.toUpperCase())
+    if (family === 'meterSig' && shift) return `${value}/${shift}`
+    if (family === 'dynam' && value) return value
+    return t(`convert.marker.copista.${family}`)
+  }
   return labelFor(displayShape.value)
 })
 
@@ -174,7 +189,7 @@ const currentPercent = computed(() => (
   hasCurrentScore.value ? formatScorePercent(props.currentScore) : '—'
 ))
 
-const scoreLabel = computed(() => (
+const scoreLabel = computed(() => props.tag === 'inspection' ? t('convert.marker.detectionScore') : (
   hasCurrentScore.value
     ? t('convert.marker.currentScore')
     : t('convert.marker.notRecognized')
@@ -224,6 +239,10 @@ function labelFor(shape: string): string {
   padding: 10px 10px 9px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 8%, var(--border-light));
   background: color-mix(in srgb, var(--accent) 4%, var(--bg-elevated));
+}
+
+.marker-inspector__head.inspecting {
+  grid-template-columns: minmax(0, 1fr) auto 24px;
 }
 
 .marker-inspector__chip {
