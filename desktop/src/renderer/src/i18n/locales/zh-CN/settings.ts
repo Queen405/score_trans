@@ -1,5 +1,10 @@
 const settings = {
-  engine: { title: '识别引擎', default: '默认', choose: '设为默认', missing: '未安装', install: '下载安装', cancel: '取消', check: '检查更新', update: '更新或修复', remove: '卸载', removeConfirm: '卸载此引擎并保留历史记录？', unsupported: '此平台暂不支持该版本', confirm: '完整下载约 {download} MB，解压约 {space} MB。已安装组件会复用。', hint: 'CPU 与 CUDA 共享模型。GPU 失败时请手动切换。下方 Java 和图像预处理参数仅用于 Audiveris。' },
+  engine: {
+    browse: '选择目录',
+    resetPath: '恢复默认目录',
+    copy: '将已安装的组件复制到 {path}，校验成功后切换。原文件会保留，请预留足够空间。',
+    changed: '安装目录已保存',
+    title: '识别引擎', default: '默认', choose: '设为默认', missing: '未安装', install: '下载安装', cancel: '取消', check: '检查更新', update: '更新或修复', remove: '卸载', removeConfirm: '卸载此引擎并保留历史记录？', unsupported: '此平台暂不支持该版本', confirm: '完整下载约 {download} MB，解压约 {space} MB。已安装组件会复用。', hint: '同一目录下的 CPU 和 CUDA 共享模型。选择目录后立即生效，组件存放在 ScoreTrans-components 子目录。GPU 失败时请手动切换。下方 Java 和图像预处理参数仅用于 Audiveris。' },
   view: {
     search: '搜索设置名称、功能或关键字',
     noResults: '没有匹配的设置',

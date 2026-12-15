@@ -1,4 +1,4 @@
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useDialog, useMessage } from 'naive-ui'
 import { changeEngine, engineStatus, type Engine, type EngineAction } from '../api/engines'
 import { t } from '../i18n'
@@ -21,10 +21,10 @@ export function useEngines() {
     else message.error(result.error.message)
   }
   onMounted(refresh)
-  async function run(engine: Engine, action: EngineAction['action']) {
-    const timer = action === 'install' ? window.setInterval(refresh, 600) : undefined
+  async function run(engine: Engine, action: EngineAction['action'], path?: string) {
+    const timer = action === 'install' || action === 'directory' ? window.setInterval(refresh, 600) : undefined
     try {
-      const result = await changeEngine({ engine, action })
+      const result = await changeEngine({ engine, action, directory: path })
       if (result.error) {
         message.error(result.error.message)
         return false
@@ -36,6 +36,34 @@ export function useEngines() {
       window.clearInterval(timer)
     }
   }
+  const changing = ref<Engine | null>(null)
+  const directory = (key: Engine) => state.value.directories?.[key] ?? state.value.default_directory ?? ''
+
+  async function chooseDirectory(key: Engine, reset = false) {
+    if (changing.value || state.value.busy) return
+    changing.value = key
+    try {
+      const path = reset ? '' : await window.api.selectDirectory()
+      if (!reset && !path) return
+      if (state.value.installed?.[key]) {
+        const confirmed = await new Promise<boolean>(resolve => dialog.info({
+          title: names[key],
+          content: t('settings.engine.copy', { path: path || state.value.default_directory || '' }),
+          positiveText: t('common.action.continue'),
+          negativeText: t('common.action.cancel'),
+          onPositiveClick: () => resolve(true),
+          onAfterLeave: () => resolve(false),
+        }))
+        if (!confirmed) return
+      }
+      if (await run(key, 'directory', path || '')) message.success(t('settings.engine.changed'))
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      changing.value = null
+    }
+  }
+
   async function install(engine: Engine) {
     if (!await run(engine, 'check')) return false
     const release = state.value.available?.[engine]
@@ -55,5 +83,5 @@ export function useEngines() {
     }))
     return ok && await run(engine, 'install')
   }
-  return { state, names, keys, selected, options, install, run, refresh }
+  return { state, names, keys, selected, options, install, run, refresh, directory, changing, chooseDirectory }
 }
