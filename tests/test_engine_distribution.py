@@ -178,3 +178,39 @@ def test_copista_entities_without_omr(tmp_path: Path) -> None:
         )
         with pytest.raises(ValueError, match="仅供查看"):
             CorrectActions(uploads=Files()).apply_corrections(req)
+
+
+def test_copista_ink_and_inspection_paths(tmp_path: Path) -> None:
+    from PIL import Image
+    from engines.copista.ink import BLUE, GREEN, PURPLE, render
+
+    page = Image.new("L", (100, 70), 255)
+    page.paste(0, (11, 30, 19, 37))
+    page.paste(0, (18, 7, 19, 32))
+    page.paste(0, (45, 9, 47, 52))
+    page.paste(0, (60, 16, 64, 25))
+    page.paste(0, (5, 55, 90, 57))
+    page.putpixel((33, 61), 0)
+    out = tmp_path / "final.png"
+    marks = [
+        (0, "measure", [0, 0, 99, 69], 1.0),
+        (1, "note_quarter", [11, 30, 18, 36], 0.98),
+        (2, "barLine_single", [44, 8, 48, 53], 0.85),
+        (3, "accid_flat", [58, 14, 66, 27], 0.86),
+        (4, "curve", [-1, 54, 102, 73], 0.92),
+        (5, "flag", [100, 4, 110, 20], 0.8),
+    ]
+    inspections = render(page, marks, out, {1})
+    assert {m["shape"] for m in inspections} == {
+        "barLine_single",
+        "accid_flat",
+        "curve",
+    }
+    assert all(m["hit_path"] for m in inspections)
+    with Image.open(out) as layer:
+        assert layer.getpixel((45, 11)) == BLUE
+        assert layer.getpixel((60, 18)) == PURPLE
+        assert layer.getpixel((18, 12)) == GREEN
+        assert layer.getpixel((32, 55)) == GREEN
+        assert layer.getpixel((33, 61))[3] == 0
+        assert layer.getpixel((44, 11))[3] == 0

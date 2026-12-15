@@ -10,7 +10,8 @@ from typing import Any
 CORE = Path(__file__).resolve().parent
 MODELS, COMMON, ORT, CUDA = sys.argv[1:5]
 sys.path[:0] = [str(CORE), str(CORE / "src"), COMMON, ORT]
-from PIL import Image, ImageDraw  # noqa: E402
+from ink import render  # noqa: E402
+from PIL import Image  # noqa: E402
 from copisteria import pipeline, write, detect  # noqa: E402
 from adapter import load  # noqa: E402
 
@@ -19,13 +20,15 @@ def send(**event: Any) -> None:
     print(json.dumps(event, default=float), file=sys.__stdout__, flush=True)
 
 
-def overlay(out: Path, size: tuple[int, int], boxes: list, stage: str) -> None:
-    canvas = Image.new("RGBA", size)
-    draw = ImageDraw.Draw(canvas)
-    for box in boxes:
-        draw.rectangle(box, fill=(0, 148, 178, 45), outline=(0, 117, 154, 220), width=2)
-    canvas.save(out / (stage + ".png"))
-    send(stage=stage)
+def recognized(rd, mapped: set[int]):
+    for sym in rd.layout.syms:
+        if sym.synthetic:
+            continue
+        accepted = write._real(rd, sym.i)
+        if not accepted and (sym.cand or sym.i in rd.tok) and sym.i not in mapped:
+            continue
+        name = write._cls(rd, sym.i) if accepted else sym.cls
+        yield sym.i, name, sym.box, sym.p
 
 
 def symbol(a: dict) -> str:
@@ -118,7 +121,10 @@ def export(rd, dets, im, out: Path, version: str) -> None:
                     staff.mid * 1000 / im.height,
                 ]
             )
+    mapped = {a["si"] for a in items if "part" in a}
+    inspections = render(im, recognized(rd, mapped), out / "final.png", mapped)
     sheet = dict(
+        inspections=inspections,
         sheet_index=1,
         width=im.width,
         height=im.height,
@@ -137,7 +143,7 @@ def export(rd, dets, im, out: Path, version: str) -> None:
         json.dumps(data, default=float), encoding="utf8"
     )
     (out / "score.musicxml").write_text(xml, encoding="utf8")
-    overlay(out, im.size, [a["box"] for a in items], "final")
+    send(stage="final")
 
 
 def serve() -> None:
@@ -156,7 +162,11 @@ def serve() -> None:
         def detect_page(*args, **kwargs):
             rows = run(*args, **kwargs)
             stage = "refine" if (out / "detect.png").exists() else "detect"
-            overlay(out, im.size, [x["xyxy"] for x in rows], stage)
+            marks = (
+                (i, row["cls"], row["xyxy"], row["conf"]) for i, row in enumerate(rows)
+            )
+            render(im, marks, out / (stage + ".png"))
+            send(stage=stage)
             return rows
 
         det.run_array = detect_page
@@ -169,9 +179,8 @@ def serve() -> None:
             attention=False,
             image=im,
         )
-        overlay(
-            out, im.size, [s.box for s in rd.layout.syms if not s.synthetic], "context"
-        )
+        render(im, recognized(rd, set()), out / "context.png")
+        send(stage="context")
         export(rd, dets, im, out, job["version"])
         send(stage="done")
 
