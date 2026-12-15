@@ -28,12 +28,21 @@ class ShapeCandidate(BaseModel):
     score_kind: str
 
 
+class AttentionTarget(BaseModel):
+    shape: str
+    weight: float
+    x: int
+    y: int
+
+
 class LocatedMark(BaseModel):
     source_id: str
     inter_id: int
     shape: str
     grade: float
     bounds: BoundingBox
+    attention: list[AttentionTarget] = Field(default_factory=list)
+    low_confidence: bool = False
     hit_path: str
 
 

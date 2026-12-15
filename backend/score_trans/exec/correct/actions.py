@@ -136,6 +136,8 @@ def _to_entities_response(sheets: list[CorrectableSheet]) -> EntitiesResponse:
                         sheet_index=entity.sheet_index,
                         tag=entity.tag,
                         shape=entity.shape,
+                        attention=list(entity.attention),
+                        low_confidence=entity.low_confidence,
                         grade=entity.grade,
                         bounds_x=entity.bounds[0],
                         bounds_y=entity.bounds[1],

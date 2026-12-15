@@ -11,6 +11,7 @@ from ..common.types import (
     TargetKeyOrAuto,
 )
 from ..convert.schemas import MusicXmlBatchPage
+from ..provenance.schemas import AttentionTarget
 from ..provenance.schemas import SourceTextAttachment, TextAnchor
 from ..render.layout import A4LayoutRequest
 
@@ -28,6 +29,8 @@ class CorrectableEntityDTO(BaseModel):
     bounds_h: float
     is_structural: bool
     musicxml_locator: str | None = None
+    attention: list[AttentionTarget] = Field(default_factory=list)
+    low_confidence: bool = False
     hit_path: str | None = None
     candidates: list["CandidateDTO"] = Field(default_factory=list)
     current_score_kind: str = "audiveris_inter_grade"

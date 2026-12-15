@@ -1347,6 +1347,17 @@ export type components = {
             /** Warnings */
             warnings?: components["schemas"]["LocalizedMessage"][];
         };
+        /** AttentionTarget */
+        AttentionTarget: {
+            /** Shape */
+            shape: string;
+            /** Weight */
+            weight: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /** BatchCreateRequest */
         BatchCreateRequest: {
             /**
@@ -2327,6 +2338,8 @@ export type components = {
         };
         /** CorrectableEntityDTO */
         CorrectableEntityDTO: {
+            /** Attention */
+            attention?: components["schemas"]["AttentionTarget"][];
             /** Bounds H */
             bounds_h: number;
             /** Bounds W */
@@ -2350,6 +2363,11 @@ export type components = {
             inter_id: string;
             /** Is Structural */
             is_structural: boolean;
+            /**
+             * Low Confidence
+             * @default false
+             */
+            low_confidence?: boolean;
             /** Musicxml Locator */
             musicxml_locator?: string | null;
             /** Shape */
@@ -4503,6 +4521,21 @@ export type components = {
             audiveris_step_timeout_seconds?: number;
             /** Cache Dir */
             cache_dir: string;
+            /**
+             * Copista Attention
+             * @default false
+             */
+            copista_attention?: boolean;
+            /**
+             * Copista Candidates
+             * @default false
+             */
+            copista_candidates?: boolean;
+            /**
+             * Copista Confidence
+             * @default 5
+             */
+            copista_confidence?: number;
             /** Data Dir */
             data_dir: string;
             /**
@@ -4748,6 +4781,12 @@ export type components = {
             audiveris_scan_extra_candidates?: boolean | null;
             /** Audiveris Step Timeout Seconds */
             audiveris_step_timeout_seconds?: number | null;
+            /** Copista Attention */
+            copista_attention?: boolean | null;
+            /** Copista Candidates */
+            copista_candidates?: boolean | null;
+            /** Copista Confidence */
+            copista_confidence?: number | null;
             /** Enable Omr Ocr */
             enable_omr_ocr?: boolean | null;
             /** Java Home */

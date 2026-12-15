@@ -126,6 +126,7 @@ def test_copista_entities_without_omr(tmp_path: Path) -> None:
         inter_id=1,
         shape="NOTEHEAD_VOID",
         grade=0.998,
+        attention=[dict(shape="beam", weight=0.12, x=40, y=50)],
         bounds=dict(x=317, y=306, width=19, height=16),
         hit_path="M317 306Z",
         musicxml_locator=dict(contains="n-s1-i1"),
@@ -158,6 +159,7 @@ def test_copista_entities_without_omr(tmp_path: Path) -> None:
 
     result = CorrectActions(uploads=Files()).get_entities("", "source-map")
     item = result.sheets[0].entities[0]
+    assert item.attention[0].weight == 0.12
     assert (item.source_id, item.current_score_kind, item.grade) == (
         "s1:i1",
         "onnx",
@@ -321,3 +323,24 @@ def test_copista_structural_marks_and_ambiguous_dots_stay_read_only() -> None:
     )
     _, linked, inspections = bind(xml, items, marks[:-1], layout)
     assert [e["shape"] for e in linked] == ["AUGMENTATION_DOT"]
+
+
+def test_copista_candidates_preserve_recognized_ink(tmp_path: Path) -> None:
+    from PIL import Image
+    from engines.copista.ink import ORANGE, GREEN, render
+
+    page = Image.new("L", (80, 60), 255)
+    page.paste(0, (10, 10, 18, 18))
+    page.paste(0, (40, 10, 48, 18))
+    marks = [(1, "note_quarter", [10, 10, 18, 18], 0.94)]
+    candidates = [
+        (2, "note_half", [10, 10, 18, 18], 0.02),
+        (3, "note_half", [40, 10, 48, 18], 0.04),
+    ]
+    out = tmp_path / "overlay.png"
+    result = render(page, marks, out, {1: ""}, candidates)
+    assert len(result) == 1 and result[0]["low_confidence"]
+    assert result[0]["source_id"] == "s1:weak3"
+    with Image.open(out) as overlay:
+        assert overlay.getpixel((13, 13)) == GREEN
+        assert overlay.getpixel((43, 13)) == ORANGE

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ...domain.omr_marks import accepts_candidate
 from ...models.provenance.schemas import (
+    AttentionTarget,
     BoundingBox,
     LocatedMark,
     SourceGlyph,
@@ -108,6 +109,8 @@ class CorrectableEntity:
     pitch: float | None = None
     part_id: str | None = None
     measure_number: str | None = None
+    attention: tuple[AttentionTarget, ...] = ()
+    low_confidence: bool = False
     score_kind: str = "audiveris_inter_grade"
 
 
@@ -335,6 +338,8 @@ def _copista_entity(e: LocatedMark, index: int) -> CorrectableEntity:
     return CorrectableEntity(
         source_id=e.source_id,
         inter_id=str(e.inter_id),
+        attention=tuple(e.attention),
+        low_confidence=e.low_confidence,
         score_kind="onnx",
         sheet_index=index,
         tag=tag,
