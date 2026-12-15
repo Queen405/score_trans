@@ -8,6 +8,7 @@ from fractions import Fraction
 
 from ...models.score import (
     Event,
+    JianpuPitch,
     Measure,
     TextBlock,
 )
@@ -22,7 +23,7 @@ from .xml_directions import (
     _timed_direction_blocks,
     _is_dynamic_name,
 )
-from .xml_grace import GraceNotes
+from .xml_grace import GraceNotes, Lane
 from .xml_note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
 from .xml_pitch import _duration_from_child, _note_pitch
 from .xml_sources import _first_source, _note_provenance
@@ -30,6 +31,7 @@ from .xml_structure import _is_yes
 from .xml_timing import MeasureClock, apply_note_duration
 from .xml_tuplet_spans import TupletState
 from .xml_tuplets import (
+    _InferredTupletNote,
     _infer_unmarked_sextuplets,
     _recover_unmarked_time_modified_tuplets,
 )
@@ -68,6 +70,33 @@ def _new_event(
         pitch = _note_pitch(note, ns, target_key)
         event = Event(kind="note", duration=duration, pitches=[pitch] if pitch else [])
     return event
+
+
+def _note_lane(note: ET.Element, ns: str) -> Lane:
+    return (
+        _text(note.find(_q(ns, "staff"))) or "1",
+        _text(note.find(_q(ns, "voice"))) or "1",
+    )
+
+
+def _grace_pitch(note: ET.Element, ns: str, target_key: str) -> JianpuPitch | None:
+    pitch = _note_pitch(note, ns, target_key)
+    if pitch is not None:
+        origins = _note_provenance(note)
+        pitch.source_id = _first_source(origins, "note")
+        pitch.accidental_source_id = _first_source(origins, "accidental")
+    return pitch
+
+
+def _event_duration(
+    note: ET.Element, ns: str, divisions: int, inferred: _InferredTupletNote | None
+) -> Fraction:
+    duration = (
+        inferred.duration
+        if inferred is not None
+        else Fraction(int(_text(note.find(_q(ns, "duration"))) or 0), divisions)
+    )
+    return duration if duration > 0 else Fraction(1, 1)
 
 
 def _read_measure_events(
@@ -111,34 +140,17 @@ def _read_measure_events(
             continue
 
         note = child
-        lane = (
-            _text(note.find(_q(ns, "staff"))) or "1",
-            _text(note.find(_q(ns, "voice"))) or "1",
-        )
+        lane = _note_lane(note, ns)
         grace = note.find(_q(ns, "grace"))
         if grace is not None:
-            pitch = _note_pitch(note, ns, target_key)
-            if pitch is not None:
-                origins = _note_provenance(note)
-                pitch.source_id = _first_source(origins, "note")
-                pitch.accidental_source_id = _first_source(origins, "accidental")
+            pitch = _grace_pitch(note, ns, target_key)
             graces.add(lane, grace, pitch, measure.source_number)
             last_event = None
             continue
         graces.trailing_lane = None
         raw_duration = _duration_from_child(note, ns, divisions)
         inferred_tuplet = inferred_tuplets.get(note)
-        duration = (
-            inferred_tuplet.duration
-            if inferred_tuplet is not None
-            else Fraction(
-                int(_text(note.find(_q(ns, "duration"))) or 0),
-                divisions,
-            )
-        )
-        if duration <= 0:
-            duration = Fraction(1, 1)
-
+        duration = _event_duration(note, ns, divisions, inferred_tuplet)
         if (
             note.find(_q(ns, "chord")) is not None
             and last_event is not None
@@ -149,15 +161,8 @@ def _read_measure_events(
 
         event = _new_event(note, ns, target_key, measure, duration)
         graces.attach(lane, event)
-        read_note_marks(
-            note,
-            ns,
-            event,
-            measure,
-            cursor,
-            tuplets,
-            inferred=inferred_tuplet is not None,
-        )
+        inferred = inferred_tuplet is not None
+        read_note_marks(note, ns, event, measure, cursor, tuplets, inferred=inferred)
         apply_note_duration(note, ns, event, inferred_tuplet)
         read_note_lyrics(note, ns, event, measure, cursor)
         measure.events.append(event)
@@ -183,14 +188,21 @@ def _assign_dynamics(measure: Measure) -> None:
             continue
         simultaneous = [e for e in matches if e.start == matches[0].start]
         target = next((e for e in simultaneous if not e.dynamic), matches[0])
-        value = b.text.strip()
-        previous = target.dynamic
-        _place_dynamic(target, value, measure.source_number, id(target) in explicit)
-        if target.dynamic == value and b.direction_sources:
-            if previous != value:
-                target.source_roles.pop("dynamic", None)
-            sources = target.source_roles.setdefault("dynamic", [])
-            sources.extend(key for key in b.direction_sources if key not in sources)
+        _apply_direction(target, b, measure.source_number, id(target) in explicit)
+
+
+def _apply_direction(
+    target: Event, block: TextBlock, number: str, explicit: bool
+) -> None:
+    value = block.text.strip()
+    previous = target.dynamic
+    _place_dynamic(target, value, number, explicit)
+    if target.dynamic != value or not block.direction_sources:
+        return
+    if previous != value:
+        target.source_roles.pop("dynamic", None)
+    sources = target.source_roles.setdefault("dynamic", [])
+    sources.extend(key for key in block.direction_sources if key not in sources)
 
 
 def _place_dynamic(target: Event, value: str, number: str, explicit: bool) -> None:
