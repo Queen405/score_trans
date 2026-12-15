@@ -37,6 +37,11 @@ class LocatedMark(BaseModel):
     hit_path: str
 
 
+class InspectionMark(LocatedMark):
+    approximate: bool = False
+    target_ids: list[str] = Field(default_factory=list)
+
+
 class SourceElement(LocatedMark):
     musicxml_locator: MusicXmlLocator
     measure: SourceMeasureLocator | None = None
@@ -48,7 +53,7 @@ class SourceMapSheet(BaseModel):
     width: int
     height: int
     overlay_file: str
-    inspections: list[LocatedMark] = Field(default_factory=list)
+    inspections: list[InspectionMark] = Field(default_factory=list)
     elements: list[SourceElement] = Field(default_factory=list)
     glyphs: list["SourceGlyph"] = Field(default_factory=list)
 

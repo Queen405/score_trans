@@ -331,13 +331,13 @@ def copista_entities(source_map: SourceMap) -> list[CorrectableSheet]:
 
 def _copista_entity(e: LocatedMark, index: int) -> CorrectableEntity:
     linked = e if isinstance(e, SourceElement) else None
-    tag = "rest" if e.shape.endswith("_REST") else "head"
+    tag = _copista_tag(linked) if linked else "inspection"
     return CorrectableEntity(
         source_id=e.source_id,
         inter_id=str(e.inter_id),
         score_kind="onnx",
         sheet_index=index,
-        tag=tag if linked else "inspection",
+        tag=tag,
         shape=e.shape,
         grade=e.grade,
         bounds=tuple(
@@ -353,3 +353,22 @@ def _copista_entity(e: LocatedMark, index: int) -> CorrectableEntity:
         part_id=linked.measure.part_id if linked and linked.measure else None,
         measure_number=linked.measure.number if linked and linked.measure else None,
     )
+
+
+def _copista_tag(element: SourceElement) -> str:
+    role = element.musicxml_locator.contains.partition("-")[0]
+    if role == "n":
+        return "rest" if element.shape.endswith("_REST") else "head"
+    return {
+        "a": "alter",
+        "ad": "augmentation-dot",
+        "ar": "articulation",
+        "bo": "bow",
+        "fe": "fermata",
+        "dy": "dynamic",
+        "wg": "wedge",
+        "s": "slur",
+        "t": "tie",
+        "pa": "pause",
+        "or": "ornament",
+    }.get(role, "inspection")

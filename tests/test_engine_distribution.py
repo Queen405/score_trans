@@ -214,3 +214,70 @@ def test_copista_ink_and_inspection_paths(tmp_path: Path) -> None:
         assert layer.getpixel((32, 55)) == GREEN
         assert layer.getpixel((33, 61))[3] == 0
         assert layer.getpixel((44, 11))[3] == 0
+
+
+def test_copista_non_note_links_and_independent_deletion() -> None:
+    from types import SimpleNamespace
+    from engines.copista.origins import bind
+    from score_trans.domain.parse.musicxml import musicxml_to_scores
+    from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
+    from score_trans.models.provenance.schemas import SourceMap
+    from score_trans.services.correct.entity_service import (
+        copista_entities,
+        entity_index,
+    )
+    from score_trans.services.correct.musicxml_patch import apply_deletions
+
+    xml = """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+    <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+    <direction origin="2"><direction-type><dynamics><f/></dynamics></direction-type></direction>
+    <note id="st__n-s1-i1"><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch>
+    <duration>1</duration><type>quarter</type><accidental>sharp</accidental>
+    <notations><articulations><staccato/></articulations></notations></note></measure></part></score-partwise>"""
+    marks = [
+        dict(
+            inter_id=i,
+            shape=name,
+            grade=0.9,
+            bounds=dict(x=5, y=6, width=8, height=9),
+            hit_path="M5 6h8v9h-8Z",
+        )
+        for i, name in enumerate(["accid_sharp", "artic_stacc", "dynam_f", "beam"])
+    ]
+    items = [
+        dict(id=1, staff=0, copied=False, origins=[("a", 0), ("mark", 1), ("beam", 3)])
+    ]
+    layout = SimpleNamespace(syms=[SimpleNamespace(staff=0)] * 4)
+    linked, elements, inspections = bind(xml, items, marks, layout)
+    assert inspections[0]["target_ids"] == ["s1:i1"]
+    mapping = SourceMap(
+        recognizer="copista",
+        sheets=[
+            dict(
+                sheet_index=1,
+                width=100,
+                height=120,
+                elements=elements,
+                overlay_file="final.png",
+            )
+        ],
+    )
+    entities = entity_index(copista_entities(mapping))
+
+    def roles(text: str) -> dict[str, str]:
+        return {
+            a.source_id: a.role
+            for a in scores_to_jianpu_document(musicxml_to_scores(text)).anchors
+        }
+
+    expected = {
+        "s1:i1": "note",
+        "s1:i2": "accidental",
+        "s1:i3": "articulation",
+        "s1:i4": "dynamic",
+    }
+    assert roles(linked) == expected
+    for key in entities:
+        edited = apply_deletions(linked, [key], entities)
+        assert roles(edited) == {k: v for k, v in expected.items() if k != key}
+        assert "<pitch>" in edited

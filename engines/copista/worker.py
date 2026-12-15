@@ -10,6 +10,7 @@ from typing import Any
 CORE = Path(__file__).resolve().parent
 MODELS, COMMON, ORT, CUDA = sys.argv[1:5]
 sys.path[:0] = [str(CORE), str(CORE / "src"), COMMON, ORT]
+from origins import bind  # noqa: E402
 from ink import render  # noqa: E402
 from PIL import Image  # noqa: E402
 from copisteria import pipeline, write, detect  # noqa: E402
@@ -69,6 +70,12 @@ def source(a: dict) -> dict:
 def export(rd, dets, im, out: Path, version: str) -> None:
     items = []
     original = write._note
+    emit_direction = write._direction
+
+    def direction(meas, d, staff_no):
+        emit_direction(meas, d, staff_no)
+        if len(d) == 5 and d[1] in ("dyn", "wedge"):
+            meas[-1].set("origin", str(d[4]))
 
     def note(meas, event, *args, **kwargs):
         original(meas, event, *args, **kwargs)
@@ -83,6 +90,10 @@ def export(rd, dets, im, out: Path, version: str) -> None:
             dict(
                 id=i,
                 si=event.si,
+                origins=event.origins,
+                dots=event.dots,
+                tup=event.tup,
+                copied=event.copied,
                 box=sym.box,
                 det=sym.det,
                 score=sym.p,
@@ -93,20 +104,17 @@ def export(rd, dets, im, out: Path, version: str) -> None:
             )
         )
 
+    write._direction = direction
     write._note = note
     try:
         xml = write.write(rd, texts=None, image=im)
     finally:
         write._note = original
-    from xml.etree import ElementTree as ET
-
-    for part in ET.fromstring(xml).findall("part"):
-        for measure in part.findall("measure"):
-            for n in measure.findall("note[@id]"):
-                items[int(n.get("id").split("-i")[-1]) - 1].update(
-                    part=part.get("id"), number=measure.get("number")
-                )
-    elements = [source(a) for a in items if "part" in a]
+        write._direction = emit_direction
+    mapped = {a["si"] for a in items}
+    inspections = render(im, recognized(rd, mapped), out / "final.png", mapped)
+    xml, linked, inspections = bind(xml, items, inspections, rd.layout)
+    elements = [source(a) for a in items if "part" in a] + linked
     if not elements:
         raise ValueError("No musical symbols found")
     positions = []
@@ -121,8 +129,6 @@ def export(rd, dets, im, out: Path, version: str) -> None:
                     staff.mid * 1000 / im.height,
                 ]
             )
-    mapped = {a["si"] for a in items if "part" in a}
-    inspections = render(im, recognized(rd, mapped), out / "final.png", mapped)
     sheet = dict(
         inspections=inspections,
         sheet_index=1,

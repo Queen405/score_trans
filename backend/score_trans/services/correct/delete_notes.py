@@ -121,6 +121,9 @@ def _remove_accidental(root: ET.Element, ns: str, entity: CorrectableEntity) -> 
     note = _target_note(root, ns, entity)
     if note is None:
         return
+    if entity.score_kind == "onnx":
+        parts = note.get("id", "").split("__")
+        note.set("id", "__".join(s for s in parts if s != entity.musicxml_locator))
     accidental = note.find(_q(ns, "accidental"))
     if accidental is not None:
         note.remove(accidental)
