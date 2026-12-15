@@ -1,0 +1,103 @@
+--- a/src/copisteria/read.py
++++ b/src/copisteria/read.py
+@@ -10,11 +10,11 @@
+ from pathlib import Path
+
+ import numpy as np
+-import torch
+
+ from . import features, front
+-from .model import PRIOR_HEADS, EvidenceNet
+-from .train import MAX_TOK, TOKEN_KEYS, collate
++PRIOR_HEADS=("real","cls","dots","pos","voice","grace")
++MAX_TOK=1024
++TOKEN_KEYS=tuple("fam cls_ids cls_p p geo staffpos nstaves sys col pos_v pos_p dots_p voice_p grace_p stem_p".split())
+ from .vocab import ALTERS, CLASSES, CLEFS, KEYS, POS_MAX, TIMES, TUPLETS, GRACE
+
+ ROOT = Path(__file__).resolve().parent
+@@ -75,7 +75,6 @@
+     return e / e.sum()
+
+
+-@torch.no_grad()
+ def read(dets: list[dict], width: float, height: float, model: EvidenceNet, device="cpu",
+          attention: bool = True, image=None, cands=None, feats=None, cuts=None) -> Reading:
+     """``cands`` / ``feats``: the detector's sub-threshold candidates and image features (Detector.run_array
+@@ -101,7 +100,7 @@
+             x["col"] = x["col"] - x["col"].min()
+             x["cls_mask"] = np.zeros(len(sel), np.int8)
+             x["attr_mask"] = np.zeros(len(sel), np.int8)
+-            b = collate([x], torch.device(device))
++            b = x
+             out = model(b, need_attn=attention)
+             pri = model.priors(b)
+             own = np.nonzero(a["sys"][sel] == s)[0]
+@@ -109,11 +108,11 @@
+             att = None
+             if attention:
+                 # the last two layers, heads averaged: where each token looked
+-                att = torch.stack([t[0].mean(0) for t in out["_attn"][-2:]]).mean(0).float().cpu().numpy()
++                att = torch.stack([t[0].mean(0) for t in out["_attn"][-2:]]).mean(0)
+             for j in own:
+                 si = int(syms[j])
+                 # heads of the detector's family and of the model's final class (it may move a symbol across)
+-                fams = {front.family(L.syms[si].cls), front.family(_decode("cls", out["cls"][0, j].float().cpu().numpy()))}
++                fams = {front.family(L.syms[si].cls), front.family(_decode("cls", out["cls"][0, j]))}
+                 r = {}
+                 pr = 1 / (1 + np.exp(-out["real"][0, j, 0].item()))
+                 pr_det = 1 / (1 + np.exp(-pri["real"][0, j, 0].item()))
+@@ -127,12 +126,12 @@
+                 if "measure" in fams:
+                     heads += ["key", "time", "clef"]
+                 for k in heads:
+-                    z = out[k][0, j].float().cpu().numpy()
++                    z = out[k][0, j]
+                     p = _softmax(z)
+                     rec = {"v": _decode(k, z), "p": round(float(p.max()), 4)}
+                     if k in PRIOR_HEADS:
+-                        zp = pri[k][0, j].float().cpu().numpy()
+-                        ev = out["_evidence"][k][0, j].float().cpu().numpy()
++                        zp = pri[k][0, j]
++                        ev = out["_evidence"][k][0, j]
+                         if np.any(zp != 0):
+                             rec["det"] = _decode(k, zp)
+                             # evidence for the final choice over the detector's choice, in nats
+@@ -140,19 +139,19 @@
+                     r[k] = rec
+                 if "measure" in fams:
+                     # the meter head's whole distribution: the writer decodes the page's meter jointly with its bars
+-                    r["time_p"] = np.round(_softmax(out["time"][0, j].float().cpu().numpy()), 5).tolist()
++                    r["time_p"] = np.round(_softmax(out["time"][0, j]), 5).tolist()
+                 if "note" in fams:
+                     for k in ("chord", "tie"):
+                         r[k] = round(float(1 / (1 + np.exp(-out[k][0, j, 0].item()))), 4)
+                 if fams & {"note", "rest"} and getattr(model, "onset_trained", True):
+-                    zb = out["onset_beat"][0, j].float().cpu().numpy(); zf = out["onset_frac"][0, j].float().cpu().numpy()
++                    zb = out["onset_beat"][0, j]; zf = out["onset_frac"][0, j]
+                     pb, pf = _softmax(zb), _softmax(zf)
+                     r["onset"] = round(int(zb.argmax()) + int(zf.argmax()) / len(zf), 4)
+                     r["onset_p"] = round(float(pb.max() * pf.max()), 4)
+                     # full distributions for the writer's joint decoding of a voice's rhythm
+                     r["onset_beat_p"] = np.round(pb, 5).tolist()
+                     r["onset_frac_p"] = np.round(pf, 5).tolist()
+-                    r["tup_p"] = np.round(_softmax(out["tup"][0, j].float().cpu().numpy()), 5).tolist()
++                    r["tup_p"] = np.round(_softmax(out["tup"][0, j]), 5).tolist()
+                 tok[si] = r
+                 if att is not None and _changed(r):
+                     w = att[j].copy(); w[j] = 0
+--- a/src/copisteria/detect.py
++++ b/src/copisteria/detect.py
+@@ -98,10 +98,10 @@
+         return v[0, :, 0].T.cpu().numpy().astype(np.float16)
+
+     def _records(self, d, s: float) -> list[dict]:
+-        logits = d["attrs"].float().cpu().numpy()
++        logits = d["attrs"]
+         dets = []
+-        for i, (b, sc, c) in enumerate(zip(d["boxes"].cpu().tolist(), d["scores"].cpu().tolist(),
+-                                           d["cls"].cpu().tolist())):
++        for i, (b, sc, c) in enumerate(zip(d["boxes"].tolist(), d["scores"].tolist(),
++                                           d["cls"].tolist())):
+             b = [v / s for v in b]
+             rec = {"cls": self.classes[c], "conf": round(sc, 3), "xyxy": [round(v, 1) for v in b],
+                    "bbox": [b[0], b[1], b[2] - b[0], b[3] - b[1]]}
