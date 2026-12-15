@@ -12,9 +12,8 @@ import {
 } from './settingsCatalog'
 import { useSettingsText } from './useSettingsText'
 
-function engineGroup(group: SettingsGroup, candidates: boolean) {
+function engineGroup(group: SettingsGroup) {
   const fields = group.fields.filter(({ id }) => {
-    if (id === 'copistaCandidateFloor') return candidates
     if (id === 'javaHome' || id === 'audiverisPath') return !engineState.value.installed
     return true
   })
@@ -40,7 +39,7 @@ function useGroupSearch(settings: Settings) {
       ...settings.providerOptions[kind].flatMap(item => [item.label, englishProviderName(item)]),
     ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir })
       .filter(group => search.value || !group.engineTab || group.engineTab === engineTab.value)
-      .map(group => engineGroup(group, settings.draft.copistaCandidates))
+      .map(engineGroup)
       .filter(group => group.fields.length)
   })
   const matches = computed(() => new Map(matching.value.map(g => [g.title, new Set(g.fields.map(f => f.id))])))
@@ -65,7 +64,7 @@ function useFieldValidation(settings: Settings) {
   const issues = ref(new Map<SettingId, string>())
   const revision = ref<Partial<Record<SettingId, number>>>({})
   watch(() => settings.draft.copistaCandidates, enabled => {
-    if (!enabled) issues.value.delete('copistaCandidateFloor')
+    if (!enabled) issues.value.delete('copistaCandidates')
   })
   watch(() => [settings.draft.copistaConfidence, settings.draft.copistaCandidateFloor], ([upper, lower]) => {
     if (lower >= upper) settings.draft.copistaCandidateFloor = upper - 0.1
@@ -105,6 +104,8 @@ function useDraftChanges(settings: Settings) {
     const kind = group.provider
     if (isLayoutField(field)) return layout.value[field] !== savedLayout.value[field]
     switch (field) {
+      case 'copistaCandidates':
+        return saved[field] !== draft[field] || saved.copistaCandidateFloor !== draft.copistaCandidateFloor
       case 'provider': return !!kind && saved.providers[kind].provider !== draft.providers[kind].provider
       case 'apiKey': return !!kind && draft.providers[kind].apiKey !== settings.draftProviderDetails[kind].apiKey
       case 'model':
@@ -185,6 +186,10 @@ export function useSettingsBrowser() {
     }
     const kind = group.provider
     switch (field) {
+      case 'copistaCandidates':
+        restore(field, saved)
+        restore('copistaCandidateFloor', saved)
+        break
       case 'provider':
         if (kind) await restoreProvider(kind, saved)
         break

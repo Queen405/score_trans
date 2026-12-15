@@ -48,7 +48,7 @@ function fixture(t) {
 
 test('the five settings categories expose all rows and labels in both languages', () => {
   assert.deepEqual(Object.keys(categories).map(category => ids(visibleSettings(category, '')).length),
-    [9, 18, 9, 24, 4])
+    [9, 17, 9, 24, 4])
   assert.equal(new Set(settingsGroups.map(group => group.title)).size, settingsGroups.length)
   for (const group of settingsGroups) {
     for (const key of [group.title, ...group.fields.map(f => f.label)]) {
@@ -264,18 +264,18 @@ test('Copista shows a bounded threshold only when candidates are enabled', async
     settings.draft.copistaCandidates = false
     engine.value = device
     assert.deepEqual([...browser.matches.value.get('tools.copista')],
-      ['copistaConfidence', 'copistaCandidates', 'copistaAttention'])
+      ['copistaAttention', 'copistaConfidence', 'copistaCandidates'])
     assert.equal(browser.matches.value.has('tools.performance'), false)
     settings.draft.copistaCandidates = true
-    assert.ok(browser.matches.value.get('tools.copista').has('copistaCandidateFloor'))
+    assert.equal(browser.matches.value.get('tools.copista').size, 3)
     settings.draft.copistaCandidateFloor = 3
     settings.draft.copistaConfidence = 1
     await nextTick()
     assert.equal(settings.draft.copistaCandidateFloor, 0.9)
-    browser.setInvalid('copistaCandidateFloor', 'range')
+    browser.setInvalid('copistaCandidates', 'range')
     settings.draft.copistaCandidates = false
     await nextTick()
-    assert.equal(browser.issues.value.has('copistaCandidateFloor'), false)
+    assert.equal(browser.issues.value.has('copistaCandidates'), false)
   }
   engine.value = 'audiveris'
   assert.equal(browser.matches.value.has('tools.copista'), false)
@@ -300,4 +300,23 @@ test('engine tabs preserve drafts and default, search spans all parameter groups
   browser.engineTab.value = 'copista'
   assert.equal(settings.draft.copistaConfidence, 3)
   assert.equal(engine.value, 'audiveris')
+})
+
+test('candidate switch and threshold share search, change count and undo', async t => {
+  const { browser, settings } = fixture(t)
+  const group = settingsGroups.find(g => g.title === 'tools.copista')
+  browser.query.value = '候选提取阈值'
+  assert.deepEqual([...browser.matches.value.get(group.title)], ['copistaCandidates'])
+  const saved = settings.draftBaseline
+  const count = browser.changes.value.total
+  settings.draft.copistaCandidateFloor = 0.4
+  assert.equal(browser.changes.value.total, count + 1)
+  settings.draft.copistaCandidates = !saved.copistaCandidates
+  await nextTick()
+  assert.equal(settings.draft.copistaCandidateFloor, 0.4)
+  assert.equal(browser.changes.value.total, count + 1)
+  await browser.reset(group, 'copistaCandidates')
+  assert.equal(settings.draft.copistaCandidates, saved.copistaCandidates)
+  assert.equal(settings.draft.copistaCandidateFloor, saved.copistaCandidateFloor)
+  assert.equal(browser.changes.value.total, count)
 })

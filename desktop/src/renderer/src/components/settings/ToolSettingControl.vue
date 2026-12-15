@@ -28,19 +28,22 @@
     unit="%"
     @invalid="$emit('invalid', $event)"
   />
-  <SettingsNumber
-    v-else-if="field === 'copistaCandidateFloor' && draft.copistaCandidates"
-    v-model="draft.copistaCandidateFloor"
-    :label="label"
-    :min="0.1"
-    :max="draft.copistaConfidence - 0.1"
-    :step="0.1"
-    :precision="1"
-    unit="%"
-    @invalid="$emit('invalid', $event)"
-  />
+  <template v-else-if="field === 'copistaCandidates'">
+    <NSwitch v-model:value="draft.copistaCandidates" :aria-label="label" size="small" />
+    <SettingsNumber
+      v-if="draft.copistaCandidates"
+      v-model="draft.copistaCandidateFloor"
+      :label="t('settings.tools.copistaCandidateFloor')"
+      :min="0.1"
+      :max="draft.copistaConfidence - 0.1"
+      :step="0.1"
+      :precision="1"
+      unit="%"
+      @invalid="$emit('invalid', $event)"
+    />
+  </template>
   <NSwitch
-    v-else-if="field === 'copistaCandidates' || field === 'copistaAttention'"
+    v-else-if="field === 'copistaAttention'"
     v-model:value="draft[field]"
     :aria-label="label"
     size="small"

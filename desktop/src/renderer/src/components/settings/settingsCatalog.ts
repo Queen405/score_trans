@@ -112,10 +112,9 @@ export const settingsGroups: SettingsGroup[] = [
     { id: 'javaHome', label: 'tools.javaHome', keywords: 'JDK 25' },
   ] },
   { category: 'tools-storage', engineTab: 'copista', title: 'tools.copista', fields: [
-    { id: 'copistaConfidence', label: 'tools.copistaConfidence' },
-    { id: 'copistaCandidates', label: 'tools.copistaCandidates' },
-    { id: 'copistaCandidateFloor', label: 'tools.copistaCandidateFloor' },
     { id: 'copistaAttention', label: 'tools.copistaAttention' },
+    { id: 'copistaConfidence', label: 'tools.copistaConfidence' },
+    { id: 'copistaCandidates', label: 'tools.copistaCandidates', keywords: terms('tools.copistaCandidateFloor').join(' ') },
   ] },
   { category: 'tools-storage', engineTab: 'audiveris', title: 'tools.performance', fields: [
     { id: 'audiverisMaxHeap', label: 'tools.maxHeap', keywords: 'JVM Java RAM GB' },
