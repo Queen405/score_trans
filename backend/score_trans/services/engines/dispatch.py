@@ -21,7 +21,7 @@ def recognize(
     key = config.omr_engine or default_engine()
     with acquire(key) as release:
         if release:
-            components = parts(release)
+            components = parts(release, key)
             if key != "audiveris":
                 return worker.recognize(
                     command(components),

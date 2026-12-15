@@ -7,7 +7,8 @@ Engine = Literal["audiveris", "copista-cpu", "copista-cuda"]
 
 class EngineAction(BaseModel):
     engine: Engine
-    action: Literal["default", "install", "remove", "cancel", "check"]
+    action: Literal["default", "install", "remove", "cancel", "check", "directory"]
+    directory: str | None = None
 
 
 class Component(BaseModel):
@@ -28,6 +29,8 @@ class Catalog(BaseModel):
 
 class Engines(BaseModel):
     default: Engine = "audiveris"
+    directories: dict[Engine, str] = {}
+    default_directory: str = ""
     installed: dict[Engine, str] = {}
     available: dict[Engine, Release] = {}
     busy: Engine | None = None

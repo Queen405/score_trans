@@ -48,9 +48,10 @@ def verify(raw: bytes, key: str) -> Catalog:
     return Catalog.model_validate_json(data)
 
 
-def download(c: Component, notify: Notify) -> Path:
-    DOWNLOADS.mkdir(parents=True, exist_ok=True)
-    path = DOWNLOADS / (c.sha256 + ".part")
+def download(c: Component, notify: Notify, downloads: Path | None = None) -> Path:
+    downloads = downloads or DOWNLOADS
+    downloads.mkdir(parents=True, exist_ok=True)
+    path = downloads / (c.sha256 + ".part")
     size = path.stat().st_size if path.exists() else 0
     if size < c.size:
         headers = {"Range": f"bytes={size}-"} if size else {}
@@ -129,15 +130,16 @@ def reusable(dest: Path, notify: Notify) -> bool:
         return False
 
 
-def install_component(c: Component, notify: Notify) -> Path:
+def install_component(c: Component, notify: Notify, root: Path | None = None) -> Path:
     import json
 
-    dest = ENGINE_DIR / c.sha256
+    root = root or ENGINE_DIR
+    dest = root / c.sha256
     if reusable(dest, notify):
         return dest
-    ENGINE_DIR.mkdir(parents=True, exist_ok=True)
-    path = download(c, notify)
-    with TemporaryDirectory(dir=ENGINE_DIR) as tmp:
+    root.mkdir(parents=True, exist_ok=True)
+    path = download(c, notify, root / "downloads" if root != ENGINE_DIR else None)
+    with TemporaryDirectory(dir=root) as tmp:
         stage = Path(tmp) / "content"
         extract(path, stage, c.expanded, notify)
         (stage / ".inventory").write_text(

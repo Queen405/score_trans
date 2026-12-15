@@ -372,3 +372,36 @@ for page in sys.stdin:
         assert len((tmp_path / "jobs").read_text().splitlines()) == 1
     finally:
         worker.close()
+
+
+def test_engine_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    base = tmp_path / "default"
+    base.mkdir()
+    monkeypatch.setattr(registry, "ENGINE_DIR", base)
+    chosen = tmp_path / "自选目录"
+    chosen.mkdir()
+    other = chosen / "keep.txt"
+    other.write_text("keep")
+    root = chosen / "ScoreTrans-components"
+    cpu, gpu = "copista-cpu", "copista-cuda"
+    assert registry.manage(cpu, "directory", "relative").error
+    assert registry.manage(cpu, "directory", str(chosen)).directories[cpu] == str(root)
+    release = Release(version="1", components={"models": component("a")})
+    src = base / ("a" * 64)
+    src.mkdir()
+    (src / "model").write_text("abc")
+    registry.activate(gpu, release)
+    with registry.acquire(gpu):
+        assert registry.manage(cpu, "directory", "").error
+    assert registry.manage(gpu, "directory", str(chosen)).error
+    assert registry.directory(gpu) == base
+    monkeypatch.setattr(registry, "check_release", lambda *_: None)
+    assert not registry.manage(gpu, "directory", str(chosen)).error
+    assert registry.parts(release, gpu)["models"] == root / src.name
+    registry.activate(cpu, release)
+    registry.manage(gpu, "remove")
+    assert (root / src.name / "model").read_text() == "abc"
+    assert not registry.manage(cpu, "directory", "").error
+    assert registry.directory(cpu) == base
+    assert other.read_text() == "keep"
+    assert registry.status().installed == {cpu: "1"}

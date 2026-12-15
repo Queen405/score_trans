@@ -3,4 +3,6 @@ from ...services.engines.registry import manage, status
 
 
 def engines(action: EngineAction | None = None) -> Engines:
-    return manage(action.engine, action.action) if action else status()
+    return (
+        manage(action.engine, action.action, action.directory) if action else status()
+    )

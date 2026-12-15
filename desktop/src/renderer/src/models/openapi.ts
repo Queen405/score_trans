@@ -2429,7 +2429,9 @@ export type components = {
              * Action
              * @enum {string}
              */
-            action: "default" | "install" | "remove" | "cancel" | "check";
+            action: "default" | "install" | "remove" | "cancel" | "check" | "directory";
+            /** Directory */
+            directory?: string | null;
             /**
              * Engine
              * @enum {string}
@@ -2453,6 +2455,18 @@ export type components = {
              * @enum {string}
              */
             default?: "audiveris" | "copista-cpu" | "copista-cuda";
+            /**
+             * Default Directory
+             * @default
+             */
+            default_directory?: string;
+            /**
+             * Directories
+             * @default {}
+             */
+            directories?: {
+                [key: string]: string;
+            };
             /**
              * Error
              * @default
