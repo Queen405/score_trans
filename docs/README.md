@@ -19,6 +19,7 @@
 | 工作 | 参考资料 |
 | --- | --- |
 | 准备依赖、启动项目、运行测试 | [开发环境](development.md) · [配置与存储](environment.md) |
+| 了解双引擎按需安装和存储 | [识别引擎与本地存储](engine-distribution.md) |
 | 理清源页、历史页与渲染页 | [术语与数据关系](../CONTEXT.md) |
 | 确定代码归属、查找入口 | [MVC 架构](architecture.md) · [代码导航](file-by-file.md) · [桌面端开发约定](../desktop/AGENTS.md) |
 | 编写和审查代码 | [开发规范](coding-standards.md) · [审查与自动检查](code-review.md) · [后端开发约定](../backend/AGENTS.md) |
