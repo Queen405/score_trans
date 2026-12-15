@@ -34,6 +34,7 @@ interface Preferences {
   audiverisBinarizationThreshold: number
   pdfUploadDpi: number
   copistaConfidence: number
+  copistaCandidateFloor: number
   copistaCandidates: boolean
   copistaAttention: boolean
   audiverisAutoUpscale: boolean
@@ -123,6 +124,7 @@ export function readPreferences(data: Partial<SettingsResponse>): Preferences {
     ...notationPreferences(data),
     pdfUploadDpi: data.pdf_upload_dpi ?? 0,
     copistaConfidence: data.copista_confidence ?? 5,
+    copistaCandidateFloor: data.copista_candidate_floor ?? 1,
     copistaCandidates: data.copista_candidates ?? false,
     copistaAttention: data.copista_attention ?? false,
     audiverisAutoUpscale: data.audiveris_auto_upscale ?? true,

@@ -28,10 +28,20 @@
     unit="%"
     @invalid="$emit('invalid', $event)"
   />
+  <SettingsNumber
+    v-else-if="field === 'copistaCandidateFloor' && draft.copistaCandidates"
+    v-model="draft.copistaCandidateFloor"
+    :label="label"
+    :min="0.1"
+    :max="draft.copistaConfidence - 0.1"
+    :step="0.1"
+    :precision="1"
+    unit="%"
+    @invalid="$emit('invalid', $event)"
+  />
   <NSwitch
     v-else-if="field === 'copistaCandidates' || field === 'copistaAttention'"
     v-model:value="draft[field]"
-    :disabled="field === 'copistaCandidates' && draft.copistaConfidence <= 1"
     :aria-label="label"
     size="small"
   />

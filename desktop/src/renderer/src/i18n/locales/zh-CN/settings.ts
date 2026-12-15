@@ -99,6 +99,7 @@ const settings = {
     copista: 'Copista-28M',
     copistaConfidence: '符号检测置信度阈值',
     copistaCandidates: '低置信度候选提取',
+    copistaCandidateFloor: '候选提取阈值（下限）',
     copistaAttention: '上下文注意力分析',
     autoUpscale: '自动放大图片',
     minImageEdge: '最小长边像素',

@@ -12,9 +12,10 @@ import {
 } from './settingsCatalog'
 import { useSettingsText } from './useSettingsText'
 
-function engineGroup(group: SettingsGroup) {
+function engineGroup(group: SettingsGroup, candidates: boolean) {
   const audiveris = selectedEngine.value === 'audiveris'
   const fields = group.fields.filter(({ id }) => {
+    if (id === 'copistaCandidateFloor' && !candidates) return false
     if (id.startsWith('copista')) return !audiveris
     if (id === 'javaHome' || id === 'audiverisPath') return !engineState.value.installed && audiveris
     return audiveris || !(id.startsWith('audiveris') || id === 'omrMaxParallelPages')
@@ -39,12 +40,19 @@ export function useSettingsBrowser() {
   })
   const savedLayout = computed(() => (settings.draftBaseline ?? settings.draft).layout)
 
+  watch(() => settings.draft.copistaCandidates, enabled => {
+    if (!enabled) issues.value.delete('copistaCandidateFloor')
+  })
+  watch(() => [settings.draft.copistaConfidence, settings.draft.copistaCandidateFloor], ([upper, lower]) => {
+    if (lower >= upper) settings.draft.copistaCandidateFloor = upper - 0.1
+  })
+
   const matching = computed(() => {
     const { audiverisPath, javaHome, dataDir, cacheDir, outputDir } = settings.draft
     return visibleSettings(category.value, search.value, kind => [
       settings.draftProviderDetails[kind].model,
       ...settings.providerOptions[kind].flatMap(item => [item.label, englishProviderName(item)]),
-    ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir }).map(engineGroup).filter(group => group.fields.length)
+    ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir }).map(group => engineGroup(group, settings.draft.copistaCandidates)).filter(group => group.fields.length)
   })
   const matches = computed(() => new Map(matching.value.map(g => [g.title, new Set(g.fields.map(f => f.id))])))
   const allCollapsed = computed(() => matching.value.every(g => collapsed.value.has(g.title)))

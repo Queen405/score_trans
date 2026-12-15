@@ -19,6 +19,7 @@ export function recognitionToolSettings(
     audiveris_binarization_threshold: next.audiverisBinarizationThreshold,
     pdf_upload_dpi: next.pdfUploadDpi,
     copista_confidence: next.copistaConfidence,
+    copista_candidate_floor: next.copistaCandidateFloor,
     copista_candidates: next.copistaCandidates,
     copista_attention: next.copistaAttention,
     audiveris_auto_upscale: next.audiverisAutoUpscale,

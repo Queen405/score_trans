@@ -102,6 +102,7 @@ const settings: typeof zhSettings = {
     copista: 'Copista-28M',
     copistaConfidence: 'Symbol detection threshold',
     copistaCandidates: 'Extract low-confidence candidates',
+    copistaCandidateFloor: 'Candidate detection threshold (minimum)',
     copistaAttention: 'Analyze context attention',
     autoUpscale: 'Upscale small images',
     minImageEdge: 'Minimum long edge',

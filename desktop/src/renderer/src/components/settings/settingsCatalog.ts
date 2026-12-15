@@ -111,6 +111,7 @@ export const settingsGroups: SettingsGroup[] = [
   { category: 'tools-storage', title: 'tools.copista', fields: [
     { id: 'copistaConfidence', label: 'tools.copistaConfidence' },
     { id: 'copistaCandidates', label: 'tools.copistaCandidates' },
+    { id: 'copistaCandidateFloor', label: 'tools.copistaCandidateFloor' },
     { id: 'copistaAttention', label: 'tools.copistaAttention' },
   ] },
   { category: 'tools-storage', title: 'tools.performance', fields: [
