@@ -77,7 +77,10 @@ export interface Setting {
   keywords?: string
 }
 
+export type EngineTab = 'audiveris' | 'copista' | 'general'
+
 export interface SettingsGroup {
+  engineTab?: EngineTab
   category: SettingsCategory
   title: LabelKey
   provider?: ProviderKind
@@ -104,28 +107,30 @@ const services: SettingsGroup[] = providerKinds.map(provider => ({
 
 export const settingsGroups: SettingsGroup[] = [
   ...services,
-  { category: 'tools-storage', title: 'tools.runtime', fields: [
+  { category: 'tools-storage', engineTab: 'audiveris', title: 'tools.runtime', fields: [
     { id: 'audiverisPath', label: 'tools.audiveris', keywords: 'jar gradlew 识别程序 五线谱' },
     { id: 'javaHome', label: 'tools.javaHome', keywords: 'JDK 25' },
   ] },
-  { category: 'tools-storage', title: 'tools.copista', fields: [
+  { category: 'tools-storage', engineTab: 'copista', title: 'tools.copista', fields: [
     { id: 'copistaConfidence', label: 'tools.copistaConfidence' },
     { id: 'copistaCandidates', label: 'tools.copistaCandidates' },
     { id: 'copistaCandidateFloor', label: 'tools.copistaCandidateFloor' },
     { id: 'copistaAttention', label: 'tools.copistaAttention' },
   ] },
-  { category: 'tools-storage', title: 'tools.performance', fields: [
+  { category: 'tools-storage', engineTab: 'audiveris', title: 'tools.performance', fields: [
     { id: 'audiverisMaxHeap', label: 'tools.maxHeap', keywords: 'JVM Java RAM GB' },
-    { id: 'omrMaxParallelPages', label: 'tools.omrMaxParallelPages', keywords: '并发 parallel' },
     { id: 'audiverisStepTimeoutSeconds', label: 'tools.stepTimeout', keywords: '时限 秒' },
     { id: 'audiverisScanExtraCandidates', label: 'tools.scanExtraCandidates', keywords: '符头 编辑标记 notehead' },
   ] },
-  { category: 'tools-storage', title: 'tools.images', fields: [
+  { category: 'tools-storage', engineTab: 'audiveris', title: 'tools.images', fields: [
     { id: 'audiverisMaxPixelCount', label: 'tools.pixelLimit', keywords: '尺寸 大图' },
-    { id: 'pdfUploadDpi', label: 'tools.pdfDpiMode', keywords: 'DPI PNG' },
     { id: 'audiverisBinarizationThreshold', label: 'tools.binarizationMode', keywords: '黑白' },
     { id: 'audiverisAutoUpscale', label: 'tools.autoUpscale' },
     { id: 'audiverisMinImageEdge', label: 'tools.minImageEdge' },
+  ] },
+  { category: 'tools-storage', engineTab: 'general', title: 'tools.common', fields: [
+    { id: 'pdfUploadDpi', label: 'tools.pdfDpiMode', keywords: 'DPI PNG' },
+    { id: 'omrMaxParallelPages', label: 'tools.omrMaxParallelPages', keywords: '并发 parallel' },
   ] },
   { category: 'tools-storage', title: 'storage.location', fields: [
     { id: 'dataDir', label: 'storage.userData', keywords: '文件位置 路径 历史 目录 path history' },

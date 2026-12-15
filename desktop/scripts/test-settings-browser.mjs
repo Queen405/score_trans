@@ -280,3 +280,24 @@ test('Copista shows a bounded threshold only when candidates are enabled', async
   engine.value = 'audiveris'
   assert.equal(browser.matches.value.has('tools.copista'), false)
 })
+
+test('engine tabs preserve drafts and default, search spans all parameter groups', t => {
+  const { browser, imports, settings } = fixture(t)
+  browser.category.value = 'tools-storage'
+  const engine = imports['../../stores/engineState'].selectedEngine
+  engine.value = 'audiveris'
+  browser.engineTab.value = 'copista'
+  settings.draft.copistaConfidence = 3
+  assert.ok(browser.matches.value.has('tools.copista'))
+  browser.engineTab.value = 'general'
+  assert.deepEqual([...browser.matches.value.get('tools.common')], ['pdfUploadDpi', 'omrMaxParallelPages'])
+  assert.ok(browser.matches.value.has('storage.location'))
+  assert.equal(browser.matches.value.has('tools.copista'), false)
+  browser.query.value = 'copistaConfidence'
+  assert.ok(browser.matches.value.has('tools.copista'))
+  browser.query.value = ''
+  assert.equal(browser.engineTab.value, 'general')
+  browser.engineTab.value = 'copista'
+  assert.equal(settings.draft.copistaConfidence, 3)
+  assert.equal(engine.value, 'audiveris')
+})

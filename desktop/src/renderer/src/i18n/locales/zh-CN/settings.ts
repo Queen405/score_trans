@@ -1,5 +1,10 @@
 const settings = {
   engine: {
+    parameters: '识别参数',
+    configure: '参数设置',
+    general: '通用',
+    more: '更多操作',
+
     browse: '选择目录',
     resetPath: '恢复默认目录',
     copy: '将已安装的组件复制到 {path}，校验成功后切换。原文件会保留，请预留足够空间。',
@@ -92,6 +97,7 @@ const settings = {
     restartNotice: '存储路径已保存，重启应用后生效。',
   },
   tools: {
+    common: '通用识别设置',
     runtime: '运行环境',
     performance: '识别性能',
     images: '图像处理',

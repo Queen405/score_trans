@@ -2,6 +2,11 @@ import type zhSettings from '../zh-CN/settings'
 
 const settings: typeof zhSettings = {
   engine: {
+    parameters: 'Recognition parameters',
+    configure: 'Settings',
+    general: 'General',
+    more: 'More actions',
+
     browse: 'Choose folder',
     resetPath: 'Reset folder',
     copy: 'Copy installed components to {path} and switch after verification? Original files will be kept. Allow enough free space.',
@@ -95,6 +100,7 @@ const settings: typeof zhSettings = {
     restartNotice: 'Storage paths saved. They will take effect after restarting the app.',
   },
   tools: {
+    common: 'General recognition settings',
     runtime: 'Runtime',
     performance: 'Recognition performance',
     images: 'Image processing',

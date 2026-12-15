@@ -8,17 +8,15 @@ import { present } from '../../i18n'
 import { errorNotice, notice } from '../../i18n/notice'
 import {
   englishProviderName, isLayoutField, providerKinds, settingsGroups, visibleSettings,
-  type SettingId, type SettingsCategory, type SettingsGroup,
+  type EngineTab, type SettingId, type SettingsCategory, type SettingsGroup,
 } from './settingsCatalog'
 import { useSettingsText } from './useSettingsText'
 
 function engineGroup(group: SettingsGroup, candidates: boolean) {
-  const audiveris = selectedEngine.value === 'audiveris'
   const fields = group.fields.filter(({ id }) => {
-    if (id === 'copistaCandidateFloor' && !candidates) return false
-    if (id.startsWith('copista')) return !audiveris
-    if (id === 'javaHome' || id === 'audiverisPath') return !engineState.value.installed && audiveris
-    return audiveris || !(id.startsWith('audiveris') || id === 'omrMaxParallelPages')
+    if (id === 'copistaCandidateFloor') return candidates
+    if (id === 'javaHome' || id === 'audiverisPath') return !engineState.value.installed
+    return true
   })
   return { ...group, fields }
 }
@@ -27,6 +25,11 @@ type Settings = ReturnType<typeof useSettingsStore>
 
 function useGroupSearch(settings: Settings) {
   const category = ref<SettingsCategory>('services')
+  const chosen = ref<EngineTab>()
+  const engineTab = computed<EngineTab>({
+    get: () => chosen.value ?? (selectedEngine.value === 'audiveris' ? 'audiveris' : 'copista'),
+    set: value => { chosen.value = value },
+  })
   const query = ref('')
   const search = computed(() => query.value.trim().toLowerCase())
   const collapsed = ref(new Set<string>())
@@ -35,7 +38,10 @@ function useGroupSearch(settings: Settings) {
     return visibleSettings(category.value, search.value, kind => [
       settings.draftProviderDetails[kind].model,
       ...settings.providerOptions[kind].flatMap(item => [item.label, englishProviderName(item)]),
-    ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir }).map(group => engineGroup(group, settings.draft.copistaCandidates)).filter(group => group.fields.length)
+    ], { audiverisPath, javaHome, dataDir, cacheDir, outputDir })
+      .filter(group => search.value || !group.engineTab || group.engineTab === engineTab.value)
+      .map(group => engineGroup(group, settings.draft.copistaCandidates))
+      .filter(group => group.fields.length)
   })
   const matches = computed(() => new Map(matching.value.map(g => [g.title, new Set(g.fields.map(f => f.id))])))
   const allCollapsed = computed(() => matching.value.every(g => collapsed.value.has(g.title)))
@@ -52,7 +58,7 @@ function useGroupSearch(settings: Settings) {
   }
 
   watch(search, () => collapsed.value.clear())
-  return { category, query, search, matches, collapsed, allCollapsed, fold }
+  return { category, engineTab, query, search, matches, collapsed, allCollapsed, fold }
 }
 
 function useFieldValidation(settings: Settings) {
