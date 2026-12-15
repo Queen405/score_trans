@@ -325,6 +325,7 @@ function handleSourceClick(sourceId: string, event: Event): void {
   if (props.editable) {
     editorVisible.value = false
     const entity = props.entities?.find((item) => item.source_id === sourceId)
+    if (entity?.tag === 'inspection') return
     if (entity) {
       // 左键只切换删除状态，避免蓝色选框盖住红色的待删除轮廓。
       emit('toggleDelete', sourceId)

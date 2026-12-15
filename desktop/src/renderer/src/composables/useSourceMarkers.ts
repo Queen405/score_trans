@@ -103,16 +103,8 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
     return glyphs.filter((glyph) => glyph.glyph_id in applied)
   })
 
-  const clickableElements = computed(() => (
-    sourceSheet.value?.elements.filter((element) => {
-      const mapped = clickableSourceIdSet.value.has(element.source_id)
-        || (props.editable
-          && props.entities?.some((entity) => entity.source_id === element.source_id))
-      if (!mapped) return false
-      // 已应用的删除在编辑模式下必须保留命中区，否则无法再点回来恢复
-      if (appliedDeletedSourceIdSet.value.has(element.source_id)) return props.editable
-      return true
-    }) ?? []
+  const clickableElements = computed(() => markerTargets(
+    props, sourceSheet.value, clickableSourceIdSet.value, appliedDeletedSourceIdSet.value,
   ))
   function isElementDeleted(sourceId: string): boolean {
     return appliedDeletedSourceIdSet.value.has(sourceId)
@@ -186,4 +178,30 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
     clickableElements, isElementDeleted, isPendingRestore, disabledElements,
     entitySheetWidth, entitySheetHeight, correctedOverlayEntities,
   }
+}
+
+
+function markerTargets(
+  props: SourceMarkerProps,
+  sheet: SourceMapSheet | null,
+  clickableIds: Set<string>,
+  deletedIds: Set<string>,
+): SourceElement[] {
+  const entities = props.editable ? props.entities ?? [] : []
+  const editableIds = new Set(entities.map((entity) => entity.source_id))
+  const inspections = entities.flatMap((entity) =>
+    entity.tag === 'inspection' && entity.hit_path
+      ? [{ source_id: entity.source_id, hit_path: entity.hit_path }]
+      : [],
+  )
+  const linked = sheet?.elements.filter((element) => {
+    const mapped = clickableIds.has(element.source_id)
+      || editableIds.has(element.source_id)
+    if (!mapped) return false
+    // 已应用的删除在编辑模式下必须保留命中区，否则无法再点回来恢复
+    if (deletedIds.has(element.source_id)) return props.editable
+    return true
+  }) ?? []
+  // SVG 后绘制的符头优先命中，避免长连线挡住校对。
+  return [...inspections, ...linked]
 }

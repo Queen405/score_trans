@@ -117,8 +117,8 @@ test('partial candidate application stays pending instead of reporting false suc
 test('applied deletions stay clickable in edit mode so they can be restored', () => {
   // 已应用的删除若从命中层剔除，用户就再也没法点回来，因此编辑态必须保留命中区
   assert.match(
-    originalPreviewSource,
-    /if \(appliedDeletedSourceIdSet\.value\.has\(element\.source_id\)\) return props\.editable/,
+    source('../src/renderer/src/composables/useSourceMarkers.ts'),
+    /markerTargets\([\s\S]*?appliedDeletedSourceIdSet\.value[\s\S]*?if \(deletedIds\.has\(element\.source_id\)\) return props\.editable/,
   )
   // 已删除记号悬停提示「恢复」，而不是再次预览删除
   assert.match(
@@ -829,4 +829,13 @@ test('分谱校对提示在重新转写时保留，重新识别成功后清除',
   const result = { ...doc, warnings: [], musicxml_file_id: 'xml', render_pages: [] }
   const recognized = await transcribePage(refreshed, doc, result, false, false)
   assert.equal(recognitionStatus(recognized), 'completed')
+})
+
+test('inspection marks support context menu but never toggle deletion', () => {
+  const click = originalPreviewSource.slice(
+    originalPreviewSource.indexOf('function handleSourceClick('),
+    originalPreviewSource.indexOf('function openMarkerEditor('),
+  )
+  assert.match(click, /if \(entity\?\.tag === 'inspection'\) return[\s\S]*emit\('toggleDelete', sourceId\)/)
+  assert.match(originalPreviewSource, /@contextmenu.stop.prevent="openMarkerEditor\(element.source_id, \$event\)"/)
 })
