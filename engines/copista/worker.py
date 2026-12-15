@@ -67,7 +67,7 @@ def source(a: dict, path: str) -> dict:
     )
 
 
-def export(rd, dets, im, out: Path, version: str) -> None:
+def export(rd, dets, im, out: Path, version: str, weak) -> None:
     items = []
     original = write._note
     emit_direction = write._direction
@@ -113,9 +113,16 @@ def export(rd, dets, im, out: Path, version: str) -> None:
         write._direction = emit_direction
     mapped = {a["si"] for a in items}
     paths = dict.fromkeys(mapped, "")
-    inspections = render(im, recognized(rd, mapped), out / "final.png", paths)
+    inspections = render(im, recognized(rd, mapped), out / "final.png", paths, weak)
+    for mark in inspections:
+        mark["attention"] = context(rd, mark["inter_id"])
+    weak_marks = [m for m in inspections if m.get("low_confidence")]
+    inspections = [m for m in inspections if not m.get("low_confidence")]
     xml, linked, inspections = bind(xml, items, inspections, rd.layout)
     elements = [source(a, paths[a["si"]]) for a in items if "part" in a] + linked
+    for element, item in zip(elements, (a for a in items if "part" in a)):
+        element["attention"] = context(rd, item["si"])
+    inspections.extend(weak_marks)
     if not elements:
         raise ValueError("No musical symbols found")
     positions = []
@@ -153,22 +160,44 @@ def export(rd, dets, im, out: Path, version: str) -> None:
     send(stage="final")
 
 
+def context(rd, index: int) -> list[dict]:
+    return [
+        dict(
+            shape=rd.layout.syms[i].cls,
+            weight=weight,
+            x=round(rd.layout.syms[i].box[0]),
+            y=round(rd.layout.syms[i].box[1]),
+        )
+        for i, weight in rd.attn.get(index, [])
+    ]
+
+
 def serve() -> None:
     det, model = load(Path(MODELS), Path(CUDA) if CUDA else None)
     detect.Detector = lambda: det
     run = det.run_array
-    send(stage="ready")
+    send(stage="ready", settings=True)
     for line in sys.stdin:
         job = json.loads(line)
         out = Path(job["directory"])
         path = out / "page.png"
+        for cache in out.glob("page.dets_v7_*.json"):
+            cache.unlink()
+        first = True
         with Image.open(job["input"]) as raw:
             raw.convert("RGB").save(path)
         im = Image.open(path).convert("L")
 
         def detect_page(*args, **kwargs):
-            rows = run(*args, **kwargs)
-            stage = "refine" if (out / "detect.png").exists() else "detect"
+            nonlocal first
+            rows = run(
+                *args,
+                **kwargs,
+                conf=job.get("confidence", 5) / 100,
+                candidates=job.get("candidates", False),
+            )
+            stage = "detect" if first else "refine"
+            first = False
             marks = (
                 (i, row["cls"], row["xyxy"], row["conf"]) for i, row in enumerate(rows)
             )
@@ -183,12 +212,16 @@ def serve() -> None:
             *im.size,
             model,
             device="cuda" if CUDA else "cpu",
-            attention=False,
+            attention=job.get("attention", False),
             image=im,
         )
         render(im, recognized(rd, set()), out / "context.png")
         send(stage="context")
-        export(rd, dets, im, out, job["version"])
+        weak = (
+            (i, r["cls"], r["xyxy"], r["conf"])
+            for i, r in enumerate(det.candidates, len(rd.layout.syms))
+        )
+        export(rd, dets, im, out, job["version"], weak)
         send(stage="done")
 
 

@@ -128,6 +128,7 @@ def render(
     marks: Iterable[Mark],
     path: Path,
     mapped: dict[int, str] | None = None,
+    candidates: Iterable[Mark] = (),
 ) -> list[dict]:
     canvas = Image.new("RGBA", page.size)
     inspections = []
@@ -157,6 +158,35 @@ def render(
                     inter_id=index,
                     shape=name,
                     grade=score,
+                    hit_path=hit_path(mask, x, y),
+                    bounds=dict(x=x, y=y, width=r - x, height=b - y),
+                )
+            )
+    # Only unused ink is available for read-only detections.
+    for index, name, coords, score in candidates:
+        if name == "measure":
+            continue
+        x, y, r, b = map(round, coords)
+        x, y, r, b = (
+            max(0, x),
+            max(0, y),
+            min(page.width, r + 1),
+            min(page.height, b + 1),
+        )
+        if x >= r or y >= b:
+            continue
+        box = x, y, r, b
+        mask = ink_mask(page, box, name)
+        mask.paste(0, (0, 0, r - x, b - y), canvas.crop(box).getchannel("A"))
+        if mask.getbbox():
+            canvas.paste(ORANGE, box, mask)
+            inspections.append(
+                dict(
+                    source_id=f"s1:weak{index}",
+                    inter_id=index,
+                    shape=name,
+                    grade=score,
+                    low_confidence=True,
                     hit_path=hit_path(mask, x, y),
                     bounds=dict(x=x, y=y, width=r - x, height=b - y),
                 )
