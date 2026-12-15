@@ -991,6 +991,24 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/settings/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Engine Status */
+        get: operations["engine_status_settings_engines_get"];
+        put?: never;
+        /** Engine Action */
+        post: operations["engine_action_settings_engines_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/syntax/validate": {
         parameters: {
             query?: never;
@@ -2130,6 +2148,15 @@ export type components = {
             /** Shape */
             shape: string;
         };
+        /** Component */
+        Component: {
+            /** Expanded */
+            expanded: number;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
         /** ConversionOptionsDTO */
         ConversionOptionsDTO: {
             /**
@@ -2375,6 +2402,59 @@ export type components = {
         DeleteAllResponse: {
             /** Deleted Count */
             deleted_count: number;
+        };
+        /** EngineAction */
+        EngineAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "default" | "install" | "remove" | "cancel" | "check";
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "audiveris" | "copista-cpu" | "copista-cuda";
+        };
+        /** Engines */
+        Engines: {
+            /**
+             * Available
+             * @default {}
+             */
+            available?: {
+                [key: string]: components["schemas"]["Release"];
+            };
+            /** Busy */
+            busy?: ("audiveris" | "copista-cpu" | "copista-cuda") | null;
+            /**
+             * Default
+             * @default audiveris
+             * @enum {string}
+             */
+            default?: "audiveris" | "copista-cpu" | "copista-cuda";
+            /**
+             * Error
+             * @default
+             */
+            error?: string;
+            /**
+             * Gpu
+             * @default false
+             */
+            gpu?: boolean;
+            /**
+             * Installed
+             * @default {}
+             */
+            installed?: {
+                [key: string]: string;
+            };
+            /**
+             * Progress
+             * @default 0
+             */
+            progress?: number;
         };
         /** EntitiesResponse */
         EntitiesResponse: {
@@ -3834,6 +3914,15 @@ export type components = {
             old_start_utf16: number;
             /** Role */
             role: string;
+        };
+        /** Release */
+        Release: {
+            /** Components */
+            components: {
+                [key: string]: components["schemas"]["Component"];
+            };
+            /** Version */
+            version: string;
         };
         /** RenderedSvgPage */
         RenderedSvgPage: {
@@ -7031,6 +7120,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CacheSizeResponse"];
+                };
+            };
+        };
+    };
+    engine_status_settings_engines_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Engines"];
+                };
+            };
+        };
+    };
+    engine_action_settings_engines_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Engines"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -4,6 +4,8 @@ import asyncio
 
 from fastapi import APIRouter, Depends
 
+from ...exec.settings.engines import engines
+from ...models.engines import EngineAction, Engines
 from ...exec.settings.actions import SettingsActions
 from ...exec.tasks.actions import TaskActions
 from ...models.settings.schemas import (
@@ -54,3 +56,13 @@ async def clear_cache(
     tasks: TaskActions = Depends(get_task_actions),
 ) -> CacheCleanupResponse:
     return await actions.clear_cache_when_idle(tasks)
+
+
+@router.get("/engines")
+async def engine_status() -> Engines:
+    return await asyncio.to_thread(engines)
+
+
+@router.post("/engines")
+async def engine_action(req: EngineAction) -> Engines:
+    return await asyncio.to_thread(engines, req)
