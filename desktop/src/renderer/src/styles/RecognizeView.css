@@ -276,6 +276,10 @@
   flex-shrink: 0;
 }
 
+.task-engine {
+  margin-inline-start: auto;
+}
+
 .card-recognition .card-footer {
   margin-top: 0;
   justify-content: flex-start;

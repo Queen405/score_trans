@@ -143,14 +143,6 @@
             </template>
             {{ recognizeButtonText }}
           </n-button>
-          <NDropdown
-            v-if="!aiVisionEnabled"
-            trigger="click"
-            :options="options"
-            @select="recognize"
-          >
-            <NButton size="small" :disabled="recognizeButtonDisabled">{{ names[selected] }} ▾</NButton>
-          </NDropdown>
           <n-button
             size="small"
             :loading="store.activePageTaskCount > 0"
@@ -191,6 +183,14 @@
             v-if="selectedPageCount"
             class="selection-count"
           >{{ t('recognize.selection.count', { n: selectedPageCount }) }}</span>
+          <NDropdown
+            v-if="!aiVisionEnabled"
+            trigger="click"
+            :options="options"
+            @select="temporaryEngine = $event"
+          >
+            <NButton class="task-engine" size="small">{{ names[taskEngine] }} ▾</NButton>
+          </NDropdown>
         </div>
       </div>
 
@@ -548,19 +548,25 @@ function hidePage(page: TaskPage): void {
 }
 
 const { selected, state, options, names, install, refresh } = useEngines()
-async function submitPages(pages: TaskPage[], temporary?: Engine): Promise<void> {
+const temporaryEngine = ref<Engine>()
+const taskEngine = computed(() => temporaryEngine.value ?? selected.value)
+watch([() => store.currentBatchId, selected], () => {
+  temporaryEngine.value = undefined
+})
+
+async function submitPages(pages: TaskPage[]): Promise<void> {
   const targets = pages.map(page => targetFromPage(page, { resetInstrumentProfile: true }))
   if (!targets.length) return
   if (aiVisionEnabled.value) return submitRecognitionTargets(targets, 'ai')
+  const engine = taskEngine.value
   await refresh()
-  const engine = temporary ?? selected.value
   const needsEngine = targets.some(item => !/\.(xml|mxl|musicxml)$/i.test(item.inputFileName))
   if (needsEngine && !state.value.installed?.[engine] && !await install(engine)) return
   await submitRecognitionTargets(targets, 'omr', engine)
 }
 
-async function recognize(temporary?: Engine): Promise<void> {
-  await submitPages(recognizeTargetPages.value, temporary)
+async function recognize(): Promise<void> {
+  await submitPages(recognizeTargetPages.value)
 }
 
 async function recognizeAllPages(): Promise<void> {

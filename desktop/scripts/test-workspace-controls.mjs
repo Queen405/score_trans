@@ -249,3 +249,13 @@ test('restored file checks only retain identity and file references', () => {
     ...page, original_musicxml: '<score/>', working_musicxml: '<score/>', text_anchors: [{}], jianpu_text: '1 |',
   }), page)
 })
+
+test('engine menu only selects and both recognition buttons use the displayed engine', () => {
+  const footer = recognizeViewSource.split('class="card-footer"')[1].split('</NDropdown>')[0]
+  assert.match(footer, /@click="recognize\(\)"[\s\S]*@click="recognizeAllPages"[\s\S]*class="ai-switch"[\s\S]*<NDropdown/)
+  assert.match(footer, /@select="temporaryEngine = \$event"/)
+  assert.match(footer, /names\[taskEngine\]/)
+  assert.match(recognizeViewSource, /const engine = taskEngine.value[\s\S]*submitRecognitionTargets\(targets, 'omr', engine\)/)
+  assert.match(recognizeViewSource, /submitPages\(recognizeTargetPages.value\)/)
+  assert.match(recognizeViewSource, /submitPages\(startablePages.value\)/)
+})
