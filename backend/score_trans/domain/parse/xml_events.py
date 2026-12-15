@@ -25,6 +25,7 @@ from .xml_directions import (
 from .xml_grace import GraceNotes
 from .xml_note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
 from .xml_pitch import _duration_from_child, _note_pitch
+from .xml_sources import _first_source, _note_provenance
 from .xml_structure import _is_yes
 from .xml_timing import MeasureClock, apply_note_duration
 from .xml_tuplet_spans import TupletState
@@ -116,9 +117,12 @@ def _read_measure_events(
         )
         grace = note.find(_q(ns, "grace"))
         if grace is not None:
-            graces.add(
-                lane, grace, _note_pitch(note, ns, target_key), measure.source_number
-            )
+            pitch = _note_pitch(note, ns, target_key)
+            if pitch is not None:
+                origins = _note_provenance(note)
+                pitch.source_id = _first_source(origins, "note")
+                pitch.accidental_source_id = _first_source(origins, "accidental")
+            graces.add(lane, grace, pitch, measure.source_number)
             last_event = None
             continue
         graces.trailing_lane = None

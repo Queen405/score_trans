@@ -354,6 +354,7 @@ def _append_event_anchors(
     # 连音组内的力度和奏法记号也要参与来源定位。
     prefix = line[segment_start : token_start + len(token)]
     prefix_base = absolute_start - (token_start - segment_start)
+    _append_grace_anchors(anchors, seen, event, prefix, prefix_base, accidental_mode)
     _append_prefix_role_anchors(
         anchors,
         seen,
@@ -361,6 +362,41 @@ def _append_event_anchors(
         prefix,
         prefix_base,
     )
+
+
+def _append_grace_anchors(
+    anchors: list[TextAnchor],
+    seen: set[tuple[str, int, int, str]],
+    event: Event,
+    prefix: str,
+    base: int,
+    mode: AccidentalMode,
+) -> None:
+    for sign, pitches in (("^q{", event.grace_before), ("^h{", event.grace_after)):
+        offset = prefix.find(sign)
+        if not pitches or offset < 0:
+            continue
+        offset += len(sign)
+        for pitch in pitches:
+            token = pitch_to_token(pitch, accidental_mode=mode)
+            if not prefix.startswith(token, offset):
+                break
+            start = base + offset
+            if pitch.source_id:
+                _append_anchor(
+                    anchors, seen, pitch.source_id, start, start + len(token), "note"
+                )
+            if pitch.accidental_source_id:
+                left, right = _accidental_span(token) or (0, len(token))
+                _append_anchor(
+                    anchors,
+                    seen,
+                    pitch.accidental_source_id,
+                    start + left,
+                    start + right,
+                    "accidental",
+                )
+            offset += len(token) + 1
 
 
 def _append_prefix_role_anchors(
@@ -394,6 +430,9 @@ def _append_prefix_role_anchors(
     for role, marks in role_marks:
         for ordinal, mark in enumerate(marks):
             sources = slot_sources(event, role, mark, ordinal)
+            # MusicXML stores trills under ornaments, the editor groups them with articulations.
+            if mark == "trill-mark" and not sources:
+                sources = slot_sources(event, "ornament", mark, 0)
             mark_text = mark_token(mark)
             if not mark_text:
                 continue

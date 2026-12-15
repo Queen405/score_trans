@@ -281,3 +281,18 @@ def test_copista_non_note_links_and_independent_deletion() -> None:
         edited = apply_deletions(linked, [key], entities)
         assert roles(edited) == {k: v for k, v in expected.items() if k != key}
         assert "<pitch>" in edited
+
+
+def test_copista_grace_and_trill_source_ranges() -> None:
+    from score_trans.domain.parse.musicxml import musicxml_to_scores
+    from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
+
+    xml = """<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+    <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+    <note id="st__n-s1-i1"><grace/><pitch><step>D</step><octave>4</octave></pitch><type>eighth</type></note>
+    <note id="st__n-s1-i2__or-s1-i3"><pitch><step>C</step><octave>4</octave></pitch>
+    <duration>1</duration><type>quarter</type>
+    <notations><ornaments><trill-mark/></ornaments></notations></note></measure></part></score-partwise>"""
+    doc = scores_to_jianpu_document(musicxml_to_scores(xml))
+    tokens = {a.source_id: doc.text[a.start_utf16 : a.end_utf16] for a in doc.anchors}
+    assert tokens == {"s1:i1": "2", "s1:i2": "1", "s1:i3": "^r"}
