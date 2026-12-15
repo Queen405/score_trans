@@ -176,7 +176,7 @@ def serve() -> None:
     det, model = load(Path(MODELS), Path(CUDA) if CUDA else None)
     detect.Detector = lambda: det
     run = det.run_array
-    send(stage="ready", settings=True)
+    send(stage="ready", settings=True, candidate_floor=True)
     for line in sys.stdin:
         job = json.loads(line)
         out = Path(job["directory"])
@@ -194,7 +194,9 @@ def serve() -> None:
                 *args,
                 **kwargs,
                 conf=job.get("confidence", 5) / 100,
-                candidates=job.get("candidates", False),
+                cand_conf=job.get("candidate_floor", 1) / 100
+                if job.get("candidates")
+                else None,
             )
             stage = "detect" if first else "refine"
             first = False

@@ -20,14 +20,14 @@ class Det(Detector):
         self.slices = {a["name"]: (a["offset"], a["size"]) for a in meta["attrs"]}
         self.vocab = {a["name"]: a["vocab"] for a in meta["attrs"]}
 
-    def run_array(self, arr, s, conf=0.05, candidates=False):
+    def run_array(self, arr, s, conf=0.05, cand_conf=None):
         x = np.pad(arr, [(0, -i % 32) for i in arr.shape], constant_values=1)
         f, obj, reg = self.t.run(None, {"image": x[None, None]})
         rows = self.decode(f, obj, reg, s, conf)
         self.candidates = []
-        if candidates and conf > 0.01:
+        if cand_conf is not None and 0 < cand_conf < conf:
             self.candidates = [
-                r for r in self.decode(f, obj, reg, s, 0.01) if r["conf"] < conf
+                r for r in self.decode(f, obj, reg, s, cand_conf) if r["conf"] < conf
             ]
         return rows
 
