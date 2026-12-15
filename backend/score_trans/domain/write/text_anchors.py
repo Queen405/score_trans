@@ -296,6 +296,8 @@ def _append_pitch_anchors(
             accidentals = (
                 [pitch.accidental_source_id]
                 if pitch.accidental_source_id
+                else []
+                if any(p.accidental_source_id for p in event.pitches)
                 else slot_sources(
                     event, "accidental", f"accidental:{pitch.token_index}", ordinal
                 )

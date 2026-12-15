@@ -179,9 +179,14 @@ def _assign_dynamics(measure: Measure) -> None:
             continue
         simultaneous = [e for e in matches if e.start == matches[0].start]
         target = next((e for e in simultaneous if not e.dynamic), matches[0])
-        _place_dynamic(
-            target, b.text.strip(), measure.source_number, id(target) in explicit
-        )
+        value = b.text.strip()
+        previous = target.dynamic
+        _place_dynamic(target, value, measure.source_number, id(target) in explicit)
+        if target.dynamic == value and b.direction_sources:
+            if previous != value:
+                target.source_roles.pop("dynamic", None)
+            sources = target.source_roles.setdefault("dynamic", [])
+            sources.extend(key for key in b.direction_sources if key not in sources)
 
 
 def _place_dynamic(target: Event, value: str, number: str, explicit: bool) -> None:
