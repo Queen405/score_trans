@@ -19,6 +19,7 @@ from ..render.schemas import RenderedSvgPage
 
 
 class PipelineOptions(A4LayoutRequest):
+    omr_engine: Literal["audiveris", "copista-cpu", "copista-cuda"] | None = None
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile = "general"

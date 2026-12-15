@@ -11,6 +11,7 @@ from ...models.recognize.schemas import RecognizeResponse
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObserver, ProgressCallback, report_progress
 from ...models.tasks.schemas import TaskSubmitResponse
+from ...services.engines.dispatch import recognize
 from ...services.files.upload_service import UploadService
 from ...services.overlay.overlay_service import OverlayService
 from ...services.recognize.audiveris_service import (
@@ -39,8 +40,8 @@ class RecognizeScoreAction:
     ) -> Path:
         report_progress(progress_callback, "omr", 15, msg("progress.omrStart"))
         options = {"observer": observer} if observer is not None else {}
-        result = self.audiveris_service.recognize(
-            input_file, output_dir, config, **options
+        result = recognize(
+            self.audiveris_service, input_file, output_dir, config, **options
         )
         report_progress(progress_callback, "omr", 85, msg("progress.omrOutput"))
         return result

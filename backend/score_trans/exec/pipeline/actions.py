@@ -117,6 +117,7 @@ class PipelineActions:
     ) -> PipelineResponse:
         req = options or PipelineOptions()
         config = self.settings.load()
+        config.omr_engine = req.omr_engine or ""
         layout = A4LayoutOptions.from_request(req)
         if enable_omr_ocr is None:
             enable_omr_ocr = config.enable_omr_ocr

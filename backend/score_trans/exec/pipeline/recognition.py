@@ -146,7 +146,13 @@ class FullPipelineAction:
             instrument_profile=options.instrument_profile,
         )
         names = (
-            supplement_page(source, files.omr, scores, run.ocr_provider, progress)
+            supplement_page(
+                source,
+                files.omr or files.source_map,
+                scores,
+                run.ocr_provider,
+                progress,
+            )
             if ocr
             else None
         )

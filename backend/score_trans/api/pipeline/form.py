@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ...models.engines import Engine
 
 from fastapi import Form
 
@@ -49,6 +50,7 @@ from ...models.render.layout import (
 
 @dataclass(slots=True)
 class PipelineForm:
+    omr_engine: Engine | None = Form(None)
     target_key: TargetKeyOrAuto = Form("C")
     accidental_mode: AccidentalMode = Form("auto")
     instrument_profile: InstrumentProfile = Form("general")

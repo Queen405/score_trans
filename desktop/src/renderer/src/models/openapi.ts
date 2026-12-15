@@ -2089,6 +2089,8 @@ export type components = {
              * @enum {string}
              */
             measure_number_mode?: "all" | "row_start" | "none";
+            /** Omr Engine */
+            omr_engine?: ("audiveris" | "copista-cpu" | "copista-cuda") | null;
             /**
              * Polyphony Mode
              * @default auto
@@ -3698,6 +3700,8 @@ export type components = {
              * @enum {string}
              */
             measure_number_mode?: "all" | "row_start" | "none";
+            /** Omr Engine */
+            omr_engine?: ("audiveris" | "copista-cpu" | "copista-cuda") | null;
             /**
              * Polyphony Mode
              * @default auto

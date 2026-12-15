@@ -10,6 +10,7 @@ DEFAULT_OMR_MAX_PARALLEL_PAGES = 2
 
 @dataclass(slots=True)
 class ToolConfig:
+    omr_engine: str = ""
     audiveris_path: str = ""
     java_home: str = ""
     work_dir: Path = Path("work")
