@@ -21,6 +21,7 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "audiveris_binarization_threshold",
     "pdf_upload_dpi",
     "copista_confidence",
+    "copista_candidate_floor",
     "copista_candidates",
     "copista_attention",
     "audiveris_auto_upscale",

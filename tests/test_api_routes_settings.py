@@ -348,9 +348,11 @@ def test_copista_recognition_settings(tmp_path: Path) -> None:
     client = TestClient(app)
     initial = client.get("/settings").json()
     assert initial["copista_confidence"] == 5
+    assert initial["copista_candidate_floor"] == 1
     assert not initial["copista_candidates"] and not initial["copista_attention"]
     changes = {
         "copista_confidence": 12,
+        "copista_candidate_floor": 2.5,
         "copista_candidates": True,
         "copista_attention": True,
     }
@@ -364,3 +366,12 @@ def test_copista_recognition_settings(tmp_path: Path) -> None:
     config = tool_config(service.get_all())
     for key, value in changes.items():
         assert saved[key] == getattr(config, key) == value
+    for invalid in [0, 0.01, 50, True]:
+        assert (
+            client.put(
+                "/settings", json={"copista_candidate_floor": invalid}
+            ).status_code
+            == 422
+        )
+    assert client.put("/settings", json={"copista_confidence": 1}).is_success
+    assert client.get("/settings").json()["copista_candidate_floor"] == 0.9

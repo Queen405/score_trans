@@ -29,6 +29,7 @@ class ToolConfig:
     audiveris_binarization_threshold: int = 0
     pdf_upload_dpi: int = 0
     copista_confidence: int = 5
+    copista_candidate_floor: float = 1.0
     copista_candidates: bool = False
     copista_attention: bool = False
     audiveris_auto_upscale: bool = True

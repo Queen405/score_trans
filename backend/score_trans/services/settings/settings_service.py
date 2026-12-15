@@ -133,6 +133,8 @@ class SettingsService:
 
 
 def tool_config(values: SettingsSnapshot) -> ToolConfig:
+    confidence = min(50, max(1, values.get_int("copista_confidence", 5)))
+    floor = values.get_float("copista_candidate_floor", 1.0)
     return ToolConfig(
         audiveris_path=_resolve_audiveris_path(values.get("audiveris_path")),
         java_home=_resolve_existing_path(values.get("java_home"), _default_java_home()),
@@ -158,7 +160,8 @@ def tool_config(values: SettingsSnapshot) -> ToolConfig:
             "audiveris_binarization_threshold", AUDIVERIS_BINARIZATION_THRESHOLD
         ),
         pdf_upload_dpi=values.get_int("pdf_upload_dpi", 0),
-        copista_confidence=min(50, max(1, values.get_int("copista_confidence", 5))),
+        copista_confidence=confidence,
+        copista_candidate_floor=min(confidence - 0.1, max(0.1, round(floor, 1))),
         copista_candidates=values.get_bool("copista_candidates"),
         copista_attention=values.get_bool("copista_attention"),
         audiveris_auto_upscale=values.get_bool(

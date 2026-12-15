@@ -9,6 +9,7 @@
         "audiveris_binarization_threshold": "0",
         "pdf_upload_dpi": "0",
         "copista_confidence": "5",
+        "copista_candidate_floor": "1",
         "copista_candidates": "0",
         "copista_attention": "0",
         "audiveris_auto_upscale": "1",

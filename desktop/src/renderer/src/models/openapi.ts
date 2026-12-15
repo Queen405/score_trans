@@ -4527,6 +4527,11 @@ export type components = {
              */
             copista_attention?: boolean;
             /**
+             * Copista Candidate Floor
+             * @default 1
+             */
+            copista_candidate_floor?: number;
+            /**
              * Copista Candidates
              * @default false
              */
@@ -4783,6 +4788,8 @@ export type components = {
             audiveris_step_timeout_seconds?: number | null;
             /** Copista Attention */
             copista_attention?: boolean | null;
+            /** Copista Candidate Floor */
+            copista_candidate_floor?: number | null;
             /** Copista Candidates */
             copista_candidates?: boolean | null;
             /** Copista Confidence */

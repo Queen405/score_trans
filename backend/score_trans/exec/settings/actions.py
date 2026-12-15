@@ -125,6 +125,7 @@ class SettingsActions:
             ),
             pdf_upload_dpi=all_settings.get_int("pdf_upload_dpi", 0),
             copista_confidence=config.copista_confidence,
+            copista_candidate_floor=config.copista_candidate_floor,
             copista_candidates=config.copista_candidates,
             copista_attention=config.copista_attention,
             audiveris_auto_upscale=all_settings.get_bool(

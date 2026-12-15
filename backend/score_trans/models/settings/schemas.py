@@ -79,6 +79,7 @@ class SettingsResponse(A4VerticalGapRequest):
     audiveris_binarization_threshold: int = 0
     pdf_upload_dpi: int = 0
     copista_confidence: int = Field(default=5, ge=1, le=50)
+    copista_candidate_floor: float = Field(default=1.0, ge=0.1, le=49.9)
     copista_candidates: bool = False
     copista_attention: bool = False
     audiveris_auto_upscale: bool = True
@@ -152,6 +153,9 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
     audiveris_binarization_threshold: int | None = Field(default=None, ge=0, le=254)
     pdf_upload_dpi: int | None = Field(default=None, ge=0, le=600)
     copista_confidence: Annotated[int, Field(ge=1, le=50, strict=True)] | None = None
+    copista_candidate_floor: (
+        Annotated[float, Field(ge=0.1, le=49.9, multiple_of=0.1, strict=True)] | None
+    ) = None
     copista_candidates: bool | None = None
     copista_attention: bool | None = None
     audiveris_auto_upscale: bool | None = None

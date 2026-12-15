@@ -44,6 +44,7 @@ class Worker:
         self.lock = threading.Lock()
         self.process: subprocess.Popen[str] | None = None
         self.timer: threading.Timer | None = None
+        self.supports_floor = False
         self.supports_settings = False
         self.messages: Queue[str] = Queue()
 
@@ -92,6 +93,7 @@ class Worker:
                 raise ExternalToolError(f"Copista: {event['error']}")
             stage = event["stage"]
             if stage == "ready":
+                self.supports_floor = event.get("candidate_floor", False)
                 self.supports_settings = event.get("settings", False)
             if stage == "done":
                 return
@@ -145,6 +147,7 @@ class Worker:
                             directory=str(out.resolve()),
                             version=version,
                             confidence=options.copista_confidence,
+                            candidate_floor=options.copista_candidate_floor,
                             candidates=options.copista_candidates,
                             attention=options.copista_attention,
                         )
@@ -153,6 +156,12 @@ class Worker:
                 )
                 self.process.stdin.flush()
                 self._receive(out, observer, timeout)
+                if (
+                    options.copista_candidates
+                    and options.copista_candidate_floor != 1
+                    and not self.supports_floor
+                ):
+                    raise ExternalToolError("请更新 Copista 引擎以调整候选阈值")
                 if not self.supports_settings and (
                     options.copista_confidence != 5
                     or options.copista_candidates
