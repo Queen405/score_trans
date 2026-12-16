@@ -63,11 +63,18 @@ class SettingsActions:
     async def apply_settings(
         self, req: SettingsUpdateRequest, tasks: TaskActions
     ) -> SettingsResponse:
-        if req.omr_max_parallel_pages is None:
+        if (
+            req.omr_max_parallel_pages is None
+            and req.ai_review_concurrency is None
+            and req.ai_review_enabled is None
+        ):
             return await asyncio.to_thread(self.update_settings, req)
         runtime = tasks.runtime
         async with runtime.settings_lock:
             settings = await asyncio.to_thread(self.update_settings, req)
+            if not settings.ai_review_enabled:
+                await tasks.reviews.stop_all()
+            tasks.reviews.set_limit(settings.ai_review_concurrency)
             if runtime.limiter is not None:
                 await runtime.limiter.set_limit(settings.omr_max_parallel_pages)
             return settings

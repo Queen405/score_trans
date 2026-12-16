@@ -17,6 +17,7 @@ from ...models.ai.schemas import (
     AiTranscribeResponse,
     AiMeasureReviewRequest,
     AiMeasureReviewResponse,
+    ReviewSubmission,
 )
 from ...models.common.errors import MissingFileError, UserInputError
 from ...models.common.messages import msg, technical
@@ -154,6 +155,19 @@ class AiActions:
             task_id, run_sync_task(task_id, tasks, action, trace=trace)
         )
         return TaskSubmitResponse(task_id=task_id)
+
+    async def submit_review(
+        self, req: ReviewSubmission, tasks: TaskActions
+    ) -> list[TaskSubmitResponse]:
+        async with tasks.runtime.settings_lock:
+            settings = await asyncio.to_thread(self.settings.get_all)
+            if not settings.get_bool("ai_review_enabled", True):
+                raise UserInputError(msg("issue.reviewDisabled"), "AI review disabled")
+            tasks.reviews.set_limit(settings.review_limit())
+            thinking = settings.get_bool("ai_review_thinking", True)
+            return await tasks.reviews.submit(
+                req, self.review_measure, thinking=thinking
+            )
 
     def review_measure(
         self, req: AiMeasureReviewRequest
