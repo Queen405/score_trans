@@ -99,6 +99,22 @@ def _event_duration(
     return duration if duration > 0 else Fraction(1, 1)
 
 
+def _backup_chord_target(
+    parsed: list[tuple[ET.Element, Event]],
+    note: ET.Element,
+    ns: str,
+    cursor: Fraction,
+    duration: Fraction,
+) -> Event | None:
+    """用 backup 重写同声线同一时段的音也属于和弦，但需再次推进游标。"""
+    if not parsed or note.find(_q(ns, "pitch")) is None:
+        return None
+    previous_note, previous = parsed[-1]
+    if previous.start != cursor or previous.duration != duration:
+        return None
+    return previous if _note_lane(previous_note, ns) == _note_lane(note, ns) else None
+
+
 def _read_measure_events(
     xml_measure: ET.Element,
     ns: str,
@@ -151,12 +167,17 @@ def _read_measure_events(
         raw_duration = _duration_from_child(note, ns, divisions)
         inferred_tuplet = inferred_tuplets.get(note)
         duration = _event_duration(note, ns, divisions, inferred_tuplet)
-        if (
-            note.find(_q(ns, "chord")) is not None
-            and last_event is not None
-            and last_event.kind == "note"
-        ):
-            merge_chord_tone(note, ns, target_key, last_event)
+        explicit_chord = note.find(_q(ns, "chord")) is not None
+        target = (
+            last_event
+            if explicit_chord
+            else _backup_chord_target(parsed_notes, note, ns, cursor, duration)
+        )
+        if target is not None and target.kind == "note":
+            merge_chord_tone(note, ns, target_key, target)
+            if not explicit_chord:
+                clock.advance(raw_duration, duration)
+            last_event = target
             continue
 
         event = _new_event(note, ns, target_key, measure, duration)

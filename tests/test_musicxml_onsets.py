@@ -1,0 +1,34 @@
+from score_trans.domain.parse.musicxml import musicxml_to_scores
+from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
+from score_trans.models.provenance.entities import JianpuDocument
+
+
+def _convert(body: str) -> JianpuDocument:
+    xml = f"""<score-partwise><part id="P1"><measure number="1">
+    <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    {body}</measure></part></score-partwise>"""
+    return scores_to_jianpu_document(musicxml_to_scores(xml))
+
+
+def test_backup_chord_keeps_both_anchors_and_advances_once() -> None:
+    doc = _convert("""
+    <note id="st__n-s1-i38"><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+    <backup><duration>1</duration></backup>
+    <note id="st__n-s1-i39"><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
+    <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration></note>
+    """)
+    assert doc.text.splitlines()[-1] == "[3+1] 5 |"
+    data = doc.text.encode("utf-16-le")
+    assert {
+        a.source_id: data[2 * a.start_utf16 : 2 * a.end_utf16].decode("utf-16-le")
+        for a in doc.anchors
+    } == {"s1:i38": "1", "s1:i39": "3"}
+
+
+def test_simultaneous_distinct_voices_stay_separate() -> None:
+    doc = _convert("""
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice></note>
+    <backup><duration>4</duration></backup>
+    <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>2</voice></note>
+    """)
+    assert doc.text.splitlines()[-1] == "w1 & w3 |"
