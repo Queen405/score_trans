@@ -29,14 +29,7 @@ def grace_style(style: PublicationStyle) -> PublicationStyle:
     )
 
 
-def grace_layout(
-    event: Event, style: PublicationStyle, position: GracePosition
-) -> GraceLayout | None:
-    pitches = event.grace_before if position == "before" else event.grace_after
-    if not pitches or event.kind != "note":
-        return None
-    small_style = grace_style(style)
-    em = small_style.note_size
+def _host_edges(event: Event, style: PublicationStyle) -> tuple[float, float, float]:
     main_rows = pitch_layouts(event, style)
     main_left = min(
         (
@@ -49,6 +42,18 @@ def grace_layout(
     )
     main_right = max((row.note_box.right for row in main_rows), default=0.0)
     shoulder = min((row.note_box.top for row in main_rows), default=-style.note_size)
+    return main_left, main_right, shoulder
+
+
+def grace_layout(
+    event: Event, style: PublicationStyle, position: GracePosition
+) -> GraceLayout | None:
+    pitches = event.grace_before if position == "before" else event.grace_after
+    if not pitches or event.kind != "note":
+        return None
+    small_style = grace_style(style)
+    em = small_style.note_size
+    main_left, main_right, shoulder = _host_edges(event, style)
     grace_events = [
         Event(kind="note", duration=Fraction(1, 2), pitches=[pitch])
         for pitch in pitches
@@ -97,9 +102,11 @@ def grace_layout(
         if is_before
         else main_right + side_gap - group_box.left
     )
-    baseline = shoulder - em * 0.18 - group_box.bottom
-    start_x = offset_x + (notes[-1] if is_before else notes[0]).x
-    start_y = baseline + group_box.bottom
+    nearest = notes[-1] if is_before else notes[0]
+    dot_gap = em * 0.16 if nearest.row.pitch.octave < 0 else 0.0
+    baseline = shoulder - em * 0.18 - group_box.bottom - dot_gap
+    start_x = offset_x + nearest.x
+    start_y = baseline + group_box.bottom + dot_gap
     direction = 1.0 if is_before else -1.0
     connector_points = (
         (start_x, start_y),

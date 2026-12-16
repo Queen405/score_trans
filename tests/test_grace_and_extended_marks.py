@@ -601,3 +601,15 @@ def test_rekey_grace_keeps_separators_and_low_octaves() -> None:
     assert "^q{1,,2} ^h{2,}" in result.text
     event = parse_jianpu_score(result.text).measures[0].events[1]
     assert [p.octave for p in event.grace_before] == [-1, 0]
+
+
+def test_low_grace_dots_clear_the_hook_on_both_sides() -> None:
+    event = parse_jianpu_score("1=C\n1/4\n^q{1,} ^h{5,,} 2 |").measures[0].events[0]
+    for position in ("before", "after"):
+        layout = grace_layout(event, PublicationStyle(), position)
+        assert layout is not None
+        bottom = max(dot.bottom for dot in layout.notes[0].row.octave_boxes)
+        assert (
+            layout.baseline + bottom
+            < layout.connector_points[0][1] - layout.connector_stroke_width
+        )
