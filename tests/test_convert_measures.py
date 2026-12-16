@@ -61,7 +61,7 @@ def test_musicxml_to_score_marks_overfull_measure() -> None:
     assert measure.events[-1].generated is False
 
 
-def test_musicxml_ignores_duplicate_note_ids_within_measure() -> None:
+def test_musicxml_keeps_duplicate_note_ids_within_measure() -> None:
     xml = """
     <score-partwise version="4.0">
       <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
@@ -82,8 +82,9 @@ def test_musicxml_ignores_duplicate_note_ids_within_measure() -> None:
     measure = musicxml_to_scores(xml)[0].measures[0]
     source_events = [event for event in measure.events if not event.generated]
 
-    assert len(source_events) == 1
+    assert len(source_events) == 2
     assert source_events[0].pitches[0].midi == 60
+    assert [e.voice for e in source_events] == ["1", "2"]
 
 
 def test_musicxml_multiple_rest_is_not_expanded_into_duplicate_measures() -> None:
@@ -110,7 +111,7 @@ def test_musicxml_multiple_rest_is_not_expanded_into_duplicate_measures() -> Non
     assert [measure.source_number for measure in score.measures] == ["1", "2", "3"]
 
 
-def test_musicxml_measure_rest_uses_full_measure_duration() -> None:
+def test_musicxml_measure_rest_keeps_declared_duration() -> None:
     xml = """
     <score-partwise version="4.0">
       <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
@@ -126,8 +127,8 @@ def test_musicxml_measure_rest_uses_full_measure_duration() -> None:
 
     score = musicxml_to_scores(xml)[0]
 
-    assert score.measures[0].events[0].duration == Fraction(4, 1)
-    assert score_to_jianpu_text(score).splitlines()[-1] == "w0 |"
+    assert score.measures[0].events[0].duration == Fraction(1, 1)
+    assert score_to_jianpu_text(score).splitlines()[-1] == "0 |"
 
 
 def test_w0_roundtrip_preserves_measure_rest_in_non_quarter_meter() -> None:
@@ -142,7 +143,7 @@ def test_w0_roundtrip_preserves_measure_rest_in_non_quarter_meter() -> None:
     assert score_to_jianpu_text(restored).splitlines()[-1] == "w0 |"
 
 
-def test_measure_rest_backup_uses_the_normalized_timeline() -> None:
+def test_measure_rest_backup_uses_the_raw_timeline() -> None:
     xml = """
     <score-partwise version="4.0">
       <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
@@ -157,8 +158,8 @@ def test_measure_rest_backup_uses_the_normalized_timeline() -> None:
 
     measure = musicxml_to_scores(xml)[0].measures[0]
     rest, note = measure.events
-    assert rest.measure_rest is True
-    assert rest.duration == Fraction(3)
+    assert rest.measure_rest is False
+    assert rest.duration == Fraction(5, 2)
     assert note.start == Fraction(0)
     assert note.voice == "2"
 

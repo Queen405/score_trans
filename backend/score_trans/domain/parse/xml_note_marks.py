@@ -54,15 +54,13 @@ def read_note_marks(
     measure: Measure,
     cursor: Fraction,
     tuplets: TupletState,
-    *,
-    inferred: bool,
 ) -> None:
     provenance = _note_provenance(note)
     if event.kind == "note" and event.pitches:
         event.pitches[0].source_id = _first_source(provenance, "note")
         event.pitches[0].accidental_source_id = _first_source(provenance, "accidental")
     _merge_event_provenance(event, provenance)
-    event.dotted = 0 if inferred else len(note.findall(_q(ns, "dot")))
+    event.dotted = len(note.findall(_q(ns, "dot")))
     if event.pitches:
         _read_ties(note, ns, event.pitches[0])
         event.tie_start = event.pitches[0].tie_start

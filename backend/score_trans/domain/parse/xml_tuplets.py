@@ -5,8 +5,6 @@ from __future__ import annotations
 import logging
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
-from fractions import Fraction
 from typing import cast
 
 from ...models.score import (
@@ -14,9 +12,6 @@ from ...models.score import (
     BeamStatus,
     Event,
     TupletSpan,
-)
-from ..constants import (
-    MUSICXML_NO_IMPLICIT_TUPLET_ID,
 )
 from ..xml_utils import (
     _q,
@@ -35,15 +30,6 @@ _PROVENANCE_PART_RE = re.compile(
 
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class _InferredTupletNote:
-    duration: Fraction
-    group_id: str
-    index: int
-    count: int = 6
-    normal_count: int = 4
 
 
 def _recover_unmarked_time_modified_tuplets(
@@ -200,101 +186,6 @@ def _event_tuplet_ratio(event: Event) -> tuple[int, int] | None:
     return actual_count, normal_count
 
 
-def _infer_unmarked_sextuplets(
-    xml_measure: ET.Element,
-    ns: str,
-    divisions: int,
-    beats: int,
-    beat_type: int,
-) -> dict[ET.Element, _InferredTupletNote]:
-    if divisions <= 0 or beats <= 0 or beat_type != 4:
-        return {}
-
-    notes_by_voice: dict[str, list[ET.Element]] = {}
-    for note in xml_measure.findall(_q(ns, "note")):
-        if note.find(_q(ns, "chord")) is not None:
-            continue
-        voice = _text(note.find(_q(ns, "voice"))) or "1"
-        notes_by_voice.setdefault(voice, []).append(note)
-
-    inferred: dict[ET.Element, _InferredTupletNote] = {}
-    for voice, notes in notes_by_voice.items():
-        if any(
-            MUSICXML_NO_IMPLICIT_TUPLET_ID in (note.get("id") or "").split("__")
-            or note.find(_q(ns, "time-modification")) is not None
-            or note.find(f"{_q(ns, 'notations')}/{_q(ns, 'tuplet')}") is not None
-            for note in notes
-        ):
-            continue
-        groups = _complete_six_note_beam_groups(notes, ns)
-        if groups is None or len(groups) != beats:
-            continue
-
-        notated_duration = Fraction(1, 4)
-        allowed_raw_durations = {
-            notated_duration,
-            notated_duration * Fraction(3, 2),
-        }
-        raw_durations = [
-            Fraction(
-                int(_text(note.find(_q(ns, "duration"))) or 0),
-                divisions,
-            )
-            for group in groups
-            for note in group
-        ]
-        expected_duration = Fraction(beats, 1)
-        if (
-            any(duration not in allowed_raw_durations for duration in raw_durations)
-            or sum(raw_durations, start=Fraction(0, 1)) <= expected_duration
-        ):
-            continue
-
-        actual_duration = notated_duration * Fraction(4, 6)
-        if actual_duration * 6 * len(groups) != expected_duration:
-            continue
-        measure_number = xml_measure.get("number", "")
-        for group_index, group in enumerate(groups):
-            group_id = f"{measure_number}:implicit-6:{voice}:{group_index}"
-            for event_index, note in enumerate(group):
-                inferred[note] = _InferredTupletNote(
-                    duration=actual_duration,
-                    group_id=group_id,
-                    index=event_index,
-                )
-    return inferred
-
-
-def _complete_six_note_beam_groups(
-    notes: list[ET.Element],
-    ns: str,
-) -> list[list[ET.Element]] | None:
-    groups: list[list[ET.Element]] = []
-    current: list[ET.Element] = []
-    for note in notes:
-        if _text(note.find(_q(ns, "type"))) != "16th":
-            return None
-        first_beam = _beam_status(note, ns, "1")
-        second_beam = _beam_status(note, ns, "2")
-        if first_beam != second_beam:
-            return None
-        if first_beam == "begin":
-            if current:
-                return None
-            current = [note]
-        elif first_beam == "continue" and current:
-            current.append(note)
-        elif first_beam == "end" and current:
-            current.append(note)
-            if len(current) != 6:
-                return None
-            groups.append(current)
-            current = []
-        else:
-            return None
-    return groups if groups and not current else None
-
-
 def _beam_status(note: ET.Element, ns: str, number: str) -> str | None:
     for beam in note.findall(_q(ns, "beam")):
         if (beam.get("number") or "1") == number:
@@ -321,3 +212,15 @@ def _read_beams(note: ET.Element, ns: str) -> list[Beam]:
             )
         )
     return beams
+
+
+def read_tuplet_ratio(note: ET.Element, ns: str, event: Event) -> None:
+    """duration 已是实际演奏时值，比例只用于连音组记谱。"""
+    time_modification = note.find(_q(ns, "time-modification"))
+    if time_modification is not None:
+        actual_notes = _text(time_modification.find(_q(ns, "actual-notes")))
+        if actual_notes and actual_notes.isdigit():
+            event.tuplet_count = int(actual_notes)
+        normal_notes = _text(time_modification.find(_q(ns, "normal-notes")))
+        if normal_notes and normal_notes.isdigit():
+            event.tuplet_normal_count = int(normal_notes)

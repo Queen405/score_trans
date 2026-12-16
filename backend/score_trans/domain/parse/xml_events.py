@@ -17,7 +17,6 @@ from ..xml_utils import (
     _local_name,
     _q,
     _text,
-    measure_children,
 )
 from .xml_directions import (
     _timed_direction_blocks,
@@ -28,11 +27,9 @@ from .xml_note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
 from .xml_pitch import _duration_from_child, _note_pitch
 from .xml_sources import _first_source, _note_provenance
 from .xml_structure import _is_yes
-from .xml_timing import MeasureClock, apply_note_duration
 from .xml_tuplet_spans import TupletState
 from .xml_tuplets import (
-    _InferredTupletNote,
-    _infer_unmarked_sextuplets,
+    read_tuplet_ratio,
     _recover_unmarked_time_modified_tuplets,
 )
 
@@ -49,20 +46,10 @@ def _new_event(
     rest_element = note.find(_q(ns, "rest"))
     if rest_element is not None:
         measure_rest = _is_yes(rest_element.get("measure"))
-        if measure_rest:
-            if duration != measure.duration:
-                localized_warning(
-                    logger,
-                    "warning.wholeRest",
-                    "整小节休止符原始时长 %s 与小节 %s 不一致，按当前拍号规范化",
-                    actual=duration,
-                    target=measure.duration,
-                )
-            duration = measure.duration
         event = Event(
             kind="rest",
             duration=duration,
-            measure_rest=measure_rest,
+            measure_rest=measure_rest and duration == measure.duration,
         )
         if note.get("print-object") == "no":
             event.hidden = True
@@ -88,17 +75,6 @@ def _grace_pitch(note: ET.Element, ns: str, target_key: str) -> JianpuPitch | No
     return pitch
 
 
-def _event_duration(
-    note: ET.Element, ns: str, divisions: int, inferred: _InferredTupletNote | None
-) -> Fraction:
-    duration = (
-        inferred.duration
-        if inferred is not None
-        else Fraction(int(_text(note.find(_q(ns, "duration"))) or 0), divisions)
-    )
-    return duration if duration > 0 else Fraction(1, 1)
-
-
 def _backup_chord_target(
     parsed: list[tuple[ET.Element, Event]],
     note: ET.Element,
@@ -110,9 +86,21 @@ def _backup_chord_target(
     if not parsed or note.find(_q(ns, "pitch")) is None:
         return None
     previous_note, previous = parsed[-1]
-    if previous.start != cursor or previous.duration != duration:
+    if (
+        previous.kind != "note"
+        or previous.start != cursor
+        or previous.duration != duration
+    ):
         return None
     return previous if _note_lane(previous_note, ns) == _note_lane(note, ns) else None
+
+
+def _chord_member(
+    leader: Event | None, members: dict[Fraction, Event], duration: Fraction
+) -> Event | None:
+    if leader is None or leader.kind != "note":
+        return None
+    return members.get(duration, leader)
 
 
 def _read_measure_events(
@@ -123,28 +111,20 @@ def _read_measure_events(
     measure: Measure,
     tuplets: TupletState,
 ) -> None:
-    clock = MeasureClock()
+    cursor = Fraction(0)
     graces = GraceNotes()
     last_event: Event | None = None
+    chord_members: dict[Fraction, Event] = {}
 
     parsed_notes: list[tuple[ET.Element, Event]] = []
-    inferred_tuplets = _infer_unmarked_sextuplets(
-        xml_measure,
-        ns,
-        divisions,
-        measure.beats_per_measure,
-        measure.beat_type,
-    )
-    for child in measure_children(xml_measure, ns):
+    for child in xml_measure:
         tag = _local_name(child.tag)
         if tag in {"backup", "forward"}:
-            clock.move(
-                _duration_from_child(child, ns, divisions), backward=tag == "backup"
-            )
+            distance = _duration_from_child(child, ns, divisions)
+            cursor += -distance if tag == "backup" else distance
             last_event = None
             graces.trailing_lane = None
             continue
-        cursor = clock.cursor
         if tag == "direction":
             measure.text_blocks.extend(
                 _timed_direction_blocks(
@@ -165,31 +145,38 @@ def _read_measure_events(
             continue
         graces.trailing_lane = None
         raw_duration = _duration_from_child(note, ns, divisions)
-        inferred_tuplet = inferred_tuplets.get(note)
-        duration = _event_duration(note, ns, divisions, inferred_tuplet)
+        duration = raw_duration if raw_duration > 0 else Fraction(1)
         explicit_chord = note.find(_q(ns, "chord")) is not None
         target = (
-            last_event
+            _chord_member(last_event, chord_members, duration)
             if explicit_chord
             else _backup_chord_target(parsed_notes, note, ns, cursor, duration)
         )
-        if target is not None and target.kind == "note":
+        if target is not None and target.duration == duration:
             merge_chord_tone(note, ns, target_key, target)
             if not explicit_chord:
-                clock.advance(raw_duration, duration)
-            last_event = target
+                cursor += raw_duration
+                last_event = target
+                chord_members.clear()
             continue
 
         event = _new_event(note, ns, target_key, measure, duration)
         graces.attach(lane, event)
-        inferred = inferred_tuplet is not None
-        read_note_marks(note, ns, event, measure, cursor, tuplets, inferred=inferred)
-        apply_note_duration(note, ns, event, inferred_tuplet)
-        read_note_lyrics(note, ns, event, measure, cursor)
+        onset = cursor if target is None or target.start is None else target.start
+        read_note_marks(note, ns, event, measure, onset, tuplets)
+        read_tuplet_ratio(note, ns, event)
+        read_note_lyrics(note, ns, event, measure, onset)
         measure.events.append(event)
         parsed_notes.append((note, event))
-        last_event = event
-        clock.advance(raw_duration, event.duration)
+        if target is not None:
+            # 和弦内短音不能延长至主音时值。同一时值的短音仍写在同一声线。
+            event.voice = f"{event.voice or target.voice or '1'}:chord:{duration}"
+            event.staff = event.staff or target.staff
+            chord_members[duration] = event
+        else:
+            chord_members.clear()
+            last_event = event
+            cursor += raw_duration
     graces.finish(measure.source_number)
     _recover_unmarked_time_modified_tuplets(parsed_notes, ns, measure.source_number)
     _assign_dynamics(measure)

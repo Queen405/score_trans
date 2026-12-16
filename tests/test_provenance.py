@@ -65,7 +65,7 @@ def test_partial_six_note_beam_pattern_is_not_inferred_as_sextuplet() -> None:
     assert all(event.tuplet_count is None for event in score.measures[0].events)
 
 
-def test_unmarked_complete_sextuplet_beams_restore_text_render_and_provenance() -> None:
+def test_unmarked_beams_keep_original_duration_dots_and_provenance() -> None:
     score = musicxml_to_scores(_unmarked_sextuplet_musicxml())[0]
     events = score.measures[0].events
     document = score_to_jianpu_document(score)
@@ -73,16 +73,14 @@ def test_unmarked_complete_sextuplet_beams_restore_text_render_and_provenance() 
 
     group_ids = [event.tuplet_id for event in events]
     assert len(events) == 24
-    assert all(event.duration == Fraction(1, 6) for event in events)
-    assert all(event.tuplet_count == 6 for event in events)
-    assert [group_ids.count(group_ids[index]) for index in range(0, 24, 6)] == [
-        6,
-        6,
-        6,
-        6,
+    assert [event.duration for event in events] == [
+        Fraction(3, 8) if i == 3 else Fraction(1, 4) for i in range(24)
     ]
-    assert document.text.count("$") == 8
-    assert svg.count('class="tuplet-bracket"') == 4
+    assert all(event.tuplet_count is None for event in events)
+    assert group_ids == [None] * 24
+    assert "$" not in document.text
+    assert document.text.count(".") == 1
+    assert 'class="tuplet-bracket"' not in svg
     assert {f"s1:i{100 + index}" for index in range(24)} <= {
         anchor.source_id for anchor in document.anchors
     }

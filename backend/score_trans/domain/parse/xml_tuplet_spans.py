@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ...models.score import Event, TupletSpan
-from ..xml_utils import _q, _text, measure_children
+from ..xml_utils import _q, _text
 
 
 def _tuplet_markers(note: ET.Element, ns: str) -> Iterator[ET.Element]:
@@ -18,7 +18,7 @@ def _markers(
     part: ET.Element, ns: str
 ) -> Iterator[tuple[tuple[str, str, str], ET.Element]]:
     for measure in part.findall(_q(ns, "measure")):
-        for note in measure_children(measure, ns):
+        for note in measure:
             if note.tag != _q(ns, "note"):
                 continue
             if (
