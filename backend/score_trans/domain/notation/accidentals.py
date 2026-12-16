@@ -43,15 +43,7 @@ def score_with_accidental_mode(
             if event.kind == "note":
                 event.source_token = None
             for pitch in event.pitches:
-                if _is_microtonal(pitch.accidental):
-                    continue
-                accidental, degree, octave = pitch_spelling(pitch, accidental_mode=mode)
-                pitch.degree = degree
-                pitch.octave = octave
-                pitch.accidental = _accidental_value(accidental)
-                pitch.accidental_text = (
-                    None if abs(pitch.accidental) <= 1 else accidental
-                )
+                _respell_pitch(pitch, mode)
     return adjusted
 
 
@@ -63,11 +55,9 @@ def pitch_spelling(
     mode = normalize_accidental_mode(accidental_mode)
     if pitch.step is not None and pitch.alter == 0 and pitch.accidental != 0:
         return ("n", pitch.degree, pitch.octave)
-    if mode == "auto" or abs(pitch.accidental) > 1 or _is_microtonal(pitch.accidental):
+    if _preserve_spelling(pitch, mode):
         return (
-            pitch.accidental_text
-            if pitch.accidental_text is not None
-            else _accidental_text(pitch.accidental),
+            _display_accidental(pitch),
             pitch.degree,
             pitch.octave,
         )
@@ -87,6 +77,20 @@ def pitch_spelling(
         return "", degree, octave
 
     return _accidental_text(pitch.accidental), pitch.degree, pitch.octave
+
+
+def _display_accidental(pitch: JianpuPitch) -> str:
+    return (
+        pitch.accidental_text
+        if pitch.accidental_text is not None
+        else _accidental_text(pitch.accidental)
+    )
+
+
+def _preserve_spelling(pitch: JianpuPitch, mode: AccidentalMode) -> bool:
+    return (
+        mode == "auto" or abs(pitch.accidental) > 1 or _is_microtonal(pitch.accidental)
+    )
 
 
 def _pitch_total(pitch: JianpuPitch) -> Fraction:
@@ -132,3 +136,13 @@ def _accidental_value(accidental: str) -> Fraction:
 
 def _is_microtonal(value: Fraction) -> bool:
     return value.denominator != 1
+
+
+def _respell_pitch(pitch: JianpuPitch, mode: AccidentalMode) -> None:
+    if _is_microtonal(pitch.accidental):
+        return
+    accidental, degree, octave = pitch_spelling(pitch, accidental_mode=mode)
+    pitch.degree = degree
+    pitch.octave = octave
+    pitch.accidental = _accidental_value(accidental)
+    pitch.accidental_text = None if abs(pitch.accidental) <= 1 else accidental

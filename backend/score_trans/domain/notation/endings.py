@@ -76,6 +76,23 @@ def ending_spans(
     """
     if max_measures is not None and max_measures < 1:
         raise ValueError("跳房子最大小节数必须为正整数")
+    spans = _scan_endings(measures)
+    if max_measures is not None:
+        clipped_spans: list[EndingSpan] = []
+        for span in spans:
+            stop = min(span.stop, span.start + max_measures - 1)
+            clipped_spans.append(
+                replace(
+                    span,
+                    stop=stop,
+                    discontinue=span.discontinue or stop < span.stop,
+                )
+            )
+        return clipped_spans
+    return spans
+
+
+def _scan_endings(measures: list[Measure | None]) -> list[EndingSpan]:
     spans: list[EndingSpan] = []
     open_number: str | None = None
     open_start = 0
@@ -85,15 +102,13 @@ def ending_spans(
             continue
         start = measure.ending_start or measure.ending_resume
         if start is not None:
-            if open_number is not None and index > open_start:
+            if open_number is not None:
                 spans.append(
                     EndingSpan(open_number, open_start, index - 1, resumed=open_resumed)
                 )
             open_number = start
             open_start = index
-            open_resumed = (
-                measure.ending_start is None and measure.ending_resume is not None
-            )
+            open_resumed = measure.ending_start is None
         if open_number is not None and (
             measure.ending_stop is not None or measure.ending_discontinue is not None
         ):
@@ -108,20 +123,8 @@ def ending_spans(
             )
             open_number = None
             open_resumed = False
-    if open_number is not None and measures:
+    if open_number is not None:
         spans.append(
             EndingSpan(open_number, open_start, len(measures) - 1, resumed=open_resumed)
         )
-    if max_measures is not None:
-        clipped_spans: list[EndingSpan] = []
-        for span in spans:
-            stop = min(span.stop, span.start + max_measures - 1)
-            clipped_spans.append(
-                replace(
-                    span,
-                    stop=stop,
-                    discontinue=span.discontinue or stop < span.stop,
-                )
-            )
-        return clipped_spans
     return spans

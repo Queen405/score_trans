@@ -53,23 +53,7 @@ def written_pitch_to_jianpu_respelled(
     if normalized_step not in STEP_TO_SEMITONE:
         raise ValueError(f"无效的 MusicXML 音名字母：{step}")
     total = octave * 12 + STEP_TO_SEMITONE[normalized_step] + alter
-    best: tuple[int, Fraction, int] | None = None
-    for candidate_degree, (_step, key_alter, scale_octave) in enumerate(
-        _key_scale(target_key), start=1
-    ):
-        base = STEP_TO_SEMITONE[_step] + key_alter
-        for candidate_octave in _RESPELL_OCTAVE_RANGE:
-            needed = total - (candidate_octave + scale_octave) * 12 - base
-            if abs(needed) > _MAX_NOTATABLE_ALTER:
-                continue
-            candidate = (candidate_degree, Fraction(needed), candidate_octave)
-            if best is None or _respell_rank(
-                candidate, accidental_mode
-            ) < _respell_rank(best, accidental_mode):
-                best = candidate
-    if best is None:
-        raise ValueError(f"无法在 {target_key} 调中记写绝对音高 {total}")
-    return best
+    return _closest_spelling(total, target_key, accidental_mode)
 
 
 def _respell_rank(
@@ -128,3 +112,25 @@ def _key_signature_alterations(fifths: int) -> dict[str, int]:
         for step in FLAT_ORDER[:-fifths]:
             alterations[step] = -1
     return alterations
+
+
+def _closest_spelling(
+    total: Fraction, target_key: str, accidental_mode: AccidentalMode
+) -> tuple[int, Fraction, int]:
+    best: tuple[int, Fraction, int] | None = None
+    for candidate_degree, (_step, key_alter, scale_octave) in enumerate(
+        _key_scale(target_key), start=1
+    ):
+        base = STEP_TO_SEMITONE[_step] + key_alter
+        for candidate_octave in _RESPELL_OCTAVE_RANGE:
+            needed = total - (candidate_octave + scale_octave) * 12 - base
+            if abs(needed) > _MAX_NOTATABLE_ALTER:
+                continue
+            candidate = (candidate_degree, Fraction(needed), candidate_octave)
+            if best is None or _respell_rank(
+                candidate, accidental_mode
+            ) < _respell_rank(best, accidental_mode):
+                best = candidate
+    if best is None:
+        raise ValueError(f"无法在 {target_key} 调中记写绝对音高 {total}")
+    return best

@@ -145,20 +145,7 @@ def pitch_core_spans(token: str) -> list[tuple[int, int]]:
     index = leading_decoration_length(token)
     index += len(duration_prefix(token[index:]))
     if index < len(token) and token[index] == "[":
-        close = token.find("]", index)
-        if close < 0:
-            return []
-        if _PITCH_TRAILING_PATTERN.fullmatch(token[close + 1 :]) is None:
-            return []
-        spans: list[tuple[int, int]] = []
-        cursor = index + 1
-        for match in PITCH_CORE_PATTERN.finditer(token, cursor, close):
-            # 元素之间只允许 `+` 分隔，否则该 `[...]` 不是合法和弦。
-            if token[cursor : match.start()].strip("+"):
-                return []
-            spans.append((match.start(), match.end()))
-            cursor = match.end()
-        return spans if not token[cursor:close].strip("+") else []
+        return _chord_pitch_spans(token, index)
     match = PITCH_CORE_PATTERN.match(token, index)
     if match is None:
         return []
@@ -191,12 +178,9 @@ def duration_affixes(
     exact = _EXACT_DURATION_AFFIXES.get(duration)
     if exact is not None and (allow_whole or exact[0] != "w"):
         return exact
-    for base, prefix in _DURATION_BASES:
-        if not allow_whole and prefix == "w":
-            continue
-        for dot_count in range(1, _MAX_GENERATED_DOTS + 1):
-            if duration == dotted_duration(base, dot_count):
-                return prefix, "." * dot_count
+    dotted = _dotted_affixes(duration, allow_whole)
+    if dotted is not None:
+        return dotted
     if duration >= 1:
         whole = int(duration)
         remain = duration - whole
@@ -254,3 +238,30 @@ def tuplet_normal_notes(actual_notes: int) -> int:
 
 # Range marks take their time from the current voice cursor.
 RANGE_TOKEN = re.compile(r"\\(?P<sign>[<>!]|(?:8|15)[+-]|8!)(?P<side>[\^_]?)")
+
+
+def _chord_pitch_spans(token: str, index: int) -> list[tuple[int, int]]:
+    close = token.find("]", index)
+    if close < 0:
+        return []
+    if _PITCH_TRAILING_PATTERN.fullmatch(token[close + 1 :]) is None:
+        return []
+    spans: list[tuple[int, int]] = []
+    cursor = index + 1
+    for match in PITCH_CORE_PATTERN.finditer(token, cursor, close):
+        # 元素之间只允许 `+` 分隔，否则该 `[...]` 不是合法和弦。
+        if token[cursor : match.start()].strip("+"):
+            return []
+        spans.append((match.start(), match.end()))
+        cursor = match.end()
+    return spans if not token[cursor:close].strip("+") else []
+
+
+def _dotted_affixes(duration: Fraction, allow_whole: bool) -> tuple[str, str] | None:
+    for base, prefix in _DURATION_BASES:
+        if not allow_whole and prefix == "w":
+            continue
+        for dot_count in range(1, _MAX_GENERATED_DOTS + 1):
+            if duration == dotted_duration(base, dot_count):
+                return prefix, "." * dot_count
+    return None

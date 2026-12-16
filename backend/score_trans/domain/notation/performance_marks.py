@@ -72,20 +72,16 @@ def normalize_event_marks(event: Event) -> None:
     for source_category, group in source_groups:
         for raw in group:
             mark_id = canonical_mark_id(raw)
-            if mark_id is not None:
-                if mark_id in seen:
-                    continue
+            if mark_id is None:
+                key = f"{source_category}:{raw}"
+                category, value = source_category, raw
+            else:
                 mark = _BY_ID[mark_id]
-                if mark.category == "spanner":
-                    continue
-                categorized[mark.category].append(mark.id)
-                seen.add(mark.id)
+                key, category, value = mark.id, mark.category, mark.id
+            if category == "spanner" or key in seen:
                 continue
-            unknown_key = f"{source_category}:{raw}"
-            if unknown_key in seen:
-                continue
-            categorized[source_category].append(raw)
-            seen.add(unknown_key)
+            categorized[category].append(value)
+            seen.add(key)
     event.articulations = categorized["articulation"]
     event.articulation = event.articulations[0] if event.articulations else None
     event.ornaments = categorized["ornament"]
