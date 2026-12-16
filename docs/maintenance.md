@@ -42,7 +42,7 @@ base="$(mktemp -d D:/tmp/score_trans/tests/docs-XXXXXXXX)"
 ## 修改简谱语法
 
 1. 先定义合法与非法样例，注明拍号、各音实际时值、反复顺序和应定位的字符。只实现当前写法。保留用户原始谱面，移除被替换的解析和写出分支。
-2. 核对 [token 定义](../backend/score_trans/domain/jianpu_tokens.py)、[解析入口](../backend/score_trans/domain/parse/jianpu_text.py)、[写出入口](../backend/score_trans/domain/write/jianpu_text.py)。检查正式导出、交互预览、容错试听和 MusicXML 往返。
+2. 核对 [token 定义](../backend/score_trans/domain/notation/jianpu_tokens.py)、[解析入口](../backend/score_trans/domain/parse/jianpu_text.py)、[写出入口](../backend/score_trans/domain/write/jianpu_text.py)。检查正式导出、交互预览、容错试听和 MusicXML 往返。
 3. 桌面端核对高亮、选区、移调、播放、小节计数和页码。更新[语法手册](jianpu-syntax.md)、[语法页面](../desktop/src/renderer/src/views/SyntaxView.vue)及中英文说明。演奏记号还需更新[目录](performance-marks.md)和对应示例。
 4. 在独立官网同步 `src/data/manual/tables.ts`、`ManualSyntaxRef.vue`、中英文 `manual/pages/syntax-ref.ts`、演示和高亮。共用的分页样本在主仓库 `tests/fixtures/jianpu-pages.json` 与官网 `tests/jianpu-pages.json` 各有一份。
 5. 在 [AI 提示词](../backend/score_trans/config/ai_prompt.yaml)中分别核对助手知识和视觉转写约束。检查按需注入的词条、普通与紧凑提示词、[提示词生成](../backend/score_trans/services/ai/core/prompts.py)和新会话实际内容。

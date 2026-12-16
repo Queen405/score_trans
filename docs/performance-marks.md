@@ -2,7 +2,7 @@
 
 [文档目录](README.md) · [简谱语法](jianpu-syntax.md) · [视觉检查](../tools/mark_review/README.md)
 
-在「语法」的演奏技巧区选择乐器，按名称或写法搜索。下表按类别列出[记号目录](../backend/score_trans/domain/mark_catalog.py)中的规范写法。乐器列按应用实际展示的目录列出。通用项也可以在各乐器目录中找到。
+在「语法」的演奏技巧区选择乐器，按名称或写法搜索。下表按类别列出[记号目录](../backend/score_trans/domain/notation/mark_catalog.py)中的规范写法。乐器列按应用实际展示的目录列出。通用项也可以在各乐器目录中找到。
 
 ## 读表方法
 
@@ -88,4 +88,4 @@ instrument=guzheng
 
 ## 从标记查实现
 
-[演奏法查询](../backend/score_trans/domain/performance_marks.py)筛选乐器可用项。[排版](../backend/score_trans/services/render/engraving/mark_layout.py)决定位置，[绘制](../backend/score_trans/services/render/engraving/mark_graphics.py)选择字形或路径。修改目录后，同步检查本表、应用内帮助和[演奏记号测试](../tests/test_performance_mark_render.py)。
+[演奏法查询](../backend/score_trans/domain/notation/performance_marks.py)筛选乐器可用项。[排版](../backend/score_trans/services/render/engraving/mark_layout.py)决定位置，[绘制](../backend/score_trans/services/render/engraving/mark_graphics.py)选择字形或路径。修改目录后，同步检查本表、应用内帮助和[演奏记号测试](../tests/test_performance_mark_render.py)。

@@ -47,6 +47,24 @@ Electron 主进程管理窗口、后端生命周期、文件对话框和更新�
 
 服务层读取或解压输入文件后，把文本、节点或乐谱对象传给领域层。FastAPI 独有的异常由路由处理。需要等待结果的阻塞操作在线程中执行，长任务用任务 ID 与进度事件表达。通用工具不依赖应用配置。
 
+### 谱面领域目录
+
+从 [domain/jianpu.py](../backend/score_trans/domain/jianpu.py) 进入格式转换。简谱与 MusicXML 分别通过 `parse/` 和 `write/` 下的 `jianpu_text.py`、`musicxml.py` 读写。具体函数见[文件索引](file-by-file.md)。
+
+| 要改的行为 | 目录或模块 | 职责 |
+| --- | --- | --- |
+| 简谱分谱和分词 | `parse/document/` | 页面、分谱边界、头字段和词法扫描 |
+| 简谱音符解析 | `parse/syntax/` | 单个事件、倚音、连音组与范围记号 |
+| 小节构建 | `parse/measures/` | 事件入列、标记、小节线、歌词和错误恢复 |
+| 实时编辑 | `parse/validation/`、`parse/preview/` | 诊断与位置映射、局部预览 |
+| MusicXML 读写 | `parse/xml/`、`write/xml/` | 分谱、事件、连线、时值和输出顺序 |
+| 简谱写出 | `write/jianpu/` | 声线、正文、歌词与文本锚点 |
+| 共享谱面规则 | `notation/`、`score/` | 前者定义记号和音高写法，后者处理声部、分谱和节奏对齐 |
+| 原谱对应 | `omr/`、`sources/` | 前者处理识别结果与谱表结构，后者维护来源锚点和文字归属 |
+| 移调与播放 | `transpose/`、`playback/` | 调号和音高变换、播放时间轴与装饰音 |
+
+简谱解析由 `parse/jianpu_text.py` 分页、分谱，再由 `parse/score_builder.py` 按顺序消费词元。构建中的状态在 `parse/score_state.py`。新增记号时，先确认读写共用的定义是否属于 `notation/`，再分别处理解析与写出。
+
 ## 一次识别如何进入工作台
 
 1. `POST /files/upload` 接收输入，PDF 可以拆成多个源页。批次记录源页顺序，每页有独立的输入文件 ID。
