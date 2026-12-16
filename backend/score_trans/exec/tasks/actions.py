@@ -13,12 +13,14 @@ from ...models.tasks.schemas import (
 from ...services.tasks.task_service import TaskManager, status_event
 from .background import SyncTask, TaskRuntime, run_sync_task
 from .recognition import RecognitionTrace
+from .review_queue import ReviewQueue
 
 
 class TaskActions:
     def __init__(self, manager: TaskManager | None = None) -> None:
         self.manager = manager or TaskManager()
         self.runtime = TaskRuntime()
+        self.reviews = ReviewQueue(self)
 
     async def create_task(self) -> str:
         return await self.manager.create_task()
