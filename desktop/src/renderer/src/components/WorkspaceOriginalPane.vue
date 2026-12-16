@@ -11,7 +11,7 @@
         :title="store.originalFileName"
       >{{ store.originalFileName }}</span>
       <n-button
-        v-if="!recognizingCurrentPage && store.sourceMapFileId"
+        v-if="reviewEnabled && !recognizingCurrentPage && store.sourceMapFileId"
         size="tiny"
         quaternary
         type="primary"
@@ -69,7 +69,8 @@
         :source-rotation="store.currentPage?.sourceRotation ?? 0"
         :overlay-file-id="recognizingCurrentPage ? '' : store.overlayFileId"
         :live-overlay="currentLiveOverlay"
-        :omr-file-id="recognizingCurrentPage ? '' : store.omrFileId"
+        :review-enabled="reviewEnabled"
+        :omr-file-id="!reviewEnabled || recognizingCurrentPage ? '' : store.omrFileId"
         :source-map-file-id="recognizingCurrentPage ? '' : store.sourceMapFileId"
         :clickable-source-ids="clickableSourceIds"
         :mapped-source-ids="mappedSourceIds"
@@ -86,7 +87,7 @@
         :entity-height="correctableSheet?.height"
         :selected-measure-keys="selectedMeasureKeys"
         :queued-measure-keys="review.queued.value"
-        :reviewing-measure-key="reviewingMeasureKey"
+        :reviewing-measure-keys="reviewingMeasureKeys"
         @select-source="emit('select-source', $event)"
         @select-measure="(key, additive) => review.select(key, additive)"
         @toggle-delete="toggleEntityDelete"
@@ -151,7 +152,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'select-source': [sourceId: string]
 }>()
-const { selected: selectedMeasureKeys, current: reviewingMeasureKey, running: reviewing } = props.review
+const { enabled: reviewEnabled, selected: selectedMeasureKeys, current: reviewingMeasureKeys, running: reviewing } = props.review
 function clearOutsideSelection(event: MouseEvent): void {
   if (reviewing.value || !selectedMeasureKeys.value.length) return
   const target = event.target

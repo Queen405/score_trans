@@ -31,7 +31,8 @@ export type SourceMarkerProps = {
   entityHeight?: number
   selectedMeasureKeys?: string[]
   queuedMeasureKeys?: Set<string>
-  reviewingMeasureKey?: string
+  reviewEnabled?: boolean
+  reviewingMeasureKeys?: Set<string>
 }
 interface SourceMarkersOptions {
   props: SourceMarkerProps
@@ -66,7 +67,7 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
   const sourceSheet = computed(() => sourceMap.value?.sheets?.[0] ?? null)
   const regions = useMeasureRegions(props)
   const sourceMeasureBoxes = computed(() => {
-    if (!regions.value) return []
+    if (!props.reviewEnabled || !regions.value) return []
     const boxes = measureBoxes(sourceSheet.value?.elements ?? [], regions.value)
     return sourceMap.value?.recognizer === 'copista' ? fitCopistaBoxes(sourceMap.value, boxes) : boxes
   })

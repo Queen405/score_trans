@@ -11,7 +11,7 @@
       :style="{ '--workspace-left-width': `${workspaceLeftRatio}%` }"
     >
       <WorkspaceToolbar
-        :inert="reviewLocked"
+        :inert="reviewingMeasures"
         :publication="publication"
         :exporting="exporting"
         :snapshots="snapshots"
@@ -141,7 +141,7 @@
                   :class="{ active: isViewingFinal }"
                   :aria-pressed="isViewingFinal"
                   :title="t('convert.editor.renderModeTitle')"
-                  :disabled="reviewLocked"
+                  :disabled="reviewingMeasures"
                   @click="showRenderView"
                 >
                   {{ t('convert.editor.renderMode') }}

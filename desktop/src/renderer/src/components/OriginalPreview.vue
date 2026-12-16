@@ -194,9 +194,9 @@
               selected: selectedMeasureKeys?.includes(box.key),
               'hover-through': passiveMeasure === box.key,
               queued: queuedMeasureKeys?.has(box.key),
-              reviewing: reviewingMeasureKey === box.key,
+              reviewing: reviewingMeasureKeys?.has(box.key),
             }"
-            :style="reviewingMeasureKey === box.key ? { stroke: `url(#${gradientId})` } : {}"
+            :style="reviewingMeasureKeys?.has(box.key) ? { stroke: `url(#${gradientId})` } : {}"
             :data-measure-key="box.key"
             tabindex="0"
             @click.stop="selectMeasure(box.key, $event)"

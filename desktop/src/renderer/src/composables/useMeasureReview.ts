@@ -3,8 +3,10 @@ import { useMessage } from 'naive-ui'
 import { aiApi } from '../api/ai'
 import { requireData } from '../api/client'
 import { t } from '../i18n'
+import { useSettingsStore } from '../stores/settings'
 import { useWorkspaceStore } from '../stores/workspace'
 import { decideLine, orderMeasures, reviewItem, suggestions, type Suggestion, type ReviewRun } from '../utils/measureReview'
+import { loadPendingReview, savePendingReview } from '../utils/pendingReview'
 import { noteOffsets, type ReviewImages, type SourceMeasureBox } from '../utils/reviewImages'
 import type { SourceNoteAnchor } from '../utils/sourceAnchorSelection'
 
@@ -21,14 +23,17 @@ interface Options {
 function reviewState(text: Ref<string>) {
   const store = useWorkspaceStore()
   const selected = ref<string[]>([])
-  const current = ref('')
+  const settings = useSettingsStore()
+  const enabled = computed(() => settings.aiReviewEnabled)
+  const inFlight = ref(new Map<string, number[]>())
+  const current = computed(() => new Set(inFlight.value.keys()))
   const ordered = computed(() => orderMeasures(selected.value))
-  const offsets = ref<number[]>([])
+  const offsets = computed(() => [...inFlight.value.values()].flat())
   const active = ref<ReviewRun>()
   const running = ref(false)
   const queued = computed(() => {
     const keys = ordered.value
-    return new Set(running.value ? keys.slice(keys.indexOf(current.value) + 1) : [])
+    return new Set(running.value ? keys.filter(key => !current.value.has(key)) : [])
   })
   const expected = ref('')
   const entries = computed(() => active.value && expected.value === text.value
@@ -37,24 +42,68 @@ function reviewState(text: Ref<string>) {
   const page = computed(() => String(store.historyPageId ?? store.originalFileId))
   const controller = ref<AbortController>()
 
-  return { selected, ordered, queued, current, offsets, active, running, expected, entries, locked, page, controller }
+  return { enabled, inFlight, selected, ordered, queued, current, offsets, active, running, expected, entries, locked, page, controller }
 }
 
 type State = ReturnType<typeof reviewState>
 
+function usePendingReview(options: Options, state: State, cancel: () => void) {
+  const { active } = state
+  const store = useWorkspaceStore()
+  const message = useMessage()
+  function persist(batch = options.batch()) {
+    if (!batch || !active.value) return
+    try {
+      savePendingReview(batch, state.expected.value, active.value)
+    } catch {
+      message.warning(t('convert.review.storage'))
+    }
+  }
+  watch([() => store.currentBatchId, options.batch], ([id, batch], [previous, oldBatch]) => {
+    if (id && id === previous && !oldBatch && batch && active.value) {
+      persist(batch)
+      return
+    }
+    cancel()
+    if (!batch) return
+    try {
+      const text = store.currentBatchJianpuText
+      const restored = loadPendingReview(batch, text)
+      if (!restored) return
+      state.expected.value = text
+      active.value = restored
+      options.final.value = false
+    } catch {
+      message.warning(t('convert.review.storage'))
+    }
+  }, { immediate: true, flush: 'post' })
+  return persist
+}
+
 function useReviewLifecycle(options: Options, state: State) {
-  const { selected, current, offsets, active, running, page, controller } = state
+  const { selected, inFlight, active, running, page, controller } = state
   function cancel(): void {
     controller.value?.abort()
     running.value = false
-    current.value = ''
-    offsets.value = []
+    inFlight.value.clear()
     selected.value = []
     active.value = undefined
   }
-  watch([options.batch, page], cancel)
+  const persist = usePendingReview(options, state, cancel)
+  watch(page, () => {
+    if (running.value) cancel()
+    else selected.value = []
+  })
+  watch(state.enabled, enabled => {
+    if (enabled) return
+    controller.value?.abort()
+    inFlight.value.clear()
+    running.value = false
+    selected.value = []
+  })
   onUnmounted(cancel)
   watch(options.final, value => { if (value && running.value) options.final.value = false }, { flush: 'sync' })
+  return persist
 }
 
 function useMeasureInspector(options: Options, state: State) {
@@ -69,7 +118,7 @@ function useMeasureInspector(options: Options, state: State) {
     const { box } = images
     const offsets = noteOffsets(box, anchors, options.index.value)
     if (!offsets.length) throw new Error(t('convert.review.missing'))
-    state.offsets.value = offsets
+    state.inFlight.value.set(key, offsets)
     const { original_png, overlay_png } = await images.crop()
     signal.throwIfAborted()
     const response = await requireData(aiApi.reviewMeasure({
@@ -87,51 +136,77 @@ function useMeasureInspector(options: Options, state: State) {
   return inspect
 }
 
-function useSelectionProcessor(options: Options, state: State) {
-  const { current, active, expected } = state
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+async function runReviewWorkers(
+  ordered: string[], limit: number, controller: AbortController, inspect: (key: string) => Promise<void>,
+) {
+  const keys = ordered.values()
+  const { signal } = controller
+  async function worker() {
+    for (const key of keys) {
+      signal.throwIfAborted()
+      try {
+        await inspect(key)
+      } catch (error) {
+        if (!signal.aborted) controller.abort(new Error([key, errorText(error)].join(' · ')))
+        throw signal.reason
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, ordered.length) }, worker))
+}
+
+function useSelectionProcessor(options: Options, state: State, persist: () => void) {
+  const { active, expected, inFlight, selected } = state
+  const settings = useSettingsStore()
   const inspect = useMeasureInspector(options, state)
-  return async function processSelection(signal: AbortSignal): Promise<void> {
+  return async function processSelection(controller: AbortController): Promise<void> {
+    const { signal } = controller
     const document = options.text.value
     expected.value = document
     const anchors = options.anchors.value
     active.value = { items: [] }
     const run = active.value
-    for (const key of state.ordered.value) {
-      signal.throwIfAborted()
-      current.value = key
+    await runReviewWorkers(state.ordered.value, settings.aiReviewConcurrency, controller, async key => {
       const items = await inspect(key, document, anchors, signal)
       signal.throwIfAborted()
-      if (!suggestions({ ...run, items: [...run.items, ...items] }, expected.value)) {
+      if (!suggestions({ items: [...run.items, ...items] }, expected.value)) {
         throw new Error(t('convert.review.stale'))
       }
       run.items.push(...items)
-    }
+      persist()
+      selected.value = selected.value.filter(id => id !== key)
+      inFlight.value.delete(key)
+    })
   }
 }
 
-function useReviewQueue(options: Options, state: State) {
-  const { selected, current, running, locked, controller } = state
+function useReviewQueue(options: Options, state: State, persist: () => void) {
+  const { selected, inFlight, running, locked, controller } = state
   const { final } = options
   const message = useMessage()
-  const processSelection = useSelectionProcessor(options, state)
+  const processSelection = useSelectionProcessor(options, state, persist)
 
   async function start(): Promise<void> {
-    if (locked.value || !selected.value.length) return
+    if (!state.enabled.value || locked.value || !selected.value.length) return
     running.value = true
-    controller.value = new AbortController()
-    const { signal } = controller.value
+    const task = new AbortController()
+    controller.value = task
+    const { signal } = task
     try {
       await options.source()
       if (signal.aborted || final.value) return
-      await processSelection(signal)
+      await processSelection(task)
     } catch (error) {
-      if (signal.aborted) return
-      message.error([t('convert.review.error'), current.value, error instanceof Error ? error.message : String(error)].join(' · '))
+      if (!running.value || controller.value !== task) return
+      message.error([t('convert.review.error'), errorText(error)].join(' · '))
     } finally {
-      if (!signal.aborted) {
+      if (controller.value === task) {
         running.value = false
-        current.value = ''
-        state.offsets.value = []
+        inFlight.value.clear()
       }
     }
   }
@@ -143,12 +218,12 @@ export function useMeasureReview(options: Options) {
   const { text } = options
   const state = reviewState(text)
   const { selected, current, offsets, active, running, expected, entries, locked } = state
-  useReviewLifecycle(options, state)
-  const start = useReviewQueue(options, state)
+  const persist = useReviewLifecycle(options, state)
+  const start = useReviewQueue(options, state, persist)
   const message = useMessage()
 
   function select(key: string, additive: boolean): void {
-    if (running.value) return
+    if (!state.enabled.value || running.value) return
     if (!additive) selected.value = [key]
     else if (selected.value.includes(key)) selected.value = selected.value.filter(k => k !== key)
     else selected.value.push(key)
@@ -160,6 +235,7 @@ export function useMeasureReview(options: Options) {
     try {
       expected.value = decideLine(run, text.value, line ?? entries.value, accept)
       text.value = expected.value
+      persist()
     } catch {
       message.error(t('convert.review.stale'))
     }
@@ -173,5 +249,5 @@ export function useMeasureReview(options: Options) {
     }
     return position
   }))
-  return { selected, queued: state.queued, current, targets, running, entries, locked, select, start, resolve }
+  return { enabled: state.enabled, selected, queued: state.queued, current, targets, running, entries, locked, select, start, resolve }
 }
