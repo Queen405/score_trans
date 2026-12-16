@@ -30,6 +30,8 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "accidental_mode",
     "polyphony_mode",
     "measure_number_mode",
+    "ai_review_enabled",
+    "ai_review_concurrency",
     "jianpu_syntax_highlight",
     "jianpu_measure_duration_check",
     "jianpu_content_scale_percent",

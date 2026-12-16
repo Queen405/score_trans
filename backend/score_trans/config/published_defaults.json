@@ -17,6 +17,8 @@
         "target_key": "auto",
         "accidental_mode": "auto",
         "measure_number_mode": "row_start",
+        "ai_review_enabled": "1",
+        "ai_review_concurrency": "1",
         "jianpu_syntax_highlight": "1",
         "jianpu_measure_duration_check": "1",
         "jianpu_content_scale_percent": "100",

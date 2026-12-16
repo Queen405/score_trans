@@ -4559,6 +4559,16 @@ export type components = {
             /** Ai Provider Options */
             ai_provider_options?: components["schemas"]["LlmProviderOption"][];
             /**
+             * Ai Review Concurrency
+             * @default 1
+             */
+            ai_review_concurrency?: number;
+            /**
+             * Ai Review Enabled
+             * @default true
+             */
+            ai_review_enabled?: boolean;
+            /**
              * Assistant Api Key
              * @default
              */
@@ -4856,6 +4866,10 @@ export type components = {
             ai_model?: string | null;
             /** Ai Provider */
             ai_provider?: string | null;
+            /** Ai Review Concurrency */
+            ai_review_concurrency?: number | null;
+            /** Ai Review Enabled */
+            ai_review_enabled?: boolean | null;
             /** Assistant Api Key */
             assistant_api_key?: string | null;
             /** Assistant Base Url */

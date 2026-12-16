@@ -19,6 +19,7 @@ from ...models.render.layout import (
     MIN_NOTE_WEIGHT,
     NoteFont,
 )
+from ...models.settings.config import ToolConfig
 from ...models.settings.provider_profiles import (
     LlmProviderKind,
 )
@@ -111,29 +112,7 @@ class SettingsActions:
             **_provider_fields(all_settings, "ocr", ocr_provider),
             **_provider_fields(all_settings, "ai", ai_provider),
             **_provider_fields(all_settings, "assistant", assistant_provider),
-            audiveris_path=config.audiveris_path,
-            java_home=config.java_home,
-            audiveris_max_heap=all_settings.get("audiveris_max_heap", "3g"),
-            omr_max_parallel_pages=all_settings.omr_max_parallel_pages(),
-            audiveris_max_pixel_count=all_settings.get(
-                "audiveris_max_pixel_count", "20000000"
-            ),
-            audiveris_scan_extra_candidates=config.audiveris_scan_extra_candidates,
-            audiveris_step_timeout_seconds=config.audiveris_step_timeout_seconds,
-            audiveris_binarization_threshold=all_settings.get_int(
-                "audiveris_binarization_threshold", 0
-            ),
-            pdf_upload_dpi=all_settings.get_int("pdf_upload_dpi", 0),
-            copista_confidence=config.copista_confidence,
-            copista_candidate_floor=config.copista_candidate_floor,
-            copista_candidates=config.copista_candidates,
-            copista_attention=config.copista_attention,
-            audiveris_auto_upscale=all_settings.get_bool(
-                "audiveris_auto_upscale", True
-            ),
-            audiveris_min_image_edge=all_settings.get_int(
-                "audiveris_min_image_edge", 2500
-            ),
+            **_recognition_settings(all_settings, config),
             data_dir=str(USER_DATA_ROOT),
             cache_dir=str(config.work_dir),
             work_dir=str(config.work_dir),
@@ -148,11 +127,37 @@ class SettingsActions:
         )
 
 
+def _recognition_settings(
+    all_settings: SettingsSnapshot, config: ToolConfig
+) -> dict[str, object]:
+    return dict(
+        audiveris_path=config.audiveris_path,
+        java_home=config.java_home,
+        audiveris_max_heap=all_settings.get("audiveris_max_heap", "3g"),
+        omr_max_parallel_pages=all_settings.omr_max_parallel_pages(),
+        audiveris_max_pixel_count=all_settings.get(
+            "audiveris_max_pixel_count", "20000000"
+        ),
+        audiveris_scan_extra_candidates=config.audiveris_scan_extra_candidates,
+        audiveris_step_timeout_seconds=config.audiveris_step_timeout_seconds,
+        audiveris_binarization_threshold=all_settings.get_int(
+            "audiveris_binarization_threshold", 0
+        ),
+        pdf_upload_dpi=all_settings.get_int("pdf_upload_dpi", 0),
+        copista_confidence=config.copista_confidence,
+        copista_candidate_floor=config.copista_candidate_floor,
+        copista_candidates=config.copista_candidates,
+        copista_attention=config.copista_attention,
+        audiveris_auto_upscale=all_settings.get_bool("audiveris_auto_upscale", True),
+        audiveris_min_image_edge=all_settings.get_int("audiveris_min_image_edge", 2500),
+    )
+
+
 def _notation_settings(values: SettingsSnapshot) -> dict[str, object]:
     """以响应模型声明的默认值还原设置。未设置的像素间距留空，交给相对间距计算。"""
     result: dict[str, object] = {}
     for name, field in SettingsResponse.model_fields.items():
-        if not name.startswith("jianpu_"):
+        if not name.startswith(("jianpu_", "ai_review_")):
             continue
         default = field.default
         if name == "jianpu_note_font":

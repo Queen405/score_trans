@@ -91,6 +91,8 @@ class SettingsResponse(A4VerticalGapRequest):
     accidental_mode: AccidentalMode = "auto"
     polyphony_mode: PolyphonyMode = "auto"
     measure_number_mode: MeasureNumberMode = "row_start"
+    ai_review_enabled: bool = True
+    ai_review_concurrency: int = Field(default=1, ge=1, le=8, strict=True)
     jianpu_syntax_highlight: bool = True
     jianpu_measure_duration_check: bool = True
     jianpu_auto_transpose: bool = True
@@ -165,6 +167,8 @@ class SettingsUpdateRequest(A4VerticalGapRequest):
     accidental_mode: AccidentalMode | None = None
     polyphony_mode: PolyphonyMode | None = None
     measure_number_mode: MeasureNumberMode | None = None
+    ai_review_enabled: bool | None = None
+    ai_review_concurrency: int | None = Field(default=None, ge=1, le=8, strict=True)
     jianpu_syntax_highlight: bool | None = None
     jianpu_measure_duration_check: bool | None = None
     jianpu_auto_transpose: bool | None = None

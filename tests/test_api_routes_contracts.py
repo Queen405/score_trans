@@ -234,6 +234,24 @@ def test_settings_persists_measure_number_mode(tmp_path: Path) -> None:
     assert response.json()["measure_number_mode"] == "none"
 
 
+def test_measure_review_preferences(tmp_path: Path) -> None:
+    app = create_app()
+    service = SettingsService(SettingsDao(tmp_path / "settings.db"))
+    app.dependency_overrides[get_settings_actions] = lambda: SettingsActions(service)
+    client = TestClient(app)
+    initial = client.get("/settings").json()
+    assert initial["ai_review_enabled"] is True
+    assert initial["ai_review_concurrency"] == 1
+    values = {"ai_review_enabled": False, "ai_review_concurrency": 3}
+    assert client.put("/settings", json=values).is_success
+    for invalid in (0, 9, 1.5, True):
+        assert not client.put(
+            "/settings", json={"ai_review_concurrency": invalid}
+        ).is_success
+    saved = client.get("/settings").json()
+    assert all(saved[key] == value for key, value in values.items())
+
+
 def test_settings_persists_jianpu_syntax_highlight(tmp_path: Path) -> None:
     app = create_app()
     dao = SettingsDao(tmp_path / "settings.db")

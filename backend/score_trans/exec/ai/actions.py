@@ -18,7 +18,7 @@ from ...models.ai.schemas import (
     AiMeasureReviewRequest,
     AiMeasureReviewResponse,
 )
-from ...models.common.errors import MissingFileError
+from ...models.common.errors import MissingFileError, UserInputError
 from ...models.common.messages import msg, technical
 from ...models.tasks.entities import ProgressCallback, report_progress
 from ...models.tasks.schemas import TaskSubmitResponse
@@ -158,6 +158,8 @@ class AiActions:
     def review_measure(
         self, req: AiMeasureReviewRequest
     ) -> list[AiMeasureReviewResponse]:
+        if not self.settings.get_bool("ai_review_enabled", True):
+            raise UserInputError(msg("issue.reviewDisabled"), "AI review disabled")
         xml = req.working_musicxml
         if not xml:
             path = self.uploads.get_path(req.musicxml_file_id)
