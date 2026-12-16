@@ -8,6 +8,45 @@ import {
 } from '../utils/sourceAnchorSelection'
 import type { Ref } from 'vue'
 
+const framePadding = 1.5
+const spanSelector = ['tie', 'slur', 'wedge', 'octave-shift', 'slide', 'trill']
+  .map(role => '[data-source-role="' + role + '"]').join(',')
+
+// Each wedge segment is emitted as two adjacent strokes with the same horizontal extent.
+function wedgePartner(line: SVGGraphicsElement): SVGGraphicsElement | null {
+  for (const sibling of [line.previousElementSibling, line.nextElementSibling]) {
+    if (sibling?.getAttribute('data-source-role') !== 'wedge') continue
+    if (['data-source-ids', 'x1', 'x2', 'transform'].every(key => line.getAttribute(key) === sibling.getAttribute(key))) {
+      return sibling as SVGGraphicsElement
+    }
+  }
+  return null
+}
+
+function wedgeBox(
+  target: SVGGraphicsElement,
+  svg: SVGSVGElement,
+  glyphBBoxCache: WeakMap<SVGGraphicsElement, SourceHitBox>,
+  rootCoordinateBBox: (target: SVGGraphicsElement, svg: SVGSVGElement) => SourceHitBox | null,
+): SourceHitBox | null {
+  const cached = glyphBBoxCache.get(target)
+  if (cached) return cached
+  const partner = wedgePartner(target)
+  const box = rootCoordinateBBox(target, svg)
+  const other = partner && rootCoordinateBBox(partner, svg)
+  if (!box || !other || !partner) return box
+  const x = Math.min(box.x, other.x)
+  const y = Math.min(box.y, other.y)
+  const combined = {
+    x, y,
+    width: Math.max(box.x + box.width, other.x + other.width) - x,
+    height: Math.max(box.y + box.height, other.y + other.height) - y,
+  }
+  glyphBBoxCache.set(target, combined)
+  glyphBBoxCache.set(partner, combined)
+  return combined
+}
+
 interface PublicationLinksOptions {
   svgRoot: () => SVGSVGElement | null
   zp: ReturnType<typeof useZoomPan>
@@ -22,7 +61,7 @@ interface PublicationLinksOptions {
 /** 把鼠标位置统一换到谱面坐标。放大命中范围只方便点选，定位对象以所点图形的来源 ID 为准。 */
 export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emit, editingId, selectedId, removeBlock }: PublicationLinksOptions) {
   const sourceLinkHover = ref(false)
-  const noteGlyphBBoxCache = new WeakMap<SVGGraphicsElement, SourceHitBox>()
+  const glyphBBoxCache = new WeakMap<SVGGraphicsElement, SourceHitBox>()
   let lastScorePointer: MouseEvent | null = null
 
   function noteSourceId(target: SVGGraphicsElement | null): string | null {
@@ -52,10 +91,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
   function spanHit(stack: Element[], svg: SVGSVGElement): ScoreSourceHit | null {
     for (const element of stack) {
       if (!svg.contains(element) || element.matches('text[opacity="0"]')) continue
-      const span = element.closest<SVGGraphicsElement>(
-        '[data-source-role="tie"],[data-source-role="slur"],[data-source-role="wedge"],' +
-        '[data-source-role="octave-shift"],[data-source-role="slide"],[data-source-role="trill"]',
-      )
+      const span = element.closest<SVGGraphicsElement>(spanSelector)
       if (span) return glyphHit(span, svg)
     }
     return null
@@ -65,7 +101,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
     const svg = svgRoot()
     const point = eventToImagePoint(event)
     if (!svg || !point) return null
-    const padding = 5 / Math.max(0.01, zp.scale.value)
+    const padding = Math.max(framePadding, 5 / Math.max(0.01, zp.scale.value))
     const selector = [
       '.source-anchor [data-source-role="note"]', '.performance-mark',
       '.dynamic', '.accidental', '.rhythm-dot', '.octave-dot', '.note',
@@ -76,7 +112,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
         const hit = glyphHit(glyph, svg)
         return hit ? [{ value: hit, box: hit.box }] : []
       })
-    // Long arcs have large empty bounding boxes. Only their ink is a target.
+    // Prefer the actual stroke and individual notes where several frames overlap.
     const stack = document.elementsFromPoint(event.clientX, event.clientY)
     const span = spanHit(stack, svg)
     if (span) return span
@@ -88,11 +124,12 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
       const glyph = owner.querySelector<SVGGraphicsElement>('[data-source-role="note"]')
       if (glyph) return glyphHit(glyph, svg)
     }
-    // Thin strokes can fall between integer mouse coordinates at fractional zoom.
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const nearby = spanHit(document.elementsFromPoint(event.clientX + dx, event.clientY + dy), svg)
-      if (nearby) return nearby
-    }
+    const spans = Array.from(svg.querySelectorAll<SVGGraphicsElement>(spanSelector)).flatMap(glyph => {
+      const hit = glyphHit(glyph, svg)
+      return hit ? [{ value: hit, box: hit.box }] : []
+    })
+    const framed = nearestSourceHitCandidate([...candidates, ...spans], point, framePadding)
+    if (framed) return framed.value
     return nearestSourceHitCandidate(candidates, point, padding)?.value ?? null
   }
 
@@ -118,7 +155,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
     svg?.querySelectorAll('.source-link-hover-overlay').forEach((node) => node.remove())
     if (!sourceLinkHover.value || !svg || !hit) return
     const box = hit.box
-    const pad = 1.5
+    const pad = framePadding
     const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
     frame.setAttribute('class', 'source-link-hover-overlay')
     frame.setAttribute('x', String(box.x - pad))
@@ -189,8 +226,9 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
     target: SVGGraphicsElement,
     svg: SVGSVGElement,
   ): { x: number; y: number; width: number; height: number } | null {
+    if (target.getAttribute('data-source-role') === 'wedge') return wedgeBox(target, svg, glyphBBoxCache, rootCoordinateBBox)
     if (target.matches('.note,.dynamic,.accidental')) {
-      const cached = noteGlyphBBoxCache.get(target)
+      const cached = glyphBBoxCache.get(target)
       if (cached) return cached
       // The SVG serializer already scales data-bbox into page coordinates. Use
       // the visible glyph paths themselves so nested page/glyph transforms and
@@ -204,7 +242,7 @@ export function usePublicationLinks({ svgRoot, zp, eventToImagePoint, props, emi
         const right = Math.max(...boxes.map((box) => box.x + box.width))
         const bottom = Math.max(...boxes.map((box) => box.y + box.height))
         const box = { x: left, y: top, width: right - left, height: bottom - top }
-        noteGlyphBBoxCache.set(target, box)
+        glyphBBoxCache.set(target, box)
         return box
       }
     }

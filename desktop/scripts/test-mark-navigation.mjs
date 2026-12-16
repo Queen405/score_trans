@@ -168,3 +168,45 @@ test('middle-button pan skips source lookup and resumes at release', t => {
   links.onKeyDown({ ctrlKey: true, key: 'Control' })
   assert.deepEqual(hits, [30])
 })
+
+test('Ctrl click covers both wedge strokes and empty frame space without stealing a note', t => {
+  const { usePublicationLinks } = createLoader()('composables/usePublicationLinks.ts')
+  const matrix = { inverse: () => ({ multiply: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) }) }
+  function glyph(role, id, x, y, width, height) {
+    return {
+      getAttribute: key => ({ 'data-source-role': role, 'data-source-ids': id, x1: x, x2: x + width })[key],
+      getBBox: () => ({ x, y, width, height }), getScreenCTM: () => matrix,
+      closest: () => null, matches: () => false,
+    }
+  }
+  const top = glyph('wedge', 'p2|a', 10, 10, 100, 6)
+  const bottom = glyph('wedge', 'p2|a', 10, 16, 100, 6)
+  top.nextElementSibling = bottom
+  bottom.previousElementSibling = top
+  bottom.nextElementSibling = glyph('wedge', 'p2|b', 10, 50, 100, 6)
+  const note = glyph('note', 'p2|note', 35, 12, 5, 6)
+  const arc = glyph('slur', 'p2|arc', 10, 70, 100, 10)
+  const svg = {
+    querySelectorAll: s => s.includes('.source-anchor') ? [note] : s.includes('wedge') ? [top, bottom, arc] : [],
+    getScreenCTM: () => matrix, appendChild() {},
+  }
+  let frame, selected
+  globalThis.document = {
+    elementsFromPoint: () => [],
+    createElementNS() { frame = {}; return { setAttribute: (key, value) => { frame[key] = value } } },
+  }
+  t.after(() => { delete globalThis.document })
+  const links = usePublicationLinks({
+    svgRoot: () => svg, zp: { scale: vue.ref(6) }, eventToImagePoint: e => e,
+    props: { sourceInteractionsEnabled: true }, emit: (_, id) => { selected = id },
+  })
+  for (const [x, y, expected] of [[9, 9, 'p2|a'], [100, 16, 'p2|a'], [111, 23, 'p2|a'],
+    [36, 14, 'p2|note'], [60, 75, 'p2|arc'], [60, 34, null]]) {
+    const event = { x, y, ctrlKey: true, button: 0, preventDefault() {}, stopPropagation() {} }
+    links.handleScoreMouseMove(event)
+    assert.equal(links.sourceLinkHover.value, !!expected)
+    links.handleScoreClick(event)
+    assert.equal(selected, expected)
+    if (expected === 'p2|a') assert.deepEqual([frame.y, frame.height], ['8.5', '15'])
+  }
+})
