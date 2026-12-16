@@ -78,6 +78,9 @@ class JianpuPitch:
     accidental_source_id: str | None = None
     tie_start: bool = field(default=False, kw_only=True, compare=False)
     tie_stop: bool = field(default=False, kw_only=True, compare=False)
+    grace_span_utf16: tuple[int, int] | None = field(
+        default=None, kw_only=True, compare=False, repr=False
+    )
     token_index: int = field(default=0, compare=False, repr=False)
 
     def __post_init__(self) -> None:

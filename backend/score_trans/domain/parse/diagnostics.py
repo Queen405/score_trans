@@ -43,13 +43,13 @@ from .notation_types import (
     _Token,
     _utf16_length,
 )
+from .grace_marks import _parse_grace_mark
 from .parse_events import (
     _consume_tuplet_inline_marks,
     _match_dynamic_prefix,
     _measure_level_mark,
     _ornament_name,
     _parse_event_token,
-    _parse_grace_mark,
 )
 from .parse_tuplets import _is_tuplet_token, _parse_tuplet_token
 from .part_checks import (

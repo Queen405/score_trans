@@ -9,7 +9,6 @@ from ...models.common.messages import msg
 from ...models.common.types import InstrumentProfile
 from ...models.score import (
     Event,
-    GracePosition,
     JianpuPitch,
 )
 from ..constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
@@ -17,7 +16,6 @@ from ..jianpu_tokens import (
     consume_duration_prefix,
     consume_duration_suffix,
     duration_prefix,
-    grace_pitch_spans,
 )
 from ..mark_catalog import PERFORMANCE_MARKS
 from ..performance_marks import (
@@ -84,21 +82,6 @@ def _match_dynamic_prefix(value: str) -> str | None:
         if value.startswith(dynamic):
             return dynamic
     return None
-
-
-def _parse_grace_mark(
-    raw: str, token: _Token
-) -> tuple[GracePosition, list[JianpuPitch]] | None:
-    match = re.fullmatch(r"\^(?P<position>q|h)\{(?P<body>[^{}]*)\}", raw)
-    if match is None:
-        return None
-    body = match.group("body")
-    parts = [body[start:end].strip() for start, end in grace_pitch_spans(body)]
-    if any(not part.strip(",") for part in parts):
-        raise _syntax_error(token, msg("diagnostic.graceEmpty"))
-    pitches = [_parse_pitch(part, token) for part in parts]
-    position: GracePosition = "before" if match.group("position") == "q" else "after"
-    return position, pitches
 
 
 def _parse_event_token(token: _Token) -> Event:

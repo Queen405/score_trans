@@ -15,6 +15,7 @@ from .notation_types import (
     _Token,
     _utf16_length,
 )
+from .grace_marks import _parse_grace_mark
 from .parse_events import (
     _append_unique_mark,
     _apply_inline_marks,
@@ -23,7 +24,6 @@ from .parse_events import (
     _measure_level_mark,
     _ornament_name,
     _parse_event_token,
-    _parse_grace_mark,
 )
 from .score_state import ScoreState, remember_measure_token
 

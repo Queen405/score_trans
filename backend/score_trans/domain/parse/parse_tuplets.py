@@ -21,6 +21,7 @@ from ..performance_marks import (
     normalize_event_marks,
 )
 from .notation_types import _syntax_error, _Token, _utf16_length
+from .grace_marks import _parse_grace_mark
 from .parse_events import (
     _append_unique_mark,
     _consume_tuplet_inline_marks,
@@ -29,7 +30,6 @@ from .parse_events import (
     _match_dynamic_prefix,
     _match_mark_token,
     _parse_event_token,
-    _parse_grace_mark,
     _unique_marks,
 )
 from .score_state import PendingMarks
@@ -70,7 +70,7 @@ def _group_events(
         if part_offset < 0:
             part_offset = search_from
         search_from = part_offset + len(part)
-        grace = _parse_grace_mark(part, token)
+        grace = _parse_grace_mark(part, token, body_offset + part_offset)
         if grace is not None:
             position, pitches = grace
             if position in pending.grace:
