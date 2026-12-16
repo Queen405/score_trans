@@ -121,13 +121,17 @@ async function decodeOverlay(url: string, blob?: Blob, corrected?: SVGSVGElement
   }
 }
 
-export async function cropMeasure(
-  box: SourceMeasureBox, sheet: { width: number; height: number },
+export async function prepareCrops(
+  sheet: { width: number; height: number },
   { source, overlay, blob, corrected }: {
     source: string; overlay: string; blob?: Blob; corrected?: SVGSVGElement | null
   },
 ) {
   const [scan, marks] = await Promise.all([decode(source), decodeOverlay(overlay, blob, corrected)])
+  return (box: SourceMeasureBox) => cropMeasure(box, sheet, scan, marks)
+}
+
+function cropMeasure(box: SourceMeasureBox, sheet: { width: number; height: number }, scan: HTMLImageElement, marks: HTMLImageElement) {
   const x = Math.max(0, box.x)
   const y = Math.max(0, box.y)
   const width = Math.min(sheet.width, box.x + box.width) - x
@@ -147,7 +151,7 @@ export async function cropMeasure(
   ctx.fillStyle = 'rgba(255,255,255,.6)'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   draw(marks)
-  return { box, original_png, overlay_png: canvas.toDataURL('image/png') }
+  return { original_png, overlay_png: canvas.toDataURL('image/png') }
 }
 
-export type ReviewImages = Awaited<ReturnType<typeof cropMeasure>>
+export type ReviewCapture = { boxes: SourceMeasureBox[]; crops: () => ReturnType<typeof prepareCrops> }

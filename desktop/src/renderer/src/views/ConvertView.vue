@@ -1,17 +1,13 @@
 <template>
   <div class="workspace">
-    <HistoryDrawer
-      :inert="reviewingMeasures"
-      id="workspace-history"
-      :browser="historyBrowser"
-    />
+    <HistoryDrawer id="workspace-history" :browser="historyBrowser" />
 
     <div
       class="ws-main"
       :style="{ '--workspace-left-width': `${workspaceLeftRatio}%` }"
     >
       <WorkspaceToolbar
-        :inert="reviewingMeasures"
+        :reviewing="reviewingMeasures"
         :publication="publication"
         :exporting="exporting"
         :snapshots="snapshots"
@@ -49,7 +45,7 @@
         <WorkspaceDivider :panes="panes" />
 
         <div class="ws-panel ws-right">
-          <div class="ws-panel-head" :inert="reviewingMeasures">
+          <div class="ws-panel-head">
             <div class="panel-head-label">
               <span>{{ isViewingFinal ? t('convert.panel.finalRender') : t('convert.panel.jianpuEdit') }}</span>
               <span
@@ -65,7 +61,7 @@
                 size="tiny"
                 type="warning"
                 secondary
-                :disabled="store.isBusy || store.backgroundTaskCount > 0"
+                :disabled="reviewLocked || store.isBusy || store.backgroundTaskCount > 0"
                 @click="emit('retry-transcription')"
               >
                 {{ t('recognize.transcription.retry') }}
@@ -113,7 +109,7 @@
                 :class="{ 'panel-action-pending': showRenderPending }"
                 :title="showRenderPending ? t(measureIndexUnavailable ? 'convert.editor.editIndexUnavailable' : 'convert.editor.renderPending') : undefined"
                 :loading="isRenderingFinal"
-                :disabled="store.isBusy || isRenderingFinal || !canRenderCurrentScore || !requiresFinalRender"
+                :disabled="reviewingMeasures || store.isBusy || isRenderingFinal || !canRenderCurrentScore || !requiresFinalRender"
                 @click="rebuildFinalPreview"
               >
                 {{ t('convert.editor.rebuildRender') }}
@@ -209,7 +205,7 @@
             <div
               v-show="!isViewingFinal"
               class="jianpu-live-layout"
-              :style="liveRenderEnabled && !reviewLocked ? { gridTemplateRows: `${liveEditorRatio}% 10px minmax(0, 1fr)` } : { gridTemplateRows: '1fr' }"
+              :style="liveRenderEnabled ? { gridTemplateRows: `${liveEditorRatio}% 10px minmax(0, 1fr)` } : { gridTemplateRows: '1fr' }"
             >
               <div class="jianpu-live-editor">
                 <jianpu-editor
@@ -231,10 +227,12 @@
                   @cursor-change="liveCursorOffset = $event"
                   @locate-source="handleLocateSourceFromRender"
                 >
-                  <template v-if="reviewingMeasures || review.entries.value.length" #review="editorProps">
+                  <template v-if="reviewLocked" #review="editorProps">
                     <MeasureReviewDiff
                       v-bind="editorProps"
                       :targets="review.targets.value"
+                      :edit="review.edit"
+                      @cursor="liveCursorOffset = $event"
                       :entries="review.entries.value"
                       :text="jianpuText"
                       @decide="review.resolve"
@@ -252,7 +250,7 @@
                   </template>
                 </jianpu-editor>
               </div>
-              <template v-if="liveRenderEnabled && !reviewLocked">
+              <template v-if="liveRenderEnabled">
                 <div
                   class="jianpu-live-divider"
                   :title="t('convert.editor.resizeTitle')"
@@ -469,7 +467,7 @@ const {
 const review = useMeasureReview({
   text: jianpuText, anchors: editorSourceAnchors, index: currentBatchLocalIndex,
   final: isViewingFinal, batch: currentHistoryBatchId, source: showSourceView,
-  prepare: key => originalPreviewRef.value?.prepareReview(key),
+  prepare: () => originalPreviewRef.value?.prepareReview(),
 })
 
 const { locked: reviewLocked, running: reviewingMeasures } = review

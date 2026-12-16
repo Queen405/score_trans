@@ -1,13 +1,12 @@
-import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { useMessage } from 'naive-ui'
-import { aiApi } from '../api/ai'
-import { requireData } from '../api/client'
 import { t } from '../i18n'
 import { useSettingsStore } from '../stores/settings'
 import { useWorkspaceStore } from '../stores/workspace'
-import { decideLine, orderMeasures, reviewItem, suggestions, type Suggestion, type ReviewRun } from '../utils/measureReview'
-import { loadPendingReview, savePendingReview } from '../utils/pendingReview'
-import { noteOffsets, type ReviewImages, type SourceMeasureBox } from '../utils/reviewImages'
+import { useReviewJobs, type ReviewJob } from '../stores/reviewJobs'
+import { orderMeasures, suggestions, type Suggestion } from '../utils/measureReview'
+import { editUnlocked, resolveReview } from '../utils/reviewDocument'
+import { noteOffsets, type ReviewCapture } from '../utils/reviewImages'
 import type { SourceNoteAnchor } from '../utils/sourceAnchorSelection'
 
 interface Options {
@@ -17,237 +16,160 @@ interface Options {
   final: Ref<boolean>
   batch: () => number | null
   source: () => Promise<void>
-  prepare: (key: string) => { box: SourceMeasureBox; crop: () => Promise<ReviewImages> } | undefined
+  prepare: () => ReviewCapture | undefined
 }
 
-function reviewState(text: Ref<string>) {
+function captureJob(options: Options, page: string, keys: string[], previous?: ReviewJob) {
   const store = useWorkspaceStore()
-  const selected = ref<string[]>([])
-  const settings = useSettingsStore()
-  const enabled = computed(() => settings.aiReviewEnabled)
-  const inFlight = ref(new Map<string, number[]>())
-  const current = computed(() => new Set(inFlight.value.keys()))
-  const ordered = computed(() => orderMeasures(selected.value))
-  const offsets = computed(() => [...inFlight.value.values()].flat())
-  const active = ref<ReviewRun>()
-  const running = ref(false)
-  const queued = computed(() => {
-    const keys = ordered.value
-    return new Set(running.value ? keys.filter(key => !current.value.has(key)) : [])
+  const musicxml_file_id = store.musicxmlFileId
+  const working_musicxml = store.workingMusicxml
+  if (!musicxml_file_id) throw new Error(t('convert.review.missing'))
+  const document = options.text.value
+  const run_id = crypto.randomUUID()
+  const capture = options.prepare()
+  if (!capture) throw new Error(t('convert.review.missing'))
+  const measures = keys.map(key => {
+    const box = capture.boxes.find(b => b.key === key)
+    const offsets = box && noteOffsets(box, options.anchors.value, options.index.value)
+    if (!box || !offsets?.length) throw new Error(key + ' · ' + t('convert.review.missing'))
+    return { key, box, offsets }
   })
-  const expected = ref('')
-  const entries = computed(() => active.value && expected.value === text.value
-    ? suggestions(active.value, text.value) ?? [] : [])
-  const locked = computed(() => running.value || !!entries.value.length)
-  const page = computed(() => String(store.historyPageId ?? store.originalFileId))
-  const controller = ref<AbortController>()
-
-  return { enabled, inFlight, selected, ordered, queued, current, offsets, active, running, expected, entries, locked, page, controller }
+  const job: ReviewJob = {
+    id: run_id, page, batch: options.batch(), text: document, paused: false, error: '',
+    diff: previous?.diff ?? { items: [] },
+    pending: measures.map(({ key, offsets }) => ({ key, offsets, originalOffsets: [...offsets] })),
+  }
+  const input = capture.crops().then(crop => ({
+    run_id, document, musicxml_file_id, working_musicxml,
+    measures: measures.map(({ box, offsets }) => ({
+      ...crop(box), offsets, part_id: box.partId, number: box.measureNumber,
+    })),
+  }))
+  return { job, input }
 }
 
-type State = ReturnType<typeof reviewState>
-
-function usePendingReview(options: Options, state: State, cancel: () => void) {
-  const { active } = state
+function reviewContext(options: Options) {
   const store = useWorkspaceStore()
+  const settings = useSettingsStore()
+  const queue = useReviewJobs()
   const message = useMessage()
-  function persist(batch = options.batch()) {
-    if (!batch || !active.value) return
-    try {
-      savePendingReview(batch, state.expected.value, active.value)
-    } catch {
-      message.warning(t('convert.review.storage'))
-    }
-  }
-  watch([() => store.currentBatchId, options.batch], ([id, batch], [previous, oldBatch]) => {
-    if (id && id === previous && !oldBatch && batch && active.value) {
-      persist(batch)
-      return
-    }
-    cancel()
-    if (!batch) return
-    try {
-      const text = store.currentBatchJianpuText
-      const restored = loadPendingReview(batch, text)
-      if (!restored) return
-      state.expected.value = text
-      active.value = restored
-      options.final.value = false
-    } catch {
-      message.warning(t('convert.review.storage'))
-    }
-  }, { immediate: true, flush: 'post' })
-  return persist
+  const report = (error: string) => message.error(error)
+  const selected = ref<string[]>([])
+  const enabled = computed(() => settings.aiReviewEnabled)
+  const page = computed(() => String(store.historyPageId ?? store.originalFileId))
+  const key = computed(() => String(options.batch() ?? 'local-' + store.currentBatchId))
+  const job = computed(() => queue.jobs.get(key.value))
+  const running = computed(() => !!job.value?.pending.length && !job.value.paused)
+  const paused = computed(() => !!job.value?.paused && job.value.page === page.value)
+  const entries = computed(() => job.value && job.value.text === options.text.value
+    ? suggestions(job.value.diff, options.text.value) ?? [] : [])
+  const locked = computed(() => running.value || !!entries.value.length || !!job.value?.pending.length)
+
+  return { queue, report, selected, page, key, job, running, enabled, locked, entries, paused }
 }
 
-function useReviewLifecycle(options: Options, state: State) {
-  const { selected, inFlight, active, running, page, controller } = state
-  function cancel(): void {
-    controller.value?.abort()
-    running.value = false
-    inFlight.value.clear()
-    selected.value = []
-    active.value = undefined
-  }
-  const persist = usePendingReview(options, state, cancel)
-  watch(page, () => {
-    if (running.value) cancel()
-    else selected.value = []
-  })
-  watch(state.enabled, enabled => {
-    if (enabled) return
-    controller.value?.abort()
-    inFlight.value.clear()
-    running.value = false
-    selected.value = []
-  })
-  onUnmounted(cancel)
-  watch(options.final, value => { if (value && running.value) options.final.value = false }, { flush: 'sync' })
-  return persist
-}
+type Context = ReturnType<typeof reviewContext>
 
-function useMeasureInspector(options: Options, state: State) {
-  const { expected } = state
-  const { text } = options
+function observeReview(options: Options, context: Context) {
   const store = useWorkspaceStore()
-
-  async function inspect(key: string, document: string, anchors: SourceNoteAnchor[], signal: AbortSignal) {
-    const images = options.prepare(key)
-    signal.throwIfAborted()
-    if (!images || !store.musicxmlFileId) throw new Error(t('convert.review.missing'))
-    const { box } = images
-    const offsets = noteOffsets(box, anchors, options.index.value)
-    if (!offsets.length) throw new Error(t('convert.review.missing'))
-    state.inFlight.value.set(key, offsets)
-    const { original_png, overlay_png } = await images.crop()
-    signal.throwIfAborted()
-    const response = await requireData(aiApi.reviewMeasure({
-      original_png, overlay_png, document, offsets, musicxml_file_id: store.musicxmlFileId,
-      working_musicxml: store.workingMusicxml,
-      part_id: box.partId, number: box.measureNumber,
-    }, signal))
-    signal.throwIfAborted()
-    if (text.value !== expected.value || response.some(row => !document.startsWith(row.original_text, row.start))) {
-      throw new Error(t('convert.review.stale'))
+  const { queue, report, page, key, selected, enabled, running, locked, job } = context
+  watch([page, key], () => { selected.value = [] })
+  watch([() => store.currentBatchId, options.batch], ([id, batch], [oldId, oldBatch]) => {
+    if (!batch) return
+    const local = queue.jobs.get('local-' + id)
+    if (local && id === oldId && !oldBatch) {
+      local.batch = batch
+      local.page = page.value
+      queue.jobs.set(String(batch), local)
+      queue.jobs.delete('local-' + id)
+      queue.persist(local, report)
     }
-    return response.map(reviewItem)
+    queue.restore(batch, store.currentBatchJianpuText, report)
+    if (locked.value || job.value?.diff.items.length) options.final.value = false
+  }, { immediate: true, flush: 'post' })
+  watch(enabled, value => {
+    if (value) return
+    selected.value = []
+    for (const item of queue.jobs.values()) {
+      queue.stop(item)
+      queue.persist(item, report)
+    }
+  })
+  watch(options.final, value => { if (value && running.value) options.final.value = false }, { flush: 'sync' })
+}
+
+function selection(options: Options, context: Context) {
+  const { selected, enabled, locked, paused, key, page, running, job, queue, report } = context
+  const canStart = computed(() => enabled.value && (!locked.value || paused.value))
+  function select(id: string, additive: boolean): void {
+    if (!enabled.value || locked.value) return
+    if (!additive) selected.value = [id]
+    else if (selected.value.includes(id)) selected.value = selected.value.filter(k => k !== id)
+    else selected.value.push(id)
   }
 
-  return inspect
-}
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
-}
-
-async function runReviewWorkers(
-  ordered: string[], limit: number, controller: AbortController, inspect: (key: string) => Promise<void>,
-) {
-  const keys = ordered.values()
-  const { signal } = controller
-  async function worker() {
-    for (const key of keys) {
-      signal.throwIfAborted()
-      try {
-        await inspect(key)
-      } catch (error) {
-        if (!signal.aborted) controller.abort(new Error([key, errorText(error)].join(' · ')))
-        throw signal.reason
-      }
+  const sameSource = (owner: string, source: string) => owner === key.value && source === page.value && !options.final.value
+  async function start() {
+    if (!canStart.value) return
+    const owner = key.value
+    const source = page.value
+    await options.source()
+    if (!sameSource(owner, source) || running.value) return
+    const previous = paused.value ? job.value : undefined
+    const keys = previous?.pending.map(x => x.key) ?? orderMeasures(selected.value)
+    if (!keys.length || !canStart.value) return
+    try {
+      const captured = captureJob(options, source, keys, previous)
+      selected.value = []
+      queue.jobs.set(owner, captured.job)
+      void queue.submit(queue.jobs.get(owner)!, captured.input, report)
+    } catch (error) {
+      report(error instanceof Error ? error.message : String(error))
     }
   }
-  await Promise.all(Array.from({ length: Math.min(limit, ordered.length) }, worker))
+
+  return { select, start }
 }
 
-function useSelectionProcessor(options: Options, state: State, persist: () => void) {
-  const { active, expected, inFlight, selected } = state
-  const settings = useSettingsStore()
-  const inspect = useMeasureInspector(options, state)
-  return async function processSelection(controller: AbortController): Promise<void> {
-    const { signal } = controller
-    const document = options.text.value
-    expected.value = document
-    const anchors = options.anchors.value
-    active.value = { items: [] }
-    const run = active.value
-    await runReviewWorkers(state.ordered.value, settings.aiReviewConcurrency, controller, async key => {
-      const items = await inspect(key, document, anchors, signal)
-      signal.throwIfAborted()
-      if (!suggestions({ items: [...run.items, ...items] }, expected.value)) {
-        throw new Error(t('convert.review.stale'))
-      }
-      run.items.push(...items)
-      persist()
-      selected.value = selected.value.filter(id => id !== key)
-      inFlight.value.delete(key)
+function editing(options: Options, { job, queue, report, entries }: Context) {
+  function update(change: (doc: ReviewJob) => boolean) {
+    const doc = job.value
+    if (!doc || doc.text !== options.text.value) return false
+    try {
+      if (!change(doc)) return false
+      options.text.value = doc.text
+      queue.persist(doc, report)
+      return true
+    } catch {
+      report(t('convert.review.stale'))
+      return false
+    }
+  }
+
+  function resolve(line?: Suggestion[], accept = false) {
+    update(doc => {
+      resolveReview(doc, line ?? entries.value, accept)
+      return true
     })
   }
-}
 
-function useReviewQueue(options: Options, state: State, persist: () => void) {
-  const { selected, inFlight, running, locked, controller } = state
-  const { final } = options
-  const message = useMessage()
-  const processSelection = useSelectionProcessor(options, state, persist)
-
-  async function start(): Promise<void> {
-    if (!state.enabled.value || locked.value || !selected.value.length) return
-    running.value = true
-    const task = new AbortController()
-    controller.value = task
-    const { signal } = task
-    try {
-      await options.source()
-      if (signal.aborted || final.value) return
-      await processSelection(task)
-    } catch (error) {
-      if (!running.value || controller.value !== task) return
-      message.error([t('convert.review.error'), errorText(error)].join(' · '))
-    } finally {
-      if (controller.value === task) {
-        running.value = false
-        inFlight.value.clear()
-      }
-    }
+  function edit(start: number, end: number, value: string) {
+    return update(doc => editUnlocked(doc, start, end, value))
   }
 
-  return start
+  return { resolve, edit }
 }
 
 export function useMeasureReview(options: Options) {
-  const { text } = options
-  const state = reviewState(text)
-  const { selected, current, offsets, active, running, expected, entries, locked } = state
-  const persist = useReviewLifecycle(options, state)
-  const start = useReviewQueue(options, state, persist)
-  const message = useMessage()
+  const context = reviewContext(options)
+  observeReview(options, context)
+  const { select, start } = selection(options, context)
+  const { resolve, edit } = editing(options, context)
+  const { selected, page, job, running, enabled, locked, entries, paused } = context
+  const pending = computed(() => job.value?.page === page.value ? job.value.pending : [])
+  const current = computed(() => new Set(pending.value.filter(x => x.running).map(x => x.key)))
+  const queued = computed(() => new Set(pending.value.filter(x => !x.running).map(x => x.key)))
+  const targets = computed(() => job.value?.pending.filter(x => x.running).flatMap(x => x.offsets) ?? [])
 
-  function select(key: string, additive: boolean): void {
-    if (!state.enabled.value || running.value) return
-    if (!additive) selected.value = [key]
-    else if (selected.value.includes(key)) selected.value = selected.value.filter(k => k !== key)
-    else selected.value.push(key)
-  }
-
-  function resolve(line?: Suggestion[], accept = false): void {
-    const run = active.value
-    if (!run || text.value !== expected.value) return
-    try {
-      expected.value = decideLine(run, text.value, line ?? entries.value, accept)
-      text.value = expected.value
-      persist()
-    } catch {
-      message.error(t('convert.review.stale'))
-    }
-  }
-
-  const targets = computed(() => offsets.value.map(offset => {
-    let position = offset
-    for (const item of active.value?.items ?? []) {
-      if (item.start >= offset) continue
-      for (const c of item.changes) if (c.accepted) position += c.after.length - c.before.length
-    }
-    return position
-  }))
-  return { enabled: state.enabled, selected, queued: state.queued, current, targets, running, entries, locked, select, start, resolve }
+  return { enabled, selected, queued, current, targets, running, paused, entries, locked, select, start, resolve, edit }
 }

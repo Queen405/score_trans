@@ -18,10 +18,10 @@
         :title="t('convert.review.hint')"
         data-review-start
         :loading="reviewing"
-        :disabled="!selectedMeasureKeys.length || editMode || reviewLocked"
+        :disabled="editMode || (!review.paused.value && (!selectedMeasureKeys.length || reviewLocked))"
         @click="review.start()"
       >
-        {{ t('convert.review.action') }}
+        {{ t(review.paused.value ? 'convert.review.resume' : 'convert.review.action') }}
       </n-button>
       <div
         v-if="canOpenMarkerEditor && !recognizingCurrentPage"
@@ -180,8 +180,8 @@ async function locateSource(sourceId: string): Promise<boolean> {
   return await originalPreviewRef.value?.locateSource(sourceId) ?? false
 }
 
-function prepareReview(key: string) {
-  return originalPreviewRef.value?.prepareReview(key)
+function prepareReview() {
+  return originalPreviewRef.value?.prepareReview()
 }
 
 defineExpose({ locateSource, prepareReview })

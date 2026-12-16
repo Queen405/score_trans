@@ -316,7 +316,7 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { useMeasureHover, useMarkerEditor, type MarkerEvents } from '../composables/preview/useMarkerEditor'
-import { cropMeasure } from '../utils/reviewImages'
+import { prepareCrops } from '../utils/reviewImages'
 import { t } from '../i18n'
 import { ImageOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
@@ -373,11 +373,10 @@ const { passiveMeasure, hoverThroughMark } = useMeasureHover(props, containerRef
 const gradientId = useId()
 const rainbow = ['#ff436c', '#ff9900', '#e6cf00', '#00c986', '#00acf6', '#8455ff', '#ff436c']
 
-function prepareReview(key: string) {
-  const box = sourceMeasureBoxes.value.find(item => item.key === key)
-  if (!box || !sourceSheet.value || !fileUrl.value || !overlayImgUrl.value) return
+function prepareReview() {
+  if (!sourceSheet.value || !fileUrl.value || !overlayImgUrl.value) return
   const sheet = sourceSheet.value
-  return { box, crop: () => cropMeasure(box, sheet, {
+  return { boxes: sourceMeasureBoxes.value, crops: () => prepareCrops(sheet, {
     source: fileUrl.value, overlay: overlayImgUrl.value, blob: overlayBlob.value, corrected: correctedSvg.value,
   }) }
 }
