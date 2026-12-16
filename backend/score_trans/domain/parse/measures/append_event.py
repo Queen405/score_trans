@@ -33,16 +33,7 @@ def _attach_grace_and_trill(state: ScoreState, event: Event) -> None:
             raise _contextual_syntax_error(
                 state.pending.grace_token, msg("diagnostic.graceRest")
             )
-        for position, target in (
-            ("before", event.grace_before),
-            ("after", event.grace_after),
-        ):
-            if position in state.pending.grace:
-                if target:
-                    raise _contextual_syntax_error(
-                        state.pending.grace_token, msg("diagnostic.graceDuplicate")
-                    )
-                target.extend(state.pending.grace[position])
+        _attach_grace(state, event)
     state.pending.grace.clear()
     state.pending.grace_token = None
 
@@ -124,26 +115,9 @@ def _connect_slide(state: ScoreState, event: Event, token: _Token | None) -> Non
 
 
 def _connect_arcs(state: ScoreState, event: Event, token: _Token | None) -> None:
-    if event.slur_stop and not state.links.open_slur_by_lane.get(state.bar.lane):
-        openings = [
-            lane for lane, active in state.links.open_slur_by_lane.items() if active
-        ]
-        if len(openings) == 1:
-            state.links.open_slur_by_lane[openings[0]] = False
-            state.links.open_slur_by_lane[state.bar.lane] = True
+    _match_slur_lane(state, event)
     if state.errors.connections_uncertain:
-        if (
-            event.slur_stop
-            and not event.slur_start
-            and not state.links.open_slur_by_lane.get(state.bar.lane)
-        ):
-            raise _contextual_syntax_error(token, msg("diagnostic.slurStart"))
-        if (
-            event.tie_stop
-            and not event.tie_start
-            and not state.links.open_tie_by_lane.get(state.bar.lane)
-        ):
-            raise _contextual_syntax_error(token, msg("diagnostic.tieStart"))
+        _check_unmatched_links(state, event, token)
     if event.slur_start:
         state.links.open_slur_by_lane[state.bar.lane] = True
     if event.slur_stop and state.links.open_slur_by_lane.get(state.bar.lane):
@@ -196,3 +170,43 @@ def append_event(
     if event.kind == "note":
         state.links.last_pitched_by_lane[state.bar.lane] = event
         state.errors.playback_disconnected_lanes.discard(state.bar.lane)
+
+
+def _attach_grace(state: ScoreState, event: Event) -> None:
+    for position, target in (
+        ("before", event.grace_before),
+        ("after", event.grace_after),
+    ):
+        if position in state.pending.grace:
+            if target:
+                raise _contextual_syntax_error(
+                    state.pending.grace_token, msg("diagnostic.graceDuplicate")
+                )
+            target.extend(state.pending.grace[position])
+
+
+def _match_slur_lane(state: ScoreState, event: Event) -> None:
+    if event.slur_stop and not state.links.open_slur_by_lane.get(state.bar.lane):
+        openings = [
+            lane for lane, active in state.links.open_slur_by_lane.items() if active
+        ]
+        if len(openings) == 1:
+            state.links.open_slur_by_lane[openings[0]] = False
+            state.links.open_slur_by_lane[state.bar.lane] = True
+
+
+def _check_unmatched_links(
+    state: ScoreState, event: Event, token: _Token | None
+) -> None:
+    if (
+        event.slur_stop
+        and not event.slur_start
+        and not state.links.open_slur_by_lane.get(state.bar.lane)
+    ):
+        raise _contextual_syntax_error(token, msg("diagnostic.slurStart"))
+    if (
+        event.tie_stop
+        and not event.tie_start
+        and not state.links.open_tie_by_lane.get(state.bar.lane)
+    ):
+        raise _contextual_syntax_error(token, msg("diagnostic.tieStart"))

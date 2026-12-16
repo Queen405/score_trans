@@ -23,14 +23,14 @@ from ..notation_types import (
 from ..score_state import ScoreState, remember_measure_token
 
 
+def _in_preview(state: ScoreState) -> bool:
+    return state.recovery is not None and not state.recovery.playback
+
+
 def consume_header(state: ScoreState, token: _Token) -> bool:
     """调号、速度和拍号的变化只允许发生在小节起音之前。"""
     raw = token.value
-    if (
-        state.recovery is not None
-        and not state.recovery.playback
-        and raw.startswith("instrument=")
-    ):
+    if _in_preview(state) and raw.startswith("instrument="):
         state.options.instrument_profile = normalize_instrument_profile(
             raw.split("=", 1)[1]
         )
@@ -38,25 +38,13 @@ def consume_header(state: ScoreState, token: _Token) -> bool:
         return True
     key_signature = _key_signature_value(raw)
     if key_signature is not None:
-        if state.bar.events:
-            raise _syntax_error(
-                token,
-                msg("diagnostic.keyPosition", value=raw),
-            )
-        if state.score.measures and not token.standalone_line:
-            remember_measure_token(state, token)
+        _check_header_position(state, token, "diagnostic.keyPosition")
         if state.recovery is not None:
             state.recovery.setting_valid("key")
         state.current_key = key_signature
         return True
     if _is_tempo_token(raw):
-        if state.bar.events:
-            raise _syntax_error(
-                token,
-                msg("diagnostic.tempoPosition", value=raw),
-            )
-        if state.score.measures and not token.standalone_line:
-            remember_measure_token(state, token)
+        _check_header_position(state, token, "diagnostic.tempoPosition")
         state.current_tempo = _parse_tempo_token(token)
         state.tempo_explicit = True
         if state.recovery is not None:
@@ -64,13 +52,7 @@ def consume_header(state: ScoreState, token: _Token) -> bool:
         return True
     time_signature = _time_signature_value(raw)
     if time_signature is not None:
-        if state.bar.events:
-            raise _syntax_error(
-                token,
-                msg("diagnostic.meterPosition", value=raw),
-            )
-        if state.score.measures and not token.standalone_line:
-            remember_measure_token(state, token)
+        _check_header_position(state, token, "diagnostic.meterPosition")
         if state.recovery is not None:
             state.recovery.setting_valid("meter")
         state.current_beats, state.current_beat_type = time_signature
@@ -104,3 +86,10 @@ def consume_lane(state: ScoreState, token: _Token) -> bool:
         state.bar.cursor = Fraction(0, 1)
         return True
     return False
+
+
+def _check_header_position(state: ScoreState, token: _Token, diagnostic: str) -> None:
+    if state.bar.events:
+        raise _syntax_error(token, msg(diagnostic, value=token.value))
+    if state.score.measures and not token.standalone_line:
+        remember_measure_token(state, token)

@@ -23,13 +23,7 @@ def mute_playback_lane(
         for event, number in zip(state.bar.events, state.bar.event_lanes, strict=True)
     ):
         known_duration = False
-    kept = [
-        (event, number)
-        for event, number in zip(state.bar.events, state.bar.event_lanes, strict=True)
-        if number != lane
-    ]
-    state.bar.events = [event for event, _ in kept]
-    state.bar.event_lanes = [number for _, number in kept]
+    _remove_lane(state, lane)
     duration = Fraction(state.current_beats * 4, state.current_beat_type)
     if known_duration:
         duration = max(duration, state.bar.cursor)
@@ -64,3 +58,13 @@ def finish_playback_lane(state: ScoreState) -> None:
         rest = state.bar.events[-1]
         rest.measure_rest = False
         rest.duration = state.errors.discarded_duration
+
+
+def _remove_lane(state: ScoreState, lane: int) -> None:
+    kept = [
+        (event, number)
+        for event, number in zip(state.bar.events, state.bar.event_lanes, strict=True)
+        if number != lane
+    ]
+    state.bar.events = [event for event, _ in kept]
+    state.bar.event_lanes = [number for _, number in kept]

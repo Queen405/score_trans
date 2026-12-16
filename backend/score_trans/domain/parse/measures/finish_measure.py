@@ -66,31 +66,7 @@ def _prepare_empty(
 def _check_lanes(state: ScoreState, boundary_token: _Token | None) -> None:
     # 全小节休止的时值由当前拍号决定。每条声线可以各自拥有一个
     # 全小节休止符，但它不能与同一声线的其他内容混排。
-    for lane in range(1, state.bar.lane + 1):
-        indexes = [
-            index
-            for index, event_lane in enumerate(state.bar.event_lanes)
-            if event_lane == lane
-        ]
-        rests = [
-            state.bar.events[index]
-            for index in indexes
-            if state.bar.events[index].measure_rest
-        ]
-        if not rests:
-            continue
-        if len(indexes) != 1:
-            error = _contextual_syntax_error(
-                _lane_error_token(state, boundary_token),
-                msg("diagnostic.restAlone"),
-            )
-            if state.recovery is None or not state.recovery.playback:
-                raise error
-            state.recovery.failed(len(state.score.measures), error, local=True)
-            mute_playback_lane(state, lane)
-            continue
-        rests[0].start = Fraction(0, 1)
-        rests[0].duration = Fraction(state.current_beats * 4, state.current_beat_type)
+    _check_full_rests(state, boundary_token)
 
     # 多声线小节：为所有事件打上 voice 标签（声线序号），
     # 并严格校验每条声线不超出小节时值（对齐是 & 语法的前提）。
@@ -216,3 +192,31 @@ def flush_measure(
     state.repeat.nested_repeat_token = None
 
     state.repeat.repeat_count = 1
+
+
+def _check_full_rests(state: ScoreState, boundary_token: _Token | None) -> None:
+    for lane in range(1, state.bar.lane + 1):
+        indexes = [
+            index
+            for index, event_lane in enumerate(state.bar.event_lanes)
+            if event_lane == lane
+        ]
+        rests = [
+            state.bar.events[index]
+            for index in indexes
+            if state.bar.events[index].measure_rest
+        ]
+        if not rests:
+            continue
+        if len(indexes) != 1:
+            error = _contextual_syntax_error(
+                _lane_error_token(state, boundary_token),
+                msg("diagnostic.restAlone"),
+            )
+            if state.recovery is None or not state.recovery.playback:
+                raise error
+            state.recovery.failed(len(state.score.measures), error, local=True)
+            mute_playback_lane(state, lane)
+            continue
+        rests[0].start = Fraction(0, 1)
+        rests[0].duration = Fraction(state.current_beats * 4, state.current_beat_type)

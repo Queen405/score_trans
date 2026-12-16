@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from .line_tokens import (
+    _token_with_offsets,
+    _strip_inline_comment,
+    _strip_leading_measure_label,
+    _is_measure_label_token,
+)
 import re
 from dataclasses import dataclass, field
 
@@ -47,64 +53,102 @@ class _Scan:
 
         def token(value: str) -> _Token:
             return _token_with_offsets(
-                value, *position, measure=measure, standalone_line=True
+                value, position, measure=measure, standalone_line=True
             )
 
         if re.fullmatch(r"\d+/\d+", stripped):
             if self.saw_score_tokens:
                 self.declaration(token(stripped))
             else:
-                beats, beat_type = map(int, stripped.split("/", 1))
-                if beats <= 0 or beat_type <= 0:
-                    raise JianpuSyntaxError(
-                        _token_with_offsets(stripped, *position),
-                        msg("diagnostic.meter", value=stripped),
-                    )
-                self.options.beats = beats
-                self.options.beat_type = beat_type
-                self.options.meter_explicit = True
+                self._meter(stripped, position)
             return True
 
         if "=" not in stripped or stripped.startswith(("|", ":", "[", "\\", "^", "$")):
             return False
+        return self._field(stripped, position, preview)
+
+    def _field(
+        self, stripped: str, position: tuple[int, int, int, str], preview: bool
+    ) -> bool:
+        measure = str(self.cursor.current_measure)
         key, value = (part.strip() for part in stripped.split("=", 1))
         if key == "1" and _is_key_name(value):
             if self.saw_score_tokens or self.options.key_explicit:
-                self.declaration(token(stripped))
+                self.declaration(
+                    _token_with_offsets(
+                        stripped, position, measure=measure, standalone_line=True
+                    )
+                )
             else:
                 self.options.key = value
                 self.options.key_explicit = True
         elif key == "title":
-            self.options.title = value or self.options.title
+            self._title(value)
         elif key == "tempo" and re.fullmatch(r"[^\s|]+", value):
-            tempo_token = _token_with_offsets(
-                stripped,
-                *position,
-                measure=measure,
-                standalone_line=self.saw_score_tokens,
-            )
-            tempo = _parse_tempo_token(tempo_token)
-            if self.saw_score_tokens:
-                self.declaration(tempo_token)
-            else:
-                self.options.tempo = tempo
+            self._tempo(stripped, position, measure)
         elif key == "instrument":
-            if value not in SUPPORTED_INSTRUMENT_PROFILES:
-                raise JianpuSyntaxError(
-                    _token_with_offsets(stripped, *position),
-                    msg(
-                        "diagnostic.instrument",
-                        value=value,
-                        options="、".join(SUPPORTED_INSTRUMENT_PROFILES),
-                    ),
-                )
-            if preview and self.saw_score_tokens:
-                self.tokens.append(token("instrument=" + value))
-            else:
-                self.options.instrument_profile = normalize_instrument_profile(value)
+            self._instrument(stripped, value, position, preview, measure)
         else:
             return False
         return True
+
+    def _title(self, value: str) -> None:
+        self.options.title = value or self.options.title
+
+    def _meter(self, stripped: str, position: tuple[int, int, int, str]) -> None:
+        beats, beat_type = map(int, stripped.split("/", 1))
+        if beats <= 0 or beat_type <= 0:
+            raise JianpuSyntaxError(
+                _token_with_offsets(stripped, position),
+                msg("diagnostic.meter", value=stripped),
+            )
+        self.options.beats = beats
+        self.options.beat_type = beat_type
+        self.options.meter_explicit = True
+
+    def _tempo(
+        self, stripped: str, position: tuple[int, int, int, str], measure: str
+    ) -> None:
+        tempo_token = _token_with_offsets(
+            stripped,
+            position,
+            measure=measure,
+            standalone_line=self.saw_score_tokens,
+        )
+        tempo = _parse_tempo_token(tempo_token)
+        if self.saw_score_tokens:
+            self.declaration(tempo_token)
+        else:
+            self.options.tempo = tempo
+
+    def _instrument(
+        self,
+        stripped: str,
+        value: str,
+        position: tuple[int, int, int, str],
+        preview: bool,
+        measure: str,
+    ) -> None:
+        if value not in SUPPORTED_INSTRUMENT_PROFILES:
+            raise JianpuSyntaxError(
+                _token_with_offsets(stripped, position),
+                msg(
+                    "diagnostic.instrument",
+                    value=value,
+                    options="、".join(SUPPORTED_INSTRUMENT_PROFILES),
+                ),
+            )
+        if preview and self.saw_score_tokens:
+            self.tokens.append(
+                _token_with_offsets(
+                    "instrument=" + value,
+                    position,
+                    measure=measure,
+                    standalone_line=True,
+                )
+            )
+        else:
+            self.options.instrument_profile = normalize_instrument_profile(value)
 
     def body(self, token: _Token) -> None:
         if _is_key_or_time_token(token.value) or _is_tempo_token(token.value):
@@ -149,60 +193,10 @@ def _read_new_syntax(
             )
 
         position = (line_no, raw_line.find(stripped), line_start_utf16, original_line)
-        try:
-            if scan.header(
-                stripped,
-                position,
-                preview=recovery is not None and not recovery.playback,
-            ):
-                continue
-        except JianpuSyntaxError as exc:
-            if recovery is None or recovery.playback:
-                raise
-            recovery.lexical_errors[exc.token.start_utf16 or 0] = exc
-
-            scan.tokens.append(exc.token)
-            scan.cursor.saw_token_since_bar = True
-            scan.saw_score_tokens = True
+        if _read_header(scan, stripped, position, recovery):
             continue
-        original_column = max(original_line.find(raw_line), 0)
-        for match in pattern.finditer(raw_line):
-            raw_token = match.group(0)
-            if _is_measure_label_token(raw_token):
-                continue
-            token = _token_with_offsets(
-                raw_token,
-                line_no,
-                original_column + match.start(),
-                line_start_utf16,
-                original_line,
-                measure=str(scan.cursor.current_measure),
-            )
-
-            scan.body(token)
+        _scan_tokens(scan, pattern, raw_line, position)
     return scan.options, scan.tokens, lyrics
-
-
-def _token_with_offsets(
-    value: str,
-    line: int,
-    column: int,
-    line_start_utf16: int,
-    original_line: str,
-    *,
-    measure: str | None = None,
-    standalone_line: bool = False,
-) -> _Token:
-    return _Token(
-        value=value,
-        line=line,
-        column=max(0, column) + 1,
-        start_utf16=_utf16_length(original_line[: max(0, column)]) + line_start_utf16,
-        end_utf16=_utf16_length(original_line[: max(0, column) + len(value)])
-        + line_start_utf16,
-        measure=measure,
-        standalone_line=standalone_line,
-    )
 
 
 def _is_key_or_time_token(token: str) -> bool:
@@ -231,36 +225,6 @@ def _parse_tempo_token(token: _Token) -> int:
     return tempo
 
 
-def _strip_inline_comment(line: str) -> str:
-    comment_start = line.find("//")
-    if comment_start < 0:
-        return line
-    return line[:comment_start]
-
-
-def _strip_leading_measure_label(line: str) -> str:
-    match = re.match(r"^\s*(\d+)([.:：])(?P<gap>\s+|$)", line)
-    if match is None:
-        return line
-    number = int(match.group(1))
-    separator = match.group(2)
-    # 与 _is_measure_label_token 规则对齐：
-    # 冒号分隔（AI 小节编号，如 "272:"）或点号分隔且数字 >7（如 "10."）才按标签剥离；
-    # 点号分隔且 0<=N<=7（如 "1."、"0."）按附点音符处理，不剥离（否则吞掉合法音符）。
-    if separator in {":", "："}:
-        return line[match.end() :]
-    if number > 7:
-        return line[match.end() :]
-    return line
-
-
-def _is_measure_label_token(token: str) -> bool:
-    match = re.fullmatch(r"(\d+)([.:：])", token.strip())
-    if match is None:
-        return False
-    return match.group(2) != "." or int(match.group(1)) > 7
-
-
 def _key_signature_value(token: str) -> str | None:
     match = re.fullmatch(r"1\s*=\s*([A-G](?:#|b)?)", token.strip())
     return match.group(1) if match else None
@@ -279,3 +243,49 @@ def _time_signature_value(token: str) -> tuple[int, int] | None:
 
 def _is_key_name(value: str) -> bool:
     return bool(re.fullmatch(r"[A-G](?:#|b)?", value.strip()))
+
+
+def _read_header(
+    scan: _Scan,
+    stripped: str,
+    position: tuple[int, int, int, str],
+    recovery: _PreviewRecovery | None,
+) -> bool:
+    try:
+        if scan.header(
+            stripped,
+            position,
+            preview=recovery is not None and not recovery.playback,
+        ):
+            return True
+    except JianpuSyntaxError as exc:
+        if recovery is None or recovery.playback:
+            raise
+        recovery.lexical_errors[exc.token.start_utf16 or 0] = exc
+
+        scan.tokens.append(exc.token)
+        scan.cursor.saw_token_since_bar = True
+        scan.saw_score_tokens = True
+        return True
+    return False
+
+
+def _scan_tokens(
+    scan: _Scan,
+    pattern: re.Pattern[str],
+    raw_line: str,
+    position: tuple[int, int, int, str],
+) -> None:
+    line_no, _, line_start_utf16, original_line = position
+    original_column = max(original_line.find(raw_line), 0)
+    for match in pattern.finditer(raw_line):
+        raw_token = match.group(0)
+        if _is_measure_label_token(raw_token):
+            continue
+        token = _token_with_offsets(
+            raw_token,
+            (line_no, original_column + match.start(), line_start_utf16, original_line),
+            measure=str(scan.cursor.current_measure),
+        )
+
+        scan.body(token)

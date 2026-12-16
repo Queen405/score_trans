@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
+from .score_reader import parse_jianpu_score as parse_jianpu_score
+from .score_tokens import score_tokens
+from .notation_types import JianpuOptions, ParsedToken
 from dataclasses import dataclass
 from re import Match
 from typing import TYPE_CHECKING
 
 from ...models.score import (
     DocumentState,
-    JianpuPitch,
     JianpuScore,
 )
 from .validation.diagnostic_ranges import _relabel_part_error_measure
-from .document.lexer import _read_new_syntax
 from .notation_types import (
-    JianpuOptions,
     JianpuSyntaxError,
     ParsedJianpuPart,
-    ParsedToken,
     _utf16_length,
 )
 from .document.page_batch import PageBatch
@@ -38,7 +37,6 @@ from .measures.recovery import (
     _PreviewRecovery,
     _remap_part_syntax_error,
 )
-from .score_builder import _parse_score_tokens
 from .document.section_markers import (
     _header_title,
     has_music_body,
@@ -51,33 +49,7 @@ if TYPE_CHECKING:
 
 
 def parse_jianpu(text: str) -> tuple[JianpuOptions, list[ParsedToken]]:
-    score = parse_jianpu_score(text)
-    options = JianpuOptions(
-        key=score.target_key,
-        beats=score.beats,
-        beat_type=score.beat_type,
-        title=score.title,
-        tempo=score.tempo,
-        instrument_profile=score.instrument_profile,
-    )
-    tokens: list[ParsedToken] = []
-    for measure in score.measures:
-        for event in measure.events:
-            if event.kind == "rest":
-                tokens.append(ParsedToken("rest", "0", event.duration))
-            else:
-                pitch = event.pitches[0] if event.pitches else JianpuPitch(1)
-                tokens.append(
-                    ParsedToken(
-                        "note",
-                        str(pitch.degree),
-                        event.duration,
-                        pitch.octave,
-                        pitch.accidental,
-                    )
-                )
-        tokens.append(ParsedToken("bar", "|"))
-    return options, tokens
+    return score_tokens(parse_jianpu_score(text))
 
 
 def parse_jianpu_scores(text: str, *, title: str | None = None) -> list[JianpuScore]:
@@ -94,7 +66,6 @@ def _unmarked_part(
         title=context.title,
         _document_state=context.state,
         _recovery=recovery,
-        _defer_ranges=True,
     )
     if recovery is not None:
         _attach_recovered_syntax_errors(score, recovery, text, 0)
@@ -120,7 +91,6 @@ def _parse_section(
     page_count: int,
 ) -> ParsedJianpuPart:
     recovery = context.recovery()
-    title = context.title
     session = context.session
     document_state = context.state
     part_index = len(parsed)
@@ -133,17 +103,16 @@ def _parse_section(
         if session is not None:
             score = session.parse_score(
                 part_text,
-                title=title,
+                title=context.title,
                 state=document_state,
                 close_open_ending=close_ending,
             )
         else:
             score = parse_jianpu_score(
                 part_text,
-                title=title,
+                title=context.title,
                 _document_state=document_state,
                 _recovery=recovery,
-                _defer_ranges=True,
                 _close_open_ending=close_ending,
             )
     except JianpuSyntaxError as exc:
@@ -211,11 +180,7 @@ def _parse_document(
     else:
         parts = _unmarked_part(text, context)
     document = batch or PageBatch()
-    parts = [part for part in parts if part.score.measures]
-    active = [markers[part.part_index] for part in parts] if markers else []
-    if pages and parts:
-        parts[0].score.source_page_names = tuple(page.input_file_name for page in pages)
-    document.add(text, parts, active)
+    parts = _register_parts(document, text, parts, markers, pages)
     if batch is None:
         document.align(recover=context.recover or context.playback).finish()
     if markers or pages:
@@ -243,7 +208,6 @@ def _read_page_header(text: str, start: int, end: int, context: _ParseContext) -
             parse_jianpu_score(
                 prefix,
                 _document_state=context.state,
-                _defer_ranges=True,
                 _recovery=context.recovery(),
             )
         except JianpuSyntaxError as exc:
@@ -293,43 +257,16 @@ def _finish_parts(
         part.score.page_count = page_count
 
 
-def parse_jianpu_score(
+def _register_parts(
+    document: PageBatch,
     text: str,
-    *,
-    title: str | None = None,
-    _document_state: DocumentState | None = None,
-    _recovery: _PreviewRecovery | None = None,
-    _defer_ranges: bool = False,
-    _close_open_ending: bool = True,
-) -> JianpuScore:
-    normalized = text.lstrip("\ufeff")
-    options, token_lines, lyrics = _read_new_syntax(normalized, recovery=_recovery)
-    document_state = _document_state or DocumentState()
-    initial_beats = options.beats if options.meter_explicit else document_state.beats
-    initial_beat_type = (
-        options.beat_type if options.meter_explicit else document_state.beat_type
-    )
-    score = _parse_score_tokens(
-        options,
-        token_lines,
-        lyrics,
-        title=title,
-        initial_tempo=document_state.tempo,
-        initial_key=options.key if options.key_explicit else document_state.key,
-        initial_beats=initial_beats,
-        initial_beat_type=initial_beat_type,
-        recovery=_recovery,
-        close_open_ending=_close_open_ending,
-        document_state=document_state,
-    )
-
-    score.notation_text = normalized
-    if not _defer_ranges:
-        document = PageBatch()
-        document.add(
-            normalized,
-            [ParsedJianpuPart(score, 0, "", 0, _utf16_length(normalized))],
-            [],
-        )
-        document.align(recover=_recovery is not None).finish()
-    return score
+    parts: list[ParsedJianpuPart],
+    markers: list[Match[str]],
+    pages: list[_ParsedPageMarker],
+) -> list[ParsedJianpuPart]:
+    parts = [part for part in parts if part.score.measures]
+    active = [markers[part.part_index] for part in parts] if markers else []
+    if pages and parts:
+        parts[0].score.source_page_names = tuple(page.input_file_name for page in pages)
+    document.add(text, parts, active)
+    return parts

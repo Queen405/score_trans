@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+from .live_segment import _candidate, _commit, _lyric_errors
 from bisect import bisect_right
 from dataclasses import replace
 
 from ....models.common.messages import msg
 from ....models.render.live import LiveMeasureSelection
-from ....models.score import DEFAULT_TEMPO, DocumentState, JianpuScore
+from ....models.score import DocumentState, JianpuScore
 from ....models.syntax.schemas import SyntaxDiagnostic
 from ....utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
 from ...score.voices import split_staff_name
-from ..document.lexer import _read_new_syntax
 from .live_measure import preview_measure_index, preview_measures
 from .live_sections import _Segment, _segments
 from ..measures.lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
@@ -25,7 +25,6 @@ from ..notation_types import (
 from ..document.page_batch import PageBatch
 from ..document.part_checks import _assign_measure_number_bases
 from ..measures.recovery import _PreviewRecovery, _remap_part_syntax_error
-from ..score_builder import _parse_score_tokens
 from ..document.section_markers import (
     _PAGE_MARKER_START_RE,
     _strip_page_marker_lines,
@@ -52,12 +51,7 @@ def _remap_warning(
 def _parse_live_segment(
     stripped_body: str,
     block_rel_cp: int | None,
-    *,
-    initial_key: str = "C",
-    initial_beats: int = 4,
-    initial_beat_type: int = 4,
-    initial_tempo: int = DEFAULT_TEMPO,
-    document_state: DocumentState | None = None,
+    document_state: DocumentState,
 ) -> tuple[JianpuScore, _PreviewRecovery]:
     """解析一个 segment；歌词块错误时容错降级，保证编辑歌词时预览不中断。
 
@@ -69,59 +63,16 @@ def _parse_live_segment(
     页眉声明仍然优先。
     """
 
-    def _parse(candidate: str) -> tuple[JianpuScore, _PreviewRecovery, DocumentState]:
-        recovery = _PreviewRecovery()
-        next_state = DocumentState(
-            tempo_explicit=document_state.tempo_explicit if document_state else False
-        )
-        options, tokens, lyrics = _read_new_syntax(candidate, recovery=recovery)
-        score = _parse_score_tokens(
-            options,
-            tokens,
-            lyrics,
-            title="",
-            initial_tempo=initial_tempo,
-            initial_key=options.key if options.key_explicit else initial_key,
-            initial_beats=options.beats if options.meter_explicit else initial_beats,
-            initial_beat_type=options.beat_type
-            if options.meter_explicit
-            else initial_beat_type,
-            recovery=recovery,
-            document_state=next_state,
-        )
-        return score, recovery, next_state
-
-    def _commit(
-        result: tuple[JianpuScore, _PreviewRecovery, DocumentState],
-    ) -> tuple[JianpuScore, _PreviewRecovery]:
-        score, recovery, next_state = result
-        if document_state is not None:
-            document_state.key = next_state.key
-            document_state.beats = next_state.beats
-            document_state.beat_type = next_state.beat_type
-            document_state.tempo = next_state.tempo
-            document_state.tempo_explicit = next_state.tempo_explicit
-            document_state.divisions = next_state.divisions
-        return score, recovery
-
     if block_rel_cp is None:
-        return _commit(_parse(stripped_body))
+        return _commit(document_state, _candidate(stripped_body, document_state))
     block_rel_utf16 = _utf16_length(stripped_body[:block_rel_cp])
-
-    def _lyric_errors(recovery: _PreviewRecovery) -> list[JianpuSyntaxError]:
-        return [
-            error
-            for error in recovery.errors.values()
-            if error.token.start_utf16 is not None
-            and error.token.start_utf16 >= block_rel_utf16
-        ]
 
     candidates = [stripped_body]
     if _find_lyric_block_end(stripped_body, block_rel_cp + 3) is None:
         candidates.insert(0, stripped_body + " /")
     for candidate in candidates:
         try:
-            result = _parse(candidate)
+            result = _candidate(candidate, document_state)
             recovery = result[1]
         except JianpuSyntaxError as exc:
             start = exc.token.start_utf16
@@ -131,13 +82,10 @@ def _parse_live_segment(
         # The lenient parser records lyric errors instead of raising; the
         # preview still degrades the whole block so typing in lyrics never
         # blocks the surrounding score.
-        if not _lyric_errors(recovery):
-            return _commit(result)
-    masked = "".join(
-        char if char in "\r\n" or index < block_rel_cp else " "
-        for index, char in enumerate(stripped_body)
-    )
-    return _commit(_parse(masked))
+        if not _lyric_errors(block_rel_utf16, recovery):
+            return _commit(document_state, result)
+    masked = _mask_verse(stripped_body, block_rel_cp)
+    return _commit(document_state, _candidate(masked, document_state))
 
 
 def _offset_score(score: JianpuScore, base: int) -> None:
@@ -157,10 +105,6 @@ def _read_body(
     score, recovery = _parse_live_segment(
         _strip_page_marker_lines(body),
         lyric.start() if lyric else None,
-        initial_key=inherited.key,
-        initial_beats=inherited.beats,
-        initial_beat_type=inherited.beat_type,
-        initial_tempo=inherited.tempo,
         document_state=inherited,
     )
     if score.tempo is None and inherited.tempo_explicit:
@@ -253,18 +197,7 @@ def select_live_measure(
     cursor = max(0, min(cursor_offset, _utf16_length(source)))
     positions = _TextPositionIndex(source)
     cursor_cp = positions.codepoint(cursor)
-    page_before_cursor = None
-    for marker in _PAGE_MARKER_START_RE.finditer(source):
-        if marker.start() > cursor_cp:
-            break
-        page_before_cursor = marker
-    if page_before_cursor is not None and not _PAGE_MARKER_RE.fullmatch(
-        page_before_cursor.group()
-    ):
-        raise JianpuSyntaxError(
-            _source_token(source, page_before_cursor.start(), page_before_cursor.end()),
-            msg("diagnostic.previewPage"),
-        )
+    _check_page(source, cursor_cp)
     segments = _segments(source)
     # 后面的分谱不参与当前页的拍号、调号、速度继承及小节编号。
     selected = max(0, bisect_right(segments, cursor_cp, key=lambda s: s.start) - 1)
@@ -289,6 +222,30 @@ def select_live_measure(
         raise _remap_part_syntax_error(
             recovery.errors[measure_index], source, target.start
         )
+    return _selection(part, measure_index, positions, recovery)
+
+
+def _check_page(source: str, cursor_cp: int) -> None:
+    page_before_cursor = None
+    for marker in _PAGE_MARKER_START_RE.finditer(source):
+        if marker.start() > cursor_cp:
+            break
+        page_before_cursor = marker
+    if page_before_cursor is not None and not _PAGE_MARKER_RE.fullmatch(
+        page_before_cursor.group()
+    ):
+        raise JianpuSyntaxError(
+            _source_token(source, page_before_cursor.start(), page_before_cursor.end()),
+            msg("diagnostic.previewPage"),
+        )
+
+
+def _selection(
+    part: ParsedJianpuPart,
+    measure_index: int,
+    positions: _TextPositionIndex,
+    recovery: _PreviewRecovery,
+) -> LiveMeasureSelection:
     number = part.measure_number_base + sum(
         m.repeat_count for m in part.score.measures[:measure_index]
     )
@@ -308,3 +265,11 @@ def select_live_measure(
             for w in recovery.warnings.get(measure_index, [])
         ],
     )
+
+
+def _mask_verse(stripped_body: str, block_rel_cp: int) -> str:
+    masked = "".join(
+        char if char in "\r\n" or index < block_rel_cp else " "
+        for index, char in enumerate(stripped_body)
+    )
+    return masked

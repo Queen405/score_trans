@@ -6,10 +6,6 @@ from collections.abc import Iterator
 
 from ....models.common.messages import LocalizedMessage, msg
 from ....models.score import Measure
-from ....models.syntax.schemas import (
-    SyntaxDiagnostic,
-)
-from ...notation.endings import ending_spans
 from ...score.measure_counts import find_measure_count_mismatch
 from ...playback.playback_timeline import find_house_number_mismatch
 from ..notation_types import (
@@ -18,7 +14,6 @@ from ..notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
     _source_token,
-    _TextPositionIndex,
     _Token,
 )
 from .section_markers import _PART_MARKER_RE
@@ -45,103 +40,6 @@ def _assign_measure_number_bases(
             for part in group
         )
     return cursor
-
-
-def _measure_duration_diagnostics(
-    positions: _TextPositionIndex,
-    parts: list[ParsedJianpuPart],
-    *,
-    excluded_ranges: list[tuple[int, int]] | None = None,
-) -> list[SyntaxDiagnostic]:
-    diagnostics: list[SyntaxDiagnostic] = []
-    excluded_ranges = excluded_ranges or []
-    for part in parts:
-        measure_scope_start: int | None = None
-        for measure_index, measure in enumerate(part.score.measures, start=1):
-            previous_end = measure_scope_start
-            if measure.source_end_utf16 is not None:
-                measure_scope_start = measure.source_end_utf16
-            if measure.validation_errors:
-                start = measure.source_start_utf16
-                end = measure.source_end_utf16
-                if start is None or end is None:
-                    continue
-                scope_start = (
-                    previous_end
-                    if previous_end is not None
-                    else positions.line_start(start)
-                )
-                if any(
-                    scope_start < excluded_end and end > excluded_start
-                    for excluded_start, excluded_end in excluded_ranges
-                ):
-                    continue
-                line, column = positions.line_column(start)
-                measure_number = (
-                    part.measure_number_base
-                    + (measure.display_number or measure_index)
-                    - 1
-                )
-                message = measure_duration_message(measure)
-                diagnostics.append(
-                    SyntaxDiagnostic(
-                        id=(
-                            "syntax-warning-measure-duration-"
-                            f"{part.part_index}-{measure_index}-{start}-{end}"
-                        ),
-                        message=message,
-                        line=line,
-                        column=column,
-                        start=start,
-                        end=end,
-                        severity="warning",
-                        measure=str(measure_number),
-                    )
-                )
-    return diagnostics
-
-
-def _ending_nested_repeat_warnings(
-    positions: _TextPositionIndex, parts: list[ParsedJianpuPart]
-) -> list[SyntaxDiagnostic]:
-    """跳房子内嵌套反复的 warning（房子起始小节的 |: 不算嵌套）。
-
-    播放展开对嵌套反复内的房子只能线性处理，提前提示而不是静默跳错。
-    """
-    warnings: list[SyntaxDiagnostic] = []
-    for part in parts:
-        measures = part.score.measures
-        for span in ending_spans(measures):
-            for measure_index in range(span.start + 1, span.stop + 1):
-                measure = measures[measure_index]
-                if not measure.repeat_start:
-                    continue
-                start = measure.source_start_utf16
-                end = measure.source_end_utf16
-                if start is None or end is None:
-                    continue
-                line, column = positions.line_column(start)
-                number = (
-                    part.measure_number_base
-                    + (measure.display_number or measure_index + 1)
-                    - 1
-                )
-                warnings.append(
-                    SyntaxDiagnostic(
-                        id=(
-                            "syntax-warning-nested-ending-repeat-"
-                            f"{part.part_index}-{measure_index}-{start}-{end}"
-                        ),
-                        message=msg("diagnostic.nestedRepeat"),
-                        line=line,
-                        column=column,
-                        start=start,
-                        end=end,
-                        severity="warning",
-                        measure=str(number),
-                    )
-                )
-    return warnings
 
 
 def measure_duration_message(measure: Measure) -> LocalizedMessage:
@@ -182,33 +80,10 @@ def _validate_part_ending_houses(
     text: str, parts: list[ParsedJianpuPart], tokens: list[_Token]
 ) -> None:
     for _page_index, group in _iter_page_part_groups(parts):
-        measure_count = max((len(part.score.measures) for part in group), default=0)
-        cells = [
-            [
-                part.score.measures[index] if index < len(part.score.measures) else None
-                for part in group
-            ]
-            for index in range(measure_count)
-        ]
-        mismatch = find_house_number_mismatch(cells)
+        mismatch = _house_mismatch(group)
         if mismatch is None:
             continue
-        anchor_part = next(
-            (
-                part
-                for part in group
-                if mismatch < len(part.score.measures)
-                and any(
-                    getattr(part.score.measures[mismatch], attribute) is not None
-                    for attribute in (
-                        "ending_start",
-                        "ending_stop",
-                        "ending_discontinue",
-                    )
-                )
-            ),
-            group[0],
-        )
+        anchor_part = _ending_anchor(group, mismatch)
         display_measure = anchor_part.measure_number_base + mismatch
         token = next(
             (
@@ -242,6 +117,52 @@ def _validate_part_measure_counts(text: str, parts: list[ParsedJianpuPart]) -> N
         parts[0],
     )
     token = _part_source_token(text, anchor_part.part_index)
+    description = _describe_missing(parts, page_index, token, description)
+    raise JianpuSyntaxError(token, description)
+
+
+def _validate_multi_rest_parts(
+    text: str, parts: list[ParsedJianpuPart], *, recover: bool
+) -> None:
+    by_page: dict[int, list[ParsedJianpuPart]] = {}
+    for part in parts:
+        by_page.setdefault(part.page_index, []).append(part)
+    for page in by_page.values():
+        ranges = {
+            (index, measure.multi_rest_count)
+            for part in page
+            for index, measure in enumerate(part.score.measures)
+            if measure.multi_rest_count > 1
+        }
+        _check_rest_groups(text, page, ranges, recover)
+
+
+def _ending_anchor(group: list[ParsedJianpuPart], mismatch: int) -> ParsedJianpuPart:
+    anchor_part = next(
+        (
+            part
+            for part in group
+            if mismatch < len(part.score.measures)
+            and any(
+                getattr(part.score.measures[mismatch], attribute) is not None
+                for attribute in (
+                    "ending_start",
+                    "ending_stop",
+                    "ending_discontinue",
+                )
+            )
+        ),
+        group[0],
+    )
+    return anchor_part
+
+
+def _describe_missing(
+    parts: list[ParsedJianpuPart],
+    page_index: int,
+    token: _Token,
+    description: LocalizedMessage,
+) -> LocalizedMessage:
     group = [part for part in parts if part.page_index == page_index]
     spans = [
         sum(measure.repeat_count for measure in part.score.measures) for part in group
@@ -265,45 +186,56 @@ def _validate_part_measure_counts(text: str, parts: list[ParsedJianpuPart]) -> N
             part=shortest,
             first=first_missing,
         )
-    raise JianpuSyntaxError(token, description)
+    return description
 
 
-def _validate_multi_rest_parts(
-    text: str, parts: list[ParsedJianpuPart], *, recover: bool
+def _consistent_rests(heads: list[Measure | None], count: int) -> bool:
+    first = heads[0]
+    return first is not None and all(
+        head is not None
+        and head.multi_rest_count == count
+        and head.duration == first.duration
+        for head in heads
+    )
+
+
+def _clear_rests(heads: list[Measure | None]) -> None:
+    for head in heads:
+        if head is not None:
+            head.multi_rest_count = 1
+
+
+def _check_rest_groups(
+    text: str, page: list[ParsedJianpuPart], ranges: set[tuple[int, int]], recover: bool
 ) -> None:
-    by_page: dict[int, list[ParsedJianpuPart]] = {}
-    for part in parts:
-        by_page.setdefault(part.page_index, []).append(part)
-    for page in by_page.values():
-        ranges = {
-            (index, measure.multi_rest_count)
+    for index, count in sorted(ranges):
+        heads = [
+            part.score.measures[index] if index < len(part.score.measures) else None
             for part in page
-            for index, measure in enumerate(part.score.measures)
-            if measure.multi_rest_count > 1
-        }
-        for index, count in sorted(ranges):
-            heads = [
-                part.score.measures[index] if index < len(part.score.measures) else None
-                for part in page
-            ]
-            first = heads[0]
-            if first is not None and all(
-                head is not None
-                and head.multi_rest_count == count
-                and head.duration == first.duration
-                for head in heads
-            ):
-                continue
-            if recover:
-                for head in heads:
-                    if head is not None:
-                        head.multi_rest_count = 1
-                continue
-            part = next(
-                part
-                for part, head in zip(page, heads, strict=True)
-                if head is not None and head.multi_rest_count == count
-            )
-            token = _part_source_token(text, part.part_index)
-            token.measure = str(index + part.measure_number_base)
-            raise JianpuSyntaxError(token, msg("diagnostic.multiRestParts"))
+        ]
+        if _consistent_rests(heads, count):
+            continue
+        if recover:
+            _clear_rests(heads)
+            continue
+        part = next(
+            part
+            for part, head in zip(page, heads, strict=True)
+            if head is not None and head.multi_rest_count == count
+        )
+        token = _part_source_token(text, part.part_index)
+        token.measure = str(index + part.measure_number_base)
+        raise JianpuSyntaxError(token, msg("diagnostic.multiRestParts"))
+
+
+def _house_mismatch(group: list[ParsedJianpuPart]) -> int | None:
+    measure_count = max((len(part.score.measures) for part in group), default=0)
+    cells = [
+        [
+            part.score.measures[index] if index < len(part.score.measures) else None
+            for part in group
+        ]
+        for index in range(measure_count)
+    ]
+    mismatch = find_house_number_mismatch(cells)
+    return mismatch

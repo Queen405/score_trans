@@ -92,28 +92,7 @@ def _attach_recovered_syntax_errors(
                 raise recovery.errors[index]
             measure = score.measures[index]
             for lane in lanes:
-                voice = str(lane)
-                events = [e for e in measure.events if (e.voice or "1") == voice]
-                if (
-                    len(events) == 1
-                    and events[0].generated
-                    and events[0].kind == "rest"
-                ):
-                    continue
-                duration = max(measure.duration, measure.span_duration)
-                measure.events = [
-                    e for e in measure.events if (e.voice or "1") != voice
-                ]
-                measure.events.append(
-                    Event(
-                        kind="rest",
-                        duration=duration,
-                        start=Fraction(0),
-                        voice=events[0].voice if events else voice,
-                        generated=True,
-                        hidden=True,
-                    )
-                )
+                _silence_lane(measure, lane)
             measure.validation_errors.clear()
             _normalize_parsed_measure(measure)
 
@@ -154,16 +133,7 @@ class _PreviewRecovery:
         ):
             raise error
         self.errors.setdefault(index, error)
-        raw = error.token.value.strip()
-        setting = None
-        if raw.startswith("1=") or re.match(r"^1\s*=", raw):
-            setting = "key"
-        elif re.fullmatch(r"\d+/\d+", raw):
-            setting = "meter"
-        elif raw.startswith("tempo"):
-            setting = "tempo"
-        elif raw.startswith("instrument"):
-            setting = "instrument"
+        setting = _context_setting(error)
         if setting:
             diagnostic = error.diagnostic()
             self.context_warnings[setting] = diagnostic.model_copy(
@@ -192,12 +162,7 @@ def _playback_token_duration(token: _Token) -> Fraction | None:
     raw = token.value
     group = TUPLET_TOKEN.fullmatch(raw)
     if group is not None:
-        length = group["length"]
-        try:
-            duration = DURATION_PREFIXES.get(length) or Fraction(length or "1")
-        except (ValueError, ZeroDivisionError):
-            return None
-        return duration if duration > 0 else None
+        return _tuplet_duration(group)
     if _measure_level_mark(raw) is not None or _tuplet_standalone_mark(raw) is not None:
         return Fraction(0)
     try:
@@ -238,3 +203,45 @@ def _normalize_parsed_measure(measure: Measure) -> None:
         measure.validation_errors.append(f"小节少拍：实际 {actual}，目标 {target}")
     elif actual > target:
         measure.validation_errors.append(f"小节超拍：实际 {actual}，目标 {target}")
+
+
+def _silence_lane(measure: Measure, lane: int) -> None:
+    voice = str(lane)
+    events = [e for e in measure.events if (e.voice or "1") == voice]
+    if len(events) == 1 and events[0].generated and events[0].kind == "rest":
+        return
+    duration = max(measure.duration, measure.span_duration)
+    measure.events = [e for e in measure.events if (e.voice or "1") != voice]
+    measure.events.append(
+        Event(
+            kind="rest",
+            duration=duration,
+            start=Fraction(0),
+            voice=events[0].voice if events else voice,
+            generated=True,
+            hidden=True,
+        )
+    )
+
+
+def _context_setting(error: JianpuSyntaxError) -> str | None:
+    raw = error.token.value.strip()
+    setting = None
+    if raw.startswith("1=") or re.match(r"^1\s*=", raw):
+        setting = "key"
+    elif re.fullmatch(r"\d+/\d+", raw):
+        setting = "meter"
+    elif raw.startswith("tempo"):
+        setting = "tempo"
+    elif raw.startswith("instrument"):
+        setting = "instrument"
+    return setting
+
+
+def _tuplet_duration(group: re.Match[str]) -> Fraction | None:
+    length = group["length"]
+    try:
+        duration = DURATION_PREFIXES.get(length) or Fraction(length or "1")
+    except (ValueError, ZeroDivisionError):
+        return None
+    return duration if duration > 0 else None

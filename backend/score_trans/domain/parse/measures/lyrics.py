@@ -2,23 +2,19 @@
 
 from __future__ import annotations
 
+from .lyric_words import _LyricLane, _parse_lanes
 import re
 from fractions import Fraction
 
 from ....models.common.messages import msg
 from ....models.score import (
     JianpuScore,
+    Event,
+    Measure,
     TextBlock,
 )
-from ...notation.jianpu_tokens import (
-    consume_duration_prefix,
-    duration_prefix,
-)
 from ..notation_types import (
-    _BRACE_LYRIC_PATTERN,
-    _FRACTIONAL_LYRIC_PATTERN,
     _FRACTIONAL_LYRIC_PREFIX,
-    _MALFORMED_BRACE_LYRIC_PATTERN,
     JianpuSyntaxError,
     _LyricLine,
     _source_token,
@@ -45,127 +41,17 @@ def _find_lyric_block_end(text: str, start: int) -> int | None:
     )
 
 
-_LyricLane = list[tuple[Fraction, Fraction, str, _Token]]
-
-
-def _lyric_word(text: str, raw_word: str, word_start: int) -> tuple[Fraction, str]:
-    word_end = word_start + len(raw_word)
-    # 显式时值花括号语法：h{Twinkle}、q{star} 等。
-    # 花括号明确分隔时值前缀和歌词正文，绕过英文保护规则。
-    brace_match = _BRACE_LYRIC_PATTERN.match(raw_word)
-    if re.match(_FRACTIONAL_LYRIC_PREFIX, raw_word):
-        fractional = _FRACTIONAL_LYRIC_PATTERN.fullmatch(raw_word)
-        try:
-            duration = Fraction(fractional["length"]) if fractional else Fraction(0)
-        except ZeroDivisionError:
-            duration = Fraction(0)
-        if duration <= 0:
-            raise JianpuSyntaxError(
-                _source_token(text, word_start, word_end, raw_word),
-                msg("diagnostic.lyricFraction"),
-            )
-        assert fractional is not None
-        word = fractional["content"] or "0"
-    elif brace_match:
-        prefix, content = brace_match.group("prefix", "content")
-        if duration_prefix(prefix) != prefix:
-            raise JianpuSyntaxError(
-                _source_token(text, word_start, word_end, raw_word),
-                msg("diagnostic.lyricPrefix", prefix=prefix),
-            )
-        duration, _ = consume_duration_prefix(prefix)
-        word = content
-    elif _MALFORMED_BRACE_LYRIC_PATTERN.match(raw_word):
-        raise JianpuSyntaxError(
-            _source_token(text, word_start, word_end, raw_word),
-            msg("diagnostic.lyricBraces"),
-        )
-    else:
-        duration, word = consume_duration_prefix(raw_word)
-
-        # do 和 we 等英文单词的首字母也可能是时值前缀，保留完整的英文单词。
-        if word and word[0].isascii() and word[0].isalpha() and raw_word[0] in "whqsd":
-            duration, word = Fraction(1), raw_word
-    if not word:
-        raise JianpuSyntaxError(
-            _source_token(text, word_start, word_end, raw_word),
-            msg("diagnostic.missingLyric"),
-        )
-
-    return duration, word
-
-
-def _lyric_lane(text: str, raw_lane: str, lane_offset: int) -> _LyricLane:
-    cursor = Fraction(0)
-    entries: _LyricLane = []
-    for word_match in re.finditer(r"\S+", raw_lane):
-        raw_word = word_match.group()
-        word_start = lane_offset + word_match.start()
-
-        duration, word = _lyric_word(text, raw_word, word_start)
-        entries.append(
-            (
-                cursor,
-                duration,
-                word,
-                _source_token(text, word_start, word_start + len(raw_word)),
-            )
-        )
-        cursor += duration
-    return entries
-
-
-def _lyric_measure(
-    text: str, raw_measure: str, measure_offset: int, lane_count: int
-) -> list[_LyricLane]:
-    raw_lanes: list[tuple[str, int]] = []
-    lane_pos = measure_offset
-    for lane_part in raw_measure.split("&"):
-        raw_lanes.append((lane_part, lane_pos))
-        lane_pos += len(lane_part) + 1
-
-    if len(raw_lanes) != lane_count:
-        anchor = measure_offset + len(raw_measure) - len(raw_measure.lstrip())
-        anchor_end = measure_offset + len(raw_measure.rstrip())
-        if anchor_end <= anchor:
-            anchor_end = anchor + 1
-        raise JianpuSyntaxError(
-            _source_token(text, anchor, anchor_end, raw_measure.strip() or "&"),
-            msg("diagnostic.lyricLanes"),
-        )
-
-    return [_lyric_lane(text, raw, offset) for raw, offset in raw_lanes]
-
-
 def _lyric_lines(
     text: str,
     raw_measures: list[tuple[str, int]],
-    header: _Token,
-    block_start: int,
-    block_end: int,
+    source: tuple[_Token, int, int],
     recovery: _PreviewRecovery | None,
     unterminated_error: JianpuSyntaxError | None,
 ) -> list[_LyricLine]:
     # 首小节即使出错，也要保留它声明的歌词行数供试听容错使用。
-    lane_count = raw_measures[0][0].count("&") + 1
-    parsed: list[list[_LyricLane]] = []
-    for raw_measure, measure_offset in raw_measures:
-        try:
-            parsed.append(_lyric_measure(text, raw_measure, measure_offset, lane_count))
-        except JianpuSyntaxError as exc:
-            if recovery is None:
-                raise
-            if recovery.playback:
-                # 歌词附在第一声部，试听只静音这一声部，后续小节继续对齐。
-                recovery.errors.setdefault(len(parsed), exc)
-                recovery.muted_lanes.setdefault(len(parsed), set()).add(1)
-                parsed.append([[] for _ in range(lane_count)])
-                continue
+    lane_count, parsed = _parse_lanes(text, raw_measures, recovery)
 
-            # 预览保留出错前的歌词并标记错误位置。
-            recovery.errors[len(parsed)] = exc
-            break
-
+    header, block_start, block_end = source
     if unterminated_error is not None:
         assert recovery is not None
         recovery.errors.setdefault(len(parsed), unterminated_error)
@@ -198,72 +84,13 @@ def _extract_lyric_blocks(
             )
         return [], text
 
-    start_match = starts[0]
-    header = _source_token(text, *start_match.span())
-    if text[text.rfind("\n", 0, start_match.start()) + 1 : start_match.start()].strip():
-        raise JianpuSyntaxError(header, msg("diagnostic.lyricLine"))
-    if len(starts) > 1:
-        raise JianpuSyntaxError(
-            _source_token(text, *starts[1].span()), msg("diagnostic.lyricDuplicate")
-        )
-    close_offset = _find_lyric_block_end(text, start_match.end())
-    unterminated_error: JianpuSyntaxError | None = None
-    if close_offset is None:
-        unterminated_error = JianpuSyntaxError(header, msg("diagnostic.lyricEnd"))
-        if recovery is None or recovery.playback:
-            raise unterminated_error
-
-        # 编辑中可能尚未输入闭合符，此时解析到页尾。
-        end = len(text)
-        block_end = len(text)
-    else:
-        end = close_offset
-        block_end = end + 1
-    trailing_text = text[block_end:].strip()
-    if trailing_text:
-        trailing = block_end + (len(text[block_end:]) - len(text[block_end:].lstrip()))
-        raise JianpuSyntaxError(
-            _source_token(text, trailing, trailing + 1, "/"),
-            msg("diagnostic.lyricTail"),
-        )
+    start_match, header = _lyric_header(text, starts)
+    end, block_end, unterminated_error = _lyric_end(text, start_match, header, recovery)
 
     # 遮蔽歌词时保留原始行列。复用这份结果进行正文扫描和错误恢复。
-    masked = (
-        text[: start_match.start()]
-        + "".join(
-            char if char in "\r\n" else " "
-            for char in text[start_match.start() : block_end]
-        )
-        + text[block_end:]
-    )
-    match = re.search(r"(?m)^\s*L\d*:", masked)
-    if match:
-        raise JianpuSyntaxError(
-            _source_token(text, *match.span(), match.group().strip()),
-            msg("diagnostic.lyricBlock"),
-        )
+    masked = _mask_lyrics(text, start_match, block_end)
 
-    body = text[start_match.end() : end]
-    invalid_slash = next(
-        (match for match in _LYRIC_SLASH_PATTERN.finditer(body) if match[0][0] == "/"),
-        None,
-    )
-    if invalid_slash is not None:
-        slash = invalid_slash.start() + start_match.end()
-        raise JianpuSyntaxError(
-            _source_token(text, slash, slash + 1),
-            msg("diagnostic.lyricSlash"),
-        )
-
-    # 换行等同空白：小节由 `|` 划分，与谱面正文规则一致。以下在原始 body 上
-    # 带偏移解析，使内容错误能锚定到出错小节/词的实际行列。
-    raw_measures: list[tuple[str, int]] = []
-    measure_pos = start_match.end()
-    for measure_part in body.split("|"):
-        raw_measures.append((measure_part, measure_pos))
-        measure_pos += len(measure_part) + 1
-    if raw_measures and not raw_measures[-1][0].strip():
-        raw_measures.pop()
+    raw_measures = _lyric_measures(text, start_match, end)
     if not raw_measures:
         error = JianpuSyntaxError(header, msg("diagnostic.lyricEmpty"))
         if recovery is None or recovery.playback:
@@ -274,9 +101,7 @@ def _extract_lyric_blocks(
     return _lyric_lines(
         text,
         raw_measures,
-        header,
-        start_match.start(),
-        block_end,
+        (header, start_match.start(), block_end),
         recovery,
         unterminated_error,
     ), masked
@@ -307,32 +132,130 @@ def _apply_lyrics(
             )
         for measure_index, entries in enumerate(line.measures[: len(score.measures)]):
             measure = score.measures[measure_index]
-            target_duration = measure.duration
-            for start, duration, text, _ in entries:
-                if text == "0" or start >= target_duration:
-                    continue
-                measure.text_blocks.append(
-                    TextBlock(
-                        text=text,
-                        role="lyric",
-                        measure_number=measure.display_number,
-                        start=start,
-                        lyric_verse=line.verse,
-                        duration=duration,
-                    )
-                )
-                event = next(
-                    (
-                        item
-                        for item in measure.events
-                        if item.kind == "note"
-                        and (item.start or Fraction(0)) <= start
-                        and start < (item.start or Fraction(0)) + item.duration
-                        and item.voice in (None, "1")
-                    ),
-                    None,
-                )
-                if event is not None:
-                    event.lyrics[line.verse] = text
-                    if line.verse == 1:
-                        event.lyric = text
+
+            _attach_verse(measure, entries, line)
+
+
+def _lyric_header(
+    text: str, starts: list[re.Match[str]]
+) -> tuple[re.Match[str], _Token]:
+    start_match = starts[0]
+    header = _source_token(text, *start_match.span())
+    if text[text.rfind("\n", 0, start_match.start()) + 1 : start_match.start()].strip():
+        raise JianpuSyntaxError(header, msg("diagnostic.lyricLine"))
+    if len(starts) > 1:
+        raise JianpuSyntaxError(
+            _source_token(text, *starts[1].span()), msg("diagnostic.lyricDuplicate")
+        )
+    return start_match, header
+
+
+def _lyric_end(
+    text: str,
+    start_match: re.Match[str],
+    header: _Token,
+    recovery: _PreviewRecovery | None,
+) -> tuple[int, int, JianpuSyntaxError | None]:
+    close_offset = _find_lyric_block_end(text, start_match.end())
+    unterminated_error: JianpuSyntaxError | None = None
+    if close_offset is None:
+        unterminated_error = JianpuSyntaxError(header, msg("diagnostic.lyricEnd"))
+        if recovery is None or recovery.playback:
+            raise unterminated_error
+
+        # 编辑中可能尚未输入闭合符，此时解析到页尾。
+        end = len(text)
+        block_end = len(text)
+    else:
+        end = close_offset
+        block_end = end + 1
+    trailing_text = text[block_end:].strip()
+    if trailing_text:
+        trailing = block_end + (len(text[block_end:]) - len(text[block_end:].lstrip()))
+        raise JianpuSyntaxError(
+            _source_token(text, trailing, trailing + 1, "/"),
+            msg("diagnostic.lyricTail"),
+        )
+    return end, block_end, unterminated_error
+
+
+def _mask_lyrics(text: str, start_match: re.Match[str], block_end: int) -> str:
+    masked = (
+        text[: start_match.start()]
+        + "".join(
+            char if char in "\r\n" else " "
+            for char in text[start_match.start() : block_end]
+        )
+        + text[block_end:]
+    )
+    match = re.search(r"(?m)^\s*L\d*:", masked)
+    if match:
+        raise JianpuSyntaxError(
+            _source_token(text, *match.span(), match.group().strip()),
+            msg("diagnostic.lyricBlock"),
+        )
+    return masked
+
+
+def _lyric_measures(
+    text: str, start_match: re.Match[str], end: int
+) -> list[tuple[str, int]]:
+    body = text[start_match.end() : end]
+    invalid_slash = next(
+        (match for match in _LYRIC_SLASH_PATTERN.finditer(body) if match[0][0] == "/"),
+        None,
+    )
+    if invalid_slash is not None:
+        slash = invalid_slash.start() + start_match.end()
+        raise JianpuSyntaxError(
+            _source_token(text, slash, slash + 1),
+            msg("diagnostic.lyricSlash"),
+        )
+
+    # 换行等同空白：小节由 `|` 划分，与谱面正文规则一致。以下在原始 body 上
+    # 带偏移解析，使内容错误能锚定到出错小节/词的实际行列。
+    raw_measures: list[tuple[str, int]] = []
+    measure_pos = start_match.end()
+    for measure_part in body.split("|"):
+        raw_measures.append((measure_part, measure_pos))
+        measure_pos += len(measure_part) + 1
+    if raw_measures and not raw_measures[-1][0].strip():
+        raw_measures.pop()
+    return raw_measures
+
+
+def _attach_verse(measure: Measure, entries: _LyricLane, line: _LyricLine) -> None:
+    target_duration = measure.duration
+    for start, duration, text, _ in entries:
+        if text == "0" or start >= target_duration:
+            continue
+        measure.text_blocks.append(
+            TextBlock(
+                text=text,
+                role="lyric",
+                measure_number=measure.display_number,
+                start=start,
+                lyric_verse=line.verse,
+                duration=duration,
+            )
+        )
+        event = _lyric_host(measure, start)
+        if event is not None:
+            event.lyrics[line.verse] = text
+            if line.verse == 1:
+                event.lyric = text
+
+
+def _lyric_host(measure: Measure, start: Fraction) -> Event | None:
+    event = next(
+        (
+            item
+            for item in measure.events
+            if item.kind == "note"
+            and (item.start or Fraction(0)) <= start
+            and start < (item.start or Fraction(0)) + item.duration
+            and item.voice in (None, "1")
+        ),
+        None,
+    )
+    return event

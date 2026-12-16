@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .pitch_tokens import _parse_pitch
 import re
 from fractions import Fraction
 
@@ -9,9 +10,8 @@ from ....models.common.messages import msg
 from ....models.common.types import InstrumentProfile
 from ....models.score import (
     Event,
-    JianpuPitch,
 )
-from ...notation.constants import DYNAMICS, MICROTONAL_TOKEN_TO_ALTER
+from ...notation.constants import DYNAMICS
 from ...notation.jianpu_tokens import (
     consume_duration_prefix,
     consume_duration_suffix,
@@ -109,99 +109,17 @@ def _parse_event_token(token: _Token) -> Event:
             msg("diagnostic.dot", value=token.value),
         )
     duration, work, dotted = consume_duration_suffix(base_duration, work)
-    if work.startswith("[") and work.endswith("]"):
-        parts = [part.strip() for part in work[1:-1].split("+") if part.strip()]
-        if not parts:
-            raise _syntax_error(token, msg("diagnostic.chordEmpty"))
-        event = Event(
-            kind="note",
-            duration=duration,
-            pitches=[_parse_pitch(part, token, i) for i, part in enumerate(parts)],
-        )
-        event.pitches.sort(key=lambda pitch: pitch.rank, reverse=True)
-    elif work == "0":
-        event = Event(kind="rest", duration=duration)
-    else:
-        event = Event(
-            kind="note", duration=duration, pitches=[_parse_pitch(work, token)]
-        )
+    event = _event_body(token, work, duration)
     event.dotted = dotted
     event.tie_start = tie_start
     event.tie_stop = tie_stop
     event.slur_start = slur_start
     event.slur_stop = slur_stop
     event.measure_rest = event.kind == "rest" and prefix == "w"
-    if event.measure_rest and (
-        duration != base_duration or tie_start or tie_stop or slur_start or slur_stop
-    ):
-        raise _syntax_error(
-            token,
-            msg("diagnostic.restSuffix"),
-        )
+    _check_rest(token, event, duration, base_duration)
     if inline_marks:
         _apply_inline_marks(event, inline_marks)
     return event
-
-
-def _parse_pitch(raw: str, token: _Token, index: int = 0) -> JianpuPitch:
-    accidental = Fraction(0, 1)
-    accidental_text: str | None = None
-    value = raw
-    microtonal_prefix = next(
-        (prefix for prefix in ("tqf", "tqs", "qf", "qs") if value.startswith(prefix)),
-        None,
-    )
-    if microtonal_prefix is not None:
-        accidental = MICROTONAL_TOKEN_TO_ALTER[microtonal_prefix]
-        accidental_text = microtonal_prefix
-        value = value[len(microtonal_prefix) :]
-    elif value.startswith("bb"):
-        accidental = Fraction(-2, 1)
-        accidental_text = "bb"
-        value = value[2:]
-    elif value.startswith("x"):
-        accidental = Fraction(2, 1)
-        accidental_text = "x"
-        value = value[1:]
-    elif value.startswith(("n", "♮")):
-        accidental = Fraction(0, 1)
-        accidental_text = "n"
-        value = value[1:]
-    elif value.startswith("#"):
-        accidental = Fraction(1, 1)
-        accidental_text = "#"
-        value = value[1:]
-    elif value.startswith("b"):
-        accidental = Fraction(-1, 1)
-        accidental_text = "b"
-        value = value[1:]
-    if value.endswith("bb"):
-        accidental = Fraction(-2, 1)
-        accidental_text = "bb"
-        value = value[:-2]
-    elif value.endswith("x"):
-        accidental = Fraction(2, 1)
-        accidental_text = "x"
-        value = value[:-1]
-    elif value.endswith("#"):
-        accidental = Fraction(1, 1)
-        accidental_text = "#"
-        value = value[:-1]
-    elif value.endswith("b"):
-        accidental = Fraction(-1, 1)
-        accidental_text = "b"
-        value = value[:-1]
-    octave = value.count("'") - value.count(",")
-    value = value.replace("'", "").replace(",", "")
-    if value not in {"1", "2", "3", "4", "5", "6", "7"}:
-        raise _syntax_error(token, msg("diagnostic.token", value=token.value))
-    return JianpuPitch(
-        int(value),
-        octave=octave,
-        accidental=accidental,
-        accidental_text=accidental_text,
-        token_index=index,
-    )
 
 
 def _articulation_name(raw: str) -> str:
@@ -325,3 +243,41 @@ def _unique_marks(*mark_groups: list[str]) -> list[str]:
         for mark in group:
             _append_unique_mark(result, mark)
     return result
+
+
+def _event_body(token: _Token, work: str, duration: Fraction) -> Event:
+    if work.startswith("[") and work.endswith("]"):
+        parts = [part.strip() for part in work[1:-1].split("+") if part.strip()]
+        if not parts:
+            raise _syntax_error(token, msg("diagnostic.chordEmpty"))
+        event = Event(
+            kind="note",
+            duration=duration,
+            pitches=[_parse_pitch(part, token, i) for i, part in enumerate(parts)],
+        )
+        event.pitches.sort(key=lambda pitch: pitch.rank, reverse=True)
+    elif work == "0":
+        event = Event(kind="rest", duration=duration)
+    else:
+        event = Event(
+            kind="note", duration=duration, pitches=[_parse_pitch(work, token)]
+        )
+    return event
+
+
+def _check_rest(
+    token: _Token, event: Event, duration: Fraction, base_duration: Fraction
+) -> None:
+    tie_start, tie_stop, slur_start, slur_stop = (
+        event.tie_start,
+        event.tie_stop,
+        event.slur_start,
+        event.slur_stop,
+    )
+    if event.measure_rest and (
+        duration != base_duration or tie_start or tie_stop or slur_start or slur_stop
+    ):
+        raise _syntax_error(
+            token,
+            msg("diagnostic.restSuffix"),
+        )

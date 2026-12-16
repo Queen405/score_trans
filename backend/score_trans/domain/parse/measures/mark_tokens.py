@@ -39,22 +39,7 @@ def consume_dynamic(state: ScoreState, token: _Token) -> bool:
         return True
     measure_mark = _measure_level_mark(raw)
     if measure_mark is not None:
-        remember_measure_token(state, token)
-        kind, mark = measure_mark
-        if not mark:
-            raise _syntax_error(
-                token,
-                msg("diagnostic.measureMark", value=raw),
-            )
-        if state.bar.events:
-            raise _syntax_error(
-                token,
-                msg("diagnostic.measureMarkPosition", value=raw),
-            )
-        if kind == "ornament":
-            _append_unique_mark(state.bar.measure_ornaments, mark)
-        else:
-            _append_unique_mark(state.bar.measure_articulations, mark)
+        _measure_mark(state, token, measure_mark)
         return True
     if raw.startswith("\\"):
         remember_measure_token(state, token)
@@ -100,28 +85,7 @@ def consume_mark(state: ScoreState, token: _Token) -> bool:
         state.pending.grace_token = token
         return True
     if raw.startswith("^"):
-        remember_measure_token(state, token)
-        name = raw[1:]
-        if mark_for_token(name) is None and _ornament_name(name) is None:
-            inline_marks, event_part = _consume_tuplet_inline_marks(raw)
-            if not inline_marks or not event_part:
-                raise _syntax_error(token, msg("diagnostic.mark", value=raw))
-            _append_inline(state, token, inline_marks, event_part)
-            return True
-        kind, mark = _mark_kind_name(name)
-        if kind == "spanner":
-            state.pending.slide = True
-            state.pending.slide_token = token
-            return True
-        if token.start_utf16 is not None:
-            state.pending.mark_offsets.append(token.start_utf16)
-        if kind == "ornament":
-            state.pending.ornaments.append(mark)
-        elif kind == "technical":
-            state.pending.technical.append(mark)
-        else:
-            state.pending.articulations.append(mark)
-        return True
+        return _note_mark(state, token)
     return False
 
 
@@ -154,3 +118,51 @@ def _append_inline(
     event = _parse_event_token(event_token)
     _apply_inline_marks(event, inline_marks)
     append_event(state, event, raw, token)
+
+
+def _measure_mark(
+    state: ScoreState, token: _Token, measure_mark: tuple[str, str]
+) -> None:
+    raw = token.value
+    remember_measure_token(state, token)
+    kind, mark = measure_mark
+    if not mark:
+        raise _syntax_error(
+            token,
+            msg("diagnostic.measureMark", value=raw),
+        )
+    if state.bar.events:
+        raise _syntax_error(
+            token,
+            msg("diagnostic.measureMarkPosition", value=raw),
+        )
+    if kind == "ornament":
+        _append_unique_mark(state.bar.measure_ornaments, mark)
+    else:
+        _append_unique_mark(state.bar.measure_articulations, mark)
+
+
+def _note_mark(state: ScoreState, token: _Token) -> bool:
+    raw = token.value
+    remember_measure_token(state, token)
+    name = raw[1:]
+    if mark_for_token(name) is None and _ornament_name(name) is None:
+        inline_marks, event_part = _consume_tuplet_inline_marks(raw)
+        if not inline_marks or not event_part:
+            raise _syntax_error(token, msg("diagnostic.mark", value=raw))
+        _append_inline(state, token, inline_marks, event_part)
+        return True
+    kind, mark = _mark_kind_name(name)
+    if kind == "spanner":
+        state.pending.slide = True
+        state.pending.slide_token = token
+        return True
+    if token.start_utf16 is not None:
+        state.pending.mark_offsets.append(token.start_utf16)
+    if kind == "ornament":
+        state.pending.ornaments.append(mark)
+    elif kind == "technical":
+        state.pending.technical.append(mark)
+    else:
+        state.pending.articulations.append(mark)
+    return True

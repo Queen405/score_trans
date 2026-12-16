@@ -47,18 +47,8 @@ def _span(
 ) -> bool:
     first, block = opening
     kind = block.direction_kind
-    end = (
-        range_duration(bars[last], kind)
-        if closing is None
-        else (closing.start or Fraction())
-    )
-    end_ids = closing.direction_sources if closing else []
-    start = block.start or Fraction()
-    length = (
-        sum((range_duration(m, kind) for m in bars[first:last]), Fraction())
-        + end
-        - start
-    )
+    start, end, end_ids = _range_bounds(bars, last, block, closing)
+    length = _span_length(bars, first, last, kind, (start, end))
     if length <= 0:
         return False
     sign = sign_for(block)
@@ -170,3 +160,33 @@ def _boundaries(
                 errors.append((m, b))
                 continue
             yield i, b, sign, key
+
+
+def _range_bounds(
+    bars: list[Measure], last: int, block: TextBlock, closing: TextBlock | None
+) -> tuple[Fraction, Fraction, list[str]]:
+    kind = block.direction_kind
+    end = (
+        range_duration(bars[last], kind)
+        if closing is None
+        else (closing.start or Fraction())
+    )
+    end_ids = closing.direction_sources if closing else []
+    start = block.start or Fraction()
+    return start, end, end_ids
+
+
+def _span_length(
+    bars: list[Measure],
+    first: int,
+    last: int,
+    kind: str,
+    bounds: tuple[Fraction, Fraction],
+) -> Fraction:
+    start, end = bounds
+    length = (
+        sum((range_duration(m, kind) for m in bars[first:last]), Fraction())
+        + end
+        - start
+    )
+    return length

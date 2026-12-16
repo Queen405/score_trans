@@ -1,7 +1,9 @@
 """收集整谱语法问题。局部掩码保留换行和定位区间。"""
 
 from __future__ import annotations
-from ...notation.jianpu_tokens import RANGE_TOKEN
+from .part_conflicts import _part_conflicts, _merge_conflicts
+from .lyric_checks import _lyrics_for_parts
+from .token_checks import _validate_jianpu_token, _is_structural_syntax_error
 
 import re
 from collections.abc import Callable
@@ -11,14 +13,6 @@ from ....models.syntax.schemas import (
     LyricLineSummary,
     SyntaxDiagnostic,
 )
-from ...notation.jianpu_tokens import (
-    MAX_MULTI_REST_MEASURES,
-    TUPLET_OPEN_PATTERN,
-    multi_rest_count,
-)
-from ...notation.performance_marks import (
-    mark_for_token,
-)
 from .diagnostic_mask import DiagnosticMask
 from .diagnostic_ranges import (
     _measure_number_spans,
@@ -26,38 +20,21 @@ from .diagnostic_ranges import (
     _relabel_measure_numbers,
 )
 from ..document.lexer import (
-    _is_tempo_token,
-    _key_signature_value,
-    _parse_tempo_token,
     _read_new_syntax,
-    _time_signature_value,
 )
-from ..measures.lyrics import _LYRIC_BLOCK_START, _extract_lyric_blocks
+from ..measures.lyrics import _LYRIC_BLOCK_START
 from ..notation_types import (
-    _ENDING_CLOSE_TOKENS,
-    _ENDING_OPEN_PATTERN,
     JianpuSyntaxError,
     ParsedJianpuPart,
-    _LyricLine,
-    _syntax_error,
     _Token,
     _utf16_length,
 )
-from ..syntax.grace_marks import _parse_grace_mark
-from ..syntax.parse_events import (
-    _consume_tuplet_inline_marks,
-    _match_dynamic_prefix,
-    _measure_level_mark,
-    _ornament_name,
-    _parse_event_token,
-)
-from ..syntax.parse_tuplets import _is_tuplet_token, _parse_tuplet_token
-from ..document.part_checks import (
-    _assign_measure_number_bases,
+from ..document.part_warnings import (
     _ending_nested_repeat_warnings,
     _measure_duration_diagnostics,
-    _validate_part_ending_houses,
-    _validate_part_measure_counts,
+)
+from ..document.part_checks import (
+    _assign_measure_number_bases,
 )
 from ..measures.recovery import _remap_part_syntax_error
 from ..document.section_markers import (
@@ -122,23 +99,10 @@ def _validate_jianpu_text(
     if _PART_MARKER_START_RE.search(normalized) or _PAGE_MARKER_START_RE.search(
         normalized
     ):
-        try:
-            _validate_part_ending_houses(duration_text, duration_parts, token_lines)
-        except JianpuSyntaxError as exc:
-            diagnostic = exc.diagnostic()
-            if not check_measure_durations:
-                return page_errors + [diagnostic]
-            if not any(item.id == diagnostic.id for item in diagnostics):
-                diagnostics.append(diagnostic)
-
-        try:
-            _validate_part_measure_counts(duration_text, duration_parts)
-        except JianpuSyntaxError as exc:
-            diagnostic = exc.diagnostic()
-            if not check_measure_durations:
-                return page_errors + [diagnostic]
-            if not any(item.id == diagnostic.id for item in diagnostics):
-                diagnostics.append(diagnostic)
+        conflicts = _part_conflicts(duration_text, duration_parts, token_lines)
+        conflict = _merge_conflicts(conflicts, diagnostics, check_measure_durations)
+        if conflict is not None:
+            return page_errors + [conflict]
     if check_measure_durations:
         diagnostics.extend(
             _measure_duration_diagnostics(
@@ -312,70 +276,6 @@ def require_exportable_lyrics(text: str, parts: list[ParsedJianpuPart]) -> None:
             raise JianpuSyntaxError(token, msg("diagnostic.lyricOut"))
 
 
-def _lyrics_for_parts(
-    session: ValidationSession, parts: list[ParsedJianpuPart]
-) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
-    normalized = session.text
-    _assign_measure_number_bases(parts)
-    summaries: list[LyricLineSummary] = []
-    warnings: list[SyntaxDiagnostic] = []
-    for part in parts:
-        session.checkpoint()
-        start = session.positions.codepoint(part.body_start_utf16)
-        end = session.positions.codepoint(part.body_end_utf16)
-        lines, _ = _extract_lyric_blocks(
-            _strip_page_marker_lines(normalized[start:end])
-        )
-        line_offset = normalized.count("\n", 0, start)
-        for line in lines:
-            line.source_line += line_offset
-            line.source_start += part.body_start_utf16
-            line.source_end += part.body_start_utf16
-        part_summaries, part_warnings = _part_lyric_diagnostics(
-            part, lines, line_offset
-        )
-        summaries.extend(part_summaries)
-        warnings.extend(part_warnings)
-    return summaries, warnings
-
-
-def _part_lyric_diagnostics(
-    part: ParsedJianpuPart, lines: list[_LyricLine], line_offset: int
-) -> tuple[list[LyricLineSummary], list[SyntaxDiagnostic]]:
-    summaries: list[LyricLineSummary] = []
-    warnings: list[SyntaxDiagnostic] = []
-    for line in lines:
-        word_count = sum(
-            word != "0" for entries in line.measures for _, _, word, _ in entries
-        )
-        summaries.append(
-            LyricLineSummary(
-                verse=line.verse,
-                words=word_count,
-            )
-        )
-        for measure_index, entries in enumerate(line.measures):
-            measure = part.score.measures[measure_index]
-            for start, duration, _word, token in entries:
-                if start + duration <= measure.duration:
-                    continue
-                warnings.append(
-                    SyntaxDiagnostic(
-                        id=f"lyric-overflow-{part.part_index}-{line.verse}-{measure_index}-{start}",
-                        message=msg("diagnostic.lyricOut"),
-                        line=token.line + line_offset,
-                        column=token.column,
-                        start=part.body_start_utf16 + (token.start_utf16 or 0),
-                        end=part.body_start_utf16 + (token.end_utf16 or 0),
-                        severity="error",
-                        measure=str(
-                            part.measure_number_base + measure.display_number - 1
-                        ),
-                    )
-                )
-    return summaries, warnings
-
-
 def _document_syntax_diagnostic(text: str, raw_message: str) -> SyntaxDiagnostic:
     match = re.match(r"第 (\d+) 行(?:第 (\d+) 列)?[：:]?(.*)", raw_message)
     line = int(match.group(1)) if match else 1
@@ -393,90 +293,3 @@ def _document_syntax_diagnostic(text: str, raw_message: str) -> SyntaxDiagnostic
         start=start,
         end=end,
     )
-
-
-def _validate_jianpu_token(token: _Token) -> None:
-    raw = token.value
-    if _is_boundary_sign(token):
-        return
-    measure_mark = _measure_level_mark(raw)
-    if (
-        raw in {"|", "||", "|:", ":|", "&"}
-        or re.fullmatch(r"\*\d+", raw)
-        or _ENDING_OPEN_PATTERN.fullmatch(raw) is not None
-        or raw in _ENDING_CLOSE_TOKENS
-        or _key_signature_value(raw) is not None
-        or _time_signature_value(raw) is not None
-        or (measure_mark is not None and measure_mark[1] is not None)
-    ):
-        return
-    if raw.startswith("{"):
-        raise _syntax_error(
-            token,
-            msg("diagnostic.endingFormat", value=raw),
-        )
-    if re.fullmatch(r"\d+/\d+", raw):
-        raise _syntax_error(token, msg("diagnostic.meter", value=raw))
-    if _is_tempo_token(raw):
-        _parse_tempo_token(token)
-        return
-    if measure_mark is not None:
-        raise _syntax_error(
-            token,
-            msg("diagnostic.measureMark", value=raw),
-        )
-    if raw.startswith("\\"):
-        if _match_dynamic_prefix(raw[1:]) is None:
-            raise _syntax_error(token, msg("diagnostic.dynamic", value=raw))
-        return
-    if raw.startswith("^"):
-        name = raw[1:]
-        if (
-            raw in {"^rl", "^re"}
-            or _parse_grace_mark(raw, token) is not None
-            or mark_for_token(name) is not None
-            or _ornament_name(name) is not None
-        ):
-            return
-        inline_marks, event_part = _consume_tuplet_inline_marks(raw)
-        if not inline_marks or not event_part:
-            raise _syntax_error(token, msg("diagnostic.mark", value=raw))
-        event_offset = raw.find(event_part)
-        _parse_event_token(
-            _Token(
-                value=event_part,
-                line=token.line,
-                column=token.column + event_offset,
-                start_utf16=(token.start_utf16 or 0)
-                + _utf16_length(raw[:event_offset]),
-                end_utf16=token.end_utf16,
-                measure=token.measure,
-            )
-        )
-        return
-    if _is_tuplet_token(raw):
-        _parse_tuplet_token(token)
-        return
-    if re.match(TUPLET_OPEN_PATTERN, raw):
-        raise _syntax_error(token, msg("diagnostic.tupletEnd"))
-    _parse_event_token(token)
-
-
-def _is_structural_syntax_error(error: JianpuSyntaxError) -> bool:
-    return (
-        error.localized.key.startswith(
-            ("diagnostic.tuplet", "diagnostic.chord", "diagnostic.multiRest")
-        )
-        or error.localized.key == "diagnostic.markChord"
-    )
-
-
-def _is_boundary_sign(token: _Token) -> bool:
-    raw = token.value
-    if raw.startswith("|*"):
-        if not multi_rest_count(raw):
-            raise _syntax_error(
-                token, msg("diagnostic.multiRestCount", limit=MAX_MULTI_REST_MEASURES)
-            )
-        return True
-    return RANGE_TOKEN.fullmatch(raw) is not None

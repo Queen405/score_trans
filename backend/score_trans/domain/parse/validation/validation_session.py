@@ -71,7 +71,6 @@ class ValidationSession:
                 text,
                 title=title,
                 _document_state=state,
-                _defer_ranges=True,
                 _close_open_ending=close_open_ending,
             )
             self._scores[key] = (score, replace(state))
@@ -83,15 +82,7 @@ class ValidationSession:
             state.tempo = end_state.tempo
             state.tempo_explicit = end_state.tempo_explicit
         # Only the score and measure metadata are changed by strict part assembly
-        # (absolute offsets, page metadata, cross-page endings). Events are read-only
-        # in validation, so do not deep-copy the musical event graph on every retry.
-        if any(
-            block.mark_offset is not None
-            for m in score.measures
-            for block in m.text_blocks
-        ):
-            return deepcopy(score)
-        return replace(score, measures=[replace(measure) for measure in score.measures])
+        return _copy_score(score)
 
     def parts(self, text: str) -> list[ParsedJianpuPart]:
         self.checkpoint()
@@ -132,3 +123,13 @@ class ValidationSession:
             except Exception:  # noqa: BLE001 — preserve the malformed-part fallback
                 self._counts[text] = None
         return self._counts[text]
+
+
+def _copy_score(score: JianpuScore) -> JianpuScore:
+    # (absolute offsets, page metadata, cross-page endings). Events are read-only
+    # in validation, so do not deep-copy the musical event graph on every retry.
+    if any(
+        block.mark_offset is not None for m in score.measures for block in m.text_blocks
+    ):
+        return deepcopy(score)
+    return replace(score, measures=[replace(measure) for measure in score.measures])

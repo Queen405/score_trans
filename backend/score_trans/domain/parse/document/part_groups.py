@@ -90,9 +90,7 @@ def _inherit_voice_names(pages: list[list[ParsedJianpuPart]]) -> None:
             all(_identity(page[i]) == identity for i in slots) for page in complete
         ):
             continue
-        for part in column:
-            if _identity(part) == ("voice", identity[1]):
-                part.score.part_name = name
+        _name_column(column, identity, name)
 
 
 def _identity(part: ParsedJianpuPart) -> tuple[str, str | None]:
@@ -117,10 +115,7 @@ def resolve_part_groups(
     _inherit_voice_names(pages)
     if not any(marker.group("group") is not None for marker in markers):
         return
-    locations = {}
-    for part, marker in zip(parts, markers, strict=True):
-        read_part_group(part, marker, recover)
-        locations[part.part_index] = marker
+    locations = _read_groups(parts, markers, recover)
     keys = score_page_keys([[part.score for part in page] for page in pages])
     declared = _inherited_groups(parts, locations, keys, recover)
     for page in pages:
@@ -160,3 +155,21 @@ def _order_conflict(
         )
         return part, key
     return None
+
+
+def _name_column(
+    column: tuple[ParsedJianpuPart, ...], identity: tuple[str, str | None], name: str
+) -> None:
+    for part in column:
+        if _identity(part) == ("voice", identity[1]):
+            part.score.part_name = name
+
+
+def _read_groups(
+    parts: list[ParsedJianpuPart], markers: list[Match[str]], recover: bool
+) -> dict[int, Match[str]]:
+    locations = {}
+    for part, marker in zip(parts, markers, strict=True):
+        read_part_group(part, marker, recover)
+        locations[part.part_index] = marker
+    return locations
