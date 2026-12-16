@@ -1,28 +1,13 @@
-"""SenseNova (商汤) vision and chat providers."""
+"""SenseNova (商汤) chat provider."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from ..core.registry import register_chat_provider, register_provider
+from ..core.registry import register_chat_provider
 from ._chat import OpenAICompatibleChatProvider
-from .openai_compatible import OpenAICompatibleVisionProvider
 
-_VISION_BASE_URL = "https://token.sensenova.cn/v1"
-_VISION_DEFAULT_MODEL = "sensenova-6.9-flash"
-_VISION_TIMEOUT = 180.0
 _MAX_REASONING_EFFORT = "max"
-
-
-class SenseNovaVisionProvider(OpenAICompatibleVisionProvider):
-    """商汤 SenseNova 6.9 Flash — 视觉转写使用最高思考档位。"""
-
-    extra_body: dict[str, Any] = {"reasoning_effort": _MAX_REASONING_EFFORT}
-
-    provider_name = "sensenova"
-    default_url = _VISION_BASE_URL
-    default_model = _VISION_DEFAULT_MODEL
-    default_timeout = _VISION_TIMEOUT
 
 
 class SenseNovaChatProvider(OpenAICompatibleChatProvider):
@@ -36,5 +21,4 @@ class SenseNovaChatProvider(OpenAICompatibleChatProvider):
         }
 
 
-register_provider("sensenova", SenseNovaVisionProvider)
 register_chat_provider("sensenova", SenseNovaChatProvider)

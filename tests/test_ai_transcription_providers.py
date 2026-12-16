@@ -260,10 +260,11 @@ def test_base_chat_provider_uses_top_level_enable_thinking() -> None:
     assert provider.thinking_kwargs(False) == {"enable_thinking": False}
 
 
-def test_sensenova_vision_provider_registered() -> None:
+def test_official_vision_replaces_agnes_and_sensenova() -> None:
     from score_trans.services.ai.core.registry import available_providers
 
-    assert "sensenova" in available_providers()
+    assert "deepseek_official" in available_providers()
+    assert not {"agnes", "sensenova"}.intersection(available_providers())
 
 
 def test_ai_chat_stream_persists_streamed_response(tmp_path: Path) -> None:

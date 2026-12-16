@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ....config.settings import AI_API_KEY, AI_PROVIDER
 from ....domain.performance_marks import instrument_prompt
 from ....models.common.errors import AITranscriptionError
 from ....models.common.messages import LocalizedMessage, msg
@@ -11,7 +10,6 @@ from ....models.common.types import (
     InstrumentProfile,
     normalize_instrument_profile,
 )
-from ....models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
 from ....models.tasks.entities import ProgressCallback, report_progress
 from ...settings.api_keys import provider_api_key
 from ...settings.defaults import configured_settings_dao
@@ -27,14 +25,6 @@ from .merging import first_present, merge_page_jianpu_texts
 from .normalization import clean_jianpu_text, ensure_jianpu_header
 from .preparation import prepare_score_pages
 from .validation import validate_jianpu_text
-
-
-def _configured_api_key(settings: dict[str, str], provider_id: str) -> str:
-    return provider_api_key(settings, "ai", provider_id) or (
-        AI_API_KEY
-        if provider_id == AI_PROVIDER and provider_id != DEEPSEEK_OFFICIAL_IDS["ai"]
-        else ""
-    )
 
 
 _TAIL_LINE_COUNT = 6
@@ -81,7 +71,7 @@ class AiTranscriptionService:
                 profile.provider,
                 base_url=base_url,
                 model=model,
-                api_key=_configured_api_key(settings, profile.id),
+                api_key=provider_api_key(settings, "ai", profile.id),
             )
 
     def transcribe(
@@ -222,5 +212,5 @@ def _create_named_or_profile_provider(provider: str) -> VisionJianpuProvider:
         profile.provider,
         base_url=profile.base_url,
         model=profile.model,
-        api_key=_configured_api_key(configured_settings_dao().get_all(), profile.id),
+        api_key=provider_api_key(configured_settings_dao().get_all(), "ai", profile.id),
     )

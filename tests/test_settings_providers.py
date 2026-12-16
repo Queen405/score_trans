@@ -89,8 +89,8 @@ def test_settings_provider_endpoint_overrides_are_saved_and_returned(tmp_path) -
 
     assert response.ocr_base_url == "https://ocr.example.com/v1"
     assert response.ocr_model == "ocr-custom"
-    assert response.ai_base_url == "https://ai.example.com/v1"
-    assert response.ai_model == "ai-custom"
+    assert response.ai_base_url == "https://api.deepseek.com"
+    assert response.ai_model == "deepseek-flash"
     assert response.assistant_base_url == "https://assistant.example.com/v1"
     assert response.assistant_model == "assistant-custom"
     assert dao.get("ocr_base_url") == "https://ocr.example.com/v1"
@@ -126,7 +126,7 @@ def test_configured_services_use_saved_endpoint_and_model_overrides(
 ) -> None:
     dao = SettingsDao(tmp_path / "settings.db")
     ocr_profile = resolve_provider_profile("ocr", "siliconflow_deepseek_ocr")
-    ai_profile = resolve_provider_profile("ai", "agnes_3_0_flash")
+    ai_profile = resolve_provider_profile("ai", DEEPSEEK_OFFICIAL_IDS["ai"])
     assistant_profile = resolve_provider_profile("assistant", "agnes_3_0_flash")
     for kind, profile in (
         ("ocr", ocr_profile),
@@ -155,8 +155,8 @@ def test_configured_services_use_saved_endpoint_and_model_overrides(
 
     assert ocr_provider.base_url == "https://ocr.example.com/v1"
     assert ocr_provider.model == "ocr-custom"
-    assert ai_provider.base_url == "https://ai.example.com/v1"
-    assert ai_provider.model == "ai-custom"
+    assert ai_provider.base_url == "https://api.deepseek.com"
+    assert ai_provider.model == "deepseek-flash"
     assert chat.provider.base_url == "https://assistant.example.com/v1"
     assert chat.provider.model == "assistant-custom"
 
@@ -236,21 +236,12 @@ def test_assistant_provider_profiles_include_agnes_and_sensenova() -> None:
     assert sensenova.model == "sensenova-6.9-flash"
 
 
-def test_ai_provider_profiles_include_agnes_and_sensenova() -> None:
-    assert [profile.id for profile in provider_profiles("ai")] == [
-        DEEPSEEK_OFFICIAL_IDS["ai"],
-        "agnes_3_0_flash",
-        "sensenova_6_8_flash",
-    ]
-    agnes = resolve_provider_profile("ai", "agnes_3_0_flash")
-    assert agnes.provider == "agnes"
-    assert agnes.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes.model == "agnes-3.0-flash"
-
-    sensenova = resolve_provider_profile("ai", "sensenova_6_8_flash")
-    assert sensenova.provider == "sensenova"
-    assert sensenova.base_url == "https://token.sensenova.cn/v1"
-    assert sensenova.model == "sensenova-6.9-flash"
+def test_vision_only_accepts_official_deepseek() -> None:
+    assert [p.id for p in provider_profiles("ai")] == [DEEPSEEK_OFFICIAL_IDS["ai"]]
+    for removed in ("agnes_3_0_flash", "sensenova_6_8_flash"):
+        with pytest.raises(ValueError):
+            resolve_provider_profile("ai", removed)
+        assert resolve_provider_profile("assistant", removed).id == removed
 
 
 def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoints(
@@ -263,8 +254,6 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
     initial = actions.get_settings()
     assert [option.label for option in initial.ai_provider_options] == [
         "DeepSeek 官方",
-        "Agnes",
-        "商汤 SenseNova",
     ]
     assert any(option.label == "硅基流动" for option in initial.ocr_provider_options)
     for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
@@ -292,7 +281,8 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
     response = actions.get_settings()
     assert response.ocr_base_url == "https://api.deepseek.com/v1"
     assert response.ocr_model == "DeepSeek OCR"
-    assert response.ai_model == response.assistant_model == "deepseek-flash"
+    assert response.ai_model == "deepseek-flash"
+    assert response.assistant_model == "deepseek-flash"
     for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
         assert getattr(response, f"{kind}_api_key") == f"{kind}-test-key"
         assert dao.get(provider_api_key_name(profile_id)) == f"{kind}-test-key"
@@ -376,24 +366,24 @@ def test_removed_model_settings_cannot_supply_endpoints_or_keys(
         "score_trans.services.ai.transcription.service.configured_settings_dao",
         lambda: dao,
     )
-    monkeypatch.setattr("score_trans.services.ai.transcription.service.AI_API_KEY", "")
     monkeypatch.setattr("score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "")
 
     actions = SettingsActions(SettingsService(dao))
     response = actions.get_settings()
-    assert response.ai_provider == response.assistant_provider == "agnes_3_0_flash"
-    assert response.ai_model == response.assistant_model == "agnes-3.0-flash"
+    assert response.ai_provider == DEEPSEEK_OFFICIAL_IDS["ai"]
+    assert response.assistant_provider == "agnes_3_0_flash"
+    assert response.ai_model == "deepseek-flash"
+    assert response.assistant_model == "agnes-3.0-flash"
     assert (
-        response.ai_base_url
-        == response.assistant_base_url
-        == ("https://apihub.agnes-ai.com/v1")
+        response.ai_base_url == "https://api.deepseek.com"
+        and response.assistant_base_url == ("https://apihub.agnes-ai.com/v1")
     )
     assert not response.ai_api_key_set and not response.assistant_api_key_set
 
     vision = AiTranscriptionService().provider
     assert (vision.base_url, vision.model, vision.api_key) == (
-        "https://apihub.agnes-ai.com/v1",
-        "agnes-3.0-flash",
+        "https://api.deepseek.com",
+        "deepseek-flash",
         "",
     )
     actions.update_settings(
@@ -422,13 +412,11 @@ def test_named_vision_profile_only_reads_its_own_api_key(tmp_path, monkeypatch) 
         "score_trans.services.ai.transcription.service.configured_settings_dao",
         lambda: dao,
     )
-    monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.AI_API_KEY", "agnes-env-key"
-    )
-    vision = AiTranscriptionService("sensenova_6_8_flash").provider
+    dao.set("agnes_3_0_flash_api_key", "agnes-key")
+    vision = AiTranscriptionService().provider
     assert vision.api_key == ""
-    dao.set("sensenova_6_8_flash_api_key", "vision-key")
-    vision = AiTranscriptionService("sensenova_6_8_flash").provider
+    dao.set("deepseek_official_vision_api_key", "vision-key")
+    vision = AiTranscriptionService().provider
     assert vision.api_key == "vision-key"
 
 

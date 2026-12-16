@@ -560,11 +560,10 @@ def _install_post(monkeypatch, responses: list[FakePostResponse]) -> list[dict]:
     ("provider_id", "expected_model", "thinking_fields"),
     [
         (
-            "agnes_3_0_flash",
-            "agnes-3.0-flash",
-            {"chat_template_kwargs": {"enable_thinking": True}},
-        ),
-        ("sensenova_6_8_flash", "sensenova-6.9-flash", {"reasoning_effort": "max"}),
+            "deepseek_official_vision",
+            "deepseek-flash",
+            {"thinking": {"type": "enabled"}, "reasoning_effort": "max"},
+        )
     ],
 )
 def test_vision_retries_with_compact_prompt_when_truncated(

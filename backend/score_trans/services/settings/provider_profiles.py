@@ -5,8 +5,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from score_trans.config.settings import (
-    AI_PROVIDER,
-    AI_PROVIDER_PROFILES,
     ASSISTANT_PROVIDER,
     ASSISTANT_PROVIDER_PROFILES,
     OCR_PROVIDER,
@@ -23,7 +21,6 @@ from score_trans.models.settings.provider_profiles import (
 
 _PROFILE_ENV_NAMES: dict[LlmProviderKind, str] = {
     "ocr": "SCORE_TRANS_OCR_PROVIDER_PROFILES",
-    "ai": "SCORE_TRANS_AI_PROVIDER_PROFILES",
     "assistant": "SCORE_TRANS_ASSISTANT_PROVIDER_PROFILES",
 }
 _KIND_LABELS: dict[LlmProviderKind, str] = {
@@ -120,7 +117,7 @@ def _with_deepseek(
 
 _PROFILES: dict[LlmProviderKind, tuple[LlmProviderProfile, ...]] = {
     "ocr": _parse_profiles("SCORE_TRANS_OCR_PROVIDER_PROFILES", OCR_PROVIDER_PROFILES),
-    "ai": _parse_profiles("SCORE_TRANS_AI_PROVIDER_PROFILES", AI_PROVIDER_PROFILES),
+    "ai": (),
     "assistant": _parse_profiles(
         "SCORE_TRANS_ASSISTANT_PROVIDER_PROFILES",
         ASSISTANT_PROVIDER_PROFILES,
@@ -131,7 +128,7 @@ _PROFILES = {
 }
 _DEFAULTS: dict[LlmProviderKind, str] = {
     "ocr": OCR_PROVIDER,
-    "ai": AI_PROVIDER,
+    "ai": DEEPSEEK_OFFICIAL_IDS["ai"],
     "assistant": ASSISTANT_PROVIDER,
 }
 
@@ -139,7 +136,6 @@ for _kind, _default_id in _DEFAULTS.items():
     if _default_id not in {profile.id for profile in _PROFILES[_kind]}:
         env_name = {
             "ocr": "SCORE_TRANS_OCR_PROVIDER",
-            "ai": "SCORE_TRANS_AI_PROVIDER",
             "assistant": "SCORE_TRANS_ASSISTANT_PROVIDER",
         }[_kind]
         raise ValueError(

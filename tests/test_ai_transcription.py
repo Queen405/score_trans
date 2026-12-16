@@ -22,7 +22,7 @@ from score_trans.services.ai.providers.mock import MockVisionJianpuProvider
 from score_trans.services.ai.providers.openai_compatible import (
     OpenAICompatibleVisionProvider,
 )
-from score_trans.services.ai.providers.sensenova import SenseNovaVisionProvider
+from score_trans.services.ai.providers.deepseek import DeepSeekVisionProvider
 from score_trans.services.ai.transcription import (
     AiTranscriptionService,
     ensure_jianpu_header,
@@ -77,7 +77,7 @@ def test_ai_header_keeps_initial_tempo_when_body_has_a_later_change() -> None:
     [
         OpenAICompatibleVisionProvider,
         DashScopeVisionProvider,
-        SenseNovaVisionProvider,
+        DeepSeekVisionProvider,
     ],
 )
 def test_vision_providers_share_one_transcription_implementation(

@@ -18,6 +18,8 @@ from ._vision import OpenAICompatibleVisionTranscriber
 
 
 class DeepSeekVisionProvider(OpenAICompatibleVisionTranscriber):
+    extra_body = {"thinking": {"type": "enabled"}, "reasoning_effort": "max"}
+
     def __init__(
         self,
         *,

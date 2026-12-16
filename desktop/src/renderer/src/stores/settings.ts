@@ -29,7 +29,7 @@ export const useSettingsStore = defineStore('settings', () => {
       ...emptyProviderDetails(), provider: 'siliconflow_deepseek_ocr',
       baseUrl: 'https://api.siliconflow.cn/v1', model: 'deepseek-ai/DeepSeek-OCR',
     },
-    ai: agnes,
+    ai: { ...emptyProviderDetails(), provider: 'deepseek_official_vision', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' },
     assistant: agnes,
   }
   const savedProviders = reactive({ ...providerDefaults })
