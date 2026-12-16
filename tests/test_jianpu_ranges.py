@@ -192,3 +192,32 @@ def test_separate_wedges_share_no_line_across_system_break() -> None:
         scores, layout=A4LayoutOptions(measures_per_system=3)
     )[0]
     assert page.svg.count('class="dynamic-wedge"') == 6
+
+
+@pytest.mark.parametrize("side", ["_", "^", ""])
+def test_overfull_wedge_keeps_actual_end_and_only_meter_warning(side: str) -> None:
+    text = rf"2/4 \<{side} q5 q3 q5 q6 q5 q6 \!{side}|"
+    issues = validate_jianpu_document(text, check_measure_durations=True)[0]
+    assert len(issues) == 1 and "超拍" in issues[0].message
+    scores = parse_jianpu_scores(text)
+    (segment,) = scores[0].measures[0].ranges
+    assert (segment.start, segment.end, segment.above) == (0, 3, side == "^")
+    assert render_scores_a4_pages(scores)[0].svg.count('class="dynamic-wedge"') == 2
+
+
+@pytest.mark.parametrize("stop", [r"\!_", r"\!^"])
+def test_orphan_wedge_reports_the_whole_token_once(stop: str) -> None:
+    issues = validate_jianpu_document(f"1 2 3 4 {stop}|")[0]
+    assert len(issues) == 1 and stop in issues[0].message
+
+
+def test_cross_bar_wedge_includes_extra_beats() -> None:
+    first, second = parse_jianpu_scores(r"2/4 1 2 3 \>^ 4 | 5 \! 6 |")[0].measures
+    assert first.ranges[0].end == 4
+    assert first.ranges[0].finish == second.ranges[0].progress == Fraction(1, 2)
+
+
+def test_xml_wedge_writes_placement_only_on_opening() -> None:
+    xml = scores_to_musicxml(parse_jianpu_scores(r"\>^ 1 2 3 4 \!^ |"))
+    doc = scores_to_jianpu_document(musicxml_to_scores(xml))
+    assert doc.text.splitlines()[-1] == r"\>^ 1 2 3 4 \! |"

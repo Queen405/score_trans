@@ -52,6 +52,13 @@ def sign_for(block: TextBlock) -> str:
     return ""
 
 
+def range_duration(measure: Measure, kind: str | None) -> Fraction:
+    """渐强渐弱可以覆盖超拍的音符，拍号和时值诊断保持原样。"""
+    if kind == "wedge":
+        return max(measure.duration, measure.span_duration)
+    return measure.duration
+
+
 def commands_at(
     measure: Measure, lane: int, slots: dict[Fraction, int]
 ) -> dict[int, list[str]]:
@@ -65,6 +72,8 @@ def commands_at(
             continue
         point = _command_point(block, sign, points, openings)
         side = {"above": "^", "below": "_"}.get(block.placement or "", "")
+        if sign == "!":
+            side = ""
         commands.setdefault(slots[point], []).append(f"{chr(92)}{sign}{side}")
     return commands
 

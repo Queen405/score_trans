@@ -11,7 +11,7 @@ from itertools import chain
 from ...models.score import JianpuScore, TextBlock
 from ...utils.warnings import localized_warning
 from ..part_alignment import TrackKey, score_page_keys
-from ..range_marks import sign_for
+from ..range_marks import range_duration, sign_for
 from ..voices import measure_lanes, measure_is_polyphonic
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ def _edges(
             )
             for block in sorted(blocks, key=lambda b: b.start or 0):
                 yield block, offset + (block.start or 0), lanes
-        offset += bar.duration
+        offset += range_duration(bar, "wedge")
 
 
 def _matching_edges(scores: list[JianpuScore]) -> dict[int, int]:

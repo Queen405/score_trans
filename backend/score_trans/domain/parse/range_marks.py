@@ -7,7 +7,8 @@ from fractions import Fraction
 
 from ...models.common.messages import msg
 from ...models.score import Event, Measure, RangeSegment, TextBlock
-from ..range_marks import OCTAVES, sign_for
+from ..jianpu_tokens import RANGE_TOKEN
+from ..range_marks import OCTAVES, range_duration, sign_for
 from .notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
@@ -45,10 +46,19 @@ def _span(
     from_xml: bool,
 ) -> bool:
     first, block = opening
-    end = bars[last].duration if closing is None else (closing.start or Fraction())
+    kind = block.direction_kind
+    end = (
+        range_duration(bars[last], kind)
+        if closing is None
+        else (closing.start or Fraction())
+    )
     end_ids = closing.direction_sources if closing else []
     start = block.start or Fraction()
-    length = sum((m.duration for m in bars[first:last]), Fraction()) + end - start
+    length = (
+        sum((range_duration(m, kind) for m in bars[first:last]), Fraction())
+        + end
+        - start
+    )
     if length <= 0:
         return False
     sign = sign_for(block)
@@ -57,7 +67,7 @@ def _span(
     for i in range(first, last + 1):
         m = bars[i]
         left = start if i == first else Fraction()
-        right = end if i == last else m.duration
+        right = end if i == last else range_duration(m, kind)
         if right <= left:
             continue
         seg = RangeSegment(
@@ -132,7 +142,9 @@ def _report_range(
     start = _TextPositionIndex(source).codepoint(
         part.body_start_utf16 + (block.mark_offset or 0)
     )
-    token = _source_token(source, start, start + len(block.text) + 1)
+    match = RANGE_TOKEN.match(source, start)
+    end = match.end() if match else start + len(block.text) + 1
+    token = _source_token(source, start, end)
     token.measure = str(measure.display_number)
     error = JianpuSyntaxError(token, msg("diagnostic.rangePair", value=token.value))
     error.source_page = part.source_page
@@ -154,7 +166,7 @@ def _boundaries(
                 b.direction_kind,
                 b.direction_attributes.get("number", "1"),
             )
-            if (b.start or 0) > m.duration:
+            if (b.start or 0) > range_duration(m, b.direction_kind):
                 errors.append((m, b))
                 continue
             yield i, b, sign, key
