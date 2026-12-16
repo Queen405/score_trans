@@ -11,6 +11,7 @@ const convert: typeof zhConvert = {
     reject: 'Reject',
     dismiss: 'Dismiss remaining suggestions',
     missing: 'Check source image, overlay, note mapping and MusicXML',
+    storage: 'Cannot access pending suggestions. Resolve changes before leaving.',
     stale: 'Score changed. Please review again',
     error: 'Review failed',
   },

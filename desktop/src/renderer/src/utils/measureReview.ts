@@ -100,18 +100,35 @@ export function decideLine(run: ReviewRun, text: string, entries: Suggestion[], 
 
 // Offsets are UTF-16 positions in the live editor. Keep the original barlines outside the frame.
 export function reviewSegments(line: string, start: number, targets: number[]) {
-  const hit = targets.find(offset => offset >= start && offset < start + line.length)
-  if (hit === undefined) return [{ text: line, active: false }]
-  const at = hit - start
-  const left = line.lastIndexOf('|', at) + 1
-  const right = line.indexOf('|', at)
-  const body = line.slice(left, right < 0 ? undefined : right)
-  const content = body.replace(/^[:\s]+|[:\s]+$/g, '')
-  if (!content) return [{ text: line, active: false }]
-  const from = left + body.indexOf(content)
-  return [
-    { text: line.slice(0, from), active: false },
-    { text: content, active: true },
-    { text: line.slice(from + content.length), active: false },
-  ].filter(segment => segment.text)
+  const hits = targets.filter(offset => offset >= start && offset < start + line.length)
+    .map(offset => offset - start).sort((a, b) => a - b)
+  const segments: { text: string; active: boolean }[] = []
+  let cursor = 0
+  for (const at of hits) {
+    if (at < cursor) continue
+    const left = line.lastIndexOf('|', at) + 1
+    const right = line.indexOf('|', at)
+    const body = line.slice(left, right < 0 ? undefined : right)
+    const content = body.replace(/^[:\s]+|[:\s]+$/g, '')
+    const from = left + body.indexOf(content)
+    if (!content || from < cursor) continue
+    if (from > cursor) segments.push({ text: line.slice(cursor, from), active: false })
+    segments.push({ text: content, active: true })
+    cursor = from + content.length
+  }
+  if (cursor < line.length || !segments.length) segments.push({ text: line.slice(cursor), active: false })
+  return segments
+}
+
+// Accepting a line can shift later measures. Persist only unresolved bodies at their new positions.
+export function pendingMeasures(run: ReviewRun): AiMeasureReviewResponse[] {
+  const pending: AiMeasureReviewResponse[] = []
+  let shift = 0
+  for (const item of [...run.items].sort((a, b) => a.start - b.start)) {
+    const original = reconstruct(item, false)
+    const result = reconstruct(item, true)
+    if (result !== original) pending.push({ start: item.start + shift, original_text: original, result })
+    shift += original.length - item.original.length
+  }
+  return pending
 }

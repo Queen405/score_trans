@@ -1,3 +1,4 @@
+import { clearPendingReviews } from '../utils/pendingReview'
 import { notice, errorNotice } from '../i18n/notice'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useRecognitionStore } from '../stores/recognition'
@@ -9,6 +10,14 @@ import { useMessage } from 'naive-ui'
 import type { useHistoryList } from './useHistoryList'
 import type { HistoryDetails } from './useHistoryDetails'
 
+function removeSuggestions(message: ReturnType<typeof useMessage>, id?: number) {
+  try {
+    clearPendingReviews(id)
+  } catch {
+    message.warning(t('convert.review.storage'))
+  }
+}
+
 /** 只有服务端确认删除，才同时更新历史列表、任务跟踪和未保存工作区的写入资格。 */
 export function useHistoryDeletion(list: ReturnType<typeof useHistoryList>, details: HistoryDetails) {
   const store = useWorkspaceStore()
@@ -18,6 +27,7 @@ export function useHistoryDeletion(list: ReturnType<typeof useHistoryList>, deta
   const { histBatches, historyTotal, loadHistory, clearHistoryList } = list
   async function handleDeleteAll(): Promise<void> {
     await requireData(historyApi.deleteAll())
+    removeSuggestions(message)
     store.markAllHistoryBatchesDeleted()
     recognitionTimeline.forgetBatch()
     clearHistoryList()
@@ -28,6 +38,7 @@ export function useHistoryDeletion(list: ReturnType<typeof useHistoryList>, deta
   async function handleDeleteBatch(batchId: number): Promise<void> {
     try {
       await requireData(historyApi.deleteOne(batchId))
+      removeSuggestions(message, batchId)
       store.markHistoryBatchDeleted(batchId)
       recognitionTimeline.forgetBatch(batchId)
       histBatches.value = histBatches.value.filter((batch) => batch.id !== batchId)

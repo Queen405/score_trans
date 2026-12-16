@@ -10,6 +10,7 @@ const convert = {
     reject: '拒绝',
     dismiss: '关闭并丢弃剩余建议',
     missing: '无法定位小节，请检查原图、叠加层、音符映射和 MusicXML',
+    storage: '无法读写本地校对建议，请在离开前处理当前差异',
     stale: '简谱已经改变，请重新校对',
     error: '校对失败',
   },

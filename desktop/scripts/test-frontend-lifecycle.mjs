@@ -206,6 +206,7 @@ test('history deletion marks matching workspace batches as unpersistable', async
     markHistoryBatchDeleted: id => deleted.push(id),
   }
   const load = createLoader({
+    '../utils/pendingReview': { clearPendingReviews() {} },
     '../stores/workspace': { useWorkspaceStore: () => store },
     '../stores/recognition': { useRecognitionStore: () => ({ forgetBatch: id => forgotten.push(id) }) },
     '../stores/log': { useLogStore: () => ({ addError: assert.fail }) },

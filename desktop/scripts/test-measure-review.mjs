@@ -88,9 +88,45 @@ test('rainbow follows a single measure inside a line and every matching staff', 
   const { reviewSegments } = load('utils/measureReview.ts')
   const line = '1 2 |: q3 q4 :| 5 6 |'
   const targets = [9, 12, 103]
+  const concurrent = reviewSegments(line, 2, [19, 9, 2, 12])
+  assert.equal(concurrent.map(p => p.text).join(''), line)
+  assert.deepEqual(concurrent.filter(p => p.active).map(p => p.text), ['1 2', 'q3 q4', '5 6'])
   const parts = reviewSegments(line, 2, targets)
   assert.equal(parts.map(p => p.text).join(''), line)
   assert.deepEqual(parts.filter(p => p.active).map(p => p.text), ['q3 q4'])
   assert.deepEqual(reviewSegments('h1 h2 |', 100, targets).filter(p => p.active).map(p => p.text), ['h1 h2'])
   assert.ok(reviewSegments(line, 50, targets).every(p => !p.active))
+})
+
+test('pending suggestions belong to one batch and exact text, and are removed on resolution or deletion', t => {
+  const storage = Object.create({
+    setItem(key, value) { this[key] = value },
+    getItem(key) { return this[key] ?? null },
+    removeItem(key) { delete this[key] },
+  })
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete globalThis.localStorage
+  })
+  const { savePendingReview, loadPendingReview, clearPendingReviews } = load('utils/pendingReview.ts')
+  const text = '1 2 | 3 4 |'
+  const run = { items: [reviewItem({ original_text: '3 4', start: 6, result: '5 4' })] }
+  savePendingReview(1, text, run)
+  assert.equal(loadPendingReview(2, text), undefined)
+  assert.equal(loadPendingReview(1, '2 1 | 3 4 |'), undefined)
+  const restored = loadPendingReview(1, text)
+  const updated = decide(restored, text, suggestions(restored, text)[0], true)
+  assert.equal(updated, '1 2 | 5 4 |')
+  savePendingReview(1, updated, restored)
+  assert.equal(loadPendingReview(1, text), undefined)
+  storage.other = 'keep'
+  savePendingReview(1, text, run)
+  savePendingReview(2, text, run)
+  clearPendingReviews(1)
+  assert.equal(loadPendingReview(1, text), undefined)
+  assert.ok(loadPendingReview(2, text))
+  clearPendingReviews()
+  assert.deepEqual(Object.keys(storage), ['other'])
 })
