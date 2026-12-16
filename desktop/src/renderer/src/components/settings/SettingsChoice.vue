@@ -9,6 +9,7 @@
       :key="String(option.value)"
       type="button"
       role="radio"
+      :disabled="disabled"
       :aria-checked="option.value === modelValue"
       :tabindex="option.value === modelValue ? 0 : -1"
       @click="emit('update:modelValue', option.value)"
@@ -35,6 +36,7 @@ const props = defineProps<{
   label: string
   modelValue: T
   options: readonly { label: string; value: T }[]
+  disabled?: boolean
   tiles?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: T] }>()
@@ -85,16 +87,17 @@ function onKey(event: KeyboardEvent, index: number) {
   font-variant-numeric: tabular-nums;
 }
 .sv-choice button + button { border-left: 1px solid var(--sv-line); }
-.sv-choice button[aria-checked=false]:hover {
+.sv-choice button:enabled[aria-checked=false]:hover {
   color: var(--text-primary);
   background: light-dark(#f0f1f3, #303135);
 }
-.sv-choice button[aria-checked=false]:active { background: light-dark(#e2e5e9, #414349); }
+.sv-choice button:enabled[aria-checked=false]:active { background: light-dark(#e2e5e9, #414349); }
 .sv-choice button[aria-checked=true] {
   color: light-dark(#075caa, #a5d5ff);
   background: light-dark(#e6f0fb, #233d54);
   cursor: default;
 }
+.sv-choice button:disabled { opacity: 0.5; cursor: not-allowed; }
 .sv-choice button:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .sv-theme-tiles {
   display: grid;
