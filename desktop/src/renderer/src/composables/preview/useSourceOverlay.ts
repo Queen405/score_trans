@@ -9,11 +9,22 @@ interface SourceOverlayOptions {
   isImage: Ref<boolean>
 }
 
+function useOverlayResource() {
+  const overlayImgUrl = ref('')
+  const overlayBlob = ref<Blob>()
+  function clear() {
+    if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
+    overlayImgUrl.value = ''
+    overlayBlob.value = undefined
+  }
+  onUnmounted(clear)
+  return { overlayImgUrl, overlayBlob, clear }
+}
+
 /** 跟踪当前原图和识别任务，只保留当前叠加层的资源地址。 */
 export function useSourceOverlay({ props, isImage }: SourceOverlayOptions) {
-  const overlayImgUrl = ref('')
-  let overlaySourceId = ''
-  let overlayTaskId = ''
+  const { overlayImgUrl, overlayBlob, clear } = useOverlayResource()
+  let loadedKey = ''
   const hasOverlay = computed(() => !!(props.overlayFileId || props.liveOverlay))
   const canShowOverlay = computed(() => hasOverlay.value && isImage.value)
 
@@ -29,10 +40,9 @@ export function useSourceOverlay({ props, isImage }: SourceOverlayOptions) {
       const controller = new AbortController()
       onCleanup(() => controller.abort())
 
-      if (overlayImgUrl.value && (!enabled || overlaySourceId !== sourceId || overlayTaskId !== taskId)) {
-        URL.revokeObjectURL(overlayImgUrl.value)
-        overlayImgUrl.value = ''
-      }
+      // 同一实时任务的连续帧可沿用上一帧，静态叠加图更换时立即失效。
+      const key = JSON.stringify([sourceId, taskId, fileId])
+      if (!enabled || loadedKey !== key) clear()
       if (!enabled) return
 
       const result = taskId && eventId !== undefined
@@ -40,16 +50,12 @@ export function useSourceOverlay({ props, isImage }: SourceOverlayOptions) {
         : await fetchFileBlob(fileId, controller.signal)
       if (controller.signal.aborted || result.error) return
       if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
-      overlaySourceId = sourceId
-      overlayTaskId = taskId
+      loadedKey = key
+      overlayBlob.value = result.data
       overlayImgUrl.value = URL.createObjectURL(result.data)
     },
     { immediate: true },
   )
 
-  onUnmounted(() => {
-    if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
-  })
-
-  return { overlayImgUrl, canShowOverlay }
+  return { overlayImgUrl, overlayBlob, canShowOverlay }
 }
