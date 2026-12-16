@@ -2,12 +2,12 @@ export const expressionSyntax = {
   crescendo: [
     "Crescendo",
     "Gradually increase intensity.",
-    "Place 「\\<」 before the first note and 「\\!」 after the last. Use spaces. The example continues across two measures in the same voice.",
+    "Before the first note, write \\< (below by default), \\<^ for above or \\<_ for below. Write \\! after the last note. Separate signs from notes with spaces. A hairpin can span measures in the same part and voice. Both \\!^ and \\!_ close it without changing its position. Do not add a second \\!.",
   ],
   diminuendo: [
     "Diminuendo",
     "Gradually decrease intensity.",
-    "Use 「\\>」 before the first note and 「\\!」 after the last. For either hairpin, add 「^」 above or 「_」 below, e.g. 「\\>^」 or 「\\>_」.",
+    "Before the first note, write \\> (below by default), \\>^ for above or \\>_ for below. Write \\! after the last note. Separate signs from notes with spaces. A hairpin can span measures in the same part and voice. Both \\!^ and \\!_ close it without changing its position. Do not add a second \\!.",
   ],
   octaveLine: [
     "Octave lines",

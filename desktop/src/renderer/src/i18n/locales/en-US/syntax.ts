@@ -708,7 +708,7 @@ const entries: Record<EntryId, [string, string, string]> = {
   dynamics: [
     "Dynamics",
     "Prefix a dynamic marking with a backslash.",
-    "Place the dynamic before the note. In the example, 「\\p」 means soft, 「\\f」 means loud and 「\\sfz」 indicates a sudden accent. Start a crescendo or diminuendo with \\< or \\> and end with \\!. Shift up or down one octave with \\8+ or \\8-, two with \\15+ or \\15-. End either with \\8!. Place separate signs before the first note and after the last note of the same voice. Do not append time offsets.",
+    "Place the dynamic before the note. In the example, 「\\p」 means soft, 「\\f」 means loud and 「\\sfz」 indicates a sudden accent. Start a crescendo with \\< or a diminuendo with \\>. Both appear below by default. Use \\<^ or \\>^ above, \\<_ or \\>_ below. End either with \\! after the last note. \\!^ and \\!_ also close the hairpin without changing its placement. Place the start before the first note. Separate signs from notes with spaces. Both 4 \\! | and 4 \\!| work, but 4\\! fails. Stay in the same part and voice across bars. Do not pair across &. Close one hairpin before starting another. Signs take no beats and accept no time offsets. Shift up or down one octave with \\8+ or \\8-, two with \\15+ or \\15-. End any octave line with \\8!.",
   ],
   articulations: [
     "Articulations",
