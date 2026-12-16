@@ -152,7 +152,7 @@
             @drop.prevent="canReorderBatch ? handlePageDrop(pi) : undefined"
             @dragend="handlePageDragEnd"
           >
-            <span :class="['hist-dot small', historyStatusClass(page.status)]" />
+            <span :class="['hist-dot small', reviews.isReviewing(batch.id, page.id) ? 'review-active' : historyStatusClass(page.status)]" />
             <input
               v-if="isHistoryRenaming('page', page.id)"
               :ref="setHistoryRenameInput"
