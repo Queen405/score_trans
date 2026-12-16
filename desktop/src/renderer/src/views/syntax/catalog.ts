@@ -109,7 +109,7 @@ export const examples = {
   },
   arpeggios: { notation: "^pys [1+3+5]", example: "^pys [1+3+5] 2 h1 ||", keywords: ["^py", "^pyx", "arpeggio"] },
   graceBefore: { notation: "^q{2} 1", example: "^q{2} 1 2 3 5 ||" },
-  graceGroup: { notation: "^q{2,#3} 1", example: "^q{2,#3} 1 2 3 5 ||", keywords: ["前倚音", "leading grace notes"] },
+  graceGroup: { notation: "^q{2,#3} 1", example: "^q{2,#3} 1 ^q{1,} 2 ^q{1,,2} 3 ^h{5,,} 5 ||", keywords: ["前倚音", "leading grace notes"] },
   graceAfter: { notation: "^h{2,3'} 1", example: "^h{2,3'} 1 2 3 5 ||" },
   tremolo: {
     notation: "^l",

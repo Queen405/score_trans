@@ -293,7 +293,7 @@ const entries: Record<EntryId, [string, string, string]> = {
   graceGroup: [
     "Grace-note group",
     "Play several grace notes before the main note.",
-    "Separate the grace notes with commas inside one pair of braces. In 「^q{2,#3} 1」, play 2 and raised 3 before the main note 1.",
+    "Separate the grace notes with commas inside one pair of braces. In 「^q{2,#3} 1」, play 2 and raised 3 before the main note 1. For either grace group, a trailing comma lowers the pitch by one octave. In ^q{1,,2}, the first comma lowers 1 and the second separates it from 2. Write ^h{5,,} for 5 two octaves down.",
   ],
   graceAfter: [
     "Grace notes after a note",
