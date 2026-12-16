@@ -275,3 +275,53 @@
 .source-hit-layer.editing .source-hit--inspection:hover + .source-hit-outline {
   stroke: var(--accent);
 }
+
+.measure-review-hit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.measure-review-hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.measure-review-hit:hover,
+.measure-review-hit.hover-through,
+.measure-review-hit:focus-visible,
+.measure-review-hit.selected {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 80%, transparent);
+}
+
+.measure-review-hit.reviewing {
+  fill: transparent;
+  stroke-width: 3;
+  rx: 5px;
+}
+
+.measure-review-hit.queued {
+  fill: transparent;
+  stroke: #c57a13;
+  stroke-dasharray: 7 6;
+  stroke-linecap: round;
+  rx: 5px;
+  animation: review-queue-flow 1.4s linear infinite;
+}
+
+@keyframes review-queue-flow {
+  to { stroke-dashoffset: -26; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .measure-review-hit.queued { animation: none; }
+}

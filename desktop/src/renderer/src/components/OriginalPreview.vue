@@ -29,7 +29,9 @@
           draggable="false"
         >
         <svg
-          v-else-if="overlayImgUrl && showOverlay && canShowOverlay && sourceSheet && correctedOverlayEntities.length"
+          v-else-if="overlayImgUrl && canShowOverlay && sourceSheet && correctedOverlayEntities.length"
+          v-show="showOverlay"
+          ref="correctedSvg"
           class="svg-overlay-img"
           :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
           :width="imgW || sourceSheet.width"
@@ -101,6 +103,8 @@
             :d="element.hit_path"
             class="source-hit source-hit--disabled"
             @click.stop="notifyUnmapped"
+            @pointermove="hoverThroughMark"
+            @pointerleave="passiveMeasure = null"
           />
           <template
             v-for="(layer, index) in hitLayers"
@@ -111,6 +115,8 @@
               :d="layer.mask"
               fill="transparent"
               pointer-events="fill"
+              @pointermove="hoverThroughMark"
+              @pointerleave="passiveMeasure = null"
               aria-hidden="true"
             />
             <g
@@ -129,7 +135,7 @@
                 :data-source-id="element.source_id"
                 tabindex="0"
                 @click.stop="handleSourceClick(element.source_id, $event)"
-                @contextmenu.stop.prevent="openMarkerEditor(element.source_id, $event)"
+                @contextmenu.stop.prevent="selectSource(element.source_id, $event)"
                 @keydown.enter.prevent="selectSource(element.source_id, $event)"
               >
                 <title v-if="editable && isElementDeleted(element.source_id)">
@@ -144,6 +150,60 @@
               />
             </g>
           </template>
+        </svg>
+        <svg
+          v-if="!editable && isImage && sourceSheet && sourceMeasureBoxes.length"
+          class="measure-review-hit-layer"
+          :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
+          :width="imgW || sourceSheet.width"
+          :height="imgH || sourceSheet.height"
+          :aria-label="t('convert.review.hint')"
+        >
+          <defs>
+            <linearGradient
+              :id="gradientId"
+              spreadMethod="repeat"
+              x2="100%"
+              y2="20%"
+            >
+              <stop
+                v-for="(color, i) in rainbow"
+                :key="i"
+                :offset="i / (rainbow.length - 1)"
+                :stop-color="color"
+              />
+              <animateTransform
+                attributeName="gradientTransform"
+                type="translate"
+                from="0 0"
+                to="1 .2"
+                dur="1.6s"
+                repeatCount="indefinite"
+              />
+            </linearGradient>
+          </defs>
+          <rect
+            v-for="box in sourceMeasureBoxes"
+            :key="`review-${box.key}`"
+            :x="box.x"
+            :y="box.y"
+            :width="box.width"
+            :height="box.height"
+            class="measure-review-hit"
+            :class="{
+              selected: selectedMeasureKeys?.includes(box.key),
+              'hover-through': passiveMeasure === box.key,
+              queued: queuedMeasureKeys?.has(box.key),
+              reviewing: reviewingMeasureKey === box.key,
+            }"
+            :style="reviewingMeasureKey === box.key ? { stroke: `url(#${gradientId})` } : {}"
+            :data-measure-key="box.key"
+            tabindex="0"
+            @click.stop="selectMeasure(box.key, $event)"
+            @keydown.enter.prevent="selectMeasure(box.key, $event)"
+          >
+            <title>{{ box.key }} · {{ t('convert.review.hint') }}</title>
+          </rect>
         </svg>
         <svg
           v-if="visibleSuspiciousGlyphs.length && isImage"
@@ -254,7 +314,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, nextTick, useId } from 'vue'
+import { computed, ref, useId } from 'vue'
+import { useMeasureHover, useMarkerEditor, type MarkerEvents } from '../composables/preview/useMarkerEditor'
+import { cropMeasure } from '../utils/reviewImages'
 import { t } from '../i18n'
 import { ImageOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
@@ -268,11 +330,7 @@ import { useSourceOverlay } from '../composables/preview/useSourceOverlay'
 import { useSourceImage } from '../composables/preview/useSourceImage'
 
 const props = defineProps<SourceMarkerProps>()
-const emit = defineEmits<{
-  selectSource: [sourceId: string]
-  toggleDelete: [sourceId: string]
-  selectGlyph: [glyphId: string, openEditor: boolean]
-}>()
+const emit = defineEmits<MarkerEvents>()
 
 const containerRef = ref<HTMLElement>()
 const zp = useZoomPan(containerRef, { recenterOnResize: true })
@@ -283,52 +341,23 @@ const { pdfPreviewUrl, hasPdfSource } = usePdfPreview({ props, imgW, zp })
 const {
   sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
   hitLayers, copista, isElementDeleted, isPendingRestore, disabledElements,
-  entitySheetWidth, entitySheetHeight, correctedOverlayEntities,
+  entitySheetWidth, entitySheetHeight, correctedOverlayEntities, sourceMeasureBoxes,
 } = useSourceMarkers({ props })
 
-const editorVisible = ref(false)
+const {
+  editorVisible, editorPosition, selectSource, handleSourceClick,
+  closeMarkerEditor, selectGlyph, handleGlyphClick, selectMeasure,
+} = useMarkerEditor(props, containerRef, sourceMeasureBoxes, emit)
 const { focusedSourceId, locateSource, notifyUnmapped } = useSourceFocus({ props, containerRef, imgW, zp })
 
-const editorPosition = ref<Record<string, string>>({ left: '8px', top: '8px' })
-let markerPositionObserver: InstanceType<typeof window.MutationObserver> | null = null
-let markerResizeObserver: ResizeObserver | null = null
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
-const { overlayImgUrl, canShowOverlay } = useSourceOverlay({ props, isImage })
+const { overlayImgUrl, overlayBlob, canShowOverlay } = useSourceOverlay({ props, isImage })
 
 const { recovered, paths } = useCopistaContours(
   computed(() => copista.value ? sourceSheet.value : null),
   computed(() => props.liveOverlay ? '' : overlayImgUrl.value),
 )
 const displayFileUrl = computed(() => pdfPreviewUrl.value || fileUrl.value)
-
-type MarkerTarget = { getBoundingClientRect: () => { left: number; right: number; top: number; bottom: number } }
-
-function updateEditorPosition(target: MarkerTarget | null = null): void {
-  if (!props.editable || !editorVisible.value) return
-  const viewport = containerRef.value
-  const inner = viewport?.querySelector<HTMLElement>('.zp-inner')
-  const activeTarget = target ?? (props.selectedSourceId
-    ? inner?.querySelector(`[data-source-id="${window.CSS.escape(props.selectedSourceId)}"]`)
-    : props.selectedGlyphId
-      ? inner?.querySelector(`[data-glyph-id="${window.CSS.escape(props.selectedGlyphId)}"]`)
-      : null)
-  if (!viewport || !activeTarget) return
-
-  const viewportRect = viewport.getBoundingClientRect()
-  const targetRect = activeTarget.getBoundingClientRect()
-  const gap = 10
-  const panelWidth = Math.min(318, Math.max(220, viewport.clientWidth - 16))
-  const panelHeight = Math.min(470, Math.max(180, viewport.clientHeight - 16))
-  const markerCenterX = (targetRect.left + targetRect.right) / 2 - viewportRect.left
-  const markerCenterY = (targetRect.top + targetRect.bottom) / 2 - viewportRect.top
-  const left = markerCenterX + panelWidth + gap <= viewport.clientWidth - 8
-    ? markerCenterX + gap
-    : markerCenterX - panelWidth - gap >= 8
-      ? markerCenterX - panelWidth - gap
-      : Math.max(8, Math.min(viewport.clientWidth - panelWidth - 8, markerCenterX - panelWidth / 2))
-  const top = Math.max(8, Math.min(viewport.clientHeight - panelHeight - 8, markerCenterY - 40))
-  editorPosition.value = { left: `${left}px`, top: `${top}px` }
-}
 
 function markerStroke(shape?: string | null): number {
   // 仅为小点保留少量容差，缩小时按原图比例收窄。
@@ -338,78 +367,22 @@ function markerStroke(shape?: string | null): number {
   return 0
 }
 
-function selectSource(sourceId: string, event: Event): void {
-  if (props.busy) return
-  if (props.editable) {
-    editorVisible.value = true
-    updateEditorPosition(event.currentTarget as unknown as MarkerTarget)
-    requestAnimationFrame(() => updateEditorPosition())
-  }
-  emit('selectSource', sourceId)
+const correctedSvg = ref<SVGSVGElement | null>(null)
+const { passiveMeasure, hoverThroughMark } = useMeasureHover(props, containerRef, sourceSheet, showOverlay)
+
+const gradientId = useId()
+const rainbow = ['#ff436c', '#ff9900', '#e6cf00', '#00c986', '#00acf6', '#8455ff', '#ff436c']
+
+function prepareReview(key: string) {
+  const box = sourceMeasureBoxes.value.find(item => item.key === key)
+  if (!box || !sourceSheet.value || !fileUrl.value || !overlayImgUrl.value) return
+  const sheet = sourceSheet.value
+  return { box, crop: () => cropMeasure(box, sheet, {
+    source: fileUrl.value, overlay: overlayImgUrl.value, blob: overlayBlob.value, corrected: correctedSvg.value,
+  }) }
 }
 
-function handleSourceClick(sourceId: string, event: Event): void {
-  if (props.busy) return
-  if (props.editable) {
-    editorVisible.value = false
-    const entity = props.entities?.find((item) => item.source_id === sourceId)
-    if (entity?.tag === 'inspection') return
-    if (entity) {
-      // 左键只切换删除状态，避免蓝色选框盖住红色的待删除轮廓。
-      emit('toggleDelete', sourceId)
-    }
-    return
-  }
-  selectSource(sourceId, event)
-}
-
-function openMarkerEditor(sourceId: string, event: MouseEvent): void {
-  if (props.busy) return
-  if (!props.editable) {
-    selectSource(sourceId, event)
-    return
-  }
-  editorVisible.value = true
-  updateEditorPosition(event.currentTarget as unknown as MarkerTarget)
-  emit('selectSource', sourceId)
-  requestAnimationFrame(() => updateEditorPosition())
-}
-
-function closeMarkerEditor(): void {
-  editorVisible.value = false
-}
-
-function selectGlyph(glyphId: string, event: Event, openEditor: boolean): void {
-  if (props.busy) return
-  editorVisible.value = openEditor
-  if (openEditor) {
-    updateEditorPosition(event.currentTarget as unknown as MarkerTarget)
-    requestAnimationFrame(() => updateEditorPosition())
-  }
-  emit('selectGlyph', glyphId, openEditor)
-}
-
-function handleGlyphClick(glyphId: string, event: MouseEvent): void {
-  if (props.busy) return
-  if (props.editable) {
-    editorVisible.value = false
-    emit('toggleDelete', glyphId)
-    return
-  }
-  // 普通预览模式下，已插入的 glyph 仍可定位到简谱对应位置。
-  selectGlyph(glyphId, event, false)
-}
-
-defineExpose({ locateSource })
-
-watch(() => props.editable, (editable) => {
-  if (!editable) editorVisible.value = false
-})
-
-watch(() => [props.selectedSourceId, props.selectedGlyphId] as const, async () => {
-  await nextTick()
-  updateEditorPosition()
-})
+defineExpose({ locateSource, prepareReview })
 
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement
@@ -424,22 +397,6 @@ function onImgLoad(e: Event) {
   }
 }
 
-onMounted(() => {
-  const inner = containerRef.value?.querySelector<HTMLElement>('.zp-inner')
-  if (inner) {
-    markerPositionObserver = new window.MutationObserver(() => updateEditorPosition())
-    markerPositionObserver.observe(inner, { attributes: true, attributeFilter: ['style'] })
-  }
-  if (containerRef.value) {
-    markerResizeObserver = new ResizeObserver(() => updateEditorPosition())
-    markerResizeObserver.observe(containerRef.value)
-  }
-})
-onUnmounted(() => {
-  markerPositionObserver?.disconnect()
-  markerResizeObserver?.disconnect()
-
-})
 </script>
 
 <style scoped src="../styles/PreviewViewport.css"></style>

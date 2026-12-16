@@ -1,5 +1,9 @@
+import { correctApi } from '../api/correct'
+import type { MeasureRegion } from '../models/types'
+import { fitCopistaBoxes } from '../utils/copistaRegions'
+import { measureBoxes } from '../utils/reviewImages'
 import type { CorrectableEntityDTO } from '../models/types'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { fetchFileBlob } from '../api/client'
 export type SourceMarkerProps = {
   fileId: string
@@ -10,6 +14,7 @@ export type SourceMarkerProps = {
   sourceRotation?: 0 | 90 | 180 | 270
   overlayFileId?: string
   liveOverlay?: { taskId: string; eventId: number }
+  omrFileId?: string
   sourceMapFileId?: string
   clickableSourceIds?: string[]
   mappedSourceIds?: string[]
@@ -24,17 +29,21 @@ export type SourceMarkerProps = {
   appliedDeletedSourceIds?: string[]
   entityWidth?: number
   entityHeight?: number
+  selectedMeasureKeys?: string[]
+  queuedMeasureKeys?: Set<string>
+  reviewingMeasureKey?: string
 }
 interface SourceMarkersOptions {
   props: SourceMarkerProps
 }
 
-interface SourceElement {
+export interface SourceElement {
   source_id: string
   hit_path: string
   shape?: string | null
   inspection?: boolean
   bounds?: { x: number; y: number; width: number; height: number }
+  measure?: { part_id: string; number: string } | null
 }
 
 interface SourceMapSheet {
@@ -46,6 +55,7 @@ interface SourceMapSheet {
 }
 
 export interface SourceMap {
+  positions?: [number, string, number, number][]
   recognizer?: string
   version: number
   sheets: SourceMapSheet[]
@@ -54,9 +64,31 @@ export interface SourceMap {
 export function useSourceMarkers({ props }: SourceMarkersOptions) {
   const sourceMap = usePageSourceMap(props)
   const sourceSheet = computed(() => sourceMap.value?.sheets?.[0] ?? null)
-  const clickableSourceIdSet = computed(() => new Set(props.clickableSourceIds ?? []))
-  const mappedSourceIdSet = computed(() => new Set(props.mappedSourceIds ?? []))
+  const regions = useMeasureRegions(props)
+  const sourceMeasureBoxes = computed(() => {
+    if (!regions.value) return []
+    const boxes = measureBoxes(sourceSheet.value?.elements ?? [], regions.value)
+    return sourceMap.value?.recognizer === 'copista' ? fitCopistaBoxes(sourceMap.value, boxes) : boxes
+  })
   const appliedDeletedSourceIdSet = computed(() => new Set(props.appliedDeletedSourceIds ?? []))
+  const marks = useDeletedMarks(props, sourceSheet, appliedDeletedSourceIdSet)
+  const copista = computed(() => sourceMap.value?.recognizer === 'copista')
+  const targets = useMarkerHits(props, sourceSheet, appliedDeletedSourceIdSet, copista)
+  const entitySheetWidth = computed(() => props.entityWidth || sourceSheet.value?.width || 0)
+  const entitySheetHeight = computed(() => props.entityHeight || sourceSheet.value?.height || 0)
+  const correctedOverlayEntities = useCorrectedOverlay(props)
+
+  return {
+    sourceSheet, ...marks, ...targets,
+    entitySheetWidth, entitySheetHeight, correctedOverlayEntities, sourceMeasureBoxes,
+  }
+}
+
+function useDeletedMarks(
+  props: SourceMarkerProps,
+  sourceSheet: Readonly<Ref<SourceMapSheet | null>>,
+  appliedDeletedSourceIdSet: Readonly<Ref<Set<string>>>,
+) {
   const deletedMarkElements = computed(() => {
     const deletedIds = new Set([
       ...appliedDeletedSourceIdSet.value,
@@ -85,10 +117,20 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
     return glyphs.filter((glyph) => glyph.glyph_id in applied)
   })
 
+  return { deletedMarkElements, visibleSuspiciousGlyphs }
+}
+
+function useMarkerHits(
+  props: SourceMarkerProps,
+  sourceSheet: Readonly<Ref<SourceMapSheet | null>>,
+  appliedDeletedSourceIdSet: Readonly<Ref<Set<string>>>,
+  copista: Readonly<Ref<boolean>>,
+) {
+  const clickableSourceIdSet = computed(() => new Set(props.clickableSourceIds ?? []))
+  const mappedSourceIdSet = computed(() => new Set(props.mappedSourceIds ?? []))
   const clickableElements = computed(() => markerTargets(
     props, sourceSheet.value, clickableSourceIdSet.value, appliedDeletedSourceIdSet.value,
   ))
-  const copista = computed(() => sourceMap.value?.recognizer === 'copista')
   const hitLayers = computed(() => markerLayers(
     clickableElements.value, copista.value, props.editable ? [] : sourceSheet.value?.inspections,
   ))
@@ -114,15 +156,23 @@ export function useSourceMarkers({ props }: SourceMarkersOptions) {
     ) ?? []
   })
 
-  const entitySheetWidth = computed(() => props.entityWidth || sourceSheet.value?.width || 0)
-  const entitySheetHeight = computed(() => props.entityHeight || sourceSheet.value?.height || 0)
-  const correctedOverlayEntities = useCorrectedOverlay(props)
+  return { hitLayers, copista, isElementDeleted, isPendingRestore, disabledElements }
+}
 
-  return {
-    sourceSheet, deletedMarkElements, visibleSuspiciousGlyphs,
-    hitLayers, copista, isElementDeleted, isPendingRestore, disabledElements,
-    entitySheetWidth, entitySheetHeight, correctedOverlayEntities,
-  }
+function useMeasureRegions(props: SourceMarkerProps) {
+  const regions = ref<MeasureRegion[] | null>(null)
+  watch(() => props.omrFileId, async (id, _, onCleanup) => {
+    regions.value = null
+    if (!id) {
+      regions.value = []
+      return
+    }
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    const response = await correctApi.measureRegions(id, controller.signal)
+    if (!controller.signal.aborted) regions.value = response.data ?? []
+  }, { immediate: true })
+  return regions
 }
 
 function usePageSourceMap(props: SourceMarkerProps) {
@@ -157,31 +207,12 @@ function useCorrectedOverlay(props: SourceMarkerProps) {
       const entity = props.entities?.find((item) => item.source_id === sourceId)
       // 与当前识别形状相同就没有预览的必要（例如把候选改回原形状）
       if (entity && entity.shape === shape) return []
-      if (entity && entity.bounds_w > 0 && entity.bounds_h > 0 && entity.hit_path) {
-        return [{
-          key: sourceId,
-          shape,
-          x: entity.bounds_x,
-          y: entity.bounds_y,
-          width: entity.bounds_w,
-          height: entity.bounds_h,
-          hitPath: entity.hit_path,
-          grade: entity.grade,
-        }]
-      }
       const glyph = props.suspiciousGlyphs?.find((item) => item.glyph_id === sourceId)
-      return glyph && glyph.bounds_w > 0 && glyph.bounds_h > 0 && glyph.hit_path
-        ? [{
-            key: sourceId,
-            shape,
-            x: glyph.bounds_x,
-            y: glyph.bounds_y,
-            width: glyph.bounds_w,
-            height: glyph.bounds_h,
-            hitPath: glyph.hit_path,
-            grade: glyph.grade,
-          }]
-        : []
+      const mark = [entity, glyph].find(item => item && item.bounds_w > 0 && item.bounds_h > 0 && item.hit_path)
+      return mark ? [{
+        key: sourceId, shape, x: mark.bounds_x, y: mark.bounds_y,
+        width: mark.bounds_w, height: mark.bounds_h, hitPath: mark.hit_path ?? undefined, grade: mark.grade,
+      }] : []
     }))
 }
 

@@ -770,6 +770,7 @@ test('a delayed source map body cannot replace the markers of the next page', as
   const reading = Promise.withResolvers()
   const serialize = width => JSON.stringify({ version: 3, sheets: [{ width }] })
   const load = createLoader({
+    '../api/correct': {},
     '../api/client': {
       fetchFileBlob: async id => ({
         data: { text: () => {
@@ -836,14 +837,14 @@ test('分谱校对提示在重新转写时保留，重新识别成功后清除',
 test('inspection marks support context menu but never toggle deletion', () => {
   const click = originalPreviewSource.slice(
     originalPreviewSource.indexOf('function handleSourceClick('),
-    originalPreviewSource.indexOf('function openMarkerEditor('),
+    originalPreviewSource.indexOf('return { selectSource, handleSourceClick'),
   )
   assert.match(click, /if \(entity\?\.tag === 'inspection'\) return[\s\S]*emit\('toggleDelete', sourceId\)/)
-  assert.match(originalPreviewSource, /@contextmenu.stop.prevent="openMarkerEditor\(element.source_id, \$event\)"/)
+  assert.match(originalPreviewSource, /@contextmenu.stop.prevent="selectSource\(element.source_id, \$event\)"/)
 })
 
 test('Copista navigation never substitutes nearby notes or the first beam member', () => {
-  const { markerTargets } = createLoader({ '../api/client': {} })('composables/useSourceMarkers.ts')
+  const { markerTargets } = createLoader({ '../api/client': {}, '../api/correct': {} })('composables/useSourceMarkers.ts')
   const note = { source_id: 'n', shape: 'NOTEHEAD_BLACK', hit_path: 'M0 0Z' }
   const inspections = [
     { source_id: 'bar', approximate: true, target_ids: ['n'] },
@@ -860,7 +861,7 @@ test('Copista navigation never substitutes nearby notes or the first beam member
 })
 
 test('Copista places notes above spanning curves and shields passive ink without changing Audiveris', () => {
-  const { markerLayers } = createLoader({ '../api/client': {} })('composables/useSourceMarkers.ts')
+  const { markerLayers } = createLoader({ '../api/client': {}, '../api/correct': {} })('composables/useSourceMarkers.ts')
   const note = { shape: 'NOTEHEAD_BLACK', hit_path: 'M0 0Z' }
   const slur = { shape: 'SLUR', hit_path: 'M0 2Z' }
   const bar = { hit_path: 'M1 1Z' }
