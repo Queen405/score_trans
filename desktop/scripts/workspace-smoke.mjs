@@ -881,3 +881,165 @@ test('渲染页码可直接跳页，左右页数和选中页相互独立', { tim
   assert.equal(await source.inputValue(), '1')
   assert.deepEqual(errors, [])
 })
+
+test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { timeout: 60000 }, async t => {
+  const { page, workspace, button, errors, baseURL } = await openWorkspace(t, { width: 1300, height: 800 })
+  const headers = { Authorization: 'Bearer ' + token }
+  const body = '1=C 4/4\n1 2 3 4 |\n1 2 3 4 |\n1 2 3 4 |'
+  const score = '// @page 1\n' + body
+  const elements = [1, 2, 3].map((n, i) => ({
+    source_id: 'n' + n, measure: { part_id: 'P1', number: String(n) },
+    bounds: { x: 20 + i * 100, y: 35, width: 60, height: 40 }, hit_path: '',
+  }))
+  elements[0].hit_path = 'M28 39h10v10h-10Z'
+  elements[0].shape = 'NOTEHEAD_BLACK'
+  const inspections = [{ source_id: 'beam', shape: 'beam', hit_path: 'M26 65h40v7h-40Z M30 48h4v17h-4Z' }]
+  const text_anchors = elements.map(({ source_id }, i) => ({
+    source_id, role: 'note', start_utf16: 8 + 10 * i, end_utf16: 9 + 10 * i,
+  }))
+  const saved = await page.request.post(baseURL + '/history', {
+    headers, data: { jianpu_text: score, pages: [{
+      input_file_name: 'review.png', input_file_id: '111111111111', jianpu_text: body,
+      source_map_file_id: '222222222222', overlay_file_id: '333333333333',
+      musicxml_file_id: '444444444444', text_anchors,
+    }] },
+  })
+  assert.ok(saved.ok(), await saved.text())
+  const reviewRequests = []
+  page.on('request', req => { if (req.url().endsWith('/reviews')) reviewRequests.push(req.url()) })
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 300
+    canvas.height = 140
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = 'white'
+    ctx.fillRect(0, 0, 300, 140)
+    ctx.fillStyle = 'black'
+    for (let i = 0; i < 5; i++) ctx.fillRect(0, 35 + i * 10, 300, 1)
+    for (let i = 0; i < 3; i++) ctx.fillRect(50 + i * 100, 51, 8, 6)
+    return canvas.toDataURL().split(',')[1]
+  })
+  await page.route("**/files/exists", route => route.fulfill({ json: { files: Object.fromEntries([1, 2, 3, 4].map(i => [String(i).repeat(12), true])) } }))
+  await page.route('**/files/111111111111', route => route.fulfill({ contentType: 'image/png', body: Buffer.from(png, 'base64') }))
+  await page.route('**/files/222222222222', route => route.fulfill({ json: { version: 3, recognizer: 'copista', sheets: [{ width: 300, height: 140, elements, inspections }] } }))
+  await page.route('**/files/333333333333', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="140"><path stroke="red" d="M0 50H300"/></svg>',
+  }))
+  const seen = []
+  let advance
+  const firstGate = new Promise(resolve => { advance = resolve })
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/ai/review-measure', async route => {
+    const req = route.request().postDataJSON()
+    seen.push(req.number)
+    assert.equal(req.document, score)
+    assert.notEqual(req.original_png, req.overlay_png)
+    const bytes = Buffer.from(req.original_png.split(',')[1], 'base64')
+    assert.equal(bytes.readUInt32BE(16), 76)
+    assert.equal(bytes.readUInt32BE(20), 66)
+    if (req.number === '1') await firstGate
+    if (req.number === '2') await gate
+    await route.fulfill({ json: [{ original_text: '1 2 3 4', start: req.offsets[0], result: req.number === '1' ? '#1 2 5 4' : '1 3 4 5' }] })
+  })
+  await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  const measure = n => workspace.locator(`[data-measure-key="P1:${n}"]`)
+  await measure(1).waitFor()
+  if (!await workspace.locator('.svg-overlay-img').count()) await button('叠加').click()
+  const note = workspace.locator('[data-source-id="n1"]').first()
+  await note.waitFor()
+  const over = async (x, y) => {
+    const point = await measure(1).evaluate((el, [x, y]) => {
+      const p = new DOMPoint(x, y).matrixTransform(el.getScreenCTM())
+      return { x: p.x, y: p.y }
+    }, [x, y])
+    await page.mouse.move(point.x, point.y)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())))
+    return measure(1).evaluate(el => getComputedStyle(el).stroke)
+  }
+  const blank = await over(60, 37)
+  assert.notEqual(blank, 'rgba(0, 0, 0, 0)')
+  assert.equal(await over(45, 68), blank)
+  assert.equal(await over(32, 58), blank)
+  assert.notEqual(await over(33, 44), blank)
+  assert.ok(await note.evaluate(el => el.matches(':hover')))
+  assert.equal(await over(32, 58), blank)
+  assert.notEqual(await over(150, 50), blank)
+  const selected = workspace.locator('.measure-review-hit.selected')
+  await measure(2).click()
+  await measure(1).click({ modifiers: ['Control'] })
+  assert.equal(await selected.count(), 2)
+  await over(100, 110)
+  await page.mouse.down()
+  await page.mouse.up()
+  assert.equal(await selected.count(), 0)
+  assert.ok(await button('AI 校对').isDisabled())
+  await measure(2).click()
+  await workspace.locator('.editor-textarea').click()
+  assert.equal(await selected.count(), 0)
+  await measure(2).click()
+  await measure(1).click({ modifiers: ['Control'] })
+  assert.deepEqual(seen, [])
+  await button('AI 校对').click()
+  await workspace.locator('[data-measure-key="P1:1"].reviewing').waitFor()
+  const queued = workspace.locator('.measure-review-hit.queued')
+  assert.deepEqual(await queued.evaluateAll(els => els.map(el => el.dataset.measureKey)), ['P1:2'])
+  await measure(2).hover()
+  const dash = await queued.evaluate(el => {
+    const style = getComputedStyle(el)
+    return [style.stroke, style.strokeDasharray, style.animationName]
+  })
+  assert.notEqual(dash[0], blank)
+  assert.notEqual(dash[1], 'none')
+  assert.notEqual(dash[2], 'none')
+  advance()
+  await workspace.locator('[data-measure-key="P1:2"].reviewing').waitFor()
+  assert.equal(await queued.count(), 0)
+  assert.equal(await measure(2).evaluate(el => getComputedStyle(el).strokeDasharray), 'none')
+  assert.equal(await workspace.locator('.editor-textarea').evaluate(el => el.readOnly), true)
+  assert.equal(await workspace.locator('.editor-mode-button').first().isDisabled(), true)
+  assert.equal(await button('接受').count(), 1)
+  assert.equal(await button('拒绝').count(), 1)
+  const review = workspace.locator('.review-source')
+  const target = review.locator('.review-target')
+  assert.equal(await target.textContent(), '1 2 3 4')
+  assert.equal(await target.evaluate(el => el.closest('.editor-highlight-line').previousElementSibling.classList.contains('proposed')), true)
+  assert.equal(await review.locator('.original').textContent(), '1 2 3 4 |')
+  assert.equal(await review.locator('.proposed > span').first().textContent(), '#1 2 5 4 |')
+  const labels = await review.locator('.editor-gutter-line').allTextContents()
+  assert.deepEqual(labels.slice(-4), ['1', '', '2', '3'])
+  await button('接受').click()
+  assert.equal(await button('接受').count(), 0)
+  assert.equal(await target.textContent(), '1 2 3 4')
+  release()
+  await workspace.locator('.reviewing').waitFor({ state: 'detached' })
+  assert.deepEqual(seen, ['1', '2'])
+  assert.equal(await target.count(), 0)
+  await button('拒绝').waitFor()
+  const save = page.waitForResponse(r => r.url().includes('/save-all'))
+  await button('保存').click()
+  assert.ok((await save).ok())
+  await page.reload()
+  await page.getByRole('button', { name: '工作台', exact: true }).click()
+  if (await button('历史记录').getAttribute('aria-expanded') === 'false') await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  await workspace.locator('.editor-textarea').waitFor()
+  assert.equal(await button('拒绝').count(), 0)
+  assert.equal(await workspace.locator('.editor-textarea').inputValue(), score.replace('1 2 3', '#1 2 5'))
+  assert.deepEqual(reviewRequests, [])
+  await page.route('**/ai/review-measure', route => {
+    seen.push(route.request().postDataJSON().number)
+    return route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+  })
+  await measure(3).click()
+  await measure(2).click({ modifiers: ['Control'] })
+  await button('AI 校对').click()
+  await page.getByText(/校对失败.*P1:2/).first().waitFor()
+  assert.equal(await queued.count(), 0)
+  assert.deepEqual(seen, ['1', '2', '2'])
+  assert.equal(await target.count(), 0)
+  assert.deepEqual(errors, [])
+})
