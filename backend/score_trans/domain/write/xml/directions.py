@@ -41,16 +41,9 @@ def _measure_direction_blocks(
     *,
     measure_index: int,
     tempo: int | None,
-    emit_tempo: bool,
     allow_tempo: bool,
 ) -> list[TextBlock]:
-    blocks = [
-        block
-        for block in measure.text_blocks
-        if block.role not in {"measure_number", "lyric", "title"}
-        and block.text.strip()
-        and (allow_tempo or block.direction_kind != "metronome")
-    ]
+    blocks = _labels(measure, allow_tempo)
     if measure_index == 1:
         blocks = [
             *(
@@ -60,10 +53,8 @@ def _measure_direction_blocks(
             ),
             *blocks,
         ]
-    if (
-        emit_tempo
-        and tempo is not None
-        and not any(block.direction_kind == "metronome" for block in blocks)
+    if tempo is not None and not any(
+        block.direction_kind == "metronome" for block in blocks
     ):
         blocks.insert(
             0,
@@ -86,38 +77,7 @@ def _append_direction_xml(parent: ET.Element, block: TextBlock) -> None:
     attributes = {"placement": block.placement} if block.placement else {}
     direction = ET.SubElement(parent, "direction", attributes)
     direction_type = ET.SubElement(direction, "direction-type")
-    kind = block.direction_kind or "words"
-    sound_tempo: str | None = None
-    if kind == "dynamics" and block.text in DYNAMICS:
-        dynamics = ET.SubElement(direction_type, "dynamics")
-        ET.SubElement(dynamics, block.text)
-    elif kind == "rehearsal":
-        ET.SubElement(direction_type, "rehearsal").text = block.text
-    elif kind == "metronome":
-        match = re.fullmatch(
-            r"(.+?)(\.*)=(\d+(?:\.\d+)?)",
-            block.text.strip(),
-        )
-        unit_token = match.group(1) if match else ""
-        beat_unit = METRONOME_SYMBOL_TO_MUSICXML_UNIT.get(
-            unit_token,
-            unit_token if unit_token in MUSICXML_METRONOME_UNIT_TO_SYMBOL else None,
-        )
-        if match and beat_unit is not None:
-            metronome = ET.SubElement(direction_type, "metronome")
-            ET.SubElement(metronome, "beat-unit").text = beat_unit
-            for _dot in match.group(2):
-                ET.SubElement(metronome, "beat-unit-dot")
-            ET.SubElement(metronome, "per-minute").text = match.group(3)
-            sound_tempo = match.group(3)
-        else:
-            ET.SubElement(direction_type, "words").text = block.text
-    elif kind in {"wedge", "pedal", "octave-shift"} and block.direction_attributes.get(
-        "type"
-    ):
-        ET.SubElement(direction_type, kind, dict(block.direction_attributes))
-    else:
-        ET.SubElement(direction_type, "words").text = block.text
+    sound_tempo = _direction_value(direction_type, block)
     if block.direction_voice:
         ET.SubElement(direction, "voice").text = block.direction_voice
     if block.staff:
@@ -137,17 +97,7 @@ def _append_print_xml(parent: ET.Element, measure: Measure) -> None:
 
 
 def _append_barline_xml(parent: ET.Element, measure: Measure) -> None:
-    ending_start = getattr(measure, "ending_start", None)
-    if measure.repeat_start or ending_start is not None:
-        barline = ET.SubElement(parent, "barline", {"location": "left"})
-        if ending_start is not None:
-            ET.SubElement(
-                barline,
-                "ending",
-                {"number": ending_start, "type": "start"},
-            )
-        if measure.repeat_start:
-            ET.SubElement(barline, "repeat", {"direction": "forward"})
+    _left_barline(parent, measure)
 
     ending_stop = getattr(measure, "ending_stop", None)
     ending_discontinue = getattr(measure, "ending_discontinue", None)
@@ -177,3 +127,70 @@ def _append_barline_xml(parent: ET.Element, measure: Measure) -> None:
             if measure.repeat_count > 1:
                 repeat_attributes["times"] = str(measure.repeat_count)
             ET.SubElement(barline, "repeat", repeat_attributes)
+
+
+def _labels(measure: Measure, allow_tempo: bool) -> list[TextBlock]:
+    blocks = [
+        block
+        for block in measure.text_blocks
+        if block.role not in {"measure_number", "lyric", "title"}
+        and block.text.strip()
+        and (allow_tempo or block.direction_kind != "metronome")
+    ]
+    return blocks
+
+
+def _metronome(direction_type: ET.Element, block: TextBlock) -> str | None:
+    sound_tempo = None
+    match = re.fullmatch(
+        r"(.+?)(\.*)=(\d+(?:\.\d+)?)",
+        block.text.strip(),
+    )
+    unit_token = match.group(1) if match else ""
+    beat_unit = METRONOME_SYMBOL_TO_MUSICXML_UNIT.get(
+        unit_token,
+        unit_token if unit_token in MUSICXML_METRONOME_UNIT_TO_SYMBOL else None,
+    )
+    if match and beat_unit is not None:
+        metronome = ET.SubElement(direction_type, "metronome")
+        ET.SubElement(metronome, "beat-unit").text = beat_unit
+        for _dot in match.group(2):
+            ET.SubElement(metronome, "beat-unit-dot")
+        ET.SubElement(metronome, "per-minute").text = match.group(3)
+        sound_tempo = match.group(3)
+    else:
+        ET.SubElement(direction_type, "words").text = block.text
+    return sound_tempo
+
+
+def _left_barline(parent: ET.Element, measure: Measure) -> None:
+    ending_start = getattr(measure, "ending_start", None)
+    if measure.repeat_start or ending_start is not None:
+        barline = ET.SubElement(parent, "barline", {"location": "left"})
+        if ending_start is not None:
+            ET.SubElement(
+                barline,
+                "ending",
+                {"number": ending_start, "type": "start"},
+            )
+        if measure.repeat_start:
+            ET.SubElement(barline, "repeat", {"direction": "forward"})
+
+
+def _direction_value(direction_type: ET.Element, block: TextBlock) -> str | None:
+    kind = block.direction_kind or "words"
+    sound_tempo: str | None = None
+    if kind == "dynamics" and block.text in DYNAMICS:
+        dynamics = ET.SubElement(direction_type, "dynamics")
+        ET.SubElement(dynamics, block.text)
+    elif kind == "rehearsal":
+        ET.SubElement(direction_type, "rehearsal").text = block.text
+    elif kind == "metronome":
+        sound_tempo = _metronome(direction_type, block)
+    elif kind in {"wedge", "pedal", "octave-shift"} and block.direction_attributes.get(
+        "type"
+    ):
+        ET.SubElement(direction_type, kind, dict(block.direction_attributes))
+    else:
+        ET.SubElement(direction_type, "words").text = block.text
+    return sound_tempo

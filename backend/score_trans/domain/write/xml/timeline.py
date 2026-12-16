@@ -1,6 +1,8 @@
 """把同时发声的事件放在同一时间轴，换声部之前先恢复小节游标。"""
 
 from __future__ import annotations
+from dataclasses import dataclass
+from .notes import OutputLane, NoteTiming
 
 import xml.etree.ElementTree as ET
 from fractions import Fraction
@@ -12,6 +14,14 @@ from ....models.score import (
 )
 from .directions import _append_direction_xml, _block_start, _has_matching_direction
 from .notes import _append_event_xml
+
+
+@dataclass(frozen=True, slots=True)
+class _Timeline:
+    parent: ET.Element
+    key: str
+    divisions: int
+    directions: list[TextBlock]
 
 
 def _append_measure_timeline(
@@ -33,70 +43,17 @@ def _append_measure_timeline(
     emit_voice = len(groups) > 1 or any(
         event.voice is not None for event in measure.events
     )
-    overall_span = max(
-        (
-            start + event.duration
-            for events in groups.values()
-            for _, event, start in events
-        ),
-        default=Fraction(0, 1),
-    )
-    overall_span = max(
-        [overall_span, *(_block_start(block) for block in direction_blocks)]
-    )
+    overall_span = _timeline_span(groups, direction_blocks)
+    context = _Timeline(parent, measure_key, divisions, direction_blocks)
     cursor = Fraction(0, 1)
     for group_index, ((staff, voice), events) in enumerate(groups.items()):
-        output_voice = voice if emit_voice else None
+        lane = OutputLane(voice if emit_voice else None, staff)
         if group_index:
             cursor = _append_cursor_move(parent, cursor, Fraction(0, 1), divisions)
 
-        timeline: list[tuple[Fraction, int, int, Event | TextBlock]] = [
-            (start, 1, source_index, event) for source_index, event, start in events
-        ]
-        if group_index == 0:
-            timeline.extend(
-                (_block_start(block), 0, block_index, block)
-                for block_index, block in enumerate(direction_blocks)
-            )
-        timeline.sort(key=lambda item: (item[0], item[1], item[2]))
+        timeline = _timeline(events, group_index, direction_blocks)
 
-        group_span = Fraction(0, 1)
-        for start, _, _, item in timeline:
-            cursor = _append_cursor_move(
-                parent,
-                cursor,
-                start,
-                divisions,
-                voice=output_voice,
-                staff=staff,
-            )
-            if isinstance(item, TextBlock):
-                _append_direction_xml(parent, item)
-                group_span = max(group_span, start)
-                continue
-            _append_event_xml(
-                parent,
-                item,
-                measure_key,
-                divisions,
-                suppress_dynamic=_has_matching_direction(
-                    item,
-                    start,
-                    direction_blocks,
-                ),
-                output_voice=output_voice,
-                output_staff=item.staff or staff,
-            )
-            cursor = start + item.duration
-            group_span = max(group_span, cursor)
-        cursor = _append_cursor_move(
-            parent,
-            cursor,
-            group_span,
-            divisions,
-            voice=output_voice,
-            staff=staff,
-        )
+        cursor = _write_lane(context, lane, timeline, cursor)
 
     last_staff, last_voice = next(reversed(groups))
     _append_cursor_move(
@@ -104,8 +61,7 @@ def _append_measure_timeline(
         cursor,
         overall_span,
         divisions,
-        voice=last_voice if emit_voice else None,
-        staff=last_staff,
+        lane=OutputLane(last_voice if emit_voice else None, last_staff),
     )
 
 
@@ -148,9 +104,9 @@ def _append_cursor_move(
     target: Fraction,
     divisions: int,
     *,
-    voice: str | None = None,
-    staff: str | None = None,
+    lane: OutputLane = OutputLane(),
 ) -> Fraction:
+    voice, staff = lane.voice, lane.staff
     if target == cursor:
         return cursor
     if target < cursor:
@@ -166,3 +122,74 @@ def _append_cursor_move(
         if staff:
             ET.SubElement(move, "staff").text = staff
     return target
+
+
+def _timeline(
+    events: list[tuple[int, Event, Fraction]],
+    group_index: int,
+    direction_blocks: list[TextBlock],
+) -> list[tuple[Fraction, int, int, Event | TextBlock]]:
+    timeline: list[tuple[Fraction, int, int, Event | TextBlock]] = [
+        (start, 1, source_index, event) for source_index, event, start in events
+    ]
+    if group_index == 0:
+        timeline.extend(
+            (_block_start(block), 0, block_index, block)
+            for block_index, block in enumerate(direction_blocks)
+        )
+    timeline.sort(key=lambda item: (item[0], item[1], item[2]))
+    return timeline
+
+
+def _write_lane(
+    context: _Timeline,
+    lane: OutputLane,
+    timeline: list[tuple[Fraction, int, int, Event | TextBlock]],
+    cursor: Fraction,
+) -> Fraction:
+    parent, measure_key, divisions, direction_blocks = (
+        context.parent,
+        context.key,
+        context.divisions,
+        context.directions,
+    )
+    group_span = Fraction(0, 1)
+    for start, _, _, item in timeline:
+        cursor = _append_cursor_move(parent, cursor, start, divisions, lane=lane)
+        if isinstance(item, TextBlock):
+            _append_direction_xml(parent, item)
+            group_span = max(group_span, start)
+            continue
+        _append_event_xml(
+            parent,
+            item,
+            NoteTiming(measure_key, divisions),
+            suppress_dynamic=_has_matching_direction(
+                item,
+                start,
+                direction_blocks,
+            ),
+            lane=OutputLane(lane.voice, item.staff or lane.staff),
+        )
+        cursor = start + item.duration
+        group_span = max(group_span, cursor)
+    cursor = _append_cursor_move(parent, cursor, group_span, divisions, lane=lane)
+    return cursor
+
+
+def _timeline_span(
+    groups: dict[tuple[str | None, str], list[tuple[int, Event, Fraction]]],
+    direction_blocks: list[TextBlock],
+) -> Fraction:
+    overall_span = max(
+        (
+            start + event.duration
+            for events in groups.values()
+            for _, event, start in events
+        ),
+        default=Fraction(0, 1),
+    )
+    overall_span = max(
+        [overall_span, *(_block_start(block) for block in direction_blocks)]
+    )
+    return overall_span

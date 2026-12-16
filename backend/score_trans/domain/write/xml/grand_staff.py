@@ -62,10 +62,7 @@ def combine_staves(group: list[JianpuScore]) -> JianpuScore:
         return first
     if any(len(part.measures) != len(first.measures) for part in group):
         raise ValueError("同一乐器各谱表的小节数必须一致")
-    clefs = {}
-    for i, part in enumerate(group, 1):
-        default = ("F", 4) if i == 2 else ("G", 2)
-        clefs[str(i)] = (part.clef_sign or default[0], part.clef_line or default[1])
+    clefs = _staff_clefs(group)
     return replace(
         first,
         part_staff=None,
@@ -80,3 +77,11 @@ def combine_staves(group: list[JianpuScore]) -> JianpuScore:
             for block in score.text_blocks
         ],
     )
+
+
+def _staff_clefs(group: list[JianpuScore]) -> dict[str, tuple[str, int]]:
+    clefs = {}
+    for i, part in enumerate(group, 1):
+        default = ("F", 4) if i == 2 else ("G", 2)
+        clefs[str(i)] = (part.clef_sign or default[0], part.clef_line or default[1])
+    return clefs

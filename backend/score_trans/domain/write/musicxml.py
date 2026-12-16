@@ -1,6 +1,7 @@
 """按分谱写入乐器与谱表，每个小节独立计算游标。"""
 
 from __future__ import annotations
+from ...models.score import Measure, TextBlock
 
 import json
 import xml.etree.ElementTree as ET
@@ -49,44 +50,8 @@ def scores_to_musicxml(
         ET.SubElement(
             miscellaneous, "miscellaneous-field", {"name": "score-trans-part-groups"}
         ).text = json.dumps([score.part_group for score in scores])
-    lyric_positions: list[dict[str, object]] = []
-    for score_index, score in enumerate(rendered_scores, start=1):
-        for measure_index, measure in enumerate(score.measures, start=1):
-            for block in measure.text_blocks:
-                if block.role != "lyric" or block.bbox is not None:
-                    continue
-                lyric_positions.append(
-                    {
-                        "part": score_index,
-                        "measure": measure_index,
-                        "verse": block.lyric_verse or 1,
-                        "text": block.text,
-                        "start": [
-                            (block.start or Fraction(0)).numerator,
-                            (block.start or Fraction(0)).denominator,
-                        ],
-                        "duration": [
-                            block.duration.numerator,
-                            block.duration.denominator,
-                        ]
-                        if block.duration is not None
-                        else None,
-                    }
-                )
-    if lyric_positions:
-        ET.SubElement(
-            miscellaneous,
-            "miscellaneous-field",
-            {"name": "score-trans-lyric-positions"},
-        ).text = json.dumps(lyric_positions, ensure_ascii=False, separators=(",", ":"))
-    part_list = ET.SubElement(root, "part-list")
-    for index, score in enumerate(rendered_scores, start=1):
-        score_part = ET.SubElement(
-            part_list,
-            "score-part",
-            {"id": f"P{index}"},
-        )
-        ET.SubElement(score_part, "part-name").text = _score_part_name(score)
+    _write_positions(miscellaneous, rendered_scores)
+    _part_list(root, rendered_scores)
 
     for index, score in enumerate(rendered_scores, start=1):
         part = ET.SubElement(root, "part", {"id": f"P{index}"})
@@ -176,15 +141,12 @@ def _append_score_measures(
                 )
             previous_key = measure_key
             previous_time = measure_time
-        direction_blocks = _measure_direction_blocks(
+        direction_blocks = _measure_directions(
             score,
             source_measure,
-            measure_index=index,
-            tempo=measure_tempo,
-            emit_tempo=emit_tempo_map
-            and measure_tempo is not None
-            and (index == 1 or measure_tempo != previous_tempo),
-            allow_tempo=emit_tempo_map,
+            index,
+            measure_tempo if index == 1 or measure_tempo != previous_tempo else None,
+            emit_tempo_map,
         )
         _append_measure_timeline(
             measure,
@@ -211,3 +173,81 @@ def _score_divisions(score: JianpuScore) -> int:
         if block.start is not None:
             divisions = lcm(divisions, block.start.denominator)
     return max(1, divisions)
+
+
+def _lyric_position(
+    score_index: int,
+    measure_index: int,
+    block: TextBlock,
+    lyric_positions: list[dict[str, object]],
+) -> None:
+    lyric_positions.append(
+        {
+            "part": score_index,
+            "measure": measure_index,
+            "verse": block.lyric_verse or 1,
+            "text": block.text,
+            "start": [
+                (block.start or Fraction(0)).numerator,
+                (block.start or Fraction(0)).denominator,
+            ],
+            "duration": [
+                block.duration.numerator,
+                block.duration.denominator,
+            ]
+            if block.duration is not None
+            else None,
+        }
+    )
+
+
+def _write_positions(
+    miscellaneous: ET.Element, rendered_scores: list[JianpuScore]
+) -> None:
+    lyric_positions: list[dict[str, object]] = []
+    for score_index, score in enumerate(rendered_scores, start=1):
+        _score_positions(score, score_index, lyric_positions)
+    if lyric_positions:
+        ET.SubElement(
+            miscellaneous,
+            "miscellaneous-field",
+            {"name": "score-trans-lyric-positions"},
+        ).text = json.dumps(lyric_positions, ensure_ascii=False, separators=(",", ":"))
+
+
+def _part_list(root: ET.Element, rendered_scores: list[JianpuScore]) -> None:
+    part_list = ET.SubElement(root, "part-list")
+    for index, score in enumerate(rendered_scores, start=1):
+        score_part = ET.SubElement(
+            part_list,
+            "score-part",
+            {"id": f"P{index}"},
+        )
+        ET.SubElement(score_part, "part-name").text = _score_part_name(score)
+
+
+def _score_positions(
+    score: JianpuScore, score_index: int, lyric_positions: list[dict[str, object]]
+) -> None:
+    for measure_index, measure in enumerate(score.measures, start=1):
+        for block in measure.text_blocks:
+            if block.role != "lyric" or block.bbox is not None:
+                continue
+            _lyric_position(score_index, measure_index, block, lyric_positions)
+
+
+def _measure_directions(
+    score: JianpuScore,
+    source_measure: Measure,
+    index: int,
+    tempo: int | None,
+    emit_tempo_map: bool,
+) -> list[TextBlock]:
+    direction_blocks = _measure_direction_blocks(
+        score,
+        source_measure,
+        measure_index=index,
+        tempo=tempo if emit_tempo_map else None,
+        allow_tempo=emit_tempo_map,
+    )
+    return direction_blocks
