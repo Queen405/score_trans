@@ -29,13 +29,7 @@ def apply_text_anchors(score: JianpuScore, anchors: list[TextAnchor]) -> None:
             if block is not None:
                 _add_source(block, anchor.source_id)
             continue
-        event = prefixes.get(anchor.start_utf16) or _event_for_anchor(events, anchor)
-        if event is None or not _matches_dynamic(event, anchor, text):
-            continue
-        _add_source(event.source_ids, anchor.source_id)
-        role_sources = event.source_roles.setdefault(_anchor_role(event, anchor), [])
-        _add_source(role_sources, anchor.source_id)
-        _bind_slot(event, anchor, text, role_sources.index(anchor.source_id))
+        _bind_event(events, prefixes, anchor, text)
 
 
 def _grace_offsets(events: list[Event]) -> dict[int, JianpuPitch]:
@@ -191,3 +185,15 @@ def slot_sources(event: Event, role: str, key: str, ordinal: int) -> list[str]:
     ids = event.source_roles.get(role, [])
     index = event.source_slots.get(key) if event.source_slots else ordinal
     return [] if index is None else ids[index : index + 1]
+
+
+def _bind_event(
+    events: list[Event], prefixes: dict[int, Event], anchor: TextAnchor, text: bytes
+) -> None:
+    event = prefixes.get(anchor.start_utf16) or _event_for_anchor(events, anchor)
+    if event is None or not _matches_dynamic(event, anchor, text):
+        return
+    _add_source(event.source_ids, anchor.source_id)
+    role_sources = event.source_roles.setdefault(_anchor_role(event, anchor), [])
+    _add_source(role_sources, anchor.source_id)
+    _bind_slot(event, anchor, text, role_sources.index(anchor.source_id))

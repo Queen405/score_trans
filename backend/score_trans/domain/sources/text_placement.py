@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ...models.provenance.schemas import TextPlacementAnchor
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -40,24 +41,10 @@ def place_source_text_attachments(
     for source_page_index, attachments in enumerate(attachments_by_source_page):
         for attachment in filterfalse(is_part_name, attachments):
             anchor = attachment.anchor
-            if anchor.kind == "score_start":
-                page_index = 0
-                anchor_box = BoundingBox(
-                    x=_SAFE_X,
-                    y=_SAFE_TOP + header_lane * 30.0,
-                    width=1,
-                    height=1,
+            if anchor.kind in {"score_start", "score_end"}:
+                page_index, anchor_box, header_lane, footer_lane = _edge_anchor(
+                    anchor, header_lane, footer_lane, len(layout_svgs)
                 )
-                header_lane += 1
-            elif anchor.kind == "score_end":
-                page_index = max(0, len(layout_svgs) - 1)
-                anchor_box = BoundingBox(
-                    x=_SAFE_X,
-                    y=_A4_HEIGHT - _SAFE_BOTTOM - 28.0 - footer_lane * 30.0,
-                    width=1,
-                    height=1,
-                )
-                footer_lane += 1
             else:
                 page_index, anchor_box = _source_anchor_target(
                     source_page_index,
@@ -66,34 +53,8 @@ def place_source_text_attachments(
                     measure_ranges_by_page,
                 )
 
-            font_size = _font_size(attachment.font_size)
-            width = _text_width(attachment, font_size)
-            placement = _placement(attachment.role)
-            lane_key = (
-                page_index,
-                round((anchor_box.x + anchor_box.width / 2) / 160),
-                placement,
-            )
-            lane = lanes[lane_key]
-            lanes[lane_key] += 1
-            bbox = _render_bbox(
-                attachment,
-                anchor_box,
-                width,
-                font_size,
-                placement,
-                lane,
-            )
-            block_id = f"p{source_page_index}|{attachment.id}"
-            rendered_block = RenderedTextBlock(
-                id=block_id,
-                source_page_index=source_page_index,
-                source_attachment_id=attachment.id,
-                text=attachment.text,
-                role=attachment.role,
-                bbox=bbox,
-                font_size=font_size,
-                anchor=attachment.anchor,
+            rendered_block = _render_text(
+                attachment, source_page_index, page_index, anchor_box, lanes
             )
             rendered[page_index].append(rendered_block)
 
@@ -133,23 +94,14 @@ def _relative_render_page(
     relative_y: float | None,
     measure_ranges_by_page: list[list[RenderPageMeasureRange]],
 ) -> int:
-    matches = [
-        (page_index, item)
-        for page_index, ranges in enumerate(measure_ranges_by_page)
-        for item in ranges
-        if item.source_page_index == source_page_index
-    ]
+    matches = _page_matches(source_page_index, measure_ranges_by_page)
     if not matches:
         if not measure_ranges_by_page:
             return 0
         return min(source_page_index, len(measure_ranges_by_page) - 1)
 
     ratio = max(0.0, min(1.0, relative_y if relative_y is not None else 0.5))
-    numbered = [
-        (page_index, item)
-        for page_index, item in matches
-        if item.start_measure_number is not None and item.end_measure_number is not None
-    ]
+    numbered = _numbered_ranges(matches)
     if numbered:
         start = min(item.start_measure_number for _, item in numbered)
         end = max(item.end_measure_number for _, item in numbered)
@@ -174,8 +126,7 @@ def _render_anchor_lookup(layout_svgs: list[str]) -> dict[str, tuple[int, Boundi
             if bbox is None:
                 continue
             for source_id in (element.get("data-source-ids") or "").split():
-                if source_id:
-                    lookup[source_id] = (page_index, bbox)
+                lookup[source_id] = (page_index, bbox)
     return lookup
 
 
@@ -194,11 +145,11 @@ def _data_bbox(value: str | None) -> BoundingBox | None:
 def _render_bbox(
     attachment: SourceTextAttachment,
     anchor: BoundingBox,
-    width: float,
     font_size: float,
     placement: str,
     lane: int,
 ) -> BoundingBox:
+    width = _text_width(attachment, font_size)
     center_x = anchor.x + anchor.width / 2
     x = center_x - width / 2 + attachment.anchor.offset_x
     if placement == "below":
@@ -230,3 +181,88 @@ def _font_size(value: float | None) -> float:
 def _text_width(attachment: SourceTextAttachment, font_size: float) -> float:
     estimated = max(80.0, len(attachment.text) * font_size * 0.8)
     return min(_A4_WIDTH - _SAFE_X * 2, estimated)
+
+
+def _render_text(
+    attachment: SourceTextAttachment,
+    source_page_index: int,
+    page_index: int,
+    anchor_box: BoundingBox,
+    lanes: dict[tuple[int, int, str], int],
+) -> RenderedTextBlock:
+    font_size = _font_size(attachment.font_size)
+
+    placement = _placement(attachment.role)
+    lane_key = (
+        page_index,
+        round((anchor_box.x + anchor_box.width / 2) / 160),
+        placement,
+    )
+    lane = lanes[lane_key]
+    lanes[lane_key] += 1
+    bbox = _render_bbox(
+        attachment,
+        anchor_box,
+        font_size,
+        placement,
+        lane,
+    )
+    block_id = f"p{source_page_index}|{attachment.id}"
+    rendered_block = RenderedTextBlock(
+        id=block_id,
+        source_page_index=source_page_index,
+        source_attachment_id=attachment.id,
+        text=attachment.text,
+        role=attachment.role,
+        bbox=bbox,
+        font_size=font_size,
+        anchor=attachment.anchor,
+    )
+    return rendered_block
+
+
+def _edge_anchor(
+    anchor: TextPlacementAnchor, header_lane: int, footer_lane: int, page_count: int
+) -> tuple[int, BoundingBox, int, int]:
+    if anchor.kind == "score_start":
+        page_index = 0
+        anchor_box = BoundingBox(
+            x=_SAFE_X,
+            y=_SAFE_TOP + header_lane * 30.0,
+            width=1,
+            height=1,
+        )
+        header_lane += 1
+    else:
+        page_index = max(0, page_count - 1)
+        anchor_box = BoundingBox(
+            x=_SAFE_X,
+            y=_A4_HEIGHT - _SAFE_BOTTOM - 28.0 - footer_lane * 30.0,
+            width=1,
+            height=1,
+        )
+        footer_lane += 1
+    return page_index, anchor_box, header_lane, footer_lane
+
+
+def _page_matches(
+    source_page_index: int, measure_ranges_by_page: list[list[RenderPageMeasureRange]]
+) -> list[tuple[int, RenderPageMeasureRange]]:
+    matches = [
+        (page_index, item)
+        for page_index, ranges in enumerate(measure_ranges_by_page)
+        for item in ranges
+        if item.source_page_index == source_page_index
+    ]
+    return matches
+
+
+def _numbered_ranges(
+    matches: list[tuple[int, RenderPageMeasureRange]],
+) -> list[tuple[int, RenderPageMeasureRange]]:
+    numbered = [
+        (page_index, item)
+        for page_index, item in matches
+        if item.start_measure_number is not None and item.end_measure_number is not None
+    ]
+    return numbered

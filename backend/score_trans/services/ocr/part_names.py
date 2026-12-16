@@ -35,23 +35,7 @@ def _part_center(part: ET.Element) -> tuple[float, float]:
 
 def _systems(omr: Path) -> list[list[PartPosition]]:
     if omr.suffix == ".json":
-        from ..correct.entity_service import load_source_map
-
-        groups: dict[int, dict[str, list[tuple[float, float]]]] = {}
-        for system, pid, left, center in load_source_map(omr).positions:
-            groups.setdefault(system, {}).setdefault(pid, []).append((left, center))
-        return [
-            [
-                PartPosition(
-                    pid,
-                    min(x for x, _ in pts),
-                    sum(y for _, y in pts) / len(pts),
-                    len(pts),
-                )
-                for pid, pts in row.items()
-            ]
-            for row in groups.values()
-        ]
+        return _copista_systems(omr)
     with ZipFile(omr) as archive:
         data = safe_zip_member_bytes(archive, "sheet#1/sheet#1.xml")
     root = safe_xml_fromstring(data, source=omr.name)
@@ -198,3 +182,23 @@ def _recognize_part_names(
     except Exception as exc:
         logger.warning("跳过分谱名识别 (%s)", type(exc).__name__)
     return result
+
+
+def _copista_systems(omr: Path) -> list[list[PartPosition]]:
+    from ..correct.entity_service import load_source_map
+
+    groups: dict[int, dict[str, list[tuple[float, float]]]] = {}
+    for system, pid, left, center in load_source_map(omr).positions:
+        groups.setdefault(system, {}).setdefault(pid, []).append((left, center))
+    return [
+        [
+            PartPosition(
+                pid,
+                min(x for x, _ in pts),
+                sum(y for _, y in pts) / len(pts),
+                len(pts),
+            )
+            for pid, pts in row.items()
+        ]
+        for row in groups.values()
+    ]
