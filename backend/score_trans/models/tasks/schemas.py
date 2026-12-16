@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from ...models.common.messages import LocalizedMessage
-from ..ai.schemas import AiTranscribeResponse
+from ..ai.schemas import AiTranscribeResponse, ReviewResult
 from ..pipeline.schemas import PipelineResponse
 from ..recognize.schemas import RecognizeResponse
 
@@ -22,7 +22,7 @@ class TaskStatusEvent(BaseModel):
 
 # 结果仅出现在任务详情中。进度广播和批量状态查询不携带谱面正文。
 TaskResult = Annotated[
-    AiTranscribeResponse | PipelineResponse | RecognizeResponse,
+    ReviewResult | AiTranscribeResponse | PipelineResponse | RecognizeResponse,
     Field(discriminator="kind"),
 ]
 

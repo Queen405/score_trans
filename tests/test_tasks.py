@@ -444,6 +444,7 @@ def test_task_result_schema_discriminates_all_current_engines() -> None:
     assert set(adapter.json_schema()["discriminator"]["mapping"]) == {
         "pipeline",
         "recognition",
+        "review",
         "transcription",
     }
     with pytest.raises(ValidationError):
