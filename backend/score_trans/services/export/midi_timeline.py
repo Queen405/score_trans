@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from score_trans.config.settings import MIDI_TICKS_PER_BEAT
 
 from ...domain.notation.constants import KEY_TO_TONIC, MAJOR_SCALE
-from ...domain.playback.midi_ornaments import midi_note_windows
+from ...domain.playback.midi_ornaments import MidiTiming, midi_note_windows
 from ...domain.playback.playback_timeline import (
     event_onsets,
     playback_visits,
@@ -119,10 +119,7 @@ def _schedule_measure(
             _midi_pitches(event.pitches, measure.target_key),
             _midi_pitches(event.grace_before, measure.target_key),
             _midi_pitches(event.grace_after, measure.target_key),
-            start=start,
-            end=end,
-            bpm=bpm,
-            ppq=_TICKS_PER_BEAT,
+            MidiTiming(start, end, bpm, _TICKS_PER_BEAT),
         )
         track.notes.append((event, windows))
         markers.add(onset, interval, windows)

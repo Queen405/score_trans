@@ -10,45 +10,21 @@ MusicXML 解析会保留 ``Event.voice`` / ``Event.staff`` / ``Event.start``，
 
 from __future__ import annotations
 
-import re
+from .staff_names import (
+    split_staff_name as split_staff_name,
+    is_grand_staff_name as is_grand_staff_name,
+)
+from .voice_directions import _assign_voice_ranges
 from dataclasses import replace
 from fractions import Fraction
 from itertools import groupby
 
-from ...models.score import Event, JianpuScore, Measure, TextBlock
+from ...models.score import Event, JianpuScore, Measure
 from ..playback.playback_timeline import event_onsets, measure_boundaries
-from ..notation.range_marks import OCTAVES
 from .voice_padding import fill_voice_measure
 
 # 声线键：(staff, voice)。voice 缺失时按 "1" 归一，与既有拍平逻辑一致。
 LaneKey = tuple[str | None, str]
-
-_STAFF_SUFFIX = re.compile(r"\s*\(\s*staff\s*(\d+)\s*\)\s*$", re.I)
-_GRAND_STAFF_NAMES = frozenset(
-    {
-        "piano",
-        "grand piano",
-        "钢琴",
-        "organ",
-        "管风琴",
-        "accordion",
-        "手风琴",
-        "harp",
-        "竖琴",
-        "扬琴",
-    }
-)
-
-
-def split_staff_name(name: str) -> tuple[str, str | None]:
-    """Separate the existing staff suffix from the part's displayed name."""
-    match = _STAFF_SUFFIX.search(name)
-    return (name[: match.start()].strip(), match[1]) if match else (name, None)
-
-
-def is_grand_staff_name(name: str) -> bool:
-    label, _ = split_staff_name(name)
-    return " ".join(label.casefold().split()) in _GRAND_STAFF_NAMES
 
 
 def lane_key(event: Event) -> LaneKey:
@@ -238,36 +214,15 @@ def _complete_musicxml_staves(
     return result
 
 
-def _split_directions(measure: Measure, index: int, voice: str) -> list[TextBlock]:
-    """音符声线拆为单独分谱后，范围记号改用新分谱的第一声线。"""
-    blocks = []
-    for block in measure.text_blocks:
-        if block.direction_kind in {"wedge", "octave-shift"}:
-            if block.direction_voice == voice or (
-                block.direction_voice is None and index == 0
-            ):
-                blocks.append(replace(block, direction_lane=1, direction_voice="1"))
-        elif index == 0:
-            blocks.append(block)
-    return blocks
-
-
 def _preserve_voice_page(
     scores: list[JianpuScore], plan: VoicePlan, *, keep_measure_rests: bool
 ) -> list[JianpuScore]:
-    cells = [
-        [score.measures[i] if i < len(score.measures) else None for score in scores]
-        for i in range(max(len(score.measures) for score in scores))
-    ]
-    edges = measure_boundaries(cells)
-    spans = [end - start for start, end in zip(edges, edges[1:])]
+    spans = _voice_spans(scores)
 
     rows: list[JianpuScore] = []
     for score in _complete_musicxml_staves(scores, plan):
         voices = plan.get(_staff_key(score)) or ("1",)
-        staff = score.part_staff or next(
-            (e.staff for m in score.measures for e in m.events if e.staff), None
-        )
+        staff = _score_staff(score)
         measures_by_voice = _voice_measures(
             score, spans, staff, voices, keep_measure_rests=keep_measure_rests
         )
@@ -320,17 +275,18 @@ def _voice_measures(
     return measures_by_voice
 
 
-def _assign_voice_ranges(row: Measure, source: Measure, index: int, voice: str) -> None:
-    """无声线标识的原谱标记只绘制一次，其余行直接写实际音高。"""
-    row.text_blocks = _split_directions(source, index, voice)
-    row.ranges = [
-        replace(seg, lane=1, voice="1")
-        for seg in source.ranges
-        if (seg.voice == voice if seg.voice else index == 0)
+def _voice_spans(scores: list[JianpuScore]) -> list[Fraction]:
+    cells = [
+        [score.measures[i] if i < len(score.measures) else None for score in scores]
+        for i in range(max(len(score.measures) for score in scores))
     ]
-    octaves = [seg for seg in row.ranges if seg.sign in OCTAVES]
-    for event in row.events:
-        if event.display_octaves and not any(
-            seg.start <= (event.start or 0) < seg.end for seg in octaves
-        ):
-            event.display_octaves = 0
+    edges = measure_boundaries(cells)
+    spans = [end - start for start, end in zip(edges, edges[1:])]
+    return spans
+
+
+def _score_staff(score: JianpuScore) -> str | None:
+    staff = score.part_staff or next(
+        (e.staff for m in score.measures for e in m.events if e.staff), None
+    )
+    return staff

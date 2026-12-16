@@ -32,13 +32,18 @@ def find_measure_count_mismatch(
         counts = [len(score.measures) for score in group]
         if len(set(counts)) <= 1:
             continue
-        details = "、".join(
-            f"{score.part_name or f'声部{score.part_index + 1}'}={counts[i]}"
-            for i, score in enumerate(group)
-        )
+        details = _count_details(group, counts)
         if multi_page:
             return page_index, msg(
                 "diagnostic.pagePartCounts", page=page_index + 1, counts=details
             )
         return page_index, msg("diagnostic.partCounts", counts=details)
     return None
+
+
+def _count_details(group: list[JianpuScore], counts: list[int]) -> str:
+    details = "、".join(
+        f"{score.part_name or f'声部{score.part_index + 1}'}={counts[i]}"
+        for i, score in enumerate(group)
+    )
+    return details

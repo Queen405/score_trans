@@ -176,10 +176,6 @@ def playback_visits(cells: list[list[Measure | None]]) -> list[MeasureVisit]:
     boundaries = measure_boundaries(cells)
     house_at = _house_numbers_per_cell(cells)
 
-    def plays(index: int, pass_number: int) -> bool:
-        house = house_at.get(index)
-        return house is None or pass_number in ending_pass_numbers(house)
-
     sequence: list[int] = []
     index = 0
     section_start = 0
@@ -197,22 +193,7 @@ def playback_visits(cells: list[list[Measure | None]]) -> list[MeasureVisit]:
                 section_start = index
             continue
 
-        count = _repeat_count(cells[repeat_end])
-        tail_end = _ending_tail_end(cells, house_at, repeat_end)
-        for pass_number in range(1, count + 1):
-            sequence.extend(
-                cell_index
-                for cell_index in range(index, repeat_end)
-                if plays(cell_index, pass_number)
-            )
-            if plays(repeat_end, pass_number):
-                sequence.append(repeat_end)
-            sequence.extend(
-                cell_index
-                for cell_index in range(repeat_end + 1, tail_end)
-                if plays(cell_index, pass_number)
-            )
-        index = tail_end
+        index = _repeat_visits(cells, house_at, index, repeat_end, sequence)
         section_start = index
 
     visits: list[MeasureVisit] = []
@@ -224,3 +205,19 @@ def playback_visits(cells: list[list[Measure | None]]) -> list[MeasureVisit]:
         )
         cursor += duration
     return visits
+
+
+def _repeat_visits(
+    cells: list[list[Measure | None]],
+    house_at: dict[int, str],
+    index: int,
+    repeat_end: int,
+    sequence: list[int],
+) -> int:
+    tail_end = _ending_tail_end(cells, house_at, repeat_end)
+    for pass_number in range(1, _repeat_count(cells[repeat_end]) + 1):
+        for cell_index in range(index, tail_end):
+            house = house_at.get(cell_index)
+            if house is None or pass_number in ending_pass_numbers(house):
+                sequence.append(cell_index)
+    return tail_end
