@@ -42,6 +42,9 @@ class DeepSeekVisionProvider(OpenAICompatibleVisionTranscriber):
         self.dry_run = dry_run
         self.max_tokens = profile.max_tokens
 
+    def review_options(self, thinking: bool) -> dict[str, Any]:
+        return self.extra_body if thinking else {"thinking": {"type": "disabled"}}
+
 
 class DeepSeekChatProvider(OpenAICompatibleChatProvider):
     def __init__(

@@ -27,8 +27,10 @@ def request() -> AiMeasureReviewRequest:
     )
 
 
-def test_vision_context(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("thinking", [True, False])
+def test_vision_context(monkeypatch: pytest.MonkeyPatch, thinking: bool) -> None:
     req = request()
+    req.thinking = thinking
     sent = {}
 
     def complete(**kwargs: object) -> list[StreamChunk]:
@@ -40,7 +42,12 @@ def test_vision_context(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.start == DOC.rindex("1")
     assert response.original_text == "1 2 3 4"
     assert response.result == "2 2 3 4"
-    assert sent["extra_body"]["thinking"]["type"] == "enabled"
+    assert sent["extra_body"] == (
+        {"thinking": {"type": "enabled"}, "reasoning_effort": "max"}
+        if thinking
+        else {"thinking": {"type": "disabled"}}
+    )
+    assert DeepSeekVisionProvider.extra_body["thinking"]["type"] == "enabled"
     prompt, scan, overlay = sent["messages"][1]["content"]
     assert scan["image_url"]["url"] == req.original_png
     assert overlay["image_url"]["url"] == req.overlay_png
@@ -87,7 +94,7 @@ def test_piano_measure_reviews_both_staves_once(
     provider = DeepSeekVisionProvider(api_key="test")
     calls = []
 
-    def answer(prompt: str, images: tuple[str, str]) -> str:
+    def answer(prompt: str, images: tuple[str, str], thinking: bool) -> str:
         calls.append(json.loads(prompt.splitlines()[-1]))
         return "2 2 3 4" if len(calls) == 1 else "5 6 7 2"
 

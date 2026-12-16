@@ -135,10 +135,15 @@ class OpenAICompatibleVisionTranscriber:
             extra_body=self.extra_body,
         )
 
-    def review_measure(self, prompt: str, images: tuple[str, str]) -> str:
+    def review_options(self, thinking: bool) -> dict[str, Any]:
+        return {"enable_thinking": thinking}
+
+    def review_measure(
+        self, prompt: str, images: tuple[str, str], thinking: bool
+    ) -> str:
         if not self.api_key or self.dry_run:
             raise AITranscriptionError("Missing vision transcription API key")
-        options = self.extra_body or {"enable_thinking": True}
+        options = self.review_options(thinking)
         try:
             chunks = chat_completion_chunks(
                 base_url=self.base_url,

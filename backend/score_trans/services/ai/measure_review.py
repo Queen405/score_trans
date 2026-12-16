@@ -147,7 +147,10 @@ def review_score_measure(
     fragment = _fragment(xml, req)
     staffs = _locate(req, fragment)
     images = (req.original_png, req.overlay_png)
-    return [_review_staff(provider, staff, fragment, images) for staff in staffs]
+    return [
+        _review_staff(provider, staff, fragment, images, req.thinking)
+        for staff in staffs
+    ]
 
 
 def _review_staff(
@@ -155,11 +158,12 @@ def _review_staff(
     staff: _Staff,
     fragment: str,
     images: tuple[str, str],
+    thinking: bool,
 ) -> AiMeasureReviewResponse:
     prompt = _prompt(staff, fragment)
     for attempt in range(2):
         try:
-            raw = provider.review_measure(prompt, images)
+            raw = provider.review_measure(prompt, images, thinking)
         except UserInputError as exc:
             if attempt or exc.localized.key != "issue.reviewIncomplete":
                 raise
