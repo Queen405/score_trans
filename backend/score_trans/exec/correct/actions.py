@@ -17,6 +17,7 @@ from ...services.correct.correction_service import CorrectionService
 from ...services.correct.entity_service import (
     copista_entities,
     CorrectableSheet,
+    CorrectableEntity,
     entity_index,
     extract_entities,
     load_source_map,
@@ -45,25 +46,9 @@ class CorrectActions:
         )
 
     def apply_corrections(self, req: CorrectionRequest) -> CorrectionResponse:
-        if req.deleted_source_ids and req.candidate_selections:
-            conflicts = sorted(
-                set(req.deleted_source_ids) & set(req.candidate_selections)
-            )
-            if conflicts:
-                raise ValueError(
-                    f"同一标记不能同时删除并选择候选：{', '.join(conflicts)}"
-                )
+        _validate_selection(req)
         sheets = self._load_entities(req.omr_file_id, req.source_map_file_id)
-        entities = entity_index(sheets)
-        readonly = {
-            key for key, entity in entities.items() if entity.tag == "inspection"
-        }
-        if readonly.intersection(req.deleted_source_ids) or readonly.intersection(
-            req.candidate_selections
-        ):
-            raise ValueError("仅供查看的识别标记不能删除或替换")
-        for key in readonly:
-            del entities[key]
+        entities = _editable_entities(req, sheets)
         glyphs = {
             glyph.glyph_id: glyph
             for sheet in sheets
@@ -129,38 +114,7 @@ def _to_entities_response(sheets: list[CorrectableSheet]) -> EntitiesResponse:
                 sheet_index=sheet.sheet_index,
                 width=sheet.width,
                 height=sheet.height,
-                entities=[
-                    CorrectableEntityDTO(
-                        source_id=entity.source_id,
-                        inter_id=entity.inter_id,
-                        sheet_index=entity.sheet_index,
-                        tag=entity.tag,
-                        shape=entity.shape,
-                        attention=list(entity.attention),
-                        low_confidence=entity.low_confidence,
-                        grade=entity.grade,
-                        bounds_x=entity.bounds[0],
-                        bounds_y=entity.bounds[1],
-                        bounds_w=entity.bounds[2],
-                        bounds_h=entity.bounds[3],
-                        is_structural=entity.is_structural,
-                        musicxml_locator=entity.musicxml_locator or None,
-                        hit_path=entity.hit_path,
-                        candidates=[
-                            CandidateDTO(shape=shape, score=score, score_kind=kind)
-                            for shape, score, kind in entity.candidates
-                        ],
-                        current_score_kind=next(
-                            (
-                                kind
-                                for shape, _score, kind in entity.candidates
-                                if shape == entity.shape
-                            ),
-                            entity.score_kind,
-                        ),
-                    )
-                    for entity in sheet.entities
-                ],
+                entities=[_entity_dto(entity) for entity in sheet.entities],
                 suspicious_glyphs=[
                     SuspiciousGlyphDTO(
                         glyph_id=glyph.glyph_id,
@@ -185,4 +139,57 @@ def _to_entities_response(sheets: list[CorrectableSheet]) -> EntitiesResponse:
             )
             for sheet in sheets
         ]
+    )
+
+
+def _validate_selection(req: CorrectionRequest) -> None:
+    if req.deleted_source_ids and req.candidate_selections:
+        conflicts = sorted(set(req.deleted_source_ids) & set(req.candidate_selections))
+        if conflicts:
+            raise ValueError(f"同一标记不能同时删除并选择候选：{', '.join(conflicts)}")
+
+
+def _editable_entities(
+    req: CorrectionRequest, sheets: list[CorrectableSheet]
+) -> dict[str, CorrectableEntity]:
+    entities = entity_index(sheets)
+    readonly = {key for key, entity in entities.items() if entity.tag == "inspection"}
+    if readonly.intersection(req.deleted_source_ids) or readonly.intersection(
+        req.candidate_selections
+    ):
+        raise ValueError("仅供查看的识别标记不能删除或替换")
+    for key in readonly:
+        del entities[key]
+    return entities
+
+
+def _entity_dto(entity: CorrectableEntity) -> CorrectableEntityDTO:
+    return CorrectableEntityDTO(
+        source_id=entity.source_id,
+        inter_id=entity.inter_id,
+        sheet_index=entity.sheet_index,
+        tag=entity.tag,
+        shape=entity.shape,
+        attention=list(entity.attention),
+        low_confidence=entity.low_confidence,
+        grade=entity.grade,
+        bounds_x=entity.bounds[0],
+        bounds_y=entity.bounds[1],
+        bounds_w=entity.bounds[2],
+        bounds_h=entity.bounds[3],
+        is_structural=entity.is_structural,
+        musicxml_locator=entity.musicxml_locator or None,
+        hit_path=entity.hit_path,
+        candidates=[
+            CandidateDTO(shape=shape, score=score, score_kind=kind)
+            for shape, score, kind in entity.candidates
+        ],
+        current_score_kind=next(
+            (
+                kind
+                for shape, _score, kind in entity.candidates
+                if shape == entity.shape
+            ),
+            entity.score_kind,
+        ),
     )
