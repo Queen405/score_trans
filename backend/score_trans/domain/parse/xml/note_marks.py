@@ -52,7 +52,6 @@ def read_note_marks(
     ns: str,
     event: Event,
     measure: Measure,
-    cursor: Fraction,
     tuplets: TupletState,
 ) -> None:
     provenance = _note_provenance(note)
@@ -68,7 +67,7 @@ def read_note_marks(
     event.beams = _read_beams(note, ns)
     event.voice = _text(note.find(_q(ns, "voice")))
     event.staff = _text(note.find(_q(ns, "staff")))
-    event.start = cursor
+
     tuplets.apply(event, note, ns, measure.source_number)
     _merge_notations(event, note, ns)
 

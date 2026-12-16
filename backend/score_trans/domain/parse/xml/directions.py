@@ -1,6 +1,16 @@
 """还原表情文字、力度、踏板及演奏法记号的位置与作用范围。"""
 
 from __future__ import annotations
+from .direction_labels import (
+    _dynamic_text,
+    _metronome_text,
+    _wedge_text,
+    _pedal_text,
+    _octave_shift_text,
+    _structural_direction_text,
+    _direction_symbol_text,
+)
+from dataclasses import dataclass
 
 import xml.etree.ElementTree as ET
 from fractions import Fraction
@@ -11,7 +21,6 @@ from ....models.score import (
 from .sources import _note_provenance
 from ...notation.constants import (
     DYNAMICS,
-    MUSICXML_METRONOME_UNIT_TO_SYMBOL,
 )
 from ...notation.performance_marks import canonical_mark_id
 from ...xml_utils import (
@@ -57,158 +66,46 @@ def _direction_text_blocks(
     start: Fraction,
 ) -> list[TextBlock]:
     blocks: list[TextBlock] = []
-    placement = direction.get("placement")
-    staff = _text(direction.find(_q(ns, "staff")))
+    context = _Direction(
+        measure_number,
+        start,
+        direction.get("placement"),
+        _text(direction.find(_q(ns, "staff"))),
+    )
     for direction_type in direction.findall(_q(ns, "direction-type")):
-        for words in direction_type.findall(_q(ns, "words")):
-            text = _text(words)
-            if text:
-                blocks.append(
-                    _measure_text_block(
-                        text,
-                        measure_number,
-                        start,
-                        words.get("placement") or placement,
-                        staff,
-                        "words",
-                    )
-                )
+        _direction_labels(direction_type, ns, context, blocks)
 
-        for rehearsal in direction_type.findall(_q(ns, "rehearsal")):
-            text = _text(rehearsal)
-            if text:
-                blocks.append(
-                    _measure_text_block(
-                        text,
-                        measure_number,
-                        start,
-                        placement,
-                        staff,
-                        "rehearsal",
-                    )
-                )
+        _direction_spans(direction_type, ns, context, blocks)
 
-        dynamics = direction_type.find(_q(ns, "dynamics"))
-        dynamic = _dynamic_text(dynamics, ns)
-        if dynamic:
-            blocks.append(
-                _measure_text_block(
-                    dynamic,
-                    measure_number,
-                    start,
-                    (dynamics.get("placement") if dynamics is not None else None)
-                    or placement,
-                    staff,
-                    "dynamics",
-                )
-            )
-
-        metronome = direction_type.find(_q(ns, "metronome"))
-        metronome_text = _metronome_text(metronome, ns)
-        if metronome_text:
-            blocks.append(
-                _measure_text_block(
-                    metronome_text,
-                    measure_number,
-                    start,
-                    placement,
-                    staff,
-                    "metronome",
-                )
-            )
-
-        for wedge in direction_type.findall(_q(ns, "wedge")):
-            wedge_text = _wedge_text(wedge.get("type")) or _structural_direction_text(
-                "wedge", wedge.get("type")
-            )
-            blocks.append(
-                _measure_text_block(
-                    wedge_text,
-                    measure_number,
-                    start,
-                    placement,
-                    staff,
-                    "wedge",
-                    dict(wedge.attrib),
-                )
-            )
-
-        for pedal in direction_type.findall(_q(ns, "pedal")):
-            pedal_text = _pedal_text(pedal.get("type")) or _structural_direction_text(
-                "pedal", pedal.get("type")
-            )
-            blocks.append(
-                _measure_text_block(
-                    pedal_text,
-                    measure_number,
-                    start,
-                    placement,
-                    staff,
-                    "pedal",
-                    dict(pedal.attrib),
-                )
-            )
-
-        for octave_shift in direction_type.findall(_q(ns, "octave-shift")):
-            shift_text = _octave_shift_text(
-                octave_shift.get("type"), octave_shift.get("size")
-            )
-            shift_text = shift_text or _structural_direction_text(
-                "octave-shift", octave_shift.get("type")
-            )
-            blocks.append(
-                _measure_text_block(
-                    shift_text,
-                    measure_number,
-                    start,
-                    placement,
-                    staff,
-                    "octave-shift",
-                    dict(octave_shift.attrib),
-                )
-            )
-
-        for child in list(direction_type):
-            name = _local_name(child.tag)
-            if name in {
-                "words",
-                "rehearsal",
-                "dynamics",
-                "metronome",
-                "wedge",
-                "pedal",
-                "octave-shift",
-            }:
-                continue
-            text = _text(child) or _direction_symbol_text(name)
-            if text:
-                blocks.append(
-                    _measure_text_block(
-                        text, measure_number, start, placement, staff, name
-                    )
-                )
+        _direction_symbols(direction_type, ns, context, blocks)
     return blocks
 
 
-def _measure_text_block(
-    text: str,
-    measure_number: str | int,
-    start: Fraction,
-    placement: str | None,
-    staff: str | None,
-    direction_kind: str | None = None,
-    direction_attributes: dict[str, str] | None = None,
-) -> TextBlock:
-    return TextBlock(
-        text=text,
-        role="expression",
-        measure_number=measure_number,
-        start=start,
-        placement=placement,
-        staff=staff,
-        direction_kind=direction_kind,
-        direction_attributes=direction_attributes or {},
-    )
+@dataclass(frozen=True, slots=True)
+class _Direction:
+    number: str | int
+    start: Fraction
+    placement: str | None
+    staff: str | None
+
+    def block(
+        self,
+        text: str,
+        kind: str,
+        attributes: dict[str, str] | None = None,
+        *,
+        placement: str | None = None,
+    ) -> TextBlock:
+        return TextBlock(
+            text=text,
+            role="expression",
+            measure_number=self.number,
+            start=self.start,
+            placement=placement or self.placement,
+            staff=self.staff,
+            direction_kind=kind,
+            direction_attributes=attributes or {},
+        )
 
 
 def _notation_marks(element: ET.Element | None, ns: str) -> list[str]:
@@ -218,23 +115,100 @@ def _notation_marks(element: ET.Element | None, ns: str) -> list[str]:
     section = _local_name(element.tag)
     for child in list(element):
         name = _local_name(child.tag)
-        text = _text(child)
+
         if section == "ornaments" and name == "wavy-line":
             continue
-        if section == "technical" and name == "harmonic":
-            if child.find(_q(ns, "artificial")) is not None:
-                marks.append("artificial-harmonic")
-            else:
-                marks.append("natural-harmonic")
-        elif text and name == "fingering" and text.strip() in {"1", "2", "3", "4"}:
-            marks.append(f"fingering-{text.strip()}")
-        elif text and (
-            name in {"string", "fret"}
-            or name in {"other-technical", "other-ornament", "other-articulation"}
-        ):
-            marks.append(text)
-        else:
-            marks.append(name)
+        _note_mark(child, ns, section, marks)
+    return _canonical_names(marks)
+
+
+def _is_dynamic_name(text: str) -> bool:
+    return text in DYNAMICS
+
+
+def _direction_labels(
+    direction_type: ET.Element, ns: str, context: _Direction, blocks: list[TextBlock]
+) -> None:
+    for words in direction_type.findall(_q(ns, "words")):
+        text = _text(words)
+        if text:
+            blocks.append(
+                context.block(
+                    text, "words", placement=words.get("placement") or context.placement
+                )
+            )
+
+    for rehearsal in direction_type.findall(_q(ns, "rehearsal")):
+        text = _text(rehearsal)
+        if text:
+            blocks.append(context.block(text, "rehearsal"))
+
+    dynamics = direction_type.find(_q(ns, "dynamics"))
+    dynamic = _dynamic_text(dynamics, ns)
+    if dynamic:
+        blocks.append(
+            context.block(
+                dynamic,
+                "dynamics",
+                placement=(dynamics.get("placement") if dynamics is not None else None)
+                or context.placement,
+            )
+        )
+
+    metronome = direction_type.find(_q(ns, "metronome"))
+    metronome_text = _metronome_text(metronome, ns)
+    if metronome_text:
+        blocks.append(context.block(metronome_text, "metronome"))
+
+
+def _direction_spans(
+    direction_type: ET.Element, ns: str, context: _Direction, blocks: list[TextBlock]
+) -> None:
+    for wedge in direction_type.findall(_q(ns, "wedge")):
+        wedge_text = _wedge_text(wedge.get("type")) or _structural_direction_text(
+            "wedge", wedge.get("type")
+        )
+        blocks.append(context.block(wedge_text, "wedge", dict(wedge.attrib)))
+
+    for pedal in direction_type.findall(_q(ns, "pedal")):
+        pedal_text = _pedal_text(pedal.get("type")) or _structural_direction_text(
+            "pedal", pedal.get("type")
+        )
+        blocks.append(context.block(pedal_text, "pedal", dict(pedal.attrib)))
+
+    for octave_shift in direction_type.findall(_q(ns, "octave-shift")):
+        shift_text = _octave_shift_text(
+            octave_shift.get("type"), octave_shift.get("size")
+        )
+        shift_text = shift_text or _structural_direction_text(
+            "octave-shift", octave_shift.get("type")
+        )
+        blocks.append(
+            context.block(shift_text, "octave-shift", dict(octave_shift.attrib))
+        )
+
+
+def _direction_symbols(
+    direction_type: ET.Element, ns: str, context: _Direction, blocks: list[TextBlock]
+) -> None:
+    for child in list(direction_type):
+        name = _local_name(child.tag)
+        if name in {
+            "words",
+            "rehearsal",
+            "dynamics",
+            "metronome",
+            "wedge",
+            "pedal",
+            "octave-shift",
+        }:
+            continue
+        text = _text(child) or _direction_symbol_text(name)
+        if text:
+            blocks.append(context.block(text, name))
+
+
+def _canonical_names(marks: list[str]) -> list[str]:
     result: list[str] = []
     for mark in marks:
         mark_id = canonical_mark_id(mark)
@@ -244,70 +218,20 @@ def _notation_marks(element: ET.Element | None, ns: str) -> list[str]:
     return result
 
 
-def _dynamic_text(dynamics: ET.Element | None, ns: str) -> str | None:
-    if dynamics is None or len(dynamics) == 0:
-        return None
-    child = dynamics[0]
+def _note_mark(child: ET.Element, ns: str, section: str, marks: list[str]) -> None:
+    name = _local_name(child.tag)
     text = _text(child)
-    if text:
-        return text
-    return (
-        _local_name(child.tag).removeprefix(f"{{{ns}}}")
-        if ns
-        else _local_name(child.tag)
-    )
-
-
-def _metronome_text(metronome: ET.Element | None, ns: str) -> str | None:
-    if metronome is None:
-        return None
-    unit = _text(metronome.find(_q(ns, "beat-unit")))
-    per_minute = _text(metronome.find(_q(ns, "per-minute")))
-    if unit and per_minute:
-        symbol = MUSICXML_METRONOME_UNIT_TO_SYMBOL.get(unit, unit)
-        dots = "." * len(metronome.findall(_q(ns, "beat-unit-dot")))
-        return f"{symbol}{dots}={per_minute}"
-    return _text(metronome)
-
-
-def _wedge_text(kind: str | None) -> str | None:
-    if kind == "crescendo":
-        return "cresc."
-    if kind == "diminuendo":
-        return "dim."
-    if kind == "stop":
-        return "wedge stop"
-    return None
-
-
-def _pedal_text(kind: str | None) -> str | None:
-    if kind == "start":
-        return "Ped."
-    if kind in {"stop", "discontinue"}:
-        return "*"
-    if kind == "change":
-        return "Ped."
-    return None
-
-
-def _octave_shift_text(kind: str | None, size: str | None) -> str | None:
-    if kind == "stop":
-        return "loco"
-    if kind in {"up", "down"}:
-        interval = size or "8"
-        return f"{interval}va" if kind == "up" else f"{interval}vb"
-    return None
-
-
-def _structural_direction_text(name: str, kind: str | None) -> str:
-    return f"{name} {kind}" if kind else name
-
-
-def _direction_symbol_text(name: str) -> str | None:
-    if name in {"segno", "coda", "dacapo", "dalsegno", "tocoda", "fine"}:
-        return name
-    return None
-
-
-def _is_dynamic_name(text: str) -> bool:
-    return text in DYNAMICS
+    if section == "technical" and name == "harmonic":
+        if child.find(_q(ns, "artificial")) is not None:
+            marks.append("artificial-harmonic")
+        else:
+            marks.append("natural-harmonic")
+    elif text and name == "fingering" and text.strip() in {"1", "2", "3", "4"}:
+        marks.append(f"fingering-{text.strip()}")
+    elif text and (
+        name in {"string", "fret"}
+        or name in {"other-technical", "other-ornament", "other-articulation"}
+    ):
+        marks.append(text)
+    else:
+        marks.append(name)

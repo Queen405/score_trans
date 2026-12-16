@@ -47,65 +47,12 @@ def _recover_unmarked_time_modified_tuplets(
 
     group_counter = 0
     for (voice, staff), note_events in notes_by_voice_staff.items():
-        beam_group: list[tuple[ET.Element, Event]] = []
-        for note_event in note_events:
-            beam_status = _beam_status(note_event[0], ns, "1")
-            if beam_status == "begin":
-                beam_group = [note_event]
-                continue
-            if beam_status == "continue" and beam_group:
-                beam_group.append(note_event)
-                continue
-            if beam_status == "end" and beam_group:
-                beam_group.append(note_event)
-                if _recover_time_modified_group(
-                    beam_group,
-                    measure_number,
-                    voice,
-                    staff,
-                    group_counter,
-                ):
-                    group_counter += 1
-                beam_group = []
-                continue
-            beam_group = []
+        group_counter = _beam_groups(
+            note_events, ns, measure_number, (voice, staff), group_counter
+        )
 
-        pending: list[tuple[ET.Element, Event]] = []
-        pending_ratio: tuple[int, int] | None = None
-        for note_event in note_events:
-            event = note_event[1]
-            ratio = _event_tuplet_ratio(event)
-            if event.tuplet_id is not None or ratio is None:
-                group_counter = _recover_pending_time_modified_groups(
-                    pending,
-                    pending_ratio,
-                    measure_number,
-                    voice,
-                    staff,
-                    group_counter,
-                )
-                pending = []
-                pending_ratio = None
-                continue
-            if pending_ratio is not None and ratio != pending_ratio:
-                group_counter = _recover_pending_time_modified_groups(
-                    pending,
-                    pending_ratio,
-                    measure_number,
-                    voice,
-                    staff,
-                    group_counter,
-                )
-                pending = []
-            pending.append(note_event)
-            pending_ratio = ratio
-        group_counter = _recover_pending_time_modified_groups(
-            pending,
-            pending_ratio,
-            measure_number,
-            voice,
-            staff,
-            group_counter,
+        group_counter = _ratio_groups(
+            note_events, measure_number, (voice, staff), group_counter
         )
 
 
@@ -113,10 +60,10 @@ def _recover_pending_time_modified_groups(
     pending: list[tuple[ET.Element, Event]],
     ratio: tuple[int, int] | None,
     measure_number: str,
-    voice: str,
-    staff: str,
+    lane: tuple[str, str],
     group_counter: int,
 ) -> int:
+    voice, staff = lane
     if not pending or ratio is None:
         return group_counter
     actual_count, _normal_count = ratio
@@ -224,3 +171,75 @@ def read_tuplet_ratio(note: ET.Element, ns: str, event: Event) -> None:
         normal_notes = _text(time_modification.find(_q(ns, "normal-notes")))
         if normal_notes and normal_notes.isdigit():
             event.tuplet_normal_count = int(normal_notes)
+
+
+def _beam_groups(
+    note_events: list[tuple[ET.Element, Event]],
+    ns: str,
+    measure_number: str,
+    lane: tuple[str, str],
+    group_counter: int,
+) -> int:
+    voice, staff = lane
+    beam_group: list[tuple[ET.Element, Event]] = []
+    for note_event in note_events:
+        beam_status = _beam_status(note_event[0], ns, "1")
+        if beam_status == "begin":
+            beam_group = [note_event]
+            continue
+        if beam_status == "continue" and beam_group:
+            beam_group.append(note_event)
+            continue
+        if beam_status == "end" and beam_group:
+            beam_group.append(note_event)
+            if _recover_time_modified_group(
+                beam_group,
+                measure_number,
+                voice,
+                staff,
+                group_counter,
+            ):
+                group_counter += 1
+            beam_group = []
+            continue
+        beam_group = []
+    return group_counter
+
+
+def _ratio_groups(
+    note_events: list[tuple[ET.Element, Event]],
+    measure_number: str,
+    lane: tuple[str, str],
+    group_counter: int,
+) -> int:
+
+    pending: list[tuple[ET.Element, Event]] = []
+    pending_ratio: tuple[int, int] | None = None
+    for note_event in note_events:
+        event = note_event[1]
+        ratio = _event_tuplet_ratio(event)
+        if event.tuplet_id is not None or ratio is None:
+            group_counter = _recover_pending_time_modified_groups(
+                pending,
+                pending_ratio,
+                measure_number,
+                lane,
+                group_counter,
+            )
+            pending = []
+            pending_ratio = None
+            continue
+        if pending_ratio is not None and ratio != pending_ratio:
+            group_counter = _recover_pending_time_modified_groups(
+                pending,
+                pending_ratio,
+                measure_number,
+                lane,
+                group_counter,
+            )
+            pending = []
+        pending.append(note_event)
+        pending_ratio = ratio
+    return _recover_pending_time_modified_groups(
+        pending, pending_ratio, measure_number, lane, group_counter
+    )

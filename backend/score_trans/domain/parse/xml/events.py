@@ -1,6 +1,7 @@
 """按 XML 文档顺序读取小节。游标和倚音队列在每个小节重建，跨小节的连音状态由声部持有。"""
 
 from __future__ import annotations
+from dataclasses import dataclass, field
 
 import logging
 import xml.etree.ElementTree as ET
@@ -107,78 +108,16 @@ def _read_measure_events(
     xml_measure: ET.Element,
     ns: str,
     divisions: int,
-    target_key: str,
     measure: Measure,
     tuplets: TupletState,
 ) -> None:
-    cursor = Fraction(0)
-    graces = GraceNotes()
-    last_event: Event | None = None
-    chord_members: dict[Fraction, Event] = {}
-
-    parsed_notes: list[tuple[ET.Element, Event]] = []
+    reader = _MeasureReader(ns, divisions, measure, tuplets)
     for child in xml_measure:
-        tag = _local_name(child.tag)
-        if tag in {"backup", "forward"}:
-            distance = _duration_from_child(child, ns, divisions)
-            cursor += -distance if tag == "backup" else distance
-            last_event = None
-            graces.trailing_lane = None
-            continue
-        if tag == "direction":
-            measure.text_blocks.extend(
-                _timed_direction_blocks(
-                    child, ns, measure.display_number, cursor, divisions
-                )
-            )
-            continue
-        if tag != "note":
-            continue
-
-        note = child
-        lane = _note_lane(note, ns)
-        grace = note.find(_q(ns, "grace"))
-        if grace is not None:
-            pitch = _grace_pitch(note, ns, target_key)
-            graces.add(lane, grace, pitch, measure.source_number)
-            last_event = None
-            continue
-        graces.trailing_lane = None
-        raw_duration = _duration_from_child(note, ns, divisions)
-        duration = raw_duration if raw_duration > 0 else Fraction(1)
-        explicit_chord = note.find(_q(ns, "chord")) is not None
-        target = (
-            _chord_member(last_event, chord_members, duration)
-            if explicit_chord
-            else _backup_chord_target(parsed_notes, note, ns, cursor, duration)
-        )
-        if target is not None and target.duration == duration:
-            merge_chord_tone(note, ns, target_key, target)
-            if not explicit_chord:
-                cursor += raw_duration
-                last_event = target
-                chord_members.clear()
-            continue
-
-        event = _new_event(note, ns, target_key, measure, duration)
-        graces.attach(lane, event)
-        onset = cursor if target is None or target.start is None else target.start
-        read_note_marks(note, ns, event, measure, onset, tuplets)
-        read_tuplet_ratio(note, ns, event)
-        read_note_lyrics(note, ns, event, measure, onset)
-        measure.events.append(event)
-        parsed_notes.append((note, event))
-        if target is not None:
-            # 和弦内短音不能延长至主音时值。同一时值的短音仍写在同一声线。
-            event.voice = f"{event.voice or target.voice or '1'}:chord:{duration}"
-            event.staff = event.staff or target.staff
-            chord_members[duration] = event
-        else:
-            chord_members.clear()
-            last_event = event
-            cursor += raw_duration
-    graces.finish(measure.source_number)
-    _recover_unmarked_time_modified_tuplets(parsed_notes, ns, measure.source_number)
+        reader.read(child)
+    reader.graces.finish(measure.source_number)
+    _recover_unmarked_time_modified_tuplets(
+        reader.parsed_notes, ns, measure.source_number
+    )
     _assign_dynamics(measure)
 
 
@@ -235,3 +174,95 @@ def _matching_events(events: list[Event], block: TextBlock) -> list[Event]:
         and (not block.staff or (e.staff or "1") == block.staff)
         and (not block.direction_voice or (e.voice or "1") == block.direction_voice)
     ]
+
+
+@dataclass(slots=True)
+class _MeasureReader:
+    ns: str
+    divisions: int
+    measure: Measure
+    tuplets: TupletState
+    cursor: Fraction = Fraction()
+    graces: GraceNotes = field(default_factory=GraceNotes)
+    last_event: Event | None = None
+    chord_members: dict[Fraction, Event] = field(default_factory=dict)
+    parsed_notes: list[tuple[ET.Element, Event]] = field(default_factory=list)
+
+    def read(self, child: ET.Element) -> None:
+        tag = _local_name(child.tag)
+        if tag in {"backup", "forward"}:
+            distance = _duration_from_child(child, self.ns, self.divisions)
+            self.cursor += -distance if tag == "backup" else distance
+            self.last_event = None
+            self.graces.trailing_lane = None
+            return
+        if tag == "direction":
+            self.measure.text_blocks.extend(
+                _timed_direction_blocks(
+                    child,
+                    self.ns,
+                    self.measure.display_number,
+                    self.cursor,
+                    self.divisions,
+                )
+            )
+            return
+        if tag != "note":
+            return
+
+        note = child
+        lane = _note_lane(note, self.ns)
+        grace = note.find(_q(self.ns, "grace"))
+        if grace is not None:
+            pitch = _grace_pitch(note, self.ns, self.measure.target_key)
+            self.graces.add(lane, grace, pitch, self.measure.source_number)
+            self.last_event = None
+            return
+        self._timed_note(note, lane)
+
+    def _timed_note(self, note: ET.Element, lane: Lane) -> None:
+        self.graces.trailing_lane = None
+        raw_duration = _duration_from_child(note, self.ns, self.divisions)
+        duration = raw_duration if raw_duration > 0 else Fraction(1)
+        explicit_chord = note.find(_q(self.ns, "chord")) is not None
+        target = (
+            _chord_member(self.last_event, self.chord_members, duration)
+            if explicit_chord
+            else _backup_chord_target(
+                self.parsed_notes, note, self.ns, self.cursor, duration
+            )
+        )
+        if target is not None and target.duration == duration:
+            merge_chord_tone(note, self.ns, self.measure.target_key, target)
+            if not explicit_chord:
+                self.cursor += raw_duration
+                self.last_event = target
+                self.chord_members.clear()
+            return
+
+        self._add_event(note, lane, target, raw_duration)
+
+    def _add_event(
+        self, note: ET.Element, lane: Lane, target: Event | None, raw_duration: Fraction
+    ) -> None:
+        duration = raw_duration if raw_duration > 0 else Fraction(1)
+        event = _new_event(
+            note, self.ns, self.measure.target_key, self.measure, duration
+        )
+        self.graces.attach(lane, event)
+        onset = self.cursor if target is None or target.start is None else target.start
+        event.start = onset
+        read_note_marks(note, self.ns, event, self.measure, self.tuplets)
+        read_tuplet_ratio(note, self.ns, event)
+        read_note_lyrics(note, self.ns, event, self.measure, onset)
+        self.measure.events.append(event)
+        self.parsed_notes.append((note, event))
+        if target is not None:
+            # 和弦内短音不能延长至主音时值。同一时值的短音仍写在同一声线。
+            event.voice = f"{event.voice or target.voice or '1'}:chord:{duration}"
+            event.staff = event.staff or target.staff
+            self.chord_members[duration] = event
+        else:
+            self.chord_members.clear()
+            self.last_event = event
+            self.cursor += raw_duration

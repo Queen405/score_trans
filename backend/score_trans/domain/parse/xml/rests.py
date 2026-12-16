@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from ....models.score import JianpuScore, Measure, TextBlock
-from ...notation.endings import ending_spans
+from ...notation.endings import EndingSpan, ending_spans
 from ...notation.jianpu_tokens import MAX_MULTI_REST_MEASURES
 from ...xml_utils import _local_name, _q, _text
 
@@ -76,9 +76,9 @@ def _read_multi_rest_groups(
     declared = _declarations(parts, ns)
     if not declared or not scores:
         return
-    endings = [span for s in scores for span in ending_spans(list(s.measures))]
+    endings = _ending_ranges(scores)
     for run in _runs(declared):
-        if any(span.start < run.end and run.start <= span.stop for span in endings):
+        if _overlaps_ending(run, endings):
             continue
         if not _shared_rest(run, scores) or not _plain_xml_run(run, parts, ns, scores):
             continue
@@ -253,3 +253,12 @@ def _plain_rest_span(measures: list[Measure], count: int) -> bool:
         if not _silent_measure(m, first):
             return False
     return True
+
+
+def _ending_ranges(scores: list[JianpuScore]) -> list[EndingSpan]:
+    endings = [span for s in scores for span in ending_spans(list(s.measures))]
+    return endings
+
+
+def _overlaps_ending(run: _RestRun, endings: list[EndingSpan]) -> bool:
+    return any(span.start < run.end and run.start <= span.stop for span in endings)

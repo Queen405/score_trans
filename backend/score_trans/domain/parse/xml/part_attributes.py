@@ -1,0 +1,165 @@
+from __future__ import annotations
+from dataclasses import dataclass
+import logging
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+from ....models.common.types import InstrumentProfile
+from ....models.score import (
+    DocumentState,
+    JianpuScore,
+    Measure,
+    TextBlock,
+)
+from ....utils.warnings import localized_warning
+from ...notation.constants import (
+    FIFTHS_TO_KEY,
+)
+from ...xml_utils import (
+    _q,
+    _text,
+)
+from .structure import (
+    _declared_meter,
+    _display_measure_number,
+    _PageDeclarations,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class PartContext:
+    ns: str
+    target_key: str
+    title: str
+    instrument_profile: InstrumentProfile
+    declarations: _PageDeclarations
+    has_prior_divisions: bool
+
+
+def _read_clefs(attrs: ET.Element, ns: str, score: JianpuScore) -> None:
+    for clef_el in attrs.findall(_q(ns, "clef")):
+        number = clef_el.get("number") or "1"
+        sign = _text(clef_el.find(_q(ns, "sign")))
+        line_text = _text(clef_el.find(_q(ns, "line")))
+        line = int(line_text) if line_text else None
+        if sign:
+            score.clefs_by_staff[number] = (sign, line)
+            if score.clef_sign is None or number == "1":
+                score.clef_sign = sign
+                score.clef_line = line
+
+
+def _report_modulation(
+    xml_measure: ET.Element,
+    index: int,
+    current_key: str,
+    next_key: str,
+    target_key: str,
+) -> None:
+    follow_modulation = target_key == "auto"
+    number = xml_measure.get("number", str(index))
+    if follow_modulation:
+        logger.info("小节 %s 跟随曲中转调：%s -> %s", number, current_key, next_key)
+    else:
+        localized_warning(
+            logger,
+            "warning.keyChange",
+            "小节 %s 检测到中途调号变化：%s -> %s；目标简谱调保持 %s",
+            measure=number,
+            old=current_key,
+            new=next_key,
+            target=target_key,
+        )
+
+
+def _start_part(
+    score: JianpuScore, state: DocumentState, follow_modulation: bool
+) -> None:
+    if state.tempo_explicit:
+        score.tempo = state.tempo
+    score.beats, score.beat_type = state.beats, state.beat_type
+    if follow_modulation:
+        score.target_key = state.key
+
+
+def _update_attributes(
+    context: PartContext,
+    xml_measure: ET.Element,
+    index: int,
+    state: DocumentState,
+    score: JianpuScore,
+) -> None:
+    ns = context.ns
+    declarations = context.declarations
+    if (tempo := declarations.tempos.get(index)) is not None:
+        state.tempo = tempo
+        state.tempo_explicit = True
+    attrs = xml_measure.find(_q(ns, "attributes"))
+    meter = declarations.meters.get(index)
+    next_key = declarations.keys.get(index)
+    if not context.has_prior_divisions:
+        state.divisions = declarations.divisions.get(index, state.divisions)
+    if attrs is not None:
+        _read_divisions(attrs, context, state)
+        fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
+        if fifths is not None:
+            next_key = FIFTHS_TO_KEY.get(int(fifths), "C")
+        meter = _declared_meter(attrs, ns) or meter
+        if index == 1:
+            _read_clefs(attrs, ns, score)
+    if next_key is not None:
+        if _is_modulation(index, next_key, state):
+            _report_modulation(
+                xml_measure, index, state.key, next_key, context.target_key
+            )
+        state.key = next_key
+    if meter is not None:
+        state.beats, state.beat_type = meter
+
+
+def _is_modulation(index: int, key: str, state: DocumentState) -> bool:
+    return index > 1 and key != state.key
+
+
+def _read_divisions(
+    attrs: ET.Element, context: PartContext, state: DocumentState
+) -> None:
+    local = _text(attrs.find(_q(context.ns, "divisions")))
+    if local:
+        state.divisions = int(local)
+        context.has_prior_divisions = True
+
+
+def _new_measure(
+    xml_measure: ET.Element,
+    index: int,
+    context: PartContext,
+    state: DocumentState,
+    declared: bool,
+) -> Measure:
+    current_key, current_tempo = state.key, state.tempo
+    current_beats, current_beat_type = state.beats, state.beat_type
+    target_key = context.target_key
+    follow_modulation = target_key == "auto"
+    display_number = _display_measure_number(xml_measure, index)
+    effective_target = current_key if follow_modulation else target_key
+    measure = Measure(
+        source_number=xml_measure.get("number", str(index)),
+        display_number=display_number,
+        duration=Fraction(current_beats * 4, current_beat_type),
+        beats_per_measure=current_beats,
+        beat_type=current_beat_type,
+        tempo=current_tempo,
+        tempo_declared=declared,
+        source_key=current_key,
+        target_key=effective_target,
+    )
+    measure.text_blocks.append(
+        TextBlock(
+            text=str(display_number),
+            role="measure_number",
+            measure_number=display_number,
+        )
+    )
+    return measure

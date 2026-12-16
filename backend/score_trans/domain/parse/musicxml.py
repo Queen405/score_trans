@@ -1,6 +1,7 @@
 """从 MusicXML 文档还原乐谱，跨页继承调拍并保留原始声部归属。"""
 
 from __future__ import annotations
+from ...models.score import TextBlock
 from .syntax.range_marks import link_ranges
 from .xml.chord_ties import split_chord_ties
 
@@ -27,6 +28,7 @@ from ..xml_utils import (
     _q,
     _text,
 )
+from .xml.part_attributes import PartContext
 from .xml.parts import _extract_part_names, _parse_single_part, _split_part_by_staff
 from .xml.rests import _read_multi_rest_groups
 from .xml.structure import (
@@ -84,62 +86,21 @@ def musicxml_to_scores(
         )
         score = _parse_single_part(
             part_element,
-            ns,
-            target_key,
-            extracted_title,
-            profile,
-            document_state=part_state,
-            declarations=declarations,
-            has_prior_divisions=division_key in page_start.divisions_by_part,
+            PartContext(
+                ns,
+                target_key,
+                extracted_title,
+                profile,
+                declarations,
+                division_key in page_start.divisions_by_part,
+            ),
+            part_state,
         )
         part_divisions[division_key] = part_state.divisions
         if len(score.measures) > reference_length:
             reference_end = part_state
             reference_length = len(score.measures)
-        matched_position_blocks: dict[int, set[int]] = {}
-        for item in lyric_positions:
-            if item.get("part") != part_index:
-                continue
-            measure_index = int(item.get("measure", 0)) - 1
-            if not 0 <= measure_index < len(score.measures):
-                continue
-            start_value = item.get("start")
-            if not isinstance(start_value, list) or len(start_value) != 2:
-                continue
-            start = Fraction(int(start_value[0]), int(start_value[1]))
-            duration_value = item.get("duration")
-            duration = (
-                Fraction(int(duration_value[0]), int(duration_value[1]))
-                if isinstance(duration_value, list) and len(duration_value) == 2
-                else None
-            )
-            text = str(item.get("text", ""))
-            verse = int(item.get("verse", 1))
-            matched_for_measure = matched_position_blocks.setdefault(
-                measure_index, set()
-            )
-            block_index = next(
-                (
-                    index
-                    for index, block in enumerate(
-                        score.measures[measure_index].text_blocks
-                    )
-                    if index not in matched_for_measure
-                    and block.role == "lyric"
-                    and block.text == text
-                    and (block.lyric_verse or 1) == verse
-                ),
-                None,
-            )
-            block = (
-                score.measures[measure_index].text_blocks[block_index]
-                if block_index is not None
-                else None
-            )
-            if block is not None:
-                matched_for_measure.add(block_index)
-                block.start = start
-                block.duration = duration
+        _restore_lyric_positions(score, lyric_positions, part_index)
         score.part_name = part_name
         score.musicxml_part_id = division_key
         raw_scores.append(score)
@@ -218,3 +179,60 @@ def _extract_lyric_positions(root: ET.Element, ns: str) -> list[dict[str, object
             else []
         )
     return []
+
+
+def _lyric_block(
+    score: JianpuScore,
+    measure_index: int,
+    matched_for_measure: set[int],
+    text: str,
+    verse: int,
+) -> TextBlock | None:
+    block_index = next(
+        (
+            index
+            for index, block in enumerate(score.measures[measure_index].text_blocks)
+            if index not in matched_for_measure
+            and block.role == "lyric"
+            and block.text == text
+            and (block.lyric_verse or 1) == verse
+        ),
+        None,
+    )
+    block = (
+        score.measures[measure_index].text_blocks[block_index]
+        if block_index is not None
+        else None
+    )
+    if block_index is not None:
+        matched_for_measure.add(block_index)
+    return block
+
+
+def _restore_lyric_positions(
+    score: JianpuScore, lyric_positions: list[dict[str, object]], part_index: int
+) -> None:
+    matched_position_blocks: dict[int, set[int]] = {}
+    for item in lyric_positions:
+        if item.get("part") != part_index:
+            continue
+        measure_index = int(item.get("measure", 0)) - 1
+        if not 0 <= measure_index < len(score.measures):
+            continue
+        start_value = item.get("start")
+        if not isinstance(start_value, list) or len(start_value) != 2:
+            continue
+        start = Fraction(int(start_value[0]), int(start_value[1]))
+        duration_value = item.get("duration")
+        duration = (
+            Fraction(int(duration_value[0]), int(duration_value[1]))
+            if isinstance(duration_value, list) and len(duration_value) == 2
+            else None
+        )
+        text = str(item.get("text", ""))
+        verse = int(item.get("verse", 1))
+        matched_for_measure = matched_position_blocks.setdefault(measure_index, set())
+        block = _lyric_block(score, measure_index, matched_for_measure, text, verse)
+        if block is not None:
+            block.start = start
+            block.duration = duration

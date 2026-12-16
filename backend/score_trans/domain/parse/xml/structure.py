@@ -137,38 +137,50 @@ def _read_measure_structure(
             measure.section_end = True
         repeat = barline.find(_q(ns, "repeat"))
         if repeat is not None:
-            direction = (repeat.get("direction") or "").strip().lower()
-            if direction == "forward":
-                measure.repeat_start = True
-            elif direction == "backward":
-                measure.repeat_end = True
-                times = repeat.get("times")
-                if times:
-                    try:
-                        parsed_times = int(times)
-                    except ValueError:
-                        pass
-                    else:
-                        if parsed_times > 0:
-                            measure.repeat_count = parsed_times
+            _read_repeat(repeat, measure)
 
         ending = barline.find(_q(ns, "ending"))
         if ending is None:
             continue
-        number = (ending.get("number") or "").strip()
-        ending_type = (ending.get("type") or "").strip().lower()
-        try:
-            number = normalize_ending_number(number)
-        except ValueError:
-            # 无效编号（空值、非正整数等）：丢弃该房子标记，不阻断整体转换。
-            continue
-        if ending_type == "start":
-            measure.ending_start = number
-        elif ending_type == "stop":
-            measure.ending_stop = number
-        elif ending_type == "discontinue":
-            measure.ending_discontinue = number
+        _read_ending(ending, measure)
 
 
 def _is_yes(value: str | None) -> bool:
     return (value or "").strip().lower() in {"yes", "true", "1"}
+
+
+def _read_repeat(repeat: ET.Element, measure: Measure) -> None:
+    direction = (repeat.get("direction") or "").strip().lower()
+    if direction == "forward":
+        measure.repeat_start = True
+    elif direction == "backward":
+        measure.repeat_end = True
+        _repeat_times(repeat, measure)
+
+
+def _read_ending(ending: ET.Element, measure: Measure) -> None:
+    number = (ending.get("number") or "").strip()
+    ending_type = (ending.get("type") or "").strip().lower()
+    try:
+        number = normalize_ending_number(number)
+    except ValueError:
+        # 无效编号（空值、非正整数等）：丢弃该房子标记，不阻断整体转换。
+        return
+    if ending_type == "start":
+        measure.ending_start = number
+    elif ending_type == "stop":
+        measure.ending_stop = number
+    elif ending_type == "discontinue":
+        measure.ending_discontinue = number
+
+
+def _repeat_times(repeat: ET.Element, measure: Measure) -> None:
+    times = repeat.get("times")
+    if times:
+        try:
+            parsed_times = int(times)
+        except ValueError:
+            pass
+        else:
+            if parsed_times > 0:
+                measure.repeat_count = parsed_times

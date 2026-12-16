@@ -50,21 +50,7 @@ def _split_run(
             if pitch.midi not in voices:
                 primary.append(pitch)
                 continue
-            tone = Event(
-                kind="note",
-                duration=event.duration,
-                start=event.start,
-                staff=event.staff,
-                voice=voices[pitch.midi],
-                dotted=event.dotted,
-                beams=event.beams,
-                tuplet_count=event.tuplet_count,
-                tuplet_normal_count=event.tuplet_normal_count,
-            )
-            _set_notes(tone, [pitch])
-            if pitch.source_id:
-                tone.source_ids = [pitch.source_id]
-                tone.source_roles = {"note": [pitch.source_id]}
+            tone = _secondary_tone(event, pitch, voices)
             extra.setdefault(id(event), []).append(tone)
         if primary:
             _set_notes(event, primary)
@@ -130,3 +116,24 @@ def _expand_events(measure: Measure, extra: dict[int, list[Event]]) -> None:
     measure.events = expand(measure.events)
     for beat in measure.beats:
         beat.events = expand(beat.events)
+
+
+def _secondary_tone(
+    event: Event, pitch: JianpuPitch, voices: dict[Fraction, str]
+) -> Event:
+    tone = Event(
+        kind="note",
+        duration=event.duration,
+        start=event.start,
+        staff=event.staff,
+        voice=voices[pitch.midi],
+        dotted=event.dotted,
+        beams=event.beams,
+        tuplet_count=event.tuplet_count,
+        tuplet_normal_count=event.tuplet_normal_count,
+    )
+    _set_notes(tone, [pitch])
+    if pitch.source_id:
+        tone.source_ids = [pitch.source_id]
+        tone.source_roles = {"note": [pitch.source_id]}
+    return tone
