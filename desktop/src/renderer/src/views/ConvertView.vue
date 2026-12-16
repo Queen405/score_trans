@@ -310,10 +310,9 @@ import { computed, ref, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
-import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
+import { useWorkspaceEditorState } from '../composables/useWorkspaceEditorState'
 import PublicationPreview from '../components/PublicationPreview.vue'
 import LiveJianpuPreview from '../components/LiveJianpuPreview.vue'
-import { parseJianpuPageSections } from '../utils/jianpuPageSections'
 import { workspacePersistence } from '../composables/workspacePersistence'
 import { ImageOutline, CloseOutline, RefreshOutline } from '@vicons/ionicons5'
 import { NButton, NIcon, NSpin } from 'naive-ui'
@@ -341,6 +340,7 @@ const settings = useSettingsStore()
 function hasPendingMeasureEdit(): boolean {
   return svgPreviewRef.value?.hasPendingMeasureEdit() ?? false
 }
+const svgPreviewRef = ref<InstanceType<typeof PublicationPreview> | null>(null)
 const panes = useWorkspacePanes()
 const { workspaceLeftRatio, workspaceResize, liveEditorRatio, startLiveResize } = panes
 const syntaxStore = useSyntaxDiagnosticsStore()
@@ -348,35 +348,16 @@ const {
   discardConfirmVisible, discardConfirmAction, discardActionLabel,
   confirmDiscardUnsaved, settleDiscardConfirmation,
 } = useDiscardConfirmation({ hasPendingMeasureEdit })
-const jianpuEditorRef = ref<{
-  selectRange: (
-    start: number,
-    end: number,
-    options?: { flash?: boolean; selectText?: boolean },
-  ) => boolean
-  getSelectionRange: () => { start: number; end: number } | null
-  flushPendingAutoTranspose: (mode?: 'save' | 'preview' | 'persist') => Promise<void>
-  focus: () => void
-  transposing: boolean
-} | null>(null)
-const editorTransposing = computed(() => jianpuEditorRef.value?.transposing ?? false)
-const svgPreviewRef = ref<InstanceType<typeof PublicationPreview> | null>(null)
-const selectedSourceId = ref('')
-
-const jianpuText = ref(store.currentBatchJianpuText)
+const {
+  jianpuEditorRef, editorTransposing, selectedSourceId, jianpuText,
+  playbackMusicxmlFileIds, isManualJianpu, currentNoteIndex, currentPlaybackGroupIndex,
+  playbackHighlight, playbackPosition, errorLine, measurePageTexts,
+} = useWorkspaceEditorState()
 const hasJianpuText = computed(() => jianpuText.value.trim().length > 0)
-const playbackMusicxmlFileIds = computed(() => isManualJianpu.value ? [] : store.currentBatchPages
-  .map((page) => page.musicxmlFileId)
-  .filter(Boolean))
-const isManualJianpu = computed(() => store.currentPage?.manualJianpu === true)
-const currentNoteIndex = ref(-1)
-const currentPlaybackGroupIndex = ref(-1)
-const playbackHighlight = ref<PlaybackHighlight>(emptyPlaybackHighlight())
-const playbackPosition = ref({ tick: -1, onsetTick: -1, ppq: 480 })
-const errorLine = ref(-1)
 const { flashLine, flashCurrentPageSection } = usePageSectionFlash({ isManualJianpu })
 
 const emit = defineEmits<{ 'retry-transcription': [] }>()
+
 const hasUntranscribedPages = computed(() => store.currentBatchPages.some((page) => page.status === 'transcription_pending'))
 const canRenderCurrentScore = computed(() => !hasUntranscribedPages.value
   && (hasJianpuText.value || (!isManualJianpu.value && store.hasMusicxml)))
@@ -433,15 +414,6 @@ const {
   flushPendingEdits, workspacePersistence, handleJianpuOutputBlocked,
 })
 
-// 小节碰撞框记录的是源页正文内的偏移，不能套用整篇文本的偏移。
-const measurePageTexts = computed<Record<number, string>>(() => {
-  const sections = parseJianpuPageSections(jianpuText.value)
-  const map: Record<number, string> = {}
-  for (const section of sections) {
-    map[section.pageIndex] = section.body
-  }
-  return map
-})
 const exporting = useScoreExport({
   isRenderingFinal, flushPendingEdits, errorLine, jianpuText, renderExportSvgIds,
   finalRenderPageIndex, handleJianpuOutputBlocked, extractErrorLine,
