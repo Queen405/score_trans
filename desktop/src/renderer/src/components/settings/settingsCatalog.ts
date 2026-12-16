@@ -138,6 +138,10 @@ export const settingsGroups: SettingsGroup[] = [
     { id: 'polyphonyMode', label: 'conversion.polyphony', keywords: '复调 多声部 合并 保留' },
     { id: 'enableOmrOcr', label: 'conversion.enableOmrOcr', keywords: 'OCR 歌词' },
   ] },
+  { category: 'conversion', title: 'conversion.review', fields: [
+    { id: 'aiReviewEnabled', label: 'conversion.reviewEnabled', keywords: '五线谱 小节 悬浮 选中 AI proofreading' },
+    { id: 'aiReviewConcurrency', label: 'conversion.reviewConcurrency', keywords: 'AI 校对 并发 并行 parallel' },
+  ] },
   { category: 'conversion', title: 'conversion.editor', fields: [
     { id: 'jianpuSyntaxHighlight', label: 'conversion.syntaxHighlight', keywords: '代码配色' },
     { id: 'jianpuMeasureDurationCheck', label: 'conversion.measureDurationCheck', keywords: '时值警告 节拍' },

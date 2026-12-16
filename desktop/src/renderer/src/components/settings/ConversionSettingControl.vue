@@ -42,8 +42,16 @@
     :options="polyphonyModeOptions"
     :label="label"
   />
+  <NSelect
+    v-else-if="field === 'aiReviewConcurrency'"
+    v-model:value="settings.draft.aiReviewConcurrency"
+    :disabled="!settings.draft.aiReviewEnabled"
+    :aria-label="label"
+    :options="reviewLimits"
+    size="small"
+  />
   <NSwitch
-    v-else-if="field === 'enableOmrOcr' || field === 'jianpuSyntaxHighlight' || field === 'jianpuMeasureDurationCheck' || field === 'jianpuAutoTranspose'"
+    v-else-if="field === 'aiReviewEnabled' || field === 'enableOmrOcr' || field === 'jianpuSyntaxHighlight' || field === 'jianpuMeasureDurationCheck' || field === 'jianpuAutoTranspose'"
     v-model:value="settings.draft[field]"
     :aria-label="label"
     size="small"
@@ -70,6 +78,7 @@ import { useSettingsText } from './useSettingsText'
 defineProps<{ field: SettingId; label: string }>()
 const t = useSettingsText()
 const settings = useSettingsStore()
+const reviewLimits = Array.from({ length: 8 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))
 
 type KeyAccidental = 'sharp' | 'flat' | 'natural'
 type KeyBase = 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B'

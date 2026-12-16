@@ -43,6 +43,8 @@ interface Preferences {
   accidentalMode: AccidentalMode
   polyphonyMode: PolyphonyMode
   measureNumberMode: MeasureNumberMode
+  aiReviewEnabled: boolean
+  aiReviewConcurrency: number
   jianpuSyntaxHighlight: boolean
   jianpuMeasureDurationCheck: boolean
   layout: JianpuLayoutConfig
@@ -111,6 +113,8 @@ function notationPreferences(data: Partial<SettingsResponse>) {
     accidentalMode: data.accidental_mode ?? 'auto',
     polyphonyMode: data.polyphony_mode ?? 'auto',
     measureNumberMode: data.measure_number_mode ?? 'row_start',
+    aiReviewEnabled: data.ai_review_enabled ?? true,
+    aiReviewConcurrency: data.ai_review_concurrency ?? 1,
     jianpuSyntaxHighlight: data.jianpu_syntax_highlight ?? true,
     jianpuMeasureDurationCheck: data.jianpu_measure_duration_check ?? true,
     jianpuAutoTranspose: data.jianpu_auto_transpose ?? true,
