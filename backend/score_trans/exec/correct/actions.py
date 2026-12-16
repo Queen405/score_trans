@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ...config.paths import USER_CACHE_ROOT
+from ...models.correct.measure_region import MeasureRegion
 from ...models.correct.schemas import (
     CandidateDTO,
     CorrectableEntityDTO,
@@ -24,6 +25,7 @@ from ...services.correct.entity_service import (
 )
 from ...services.files.upload_service import UploadService
 from ...services.jianpu.conversion import musicxml_preceding_state
+from ...services.overlay.measure_regions import read_measure_regions
 from ...utils.warnings import collect_warnings, dedupe_preserve_order
 
 
@@ -35,6 +37,12 @@ class CorrectActions:
     ) -> None:
         self.uploads = uploads or UploadService()
         self.correction_service = correction_service or CorrectionService()
+
+    def measure_regions(self, omr_file_id: str) -> list[MeasureRegion]:
+        path = self.uploads.get_path(omr_file_id)
+        if not path or path.suffix.lower() != ".omr":
+            return []
+        return read_measure_regions(path)
 
     def get_entities(
         self,

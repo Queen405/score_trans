@@ -5,6 +5,7 @@ import asyncio
 from fastapi import APIRouter, Depends
 
 from ...exec.correct.actions import CorrectActions
+from ...models.correct.measure_region import MeasureRegion
 from ...models.correct.schemas import (
     CorrectionRequest,
     CorrectionResponse,
@@ -13,6 +14,14 @@ from ...models.correct.schemas import (
 from ..dependencies import get_correct_actions
 
 router = APIRouter(prefix="/correct", tags=["correct"])
+
+
+@router.get("/measure-regions")
+async def measure_regions(
+    omr_file_id: str,
+    actions: CorrectActions = Depends(get_correct_actions),
+) -> list[MeasureRegion]:
+    return await asyncio.to_thread(actions.measure_regions, omr_file_id)
 
 
 @router.get("/entities", response_model=EntitiesResponse)

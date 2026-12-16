@@ -175,6 +175,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/correct/measure-regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Measure Regions */
+        get: operations["measure_regions_correct_measure_regions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/export/midi": {
         parameters: {
             query?: never;
@@ -3053,6 +3070,21 @@ export type components = {
             /** Boxes */
             boxes?: components["schemas"]["MeasureEditBox"][];
         };
+        /** MeasureRegion */
+        MeasureRegion: {
+            /** Height */
+            height: number;
+            /** Number */
+            number: string;
+            /** Part Id */
+            part_id: string;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /** MusicXmlBatchConvertRequest */
         MusicXmlBatchConvertRequest: {
             /**
@@ -5505,6 +5537,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EntitiesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    measure_regions_correct_measure_regions_get: {
+        parameters: {
+            query: {
+                omr_file_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasureRegion"][];
                 };
             };
             /** @description Validation Error */
