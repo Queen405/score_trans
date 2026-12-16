@@ -10,6 +10,19 @@
         class="panel-filename"
         :title="store.originalFileName"
       >{{ store.originalFileName }}</span>
+      <n-button
+        v-if="!recognizingCurrentPage && store.sourceMapFileId"
+        size="tiny"
+        quaternary
+        type="primary"
+        :title="t('convert.review.hint')"
+        data-review-start
+        :loading="reviewing"
+        :disabled="!selectedMeasureKeys.length || editMode || reviewLocked"
+        @click="review.start()"
+      >
+        {{ t('convert.review.action') }}
+      </n-button>
       <div
         v-if="canOpenMarkerEditor && !recognizingCurrentPage"
         class="marker-edit-controls"
@@ -17,6 +30,7 @@
         <n-button
           size="tiny"
           quaternary
+          :disabled="reviewLocked"
           :class="{ 'marker-edit-trigger': !editMode }"
           :type="editMode ? 'default' : 'primary'"
           @click="editMode ? cancelEditMode() : enterEditMode()"
@@ -55,10 +69,11 @@
         :source-rotation="store.currentPage?.sourceRotation ?? 0"
         :overlay-file-id="recognizingCurrentPage ? '' : store.overlayFileId"
         :live-overlay="currentLiveOverlay"
+        :omr-file-id="recognizingCurrentPage ? '' : store.omrFileId"
         :source-map-file-id="recognizingCurrentPage ? '' : store.sourceMapFileId"
         :clickable-source-ids="clickableSourceIds"
         :mapped-source-ids="mappedSourceIds"
-        :busy="applying"
+        :busy="applying || reviewing"
         :selected-source-id="selectedSourceId"
         :editable="editMode && !recognizingCurrentPage"
         :entities="correctableEntities"
@@ -69,7 +84,11 @@
         :applied-deleted-source-ids="appliedDeletedSourceIds"
         :entity-width="correctableSheet?.width"
         :entity-height="correctableSheet?.height"
-        @select-source="$emit('select-source', $event)"
+        :selected-measure-keys="selectedMeasureKeys"
+        :queued-measure-keys="review.queued.value"
+        :reviewing-measure-key="reviewingMeasureKey"
+        @select-source="emit('select-source', $event)"
+        @select-measure="(key, additive) => review.select(key, additive)"
         @toggle-delete="toggleEntityDelete"
         @select-glyph="selectSuspiciousGlyph"
       >
@@ -109,12 +128,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { NButton, NIcon } from 'naive-ui'
 import { CheckmarkOutline, PencilOutline } from '@vicons/ionicons5'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { useMarkerCorrection } from '../composables/useMarkerCorrection'
 import { t } from '../i18n'
+import type { useMeasureReview } from '../composables/useMeasureReview'
 import OriginalPreview from './OriginalPreview.vue'
 import MarkerInspector from './MarkerInspector.vue'
 
@@ -125,8 +145,24 @@ const props = defineProps<{
   clickableSourceIds: string[]
   mappedSourceIds: string[]
   selectedSourceId: string
+  review: ReturnType<typeof useMeasureReview>
+  reviewLocked?: boolean
 }>()
-defineEmits<{ 'select-source': [sourceId: string] }>()
+const emit = defineEmits<{
+  'select-source': [sourceId: string]
+}>()
+const { selected: selectedMeasureKeys, current: reviewingMeasureKey, running: reviewing } = props.review
+function clearOutsideSelection(event: MouseEvent): void {
+  if (reviewing.value || !selectedMeasureKeys.value.length) return
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (target.closest('[data-review-start], .measure-review-hit, .source-hit[data-source-id]')) return
+  selectedMeasureKeys.value = []
+}
+
+onMounted(() => document.addEventListener('click', clearOutsideSelection, true))
+onUnmounted(() => document.removeEventListener('click', clearOutsideSelection, true))
+
 const store = useWorkspaceStore()
 const originalPreviewRef = ref<InstanceType<typeof OriginalPreview> | null>(null)
 const {
@@ -143,7 +179,11 @@ async function locateSource(sourceId: string): Promise<boolean> {
   return await originalPreviewRef.value?.locateSource(sourceId) ?? false
 }
 
-defineExpose({ locateSource })
+function prepareReview(key: string) {
+  return originalPreviewRef.value?.prepareReview(key)
+}
+
+defineExpose({ locateSource, prepareReview })
 </script>
 
 <style scoped src="../styles/WorkspacePanel.css"></style>

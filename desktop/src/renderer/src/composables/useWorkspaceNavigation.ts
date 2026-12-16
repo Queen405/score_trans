@@ -53,9 +53,7 @@ export function useWorkspaceNavigation({
   const { isViewingFinal, finalSvgFileId, layoutEditorOpen, isRenderingFinal, finalSvgFileIds, finalRenderPageIndex, missingRenderIds, setFinalSvgFileIds, currentPageSvgIds, visibleRenderMissing } = publication
   const { activeMeasureJournal, renderPlaybackPosition, measureJournal, cachedMeasureIndexes, measureIndexUnavailable, measureIndex } = journal
 
-  const originalPreviewRef = ref<{
-    locateSource: (sourceId: string) => Promise<boolean>
-  } | null>(null)
+  const originalPreviewRef = ref<InstanceType<typeof import('../components/WorkspaceOriginalPane.vue').default> | null>(null)
   let jianpuToOriginalNavigationDepth = 0
   let preserveEditorForSourcePageId: string | null = null
 
