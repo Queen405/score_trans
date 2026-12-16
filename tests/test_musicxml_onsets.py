@@ -10,6 +10,28 @@ def _convert(body: str) -> JianpuDocument:
     return scores_to_jianpu_document(musicxml_to_scores(xml))
 
 
+def test_interleaved_voices_fill_each_others_gaps() -> None:
+    doc = _convert("""
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>5</voice></note>
+    <forward><duration>1</duration></forward>
+    <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>5</voice></note>
+    <note print-object="no"><rest/><duration>1</duration><voice>5</voice></note>
+    <backup><duration>3</duration></backup>
+    <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>6</voice></note>
+    <forward><duration>1</duration></forward>
+    <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>6</voice></note>
+    """)
+    assert doc.text.splitlines()[-1] == "1 2 3 4 |"
+
+
+def test_hidden_rest_preserves_only_explicit_time() -> None:
+    doc = _convert("""
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+    <note print-object="no"><rest/><duration>2</duration></note>
+    """)
+    assert doc.text.splitlines()[-1] == "1 h0 |"
+
+
 def test_backup_chord_keeps_both_anchors_and_advances_once() -> None:
     doc = _convert("""
     <note id="st__n-s1-i38"><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>

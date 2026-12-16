@@ -133,8 +133,8 @@ def _events_grouped_by_voice(events: list[Event]) -> list[Event]:
     return [event for _index, event in sorted(enumerate(events), key=key)]
 
 
-def _fill_lane_gaps(measure: Measure, events: list[Event]) -> list[Event]:
-    """为声线补间/补尾休止符，使每条声线的时长等于小节时值。
+def _fill_lane_gaps(span: Fraction, events: list[Event]) -> list[Event]:
+    """为声线补间/补尾休止符，至少覆盖指定时长。
 
     声线内事件按 (start, 原序) 排列；``<forward>`` 或 hidden/generated
     事件留下的空隙以普通休止符填补，保证 ``&`` 分隔的各声线时间对齐。
@@ -149,7 +149,7 @@ def _fill_lane_gaps(measure: Measure, events: list[Event]) -> list[Event]:
         end = start + event.duration
         if end > cursor:
             cursor = end
-    tail = measure.duration - cursor
+    tail = span - cursor
     if tail > 0:
         filled.append(Event(kind="rest", duration=tail))
     return filled
@@ -171,7 +171,23 @@ def _measure_emission_lanes(
         return None
     if not measure_is_polyphonic(measure):
         return None
-    return [_fill_lane_gaps(measure, events) for _key, events in lanes]
+    return [_fill_lane_gaps(measure.duration, events) for _key, events in lanes]
+
+
+def _single_lane_events(source: list[Event]) -> list[Event]:
+    """交替声线共享时间轴，隐藏休止只补未被其他声线占用的时间。"""
+    if all(event.start is not None for event in source):
+        source = sorted(source, key=lambda event: event.start or Fraction(0))
+    visible: list[Event] = []
+    hidden_end = Fraction(0)
+    for event in source:
+        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
+            # 无定位的删除占位符和隐藏整小节不产生可见休止符。
+            if event.start is not None and not event.measure_rest:
+                hidden_end = max(hidden_end, event.start + event.duration)
+        else:
+            visible.append(event)
+    return _fill_lane_gaps(hidden_end, visible)
 
 
 def _measure_event_groups(
@@ -188,21 +204,7 @@ def _measure_event_groups(
     if polyphony_mode == "flatten" and measure_is_polyphonic(measure):
         return [measure.events]
 
-    # Emit unoccupied intervals such as <forward>. Explicit hidden rests still
-    # advance the source cursor so deleting a glyph leaves no visible rest.
-    events: list[Event] = []
-    cursor = Fraction(0)
-    for event in measure.events:
-        start = event.start if event.start is not None else cursor
-        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
-            if not event.measure_rest:
-                cursor = max(cursor, start + event.duration)
-            continue
-        if start > cursor:
-            events.append(Event(kind="rest", duration=start - cursor))
-            cursor = start
-        events.append(event)
-        cursor += event.duration
+    events = _single_lane_events(measure.events)
     if events:
         return [events]
 
