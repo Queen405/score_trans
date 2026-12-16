@@ -23,7 +23,7 @@ class RequestBodyLimitMiddleware:
         app: ASGIApp,
         *,
         max_bytes: int,
-        paths: set[str] | frozenset[str] = UPLOAD_PATHS,
+        paths: set[str] | frozenset[str] = UPLOAD_PATHS | {"/ai/review-tasks"},
     ) -> None:
         if max_bytes <= 0:
             raise ValueError("max_bytes must be greater than zero")

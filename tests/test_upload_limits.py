@@ -81,6 +81,12 @@ def test_request_limit_rejects_content_length_before_route_runs() -> None:
     }
 
 
+def test_review_images_share_the_request_limit() -> None:
+    app = create_app(max_upload_request_bytes=128)
+    response = TestClient(app).post("/ai/review-tasks", json={"document": "x" * 256})
+    assert response.status_code == 413
+
+
 def test_request_limit_counts_streamed_body_without_content_length() -> None:
     sent: list[dict] = []
     messages = iter(
