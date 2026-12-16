@@ -73,6 +73,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/ai/review-measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Measure */
+        post: operations["review_measure_ai_review_measure_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ai/transcribe": {
         parameters: {
             query?: never;
@@ -1277,6 +1294,37 @@ export type components = {
             title: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** AiMeasureReviewRequest */
+        AiMeasureReviewRequest: {
+            /** Document */
+            document: string;
+            /** Musicxml File Id */
+            musicxml_file_id: string;
+            /** Number */
+            number: string;
+            /** Offsets */
+            offsets: number[];
+            /** Original Png */
+            original_png: string;
+            /** Overlay Png */
+            overlay_png: string;
+            /** Part Id */
+            part_id: string;
+            /**
+             * Working Musicxml
+             * @default
+             */
+            working_musicxml?: string;
+        };
+        /** AiMeasureReviewResponse */
+        AiMeasureReviewResponse: {
+            /** Original Text */
+            original_text: string;
+            /** Result */
+            result: string;
+            /** Start */
+            start: number;
         };
         /** AiTranscribedPage */
         AiTranscribedPage: {
@@ -5340,6 +5388,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_measure_ai_review_measure_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiMeasureReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiMeasureReviewResponse"][];
                 };
             };
             /** @description Validation Error */

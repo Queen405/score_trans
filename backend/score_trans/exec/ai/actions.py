@@ -15,11 +15,14 @@ from ...models.ai.schemas import (
     AiTranscribedPage,
     AiTranscribeRequest,
     AiTranscribeResponse,
+    AiMeasureReviewRequest,
+    AiMeasureReviewResponse,
 )
 from ...models.common.errors import MissingFileError
 from ...models.common.messages import msg, technical
 from ...models.tasks.entities import ProgressCallback, report_progress
 from ...models.tasks.schemas import TaskSubmitResponse
+from ...services.ai.measure_review import review_score_measure
 from ...services.ai.chat_service import AiChatService
 from ...services.ai.transcription import AiTranscriptionService
 from ...services.files.file_service import FileService
@@ -151,6 +154,17 @@ class AiActions:
             task_id, run_sync_task(task_id, tasks, action, trace=trace)
         )
         return TaskSubmitResponse(task_id=task_id)
+
+    def review_measure(
+        self, req: AiMeasureReviewRequest
+    ) -> list[AiMeasureReviewResponse]:
+        xml = req.working_musicxml
+        if not xml:
+            path = self.uploads.get_path(req.musicxml_file_id)
+            if not path:
+                raise MissingFileError(req.musicxml_file_id)
+            xml = self.file_service.read_musicxml_text(path)
+        return review_score_measure(req, xml, self.transcriber.provider)
 
     def _register_page_image(
         self,

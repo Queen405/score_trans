@@ -15,6 +15,8 @@ from ...models.ai.schemas import (
     AiChatSessionCreateRequest,
     AiChatSessionResponse,
     AiTranscribeRequest,
+    AiMeasureReviewRequest,
+    AiMeasureReviewResponse,
 )
 from ...models.tasks.schemas import TaskSubmitResponse
 
@@ -28,6 +30,14 @@ async def transcribe_score(
     tasks: TaskActions = Depends(get_task_actions),
 ) -> TaskSubmitResponse:
     return await actions.submit_transcribe_task(req, tasks)
+
+
+@router.post("/review-measure", response_model=list[AiMeasureReviewResponse])
+async def review_measure(
+    req: AiMeasureReviewRequest,
+    actions: AiActions = Depends(get_ai_actions),
+) -> list[AiMeasureReviewResponse]:
+    return await asyncio.to_thread(actions.review_measure, req)
 
 
 @router.get("/chat/sessions", response_model=list[AiChatSessionResponse])
