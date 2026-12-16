@@ -235,6 +235,8 @@ class Measure:
     syntax_error: str | None = None
     # 跨页补出的静默小节不属于任何可编辑源码。
     absent_part: bool = False
+    # 原谱中不能用简谱演奏指令精确表示的标记，仅在转写副本上记录。
+    transcription_notes: list[str] = field(default_factory=list, compare=False)
 
     def __post_init__(self) -> None:
         # 版面可以重编号，原始小节号仍用于定位 MusicXML。

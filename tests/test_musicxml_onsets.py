@@ -90,3 +90,20 @@ def test_mixed_chord_advances_once_and_groups_equal_short_tones() -> None:
     <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration></note>
     """)
     assert doc.text.splitlines()[-1] == "h1 h2 & [5+3] h0. |"
+
+
+def test_wedge_inside_a_note_records_original_offsets() -> None:
+    doc = _convert("""
+    <direction><direction-type><wedge type="crescendo"/></direction-type><offset>1</offset></direction>
+    <direction><direction-type><wedge type="stop"/></direction-type><offset>3</offset></direction>
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>
+    """)
+    assert "// MusicXML wedge < v1 @1, wedge ! v1 @3" in doc.text
+
+
+def test_unpaired_tie_endpoint_does_not_consume_an_attack() -> None:
+    doc = _convert("""
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><tie type="start"/></note>
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>
+    """)
+    assert "h1 h1 | // MusicXML tie_start v1 @0" in doc.text

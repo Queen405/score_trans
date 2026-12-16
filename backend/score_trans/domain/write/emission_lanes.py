@@ -26,7 +26,23 @@ logger = logging.getLogger(__name__)
 def serializable_score(score: JianpuScore) -> JianpuScore:
     adjusted = _score_with_serializable_slurs(score)
     _drop_unpaired_tie_starts(adjusted)
+    if score.musicxml_part_id:
+        for raw, written in zip(score.measures, adjusted.measures, strict=True):
+            _record_unwritten_marks(raw, written)
     return adjusted
+
+
+def _record_unwritten_marks(raw: Measure, written: Measure) -> None:
+    """不让孤立的延音线自动吞掉下一次起奏，保留原声线及四分音符偏移。"""
+    for src, dst in zip(
+        _events_grouped_by_voice(raw.events), written.events, strict=True
+    ):
+        for key in ("tie_start", "tie_stop", "slur_start", "slur_stop", "dynamic"):
+            value = getattr(src, key)
+            if value and value != getattr(dst, key):
+                mark = key if value is True else f"{key}={value}"
+                voice = " ".join((src.voice or "1").split())
+                written.transcription_notes.append(f"{mark} v{voice} @{src.start or 0}")
 
 
 def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:

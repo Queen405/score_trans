@@ -63,18 +63,11 @@ def commands_at(
         sign = sign_for(block)
         if not sign or block.direction_lane != lane:
             continue
-        kind = block.direction_kind or ""
-        # 超拍原谱的渐强、渐弱端点仍须落在拍号允许的可写边界内。
-        legal = (
-            [
-                p
-                for p in points
-                if p <= Fraction(4 * measure.beats_per_measure, measure.beat_type)
-            ]
-            if kind == "wedge"
-            else points
-        )
-        point = _command_point(block, sign, legal, openings)
+        point = _command_point(block, sign, points, openings)
+        if point != (block.start or 0) and block.direction_kind == "wedge":
+            note = f"wedge {sign} v{lane} @{block.start or 0}"
+            if note not in measure.transcription_notes:
+                measure.transcription_notes.append(note)
         side = {"above": "^", "below": "_"}.get(block.placement or "", "")
         commands.setdefault(slots[point], []).append(f"{chr(92)}{sign}{side}")
     return commands

@@ -113,7 +113,11 @@ def _score_to_jianpu_text(
     for item in written_measures(score):
         if item.tempo_line is not None:
             lines.append(item.tempo_line)
-        lines.append(_measure_body(score, item, accidental_mode, polyphony_mode))
+        line = _measure_body(score, item, accidental_mode, polyphony_mode)
+        if score.musicxml_part_id and item.measure.transcription_notes:
+            notes = ", ".join(item.measure.transcription_notes)
+            line += " // MusicXML " + " ".join(notes.split())
+        lines.append(line)
     if lyrics := lyric_text(score):
         lines.append(lyrics)
     return "\n".join(lines)
