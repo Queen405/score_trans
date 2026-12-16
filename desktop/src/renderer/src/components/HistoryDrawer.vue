@@ -63,7 +63,7 @@
           class="hist-batch-head"
           @click="toggleBatchExpand(batch.id)"
         >
-          <span :class="['hist-dot', historyStatusClass(batch.status)]" />
+          <span :class="['hist-dot', reviews.isReviewing(batch.id) ? 'review-active' : historyStatusClass(batch.status)]" />
           <input
             v-if="isHistoryRenaming('batch', batch.id)"
             :ref="setHistoryRenameInput"
@@ -89,6 +89,7 @@
           >
             {{ historyBatchName(batch) }}
           </button>
+          <ReviewProgress :batch="batch.id" />
           <n-popconfirm
             :show-icon="false"
             @positive-click="handleDeleteBatch(batch.id)"
@@ -203,12 +204,15 @@
 </template>
 
 <script setup lang="ts">
+import { useReviewJobs } from '../stores/reviewJobs'
+import ReviewProgress from './ReviewProgress.vue'
 import { NButton, NIcon, NPopconfirm } from 'naive-ui'
 import { ChevronForwardOutline, RefreshOutline, TrashOutline } from '@vicons/ionicons5'
 import { t, present } from '../i18n'
 import type { useHistoryBrowser } from '../composables/useHistoryBrowser'
 
 /** 面板和工作台共用同一个历史浏览会话，展开状态与选中批次彼此独立。 */
+const reviews = useReviewJobs()
 const props = defineProps<{ browser: ReturnType<typeof useHistoryBrowser> }>()
 const {
   historyRenameText, historyRenameSaving, pendingHistoryPageId, historyOpen,
@@ -225,276 +229,4 @@ const {
 } = props.browser
 </script>
 
-<style scoped>
-.ws-history {
-  width: 0;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--border);
-  background: var(--bg-elevated);
-  overflow: hidden;
-  transition: width 0.2s ease;
-}
-
-.ws-history.open {
-  width: 240px;
-}
-
-.ws-hist-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
-  padding: 3px 9px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-
-.ws-hist-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  white-space: nowrap;
-}
-
-.ws-hist-total {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ws-hist-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-
-.ws-hist-actions {
-  display: flex;
-  gap: 2px;
-}
-
-.ws-hist-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 6px;
-}
-
-.hist-empty {
-  padding: 24px 0;
-  text-align: center;
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-.hist-batch {
-  border-radius: var(--radius-sm);
-  margin-bottom: 2px;
-}
-
-.hist-batch-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background-color 0.12s ease;
-}
-
-.hist-batch-head:hover {
-  background: var(--accent-light);
-}
-
-.hist-delete {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.hist-delete:hover {
-  background: rgba(220, 38, 38, 0.08);
-  color: var(--danger);
-}
-
-.hist-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.hist-dot.small {
-  width: 4px;
-  height: 4px;
-}
-
-.hist-dot.ok { background: var(--success); }
-.hist-dot.err { background: var(--danger); }
-.hist-dot.unrecognized { background: var(--text-tertiary); }
-.hist-dot.processing {
-  background: var(--warning);
-  animation: pulse-blink 1.5s ease-in-out infinite;
-}
-
-@keyframes pulse-blink {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(1.2); }
-}
-
-.hist-name-control,
-.hist-name-input {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-}
-
-.hist-name-control {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  text-align: start;
-  cursor: inherit;
-}
-
-.hist-name-input {
-  height: 20px;
-  box-sizing: border-box;
-  border: 1px solid var(--accent);
-  border-radius: 3px;
-  padding: 0 3px;
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-size: 12px;
-  outline: none;
-}
-
-.hist-page-item .hist-name-input {
-  font-size: 11px;
-}
-
-.hist-batch-name {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hist-expand-icon {
-  color: var(--text-tertiary);
-  transition: transform 0.15s ease;
-  flex-shrink: 0;
-}
-
-.hist-expand-icon.rotated {
-  transform: rotate(90deg);
-}
-
-.hist-batch-meta {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0 5px;
-  font-size: 10px;
-  color: var(--text-tertiary);
-  padding: 0 8px 4px 20px;
-}
-
-.hist-pages {
-  padding: 2px 0 4px 20px;
-}
-
-.hist-pagination {
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 8px;
-}
-
-.hist-loading {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  padding: 4px 0;
-}
-
-.hist-page-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 4px 8px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background-color 0.12s ease;
-}
-
-.hist-page-item:hover,
-.hist-page-opening {
-  background: var(--accent-light);
-}
-
-.hist-page-opening .hist-dot {
-  position: relative;
-  background: transparent;
-}
-
-.hist-page-opening .hist-dot::after {
-  position: absolute;
-  inset: -3px;
-  border: 1px solid var(--accent);
-  border-right-color: transparent;
-  border-radius: 50%;
-  content: '';
-  animation: ws-recognition-spin 0.8s linear infinite;
-}
-
-.hist-page-item[draggable="true"] {
-  cursor: grab;
-}
-
-.hist-page-item[draggable="true"]:active {
-  cursor: grabbing;
-}
-
-.hist-page-dragging {
-  opacity: 0.4;
-}
-
-.hist-page-drag-over {
-  border-top: 2px solid var(--accent);
-  padding-top: 2px;
-}
-
-.hist-unrecognized-label {
-  font-size: 10px;
-  color: var(--text-tertiary);
-  background: var(--bg-surface);
-  padding: 1px 5px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-
-.hist-page-name {
-  font-size: 11px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (max-width: 900px) {
-  .ws-history.open { width: 200px; }
-}
-</style>
+<style scoped src="../styles/HistoryDrawer.css"></style>
