@@ -92,13 +92,13 @@ def test_mixed_chord_advances_once_and_groups_equal_short_tones() -> None:
     assert doc.text.splitlines()[-1] == "h1 h2 & [5+3] h0. |"
 
 
-def test_wedge_inside_a_note_records_original_offsets() -> None:
+def test_wedge_inside_a_note_writes_only_notation() -> None:
     doc = _convert("""
     <direction><direction-type><wedge type="crescendo"/></direction-type><offset>1</offset></direction>
     <direction><direction-type><wedge type="stop"/></direction-type><offset>3</offset></direction>
     <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>
     """)
-    assert "// MusicXML wedge < v1 @1, wedge ! v1 @3" in doc.text
+    assert doc.text.splitlines()[-1] == r"\< w1 \! |"
 
 
 def test_unpaired_tie_endpoint_does_not_consume_an_attack() -> None:
@@ -106,4 +106,12 @@ def test_unpaired_tie_endpoint_does_not_consume_an_attack() -> None:
     <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><tie type="start"/></note>
     <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>
     """)
-    assert "h1 h1 | // MusicXML tie_start v1 @0" in doc.text
+    assert doc.text.splitlines()[-1] == "h1 h1 |"
+
+
+def test_unpaired_slur_stop_keeps_note_without_comment() -> None:
+    doc = _convert("""
+    <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>
+    <notations><slur type="stop"/></notations></note>
+    """)
+    assert doc.text.splitlines()[-1] == "w1 |"

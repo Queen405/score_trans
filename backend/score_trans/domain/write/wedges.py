@@ -1,4 +1,4 @@
-"""为渐强渐弱选择声线。先看完整曲谱，避免丢掉跨页的起止点。"""
+"""只写出可配对的渐强渐弱。先看完整曲谱，避免丢掉跨页的起止点。"""
 
 from __future__ import annotations
 
@@ -77,14 +77,7 @@ def _filtered(score: JianpuScore, matched: dict[int, int]) -> JianpuScore:
                 "第 %s 小节渐强或渐弱缺少匹配端点，已省略该记号。",
                 measure=m.source_number,
             )
-        notes = list(m.transcription_notes)
-        if score.musicxml_part_id:
-            notes.extend(
-                f"wedge {sign_for(b)} v{b.direction_lane} @{b.start or 0}"
-                for b in m.text_blocks
-                if b.direction_kind == "wedge" and sign_for(b) and id(b) not in matched
-            )
-        m = replace(m, text_blocks=blocks, transcription_notes=notes)
+        m = replace(m, text_blocks=blocks)
         measures.append(m)
     return replace(score, measures=measures)
 

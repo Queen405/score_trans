@@ -64,10 +64,6 @@ def commands_at(
         if not sign or block.direction_lane != lane:
             continue
         point = _command_point(block, sign, points, openings)
-        if point != (block.start or 0) and block.direction_kind == "wedge":
-            note = f"wedge {sign} v{lane} @{block.start or 0}"
-            if note not in measure.transcription_notes:
-                measure.transcription_notes.append(note)
         side = {"above": "^", "below": "_"}.get(block.placement or "", "")
         commands.setdefault(slots[point], []).append(f"{chr(92)}{sign}{side}")
     return commands
