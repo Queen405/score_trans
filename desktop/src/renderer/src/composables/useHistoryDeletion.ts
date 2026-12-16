@@ -1,3 +1,4 @@
+import { useReviewJobs } from '../stores/reviewJobs'
 import { clearPendingReviews } from '../utils/pendingReview'
 import { notice, errorNotice } from '../i18n/notice'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -23,10 +24,12 @@ export function useHistoryDeletion(list: ReturnType<typeof useHistoryList>, deta
   const store = useWorkspaceStore()
   const message = useMessage()
   const log = useLogStore()
+  const reviews = useReviewJobs()
   const recognitionTimeline = useRecognitionStore()
   const { histBatches, historyTotal, loadHistory, clearHistoryList } = list
   async function handleDeleteAll(): Promise<void> {
     await requireData(historyApi.deleteAll())
+    reviews.forget()
     removeSuggestions(message)
     store.markAllHistoryBatchesDeleted()
     recognitionTimeline.forgetBatch()
@@ -38,6 +41,7 @@ export function useHistoryDeletion(list: ReturnType<typeof useHistoryList>, deta
   async function handleDeleteBatch(batchId: number): Promise<void> {
     try {
       await requireData(historyApi.deleteOne(batchId))
+      reviews.forget(batchId)
       removeSuggestions(message, batchId)
       store.markHistoryBatchDeleted(batchId)
       recognitionTimeline.forgetBatch(batchId)
