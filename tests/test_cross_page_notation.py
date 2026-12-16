@@ -146,7 +146,7 @@ def test_sounding_pitch_after_octave_conversion(
     text = scores_to_jianpu_document(scores, polyphony_mode=mode).text
     after = _notes(parse_jianpu_scores(text), tmp_path / "after.mid")
     lanes = [before[::2], before[1::2]]
-    expected = {"auto": [before], "preserve": lanes, "flatten": [lanes[0] + lanes[1]]}
+    expected = {"auto": [before], "preserve": lanes, "flatten": [before]}
     assert after == expected[mode], text
 
 

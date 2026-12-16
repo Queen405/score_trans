@@ -52,6 +52,8 @@ def score_to_jianpu_document(
         return scores_to_jianpu_document(
             [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
         )
+    if score.musicxml_part_id and polyphony_mode == "flatten":
+        polyphony_mode = "auto"
     prepared = serializable_score(writable_wedges([[score]])[0][0])
     prepare_octave_ranges([prepared], polyphony_mode)
     text = _score_to_jianpu_text(
@@ -85,13 +87,7 @@ def scores_to_jianpu_text(
 def _resolve_multi_voice(
     scores: list[JianpuScore], polyphony_mode: PolyphonyMode
 ) -> list[JianpuScore]:
-    """flatten 模式下的同声部多 voice 处理：拍平为单声部输出并警告。
-
-    Audiveris 等 OMR 常把单声部旋律伪拆成多个 voice（甚至用 ``<backup>``
-    造成时间重叠），硬拦截会阻断整个识别流程，故沿用「拍平」行为：由
-    ``_events_grouped_by_voice`` 按 voice 分组排序后输出单声部文本，同时
-    通过警告日志提示真复调可能丢失信息。auto 模式按小节输出 ``&``；preserve 模式每条声线单独成行。
-    """
+    """拍平时只串接时间不重叠的声线。"""
     if polyphony_mode != "flatten":
         return scores
     for score in scores:
@@ -101,7 +97,7 @@ def _resolve_multi_voice(
             localized_warning(
                 logger,
                 "warning.flatten",
-                "声部「%s」包含 %d 个 voice，flatten 模式下已拍平为单声部输出（真复调可能有损）；若需无损请使用 polyphony_mode=auto/preserve。",
+                "声部「%s」包含 %d 条声线，转写 MusicXML 时保留重叠声线的起拍。",
                 part=name,
                 count=len(voices),
             )
@@ -153,6 +149,8 @@ def _prepare_scores(
         scores = preserve_voice_scores(scores, voice_plan=voice_plan)
         polyphony_mode = "auto"
     scores = _resolve_multi_voice(scores, polyphony_mode)
+    if polyphony_mode == "flatten" and any(s.musicxml_part_id for s in scores):
+        polyphony_mode = "auto"
     if standalone:
         pages = [list(row) for _, row in groupby(scores, key=lambda s: s.page_index)]
         scores = [s for row in writable_wedges(pages) for s in row]
