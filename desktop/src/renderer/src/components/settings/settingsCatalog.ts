@@ -131,11 +131,6 @@ export const settingsGroups: SettingsGroup[] = [
     { id: 'pdfUploadDpi', label: 'tools.pdfDpiMode', keywords: 'DPI PNG' },
     { id: 'omrMaxParallelPages', label: 'tools.omrMaxParallelPages', keywords: '并发 parallel' },
   ] },
-  { category: 'tools-storage', title: 'storage.location', fields: [
-    { id: 'dataDir', label: 'storage.userData', keywords: '文件位置 路径 历史 目录 path history' },
-    { id: 'cacheDir', label: 'storage.cache', keywords: '路径 临时文件 path' },
-    { id: 'cacheUsage', label: 'storage.management', keywords: '清理 占用 clear usage' },
-  ] },
   { category: 'conversion', title: 'conversion.jianpuRules', fields: [
     { id: 'targetKey', label: 'conversion.jianpuKey', keywords: '调号 MusicXML' },
     { id: 'accidentalMode', label: 'conversion.accidentalMode', keywords: '升号 降号 sharp flat' },
@@ -150,6 +145,11 @@ export const settingsGroups: SettingsGroup[] = [
   ] },
   { category: 'conversion', title: 'conversion.export', fields: [
     { id: 'outputDir', label: 'conversion.defaultExport', keywords: '路径 导出位置 path' },
+  ] },
+  { category: 'conversion', title: 'storage.location', fields: [
+    { id: 'dataDir', label: 'storage.userData', keywords: '文件位置 路径 历史 目录 path history' },
+    { id: 'cacheDir', label: 'storage.cache', keywords: '路径 临时文件 path' },
+    { id: 'cacheUsage', label: 'storage.management', keywords: '清理 占用 clear usage' },
   ] },
   ...layoutSections.map(section => ({ ...section, category: 'jianpu-layout' as const })),
   { category: 'appearance', title: 'appearance.language', fields: [

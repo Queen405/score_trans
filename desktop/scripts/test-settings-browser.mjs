@@ -48,7 +48,7 @@ function fixture(t) {
 
 test('the five settings categories expose all rows and labels in both languages', () => {
   assert.deepEqual(Object.keys(categories).map(category => ids(visibleSettings(category, '')).length),
-    [9, 17, 9, 24, 4])
+    [9, 14, 12, 24, 4])
   assert.equal(new Set(settingsGroups.map(group => group.title)).size, settingsGroups.length)
   for (const group of settingsGroups) {
     for (const key of [group.title, ...group.fields.map(f => f.label)]) {
@@ -291,7 +291,7 @@ test('engine tabs preserve drafts and default, search spans all parameter groups
   assert.ok(browser.matches.value.has('tools.copista'))
   browser.engineTab.value = 'general'
   assert.deepEqual([...browser.matches.value.get('tools.common')], ['pdfUploadDpi', 'omrMaxParallelPages'])
-  assert.ok(browser.matches.value.has('storage.location'))
+  assert.equal(browser.matches.value.has('storage.location'), false)
   assert.equal(browser.matches.value.has('tools.copista'), false)
   browser.query.value = 'copistaConfidence'
   assert.ok(browser.matches.value.has('tools.copista'))
@@ -319,4 +319,15 @@ test('candidate switch and threshold share search, change count and undo', async
   assert.equal(settings.draft.copistaCandidates, saved.copistaCandidates)
   assert.equal(settings.draft.copistaCandidateFloor, saved.copistaCandidateFloor)
   assert.equal(browser.changes.value.total, count)
+})
+
+test('storage follows file export and remains searchable from engine settings', t => {
+  const { browser } = fixture(t)
+  browser.category.value = 'conversion'
+  assert.deepEqual([...browser.matches.value.keys()].slice(-2), ['conversion.export', 'storage.location'])
+  assert.deepEqual([...browser.matches.value.get('storage.location')], ['dataDir', 'cacheDir', 'cacheUsage'])
+  browser.category.value = 'tools-storage'
+  assert.equal(browser.matches.value.has('storage.location'), false)
+  browser.query.value = '缓存管理'
+  assert.deepEqual([...browser.matches.value.get('storage.location')], ['cacheUsage'])
 })
