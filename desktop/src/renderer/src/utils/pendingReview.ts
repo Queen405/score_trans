@@ -2,6 +2,7 @@ import { pendingMeasures, reviewItem, suggestions, type ReviewRun } from './meas
 import type { AiMeasureReviewResponse } from '../models/types'
 
 const prefix = 'score-trans:pending-review:'
+export const reviewQueuePrefix = 'score-trans:review-queue:'
 
 export function savePendingReview(batch: number, text: string, run: ReviewRun): void {
   const rows = pendingMeasures(run)
@@ -26,8 +27,11 @@ export function loadPendingReview(batch: number, text: string): ReviewRun | unde
 }
 
 export function clearPendingReviews(batch?: number): void {
-  if (batch !== undefined) localStorage.removeItem(prefix + batch)
+  if (batch !== undefined) {
+    localStorage.removeItem(prefix + batch)
+    localStorage.removeItem(reviewQueuePrefix + batch)
+  }
   else for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix)) localStorage.removeItem(key)
+    if (key.startsWith(prefix) || key.startsWith(reviewQueuePrefix)) localStorage.removeItem(key)
   }
 }

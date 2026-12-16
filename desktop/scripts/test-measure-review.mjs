@@ -124,9 +124,33 @@ test('pending suggestions belong to one batch and exact text, and are removed on
   storage.other = 'keep'
   savePendingReview(1, text, run)
   savePendingReview(2, text, run)
+  storage['score-trans:review-queue:1'] = 'queue1'
+  storage['score-trans:review-queue:2'] = 'queue2'
   clearPendingReviews(1)
+  assert.equal(storage['score-trans:review-queue:1'], undefined)
+  assert.equal(storage['score-trans:review-queue:2'], 'queue2')
   assert.equal(loadPendingReview(1, text), undefined)
   assert.ok(loadPendingReview(2, text))
   clearPendingReviews()
   assert.deepEqual(Object.keys(storage), ['other'])
+})
+
+test('edits before identical bars rebase pending targets and protect the proposed and queued bars', () => {
+  const { editUnlocked, receiveReview, resolveReview } = load('utils/reviewDocument.ts')
+  const target = start => ({ key: String(start), offsets: [start], originalOffsets: [start] })
+  const doc = { text: '1 2 | 1 2 | 1 2 |', diff: { items: [] }, pending: [target(6), target(12)] }
+  const response = start => [{ start, original_text: '1 2', result: '#1 2' }]
+  assert.equal(editUnlocked(doc, 0, 1, 'h1'), true)
+  assert.equal(editUnlocked(doc, 0, 9, '4'), false)
+  assert.equal(editUnlocked(doc, 1, 1, '|'), false)
+  assert.equal(editUnlocked(doc, 7, 7, '5'), false)
+  assert.equal(receiveReview(doc, doc.pending[0], response(6)), true)
+  assert.equal(editUnlocked(doc, 8, 8, '4'), false)
+  resolveReview(doc, suggestions(doc.diff, doc.text), true)
+  assert.equal(doc.pending[0].offsets[0], 14)
+  assert.equal(receiveReview(doc, doc.pending[0], response(6)), false)
+  assert.equal(receiveReview(doc, doc.pending[0], response(12)), true)
+  assert.equal(editUnlocked(doc, 0, 2, '7'), true)
+  resolveReview(doc, suggestions(doc.diff, doc.text), true)
+  assert.equal(doc.text, '7 2 | #1 2 | #1 2 |')
 })
