@@ -14,13 +14,14 @@ from ...models.score import Event, JianpuScore, Measure
 from .pitch_anchors import _append_pitch_anchors, _append_grace_anchors
 from .anchor_ranges import AnchorRanges
 from ..provenance import slot_sources
-from ..performance_marks import event_mark_ids, mark_token
+from ..performance_marks import mark_token
 from .emission_lanes import (
     _measure_event_groups,
     written_measures,
 )
 from .event_tokens import (
     _collect_tuplet_events,
+    _event_prefix_tokens,
     _event_to_token,
     _full_measure_rest,
     _is_complete_tuplet,
@@ -198,33 +199,54 @@ def _collect_measure_line_anchors(
             index += len(group)
             continue
 
-        token = _event_to_token(
-            event,
-            accidental_mode=accidental_mode,
-            full_measure_rest=event is full_rest,
-        )
-        position = line.find(token, event_cursor)
-        if position < 0:
-            event_cursor = _advance_past_text_tokens(
-                line,
-                event_cursor,
-                count=_rendered_event_token_count(event),
-            )
-            index += 1
-            continue
-        _append_event_anchors(
+        event_cursor = _collect_single_event(
             anchors,
-            event,
-            token,
-            line_offset + position,
             line,
+            line_offset,
             event_cursor,
-            position,
+            event,
             accidental_mode,
+            event is full_rest,
         )
-        event_cursor = position + len(token)
         index += 1
     return event_cursor
+
+
+def _collect_single_event(
+    anchors: AnchorRanges,
+    line: str,
+    line_offset: int,
+    event_cursor: int,
+    event: Event,
+    accidental_mode: AccidentalMode,
+    is_full_rest: bool,
+) -> int:
+    token = _event_to_token(
+        event,
+        accidental_mode=accidental_mode,
+        full_measure_rest=is_full_rest,
+    )
+    prefixes = _event_prefix_tokens(event, accidental_mode)
+    rendered = " ".join([*prefixes, token])
+    position = line.find(rendered, event_cursor)
+    if position < 0:
+        return _advance_past_text_tokens(
+            line,
+            event_cursor,
+            count=len(prefixes) + 1,
+        )
+    position += len(rendered) - len(token)
+    _append_event_anchors(
+        anchors,
+        event,
+        token,
+        line_offset + position,
+        line,
+        event_cursor,
+        position,
+        accidental_mode,
+    )
+    return position + len(token)
 
 
 def _append_event_anchors(
@@ -331,27 +353,6 @@ def _advance_past_text_tokens(line: str, cursor: int, *, count: int = 1) -> int:
             return len(line)
         current += match.end()
     return current
-
-
-def _rendered_event_token_count(event: Event) -> int:
-    count = 1
-    if event.dynamic:
-        count += 1
-    all_marks = list(
-        event.articulations or ([event.articulation] if event.articulation else [])
-    )
-    count += sum(
-        1
-        for mark in event_mark_ids(
-            all_marks,
-            list(event.ornaments),
-            list(event.technical),
-        )
-        if mark_token(mark)
-    )
-    if event.slide_stop:
-        count += 1
-    return count
 
 
 def _append_tuplet_anchors(
