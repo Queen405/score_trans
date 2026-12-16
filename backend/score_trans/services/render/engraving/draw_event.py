@@ -5,13 +5,13 @@ from __future__ import annotations
 from fractions import Fraction
 
 from ....config.settings import MIDI_TICKS_PER_BEAT
-from ....domain.playback_timeline import to_tick
-from ....domain.voices import (
+from ....domain.playback.playback_timeline import to_tick
+from ....domain.score.voices import (
     LaneKey,
     lane_key,
 )
 from ....models.common.types import InstrumentProfile
-from ....domain.provenance import slot_sources
+from ....domain.sources.provenance import slot_sources
 from ....models.score import Event
 from .attachments import dynamic_layout, slur_attachment_top
 from .draw_duration import _draw_duration

@@ -8,15 +8,15 @@ from pathlib import Path
 from ...domain.jianpu import jianpu_to_musicxml
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...domain.parse.musicxml import musicxml_to_scores
-from ...domain.part_names import unify_part_names
-from ...domain.text_attachments import (
+from ...domain.score.part_names import unify_part_names
+from ...domain.sources.text_attachments import (
     apply_ocr_score_metadata,
     build_source_text_attachments,
 )
-from ...domain.voices import collect_voice_plan, preserve_voice_scores
+from ...domain.score.voices import collect_voice_plan, preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
-from ...domain.write.part_groups import page_suffixes
-from ...domain.write.wedges import writable_wedges
+from ...domain.write.jianpu.part_groups import page_suffixes
+from ...domain.write.jianpu.wedges import writable_wedges
 from ...models.common.messages import LocalizedMessage
 from ...models.common.types import (
     AccidentalMode,

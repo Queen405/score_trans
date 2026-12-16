@@ -7,7 +7,7 @@ import mido
 import pytest
 
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.domain.playback_timeline import playback_visits
+from score_trans.domain.playback.playback_timeline import playback_visits
 from score_trans.services.export.export_service import ExportService
 
 PREFIX = "score-trans-playback:"
@@ -267,7 +267,7 @@ def test_full_fixture_repeat_groups_match_svg_and_source_ranges(tmp_path: Path) 
 
 
 def test_repeat_counts_and_adjacent_sections_preserve_source_indices() -> None:
-    from score_trans.domain.playback_timeline import playback_visits
+    from score_trans.domain.playback.playback_timeline import playback_visits
 
     cases = [
         ("w1 :| w2 |", [0, 0, 1]),

@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from ...domain.omr_marks import accepts_candidate
+from ...domain.omr.marks import accepts_candidate
 from ...models.provenance.schemas import (
     AttentionTarget,
     BoundingBox,

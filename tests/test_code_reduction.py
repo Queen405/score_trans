@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from score_trans.domain.jianpu_tokens import tuplet_normal_notes
+from score_trans.domain.notation.jianpu_tokens import tuplet_normal_notes
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,9 +23,9 @@ def test_removed_domain_symbols_and_wrappers_are_not_present() -> None:
     source_files = {
         path: path.read_text(encoding="utf-8")
         for path in (
-            ROOT / "backend/score_trans/domain/constants.py",
-            ROOT / "backend/score_trans/domain/jianpu_tokens.py",
-            ROOT / "backend/score_trans/domain/text_attachments.py",
+            ROOT / "backend/score_trans/domain/notation/constants.py",
+            ROOT / "backend/score_trans/domain/notation/jianpu_tokens.py",
+            ROOT / "backend/score_trans/domain/sources/text_attachments.py",
             ROOT / "backend/score_trans/domain/jianpu.py",
             ROOT / "backend/score_trans/domain/parse/musicxml.py",
             ROOT / "backend/score_trans/domain/write/musicxml.py",

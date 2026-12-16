@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from ....models.common.types import MeasureNumberMode
 from ....models.render.layout import PUBLICATION_ENGINE_VERSION
-from ....domain.provenance import slot_sources
+from ....domain.sources.provenance import slot_sources
 from ....models.score import Event, JianpuScore
 from .document_layout import plan_document
 from .incremental import RenderPlanCache

@@ -1,8 +1,8 @@
 """从 MusicXML 文档还原乐谱，跨页继承调拍并保留原始声部归属。"""
 
 from __future__ import annotations
-from .range_marks import link_ranges
-from .xml_chord_ties import split_chord_ties
+from .syntax.range_marks import link_ranges
+from .xml.chord_ties import split_chord_ties
 
 import json
 import xml.etree.ElementTree as ET
@@ -18,18 +18,18 @@ from ...models.score import (
     JianpuScore,
 )
 from ...utils.safe_xml import safe_xml_fromstring
-from ..constants import (
+from ..notation.constants import (
     KEY_TO_TONIC,
 )
-from ..omr_staff_pair import restore_staff_pair
+from ..omr.staff_pair import restore_staff_pair
 from ..xml_utils import (
     _namespace,
     _q,
     _text,
 )
-from .xml_parts import _extract_part_names, _parse_single_part, _split_part_by_staff
-from .xml_rests import _read_multi_rest_groups
-from .xml_structure import (
+from .xml.parts import _extract_part_names, _parse_single_part, _split_part_by_staff
+from .xml.rests import _read_multi_rest_groups
+from .xml.structure import (
     _extract_instrument_profile,
     _extract_title,
     _page_declarations,

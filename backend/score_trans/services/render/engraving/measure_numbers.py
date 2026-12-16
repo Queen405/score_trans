@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from ....domain.playback_timeline import (
+from ....domain.playback.playback_timeline import (
     event_onsets,
     measure_boundaries,
     score_onset_groups,

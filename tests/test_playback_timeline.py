@@ -5,9 +5,9 @@ from fractions import Fraction
 from pathlib import Path
 
 import mido
-from score_trans.domain.endings import ending_spans
+from score_trans.domain.notation.endings import ending_spans
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts, parse_jianpu_scores
-from score_trans.domain.playback_timeline import (
+from score_trans.domain.playback.playback_timeline import (
     event_onsets,
     playback_visits,
     score_parts,

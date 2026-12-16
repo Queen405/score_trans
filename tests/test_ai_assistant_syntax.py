@@ -10,9 +10,9 @@ from score_trans.api.ai.routes import router
 from score_trans.api.dependencies import get_ai_actions
 from score_trans.dao.ai.chat_dao import AiChatDao
 from score_trans.dao.settings.settings_dao import SettingsDao
-from score_trans.domain.constants import DYNAMICS
-from score_trans.domain.jianpu_tokens import DURATION_PREFIXES
-from score_trans.domain.mark_catalog import PERFORMANCE_MARKS
+from score_trans.domain.notation.constants import DYNAMICS
+from score_trans.domain.notation.jianpu_tokens import DURATION_PREFIXES
+from score_trans.domain.notation.mark_catalog import PERFORMANCE_MARKS
 from score_trans.exec.ai.actions import AiActions
 from score_trans.services.ai.chat_service import AiChatService
 from score_trans.services.ai.core.prompts import (

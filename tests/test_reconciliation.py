@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from score_trans.domain.reconciliation import (
+from score_trans.domain.sources.reconciliation import (
     anchorable_source_ids,
     unanchored_source_ids_by_page,
 )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from ....domain.jianpu_tokens import dotted_duration, tuplet_normal_notes
+from ....domain.notation.jianpu_tokens import dotted_duration, tuplet_normal_notes
 from ....models.score import Event
 from .geometry_types import (
     InkBox,

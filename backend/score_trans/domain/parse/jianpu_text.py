@@ -11,8 +11,8 @@ from ...models.score import (
     JianpuPitch,
     JianpuScore,
 )
-from .diagnostic_ranges import _relabel_part_error_measure
-from .lexer import _read_new_syntax
+from .validation.diagnostic_ranges import _relabel_part_error_measure
+from .document.lexer import _read_new_syntax
 from .notation_types import (
     JianpuOptions,
     JianpuSyntaxError,
@@ -20,21 +20,26 @@ from .notation_types import (
     ParsedToken,
     _utf16_length,
 )
-from .page_batch import PageBatch
-from .part_checks import (
+from .document.page_batch import PageBatch
+from .document.part_checks import (
     _assign_measure_number_bases,
     _validate_multi_rest_parts,
     _validate_part_measure_counts,
 )
-from .part_groups import read_part_group
-from .part_sections import PartSection, assembled_part, document_markers, part_sections
-from .recovery import (
+from .document.part_groups import read_part_group
+from .document.part_sections import (
+    PartSection,
+    assembled_part,
+    document_markers,
+    part_sections,
+)
+from .measures.recovery import (
     _attach_recovered_syntax_errors,
     _PreviewRecovery,
     _remap_part_syntax_error,
 )
 from .score_builder import _parse_score_tokens
-from .section_markers import (
+from .document.section_markers import (
     _header_title,
     has_music_body,
     _ParsedPageMarker,
@@ -42,7 +47,7 @@ from .section_markers import (
 )
 
 if TYPE_CHECKING:
-    from .validation_session import ValidationSession
+    from .validation.validation_session import ValidationSession
 
 
 def parse_jianpu(text: str) -> tuple[JianpuOptions, list[ParsedToken]]:

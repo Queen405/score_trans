@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...domain.performance_marks import profile_marks
+from ...domain.notation.performance_marks import profile_marks
 from ...models.common.types import (
     InstrumentProfile,
 )

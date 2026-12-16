@@ -11,12 +11,12 @@ from ...models.score import (
     DocumentState,
     JianpuScore,
 )
-from .append_event import append_event
-from .bar_tokens import consume_barline, consume_ending, consume_multi_rest
-from .finish_measure import flush_measure
-from .lyrics import _apply_lyrics
-from .mark_tokens import consume_dynamic, consume_mark
-from .mute_lane import finish_playback_lane, mute_playback_lane
+from .measures.append_event import append_event
+from .measures.bar_tokens import consume_barline, consume_ending, consume_multi_rest
+from .measures.finish_measure import flush_measure
+from .measures.lyrics import _apply_lyrics
+from .measures.mark_tokens import consume_dynamic, consume_mark
+from .measures.mute_lane import finish_playback_lane, mute_playback_lane
 from .notation_types import (
     _ENDING_CLOSE_TOKENS,
     _ENDING_OPEN_PATTERN,
@@ -26,15 +26,15 @@ from .notation_types import (
     _LyricLine,
     _Token,
 )
-from .parse_events import _parse_event_token
-from .parse_tuplets import _is_tuplet_token, _parse_tuplet_token
-from .recover_bar import recover_boundary, recover_measure
-from .recovery import (
+from .syntax.parse_events import _parse_event_token
+from .syntax.parse_tuplets import _is_tuplet_token, _parse_tuplet_token
+from .measures.recover_bar import recover_boundary, recover_measure
+from .measures.recovery import (
     _playback_structure_token,
     _playback_token_duration,
     _PreviewRecovery,
 )
-from .score_headers import consume_header, consume_lane
+from .document.score_headers import consume_header, consume_lane
 from .score_state import ScoreState, remember_measure_token
 
 

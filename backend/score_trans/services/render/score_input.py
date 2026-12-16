@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ...domain.accidentals import score_with_accidental_mode
+from ...domain.notation.accidentals import score_with_accidental_mode
 from ...domain.jianpu import (
     normalize_jianpu_text,
 )
-from ...domain.measure_counts import find_measure_count_mismatch
+from ...domain.score.measure_counts import find_measure_count_mismatch
 from ...domain.parse.jianpu_text import parse_jianpu_parts
-from ...domain.provenance import apply_text_anchors_to_parts
+from ...domain.sources.provenance import apply_text_anchors_to_parts
 from ...models.common.errors import (
     JianpuMeasureCountError,
     JianpuValidationError,

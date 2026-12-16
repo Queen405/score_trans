@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....domain.endings import (
+from ....domain.notation.endings import (
     EndingSpan,
     ending_display_label,
 )

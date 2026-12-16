@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from score_trans.domain.parse import jianpu_text
-from score_trans.domain.parse.diagnostics import validate_jianpu_document
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 from score_trans.domain.parse.notation_types import JianpuSyntaxError
 
 

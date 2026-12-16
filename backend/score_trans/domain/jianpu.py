@@ -4,12 +4,12 @@ from dataclasses import replace
 
 from ..models.common.types import AccidentalMode
 from ..models.score import JianpuScore, Measure
-from .endings import ending_spans
+from .notation.endings import ending_spans
 from .parse.jianpu_text import parse_jianpu, parse_jianpu_score, parse_jianpu_scores
-from .parse.diagnostics import require_exportable_lyrics
+from .parse.validation.diagnostics import require_exportable_lyrics
 from .parse.jianpu_text import parse_jianpu_parts
 from .parse.musicxml import musicxml_to_scores
-from .playback_timeline import score_parts
+from .playback.playback_timeline import score_parts
 from .write.jianpu_text import scores_to_jianpu_text
 from .write.musicxml import scores_to_musicxml
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
-from score_trans.domain.parse.diagnostics import (
+from score_trans.domain.parse.validation.diagnostics import (
     validate_jianpu_text,
 )
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score, parse_jianpu_scores

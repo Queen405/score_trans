@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from score_trans.domain.text_attachments import (
+from score_trans.domain.sources.text_attachments import (
     apply_ocr_score_metadata,
     build_source_text_attachments,
 )
-from score_trans.domain.text_placement import place_source_text_attachments
+from score_trans.domain.sources.text_placement import place_source_text_attachments
 from score_trans.models.provenance.schemas import (
     BoundingBox,
     MusicXmlLocator,

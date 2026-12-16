@@ -10,8 +10,8 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from ...domain.instrument_positions import PartPosition, located_names
-from ...domain.part_names import name_attachment, part_name_attachments
+from ...domain.score.instrument_positions import PartPosition, located_names
+from ...domain.score.part_names import name_attachment, part_name_attachments
 from ...models.common.messages import msg
 from ...models.tasks.entities import ProgressCallback, report_progress
 from ...models.provenance.schemas import SourceTextAttachment

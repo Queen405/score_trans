@@ -6,10 +6,10 @@ from pathlib import Path
 import mido
 import pytest
 from score_trans.domain.jianpu import jianpu_to_musicxml
-from score_trans.domain.parse.diagnostics import validate_jianpu_document
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts, parse_jianpu_scores
 from score_trans.domain.parse.musicxml import musicxml_to_scores
-from score_trans.domain.playback_timeline import score_parts
+from score_trans.domain.playback.playback_timeline import score_parts
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
 from score_trans.models.score import JianpuScore
 from score_trans.services.export.export_service import ExportService
@@ -116,7 +116,7 @@ def test_automatic_and_explicit_groups_can_coexist() -> None:
 
 
 def test_live_stops_when_target_closes(monkeypatch: pytest.MonkeyPatch) -> None:
-    from score_trans.domain.parse import live_jianpu
+    from score_trans.domain.parse.preview import live_jianpu
 
     source = "".join(
         f'// @page {n}\n// @part 1 name="A"\n{body}\n'
@@ -139,7 +139,7 @@ def test_live_stops_when_target_closes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_group_recovery_keeps_other_parts_and_marks_bad_attribute() -> None:
-    from score_trans.domain.parse.live_jianpu import select_live_measure
+    from score_trans.domain.parse.preview.live_jianpu import select_live_measure
 
     src = _page(1, [1, 1, 3, 3]).replace("group=3", "group=", 1)
     err = validate_jianpu_document(src)[0][0]
@@ -218,7 +218,7 @@ def test_automatic_groups_follow_partial_pages_with_no_complete_page() -> None:
 
 
 def test_incomplete_later_header_keeps_preview_groups() -> None:
-    from score_trans.domain.parse.live_jianpu import select_live_measure
+    from score_trans.domain.parse.preview.live_jianpu import select_live_measure
 
     source = _page(1, [1, 1]) + '// @part 3 name="'
     result = select_live_measure(source, source.index("1 2 3 4"))
@@ -226,7 +226,7 @@ def test_incomplete_later_header_keeps_preview_groups() -> None:
 
 
 def test_preview_group_warning_after_unfinished_part_uses_source_line() -> None:
-    from score_trans.domain.parse.live_jianpu import select_live_measure
+    from score_trans.domain.parse.preview.live_jianpu import select_live_measure
 
     source = '// @part 1 name="A" group=2\n1 |\n// @part 2 name="\n2 |\n// @part 3 name="C" group=1\n3 |'
     result = select_live_measure(source, source.index("3 |"))

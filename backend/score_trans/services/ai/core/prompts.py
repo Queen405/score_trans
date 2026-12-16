@@ -7,9 +7,9 @@ from pathlib import Path
 import yaml
 
 from ....config import CONFIG_DIR
-from ....domain.constants import DYNAMICS
-from ....domain.jianpu_tokens import DURATION_PREFIXES
-from ....domain.mark_catalog import PERFORMANCE_MARKS, PerformanceMark
+from ....domain.notation.constants import DYNAMICS
+from ....domain.notation.jianpu_tokens import DURATION_PREFIXES
+from ....domain.notation.mark_catalog import PERFORMANCE_MARKS, PerformanceMark
 from ....models.common.errors import AITranscriptionError
 from ..product_help import product_help
 

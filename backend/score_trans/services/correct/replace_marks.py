@@ -6,8 +6,8 @@ import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 
-from ...domain.constants import OMR_TIME_SIGNATURES
-from ...domain.omr_marks import ARTICULATIONS, ORNAMENTS, PAUSES
+from ...domain.notation.constants import OMR_TIME_SIGNATURES
+from ...domain.omr.marks import ARTICULATIONS, ORNAMENTS, PAUSES
 from ...utils.warnings import localized_warning
 from .edit_tuplet import _edit_tuplet
 from .entity_service import CorrectableEntity

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ....domain.voices import (
+from ....domain.score.voices import (
     split_staff_name,
 )
 from ....models.score import (

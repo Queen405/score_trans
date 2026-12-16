@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...domain.parse.diagnostics import require_exportable_lyrics
+from ...domain.parse.validation.diagnostics import require_exportable_lyrics
 from ...domain.parse.jianpu_text import parse_jianpu_page, parse_jianpu_parts
-from ...domain.parse.page_batch import PageBatch
-from ...domain.provenance import apply_text_anchors_to_parts
-from ...domain.render_notation import display_score, display_voices
-from ...domain.text_placement import place_source_text_attachments
+from ...domain.parse.document.page_batch import PageBatch
+from ...domain.sources.provenance import apply_text_anchors_to_parts
+from ...domain.notation.render_notation import display_score, display_voices
+from ...domain.sources.text_placement import place_source_text_attachments
 from ...models.common.errors import (
     CodedValidationError,
     JianpuMeasureCountError,

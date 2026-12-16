@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from score_trans.domain.parse.diagnostics import validate_jianpu_document
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts, parse_jianpu_scores
 from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
@@ -82,7 +82,7 @@ def test_cross_page_range_pairs_by_part() -> None:
 
 
 def test_wedge_source_anchors_survive_reparse() -> None:
-    from score_trans.domain.provenance import apply_text_anchors_to_parts
+    from score_trans.domain.sources.provenance import apply_text_anchors_to_parts
 
     xml = scores_to_musicxml(parse_jianpu_scores(r"\< 1 2 3 4 \! |")).replace(
         "<direction>", '<direction id="st__wg-s2-i42-start">', 1

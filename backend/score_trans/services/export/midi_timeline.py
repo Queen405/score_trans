@@ -6,9 +6,9 @@ from dataclasses import dataclass, field, replace
 
 from score_trans.config.settings import MIDI_TICKS_PER_BEAT
 
-from ...domain.constants import KEY_TO_TONIC, MAJOR_SCALE
-from ...domain.midi_ornaments import midi_note_windows
-from ...domain.playback_timeline import (
+from ...domain.notation.constants import KEY_TO_TONIC, MAJOR_SCALE
+from ...domain.playback.midi_ornaments import midi_note_windows
+from ...domain.playback.playback_timeline import (
     event_onsets,
     playback_visits,
     score_onset_groups,

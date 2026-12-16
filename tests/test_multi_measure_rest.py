@@ -5,7 +5,7 @@ from pathlib import Path
 
 import mido
 import pytest
-from score_trans.domain.parse.diagnostics import validate_jianpu_text
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_text
 from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
 from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_text

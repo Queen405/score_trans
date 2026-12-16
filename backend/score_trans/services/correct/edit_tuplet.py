@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ...domain.constants import MUSICXML_NO_IMPLICIT_TUPLET_ID
+from ...domain.notation.constants import MUSICXML_NO_IMPLICIT_TUPLET_ID
 from .entity_service import CorrectableEntity
 from .note_columns import _chord_notes
 from .note_values import (

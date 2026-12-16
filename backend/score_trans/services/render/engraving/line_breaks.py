@@ -7,10 +7,10 @@ from collections import Counter
 from dataclasses import replace
 from typing import Any
 
-from ....domain.endings import (
+from ....domain.notation.endings import (
     EndingSpan,
 )
-from ....domain.voices import (
+from ....domain.score.voices import (
     LaneKey,
     group_event_lanes,
     lane_key,

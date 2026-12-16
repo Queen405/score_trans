@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 
-from ....domain.endings import EndingSpan
-from ....domain.voices import (
+from ....domain.notation.endings import EndingSpan
+from ....domain.score.voices import (
     LaneKey,
     lane_key,
 )

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from score_trans.domain.text_attachments import parse_ocr_tempo
+from score_trans.domain.sources.text_attachments import parse_ocr_tempo
 from score_trans.models.score import TextRole
 
 

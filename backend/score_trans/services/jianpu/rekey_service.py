@@ -3,8 +3,8 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from ...domain.accidentals import normalize_accidental_mode
-from ...domain.rekey import rekey_text as domain_rekey_text
+from ...domain.notation.accidentals import normalize_accidental_mode
+from ...domain.transpose.rekey import rekey_text as domain_rekey_text
 from ...models.common.types import AccidentalMode
 from ...models.jianpu.types import RekeyResult
 from ..settings.settings_service import SettingsService

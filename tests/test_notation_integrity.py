@@ -6,10 +6,10 @@ import pytest
 
 from score_trans.domain.jianpu import jianpu_to_musicxml
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts, parse_jianpu_scores
-from score_trans.domain.parse.live_jianpu import select_live_measure
+from score_trans.domain.parse.preview.live_jianpu import select_live_measure
 from score_trans.domain.parse.musicxml import musicxml_to_scores
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
-from score_trans.domain.playback_timeline import score_parts
+from score_trans.domain.playback.playback_timeline import score_parts
 from score_trans.models.export.schemas import ExportMidiTextRequest
 from score_trans.services.export.notation import prepare_playback
 from score_trans.services.render.main import render_scores_a4_pages

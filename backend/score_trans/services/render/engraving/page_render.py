@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ....config.settings import MIDI_TICKS_PER_BEAT
-from ....domain.playback_timeline import to_tick
+from ....domain.playback.playback_timeline import to_tick
 from .document_layout import DocumentLayout
 from .incremental import (
     RenderPlanCache,

@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
-from score_trans.domain.provenance import apply_text_anchors
+from score_trans.domain.sources.provenance import apply_text_anchors
 from score_trans.models.provenance.schemas import TextAnchor
 from score_trans.services.render.main import render_score_svg
 from score_trans.services.render.source_ranges import _tag_score_source_page

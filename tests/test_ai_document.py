@@ -51,7 +51,7 @@ def test_ruan_across_prompts_preview_and_musicxml(tmp_path: Path) -> None:
     from score_trans.dao.ai.chat_dao import AiChatDao
     from score_trans.dao.settings.settings_dao import SettingsDao
     from score_trans.domain.jianpu import jianpu_to_musicxml
-    from score_trans.domain.parse.diagnostics import validate_jianpu_document
+    from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
     from score_trans.domain.parse.musicxml import musicxml_to_scores
     from score_trans.services.ai.chat_service import AiChatService
     from score_trans.services.ai.core.prompts import build_jianpu_prompt

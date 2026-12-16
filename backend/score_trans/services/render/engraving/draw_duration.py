@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....domain.provenance import slot_sources
+from ....domain.sources.provenance import slot_sources
 from ....models.score import Event
 from .duration_layout import _duration_extension_count
 from .geometry_types import EventLayout

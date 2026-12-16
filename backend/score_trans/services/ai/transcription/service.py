@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ....domain.performance_marks import instrument_prompt
+from ....domain.notation.performance_marks import instrument_prompt
 from ....models.common.errors import AITranscriptionError
 from ....models.common.messages import LocalizedMessage, msg
 from ....models.common.types import (

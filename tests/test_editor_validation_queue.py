@@ -10,7 +10,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
-from score_trans.domain.parse.diagnostics import validate_jianpu_document
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 from score_trans.exec.syntax.actions import SyntaxActions
 from score_trans.models.syntax.schemas import (
     SyntaxValidateRequest,

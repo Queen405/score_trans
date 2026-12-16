@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from ...domain.text_attachments import duplicate_ocr_tempo_ids
+from ...domain.sources.text_attachments import duplicate_ocr_tempo_ids
 from ...models.provenance.schemas import (
     RenderedTextBlock,
     SourceTextAttachment,

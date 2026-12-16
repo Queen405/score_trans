@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import xml.etree.ElementTree as ET
 
-from ...domain.omr_marks import ARTICULATIONS, ORNAMENTS, PAUSES
+from ...domain.omr.marks import ARTICULATIONS, ORNAMENTS, PAUSES
 from ...utils.warnings import localized_warning
 from .edit_tuplet import _edit_tuplet
 from .entity_service import CorrectableEntity

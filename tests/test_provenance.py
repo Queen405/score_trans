@@ -6,12 +6,12 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
-import score_trans.domain.write.pitch_anchors as pitch_anchors
-import score_trans.domain.write.text_anchors as jianpu_writer
+import score_trans.domain.write.jianpu.pitch_anchors as pitch_anchors
+import score_trans.domain.write.jianpu.text_anchors as jianpu_writer
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
 from score_trans.domain.parse.musicxml import musicxml_to_scores
-from score_trans.domain.parse.xml_sources import _note_provenance
-from score_trans.domain.provenance import apply_text_anchors
+from score_trans.domain.parse.xml.sources import _note_provenance
+from score_trans.domain.sources.provenance import apply_text_anchors
 from score_trans.domain.write.jianpu_text import score_to_jianpu_document
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.provenance.schemas import TextAnchor

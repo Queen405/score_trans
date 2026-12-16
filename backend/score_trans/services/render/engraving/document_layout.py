@@ -5,16 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from ....domain.endings import (
+from ....domain.notation.endings import (
     MAX_NOTATION_ENDING_MEASURES,
     EndingSpan,
     ending_spans,
 )
-from ....domain.playback_timeline import (
+from ....domain.playback.playback_timeline import (
     measure_boundaries,
     score_parts,
 )
-from ....domain.voices import split_staff_name
+from ....domain.score.voices import split_staff_name
 from ....models.common.errors import SystemHeightError
 from ....models.common.types import MeasureNumberMode
 from ....models.score import (

@@ -107,7 +107,7 @@ def test_slide_clears_tremolo(slide: str) -> None:
 
 def test_each_chord_row_retains_both_dot_sources() -> None:
     from score_trans.domain.parse.jianpu_text import parse_jianpu_score
-    from score_trans.domain.provenance import apply_text_anchors
+    from score_trans.domain.sources.provenance import apply_text_anchors
     from score_trans.models.provenance.schemas import TextAnchor
     from score_trans.services.render.main import render_score_svg
 

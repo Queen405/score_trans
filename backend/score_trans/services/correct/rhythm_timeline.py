@@ -14,8 +14,8 @@ from math import lcm
 from collections.abc import Iterator
 import xml.etree.ElementTree as ET
 
-from ...domain.rhythm_alignment import Column, MeasureSnapshot, align_columns
-from ...domain.rhythm_cursor import read_columns, restore_cursor
+from ...domain.score.rhythm_alignment import Column, MeasureSnapshot, align_columns
+from ...domain.score.rhythm_cursor import read_columns, restore_cursor
 from ...domain.xml_utils import _local_name as local, _q as q
 from ...models.score import DocumentState
 

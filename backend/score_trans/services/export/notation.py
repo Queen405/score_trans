@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from ...domain.parse.diagnostics import require_exportable_lyrics
+from ...domain.parse.validation.diagnostics import require_exportable_lyrics
 from ...domain.jianpu import parse_jianpu_musicxml_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
 from ...models.common.errors import JianpuValidationError

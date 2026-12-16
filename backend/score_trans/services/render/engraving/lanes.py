@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ....domain.voices import (
+from ....domain.score.voices import (
     LaneKey,
     events_are_polyphonic,
     group_event_lanes,

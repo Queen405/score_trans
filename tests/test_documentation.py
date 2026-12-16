@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
-from score_trans.domain.parse.diagnostics import validate_jianpu_document
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 
 ROOT = Path(__file__).resolve().parents[1]

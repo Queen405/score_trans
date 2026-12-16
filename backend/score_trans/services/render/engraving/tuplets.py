@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from ....domain.voices import (
+from ....domain.score.voices import (
     LaneKey,
 )
 from ....models.score import (

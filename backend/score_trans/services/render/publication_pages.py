@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ...domain.playback_timeline import score_parts
+from ...domain.playback.playback_timeline import score_parts
 from ...models.score import JianpuScore, Measure
 from .engraving.layout_types import MeasureRange, PublicationPage
 from .engraving.measure_numbers import _flatten_measures, measure_number_as_int

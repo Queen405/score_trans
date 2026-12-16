@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from zipfile import ZipFile
 
-from ...domain.constants import OMR_TIME_PAIRS
+from ...domain.notation.constants import OMR_TIME_PAIRS
 from ...utils.safe_xml import safe_xml_fromstring, safe_zip_member_bytes
 
 

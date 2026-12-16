@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ...domain.accidentals import score_with_accidental_mode
-from ...domain.text_attachments import (
+from ...domain.notation.accidentals import score_with_accidental_mode
+from ...domain.sources.text_attachments import (
     apply_ocr_score_metadata,
     build_source_text_attachments,
     parse_ocr_tempo,
 )
-from ...domain.voices import preserve_voice_scores
+from ...domain.score.voices import preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.messages import msg
 from ...models.common.types import (

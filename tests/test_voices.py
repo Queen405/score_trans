@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from score_trans.domain.voices import measure_is_polyphonic, measure_lanes
+from score_trans.domain.score.voices import measure_is_polyphonic, measure_lanes
 from score_trans.models.score import Event, JianpuPitch, Measure
 
 

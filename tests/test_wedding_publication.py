@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.playback_timeline import score_parts
+from score_trans.domain.playback.playback_timeline import score_parts
 from score_trans.services.render.engraving.cells import _build_cells
 from score_trans.services.render.engraving.line_breaks import _break_systems
 from score_trans.services.render.engraving.pagination import (

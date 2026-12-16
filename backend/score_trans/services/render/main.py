@@ -7,8 +7,8 @@ from dataclasses import replace
 
 from ...domain.jianpu import parse_jianpu_scores
 from ...domain.parse.jianpu_text import parse_jianpu_parts
-from ...domain.parse.live_jianpu import select_live_measure
-from ...domain.render_notation import display_score, display_voices
+from ...domain.parse.preview.live_jianpu import select_live_measure
+from ...domain.notation.render_notation import display_score, display_voices
 from ...models.common.errors import JianpuValidationError, RenderError
 from ...models.render.schemas import (
     BatchMeasurePreviewRequest,

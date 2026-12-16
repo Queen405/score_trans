@@ -9,7 +9,7 @@ from fontTools.svgLib.path import parse_path
 from score_trans.domain.jianpu import jianpu_to_musicxml
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
 from score_trans.domain.parse.musicxml import musicxml_to_scores
-from score_trans.domain.rekey import rekey_text
+from score_trans.domain.transpose.rekey import rekey_text
 from score_trans.domain.write.jianpu_text import score_to_jianpu_text
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
 from score_trans.services.render.engraving.geometry import measure_event_layout
@@ -620,7 +620,7 @@ def test_grace_source_links_survive_document_render_and_page_scope(
     tuplet: bool,
 ) -> None:
     from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-    from score_trans.domain.provenance import apply_text_anchors_to_parts
+    from score_trans.domain.sources.provenance import apply_text_anchors_to_parts
     from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
     from score_trans.services.render.source_ranges import _tag_score_source_page
 
@@ -657,7 +657,7 @@ def test_grace_source_links_survive_document_render_and_page_scope(
 
 
 def test_invalid_grace_anchor_does_not_inherit_host_link() -> None:
-    from score_trans.domain.provenance import apply_text_anchors
+    from score_trans.domain.sources.provenance import apply_text_anchors
     from score_trans.models.provenance.schemas import TextAnchor
 
     text = "1=C\n1/4\n^q{2} 2 |"

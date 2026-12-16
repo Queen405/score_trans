@@ -15,18 +15,18 @@ from ...models.provenance.entities import JianpuDocument
 from ...models.provenance.schemas import TextAnchor
 from ...models.score import DEFAULT_TEMPO, JianpuScore
 from ...utils.warnings import localized_warning
-from ..voices import (
+from ..score.voices import (
     VoicePlan,
     is_grand_staff_name,
     preserve_voice_scores,
     split_staff_name,
 )
-from .emission_lanes import serializable_score
-from .notation_body import _score_to_jianpu_text
-from .octave_ranges import prepare_octave_ranges
-from .part_groups import group_suffixes
-from .text_anchors import _text_anchors, _text_anchors_raw, _utf16_offset
-from .wedges import writable_wedges
+from .jianpu.emission_lanes import serializable_score
+from .jianpu.notation_body import _score_to_jianpu_text
+from .jianpu.octave_ranges import prepare_octave_ranges
+from .jianpu.part_groups import group_suffixes
+from .jianpu.text_anchors import _text_anchors, _text_anchors_raw, _utf16_offset
+from .jianpu.wedges import writable_wedges
 
 logger = logging.getLogger(__name__)
 

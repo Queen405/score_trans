@@ -6,8 +6,8 @@ from zipfile import ZipFile
 import pytest
 from PIL import Image, ImageDraw
 
-from score_trans.domain.part_names import part_name_attachments
-from score_trans.domain.text_placement import place_source_text_attachments
+from score_trans.domain.score.part_names import part_name_attachments
+from score_trans.domain.sources.text_placement import place_source_text_attachments
 from score_trans.exec.pipeline.recognition import FullPipelineAction, PipelineRun
 from score_trans.models.convert.schemas import MusicXmlBatchConvertRequest
 from score_trans.models.settings.config import ToolConfig
@@ -235,7 +235,7 @@ def test_full_page_instruments_bind_across_split_systems(
 
 
 def test_repeated_staff_layout_supplies_names_to_next_page() -> None:
-    from score_trans.domain.part_names import name_attachment, unify_part_names
+    from score_trans.domain.score.part_names import name_attachment, unify_part_names
     from score_trans.models.score import JianpuScore
 
     def part(pid: int, name: str, hand: str | None = None) -> JianpuScore:

@@ -6,8 +6,8 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
-from ....domain.pitch_spelling import jianpu_pitch_to_written
-from ....domain.voices import LaneKey
+from ....domain.notation.pitch_spelling import jianpu_pitch_to_written
+from ....domain.score.voices import LaneKey
 from ....models.score import JianpuPitch
 from .layout_types import SpanLayout, _Anchor, _OpenSlur, _OpenSpanners
 from .pitch_layout import pitch_layouts

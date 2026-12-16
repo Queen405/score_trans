@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from score_trans.domain.jianpu import jianpu_to_musicxml
-from score_trans.domain.parse.diagnostics import validate_jianpu_document
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.parse.notation_types import JianpuSyntaxError
 

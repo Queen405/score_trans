@@ -6,7 +6,7 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
-from ....domain.voices import (
+from ....domain.score.voices import (
     LaneKey,
     lane_key,
 )

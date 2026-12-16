@@ -217,7 +217,7 @@ function useCorrectedOverlay(props: SourceMarkerProps) {
     }))
 }
 
-// 与后端 domain/reconciliation.py 的 _UNANCHORED_BY_DESIGN_PREFIXES 对齐：
+// 与后端 domain/sources/reconciliation.py 的 _UNANCHORED_BY_DESIGN_PREFIXES 对齐：
 // 谱号/调号/拍号/连音数字等结构符号设计上就没有简谱锚点，
 // 不应渲染为 disabled 命中区（避免点击时弹出误导性的"未识别"提示）。
 const UNANCHORED_SHAPE_PREFIXES = ['KEY_', 'TIME_', 'TUPLET_'] as const

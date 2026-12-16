@@ -263,7 +263,10 @@ def test_sustained_voice_overlaps_later_entry_even_after_visual_split() -> None:
 
 def test_full_fixture_playback_and_source_mapping_is_preserved() -> None:
     from score_trans.config.settings import MIDI_TICKS_PER_BEAT
-    from score_trans.domain.playback_timeline import measure_boundaries, to_tick
+    from score_trans.domain.playback.playback_timeline import (
+        measure_boundaries,
+        to_tick,
+    )
 
     text = (Path(__file__).parent / "fixtures/piano_polyphonic.jianpu").read_text(
         encoding="utf-8"

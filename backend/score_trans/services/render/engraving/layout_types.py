@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Literal
 
-from ....domain.voices import (
+from ....domain.score.voices import (
     LaneKey,
 )
 from ....models.score import (

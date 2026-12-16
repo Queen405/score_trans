@@ -9,7 +9,7 @@ from score_trans.domain.jianpu import (
     parse_jianpu,
     parse_jianpu_score,
 )
-from score_trans.domain.jianpu_tokens import (
+from score_trans.domain.notation.jianpu_tokens import (
     duration_affixes,
     token_duration,
 )

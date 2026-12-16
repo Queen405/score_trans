@@ -5,7 +5,7 @@ from fractions import Fraction
 
 import pytest
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
-from score_trans.domain.parse.live_jianpu import select_live_measure
+from score_trans.domain.parse.preview.live_jianpu import select_live_measure
 from score_trans.domain.parse.notation_types import JianpuSyntaxError
 from score_trans.services.render.main import render_live_measure_preview
 
@@ -25,7 +25,7 @@ def test_other_measure_error_does_not_block_cursor_measure() -> None:
 def test_preview_only_parses_up_to_the_cursor_part(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from score_trans.domain.parse import live_jianpu
+    from score_trans.domain.parse.preview import live_jianpu
 
     text = "".join(
         f'// @page {i}\n// @part 1 name="Piano"\n1 2 3 4 |\n' for i in range(1, 101)

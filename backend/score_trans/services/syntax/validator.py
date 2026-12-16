@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ...domain.parse.diagnostics import validate_jianpu_document
+from ...domain.parse.validation.diagnostics import validate_jianpu_document
 from ...models.syntax.schemas import LyricLineSummary, SyntaxDiagnostic
 
 

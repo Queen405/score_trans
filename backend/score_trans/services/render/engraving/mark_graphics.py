@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ....domain.performance_marks import get_performance_mark
+from ....domain.notation.performance_marks import get_performance_mark
 from ....models.common.errors import RenderError
 from ....models.common.types import InstrumentProfile
 from .fonts import font_registry

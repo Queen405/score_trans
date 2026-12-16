@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ....domain.voices import LaneKey
+from ....domain.score.voices import LaneKey
 from ....models.score import (
     Event,
     Measure,

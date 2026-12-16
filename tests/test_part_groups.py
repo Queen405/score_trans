@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from score_trans.domain.parse.diagnostics import validate_jianpu_document
+from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 from score_trans.domain.parse.jianpu_text import parse_jianpu_scores, parse_jianpu_parts
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
 from score_trans.services.render.main import render_scores_a4_publication_pages
@@ -123,7 +123,7 @@ def voice_page(number: int, count: int) -> str:
 
 @pytest.mark.parametrize("first", [True, False])
 def test_default_names_inherit_by_number_on_complete_pages(first: bool) -> None:
-    from score_trans.domain.part_alignment import aligned_parts
+    from score_trans.domain.score.part_alignment import aligned_parts
 
     explicit = page(1 if first else 2, "AAB", [1, 1, 0])
     defaults = voice_page(2 if first else 1, 3)
@@ -144,7 +144,7 @@ def test_voice_requires_explicit_group_to_draw_brace() -> None:
 
 
 def test_missing_and_replaced_parts_keep_their_identity() -> None:
-    from score_trans.domain.part_alignment import aligned_parts
+    from score_trans.domain.score.part_alignment import aligned_parts
 
     text = page(1, "AB", [None, None]) + page(2, "AC", [None, None]) + voice_page(3, 1)
     scores = parse_jianpu_scores(text)

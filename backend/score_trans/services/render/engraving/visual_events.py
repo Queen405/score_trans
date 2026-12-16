@@ -1,12 +1,12 @@
 """将长音及休止拆为可见片段，原始事件的时值与来源保持不变。"""
 
 from __future__ import annotations
-from ....domain.range_marks import written_event
+from ....domain.notation.range_marks import written_event
 
 from dataclasses import replace
 from fractions import Fraction
 
-from ....domain.jianpu_tokens import is_notatable_duration
+from ....domain.notation.jianpu_tokens import is_notatable_duration
 from ....models.score import (
     Event,
     Measure,

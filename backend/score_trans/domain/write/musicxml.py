@@ -11,17 +11,17 @@ from ...models.common.types import normalize_instrument_profile
 from ...models.score import (
     JianpuScore,
 )
-from ..constants import (
+from ..notation.constants import (
     KEY_TO_FIFTHS,
 )
-from .xml_notes import complete_syllables
-from .grand_staff import combine_staves, group_staves
-from .xml_directions import (
+from .xml.notes import complete_syllables
+from .xml.grand_staff import combine_staves, group_staves
+from .xml.directions import (
     _append_barline_xml,
     _append_print_xml,
     _measure_direction_blocks,
 )
-from .xml_timeline import _append_measure_timeline
+from .xml.timeline import _append_measure_timeline
 
 
 def scores_to_musicxml(

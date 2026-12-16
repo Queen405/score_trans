@@ -20,7 +20,7 @@ from .notation_types import (
 )
 
 if TYPE_CHECKING:
-    from .recovery import _PreviewRecovery
+    from .measures.recovery import _PreviewRecovery
 
 
 @dataclass(slots=True)

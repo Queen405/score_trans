@@ -9,9 +9,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
-from ...domain.omr_locations import MovementLocations, source_locations
-from ...domain.omr_movements import merge_movements
-from ...domain.omr_systems import ParallelSystem, parallel_prefixes
+from ...domain.omr.locations import MovementLocations, source_locations
+from ...domain.omr.movements import merge_movements
+from ...domain.omr.systems import ParallelSystem, parallel_prefixes
 from ...domain.xml_utils import _local_name, _namespace
 from ...models.common.errors import ExternalToolError
 from ...models.provenance.schemas import SourceMap

@@ -513,8 +513,8 @@ def test_render_notation_preserves_pitch_and_fills_voice_gaps(tmp_path: Path) ->
 
 def test_render_key_tracks_changes_without_changing_written_pitch() -> None:
     from score_trans.domain.parse.jianpu_text import parse_jianpu_score
-    from score_trans.domain.pitch_spelling import jianpu_pitch_to_written
-    from score_trans.domain.render_notation import display_score
+    from score_trans.domain.notation.pitch_spelling import jianpu_pitch_to_written
+    from score_trans.domain.notation.render_notation import display_score
 
     original = parse_jianpu_score("1=D\n4/4\n1 2 [3+5] 7 | 1=F 1 2 3 4 |")
     rendered = display_score(original, "C", "auto")
@@ -598,7 +598,7 @@ def test_preserved_whole_rest_keeps_six_eighths(tmp_path: Path) -> None:
 @pytest.mark.parametrize("body", [r"w1 & \p 5 6 7 1 |", r"w1 & 0 \p 5 6 7 |"])
 def test_flatten_keeps_independent_durations_and_dynamics(body: str) -> None:
     from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
-    from score_trans.domain.render_notation import display_voices
+    from score_trans.domain.notation.render_notation import display_voices
     from score_trans.services.render.main import render_scores_a4_publication_pages
 
     source = parse_jianpu_scores("4/4\n" + body)
@@ -612,7 +612,7 @@ def test_flatten_keeps_independent_durations_and_dynamics(body: str) -> None:
 
 def test_flatten_synchronous_chord_keeps_secondary_mark() -> None:
     from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
-    from score_trans.domain.render_notation import display_voices
+    from score_trans.domain.notation.render_notation import display_voices
 
     parts = parse_jianpu_scores("4/4\n" + r"1 2 3 4 & \p 5 6 7 1 |")
     for event, name in zip(parts[0].measures[0].events[::4], ["top", "bottom"]):
@@ -772,7 +772,7 @@ def test_preview_validates_whole_measure_and_keeps_page_rows() -> None:
 
 def test_flatten_does_not_shift_an_independent_octave_voice() -> None:
     from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
-    from score_trans.domain.render_notation import display_voices
+    from score_trans.domain.notation.render_notation import display_voices
     from score_trans.services.render.engraving.visual_events import _visual_events
 
     scores = parse_jianpu_scores(r"\8+ 1 2 3 4 \8! & 5 6 7 1 |")

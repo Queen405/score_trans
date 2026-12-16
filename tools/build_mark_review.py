@@ -17,9 +17,9 @@ from html import escape
 from pathlib import Path
 from typing import Iterable
 
-from score_trans.domain.mark_catalog import PERFORMANCE_MARKS
+from score_trans.domain.notation.mark_catalog import PERFORMANCE_MARKS
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.performance_marks import get_performance_mark
+from score_trans.domain.notation.performance_marks import get_performance_mark
 from score_trans.services.export.page_output import svg_page_to_image
 from score_trans.services.files.musicxml import musicxml_path_to_scores
 from score_trans.services.render.engraving.scene import BBox

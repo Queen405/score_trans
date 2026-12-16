@@ -3,9 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ...domain.accidentals import score_with_accidental_mode
-from ...domain.text_attachments import apply_ocr_score_metadata
-from ...domain.voices import preserve_voice_scores
+from ...domain.notation.accidentals import score_with_accidental_mode
+from ...domain.sources.text_attachments import apply_ocr_score_metadata
+from ...domain.score.voices import preserve_voice_scores
 from ...domain.write.jianpu_text import scores_to_jianpu_document
 from ...models.common.types import normalize_instrument_profile
 from ...models.correct.schemas import ConversionOptionsDTO

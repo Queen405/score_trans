@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ....domain.voices import LaneKey
+from ....domain.score.voices import LaneKey
 from ....models.score import Measure
 from .attributes import _measure_number_baseline
 from .barlines import _draw_barline

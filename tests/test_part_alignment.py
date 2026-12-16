@@ -6,7 +6,7 @@ from pathlib import Path
 import mido
 import pytest
 from score_trans.domain.jianpu import jianpu_to_musicxml, parse_jianpu_scores
-from score_trans.domain.playback_timeline import score_parts
+from score_trans.domain.playback.playback_timeline import score_parts
 from score_trans.exec.render.actions import RenderActions
 from score_trans.models.render.schemas import BatchRenderPageRequest, BatchRenderRequest
 from score_trans.models.settings.config import ToolConfig

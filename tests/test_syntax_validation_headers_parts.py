@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 from score_trans.api.app import create_app
-from score_trans.domain.parse.diagnostics import (
+from score_trans.domain.parse.validation.diagnostics import (
     validate_jianpu_document,
     validate_jianpu_text,
 )
@@ -408,7 +408,7 @@ def test_validation_retries_reuse_unchanged_parts_and_keep_coordinates(
 
 
 def test_validation_cache_distinguishes_inherited_meter() -> None:
-    from score_trans.domain.parse.diagnostics import validate_jianpu_document
+    from score_trans.domain.parse.validation.diagnostics import validate_jianpu_document
 
     text = (
         '// @page 1\n// @part 1 name="A"\n3/4\n1 2 3 |\n'

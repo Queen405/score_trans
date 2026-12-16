@@ -5,11 +5,11 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator
 
-from ....domain.endings import (
+from ....domain.notation.endings import (
     EndingSpan,
     ending_display_label,
 )
-from ....domain.voices import (
+from ....domain.score.voices import (
     LaneKey,
     lane_key,
 )

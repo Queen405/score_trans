@@ -11,7 +11,7 @@ const PITCH_OCTAVE_PATTERN = /([1-7])([',]*)/g
 
 // 调号 token:1=X(X=[A-G] 后跟至多一个 # 或 b)，须是独立 token(前后为行首/空白/
 // 小节线)，因此能识别独占一行的 1=G、紧跟 | 之后的 1=G，以及多字符调号 1=Bb/1=F#。
-// 词表与后端 domain/rekey.py 的 _KEY_TOKEN 及解析器 _is_key_name 保持一致。
+// 词表与后端 domain/transpose/rekey_pitch.py 的 _KEY_TOKEN 及解析器 _is_key_name 保持一致。
 const KEY_HEAD_SOURCE = '1\\s*=\\s*'
 const KEY_NAME_SOURCE = '[A-G](?:#|b)?'
 const KEY_TOKEN_PATTERN = new RegExp(`${KEY_HEAD_SOURCE}(${KEY_NAME_SOURCE})`, 'g')

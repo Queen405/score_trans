@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ....domain.parse.jianpu_text import parse_jianpu_parts
-from ....domain.parse.part_checks import measure_duration_message
+from ....domain.parse.document.part_checks import measure_duration_message
 from ....domain.write.jianpu_text import score_to_jianpu_text, scores_to_jianpu_text
 from ....models.common.errors import failure
 from ....models.common.messages import LocalizedMessage, msg

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ....domain.performance_marks import event_mark_ids, get_performance_mark
+from ....domain.notation.performance_marks import event_mark_ids, get_performance_mark
 from ....models.score import Event
 from .duration_layout import (
     _duration_extension_count,

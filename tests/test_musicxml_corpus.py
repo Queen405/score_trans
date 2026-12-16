@@ -11,7 +11,7 @@ import mido
 import pytest
 from score_trans.domain.parse.jianpu_text import parse_jianpu_scores
 from score_trans.domain.parse.musicxml import musicxml_to_scores
-from score_trans.domain.voices import preserve_voice_scores
+from score_trans.domain.score.voices import preserve_voice_scores
 from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
 from score_trans.models.score import JianpuScore
 from score_trans.services.export.export_service import ExportService

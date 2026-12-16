@@ -5,7 +5,7 @@ from fractions import Fraction
 from itertools import combinations
 
 import pytest
-from score_trans.domain.voices import lane_key
+from score_trans.domain.score.voices import lane_key
 from score_trans.models.common.errors import RenderError
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
 from score_trans.services.render.engraving.cells import _build_cells
