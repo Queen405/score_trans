@@ -62,6 +62,14 @@ test('排版与密钥草稿独立，取消不写设置，保存只提交用户�
   assert.equal(store.draftDirty, false)
 })
 
+test('AI review concurrency keeps the four choices and caps previous higher settings', () => {
+  const { readPreferences } = createLoader()('stores/settingsDraft.ts')
+  assert.equal(readPreferences({}).aiReviewConcurrency, 1)
+  for (const value of [1, 2, 3, 4, 5, 8]) {
+    assert.equal(readPreferences({ ai_review_concurrency: value }).aiReviewConcurrency, Math.min(value, 4))
+  }
+})
+
 test('preferences preserve explicit zero and false, without mixing credentials into layout', () => {
   const { readPreferences } = createLoader()('stores/settingsDraft.ts')
   const source = {

@@ -145,6 +145,7 @@ const settings: typeof zhSettings = {
     polyphonyFlatten: 'Flatten',
     review: 'AI proofreading',
     reviewEnabled: 'Enable staff score proofreading',
+    reviewThinking: 'Enable thinking during proofreading',
     reviewConcurrency: 'Concurrent measures',
     measureDurationCheck: 'Check measure duration',
     defaultExportPlaceholder: 'Choose a default export directory',

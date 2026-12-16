@@ -44,6 +44,7 @@ interface Preferences {
   polyphonyMode: PolyphonyMode
   measureNumberMode: MeasureNumberMode
   aiReviewEnabled: boolean
+  aiReviewThinking: boolean
   aiReviewConcurrency: number
   jianpuSyntaxHighlight: boolean
   jianpuMeasureDurationCheck: boolean
@@ -107,14 +108,20 @@ function recognitionPreferences(data: Partial<SettingsResponse>) {
   }
 }
 
+function reviewPreferences(data: Partial<SettingsResponse>) {
+  return {
+    aiReviewEnabled: data.ai_review_enabled ?? true,
+    aiReviewThinking: data.ai_review_thinking ?? true,
+    aiReviewConcurrency: Math.min(data.ai_review_concurrency ?? 1, 4),
+  }
+}
+
 function notationPreferences(data: Partial<SettingsResponse>) {
   return {
     targetKey: data.target_key ?? 'auto',
     accidentalMode: data.accidental_mode ?? 'auto',
     polyphonyMode: data.polyphony_mode ?? 'auto',
     measureNumberMode: data.measure_number_mode ?? 'row_start',
-    aiReviewEnabled: data.ai_review_enabled ?? true,
-    aiReviewConcurrency: data.ai_review_concurrency ?? 1,
     jianpuSyntaxHighlight: data.jianpu_syntax_highlight ?? true,
     jianpuMeasureDurationCheck: data.jianpu_measure_duration_check ?? true,
     jianpuAutoTranspose: data.jianpu_auto_transpose ?? true,
@@ -126,6 +133,7 @@ export function readPreferences(data: Partial<SettingsResponse>): Preferences {
   return {
     ...recognitionPreferences(data),
     ...notationPreferences(data),
+    ...reviewPreferences(data),
     pdfUploadDpi: data.pdf_upload_dpi ?? 0,
     copistaConfidence: data.copista_confidence ?? 5,
     copistaCandidateFloor: data.copista_candidate_floor ?? 1,

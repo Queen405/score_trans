@@ -142,6 +142,7 @@ const settings = {
     polyphonyFlatten: '合并',
     review: 'AI 校对',
     reviewEnabled: '启用五线谱 AI 校对',
+    reviewThinking: '校对时开启思考',
     reviewConcurrency: '并发校对小节数',
     measureDurationCheck: '检查小节时值',
     defaultExportPlaceholder: '选择默认导出目录',
