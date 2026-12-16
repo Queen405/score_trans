@@ -16,6 +16,16 @@
             :key="j"
             :class="{ 'review-target': segment.active }"
           ><span v-for="(token, k) in segment.tokens" :key="k" :class="`token-${token.type}`">{{ token.text }}</span></span>
+          <input
+            class="review-input"
+            :value="row.original"
+            :aria-label="labels[i] || String(i + 1)"
+            spellcheck="false"
+            @input="editRow($event, row)"
+            @click="cursor($event, row.start)"
+            @keyup="cursor($event, row.start)"
+            @select="cursor($event, row.start)"
+          >
         </div>
         <template v-if="row.changes.length">
           <div class="editor-highlight-line proposed">
@@ -44,13 +54,14 @@ import { lyricBlockLineIndexes, tokenizeJianpuLine } from '../utils/jianpuSyntax
 
 const props = defineProps<{
   targets: number[]
+  edit: (start: number, end: number, value: string) => boolean
   entries: Suggestion[]
   text: string
   labels: string[]
   highlight: boolean
   editor: HTMLTextAreaElement | null
 }>()
-const emit = defineEmits<{ decide: [entries: Suggestion[], accept: boolean]; dismiss: [] }>()
+const emit = defineEmits<{ cursor: [offset: number]; decide: [entries: Suggestion[], accept: boolean]; dismiss: [] }>()
 const scroll = ref<HTMLElement>()
 const rows = computed(() => {
   const lyrics = lyricBlockLineIndexes(props.text)
@@ -63,10 +74,32 @@ const rows = computed(() => {
     })),
   }))
 })
+function cursor(event: Event, start: number) {
+  const field = event.target as HTMLInputElement
+  emit('cursor', start + (field.selectionStart ?? 0))
+}
+
+function editRow(event: Event, row: { original: string; start: number }) {
+  const field = event.target as HTMLInputElement
+  const before = row.original
+  const after = field.value
+  const right = field.selectionEnd ?? after.length
+  const end = before.length - (after.length - right)
+  let left = 0
+  while (left < Math.min(right, end) && before[left] === after[left]) left++
+  if (end < 0 || before.slice(end) !== after.slice(right)
+    || !props.edit(row.start + left, row.start + end, after.slice(left, right))) {
+    field.value = before
+    field.setSelectionRange(left, left)
+  }
+  cursor(event, row.start)
+}
+
 onMounted(() => {
   if (scroll.value) scroll.value.scrollTop = props.editor?.scrollTop ?? 0
 })
 watch([scroll, () => props.targets, () => props.entries.length], () => {
+  if (scroll.value?.contains(document.activeElement)) return
   const target = scroll.value?.querySelector('.review-target') ?? scroll.value?.querySelector('.proposed')
   target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }, { flush: 'post' })
@@ -74,6 +107,14 @@ watch([scroll, () => props.targets, () => props.entries.length], () => {
 
 <style scoped src="../styles/JianpuEditor.css"></style>
 <style scoped>
+.editor-highlight-line { position: relative; }
+.review-input {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0;
+  outline: none; background: transparent; font: inherit; color: transparent;
+  caret-color: var(--text-primary); min-width: 0;
+}
+.review-input::selection { background: #5093e74d; }
+.original .review-input { padding-inline: 10px; }
 .review-target { position: relative; scroll-margin: 30px 75px; }
 .review-target::after {
   content: '';
