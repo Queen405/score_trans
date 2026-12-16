@@ -80,6 +80,8 @@ def test_assistant_grammar_covers_the_registered_vocabulary() -> None:
         for example in (
             "^rl 1 2 ^re 3 0 |",
             "^q{2,#3}",
+            "^q{1,}",
+            "^q{1,,2}",
             r"\mf^.1",
             "{~.}",
             "// @part 1",
