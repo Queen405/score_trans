@@ -8,6 +8,7 @@
         :text="label"
         :query="query"
       />
+      <slot name="description" />
     </div>
     <div class="sv-form-control">
       <slot />

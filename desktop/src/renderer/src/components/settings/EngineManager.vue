@@ -1,31 +1,36 @@
 <template>
   <section class="engine-manager">
     <header>
-      <strong>{{ t('settings.engine.title') }}</strong>
-      <NButton size="small" :disabled="busy" @click="run(selected, 'check')">
+      <span>{{ t('settings.engine.title') }}</span>
+      <small>{{ keys.length }}</small>
+      <NButton size="small" quaternary :disabled="busy" @click="run(selected, 'check')">
         {{ t('settings.engine.check') }}
       </NButton>
     </header>
-    <SettingsFormRow v-for="key in keys" :key="key" :label="names[key]">
+    <SettingsFormRow v-for="key in displayKeys" :key="key" :label="names[key]">
+      <template #description>
+        <span class="engine-version">
+          {{ state.installed?.[key] || t('settings.engine.missing') }}
+          <template v-if="state.available?.[key]"> → {{ state.available[key]?.version }}</template>
+          <template v-if="key === 'copista-cuda' && state.gpu"> · NVIDIA</template>
+        </span>
+      </template>
       <div class="engine-directory">
         <PathSettingControl :model-value="directory(key)" :label="names[key]" placeholder="" allow-open />
         <div class="engine-actions">
-          <span>
-            {{ state.installed?.[key] || t('settings.engine.missing') }}
-            <template v-if="state.available?.[key]"> → {{ state.available[key]?.version }}</template>
-            <template v-if="key === 'copista-cuda' && state.gpu"> · NVIDIA</template>
-          </span>
-          <NButton v-if="state.busy === key" size="small" text @click="run(key, 'cancel')">
+          <NButton v-if="state.busy === key" size="small" type="primary" text @click="run(key, 'cancel')">
             {{ state.progress }}% · {{ t('settings.engine.cancel') }}
           </NButton>
-          <NButton v-else-if="!state.installed?.[key]" text size="small" :disabled="busy" @click="install(key)">
+          <NButton v-else-if="!state.installed?.[key]" text type="primary" size="small" :disabled="busy" @click="install(key)">
             {{ t('settings.engine.install') }}
           </NButton>
-          <b v-if="selected === key">{{ t('settings.engine.default') }}</b>
-          <NButton v-else size="small" text :disabled="busy" @click="run(key, 'default')">
+          <span v-if="selected === key" class="engine-default">
+            <span aria-hidden="true">✓</span>{{ t('settings.engine.default') }}
+          </span>
+          <NButton v-else size="small" quaternary :disabled="busy" @click="run(key, 'default')">
             {{ t('settings.engine.choose') }}
           </NButton>
-          <NButton size="small" text @click="emit('configure', key === 'audiveris' ? 'audiveris' : 'copista')">
+          <NButton size="small" quaternary @click="emit('configure', key === 'audiveris' ? 'audiveris' : 'copista')">
             {{ t('settings.engine.configure') }}
           </NButton>
           <NDropdown trigger="click" :options="actions(key)" :disabled="busy" @select="action(key, $event)">
@@ -52,6 +57,7 @@ import SettingsFormRow from './SettingsFormRow.vue'
 const emit = defineEmits<{ configure: [tab: 'audiveris' | 'copista'] }>()
 const dialog = useDialog()
 const { state, keys, names, selected, run, install, directory, changing, chooseDirectory } = useEngines()
+const displayKeys: Engine[] = [...keys.filter(key => key !== 'audiveris'), 'audiveris']
 const busy = computed(() => !!state.value.busy || changing.value !== null)
 
 function actions(key: Engine) {
@@ -78,10 +84,53 @@ function action(key: Engine, item: string) {
 </script>
 
 <style scoped>
-header, .engine-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-header { padding: 10px var(--sv-pad); border-bottom: 1px solid var(--sv-edge); }
+header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 3px var(--sv-pad);
+  background: var(--sv-soft);
+  border-bottom: 1px solid var(--sv-line);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 610;
+}
+header .n-button { margin-left: auto; }
+header small, .engine-version {
+  color: var(--sv-muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.engine-version { display: block; margin-top: 2px; }
+.engine-directory, .engine-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .engine-directory { width: 100%; min-width: 0; }
-.engine-actions { margin-top: 4px; font-size: 12px; color: var(--text-secondary); justify-content: flex-end; row-gap: 5px; }
-.engine-actions span { margin-right: auto; overflow-wrap: anywhere; }
-.engine-actions b { color: var(--accent); background: var(--sv-soft); border-radius: 4px; padding: 1px 7px; }
+.engine-directory .sv-path-input { flex: 1; min-width: 0; }
+.engine-actions { flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.engine-default {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 72px;
+  height: 24px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+@container (max-width: 900px) {
+  .engine-directory { flex-direction: column; align-items: stretch; gap: 5px; }
+  .engine-actions { justify-content: flex-start; }
+}
+@container (max-width: 575px) {
+  .engine-version { display: inline; margin-left: 10px; }
+}
 </style>
