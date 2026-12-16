@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createLoader } from './lib/load-source.mjs'
+
+const load = createLoader()
+const { decide, reviewItem, suggestions, orderMeasures } = load('utils/measureReview.ts')
+const { measureBoxes, noteOffsets } = load('utils/reviewImages.ts')
+
+test('only selected identical measures change, even when a later response arrives after an acceptance', () => {
+  let text = '🎼 1 2 3 | 1 2 3 :| 1 2 3 |'
+  const item = (start, result) => reviewItem({ start, original_text: '1 2 3', result })
+  const last = text.lastIndexOf('1')
+  const run = { items: [item(text.indexOf('1', 5), '#1 2 5')] }
+  const [first, stale] = suggestions(run, text)
+  text = decide(run, text, first, true)
+  assert.throws(() => decide(run, text, stale, true))
+  run.items.push(item(last, '1 4 3'))
+  const [reject, accept] = suggestions(run, text)
+  text = decide(run, text, accept, true)
+  text = decide(run, text, reject, false)
+  assert.equal(text, '🎼 1 2 3 | #1 2 3 :| 1 4 3 |')
+  assert.equal(run.items[0].result, '#1 2 3')
+  assert.deepEqual(suggestions(structuredClone(run), text), [])
+  assert.equal(suggestions(run, ' ' + text), null)
+})
+
+test('selection uses page, part and valid note anchors, numeric ordering and silent no-op', () => {
+  const keys = ['P1:10', 'P2:2', 'P1:1']
+  assert.deepEqual(orderMeasures(keys), ['P1:1', 'P2:2', 'P1:10'])
+  const elements = keys.map((key, i) => ({
+    source_id: 'id' + i, bounds: { x: 10 * i, y: 8, width: 6, height: 7 },
+    measure: { part_id: key.split(':')[0], number: key.split(':')[1] },
+  }))
+  const box = measureBoxes([...elements, { ...elements[2], bounds: elements[0].bounds }])[0]
+  assert.equal(box.width, 26 + 16)
+  const note = { source_id: 'p1|id2', start_utf16: 43, role: 'note' }
+  assert.deepEqual(noteOffsets(box, [note, { ...note, valid: false }, { ...note, source_id: 'p0|id2' }], 1), [43])
+  for (const result of ['没问题', '1']) {
+    assert.deepEqual(reviewItem({ start: 0, original_text: '1', result }).changes, [])
+  }
+})
+
+test('a whole rest selects both barlines despite an incorrectly linked note and slur', () => {
+  const measure = { part_id: 'P1', number: '5' }
+  const elements = ['NOTEHEAD_BLACK', 'SLUR_BELOW', 'WHOLE_REST'].map((shape, i) => ({
+    measure, shape, source_id: String(i), bounds: { x: 103, y: i === 2 ? 150 : 30, width: 10, height: 7 },
+  }))
+  const rows = [
+    { x: 10, y: 10, width: 200, height: 90, part_id: 'P2', number: '2' },
+    { x: 10, y: 120, width: 200, height: 60, ...measure },
+  ]
+  const [box] = measureBoxes(elements, rows)
+  assert.deepEqual([box.x, box.y, box.width, box.height], [10, 120, 200, 60])
+})
+
+test('Copista uses full barlines across a grand staff and ignores short rest strokes', () => {
+  const { fitCopistaBoxes } = load('utils/copistaRegions.ts')
+  const elements = [{ source_id: 'a', shape: 'WHOLE_REST', measure: { part_id: 'P1', number: '2' },
+    bounds: { x: 300, y: 190, width: 20, height: 12 } }]
+  const inspections = [[180, 180, 40], [250, 190, 20], [420, 380, 40]].map(([x, y, height]) =>
+    ({ shape: 'barLine_single', bounds: { x, y, width: 6, height } }))
+  const map = { positions: [[0, 'P1', 40, 100], [0, 'P1', 40, 200]],
+    sheets: [{ width: 800, height: 2000, elements, inspections }] }
+  const [box] = fitCopistaBoxes(map, measureBoxes(elements))
+  assert.deepEqual([box.x, box.width], [180, 246])
+  assert.ok(box.y < 180 && box.y + box.height > 420)
+})
+
+test('a single row decision applies multiple changes and preserves surrounding lines', () => {
+  const { reviewLines, decideLine } = load('utils/measureReview.ts')
+  const text = '1 2 3 | 4 5 |\n6 7 |'
+  const run = { items: [
+    reviewItem({ start: 0, original_text: '1 2 3', result: '#1 2 5' }),
+    reviewItem({ start: 8, original_text: '4 5', result: 'q4 5' }),
+    reviewItem({ start: 14, original_text: '6 7', result: '3 2' }),
+  ] }
+  const [first] = reviewLines(text, suggestions(run, text))
+  assert.equal(first.proposed, '#1 2 5 | q4 5 |')
+  const updated = decideLine(run, text, first.changes, true)
+  assert.equal(updated, '#1 2 5 | q4 5 |\n6 7 |')
+  assert.throws(() => decideLine(run, updated, first.changes, true))
+  const [, second] = reviewLines(updated, suggestions(run, updated))
+  assert.equal(decideLine(run, updated, second.changes, false), updated)
+  assert.deepEqual(suggestions(run, updated), [])
+})
+
+test('rainbow follows a single measure inside a line and every matching staff', () => {
+  const { reviewSegments } = load('utils/measureReview.ts')
+  const line = '1 2 |: q3 q4 :| 5 6 |'
+  const targets = [9, 12, 103]
+  const parts = reviewSegments(line, 2, targets)
+  assert.equal(parts.map(p => p.text).join(''), line)
+  assert.deepEqual(parts.filter(p => p.active).map(p => p.text), ['q3 q4'])
+  assert.deepEqual(reviewSegments('h1 h2 |', 100, targets).filter(p => p.active).map(p => p.text), ['h1 h2'])
+  assert.ok(reviewSegments(line, 50, targets).every(p => !p.active))
+})
