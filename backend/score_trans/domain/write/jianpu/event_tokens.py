@@ -1,25 +1,27 @@
 """生成单音、和弦、倚音与连音组的简谱 token。"""
 
 from __future__ import annotations
+from .pitch_links import (
+    _CONTINUOUS_SLIDE_TOKEN,
+    _prefix_marks,
+    _tuplet_prefixes,
+    _join_prefixes,
+)
+from .pitch_body import _grace_mark_tokens, _pitch_body, _fraction_token
+from .tuplet_weights import _tuplet_weights, _integer_weights
 from ...notation.range_marks import commands_at, written_event
 
 import re
 from dataclasses import dataclass
 from fractions import Fraction
-from math import gcd, lcm
 
 from ....models.common.types import AccidentalMode
 from ....models.score import Event, Measure
-from ...notation.accidentals import pitch_to_token
 from ...notation.jianpu_tokens import (
     DURATION_PREFIXES,
     duration_affixes,
     tuplet_normal_notes,
 )
-from ...notation.mark_catalog import PERFORMANCE_MARKS
-from ...notation.performance_marks import event_mark_ids, mark_token
-
-_CONTINUOUS_SLIDE_TOKEN = mark_token("continuous-slide") or "lh"
 
 
 def _events_to_tokens(
@@ -39,7 +41,7 @@ def _events_to_tokens(
         event = events[index]
         slots[cursor] = len(tokens)
         cursor += event.duration
-        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
+        if _hidden_rest(event):
             if event is full_rest:
                 tokens.append(_event_to_token(event, full_measure_rest=True))
             index += 1
@@ -51,14 +53,7 @@ def _events_to_tokens(
                 cursor += sum(e.duration for e in group[1:])
                 index += len(group)
                 continue
-        tokens.extend(_event_prefix_tokens(event, accidental_mode))
-        tokens.append(
-            _event_to_token(
-                event,
-                accidental_mode=accidental_mode,
-                full_measure_rest=event is full_rest,
-            )
-        )
+        _emit_note(tokens, event, accidental_mode, full_rest)
         index += 1
     slots[cursor] = len(tokens)
     for pos, marks in sorted(commands_at(measure, lane, slots).items(), reverse=True):
@@ -75,19 +70,7 @@ def _event_prefix_tokens(event: Event, accidental_mode: AccidentalMode) -> list[
         tokens.append("^rl")
     if event.trill_stop:
         tokens.append("^re")
-    articulations = list(
-        event.articulations or ([event.articulation] if event.articulation else [])
-    )
-    for mark in event_mark_ids(
-        articulations,
-        list(event.ornaments),
-        list(event.technical),
-    ):
-        if mark == "trill-mark" and event.trill_start:
-            continue
-        token = mark_token(mark)
-        if token:
-            tokens.append(f"^{token}")
+    _prefix_marks(event, tokens)
     if event.slide_stop:
         tokens.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
     return tokens
@@ -101,20 +84,7 @@ def _event_to_token(
 ) -> str:
     if full_measure_rest:
         return "w0"
-    if event.kind == "rest":
-        body = "0"
-    else:
-        tokens = [
-            pitch_to_token(pitch, accidental_mode=accidental_mode)
-            for pitch in event.pitches
-        ]
-        body = (
-            "[" + "+".join(tokens) + "]"
-            if len(tokens) > 1
-            else tokens[0]
-            if tokens
-            else "0"
-        )
+    body = _pitch_body(event, accidental_mode)
     try:
         prefix, suffix = duration_affixes(
             event.duration, allow_whole=event.kind != "rest"
@@ -122,12 +92,7 @@ def _event_to_token(
     except ValueError:
         if event.duration <= 0:
             raise
-        tie_in = "~" if event.tie_stop else ""
-        tie_out = "~" if event.tie_start else ""
-        slur_in = "(" if event.slur_start else ""
-        slur_out = ")" if event.slur_stop else ""
-        length = f"{event.duration.numerator}/{event.duration.denominator}"
-        return f"{slur_in}{length}${tie_in}{body}{tie_out}${slur_out}"
+        return _fraction_token(event, body)
     body = prefix + body + suffix
     if event.tie_stop:
         body = "~" + body
@@ -198,14 +163,6 @@ class _TupletEmission:
     external_stop: int | None
 
 
-def _can_write_weight(event: Event, weight: Fraction) -> bool:
-    try:
-        duration_affixes(weight, allow_whole=event.kind != "rest")
-    except ValueError:
-        return False
-    return True
-
-
 def _tuplet_emission_plan(
     events: list[Event],
     *,
@@ -214,29 +171,12 @@ def _tuplet_emission_plan(
     actual_count = events[0].tuplet_count or len(events)
     normal_count = events[0].tuplet_normal_count or tuplet_normal_notes(actual_count)
     total = sum((event.duration for event in events), Fraction(0))
-    equal_default = (
-        len(events) == actual_count
-        and normal_count == tuplet_normal_notes(actual_count)
-        and all(event.duration == total / actual_count for event in events)
-    )
-    weights = [
-        Fraction(1)
-        if equal_default
-        else event.duration * Fraction(actual_count, normal_count)
-        for event in events
-    ]
+    weights = _tuplet_weights(events, total, actual_count, normal_count)
     length_prefix = next(
         (prefix for prefix, value in DURATION_PREFIXES.items() if value == total),
         "" if total == 1 else f"{total.numerator}/{total.denominator}",
     )
-    if any(
-        not _can_write_weight(event, weight)
-        for event, weight in zip(events, weights, strict=True)
-    ):
-        denominator = lcm(*(weight.denominator for weight in weights))
-        integers = [int(weight * denominator) for weight in weights]
-        common = gcd(*integers)
-        weights = [Fraction(weight // common) for weight in integers]
+    weights = _integer_weights(events, weights)
     external_start = 0 if events[0].slur_start else None
     external_stop = len(events) - 1 if events[-1].slur_stop else None
     bodies = [
@@ -272,18 +212,6 @@ def _tuplet_to_token(
     return f"{prefix}{plan.length_prefix}${body}${suffix}"
 
 
-def _grace_mark_tokens(event: Event, accidental_mode: AccidentalMode) -> list[str]:
-    tokens = []
-    for position, pitches in (("q", event.grace_before), ("h", event.grace_after)):
-        if pitches:
-            grace_tokens = ",".join(
-                pitch_to_token(pitch, accidental_mode=accidental_mode)
-                for pitch in pitches
-            )
-            tokens.append(f"^{position}{{{grace_tokens}}}")
-    return tokens
-
-
 def _event_to_tuplet_body(
     event: Event,
     *,
@@ -292,20 +220,7 @@ def _event_to_tuplet_body(
     include_slur_start: bool = True,
     include_slur_stop: bool = True,
 ) -> str:
-    if event.kind == "rest":
-        body = "0"
-    else:
-        tokens = [
-            pitch_to_token(pitch, accidental_mode=accidental_mode)
-            for pitch in event.pitches
-        ]
-        body = (
-            "[" + "+".join(tokens) + "]"
-            if len(tokens) > 1
-            else tokens[0]
-            if tokens
-            else "0"
-        )
+    body = _pitch_body(event, accidental_mode)
     if weight != 1:
         duration_prefix, duration_suffix = duration_affixes(
             weight, allow_whole=event.kind != "rest"
@@ -319,31 +234,27 @@ def _event_to_tuplet_body(
         body = body + ")"
     if event.tie_start:
         body = body + "~"
-    prefixes: list[str] = []
-    if event.dynamic:
-        prefixes.append(f"\\{event.dynamic}")
-    all_marks = list(
-        event.articulations or ([event.articulation] if event.articulation else [])
-    )
-    for mark in event_mark_ids(
-        all_marks,
-        list(event.ornaments),
-        list(event.technical),
-    ):
-        token = mark_token(mark)
-        if token:
-            prefixes.append(f"^{token}")
-    if event.slide_stop:
-        prefixes.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
+    prefixes = _tuplet_prefixes(event)
     # 连音组按最长记号匹配。震音 ^l 和权重 h 必须分开，否则会读成连线滑音 ^lh。
-    separator = ""
-    if prefixes and prefixes[-1].startswith("^"):
-        last = prefixes[-1][1:]
-        combined = last + body
-        if any(
-            len(mark.token) > len(last) and combined.startswith(mark.token)
-            for mark in PERFORMANCE_MARKS
-        ):
-            separator = " "
-    body = separator.join([*prefixes, body])
+    body = _join_prefixes(prefixes, body)
     return " ".join([*_grace_mark_tokens(event, accidental_mode), body])
+
+
+def _hidden_rest(event: Event) -> bool:
+    return event.kind == "rest" and event.hidden and event.tuplet_id is None
+
+
+def _emit_note(
+    tokens: list[str],
+    event: Event,
+    accidental_mode: AccidentalMode,
+    full_rest: Event | None,
+) -> None:
+    tokens.extend(_event_prefix_tokens(event, accidental_mode))
+    tokens.append(
+        _event_to_token(
+            event,
+            accidental_mode=accidental_mode,
+            full_measure_rest=event is full_rest,
+        )
+    )

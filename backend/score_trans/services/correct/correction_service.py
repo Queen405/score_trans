@@ -6,7 +6,7 @@ from pathlib import Path
 from ...domain.notation.accidentals import score_with_accidental_mode
 from ...domain.sources.text_attachments import apply_ocr_score_metadata
 from ...domain.score.voices import preserve_voice_scores
-from ...domain.write.jianpu_text import scores_to_jianpu_document
+from ...domain.write.jianpu_text import PageWriteOptions, scores_to_jianpu_document
 from ...models.common.types import normalize_instrument_profile
 from ...models.correct.schemas import ConversionOptionsDTO
 from ...models.provenance.schemas import SourceTextAttachment, TextAnchor
@@ -88,7 +88,7 @@ class CorrectionService:
             accidental_mode=options.accidental_mode,
             polyphony_mode=options.polyphony_mode,
             source_tempos_only=source_tempos_only,
-            reset_source_tempo=reset_source_tempo,
+            page=PageWriteOptions(reset_source_tempo=reset_source_tempo),
         )
         render_scores = [
             score_with_accidental_mode(

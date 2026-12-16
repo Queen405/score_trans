@@ -2,135 +2,27 @@
 
 from __future__ import annotations
 
-import logging
+from .serializable_links import (
+    _score_with_serializable_slurs,
+    _drop_unpaired_tie_starts,
+)
 from collections.abc import Iterator
-from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
 
 from ....models.common.types import PolyphonyMode
 from ....models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure
-from ....utils.warnings import localized_warning
-from ...notation.constants import DYNAMICS
 from ...score.voices import (
-    LaneKey,
-    lane_key,
     measure_is_polyphonic,
     measure_lanes,
 )
 from .event_tokens import _full_measure_rest
-
-logger = logging.getLogger(__name__)
 
 
 def serializable_score(score: JianpuScore) -> JianpuScore:
     adjusted = _score_with_serializable_slurs(score)
     _drop_unpaired_tie_starts(adjusted)
     return adjusted
-
-
-def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
-    adjusted = deepcopy(score)
-    pending: dict[LaneKey, Event] = {}
-    dropped_starts = dropped_stops = 0
-    for measure in adjusted.measures:
-        if measure.span_duration > measure.duration:
-            dropped_starts += len(pending)
-            pending.clear()
-        measure.events = _events_grouped_by_voice(measure.events)
-        for event in measure.events:
-            current_lane = lane_key(event)
-            if event.kind == "note" and not event.pitches:
-                localized_warning(
-                    logger,
-                    "warning.pitch",
-                    "小节 %s 含无音高 note，简谱文本按休止符输出",
-                    measure=measure.source_number,
-                )
-                event.kind = "rest"
-            if event.dynamic and event.dynamic not in DYNAMICS:
-                localized_warning(
-                    logger,
-                    "warning.dynamic",
-                    "小节 %s 含不支持的力度 %s，简谱文本已忽略",
-                    measure=measure.source_number,
-                    value=event.dynamic,
-                )
-                event.dynamic = None
-            if event.kind == "rest" and event.hidden:
-                continue
-            if event.kind == "rest":
-                event.lyric = None
-                event.lyrics.clear()
-            source_start = event.slur_start
-            source_stop = event.slur_stop
-            event.slur_start = False
-            event.slur_stop = False
-
-            if source_stop:
-                opening = _matching_slur(pending, current_lane, event)
-                if opening is None:
-                    dropped_stops += 1
-                else:
-                    opening.slur_start = True
-                    event.slur_stop = True
-            if source_start:
-                if current_lane in pending or event.slur_stop:
-                    dropped_starts += 1
-                else:
-                    pending[current_lane] = event
-        if measure.span_duration > measure.duration:
-            dropped_starts += len(pending)
-            pending.clear()
-    dropped_starts += len(pending)
-    if dropped_starts or dropped_stops:
-        localized_warning(
-            logger,
-            "warning.slurs",
-            "简谱文本仅支持非嵌套连音线，已忽略 %d 个起点和 %d 个终点",
-            starts=dropped_starts,
-            ends=dropped_stops,
-        )
-    return adjusted
-
-
-def _drop_unpaired_tie_starts(score: JianpuScore) -> None:
-    """简谱的 ~ 会自动连接下一音。原谱未明确续接时保留下一音的重新起奏。"""
-    pending: dict[LaneKey, Event] = {}
-    invalid_previous = False
-    for measure in score.measures:
-        if invalid_previous:
-            for event in measure.events:
-                if not event.start:
-                    event.tie_stop = False
-        invalid_previous = (
-            measure.span_duration > measure.duration and measure_is_polyphonic(measure)
-        )
-        for event in measure.events:
-            key = lane_key(event)
-            previous = pending.pop(key, None)
-            if previous and not event.tie_stop:
-                previous.tie_start = False
-            if event.tie_start:
-                pending[key] = event
-
-
-def _events_grouped_by_voice(events: list[Event]) -> list[Event]:
-    def key(
-        item: tuple[int, Event],
-    ) -> tuple[tuple[int, int | str], tuple[int, int | str], Fraction, int]:
-        index, event = item
-        voice = (event.voice or "1").strip()
-        voice_key: tuple[int, int | str] = (
-            (0, int(voice)) if voice.isdigit() else (1, voice)
-        )
-        staff = (event.staff or "").strip()
-        staff_key: tuple[int, int | str] = (
-            (0, int(staff)) if staff.isdigit() else (1, staff)
-        )
-        return (voice_key, staff_key, event.start or Fraction(0, 1), index)
-
-    return [event for _index, event in sorted(enumerate(events), key=key)]
 
 
 def _fill_lane_gaps(span: Fraction, events: list[Event]) -> list[Event]:
@@ -208,21 +100,8 @@ def _measure_event_groups(
     if events:
         return [events]
 
-    previous = measures[index - 1] if index > 0 else None
-    follows_bare_repeat_end = (
-        previous is not None
-        and previous.repeat_end
-        and not previous.section_end
-        and not measure.repeat_start
-        and not has_leading_declaration
-    )
-    ends_at_next_repeat_start = (
-        index + 1 < len(measures)
-        and measures[index + 1].repeat_start
-        and not measure.section_end
-        and measure.ending_stop is None
-        and measure.ending_discontinue is None
-    )
+    follows_bare_repeat_end = _after_repeat(measures, index, has_leading_declaration)
+    ends_at_next_repeat_start = _before_repeat(measures, index)
     if (
         measure.repeat_end
         or measure.repeat_count > 1
@@ -230,20 +109,7 @@ def _measure_event_groups(
         or ends_at_next_repeat_start
     ):
         # These repeat boundaries can consume a bare barline or attach to the previous measure.
-        full_rest = next(
-            (
-                event
-                for event in measure.events
-                if event.hidden and _full_measure_rest([event], measure) is event
-            ),
-            None,
-        )
-        events.append(
-            full_rest
-            or Event(
-                kind="rest", duration=measure.duration, hidden=True, measure_rest=True
-            )
-        )
+        _empty_repeat(events, measure)
     return [events]
 
 
@@ -274,15 +140,8 @@ def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
     index = 0
     while index < len(score.measures):
         measure = score.measures[index]
-        tempo_in_header = index == 0 and score.tempo == measure.tempo
+        tempo_line, current_tempo = _tempo_change(measure, score, index, current_tempo)
         lead_tokens: list[str] = []
-        tempo_line: str | None = None
-        if measure.tempo is not None and (
-            measure.tempo != current_tempo
-            or (measure.tempo_declared and not tempo_in_header)
-        ):
-            tempo_line = f"tempo={measure.tempo}"
-            current_tempo = measure.tempo
         if measure.target_key != current_key:
             lead_tokens.append(f"1={measure.target_key}")
             current_key = measure.target_key
@@ -299,18 +158,57 @@ def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
         index += measure.multi_rest_count
 
 
-def _matching_slur(
-    pending: dict[LaneKey, Event], lane: LaneKey, end: Event
-) -> Event | None:
-    if lane in pending and pending[lane].slur_open_id == end.slur_close_id:
-        return pending.pop(lane)
-    matches = [
-        key
-        for key, event in pending.items()
-        if key[0] == lane[0] and event.slur_open_id == end.slur_close_id
-    ]
-    if len(matches) == 1:
-        return pending.pop(matches[0])
-    if not matches and len(pending) == 1 and lane in pending:
-        return pending.pop(lane)
-    return None
+def _after_repeat(
+    measures: list[Measure], index: int, has_leading_declaration: bool
+) -> bool:
+    measure = measures[index]
+    previous = measures[index - 1] if index > 0 else None
+    follows_bare_repeat_end = (
+        previous is not None
+        and previous.repeat_end
+        and not previous.section_end
+        and not measure.repeat_start
+        and not has_leading_declaration
+    )
+    return follows_bare_repeat_end
+
+
+def _before_repeat(measures: list[Measure], index: int) -> bool:
+    measure = measures[index]
+    ends_at_next_repeat_start = (
+        index + 1 < len(measures)
+        and measures[index + 1].repeat_start
+        and not measure.section_end
+        and measure.ending_stop is None
+        and measure.ending_discontinue is None
+    )
+    return ends_at_next_repeat_start
+
+
+def _empty_repeat(events: list[Event], measure: Measure) -> None:
+    full_rest = next(
+        (
+            event
+            for event in measure.events
+            if event.hidden and _full_measure_rest([event], measure) is event
+        ),
+        None,
+    )
+    events.append(
+        full_rest
+        or Event(kind="rest", duration=measure.duration, hidden=True, measure_rest=True)
+    )
+
+
+def _tempo_change(
+    measure: Measure, score: JianpuScore, index: int, current_tempo: int
+) -> tuple[str | None, int]:
+    tempo_in_header = index == 0 and score.tempo == measure.tempo
+    tempo_line: str | None = None
+    if measure.tempo is not None and (
+        measure.tempo != current_tempo
+        or (measure.tempo_declared and not tempo_in_header)
+    ):
+        tempo_line = f"tempo={measure.tempo}"
+        current_tempo = measure.tempo
+    return tempo_line, current_tempo

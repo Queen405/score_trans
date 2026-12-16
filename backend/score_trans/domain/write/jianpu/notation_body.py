@@ -36,27 +36,11 @@ def _barline(measure: Measure, following: Measure | None) -> str:
     next_has_start = following is not None and following.repeat_start
     has_end = measure.repeat_end
     # 页尾显式闭合的跳房子仍需写出，未闭合的可以延续到下一页。
-    ending_suffix = ""
-    if measure.ending_discontinue is not None:
-        ending_suffix = " {~.}"
-    elif (
-        measure.ending_stop is not None
-        and not has_end
-        and not measure.section_end
-        and (next_has_start or following is None or not following.ending_start)
-    ):
-        ending_suffix = " {.}"
+    ending_suffix = _ending_suffix(measure, following, has_end, next_has_start)
     starts_next_after_bar = next_has_start and (
         has_end or measure.section_end or bool(ending_suffix)
     )
-    if has_end:
-        barline = " :|"
-    elif measure.section_end:
-        barline = " ||"
-    elif next_has_start and not starts_next_after_bar:
-        barline = " |:"
-    else:
-        barline = " |"
+    barline = _bar_symbol(measure, has_end, next_has_start, starts_next_after_bar)
     barline += ending_suffix
     if has_end and measure.section_end:
         barline += " ||"
@@ -76,10 +60,7 @@ def _measure_body(
     next_index = item.index + measure.multi_rest_count
     following = score.measures[next_index] if next_index < len(score.measures) else None
     if measure.multi_rest_count > 1:
-        count = 1 if polyphony_mode == "flatten" else max(1, len(measure.events))
-        rests = " & ".join(["w0"] * count)
-        body = " ".join([*item.lead_tokens, rests, f"|*{measure.multi_rest_count}"])
-        return body + (" |:" if following and following.repeat_start else "")
+        return _multi_rest_body(item, following, polyphony_mode)
 
     groups = _measure_event_groups(
         score.measures,
@@ -117,3 +98,43 @@ def _score_to_jianpu_text(
     if lyrics := lyric_text(score):
         lines.append(lyrics)
     return "\n".join(lines)
+
+
+def _ending_suffix(
+    measure: Measure, following: Measure | None, has_end: bool, next_has_start: bool
+) -> str:
+    ending_suffix = ""
+    if measure.ending_discontinue is not None:
+        ending_suffix = " {~.}"
+    elif (
+        measure.ending_stop is not None
+        and not has_end
+        and not measure.section_end
+        and (next_has_start or following is None or not following.ending_start)
+    ):
+        ending_suffix = " {.}"
+    return ending_suffix
+
+
+def _bar_symbol(
+    measure: Measure, has_end: bool, next_has_start: bool, starts_next_after_bar: bool
+) -> str:
+    if has_end:
+        barline = " :|"
+    elif measure.section_end:
+        barline = " ||"
+    elif next_has_start and not starts_next_after_bar:
+        barline = " |:"
+    else:
+        barline = " |"
+    return barline
+
+
+def _multi_rest_body(
+    item: WrittenMeasure, following: Measure | None, polyphony_mode: PolyphonyMode
+) -> str:
+    measure = item.measure
+    count = 1 if polyphony_mode == "flatten" else max(1, len(measure.events))
+    rests = " & ".join(["w0"] * count)
+    body = " ".join([*item.lead_tokens, rests, f"|*{measure.multi_rest_count}"])
+    return body + (" |:" if following and following.repeat_start else "")

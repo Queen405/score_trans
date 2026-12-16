@@ -14,7 +14,7 @@ from ...domain.sources.text_attachments import (
     build_source_text_attachments,
 )
 from ...domain.score.voices import collect_voice_plan, preserve_voice_scores
-from ...domain.write.jianpu_text import scores_to_jianpu_document
+from ...domain.write.jianpu_text import PageWriteOptions, scores_to_jianpu_document
 from ...domain.write.jianpu.part_groups import page_suffixes
 from ...domain.write.jianpu.wedges import writable_wedges
 from ...models.common.messages import LocalizedMessage
@@ -152,7 +152,7 @@ class MusicXmlConverter:
             accidental_mode=accidental_mode,
             polyphony_mode=polyphony_mode,
             source_tempos_only=source_tempos_only,
-            reset_source_tempo=reset_source_tempo,
+            page=PageWriteOptions(reset_source_tempo=reset_source_tempo),
         )
 
 
@@ -223,6 +223,36 @@ def convert_batch(
 
 
 def _write_batch(pending: list[_PendingPage]) -> MusicXmlBatchConvertResponse:
+    pages = _batch_voices(pending)
+    suffixes = iter(page_suffixes(pages))
+    results: list[MusicXmlBatchPageResult] = []
+    for item, rows in zip(pending, pages, strict=True):
+        with collect_warnings() as captured:
+            document = scores_to_jianpu_document(
+                rows,
+                accidental_mode=item.options.accidental_mode,
+                polyphony_mode="auto"
+                if item.options.polyphony_mode == "preserve"
+                else item.options.polyphony_mode,
+                source_tempos_only=True,
+                page=PageWriteOptions(
+                    group_markers=[next(suffixes) for _ in rows],
+                    reset_source_tempo=item.reset_tempo,
+                ),
+            )
+        results.append(
+            MusicXmlBatchPageResult(
+                page_id=item.page_id,
+                jianpu_text=document.text,
+                text_anchors=document.anchors,
+                text_hash=document.text_hash,
+                warnings=dedupe_preserve_order([*item.warnings, *captured]),
+            )
+        )
+    return MusicXmlBatchConvertResponse(pages=results)
+
+
+def _batch_voices(pending: list[_PendingPage]) -> list[list[JianpuScore]]:
     plan = collect_voice_plan(
         [
             score
@@ -238,27 +268,4 @@ def _write_batch(pending: list[_PendingPage]) -> MusicXmlBatchConvertResponse:
         for item in pending
     ]
     pages = writable_wedges(pages)
-    suffixes = iter(page_suffixes(pages))
-    results: list[MusicXmlBatchPageResult] = []
-    for item, rows in zip(pending, pages, strict=True):
-        with collect_warnings() as captured:
-            document = scores_to_jianpu_document(
-                rows,
-                accidental_mode=item.options.accidental_mode,
-                polyphony_mode="auto"
-                if item.options.polyphony_mode == "preserve"
-                else item.options.polyphony_mode,
-                group_markers=[next(suffixes) for _ in rows],
-                source_tempos_only=True,
-                reset_source_tempo=item.reset_tempo,
-            )
-        results.append(
-            MusicXmlBatchPageResult(
-                page_id=item.page_id,
-                jianpu_text=document.text,
-                text_anchors=document.anchors,
-                text_hash=document.text_hash,
-                warnings=dedupe_preserve_order([*item.warnings, *captured]),
-            )
-        )
-    return MusicXmlBatchConvertResponse(pages=results)
+    return pages

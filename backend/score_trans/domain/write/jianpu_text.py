@@ -1,6 +1,14 @@
 """组织整份简谱的分页、分谱和 UTF-16 来源区间。"""
 
 from __future__ import annotations
+from .document_headers import (
+    _part_name,
+    _staff_names,
+    _empty_page_header,
+    _page_header,
+    _has_pages,
+)
+from dataclasses import dataclass
 
 import hashlib
 import json
@@ -17,9 +25,7 @@ from ...models.score import DEFAULT_TEMPO, JianpuScore
 from ...utils.warnings import localized_warning
 from ..score.voices import (
     VoicePlan,
-    is_grand_staff_name,
     preserve_voice_scores,
-    split_staff_name,
 )
 from .jianpu.emission_lanes import serializable_score
 from .jianpu.notation_body import _score_to_jianpu_text
@@ -113,15 +119,20 @@ def _collect_voices(score: JianpuScore) -> set[str]:
     return voices
 
 
+@dataclass(frozen=True, slots=True)
+class PageWriteOptions:
+    reset_source_tempo: bool = False
+    voice_plan: VoicePlan | None = None
+    group_markers: list[str] | None = None
+
+
 def scores_to_jianpu_document(
     scores: list[JianpuScore],
     *,
     accidental_mode: AccidentalMode = "auto",
     polyphony_mode: PolyphonyMode = "auto",
     source_tempos_only: bool = False,
-    reset_source_tempo: bool = False,
-    voice_plan: VoicePlan | None = None,
-    group_markers: list[str] | None = None,
+    page: PageWriteOptions = PageWriteOptions(),
 ) -> JianpuDocument:
     if not scores:
         return score_to_jianpu_document(
@@ -130,11 +141,12 @@ def scores_to_jianpu_document(
             polyphony_mode="auto",
         )
 
+    group_markers = page.group_markers
     scores, polyphony_mode = _prepare_scores(
-        scores, polyphony_mode, voice_plan, group_markers is None
+        scores, polyphony_mode, page.voice_plan, group_markers is None
     )
     if source_tempos_only:
-        _source_tempos(scores, reset_source_tempo)
+        _source_tempos(scores, page.reset_source_tempo)
     suffixes = group_suffixes(scores) if group_markers is None else group_markers
     return _assemble(scores, suffixes, accidental_mode, polyphony_mode)
 
@@ -183,17 +195,7 @@ def _assemble(
     current_page_index = -1
     part_in_page = 0
     for index, score in enumerate(scores):
-        part_text = _score_to_jianpu_text(
-            score, accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
-        )
-        part_anchors.append(
-            _text_anchors_raw(
-                score,
-                part_text,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-            )
-        )
+        part_text = _part_text(score, accidental_mode, polyphony_mode, part_anchors)
         if has_page_info and score.page_index != current_page_index:
             for skipped in range(current_page_index + 1, score.page_index):
                 full_text += _empty_page_header(scores[0], skipped) + "\n"
@@ -215,38 +217,6 @@ def _assemble(
         for skipped in range(current_page_index + 1, scores[0].page_count):
             full_text += "\n" + _empty_page_header(scores[0], skipped)
     return _anchored_document(full_text, part_offsets, part_anchors)
-
-
-def _part_name(
-    score: JianpuScore,
-    source_staves: dict[tuple[int, str], set[str]],
-    source_parts_by_name: dict[tuple[int, str], set[str]],
-) -> str:
-    name, existing_staff = split_staff_name(score.part_name)
-    staff = score.part_staff
-    if existing_staff:
-        name = score.part_name
-    elif (
-        staff
-        and staff.isdigit()
-        and (
-            not score.musicxml_part_id
-            or len(source_staves.get((score.page_index, score.musicxml_part_id), ()))
-            > 1
-        )
-    ):
-        name = f"{name} (staff {staff})"
-    elif (
-        len(
-            source_parts_by_name.get(
-                (score.page_index, " ".join(name.casefold().split())), ()
-            )
-        )
-        > 1
-    ):
-        # Keep two separately imported same-named performers distinguishable.
-        name = f"{name} (staff 1)"
-    return name
 
 
 def _anchored_document(
@@ -272,34 +242,21 @@ def _anchored_document(
     )
 
 
-def _staff_names(
-    scores: list[JianpuScore],
-) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[int, str], set[str]]]:
-    source_staves: dict[tuple[int, str], set[str]] = {}
-    source_parts_by_name: dict[tuple[int, str], set[str]] = {}
-    for score in scores:
-        if score.musicxml_part_id and score.part_staff:
-            source_staves.setdefault(
-                (score.page_index, score.musicxml_part_id), set()
-            ).add(score.part_staff)
-        if score.musicxml_part_id and is_grand_staff_name(score.part_name):
-            name, _ = split_staff_name(score.part_name)
-            source_parts_by_name.setdefault(
-                (score.page_index, " ".join(name.casefold().split())), set()
-            ).add(score.musicxml_part_id)
-
-    return source_staves, source_parts_by_name
-
-
-def _empty_page_header(first: JianpuScore, index: int) -> str:
-    names = first.source_page_names
-    return _page_header(index, names[index] if index < len(names) else "")
-
-
-def _page_header(index: int, name: str) -> str:
-    suffix = f" name={json.dumps(name, ensure_ascii=False)}" if name else ""
-    return f"// @page {index + 1}{suffix}"
-
-
-def _has_pages(scores: list[JianpuScore]) -> bool:
-    return scores[0].page_count > 1 or any(s.page_input_file_name for s in scores)
+def _part_text(
+    score: JianpuScore,
+    accidental_mode: AccidentalMode,
+    polyphony_mode: PolyphonyMode,
+    part_anchors: list[list[TextAnchor]],
+) -> str:
+    part_text = _score_to_jianpu_text(
+        score, accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
+    )
+    part_anchors.append(
+        _text_anchors_raw(
+            score,
+            part_text,
+            accidental_mode=accidental_mode,
+            polyphony_mode=polyphony_mode,
+        )
+    )
+    return part_text
