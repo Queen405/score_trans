@@ -1,6 +1,7 @@
 """按小节追踪当前生效的调号，配对编辑前后的调号区间。"""
 
 from __future__ import annotations
+from dataclasses import dataclass
 
 from .rekey_pitch import (
     _DEFAULT_KEY,
@@ -22,26 +23,16 @@ class _KeyToken:
         self.key = key
 
 
+@dataclass(slots=True)
 class _Segment:
-    """一段需要转调的区间：[起点, 终点) 以及新旧调号。"""
+    """一段需要转调的区间，含起止位置及新旧调号。"""
 
-    __slots__ = ("start_line", "start_col", "end_line", "end_col", "old_key", "new_key")
-
-    def __init__(
-        self,
-        start_line: int,
-        start_col: int,
-        end_line: int,
-        end_col: int,
-        old_key: str,
-        new_key: str,
-    ) -> None:
-        self.start_line = start_line
-        self.start_col = start_col
-        self.end_line = end_line
-        self.end_col = end_col
-        self.old_key = old_key
-        self.new_key = new_key
+    start_line: int
+    start_col: int
+    end_line: int
+    end_col: int
+    old_key: str
+    new_key: str
 
 
 def _find_key_tokens(text: str) -> list[_KeyToken]:
@@ -123,7 +114,7 @@ def _changed_segments(
     第二个返回值用于区分「调号根本没变」与「调号变了但定不出区间」（删除调号、
     或插入调号时旧文本尚无生效调号）。两者都产出空区间，但只有后者需要提示用户。
     """
-    line_lengths = [len(line) for line in text.split("\n")]
+    line_lengths = _line_lengths(text)
     segments: list[_Segment] = []
     saw_key_edit = False
     # 走查对齐结果时记录「旧文本中此刻生效的调号」，用于新增调号的旧调来源。
@@ -197,15 +188,7 @@ def _align_keys(old_keys: list[str], new_keys: list[str]) -> list[tuple[str, int
     old_cursor = 0
     new_cursor = 0
     for old_index, new_index in [*matched, (len(old_keys), len(new_keys))]:
-        deleted = list(range(old_cursor, old_index))
-        inserted = list(range(new_cursor, new_index))
-        paired = min(len(deleted), len(inserted))
-        for offset in range(paired):
-            operations.append(("replace", deleted[offset], inserted[offset]))
-        for extra in deleted[paired:]:
-            operations.append(("delete", extra, -1))
-        for extra in inserted[paired:]:
-            operations.append(("insert", -1, extra))
+        _align_gap(old_cursor, new_cursor, old_index, new_index, operations)
         if old_index < len(old_keys) and new_index < len(new_keys):
             operations.append(("equal", old_index, new_index))
         old_cursor = old_index + 1
@@ -235,3 +218,26 @@ def _lcs_pairs(old_keys: list[str], new_keys: list[str]) -> list[tuple[int, int]
         else:
             column += 1
     return pairs
+
+
+def _line_lengths(text: str) -> list[int]:
+    line_lengths = [len(line) for line in text.split("\n")]
+    return line_lengths
+
+
+def _align_gap(
+    old_cursor: int,
+    new_cursor: int,
+    old_index: int,
+    new_index: int,
+    operations: list[tuple[str, int, int]],
+) -> None:
+    deleted = list(range(old_cursor, old_index))
+    inserted = list(range(new_cursor, new_index))
+    paired = min(len(deleted), len(inserted))
+    for offset in range(paired):
+        operations.append(("replace", deleted[offset], inserted[offset]))
+    for extra in deleted[paired:]:
+        operations.append(("delete", extra, -1))
+    for extra in inserted[paired:]:
+        operations.append(("insert", -1, extra))

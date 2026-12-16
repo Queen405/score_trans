@@ -58,53 +58,7 @@ def rekey_text(
         logger.warning("解析简谱失败：%s", exc)
         return RekeyResult(text, "parse_error", str(exc))
 
-    newline = _detect_newline(text)
-    normalized = _normalize_newlines(text)
-    previous_normalized = _normalize_newlines(previous_text)
-    full_normalized = normalized
-    normalized, lyric_block = _split_lyric_block(normalized)
-    previous_normalized, _previous_lyric_block = _split_lyric_block(previous_normalized)
-    scan_normalized = normalized
-    previous_scan_normalized = previous_normalized
-
-    # 先试管辖调路径。它必须早于 new_tokens 判空：删掉唯一调号后新文本已无 token，
-    # 但那恰恰是需要回退到 _DEFAULT_KEY 的情形。
-    rewritten = _rekey_by_governing_key(
-        previous_scan_normalized, scan_normalized, accidental_mode
-    )
-    if rewritten is not None:
-        if rewritten == scan_normalized:
-            # 纯调号编辑但无改动：调号序列没变，或新旧管辖调本就相同。
-            return RekeyResult(text)
-        output = newline.join((rewritten + lyric_block).split("\n"))
-        mapping = _build_rekey_mappings(full_normalized, output)
-        return RekeyResult(
-            output,
-            anchor_mapping=(
-                _to_utf16_mappings(mapping, text, output)
-                if mapping is not None
-                else None
-            ),
-        )
-
-    old_tokens = _find_key_tokens(previous_scan_normalized)
-    new_tokens = _find_key_tokens(scan_normalized)
-    if not new_tokens:
-        return RekeyResult(text, "no_key_token")
-
-    segments, saw_key_edit = _changed_segments(old_tokens, new_tokens, normalized)
-    if not segments:
-        # 调号序列没变属于正常无事发生；变了却定不出区间才是用户需要知道的跳过。
-        reason: RekeySkipReason | None = (
-            "unresolvable_key_change" if saw_key_edit else None
-        )
-        return RekeyResult(text, reason)
-
-    lines = scan_normalized.split("\n")
-    # 区间互不重叠，倒序应用可让尚未处理的区间偏移保持有效。
-    for segment in reversed(segments):
-        _apply_segment(lines, segment, accidental_mode)
-    return RekeyResult(newline.join(("\n".join(lines) + lyric_block).split("\n")))
+    return _rewrite_score(text, previous_text, accidental_mode)
 
 
 def _split_lyric_block(text: str) -> tuple[str, str]:
@@ -143,20 +97,8 @@ def _rekey_by_governing_key(
 
     lines = new_normalized.split("\n")
     for old_index, new_index in zip(old_indexes, new_indexes):
-        old_line_keys = [
-            key
-            for key, character in zip(
-                old_keys[old_index], old_masked[old_index], strict=True
-            )
-            if not character.isspace()
-        ]
-        new_line_keys = [
-            key
-            for key, character in zip(
-                new_keys[new_index], new_masked[new_index], strict=True
-            )
-            if not character.isspace()
-        ]
+        old_line_keys = _content_keys(old_keys[old_index], old_masked[old_index])
+        new_line_keys = _content_keys(new_keys[new_index], new_masked[new_index])
         if old_line_keys == new_line_keys:
             continue
         # metadata 判定必须用剥掉调号后的内容：行首调号（如「1=G 5 6 7」）会让
@@ -228,3 +170,83 @@ def _apply_segment(
             + _rekey_note_line(body, segment.old_key, segment.new_key, accidental_mode)
             + tail
         )
+
+
+def _by_segments(
+    text: str,
+    previous_scan_normalized: str,
+    scan_normalized: str,
+    lyric_block: str,
+    accidental_mode: AccidentalMode,
+) -> RekeyResult:
+    normalized = scan_normalized
+    newline = _detect_newline(text)
+    old_tokens = _find_key_tokens(previous_scan_normalized)
+    new_tokens = _find_key_tokens(scan_normalized)
+    if not new_tokens:
+        return RekeyResult(text, "no_key_token")
+
+    segments, saw_key_edit = _changed_segments(old_tokens, new_tokens, normalized)
+    if not segments:
+        # 调号序列没变属于正常无事发生；变了却定不出区间才是用户需要知道的跳过。
+        reason: RekeySkipReason | None = (
+            "unresolvable_key_change" if saw_key_edit else None
+        )
+        return RekeyResult(text, reason)
+
+    lines = scan_normalized.split("\n")
+    # 区间互不重叠，倒序应用可让尚未处理的区间偏移保持有效。
+    for segment in reversed(segments):
+        _apply_segment(lines, segment, accidental_mode)
+    return RekeyResult(newline.join(("\n".join(lines) + lyric_block).split("\n")))
+
+
+def _mapped_result(
+    text: str,
+    rewritten: str,
+    scan_normalized: str,
+    lyric_block: str,
+    full_normalized: str,
+) -> RekeyResult:
+    newline = _detect_newline(text)
+    if rewritten == scan_normalized:
+        # 纯调号编辑但无改动：调号序列没变，或新旧管辖调本就相同。
+        return RekeyResult(text)
+    output = newline.join((rewritten + lyric_block).split("\n"))
+    mapping = _build_rekey_mappings(full_normalized, output)
+    return RekeyResult(
+        output,
+        anchor_mapping=(
+            _to_utf16_mappings(mapping, text, output) if mapping is not None else None
+        ),
+    )
+
+
+def _content_keys(keys: list[str], line: str) -> list[str]:
+    return [key for key, char in zip(keys, line, strict=True) if not char.isspace()]
+
+
+def _rewrite_score(
+    text: str, previous_text: str, accidental_mode: AccidentalMode
+) -> RekeyResult:
+    normalized = _normalize_newlines(text)
+    previous_normalized = _normalize_newlines(previous_text)
+    full_normalized = normalized
+    normalized, lyric_block = _split_lyric_block(normalized)
+    previous_normalized, _previous_lyric_block = _split_lyric_block(previous_normalized)
+    scan_normalized = normalized
+    previous_scan_normalized = previous_normalized
+
+    # 先试管辖调路径。它必须早于 new_tokens 判空：删掉唯一调号后新文本已无 token，
+    # 但那恰恰是需要回退到 _DEFAULT_KEY 的情形。
+    rewritten = _rekey_by_governing_key(
+        previous_scan_normalized, scan_normalized, accidental_mode
+    )
+    if rewritten is not None:
+        return _mapped_result(
+            text, rewritten, scan_normalized, lyric_block, full_normalized
+        )
+
+    return _by_segments(
+        text, previous_scan_normalized, scan_normalized, lyric_block, accidental_mode
+    )
