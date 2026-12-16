@@ -272,10 +272,10 @@ test('editor does not rewrite externally restored model text', () => {
 })
 
 test('handwritten drafts keep page and part markers in editor and output requests', () => {
-  assert.deepEqual(convertSource.match(/store\.startManualJianpu\([^\n]+/g), [
+  assert.deepEqual(convertSource.replaceAll('\r\n', '\n').match(/store\.startManualJianpu\([^\n]+/g), [
     "store.startManualJianpu('', t('convert.editor.untitledManualJianpu'))",
   ])
-  assert.match(convertSource, /:read-only="!store\.currentBatchId"/)
+  assert.match(convertSource, /:read-only="reviewLocked \|\| !store\.currentBatchId"/)
   assert.match(editorSource, /:readonly="readOnly \|\| transposing"/)
   assert.match(editorSource, /jianpuMeasureIndex\(props\.modelValue,/)
   assert.match(convertSource, /:jianpu-text="jianpuText"/)

@@ -1,6 +1,7 @@
 <template>
   <div class="workspace">
     <HistoryDrawer
+      :inert="reviewingMeasures"
       id="workspace-history"
       :browser="historyBrowser"
     />
@@ -10,6 +11,7 @@
       :style="{ '--workspace-left-width': `${workspaceLeftRatio}%` }"
     >
       <WorkspaceToolbar
+        :inert="reviewLocked"
         :publication="publication"
         :exporting="exporting"
         :snapshots="snapshots"
@@ -39,13 +41,15 @@
           :clickable-source-ids="clickableSourceIds"
           :mapped-source-ids="mappedSourceIds"
           :selected-source-id="selectedSourceId"
+          :review="review"
           @select-source="handleOriginalSourceClick"
+          :review-locked="reviewLocked || store.isBusy || layoutEditorOpen || editorTransposing || isRenderingFinal"
         />
 
         <WorkspaceDivider :panes="panes" />
 
         <div class="ws-panel ws-right">
-          <div class="ws-panel-head">
+          <div class="ws-panel-head" :inert="reviewingMeasures">
             <div class="panel-head-label">
               <span>{{ isViewingFinal ? t('convert.panel.finalRender') : t('convert.panel.jianpuEdit') }}</span>
               <span
@@ -75,7 +79,7 @@
                   type="warning"
                   quaternary
                   class="panel-head-command"
-                  :disabled="store.isBusy || layoutEditorOpen"
+                  :disabled="reviewLocked || store.isBusy || layoutEditorOpen"
                   @click="mergePendingRecognitionResults"
                 >
                   <template #icon>
@@ -89,7 +93,7 @@
                   size="tiny"
                   quaternary
                   class="pending-recognition-dismiss"
-                  :disabled="store.isBusy || layoutEditorOpen"
+                  :disabled="reviewLocked || store.isBusy || layoutEditorOpen"
                   :title="t('convert.editor.rejectRecognition')"
                   :aria-label="t('convert.editor.rejectRecognition')"
                   @click="rejectPendingRecognitionResults"
@@ -137,6 +141,7 @@
                   :class="{ active: isViewingFinal }"
                   :aria-pressed="isViewingFinal"
                   :title="t('convert.editor.renderModeTitle')"
+                  :disabled="reviewLocked"
                   @click="showRenderView"
                 >
                   {{ t('convert.editor.renderMode') }}
@@ -204,13 +209,13 @@
             <div
               v-show="!isViewingFinal"
               class="jianpu-live-layout"
-              :style="liveRenderEnabled ? { gridTemplateRows: `${liveEditorRatio}% 10px minmax(0, 1fr)` } : { gridTemplateRows: '1fr' }"
+              :style="liveRenderEnabled && !reviewLocked ? { gridTemplateRows: `${liveEditorRatio}% 10px minmax(0, 1fr)` } : { gridTemplateRows: '1fr' }"
             >
               <div class="jianpu-live-editor">
                 <jianpu-editor
                   ref="jianpuEditorRef"
                   v-model="jianpuText"
-                  :read-only="!store.currentBatchId"
+                  :read-only="reviewLocked || !store.currentBatchId"
                   :playback-highlight="playbackHighlight"
                   :current-note-index="currentNoteIndex"
                   :initial-measure-number="initialMeasureNumber"
@@ -226,18 +231,28 @@
                   @cursor-change="liveCursorOffset = $event"
                   @locate-source="handleLocateSourceFromRender"
                 >
+                  <template v-if="reviewingMeasures || review.entries.value.length" #review="editorProps">
+                    <MeasureReviewDiff
+                      v-bind="editorProps"
+                      :targets="review.targets.value"
+                      :entries="review.entries.value"
+                      :text="jianpuText"
+                      @decide="review.resolve"
+                      @dismiss="review.resolve()"
+                    />
+                  </template>
                   <template #toolbar-actions>
                     <EditorCommands
                       :live-render-enabled="liveRenderEnabled"
                       :layout-editor-open="layoutEditorOpen"
-                      :can-transpose="!!store.currentBatchId && hasJianpuText && !editorTransposing"
+                      :can-transpose="!reviewLocked && !!store.currentBatchId && hasJianpuText && !editorTransposing"
                       @toggle-live="toggleLiveRender"
                       @transpose="transposeOctaveShift"
                     />
                   </template>
                 </jianpu-editor>
               </div>
-              <template v-if="liveRenderEnabled">
+              <template v-if="liveRenderEnabled && !reviewLocked">
                 <div
                   class="jianpu-live-divider"
                   :title="t('convert.editor.resizeTitle')"
@@ -313,6 +328,7 @@ import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
 import { useWorkspaceEditorState } from '../composables/useWorkspaceEditorState'
 import PublicationPreview from '../components/PublicationPreview.vue'
 import LiveJianpuPreview from '../components/LiveJianpuPreview.vue'
+import MeasureReviewDiff from '../components/MeasureReviewDiff.vue'
 import { workspacePersistence } from '../composables/workspacePersistence'
 import { ImageOutline, CloseOutline, RefreshOutline } from '@vicons/ionicons5'
 import { NButton, NIcon, NSpin } from 'naive-ui'
@@ -333,6 +349,7 @@ import { useWorkspaceNavigation } from '../composables/useWorkspaceNavigation'
 import { useOutputErrors } from '../composables/useOutputErrors'
 import { useWorkspaceCommands } from '../composables/useWorkspaceCommands'
 import { usePageSectionFlash } from '../composables/editor/usePageSectionFlash'
+import { useMeasureReview } from '../composables/useMeasureReview'
 
 const store = useWorkspaceStore()
 const settings = useSettingsStore()
@@ -449,6 +466,13 @@ const {
   playbackPosition,
 })
 
+const review = useMeasureReview({
+  text: jianpuText, anchors: editorSourceAnchors, index: currentBatchLocalIndex,
+  final: isViewingFinal, batch: currentHistoryBatchId, source: showSourceView,
+  prepare: key => originalPreviewRef.value?.prepareReview(key),
+})
+
+const { locked: reviewLocked, running: reviewingMeasures } = review
 const {
   layoutDraft, layoutDraftMode, layoutPreviewRequired, layoutApplying, layoutPreview,
   layoutPreviewError, layoutPreviewLoading, layoutPreviewPageIndex,
