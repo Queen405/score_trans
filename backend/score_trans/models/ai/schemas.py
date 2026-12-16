@@ -52,6 +52,27 @@ class AiTranscribeResponse(BaseModel):
     warnings: list[LocalizedMessage] = Field(default_factory=list)
 
 
+class AiMeasureReviewRequest(BaseModel):
+    working_musicxml: str = Field(default="", max_length=16000000)
+    original_png: str = Field(
+        pattern=r"^data:image/png;base64,[a-zA-Z0-9+/]+=*$", max_length=8000000
+    )
+    overlay_png: str = Field(
+        pattern=r"^data:image/png;base64,[a-zA-Z0-9+/]+=*$", max_length=8000000
+    )
+    musicxml_file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    part_id: str = Field(min_length=1, max_length=128)
+    number: str = Field(min_length=1, max_length=32)
+    document: str = Field(min_length=1, max_length=4000000)
+    offsets: list[int] = Field(min_length=1, max_length=4096)
+
+
+class AiMeasureReviewResponse(BaseModel):
+    start: int
+    original_text: str
+    result: str
+
+
 class AiChatMessageResponse(BaseModel):
     id: int
     session_id: str
