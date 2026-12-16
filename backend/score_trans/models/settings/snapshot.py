@@ -37,6 +37,9 @@ class SettingsSnapshot(dict[str, str]):
         except ValueError:
             return default
 
+    def review_limit(self) -> int:
+        return max(1, min(4, self.get_int("ai_review_concurrency", 1)))
+
     def omr_max_parallel_pages(self) -> int:
         value = self.get_int("omr_max_parallel_pages", DEFAULT_OMR_MAX_PARALLEL_PAGES)
         if MIN_OMR_PARALLEL_PAGES <= value <= MAX_OMR_PARALLEL_PAGES:

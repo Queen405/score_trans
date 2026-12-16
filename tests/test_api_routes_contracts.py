@@ -242,9 +242,14 @@ def test_measure_review_preferences(tmp_path: Path) -> None:
     initial = client.get("/settings").json()
     assert initial["ai_review_enabled"] is True
     assert initial["ai_review_concurrency"] == 1
-    values = {"ai_review_enabled": False, "ai_review_concurrency": 3}
+    assert initial["ai_review_thinking"] is True
+    values = {
+        "ai_review_thinking": False,
+        "ai_review_enabled": False,
+        "ai_review_concurrency": 3,
+    }
     assert client.put("/settings", json=values).is_success
-    for invalid in (0, 9, 1.5, True):
+    for invalid in (0, 5, 9, 1.5, True):
         assert not client.put(
             "/settings", json={"ai_review_concurrency": invalid}
         ).is_success
