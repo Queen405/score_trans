@@ -162,10 +162,5 @@ export const useReviewJobs = defineStore('reviewJobs', () => {
     }
   }
 
-  function isReviewing(batch: number, page?: number) {
-    const job = jobs.get(String(batch))
-    return !!job?.pending.length && !job.paused && (page === undefined || job.page === String(page))
-  }
-
-  return { jobs, isReviewing, submit, restore, persist, forget, stop }
+  return { jobs, submit, restore, persist, forget, stop }
 })

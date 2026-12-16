@@ -1225,5 +1225,43 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   assert.equal(await cleanLogs.count(), 1)
   assert.ok((await cleanLogs.textContent()).includes('批次 ' + batch.id + ' · P1:3'))
   await button('拒绝').click()
+
+  // Six pages share the same source file. Only page two owns the review.
+  const pages = Array.from({ length: 6 }, (_, index) => ({
+    input_file_name: 'multi-' + (index + 1) + '.png', input_file_id: '111111111111',
+    jianpu_text: body, source_map_file_id: '222222222222', overlay_file_id: '333333333333',
+    musicxml_file_id: '444444444444', text_anchors,
+  }))
+  const multi = await page.request.post(baseURL + '/history', {
+    headers, data: { pages, jianpu_text: pages.map((p, i) => '// @page ' + (i + 1) + '\n' + p.jianpu_text).join('\n') },
+  })
+  assert.ok(multi.ok(), await multi.text())
+  const finish = Promise.withResolvers()
+  inspect = async (req, res) => {
+    await finish.promise
+    res.end(JSON.stringify([{ start: req.offsets[0], original_text: '1 2 3 4', result: '没问题' }]))
+  }
+  await page.reload()
+  await page.getByRole('button', { name: '工作台', exact: true }).click()
+  if (await button('历史记录').getAttribute('aria-expanded') === 'false') await button('历史记录').click()
+  const multiHead = workspace.locator('.hist-batch-head').filter({ hasText: 'multi-1.png' })
+  await multiHead.click()
+  await workspace.locator('.hist-page-item').nth(1).click()
+  await measure(1).click()
+  await button('AI 校对').click()
+  await workspace.locator('.measure-review-hit.reviewing').first().waitFor()
+  const litPages = () => pageDots.evaluateAll(dots => dots.map(dot => getComputedStyle(dot).backgroundImage.includes('conic-gradient')))
+  try {
+    assert.match(await dotFill(multiHead.locator('.hist-dot')), /conic-gradient/)
+    assert.deepEqual(await litPages(), [false, true, false, false, false, false])
+    await multiHead.click()
+    await multiHead.click()
+    await pageDots.nth(5).waitFor()
+    assert.deepEqual(await litPages(), [false, true, false, false, false, false])
+  } finally {
+    finish.resolve()
+  }
+  await workspace.locator('.measure-review-hit.reviewing').first().waitFor({ state: 'detached' })
+  assert.deepEqual(await litPages(), Array(6).fill(false))
   assert.deepEqual(errors, [])
 })

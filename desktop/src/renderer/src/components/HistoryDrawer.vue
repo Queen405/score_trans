@@ -63,7 +63,7 @@
           class="hist-batch-head"
           @click="toggleBatchExpand(batch.id)"
         >
-          <span :class="['hist-dot', reviews.isReviewing(batch.id) ? 'review-active' : historyStatusClass(batch.status)]" />
+          <span :class="['hist-dot', reviewPage(batch.id) !== undefined ? 'review-active' : historyStatusClass(batch.status)]" />
           <input
             v-if="isHistoryRenaming('batch', batch.id)"
             :ref="setHistoryRenameInput"
@@ -152,7 +152,7 @@
             @drop.prevent="canReorderBatch ? handlePageDrop(pi) : undefined"
             @dragend="handlePageDragEnd"
           >
-            <span :class="['hist-dot small', reviews.isReviewing(batch.id, page.id) ? 'review-active' : historyStatusClass(page.status)]" />
+            <span :class="['hist-dot small', reviewPage(batch.id) === String(page.id) ? 'review-active' : historyStatusClass(page.status)]" />
             <input
               v-if="isHistoryRenaming('page', page.id)"
               :ref="setHistoryRenameInput"
@@ -212,7 +212,6 @@ import { t, present } from '../i18n'
 import type { useHistoryBrowser } from '../composables/useHistoryBrowser'
 
 /** 面板和工作台共用同一个历史浏览会话，展开状态与选中批次彼此独立。 */
-const reviews = useReviewJobs()
 const props = defineProps<{ browser: ReturnType<typeof useHistoryBrowser> }>()
 const {
   historyRenameText, historyRenameSaving, pendingHistoryPageId, historyOpen,
@@ -227,6 +226,12 @@ const {
   handleHistoryRenameKey, saveHistoryRename, historySourceLabel, formatTime,
   historyStatusClass, handleHistoryPageClick,
 } = props.browser
+
+const reviews = useReviewJobs()
+function reviewPage(batchId: number): string | undefined {
+  const job = reviews.jobs.get(String(batchId))
+  return job?.pending.length && !job.paused ? job.page : undefined
+}
 </script>
 
 <style scoped src="../styles/HistoryDrawer.css"></style>
