@@ -17,6 +17,7 @@ from ..jianpu_tokens import (
     consume_duration_prefix,
     consume_duration_suffix,
     duration_prefix,
+    grace_pitch_spans,
 )
 from ..mark_catalog import PERFORMANCE_MARKS
 from ..performance_marks import (
@@ -91,12 +92,10 @@ def _parse_grace_mark(
     match = re.fullmatch(r"\^(?P<position>q|h)\{(?P<body>[^{}]*)\}", raw)
     if match is None:
         return None
-    parts = [part.strip() for part in re.split(r"[,，]", match.group("body"))]
-    if not parts or any(not part for part in parts):
-        raise _syntax_error(
-            token,
-            msg("diagnostic.graceEmpty"),
-        )
+    body = match.group("body")
+    parts = [body[start:end].strip() for start, end in grace_pitch_spans(body)]
+    if any(not part.strip(",") for part in parts):
+        raise _syntax_error(token, msg("diagnostic.graceEmpty"))
     pitches = [_parse_pitch(part, token) for part in parts]
     position: GracePosition = "before" if match.group("position") == "q" else "after"
     return position, pitches

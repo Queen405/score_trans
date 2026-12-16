@@ -82,6 +82,17 @@ PITCH_CORE_PATTERN = re.compile(
 _PITCH_TRAILING_PATTERN = re.compile(r"[-.~)]*")
 
 
+def grace_pitch_spans(body: str) -> list[tuple[int, int]]:
+    """下一音前的最后一个逗号分隔音高，其余半角逗号表示低八度。"""
+    spans = []
+    start = 0
+    for separator in re.finditer(r"，|,(?=[^,，])", body):
+        spans.append((start, separator.start()))
+        start = separator.end()
+    spans.append((start, len(body)))
+    return spans
+
+
 def mark_token_prefix(value: str) -> str:
     """返回 value 开头的演奏标记 token（不含 `^`）；无匹配返回空串。"""
     return next(

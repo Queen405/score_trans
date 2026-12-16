@@ -281,13 +281,13 @@ def test_syntax_checks_lyrics_in_each_part_against_its_own_measures() -> None:
 def test_syntax_accepts_valid_grace_notes_and_long_trill(
     check_measure_durations: bool,
 ) -> None:
-    text = "1=C\n4/4\n^q{2,#3} 1 ^h{2,3'} 2 ^rl 3 ^re 4 |"
+    text = "1=C\n4/4\n^q{2,#3} 1 ^h{2,3'} 2 ^rl ^q{1,} 3 ^re 4 |"
     assert (
         validate_jianpu_text(text, check_measure_durations=check_measure_durations)
         == []
     )
     bad = validate_jianpu_text(
-        text.replace("^q{2,#3}", "^q{2,}"),
+        text.replace("^q{2,#3}", "^q{,2}"),
         check_measure_durations=check_measure_durations,
     )
     assert "倚音不能为空" in bad[0].message

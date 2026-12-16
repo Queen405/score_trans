@@ -10,8 +10,8 @@ from ..models.score import JianpuPitch
 from .accidentals import pitch_to_token
 from .jianpu_tokens import (
     MULTI_REST_BAR,
-    PITCH_CORE_PATTERN,
     TUPLET_TOKEN,
+    grace_pitch_spans,
     pitch_core_spans,
 )
 from .parse.parse_tuplets import _split_tuplet_body
@@ -147,8 +147,8 @@ def _token_pitch_spans(token: str) -> list[tuple[int, int]]:
     if grace is not None:
         offset = grace.start("body")
         return [
-            (offset + match.start(), offset + match.end())
-            for match in PITCH_CORE_PATTERN.finditer(grace.group("body"))
+            (offset + start, offset + end)
+            for start, end in grace_pitch_spans(grace.group("body"))
         ]
     group = TUPLET_TOKEN.fullmatch(token)
     if group is None:

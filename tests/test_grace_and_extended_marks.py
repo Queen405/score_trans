@@ -38,7 +38,7 @@ def test_before_and_after_grace_text_roundtrip_preserves_independent_pitches() -
         assert token in score_to_jianpu_text(score)
 
 
-@pytest.mark.parametrize("token", ("^q{}", "^q{2,,3}", "^h{}"))
+@pytest.mark.parametrize("token", ("^q{}", "^q{,3}", "^h{}", "^h{,}", "^q{2，，3}"))
 def test_empty_grace_groups_are_rejected(token: str) -> None:
     with pytest.raises(ValueError, match="倚音不能为空"):
         parse_jianpu_score(f"1=C\n4/4\n{token} 1 0 0 0 |")
@@ -578,3 +578,26 @@ def test_tuplet_principal_source_anchor_skips_equal_grace_pitch() -> None:
     expected = document.text.index("^h{2} 2") + len("^h{2} ")
     assert anchor.start_utf16 == expected
     assert anchor.end_utf16 == expected + 1
+
+
+def test_low_grace_pitches_survive_text_xml_and_rendering() -> None:
+    body = "^q{1,} 2 ^h{5,,} 3 ^q{2,,#3,} 4 ^h{6,7,} 1 |"
+    source = f"1=C\n4/4\n{body}"
+    score = parse_jianpu_score(source)
+    assert body in score_to_jianpu_text(score)
+    assert "<svg" in render_jianpu_svg(source)
+    for result in (score, musicxml_to_scores(jianpu_to_musicxml(source))[0]):
+        events = result.measures[0].events
+        assert [
+            [(p.degree, p.octave) for p in event.grace_before + event.grace_after]
+            for event in events
+        ] == [[(1, -1)], [(5, -2)], [(2, -1), (3, -1)], [(6, 0), (7, -1)]]
+        assert events[2].grace_before[1].accidental == 1
+
+
+def test_rekey_grace_keeps_separators_and_low_octaves() -> None:
+    source = "1=C\n2/4\n$1 ^q{2,,3} ^h{3,} 4 5$ 0 |"
+    result = rekey_text(source.replace("1=C", "1=D"), source)
+    assert "^q{1,,2} ^h{2,}" in result.text
+    event = parse_jianpu_score(result.text).measures[0].events[1]
+    assert [p.octave for p in event.grace_before] == [-1, 0]
