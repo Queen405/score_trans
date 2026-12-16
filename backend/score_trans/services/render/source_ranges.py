@@ -44,8 +44,11 @@ def _join_batch_parts(
 def _tag_score_source_page(score: JianpuScore, source_page_index: int) -> None:
     prefix = f"p{source_page_index}|"
 
+    def scoped_id(sid: str) -> str:
+        return sid if sid.startswith(prefix) else prefix + sid
+
     def scoped(ids: list[str]) -> list[str]:
-        return [sid if sid.startswith(prefix) else prefix + sid for sid in ids]
+        return [scoped_id(sid) for sid in ids]
 
     for measure in score.measures:
         measure.source_page_index = source_page_index
@@ -53,6 +56,11 @@ def _tag_score_source_page(score: JianpuScore, source_page_index: int) -> None:
         for block in measure.text_blocks:
             block.direction_sources[:] = scoped(block.direction_sources)
         for event in measure.events:
+            for pitch in (*event.grace_before, *event.grace_after):
+                pitch.source_id = pitch.source_id and scoped_id(pitch.source_id)
+                pitch.accidental_source_id = pitch.accidental_source_id and scoped_id(
+                    pitch.accidental_source_id
+                )
             event.source_ids = scoped(event.source_ids)
             event.source_roles = {
                 role: scoped(ids) for role, ids in event.source_roles.items()

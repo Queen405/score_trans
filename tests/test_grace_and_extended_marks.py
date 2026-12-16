@@ -613,3 +613,66 @@ def test_low_grace_dots_clear_the_hook_on_both_sides() -> None:
             layout.baseline + bottom
             < layout.connector_points[0][1] - layout.connector_stroke_width
         )
+
+
+@pytest.mark.parametrize("tuplet", [False, True])
+def test_grace_source_links_survive_document_render_and_page_scope(
+    tuplet: bool,
+) -> None:
+    from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+    from score_trans.domain.provenance import apply_text_anchors_to_parts
+    from score_trans.domain.write.jianpu_text import scores_to_jianpu_document
+    from score_trans.services.render.source_ranges import _tag_score_source_page
+
+    notes = "^q{2,,#3} ^h{2} 2"
+    body = f"$1 {notes} 3$" if tuplet else notes
+    score = parse_jianpu_score(f"1=C\n2/4\n{body} 0 |")
+    event = score.measures[0].events[int(tuplet)]
+    event.grace_before[0].source_id = "lead"
+    event.grace_before[1].source_id = "second"
+    event.grace_before[1].accidental_source_id = "sharp"
+    event.grace_after[0].source_id = "after"
+    event.pitches[0].source_id = "host"
+    doc = scores_to_jianpu_document([score])
+    parts = parse_jianpu_parts(doc.text)
+    apply_text_anchors_to_parts(parts, doc.anchors)
+    restored = parts[0].score
+    _tag_score_source_page(restored, 3)
+    svg = ET.fromstring(render_score_svg(restored))
+    glyphs = [
+        (node.get("class"), node.get("data-source-ids"))
+        for node in svg.iter()
+        if node.get("class") in {"note", "accidental", "octave-dot"}
+        and node.get("data-source-ids")
+    ]
+    assert glyphs == [
+        ("note", "p3|host"),
+        ("note", "p3|lead"),
+        ("octave-dot", "p3|lead"),
+        ("accidental", "p3|sharp"),
+        ("note", "p3|second"),
+        ("note", "p3|after"),
+    ]
+    assert restored.measures[0].events[int(tuplet)].source_roles["note"] == ["p3|host"]
+
+
+def test_invalid_grace_anchor_does_not_inherit_host_link() -> None:
+    from score_trans.domain.provenance import apply_text_anchors
+    from score_trans.models.provenance.schemas import TextAnchor
+
+    text = "1=C\n1/4\n^q{2} 2 |"
+    score = parse_jianpu_score(text)
+    anchors = [
+        TextAnchor(
+            source_id=name, role="note", start_utf16=i, end_utf16=i + 1, valid=valid
+        )
+        for name, i, valid in (
+            ("old", text.index("2"), False),
+            ("host", text.rindex("2"), True),
+        )
+    ]
+    apply_text_anchors(score, anchors)
+    root = ET.fromstring(render_score_svg(score))
+    grace = next(node for node in root.iter() if node.get("class") == "grace-notes")
+    assert not any(node.get("data-source-ids") for node in grace.iter())
+    assert any(node.get("data-source-ids") == "host" for node in root.iter())

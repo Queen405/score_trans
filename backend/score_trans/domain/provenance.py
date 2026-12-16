@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..models.provenance.schemas import TextAnchor
-from ..models.score import Event, JianpuScore
+from ..models.score import Event, JianpuPitch, JianpuScore
 from .performance_marks import mark_for_token
 
 if TYPE_CHECKING:
@@ -15,9 +15,14 @@ def apply_text_anchors(score: JianpuScore, anchors: list[TextAnchor]) -> None:
     events = _ordered_events(score)
     text = score.notation_text.encode("utf-16-le")
     prefixes = {offset: event for event in events for offset in event.prefix_offsets}
+    grace = _grace_offsets(events)
     boundaries = _direction_sources(score)
     for anchor in anchors:
         if not anchor.valid:
+            continue
+        pitch = grace.get(anchor.start_utf16)
+        if pitch is not None:
+            _bind_grace(pitch, anchor)
             continue
         if anchor.role in {"wedge", "octave-shift"}:
             block = boundaries.get(anchor.start_utf16)
@@ -31,6 +36,28 @@ def apply_text_anchors(score: JianpuScore, anchors: list[TextAnchor]) -> None:
         role_sources = event.source_roles.setdefault(_anchor_role(event, anchor), [])
         _add_source(role_sources, anchor.source_id)
         _bind_slot(event, anchor, text, role_sources.index(anchor.source_id))
+
+
+def _grace_offsets(events: list[Event]) -> dict[int, JianpuPitch]:
+    return {
+        offset: pitch
+        for event in events
+        for pitch in (*event.grace_before, *event.grace_after)
+        if pitch.grace_span_utf16
+        for offset in range(*pitch.grace_span_utf16)
+    }
+
+
+def _bind_grace(pitch: JianpuPitch, anchor: TextAnchor) -> None:
+    span = pitch.grace_span_utf16
+    if anchor.role == "note" and span == (anchor.start_utf16, anchor.end_utf16):
+        pitch.source_id = anchor.source_id
+    elif (
+        anchor.role == "accidental"
+        and span
+        and anchor.start_utf16 < anchor.end_utf16 <= span[1]
+    ):
+        pitch.accidental_source_id = anchor.source_id
 
 
 def _ordered_events(score: JianpuScore) -> list[Event]:
