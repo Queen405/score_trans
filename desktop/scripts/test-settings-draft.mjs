@@ -88,3 +88,50 @@ test('preferences preserve explicit zero and false, without mixing credentials i
   prefs.layout.jianpu_note_font = 'arimo'
   assert.equal(readPreferences({}).layout.jianpu_note_font, 'arial')
 })
+
+test('启动页面仅保存后生效，重开时使用所选页面，异常值默认识别', async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const values = new Map()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
+  })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+  })
+  const load = createLoader({
+    '../i18n': { locale: { value: 'zh-CN' } },
+    '../api/client': { requireData: result => result },
+    '../api/settings': { settingsApi: { update: payload => payload } },
+    '../../stores/workspace': { useWorkspaceStore: () => ({}) },
+    '../../stores/log': { useLogStore: () => ({}) },
+    '../../i18n': {}, '../../i18n/notice': {}, '../workspacePersistence': {},
+    vue: { ...require('vue'), onMounted() {}, onUnmounted() {} },
+  })
+  const { useAppNavigation } = load('composables/app/useAppNavigation.ts')
+  const { useSettingsStore } = load('stores/settings.ts')
+  function start() {
+    setActivePinia(createPinia())
+    const settings = useSettingsStore()
+    settings.beginEdit()
+    const { activeTab } = useAppNavigation({ convertViewRef: { value: null } })
+    return { settings, activeTab }
+  }
+  const first = start()
+  assert.equal(first.activeTab.value, 'recognize')
+  first.settings.draft.startupPage = 'convert'
+  assert.equal(first.settings.draftDirty, true)
+  first.settings.discardDraft()
+  assert.equal(first.settings.draft.startupPage, 'recognize')
+  first.settings.draft.startupPage = 'convert'
+  await first.settings.applyDraft()
+  assert.equal(first.activeTab.value, 'recognize')
+  const second = start()
+  assert.equal(second.activeTab.value, 'convert')
+  second.settings.draft.startupPage = 'recognize'
+  await second.settings.applyDraft()
+  assert.equal(start().activeTab.value, 'recognize')
+  values.set(load('stores/settingsDraft.ts').STARTUP_PAGE_KEY, 'settings')
+  assert.equal(start().activeTab.value, 'recognize')
+})

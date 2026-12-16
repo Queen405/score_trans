@@ -6,6 +6,12 @@
     :options="LOCALE_OPTIONS"
   />
   <SettingsChoice
+    v-else-if="field === 'startupPage'"
+    v-model="draft.startupPage"
+    :label="label"
+    :options="startupPages"
+  />
+  <SettingsChoice
     v-else-if="field === 'themeMode'"
     v-model="draft.themeMode"
     :label="label"
@@ -32,6 +38,10 @@ import { useSettingsText } from './useSettingsText'
 defineProps<{ field: SettingId; label: string }>()
 const { draft } = useSettingsStore()
 const t = useSettingsText()
+const startupPages = computed(() => [
+  { label: t('app.nav.recognize'), value: 'recognize' },
+  { label: t('app.nav.convert'), value: 'convert' },
+] as const)
 const themes = computed(() => [
   { label: t('settings.appearance.themeSystem'), value: 'system' },
   { label: t('settings.appearance.themeLight'), value: 'light' },

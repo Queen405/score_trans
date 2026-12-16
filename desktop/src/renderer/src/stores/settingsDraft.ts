@@ -151,6 +151,7 @@ export interface SettingsDraft extends Preferences {
   cacheDir: string
   providers: Record<ProviderKind, SettingsDraftProvider>
   locale: LocaleCode
+  startupPage: 'recognize' | 'convert'
   themeMode: ThemeMode
   showRecognitionOverlay: boolean
   showOcrOverlay: boolean
@@ -164,9 +165,18 @@ export interface ProviderDraftDetails {
   model: string
 }
 
+export const STARTUP_PAGE_KEY = 'score-trans-startup-page'
 export const THEME_MODE_KEY = 'score-trans-theme-mode'
 export const SHOW_RECOGNITION_OVERLAY_KEY = 'score-trans-show-recognition-overlay'
 export const SHOW_OCR_OVERLAY_KEY = 'score-trans-show-ocr-overlay'
+
+export function loadStartupPage(): SettingsDraft['startupPage'] {
+  try {
+    return localStorage.getItem(STARTUP_PAGE_KEY) === 'convert' ? 'convert' : 'recognize'
+  } catch {
+    return 'recognize'
+  }
+}
 
 export function loadThemeMode(): ThemeMode {
   try {

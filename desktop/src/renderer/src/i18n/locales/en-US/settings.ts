@@ -157,6 +157,8 @@ const settings: typeof zhSettings = {
     measureHide: 'Hide',
   },
   appearance: {
+    startup: 'Startup',
+    startupPage: 'Startup page',
     language: 'Language',
     displayLanguage: 'Display language',
     layoutTypography: 'Typography',

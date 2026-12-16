@@ -29,8 +29,8 @@ export function useAppNavigation({ convertViewRef }: AppNavigationOptions) {
   const logStore = useLogStore()
 
 
-  const activeTab = ref<AppTab>('recognize')
-  const previousWorkspaceTab = ref<WorkspaceTab>('recognize')
+  const activeTab = ref<AppTab>(settings.startupPage)
+  const previousWorkspaceTab = ref<WorkspaceTab>(settings.startupPage)
   const discardModalVisible = ref(false)
   const pendingNavigation = ref<PendingNavigation | null>(null)
   const closeRequest = ref<CloseRequest | null>(null)

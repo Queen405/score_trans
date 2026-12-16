@@ -48,7 +48,7 @@ function fixture(t) {
 
 test('the five settings categories expose all rows and labels in both languages', () => {
   assert.deepEqual(Object.keys(categories).map(category => ids(visibleSettings(category, '')).length),
-    [9, 14, 15, 24, 4])
+    [9, 14, 15, 24, 5])
   assert.equal(new Set(settingsGroups.map(group => group.title)).size, settingsGroups.length)
   for (const group of settingsGroups) {
     for (const key of [group.title, ...group.fields.map(f => f.label)]) {
@@ -67,6 +67,7 @@ test('search crosses languages and matches public names and paths without indexi
   settings.draftProviderDetails.ocr.model = 'recognizer-123'
   settings.providerOptions.ocr = [{ id: 'siliconflow_deepseek_ocr', label: '硅基流动' }]
   for (const [term, expected] of [
+    ['启动页面', ['startupPage']], ['startup page', ['startupPage']],
     ['   JDK   25 ', ['javaHome']], ['二值化', ['audiverisBinarizationThreshold']],
     ['note font', ['jianpu_note_font']], ['recognizer-123 token', ['apiKey']],
     ['SiliconFlow 密钥', ['apiKey']], ['private-directory', ['dataDir']], ['private-credential', []],

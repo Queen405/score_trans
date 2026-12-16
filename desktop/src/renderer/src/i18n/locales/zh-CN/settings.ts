@@ -154,6 +154,8 @@ const settings = {
     measureHide: '隐藏',
   },
   appearance: {
+    startup: '启动',
+    startupPage: '启动页面',
     language: '界面语言',
     displayLanguage: '显示语言',
     layoutTypography: '字体与字号',

@@ -160,6 +160,9 @@ export const settingsGroups: SettingsGroup[] = [
   { category: 'appearance', title: 'appearance.language', fields: [
     { id: 'locale', label: 'appearance.displayLanguage', keywords: '简体中文 英语 英文 English Chinese' },
   ] },
+  { category: 'appearance', title: 'appearance.startup', fields: [
+    { id: 'startupPage', label: 'appearance.startupPage', keywords: '首页 默认 工作台 识别 界面 workbench convert recognize home' },
+  ] },
   { category: 'appearance', title: 'appearance.theme', fields: [
     { id: 'themeMode', label: 'appearance.themeMode', keywords: '浅色 深色 深浅 暗色 跟随系统 dark light system' },
   ] },

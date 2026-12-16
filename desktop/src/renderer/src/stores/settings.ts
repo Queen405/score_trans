@@ -7,6 +7,7 @@ import { settingsApi } from '../api/settings'
 import { locale, setLocale } from '../i18n'
 import type { LlmProviderOption, SettingsResponse, ThemeMode } from '../models/types'
 import {
+  STARTUP_PAGE_KEY, loadStartupPage,
   readPreferences, providerKinds, THEME_MODE_KEY, SHOW_RECOGNITION_OVERLAY_KEY,
   SHOW_OCR_OVERLAY_KEY, loadThemeMode, loadBooleanPreference, saveBooleanPreference,
   emptyProviderDetails, cloneDraft, draftFingerprint, providerQuery,
@@ -34,6 +35,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
   const savedProviders = reactive({ ...providerDefaults })
   const providerOptions = reactive<Record<ProviderKind, LlmProviderOption[]>>({ ocr: [], ai: [], assistant: [] })
+  const startupPage = ref(loadStartupPage())
   const themeMode = ref<ThemeMode>(loadThemeMode())
   const showRecognitionOverlay = ref(loadBooleanPreference(SHOW_RECOGNITION_OVERLAY_KEY, true))
   const showOcrOverlay = ref(loadBooleanPreference(SHOW_OCR_OVERLAY_KEY, false))
@@ -112,6 +114,7 @@ export const useSettingsStore = defineStore('settings', () => {
       cacheDir: cacheDir.value,
       providers: { ocr: providerDraft('ocr'), ai: providerDraft('ai'), assistant: providerDraft('assistant') },
       locale: locale.value,
+      startupPage: startupPage.value,
       themeMode: themeMode.value,
       showRecognitionOverlay: showRecognitionOverlay.value,
       showOcrOverlay: showOcrOverlay.value,
@@ -191,6 +194,10 @@ export const useSettingsStore = defineStore('settings', () => {
         }),
       ))
       applySettings(data)
+      if (next.startupPage !== startupPage.value) {
+        localStorage.setItem(STARTUP_PAGE_KEY, next.startupPage)
+        startupPage.value = next.startupPage
+      }
       setThemeMode(next.themeMode)
       setShowRecognitionOverlay(next.showRecognitionOverlay)
       setShowOcrOverlay(next.showOcrOverlay)
@@ -316,6 +323,7 @@ export const useSettingsStore = defineStore('settings', () => {
     ocrApiKeySet: computed(() => savedProviders.ocr.apiKeySet),
     aiApiKeySet: computed(() => savedProviders.ai.apiKeySet),
     assistantApiKeySet: computed(() => savedProviders.assistant.apiKeySet),
+    startupPage,
     themeMode,
     showRecognitionOverlay,
     showOcrOverlay,
