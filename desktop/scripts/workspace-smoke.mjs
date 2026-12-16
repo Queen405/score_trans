@@ -897,6 +897,12 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   const text_anchors = elements.map(({ source_id }, i) => ({
     source_id, role: 'note', start_utf16: 8 + 10 * i, end_utf16: 9 + 10 * i,
   }))
+  const other = await page.request.post(baseURL + '/history', {
+    headers, data: { jianpu_text: score, pages: [{
+      input_file_name: 'other.png', input_file_id: '111111111111', jianpu_text: body,
+    }] },
+  })
+  assert.ok(other.ok(), await other.text())
   const saved = await page.request.post(baseURL + '/history', {
     headers, data: { jianpu_text: score, pages: [{
       input_file_name: 'review.png', input_file_id: '111111111111', jianpu_text: body,
@@ -996,6 +1002,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   assert.notEqual(dash[2], 'none')
   advance()
   await workspace.locator('[data-measure-key="P1:2"].reviewing').waitFor()
+  assert.equal(await measure(1).evaluate(el => getComputedStyle(el).stroke), 'rgba(0, 0, 0, 0)')
   assert.equal(await queued.count(), 0)
   assert.equal(await measure(2).evaluate(el => getComputedStyle(el).strokeDasharray), 'none')
   assert.equal(await workspace.locator('.editor-textarea').evaluate(el => el.readOnly), true)
@@ -1016,11 +1023,34 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   release()
   await workspace.locator('.reviewing').waitFor({ state: 'detached' })
   assert.deepEqual(seen, ['1', '2'])
+  assert.equal(await selected.count(), 0)
   assert.equal(await target.count(), 0)
   await button('拒绝').waitFor()
   const save = page.waitForResponse(r => r.url().includes('/save-all'))
   await button('保存').click()
   assert.ok((await save).ok())
+  await button('渲染').click()
+  await workspace.locator('.editor-mode-button.active').filter({ hasText: '渲染' }).waitFor()
+  const switchTo = async name => {
+    await workspace.locator('.hist-batch-head').filter({ hasText: name }).click()
+    await workspace.locator('.hist-page-item').filter({ hasText: name }).click()
+  }
+  await switchTo('other.png')
+  await workspace.locator('.editor-textarea').waitFor()
+  assert.equal(await button('拒绝').count(), 0)
+  await switchTo('review.png')
+  await button('拒绝').waitFor()
+  assert.equal(await button('源码').getAttribute('aria-pressed'), 'true')
+  await page.reload()
+  await page.getByRole('button', { name: '工作台', exact: true }).click()
+  if (await button('历史记录').getAttribute('aria-expanded') === 'false') await button('历史记录').click()
+  await workspace.locator('.hist-batch-head').first().click()
+  await workspace.locator('.hist-page-item').first().click()
+  await button('拒绝').waitFor()
+  assert.equal(await review.locator('.proposed').count(), 1)
+  assert.equal(await review.locator('.proposed > span').first().textContent(), '1 3 4 5 |')
+  assert.deepEqual(seen, ['1', '2'])
+  await button('拒绝').click()
   await page.reload()
   await page.getByRole('button', { name: '工作台', exact: true }).click()
   if (await button('历史记录').getAttribute('aria-expanded') === 'false') await button('历史记录').click()
@@ -1041,5 +1071,54 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   assert.equal(await queued.count(), 0)
   assert.deepEqual(seen, ['1', '2', '2'])
   assert.equal(await target.count(), 0)
+  const tab = name => page.getByRole('button', { name, exact: true }).first().click()
+  const setReview = async enabled => {
+    await tab('设置')
+    await page.locator('.sv-category-button', { hasText: '转换与导出' }).click()
+    const settings = page.locator('.settings-view')
+    await settings.locator('[data-field=aiReviewEnabled] .n-switch').click()
+    const parallel = settings.locator('[data-field=aiReviewConcurrency] .n-select')
+    if (enabled) {
+      await parallel.click()
+      await page.locator('.n-base-select-option').filter({ hasText: /^2$/ }).click()
+    }
+    const saved = page.waitForResponse(r => r.url().endsWith('/settings') && r.request().method() === 'PUT')
+    await settings.getByRole('button', { name: '保存更改', exact: true }).click()
+    const data = await (await saved).json()
+    assert.equal(data.ai_review_enabled, enabled)
+    if (enabled) assert.equal(data.ai_review_concurrency, 2)
+    await tab('工作台')
+  }
+  await setReview(false)
+  assert.equal(await button('AI 校对').count(), 0)
+  assert.equal(await workspace.locator('.measure-review-hit').count(), 0)
+  await note.waitFor()
+  await setReview(true)
+  const pending = new Map()
+  const both = Promise.withResolvers()
+  const third = Promise.withResolvers()
+  await page.route('**/ai/review-measure', route => {
+    const req = route.request().postDataJSON()
+    pending.set(req.number, result => route.fulfill({ json: [{ start: req.offsets[0], original_text: '1 2 3 4', result }] }))
+    if (pending.size === 2) both.resolve()
+    if (req.number === '3') third.resolve()
+  })
+  await measure(3).click()
+  await measure(1).click({ modifiers: ['Control'] })
+  await measure(2).click({ modifiers: ['Control'] })
+  await button('AI 校对').click()
+  await both.promise
+  assert.deepEqual([...pending.keys()].sort(), ['1', '2'])
+  assert.equal(await workspace.locator('.measure-review-hit.reviewing').count(), 2)
+  assert.equal(await target.count(), 2)
+  assert.equal(await queued.count(), 1)
+  await pending.get('2')('2 2 3 4')
+  await third.promise
+  await button('接受').click()
+  await pending.get('3')('没问题')
+  await pending.get('1')('没问题')
+  await workspace.locator('.reviewing').waitFor({ state: 'detached' })
+  assert.equal(await queued.count(), 0)
+  assert.ok((await workspace.locator('.editor-textarea').inputValue()).includes('2 2 3 4 |'))
   assert.deepEqual(errors, [])
 })
