@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+from .entities import (
+    CorrectableEntity as CorrectableEntity,
+    CorrectableGlyph as CorrectableGlyph,
+    CorrectableSheet as CorrectableSheet,
+    STRUCTURAL_TAGS as STRUCTURAL_TAGS,
+    DELETABLE_TAGS as DELETABLE_TAGS,
+)
 import json
 import math
-from dataclasses import dataclass
 from pathlib import Path
 
 from ...domain.omr.marks import accepts_candidate
 from ...models.provenance.schemas import (
-    AttentionTarget,
     BoundingBox,
     LocatedMark,
     SourceGlyph,
@@ -16,40 +21,8 @@ from ...models.provenance.schemas import (
 )
 from ..overlay.omr_parser import InterData, OmrParser, SheetModel
 
-STRUCTURAL_TAGS: frozenset[str] = frozenset(
-    {"clef", "time-whole", "time-custom", "key"}
-)
 
 # 仅向编辑器开放可以精确删除的实体。连线和记号只删除对应节点，必须保留承载它们的音符。
-DELETABLE_TAGS: frozenset[str] = frozenset(
-    {
-        "clef",
-        "time-whole",
-        "time-custom",
-        "key",
-        "head",
-        "rest",
-        "alter",
-        "dynamics",
-        "dynamic",
-        "articulation",
-        "ornament",
-        "fermata",
-        "pause",
-        "breath-mark",
-        "caesura",
-        "slur",
-        "tie",
-        "tuplet",
-        "fingering",
-        "plucking",
-        "bow",
-        "arpeggiato",
-        "augmentation-dot",
-        "wedge",
-        "pedal",
-    }
-)
 
 
 def _normalized_candidate_score(score: float, score_kind: str) -> float:
@@ -89,54 +62,6 @@ def _candidates_for_family(
     return tuple(
         candidate for candidate in candidates if accepts_candidate(tag, candidate[0])
     )
-
-
-@dataclass(frozen=True, slots=True)
-class CorrectableEntity:
-    source_id: str
-    inter_id: str
-    sheet_index: int
-    tag: str
-    shape: str
-    grade: float
-    bounds: tuple[int, int, int, int]
-    is_structural: bool
-    musicxml_attribute: str
-    musicxml_locator: str
-    hit_path: str
-    candidates: tuple[tuple[str, float, str], ...] = ()
-    staff: str | None = None
-    pitch: float | None = None
-    part_id: str | None = None
-    measure_number: str | None = None
-    attention: tuple[AttentionTarget, ...] = ()
-    low_confidence: bool = False
-    score_kind: str = "audiveris_inter_grade"
-
-
-@dataclass(frozen=True, slots=True)
-class CorrectableGlyph:
-    glyph_id: str
-    bounds: tuple[int, int, int, int]
-    hit_path: str
-    candidates: tuple[tuple[str, float, str], ...]
-    tag: str
-    shape: str
-    grade: float
-    inter_id: str | None = None
-    staff: str | None = None
-    pitch: float | None = None
-    part_id: str | None = None
-    measure_number: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class CorrectableSheet:
-    sheet_index: int
-    width: int
-    height: int
-    entities: tuple[CorrectableEntity, ...]
-    suspicious_glyphs: tuple[CorrectableGlyph, ...] = ()
 
 
 def extract_entities(
@@ -334,7 +259,10 @@ def copista_entities(source_map: SourceMap) -> list[CorrectableSheet]:
 
 def _copista_entity(e: LocatedMark, index: int) -> CorrectableEntity:
     linked = e if isinstance(e, SourceElement) else None
-    tag = _copista_tag(linked) if linked else "inspection"
+    if linked:
+        tag, measure = _copista_tag(linked), linked.measure
+    else:
+        tag, measure = "inspection", None
     return CorrectableEntity(
         source_id=e.source_id,
         inter_id=str(e.inter_id),
@@ -355,8 +283,8 @@ def _copista_entity(e: LocatedMark, index: int) -> CorrectableEntity:
         candidates=tuple((c.shape, c.score, c.score_kind) for c in linked.candidates)
         if linked
         else (),
-        part_id=linked.measure.part_id if linked and linked.measure else None,
-        measure_number=linked.measure.number if linked and linked.measure else None,
+        part_id=measure.part_id if measure else None,
+        measure_number=measure.number if measure else None,
     )
 
 
