@@ -73,7 +73,7 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/ai/review-measure": {
+    "/ai/review-tasks": {
         parameters: {
             query?: never;
             header?: never;
@@ -82,9 +82,26 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Review Measure */
-        post: operations["review_measure_ai_review_measure_post"];
+        /** Submit Review */
+        post: operations["submit_review_ai_review_tasks_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/review-tasks/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel Review */
+        delete: operations["cancel_review_ai_review_tasks__run_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1294,28 +1311,6 @@ export type components = {
             title: string;
             /** Updated At */
             updated_at: string;
-        };
-        /** AiMeasureReviewRequest */
-        AiMeasureReviewRequest: {
-            /** Document */
-            document: string;
-            /** Musicxml File Id */
-            musicxml_file_id: string;
-            /** Number */
-            number: string;
-            /** Offsets */
-            offsets: number[];
-            /** Original Png */
-            original_png: string;
-            /** Overlay Png */
-            overlay_png: string;
-            /** Part Id */
-            part_id: string;
-            /**
-             * Working Musicxml
-             * @default
-             */
-            working_musicxml?: string;
         };
         /** AiMeasureReviewResponse */
         AiMeasureReviewResponse: {
@@ -4524,6 +4519,45 @@ export type components = {
             /** Page Index */
             page_index: number;
         };
+        /** ReviewCrop */
+        ReviewCrop: {
+            /** Number */
+            number: string;
+            /** Offsets */
+            offsets: number[];
+            /** Original Png */
+            original_png: string;
+            /** Overlay Png */
+            overlay_png: string;
+            /** Part Id */
+            part_id: string;
+        };
+        /** ReviewResult */
+        ReviewResult: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "review";
+            /** Rows */
+            rows: components["schemas"]["AiMeasureReviewResponse"][];
+        };
+        /** ReviewSubmission */
+        ReviewSubmission: {
+            /** Document */
+            document: string;
+            /** Measures */
+            measures: components["schemas"]["ReviewCrop"][];
+            /** Musicxml File Id */
+            musicxml_file_id: string;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Working Musicxml
+             * @default
+             */
+            working_musicxml?: string;
+        };
         /** RotateFileRequest */
         RotateFileRequest: {
             /**
@@ -4568,6 +4602,11 @@ export type components = {
              * @default true
              */
             ai_review_enabled?: boolean;
+            /**
+             * Ai Review Thinking
+             * @default true
+             */
+            ai_review_thinking?: boolean;
             /**
              * Assistant Api Key
              * @default
@@ -4870,6 +4909,8 @@ export type components = {
             ai_review_concurrency?: number | null;
             /** Ai Review Enabled */
             ai_review_enabled?: boolean | null;
+            /** Ai Review Thinking */
+            ai_review_thinking?: boolean | null;
             /** Assistant Api Key */
             assistant_api_key?: string | null;
             /** Assistant Base Url */
@@ -5148,7 +5189,7 @@ export type components = {
             /** Percent */
             percent: number;
             /** Result */
-            result?: (components["schemas"]["AiTranscribeResponse"] | components["schemas"]["PipelineResponse"] | components["schemas"]["RecognizeResponse"]) | null;
+            result?: (components["schemas"]["ReviewResult"] | components["schemas"]["AiTranscribeResponse"] | components["schemas"]["PipelineResponse"] | components["schemas"]["RecognizeResponse"]) | null;
             /** Stage */
             stage: string;
             /** Status */
@@ -5415,7 +5456,7 @@ export interface operations {
             };
         };
     };
-    review_measure_ai_review_measure_post: {
+    submit_review_ai_review_tasks_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5424,7 +5465,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AiMeasureReviewRequest"];
+                "application/json": components["schemas"]["ReviewSubmission"];
             };
         };
         responses: {
@@ -5434,7 +5475,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AiMeasureReviewResponse"][];
+                    "application/json": components["schemas"]["TaskSubmitResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_review_ai_review_tasks__run_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": boolean;
                 };
             };
             /** @description Validation Error */

@@ -4,6 +4,11 @@ import history from './history'
 const convert = {
   history,
   review: {
+    cleanLog: 'AI 校对完成 · 批次 {batch} · {measure} · 未发现问题',
+    failedLog: 'AI 校对失败 · 批次 {batch} · {measure} · {msg}',
+    resume: '继续校对',
+    paused: '已暂停',
+    pending: '{count} 处待确认',
     action: 'AI 校对',
     hint: '点击小节，按 Ctrl 或 ⌘ 多选',
     accept: '接受',

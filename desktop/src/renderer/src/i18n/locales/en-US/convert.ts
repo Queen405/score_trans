@@ -5,6 +5,11 @@ import type zhConvert from '../zh-CN/convert'
 const convert: typeof zhConvert = {
   history,
   review: {
+    cleanLog: 'AI review complete · Batch {batch} · {measure} · No issues found',
+    failedLog: 'AI review failed · Batch {batch} · {measure} · {msg}',
+    resume: 'Resume review',
+    paused: 'Paused',
+    pending: '{count} pending',
     action: 'AI proofread',
     hint: 'Click a measure, Ctrl or ⌘ to select more',
     accept: 'Accept',

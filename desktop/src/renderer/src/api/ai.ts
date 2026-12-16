@@ -15,8 +15,7 @@ import type {
   AiChatResponse,
   AiChatSession,
   AiTranscribeRequest,
-  AiMeasureReviewRequest,
-  AiMeasureReviewResponse,
+  ReviewSubmission,
   TaskSubmitResponse,
 } from '../models/types'
 
@@ -31,8 +30,12 @@ export const aiApi = {
     return apiFetch('/ai/transcribe', { method: 'POST', json: req })
   },
 
-  reviewMeasure(req: AiMeasureReviewRequest, signal?: AbortSignal): Promise<ApiResult<AiMeasureReviewResponse[]>> {
-    return apiFetch('/ai/review-measure', { signal, method: 'POST', json: req })
+  submitReview(req: ReviewSubmission): Promise<ApiResult<TaskSubmitResponse[]>> {
+    return apiFetch('/ai/review-tasks', { method: 'POST', json: req })
+  },
+
+  cancelReview(id: string): Promise<ApiResult<boolean>> {
+    return apiFetch('/ai/review-tasks/' + encodeURIComponent(id), { method: 'DELETE' })
   },
 
   listChatSessions(): Promise<ApiResult<AiChatSession[]>> {
