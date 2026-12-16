@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .row_spanners import _record_measure, _open_spanners, _close_spanners
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -20,13 +21,11 @@ from .layout_types import (
     _PartLayout,
     _System,
 )
-from .measure_boxes import _register_measure_box
 from .measure_frame import BarPlan, MeasureFrame, MeasureLabels, TupletLanes
 from .positions import _shared_cell_positions
 from .range_ink import RowRanges
 from .rhythm_grid import _system_common_shortest_duration
 from .scene import PublicationScene
-from .spanners import _finish_spanners, _start_spanner_continuations
 from .system_opening import _draw_opening, _draw_part_name, _Opening
 from .tuplets import _draw_system_tuplets
 
@@ -67,33 +66,6 @@ def _bar_plan(
     )
 
 
-def _record_measure(
-    scene: PublicationScene,
-    frame: MeasureFrame,
-    part_index: int,
-    source_index: int,
-    node_start: int,
-) -> None:
-    """命中框只覆盖该小节本次新增的节点。多小节休止不能作为单小节编辑。"""
-    if frame.measure.absent_part:
-        return
-    measure_nodes = scene.nodes[node_start:]
-    for node in measure_nodes:
-        node.measure_key = f"{part_index}:{source_index}"
-    if frame.measure.multi_rest_count == 1:
-        _register_measure_box(
-            scene,
-            index=source_index,
-            part_index=part_index,
-            x=frame.x,
-            width=frame.width,
-            bar_top=frame.y + frame.part_layout.bar_top,
-            bar_bottom=frame.y + frame.part_layout.bar_bottom,
-            nodes=measure_nodes,
-            measure=frame.measure,
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class _RowDrawing:
     scene: PublicationScene
@@ -116,17 +88,7 @@ class _RowDrawing:
     ) -> int:
         scene, system, style = self.scene, self.system, self.layout.style
         cell = system.cells[cell_index]
-        common_shortest = self.common_shortest
-        shared_positions = (
-            cell.spacing.positions(
-                x + style.barline_gutter + cell.edge_left,
-                x + width - style.barline_gutter - cell.edge_right,
-            )
-            if cell.spacing is not None
-            else _shared_cell_positions(
-                cell.measures, x, width, style, common_shortest=common_shortest
-            )
-        )
+        shared_positions = self._positions(cell, x, width)
 
         for part_index, part in enumerate(system.parts):
             staff_y = self.y + part.offset
@@ -166,6 +128,23 @@ class _RowDrawing:
             )
             _record_measure(scene, frame, part_index, cell.source_index, node_start)
         return note_index
+
+    def _positions(
+        self, cell: _Cell, x: float, width: float
+    ) -> dict[Fraction, float] | None:
+        style = self.layout.style
+        common_shortest = self.common_shortest
+        shared_positions = (
+            cell.spacing.positions(
+                x + style.barline_gutter + cell.edge_left,
+                x + width - style.barline_gutter - cell.edge_right,
+            )
+            if cell.spacing is not None
+            else _shared_cell_positions(
+                cell.measures, x, width, style, common_shortest=common_shortest
+            )
+        )
+        return shared_positions
 
     def label_y(self, index: int, y: float) -> float:
         first = self.system.parts[index]
@@ -255,7 +234,7 @@ def _draw_system(
     spanners: list[_OpenSpanners],
 ) -> int:
     style = layout.style
-    playback_boundaries = layout.boundaries
+
     x0 = style.margin_left
 
     opening = _draw_opening(
@@ -274,15 +253,7 @@ def _draw_system(
         common_shortest,
         [RowRanges() for _ in system.parts],
     )
-    for part_index, state in enumerate(spanners):
-        staff_y = y + system.parts[part_index].offset
-        _start_spanner_continuations(
-            state,
-            x0,
-            staff_y + style.event_baseline,
-            lane_offsets=system.parts[part_index].lanes,
-            slur_left=row.slur_left(part_index, x0),
-        )
+    _open_spanners(row, x0, spanners)
     tuplet_lanes: dict[tuple[int, LaneKey | None], list[list[_Anchor]]] = {}
 
     for cell_index, (_cell, width) in enumerate(
@@ -292,20 +263,7 @@ def _draw_system(
             cell_index, x, width, note_index, spanners, tuplet_lanes
         )
         x += width
-    for part_index, open_state in enumerate(spanners):
-        staff_y = y + system.parts[part_index].offset
-        _finish_spanners(
-            scene,
-            open_state,
-            x,
-            staff_y,
-            style,
-            ending_at=(
-                playback_boundaries[system.cells[-1].index + 1]
-                if playback_boundaries and system.cells
-                else None
-            ),
-        )
+    _close_spanners(row, x, spanners)
     for ranges in row.ranges:
         ranges.draw(scene)
     _draw_ending_brackets(scene, style, system, y, layout.ending_spans_by_part)

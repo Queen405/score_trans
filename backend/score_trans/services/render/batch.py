@@ -73,28 +73,7 @@ class BatchPublication:
         page_scores_list: list[list[JianpuScore]] = []
         document_state = PageBatch()
         for index, page in enumerate(req.pages):
-            document_state.source_page = index + 1
-            page_label = f"第 {index + 1} 页"
-            if page.input_file_name:
-                page_label = f"{page_label}（{page.input_file_name}）"
-            try:
-                page_scores = self._build_batch_page_scores(
-                    req, page, document_state=document_state
-                )
-            except JianpuMeasureCountError as exc:
-                # Keep the dedicated code so the client can show a
-                # measure-count prompt instead of the generic syntax error.
-                wrapped = JianpuMeasureCountError(f"{page_label}：{exc}")
-                wrapped.source_page = index + 1
-                raise wrapped from exc
-            except JianpuValidationError as exc:
-                wrapped = JianpuValidationError(f"{page_label}：{exc}")
-                wrapped.source_page = index + 1
-                raise wrapped from exc
-            except CodedValidationError:
-                raise
-            except ValueError as exc:
-                raise ValueError(f"{page_label}：{exc}") from exc
+            page_scores = self._read_batch_page(req, page, index, document_state)
             source_page_index = _request_source_page_index(page, index)
             for score in page_scores:
                 _tag_score_source_page(score, source_page_index)
@@ -110,6 +89,33 @@ class BatchPublication:
             req.accidental_mode,
             display_key=req.target_key,
         )
+
+    def _read_batch_page(
+        self,
+        req: BatchRenderRequest,
+        page: BatchRenderPageRequest,
+        index: int,
+        document_state: PageBatch,
+    ) -> list[JianpuScore]:
+        document_state.source_page = index + 1
+        page_label = f"第 {index + 1} 页"
+        if page.input_file_name:
+            page_label = f"{page_label}（{page.input_file_name}）"
+        try:
+            return self._build_batch_page_scores(
+                req, page, document_state=document_state
+            )
+        except JianpuValidationError as exc:
+            # 保留小节数不匹配的专用提示。
+            mismatch = isinstance(exc, JianpuMeasureCountError)
+            error_type = JianpuMeasureCountError if mismatch else JianpuValidationError
+            wrapped = error_type(f"{page_label}：{exc}")
+            wrapped.source_page = index + 1
+            raise wrapped from exc
+        except CodedValidationError:
+            raise
+        except ValueError as exc:
+            raise ValueError(f"{page_label}：{exc}") from exc
 
     def _build_batch_publication_pages(
         self,
