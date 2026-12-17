@@ -210,6 +210,7 @@ test('opening the render view rebuilds missing pages, including a later cache lo
   const errors = []
   const renderRequests = []
   const savedRenders = []
+  const savedResets = []
   const missingRenderIds = ref(new Set())
   const layout = load('utils/jianpuLayout.ts')
   const { parseJianpuPageSections } = load('utils/jianpuPageSections.ts')
@@ -217,6 +218,7 @@ test('opening the render view rebuilds missing pages, including a later cache lo
   const layoutKey = layout.jianpuLayoutConfigKey(layoutConfig.value)
   const workspacePersistence = load('composables/persistence/coordinator.ts').createWorkspacePersistence({
     async saveBatch(id, request) {
+      savedResets.push(request)
       return { data: { ...request, id, pages: request.pages.map((page) => ({ ...page, id: page.page_id })) } }
     },
     async updateRenderState(id, request) {
@@ -246,7 +248,6 @@ test('opening the render view rebuilds missing pages, including a later cache lo
       },
     },
     extractErrorLine: () => -1,
-    confirmDiscardUnsaved: async () => true,
     ensureCurrentMusicXml: async () => {},
     convertApi: { musicxmlToJianpu: async () => ({ data: { jianpu_text: before } }) },
     syntaxApi: { validate: async () => assert.fail('preview must not run publication preflight') },
@@ -269,6 +270,7 @@ test('opening the render view rebuilds missing pages, including a later cache lo
     currentLayoutConfig: layoutConfig,
     buildCurrentBatchRenderRequest: () => ({ pages: [{ jianpu_text: store.currentBatchJianpuText }] }),
     publicationRender: {
+      cancel() {},
       async batchA4(request) {
         assert.equal(request.strict_syntax, false)
         renderRequests.push(request.pages[0].jianpu_text)
@@ -280,16 +282,65 @@ test('opening the render view rebuilds missing pages, including a later cache lo
     ...load('utils/batchRender.ts'),
   }
   const setFinalSvgFileIds = convertViewFunction('setFinalSvgFileIds', bindings)
-  const reset = convertViewFunction('resetAll', { ...bindings, setFinalSvgFileIds })
   const scope = effectScope()
   t.after(() => scope.stop())
+  const commands = createLoader({
+    '../stores/workspace': { useWorkspaceStore: () => store },
+    '../stores/settings': { useSettingsStore: () => bindings.settings },
+    '../stores/log': { useLogStore: () => bindings.log },
+    '../api/convert': { convertApi: bindings.convertApi },
+    '../api/client': { requireData: bindings.requireData },
+    'naive-ui': { useMessage: () => bindings.message },
+    '../i18n': { t: bindings.t },
+  })('composables/useWorkspaceCommands.ts')
+  const actions = scope.run(() => commands.useWorkspaceCommands({
+    ...bindings, publication: { ...bindings, setFinalSvgFileIds }, journal: {}, outputErrors: {},
+  }))
   const toggle = scope.run(() => convertViewFunction(
     'showRenderView', { ...bindings, setFinalSvgFileIds, canRenderCurrentScore: ref(true) },
     ['activateRenderView', 'automaticRenderRevision', 'generateFinalPreview', 'renderFinalBatch', 'renderInputRevision', 'applyFinalBatch', 'currentPageSvgIds', 'syncCurrentPageSvgPreview'],
     ['automaticRenderRevision', '() => store.svgFileIds', '() => store.currentBatchRenderPageFileIds'],
   ))
 
-  await reset()
+  bindings.deletedEntityIds.value.add('note')
+  bindings.candidateSelections.value = { note: 'sharp' }
+  const original = store.currentBatchJianpuText
+  await actions.resetAll()
+  assert.equal(actions.recognitionDiff.value.original, edited)
+  assert.match(actions.recognitionDiff.value.proposed, /^1=C/m)
+  assert.equal(store.isBusy, false)
+  assert.equal(store.currentBatchJianpuText, original)
+  assert.deepEqual(finalSvgFileIds.value, ['old-render'])
+  actions.rejectPendingRecognitionResults()
+  assert.equal(actions.recognitionDiff.value, null)
+  assert.deepEqual(savedResets, [])
+  assert.deepEqual([...bindings.deletedEntityIds.value], ['note'])
+  assert.deepEqual(bindings.candidateSelections.value, { note: 'sharp' })
+  assert.equal(store.currentBatchJianpuText, original)
+  assert.deepEqual(store.currentBatchRenderPageFileIds, ['old-render'])
+  assert.equal(isViewingFinal.value, false)
+  await actions.resetAll()
+  const partialReset = actions.recognitionDiff.value.proposed.replace('1=C', '1=D')
+  await actions.applyRecognitionDiffText(partialReset, actions.recognitionDiff.value.proposed)
+  assert.equal(store.currentBatchJianpuText, partialReset)
+  actions.rejectPendingRecognitionResults()
+  assert.equal(actions.recognitionDiff.value, null)
+  assert.equal(store.currentBatchJianpuText, original)
+  await actions.resetAll()
+  const partial = actions.recognitionDiff.value.proposed.replace('1=C', '1=D')
+  await actions.applyRecognitionDiffText(edited, partial)
+  await actions.acceptPendingRecognitionResults()
+  assert.equal(store.currentBatchJianpuText, partial)
+  assert.deepEqual(savedResets, [])
+  assert.deepEqual([...bindings.deletedEntityIds.value], ['note'])
+  bindings.jianpuText.value = partial
+  await settle()
+  await actions.resetAll()
+  await actions.acceptPendingRecognitionResults()
+  assert.equal(actions.recognitionDiff.value, null)
+  assert.equal(savedResets.length, 1)
+  assert.equal(bindings.deletedEntityIds.value.size, 0)
+  assert.deepEqual(bindings.candidateSelections.value, {})
   assert.deepEqual(errors, [])
   assert.match(store.currentBatchJianpuText, /^1=C/m)
   assert.equal(isViewingFinal.value, false)

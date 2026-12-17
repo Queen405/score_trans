@@ -11,14 +11,10 @@ export function useDiscardConfirmation({ hasPendingMeasureEdit }: DiscardConfirm
   const store = useWorkspaceStore()
 
   const discardConfirmVisible = ref(false)
-  type DiscardAction = 'reset' | 'restore' | 'newJianpu'
-  const discardConfirmAction = ref<DiscardAction>('reset')
+  type DiscardAction = 'restore' | 'newJianpu'
+  const discardConfirmAction = ref<DiscardAction>('restore')
   let discardConfirmResolver: ((value: boolean) => void) | null = null
-  const discardActionLabel = computed(() =>
-    discardConfirmAction.value === 'reset'
-      ? t('convert.discard.actionReset')
-      : t('convert.discard.actionRestore'),
-  )
+  const discardActionLabel = computed(() => t('convert.discard.actionRestore'))
 
   function confirmDiscardUnsaved(action: DiscardAction): Promise<boolean> {
     if (!store.currentBatchHasUnsavedChanges && !(action === 'newJianpu' && hasPendingMeasureEdit())) {

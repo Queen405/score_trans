@@ -47,12 +47,6 @@
         />
         <span class="ws-recognition-label">{{ recognitionStageText }}</span>
       </span>
-      <span
-        v-else-if="store.currentPage?.historyBatchId && store.currentBatchRenderOutputStale
-          && !store.currentBatchRenderPageFileIds.length"
-        class="ws-recognition-stage"
-        role="status"
-      >{{ t('recognize.publication.pending') }}</span>
     </div>
     <WorkspacePageNavigator
       v-if="isViewingFinal && finalSvgFileIds.length"
@@ -154,7 +148,7 @@
         :label="t('convert.toolbar.reset')"
         color="var(--text-secondary)"
         :loading="store.isBusy"
-        :disabled="!store.hasMusicxml || isManualJianpu || layoutEditorOpen"
+        :disabled="!store.hasMusicxml || isManualJianpu || layoutEditorOpen || !!store.currentBatchJianpuPendingPageIds.length"
         @click="emit('reset')"
       >
         <svg

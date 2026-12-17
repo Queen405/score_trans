@@ -49,7 +49,7 @@ import { NButton, NModal } from 'naive-ui'
 import { t } from '../i18n'
 
 const show = defineModel<boolean>('show', { required: true })
-defineProps<{ action: 'reset' | 'restore' | 'newJianpu'; actionLabel: string; busy: boolean }>()
+defineProps<{ action: 'restore' | 'newJianpu'; actionLabel: string; busy: boolean }>()
 defineEmits<{ settle: [confirmed: boolean]; save: [] }>()
 </script>
 
