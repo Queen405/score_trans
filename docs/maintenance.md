@@ -67,7 +67,7 @@ base="$(mktemp -d D:/tmp/score_trans/tests/docs-XXXXXXXX)"
 
 - [模型注册表](../backend/score_trans/services/ai/core/registry.py)管理视觉转写和助手提供方，[OCR 适配器](../backend/score_trans/services/ocr/providers/)单独处理文字。共用的[请求构造](../backend/score_trans/utils/openai_request.py)只放通用字段，模型专用参数、截断和异常留在适配器内。
 - [任务模型](../backend/score_trans/models/tasks/schemas.py)用 `kind` 区分结果。状态更新可以合并，终态只提交一次。完成后迟到的进度不能让任务重新进入执行中。重连时按任务 ID 获取详情，避免重复提交。
-- 前端长期连接共用 [SSE 读取器](../desktop/src/renderer/src/api/sse.ts)，检查分帧、主动取消、断线恢复与组件卸载。用[任务测试](../tests/test_tasks.py)和[转写文档测试](../tests/test_ai_document.py)覆盖成功、失败和重试。
+- 前端长期连接共用 [SSE 读取器](../desktop/src/renderer/src/api/sse.ts)，检查分帧、主动取消、断线恢复与组件卸载。用[任务测试](../tests/test_tasks.py)覆盖成功、失败和重试。
 
 ## 代码与注释
 

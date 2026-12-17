@@ -14,21 +14,11 @@ from ...models.ai.schemas import (
     AiChatRequest,
     AiChatSessionCreateRequest,
     AiChatSessionResponse,
-    AiTranscribeRequest,
     ReviewSubmission,
 )
 from ...models.tasks.schemas import TaskSubmitResponse
 
 router = APIRouter(prefix="/ai", tags=["ai"])
-
-
-@router.post("/transcribe", response_model=TaskSubmitResponse)
-async def transcribe_score(
-    req: AiTranscribeRequest,
-    actions: AiActions = Depends(get_ai_actions),
-    tasks: TaskActions = Depends(get_task_actions),
-) -> TaskSubmitResponse:
-    return await actions.submit_transcribe_task(req, tasks)
 
 
 @router.post("/review-tasks", response_model=list[TaskSubmitResponse])

@@ -12,7 +12,7 @@ def test_clear_cache_preserves_every_history_file_reference(
     tmp_path: Path, monkeypatch
 ) -> None:
     cache_dir = tmp_path / "cache"
-    for name in ("audiveris", "pipeline", "ai_transcribe"):
+    for name in ("audiveris", "pipeline"):
         scratch_file = cache_dir / name / "scratch.txt"
         scratch_file.parent.mkdir(parents=True, exist_ok=True)
         scratch_file.write_text("scratch", encoding="utf-8")
@@ -75,13 +75,12 @@ def test_clear_cache_preserves_every_history_file_reference(
     assert not removed_file.exists()
     assert not (cache_dir / "audiveris").exists()
     assert not (cache_dir / "pipeline").exists()
-    assert not (cache_dir / "ai_transcribe").exists()
     persisted_index = json.loads(
         (cache_dir / "uploads" / "index.json").read_text(encoding="utf-8")
     )
     assert set(persisted_index) == referenced_ids
     assert result.preserved_uploads == len(referenced_ids)
-    assert result.removed_items >= 4
+    assert result.removed_items >= 3
     assert result.freed_bytes > 0
 
 

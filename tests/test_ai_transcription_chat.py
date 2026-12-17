@@ -10,10 +10,6 @@ from score_trans.dao.ai.chat_dao import AiChatDao
 from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.models.common.errors import AITranscriptionError
 from score_trans.services.ai.chat_service import AiChatService
-from score_trans.services.ai.core import prompts as prompt_config
-from score_trans.services.ai.transcription import (
-    previous_page_context,
-)
 
 
 def test_disabled_chat_suppresses_inline_thinking_in_stream_reply(
@@ -208,29 +204,3 @@ def test_ai_chat_write_waits_for_a_short_database_lock(
 
     assert message.content == "等待短暂写锁"
     assert reply.content == "已提交"
-
-
-def test_previous_page_context_carries_tail_and_continuation_rule() -> None:
-    text = (
-        '// @page 1 name="p1.png"\n// @part 1 name="P"\n1=C\n4/4\n'
-        "q7, q0 2 q1 q0 2 |\n{1.} q1 q0 q0 q1 q#4 q0 [3+1] |\n"
-    )
-    context = previous_page_context(text)
-
-    assert "// @page" not in context
-    assert "// @part" not in context
-    assert context.count("{1.}") == 1  # 只出现在上一页尾巴里
-    assert "不要写 {N.}" in context
-    assert "括号左端没有印刷数字" in context
-
-
-def test_prompt_tells_the_model_not_to_restart_a_continuation_house() -> None:
-    prompt = prompt_config.build_jianpu_prompt(
-        target_key="D",
-        title=None,
-        page_index=1,
-        extra_prompt=None,
-    )
-
-    assert "续接的那一段括号左端没有印刷数字" in prompt
-    assert "不要新写 {N.}" in prompt

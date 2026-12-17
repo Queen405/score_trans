@@ -128,7 +128,7 @@ def test_chat_checks_current_page_and_validates_complete_replies(
         settings=SettingsDao(tmp_path / "settings.db"),
         provider=provider,
     )
-    actions = AiActions(chat=chat, transcriber=object())
+    actions = AiActions(chat=chat)
     app = FastAPI()
     app.include_router(router, prefix="/api")
     app.dependency_overrides[get_ai_actions] = lambda: actions

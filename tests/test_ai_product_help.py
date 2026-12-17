@@ -141,9 +141,7 @@ def test_stream_uses_user_question_and_recent_followup_only(tmp_path: Path) -> N
     )
     app = FastAPI()
     app.include_router(router, prefix="/api")
-    app.dependency_overrides[get_ai_actions] = lambda: AiActions(
-        chat=chat, transcriber=object()
-    )
+    app.dependency_overrides[get_ai_actions] = lambda: AiActions(chat=chat)
     session = chat.create_session()
     with TestClient(app) as client:
         for message in (
