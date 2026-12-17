@@ -94,7 +94,7 @@ class SettingsResponse(A4VerticalGapRequest):
     measure_number_mode: MeasureNumberMode = "row_start"
     ai_review_enabled: bool = True
     ai_review_thinking: bool = True
-    ai_review_effort: ReviewEffort = "low"
+    ai_review_effort: ReviewEffort = "high"
     ai_review_concurrency: int = Field(default=1, ge=1, le=4, strict=True)
     jianpu_syntax_highlight: bool = True
     jianpu_measure_duration_check: bool = True

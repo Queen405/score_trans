@@ -35,7 +35,7 @@ class AiMeasureReviewRequest(ReviewSource, ReviewCrop):
     """Single measure input for the vision service."""
 
     thinking: bool = True
-    effort: ReviewEffort = "low"
+    effort: ReviewEffort = "high"
 
 
 class ReviewSubmission(ReviewSource):

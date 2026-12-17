@@ -60,12 +60,12 @@ def test_review_round_robin_and_isolated_failure(tmp_path: Path) -> None:
 
     async def exercise() -> None:
         a = await tasks.reviews.submit(submission("A"), inspect)
-        b = await tasks.reviews.submit(submission("B"), inspect, effort="high")
+        b = await tasks.reviews.submit(submission("B"), inspect, effort="max")
         assert tasks.reviews.busy == 1
         gate.set()
         await drain(tasks)
         assert calls == ["A0", "B0", "A1"]
-        assert efforts == ["low", "high", "low"]
+        assert efforts == ["high", "max", "high"]
         for task in a:
             event = await tasks.get_event(task.task_id)
             assert event and event.result and event.result.kind == "review"

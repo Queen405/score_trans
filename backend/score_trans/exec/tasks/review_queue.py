@@ -54,7 +54,7 @@ class ReviewQueue:
         inspect: Inspect,
         *,
         thinking: bool = True,
-        effort: ReviewEffort = "low",
+        effort: ReviewEffort = "high",
     ) -> list[TaskSubmitResponse]:
         if req.run_id in self.runs:
             raise ValueError("Duplicate review")

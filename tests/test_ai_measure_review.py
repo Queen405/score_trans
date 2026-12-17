@@ -26,7 +26,7 @@ def request(body: str = "1 2 3 h4") -> AiMeasureReviewRequest:
     )
 
 
-@pytest.mark.parametrize("effort", ["low", "high"])
+@pytest.mark.parametrize("effort", ["low", "high", "max"])
 @pytest.mark.parametrize("thinking", [True, False])
 def test_measure_context(
     monkeypatch: pytest.MonkeyPatch, thinking: bool, effort: str

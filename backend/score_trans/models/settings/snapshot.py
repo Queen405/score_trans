@@ -40,7 +40,10 @@ class SettingsSnapshot(dict[str, str]):
             return default
 
     def review_effort(self) -> ReviewEffort:
-        return "high" if self.get("ai_review_effort") == "high" else "low"
+        value = self.get("ai_review_effort")
+        if value == "low":
+            return "low"
+        return "max" if value == "max" else "high"
 
     def review_limit(self) -> int:
         return max(1, min(4, self.get_int("ai_review_concurrency", 1)))

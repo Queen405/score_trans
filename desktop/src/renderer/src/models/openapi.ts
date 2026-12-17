@@ -4513,10 +4513,10 @@ export type components = {
             ai_review_concurrency?: number;
             /**
              * Ai Review Effort
-             * @default low
+             * @default high
              * @enum {string}
              */
-            ai_review_effort?: "low" | "high";
+            ai_review_effort?: "low" | "high" | "max";
             /**
              * Ai Review Enabled
              * @default true
@@ -4828,7 +4828,7 @@ export type components = {
             /** Ai Review Concurrency */
             ai_review_concurrency?: number | null;
             /** Ai Review Effort */
-            ai_review_effort?: ("low" | "high") | null;
+            ai_review_effort?: ("low" | "high" | "max") | null;
             /** Ai Review Enabled */
             ai_review_enabled?: boolean | null;
             /** Ai Review Thinking */

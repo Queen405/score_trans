@@ -242,11 +242,13 @@ def test_measure_review_preferences(tmp_path: Path) -> None:
     assert initial["ai_review_enabled"] is True
     assert initial["ai_review_concurrency"] == 1
     assert initial["ai_review_thinking"] is True
-    assert initial["ai_review_effort"] == "low"
-    assert client.put("/settings", json={"ai_review_effort": "max"}).status_code == 422
+    assert initial["ai_review_effort"] == "high"
+    assert (
+        client.put("/settings", json={"ai_review_effort": "medium"}).status_code == 422
+    )
     values = {
         "ai_review_thinking": False,
-        "ai_review_effort": "high",
+        "ai_review_effort": "max",
         "ai_review_enabled": False,
         "ai_review_concurrency": 3,
     }
