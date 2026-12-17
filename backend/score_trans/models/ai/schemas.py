@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from ..common.types import ReviewEffort
+
 
 class ReviewHead(BaseModel):
     """Head center and height in pixels of the submitted crop."""
@@ -33,6 +35,7 @@ class AiMeasureReviewRequest(ReviewSource, ReviewCrop):
     """Single measure input for the vision service."""
 
     thinking: bool = True
+    effort: ReviewEffort = "low"
 
 
 class ReviewSubmission(ReviewSource):

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from ....config.settings import AI_TIMEOUT
+from ....models.common.types import ReviewEffort
 from ....models.settings.provider_profiles import (
     DEEPSEEK_API_BASE_URL,
     DEEPSEEK_FLASH_MODEL,
@@ -42,8 +43,10 @@ class DeepSeekVisionProvider(OpenAICompatibleVisionTranscriber):
         self.dry_run = dry_run
         self.max_tokens = profile.max_tokens
 
-    def review_options(self, thinking: bool) -> dict[str, Any]:
-        return self.extra_body if thinking else {"thinking": {"type": "disabled"}}
+    def review_options(self, thinking: bool, effort: ReviewEffort) -> dict[str, Any]:
+        if not thinking:
+            return {"thinking": {"type": "disabled"}}
+        return {"thinking": {"type": "enabled"}, "reasoning_effort": effort}
 
 
 class DeepSeekChatProvider(OpenAICompatibleChatProvider):

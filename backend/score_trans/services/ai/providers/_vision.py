@@ -5,6 +5,7 @@ from typing import Any
 
 from ....models.common.errors import AITranscriptionError
 from ....models.common.messages import msg
+from ....models.common.types import ReviewEffort
 from ....utils.media import image_to_data_url
 from ..core.config import AI_MAX_TOKENS, AI_SYSTEM_MSG, AI_TEMPERATURE
 from ..core.parsing import parse_vision_page_result
@@ -135,15 +136,15 @@ class OpenAICompatibleVisionTranscriber:
             extra_body=self.extra_body,
         )
 
-    def review_options(self, thinking: bool) -> dict[str, Any]:
+    def review_options(self, thinking: bool, effort: ReviewEffort) -> dict[str, Any]:
         return {"enable_thinking": thinking}
 
     def review_measure(
-        self, prompt: str, image: str, thinking: bool
+        self, prompt: str, image: str, thinking: bool, effort: ReviewEffort
     ) -> tuple[str, bool]:
         if not self.api_key or self.dry_run:
             raise AITranscriptionError("Missing vision transcription API key")
-        options = self.review_options(thinking)
+        options = self.review_options(thinking, effort)
         pieces: list[str] = []
         try:
             chunks = chat_completion_chunks(

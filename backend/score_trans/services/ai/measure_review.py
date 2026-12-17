@@ -186,7 +186,7 @@ def _review_staff(
     context: _Context,
 ) -> AiMeasureReviewResponse:
     raw, finished = provider.review_measure(
-        _prompt(staff, req, context), req.original_png, req.thinking
+        _prompt(staff, req, context), req.original_png, req.thinking, req.effort
     )
     answer = "".join(answer_only_chunks([raw])).strip()
     if not finished or not answer:
