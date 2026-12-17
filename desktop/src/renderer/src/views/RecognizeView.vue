@@ -155,6 +155,18 @@
             </template>
             {{ t('recognize.toolbar.recognizeAll') }}
           </n-button>
+          <div
+            class="ai-switch"
+            :title="t(settings.aiReviewEnabled ? 'recognize.toolbar.reviewHint' : 'issue.reviewDisabled')"
+          >
+            <span>{{ t('convert.review.action') }}</span>
+            <n-switch
+              v-model:value="store.autoReviewEnabled"
+              :aria-label="t('recognize.toolbar.reviewHint')"
+              :disabled="!settings.aiReviewEnabled"
+              size="small"
+            />
+          </div>
           <n-button
             v-if="store.recognitionPages.some((page) => page.status === 'transcription_pending')"
             size="small"
@@ -362,13 +374,15 @@ import {
   ArrowUndoOutline,
   ArrowRedoOutline,
 } from '@vicons/ionicons5'
-import { NButton, NDropdown, NIcon, NProgress, NSelect } from 'naive-ui'
+import { NButton, NDropdown, NIcon, NProgress, NSelect, NSwitch } from 'naive-ui'
 import { t, present } from '../i18n'
+import { useSettingsStore } from '../stores/settings'
 import { useRecognitionLinks } from '../composables/useRecognitionLinks'
 import { useRecognition } from '../composables/useRecognition'
 import { useRecognitionThumbnails } from '../composables/recognition/useRecognitionThumbnails'
 import { useRecognitionImages } from '../composables/recognition/useRecognitionImages'
 
+const settings = useSettingsStore()
 const store = useWorkspaceStore()
 const log = useLogStore()
 const { openWebsite, openGithub, qqOpen, qqWrapRef, toggleQq } = useRecognitionLinks()

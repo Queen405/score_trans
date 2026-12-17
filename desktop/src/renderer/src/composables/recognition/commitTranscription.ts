@@ -50,7 +50,12 @@ function applySaved(ctx: TranscriptionContext, run: Transcription, change: Conve
   const draftChanged = !isCurrent()
   if (isClosed()) return
   applyPages(ctx, run, change, saved, draftChanged)
-  if (!keepDraft && !draftChanged) store.setBatchJianpuText(nextText, false, batchId)
+  if (!keepDraft && !draftChanged) {
+    const reviewPages = store.autoReviewEnabled && ctx.settings.aiReviewEnabled
+      ? [...run.ready.keys()].filter(id => change.convertedById.has(id) && !pending.has(id))
+      : undefined
+    store.setBatchJianpuText(nextText, false, batchId, reviewPages)
+  }
   for (const id of pending) store.markBatchJianpuPagePending(id, batchId)
   store.setBatchRenderPageFileIds([], batchId)
   notifyHistoryUpdated()

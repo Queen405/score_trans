@@ -190,17 +190,16 @@ export function useWorkspaceBatches(
     text: string,
     dirty = true,
     batchId = currentBatchId.value,
+    autoReviewPageIds?: string[],
   ): void {
     if (!batchId) {
       setJianpu(text, dirty)
       return
     }
-    batchFor(batchId).text = text
-    batchFor(batchId).textDirty = dirty
+    // 普通编辑、撤销和历史恢复都会撤销尚未开始的自动校对。
+    Object.assign(batchFor(batchId), { text, textDirty: dirty, autoReviewPageIds })
     if (dirty) markBatchUserEdited('jianpu', batchId)
-    if (!dirty) {
-      batchFor(batchId).pendingPageIds = []
-    }
+    if (!dirty) batchFor(batchId).pendingPageIds = []
   }
 
   function markBatchJianpuClean(batchId = currentBatchId.value): void {

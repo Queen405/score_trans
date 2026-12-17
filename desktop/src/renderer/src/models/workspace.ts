@@ -67,6 +67,7 @@ export interface WorkspaceBatch {
   layoutOverride?: JianpuLayoutConfig | null
   text?: string
   textDirty?: boolean
+  autoReviewPageIds?: string[]
   pendingPageIds?: string[]
   revisions?: BatchRevisionState
   unpersistable?: boolean

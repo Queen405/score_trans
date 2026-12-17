@@ -6,6 +6,7 @@ export function useWorkspaceRecognition(
   currentBatchPages: Readonly<Ref<TaskPage[]>>,
   currentPage: Readonly<Ref<TaskPage | null>>,
 ) {
+  const autoReviewEnabled = ref(false)
   // 只过滤识别区。编辑、识别回执和保存始终使用完整批次。
   const hiddenRecognitionIds = ref(new Set<string>())
   const recognitionPages = computed(() =>
@@ -29,5 +30,5 @@ export function useWorkspaceRecognition(
 
   watch(currentBatchId, showAllRecognitionPages, { flush: 'sync' })
 
-  return { recognitionPages, recognitionPage, hideRecognitionPage, showAllRecognitionPages }
+  return { autoReviewEnabled, recognitionPages, recognitionPage, hideRecognitionPage, showAllRecognitionPages }
 }

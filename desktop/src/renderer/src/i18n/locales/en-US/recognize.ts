@@ -32,6 +32,7 @@ const recognize: typeof zhRecognize = {
     draft: 'Draft: {label}',
   },
   toolbar: {
+    reviewHint: 'Automatically review measures with syntax errors or warnings after recognition',
     recognize: 'Recognize & Auto-fill',
     recognizeSelected: 'Recognize {n} selected',
     recognizeAll: 'Recognize All',
@@ -93,7 +94,6 @@ const recognize: typeof zhRecognize = {
     historyCreateFailed: 'Could not create the full history record; recognition not started: {detail}',
     historyStatusFailed: 'Could not update history status; recognition not started: {detail}',
     submitted: 'Submitted {n} {label} background task(s)',
-    aiDone: 'AI transcription complete: {name}',
   },
   mode: {
     omr: 'OMR Recognition',
@@ -109,8 +109,6 @@ const recognize: typeof zhRecognize = {
     noInputFileId: 'No input file ID; please re-upload the image',
     omrFormat: 'The backend returned an unrecognized OMR result format',
     batchChanged: 'The recognition batch changed. Reopen it to continue.',
-    aiFormat: 'The backend returned an unrecognized AI result format',
-    aiNoPage: 'AI returned no pages',
     noResult: 'Task finished but returned no result',
     unknownResult: 'The backend returned an unrecognized result format',
     backendDown: 'Backend not started or network error; please check if the backend is running',
@@ -126,7 +124,6 @@ const recognize: typeof zhRecognize = {
     saveTaskIdFailed: 'Failed to save background task ID: {detail}',
     saveHistoryResultFailed: 'Failed to save background history result: {detail}',
     recognizeDone: 'Page recognition result saved: {name}',
-    aiDone: 'AI transcription complete: {name}',
     finalizeBatchFailed: 'Could not convert the recognized pages in order: {detail}',
     clearRenderFailed: 'Failed to clear continuous A4 render pages: {detail}',
     saveBatchJianpuFailed: 'Failed to save batch numbered notation text: {detail}',
