@@ -82,8 +82,23 @@ function prepare(ctx: TranscriptionContext, run: Transcription, persisted: Histo
 
 type Plan = ReturnType<typeof prepare>
 
+function stageRecognizedBody(plan: Plan, page: TaskPage, index: number): void {
+  const { activeBodies, hydrated, keepDraft, pending, retainedIds } = plan
+  const current = activeBodies[index]!.trim()
+  // Only fresh OMR results and transcription retries replace a source page.
+  // Other completed pages can be reconverted just to align parts across pages.
+  const changed = hydrated[index]!.status !== 'completed' && current && current !== page.jianpuText.trim()
+  if (keepDraft || retainedIds.has(page.id) || changed) {
+    pending.add(page.id)
+    page.svgFileId = ''
+    page.svgFileIds = []
+    return
+  }
+  activeBodies[index] = page.jianpuText
+}
+
 async function applyConversion(run: Transcription, plan: Plan, converted: MusicXmlBatchConvertResponse) {
-  const { inputs, hydrated, keepDraft, pending, activeBodies, retainedIds, persisted } = plan
+  const { inputs, hydrated, keepDraft, activeBodies, retainedIds, persisted } = plan
   const firstScoreIndex = inputs.findIndex(page => page.kind !== 'gap')
   const convertedById = new Map(converted.pages.map((page) => [page.page_id, page]))
   if (convertedById.size !== inputs.filter((page) => page.kind === 'musicxml').length
@@ -98,8 +113,7 @@ async function applyConversion(run: Transcription, plan: Plan, converted: MusicX
   }))
   for (const [index, page] of nextPages.entries()) {
     if (!convertedById.has(page.id)) continue
-    if (keepDraft || retainedIds.has(page.id)) pending.add(page.id)
-    else activeBodies[index] = page.jianpuText
+    stageRecognizedBody(plan, page, index)
   }
   const nextText = keepDraft ? persisted.jianpu_text ?? '' : composeJianpuPageText(
     nextPages.map((page, index) => ({ ...page, jianpuText: activeBodies[index] })),

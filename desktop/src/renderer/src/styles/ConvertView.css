@@ -105,15 +105,10 @@
   border-inline-end: 1px solid var(--border);
 }
 
-.pending-recognition-dismiss {
-  width: 22px;
+.pending-recognition-actions .n-button {
+  width: 24px;
   padding: 0;
   border-radius: 3px;
-  color: var(--text-tertiary);
-}
-
-.pending-recognition-dismiss:hover:not(:disabled) {
-  color: var(--text-primary);
 }
 
 .panel-action-pending::before {

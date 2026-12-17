@@ -7,7 +7,7 @@
       :style="{ '--workspace-left-width': `${workspaceLeftRatio}%` }"
     >
       <WorkspaceToolbar
-        :reviewing="reviewingMeasures"
+        :reviewing="reviewingMeasures || !!pendingReset"
         :publication="publication"
         :exporting="exporting"
         :snapshots="snapshots"
@@ -67,28 +67,26 @@
                 {{ t('recognize.transcription.retry') }}
               </n-button>
               <div
-                v-if="!hasUntranscribedPages && store.currentBatchJianpuPendingPageIds.length"
+                v-if="pendingReset || (recognitionDiff && !hasUntranscribedPages)"
                 class="pending-recognition-actions"
               >
                 <n-button
                   size="tiny"
-                  type="warning"
                   quaternary
-                  class="panel-head-command"
+                  type="success"
                   :disabled="reviewLocked || store.isBusy || layoutEditorOpen"
-                  @click="mergePendingRecognitionResults"
+                  :title="t('convert.editor.acceptRecognition')"
+                  :aria-label="t('convert.editor.acceptRecognition')"
+                  @click="acceptPendingRecognitionResults"
                 >
                   <template #icon>
-                    <n-icon size="13">
-                      <RefreshOutline />
-                    </n-icon>
+                    <n-icon size="16"><CheckmarkOutline /></n-icon>
                   </template>
-                  {{ t('convert.editor.mergeRecognition') }}
                 </n-button>
                 <n-button
                   size="tiny"
                   quaternary
-                  class="pending-recognition-dismiss"
+                  type="error"
                   :disabled="reviewLocked || store.isBusy || layoutEditorOpen"
                   :title="t('convert.editor.rejectRecognition')"
                   :aria-label="t('convert.editor.rejectRecognition')"
@@ -227,8 +225,18 @@
                   @cursor-change="liveCursorOffset = $event"
                   @locate-source="handleLocateSourceFromRender"
                 >
-                  <template v-if="reviewLocked" #review="editorProps">
+                  <template v-if="reviewLocked || recognitionDiff" #review="editorProps">
+                    <RecognitionDiff
+                      v-if="recognitionDiff"
+                      :key="pendingReset?.pageId ?? store.currentBatchId ?? undefined"
+                      :original="recognitionDiff.original"
+                      :proposed="recognitionDiff.proposed"
+                      :initial-measure-number="initialMeasureNumber"
+                      :highlight="editorProps.highlight"
+                      @decide="applyRecognitionDiffText"
+                    />
                     <MeasureReviewDiff
+                      v-else
                       v-bind="editorProps"
                       :targets="review.targets.value"
                       :edit="review.edit"
@@ -319,7 +327,7 @@ import WorkspaceDivider from '../components/WorkspaceDivider.vue'
 import DiscardConfirmation from '../components/DiscardConfirmation.vue'
 import JianpuPlayer from '../components/JianpuPlayer.vue'
 import JianpuEditor from '../components/JianpuEditor.vue'
-import { computed, ref, onUnmounted, nextTick } from 'vue'
+import { computed, ref, onUnmounted, nextTick, watch } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
@@ -327,8 +335,9 @@ import { useWorkspaceEditorState } from '../composables/useWorkspaceEditorState'
 import PublicationPreview from '../components/PublicationPreview.vue'
 import LiveJianpuPreview from '../components/LiveJianpuPreview.vue'
 import MeasureReviewDiff from '../components/MeasureReviewDiff.vue'
+import RecognitionDiff from '../components/RecognitionDiff.vue'
 import { workspacePersistence } from '../composables/workspacePersistence'
-import { ImageOutline, CloseOutline, RefreshOutline } from '@vicons/ionicons5'
+import { CheckmarkOutline, ImageOutline, CloseOutline } from '@vicons/ionicons5'
 import { NButton, NIcon, NSpin } from 'naive-ui'
 import { t } from '../i18n'
 import { useWorkspacePanes } from '../composables/useWorkspacePanes'
@@ -490,13 +499,18 @@ const {
 } = useDocumentEditing({ publication, journal, jianpuText, closeLayoutEditor, errorLine })
 
 const {
-  mergePendingRecognitionResults, rejectPendingRecognitionResults, resetAll, saveJianpu,
+  recognitionDiff, pendingReset, applyRecognitionDiffText, acceptPendingRecognitionResults,
+  rejectPendingRecognitionResults, resetAll, saveJianpu,
   handleOcrTextUpdate, handleTextAttachmentUpdate, persistUnsavedBeforeReplace,
 } = useWorkspaceCommands({
-  publication, journal, outputErrors, jianpuText, confirmDiscardUnsaved, editMode,
+  publication, journal, outputErrors, jianpuText, editMode,
   cancelEditMode, deletedEntityIds, candidateSelections, ensureCurrentMusicXml,
   currentBatchLocalIndex, workspacePersistence, errorLine, flushPendingEdits,
   canSaveCurrentPage,
+})
+
+watch(recognitionDiff, (next, previous) => {
+  if (next && !previous && isViewingFinal.value && !layoutEditorOpen.value) void showSourceView()
 })
 
 const historyBrowser = useHistoryBrowser({

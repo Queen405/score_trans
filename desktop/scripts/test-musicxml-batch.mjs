@@ -485,3 +485,56 @@ test('later instrument names include earlier unedited XML pages but preserve edi
   assert.deepEqual(inputs.map(input => input.kind), ['musicxml', 'text', 'musicxml'])
   assert.equal(inputs[1].jianpu_text, score)
 })
+
+test('a second OMR result needs review even when the first score was never edited', async () => {
+  const pages = [page(1, { batchId: 'batch' })]
+  let editable = composeJianpuPageText(pages)
+  const pending = new Set()
+  const saved = []
+  let candidate = score
+  const stage = bindRecognitionFunctions({
+    isClosed: () => false, batchPagesForPage: () => pages.slice(),
+    store: {
+      pages, batchJianpuTextFor: () => editable, captureBatchChangeRevision: () => 0,
+      isBatchJianpuDirty: () => false, batchJianpuPendingPageIdsFor: () => [...pending],
+      batchRenderPageOcrTextsFor: () => [], batchLayoutOverrideFor: () => null,
+      setBatchJianpuText(text) { editable = text; pending.clear() },
+      setBatchRenderPageFileIds() {}, patchPageById(_id, patch) { pages[0] = patch },
+      markBatchJianpuPagePending: id => pending.add(id),
+    },
+    historyApi: {
+      get: async () => ({
+        jianpu_text: editable, pages: [{ id: 1, task_id: pages[0].taskId,
+          musicxml_file_id: pages[0].musicxmlFileId, jianpu_text: pages[0].jianpuText,
+          working_musicxml_sha256: emptyXmlHash }],
+      }),
+      saveBatch: async (_id, req) => { saved.push(req); return req },
+    },
+    recognitionApi: { phase: async () => ({ data: { ok: true } }) },
+    recognitionControl: action => action(),
+    convertApi: { musicxmlBatchToJianpu: async () => ({ pages: [{ page_id: '1', jianpu_text: candidate }] }) },
+    requireData: value => value, hashJianpuText: async () => 'hash',
+    reconcileTextAnchors: () => ({ reconciled: true, anchors: [] }),
+    settings: {}, log: { addLog() {} }, message: { error: assert.fail }, t: (key, params) => JSON.stringify(params ?? key),
+    markPageProcessing() {}, clearOwnedLiveRecognitionPage() {}, maybeRenderCompletedBatchForPage() {},
+  })
+  async function recognize(taskId) {
+    Object.assign(pages[0], { status: 'processing', taskId })
+    await stage({ pageId: '1' }, taskId, { musicxml_file_id: taskId, jianpu_text: candidate, render_pages: [] })
+  }
+  await recognize('audiveris')
+  const original = editable
+  assert.match(original, /w0 \|/)
+  assert.deepEqual([...pending], [])
+  await recognize('same-output')
+  assert.equal(editable, original)
+  assert.deepEqual([...pending], [])
+  candidate = score.replace('w0', 'w5')
+  await recognize('copista-28m-cuda')
+  assert.equal(editable, original)
+  assert.deepEqual([...pending], ['1'])
+  assert.equal(saved[2].jianpu_text, original)
+  assert.deepEqual(saved[2].pending_jianpu_page_ids, [1])
+  assert.match(saved[2].pages[0].jianpu_text, /w5 \|/)
+  assert.match(pages[0].jianpuText, /w5 \|/)
+})

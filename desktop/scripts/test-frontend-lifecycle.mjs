@@ -234,7 +234,8 @@ test('history deletion marks matching workspace batches as unpersistable', async
 test('convert guards destructive actions and shows the current unsaved state', () => {
   assert.match(convertSource, /store\.currentBatchHasUnsavedChanges/)
   assert.match(convertSource, /t\('convert\.panel\.unsavedHint'\)/)
-  assert.match(convertSource, /await confirmDiscardUnsaved\('reset'\)/)
+  assert.match(convertSource, /pendingReset.value = [{]/)
+  assert.match(convertSource, /<RecognitionDiff/)
   assert.match(convertSource, /await confirmDiscardUnsaved\('restore'\)/)
   assert.match(convertSource, /<DiscardConfirmation[^>]*@settle="settleDiscardConfirmation"/)
   assert.match(source("../src/renderer/src/components/DiscardConfirmation.vue"), /:mask-closable="false"/)

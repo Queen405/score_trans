@@ -89,8 +89,8 @@ const convert: typeof zhConvert = {
     untitledManualJianpu: 'Untitled Jianpu',
     octaveUp: 'Octave up',
     octaveDown: 'Octave down',
-    mergeRecognition: 'Merge recognition results',
-    rejectRecognition: 'Reject recognition results',
+    acceptRecognition: 'Accept all',
+    rejectRecognition: 'Reject all',
     recognitionRejected: 'Rejected recognition results for {count} pages. Save to keep this decision.',
     resizeTitle: 'Drag to resize the upper and lower panes',
     octaveUpDone: 'Moved up an octave',
@@ -113,7 +113,6 @@ const convert: typeof zhConvert = {
   discard: {
     title: 'Unsaved changes',
     body: 'You have unsaved changes. {action} will discard them. Continue?',
-    actionReset: 'Resetting',
     actionRestore: 'Restoring this version',
     bodyNewJianpu: 'The current score has unsaved changes.',
     discardAndNew: 'Discard and create',

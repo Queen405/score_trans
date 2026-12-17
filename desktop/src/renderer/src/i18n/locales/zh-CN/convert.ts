@@ -88,8 +88,8 @@ const convert = {
     untitledManualJianpu: '未命名简谱',
     octaveUp: '升八度',
     octaveDown: '降八度',
-    mergeRecognition: '合入识别结果',
-    rejectRecognition: '拒绝合入识别结果',
+    acceptRecognition: '全部接受',
+    rejectRecognition: '全部拒绝',
     recognitionRejected: '已拒绝合入 {count} 页识别结果，保存后生效',
     resizeTitle: '调整上下区域高度',
     octaveUpDone: '已升高八度',
@@ -112,7 +112,6 @@ const convert = {
   discard: {
     title: '有更改尚未保存',
     body: '当前有更改未保存，{action}将丢弃这些修改，是否继续？',
-    actionReset: '重置',
     actionRestore: '恢复历史版本',
     bodyNewJianpu: '当前简谱有更改未保存。',
     discardAndNew: '放弃并新建',
