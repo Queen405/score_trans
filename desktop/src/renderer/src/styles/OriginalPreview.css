@@ -305,7 +305,7 @@
 
 .measure-review-hit.reviewing {
   fill: transparent;
-  stroke-width: 3;
+  stroke-width: 5;
   rx: 5px;
 }
 
