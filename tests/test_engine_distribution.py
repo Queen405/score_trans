@@ -374,6 +374,35 @@ for page in sys.stdin:
         worker.close()
 
 
+def test_copista_sends_current_confidence_for_each_job(tmp_path: Path) -> None:
+    import sys
+
+    from score_trans.models.settings.config import ToolConfig
+    from score_trans.services.recognize.copista import Worker
+
+    script = """
+import json
+import sys
+from pathlib import Path
+print('{\"stage\":\"ready\",\"settings\":true}', flush=True)
+for page in sys.stdin:
+    Path('jobs').open('a').write(page)
+    print('{\"stage\":\"done\"}', flush=True)
+"""
+    worker = Worker()
+    args = [sys.executable, "-c", script]
+    call = (args, tmp_path / "page.png", tmp_path, "test", None)
+    try:
+        worker.recognize(*call, config=ToolConfig(copista_confidence=5))
+        worker.recognize(*call, config=ToolConfig(copista_confidence=17))
+        jobs = [
+            json.loads(line) for line in (tmp_path / "jobs").read_text().splitlines()
+        ]
+        assert [job["confidence"] for job in jobs] == [5, 17]
+    finally:
+        worker.close()
+
+
 def test_engine_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     base = tmp_path / "default"
     base.mkdir()
