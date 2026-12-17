@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from ..common.types import ReviewEffort
+
 from .config import (
     DEFAULT_OMR_MAX_PARALLEL_PAGES,
     MAX_OMR_PARALLEL_PAGES,
@@ -36,6 +38,9 @@ class SettingsSnapshot(dict[str, str]):
             return max(0, int(value))
         except ValueError:
             return default
+
+    def review_effort(self) -> ReviewEffort:
+        return "high" if self.get("ai_review_effort") == "high" else "low"
 
     def review_limit(self) -> int:
         return max(1, min(4, self.get_int("ai_review_concurrency", 1)))

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Literal, cast
 
 
+ReviewEffort = Literal["low", "high"]
 AccidentalMode = Literal["auto", "sharp", "flat"]
 MeasureNumberMode = Literal["all", "row_start", "none"]
 # auto：检测到真实重叠时保留 voice；preserve：只要存在多个 voice 就保留；

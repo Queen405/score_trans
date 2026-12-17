@@ -185,6 +185,7 @@ def _notation_settings(values: SettingsSnapshot) -> dict[str, object]:
         elif isinstance(default, int):
             result[name] = values.get_int(name, default)
     result["ai_review_concurrency"] = values.review_limit()
+    result["ai_review_effort"] = values.review_effort()
     return result
 
 

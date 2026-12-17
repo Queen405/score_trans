@@ -491,6 +491,7 @@ def test_published_defaults_json_parses_and_matches_schema() -> None:
         "measure_number_mode",
         "ai_review_enabled",
         "ai_review_thinking",
+        "ai_review_effort",
         "ai_review_concurrency",
         "jianpu_syntax_highlight",
         "jianpu_measure_duration_check",
