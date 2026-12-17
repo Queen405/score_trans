@@ -43,10 +43,12 @@ async def drain(tasks: TaskActions) -> None:
 def test_review_round_robin_and_isolated_failure(tmp_path: Path) -> None:
     tasks = TaskActions(TaskManager(dao=TaskDao(tmp_path / "tasks.db")))
     calls: list[str] = []
+    efforts: list[str] = []
     gate = Event()
 
     def inspect(req: AiMeasureReviewRequest) -> list[AiMeasureReviewResponse]:
         calls.append(req.part_id + req.number)
+        efforts.append(req.effort)
         assert gate.wait(5)
         if req.part_id == "B":
             raise ValueError("invalid score")
@@ -58,11 +60,12 @@ def test_review_round_robin_and_isolated_failure(tmp_path: Path) -> None:
 
     async def exercise() -> None:
         a = await tasks.reviews.submit(submission("A"), inspect)
-        b = await tasks.reviews.submit(submission("B"), inspect)
+        b = await tasks.reviews.submit(submission("B"), inspect, effort="high")
         assert tasks.reviews.busy == 1
         gate.set()
         await drain(tasks)
         assert calls == ["A0", "B0", "A1"]
+        assert efforts == ["low", "high", "low"]
         for task in a:
             event = await tasks.get_event(task.task_id)
             assert event and event.result and event.result.kind == "review"

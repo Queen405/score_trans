@@ -50,7 +50,10 @@ class AiActions:
             tasks.reviews.set_limit(settings.review_limit())
             thinking = settings.get_bool("ai_review_thinking", True)
             return await tasks.reviews.submit(
-                req, self.review_measure, thinking=thinking
+                req,
+                self.review_measure,
+                thinking=thinking,
+                effort=settings.review_effort(),
             )
 
     def review_measure(

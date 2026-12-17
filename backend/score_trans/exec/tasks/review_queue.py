@@ -14,6 +14,7 @@ from ...models.ai.schemas import (
 )
 from ...models.common.errors import failure
 from ...models.common.messages import msg
+from ...models.common.types import ReviewEffort
 from ...models.tasks.schemas import TaskSubmitResponse
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ class _Run:
     request: ReviewSubmission
     inspect: Inspect
     thinking: bool
+    effort: ReviewEffort
     pending: deque[tuple[int, str]]
     active: set[str]
 
@@ -47,7 +49,12 @@ class ReviewQueue:
         self._dispatch()
 
     async def submit(
-        self, req: ReviewSubmission, inspect: Inspect, *, thinking: bool = True
+        self,
+        req: ReviewSubmission,
+        inspect: Inspect,
+        *,
+        thinking: bool = True,
+        effort: ReviewEffort = "low",
     ) -> list[TaskSubmitResponse]:
         if req.run_id in self.runs:
             raise ValueError("Duplicate review")
@@ -60,7 +67,7 @@ class ReviewQueue:
                 await self.tasks.fail(task_id, msg("progress.interrupted"))
             raise
         self.runs[req.run_id] = _Run(
-            req, inspect, thinking, deque(enumerate(ids)), set()
+            req, inspect, thinking, effort, deque(enumerate(ids)), set()
         )
         self.ready.append(req.run_id)
         self._dispatch()
@@ -89,6 +96,7 @@ class ReviewQueue:
             measure = AiMeasureReviewRequest(
                 **req.measures[index].model_dump(),
                 thinking=run.thinking,
+                effort=run.effort,
                 document=req.document,
                 working_musicxml=req.working_musicxml,
                 musicxml_file_id=req.musicxml_file_id,
