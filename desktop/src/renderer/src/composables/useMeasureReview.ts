@@ -1,3 +1,4 @@
+import { useRecognitionReview } from './useRecognitionReview'
 import { computed, ref, watch, type Ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
@@ -99,7 +100,7 @@ function observeReview(options: Options, context: Context) {
 }
 
 function selection(options: Options, context: Context) {
-  const { selected, enabled, locked, paused, key, page, running, job, queue, report } = context
+  const { selected, enabled, locked, paused, key, page, job, queue, report } = context
   const canStart = computed(() => enabled.value && (!locked.value || paused.value))
   function select(id: string, additive: boolean): void {
     if (!enabled.value || locked.value) return
@@ -109,15 +110,19 @@ function selection(options: Options, context: Context) {
   }
 
   const sameSource = (owner: string, source: string) => owner === key.value && source === page.value && !options.final.value
-  async function start() {
+  function requestedMeasureKeys(requested?: string[]): string[] {
+    return orderMeasures(requested ?? selected.value)
+  }
+  async function start(requestedKeys?: string[], expectedText = options.text.value) {
     if (!canStart.value) return
     const owner = key.value
     const source = page.value
     await options.source()
-    if (!sameSource(owner, source) || running.value) return
+    if (expectedText !== options.text.value) return
+    if (!sameSource(owner, source) || !canStart.value) return
     const previous = paused.value ? job.value : undefined
-    const keys = previous?.pending.map(x => x.key) ?? orderMeasures(selected.value)
-    if (!keys.length || !canStart.value) return
+    const keys = previous?.pending.map(x => x.key) ?? requestedMeasureKeys(requestedKeys)
+    if (!keys.length) return
     try {
       const captured = captureJob(options, source, keys, previous)
       selected.value = []
@@ -164,6 +169,7 @@ export function useMeasureReview(options: Options) {
   const context = reviewContext(options)
   observeReview(options, context)
   const { select, start } = selection(options, context)
+  useRecognitionReview(options, context, start)
   const { resolve, edit } = editing(options, context)
   const { selected, page, job, running, enabled, locked, entries, paused } = context
   const pending = computed(() => job.value?.page === page.value ? job.value.pending : [])

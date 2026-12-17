@@ -252,6 +252,8 @@ test('restored file checks only retain identity and file references', () => {
 
 test('engine menu only selects and both recognition buttons use the displayed engine', () => {
   const footer = recognizeViewSource.split('class="card-footer"')[1].split('</NDropdown>')[0]
+  assert.match(footer, /v-model:value="store.autoReviewEnabled"/)
+  assert.doesNotMatch(recognizeViewSource, /aiVisionEnabled|aiApi[.]transcribe/)
   assert.match(footer, /@click="recognize\(\)"[\s\S]*@click="recognizeAllPages"[\s\S]*class="ai-switch"[\s\S]*<NDropdown/)
   assert.match(footer, /@select="temporaryEngine = \$event"/)
   assert.match(footer, /names\[taskEngine\]/)

@@ -118,7 +118,7 @@ ASSISTANT_MAX_TOKENS: int = _positive_i_or(
     4096,
 )
 
-# AI 视觉转写输出 token 上限：provider profile 的 max_tokens 优先，本变量为回退，再回退 4096。
+# AI 校对输出 token 上限：provider profile 的 max_tokens 优先，本变量为回退，再回退 4096。
 AI_MAX_TOKENS: int = _positive_i_or(
     "SCORE_TRANS_AI_MAX_TOKENS",
     4096,

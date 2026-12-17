@@ -35,7 +35,6 @@ def test_generation_requests_accept_accidental_mode() -> None:
     assert "accidental_mode" in schemas["PipelineByFileIdRequest"]["properties"]
     assert "accidental_mode" in schemas["FinalRenderRequest"]["properties"]
     assert "accidental_mode" in schemas["PreservingLayoutRequest"]["properties"]
-    assert "accidental_mode" in schemas["AiTranscribeRequest"]["properties"]
 
 
 def test_generation_requests_accept_measure_number_mode() -> None:

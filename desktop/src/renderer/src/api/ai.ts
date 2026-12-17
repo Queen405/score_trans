@@ -14,7 +14,6 @@ import type {
   AiChatRequest,
   AiChatResponse,
   AiChatSession,
-  AiTranscribeRequest,
   ReviewSubmission,
   TaskSubmitResponse,
 } from '../models/types'
@@ -26,10 +25,6 @@ interface ChatStreamHandlers {
 }
 
 export const aiApi = {
-  transcribe(req: AiTranscribeRequest): Promise<ApiResult<TaskSubmitResponse>> {
-    return apiFetch('/ai/transcribe', { method: 'POST', json: req })
-  },
-
   submitReview(req: ReviewSubmission): Promise<ApiResult<TaskSubmitResponse[]>> {
     return apiFetch('/ai/review-tasks', { method: 'POST', json: req })
   },

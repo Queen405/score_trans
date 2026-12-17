@@ -25,7 +25,7 @@ _PROFILE_ENV_NAMES: dict[LlmProviderKind, str] = {
 }
 _KIND_LABELS: dict[LlmProviderKind, str] = {
     "ocr": "OCR",
-    "ai": "AI 视觉转写",
+    "ai": "AI 校对",
     "assistant": "工作台 AI 助手",
 }
 _BUILTIN_PROVIDER_NAMES = {

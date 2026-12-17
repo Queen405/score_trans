@@ -76,7 +76,7 @@ const settings: typeof zhSettings = {
     apiKeyPlaceholder: 'Enter API key',
     currentModel: 'Current model',
     ocr: 'Score OCR',
-    ai: 'AI vision transcription',
+    ai: 'AI proofreading',
     assistant: 'Workbench assistant',
     statusLoading: 'Checking',
     statusError: 'Status unknown',

@@ -155,10 +155,15 @@
             </template>
             {{ t('recognize.toolbar.recognizeAll') }}
           </n-button>
-          <div class="ai-switch">
-            <span>{{ t('recognize.toolbar.aiVision') }}</span>
+          <div
+            class="ai-switch"
+            :title="t(settings.aiReviewEnabled ? 'recognize.toolbar.reviewHint' : 'issue.reviewDisabled')"
+          >
+            <span>{{ t('convert.review.action') }}</span>
             <n-switch
-              v-model:value="aiVisionEnabled"
+              v-model:value="store.autoReviewEnabled"
+              :aria-label="t('recognize.toolbar.reviewHint')"
+              :disabled="!settings.aiReviewEnabled"
               size="small"
             />
           </div>
@@ -184,7 +189,6 @@
             class="selection-count"
           >{{ t('recognize.selection.count', { n: selectedPageCount }) }}</span>
           <NDropdown
-            v-if="!aiVisionEnabled"
             trigger="click"
             :options="options"
             @select="temporaryEngine = $event"
@@ -372,16 +376,17 @@ import {
 } from '@vicons/ionicons5'
 import { NButton, NDropdown, NIcon, NProgress, NSelect, NSwitch } from 'naive-ui'
 import { t, present } from '../i18n'
+import { useSettingsStore } from '../stores/settings'
 import { useRecognitionLinks } from '../composables/useRecognitionLinks'
 import { useRecognition } from '../composables/useRecognition'
 import { useRecognitionThumbnails } from '../composables/recognition/useRecognitionThumbnails'
 import { useRecognitionImages } from '../composables/recognition/useRecognitionImages'
 
+const settings = useSettingsStore()
 const store = useWorkspaceStore()
 const log = useLogStore()
 const { openWebsite, openGithub, qqOpen, qqWrapRef, toggleQq } = useRecognitionLinks()
 
-const aiVisionEnabled = ref(false)
 const {
   instrumentProfile, selectedPageIds, activePublicationError,
   targetFromPage, instrumentProfileFromText, submitRecognitionTargets,
@@ -557,7 +562,6 @@ watch([() => store.currentBatchId, selected], () => {
 async function submitPages(pages: TaskPage[]): Promise<void> {
   const targets = pages.map(page => targetFromPage(page, { resetInstrumentProfile: true }))
   if (!targets.length) return
-  if (aiVisionEnabled.value) return submitRecognitionTargets(targets, 'ai')
   const engine = taskEngine.value
   await refresh()
   const needsEngine = targets.some(item => !/\.(xml|mxl|musicxml)$/i.test(item.inputFileName))

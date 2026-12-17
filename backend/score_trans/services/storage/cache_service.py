@@ -10,7 +10,7 @@ from ...models.settings.config import ToolConfig
 from ..files.upload_service import UploadService
 from ..settings.settings_service import SettingsService
 
-SCRATCH_DIR_NAMES = ("audiveris", "pipeline", "ai_transcribe", "render-navigation")
+SCRATCH_DIR_NAMES = ("audiveris", "pipeline", "render-navigation")
 
 
 @dataclass(slots=True)

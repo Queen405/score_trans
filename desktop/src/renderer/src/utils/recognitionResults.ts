@@ -1,9 +1,9 @@
 import { isLocalized, type LocalizedMessage } from '../i18n/notice'
-import type { AiTranscribeResponse, InstrumentProfile, PipelineResponse } from '../models/types'
+import type { InstrumentProfile, PipelineResponse } from '../models/types'
 import type { TaskPage } from '../models/workspace'
 
 /** 识别结果的结构判别和展示字段。任务完成后先核验结果类型，再读取对应的谱面字段。 */
-export type RecognitionMode = 'omr' | 'ai'
+export type RecognitionMode = 'omr'
 
 export interface RecognitionTarget {
   pageId: string
@@ -54,13 +54,6 @@ export function isPipelineResponse(value: unknown): value is PipelineResponse {
 function hasSvgFile(page: unknown): boolean {
   return !!page && typeof page === 'object' && 'svg_file_id' in page
     && hasText(page.svg_file_id)
-}
-
-export function isAiTranscribeResponse(value: unknown): value is AiTranscribeResponse {
-  if (!value || typeof value !== 'object') return false
-  const record = value as Record<string, unknown>
-  return record.kind === 'transcription' && typeof record.merged_jianpu_text === 'string'
-    && Array.isArray(record.pages)
 }
 
 export function sourceOverlayId(page: { overlay_file_id?: string | null; overlay_svg_file_id?: string | null }): string {

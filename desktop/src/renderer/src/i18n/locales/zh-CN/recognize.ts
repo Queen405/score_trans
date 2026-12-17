@@ -30,10 +30,10 @@ const recognize = {
     draft: '草稿：{label}',
   },
   toolbar: {
+    reviewHint: '识别完成后，自动校对有语法错误或警告的小节',
     recognize: '识别并自动填充',
     recognizeSelected: '识别选中 {n} 张',
     recognizeAll: '批量识别全部',
-    aiVision: 'AI 视觉识别',
   },
   selection: {
     count: '已选 {n}',
@@ -42,7 +42,6 @@ const recognize = {
     background: '后台处理中',
     parallel: '{n} 个后台任务处理中（含排队）',
     done: '本页识别结果已保存',
-    aiDone: 'AI 转写完成',
     rerendering: '正在重新渲染',
     taskFailed: '任务失败',
     processing: '处理中',
@@ -93,10 +92,8 @@ const recognize = {
     historyCreateFailed: '无法创建完整历史记录，识别未开始：{detail}',
     historyStatusFailed: '无法更新历史状态，识别未开始：{detail}',
     submitted: '已提交 {n} 个{label}后台任务',
-    aiDone: 'AI 转写完成：{name}',
   },
   mode: {
-    ai: 'AI 视觉识别',
     omr: 'OMR 识别',
   },
   error: {
@@ -110,8 +107,6 @@ const recognize = {
     noInputFileId: '无输入文件 ID，请重新上传图片',
     omrFormat: '后台任务返回了无法识别的 OMR 结果格式',
     batchChanged: '识别批次已更新，请重新打开批次后继续',
-    aiFormat: '后台任务返回了无法识别的 AI 结果格式',
-    aiNoPage: 'AI 未返回任何页面',
     noResult: '任务完成但没有返回结果',
     unknownResult: '后台任务返回了无法识别的结果格式',
     backendDown: '后端未启动或网络异常，请检查后端是否在运行',
@@ -127,7 +122,6 @@ const recognize = {
     saveTaskIdFailed: '保存后台任务编号失败：{detail}',
     saveHistoryResultFailed: '保存后台历史结果失败：{detail}',
     recognizeDone: '本页识别结果已保存：{name}',
-    aiDone: 'AI 转写完成：{name}',
     finalizeBatchFailed: '按页序生成简谱失败：{detail}',
     clearRenderFailed: '清理连续 A4 渲染页失败：{detail}',
     saveBatchJianpuFailed: '保存批次简谱文本失败：{detail}',

@@ -94,7 +94,6 @@ const singular: Record<string, string> = {
   'recognize.publication.blocked': 'Recognition saved. Correct 1 error before generating continuous A4 pages. First issue: {detail}',
   'recognize.progress.parallel': '1 background task (including queued)',
   'recognize.transcription.savedForRetry': 'Saved recognition results for 1 page. You can retry transcription.',
-  'progress.aiPrepared': 'Prepared 1 page',
   'warning.unmapped': 'Page {page} has 1 unmapped notehead. Correct the source and recognize it again.',
   'warning.unmappedSource': 'The score has 1 unmapped notehead. Correct the source and recognize it again.',
 }

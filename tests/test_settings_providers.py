@@ -8,7 +8,6 @@ from pathlib import Path
 import httpx
 import pytest
 import score_trans.services.settings.defaults as settings_defaults_module
-from PIL import Image
 from pydantic import ValidationError
 from score_trans.api.app import create_app
 from score_trans.dao.ai.chat_dao import AiChatDao
@@ -17,7 +16,7 @@ from score_trans.exec.settings.actions import SettingsActions
 from score_trans.models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
 from score_trans.models.settings.schemas import SettingsUpdateRequest
 from score_trans.services.ai.chat_service import AiChatService
-from score_trans.services.ai.transcription import AiTranscriptionService
+from score_trans.services.ai.review_provider import create_review_provider
 from score_trans.services.ocr.providers import create_configured_ocr_provider
 from score_trans.services.settings.api_keys import provider_api_key_name
 from score_trans.services.settings.defaults import settings_defaults
@@ -142,12 +141,12 @@ def test_configured_services_use_saved_endpoint_and_model_overrides(
         lambda: dao,
     )
     monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        "score_trans.services.ai.review_provider.configured_settings_dao",
         lambda: dao,
     )
 
     ocr_provider = create_configured_ocr_provider()
-    ai_provider = AiTranscriptionService().provider
+    ai_provider = create_review_provider()
     chat = AiChatService(
         dao=AiChatDao(tmp_path / "ai-chat.db"),
         settings=dao,
@@ -291,11 +290,11 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
         "score_trans.services.ocr.providers.configured_settings_dao", lambda: dao
     )
     monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        "score_trans.services.ai.review_provider.configured_settings_dao",
         lambda: dao,
     )
     ocr = create_configured_ocr_provider()
-    vision = AiTranscriptionService().provider
+    vision = create_review_provider()
     assistant = AiChatService(
         dao=AiChatDao(tmp_path / "chat.db"), settings=dao
     ).provider
@@ -310,25 +309,16 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
         "reasoning_effort": "max",
     }
 
-    image_path = tmp_path / "sheet.png"
-    Image.new("RGB", (12, 12)).save(image_path)
     sent = []
 
     def post(url, *, json, headers, timeout):
         assert url == "https://api.deepseek.com/chat/completions"
         assert json["model"] == "deepseek-flash"
         sent.append(headers["Authorization"])
+        assert json["max_tokens"] == 8192
+        assert json["thinking"] == {"type": "disabled"}
+        content = "确认"
         finish_reason = "stop"
-        if json.get("response_format"):
-            assert json["max_tokens"] == 393_216
-            assert json["messages"][1]["content"][1]["type"] == "image_url"
-            content = '{"jianpu_text":"1=C\\n4/4\\n1 2 3 4 |"}'
-            if len(sent) == 1:
-                finish_reason = "length"
-        else:
-            assert json["max_tokens"] == 8192
-            assert json["thinking"] == {"type": "disabled"}
-            content = "确认"
         return httpx.Response(
             200,
             request=httpx.Request("POST", url),
@@ -340,14 +330,11 @@ def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoin
         )
 
     monkeypatch.setattr("score_trans.services.ai.providers._http.httpx.post", post)
-    assert "1 2 3 4 |" in vision.transcribe_page(image_path).jianpu_text
     assert (
         assistant.chat([{"role": "user", "content": "测试"}], enable_thinking=False)
         == "确认"
     )
     assert sent == [
-        "Bearer ai-test-key",
-        "Bearer ai-test-key",
         "Bearer assistant-test-key",
     ]
 
@@ -363,7 +350,7 @@ def test_removed_model_settings_cannot_supply_endpoints_or_keys(
         dao.set(f"{kind}_model", "old-model")
         dao.set(f"{kind}_api_key", "old-key")
     monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        "score_trans.services.ai.review_provider.configured_settings_dao",
         lambda: dao,
     )
     monkeypatch.setattr("score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "")
@@ -380,7 +367,7 @@ def test_removed_model_settings_cannot_supply_endpoints_or_keys(
     )
     assert not response.ai_api_key_set and not response.assistant_api_key_set
 
-    vision = AiTranscriptionService().provider
+    vision = create_review_provider()
     assert (vision.base_url, vision.model, vision.api_key) == (
         "https://api.deepseek.com",
         "deepseek-flash",
@@ -409,14 +396,14 @@ def test_named_vision_profile_only_reads_its_own_api_key(tmp_path, monkeypatch) 
     dao.set("ai_provider", "agnes_3_0_flash")
     dao.set("ai_api_key", "persisted-agnes-key")
     monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        "score_trans.services.ai.review_provider.configured_settings_dao",
         lambda: dao,
     )
     dao.set("agnes_3_0_flash_api_key", "agnes-key")
-    vision = AiTranscriptionService().provider
+    vision = create_review_provider()
     assert vision.api_key == ""
     dao.set("deepseek_official_vision_api_key", "vision-key")
-    vision = AiTranscriptionService().provider
+    vision = create_review_provider()
     assert vision.api_key == "vision-key"
 
 

@@ -445,7 +445,6 @@ def test_task_result_schema_discriminates_all_current_engines() -> None:
         "pipeline",
         "recognition",
         "review",
-        "transcription",
     }
     with pytest.raises(ValidationError):
         adapter.validate_python({"musicxml_file_id": "a", "musicxml_filename": "b"})
