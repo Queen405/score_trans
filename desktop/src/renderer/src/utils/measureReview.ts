@@ -71,21 +71,74 @@ export function decide(run: ReviewRun, text: string, entry: Suggestion, accept: 
   return text
 }
 
-export function reviewLines(text: string, entries: Suggestion[]) {
-  let offset = 0
-  let index = 0
-  return text.split('\n').map(original => {
-    const start = offset
-    offset += original.length + 1
-    const changes: Suggestion[] = []
-    while (index < entries.length && entries[index]!.offset < offset) changes.push(entries[index++]!)
-    let proposed = original
-    for (const entry of [...changes].reverse()) {
-      const at = entry.offset - start
-      proposed = proposed.slice(0, at) + entry.change.after + proposed.slice(at + entry.change.before.length)
+interface DisplayRow {
+  kind: 'plain' | 'original' | 'proposed'
+  lineIndex: number
+  start: number
+  text: string
+  actions: Suggestion[]
+}
+
+function replacementLines(source: string, start: number, entries: Suggestion[]): string[] {
+  let proposed = source
+  for (const { offset, change } of [...entries].reverse()) {
+    const at = offset - start
+    proposed = proposed.slice(0, at) + change.after + proposed.slice(at + change.before.length)
+  }
+  return proposed.split('\n')
+}
+
+// A change can consume line breaks or insert several lines. Apply it once to its full source span.
+export function reviewDisplayRows(text: string, entries: Suggestion[], grouped: boolean): DisplayRow[] {
+  const lines = text.split('\n')
+  const result: DisplayRow[] = []
+  let start = 0
+  let next = 0
+  let lineIndex = 0
+  while (lineIndex < lines.length) {
+    const blockStart = start
+    const first = next
+    let end = start
+    do {
+      const line = lines[lineIndex]!
+      const stop = start + line.length
+      while (next < entries.length && entries[next]!.offset <= stop) {
+        const entry = entries[next++]!
+        end = Math.max(end, entry.offset + entry.change.before.length)
+      }
+      result.push({ kind: next > first ? 'original' : 'plain', lineIndex, start, text: line, actions: [] })
+      start = stop + 1
+      lineIndex++
+    } while (lineIndex < lines.length && end >= start)
+    if (next === first) continue
+    const block = entries.slice(first, next)
+    const proposed = replacementLines(text.slice(blockStart, start - 1), blockStart, block)
+    for (const line of proposed) {
+      result.push({ kind: 'proposed', lineIndex: -1, start: blockStart, text: line, actions: [] })
     }
-    return { original, proposed, changes, start }
-  })
+  }
+  return groupReviewRows(result, entries, grouped)
+}
+
+function groupReviewRows(rows: DisplayRow[], entries: Suggestion[], grouped: boolean): DisplayRow[] {
+  const output: DisplayRow[] = []
+  let next = 0
+  for (let i = 0; i < rows.length;) {
+    if (rows[i]!.kind === 'plain') {
+      output.push(rows[i++]!)
+      continue
+    }
+    const start = i
+    while (i < rows.length && rows[i]!.kind !== 'plain') i++
+    const block = rows.slice(start, i)
+    const proposed = block.filter(row => row.kind === 'proposed')
+    const first = next
+    while (next < entries.length && entries[next]!.offset < (rows[i]?.start ?? Infinity)) next++
+    proposed[grouped ? proposed.length - 1 : 0]!.actions = entries.slice(first, next)
+    if (grouped) output.push(...block.filter(row => row.kind === 'original'), ...proposed)
+    else output.push(...block)
+  }
+  return output
 }
 
 export function decideLine(run: ReviewRun, text: string, entries: Suggestion[], accept: boolean) {

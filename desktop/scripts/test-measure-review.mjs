@@ -67,20 +67,20 @@ test('Copista uses full barlines across a grand staff and ignores short rest str
 })
 
 test('a single row decision applies multiple changes and preserves surrounding lines', () => {
-  const { reviewLines, decideLine } = load('utils/measureReview.ts')
-  const text = '1 2 3 | 4 5 |\n6 7 |'
+  const { reviewDisplayRows, decideLine } = load('utils/measureReview.ts')
+  const text = '1 2 3 | 4 5 |\n\n6 7 |'
   const run = { items: [
     reviewItem({ start: 0, original_text: '1 2 3', result: '#1 2 5' }),
     reviewItem({ start: 8, original_text: '4 5', result: 'q4 5' }),
-    reviewItem({ start: 14, original_text: '6 7', result: '3 2' }),
+    reviewItem({ start: 15, original_text: '6 7', result: '3 2' }),
   ] }
-  const [first] = reviewLines(text, suggestions(run, text))
-  assert.equal(first.proposed, '#1 2 5 | q4 5 |')
-  const updated = decideLine(run, text, first.changes, true)
-  assert.equal(updated, '#1 2 5 | q4 5 |\n6 7 |')
-  assert.throws(() => decideLine(run, updated, first.changes, true))
-  const [, second] = reviewLines(updated, suggestions(run, updated))
-  assert.equal(decideLine(run, updated, second.changes, false), updated)
+  const [, first] = reviewDisplayRows(text, suggestions(run, text), false)
+  assert.equal(first.text, '#1 2 5 | q4 5 |')
+  const updated = decideLine(run, text, first.actions, true)
+  assert.equal(updated, '#1 2 5 | q4 5 |\n\n6 7 |')
+  assert.throws(() => decideLine(run, updated, first.actions, true))
+  const [, , , second] = reviewDisplayRows(updated, suggestions(run, updated), false)
+  assert.equal(decideLine(run, updated, second.actions, false), updated)
   assert.deepEqual(suggestions(run, updated), [])
 })
 
@@ -259,4 +259,53 @@ test('only freshly recognized pages can start review, once and with matching dia
   store.markBatchJianpuClean()
   await validate()
   assert.deepEqual(calls, [['1']])
+})
+
+test('grouped review keeps one gutter cell per displayed line across insertions and deletions', () => {
+  const { reviewDisplayRows } = load('utils/measureReview.ts')
+  const text = '1 |\n2 |\n3 |\n4 |'
+  for (const result of ['1 |\n5 |\n\n6 |\n3 |\n4 |', '1 |\n4 |', '1 |\n5 |\n4 |']) {
+    const run = { items: [reviewItem({ start: 0, original_text: text, result })] }
+    const entries = suggestions(run, text)
+    const rows = reviewDisplayRows(text, entries, true)
+    assert.deepEqual(rows.filter(r => r.kind !== 'proposed').map(r => r.lineIndex), [0, 1, 2, 3])
+    assert.equal(rows.filter(r => r.kind !== 'original').map(r => r.text).join('\n'), result)
+    assert.ok(rows.every(r => !r.text.includes('\n')))
+    assert.deepEqual(rows.flatMap(r => r.actions), entries)
+  }
+})
+
+test('bulk recognition decisions preserve earlier individual decisions', async () => {
+  const { ref, nextTick } = await import('vue')
+  for (const acceptAll of [true, false]) {
+    const text = ref('// @page 1\n1 |\n2 |\n3 |')
+    const store = {
+      currentBatchId: 'batch',
+      currentBatchJianpuPendingPageIds: ['page'],
+      currentBatchPages: [{ id: 'page', jianpuText: '4 |\n2 |\n5 |' }],
+      get currentBatchJianpuText() { return text.value },
+      setBatchJianpuText(value) { text.value = value },
+      clearBatchJianpuPendingPages() { this.currentBatchJianpuPendingPageIds = [] },
+      setBatchRenderPageFileIds() {},
+    }
+    const loadCommands = createLoader({
+      '../stores/workspace': { useWorkspaceStore: () => store },
+      '../stores/settings': { useSettingsStore: () => ({}) },
+      '../stores/log': { useLogStore: () => ({}) },
+      '../api/convert': {}, '../api/client': {}, '../i18n': { t: key => key },
+      'naive-ui': { useMessage: () => ({ success() {} }) },
+    })
+    const commands = loadCommands('composables/useWorkspaceCommands.ts').useWorkspaceCommands({
+      publication: { layoutEditorOpen: ref(false), setFinalSvgFileIds() {} },
+      journal: {}, outputErrors: {}, jianpuText: text,
+    })
+    const first = '// @page 1\n' + (acceptAll ? '1 |' : '4 |')
+    commands.applyRecognitionDiffText(first + '\n2 |\n3 |', first + '\n2 |\n5 |')
+    await nextTick()
+    if (acceptAll) commands.acceptPendingRecognitionResults()
+    else commands.rejectPendingRecognitionResults()
+    assert.equal(text.value, first + '\n2 |\n' + (acceptAll ? '5 |' : '3 |'))
+    assert.equal(commands.recognitionDiff.value, null)
+    assert.deepEqual(store.currentBatchJianpuPendingPageIds, [])
+  }
 })
