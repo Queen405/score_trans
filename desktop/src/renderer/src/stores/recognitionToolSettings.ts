@@ -14,6 +14,7 @@ export function recognitionToolSettings(
     audiveris_max_heap: next.audiverisMaxHeap as '1g' | '2g' | '3g' | '4g',
     ai_review_enabled: next.aiReviewEnabled,
     ai_review_thinking: next.aiReviewThinking,
+    ai_review_effort: next.aiReviewEffort,
     ai_review_concurrency: next.aiReviewConcurrency,
     omr_max_parallel_pages: next.omrMaxParallelPages,
     audiveris_max_pixel_count: next.audiverisMaxPixelCount,

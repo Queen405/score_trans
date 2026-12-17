@@ -140,7 +140,7 @@ export const settingsGroups: SettingsGroup[] = [
   ] },
   { category: 'conversion', title: 'conversion.review', fields: [
     { id: 'aiReviewEnabled', label: 'conversion.reviewEnabled', keywords: '五线谱 小节 悬浮 选中 AI proofreading' },
-    { id: 'aiReviewThinking', label: 'conversion.reviewThinking', keywords: 'AI 校对 思考 推理 thinking reasoning' },
+    { id: 'aiReviewThinking', label: 'conversion.reviewThinking', keywords: 'AI 校对 思考 推理 thinking reasoning DeepSeek 校对思考强度 low high' },
     { id: 'aiReviewConcurrency', label: 'conversion.reviewConcurrency', keywords: 'AI 校对 并发 并行 parallel' },
   ] },
   { category: 'conversion', title: 'conversion.editor', fields: [

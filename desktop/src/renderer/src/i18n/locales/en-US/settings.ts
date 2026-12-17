@@ -146,6 +146,7 @@ const settings: typeof zhSettings = {
     review: 'AI proofreading',
     reviewEnabled: 'Enable staff score proofreading',
     reviewThinking: 'Enable thinking during proofreading',
+    reviewEffort: 'Proofreading reasoning effort',
     reviewConcurrency: 'Concurrent measures',
     measureDurationCheck: 'Check measure duration',
     defaultExportPlaceholder: 'Choose a default export directory',

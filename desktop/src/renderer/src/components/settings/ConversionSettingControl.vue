@@ -42,13 +42,23 @@
     :options="polyphonyModeOptions"
     :label="label"
   />
-  <NSwitch
+  <div
     v-else-if="field === 'aiReviewThinking'"
-    v-model:value="settings.draft.aiReviewThinking"
-    :disabled="!settings.draft.aiReviewEnabled"
-    :aria-label="label"
-    size="small"
-  />
+    class="sv-review-thinking"
+  >
+    <NSwitch
+      v-model:value="settings.draft.aiReviewThinking"
+      :disabled="!settings.draft.aiReviewEnabled"
+      :aria-label="label"
+      size="small"
+    />
+    <SettingsChoice
+      v-model="settings.draft.aiReviewEffort"
+      :disabled="!settings.draft.aiReviewEnabled || !settings.draft.aiReviewThinking"
+      :label="t('settings.conversion.reviewEffort')"
+      :options="reviewEfforts"
+    />
+  </div>
   <SettingsChoice
     v-else-if="field === 'aiReviewConcurrency'"
     v-model="settings.draft.aiReviewConcurrency"
@@ -84,6 +94,7 @@ import { useSettingsText } from './useSettingsText'
 defineProps<{ field: SettingId; label: string }>()
 const t = useSettingsText()
 const settings = useSettingsStore()
+const reviewEfforts = (['low', 'high'] as const).map(value => ({ value, label: value }))
 const reviewLimits = [1, 2, 3, 4].map(value => ({ value, label: String(value) }))
 
 type KeyAccidental = 'sharp' | 'flat' | 'natural'
@@ -193,6 +204,14 @@ const measureNumberModeOptions = computed<{ label: string; value: MeasureNumberM
 </script>
 
 <style scoped>
+.sv-review-thinking {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 3fr);
+  align-items: center;
+  column-gap: 12px;
+  width: min(100%, 388px);
+}
+
 .sv-key-pickers {
   display: grid;
   align-items: center;
