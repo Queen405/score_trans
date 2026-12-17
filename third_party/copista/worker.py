@@ -21,15 +21,36 @@ def send(**event: Any) -> None:
     print(json.dumps(event, default=float), file=sys.__stdout__, flush=True)
 
 
-def recognized(rd, mapped: set[int]):
+def recognized(rd):
+    """Yield only symbols accepted by the same decision used by the writer.
+
+    ``rd.layout.syms`` still contains detector hypotheses rejected by the
+    evidence/rhythm pass.  Drawing those hypotheses made the final overlay
+    disagree with MusicXML, most visibly for barlines which remained blue in
+    the overlay while ``write.write`` kept them out of measure boundaries.
+    Low-confidence candidates are rendered separately by ``export``.
+    """
     for sym in rd.layout.syms:
         if sym.synthetic:
             continue
         accepted = write._real(rd, sym.i)
-        if not accepted and (sym.cand or sym.i in rd.tok) and sym.i not in mapped:
+        if not accepted:
             continue
-        name = write._cls(rd, sym.i) if accepted else sym.cls
-        yield sym.i, name, sym.box, sym.p
+        yield sym.i, write._cls(rd, sym.i), sym.box, sym.p
+
+
+def _confidence(job: dict[str, Any]) -> tuple[int, float]:
+    """Return the per-job detector thresholds sent by the desktop settings."""
+    value = job.get("confidence", 5)
+    try:
+        confidence = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid Copista confidence: {value!r}") from exc
+    if not 1 <= confidence <= 50:
+        raise ValueError(
+            f"Copista confidence must be between 1 and 50, got {confidence}"
+        )
+    return confidence, confidence / 100
 
 
 def symbol(a: dict) -> str:
@@ -113,7 +134,7 @@ def export(rd, dets, im, out: Path, version: str, weak) -> None:
         write._direction = emit_direction
     mapped = {a["si"] for a in items}
     paths = dict.fromkeys(mapped, "")
-    inspections = render(im, recognized(rd, mapped), out / "final.png", paths, weak)
+    inspections = render(im, recognized(rd), out / "final.png", paths, weak)
     for mark in inspections:
         mark["attention"] = context(rd, mark["inter_id"])
     weak_marks = [m for m in inspections if m.get("low_confidence")]
@@ -190,10 +211,11 @@ def serve() -> None:
 
         def detect_page(*args, **kwargs):
             nonlocal first
+            confidence, threshold = _confidence(job)
             rows = run(
                 *args,
                 **kwargs,
-                conf=job.get("confidence", 5) / 100,
+                conf=threshold,
                 cand_conf=job.get("candidate_floor", 1) / 100
                 if job.get("candidates")
                 else None,
@@ -204,7 +226,9 @@ def serve() -> None:
                 (i, row["cls"], row["xyxy"], row["conf"]) for i, row in enumerate(rows)
             )
             render(im, marks, out / (stage + ".png"))
-            send(stage=stage)
+            # Keep the effective value in the event stream so the backend log
+            # and any future UI diagnostics can prove which setting was used.
+            send(stage=stage, confidence=confidence)
             return rows
 
         det.run_array = detect_page
@@ -217,7 +241,7 @@ def serve() -> None:
             attention=job.get("attention", False),
             image=im,
         )
-        render(im, recognized(rd, set()), out / "context.png")
+        render(im, recognized(rd), out / "context.png")
         send(stage="context")
         weak = (
             (i, r["cls"], r["xyxy"], r["conf"])
