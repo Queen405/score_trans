@@ -5,7 +5,9 @@ import type zhConvert from '../zh-CN/convert'
 const convert: typeof zhConvert = {
   history,
   review: {
-    cleanLog: 'AI review complete · Batch {batch} · {measure} · No issues found',
+    attention: 'Review {count} bars',
+    incompleteLog: 'AI review · Batch {batch} · {measure} · Incomplete response, retry',
+    cleanLog: 'AI review complete · Batch {batch} · {measure} · AI found no issues',
     failedLog: 'AI review failed · Batch {batch} · {measure} · {msg}',
     resume: 'Resume review',
     paused: 'Paused',
@@ -15,7 +17,7 @@ const convert: typeof zhConvert = {
     accept: 'Accept',
     reject: 'Reject',
     dismiss: 'Dismiss remaining suggestions',
-    missing: 'Check source image, overlay, note mapping and MusicXML',
+    missing: 'Check source image, note mapping and MusicXML',
     storage: 'Cannot access pending suggestions. Resolve changes before leaving.',
     stale: 'Score changed. Please review again',
     error: 'Review failed',

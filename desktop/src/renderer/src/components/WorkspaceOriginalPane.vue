@@ -10,6 +10,11 @@
         class="panel-filename"
         :title="store.originalFileName"
       >{{ store.originalFileName }}</span>
+      <span
+        v-if="reviewEnabled && review.attention.value.length"
+        class="review-attention"
+        :title="review.attention.value.join(' · ')"
+      >{{ t('convert.review.attention', { count: review.attention.value.length }) }}</span>
       <n-button
         v-if="reviewEnabled && !recognizingCurrentPage && store.sourceMapFileId"
         size="tiny"
@@ -189,6 +194,7 @@ defineExpose({ locateSource, prepareReview })
 
 <style scoped src="../styles/WorkspacePanel.css"></style>
 <style scoped>
+.review-attention { color: var(--warning); font-size: 12px; white-space: nowrap; }
 .panel-head-title {
   flex: 0 0 auto;
   white-space: nowrap;

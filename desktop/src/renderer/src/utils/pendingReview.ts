@@ -3,6 +3,7 @@ import type { AiMeasureReviewResponse } from '../models/types'
 
 const prefix = 'score-trans:pending-review:'
 export const reviewQueuePrefix = 'score-trans:review-queue:'
+const attentionPrefix = 'score-trans:review-attention:'
 
 export function savePendingReview(batch: number, text: string, run: ReviewRun): void {
   const rows = pendingMeasures(run)
@@ -14,7 +15,18 @@ function validRow(row: AiMeasureReviewResponse): boolean {
   return Number.isSafeInteger(row.start) && row.start >= 0
     && typeof row.original_text === 'string' && !!row.original_text.trim()
     && typeof row.result === 'string' && !!row.result.trim()
-    && !/[|\r\n]/.test(row.original_text + row.result)
+}
+
+export function saveReviewAttention(batch: number, text: string, measures: string[]): void {
+  const key = attentionPrefix + batch
+  if (!measures.length) localStorage.removeItem(key)
+  else localStorage.setItem(key, JSON.stringify({ text, measures: [...new Set(measures)] }))
+}
+
+export function loadReviewAttention(batch: number, text: string): string[] {
+  const saved = JSON.parse(localStorage.getItem(attentionPrefix + batch) ?? 'null')
+  return saved?.text === text && Array.isArray(saved.measures)
+    && saved.measures.every((item: unknown) => typeof item === 'string') ? saved.measures : []
 }
 
 export function loadPendingReview(batch: number, text: string): ReviewRun | undefined {
@@ -32,6 +44,6 @@ export function clearPendingReviews(batch?: number): void {
     localStorage.removeItem(reviewQueuePrefix + batch)
   }
   else for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(prefix) || key.startsWith(reviewQueuePrefix)) localStorage.removeItem(key)
+    if (key.startsWith(prefix) || key.startsWith(reviewQueuePrefix) || key.startsWith(attentionPrefix)) localStorage.removeItem(key)
   }
 }

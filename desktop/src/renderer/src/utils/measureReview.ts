@@ -20,7 +20,7 @@ export function orderMeasures(keys: string[]): string[] {
 export function reviewItem(response: AiMeasureReviewResponse): ReviewItem {
   const { original_text: original, result, start } = response
   const base = original.match(/\s+|\S+/g) ?? []
-  const target = result === '没问题' ? base : result.match(/\s+|\S+/g) ?? []
+  const target = result.match(/\s+|\S+/g) ?? []
   const edits = sequenceEdits(base, target, 256) ?? [{ start: 0, end: base.length, replacement: target }]
   const changes = edits.map(edit => ({
     start: base.slice(0, edit.start).join('').length,
@@ -127,7 +127,7 @@ export function pendingMeasures(run: ReviewRun): AiMeasureReviewResponse[] {
   for (const item of [...run.items].sort((a, b) => a.start - b.start)) {
     const original = reconstruct(item, false)
     const result = reconstruct(item, true)
-    if (result !== original) pending.push({ start: item.start + shift, original_text: original, result })
+    if (result !== original) pending.push({ status: 'suggestion', start: item.start + shift, original_text: original, result })
     shift += original.length - item.original.length
   }
   return pending

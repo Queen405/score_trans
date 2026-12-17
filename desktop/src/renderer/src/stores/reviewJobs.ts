@@ -6,9 +6,9 @@ import { taskSession } from '../composables/taskSession'
 import { t } from '../i18n'
 import { errorNotice, notice } from '../i18n/notice'
 import { useLogStore } from './log'
-import type { ReviewSubmission } from '../models/types'
+import type { AiMeasureReviewResponse, ReviewSubmission } from '../models/types'
 import { receiveReview, type ReviewDocument, type ReviewTarget } from '../utils/reviewDocument'
-import { loadPendingReview, savePendingReview, reviewQueuePrefix as prefix } from '../utils/pendingReview'
+import { loadPendingReview, savePendingReview, loadReviewAttention, saveReviewAttention, reviewQueuePrefix as prefix } from '../utils/pendingReview'
 
 export interface ReviewJob extends ReviewDocument {
   id: string
@@ -16,6 +16,7 @@ export interface ReviewJob extends ReviewDocument {
   batch: number | null
   paused: boolean
   error: string
+  attention?: string[]
 }
 
 type Report = (msg: string) => void
@@ -25,7 +26,8 @@ function persist(job: ReviewJob, report: Report) {
   if (!job.batch) return
   try {
     savePendingReview(job.batch, job.text, job.diff)
-    if (!job.pending.length) localStorage.removeItem(prefix + job.batch)
+    saveReviewAttention(job.batch, job.text, job.attention ?? [])
+    if (!job.pending.length && !job.attention?.length) localStorage.removeItem(prefix + job.batch)
     else {
       const { id, page, pending, text } = job
       localStorage.setItem(prefix + job.batch, JSON.stringify({ id, page, pending, text }))
@@ -37,11 +39,13 @@ function persist(job: ReviewJob, report: Report) {
 
 function restoredJob(batch: number, text: string): ReviewJob | undefined {
   const diff = loadPendingReview(batch, text) ?? { items: [] }
+  const attention = loadReviewAttention(batch, text)
   const data = JSON.parse(localStorage.getItem(prefix + batch) ?? 'null')
   if (data?.text === text && Array.isArray(data.pending) && data.pending.length) {
-    return { ...data, batch, diff, paused: !data.pending.every((p: ReviewTarget) => p.taskId), error: '' }
+    return { ...data, batch, diff, attention, paused: !data.pending.every((p: ReviewTarget) => p.taskId), error: '' }
   }
   if (diff.items.length) return { id: '', batch, page: '', text, pending: [], paused: false, diff, error: '' }
+  if (attention.length) return { id: '', batch, page: '', text, pending: [], paused: false, diff, attention, error: '' }
   return undefined
 }
 
@@ -95,9 +99,7 @@ async function follow(job: ReviewJob, target: ReviewTarget, signal: AbortSignal,
       throw new Error(t('convert.review.stale'))
     }
     persist(job, report)
-    if (result.rows.every(row => row.result === '没问题' || row.result === row.original_text)) {
-      useLogStore().addLog(notice('convert.review.cleanLog', { batch: job.batch ?? job.page, measure: target.key }))
-    }
+    logOutcome(job, target.key, result.rows.map(row => row.status))
   } catch (error) {
     if (signal.aborted) return
     if (interrupted(error)) {
@@ -164,3 +166,14 @@ export const useReviewJobs = defineStore('reviewJobs', () => {
 
   return { jobs, submit, restore, persist, forget, stop }
 })
+
+function logOutcome(job: ReviewJob, measure: string, statuses: AiMeasureReviewResponse['status'][]) {
+  const params = { batch: job.batch ?? job.page, measure }
+  const log = useLogStore()
+  if (statuses.includes('incomplete')) {
+    log.addLog(notice('convert.review.incompleteLog', params))
+    job.attention = [...(job.attention ?? []), measure]
+  } else if (statuses.every(s => s === 'clean')) {
+    log.addLog(notice('convert.review.cleanLog', params))
+  }
+}

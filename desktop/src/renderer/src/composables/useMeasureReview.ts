@@ -169,7 +169,8 @@ export function useMeasureReview(options: Options) {
   const pending = computed(() => job.value?.page === page.value ? job.value.pending : [])
   const current = computed(() => new Set(pending.value.filter(x => x.running).map(x => x.key)))
   const queued = computed(() => new Set(pending.value.filter(x => !x.running).map(x => x.key)))
+  const attention = computed(() => job.value?.page === page.value ? job.value.attention ?? [] : [])
   const targets = computed(() => job.value?.pending.filter(x => x.running).flatMap(x => x.offsets) ?? [])
 
-  return { enabled, selected, queued, current, targets, running, paused, entries, locked, select, start, resolve, edit }
+  return { attention, enabled, selected, queued, current, targets, running, paused, entries, locked, select, start, resolve, edit }
 }

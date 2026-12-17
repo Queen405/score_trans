@@ -4,7 +4,9 @@ import history from './history'
 const convert = {
   history,
   review: {
-    cleanLog: 'AI 校对完成 · 批次 {batch} · {measure} · 未发现问题',
+    attention: '需复核 {count} 节',
+    incompleteLog: 'AI 校对 · 批次 {batch} · {measure} · 模型未完成，请重试',
+    cleanLog: 'AI 校对完成 · 批次 {batch} · {measure} · AI 未发现问题',
     failedLog: 'AI 校对失败 · 批次 {batch} · {measure} · {msg}',
     resume: '继续校对',
     paused: '已暂停',
@@ -14,7 +16,7 @@ const convert = {
     accept: '接受',
     reject: '拒绝',
     dismiss: '关闭并丢弃剩余建议',
-    missing: '无法定位小节，请检查原图、叠加层、音符映射和 MusicXML',
+    missing: '无法定位小节，请检查原图、音符映射和 MusicXML',
     storage: '无法读写本地校对建议，请在离开前处理当前差异',
     stale: '简谱已经改变，请重新校对',
     error: '校对失败',

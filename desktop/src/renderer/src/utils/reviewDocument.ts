@@ -51,9 +51,10 @@ export function receiveReview(doc: ReviewDocument, target: ReviewTarget, rows: A
   const items = [...doc.diff.items]
   for (const row of rows) {
     const n = target.originalOffsets.findIndex(at => at >= row.start && at < row.start + row.original_text.length)
-    if (n < 0 || !row.original_text.trim() || /[|\r\n]/.test(row.original_text + row.result)) return false
+    if (n < 0 || (row.status === 'clean' && row.original_text !== row.result)) return false
     const start = row.start + target.offsets[n] - target.originalOffsets[n]
     if (start < 0 || !doc.text.startsWith(row.original_text, start)) return false
+    if (row.original_text === row.result) continue
     const item = reviewItem({ ...row, start })
     if (item.changes.length) items.push(item)
   }

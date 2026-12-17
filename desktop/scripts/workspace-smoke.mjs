@@ -960,13 +960,14 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   inspect = async (req, res) => {
     seen.push(req.number)
     assert.equal(req.document, score)
-    assert.notEqual(req.original_png, req.overlay_png)
+    assert.ok(!('overlay_png' in req))
+    assert.equal(req.heads.length, req.number === '1' ? 1 : 0)
     const bytes = Buffer.from(req.original_png.split(',')[1], 'base64')
-    assert.equal(bytes.readUInt32BE(16), 76)
-    assert.equal(bytes.readUInt32BE(20), 66)
+    assert.equal(bytes.readUInt32BE(16), req.number === '1' ? 104 : 88)
+    assert.equal(bytes.readUInt32BE(20), req.number === '1' ? 140 : 139)
     if (req.number === '1') await firstGate
     if (req.number === '2') await gate
-    res.end(JSON.stringify([{ original_text: '1 2 3 4', start: req.offsets[0], result: req.number === '1' ? '#1 2 5 4' : '1 3 4 5' }]))
+    res.end(JSON.stringify([{ original_text: '1 2 3 4', start: req.offsets[0], status: 'suggestion', result: req.number === '1' ? '#1 2 5 4' : '1 3 4 5' }]))
   }
   await button('历史记录').click()
   await workspace.locator('.hist-batch-head').first().click()
@@ -1168,8 +1169,8 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   const third = Promise.withResolvers()
   inspect = (req, res) => {
     assert.equal(req.thinking, false)
-    pending.set(req.number, result => res.end(JSON.stringify([{
-      start: req.offsets[0], original_text: req.document.slice(req.offsets[0]).split(' |')[0], result,
+    pending.set(req.number, (result, status = 'suggestion') => res.end(JSON.stringify([{
+      start: req.offsets[0], original_text: req.document.slice(req.offsets[0]).split(' |')[0], status, result: result ?? req.document.slice(req.offsets[0]).split(' |')[0],
     }])))
     if (pending.size === 2) both.resolve()
     if (req.number === '3') third.resolve()
@@ -1187,8 +1188,8 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   await pending.get('2')('2 2 3 4')
   await third.promise
   await button('接受').click()
-  await pending.get('3')('没问题')
-  await pending.get('1')('没问题')
+  await pending.get('3')(null, 'clean')
+  await pending.get('1')(null, 'clean')
   await workspace.locator('.reviewing').first().waitFor({ state: 'detached' })
   assert.equal(await queued.count(), 0)
   assert.ok((await workspace.locator('.editor-textarea').inputValue()).includes('2 2 3 4 |'))
@@ -1213,7 +1214,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   const resumed = []
   inspect = (req, res) => {
     resumed.push(req.number)
-    res.end(JSON.stringify([{ start: req.offsets[0], original_text: '1 2 3 4', result: '没问题' }]))
+    res.end(JSON.stringify([{ start: req.offsets[0], original_text: '1 2 3 4', status: 'clean', result: '1 2 3 4' }]))
   }
   await page.reload()
   await page.getByRole('button', { name: '工作台', exact: true }).click()
@@ -1239,7 +1240,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   const finish = Promise.withResolvers()
   inspect = async (req, res) => {
     await finish.promise
-    res.end(JSON.stringify([{ start: req.offsets[0], original_text: '1 2 3 4', result: '没问题' }]))
+    res.end(JSON.stringify([{ start: req.offsets[0], original_text: '1 2 3 4', status: 'incomplete', result: '1 2 3 4' }]))
   }
   await page.reload()
   await page.getByRole('button', { name: '工作台', exact: true }).click()
@@ -1262,6 +1263,8 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
     finish.resolve()
   }
   await workspace.locator('.measure-review-hit.reviewing').first().waitFor({ state: 'detached' })
+  await workspace.locator('.review-attention', { hasText: '需复核 1 节' }).waitFor()
+  await page.locator('.log-line.info').filter({ hasText: /P1:1.*模型未完成/ }).waitFor()
   assert.deepEqual(await litPages(), Array(6).fill(false))
   assert.deepEqual(errors, [])
 })

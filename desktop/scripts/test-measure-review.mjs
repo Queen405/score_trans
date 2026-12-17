@@ -35,7 +35,7 @@ test('selection uses page, part and valid note anchors, numeric ordering and sil
   assert.equal(box.width, 26 + 16)
   const note = { source_id: 'p1|id2', start_utf16: 43, role: 'note' }
   assert.deepEqual(noteOffsets(box, [note, { ...note, valid: false }, { ...note, source_id: 'p0|id2' }], 1), [43])
-  for (const result of ['没问题', '1']) {
+  for (const result of ['1']) {
     assert.deepEqual(reviewItem({ start: 0, original_text: '1', result }).changes, [])
   }
 })
@@ -110,12 +110,14 @@ test('pending suggestions belong to one batch and exact text, and are removed on
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
     else delete globalThis.localStorage
   })
-  const { savePendingReview, loadPendingReview, clearPendingReviews } = load('utils/pendingReview.ts')
+  const { savePendingReview, loadPendingReview, saveReviewAttention, loadReviewAttention, clearPendingReviews } = load('utils/pendingReview.ts')
   const text = '1 2 | 3 4 |'
   const run = { items: [reviewItem({ original_text: '3 4', start: 6, result: '5 4' })] }
   savePendingReview(1, text, run)
+  saveReviewAttention(1, text, ['P1:2'])
   assert.equal(loadPendingReview(2, text), undefined)
   assert.equal(loadPendingReview(1, '2 1 | 3 4 |'), undefined)
+  assert.deepEqual(loadReviewAttention(1, text), ['P1:2'])
   const restored = loadPendingReview(1, text)
   const updated = decide(restored, text, suggestions(restored, text)[0], true)
   assert.equal(updated, '1 2 | 5 4 |')
@@ -135,11 +137,31 @@ test('pending suggestions belong to one batch and exact text, and are removed on
   assert.deepEqual(Object.keys(storage), ['other'])
 })
 
+test('pending review restores model output containing measure separators', () => {
+  const storage = Object.create({
+    setItem(key, value) { this[key] = value },
+    getItem(key) { return this[key] ?? null },
+    removeItem(key) { delete this[key] },
+  })
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  try {
+    const { savePendingReview, loadPendingReview } = load('utils/pendingReview.ts')
+    const text = '1 2 | 3 4 |'
+    const run = { items: [reviewItem({ original_text: '3 4', start: 6, result: '5 | 4' })] }
+    savePendingReview(1, text, run)
+    assert.ok(loadPendingReview(1, text))
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete globalThis.localStorage
+  }
+})
+
 test('edits before identical bars rebase pending targets and protect the proposed and queued bars', () => {
   const { editUnlocked, receiveReview, resolveReview } = load('utils/reviewDocument.ts')
   const target = start => ({ key: String(start), offsets: [start], originalOffsets: [start] })
   const doc = { text: '1 2 | 1 2 | 1 2 |', diff: { items: [] }, pending: [target(6), target(12)] }
-  const response = start => [{ start, original_text: '1 2', result: '#1 2' }]
+  const response = start => [{ start, status: 'suggestion', original_text: '1 2', result: '#1 2' }]
   assert.equal(editUnlocked(doc, 0, 1, 'h1'), true)
   assert.equal(editUnlocked(doc, 0, 9, '4'), false)
   assert.equal(editUnlocked(doc, 1, 1, '|'), false)
@@ -153,4 +175,31 @@ test('edits before identical bars rebase pending targets and protect the propose
   assert.equal(editUnlocked(doc, 0, 2, '7'), true)
   resolveReview(doc, suggestions(doc.diff, doc.text), true)
   assert.equal(doc.text, '7 2 | #1 2 | #1 2 |')
+})
+
+test('review crop includes ledger lines, clips to page, and rebases note centres without changing the selection', () => {
+  const { reviewCrop } = load('utils/reviewImages.ts')
+  const box = { x: 20, y: 12, width: 80, height: 40 }
+  const rect = reviewCrop(box, { width: 102, height: 200 }, [{ x: 25, y: 14, width: 12, height: 10 }])
+  assert.deepEqual(rect, { x: 16, y: 0, width: 86, height: 92, heads: [{ x: 15, y: 19, height: 10 }] })
+  assert.equal(box.x, 20)
+})
+
+test('partial output enters the diff and unchanged responses produce no edits', () => {
+  const { receiveReview } = load('utils/reviewDocument.ts')
+  for (const status of ['incomplete', 'clean']) {
+    const target = { key: 'P1:1', offsets: [0], originalOffsets: [0] }
+    const doc = { text: '1 |', pending: [target], diff: { items: [] } }
+    const row = { start: 0, original_text: '1', status }
+    if (status === 'incomplete') {
+      const partial = { ...doc, pending: [target] }
+      assert.equal(receiveReview(partial, target, [{ ...row, result: '2 | 3' }]), true)
+      assert.equal(partial.diff.items[0].result, '2 | 3')
+    } else {
+      assert.equal(receiveReview(doc, target, [{ ...row, result: '2' }]), false)
+    }
+    assert.equal(receiveReview(doc, target, [{ ...row, result: '1' }]), true)
+    assert.deepEqual(doc.diff.items, [])
+    assert.equal(doc.pending.length, 0)
+  }
 })
