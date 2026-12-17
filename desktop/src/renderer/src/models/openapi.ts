@@ -1320,6 +1320,11 @@ export type components = {
             result: string;
             /** Start */
             start: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "clean" | "suggestion" | "incomplete";
         };
         /** AiTranscribedPage */
         AiTranscribedPage: {
@@ -4521,16 +4526,28 @@ export type components = {
         };
         /** ReviewCrop */
         ReviewCrop: {
+            /** Heads */
+            heads: components["schemas"]["ReviewHead"][];
             /** Number */
             number: string;
             /** Offsets */
             offsets: number[];
             /** Original Png */
             original_png: string;
-            /** Overlay Png */
-            overlay_png: string;
             /** Part Id */
             part_id: string;
+        };
+        /**
+         * ReviewHead
+         * @description Head center and height in pixels of the submitted crop.
+         */
+        ReviewHead: {
+            /** Height */
+            height: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** ReviewResult */
         ReviewResult: {

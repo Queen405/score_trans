@@ -52,13 +52,19 @@ class AiTranscribeResponse(BaseModel):
     warnings: list[LocalizedMessage] = Field(default_factory=list)
 
 
+class ReviewHead(BaseModel):
+    """Head center and height in pixels of the submitted crop."""
+
+    x: float = Field(ge=0, le=32000)
+    y: float = Field(ge=0, le=32000)
+    height: float = Field(gt=0, le=32000)
+
+
 class ReviewCrop(BaseModel):
     original_png: str = Field(
         pattern=r"^data:image/png;base64,[a-zA-Z0-9+/]+=*$", max_length=8000000
     )
-    overlay_png: str = Field(
-        pattern=r"^data:image/png;base64,[a-zA-Z0-9+/]+=*$", max_length=8000000
-    )
+    heads: list[ReviewHead] = Field(max_length=4096)
     part_id: str = Field(min_length=1, max_length=128)
     number: str = Field(min_length=1, max_length=32)
     offsets: list[int] = Field(min_length=1, max_length=4096)
@@ -81,7 +87,11 @@ class ReviewSubmission(ReviewSource):
     measures: list[ReviewCrop] = Field(min_length=1, max_length=2048)
 
 
+ReviewStatus = Literal["clean", "suggestion", "incomplete"]
+
+
 class AiMeasureReviewResponse(BaseModel):
+    status: ReviewStatus
     start: int
     original_text: str
     result: str

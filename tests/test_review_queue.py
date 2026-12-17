@@ -25,7 +25,7 @@ def submission(name: str) -> ReviewSubmission:
         measures=[
             ReviewCrop(
                 original_png=image,
-                overlay_png=image,
+                heads=[],
                 part_id=name,
                 number=str(n),
                 offsets=[4 * n],
@@ -51,7 +51,9 @@ def test_review_round_robin_and_isolated_failure(tmp_path: Path) -> None:
         if req.part_id == "B":
             raise ValueError("invalid score")
         return [
-            AiMeasureReviewResponse(start=req.offsets[0], original_text="1", result="2")
+            AiMeasureReviewResponse(
+                status="suggestion", start=req.offsets[0], original_text="1", result="2"
+            )
         ]
 
     async def exercise() -> None:
