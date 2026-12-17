@@ -1146,7 +1146,19 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
     await settings.locator('[data-field=aiReviewEnabled] .n-switch').click()
     const thinking = settings.locator('[data-field=aiReviewThinking] .n-switch')
     assert.equal(await thinking.getAttribute('aria-checked'), 'true')
-    if (enabled) await thinking.click()
+    const effort = settings.locator('[data-field=aiReviewThinking]').getByRole('radio')
+    const toggleBox = await thinking.boundingBox()
+    const choiceBox = await effort.first().boundingBox()
+    assert.ok(choiceBox.x > toggleBox.x + toggleBox.width)
+    assert.ok(Math.abs(choiceBox.y + choiceBox.height / 2 - toggleBox.y - toggleBox.height / 2) < 2)
+    assert.deepEqual(await effort.allInnerTexts(), ['low', 'high'])
+    assert.equal(await effort.first().getAttribute('aria-checked'), 'true')
+    assert.equal(await effort.last().isEnabled(), enabled)
+    if (enabled) {
+      await effort.last().click()
+      await thinking.click()
+      assert.equal(await effort.last().isEnabled(), false)
+    }
     const parallel = settings.locator('[data-field=aiReviewConcurrency]').getByRole('radio')
     assert.deepEqual(await parallel.allInnerTexts(), ['1', '2', '3', '4'])
     assert.equal(await parallel.first().isEnabled(), enabled)
@@ -1155,6 +1167,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
     await settings.getByRole('button', { name: '保存更改', exact: true }).click()
     const data = await (await saved).json()
     assert.equal(data.ai_review_thinking, !enabled)
+    assert.equal(data.ai_review_effort, enabled ? 'high' : 'low')
     assert.equal(data.ai_review_enabled, enabled)
     if (enabled) assert.equal(data.ai_review_concurrency, 2)
     await tab('工作台')
@@ -1169,6 +1182,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   const third = Promise.withResolvers()
   inspect = (req, res) => {
     assert.equal(req.thinking, false)
+    assert.equal(req.effort, 'high')
     pending.set(req.number, (result, status = 'suggestion') => res.end(JSON.stringify([{
       start: req.offsets[0], original_text: req.document.slice(req.offsets[0]).split(' |')[0], status, result: result ?? req.document.slice(req.offsets[0]).split(' |')[0],
     }])))
