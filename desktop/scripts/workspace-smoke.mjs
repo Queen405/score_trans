@@ -1153,8 +1153,8 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
     const choiceBox = await effort.first().boundingBox()
     assert.ok(choiceBox.x > toggleBox.x + toggleBox.width)
     assert.ok(Math.abs(choiceBox.y + choiceBox.height / 2 - toggleBox.y - toggleBox.height / 2) < 2)
-    assert.deepEqual(await effort.allInnerTexts(), ['low', 'high'])
-    assert.equal(await effort.first().getAttribute('aria-checked'), 'true')
+    assert.deepEqual(await effort.allInnerTexts(), ['low', 'high', 'max'])
+    assert.equal(await effort.nth(1).getAttribute('aria-checked'), 'true')
     assert.equal(await effort.last().isEnabled(), enabled)
     if (enabled) {
       await effort.last().click()
@@ -1169,7 +1169,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
     await settings.getByRole('button', { name: '保存更改', exact: true }).click()
     const data = await (await saved).json()
     assert.equal(data.ai_review_thinking, !enabled)
-    assert.equal(data.ai_review_effort, enabled ? 'high' : 'low')
+    assert.equal(data.ai_review_effort, enabled ? 'max' : 'high')
     assert.equal(data.ai_review_enabled, enabled)
     if (enabled) assert.equal(data.ai_review_concurrency, 2)
     await tab('工作台')
@@ -1184,7 +1184,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   const third = Promise.withResolvers()
   inspect = (req, res) => {
     assert.equal(req.thinking, false)
-    assert.equal(req.effort, 'high')
+    assert.equal(req.effort, 'max')
     pending.set(req.number, (result, status = 'suggestion') => res.end(JSON.stringify([{
       start: req.offsets[0], original_text: req.document.slice(req.offsets[0]).split(' |')[0], status, result: result ?? req.document.slice(req.offsets[0]).split(' |')[0],
     }])))

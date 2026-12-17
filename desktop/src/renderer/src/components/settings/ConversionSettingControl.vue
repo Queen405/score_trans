@@ -94,7 +94,7 @@ import { useSettingsText } from './useSettingsText'
 defineProps<{ field: SettingId; label: string }>()
 const t = useSettingsText()
 const settings = useSettingsStore()
-const reviewEfforts = (['low', 'high'] as const).map(value => ({ value, label: value }))
+const reviewEfforts = (['low', 'high', 'max'] as const).map(value => ({ value, label: value }))
 const reviewLimits = [1, 2, 3, 4].map(value => ({ value, label: String(value) }))
 
 type KeyAccidental = 'sharp' | 'flat' | 'natural'

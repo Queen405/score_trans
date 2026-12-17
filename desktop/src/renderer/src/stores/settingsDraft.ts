@@ -45,7 +45,7 @@ interface Preferences {
   measureNumberMode: MeasureNumberMode
   aiReviewEnabled: boolean
   aiReviewThinking: boolean
-  aiReviewEffort: 'low' | 'high'
+  aiReviewEffort: 'low' | 'high' | 'max'
   aiReviewConcurrency: number
   jianpuSyntaxHighlight: boolean
   jianpuMeasureDurationCheck: boolean
@@ -113,7 +113,7 @@ function reviewPreferences(data: Partial<SettingsResponse>) {
   return {
     aiReviewEnabled: data.ai_review_enabled ?? true,
     aiReviewThinking: data.ai_review_thinking ?? true,
-    aiReviewEffort: data.ai_review_effort ?? 'low',
+    aiReviewEffort: data.ai_review_effort ?? 'high',
     aiReviewConcurrency: Math.min(data.ai_review_concurrency ?? 1, 4),
   }
 }
