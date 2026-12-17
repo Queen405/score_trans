@@ -319,7 +319,7 @@ import WorkspaceDivider from '../components/WorkspaceDivider.vue'
 import DiscardConfirmation from '../components/DiscardConfirmation.vue'
 import JianpuPlayer from '../components/JianpuPlayer.vue'
 import JianpuEditor from '../components/JianpuEditor.vue'
-import { computed, ref, onUnmounted, nextTick, watch } from 'vue'
+import { computed, ref, onUnmounted, nextTick } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useSettingsStore } from '../stores/settings'
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
@@ -472,29 +472,6 @@ const review = useMeasureReview({
 
 const { locked: reviewLocked, running: reviewingMeasures } = review
 
-// 识别完成后，语法诊断明确关联到小节时自动进入同一套 AI 校对流程。
-// 诊断没有小节定位时不猜测范围，仍由用户在原谱上手动选择。
-const autoReviewedDiagnosticRevision = ref('')
-watch(
-  [() => syntaxStore.diagnostics, () => store.currentBatchId, () => store.currentBatchPages.map(page => `${page.id}:${page.status}`).join('|')],
-  () => {
-    if (!review.enabled.value || reviewLocked.value || reviewingMeasures.value || isViewingFinal.value) return
-    const diagnostics = syntaxStore.diagnostics.filter(item => (
-      Boolean(item.measure) && (item.severity === 'error' || item.severity === 'warning')
-    ))
-    if (!diagnostics.length || !store.currentBatchId) return
-    const revision = `${store.currentBatchId}:${jianpuText.value}:${diagnostics.map(item => item.id).join(',')}`
-    if (autoReviewedDiagnosticRevision.value === revision) return
-    const capture = originalPreviewRef.value?.prepareReview()
-    if (!capture) return
-    const numbers = new Set(diagnostics.map(item => String(item.measure)))
-    const keys = capture.boxes.filter(box => numbers.has(String(box.measureNumber))).map(box => box.key)
-    if (!keys.length) return
-    autoReviewedDiagnosticRevision.value = revision
-    void review.start(keys)
-  },
-  { deep: true, flush: 'post' },
-)
 const {
   layoutDraft, layoutDraftMode, layoutPreviewRequired, layoutApplying, layoutPreview,
   layoutPreviewError, layoutPreviewLoading, layoutPreviewPageIndex,

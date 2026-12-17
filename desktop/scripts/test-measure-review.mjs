@@ -154,3 +154,60 @@ test('edits before identical bars rebase pending targets and protect the propose
   resolveReview(doc, suggestions(doc.diff, doc.text), true)
   assert.equal(doc.text, '7 2 | #1 2 | #1 2 |')
 })
+
+test('only freshly recognized pages can start review, once and with matching diagnostics', async t => {
+  const { reactive, ref, effectScope, nextTick } = await import('vue')
+  const syntax = reactive({ validatedText: null, diagnostics: [] })
+  const page = { id: 'page', batchId: 'batch' }
+  const { useWorkspaceRecognition } = load('stores/workspaceRecognition.ts')
+  const recognition = useWorkspaceRecognition(ref('batch'), ref([page]), ref(page))
+  const store = reactive({ currentPage: page, ...recognition })
+  assert.equal(store.autoReviewEnabled, false)
+  const modules = createLoader({
+    '../stores/workspace': { useWorkspaceStore: () => store },
+    '../stores/syntaxDiagnostics': { useSyntaxDiagnosticsStore: () => syntax },
+  })
+  const { useWorkspaceBatches } = modules('stores/workspaceBatches.ts')
+  const { useRecognitionReview } = modules('composables/useRecognitionReview.ts')
+  Object.assign(store, useWorkspaceBatches(ref([page]), ref('batch'), ref(''), ref(false), () => {}).publicState)
+  const text = ref('// @page 1\n1 2 |\n// @page 2\n3 4 |')
+  const calls = []
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  scope.run(() => useRecognitionReview({
+    text, index: ref(0), final: ref(false),
+    prepare: () => ({ boxes: ['1', '2'].map(key => ({ key, measureNumber: key })) }),
+  }, { enabled: ref(true), locked: ref(false) }, keys => calls.push(keys)))
+  const validate = async () => {
+    syntax.validatedText = text.value
+    syntax.diagnostics = [{ line: 2, measure: '1', severity: 'warning' }, { line: 4, measure: '2', severity: 'error' }]
+    await nextTick()
+  }
+  store.setBatchJianpuText(text.value, false)
+  await validate()
+  assert.deepEqual(calls, [])
+  store.setBatchJianpuText(text.value, false, 'batch', ['page'])
+  await validate()
+  assert.deepEqual(calls, [])
+  store.autoReviewEnabled = true
+  store.autoReviewEnabled = false
+  store.autoReviewEnabled = true
+  await validate()
+  assert.deepEqual(calls, [])
+  store.setBatchJianpuText(text.value, false, 'batch', ['page'])
+  await validate()
+  await validate()
+  assert.deepEqual(calls, [['1']])
+  syntax.validatedText = null
+  store.setBatchJianpuText(text.value, false, 'batch', ['page'])
+  await nextTick()
+  const original = text.value
+  for (const value of [original.replace('1 2', '1'), original, '', original]) {
+    text.value = value
+    store.setBatchJianpuText(value, true)
+    await validate()
+  }
+  store.markBatchJianpuClean()
+  await validate()
+  assert.deepEqual(calls, [['1']])
+})
