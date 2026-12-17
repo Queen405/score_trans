@@ -73,7 +73,7 @@ const settings = {
     apiKeyPlaceholder: '输入 API Key',
     currentModel: '当前模型',
     ocr: '乐谱 OCR',
-    ai: 'AI 视觉转写',
+    ai: 'AI 校对',
     assistant: '工作台助手',
     statusLoading: '正在检查',
     statusError: '状态未知',

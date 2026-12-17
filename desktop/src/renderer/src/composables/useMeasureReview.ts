@@ -109,14 +109,17 @@ function selection(options: Options, context: Context) {
   }
 
   const sameSource = (owner: string, source: string) => owner === key.value && source === page.value && !options.final.value
-  async function start() {
+  function requestedMeasureKeys(requested?: string[]): string[] {
+    return orderMeasures(requested ?? selected.value)
+  }
+  async function start(requestedKeys?: string[]) {
     if (!canStart.value) return
     const owner = key.value
     const source = page.value
     await options.source()
     if (!sameSource(owner, source) || running.value) return
     const previous = paused.value ? job.value : undefined
-    const keys = previous?.pending.map(x => x.key) ?? orderMeasures(selected.value)
+    const keys = previous?.pending.map(x => x.key) ?? requestedMeasureKeys(requestedKeys)
     if (!keys.length || !canStart.value) return
     try {
       const captured = captureJob(options, source, keys, previous)

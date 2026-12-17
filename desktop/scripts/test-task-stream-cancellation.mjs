@@ -180,8 +180,8 @@ test('recognition unmount owns task waits and clears its live recognition pages'
   )
 })
 
-test('recognition validates completed task results before using pipeline or AI fields', () => {
-  const { isPipelineResponse, isAiTranscribeResponse } = createLoader()('utils/recognitionResults.ts')
+test('recognition validates completed pipeline results before using them', () => {
+  const { isPipelineResponse } = createLoader()('utils/recognitionResults.ts')
   const result = {
     kind: 'pipeline', musicxml_file_id: 'a', jianpu_text: '1 |', svg_file_id: 'b',
     render_pages: [{ svg_file_id: 'b' }, { svg_file_id: 'c' }],
@@ -200,9 +200,6 @@ test('recognition validates completed task results before using pipeline or AI f
   assert.equal(isPipelineResponse({ ...withoutPreview, svg_file_id: 'old' }), false)
   assert.equal(isPipelineResponse({ ...result, render_pages: [null] }), false)
   assert.equal(isPipelineResponse({ ...result, svg_file_id: 'other' }), false)
-  const response = { kind: 'transcription', merged_jianpu_text: '1 |', pages: [] }
-  assert.equal(isAiTranscribeResponse(response), true)
-  assert.equal(isAiTranscribeResponse({ ...response, kind: 'pipeline' }), false)
 })
 
 test('live recognition state is released after its owning page is cleared', async () => {
@@ -263,7 +260,10 @@ test('恢复识别按任务返回类型写回原页，重复的恢复通知不�
       kind: 'pipeline', musicxml_file_id: 'xml', jianpu_text: '1 |',
       svg_file_id: 'svg', render_pages: [{ svg_file_id: 'svg' }],
     },
-    b: { kind: 'transcription', pages: [{ page_index: 0 }], merged_jianpu_text: '2 |' },
+    b: {
+      kind: 'pipeline', musicxml_file_id: 'xml-b', jianpu_text: '2 |',
+      svg_file_id: 'svg-b', render_pages: [{ svg_file_id: 'svg-b' }],
+    },
   }
   const calls = []
   const completed = []
@@ -299,7 +299,6 @@ test('恢复识别按任务返回类型写回原页，重复的恢复通知不�
     }) },
     './useRecognitionResults': { useRecognitionResults: () => ({
       failTarget: (_target, _history, error) => assert.fail(error),
-      applyAiResult: (target, result, id) => completed.push([target.pageId, id, result]),
     }) },
   })
   const recognition = load('composables/useRecognition.ts').useRecognition()
@@ -307,5 +306,5 @@ test('恢复识别按任务返回类型写回原页，重复的恢复通知不�
   await recognition.resumeInterruptedRecognitionTasks()
   await done
   assert.deepEqual(calls, ['a', 'b'])
-  assert.deepEqual(completed, [['page-a', 'a', responses.a], ['page-b', 2, responses.b]])
+  assert.deepEqual(completed, [['page-a', 'a', responses.a], ['page-b', 'b', responses.b]])
 })

@@ -35,7 +35,6 @@ const recognize: typeof zhRecognize = {
     recognize: 'Recognize & Auto-fill',
     recognizeSelected: 'Recognize {n} selected',
     recognizeAll: 'Recognize All',
-    aiVision: 'AI Vision Recognition',
   },
   selection: {
     count: '{n} selected',
@@ -44,7 +43,6 @@ const recognize: typeof zhRecognize = {
     background: 'Processing in background',
     parallel: '{n} background tasks (including queued)',
     done: 'Page recognition result saved',
-    aiDone: 'AI transcription complete',
     rerendering: 'Re-rendering',
     taskFailed: 'Task failed',
     processing: 'Processing',
@@ -98,7 +96,6 @@ const recognize: typeof zhRecognize = {
     aiDone: 'AI transcription complete: {name}',
   },
   mode: {
-    ai: 'AI Vision Recognition',
     omr: 'OMR Recognition',
   },
   error: {

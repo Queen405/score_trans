@@ -107,23 +107,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/ai/transcribe": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Transcribe Score */
-        post: operations["transcribe_score_ai_transcribe_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/convert/jianpu-to-musicxml": {
         parameters: {
             query?: never;
@@ -1320,92 +1303,6 @@ export type components = {
             result: string;
             /** Start */
             start: number;
-        };
-        /** AiTranscribedPage */
-        AiTranscribedPage: {
-            /** Confidence */
-            confidence?: number | null;
-            /** Jianpu Text */
-            jianpu_text: string;
-            /** Key */
-            key?: string | null;
-            /** Meter */
-            meter?: string | null;
-            /** Page Image File Id */
-            page_image_file_id: string;
-            /** Page Image Filename */
-            page_image_filename: string;
-            /** Page Index */
-            page_index: number;
-            /** Tempo */
-            tempo?: string | number | null;
-            /** Title */
-            title?: string | null;
-            /** Validation Errors */
-            validation_errors?: components["schemas"]["LocalizedMessage"][];
-            /** Warnings */
-            warnings?: components["schemas"]["LocalizedMessage"][];
-        };
-        /** AiTranscribeRequest */
-        AiTranscribeRequest: {
-            /**
-             * Accidental Mode
-             * @default auto
-             * @enum {string}
-             */
-            accidental_mode?: "auto" | "sharp" | "flat";
-            /** File Id */
-            file_id: string;
-            /** History Page Id */
-            history_page_id?: number | null;
-            /**
-             * Instrument Profile
-             * @default general
-             * @enum {string}
-             */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
-            /** Max Pages */
-            max_pages?: number | null;
-            /**
-             * Normalize
-             * @default true
-             */
-            normalize?: boolean;
-            /** Prompt */
-            prompt?: string | null;
-            /** Render Dpi */
-            render_dpi?: number | null;
-            /**
-             * Target Key
-             * @default C
-             */
-            target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
-            /** Title */
-            title?: string | null;
-        };
-        /** AiTranscribeResponse */
-        AiTranscribeResponse: {
-            /** Jianpu File Id */
-            jianpu_file_id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "transcription";
-            /** Merged Jianpu Text */
-            merged_jianpu_text: string;
-            /** Pages */
-            pages: components["schemas"]["AiTranscribedPage"][];
-            /** Source File Id */
-            source_file_id: string;
-            /** Source Filename */
-            source_filename: string;
-            /** Target Key */
-            target_key: string;
-            /** Title */
-            title?: string | null;
-            /** Warnings */
-            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /** AttentionTarget */
         AttentionTarget: {
@@ -5189,7 +5086,7 @@ export type components = {
             /** Percent */
             percent: number;
             /** Result */
-            result?: (components["schemas"]["ReviewResult"] | components["schemas"]["AiTranscribeResponse"] | components["schemas"]["PipelineResponse"] | components["schemas"]["RecognizeResponse"]) | null;
+            result?: (components["schemas"]["ReviewResult"] | components["schemas"]["PipelineResponse"] | components["schemas"]["RecognizeResponse"]) | null;
             /** Stage */
             stage: string;
             /** Status */
@@ -5507,39 +5404,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": boolean;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    transcribe_score_ai_transcribe_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AiTranscribeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskSubmitResponse"];
                 };
             };
             /** @description Validation Error */

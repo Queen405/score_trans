@@ -295,32 +295,8 @@ test('convert distinguishes one external editor sync without a nextTick timing f
 })
 
 test('recognition aligns and captures an immutable text-anchor baseline', () => {
-  assert.match(recognizeSource, /receiveResult\(target, historyPageId, submittedTaskId, mode\)/)
+  assert.match(recognizeSource, /receiveResult\(target, submittedTaskId, mode\)/)
   assert.match(recognizeSource, /stagePipelineResult\(target, taskId, result\)/)
-})
-
-test('transcription aligns the first page to the inserted tempo and hashes the final body', async () => {
-  const load = createLoader()
-  const { transcribePage } = load('composables/recognition/transcriptionPage.ts')
-  const { hashJianpuText } = load('utils/jianpuTextState.ts')
-  const text = '1=C\n4/4\n5 6 7 1 |'
-  const start = text.indexOf('5')
-  const anchor = { source_id: 's1:i1', start_utf16: start, end_utf16: start + 1, role: 'note', valid: true }
-  const doc = { jianpu_text: text, text_hash: 'source', text_anchors: [anchor] }
-  const page = { status: 'transcription_pending', svgFileIds: [] }
-  const result = await transcribePage(page, doc, undefined, true, false)
-  assert.match(result.jianpuText, /tempo=/)
-  assert.equal(result.textHash, await hashJianpuText(result.jianpuText))
-  assert.equal(result.textAnchorBaselineText, result.jianpuText)
-  assert.deepEqual(result.textAnchorBaselineAnchors, result.textAnchors)
-  const [mapped] = result.textAnchors
-  assert.equal(result.jianpuText.slice(mapped.start_utf16, mapped.end_utf16), '5')
-  assert.equal(mapped.source_id, anchor.source_id)
-  assert.equal(mapped.valid, true)
-  assert.equal(anchor.start_utf16, start)
-  const following = await transcribePage(page, doc, undefined, false, false)
-  assert.equal(following.jianpuText, text)
-  assert.equal(following.textHash, 'source')
 })
 
 test('editor reconciles only changed page bodies from their baselines', () => {

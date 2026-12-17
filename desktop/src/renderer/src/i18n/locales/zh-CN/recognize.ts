@@ -33,7 +33,6 @@ const recognize = {
     recognize: '识别并自动填充',
     recognizeSelected: '识别选中 {n} 张',
     recognizeAll: '批量识别全部',
-    aiVision: 'AI 视觉识别',
   },
   selection: {
     count: '已选 {n}',
@@ -42,7 +41,6 @@ const recognize = {
     background: '后台处理中',
     parallel: '{n} 个后台任务处理中（含排队）',
     done: '本页识别结果已保存',
-    aiDone: 'AI 转写完成',
     rerendering: '正在重新渲染',
     taskFailed: '任务失败',
     processing: '处理中',
@@ -96,7 +94,6 @@ const recognize = {
     aiDone: 'AI 转写完成：{name}',
   },
   mode: {
-    ai: 'AI 视觉识别',
     omr: 'OMR 识别',
   },
   error: {

@@ -155,13 +155,6 @@
             </template>
             {{ t('recognize.toolbar.recognizeAll') }}
           </n-button>
-          <div class="ai-switch">
-            <span>{{ t('recognize.toolbar.aiVision') }}</span>
-            <n-switch
-              v-model:value="aiVisionEnabled"
-              size="small"
-            />
-          </div>
           <n-button
             v-if="store.recognitionPages.some((page) => page.status === 'transcription_pending')"
             size="small"
@@ -184,7 +177,6 @@
             class="selection-count"
           >{{ t('recognize.selection.count', { n: selectedPageCount }) }}</span>
           <NDropdown
-            v-if="!aiVisionEnabled"
             trigger="click"
             :options="options"
             @select="temporaryEngine = $event"
@@ -370,7 +362,7 @@ import {
   ArrowUndoOutline,
   ArrowRedoOutline,
 } from '@vicons/ionicons5'
-import { NButton, NDropdown, NIcon, NProgress, NSelect, NSwitch } from 'naive-ui'
+import { NButton, NDropdown, NIcon, NProgress, NSelect } from 'naive-ui'
 import { t, present } from '../i18n'
 import { useRecognitionLinks } from '../composables/useRecognitionLinks'
 import { useRecognition } from '../composables/useRecognition'
@@ -381,7 +373,6 @@ const store = useWorkspaceStore()
 const log = useLogStore()
 const { openWebsite, openGithub, qqOpen, qqWrapRef, toggleQq } = useRecognitionLinks()
 
-const aiVisionEnabled = ref(false)
 const {
   instrumentProfile, selectedPageIds, activePublicationError,
   targetFromPage, instrumentProfileFromText, submitRecognitionTargets,
@@ -557,7 +548,6 @@ watch([() => store.currentBatchId, selected], () => {
 async function submitPages(pages: TaskPage[]): Promise<void> {
   const targets = pages.map(page => targetFromPage(page, { resetInstrumentProfile: true }))
   if (!targets.length) return
-  if (aiVisionEnabled.value) return submitRecognitionTargets(targets, 'ai')
   const engine = taskEngine.value
   await refresh()
   const needsEngine = targets.some(item => !/\.(xml|mxl|musicxml)$/i.test(item.inputFileName))

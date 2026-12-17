@@ -5,7 +5,6 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useLogStore } from '../stores/log'
 import { useSettingsStore } from '../stores/settings'
 import { pipelineApi } from '../api/pipeline'
-import { aiApi } from '../api/ai'
 import { taskSession } from './taskSession'
 import { historyApi } from '../api/history'
 import { saveRecognitionPage } from './recognition/pageWrites'
@@ -28,7 +27,7 @@ import {
 import { useMessage } from 'naive-ui'
 import { t } from '../i18n'
 import {
-  isPreviewable, instrumentProfileFromText, isPipelineResponse, isAiTranscribeResponse,
+  isPreviewable, instrumentProfileFromText, isPipelineResponse,
   type RecognitionMode, type RecognitionTarget,
 } from '../utils/recognitionResults'
 import { useRecognitionResults } from './useRecognitionResults'
@@ -59,7 +58,6 @@ export function useRecognition() {
   const {
     activePublicationError, maybeRenderCompletedBatchForPage,
     clearBatchRenderPagesForTargets, clearBatchRenderPagesForPage, batchPagesForPage,
-    syncBatchJianpuTextForPage,
   } = useRecognitionPublication({ instrumentProfile, recognitionWaitControllers, isClosed })
 
   const {
@@ -70,10 +68,9 @@ export function useRecognition() {
     clearOwnedLiveRecognitionPage, recognitionControl, maybeRenderCompletedBatchForPage,
   })
 
-  const { failTarget, applyAiResult } = useRecognitionResults({
+  const { failTarget } = useRecognitionResults({
     readyOmrPages, clearBatchRenderPagesForPage, patchRecognitionPage,
-    clearOwnedLiveRecognitionPage, finalizeReadyMusicXmlBatch, syncStoreFromHistoryPage,
-    batchPagesForPage, syncBatchJianpuTextForPage, maybeRenderCompletedBatchForPage,
+    clearOwnedLiveRecognitionPage, finalizeReadyMusicXmlBatch,
   })
 
   function registerOwnedLiveRecognitionPage(pageId: string, historyPageId: number | null): void {
@@ -107,11 +104,7 @@ export function useRecognition() {
   }
 
   async function submitRecognitionTargets(targets: RecognitionTarget[], mode: RecognitionMode, engine?: Engine): Promise<void> {
-    if (mode === 'ai' && !settings.aiApiKeySet) {
-      settings.notifyApiKeyMissing('ai')
-      return
-    }
-    if (mode === 'omr' && settings.enableOmrOcr && !settings.ocrApiKeySet) {
+    if (settings.enableOmrOcr && !settings.ocrApiKeySet) {
       settings.notifyApiKeyMissing('ocr')
       return
     }
@@ -213,7 +206,7 @@ export function useRecognition() {
     }
 
     if (recognitionUnmounted) return
-    const label = mode === 'ai' ? t('recognize.mode.ai') : t('recognize.mode.omr')
+    const label = t('recognize.mode.omr')
 
     for (const target of targets) {
       const historyPageId = historyPageIds.get(target.pageId) ?? null
@@ -340,13 +333,12 @@ export function useRecognition() {
   async function runTarget(
     target: RecognitionTarget, historyPageId: number | null, mode: RecognitionMode, engine?: Engine,
   ): Promise<void> {
-    const ai = mode === 'ai'
-    markPageProcessing(target, { key: ai ? 'recognize.mode.ai' : 'recognize.progress.readInput' }, ai ? 5 : 3)
+    markPageProcessing(target, { key: 'recognize.progress.readInput' }, 3)
     let submittedTaskId = ''
     try {
-      if (!ai) markPageProcessing(target, { key: 'recognize.progress.submitOmr' }, 8)
+      markPageProcessing(target, { key: 'recognize.progress.submitOmr' }, 8)
       const submitted = await submitRecognitionTask(target, historyPageId, () => {
-        if (!ai && !target.inputFileId) throw new ApiError({ key: 'recognize.error.noInputFileId' })
+        if (!target.inputFileId) throw new ApiError({ key: 'recognize.error.noInputFileId' })
         const input = {
           file_id: target.inputFileId,
           history_page_id: historyPageId,
@@ -354,7 +346,6 @@ export function useRecognition() {
           accidental_mode: settings.accidentalMode,
           instrument_profile: target.instrumentProfile,
         }
-        if (ai) return requireData(aiApi.transcribe({ ...input, normalize: true }))
         return requireData(pipelineApi.runByFileId({
           omr_engine: engine,
           ...input,
@@ -364,10 +355,10 @@ export function useRecognition() {
         }))
       })
       submittedTaskId = submitted.task_id
-      if (!recognitionUnmounted) await receiveResult(target, historyPageId, submittedTaskId, mode)
+      if (!recognitionUnmounted) await receiveResult(target, submittedTaskId, mode)
     } catch (error: unknown) {
       if (recognitionUnmounted) return
-      await failTarget(target, historyPageId, error, ai ? 'issue.aiFailed' : 'issue.recognitionFailed')
+      await failTarget(target, historyPageId, error, 'issue.recognitionFailed')
     } finally {
       if (submittedTaskId) ownedTaskIds.delete(submittedTaskId)
     }
@@ -375,16 +366,12 @@ export function useRecognition() {
 
   /** 首次识别必须匹配提交时的模式。恢复任务只按返回类型分发，不能沿用当前工具栏的选择。 */
   async function receiveResult(
-    target: RecognitionTarget, historyPageId: number | null, taskId: string, mode?: RecognitionMode,
+    target: RecognitionTarget, taskId: string, mode?: RecognitionMode,
   ): Promise<void> {
     const result = await waitForTaskResult(taskId, target.pageId)
-    if (mode !== 'ai' && isPipelineResponse(result)) {
+    if (isPipelineResponse(result)) {
       return stagePipelineResult(target, taskId, result)
     }
-    if (mode !== 'omr' && isAiTranscribeResponse(result)) {
-      return applyAiResult(target, result, historyPageId)
-    }
-    if (mode === 'ai') throw new ApiError({ key: 'recognize.error.aiFormat' })
     if (mode === 'omr') throw new ApiError({ key: 'recognize.error.omrFormat' })
     throw new ApiError({ key: 'recognize.error.unknownResult' })
   }
@@ -464,7 +451,7 @@ export function useRecognition() {
       updateLiveRecognitionPage(page.id, { taskId })
     }
     try {
-      await receiveResult(target, historyPageId, taskId)
+      await receiveResult(target, taskId)
     } catch (error: unknown) {
       if (recognitionUnmounted) return
       await failTarget(target, historyPageId, error, 'issue.resumeFailed')
