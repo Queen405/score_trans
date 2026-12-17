@@ -205,6 +205,7 @@ const measureNumberModeOptions = computed<{ label: string; value: MeasureNumberM
 
 <style scoped>
 .sv-review-thinking {
+  justify-items: start;
   display: grid;
   grid-template-columns: 1fr minmax(0, 3fr);
   align-items: center;
