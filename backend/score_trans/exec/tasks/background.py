@@ -149,8 +149,6 @@ async def run_sync_task(
         return
 
     if trace is not None:
-        message = (
-            msg("progress.wait") if trace.engine == "omr" else msg("progress.waitAi")
-        )
+        message = msg("progress.wait")
         await asyncio.to_thread(trace.record, "waiting", "engine_done", message)
     await tasks.complete(task_id, payload)
