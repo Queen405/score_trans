@@ -137,6 +137,11 @@ def _cfg_value(cfg: dict[str, str], key: str) -> str:
     )
 
 
+def measure_review_prompt(fields: dict[str, str]) -> str:
+    template = _cfg_value(_load_prompt_config(), "measure_review")
+    return re.sub(r"\{\{([A-Z]+)\}\}", lambda match: fields[match[1]], template)
+
+
 def persisted_ai_settings() -> dict[str, str]:
     try:
         from score_trans.services.settings.settings_service import SettingsService

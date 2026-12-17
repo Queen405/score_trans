@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from score_trans.models.ai.schemas import AiMeasureReviewRequest
+from score_trans.models.ai.schemas import AiMeasureReviewRequest, ReviewHead
 from score_trans.services.ai.measure_review import review_score_measure
 from score_trans.services.ai.providers import _vision
 from score_trans.services.ai.providers._http import StreamChunk
@@ -34,6 +34,7 @@ def test_measure_context(
     req = request()
     req.thinking = thinking
     req.effort = effort
+    req.heads = [ReviewHead(x=10, y=42, height=8)]
     sent = {}
 
     def complete(**kwargs: object) -> list[StreamChunk]:
@@ -58,10 +59,15 @@ def test_measure_context(
     [message] = sent["messages"]
     scan, prompt = message["content"]
     assert scan["image_url"]["url"] == req.original_png
-    assert "4/4" in prompt["text"]
-    assert row.original_text in prompt["text"]
+    manual, task = prompt["text"].split("# 本次校对")
+    assert "演奏记号索引" in manual and "示范四" in manual
+    assert "q$123$" in manual and "拍号守恒" in manual
+    assert "4/4" in task and "1=C" in task and "G谱号第2线" in task
+    assert "距图顶约42至42像素" in task
+    assert row.original_text in task and "{{" not in task
+    assert "1 2 3 4 |" not in task
     for secret in ["@page", "events", "musicxml", "<note"]:
-        assert secret not in prompt["text"]
+        assert secret not in task
 
 
 @pytest.mark.parametrize(
