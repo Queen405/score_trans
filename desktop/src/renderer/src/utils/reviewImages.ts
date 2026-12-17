@@ -98,60 +98,51 @@ async function decode(url: string): Promise<HTMLImageElement> {
   return image
 }
 
-// A decoded SVG image cannot load its nested blob URL. Embed the overlay before rasterizing.
-async function decodeOverlay(url: string, blob?: Blob, corrected?: SVGSVGElement | null) {
-  if (!corrected) return decode(url)
-  const copy = corrected.cloneNode(true) as SVGSVGElement
-  if (!blob) throw new Error('Missing overlay')
-  const embedded = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
-  copy.querySelector('image')?.setAttribute('href', embedded)
-  copy.style.display = 'block'
-  copy.style.setProperty('--success', getComputedStyle(corrected).getPropertyValue('--success'))
-  const xml = new XMLSerializer().serializeToString(copy)
-  const local = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml' }))
-  try {
-    return await decode(local)
-  } finally {
-    URL.revokeObjectURL(local)
+interface Sheet { width: number; height: number; elements: SourceElement[] }
+type Bounds = NonNullable<SourceElement['bounds']>
+
+export function reviewCrop(box: SourceMeasureBox, sheet: Sheet, notes: Bounds[]) {
+  const heights = notes.map(n => n.height).sort((a, b) => a - b)
+  const unit = heights[Math.floor(heights.length / 2)] ?? 14
+  const x = Math.max(0, box.x - unit * 0.4)
+  const y = Math.max(0, box.y - unit * 4)
+  const width = Math.min(sheet.width, box.x + box.width + unit * 0.4) - x
+  const height = Math.min(sheet.height, box.y + box.height + unit * 4) - y
+  if (width <= 0 || height <= 0) throw new Error('Invalid image')
+  const heads = notes.map(n => ({
+    x: n.x + n.width / 2 - x, y: n.y + n.height / 2 - y, height: n.height,
+  })).filter(h => h.x >= 0 && h.x < width && h.y >= 0 && h.y < height)
+  return { x, y, width, height, heads }
+}
+
+export async function prepareCrops(sheet: Sheet, source: string) {
+  const scan = await decode(source)
+  const elements = new Map(sheet.elements.map(e => [e.source_id, e]))
+  return (box: SourceMeasureBox) => {
+    const notes = box.sourceIds.flatMap(id => {
+      const e = elements.get(id)
+      return e?.bounds && e.bounds.height > 0 && /HEAD|WHOLE_NOTE/.test(e.shape ?? '') ? [e.bounds] : []
+    })
+    return cropMeasure(reviewCrop(box, sheet, notes), sheet, scan)
   }
 }
 
-export async function prepareCrops(
-  sheet: { width: number; height: number },
-  { source, overlay, blob, corrected }: {
-    source: string; overlay: string; blob?: Blob; corrected?: SVGSVGElement | null
-  },
-) {
-  const [scan, marks] = await Promise.all([decode(source), decodeOverlay(overlay, blob, corrected)])
-  return (box: SourceMeasureBox) => cropMeasure(box, sheet, scan, marks)
-}
-
-function cropMeasure(box: SourceMeasureBox, sheet: { width: number; height: number }, scan: HTMLImageElement, marks: HTMLImageElement) {
-  const x = Math.max(0, box.x)
-  const y = Math.max(0, box.y)
-  const width = Math.min(sheet.width, box.x + box.width) - x
-  const height = Math.min(sheet.height, box.y + box.height) - y
+function cropMeasure(rect: ReturnType<typeof reviewCrop>, sheet: Sheet, scan: HTMLImageElement) {
+  const { x, y, width, height } = rect
+  const sx = scan.naturalWidth / sheet.width
+  const sy = scan.naturalHeight / sheet.height
   const canvas = document.createElement('canvas')
-  canvas.width = Math.ceil(width * scan.naturalWidth / sheet.width)
-  canvas.height = Math.ceil(height * scan.naturalHeight / sheet.height)
+  canvas.width = Math.ceil(width * sx)
+  canvas.height = Math.ceil(height * sy)
   const ctx = canvas.getContext('2d')
   if (!ctx || !canvas.width || !canvas.height) throw new Error('Invalid image')
-  function draw(image: HTMLImageElement): void {
-    const sx = image.naturalWidth / sheet.width
-    const sy = image.naturalHeight / sheet.height
-    ctx!.drawImage(image, x * sx, y * sy, width * sx, height * sy, 0, 0, canvas.width, canvas.height)
-  }
-  draw(scan)
-  const original_png = canvas.toDataURL('image/png')
-  ctx.fillStyle = 'rgba(255,255,255,.6)'
+  ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
-  draw(marks)
-  return { original_png, overlay_png: canvas.toDataURL('image/png') }
+  ctx.drawImage(scan, x * sx, y * sy, width * sx, height * sy, 0, 0, canvas.width, canvas.height)
+  const heads = rect.heads.map(h => ({
+    x: h.x * canvas.width / width, y: h.y * canvas.height / height, height: h.height * canvas.height / height,
+  }))
+  return { original_png: canvas.toDataURL('image/png'), heads }
 }
 
 export type ReviewCapture = { boxes: SourceMeasureBox[]; crops: () => ReturnType<typeof prepareCrops> }

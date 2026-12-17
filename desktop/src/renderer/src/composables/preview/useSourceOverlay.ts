@@ -11,19 +11,17 @@ interface SourceOverlayOptions {
 
 function useOverlayResource() {
   const overlayImgUrl = ref('')
-  const overlayBlob = ref<Blob>()
   function clear() {
     if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
     overlayImgUrl.value = ''
-    overlayBlob.value = undefined
   }
   onUnmounted(clear)
-  return { overlayImgUrl, overlayBlob, clear }
+  return { overlayImgUrl, clear }
 }
 
 /** 跟踪当前原图和识别任务，只保留当前叠加层的资源地址。 */
 export function useSourceOverlay({ props, isImage }: SourceOverlayOptions) {
-  const { overlayImgUrl, overlayBlob, clear } = useOverlayResource()
+  const { overlayImgUrl, clear } = useOverlayResource()
   let loadedKey = ''
   const hasOverlay = computed(() => !!(props.overlayFileId || props.liveOverlay))
   const canShowOverlay = computed(() => hasOverlay.value && isImage.value)
@@ -51,11 +49,10 @@ export function useSourceOverlay({ props, isImage }: SourceOverlayOptions) {
       if (controller.signal.aborted || result.error) return
       if (overlayImgUrl.value) URL.revokeObjectURL(overlayImgUrl.value)
       loadedKey = key
-      overlayBlob.value = result.data
       overlayImgUrl.value = URL.createObjectURL(result.data)
     },
     { immediate: true },
   )
 
-  return { overlayImgUrl, overlayBlob, canShowOverlay }
+  return { overlayImgUrl, canShowOverlay }
 }

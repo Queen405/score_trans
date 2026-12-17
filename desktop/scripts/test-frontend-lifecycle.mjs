@@ -903,17 +903,16 @@ test('same-page overlay replacement invalidates the previous review image before
   const props = vue.reactive({ fileId: 'same', overlayFileId: 'old' })
   const scope = vue.effectScope()
   try {
-    const { overlayBlob, overlayImgUrl } = scope.run(() =>
+    const { overlayImgUrl } = scope.run(() =>
       load('composables/preview/useSourceOverlay.ts').useSourceOverlay({ props, isImage: vue.ref(true) }))
     await new Promise(resolve => setImmediate(resolve))
-    assert.equal(await overlayBlob.value.text(), 'old')
+    assert.equal(await (await fetch(overlayImgUrl.value)).text(), 'old')
     props.overlayFileId = 'new'
     await vue.nextTick()
     assert.equal(overlayImgUrl.value, '')
-    assert.equal(overlayBlob.value, undefined)
     pending.resolve({ data: new Blob(['new']) })
     await new Promise(resolve => setImmediate(resolve))
-    assert.equal(await overlayBlob.value.text(), 'new')
+    assert.equal(await (await fetch(overlayImgUrl.value)).text(), 'new')
   } finally {
     scope.stop()
   }

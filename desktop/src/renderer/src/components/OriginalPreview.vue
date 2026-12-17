@@ -31,7 +31,6 @@
         <svg
           v-else-if="overlayImgUrl && canShowOverlay && sourceSheet && correctedOverlayEntities.length"
           v-show="showOverlay"
-          ref="correctedSvg"
           class="svg-overlay-img"
           :viewBox="`0 0 ${sourceSheet.width} ${sourceSheet.height}`"
           :width="imgW || sourceSheet.width"
@@ -351,7 +350,7 @@ const {
 const { focusedSourceId, locateSource, notifyUnmapped } = useSourceFocus({ props, containerRef, imgW, zp })
 
 const overlayMaskId = `candidate-overlay-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
-const { overlayImgUrl, overlayBlob, canShowOverlay } = useSourceOverlay({ props, isImage })
+const { overlayImgUrl, canShowOverlay } = useSourceOverlay({ props, isImage })
 
 const { recovered, paths } = useCopistaContours(
   computed(() => copista.value ? sourceSheet.value : null),
@@ -367,18 +366,16 @@ function markerStroke(shape?: string | null): number {
   return 0
 }
 
-const correctedSvg = ref<SVGSVGElement | null>(null)
 const { passiveMeasure, hoverThroughMark } = useMeasureHover(props, containerRef, sourceSheet, showOverlay)
 
 const gradientId = useId()
 const rainbow = ['#ff436c', '#ff9900', '#e6cf00', '#00c986', '#00acf6', '#8455ff', '#ff436c']
 
 function prepareReview() {
-  if (!sourceSheet.value || !fileUrl.value || !overlayImgUrl.value) return
+  if (!sourceSheet.value || !fileUrl.value) return
   const sheet = sourceSheet.value
-  return { boxes: sourceMeasureBoxes.value, crops: () => prepareCrops(sheet, {
-    source: fileUrl.value, overlay: overlayImgUrl.value, blob: overlayBlob.value, corrected: correctedSvg.value,
-  }) }
+  const source = fileUrl.value
+  return { boxes: sourceMeasureBoxes.value, crops: () => prepareCrops(sheet, source) }
 }
 
 defineExpose({ locateSource, prepareReview })
