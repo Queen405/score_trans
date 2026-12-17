@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from xml.etree import ElementTree as ET
 
 from ...domain.parse.jianpu_text import parse_jianpu_parts
+from ...domain.notation.jianpu_tokens import pitch_core_spans
 from ...models.ai.schemas import AiMeasureReviewRequest, AiMeasureReviewResponse
 from ...models.common.errors import AITranscriptionError, UserInputError
 from ...models.common.messages import msg
@@ -36,6 +37,37 @@ class _Staff:
     start: int
     text: str
     name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PitchCandidate:
+    index: int
+    note_index: int
+    before: str
+    after: str
+    text: str
+
+
+_PITCH_PARTS = re.compile(
+    r"(?P<acc>(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?)(?P<degree>[1-7])(?P<oct>[',]*)(?P<suffix>bb|x|#|b)?"
+)
+
+
+def _pitch_variants(core: str) -> list[str]:
+    match = _PITCH_PARTS.fullmatch(core)
+    if match is None:
+        return []
+    degree = int(match["degree"])
+    variants = [
+        f"{match['acc']}{next_degree}{match['oct']}{match['suffix'] or ''}"
+        for next_degree in (degree - 1, degree + 1)
+        if 1 <= next_degree <= 7
+    ]
+    if match["acc"] or match["suffix"]:
+        variants.append(f"{degree}{match['oct']}")
+    else:
+        variants.extend((f"#{degree}{match['oct']}", f"b{degree}{match['oct']}"))
+    return list(dict.fromkeys(variant for variant in variants if variant != core))
 
 
 def _staff_from_bar(bar: Measure, document: bytes, a: int, b: int, name: str) -> _Staff:
@@ -100,13 +132,57 @@ def _staff_data(staff: _Staff) -> dict[str, object]:
     }
 
 
-def _prompt(staff: _Staff, fragment: str) -> str:
+def _pitch_candidates(text: str) -> list[_PitchCandidate]:
+    candidates = [_PitchCandidate(0, -1, "", "", text)]
+    note_index = 0
+    for token_match in re.finditer(r"\S+", text):
+        token = token_match.group()
+        for start, end in pitch_core_spans(token):
+            absolute_start = token_match.start() + start
+            absolute_end = token_match.start() + end
+            core = text[absolute_start:absolute_end]
+            for variant in _pitch_variants(core):
+                candidate_text = text[:absolute_start] + variant + text[absolute_end:]
+                candidates.append(
+                    _PitchCandidate(
+                        len(candidates), note_index, core, variant, candidate_text
+                    )
+                )
+            note_index += 1
+    return candidates
+
+
+def _legacy_prompt(staff: _Staff, fragment: str) -> str:
     data = _staff_data(staff)
     data["musicxml"] = fragment
     return (
         "只校对 staff 指定的一行。钢琴 staff 1 是上谱表，staff 2 是下谱表，忽略其他行。"
         "以 jianpu 为底稿，仅修改从原图直接确认的错音与时值。0休止，1至7为首调音级，逗号降八度，单引号升八度，#升 b降 n还原。默认四分，q八分 s十六分 h二分 w全音符，点为附点。[音+音]表示和弦，&分隔声线。保留原有符号与顺序。"
         "每个音只比较一次，遇到节拍不齐直接跳过，不反复计算。请在1000字内完成思考。"
+        + "\n"
+        + json.dumps(data, ensure_ascii=False, default=str)
+    )
+
+
+def _candidate_prompt(
+    staff: _Staff, fragment: str, candidates: list[_PitchCandidate]
+) -> str:
+    data = _staff_data(staff)
+    data["musicxml"] = fragment
+    data["pitch_candidates"] = [
+        {
+            "index": candidate.index,
+            "note_index": candidate.note_index,
+            "change": f"{candidate.before} -> {candidate.after}",
+        }
+        for candidate in candidates
+    ]
+    return (
+        "只校对 staff 指定的一行。钢琴 staff 1 是上谱表，staff 2 是下谱表，忽略其他行。"
+        "以 jianpu 为底稿，仅修改从原图直接确认的错音与时值。0休止，1至7为首调音级，逗号降八度，单引号升八度，#升 b降 n还原。默认四分，q八分 s十六分 h二分 w全音符，点为附点。[音+音]表示和弦，&分隔声线。保留原有符号与顺序。"
+        "每个音只比较一次，遇到节拍不齐直接跳过，不反复计算。"
+        "优先使用 pitch_candidates 做音高选择。0 表示保留底稿，其他编号表示应用对应的单音高变化。"
+        "如果候选都不符合，输出 0。最后只输出候选编号，不要输出解释。"
         + "\n"
         + json.dumps(data, ensure_ascii=False, default=str)
     )
@@ -160,7 +236,13 @@ def _review_staff(
     images: tuple[str, str],
     thinking: bool,
 ) -> AiMeasureReviewResponse:
-    prompt = _prompt(staff, fragment)
+    candidates = _pitch_candidates(staff.text)
+    use_candidates = 1 < len(candidates) <= 48
+    prompt = (
+        _candidate_prompt(staff, fragment, candidates)
+        if use_candidates
+        else _legacy_prompt(staff, fragment)
+    )
     for attempt in range(2):
         try:
             raw = provider.review_measure(prompt, images, thinking)
@@ -171,7 +253,7 @@ def _review_staff(
             continue
         answer = "".join(answer_only_chunks([raw])).strip()
         try:
-            result = _checked_answer(answer, staff.text, staff.bar)
+            result = _resolve_answer(answer, staff, candidates, use_candidates)
             break
         except AITranscriptionError as exc:
             if attempt:
@@ -184,3 +266,35 @@ def _review_staff(
     return AiMeasureReviewResponse(
         start=staff.start, original_text=staff.text, result=result
     )
+
+
+def _resolve_answer(
+    answer: str,
+    staff: _Staff,
+    candidates: list[_PitchCandidate],
+    use_candidates: bool,
+) -> str:
+    candidate = _select_candidate(answer, candidates) if use_candidates else None
+    if candidate is not None:
+        return _checked_answer(candidate.text, staff.text, staff.bar)
+    if use_candidates and _is_candidate_answer(answer):
+        raise AITranscriptionError("Invalid pitch candidate")
+    return _checked_answer(answer, staff.text, staff.bar)
+
+
+def _is_candidate_answer(value: str) -> bool:
+    return bool(re.fullmatch(r"(?:候选\s*)?\d+", value))
+
+
+def _select_candidate(
+    answer: str, candidates: list[_PitchCandidate]
+) -> _PitchCandidate | None:
+    if answer == "没问题":
+        return candidates[0]
+    if not _is_candidate_answer(answer):
+        return None
+    number_match = re.search(r"\d+", answer)
+    if number_match is None:
+        return None
+    index = int(number_match.group())
+    return candidates[index] if 0 <= index < len(candidates) else None

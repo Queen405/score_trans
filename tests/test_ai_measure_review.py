@@ -6,7 +6,10 @@ import pytest
 
 from score_trans.models.ai.schemas import AiMeasureReviewRequest
 from score_trans.models.common.errors import AITranscriptionError
-from score_trans.services.ai.measure_review import review_score_measure
+from score_trans.services.ai.measure_review import (
+    _pitch_candidates,
+    review_score_measure,
+)
 from score_trans.services.ai.providers import _vision
 from score_trans.services.ai.providers._http import StreamChunk
 from score_trans.services.ai.providers.deepseek import DeepSeekVisionProvider
@@ -127,3 +130,31 @@ def test_review_does_not_apply_partial_stream(monkeypatch: pytest.MonkeyPatch) -
     )
     with pytest.raises(ValueError, match="Incomplete vision"):
         review_score_measure(request(), XML, provider)
+
+
+def test_pitch_candidates_preserve_measure_structure() -> None:
+    original = "q1 [3+5] s6, ^> 4"
+    candidates = _pitch_candidates(original)
+
+    assert candidates[0].text == original
+    assert all(
+        candidate.text.count("[") == original.count("[") for candidate in candidates
+    )
+    assert all("^>" in candidate.text for candidate in candidates)
+    assert any(
+        candidate.before == "1" and candidate.after == "2" for candidate in candidates
+    )
+    assert any(
+        candidate.before == "6," and candidate.after == "5," for candidate in candidates
+    )
+
+
+def test_candidate_number_applies_one_pitch_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = DeepSeekVisionProvider(api_key="test")
+    monkeypatch.setattr(provider, "review_measure", lambda *_: "1")
+
+    [response] = review_score_measure(request(), XML, provider)
+
+    assert response.result == "2 2 3 4"
