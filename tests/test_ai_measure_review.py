@@ -46,11 +46,13 @@ def test_vision_context(monkeypatch: pytest.MonkeyPatch, thinking: bool) -> None
     assert response.original_text == "1 2 3 4"
     assert response.result == "2 2 3 4"
     assert sent["extra_body"] == (
-        {"thinking": {"type": "enabled"}, "reasoning_effort": "max"}
+        {"thinking": {"type": "enabled"}, "reasoning_effort": "medium"}
         if thinking
         else {"thinking": {"type": "disabled"}}
     )
     assert DeepSeekVisionProvider.extra_body["thinking"]["type"] == "enabled"
+    assert DeepSeekVisionProvider.extra_body["reasoning_effort"] == "max"
+    assert DeepSeekVisionProvider.review_extra_body["reasoning_effort"] == "medium"
     prompt, scan, overlay = sent["messages"][1]["content"]
     assert scan["image_url"]["url"] == req.original_png
     assert overlay["image_url"]["url"] == req.overlay_png

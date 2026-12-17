@@ -19,6 +19,10 @@ from ._vision import OpenAICompatibleVisionTranscriber
 
 class DeepSeekVisionProvider(OpenAICompatibleVisionTranscriber):
     extra_body = {"thinking": {"type": "enabled"}, "reasoning_effort": "max"}
+    review_extra_body = {
+        "thinking": {"type": "enabled"},
+        "reasoning_effort": "medium",
+    }
 
     def __init__(
         self,
@@ -43,7 +47,9 @@ class DeepSeekVisionProvider(OpenAICompatibleVisionTranscriber):
         self.max_tokens = profile.max_tokens
 
     def review_options(self, thinking: bool) -> dict[str, Any]:
-        return self.extra_body if thinking else {"thinking": {"type": "disabled"}}
+        return (
+            self.review_extra_body if thinking else {"thinking": {"type": "disabled"}}
+        )
 
 
 class DeepSeekChatProvider(OpenAICompatibleChatProvider):
