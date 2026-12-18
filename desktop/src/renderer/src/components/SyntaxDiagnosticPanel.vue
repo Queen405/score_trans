@@ -107,12 +107,12 @@ function diagnosticCopyText(diagnostic: SyntaxDiagnostic): string {
 
 .syntax-diagnostic.error.active {
   background: var(--diagnostic-error-fill);
-  border-left-color: var(--diagnostic-error-accent);
+  border-left-color: transparent;
 }
 
 .syntax-diagnostic.warning.active {
   background: var(--diagnostic-warning-fill);
-  border-left-color: var(--diagnostic-warning-accent);
+  border-left-color: transparent;
 }
 
 .syntax-diagnostic-location {
