@@ -30,7 +30,10 @@ export function componentSources(input) {
           scripts.push(declaration.getText(module))
         }
         if (!ts.isFunctionDeclaration(declaration) || !declaration.body) continue
-        if (!declaration.name?.text.startsWith('use')) continue
+        if (!declaration.name?.text.startsWith('use')) {
+          scripts.push(declaration.getText(module))
+          continue
+        }
         scripts.push(declaration.body.statements.map(statement => statement.getText(module)).join('\n'))
       }
       visit(child, code)

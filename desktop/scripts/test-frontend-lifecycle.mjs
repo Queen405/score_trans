@@ -234,7 +234,8 @@ test('history deletion marks matching workspace batches as unpersistable', async
 test('convert guards destructive actions and shows the current unsaved state', () => {
   assert.match(convertSource, /store\.currentBatchHasUnsavedChanges/)
   assert.match(convertSource, /t\('convert\.panel\.unsavedHint'\)/)
-  assert.match(convertSource, /pendingReset.value = [{]/)
+  assert.match(convertSource, /const reset = await preview\(page, original, pageIndex\)/)
+  assert.match(convertSource, /if \(!isCurrent\(reset\)\) return[\s\S]*pendingReset\.value = reset/)
   assert.match(convertSource, /<RecognitionDiff/)
   assert.match(convertSource, /await confirmDiscardUnsaved\('restore'\)/)
   assert.match(convertSource, /<DiscardConfirmation[^>]*@settle="settleDiscardConfirmation"/)
