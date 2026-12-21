@@ -21,6 +21,7 @@ BASE = os.getenv(
 ).rstrip("/")
 KEY = os.getenv("SCORE_TRANS_ENGINE_PUBLIC_KEY", "")
 ROOT = USER_DATA_ROOT.parent if USER_DATA_ROOT.name == "data" else USER_DATA_ROOT
+ROOT = Path(os.getenv("SCORE_TRANS_ENGINE_ROOT") or ROOT)
 ENGINE_DIR = ROOT / "engines"
 DOWNLOADS = ROOT / "downloads" / "engines"
 Notify = Callable[[int], None]

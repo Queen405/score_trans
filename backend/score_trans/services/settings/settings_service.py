@@ -24,7 +24,7 @@ from score_trans.config.settings import (
 )
 
 from ...dao.settings.settings_dao import SettingsDao
-from ...config.paths import USER_CACHE_ROOT
+from ...config.paths import DESKTOP_CACHE, USER_CACHE_ROOT
 from ...utils.installation import (
     PROJECT_ROOT,
     gradlew_script_name,
@@ -149,7 +149,9 @@ def tool_config(values: SettingsSnapshot) -> ToolConfig:
     return ToolConfig(
         audiveris_path=_resolve_audiveris_path(values.get("audiveris_path")),
         java_home=_resolve_existing_path(values.get("java_home"), _default_java_home()),
-        work_dir=_resolve_work_dir(values.get("work_dir") or _default_work_dir()),
+        work_dir=_resolve_work_dir(
+            DESKTOP_CACHE or values.get("work_dir") or _default_work_dir()
+        ),
         audiveris_step=AUDIVERIS_STEP,
         audiveris_force=AUDIVERIS_FORCE,
         audiveris_save=AUDIVERIS_SAVE,
