@@ -9,6 +9,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .backups import copy_originals, create_backup
+from ...dao.upgrade import library_lock
 from ...dao.history.restore import prepare_history
 from ...dao.snapshot import snapshot_databases, validate_companions
 
@@ -121,11 +123,24 @@ def _prepare(stack: ExitStack, request: dict, pending: dict) -> list[tuple[Path,
         if mode == "useData" and not source.is_dir():
             raise FileNotFoundError(f"原数据目录不存在 / Missing source: {source}")
         output = _stage(stack, target)
-        copy(source, output)
+        if mode == "useData" and (source.parent / "originals").is_dir():
+            originals = target.parent / "originals"
+            temp = _stage(stack, originals)
+            copy_originals(source.parent / "originals", temp)
+            staged.append((temp, originals))
+        if mode != "useCache" or not (pairs[0][0].parent / "originals").is_dir():
+            copy(source, output)
         staged.append((output, target))
     if pending.get("useData") is True and pairs[0][0] != pairs[0][1]:
+        stack.enter_context(library_lock(pairs[0][1].parent))
         validate_companions(pairs[0][1])
-        prepare_history(pairs[0][1] / "history.db")
+        history = pairs[0][1] / "history.db"
+        if not history.is_file():
+            raise FileNotFoundError(history)
+        # Versioned desktop startup snapshots the library together with legacy
+        # uploads in protect() before upgrading the staged database.
+        if not request.get("configVersion"):
+            prepare_history(history)
     return staged
 
 
@@ -137,6 +152,10 @@ def apply_change(config_path: Path) -> None:
     with ExitStack() as stack:
         staged = _prepare(stack, request, pending)
         locations = {key: pending[key] for key in ("dataDir", "cacheDir")}
+        if request.get("configVersion"):
+            locations["historyExpected"] = True
+        if "keep" in request:
+            locations["keep"] = request["keep"]
         # Shared or adopted uploads may still belong to another history library.
         if pending.get("useCache") or (
             pending["cacheDir"] == request["cacheDir"]
@@ -163,3 +182,9 @@ def apply_change(config_path: Path) -> None:
             for output, target in reversed(published):
                 target.rename(output)
             raise
+
+
+def switch_library(file: Path, current: dict, version: str) -> None:
+    with library_lock(Path(current["dataDir"])):
+        create_backup(current, version, "before-switch")
+        apply_change(file)

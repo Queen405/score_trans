@@ -13,6 +13,7 @@ from score_trans.config.settings import MAX_UPLOAD_FILE_BYTES
 from ...models.common.errors import MissingFileError, UploadTooLargeError
 from ...config.paths import (
     USER_CACHE_ROOT,
+    ORIGINALS,
 )
 from ...models.common.protocols import UploadFileLike
 from ...models.settings.config import ToolConfig
@@ -60,7 +61,9 @@ class UploadService:
         work_dir = self.config.work_dir
         if not work_dir.is_absolute():
             work_dir = USER_CACHE_ROOT / work_dir
-        self.base_dir = (work_dir / "uploads").resolve()
+        self.base_dir = (
+            Path(ORIGINALS) if ORIGINALS else (work_dir / "uploads").resolve()
+        )
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self._index_path = self.base_dir / "index.json"
         self._files: dict[str, Path] = {}

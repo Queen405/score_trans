@@ -4,7 +4,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from ...config.paths import HISTORY_DB, PROTECT_UPLOADS
+from ...config.paths import HISTORY_DB, PROTECT_UPLOADS, ORIGINALS
 from ...dao.history.history_dao import HistoryDao
 from ...models.settings.config import ToolConfig
 from ..files.upload_service import UploadService
@@ -48,7 +48,7 @@ class CacheService:
             removed_items += _remove_path(self.cache_dir / name)
 
         uploads_dir = self.cache_dir / "uploads"
-        if uploads_dir.is_dir() and not PROTECT_UPLOADS:
+        if uploads_dir.is_dir() and not PROTECT_UPLOADS and not ORIGINALS:
             referenced = self._referenced_file_ids()
             uploads = self.uploads or UploadService(ToolConfig(work_dir=self.cache_dir))
             prune_result = uploads.prune_unreferenced(referenced)
