@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 from score_trans.models.common.errors import ExternalToolError
+from score_trans.models.settings.provider_profiles import (
+    DEEPSEEK_API_BASE_URL,
+    DEEPSEEK_FLASH_MODEL,
+    DEEPSEEK_OFFICIAL_IDS,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 BUILD_RESOURCES = PROJECT_ROOT / "build-resources"
@@ -157,6 +162,22 @@ def _reject_private_or_path_values(payload: object, trail: str = "") -> None:
             _reject_private_or_path_values(item, f"{trail}[{index}]")
 
 
+def _validate_review_provider(section: dict, env_vars: dict[str, str]) -> None:
+    """AI review uses the built-in profile, without a configurable provider list."""
+    expected = {
+        "provider": DEEPSEEK_OFFICIAL_IDS["ai"],
+        "base_url": DEEPSEEK_API_BASE_URL,
+        "model": DEEPSEEK_FLASH_MODEL,
+    }
+    for field, value in expected.items():
+        if section.get(field) != value:
+            raise RuntimeError(f"baseline providers.ai.{field} must be {value!r}")
+        if field != "provider":
+            name = f"SCORE_TRANS_AI_{field.upper()}"
+            if env_vars.get(name) != value:
+                raise RuntimeError(f"env.example {name} must be {value!r}")
+
+
 def _cross_validate_providers(providers: dict, env_vars: dict[str, str]) -> None:
     """Ensure baseline provider selections match env.example profiles."""
     for kind in ("ocr", "ai", "assistant"):
@@ -165,6 +186,9 @@ def _cross_validate_providers(providers: dict, env_vars: dict[str, str]) -> None
             raise TypeError(
                 f"published_defaults.json providers.{kind} must be an object"
             )
+        if kind == "ai":
+            _validate_review_provider(section, env_vars)
+            continue
         kind_upper = kind.upper()
         provider_env = f"SCORE_TRANS_{kind_upper}_PROVIDER"
         profiles_env = f"SCORE_TRANS_{kind_upper}_PROVIDER_PROFILES"

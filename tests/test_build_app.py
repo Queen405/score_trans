@@ -277,3 +277,16 @@ def test_stage_agpl_and_attribution(
     for name in ("NOTICE", "ADDITIONAL_TERMS.md", "backend/NOTICE"):
         assert (tmp_path / name).read_bytes() == (root / name).read_bytes()
         assert "Queen405" in (tmp_path / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("field", ["provider", "base_url", "model"])
+def test_builtin_review_profile_rejects_drift(field: str) -> None:
+    config = _REPO_ROOT / "backend/score_trans/config"
+    providers = json.loads(
+        (config / "published_defaults.json").read_text(encoding="utf8")
+    )["providers"]
+    providers["ai"][field] = "wrong"
+    with pytest.raises(RuntimeError, match=f"providers.ai.{field}"):
+        build_app._cross_validate_providers(
+            providers, build_app._parse_env_example(config / "env.example")
+        )
