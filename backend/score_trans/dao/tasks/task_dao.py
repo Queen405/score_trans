@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 import time
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ class TaskDao:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS task_state (
@@ -57,7 +58,7 @@ class TaskDao:
             if progress.result is not None
             else None
         )
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
                 INSERT INTO task_state (task_id, status, stage, percent, message_json, result, error_json,
@@ -90,7 +91,7 @@ class TaskDao:
             conn.commit()
 
     def load(self, task_id: str) -> TaskProgress | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT * FROM task_state WHERE task_id = ?", (task_id,)
             ).fetchone()
@@ -102,7 +103,7 @@ class TaskDao:
         if not task_ids:
             return []
         placeholders = ",".join("?" for _ in task_ids)
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 f"SELECT task_id, status, stage, percent, message, error, message_json, error_json, updated_at "
                 f"FROM task_state WHERE task_id IN ({placeholders}) "
@@ -123,7 +124,7 @@ class TaskDao:
     def load_active(self, now: float | None = None) -> list[TaskProgress]:
         """Load non-expired tasks for recovery on startup."""
         now = time.time() if now is None else now
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 """
                 SELECT *
@@ -137,7 +138,7 @@ class TaskDao:
 
     def delete_expired(self, now: float | None = None) -> int:
         now = time.time() if now is None else now
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cursor = conn.execute(
                 "DELETE FROM task_state WHERE expires_at IS NOT NULL AND expires_at <= ?",
                 (now,),

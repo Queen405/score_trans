@@ -30,7 +30,7 @@ class SettingsDao:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 f"""
                 CREATE TABLE IF NOT EXISTS {TABLE_NAME} (
@@ -73,7 +73,7 @@ class SettingsDao:
         )
 
     def ensure_defaults(self, defaults: Mapping[str, str]) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             self._insert_defaults(conn, defaults)
         self.defaults.update(defaults)
 
@@ -97,14 +97,14 @@ class SettingsDao:
             )
 
     def get(self, key: str, default: str = "") -> str:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 f"SELECT value FROM {TABLE_NAME} WHERE key = ?", (key,)
             ).fetchone()
         return row["value"] if row else default
 
     def set(self, key: str, value: str) -> None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 f"INSERT INTO {TABLE_NAME} (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",

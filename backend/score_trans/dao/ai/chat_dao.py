@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from ...models.ai.entities import AiChatMessage, AiChatSession
@@ -63,14 +64,14 @@ class AiChatDao:
         )
 
     def list_sessions(self) -> list[AiChatSession]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT * FROM ai_chat_session ORDER BY updated_at DESC, created_at DESC"
             ).fetchall()
         return [self._row_to_session(row) for row in rows]
 
     def create_session(self, session_id: str, title: str = "新对话") -> AiChatSession:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 "INSERT INTO ai_chat_session (id, title) VALUES (?, ?)",
                 (session_id, title.strip() or "新对话"),
@@ -82,14 +83,14 @@ class AiChatDao:
         return self._row_to_session(row)
 
     def get_session(self, session_id: str) -> AiChatSession | None:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 "SELECT * FROM ai_chat_session WHERE id = ?", (session_id,)
             ).fetchone()
         return self._row_to_session(row) if row else None
 
     def delete_session(self, session_id: str) -> bool:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             cursor = conn.execute(
                 "DELETE FROM ai_chat_session WHERE id = ?", (session_id,)
             )
@@ -104,7 +105,7 @@ class AiChatDao:
         assistant_content: str,
         title_if_empty: str | None = None,
     ) -> tuple[AiChatMessage, AiChatMessage]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 was_empty = (
@@ -165,7 +166,7 @@ class AiChatDao:
         return self._row_to_message(user_row), self._row_to_message(assistant_row)
 
     def list_messages(self, session_id: str) -> list[AiChatMessage]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 "SELECT * FROM ai_chat_message WHERE session_id = ? ORDER BY id",
                 (session_id,),
@@ -173,7 +174,7 @@ class AiChatDao:
         return [self._row_to_message(row) for row in rows]
 
     def recent_messages(self, session_id: str, limit: int) -> list[AiChatMessage]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 """
                 SELECT * FROM ai_chat_message
