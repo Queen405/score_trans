@@ -169,20 +169,28 @@ const emit = defineEmits<{
 
 const displayShape = computed(() => props.selectedShape || props.shape || 'UNKNOWN')
 
+function clefOctaveSuffix(shift?: string) {
+  return shift === '8b' ? '_8VB' : shift === '8a' ? '_8VA' : ''
+}
+
+function inspectionTitle(shape: string) {
+  const [family, value = '', shift] = shape.split('_')
+  if (family === 'clef' && ['G2', 'F4'].includes(value)) {
+    const suffix = clefOctaveSuffix(shift)
+    return labelFor(`${value[0]}_CLEF${suffix}`)
+  }
+  if (family === 'accid' && value) return labelFor(value.toUpperCase())
+  if (family === 'meterSig' && shift) return `${value}/${shift}`
+  if (family === 'dynam' && value) return value
+  return t(`convert.marker.copista.${family}`)
+}
+
 const title = computed(() => {
   if (props.mode === 'glyph' && !props.selectedShape) {
     return t('convert.marker.suspiciousGlyph')
   }
   if (props.tag === 'inspection') {
-    const [family, value, shift] = displayShape.value.split('_')
-    if (family === 'clef' && (value === 'G2' || value === 'F4')) {
-      const suffix = shift === '8b' ? '_8VB' : shift === '8a' ? '_8VA' : ''
-      return labelFor(`${value[0]}_CLEF${suffix}`)
-    }
-    if (family === 'accid' && value) return labelFor(value.toUpperCase())
-    if (family === 'meterSig' && shift) return `${value}/${shift}`
-    if (family === 'dynam' && value) return value
-    return t(`convert.marker.copista.${family}`)
+    return inspectionTitle(displayShape.value)
   }
   return labelFor(displayShape.value)
 })
