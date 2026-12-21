@@ -1,3 +1,4 @@
+import { useProviderDrafts } from './providerDrafts'
 import { recognitionToolSettings } from './recognitionToolSettings'
 import { useSettingsStorage } from './settingsStorage'
 import { requireData } from '../api/client'
@@ -10,9 +11,8 @@ import {
   STARTUP_PAGE_KEY, loadStartupPage,
   readPreferences, providerKinds, THEME_MODE_KEY, SHOW_RECOGNITION_OVERLAY_KEY,
   SHOW_OCR_OVERLAY_KEY, loadThemeMode, loadBooleanPreference, saveBooleanPreference,
-  emptyProviderDetails, cloneDraft, draftFingerprint, providerQuery,
+  emptyProviderDetails, cloneDraft, draftFingerprint,
   providerDetailsFromResponse, errorMessage, type ProviderKind, type SettingsDraft,
-  type ProviderDraftDetails,
 } from './settingsDraft'
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -55,26 +55,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const pendingSettingsCategory = ref<string | null>(null)
 
   const draft = reactive(currentDraft())
-  const draftProviderDetails = reactive<Record<ProviderKind, ProviderDraftDetails>>({
-    ocr: emptyProviderDetails(),
-    ai: emptyProviderDetails(),
-    assistant: emptyProviderDetails(),
-  })
-  const providerDetailLoading = reactive<Record<ProviderKind, boolean>>({
-    ocr: false,
-    ai: false,
-    assistant: false,
-  })
-  const providerDetailError = reactive<Record<ProviderKind, string | null>>({
-    ocr: null,
-    ai: null,
-    assistant: null,
-  })
-  const providerLoadVersion: Record<ProviderKind, number> = {
-    ocr: 0,
-    ai: 0,
-    assistant: 0,
-  }
+  const {
+    draftProviderDetails, providerDetailLoading, providerDetailError, resetProviderDrafts,
+    sharedProviderKinds, setDraftApiKey, loadDraftProviderDetails,
+  } = useProviderDrafts(draft)
 
   const draftDirty = computed(
     () => draftReady.value && !!draftBaseline.value && draftFingerprint(draft) !== draftFingerprint(draftBaseline.value),
@@ -124,12 +108,7 @@ export const useSettingsStore = defineStore('settings', () => {
   function beginEdit(): void {
     // 保持面板引用的草稿对象不变，嵌套布局和供应商密钥必须与已保存值隔离。
     Object.assign(draft, currentDraft())
-    for (const kind of providerKinds) {
-      providerLoadVersion[kind]++
-      providerDetailLoading[kind] = false
-      Object.assign(draftProviderDetails[kind], savedProviders[kind])
-      providerDetailError[kind] = null
-    }
+    resetProviderDrafts(savedProviders)
     draftReady.value = true
     draftBaseline.value = cloneDraft(draft)
     saveError.value = null
@@ -137,18 +116,6 @@ export const useSettingsStore = defineStore('settings', () => {
 
   function discardDraft(): void {
     beginEdit()
-  }
-
-  // A profile ID names one key, even when multiple services select it.
-  function sharedProviderKinds(kind: ProviderKind): ProviderKind[] {
-    const id = draft.providers[kind].provider
-    return providerKinds.filter(other => draft.providers[other].provider === id)
-  }
-
-  function setDraftApiKey(kind: ProviderKind, value: string): void {
-    for (const other of sharedProviderKinds(kind)) {
-      if (!providerDetailLoading[other]) draft.providers[other].apiKey = value
-    }
   }
 
   async function applyDraft(): Promise<boolean> {
@@ -209,46 +176,6 @@ export const useSettingsStore = defineStore('settings', () => {
       throw error
     } finally {
       saving.value = false
-    }
-  }
-
-  async function loadDraftProviderDetails(kind: ProviderKind): Promise<void> {
-    const provider = draft.providers[kind].provider
-    const version = providerLoadVersion[kind] + 1
-    providerLoadVersion[kind] = version
-    draft.providers[kind].apiKey = ''
-    Object.assign(draftProviderDetails[kind], {
-      provider,
-      apiKey: '',
-      apiKeySet: false,
-      baseUrl: '',
-      model: '',
-    })
-    providerDetailLoading[kind] = true
-    providerDetailError[kind] = null
-
-    try {
-      const data = await requireData(settingsApi.get(providerQuery(kind, provider)))
-      if (
-        providerLoadVersion[kind] !== version ||
-        draft.providers[kind].provider !== provider
-      ) {
-        return
-      }
-      const details = providerDetailsFromResponse(kind, provider, data)
-      Object.assign(draftProviderDetails[kind], details)
-      const edited = sharedProviderKinds(kind).find(other =>
-        other !== kind && !providerDetailLoading[other] && !providerDetailError[other] &&
-        draft.providers[other].apiKey !== draftProviderDetails[other].apiKey)
-      draft.providers[kind].apiKey = edited ? draft.providers[edited].apiKey : details.apiKey
-    } catch (error: unknown) {
-      if (providerLoadVersion[kind] !== version) return
-      providerDetailError[kind] = errorMessage(error)
-      throw error
-    } finally {
-      if (providerLoadVersion[kind] === version) {
-        providerDetailLoading[kind] = false
-      }
     }
   }
 

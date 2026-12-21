@@ -366,3 +366,30 @@ test('API key buttons follow unsaved provider and language changes in every serv
     assert.equal(control.links.value.guide, 'https://www.score-trans.com/en/manual/ai#ai-config')
   }
 })
+
+test('provider switching retains edits and removals until discarded', async t => {
+  const { settings, settingsApi } = fixture(t)
+  const original = 'siliconflow_deepseek_ocr'
+  const alternate = 'deepseek_official_ocr'
+  settingsApi.get = async query => ({ data: {
+    ...makeLayoutConfig(), ocr_provider: query?.ocr_provider ?? original,
+    ocr_api_key: query?.ocr_provider === alternate ? 'second' : 'first',
+  } })
+  await settings.load()
+  assert.equal(settings.loaded, true)
+  settings.beginEdit()
+  const select = async id => {
+    settings.draft.providers.ocr.provider = id
+    await settings.loadDraftProviderDetails('ocr')
+    return settings.draft.providers.ocr.apiKey
+  }
+  settings.setDraftApiKey('ocr', 'new')
+  assert.equal(await select(alternate), 'second')
+  settings.setDraftApiKey('ocr', '')
+  assert.equal(await select(original), 'new')
+  assert.equal(settings.draftDirty, true)
+  assert.equal(await select(alternate), '')
+  settings.discardDraft()
+  assert.equal(await select(alternate), 'second')
+  assert.equal(await select(original), 'first')
+})
