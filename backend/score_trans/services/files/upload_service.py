@@ -284,12 +284,12 @@ class UploadService:
                 path = self._files.get(file_id)
             if path is not None:
                 resolved = path.resolve()
-                if resolved.is_file():
+                if resolved.parent in (folder, self.base_dir) and resolved.is_file():
                     _SESSION_FILES.add(folder)
                     return resolved
             # 同进程其他请求可能刚刚注册了文件，当前实例的索引还没有该条目。
             restored = _first_file(folder) if folder.is_dir() else None
-            if restored is None:
+            if restored is None or restored.resolve().parent != folder:
                 return None
             _SESSION_FILES.add(folder)
             with self._lock:
