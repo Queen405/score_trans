@@ -4,6 +4,7 @@
     v-model="settings.draft[field]"
     :label="label"
     :placeholder="t(field === 'dataDir' ? 'settings.storage.userDataPlaceholder' : 'settings.storage.cachePlaceholder')"
+    :directory-field="field"
     allow-open
   />
   <template v-else>

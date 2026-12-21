@@ -77,6 +77,7 @@
     v-model="settings.draft.outputDir"
     :label="label"
     :placeholder="t('settings.conversion.defaultExportPlaceholder')"
+    directory-field="outputDir"
     allow-open
   />
 </template>
