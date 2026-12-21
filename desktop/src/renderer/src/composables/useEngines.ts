@@ -12,11 +12,17 @@ const options = computed(() => keys.map(key => ({
   key, label: names[key] + (state.value.installed?.[key] ? '' : ' · ' + t('settings.engine.missing')) + (selected.value === key ? ' · ' + t('settings.engine.default') : ''),
 })))
 
-export function useEngines() {
+// Both the recognition view and settings publish into the same engine state.
+let refreshVersion = 0
+let appliedVersion = 0
+
+function useEngineRequests() {
   const message = useMessage()
-  const dialog = useDialog()
   async function refresh() {
+    const version = ++refreshVersion
     const result = await engineStatus()
+    if (version <= appliedVersion) return
+    appliedVersion = version
     if (result.data) state.value = result.data
     else message.error(result.error.message)
   }
@@ -29,6 +35,7 @@ export function useEngines() {
         message.error(result.error.message)
         return false
       }
+      appliedVersion = ++refreshVersion
       state.value = result.data
       if (state.value.error) message.error(state.value.error)
       return !state.value.error
@@ -36,6 +43,24 @@ export function useEngines() {
       window.clearInterval(timer)
     }
   }
+  return { run, refresh }
+}
+
+function confirmDirectory(dialog: ReturnType<typeof useDialog>, key: Engine, path: string) {
+  if (!state.value.installed?.[key]) return true
+  return new Promise<boolean>(resolve => dialog.info({
+    title: names[key],
+    content: t('settings.engine.copy', { path: path || state.value.default_directory || '' }),
+    positiveText: t('common.action.continue'),
+    negativeText: t('common.action.cancel'),
+    onPositiveClick: () => resolve(true),
+    onAfterLeave: () => resolve(false),
+  }))
+}
+
+function useEngineDirectory(run: ReturnType<typeof useEngineRequests>['run']) {
+  const message = useMessage()
+  const dialog = useDialog()
   const changing = ref<Engine | null>(null)
   const directory = (key: Engine) => state.value.directories?.[key] ?? state.value.default_directory ?? ''
 
@@ -43,26 +68,25 @@ export function useEngines() {
     if (changing.value || state.value.busy) return
     changing.value = key
     try {
-      const path = reset ? '' : await window.api.selectDirectory()
-      if (!reset && !path) return
-      if (state.value.installed?.[key]) {
-        const confirmed = await new Promise<boolean>(resolve => dialog.info({
-          title: names[key],
-          content: t('settings.engine.copy', { path: path || state.value.default_directory || '' }),
-          positiveText: t('common.action.continue'),
-          negativeText: t('common.action.cancel'),
-          onPositiveClick: () => resolve(true),
-          onAfterLeave: () => resolve(false),
-        }))
-        if (!confirmed) return
-      }
-      if (await run(key, 'directory', path || '')) message.success(t('settings.engine.changed'))
+      const path = reset ? '' : await window.api.selectDirectory() || null
+      if (path === null) return
+      if (!await confirmDirectory(dialog, key, path)) return
+      if (await run(key, 'directory', path)) message.success(t('settings.engine.changed'))
     } catch (error) {
       message.error(error instanceof Error ? error.message : String(error))
     } finally {
       changing.value = null
     }
   }
+
+  return { directory, changing, chooseDirectory }
+}
+
+export function useEngines() {
+  const message = useMessage()
+  const dialog = useDialog()
+  const { run, refresh } = useEngineRequests()
+  const directories = useEngineDirectory(run)
 
   async function install(engine: Engine) {
     if (!await run(engine, 'check')) return false
@@ -83,5 +107,5 @@ export function useEngines() {
     }))
     return ok && await run(engine, 'install')
   }
-  return { state, names, keys, selected, options, install, run, refresh, directory, changing, chooseDirectory }
+  return { state, names, keys, selected, options, install, run, refresh, ...directories }
 }
