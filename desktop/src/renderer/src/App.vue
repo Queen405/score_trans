@@ -5,346 +5,348 @@
     :locale="naiveLocale"
     :date-locale="naiveDateLocale"
   >
-    <n-message-provider><n-dialog-provider>
-      <div :class="['app-shell', effectiveDark ? 'theme-dark' : 'theme-light']">
-        <div
-          class="titlebar"
-          role="banner"
-        >
-          <div class="titlebar-left">
-            <img
-              class="app-icon-img"
-              :class="{ 'app-icon-img--busy': hasActiveTasks }"
-              :title="hasActiveTasks ? t('app.log.backgroundProcessing') : undefined"
-              src="./assets/icon.png"
-              alt="Score Trans"
-            >
-            <span class="app-title">Score Trans</span>
-          </div>
-          <div class="titlebar-drag" />
-          <div class="titlebar-right">
-            <div
-              class="window-controls"
-              role="group"
-              :aria-label="t('app.window.controls')"
-            >
-              <button
-                class="wc-btn"
-                type="button"
-                :aria-label="t('app.window.minimize')"
-                @click="minimizeWindow"
+    <n-message-provider>
+      <n-dialog-provider>
+        <div :class="['app-shell', effectiveDark ? 'theme-dark' : 'theme-light']">
+          <div
+            class="titlebar"
+            role="banner"
+          >
+            <div class="titlebar-left">
+              <img
+                class="app-icon-img"
+                :class="{ 'app-icon-img--busy': hasActiveTasks }"
+                :title="hasActiveTasks ? t('app.log.backgroundProcessing') : undefined"
+                src="./assets/icon.png"
+                alt="Score Trans"
               >
-                <svg
-                  width="10"
-                  height="1"
-                  viewBox="0 0 10 1"
-                ><rect
-                  width="10"
-                  height="1"
-                  fill="currentColor"
-                /></svg>
-              </button>
-              <button
-                class="wc-btn"
-                type="button"
-                :aria-label="isMaximized ? t('app.window.restore') : t('app.window.maximize')"
-                @click="toggleMaximizeWindow"
-              >
-                <svg
-                  v-if="!isMaximized"
-                  width="10"
-                  height="10"
-                  viewBox="0 0 10 10"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.2"
-                ><rect
-                  x="0.6"
-                  y="0.6"
-                  width="8.8"
-                  height="8.8"
-                /></svg>
-                <svg
-                  v-else
-                  width="10"
-                  height="10"
-                  viewBox="0 0 10 10"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.2"
-                ><rect
-                  x="2"
-                  y="0"
-                  width="8"
-                  height="8"
-                /><rect
-                  x="0"
-                  y="2"
-                  width="8"
-                  height="8"
-                  fill="var(--bg-base)"
-                /><rect
-                  x="0"
-                  y="2"
-                  width="8"
-                  height="8"
-                /></svg>
-              </button>
-              <button
-                class="wc-btn wc-close"
-                type="button"
-                :aria-label="t('app.window.close')"
-                @click="closeWindow"
-              >
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 10 10"
-                  stroke="currentColor"
-                  stroke-width="1.3"
-                ><line
-                  x1="0"
-                  y1="0"
-                  x2="10"
-                  y2="10"
-                /><line
-                  x1="10"
-                  y1="0"
-                  x2="0"
-                  y2="10"
-                /></svg>
-              </button>
+              <span class="app-title">Score Trans</span>
             </div>
-          </div>
-        </div>
-
-        <div class="app-body">
-          <nav class="sidebar">
-            <div class="sidebar-nav">
-              <button
-                v-for="item in navItems"
-                :key="item.key"
-                :class="['nav-btn', { active: activeTab === item.key }]"
-                type="button"
-                :title="item.label"
-                :aria-label="item.label"
-                :aria-current="activeTab === item.key ? 'page' : undefined"
-                @click="selectTab(item.key)"
+            <div class="titlebar-drag" />
+            <div class="titlebar-right">
+              <div
+                class="window-controls"
+                role="group"
+                :aria-label="t('app.window.controls')"
               >
-                <svg
-                  viewBox="0 0 20 20"
-                  aria-hidden="true"
+                <button
+                  class="wc-btn"
+                  type="button"
+                  :aria-label="t('app.window.minimize')"
+                  @click="minimizeWindow"
                 >
-                  <path :d="item.path" />
-                </svg>
-              </button>
-            </div>
-            <div class="sidebar-footer">
-              <button
-                class="update-dot"
-                :class="`update-dot--${updateState}`"
-                type="button"
-                :title="updateTitle"
-                :aria-label="updateTitle"
-                @click="onUpdateDotClick"
-              />
-            </div>
-          </nav>
-
-          <main class="main-area">
-            <div
-              class="main-content"
-              :class="{
-                'panel-active': activeTab === 'settings' || activeTab === 'syntax',
-                'workbench-active': activeTab === 'convert',
-                'recognition-active': activeTab === 'recognize',
-              }"
-            >
-              <recognize-view
-                v-show="activeTab === 'recognize'"
-                ref="recognizeViewRef"
-                :active="activeTab === 'recognize'"
-                @review-publication="reviewPublication"
-              />
-              <convert-view
-                v-show="activeTab === 'convert'"
-                ref="convertViewRef"
-                @retry-transcription="recognizeViewRef?.retryBatchTranscription()"
-              />
-              <syntax-view
-                v-show="activeTab === 'syntax'"
-                :active="activeTab === 'syntax'"
-              />
-              <settings-view
-                v-show="activeTab === 'settings'"
-                :active="activeTab === 'settings'"
-                @close="leaveSettings"
-              />
-              <ai-assistant
-                v-show="activeTab === 'convert'"
-                :workspace-active="activeTab === 'convert'"
-              />
-            </div>
-            <div :class="['log-drawer', { open: logOpen, 'workspace-log-drawer': activeTab === 'convert' }]">
-              <button
-                class="log-toggle"
-                @click="logOpen = !logOpen"
-              >
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 12 12"
-                  fill="currentColor"
-                ><path d="M2 4l4 4 4-4" /></svg>
-                <span>{{ t('app.log.title') }}</span>
-                <span
-                  v-if="logStore.errorCount"
-                  class="log-badge"
-                >{{ t('app.log.runErrors', { count: logStore.errorCount }) }}</span>
-                <span
-                  v-if="syntaxStore.errorCount"
-                  class="log-badge"
-                >{{ t('app.log.syntaxErrors', { count: syntaxStore.errorCount }) }}</span>
-                <span
-                  v-if="syntaxStore.warningCount && !syntaxStore.hideWarnings"
-                  class="log-badge syntax-badge"
-                >{{ t('app.log.durationWarnings', { count: syntaxStore.warningCount }) }}</span>
-                <span
-                  v-if="appVersion"
-                  class="log-version"
-                >v{{ appVersion }}</span>
-              </button>
-              <div class="log-body">
-                <div class="log-columns">
-                  <section class="log-column">
-                    <div class="log-column-head">
-                      <h3 class="log-column-title">
-                        {{ t('app.log.runLog') }}
-                      </h3>
-                      <button
-                        class="log-clear-btn"
-                        type="button"
-                        :disabled="!logStore.entries.length"
-                        :title="t('common.action.clear')"
-                        @click="logStore.clear()"
-                      >
-                        {{ t('common.action.clear') }}
-                      </button>
-                    </div>
-                    <log-panel />
-                  </section>
-                  <section class="log-column syntax-column">
-                    <div class="log-column-head">
-                      <h3 class="log-column-title">
-                        {{ t('app.log.syntaxCheck') }}
-                      </h3>
-                      <div
-                        v-if="syntaxStore.errorCount || syntaxStore.warningCount"
-                        class="syntax-summary"
-                      >
-                        <span
-                          v-if="syntaxStore.errorCount"
-                          class="syntax-summary-count error"
-                        >{{ t('app.log.errorsCount', { count: syntaxStore.errorCount }) }}</span>
-                        <button
-                          v-if="syntaxStore.warningCount"
-                          type="button"
-                          :aria-pressed="syntaxStore.hideWarnings"
-                          :title="syntaxStore.hideWarnings ? t('app.log.showDurationWarnings') : t('app.log.hideDurationWarnings')"
-                          :class="['syntax-summary-count', 'warning', 'syntax-summary-toggle', { muted: syntaxStore.hideWarnings }]"
-                          @click="syntaxStore.toggleHideWarnings()"
-                        >
-                          {{ t('app.log.warningsCount', { count: syntaxStore.warningCount }) }}
-                        </button>
-                      </div>
-                    </div>
-                    <syntax-diagnostic-panel />
-                  </section>
-                </div>
+                  <svg
+                    width="10"
+                    height="1"
+                    viewBox="0 0 10 1"
+                  ><rect
+                    width="10"
+                    height="1"
+                    fill="currentColor"
+                  /></svg>
+                </button>
+                <button
+                  class="wc-btn"
+                  type="button"
+                  :aria-label="isMaximized ? t('app.window.restore') : t('app.window.maximize')"
+                  @click="toggleMaximizeWindow"
+                >
+                  <svg
+                    v-if="!isMaximized"
+                    width="10"
+                    height="10"
+                    viewBox="0 0 10 10"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.2"
+                  ><rect
+                    x="0.6"
+                    y="0.6"
+                    width="8.8"
+                    height="8.8"
+                  /></svg>
+                  <svg
+                    v-else
+                    width="10"
+                    height="10"
+                    viewBox="0 0 10 10"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.2"
+                  ><rect
+                    x="2"
+                    y="0"
+                    width="8"
+                    height="8"
+                  /><rect
+                    x="0"
+                    y="2"
+                    width="8"
+                    height="8"
+                    fill="var(--bg-base)"
+                  /><rect
+                    x="0"
+                    y="2"
+                    width="8"
+                    height="8"
+                  /></svg>
+                </button>
+                <button
+                  class="wc-btn wc-close"
+                  type="button"
+                  :aria-label="t('app.window.close')"
+                  @click="closeWindow"
+                >
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 10 10"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                  ><line
+                    x1="0"
+                    y1="0"
+                    x2="10"
+                    y2="10"
+                  /><line
+                    x1="10"
+                    y1="0"
+                    x2="0"
+                    y2="10"
+                  /></svg>
+                </button>
               </div>
             </div>
-          </main>
-        </div>
-      </div>
+          </div>
 
-      <n-modal
-        v-model:show="discardModalVisible"
-        preset="card"
-        class="discard-settings-modal"
-        :title="t('app.discard.title')"
-        :bordered="false"
-        :mask-closable="false"
-        :closable="false"
-        @esc="continueEditingSettings"
-      >
-        <p class="discard-settings-copy">
-          {{ t('app.discard.message') }}
-        </p>
-        <template #footer>
-          <div class="discard-settings-actions">
-            <n-button @click="continueEditingSettings">
-              {{ t('app.discard.continue') }}
-            </n-button>
-            <n-button
-              type="error"
-              secondary
-              @click="discardSettingsChanges"
-            >
-              {{ t('app.discard.confirm') }}
-            </n-button>
+          <div class="app-body">
+            <nav class="sidebar">
+              <div class="sidebar-nav">
+                <button
+                  v-for="item in navItems"
+                  :key="item.key"
+                  :class="['nav-btn', { active: activeTab === item.key }]"
+                  type="button"
+                  :title="item.label"
+                  :aria-label="item.label"
+                  :aria-current="activeTab === item.key ? 'page' : undefined"
+                  @click="selectTab(item.key)"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    aria-hidden="true"
+                  >
+                    <path :d="item.path" />
+                  </svg>
+                </button>
+              </div>
+              <div class="sidebar-footer">
+                <button
+                  class="update-dot"
+                  :class="`update-dot--${updateState}`"
+                  type="button"
+                  :title="updateTitle"
+                  :aria-label="updateTitle"
+                  @click="onUpdateDotClick"
+                />
+              </div>
+            </nav>
+
+            <main class="main-area">
+              <div
+                class="main-content"
+                :class="{
+                  'panel-active': activeTab === 'settings' || activeTab === 'syntax',
+                  'workbench-active': activeTab === 'convert',
+                  'recognition-active': activeTab === 'recognize',
+                }"
+              >
+                <recognize-view
+                  v-show="activeTab === 'recognize'"
+                  ref="recognizeViewRef"
+                  :active="activeTab === 'recognize'"
+                  @review-publication="reviewPublication"
+                />
+                <convert-view
+                  v-show="activeTab === 'convert'"
+                  ref="convertViewRef"
+                  @retry-transcription="recognizeViewRef?.retryBatchTranscription()"
+                />
+                <syntax-view
+                  v-show="activeTab === 'syntax'"
+                  :active="activeTab === 'syntax'"
+                />
+                <settings-view
+                  v-show="activeTab === 'settings'"
+                  :active="activeTab === 'settings'"
+                  @close="leaveSettings"
+                />
+                <ai-assistant
+                  v-show="activeTab === 'convert'"
+                  :workspace-active="activeTab === 'convert'"
+                />
+              </div>
+              <div :class="['log-drawer', { open: logOpen, 'workspace-log-drawer': activeTab === 'convert' }]">
+                <button
+                  class="log-toggle"
+                  @click="logOpen = !logOpen"
+                >
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 12 12"
+                    fill="currentColor"
+                  ><path d="M2 4l4 4 4-4" /></svg>
+                  <span>{{ t('app.log.title') }}</span>
+                  <span
+                    v-if="logStore.errorCount"
+                    class="log-badge"
+                  >{{ t('app.log.runErrors', { count: logStore.errorCount }) }}</span>
+                  <span
+                    v-if="syntaxStore.errorCount"
+                    class="log-badge"
+                  >{{ t('app.log.syntaxErrors', { count: syntaxStore.errorCount }) }}</span>
+                  <span
+                    v-if="syntaxStore.warningCount && !syntaxStore.hideWarnings"
+                    class="log-badge syntax-badge"
+                  >{{ t('app.log.durationWarnings', { count: syntaxStore.warningCount }) }}</span>
+                  <span
+                    v-if="appVersion"
+                    class="log-version"
+                  >v{{ appVersion }}</span>
+                </button>
+                <div class="log-body">
+                  <div class="log-columns">
+                    <section class="log-column">
+                      <div class="log-column-head">
+                        <h3 class="log-column-title">
+                          {{ t('app.log.runLog') }}
+                        </h3>
+                        <button
+                          class="log-clear-btn"
+                          type="button"
+                          :disabled="!logStore.entries.length"
+                          :title="t('common.action.clear')"
+                          @click="logStore.clear()"
+                        >
+                          {{ t('common.action.clear') }}
+                        </button>
+                      </div>
+                      <log-panel />
+                    </section>
+                    <section class="log-column syntax-column">
+                      <div class="log-column-head">
+                        <h3 class="log-column-title">
+                          {{ t('app.log.syntaxCheck') }}
+                        </h3>
+                        <div
+                          v-if="syntaxStore.errorCount || syntaxStore.warningCount"
+                          class="syntax-summary"
+                        >
+                          <span
+                            v-if="syntaxStore.errorCount"
+                            class="syntax-summary-count error"
+                          >{{ t('app.log.errorsCount', { count: syntaxStore.errorCount }) }}</span>
+                          <button
+                            v-if="syntaxStore.warningCount"
+                            type="button"
+                            :aria-pressed="syntaxStore.hideWarnings"
+                            :title="syntaxStore.hideWarnings ? t('app.log.showDurationWarnings') : t('app.log.hideDurationWarnings')"
+                            :class="['syntax-summary-count', 'warning', 'syntax-summary-toggle', { muted: syntaxStore.hideWarnings }]"
+                            @click="syntaxStore.toggleHideWarnings()"
+                          >
+                            {{ t('app.log.warningsCount', { count: syntaxStore.warningCount }) }}
+                          </button>
+                        </div>
+                      </div>
+                      <syntax-diagnostic-panel />
+                    </section>
+                  </div>
+                </div>
+              </div>
+            </main>
           </div>
-        </template>
-      </n-modal>
-      <n-modal
-        v-model:show="closeConfirmVisible"
-        preset="card"
-        class="close-confirm-modal"
-        :title="closeRequest?.intent === 'relaunch' ? t('app.close.titleRelaunch') : t('app.close.titleClose')"
-        :bordered="false"
-        :mask-closable="false"
-        :closable="false"
-        @esc="cancelCloseRequest"
-      >
-        <p class="close-confirm-copy">
-          {{ t('app.close.message') }}
-        </p>
-        <p
-          v-if="saveBeforeCloseBlocked"
-          class="close-confirm-warning"
+        </div>
+
+        <n-modal
+          v-model:show="discardModalVisible"
+          preset="card"
+          class="discard-settings-modal"
+          :title="t('app.discard.title')"
+          :bordered="false"
+          :mask-closable="false"
+          :closable="false"
+          @esc="continueEditingSettings"
         >
-          {{ t('app.close.blocked') }}
-        </p>
-        <p
-          v-if="closeSaveError"
-          class="close-confirm-error"
+          <p class="discard-settings-copy">
+            {{ t('app.discard.message') }}
+          </p>
+          <template #footer>
+            <div class="discard-settings-actions">
+              <n-button @click="continueEditingSettings">
+                {{ t('app.discard.continue') }}
+              </n-button>
+              <n-button
+                type="error"
+                secondary
+                @click="discardSettingsChanges"
+              >
+                {{ t('app.discard.confirm') }}
+              </n-button>
+            </div>
+          </template>
+        </n-modal>
+        <n-modal
+          v-model:show="closeConfirmVisible"
+          preset="card"
+          class="close-confirm-modal"
+          :title="closeRequest?.intent === 'relaunch' ? t('app.close.titleRelaunch') : t('app.close.titleClose')"
+          :bordered="false"
+          :mask-closable="false"
+          :closable="false"
+          @esc="cancelCloseRequest"
         >
-          {{ closeSaveError }}
-        </p>
-        <template #footer>
-          <div class="close-confirm-actions">
-            <n-button @click="cancelCloseRequest">
-              {{ t('common.action.cancel') }}
-            </n-button>
-            <n-button
-              type="error"
-              secondary
-              @click="discardAndClose"
-            >
-              {{ closeRequest?.intent === 'relaunch' ? t('app.close.discardRelaunch') : t('app.close.discardClose') }}
-            </n-button>
-            <n-button
-              type="primary"
-              :loading="closeSaving"
-              :disabled="saveBeforeCloseBlocked"
-              @click="saveAndClose"
-            >
-              {{ closeRequest?.intent === 'relaunch' ? t('app.close.saveRelaunch') : t('app.close.saveClose') }}
-            </n-button>
-          </div>
-        </template>
-      </n-modal>
-      <ApiKeyMissingDialog />
-    </n-dialog-provider></n-message-provider>
+          <p class="close-confirm-copy">
+            {{ t('app.close.message') }}
+          </p>
+          <p
+            v-if="saveBeforeCloseBlocked"
+            class="close-confirm-warning"
+          >
+            {{ t('app.close.blocked') }}
+          </p>
+          <p
+            v-if="closeSaveError"
+            class="close-confirm-error"
+          >
+            {{ closeSaveError }}
+          </p>
+          <template #footer>
+            <div class="close-confirm-actions">
+              <n-button @click="cancelCloseRequest">
+                {{ t('common.action.cancel') }}
+              </n-button>
+              <n-button
+                type="error"
+                secondary
+                @click="discardAndClose"
+              >
+                {{ closeRequest?.intent === 'relaunch' ? t('app.close.discardRelaunch') : t('app.close.discardClose') }}
+              </n-button>
+              <n-button
+                type="primary"
+                :loading="closeSaving"
+                :disabled="saveBeforeCloseBlocked"
+                @click="saveAndClose"
+              >
+                {{ closeRequest?.intent === 'relaunch' ? t('app.close.saveRelaunch') : t('app.close.saveClose') }}
+              </n-button>
+            </div>
+          </template>
+        </n-modal>
+        <ApiKeyMissingDialog />
+      </n-dialog-provider>
+    </n-message-provider>
   </n-config-provider>
 </template>
 

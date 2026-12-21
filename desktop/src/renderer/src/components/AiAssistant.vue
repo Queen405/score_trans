@@ -135,7 +135,10 @@
               <ChatbubbleEllipsesOutline />
             </n-icon>
             <span>{{ t('components.aiAssistant.emptyHint') }}</span>
-            <div v-if="!draft.trim()" class="ai-suggestions">
+            <div
+              v-if="!draft.trim()"
+              class="ai-suggestions"
+            >
               <button
                 v-for="key in ['start', 'recognition', 'layout', 'export']"
                 :key="key"
