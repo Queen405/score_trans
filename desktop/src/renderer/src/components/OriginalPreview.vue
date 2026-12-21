@@ -114,9 +114,9 @@
               :d="layer.mask"
               fill="transparent"
               pointer-events="fill"
+              aria-hidden="true"
               @pointermove="hoverThroughMark"
               @pointerleave="passiveMeasure = null"
-              aria-hidden="true"
             />
             <g
               v-for="element in layer.marks"

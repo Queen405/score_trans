@@ -193,7 +193,12 @@
             :options="options"
             @select="temporaryEngine = $event"
           >
-            <NButton class="task-engine" size="small">{{ names[taskEngine] }} ▾</NButton>
+            <NButton
+              class="task-engine"
+              size="small"
+            >
+              {{ names[taskEngine] }} ▾
+            </NButton>
           </NDropdown>
         </div>
       </div>
@@ -201,7 +206,9 @@
       <!-- 最近上传 -->
       <div class="dashboard-card card-uploads">
         <div class="card-header">
-          <div class="card-title">{{ t('recognize.card.uploads') }}</div>
+          <div class="card-title">
+            {{ t('recognize.card.uploads') }}
+          </div>
           <n-button
             v-if="store.recognitionPages.length < store.currentBatchPages.length"
             text

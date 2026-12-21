@@ -4,8 +4,14 @@
     role="dialog"
     :aria-label="title"
   >
-    <header class="marker-inspector__head" :class="{ inspecting: tag === 'inspection' }">
-      <span v-if="tag !== 'inspection'" class="marker-inspector__chip">
+    <header
+      class="marker-inspector__head"
+      :class="{ inspecting: tag === 'inspection' }"
+    >
+      <span
+        v-if="tag !== 'inspection'"
+        class="marker-inspector__chip"
+      >
         <RecognitionSymbol
           :shape="displayShape"
           :background="false"
@@ -115,9 +121,15 @@
       >
         {{ lowConfidence ? t('convert.marker.weakDetection') : tag === 'inspection' ? t('convert.marker.inspectOnly') : t('convert.marker.noTopFive') }}
       </p>
-      <div v-if="attention.length" class="marker-attention">
+      <div
+        v-if="attention.length"
+        class="marker-attention"
+      >
         <strong>{{ t('convert.marker.attentionWeights') }}</strong>
-        <div v-for="(item, index) in attention" :key="index">
+        <div
+          v-for="(item, index) in attention"
+          :key="index"
+        >
           {{ item.shape }} ({{ item.x }}, {{ item.y }}) · {{ formatScorePercent(item.weight) }}
         </div>
       </div>
