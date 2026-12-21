@@ -1099,7 +1099,11 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   const review = workspace.locator('.review-source')
   const target = review.locator('.review-target')
   assert.equal(await target.textContent(), '1 2 3 4')
-  assert.equal(await target.evaluate(el => el.closest('.editor-highlight-line').previousElementSibling.classList.contains('proposed')), true)
+  const lines = review.locator('.editor-highlight-line')
+  assert.equal(await lines.evaluateAll(rows => {
+    const index = rows.findIndex(row => row.querySelector('.review-target'))
+    return rows[index - 1]?.classList.contains('proposed')
+  }), true)
   assert.equal(await review.locator('.original').textContent(), '1 2 3 4 |')
   assert.equal(await review.locator('.proposed > span').first().textContent(), '#1 2 5 4 |')
   await page.reload()
