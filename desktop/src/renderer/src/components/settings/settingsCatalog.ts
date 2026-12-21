@@ -13,16 +13,31 @@ export const categories = {
 } as const
 export type SettingsCategory = keyof typeof categories
 export const providerKinds: ProviderKind[] = ['ocr', 'ai', 'assistant']
-const providerNamesEn = new Map([
-  ['siliconflow_deepseek_ocr', 'SiliconFlow'],
-  ['sensenova_6_8_flash', 'SenseNova'],
-  ['deepseek_official_ocr', 'DeepSeek'],
-  ['deepseek_official_vision', 'DeepSeek'],
-  ['deepseek_official_assistant', 'DeepSeek'],
+const deepSeek = { name: 'DeepSeek', keys: 'https://platform.deepseek.com/api_keys' }
+const providers = new Map<string, { name: string; keys: string; section?: string }>([
+  ['siliconflow_deepseek_ocr', {
+    name: 'SiliconFlow', keys: 'https://cloud.siliconflow.cn/me/account/ak', section: 'ai-key-siliconflow',
+  }],
+  ['agnes_3_0_flash', {
+    name: 'Agnes', keys: 'https://platform.agnes-ai.com/', section: 'ai-key-agnes',
+  }],
+  ['sensenova_6_8_flash', { name: 'SenseNova', keys: 'https://www.sensenova.cn/token-plan' }],
+  ['deepseek_official_ocr', deepSeek],
+  ['deepseek_official_vision', deepSeek],
+  ['deepseek_official_assistant', deepSeek],
 ])
 
 export function englishProviderName(option: LlmProviderOption) {
-  return providerNamesEn.get(option.id) ?? option.label
+  return providers.get(option.id)?.name ?? option.label
+}
+
+export function providerKeyLinks(id: string, language: string) {
+  const provider = providers.get(id)
+  const prefix = language === 'en-US' ? '/en' : ''
+  return {
+    keys: provider?.keys,
+    guide: `https://www.score-trans.com${prefix}/manual/ai#${provider?.section ?? 'ai-config'}`,
+  }
 }
 
 // Layout controls use the public layout field names in both the batch and global editors.

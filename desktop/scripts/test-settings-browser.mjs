@@ -332,3 +332,32 @@ test('storage follows file export and remains searchable from engine settings', 
   browser.query.value = '缓存管理'
   assert.deepEqual([...browser.matches.value.get('storage.location')], ['cacheUsage'])
 })
+
+test('API key buttons follow unsaved provider and language changes in every service', t => {
+  const { settings, imports, scope } = fixture(t)
+  const language = ref('zh-CN')
+  const component = load('components/settings/ServiceSettingControl.vue', {
+    ...imports,
+    '@vicons/ionicons5': {},
+    './useSettingsText': { useSettingsTranslation: () => ({ language, t: key => key }) },
+  }).default
+  for (const [kind, suffix] of [['ocr', 'ocr'], ['ai', 'vision'], ['assistant', 'assistant']]) {
+    const control = scope.run(() => component.setup({ field: 'provider', kind }, { expose() {} }))
+    const draft = settings.draft.providers[kind]
+    language.value = 'zh-CN'
+    draft.provider = 'deepseek_official_' + suffix
+    assert.equal(control.links.value.keys, 'https://platform.deepseek.com/api_keys')
+    assert.equal(control.links.value.guide, 'https://www.score-trans.com/manual/ai#ai-config')
+    draft.provider = kind === 'ocr' ? 'siliconflow_deepseek_ocr' : 'agnes_3_0_flash'
+    language.value = 'en-US'
+    const section = kind === 'ocr' ? 'siliconflow' : 'agnes'
+    assert.equal(control.links.value.guide, 'https://www.score-trans.com/en/manual/ai#ai-key-' + section)
+    assert.equal(control.links.value.keys, kind === 'ocr'
+      ? 'https://cloud.siliconflow.cn/me/account/ak' : 'https://platform.agnes-ai.com/')
+    draft.provider = 'sensenova_6_8_flash'
+    assert.equal(control.links.value.keys, 'https://www.sensenova.cn/token-plan')
+    draft.provider = 'custom'
+    assert.equal(control.links.value.keys, undefined)
+    assert.equal(control.links.value.guide, 'https://www.score-trans.com/en/manual/ai#ai-config')
+  }
+})

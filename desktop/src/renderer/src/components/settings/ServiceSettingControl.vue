@@ -1,13 +1,36 @@
 <template>
-  <NSelect
-    v-if="field === 'provider'"
-    :value="config.provider"
-    :options="options"
-    :loading="loading"
-    :aria-label="label"
-    size="small"
-    @update:value="onProvider"
-  />
+  <template v-if="field === 'provider'">
+    <NSelect
+      class="sv-provider-select"
+      :value="config.provider"
+      :options="options"
+      :loading="loading"
+      :aria-label="label"
+      size="small"
+      @update:value="onProvider"
+    />
+    <div class="sv-provider-links">
+      <button
+        type="button"
+        class="sv-icon-button"
+        :disabled="!links.keys"
+        :title="keyTitle"
+        :aria-label="keyTitle"
+        @click="links.keys && openLink(links.keys)"
+      >
+        <NIcon :component="OpenOutline" />
+      </button>
+      <button
+        type="button"
+        class="sv-icon-button"
+        :title="t('settings.service.keyGuide')"
+        :aria-label="t('settings.service.keyGuide')"
+        @click="openLink(links.guide)"
+      >
+        <NIcon :component="HelpCircleOutline" />
+      </button>
+    </div>
+  </template>
   <template v-else-if="field === 'model'">
     <button
       v-if="settings.providerDetailError[kind]"
@@ -56,14 +79,15 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NInput, NPopconfirm, NSelect, useMessage } from 'naive-ui'
+import { HelpCircleOutline, OpenOutline } from '@vicons/ionicons5'
+import { NIcon, NInput, NPopconfirm, NSelect, useMessage } from 'naive-ui'
 import { notice, errorNotice } from '../../i18n/notice'
 import { present } from '../../i18n'
 import { useLogStore } from '../../stores/log'
 import { useSettingsStore } from '../../stores/settings'
 import type { ProviderKind } from '../../stores/settingsDraft'
 import { useSettingsTranslation } from './useSettingsText'
-import { englishProviderName, type SettingId } from './settingsCatalog'
+import { englishProviderName, providerKeyLinks, type SettingId } from './settingsCatalog'
 
 const props = defineProps<{ kind: ProviderKind; field: SettingId; label: string }>()
 const settings = useSettingsStore()
@@ -77,6 +101,18 @@ const options = computed(() => settings.providerOptions[props.kind].map(option =
   value: option.id,
   label: language.value === 'en-US' ? englishProviderName(option) : option.label,
 })))
+
+const links = computed(() => providerKeyLinks(config.value.provider, language.value))
+const keyTitle = computed(() => {
+  const provider = options.value.find(option => option.value === config.value.provider)?.label
+  return links.value.keys
+    ? t('settings.service.getKey', { provider: provider ?? config.value.provider })
+    : t('settings.service.noKeyLink')
+})
+
+function openLink(url: string) {
+  void window.api.openExternal(url).catch(error => message.error(present(errorNotice(error))))
+}
 
 function onProvider(id: string) {
   if (id === config.value.provider) return
@@ -94,6 +130,8 @@ function reload() {
 </script>
 
 <style scoped>
+.sv-provider-select { min-width: 0; }
+.sv-provider-links { display: flex; flex: none; gap: 4px; }
 .sv-key { display: flex; align-items: center; gap: 10px; width: 100%; }
 .sv-key .n-input { min-width: 0; flex: 1; }
 .sv-readonly-value { font: 13px 'Cascadia Mono', Consolas, monospace; overflow-wrap: anywhere; }
