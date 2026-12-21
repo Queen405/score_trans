@@ -8,9 +8,17 @@ import { randomUUID } from 'node:crypto'
 const ELECTRON_USER_DATA_DIR = process.env.SCORE_TRANS_ELECTRON_USER_DATA_DIR || ''
 
 type Locations = Omit<StoragePaths, 'configPath'>
-type StorageConfig = Locations & { pending?: Locations; protectUploads?: boolean }
+export type StorageConfig = Locations & {
+  configVersion?: number
+  keep?: number
+  restore?: string
+  historyExpected?: boolean
+  modes?: Record<string, string>
+  pending?: Locations
+  protectUploads?: boolean
+}
 
-function configPath(): string {
+export function configPath(): string {
   return path.join(app.getPath('userData'), 'storage-paths.json')
 }
 
@@ -24,7 +32,7 @@ export function packagedRoot(): string {
   return path.join(folder, 'UserData')
 }
 
-function defaults() {
+export function defaults() {
   const root = app.isPackaged ? packagedRoot() : path.join(app.getPath('home'), '.score_trans')
   return {
     dataDir: app.isPackaged ? path.join(root, 'data') : root,
@@ -33,7 +41,7 @@ function defaults() {
   }
 }
 
-function readConfig(): StorageConfig {
+export function readConfig(): StorageConfig {
   const file = configPath()
   if (!fs.existsSync(file)) {
     const { dataDir, cacheDir } = defaults()
@@ -45,10 +53,11 @@ function readConfig(): StorageConfig {
       throw new Error('Storage directories must be absolute')
     }
   }
+  if (config.configVersion && config.configVersion !== 2) throw new Error('Unsupported storage configuration')
   return config
 }
 
-function writeConfig(config: StorageConfig): void {
+export function writeConfig(config: StorageConfig): void {
   const file = configPath()
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const temp = file + '.' + randomUUID()
@@ -119,7 +128,7 @@ function isFolder(dir: string) {
   return fs.existsSync(dir) && fs.lstatSync(dir).isDirectory()
 }
 
-function pairedCache(dataDir: string): string | undefined {
+export function pairedCache(dataDir: string): string | undefined {
   const candidates = [legacyCache(dataDir), path.join(dataDir, 'cache')]
   if (path.basename(dataDir).toLowerCase() === 'data') candidates.push(path.join(path.dirname(dataDir), 'cache'))
   return candidates.find(dir => dir && isFolder(dir) && isFolder(path.join(dir, 'uploads')))
@@ -130,7 +139,7 @@ function classify(field: 'dataDir' | 'cacheDir', dir: string): DirectoryChoice {
   if (isFolder(child)) {
     if (field === 'cacheDir') return { path: dir, mode: 'existing' }
     if (fs.existsSync(path.join(child, 'history.db'))) {
-      return { path: dir, mode: 'existing', cacheDir: pairedCache(dir) }
+      return { path: dir, mode: 'existing', cacheDir: isFolder(path.join(dir, 'originals')) ? undefined : pairedCache(dir) }
     }
   }
   const files = fs.existsSync(dir) ? fs.readdirSync(dir) : []
@@ -145,18 +154,38 @@ export function inspectStoragePath(field: DirectoryField, directory: string | nu
   if (typeof raw !== 'string' || !path.isAbsolute(raw)) throw new Error('Expected an absolute path')
   const dir = path.resolve(raw)
   if (dir === path.parse(dir).root || (fs.existsSync(dir) && !isFolder(dir))) return { path: dir, mode: 'invalid' }
+  if (app.isPackaged && (unsafeDirectory(dir) || (field !== 'cacheDir' && contains(defaults().cacheDir, dir)))) return { path: dir, mode: 'invalid' }
+  if (field === 'outputDir' && contains(activeStoragePaths().cacheDir, dir)) return { path: dir, mode: 'invalid' }
   if (fs.existsSync(dir)) fs.accessSync(dir, fs.constants.W_OK)
   if (field === 'outputDir' || !path.relative(activeStoragePaths()[field], dir)) return { path: dir, mode: 'active' }
   return classify(field, dir)
 }
 
-function contains(parent: string, child: string): boolean {
+export function contains(parent: string, child: string): boolean {
   const relative = path.relative(parent, child)
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)
 }
 
+export function unsafeDirectory(dir: string): boolean {
+  const root = packagedRoot()
+  const reserved = ['engines', 'downloads/engines', 'temp', 'electron', 'logs'].map(name => path.join(root, name))
+  reserved.push(path.join(path.dirname(root), 'resources'), path.join(path.dirname(root), 'locales'))
+  for (let cursor = dir; path.dirname(cursor) !== cursor; cursor = path.dirname(cursor)) {
+    if (path.basename(cursor).toLowerCase() === 'scoretrans-components'
+      || (path.basename(cursor) === 'backups' && fs.existsSync(path.join(path.dirname(cursor), 'work')))
+      || fs.existsSync(path.join(cursor, 'manifest.json')) && /^\d{14}-[a-f0-9]{32}$/.test(path.basename(cursor))) return true
+    if (fs.existsSync(cursor) && fs.lstatSync(cursor).isSymbolicLink()) return true
+  }
+  const cache = defaults().cacheDir
+  for (const name of ['pipeline', 'render-navigation', 'audiveris', 'electron-session', 'uploads']) {
+    if (contains(path.join(cache, name), dir)) return true
+  }
+  return reserved.some(folder => contains(folder, dir) || contains(dir, folder))
+}
+
 export function saveStoragePaths(update: StoragePathUpdate): StoragePaths {
   const config = readConfig()
+  if (config.restore) throw new Error('Restore pending')
   const { dataDir, cacheDir, pending } = config
   const current = pending ?? { dataDir, cacheDir }
   const next: Locations = { dataDir, cacheDir }
@@ -171,7 +200,7 @@ export function saveStoragePaths(update: StoragePathUpdate): StoragePaths {
     if (reuse) next[flag] = true
   }
   if (!path.relative(next.dataDir, next.cacheDir)) throw new Error('数据和缓存请使用不同目录 / Use separate folders')
-  if (contains(next.cacheDir, next.dataDir) || contains(path.join(next.dataDir, 'work'), next.cacheDir)) {
+  if (contains(next.cacheDir, next.dataDir) || ['work', 'originals', 'backups'].some(key => contains(path.join(next.dataDir, key), next.cacheDir))) {
     throw new Error('数据目录不能放入缓存，缓存不能放入数据库目录 / Invalid nested paths')
   }
   const changed = path.relative(dataDir, next.dataDir) || path.relative(cacheDir, next.cacheDir)

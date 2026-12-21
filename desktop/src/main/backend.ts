@@ -6,13 +6,28 @@ import http from 'http'
 import net from 'net'
 import { existsSync } from 'fs'
 import { randomBytes } from 'crypto'
-import { applyPendingStorage, activeStoragePaths, packagedRoot, protectUploads } from './storage'
+import { prepareStorage } from './protection'
+import { configPath, applyPendingStorage, activeStoragePaths, packagedRoot, protectUploads } from './storage'
 import { terminateChildProcess } from './backendLifecycle'
 
 const DEFAULT_PORT = 19200
 const HEALTH_CHECK_INTERVAL = 1000
 const HEALTH_CHECK_TIMEOUT = 15000
 const SHUTDOWN_TIMEOUT = 5000
+
+export function maintenance(action: string, file = configPath()): Promise<string> {
+  const { command, cwd, env } = backendRuntime()
+  const args = app.isPackaged ? ['--apply-storage', file] : ['-m', 'score_trans.exec.relocate', file]
+  return new Promise((resolve, reject) => {
+    execFile(command, args, {
+      cwd, windowsHide: true, encoding: 'utf8',
+      env: { ...env, PYTHONUTF8: '1', SCORE_TRANS_APP_VERSION: app.getVersion(), SCORE_TRANS_MAINTENANCE: action },
+    }, (error, stdout, stderr) => {
+      if (error) reject(new Error(stderr.trim().split('\n').pop() || error.message))
+      else resolve(stdout)
+    })
+  })
+}
 
 export class BackendProcess {
   private process: ChildProcess | null = null
@@ -29,16 +44,14 @@ export class BackendProcess {
   async start(): Promise<void> {
     if (this.process) await this.stop()
     const { command, cwd, env } = backendRuntime()
-    try {
-      await applyPendingStorage(file => new Promise<void>((resolve, reject) => {
-        const args = app.isPackaged ? ['--apply-storage', file] : ['-m', 'score_trans.exec.relocate', file]
-        execFile(command, args, { cwd, env, windowsHide: true }, (error, _, stderr) => {
-          if (error) reject(new Error(stderr || error.message))
-          else resolve()
-        })
-      }))
-    } catch (error) {
-      dialog.showErrorBox(t('storage.failed'), String(error))
+    if (app.isPackaged || process.env.SCORE_TRANS_ELECTRON_USER_DATA_DIR) {
+      await prepareStorage(maintenance)
+    } else {
+      try {
+        await applyPendingStorage(async file => { await maintenance('', file) })
+      } catch (error) {
+        dialog.showErrorBox(t('storage.failed'), String(error))
+      }
     }
     this.port = await findAvailablePort(this.port)
     this.baseURL = `http://127.0.0.1:${this.port}`
@@ -180,6 +193,8 @@ function storageEnvironment(env: NodeJS.ProcessEnv, apiToken: string): NodeJS.Pr
       SCORE_TRANS_EXPORT_DIR: path.join(packagedRoot(), 'exports'),
       SCORE_TRANS_ENGINE_ROOT: packagedRoot(),
     } : {}),
+    SCORE_TRANS_ORIGINALS: app.isPackaged || process.env.SCORE_TRANS_ELECTRON_USER_DATA_DIR
+      ? path.join(storagePaths.dataDir, 'originals') : '',
     SCORE_TRANS_DATA_DIR: storagePaths.dataDir,
     SCORE_TRANS_CACHE_DIR: storagePaths.cacheDir,
     SCORE_TRANS_DESKTOP_CACHE: storagePaths.cacheDir,

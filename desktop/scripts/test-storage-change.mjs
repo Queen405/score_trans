@@ -84,3 +84,48 @@ test('an existing library requires explicit reuse and suggests its companion cac
   assert.throws(() => s.saveStoragePaths({ dataDir: 'relative' }))
   assert.throws(() => s.saveStoragePaths({ dataDir: path.join(s.root, 'new'), useData: true }))
 })
+
+test('installed paths cannot enter application cleanup or backup trees', t => {
+  if (process.platform === 'darwin' || process.env.SCORE_TRANS_ELECTRON_USER_DATA_DIR) return t.skip()
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'score-upgrade-')))
+  t.after(() => fs.rmSync(root, { recursive: true }))
+  const paths = { exe: path.join(root, 'Score Trans.exe') }
+  const app = {
+    isPackaged: true, getPath: key => paths[key],
+    setPath: (key, value) => { paths[key] = value }, setAppLogsPath() {},
+  }
+  const s = createLoader({ electron: { app } })('../../main/storage.ts')
+  s.configureElectronStoragePaths()
+  for (const item of ['resources/store', 'UserData/engines/store', 'UserData/temp', 'UserData/downloads/engines', 'ScoreTrans-components/data', 'UserData/cache/pipeline/db']) {
+    assert.equal(s.inspectStoragePath('dataDir', path.join(root, item)).mode, 'invalid')
+  }
+  const db = path.join(root, 'UserData/data/work')
+  fs.mkdirSync(db)
+  assert.equal(s.inspectStoragePath('dataDir', path.join(db, '../backups/example')).mode, 'invalid')
+  assert.throws(() => s.saveStoragePaths({ cacheDir: path.join(root, 'UserData/data/originals') }))
+})
+
+test('backup actions require existing IDs and cannot race a pending switch', async t => {
+  const s = storage(t)
+  const p = createLoader({ './storage': s, './locale': { getLocale: () => 'en-US' }, electron: {} })('../../main/protection.ts')
+  const run = () => assert.fail('unexpected command')
+  assert.equal((await p.backupAction(run, 'keep', '10')).keep, 10)
+  await assert.rejects(p.backupAction(run, 'keep', '0'))
+  await assert.rejects(p.backupAction(run, 'restore', '../other'))
+  s.saveStoragePaths({ dataDir: path.join(s.root, 'new') })
+  await assert.rejects(p.backupAction(run, 'manual'), /Restart/)
+})
+
+test('a damaged manifest does not hide the other restore points', async t => {
+  const s = storage(t)
+  const p = createLoader({ './storage': s, './locale': { getLocale: () => 'en-US' }, electron: {} })('../../main/protection.ts')
+  const directory = path.join(s.activeStoragePaths().dataDir, 'backups')
+  const valid = '20261221100000-' + 'a'.repeat(32)
+  for (const id of [valid, valid.replace(/a/g, 'b')]) {
+    fs.mkdirSync(path.join(directory, id), { recursive: true })
+    fs.writeFileSync(path.join(directory, id, 'manifest.json'), id === valid
+      ? JSON.stringify({ id, created: '2026-12-21', bytes: 100 }) : '{')
+  }
+  const result = await p.backupAction(() => assert.fail(), 'list')
+  assert.deepEqual(result.entries.map(item => item.id), [valid])
+})
