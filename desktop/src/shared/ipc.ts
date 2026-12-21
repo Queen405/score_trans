@@ -24,13 +24,26 @@ export interface UpdateCheckResult {
   error: string | null
 }
 
-export interface StoragePaths {
+export type DirectoryField = 'dataDir' | 'cacheDir' | 'outputDir'
+
+export interface DirectoryChoice {
+  path: string
+  mode: 'copy' | 'existing' | 'active' | 'invalid'
+  cacheDir?: string
+}
+
+interface StorageModes {
+  useData?: boolean
+  useCache?: boolean
+}
+
+export interface StoragePaths extends StorageModes {
   dataDir: string
   cacheDir: string
   configPath: string
 }
 
-export interface StoragePathUpdate {
+export interface StoragePathUpdate extends StorageModes {
   dataDir?: string
   cacheDir?: string
 }
@@ -44,6 +57,7 @@ interface Commands {
   'app:close-listener-ready': () => void
   'dialog:select-directory': () => string | null
   'dialog:select-audiveris': () => string | null
+  'storage:inspect': (field: DirectoryField, directory: string | null) => DirectoryChoice
   'storage:get': () => StoragePaths
   'storage:set': (paths: StoragePathUpdate) => StoragePaths
   'cache:clear-electron': () => void

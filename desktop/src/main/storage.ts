@@ -1,5 +1,5 @@
 /** 位置设置只记录用户意图。新目录由下一次启动的独立进程核验后一次切换。 */
-import type { StoragePaths, StoragePathUpdate } from '../shared/ipc'
+import type { DirectoryChoice, DirectoryField, StoragePaths, StoragePathUpdate } from '../shared/ipc'
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,13 +8,13 @@ import { randomUUID } from 'node:crypto'
 const ELECTRON_USER_DATA_DIR = process.env.SCORE_TRANS_ELECTRON_USER_DATA_DIR || ''
 
 type Locations = Omit<StoragePaths, 'configPath'>
-type StorageConfig = Locations & { pending?: Locations }
+type StorageConfig = Locations & { pending?: Locations; protectUploads?: boolean }
 
 function configPath(): string {
   return path.join(app.getPath('userData'), 'storage-paths.json')
 }
 
-function packagedRoot(): string {
+export function packagedRoot(): string {
   if (ELECTRON_USER_DATA_DIR && path.isAbsolute(ELECTRON_USER_DATA_DIR)) {
     return path.dirname(ELECTRON_USER_DATA_DIR)
   }
@@ -24,15 +24,20 @@ function packagedRoot(): string {
   return path.join(folder, 'UserData')
 }
 
-function readConfig(): StorageConfig {
-  if (app.isPackaged) {
-    const root = packagedRoot()
-    return { dataDir: path.join(root, 'data'), cacheDir: path.join(root, 'cache') }
+function defaults() {
+  const root = app.isPackaged ? packagedRoot() : path.join(app.getPath('home'), '.score_trans')
+  return {
+    dataDir: app.isPackaged ? path.join(root, 'data') : root,
+    cacheDir: path.join(root, 'cache'),
+    outputDir: path.join(root, 'exports'),
   }
+}
+
+function readConfig(): StorageConfig {
   const file = configPath()
   if (!fs.existsSync(file)) {
-    const dataDir = path.join(app.getPath('home'), '.score_trans')
-    return { dataDir, cacheDir: path.join(dataDir, 'cache') }
+    const { dataDir, cacheDir } = defaults()
+    return { dataDir, cacheDir }
   }
   const config: StorageConfig = JSON.parse(fs.readFileSync(file, 'utf8'))
   for (const entry of [config, config.pending]) {
@@ -56,6 +61,10 @@ function writeConfig(config: StorageConfig): void {
 }
 
 /** 后端启动只读取核验成功的目录。即使清除待切换标记时磁盘已满，也不能打开未完成的目标。 */
+export function protectUploads(): boolean {
+  return readConfig().protectUploads === true
+}
+
 export function activeStoragePaths(): StoragePaths {
   const { dataDir, cacheDir } = readConfig()
   return { dataDir, cacheDir, configPath: configPath() }
@@ -63,8 +72,7 @@ export function activeStoragePaths(): StoragePaths {
 
 export function loadStoragePaths(): StoragePaths {
   const config = readConfig()
-  const { dataDir, cacheDir } = config.pending ?? config
-  return { dataDir, cacheDir, configPath: configPath() }
+  return config.pending ? { ...config.pending, configPath: configPath() } : activeStoragePaths()
 }
 
 export function configureElectronStoragePaths(): void {
@@ -87,22 +95,87 @@ export function configureElectronStoragePaths(): void {
     fs.mkdirSync(ELECTRON_USER_DATA_DIR, { recursive: true })
     app.setPath('userData', ELECTRON_USER_DATA_DIR)
   }
-  // Chromium 会话只跟随已生效的配置。目录切换失败时原会话仍可用。
-  const sessionDir = path.join(readConfig().cacheDir, 'electron-session')
+  // 安装版的浏览器会话独立于谱面缓存，避免迁移时复制仍被 Chromium 锁定的文件。
+  const sessionDir = path.join(app.isPackaged ? defaults().cacheDir : readConfig().cacheDir, 'electron-session')
   fs.mkdirSync(sessionDir, { recursive: true })
   app.setPath('sessionData', sessionDir)
 }
 
+function legacyCache(dataDir: string): string | undefined {
+  const appData = app.getPath('appData')
+  if (!appData) return
+  const file = path.join(appData, 'score-trans-desktop', 'storage-paths.json')
+  if (!fs.existsSync(file)) return
+  try {
+    const old: Locations = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!path.relative(dataDir, old.dataDir) && path.isAbsolute(old.cacheDir)) return old.cacheDir
+  } catch {
+    // A malformed preference must not prevent manual selection.
+  }
+  return undefined
+}
+
+function isFolder(dir: string) {
+  return fs.existsSync(dir) && fs.lstatSync(dir).isDirectory()
+}
+
+function pairedCache(dataDir: string): string | undefined {
+  const candidates = [legacyCache(dataDir), path.join(dataDir, 'cache')]
+  if (path.basename(dataDir).toLowerCase() === 'data') candidates.push(path.join(path.dirname(dataDir), 'cache'))
+  return candidates.find(dir => dir && isFolder(dir) && isFolder(path.join(dir, 'uploads')))
+}
+
+function classify(field: 'dataDir' | 'cacheDir', dir: string): DirectoryChoice {
+  const child = path.join(dir, field === 'dataDir' ? 'work' : 'uploads')
+  if (isFolder(child)) {
+    if (field === 'cacheDir') return { path: dir, mode: 'existing' }
+    if (fs.existsSync(path.join(child, 'history.db'))) {
+      return { path: dir, mode: 'existing', cacheDir: pairedCache(dir) }
+    }
+  }
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir) : []
+  const sessionOnly = field === 'cacheDir' && !path.relative(dir, defaults().cacheDir)
+    && files.every(name => name === 'electron-session')
+  return { path: dir, mode: !files.length || sessionOnly ? 'copy' : 'invalid' }
+}
+
+export function inspectStoragePath(field: DirectoryField, directory: string | null): DirectoryChoice {
+  if (!['dataDir', 'cacheDir', 'outputDir'].includes(field)) throw new Error('Invalid directory field')
+  const raw = directory === null ? defaults()[field] : directory
+  if (typeof raw !== 'string' || !path.isAbsolute(raw)) throw new Error('Expected an absolute path')
+  const dir = path.resolve(raw)
+  if (dir === path.parse(dir).root || (fs.existsSync(dir) && !isFolder(dir))) return { path: dir, mode: 'invalid' }
+  if (fs.existsSync(dir)) fs.accessSync(dir, fs.constants.W_OK)
+  if (field === 'outputDir' || !path.relative(activeStoragePaths()[field], dir)) return { path: dir, mode: 'active' }
+  return classify(field, dir)
+}
+
+function contains(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child)
+  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)
+}
+
 export function saveStoragePaths(update: StoragePathUpdate): StoragePaths {
-  if (app.isPackaged) return activeStoragePaths()
-  const { dataDir, cacheDir, pending } = readConfig()
+  const config = readConfig()
+  const { dataDir, cacheDir, pending } = config
   const current = pending ?? { dataDir, cacheDir }
-  const next = {
-    dataDir: path.resolve(update.dataDir?.trim() || current.dataDir),
-    cacheDir: path.resolve(update.cacheDir?.trim() || current.cacheDir),
+  const next: Locations = { dataDir, cacheDir }
+  for (const field of ['dataDir', 'cacheDir'] as const) {
+    const flag = field === 'dataDir' ? 'useData' : 'useCache'
+    const choice = inspectStoragePath(field, update[field] ?? current[field])
+    const reuse = update[field] === undefined ? current[flag] : update[flag]
+    if (choice.mode === 'invalid' || (choice.mode === 'existing') !== (reuse === true)) {
+      throw new Error('目录内容已变化，请重新选择 / Select the directory again')
+    }
+    next[field] = choice.path
+    if (reuse) next[flag] = true
+  }
+  if (!path.relative(next.dataDir, next.cacheDir)) throw new Error('数据和缓存请使用不同目录 / Use separate folders')
+  if (contains(next.cacheDir, next.dataDir) || contains(path.join(next.dataDir, 'work'), next.cacheDir)) {
+    throw new Error('数据目录不能放入缓存，缓存不能放入数据库目录 / Invalid nested paths')
   }
   const changed = path.relative(dataDir, next.dataDir) || path.relative(cacheDir, next.cacheDir)
-  writeConfig({ dataDir, cacheDir, pending: changed ? next : undefined })
+  writeConfig({ ...config, pending: changed ? next : undefined })
   return { ...next, configPath: configPath() }
 }
 
@@ -115,7 +188,7 @@ export async function applyPendingStorage(run: (file: string) => Promise<void>):
   } catch (error) {
     const actual = readConfig()
     if (actual.pending && JSON.stringify(actual) === JSON.stringify(config)) {
-      writeConfig({ dataDir: config.dataDir, cacheDir: config.cacheDir })
+      writeConfig({ ...config, pending: undefined })
     }
     throw error
   }
