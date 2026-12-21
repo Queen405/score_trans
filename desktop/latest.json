@@ -1,5 +1,5 @@
 {
-  "version": "1.2.1",
-  "url": "https://score-trans-1320022301.cos.ap-beijing.myqcloud.com/download/Score%20Trans%20Setup%201.2.1.exe",
-  "notes": "支持更改默认导出、用户数据和缓存目录。升级后历史为空时，可在「设置 → 转换与导出」选择包含 work/history.db 的旧数据目录，核对配套缓存后保存并重启。选择空目录可复制迁移并保留原件。切换前请备份数据和缓存。"
+  "version": "1.2.2",
+  "url": "https://score-trans-1320022301.cos.ap-beijing.myqcloud.com/download/Score%20Trans%20Setup%201.2.2.exe",
+  "notes": "升级前自动备份数据库和原谱，支持手动备份与恢复。请直接覆盖安装，保留自定义目录和识别引擎。"
 }
