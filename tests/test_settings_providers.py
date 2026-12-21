@@ -444,6 +444,10 @@ def test_settings_provider_switch_without_key_does_not_reuse_previous_key(
             ocr_api_key="first-key",
         )
     )
+    preview = actions.get_settings(ocr_provider=second.id)
+    assert preview.ocr_api_key == ""
+    assert not preview.ocr_api_key_set
+    assert actions.get_settings().ocr_api_key == "first-key"
     response = actions.update_settings(SettingsUpdateRequest(ocr_provider=second.id))
 
     assert response.ocr_provider == second.id

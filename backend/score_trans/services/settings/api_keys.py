@@ -22,6 +22,6 @@ def provider_api_key(
         return key
     if provider_id == DEEPSEEK_OFFICIAL_IDS[kind]:
         return ""
-    if kind != "ocr" and settings.get(f"{kind}_provider", provider_id) != provider_id:
+    if settings.get(f"{kind}_provider", provider_id) != provider_id:
         return ""
     return settings.get(f"{kind}_api_key", "")
