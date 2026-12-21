@@ -123,7 +123,7 @@ class SettingsActions:
             data_dir=str(USER_DATA_ROOT),
             cache_dir=str(config.work_dir),
             work_dir=str(config.work_dir),
-            output_dir=EXPORT_ROOT or all_settings.get("output_dir", ""),
+            output_dir=all_settings.get("output_dir") or EXPORT_ROOT,
             target_key=_target_key(all_settings.get("target_key")),
             accidental_mode=_accidental_mode(all_settings.get("accidental_mode")),
             polyphony_mode=_polyphony_mode(all_settings.get("polyphony_mode")),

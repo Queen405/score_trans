@@ -799,3 +799,19 @@ def test_settings_response_reads_one_snapshot(tmp_path: Path, monkeypatch) -> No
     monkeypatch.setattr(dao, "_connect", count)
     SettingsActions(SettingsService(dao)).get_settings()
     assert len(reads) == 1
+
+
+def test_export_directory_overrides_packaged_default(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "score_trans.exec.settings.actions.EXPORT_ROOT", str(tmp_path / "exports")
+    )
+    actions = SettingsActions(SettingsService(SettingsDao(tmp_path / "settings.db")))
+    folder = str(tmp_path / "我的导出")
+    assert (
+        actions.update_settings(SettingsUpdateRequest(output_dir=folder)).output_dir
+        == folder
+    )
+    assert actions.get_settings().output_dir == folder
+    assert actions.update_settings(
+        SettingsUpdateRequest(output_dir="")
+    ).output_dir == str(tmp_path / "exports")
