@@ -18,6 +18,7 @@ USER_DATA_ROOT = _directory(
 USER_CACHE_ROOT = _directory(
     os.getenv("SCORE_TRANS_CACHE_DIR", "").strip(), USER_DATA_ROOT / "cache"
 )
+PROTECT_UPLOADS = os.getenv("SCORE_TRANS_PROTECT_UPLOADS", "0") == "1"
 EXPORT_ROOT = os.getenv("SCORE_TRANS_EXPORT_DIR", "")
 USER_WORK_DIR = USER_DATA_ROOT / "work"
 
