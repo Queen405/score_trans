@@ -20,6 +20,9 @@ const { visibleSettings, categories, settingsGroups } = catalog
 const ids = groups => groups.flatMap(group => group.fields.map(field => field.id))
 
 function fixture(t) {
+  const previous = globalThis.window
+  globalThis.window = { api: { getStoragePaths: async () => ({ dataDir: "", cacheDir: "", configPath: "" }) } }
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous })
   setActivePinia(createPinia())
   const scope = effectScope()
   t.after(() => scope.stop())
@@ -157,6 +160,7 @@ test('saving unrelated settings preserves the active Audiveris path', async t =>
   const data = { ...makeLayoutConfig(), audiveris_path: 'old/lib/audiveris.jar' }
   settingsApi.get = async () => ({ data })
   await settings.load()
+  assert.equal(settings.loaded, true)
   settings.beginEdit()
 
   const updates = []
@@ -188,6 +192,7 @@ test('shared provider edits, undo and removal use the same key across both servi
   }
   settingsApi.get = async () => ({ data })
   await settings.load()
+  assert.equal(settings.loaded, true)
   settings.beginEdit()
   const group = settingsGroups.find(g => g.provider === 'assistant')
   settings.setDraftApiKey('ai', 'edited')
