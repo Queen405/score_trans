@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
-  "url": "https://score-trans-1320022301.cos.ap-beijing.myqcloud.com/download/Score%20Trans%20Setup%201.2.0.exe",
-  "notes": "新增识别引擎按需安装、五线谱 AI 校对与服务商密钥申请入口。优化简谱排版、局部编辑和历史恢复，修复切换服务商时密钥显示错配及草稿丢失。首次识别图片或 PDF 前请联网安装引擎。macOS Apple 芯片版支持 Audiveris，Copista 目前仅支持 Windows x64。"
+  "version": "1.2.1",
+  "url": "https://score-trans-1320022301.cos.ap-beijing.myqcloud.com/download/Score%20Trans%20Setup%201.2.1.exe",
+  "notes": "支持更改默认导出、用户数据和缓存目录。升级后历史为空时，可在「设置 → 转换与导出」选择包含 work/history.db 的旧数据目录，核对配套缓存后保存并重启。选择空目录可复制迁移并保留原件。切换前请备份数据和缓存。"
 }
