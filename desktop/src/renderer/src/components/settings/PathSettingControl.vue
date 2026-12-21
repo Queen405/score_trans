@@ -8,9 +8,9 @@
       size="small"
     />
     <button
+      v-if="!allowOpen"
       type="button"
       class="sv-action"
-      v-if="!allowOpen"
       @click="browse"
     >
       <NIcon :component="FolderOpenOutline" />

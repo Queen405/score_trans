@@ -29,7 +29,11 @@
     @invalid="$emit('invalid', $event)"
   />
   <template v-else-if="field === 'copistaCandidates'">
-    <NSwitch v-model:value="draft.copistaCandidates" :aria-label="label" size="small" />
+    <NSwitch
+      v-model:value="draft.copistaCandidates"
+      :aria-label="label"
+      size="small"
+    />
     <SettingsNumber
       v-if="draft.copistaCandidates"
       v-model="draft.copistaCandidateFloor"

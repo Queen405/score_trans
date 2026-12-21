@@ -131,8 +131,14 @@
             </NButton>
           </div>
           <template v-else-if="active && settings.draftReady">
-            <EngineManager v-if="showEngines" @configure="configureEngine" />
-            <div v-if="category === 'tools-storage' && !search" ref="parameters">
+            <EngineManager
+              v-if="showEngines"
+              @configure="configureEngine"
+            />
+            <div
+              v-if="category === 'tools-storage' && !search"
+              ref="parameters"
+            >
               <SettingsFormRow :label="t('settings.engine.parameters')">
                 <SettingsChoice
                   v-model="engineTab"

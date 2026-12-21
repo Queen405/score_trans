@@ -3,11 +3,20 @@
     <header>
       <span>{{ t('settings.engine.title') }}</span>
       <small>{{ keys.length }}</small>
-      <NButton size="small" quaternary :disabled="busy" @click="run(selected, 'check')">
+      <NButton
+        size="small"
+        quaternary
+        :disabled="busy"
+        @click="run(selected, 'check')"
+      >
         {{ t('settings.engine.check') }}
       </NButton>
     </header>
-    <SettingsFormRow v-for="key in displayKeys" :key="key" :label="names[key]">
+    <SettingsFormRow
+      v-for="key in displayKeys"
+      :key="key"
+      :label="names[key]"
+    >
       <template #description>
         <span class="engine-version">
           {{ state.installed?.[key] || t('settings.engine.missing') }}
@@ -16,28 +25,69 @@
         </span>
       </template>
       <div class="engine-directory">
-        <PathSettingControl :model-value="directory(key)" :label="names[key]" placeholder="" allow-open />
+        <PathSettingControl
+          :model-value="directory(key)"
+          :label="names[key]"
+          placeholder=""
+          allow-open
+        />
         <div class="engine-actions">
-          <NButton v-if="state.busy === key" size="small" type="primary" text @click="run(key, 'cancel')">
+          <NButton
+            v-if="state.busy === key"
+            size="small"
+            type="primary"
+            text
+            @click="run(key, 'cancel')"
+          >
             {{ state.progress }}% · {{ t('settings.engine.cancel') }}
           </NButton>
-          <NButton v-else-if="!state.installed?.[key]" text type="primary" size="small" :disabled="busy" @click="install(key)">
+          <NButton
+            v-else-if="!state.installed?.[key]"
+            text
+            type="primary"
+            size="small"
+            :disabled="busy"
+            @click="install(key)"
+          >
             {{ t('settings.engine.install') }}
           </NButton>
-          <span v-if="selected === key" class="engine-default">
+          <span
+            v-if="selected === key"
+            class="engine-default"
+          >
             <span aria-hidden="true">✓</span>{{ t('settings.engine.default') }}
           </span>
-          <NButton v-else size="small" quaternary :disabled="busy" @click="run(key, 'default')">
+          <NButton
+            v-else
+            size="small"
+            quaternary
+            :disabled="busy"
+            @click="run(key, 'default')"
+          >
             {{ t('settings.engine.choose') }}
           </NButton>
-          <NButton size="small" quaternary @click="emit('configure', key === 'audiveris' ? 'audiveris' : 'copista')">
+          <NButton
+            size="small"
+            quaternary
+            @click="emit('configure', key === 'audiveris' ? 'audiveris' : 'copista')"
+          >
             {{ t('settings.engine.configure') }}
           </NButton>
-          <NDropdown trigger="click" :options="actions(key)" :disabled="busy" @select="action(key, $event)">
+          <NDropdown
+            trigger="click"
+            :options="actions(key)"
+            :disabled="busy"
+            @select="action(key, $event)"
+          >
             <NButton
-              size="small" quaternary :disabled="busy" :loading="changing === key"
+              size="small"
+              quaternary
+              :disabled="busy"
+              :loading="changing === key"
               :aria-label="names[key] + ' · ' + t('settings.engine.more')"
-            >•••</NButton>
+            >
+              •••
+            </NButton>
           </NDropdown>
         </div>
       </div>
