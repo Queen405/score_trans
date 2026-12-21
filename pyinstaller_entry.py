@@ -31,13 +31,18 @@ def main() -> None:
 
     from score_trans.api.app import create_app
 
-    uvicorn.run(
-        create_app,
-        host=args.host,
-        port=args.port,
-        factory=True,
-        log_level="info",
-    )
+    from score_trans.config.paths import USER_DATA_ROOT
+    from score_trans.dao.upgrade import library_lock
+
+    USER_DATA_ROOT.mkdir(exist_ok=True, parents=True)
+    with library_lock(USER_DATA_ROOT):
+        uvicorn.run(
+            create_app,
+            host=args.host,
+            port=args.port,
+            factory=True,
+            log_level="info",
+        )
 
 
 if __name__ == "__main__":
