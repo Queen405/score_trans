@@ -89,3 +89,25 @@ def test_nested_source_and_destination_are_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="嵌套"):
         relocate(str(config))
     assert not (tmp_path / "current/work/child").exists()
+
+
+def test_migrated_cache_uses_its_own_files(tmp_path: Path) -> None:
+    from score_trans.models.settings.config import ToolConfig
+    from score_trans.services.files.upload_service import UploadService
+
+    config = request(tmp_path)
+    source = tmp_path / "current/cache/uploads"
+    (source / "flat.svg").write_text("flat")
+    index = {"flat": str(source / "flat.svg"), "f1": str(source / "f1/score.svg")}
+    (source / "index.json").write_text(json.dumps(index))
+    relocate(str(config))
+    target = tmp_path / "next/cache"
+    uploads = UploadService(ToolConfig(work_dir=target))
+    assert uploads.get_path("flat") == target / "uploads/flat/flat.svg"
+    assert uploads.get_path("f1") == target / "uploads/f1/score.svg"
+    # An old absolute index path from a copied cache must not override the selected folder.
+    (target / "uploads/index.json").write_text(json.dumps(index))
+    assert (
+        UploadService(ToolConfig(work_dir=target)).get_path("f1")
+        == target / "uploads/f1/score.svg"
+    )

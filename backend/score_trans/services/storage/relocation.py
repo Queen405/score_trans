@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from contextlib import ExitStack
@@ -9,6 +10,31 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ...dao.snapshot import snapshot_databases
+
+
+def _copy_checked(item: Path, destination: Path) -> None:
+    if not item.is_file() or item.is_symlink():
+        raise ValueError(f"上传文件类型无效 {item.name}")
+    copied = shutil.copy2(item, destination / item.name)
+    with item.open("rb") as src, copied.open("rb") as dst:
+        if (
+            hashlib.file_digest(src, "sha256").digest()
+            != hashlib.file_digest(dst, "sha256").digest()
+        ):
+            raise OSError(f"上传文件复制不完整 {item.name}")
+
+
+def _copy_flat_files(source: Path, target: Path) -> None:
+    index = source / "index.json"
+    if not index.is_file() or index.is_symlink():
+        return
+    for key, value in json.loads(index.read_text(encoding="utf8")).items():
+        if not key or key in (".", "..") or Path(key).name != key:
+            raise ValueError("无效的文件编号")
+        path = Path(value)
+        if path.parent == source and path.is_file() and not (target / key).exists():
+            (target / key).mkdir()
+            _copy_checked(path, target / key)
 
 
 def _copy_uploads(source: Path, target: Path) -> None:
@@ -24,11 +50,8 @@ def _copy_uploads(source: Path, target: Path) -> None:
         destination = target / folder.name
         destination.mkdir()
         for item in folder.iterdir():
-            if not item.is_file() or item.is_symlink():
-                raise ValueError(f"上传文件类型无效 {item.name}")
-            copied = shutil.copy2(item, destination / item.name)
-            if copied.stat().st_size != item.stat().st_size:
-                raise OSError(f"上传文件复制不完整 {item.name}")
+            _copy_checked(item, destination)
+    _copy_flat_files(source, target)
 
 
 def _stage(stack: ExitStack, target: Path) -> Path:
