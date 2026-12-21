@@ -131,6 +131,7 @@
             </NButton>
           </div>
           <template v-else-if="active && settings.draftReady">
+            <BackupManager v-if="category === 'tools-storage' && !search" />
             <EngineManager
               v-if="showEngines"
               @configure="configureEngine"
@@ -346,6 +347,7 @@
 </template>
 
 <script setup lang="ts">
+import BackupManager from '../components/settings/BackupManager.vue'
 import EngineManager from '../components/settings/EngineManager.vue'
 import SettingsChoice from '../components/settings/SettingsChoice.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'

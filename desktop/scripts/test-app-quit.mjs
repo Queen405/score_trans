@@ -91,6 +91,7 @@ async function launch(platform = 'darwin', { deferStop = false } = {}) {
     '@electron-toolkit/utils': {
       electronApp: { setAppUserModelId() {} }, optimizer: { watchWindowShortcuts() {} }, is: { dev: false },
     },
+    './protection': { backupAction() {} },
     './backend': { BackendProcess: Backend },
     './files': { registerFileHandlers() {} },
     './closeCoordinator': coordinator.exports,

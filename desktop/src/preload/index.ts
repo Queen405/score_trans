@@ -1,7 +1,7 @@
 // AGPL-3.0-or-later · Queen405 · See ADDITIONAL_TERMS.md in the repository root (§7b–c).
 import { contextBridge, ipcRenderer as electronRenderer } from 'electron'
 import type {
-  AppIpcRenderer, DirectoryChoice, DirectoryField, BackendConnection, CloseDecision, CloseRequest, StoragePaths, StoragePathUpdate, UpdateCheckResult,
+  BackupAction, AppIpcRenderer, DirectoryChoice, DirectoryField, BackendConnection, CloseDecision, CloseRequest, StoragePaths, StoragePathUpdate, UpdateCheckResult,
 } from '../shared/ipc'
 
 const ipcRenderer: AppIpcRenderer = electronRenderer
@@ -53,6 +53,7 @@ const api = {
   },
   inspectStoragePath: (field: DirectoryField, directory: string | null): Promise<DirectoryChoice> =>
     ipcRenderer.invoke('storage:inspect', field, directory),
+  backups: (action: BackupAction, value?: string) => ipcRenderer.invoke('storage:backup', action, value),
   getStoragePaths: async (): Promise<StoragePaths> => {
     return ipcRenderer.invoke('storage:get')
   },

@@ -48,7 +48,17 @@ export interface StoragePathUpdate extends StorageModes {
   cacheDir?: string
 }
 
+export interface BackupList {
+  directory: string
+  keep: number
+  pending?: string
+  entries: { id: string; version: string; created: string; count: number; kind: string; bytes: number }[]
+}
+
+export type BackupAction = 'list' | 'manual' | 'restore' | 'keep' | 'cancel'
+
 interface Commands {
+  'storage:backup': (action: BackupAction, value?: string) => BackupList
   'get-backend-connection': () => BackendConnection
   'window:minimize': () => void
   'window:toggle-maximize': () => boolean

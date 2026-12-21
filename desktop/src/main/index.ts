@@ -4,7 +4,8 @@ import { app, BrowserWindow, shell, ipcMain as electronMain, dialog, session } f
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { BackendProcess } from './backend'
+import { BackendProcess, maintenance } from './backend'
+import { backupAction } from './protection'
 import { registerFileHandlers } from './files'
 import { CloseCoordinator } from './closeCoordinator'
 
@@ -45,6 +46,7 @@ registerLocaleIpc()
 
 function registerStorageHandlers(): void {
   ipcMain.handle('storage:inspect', (_event, field, directory) => inspectStoragePath(field, directory))
+  ipcMain.handle('storage:backup', (_, action, value) => backupAction(maintenance, action, value))
   ipcMain.handle('storage:get', () => {
     return loadStoragePaths()
   })
@@ -298,6 +300,7 @@ app.on('will-quit', () => {
   ipcMain.removeHandler('dialog:select-directory')
   ipcMain.removeHandler('dialog:select-audiveris')
   ipcMain.removeHandler('storage:inspect')
+  ipcMain.removeHandler('storage:backup')
   ipcMain.removeHandler('storage:get')
   ipcMain.removeHandler('storage:set')
   ipcMain.removeHandler('cache:clear-electron')
