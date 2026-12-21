@@ -519,8 +519,9 @@ def test_windows_launcher_uses_ascii_engine_paths(
     root = tmp_path / "用户 🎼, path" / "engines"
     jar = root / "core/lib/audiveris.jar"
     java = root / "jdk/bin/java.exe"
-    for path in (jar, java):
-        path.parent.mkdir(parents=True)
+    dll = java.with_name("net.dll")
+    for path in (jar, java, dll):
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"component")
     seen = []
 
@@ -528,10 +529,10 @@ def test_windows_launcher_uses_ascii_engine_paths(
         launcher = Path(args[0])
         lib = Path(args[args.index("-cp") + 1]).parent
         assert str(launcher).isascii() and str(lib).isascii()
-        assert (
-            launcher.samefile(java)
-            and (lib / jar.name).read_bytes() == jar.read_bytes()
-        )
+        assert str(launcher.resolve()).isascii()
+        assert launcher.read_bytes() == java.read_bytes()
+        assert launcher.with_name("net.dll").read_bytes() == dll.read_bytes()
+        assert (lib / jar.name).read_bytes() == jar.read_bytes()
         seen.extend([launcher, lib])
         return CommandResult(args=args, stdout="", stderr="")
 

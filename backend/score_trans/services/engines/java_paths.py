@@ -21,40 +21,37 @@ def _short_path(path: Path) -> Path:
     return path
 
 
+def _link_or_copy(source: Path, target: Path) -> None:
+    from shutil import copyfile
+
+    try:
+        target.hardlink_to(source)
+    except OSError:
+        # Engine storage and TEMP can live on different volumes.
+        copyfile(source, target)
+
+
+def _stage_runtime(path: Path, base: Path) -> None:
+    for folder in ("bin", "lib", "conf"):
+        for source in (path / folder).rglob("*"):
+            if source.is_file():
+                target = base / source.relative_to(path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _link_or_copy(source, target)
+
+
 @contextmanager
-def launcher_directory(path: Path) -> Iterator[Path]:
-    """A junction is local to one launch. Never resolve the alias before CreateProcess."""
+def launcher_directory(path: Path, *, jars_only: bool = False) -> Iterator[Path]:
+    """The JVM resolves junctions before loading both native libraries and jars."""
     if sys.platform != "win32" or str(path).isascii():
         yield path
         return
-    import _winapi
 
     with TemporaryDirectory(prefix="st-java-") as tmp:
         base = Path(tmp)
-        if not str(base).isascii():
-            base = _short_path(base)
-        alias = base / "runtime"
-        _winapi.CreateJunction(str(path.resolve(strict=True)), str(alias))
-        try:
-            yield alias
-        finally:
-            alias.rmdir()
-
-
-@contextmanager
-def launcher_classpath(lib: Path) -> Iterator[Path]:
-    """Java canonicalizes directory junctions before loading classes, so link the jars."""
-    if sys.platform != "win32" or str(lib).isascii():
-        yield lib
-        return
-    from shutil import copyfile
-
-    with TemporaryDirectory(prefix="st-jars-") as tmp:
-        base = Path(tmp)
-        for jar in lib.glob("*.jar"):
-            target = base / jar.name
-            try:
-                target.hardlink_to(jar)
-            except OSError:
-                copyfile(jar, target)
+        if jars_only:
+            for jar in path.glob("*.jar"):
+                _link_or_copy(jar, base / jar.name)
+        else:
+            _stage_runtime(path, base)
         yield base if str(base).isascii() else _short_path(base)

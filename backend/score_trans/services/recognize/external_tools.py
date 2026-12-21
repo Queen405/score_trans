@@ -12,7 +12,7 @@ from ...models.common.messages import msg
 from ...utils.installation import java_binary_name
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObservation, OmrObserver
-from ..engines.java_paths import launcher_classpath, launcher_directory
+from ..engines.java_paths import launcher_directory
 from .audiveris_command import _audiveris_args, _java_env, _validated_max_heap
 from .audiveris_events import (
     _observe_audiveris,
@@ -78,6 +78,34 @@ def recognize_with_audiveris(
     return _select_musicxml_output(output_dir, effective_input)
 
 
+def _launcher_args(
+    paths: ExitStack,
+    audiveris_path: Path,
+    config: ToolConfig,
+    env: dict[str, str] | None,
+) -> list[str]:
+    lib = paths.enter_context(launcher_directory(audiveris_path.parent, jars_only=True))
+    java = java_binary_name()
+    if config.java_home:
+        home = paths.enter_context(launcher_directory(Path(config.java_home).resolve()))
+        java = str(home / "bin" / java)
+        if env is not None:
+            env["JAVA_HOME"] = str(home)
+            env["PATH"] = str(home / "bin") + os.pathsep + env["PATH"]
+    return [
+        java,
+        f"-Xmx{_validated_max_heap(config)}",
+        "--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED",
+        "--enable-native-access=ALL-UNNAMED",
+        "-Djava.awt.headless=true",
+        "-Dfile.encoding=UTF-8",
+        "--disable-@files",
+        "-cp",
+        str(lib / "*"),
+        "Audiveris",
+    ]
+
+
 def _run_audiveris(
     input_file: Path,
     output_dir: Path,
@@ -106,25 +134,7 @@ def _run_audiveris(
             if not audiveris_path.is_file():
                 raise ExternalToolError(f"找不到 Audiveris 运行文件：{audiveris_path}")
             audiveris_path = audiveris_path.resolve()
-            lib = paths.enter_context(launcher_classpath(audiveris_path.parent))
-            java = java_binary_name()
-            if config.java_home:
-                home = paths.enter_context(
-                    launcher_directory(Path(config.java_home).resolve())
-                )
-                java = str(home / "bin" / java)
-            args = [
-                java,
-                f"-Xmx{_validated_max_heap(config)}",
-                "--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED",
-                "--enable-native-access=ALL-UNNAMED",
-                "-Djava.awt.headless=true",
-                "-Dfile.encoding=UTF-8",
-                "--disable-@files",
-                "-cp",
-                str(lib / "*"),
-                "Audiveris",
-            ]
+            args = _launcher_args(paths, audiveris_path, config, env)
             if any("\n" in arg or "\r" in arg for arg in audiveris_args):
                 raise ExternalToolError("Audiveris 参数不能包含换行符。")
             output_dir.mkdir(parents=True, exist_ok=True)
