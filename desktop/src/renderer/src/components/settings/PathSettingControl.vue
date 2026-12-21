@@ -8,9 +8,10 @@
       size="small"
     />
     <button
-      v-if="!allowOpen"
+      v-if="!allowOpen || directoryField"
       type="button"
       class="sv-action"
+      :aria-label="t('common.action.browse') + ' · ' + label"
       @click="browse"
     >
       <NIcon :component="FolderOpenOutline" />
@@ -27,23 +28,38 @@
     >
       <NIcon :component="OpenOutline" />
     </button>
+    <button
+      v-if="directoryField"
+      type="button"
+      class="sv-action sv-open"
+      :title="t('settings.engine.resetPath')"
+      :aria-label="t('settings.engine.resetPath') + ' · ' + label"
+      @click="choose(directoryField, null)"
+    >
+      <NIcon :component="RefreshOutline" />
+    </button>
   </div>
 </template>
 
 <script setup lang="ts">
 import { NIcon, NInput, useMessage } from 'naive-ui'
-import { FolderOpenOutline, OpenOutline } from '@vicons/ionicons5'
+import { FolderOpenOutline, OpenOutline, RefreshOutline } from '@vicons/ionicons5'
+import type { DirectoryField } from '../../../../shared/ipc'
+import { useDirectoryChoice } from './useDirectoryChoice'
 import { useSettingsText } from './useSettingsText'
 
-const props = defineProps<{ label: string; placeholder: string; audiveris?: boolean; allowOpen?: boolean }>()
+const props = defineProps<{ label: string; placeholder: string; audiveris?: boolean; allowOpen?: boolean; directoryField?: DirectoryField }>()
 const directory = defineModel<string>({ required: true })
 const message = useMessage()
 const t = useSettingsText()
+const choose = useDirectoryChoice()
 
 async function browse(): Promise<void> {
   try {
     const path = props.audiveris ? await window.api.selectAudiveris() : await window.api.selectDirectory()
-    if (path) directory.value = path
+    if (!path) return
+    if (props.directoryField) await choose(props.directoryField, path)
+    else directory.value = path
   } catch (error) {
     message.error(error instanceof Error ? error.message : String(error))
   }
