@@ -91,6 +91,110 @@ def test_nested_source_and_destination_are_rejected(tmp_path: Path) -> None:
     assert not (tmp_path / "current/work/child").exists()
 
 
+def open_existing(config: Path) -> Path:
+    data = json.loads(config.read_bytes())
+    data["pending"].update(useData=True, useCache=True)
+    config.write_text(json.dumps(data), encoding="utf8")
+    root = Path(data["pending"]["dataDir"])
+    (root / "work").mkdir(parents=True)
+    (root / "cache/uploads/abc").mkdir(parents=True)
+    (root / "cache/uploads/abc/old.svg").write_bytes(b"old")
+    return root / "work/history.db"
+
+
+def test_restore_legacy_with_original_pages(tmp_path: Path) -> None:
+    from score_trans.dao.history.history_dao import HistoryDao
+
+    config = request(tmp_path)
+    target = open_existing(config)
+    HistoryDao(target)
+    with closing(sqlite3.connect(target)) as db, db:
+        for table, names in {
+            "history_page": ["issues_json", "display_name", "notation_options"],
+            "history_batch": [
+                "display_name",
+                "render_layout_override",
+                "manual_jianpu_id",
+                "pending_jianpu_page_ids",
+            ],
+        }.items():
+            if table == "history_batch":
+                db.execute("DROP INDEX idx_history_batch_display_name")
+                db.execute("DROP INDEX idx_history_manual_jianpu_id")
+            for name in names:
+                db.execute(f"ALTER TABLE {table} DROP COLUMN {name}")
+        db.execute("PRAGMA user_version = 12")
+        db.execute(
+            "INSERT INTO history_batch (id, jianpu_text) VALUES (1, '1 2 3 4 |')"
+        )
+        db.execute("INSERT INTO history_page (batch_id,input_file_id) VALUES (1,'abc')")
+    relocate(str(config))
+    assert HistoryDao(target).count_batches() == 1
+    with closing(sqlite3.connect(target)) as db:
+        assert (
+            db.execute("SELECT jianpu_text FROM history_batch").fetchone()[0]
+            == "1 2 3 4 |"
+        )
+        assert (
+            db.execute("SELECT input_file_id FROM history_page").fetchone()[0] == "abc"
+        )
+    backup = next(target.parent.glob("history.before-switch-*.bak"))
+    with closing(sqlite3.connect(backup)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 12
+    assert (tmp_path / "next/cache/uploads/abc/old.svg").read_bytes() == b"old"
+    assert not (tmp_path / "next/cache/uploads/f1").exists()
+    assert (tmp_path / "current/cache/uploads/f1/score.svg").read_text() == "svg"
+    active = json.loads(config.read_bytes())
+    assert active["protectUploads"] is True
+    assert (
+        "pending" not in active and "useData" not in active and "useCache" not in active
+    )
+
+
+def test_invalid_existing_never_becomes_active(tmp_path: Path) -> None:
+    config = request(tmp_path)
+    target = open_existing(config)
+    target.write_bytes(b"not a database")
+    before = config.read_bytes()
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        relocate(str(config))
+    assert config.read_bytes() == before
+    assert target.read_bytes() == b"not a database"
+
+
+def test_reused_cache_protects_files_of_other_libraries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from score_trans.services.storage import cache_service
+
+    config = request(tmp_path)
+    data = json.loads(config.read_bytes())
+    data["pending"]["cacheDir"] = data["cacheDir"]
+    config.write_text(json.dumps(data), encoding="utf8")
+    relocate(str(config))
+    saved = json.loads(config.read_bytes())
+    monkeypatch.setattr(cache_service, "PROTECT_UPLOADS", saved["protectUploads"])
+    cache = Path(saved["cacheDir"])
+    (cache / "pipeline").mkdir()
+    (cache / "pipeline" / "tmp").write_text("tmp")
+    cache_service.CacheService(cache_dir=cache).clear()
+    assert (cache / "uploads/f1/score.svg").read_text() == "svg"
+    assert not (cache / "pipeline").exists()
+
+
+def test_unreadable_companion_prevents_switch(tmp_path: Path) -> None:
+    from score_trans.dao.history.history_dao import HistoryDao
+
+    config = request(tmp_path)
+    target = open_existing(config)
+    HistoryDao(target)
+    (target.parent / "settings.db").write_bytes(b"corrupt")
+    before = config.read_bytes()
+    with pytest.raises(sqlite3.DatabaseError):
+        relocate(str(config))
+    assert config.read_bytes() == before
+
+
 def test_migrated_cache_uses_its_own_files(tmp_path: Path) -> None:
     from score_trans.models.settings.config import ToolConfig
     from score_trans.services.files.upload_service import UploadService

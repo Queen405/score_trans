@@ -9,7 +9,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ...dao.snapshot import snapshot_databases
+from ...dao.history.restore import prepare_history
+from ...dao.snapshot import snapshot_databases, validate_companions
 
 
 def _copy_checked(item: Path, destination: Path) -> None:
@@ -67,35 +68,87 @@ def _stage(stack: ExitStack, target: Path) -> Path:
     return content
 
 
-def apply_change(config_path: Path) -> None:
-    """两份快照都验证成功后才切换配置。异常只撤回当前调用发布的目录。"""
-    original = config_path.read_bytes()
-    request = json.loads(original)
-    pending = request["pending"]
-    pairs = [
-        ((Path(request[key]) / child).resolve(), (Path(pending[key]) / child).resolve())
-        for key, child in (("dataDir", "work"), ("cacheDir", "uploads"))
-    ]
+def _content(root: str, child: str) -> Path:
+    base = Path(root)
+    path = base / child
+    if (
+        not base.is_absolute()
+        or base.is_symlink()
+        or base.is_junction()
+        or path.is_symlink()
+        or path.is_junction()
+    ):
+        raise ValueError(f"无效存储路径 / Invalid storage path: {path}")
+    return path.resolve()
+
+
+def _check_existing(directory: Path) -> None:
+    if not directory.is_dir():
+        raise ValueError(f"原目录不存在 / Missing directory: {directory}")
+    with TemporaryDirectory(dir=directory):
+        pass
+
+
+def _validate_pairs(pairs: list[tuple[Path, Path]]) -> None:
     locations = {path for pair in pairs for path in pair}
     if any(a in b.parents for a in locations for b in locations) or set(pairs[0]) & set(
         pairs[1]
     ):
         raise ValueError("数据和上传目录不能相互嵌套")
+    for work in pairs[0]:
+        for uploads in pairs[1]:
+            if work.parent.is_relative_to(
+                uploads.parent
+            ) or uploads.parent.is_relative_to(work):
+                raise ValueError("数据和缓存目录不能相互嵌套")
 
+
+def _prepare(stack: ExitStack, request: dict, pending: dict) -> list[tuple[Path, Path]]:
+    pairs = [
+        (_content(request[key], child), _content(pending[key], child))
+        for key, child in (("dataDir", "work"), ("cacheDir", "uploads"))
+    ]
+    _validate_pairs(pairs)
+    staged = []
+    for (source, target), copy, mode in zip(
+        pairs, (snapshot_databases, _copy_uploads), ("useData", "useCache"), strict=True
+    ):
+        if source == target:
+            continue
+        if pending.get(mode) is True:
+            _check_existing(target)
+            continue
+        if mode == "useData" and not source.is_dir():
+            raise FileNotFoundError(f"原数据目录不存在 / Missing source: {source}")
+        output = _stage(stack, target)
+        copy(source, output)
+        staged.append((output, target))
+    if pending.get("useData") is True and pairs[0][0] != pairs[0][1]:
+        validate_companions(pairs[0][1])
+        prepare_history(pairs[0][1] / "history.db")
+    return staged
+
+
+def apply_change(config_path: Path) -> None:
+    """两份快照都验证成功后才切换配置。异常只撤回当前调用发布的目录。"""
+    original = config_path.read_bytes()
+    request = json.loads(original)
+    pending = request["pending"]
     with ExitStack() as stack:
-        staged: list[tuple[Path, Path]] = []
-        for (source, target), copy in zip(
-            pairs, (snapshot_databases, _copy_uploads), strict=True
+        staged = _prepare(stack, request, pending)
+        locations = {key: pending[key] for key in ("dataDir", "cacheDir")}
+        # Shared or adopted uploads may still belong to another history library.
+        if pending.get("useCache") or (
+            pending["cacheDir"] == request["cacheDir"]
+            and (
+                request.get("protectUploads")
+                or pending["dataDir"] != request["dataDir"]
+            )
         ):
-            if source == target:
-                continue
-            output = _stage(stack, target)
-            copy(source, output)
-            staged.append((output, target))
-
+            locations["protectUploads"] = True
         scratch = stack.enter_context(TemporaryDirectory(dir=config_path.parent))
         config = Path(scratch) / config_path.name
-        config.write_text(json.dumps(pending, ensure_ascii=False), encoding="utf-8")
+        config.write_text(json.dumps(locations, ensure_ascii=False), encoding="utf-8")
         if config_path.read_bytes() != original:
             raise RuntimeError("存储设置已更改")
         published: list[tuple[Path, Path]] = []
