@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from ...domain.musicxml import read_musicxml_text
+from ...services.files.musicxml import read_musicxml_text
 
 
 class FileService:

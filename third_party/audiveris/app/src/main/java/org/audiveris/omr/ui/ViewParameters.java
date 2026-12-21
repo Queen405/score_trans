@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-07-01: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.ui;
 
 import org.audiveris.omr.constant.Constant;
@@ -26,22 +31,15 @@ import org.audiveris.omr.constant.ConstantSet;
 import static org.audiveris.omr.ui.ViewParameters.PaintingLayer.INPUT;
 import static org.audiveris.omr.ui.ViewParameters.PaintingLayer.INPUT_OUTPUT;
 import static org.audiveris.omr.ui.ViewParameters.PaintingLayer.OUTPUT;
-import org.audiveris.omr.ui.action.ActionManager;
 
 import org.jdesktop.application.AbstractBean;
 import org.jdesktop.application.Action;
-import org.jdesktop.application.Application;
-import org.jdesktop.application.ApplicationAction;
-import org.jdesktop.application.ResourceMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.awt.event.ActionEvent;
 
-import javax.swing.AbstractAction;
-import javax.swing.Icon;
-import javax.swing.ImageIcon;
 
 /**
  * Class <code>ViewParameters</code> handles parameters for various views,
@@ -119,12 +117,6 @@ public class ViewParameters
     public static final String TRANSLUCENT_PAINTING = "translucentPainting";
 
     //~ Instance fields ----------------------------------------------------------------------------
-
-    /** Action for switching layers. (Must be lazily computed) */
-    private ApplicationAction layerAction;
-
-    /** Action for switching entity selection. (Must be lazily computed) */
-    private ApplicationAction selectionAction;
 
     /** Part names painting is chosen to be not persistent. */
     private boolean partNamePainting = false;
@@ -539,64 +531,6 @@ public class ViewParameters
         firePropertyChange(VOICE_PAINTING, oldValue, value);
     }
 
-    //--------------//
-    // switchLayers //
-    //--------------//
-    /**
-     * Action that switches among layer combinations in a circular manner.
-     *
-     * @param e the event that triggered this action
-     */
-    @Action
-    public void switchLayers (ActionEvent e)
-    {
-        // Compute next layer
-        int oldOrd = getPaintingLayer().ordinal();
-        int ord = (oldOrd + 1) % PaintingLayer.values().length;
-        PaintingLayer layer = PaintingLayer.values()[ord];
-
-        // Update toolbar/menu icon for this dedicated action
-        if (layerAction == null) {
-            layerAction = ActionManager.getInstance().getActionInstance(this, "switchLayers");
-        }
-
-        layerAction.putValue(AbstractAction.LARGE_ICON_KEY, layer.getLargeIcon()); // For toolbar
-        layerAction.putValue(AbstractAction.SMALL_ICON, layer.getSmallIcon()); // For menu
-
-        // Notify new layer
-        setPaintingLayer(layer);
-    }
-
-    //------------------//
-    // switchSelections //
-    //------------------//
-    /**
-     * Action that switches among selection modes in a circular manner.
-     *
-     * @param e the event that triggered this action
-     */
-    @Action
-    public void switchSelections (ActionEvent e)
-    {
-        // Compute next selection
-        int oldOrd = getSelectionMode().ordinal();
-        int ord = (oldOrd + 1) % SelectionMode.values().length;
-        SelectionMode mode = SelectionMode.values()[ord];
-
-        // Update toolbar/menu icon for this dedicated action
-        if (selectionAction == null) {
-            selectionAction = ActionManager.getInstance().getActionInstance(
-                    this,
-                    "switchSelections");
-        }
-
-        selectionAction.putValue(AbstractAction.LARGE_ICON_KEY, mode.getLargeIcon()); // For toolbar
-        selectionAction.putValue(AbstractAction.SMALL_ICON, mode.getSmallIcon()); // For menu
-
-        // Notify new mode
-        setSelectionMode(mode);
-    }
-
     //-------------------//
     // toggleAnnotations //
     //-------------------//
@@ -846,18 +780,6 @@ public class ViewParameters
         return LazySingleton.INSTANCE;
     }
 
-    /**
-     * Report UI resources.
-     * <p>
-     * Batch operations can instantiate view parameters without launching the Swing application.
-     *
-     * @return the resource map
-     */
-    private static ResourceMap getResources ()
-    {
-        return Application.getInstance().getContext().getResourceMap(ViewParameters.class);
-    }
-
     //~ Inner Classes ------------------------------------------------------------------------------
 
     //-----------//
@@ -936,44 +858,7 @@ public class ViewParameters
         /** Union of input and output. */
         INPUT_OUTPUT,
         /** Output: score entities. */
-        OUTPUT;
-
-        /** Icons assigned to layer. */
-        private Icon smallIcon;
-
-        private Icon largeIcon;
-
-        /**
-         * Lazy building of layer small icon.
-         *
-         * @return the layer small icon
-         */
-        public Icon getSmallIcon ()
-        {
-            if (smallIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".smallIcon";
-                String resourceName = getResources().getString(key);
-                smallIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return smallIcon;
-        }
-
-        /**
-         * Lazy building of layer large icon.
-         *
-         * @return the layer large icon
-         */
-        public Icon getLargeIcon ()
-        {
-            if (largeIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".largeIcon";
-                String resourceName = getResources().getString(key);
-                largeIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return largeIcon;
-        }
+        OUTPUT
     }
 
     /**
@@ -983,43 +868,6 @@ public class ViewParameters
     {
         MODE_GLYPH,
         MODE_INTER,
-        MODE_SECTION;
-
-        /** Icons assigned to mode. */
-        private Icon smallIcon;
-
-        private Icon largeIcon;
-
-        /**
-         * Lazily building of mode small icon.
-         *
-         * @return the mode small icon
-         */
-        public Icon getSmallIcon ()
-        {
-            if (smallIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".smallIcon";
-                String resourceName = getResources().getString(key);
-                smallIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return smallIcon;
-        }
-
-        /**
-         * Lazily building of mode large icon.
-         *
-         * @return the mode large icon
-         */
-        public Icon getLargeIcon ()
-        {
-            if (largeIcon == null) {
-                String key = getClass().getSimpleName() + "." + this + ".largeIcon";
-                String resourceName = getResources().getString(key);
-                largeIcon = new ImageIcon(ViewParameters.class.getResource(resourceName));
-            }
-
-            return largeIcon;
-        }
+        MODE_SECTION
     }
 }

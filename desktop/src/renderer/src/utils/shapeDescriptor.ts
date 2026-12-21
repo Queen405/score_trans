@@ -42,7 +42,7 @@ const FAMILY_RULES: ReadonlyArray<{ pattern: RegExp; family: ShapeFamily }> = [
   { pattern: /^DYNAMICS|^(SF|SFZ|F|P|MP|MF|PP|PPP|FFFF?)$/, family: 'dynamic' },
   { pattern: /FERMATA/, family: 'fermata' },
   { pattern: /(AUGMENTATION_DOT|^DOT$|_DOT$)/, family: 'dot' },
-  { pattern: /(MARCATO|ACCENT|STACCATO|TENUTO)/, family: 'articulation' },
+  { pattern: /(MARCATO|ACCENT|STACCATO|STACCATISSIMO|TENUTO)/, family: 'articulation' },
   { pattern: /(MORDENT|TURN|TRILL|^TR$)/, family: 'ornament' },
   { pattern: /PEDAL/, family: 'pedal' },
   { pattern: /(CRESCENDO|DIMINUENDO)/, family: 'wedge' },
@@ -232,7 +232,7 @@ const ACCIDENTAL_TEXT: Record<string, string> = {
   DOUBLE_FLAT: '𝄫',
 }
 
-const TIME_TEXT: Record<string, string> = {
+const TIME_TEXT: Readonly<Record<string, string>> = {
   TIME_FOUR_FOUR: '4/4',
   TIME_TWO_TWO: '2/2',
   TIME_TWO_FOUR: '2/4',
@@ -240,6 +240,7 @@ const TIME_TEXT: Record<string, string> = {
   TIME_FIVE_FOUR: '5/4',
   TIME_SIX_FOUR: '6/4',
   TIME_THREE_EIGHT: '3/8',
+  TIME_FOUR_EIGHT: '4/8',
   TIME_SIX_EIGHT: '6/8',
   TIME_NINE_EIGHT: '9/8',
   TIME_TWELVE_EIGHT: '12/8',
@@ -323,10 +324,4 @@ export function formatScorePercent(score: number | null | undefined): string {
   if (!Number.isFinite(value)) return '—'
   const clamped = Math.max(0, Math.min(1, value))
   return `${Math.round(clamped * 100)}%`
-}
-
-/** 低分候选弱化展示，但不把它当作产品阈值。 */
-export function isLowConfidence(score: number | null | undefined): boolean {
-  const value = Number(score)
-  return Number.isFinite(value) && value < 0.5
 }

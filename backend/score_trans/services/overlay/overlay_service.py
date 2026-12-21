@@ -4,13 +4,13 @@ import json
 import logging
 from pathlib import Path
 
-from ...domain.reconciliation import (
+from ...domain.sources.reconciliation import (
     anchorable_source_ids,
     unanchored_source_ids_by_page,
 )
 from ...models.provenance.schemas import SourceMap
 from ..files.image_info import image_dimensions
-from .omr_parser import OmrParser, SheetModel
+from .omr_parser import OmrParser
 from .svg_generator import SvgGenerator
 
 logger = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ class OverlayService:
         except (OSError, ValueError, json.JSONDecodeError):
             logger.warning("Invalid Audiveris source map: %s", source_map_path)
             return None, None
-        if source_map.version not in {1, 2, 3} or not source_map.sheets:
+        if not source_map.sheets:
             return None, None
         sheet = source_map.sheets[0]
         output_root = output_dir.resolve()
@@ -135,7 +135,3 @@ class OverlayService:
             logger.warning("Audiveris overlay dimensions do not match its source map")
             return None, None
         return overlay_path, source_map_path
-
-    def parse_sheets(self, omr_path: str | Path) -> list[SheetModel]:
-        """Parse an ``.omr`` file into sheet models (for testing)."""
-        return self.parser.parse(omr_path)

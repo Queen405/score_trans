@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.constant.Constant;
@@ -87,6 +92,7 @@ public abstract class AbstractTimeInter
                     new TimeRational(6, 4), // ?
                     ///new TimeRational(7, 4), // Asymmetrical simple
                     new TimeRational(3, 8), // Triple compound
+                    new TimeRational(4, 8),
                     new TimeRational(6, 8), // Duple compound
                     new TimeRational(9, 8), // Triple compound
                     new TimeRational(12, 8) // Triple compound

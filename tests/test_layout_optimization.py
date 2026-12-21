@@ -5,26 +5,30 @@ from fractions import Fraction
 from itertools import combinations
 
 import pytest
-
+from score_trans.domain.score.voices import lane_key
 from score_trans.models.common.errors import RenderError
-from score_trans.domain.voices import lane_key
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
-from score_trans.services.render.engraving.renderer import (
+from score_trans.services.render.engraving.cells import _build_cells
+from score_trans.services.render.engraving.layout_types import (
     _Cell,
     _System,
     _SystemVerticalMetrics,
+)
+from score_trans.services.render.engraving.line_breaks import (
     _boundary_penalties,
     _break_systems,
-    _build_cells,
+    _optimal_system_ends,
+)
+from score_trans.services.render.engraving.pagination import (
     _fixed_page_pitches,
     _fixed_pair_pitch,
-    _optimal_system_ends,
+    _minimum_system_pitch,
     _page_system_gap,
     _paginate,
-    _paginate_fixed,
     _pagination_bottom,
     _solve_fixed_pagination,
 )
+from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.engraving.style import PublicationStyle
 
 
@@ -107,7 +111,7 @@ def test_paginated_systems_respect_footer_and_forced_pages() -> None:
     style = PublicationStyle(page_height=650)
     systems = [_System([], [], 110) for _ in range(9)]
     systems[4].force_page_before = True
-    pages = _paginate(systems, style)
+    pages = _paginate(systems, style, show_title=True)
     assert [s for page in pages for s in page] == systems
     assert any(page[0] is systems[4] for page in pages)
     for index, page in enumerate(pages):
@@ -117,7 +121,7 @@ def test_paginated_systems_respect_footer_and_forced_pages() -> None:
             else style.continuation_system_header_height
         )
         bottom = style.margin_top + header + sum(s.height for s in page)
-        bottom += (len(page) - 1) * style.system_gap
+        bottom += (len(page) - 1) * style.system_clearance
         assert bottom <= _pagination_bottom(style)
 
 
@@ -128,9 +132,48 @@ def test_no_title_uses_continuation_header_for_pagination() -> None:
     assert len(_paginate(systems, style, show_title=True)) == 2
 
 
+def test_paginated_pages_preserve_measure_ranges_and_source_anchors() -> None:
+    measures = [
+        Measure(
+            str(number),
+            duration=Fraction(1),
+            new_system=number > 1,
+            source_page_index=0,
+            events=[
+                Event(
+                    "note", Fraction(1), [JianpuPitch(1)], source_ids=[f"note-{number}"]
+                )
+            ],
+        )
+        for number in range(1, 10)
+    ]
+    renderer = PublicationRenderer(
+        PublicationStyle(page_height=600, balance_systems=False)
+    )
+    pages = renderer.render_scores([JianpuScore(measures=measures)], show_title=False)
+
+    ranges = [(1, 4), (5, 8), (9, 9)]
+    assert len(pages) == len(ranges)
+    for page, (start, end) in zip(pages, ranges, strict=True):
+        [measure_range] = page.measure_ranges
+        assert measure_range.source_page_index == 0
+        assert (
+            measure_range.start_measure_number,
+            measure_range.end_measure_number,
+        ) == (start, end)
+        assert set(page.scene.source_boxes) == {
+            f"note-{number}" for number in range(start, end + 1)
+        }
+        assert not page.scene.geometry_issues
+    assert all(
+        left.playback_end_tick == right.playback_start_tick
+        for left, right in zip(pages, pages[1:])
+    )
+
+
 def test_oversized_system_fails_instead_of_overflowing_footer() -> None:
     with pytest.raises(RenderError, match="超出页面"):
-        _paginate([_System([], [], 2000)], PublicationStyle())
+        _paginate([_System([], [], 2000)], PublicationStyle(), show_title=True)
 
 
 @pytest.mark.parametrize("count", [3, 4, 5])
@@ -206,13 +249,21 @@ def test_nonlast_page_distributes_slack_evenly_between_systems() -> None:
     )
 
     used = style.margin_top + style.first_system_header_height + 3 * 110
-    used += 2 * style.system_gap
-    expected = style.system_gap + min(
-        max(0.0, _pagination_bottom(style) - used) / 2,
-        2 * style.system_gap,
+    used += 2 * style.system_clearance
+    per_gap_slack = max(0.0, _pagination_bottom(style) - used) / 2
+    assert style.system_clearance < gap < style.system_clearance + per_gap_slack
+    exact = replace(style, balance_systems=False)
+    assert (
+        _page_system_gap(
+            systems,
+            exact,
+            page_index=0,
+            page_count=2,
+            show_title=True,
+            fit_content_height=False,
+        )
+        == exact.system_clearance
     )
-    assert gap == pytest.approx(expected)
-    assert gap > style.system_gap
 
 
 def test_sparse_page_does_not_expand_two_systems_across_the_entire_page() -> None:
@@ -228,7 +279,7 @@ def test_sparse_page_does_not_expand_two_systems_across_the_entire_page() -> Non
         fit_content_height=False,
     )
 
-    assert gap == pytest.approx(style.system_gap)
+    assert gap == pytest.approx(style.system_clearance)
 
 
 def test_last_single_and_content_fit_pages_keep_natural_gap() -> None:
@@ -238,7 +289,7 @@ def test_last_single_and_content_fit_pages_keep_natural_gap() -> None:
         dict(page_index=1, page_count=2, show_title=True, fit_content_height=False),
         dict(page_index=0, page_count=1, show_title=True, fit_content_height=True),
     ):
-        assert _page_system_gap(systems, style, **kwargs) == style.system_gap
+        assert _page_system_gap(systems, style, **kwargs) == style.system_clearance
     assert (
         _page_system_gap(
             systems[:1],
@@ -248,7 +299,7 @@ def test_last_single_and_content_fit_pages_keep_natural_gap() -> None:
             show_title=True,
             fit_content_height=False,
         )
-        == style.system_gap
+        == style.system_clearance
     )
 
 
@@ -266,17 +317,10 @@ def test_page_gap_uses_continuation_header_without_title() -> None:
     )
 
     used = style.margin_top + style.continuation_system_header_height + 200
-    used += style.system_gap
-    available = (
-        _pagination_bottom(style)
-        - style.margin_top
-        - style.continuation_system_header_height
-    )
-    expected = style.system_gap + (
-        max(0.0, _pagination_bottom(style) - used)
-        if 200 + style.system_gap >= 0.6 * available
-        else 0
-    )
+    used += style.system_clearance
+    # Two-system pages stay natural; spreading a short excerpt across the
+    # whole page makes it harder to relate systems at a glance.
+    expected = style.system_clearance
     assert gap == pytest.approx(expected)
 
 
@@ -300,49 +344,28 @@ def test_fixed_base_pitch_covers_every_same_page_pair_and_stays_stable() -> None
 
     base_pitch, pages = _solve_fixed_pagination(systems, style, show_title=True)
 
-    assert base_pitch >= style.base_staff_height + style.system_gap
+    assert base_pitch == _minimum_system_pitch(style)
     for page in pages:
         for left, right in zip(page, page[1:], strict=False):
-            required = left.vertical.below + style.system_gap + right.vertical.above
+            required = (
+                left.vertical.below + style.system_clearance + right.vertical.above
+            )
             assert _fixed_pair_pitch(left, right, style, base_pitch) + 1e-6 >= required
-    repaginated = _paginate_fixed(systems, style, base_pitch, show_title=True)
+    repaginated = _paginate(systems, style, show_title=True, fixed_pitch=base_pitch)
     assert [[id(system) for system in page] for page in repaginated] == [
         [id(system) for system in page] for page in pages
     ]
 
 
-def test_fixed_sparse_page_stretch_is_bounded_and_last_page_is_natural() -> None:
-    style = PublicationStyle(page_height=2000, measures_per_system=5)
+def test_fixed_sparse_page_gap_stays_the_same_with_extra_page_space() -> None:
+    style = PublicationStyle(page_height=1000, measures_per_system=5)
     systems = [_measured_system(40, 50), _measured_system(40, 50)]
-    stretched = _fixed_page_pitches(
-        systems,
-        style,
-        100,
-        page_index=0,
-        page_count=2,
-        show_title=True,
-    )
-    natural = _fixed_page_pitches(
-        systems,
-        style,
-        100,
-        page_index=1,
-        page_count=2,
-        show_title=True,
-    )
-    assert stretched == pytest.approx([102])
-    assert natural == [102]
-    assert (
-        _fixed_page_pitches(
-            systems[:1],
-            style,
-            100,
-            page_index=0,
-            page_count=2,
-            show_title=True,
-        )
-        == []
-    )
+    expected = [90 + style.system_clearance]
+    assert _fixed_page_pitches(systems, style, 100) == pytest.approx(expected)
+    assert _fixed_page_pitches(
+        systems, replace(style, page_height=2000), 100
+    ) == pytest.approx(expected)
+    assert _fixed_page_pitches(systems[:1], style, 100) == []
 
 
 def test_fixed_page_pitches_use_pairwise_envelopes() -> None:
@@ -353,18 +376,11 @@ def test_fixed_page_pitches_use_pairwise_envelopes() -> None:
         _measured_system(40, 50),
     ]
 
-    pitches = _fixed_page_pitches(
-        systems,
-        style,
-        100.0,
-        page_index=0,
-        page_count=2,
-        show_title=True,
-    )
+    pitches = _fixed_page_pitches(systems, style, 100.0)
 
     assert len(pitches) == 2
-    assert pitches[0] == pytest.approx(162.0)
-    assert pitches[1] == pytest.approx(232.0)
+    assert pitches[0] == pytest.approx(150 + style.system_clearance)
+    assert pitches[1] == pytest.approx(220 + style.system_clearance)
 
 
 def test_fixed_pagination_honors_forced_page_before() -> None:
@@ -372,7 +388,7 @@ def test_fixed_pagination_honors_forced_page_before() -> None:
     systems = [_measured_system(40, 50) for _ in range(4)]
     systems[2].force_page_before = True
 
-    pages = _paginate_fixed(systems, style, 100)
+    pages = _paginate(systems, style, show_title=True, fixed_pitch=100)
 
     assert len(pages) == 2
     assert pages[1][0] is systems[2]

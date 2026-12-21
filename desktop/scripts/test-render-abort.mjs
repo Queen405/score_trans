@@ -5,7 +5,7 @@ import path from 'node:path'
 import ts from 'typescript'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
-import { i18nStubUrl } from './lib/i18n-stub.mjs'
+import { i18nStubUrl, noticeUrl } from './lib/i18n-stub.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -17,7 +17,7 @@ function typeScriptModuleUrl(relativePath, dependencies = {}) {
       target: ts.ScriptTarget.ES2022,
     },
     fileName: filePath,
-  }).outputText.replace("from '../i18n'", `from '${i18nStubUrl}'`)
+  }).outputText.replace("from '../i18n'", `from '${i18nStubUrl}'`).replace("from '../i18n/notice'", `from '${noticeUrl}'`)
   for (const [name, url] of Object.entries(dependencies)) {
     compiled = compiled.replace(`from '${name}'`, `from '${url}'`)
   }
@@ -30,7 +30,17 @@ async function loadTypeScript(relativePath) {
 
 const { isRenderAborted } = await loadTypeScript('utils/renderAbort.ts')
 const { RenderRequestGate } = await loadTypeScript('utils/renderRequestGate.ts')
-const { apiFetch } = await loadTypeScript('api/client.ts')
+const { apiFetch, apiErrorFromResponse } = await loadTypeScript('api/client.ts')
+
+test('invalid HTTP error bodies still produce a localized request failure', () => {
+  for (const body of [null, { error: { key: 'issue.omr', detail: {} } },
+    { error: { key: 'issue.omr', params: { name: null } } }]) {
+    const error = apiErrorFromResponse(502, body)
+    assert.equal(error.status, 502)
+    assert.equal(error.localized.key, 'issue.request')
+    assert.equal(error.localized.params.status, 502)
+  }
+})
 const require = createRequire(import.meta.url)
 const vueUrl = pathToFileURL(require.resolve('vue')).href
 const { effectScope } = await import(vueUrl)
@@ -56,10 +66,6 @@ test('publication composable sends titles unchanged through the real API seriali
   const text = '// @part 1 name="Voice"\ntitle=海阔天空\n1=G\n4/4\n1 2 3 4 |'
   const cases = {
     batchA4: { pages: [{ jianpu_text: text, title: '简谱' }] },
-    jianpuTextSvg: { jianpu_text: text },
-    jianpuSvg: { musicxml_file_id: 'xml' },
-    finalOutput: { musicxml_file_id: 'xml' },
-    normalizeJianpuText: { jianpu_text: text },
   }
   try {
     for (const [method, base] of Object.entries(cases)) {
@@ -120,7 +126,8 @@ test('apiFetch preserves the HTTP status on ApiError', async () => {
   try {
     const result = await apiFetch('/history/10/save-all')
     assert.equal(result.data, null)
-    assert.equal(result.error?.message, 'Batch not found')
+    assert.equal(result.error?.localized.detail, 'Batch not found')
+    assert.equal(result.error?.localized.key, 'issue.request')
     assert.equal(result.error?.status, 404)
   } finally {
     globalThis.fetch = originalFetch

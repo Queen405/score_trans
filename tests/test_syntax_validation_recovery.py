@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+from score_trans.api.app import create_app
+from score_trans.domain.parse.validation.diagnostics import (
+    validate_jianpu_text,
+)
+from score_trans.domain.parse.jianpu_text import parse_jianpu_score, parse_jianpu_scores
+
+
+def test_validate_jianpu_text_keeps_duration_warnings_after_header_error() -> None:
+    text = "instrument=unknown\n1=C\n4/4\n1 2 3 4 5 |"
+
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+
+    assert [(item.severity, item.message) for item in diagnostics] == [
+        (
+            "error",
+            "不支持的乐器模式 unknown，请使用 general、erhu、ruan、guzheng",
+        ),
+        ("warning", "超拍：实际 5 拍，目标 4 拍"),
+    ]
+
+
+def test_validate_jianpu_text_preserves_warning_offsets_after_utf16_error() -> None:
+    text = "1=C\n4/4\n🎵 1 2 | 1 2 3 4 5 |"
+
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+
+    assert [item.severity for item in diagnostics] == ["error", "warning"]
+    warning = diagnostics[1]
+    assert (
+        text.encode("utf-16-le")[warning.start * 2 : warning.end * 2].decode(
+            "utf-16-le"
+        )
+        == "1 2 3 4 5 |"
+    )
+
+
+def test_validate_jianpu_text_warning_range_includes_measure_level_marks() -> None:
+    text = "instrument=erhu\n1=C\n4/4\n(^l) 1 2 3 |"
+
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert (
+        text.encode("utf-16-le")[diagnostic.start * 2 : diagnostic.end * 2].decode(
+            "utf-16-le"
+        )
+        == "(^l) 1 2 3 |"
+    )
+
+
+def test_validate_jianpu_text_reports_contextual_error_after_token_checks() -> None:
+    diagnostics = validate_jianpu_text("1=C\n4/4\n1 2 1=G 3 4 |")
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].line == 3
+    assert diagnostics[0].column == 5
+    assert "调号 1=G 必须写在该小节音符之前" in diagnostics[0].message
+
+
+def test_validate_jianpu_text_returns_document_error_as_diagnostic() -> None:
+    diagnostics = validate_jianpu_text("instrument=unknown\n1=C\n4/4\n1 2 3 4 |")
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].line == 1
+    assert diagnostics[0].start == 0
+    assert diagnostics[0].end == len("instrument=unknown")
+    assert "不支持的乐器模式" in diagnostics[0].message
+
+
+def test_validate_syntax_route_returns_structured_diagnostics() -> None:
+    client = TestClient(create_app(auth_disabled=True))
+
+    response = client.post("/syntax/validate", json={"jianpu_text": "1=C\n4/4\n45 |"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "lyrics": [],
+        "diagnostics": [
+            {
+                "id": "syntax-error-3-1-8-10",
+                "message": {
+                    "key": "diagnostic.token",
+                    "params": {"value": "45"},
+                    "detail": None,
+                },
+                "line": 3,
+                "column": 1,
+                "start": 8,
+                "end": 10,
+                "severity": "error",
+                "measure": "1",
+            }
+        ],
+    }
+
+
+def test_validate_syntax_route_is_in_openapi() -> None:
+    schema = create_app(auth_disabled=True).openapi()
+
+    assert "/syntax/validate" in schema["paths"]
+    response_schema = schema["components"]["schemas"]["SyntaxValidateResponse"]
+    assert "diagnostics" in response_schema["properties"]
+    assert "lyrics" in response_schema["properties"]
+
+
+def test_validate_syntax_reports_lyric_overflow_and_summary() -> None:
+    client = TestClient(create_app(auth_disabled=True))
+    response = client.post(
+        "/syntax/validate",
+        json={"jianpu_text": "1=C\n4/4\n1 2 3 4 |\n/L: w春 q眠/"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["lyrics"] == [
+        {
+            "verse": 1,
+            "words": 2,
+        }
+    ]
+    assert any(
+        item["severity"] == "error"
+        and item["column"] == 8
+        and item["message"]["key"] == "diagnostic.lyricOut"
+        for item in response.json()["diagnostics"]
+    )
+
+
+def test_validate_syntax_rejects_legacy_lyric_syntax() -> None:
+    client = TestClient(create_app(auth_disabled=True))
+    response = client.post(
+        "/syntax/validate",
+        json={"jianpu_text": "1=C\n4/4\n1 2 3 4 |\n/L: 春 风 雨 云 雪/"},
+    )
+
+    assert response.json()["lyrics"][0]["words"] == 5
+    assert response.json()["diagnostics"]
+
+
+@pytest.mark.parametrize("time_signature", ["4/0", "0/4"])
+def test_validate_jianpu_text_rejects_non_positive_time_signature(
+    time_signature: str,
+) -> None:
+    diagnostics = validate_jianpu_text(f"1=C\n{time_signature}\n1 2 3 4 |")
+
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert (diagnostic.line, diagnostic.column) == (2, 1)
+    assert (diagnostic.start, diagnostic.end) == (4, 7)
+    assert f"拍号无效：{time_signature}" in diagnostic.message
+
+
+@pytest.mark.parametrize("time_signature", ["4/0", "0/4"])
+def test_strict_parse_rejects_non_positive_time_signature_as_value_error(
+    time_signature: str,
+) -> None:
+    with pytest.raises(ValueError, match="拍号无效"):
+        parse_jianpu_score(f"1=C\n{time_signature}\n1 2 3 4 |")
+    with pytest.raises(ValueError, match="拍号无效"):
+        parse_jianpu_scores(f"1=C\n{time_signature}\n1 2 3 4 |")
+
+
+def test_validate_jianpu_text_rejects_mid_score_invalid_time_signature() -> None:
+    diagnostics = validate_jianpu_text("1=C\n4/4\n1 2 4/0 |")
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].line == 3
+    assert "拍号无效：4/0" in diagnostics[0].message
+
+
+def test_validate_jianpu_text_reports_tempo_error_line_and_message() -> None:
+    text = "title=x\n1=C\n4/4\n1 2 |\ntempo=abc"
+
+    diagnostics = validate_jianpu_text(text)
+
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert diagnostic.line == 5
+    assert diagnostic.message == "tempo 必须是 20 到 300 之间的整数：abc"
+    selected = text.encode("utf-16-le")[diagnostic.start * 2 : diagnostic.end * 2]
+    assert selected.decode("utf-16-le") == "tempo=abc"
+
+
+def test_validate_jianpu_text_reports_mark_target_error_at_token_line() -> None:
+    diagnostics = validate_jianpu_text("instrument=ruan\n1=C\n4/4\n^py 1 2 3 4 |")
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].line == 4
+    assert "必须跟随和弦" in diagnostics[0].message
+
+
+def test_validate_jianpu_text_reports_body_before_first_part_marker() -> None:
+    diagnostics = validate_jianpu_text(
+        '1 2 |\n// @part 1 name="a"\n1=C\n4/4\n1 2 3 4 |'
+    )
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].line == 2
+    assert "第一个分谱标记之前不能包含简谱正文" in diagnostics[0].message
+
+
+def test_validate_jianpu_text_reports_invalid_part_name_json() -> None:
+    diagnostics = validate_jianpu_text('// @part 1 name="a\\x"\n1=C\n4/4\n1 2 3 4 |')
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].line == 1
+    assert "分谱名称不是有效 JSON 字符串" in diagnostics[0].message
+
+
+def test_validate_jianpu_text_reports_part_measure_count_mismatch() -> None:
+    text = (
+        '// @part 1 name="a"\n1=C\n4/4\n1 2 3 4 | 5 6 7 1 |\n'
+        '// @part 2 name="b"\n1=C\n4/4\n1 2 3 4 |'
+    )
+
+    diagnostics = validate_jianpu_text(text)
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].line == 1
+    assert "各声部小节数量不一致：a=2、b=1" in diagnostics[0].message
+    assert diagnostics[0].severity == "error"
+
+
+def test_validate_jianpu_text_reports_measure_duration_warnings_in_document_offsets() -> (
+    None
+):
+    text = (
+        '// @part 1 name="a"\n1=C\n4/4\n1 2 3 |\n'
+        '// @part 2 name="b"\n1=C\n4/4\n1 2 3 4 5 |'
+    )
+
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+
+    assert [(item.line, item.column, item.severity) for item in diagnostics] == [
+        (4, 1, "warning"),
+        (8, 1, "warning"),
+    ]
+    assert [
+        text.encode("utf-16-le")[item.start * 2 : item.end * 2].decode("utf-16-le")
+        for item in diagnostics
+    ] == ["1 2 3 |", "1 2 3 4 5 |"]
+
+
+def test_validate_jianpu_text_excludes_standalone_page_header_from_warning_range() -> (
+    None
+):
+    text = "// @page 1\n1=C\n4/4\n1 2 3 4 |\n1 2 3 4 |\n// @page 2\n1=C\n4/4\n1 2 3 |\n"
+
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert diagnostic.measure == "3"
+    selected = text.encode("utf-16-le")[
+        diagnostic.start * 2 : diagnostic.end * 2
+    ].decode("utf-16-le")
+    assert selected == "1 2 3 |"
+    assert diagnostic.line == 9
+
+
+def test_validate_jianpu_text_keeps_inline_key_time_in_warning_range() -> None:
+    text = "1=C\n4/4\n1 2 3 4 |\n1=G 3/4 1 2 |\n"
+
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    selected = text.encode("utf-16-le")[
+        diagnostic.start * 2 : diagnostic.end * 2
+    ].decode("utf-16-le")
+    assert selected == "1=G 3/4 1 2 |"
+
+
+def test_validate_jianpu_text_accepts_valid_multi_part_score() -> None:
+    text = (
+        '// @part 1 name="a"\n1=C\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="b"\n1=C\n4/4\n5 6 7 1 |'
+    )
+
+    assert validate_jianpu_text(text) == []
+
+
+def test_validate_jianpu_text_accepts_voice_lane_separator() -> None:
+    text = "1=C\n4/4\n0 [1+3] [1+3] [1+3] & w1, |\n"
+
+    assert validate_jianpu_text(text, check_measure_durations=True) == []
+
+
+def test_validate_jianpu_text_reports_lane_errors_with_positions() -> None:
+    # lane 1 为空：定位到小节开头（小节级错误不再指向小节线）
+    diagnostics = validate_jianpu_text("1=C\n4/4\n& 5 5 |\n")
+    assert len(diagnostics) == 1
+    assert "声线分隔符" in diagnostics[0].message
+    assert (diagnostics[0].line, diagnostics[0].column) == (3, 1)
+
+    # lane 1 超拍：定位到该小节开头，诊断范围覆盖整个出错小节
+    diagnostics = validate_jianpu_text("1=C\n4/4\n5 5 5 5 5 & w1 |\n")
+    assert len(diagnostics) == 1
+    assert "第 1 声线超拍" in diagnostics[0].message
+    assert (diagnostics[0].line, diagnostics[0].column) == (3, 1)
+
+    # 声线为空：定位到引入该声线的 &
+    diagnostics = validate_jianpu_text("1=C\n4/4\n5 5 5 5 | 1 2 & |\n")
+    assert len(diagnostics) == 1
+    assert "第 2 声线不能为空" in diagnostics[0].message
+    assert (diagnostics[0].line, diagnostics[0].column) == (3, 15)
+
+    # 连音组内不允许 &
+    diagnostics = validate_jianpu_text("1=C\n4/4\n$1 & 2$ 5 5 5 |\n")
+    assert len(diagnostics) == 1
+    assert "连音组内不允许声线分隔符" in diagnostics[0].message
+
+
+def test_validate_jianpu_text_lane_overflow_does_not_cascade() -> None:
+    """超拍诊断的范围必须覆盖整个出错小节，mask 重试不会级联出错位重复诊断。"""
+    text = "1=C\n4/4\n1 2 3 4 |\n2 2 2 2 2 & 0 2 2 2 |\n3 3 3 3 & 0 3 3 3 |\n"
+
+    diagnostics = validate_jianpu_text(text, check_measure_durations=True)
+
+    assert len(diagnostics) == 1
+    assert "第 1 声线超拍" in diagnostics[0].message
+    assert (diagnostics[0].line, diagnostics[0].column) == (4, 1)
+    assert diagnostics[0].measure == "2"
+    selected = text.encode("utf-16-le")[
+        diagnostics[0].start * 2 : diagnostics[0].end * 2
+    ].decode("utf-16-le")
+    assert selected == "2 2 2 2 2 & 0 2 2 2 |"
+
+
+def test_validate_jianpu_text_reports_part_body_error_at_document_position() -> None:
+    text = (
+        '// @part 1 name="a"\n1=C\n4/4\n1 2 3 4 |\n'
+        '// @part 2 name="b"\n1=C\n4/4\n1 2 45 3 |'
+    )
+
+    diagnostics = validate_jianpu_text(text)
+
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert diagnostic.line == 8
+    selected = text.encode("utf-16-le")[diagnostic.start * 2 : diagnostic.end * 2]
+    assert selected.decode("utf-16-le") == "45"
+
+
+def test_validate_jianpu_text_reports_tuplet_member_offsets() -> None:
+    text = "1=C\n4/4\n1 2 3 4 |\n$19$"
+
+    diagnostics = validate_jianpu_text(text)
+
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert (diagnostic.line, diagnostic.column) == (4, 2)
+    assert diagnostic.end > diagnostic.start > 0
+    selected = text.encode("utf-16-le")[diagnostic.start * 2 : diagnostic.end * 2]
+    assert selected.decode("utf-16-le") == "19"

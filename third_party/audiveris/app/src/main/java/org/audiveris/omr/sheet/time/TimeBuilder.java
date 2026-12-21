@@ -19,13 +19,25 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.time;
 
+import org.audiveris.omr.classifier.Evaluation;
+import org.audiveris.omr.classifier.ShapeClassifier;
 import org.audiveris.omr.constant.Constant;
 import org.audiveris.omr.constant.ConstantSet;
+import org.audiveris.omr.glyph.Glyph;
 import org.audiveris.omr.glyph.GlyphIndex;
+import org.audiveris.omr.glyph.Grades;
 import org.audiveris.omr.glyph.Shape;
 import org.audiveris.omr.glyph.ShapeSet;
+import org.audiveris.omr.run.Orientation;
+import org.audiveris.omr.run.RunTable;
+import org.audiveris.omr.run.RunTableFactory;
 import org.audiveris.omr.score.TimeRational;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.Scale.InterlineScale;
@@ -35,6 +47,7 @@ import org.audiveris.omr.sig.SIGraph;
 import org.audiveris.omr.sig.inter.AbstractTimeInter;
 import org.audiveris.omr.sig.inter.Inter;
 import org.audiveris.omr.sig.inter.InterEnsemble;
+import org.audiveris.omr.sig.inter.NumberInter;
 import org.audiveris.omr.sig.inter.TimeNumberInter;
 import org.audiveris.omr.sig.inter.TimePairInter;
 import org.audiveris.omr.sig.relation.Exclusion;
@@ -45,6 +58,9 @@ import org.audiveris.omr.util.VerticalSide;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import ij.process.ByteProcessor;
+
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -337,7 +353,7 @@ public abstract class TimeBuilder
                 final Inter neighbor = itn.next();
 
                 if (neighbor.overlaps(time)) {
-                    if (neighbor.getGrade() <= timeGrade) {
+                    if ((neighbor.getGrade() <= timeGrade) || isTimeDigit(time, neighbor)) {
                         if (neighbor.isVip()) {
                             logger.info("VIP Deleting {} overlapping {}", neighbor, time);
                         }
@@ -356,6 +372,39 @@ public abstract class TimeBuilder
         }
     }
 
+    //-------------//
+    // isTimeDigit //
+    //-------------//
+    /**
+     * A digit may also be read as a standalone number with a slightly higher
+     * grade. Prefer the supported time interpretation of the same digit.
+     *
+     * @param time     whole time signature or one member of a supported pair
+     * @param neighbor overlapping interpretation
+     * @return true for a matching digit inside the time signature
+     */
+    private static boolean isTimeDigit (Inter time,
+                                        Inter neighbor)
+    {
+        if (!(neighbor instanceof NumberInter number) || (number.getValue() == null)
+                || neighbor.isFrozen()
+                || !time.getBounds().contains(number.getCenter())) {
+            return false;
+        }
+
+        if (time instanceof TimeNumberInter member) {
+            return number.getValue().equals(member.getValue())
+                    && (member.getBestGrade() >= number.getGrade());
+        }
+
+        if ((time instanceof AbstractTimeInter whole) && whole.isGood()) {
+            final boolean top = number.getCenter().y < whole.getCenter().y;
+            return number.getValue() == (top ? whole.getNumerator() : whole.getDenominator());
+        }
+
+        return false;
+    }
+
     //----------//
     // toString //
     //----------//
@@ -363,6 +412,51 @@ public abstract class TimeBuilder
     public String toString ()
     {
         return getClass().getSimpleName() + "#" + staff.getId();
+    }
+
+    //~ Static Methods -----------------------------------------------------------------------------
+
+    //--------------//
+    // lookupNumber //
+    //--------------//
+    /**
+     * Look for a single time number in one half of the staff.
+     *
+     * @param source staff-free image
+     * @param box    area to inspect
+     * @param staff  related staff
+     * @param params staff-specific dimensions
+     * @return the number if confidently identified
+     */
+    protected static TimeNumberInter lookupNumber (ByteProcessor source,
+                                                   Rectangle box,
+                                                   Staff staff,
+                                                   Parameters params)
+    {
+        final int interline = staff.getSpecificInterline();
+        // Leave the same vertical margin as in header time recognition.
+        box.grow(0, -params.yMargin);
+        final RunTable runs = new RunTableFactory(Orientation.VERTICAL).createTable(source, box);
+        if (runs.getWeight() < params.minHalfTimeWeight) {
+            return null;
+        }
+
+        final Point offset = new Point();
+        final RunTable table = runs.trim(offset);
+        final Glyph glyph = new Glyph(box.x + offset.x, box.y + offset.y, table);
+        final Evaluation[] evals = ShapeClassifier.getInstance().evaluate(
+                glyph,
+                interline,
+                1,
+                Grades.timeMinGrade / Grades.intrinsicRatio,
+                null);
+
+        if ((evals.length == 0) || !halfShapes.contains(evals[0].shape)) {
+            return null;
+        }
+
+        final Evaluation best = evals[0];
+        return TimeNumberInter.create(glyph, best.shape, Grades.intrinsicRatio * best.grade, staff);
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------
@@ -385,6 +479,10 @@ public abstract class TimeBuilder
         private final Scale.Fraction yMargin = new Scale.Fraction(
                 0.10,
                 "Vertical white margin on raw rectangle");
+
+        private final Scale.Fraction maxNumeratorShift = new Scale.Fraction(
+                0.25,
+                "Vertical offset to check for a clipped header numerator");
 
         private final Scale.Fraction minTimeWidth = new Scale.Fraction(
                 1.0,
@@ -454,6 +552,8 @@ public abstract class TimeBuilder
         //
         final int yMargin;
 
+        final int maxNumeratorShift;
+
         final int minTimeWidth;
 
         final int maxTimeWidth;
@@ -491,6 +591,7 @@ public abstract class TimeBuilder
                 // Use staff specific interline value
                 final InterlineScale specific = scale.getInterlineScale(staffSpecific);
                 yMargin = specific.toPixels(constants.yMargin);
+                maxNumeratorShift = specific.toPixels(constants.maxNumeratorShift);
                 minTimeWidth = specific.toPixels(constants.minTimeWidth);
                 maxTimeWidth = specific.toPixels(constants.maxTimeWidth);
                 maxHalvesDx = specific.toPixels(constants.maxHalvesDx);

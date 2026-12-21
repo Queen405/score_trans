@@ -7,7 +7,7 @@ import mido
 import pytest
 
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.domain.playback_timeline import playback_visits
+from score_trans.domain.playback.playback_timeline import playback_visits
 from score_trans.services.export.export_service import ExportService
 
 PREFIX = "score-trans-playback:"
@@ -267,7 +267,7 @@ def test_full_fixture_repeat_groups_match_svg_and_source_ranges(tmp_path: Path) 
 
 
 def test_repeat_counts_and_adjacent_sections_preserve_source_indices() -> None:
-    from score_trans.domain.playback_timeline import playback_visits
+    from score_trans.domain.playback.playback_timeline import playback_visits
 
     cases = [
         ("w1 :| w2 |", [0, 0, 1]),
@@ -301,6 +301,71 @@ def test_polyphonic_events_keep_individual_end_ticks(tmp_path: Path) -> None:
     assert len({e["event_id"] for d in onsets.values() for e in d["events"]}) == 4
     assert [e["end_tick"] for e in onsets[1920]["events"]] == [3840, 2400]
     assert all(e["part_index"] == 0 for e in events)
+
+
+def test_w0_does_not_shift_the_following_measure_in_midi(tmp_path: Path) -> None:
+    score = parse_jianpu_score("1=C\n3/4\nw0 | 1 2 3 |")
+    path = ExportService().export_midi(score, tmp_path / "measure-rest.mid")
+
+    tick = 0
+    attacks = []
+    for message in mido.MidiFile(path).tracks[0]:
+        tick += message.time
+        if message.type == "note_on" and message.velocity:
+            attacks.append(tick)
+    assert attacks[0] == 3 * mido.MidiFile(path).ticks_per_beat
+
+
+def test_tied_note_has_one_attack_and_combined_duration(tmp_path: Path) -> None:
+    score = parse_jianpu_score("""1=C
+4/4
+w1~ | ~w1 | w2 |""")
+    path = ExportService().export_midi(score, tmp_path / "tie.mid")
+
+    attacks: list[tuple[int, int]] = []
+    releases: list[tuple[int, int]] = []
+    tick = 0
+    for message in mido.MidiFile(path).tracks[0]:
+        tick += message.time
+        if message.type == "note_on" and message.velocity:
+            attacks.append((tick, message.note))
+        elif message.type == "note_off":
+            releases.append((tick, message.note))
+
+    assert attacks == [(0, 60), (3840, 62)]
+    assert releases == [(3840, 60), (5760, 62)]
+    # Both tied source notes retain their original highlight intervals.
+    assert [tick for tick, data in _markers(path) if data["kind"] == "onset"] == [
+        0,
+        1920,
+        3840,
+    ]
+
+
+def test_tie_chain_extends_one_gate_across_multiple_measures(tmp_path: Path) -> None:
+    score = parse_jianpu_score("""1=C
+4/4
+w1~ | ~w1~ | ~w1 | w2 |""")
+    path = ExportService().export_midi(score, tmp_path / "tie-chain.mid")
+
+    attacks: list[tuple[int, int]] = []
+    releases: list[tuple[int, int]] = []
+    tick = 0
+    for message in mido.MidiFile(path).tracks[0]:
+        tick += message.time
+        if message.type == "note_on" and message.velocity:
+            attacks.append((tick, message.note))
+        elif message.type == "note_off":
+            releases.append((tick, message.note))
+
+    assert attacks == [(0, 60), (5760, 62)]
+    assert releases == [(5760, 60), (7680, 62)]
+    assert [tick for tick, data in _markers(path) if data["kind"] == "onset"] == [
+        0,
+        1920,
+        3840,
+        5760,
+    ]
 
 
 def test_event_metadata_uses_exact_midi_gate_intervals(tmp_path: Path) -> None:

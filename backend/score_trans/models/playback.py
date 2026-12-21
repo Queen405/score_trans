@@ -20,6 +20,14 @@ class PlaybackTextSource:
 
 
 @dataclass(frozen=True, slots=True)
+class MidiNoteWindow:
+    pitch: int
+    start_tick: int
+    end_tick: int
+    grace: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class PlaybackEvent:
     event_id: str
     part_index: int

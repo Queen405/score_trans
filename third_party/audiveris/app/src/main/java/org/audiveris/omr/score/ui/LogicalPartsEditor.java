@@ -70,7 +70,6 @@ import java.util.Map;
 import java.util.Set;
 
 import javax.swing.DefaultCellEditor;
-import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
@@ -135,12 +134,6 @@ public class LogicalPartsEditor
     private static final String LOCKED = resources.getString("locked");
 
     private static final String UNLOCKED = resources.getString("unlocked");
-
-    /** Icon for status locked. */
-    private static final Icon lockedIcon = resources.getIcon("lockedIcon");
-
-    /** Icon for status unlocked. */
-    private static final Icon unlockedIcon = resources.getIcon("unlockedIcon");
 
     /** Name of properties linked to canClose dialog. */
     private static final String CAN_CLOSE_TITLE = resources.getString("canClose.title");
@@ -285,7 +278,6 @@ public class LogicalPartsEditor
             if (action.equals("lock")) {
                 lockButton = button;
                 lockButton.setText(isLocked() ? LOCKED : UNLOCKED);
-                lockButton.setIcon(isLocked() ? lockedIcon : unlockedIcon);
             }
 
             builder.addRaw(button).xy(1, r += 2, "fill,fill");
@@ -627,9 +619,8 @@ public class LogicalPartsEditor
         if (locked != oldValue) {
             firePropertyChange(LOCKED, oldValue, score.isLogicalsLocked());
 
-            // Update related button text and icon accordingly
+            // Update related button text accordingly
             lockButton.setText(isLocked() ? LOCKED : UNLOCKED);
-            lockButton.setIcon(isLocked() ? lockedIcon : unlockedIcon);
         }
     }
 

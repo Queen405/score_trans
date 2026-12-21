@@ -21,19 +21,11 @@
 // </editor-fold>
 package org.audiveris.omr.image;
 
-import org.audiveris.omr.constant.Constant;
-import org.audiveris.omr.constant.ConstantSet;
-import org.audiveris.omr.util.FileUtil;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.rendering.ImageType;
-import org.apache.pdfbox.rendering.PDFRenderer;
 
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -59,12 +51,7 @@ import javax.imageio.stream.ImageInputStream;
  * <li>{@link Loader#dispose()} to finally release any resources.</li>
  * </ul>
  * </ol>
- * This class leverages several software pieces, each with its own Loader subclass:
- * <ul>
- * <li><b>Apache PDFBox</b> for PDF files.
- * This replaces former use of JPodRenderer which had replaced GhostScript sub-process.</li>
- * <li><b>ImageIO</b> for all files except PDF.</li>
- * </ul>
+ * Raster images are decoded by ImageIO.
  *
  * @author Hervé Bitteur
  * @author Brenton Partridge
@@ -74,8 +61,6 @@ import javax.imageio.stream.ImageInputStream;
 public abstract class ImageLoading
 {
     //~ Static fields/initializers -----------------------------------------------------------------
-
-    private static final Constants constants = new Constants();
 
     private static final Logger logger = LoggerFactory.getLogger(ImageLoading.class);
 
@@ -140,37 +125,6 @@ public abstract class ImageLoading
         }
     }
 
-    //--------------//
-    // getPdfLoader //
-    //--------------//
-    /**
-     * Get a Loader for the given input file.
-     *
-     * @param imgPath the provided (PDF) input file.
-     * @return proper (PDF) loader or null if failed
-     */
-    private static Loader getPdfLoader (Path imgPath)
-    {
-        logger.debug("getPdfLoader {}", imgPath);
-
-        PDDocument doc = null;
-
-        try {
-            doc = org.apache.pdfbox.Loader.loadPDF(
-                    new RandomAccessReadBufferedFile(imgPath.toString()));
-        } catch (IOException ex) {
-            logger.warn("Error opening pdf file " + imgPath, ex);
-        }
-
-        if (doc == null) {
-            return null;
-        }
-
-        final int imageCount = doc.getNumberOfPages();
-
-        return new PdfboxLoader(doc, imageCount);
-    }
-
     //-----------//
     // getLoader //
     //-----------//
@@ -201,16 +155,7 @@ public abstract class ImageLoading
             return null;
         }
 
-        String extension = FileUtil.getExtension(imgPath);
-        Loader loader;
-
-        if (extension.equalsIgnoreCase(".pdf")) {
-            // Load from pdf
-            loader = getPdfLoader(imgPath);
-        } else {
-            // Try ImageIO
-            loader = getImageIOLoader(imgPath);
-        }
+        Loader loader = getImageIOLoader(imgPath);
 
         if (loader == null) {
             logger.warn("Cannot find a loader for {}", imgPath);
@@ -254,18 +199,6 @@ public abstract class ImageLoading
         }
     }
 
-    //-----------//
-    // Constants //
-    //-----------//
-    private static class Constants
-            extends ConstantSet
-    {
-        private final Constant.Integer pdfResolution = new Constant.Integer(
-                "DPI",
-                300,
-                "DPI resolution for PDF images");
-    }
-
     //---------------//
     // ImageIOLoader //
     //---------------//
@@ -296,53 +229,6 @@ public abstract class ImageLoading
             BufferedImage img = reader.read(id - 1);
 
             return img;
-        }
-    }
-
-    //--------------//
-    // PdfBoxLoader //
-    //--------------//
-    private static class PdfboxLoader
-            extends AbstractLoader
-    {
-        private final PDDocument doc;
-
-        PdfboxLoader (PDDocument doc,
-                      int imageCount)
-        {
-            super(imageCount);
-            this.doc = doc;
-        }
-
-        @Override
-        public void dispose ()
-        {
-            try {
-                doc.close();
-            } catch (IOException ex) {
-                logger.warn("Could not close PDDocument", ex);
-            }
-        }
-
-        @Override
-        public BufferedImage getImage (int id)
-            throws IOException
-        {
-            checkId(id);
-            final int pageIndex = id - 1;
-
-            RenderingHints renderingHints = new RenderingHints(null);
-            renderingHints.put(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-            renderingHints.put(
-                    RenderingHints.KEY_INTERPOLATION,
-                    RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-
-            PDFRenderer renderer = new PDFRenderer(doc);
-            renderer.setRenderingHints(renderingHints);
-            return renderer.renderImageWithDPI(
-                    pageIndex,
-                    constants.pdfResolution.getValue(),
-                    ImageType.GRAY);
         }
     }
 

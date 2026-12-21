@@ -47,7 +47,6 @@ def _capped_scale(
 def _save_upscaled(source: Path, dest: Path, scale: float) -> Path:
     from PIL import Image
 
-    resample = _resampling_filter(Image)
     with Image.open(source) as image:
         image.load()
         src_w, src_h = image.width, image.height
@@ -61,7 +60,7 @@ def _save_upscaled(source: Path, dest: Path, scale: float) -> Path:
                 max(1, round(src_w * scale)),
                 max(1, round(src_h * scale)),
             )
-        resized = image.resize(new_size, resample)
+        resized = image.resize(new_size, Image.Resampling.LANCZOS)
         save_kwargs: dict[str, object] = {}
         fmt = image.format or "PNG"
         if fmt == "JPEG" or fmt == "WEBP":
@@ -113,13 +112,6 @@ def ensure_max_pixel_count(
     out = Path(output_dir) / "_preprocess"
     dest = out / path.name
     return _save_upscaled(path, dest, scale)
-
-
-def _resampling_filter(Image):
-    resampling = getattr(Image, "Resampling", None)
-    if resampling is not None:
-        return resampling.LANCZOS
-    return Image.LANCZOS
 
 
 def ensure_min_resolution(

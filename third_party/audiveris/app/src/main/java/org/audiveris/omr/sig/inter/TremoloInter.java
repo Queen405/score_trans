@@ -19,11 +19,17 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.inter;
 
 import org.audiveris.omr.constant.Constant;
 import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.glyph.Glyph;
+import org.audiveris.omr.glyph.GlyphFactory;
 import org.audiveris.omr.glyph.Shape;
 import static org.audiveris.omr.glyph.Shape.TREMOLO_1;
 import static org.audiveris.omr.glyph.Shape.TREMOLO_2;
@@ -301,6 +307,24 @@ public class TremoloInter
         }
     }
 
+    //-------------//
+    // verticalGap //
+    //-------------//
+    /**
+     * At the center of an inclined stroke its vertical span is shorter than its bounds.
+     * A stem or whole head touching that span has no gap.
+     */
+    private static double verticalGap (Rectangle box,
+                                       double yShift,
+                                       double anchorTop,
+                                       double anchorBottom)
+    {
+        final double top = Math.max(box.y + yShift, anchorTop);
+        final double bottom = Math.min(box.y + box.height - 1 - yShift, anchorBottom);
+
+        return Math.max(0, top - bottom);
+    }
+
     //----------------//
     // lookupStemLink //
     //----------------//
@@ -308,13 +332,13 @@ public class TremoloInter
      * Lookup for a potential Tremolo-Stem link.
      *
      * @param systemStems all stems in system, sorted by abscissa
-     * @param system      containing system
+     * @param scale       sheet scale used to compare gaps
      * @param profile     desired profile level
      * @return the best potential link if any, null otherwise
      */
-    private Link lookupStemLink (List<Inter> systemStems,
-                                 SystemInfo system,
-                                 int profile)
+    Link lookupStemLink (List<Inter> systemStems,
+                         Scale scale,
+                         int profile)
     {
         if (systemStems.isEmpty()) {
             return null;
@@ -325,7 +349,6 @@ public class TremoloInter
         }
 
         // Lookup area centered on tremolo
-        final Scale scale = system.getSheet().getScale();
         final int xOut = scale.toPixels(TremoloStemRelation.getCenterDxMaximum(profile));
         final int yGap = scale.toPixels(TremoloStemRelation.getYGapMaximum(profile));
         final Rectangle tBox = getBounds();
@@ -334,7 +357,7 @@ public class TremoloInter
         final Rectangle luBox = new Rectangle(center.x, center.y, 0, 0);
         luBox.grow(xOut, (int) Math.rint(tBox.height * 0.5 - yShift + yGap));
 
-        double bestGrade = Double.MAX_VALUE;
+        double bestGrade = 0;
         Relation bestRel = null;
         StemInter bestStem = null;
 
@@ -348,16 +371,12 @@ public class TremoloInter
 
             // dy
             final Line2D median = stem.getMedian(); // Defined from top to bottom
-            final double t1 = tBox.y + yShift;
-            final double t2 = tBox.y + tBox.height - 1 - yShift;
-            final double y1 = Math.max(median.getY1(), t1);
-            final double y2 = Math.min(median.getY2(), t2);
-            final double dy = (y1 <= y2) ? 0 : y1 - y2;
+            final double dy = verticalGap(tBox, yShift, median.getY1(), median.getY2());
 
             final TremoloStemRelation tRel = new TremoloStemRelation();
             tRel.setInOutGaps(scale.pixelsToFrac(dx), scale.pixelsToFrac(dy), profile);
 
-            if ((bestRel == null) || (tRel.getGrade() > bestGrade)) {
+            if ((tRel.getGrade() >= tRel.getMinGrade()) && (tRel.getGrade() > bestGrade)) {
                 bestRel = tRel;
                 bestStem = stem;
                 bestGrade = tRel.getGrade();
@@ -374,13 +393,13 @@ public class TremoloInter
      * Lookup for a potential Tremolo-Whole link.
      *
      * @param systemHeads all heads in system, sorted by abscissa
-     * @param system      containing system
+     * @param scale       sheet scale used to compare gaps
      * @param profile     desired profile level
      * @return the best potential link if any, null otherwise
      */
-    private Link lookupWholeLink (List<Inter> systemHeads,
-                                  SystemInfo system,
-                                  int profile)
+    Link lookupWholeLink (List<Inter> systemHeads,
+                          Scale scale,
+                          int profile)
     {
         if (systemHeads.isEmpty()) {
             return null;
@@ -391,7 +410,6 @@ public class TremoloInter
         }
 
         // Lookup area centered on tremolo
-        final Scale scale = system.getSheet().getScale();
         final int xOut = scale.toPixels(TremoloWholeRelation.getCenterDxMaximum(profile));
         final int yGap = scale.toPixels(TremoloWholeRelation.getYGapMaximum(profile));
         final Rectangle tBox = getBounds();
@@ -400,7 +418,7 @@ public class TremoloInter
         final Rectangle luBox = new Rectangle(center.x, center.y, 0, 0);
         luBox.grow(xOut, (int) Math.rint(tBox.height * 0.5 - yShift + yGap));
 
-        double bestGrade = Double.MAX_VALUE;
+        double bestGrade = 0;
         Relation bestRel = null;
         HeadInter bestWhole = null;
 
@@ -419,16 +437,12 @@ public class TremoloInter
             final double dx = Math.abs(center.x - wholeCenter.x);
 
             // dy
-            final double t1 = tBox.y + yShift;
-            final double t2 = tBox.y + tBox.height - 1 - yShift;
-            final double y1 = Math.min(wBox.y + wBox.height - 1, t2);
-            final double y2 = Math.max(wBox.y, t1);
-            final double dy = (y1 <= y2) ? 0 : y1 - y2;
+            final double dy = verticalGap(tBox, yShift, wBox.y, wBox.y + wBox.height - 1);
 
             final TremoloWholeRelation tRel = new TremoloWholeRelation();
             tRel.setInOutGaps(scale.pixelsToFrac(dx), scale.pixelsToFrac(dy), profile);
 
-            if ((bestRel == null) || (tRel.getGrade() > bestGrade)) {
+            if ((tRel.getGrade() >= tRel.getMinGrade()) && (tRel.getGrade() > bestGrade)) {
                 bestRel = tRel;
                 bestWhole = whole;
                 bestGrade = tRel.getGrade();
@@ -489,12 +503,13 @@ public class TremoloInter
 
         final List<Inter> systemStems = system.getSig().inters(StemInter.class);
         Collections.sort(systemStems, Inters.byAbscissa);
-        Link link = lookupStemLink(systemStems, system, profile);
+        final Scale scale = system.getSheet().getScale();
+        Link link = lookupStemLink(systemStems, scale, profile);
 
         if (link == null) {
             final List<Inter> systemHeads = system.getSig().inters(HeadInter.class);
             Collections.sort(systemHeads, Inters.byAbscissa);
-            link = lookupWholeLink(systemHeads, system, profile);
+            link = lookupWholeLink(systemHeads, scale, profile);
         }
 
         return (link == null) ? Collections.emptyList() : Collections.singleton(link);
@@ -571,7 +586,11 @@ public class TremoloInter
                 try {
                     double grade = totalGrade / trems.size();
                     final Shape shape = TremoloInter.getTremoloShape(count);
-                    final TremoloInter compound = new TremoloInter(null, bounds, shape, grade);
+                    final List<Glyph> parts = trems.stream().map(Inter::getGlyph).toList();
+                    final Glyph glyph = parts.contains(null) ? null
+                            : sig.getSystem().getSheet().getGlyphIndex().registerOriginal(
+                                    GlyphFactory.buildGlyph(parts));
+                    final TremoloInter compound = new TremoloInter(glyph, bounds, shape, grade);
                     sig.addVertex(compound);
                     final Relation rel = relationClass.getDeclaredConstructor().newInstance();
                     sig.addEdge(compound, inter, rel);
@@ -615,19 +634,53 @@ public class TremoloInter
 
         final TremoloInter tremolo = new TremoloInter(glyph, glyph.getBounds(), shape, grade);
 
-        Link link = tremolo.lookupStemLink(systemStems, system, system.getProfile());
+        final Scale scale = system.getSheet().getScale();
+        Link link = tremolo.lookupStemLink(systemStems, scale, system.getProfile());
 
         if (link != null) {
             return createWithLink(tremolo, link, system);
         }
 
-        link = tremolo.lookupWholeLink(systemHeads, system, system.getProfile());
+        link = tremolo.lookupWholeLink(systemHeads, scale, system.getProfile());
 
         if (link != null) {
             return createWithLink(tremolo, link, system);
         }
 
         return null;
+    }
+
+    //------------------//
+    // createValidAdded //
+    //------------------//
+    /**
+     * Validate the attachment of a group of strokes detected on the staff-free image.
+     *
+     * @param glyph ink of the complete group
+     * @param count  number of strokes
+     * @param grade  intrinsic grade
+     * @param anchor stem or whole head used for the lookup
+     * @return the linked tremolo or null
+     */
+    public static TremoloInter createValidAdded (Glyph glyph,
+                                                 int count,
+                                                 double grade,
+                                                 Inter anchor)
+    {
+        final SystemInfo system = anchor.getSig().getSystem();
+        final TremoloInter tremolo = new TremoloInter(
+                glyph, glyph.getBounds(), getTremoloShape(count), grade);
+        final Scale scale = system.getSheet().getScale();
+        final List<Inter> anchors = List.of(anchor);
+        final Link link = (anchor instanceof StemInter)
+                ? tremolo.lookupStemLink(anchors, scale, system.getProfile())
+                : tremolo.lookupWholeLink(anchors, scale, system.getProfile());
+
+        if (link == null) {
+            return null;
+        }
+        tremolo.setGlyph(system.getSheet().getGlyphIndex().registerOriginal(glyph));
+        return createWithLink(tremolo, link, system);
     }
 
     //----------------//

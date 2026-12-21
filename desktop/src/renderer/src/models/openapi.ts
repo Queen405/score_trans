@@ -4,23 +4,6 @@
  */
 
 export type paths = {
-    "/ai/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send Chat Message */
-        post: operations["send_chat_message_ai_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/ai/chat/sessions": {
         parameters: {
             query?: never;
@@ -90,7 +73,7 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/ai/transcribe": {
+    "/ai/review-tasks": {
         parameters: {
             query?: never;
             header?: never;
@@ -99,9 +82,26 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Transcribe Score */
-        post: operations["transcribe_score_ai_transcribe_post"];
+        /** Submit Review */
+        post: operations["submit_review_ai_review_tasks_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/review-tasks/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel Review */
+        delete: operations["cancel_review_ai_review_tasks__run_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -141,6 +141,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/convert/musicxml-to-jianpu/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Musicxml Batch To Jianpu */
+        post: operations["musicxml_batch_to_jianpu_convert_musicxml_to_jianpu_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/correct/apply": {
         parameters: {
             query?: never;
@@ -167,6 +184,23 @@ export type paths = {
         };
         /** Get Entities */
         get: operations["get_entities_correct_entities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/correct/measure-regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Measure Regions */
+        get: operations["measure_regions_correct_measure_regions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -308,8 +342,7 @@ export type paths = {
         /** Delete File */
         delete: operations["delete_file_files__file_id__delete"];
         options?: never;
-        /** Head File */
-        head: operations["head_file_files__file_id__head"];
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -341,6 +374,23 @@ export type paths = {
         put?: never;
         /** Rotate File */
         post: operations["rotate_file_files__file_id__rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{file_id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Image Thumbnail */
+        get: operations["preview_image_thumbnail_files__file_id__thumbnail_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -469,6 +519,23 @@ export type paths = {
         patch: operations["update_batch_jianpu_text_history__batch_id__jianpu_text_patch"];
         trace?: never;
     };
+    "/history/{batch_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Batch */
+        patch: operations["rename_batch_history__batch_id__name_patch"];
+        trace?: never;
+    };
     "/history/{batch_id}/page-order": {
         parameters: {
             query?: never;
@@ -484,40 +551,6 @@ export type paths = {
         head?: never;
         /** Reorder Pages */
         patch: operations["reorder_pages_history__batch_id__page_order_patch"];
-        trace?: never;
-    };
-    "/history/{batch_id}/render-page-ocr-texts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Batch Render Page Ocr Texts */
-        patch: operations["update_batch_render_page_ocr_texts_history__batch_id__render_page_ocr_texts_patch"];
-        trace?: never;
-    };
-    "/history/{batch_id}/render-pages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Batch Render Pages */
-        patch: operations["update_batch_render_pages_history__batch_id__render_pages_patch"];
         trace?: never;
     };
     "/history/{batch_id}/render-state": {
@@ -554,6 +587,23 @@ export type paths = {
         patch: operations["save_batch_history__batch_id__save_all_patch"];
         trace?: never;
     };
+    "/history/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count History */
+        get: operations["count_history_history_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/history/pages/{page_id}": {
         parameters: {
             query?: never;
@@ -570,6 +620,91 @@ export type paths = {
         head?: never;
         /** Update History Page */
         patch: operations["update_history_page_history_pages__page_id__patch"];
+        trace?: never;
+    };
+    "/history/pages/{page_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Page */
+        patch: operations["rename_page_history_pages__page_id__name_patch"];
+        trace?: never;
+    };
+    "/history/recognition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recognition Feed */
+        get: operations["recognition_feed_history_recognition_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/recognition/{task_id}/overlay/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recognition Overlay */
+        get: operations["recognition_overlay_history_recognition__task_id__overlay__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/recognition/{task_id}/phase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Recognition Phase */
+        post: operations["record_recognition_phase_history_recognition__task_id__phase_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/recognition/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recognition Events */
+        get: operations["recognition_events_history_recognition_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/jianpu/rekey": {
@@ -685,6 +820,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/render/batch-measure-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render Batch Measure Preview */
+        post: operations["render_batch_measure_preview_render_batch_measure_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/render/final-output": {
         parameters: {
             query?: never;
@@ -753,6 +905,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/render/measure-edit-index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Measure Edit Index */
+        post: operations["measure_edit_index_render_measure_edit_index_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/render/normalize-jianpu-text": {
         parameters: {
             query?: never;
@@ -764,6 +933,23 @@ export type paths = {
         put?: never;
         /** Normalize Jianpu Text Route */
         post: operations["normalize_jianpu_text_route_render_normalize_jianpu_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/render/page-navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Page Navigation */
+        post: operations["page_navigation_render_page_navigation_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -822,6 +1008,41 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/settings/cache/size": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cache Size */
+        get: operations["cache_size_settings_cache_size_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Engine Status */
+        get: operations["engine_status_settings_engines_get"];
+        put?: never;
+        /** Engine Action */
+        post: operations["engine_action_settings_engines_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/syntax/validate": {
         parameters: {
             query?: never;
@@ -856,23 +1077,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/tasks/{task_id}/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Stream Task */
-        get: operations["stream_task_tasks__task_id__stream_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tasks/events": {
         parameters: {
             query?: never;
@@ -882,7 +1086,7 @@ export type paths = {
         };
         /**
          * Global Task Events
-         * @description Global SSE stream for ALL task state changes. Frontend connects once on app load.
+         * @description Global SSE stream for ALL task state changes. Frontend shares a single connection while tasks are pending.
          */
         get: operations["global_task_events_tasks_events_get"];
         put?: never;
@@ -893,10 +1097,162 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/tasks/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch Status */
+        post: operations["batch_status_tasks_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 };
 export type webhooks = Record<string, never>;
 export type components = {
     schemas: {
+        /** A4LayoutRequest */
+        A4LayoutRequest: {
+            /**
+             * Jianpu Annotation Size Percent
+             * @default 100
+             */
+            jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
+            /**
+             * Jianpu Beat Gap Percent
+             * @default 100
+             */
+            jianpu_beat_gap_percent?: number;
+            /**
+             * Jianpu Break Beams At Beat
+             * @default true
+             */
+            jianpu_break_beams_at_beat?: boolean;
+            /**
+             * Jianpu Content Scale Percent
+             * @default 100
+             */
+            jianpu_content_scale_percent?: number;
+            /**
+             * Jianpu Footer Protection Mm
+             * @default 2
+             */
+            jianpu_footer_protection_mm?: number;
+            /**
+             * Jianpu Header Gap Mm
+             * @default 3
+             */
+            jianpu_header_gap_mm?: number;
+            /**
+             * Jianpu Lyric Line Gap Percent
+             * @default 90
+             */
+            jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
+            /**
+             * Jianpu Lyric Note Gap Percent
+             * @default 90
+             */
+            jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
+            /**
+             * Jianpu Lyric Size Percent
+             * @default 100
+             */
+            jianpu_lyric_size_percent?: number;
+            /**
+             * Jianpu Margin Bottom Mm
+             * @default 5
+             */
+            jianpu_margin_bottom_mm?: number;
+            /**
+             * Jianpu Margin Left Mm
+             * @default 10
+             */
+            jianpu_margin_left_mm?: number;
+            /**
+             * Jianpu Margin Right Mm
+             * @default 10
+             */
+            jianpu_margin_right_mm?: number;
+            /**
+             * Jianpu Margin Top Mm
+             * @default 8
+             */
+            jianpu_margin_top_mm?: number;
+            /**
+             * Jianpu Measures Per System
+             * @default 0
+             * @enum {integer}
+             */
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
+            /**
+             * Jianpu Note Size Percent
+             * @default 100
+             */
+            jianpu_note_size_percent?: number;
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
+             * Jianpu Part Gap Percent
+             * @default 75
+             */
+            jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
+            /**
+             * Jianpu Short Note Gap Percent
+             * @default 20
+             */
+            jianpu_short_note_gap_percent?: number;
+            /**
+             * Jianpu System Gap Percent
+             * @default 40
+             */
+            jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
+            /**
+             * Jianpu Title Size Percent
+             * @default 100
+             */
+            jianpu_title_size_percent?: number;
+            /**
+             * Jianpu Voice Gap Percent
+             * @default 80
+             */
+            jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
+        };
         /** AiChatMessageResponse */
         AiChatMessageResponse: {
             /** Content */
@@ -920,14 +1276,8 @@ export type components = {
             message: string;
             /** Session Id */
             session_id?: string | null;
-        };
-        /** AiChatResponse */
-        AiChatResponse: {
-            message: components["schemas"]["AiChatMessageResponse"];
-            /** Messages */
-            messages: components["schemas"]["AiChatMessageResponse"][];
-            /** Session Id */
-            session_id: string;
+            /** Workspace Page Number */
+            workspace_page_number?: number | null;
         };
         /** AiChatSessionCreateRequest */
         AiChatSessionCreateRequest: {
@@ -945,102 +1295,30 @@ export type components = {
             /** Updated At */
             updated_at: string;
         };
-        /** AiTranscribedPage */
-        AiTranscribedPage: {
+        /** AiMeasureReviewResponse */
+        AiMeasureReviewResponse: {
+            /** Original Text */
+            original_text: string;
+            /** Result */
+            result: string;
+            /** Start */
+            start: number;
             /**
-             * Confidence
-             * @default null
-             */
-            confidence?: number | null;
-            /** Jianpu Text */
-            jianpu_text: string;
-            /**
-             * Key
-             * @default null
-             */
-            key?: string | null;
-            /**
-             * Meter
-             * @default null
-             */
-            meter?: string | null;
-            /** Page Image File Id */
-            page_image_file_id: string;
-            /** Page Image Filename */
-            page_image_filename: string;
-            /** Page Index */
-            page_index: number;
-            /**
-             * Tempo
-             * @default null
-             */
-            tempo?: string | number | null;
-            /**
-             * Title
-             * @default null
-             */
-            title?: string | null;
-            /** Validation Errors */
-            validation_errors?: string[];
-            /** Warnings */
-            warnings?: string[];
-        };
-        /** AiTranscribeRequest */
-        AiTranscribeRequest: {
-            /**
-             * Accidental Mode
-             * @default auto
+             * Status
              * @enum {string}
              */
-            accidental_mode?: "auto" | "sharp" | "flat";
-            /** File Id */
-            file_id: string;
-            /**
-             * Instrument Profile
-             * @default general
-             * @enum {string}
-             */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
-            /** Max Pages */
-            max_pages?: number | null;
-            /**
-             * Normalize
-             * @default true
-             */
-            normalize?: boolean;
-            /** Prompt */
-            prompt?: string | null;
-            /** Render Dpi */
-            render_dpi?: number | null;
-            /**
-             * Target Key
-             * @default C
-             */
-            target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
-            /** Title */
-            title?: string | null;
+            status: "clean" | "suggestion" | "incomplete";
         };
-        /** AiTranscribeResponse */
-        AiTranscribeResponse: {
-            /** Jianpu File Id */
-            jianpu_file_id: string;
-            /** Merged Jianpu Text */
-            merged_jianpu_text: string;
-            /** Pages */
-            pages: components["schemas"]["AiTranscribedPage"][];
-            /** Source File Id */
-            source_file_id: string;
-            /** Source Filename */
-            source_filename: string;
-            /** Target Key */
-            target_key: string;
-            /**
-             * Title
-             * @default null
-             */
-            title?: string | null;
-            /** Warnings */
-            warnings?: string[];
+        /** AttentionTarget */
+        AttentionTarget: {
+            /** Shape */
+            shape: string;
+            /** Weight */
+            weight: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /** BatchCreateRequest */
         BatchCreateRequest: {
@@ -1049,6 +1327,8 @@ export type components = {
              * @default
              */
             jianpu_text?: string;
+            /** Manual Jianpu Id */
+            manual_jianpu_id?: string | null;
             /** Pages */
             pages: components["schemas"]["PageCreate"][];
             /**
@@ -1056,6 +1336,7 @@ export type components = {
              * @default
              */
             render_layout_key?: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /**
              * Render Output Stale
              * @default false
@@ -1065,6 +1346,25 @@ export type components = {
             render_page_file_ids?: string[];
             /** Render Page Ocr Texts */
             render_page_ocr_texts?: components["schemas"]["RenderPageOcrText"][];
+        };
+        /** BatchExpectedPage */
+        BatchExpectedPage: {
+            /** Jianpu Text */
+            jianpu_text: string;
+            /** Musicxml File Id */
+            musicxml_file_id: string;
+            /** Page Id */
+            page_id: number;
+            /** Source Rotation */
+            source_rotation: number;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+            /** Text Hash */
+            text_hash: string;
+            /** Working Musicxml Sha256 */
+            working_musicxml_sha256: string;
         };
         /** BatchJianpuTextUpdate */
         BatchJianpuTextUpdate: {
@@ -1081,6 +1381,8 @@ export type components = {
         BatchListItem: {
             /** Created At */
             created_at: string;
+            /** Display Name */
+            display_name?: string | null;
             /** First File Name */
             first_file_name: string;
             /** Id */
@@ -1092,8 +1394,80 @@ export type components = {
             last_completed_at?: string;
             /** Page Count */
             page_count: number;
+            /** Source Types */
+            source_types?: ("image" | "xml" | "pdf" | "jianpu")[];
             /** Status */
             status: string;
+        };
+        /** BatchMeasurePreviewRequest */
+        BatchMeasurePreviewRequest: {
+            /**
+             * Applied Accidentals
+             * @default auto
+             * @enum {string}
+             */
+            applied_accidentals?: "auto" | "sharp" | "flat";
+            /**
+             * Applied Key
+             * @default auto
+             */
+            applied_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+            /**
+             * Applied Voices
+             * @default auto
+             * @enum {string}
+             */
+            applied_voices?: "auto" | "preserve" | "flatten";
+            /**
+             * Beat Type
+             * @default 4
+             */
+            beat_type?: number;
+            /**
+             * Beats
+             * @default 4
+             */
+            beats?: number;
+            /**
+             * Break Beams At Beat
+             * @default true
+             */
+            break_beams_at_beat?: boolean;
+            /** Draft */
+            draft: string;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Key
+             * @default C
+             */
+            key?: string;
+            /**
+             * Voice Rows
+             * @default 1
+             */
+            voice_rows?: number;
+        };
+        /** BatchMeasurePreviewResponse */
+        BatchMeasurePreviewResponse: {
+            /** Error */
+            error?: string | null;
+            /** Svg */
+            svg?: string | null;
+            /**
+             * Voice Rows
+             * @default 1
+             */
+            voice_rows?: number;
         };
         /** BatchPageOrderItem */
         BatchPageOrderItem: {
@@ -1111,16 +1485,6 @@ export type components = {
             jianpu_text: string;
             /** Pages */
             pages: components["schemas"]["BatchPageOrderItem"][];
-        };
-        /** BatchRenderPageOcrTextsUpdate */
-        BatchRenderPageOcrTextsUpdate: {
-            /** Pages */
-            pages: components["schemas"]["RenderPageOcrText"][];
-            /**
-             * Render Output Stale
-             * @default true
-             */
-            render_output_stale?: boolean;
         };
         /** BatchRenderPageRequest */
         BatchRenderPageRequest: {
@@ -1158,21 +1522,6 @@ export type components = {
             /** Title */
             title?: string | null;
         };
-        /** BatchRenderPagesUpdate */
-        BatchRenderPagesUpdate: {
-            /**
-             * Render Layout Key
-             * @default
-             */
-            render_layout_key?: string;
-            /**
-             * Render Output Stale
-             * @default false
-             */
-            render_output_stale?: boolean;
-            /** Render Page File Ids */
-            render_page_file_ids: string[];
-        };
         /** BatchRenderRequest */
         BatchRenderRequest: {
             /**
@@ -1187,12 +1536,17 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Jianpu Annotation Size Percent
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -1205,7 +1559,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -1223,11 +1577,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -1258,17 +1616,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -1279,6 +1655,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -1289,6 +1667,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -1298,20 +1678,29 @@ export type components = {
             /** Pages */
             pages: components["schemas"]["BatchRenderPageRequest"][];
             /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
              * Render Page Ocr Texts
              * @default []
              */
             render_page_ocr_texts?: components["schemas"]["RenderPageOcrText"][];
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Source Pages
              * @default []
              */
             source_pages?: components["schemas"]["BatchRenderPageRequest"][];
             /**
+             * Strict Syntax
+             * @default false
+             */
+            strict_syntax?: boolean;
+            /**
              * Target Key
-             * @default C
+             * @default auto
              */
             target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
             /** Title */
@@ -1332,7 +1721,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-36
+             * @default publication-130
              */
             engine_version?: string;
             /** Id */
@@ -1342,6 +1731,7 @@ export type components = {
              * @default
              */
             render_layout_key?: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /**
              * Render Output Stale
              * @default false
@@ -1354,8 +1744,11 @@ export type components = {
         };
         /** BatchRenderStateUpdate */
         BatchRenderStateUpdate: {
+            /** Expected Render State Revision */
+            expected_render_state_revision?: string | null;
             /** Render Layout Key */
             render_layout_key: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /** Render Output Stale */
             render_output_stale: boolean;
             /** Render Page File Ids */
@@ -1368,13 +1761,20 @@ export type components = {
             /** Created At */
             created_at: string;
             /**
+             * Current Engine Version
+             * @default publication-130
+             */
+            current_engine_version?: string;
+            /** Display Name */
+            display_name?: string | null;
+            /**
              * Document Revision
              * @default
              */
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-36
+             * @default publication-130
              */
             engine_version?: string;
             /** Id */
@@ -1384,15 +1784,20 @@ export type components = {
              * @default
              */
             jianpu_text?: string;
+            /** Manual Jianpu Id */
+            manual_jianpu_id?: string | null;
             /** Page Count */
             page_count: number;
             /** Pages */
             pages: components["schemas"]["PageResponse"][];
+            /** Pending Jianpu Page Ids */
+            pending_jianpu_page_ids?: number[];
             /**
              * Render Layout Key
              * @default
              */
             render_layout_key?: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /**
              * Render Output Stale
              * @default false
@@ -1402,25 +1807,40 @@ export type components = {
             render_page_file_ids?: string[];
             /** Render Page Ocr Texts */
             render_page_ocr_texts?: components["schemas"]["RenderPageOcrText"][];
+            /**
+             * Render State Revision
+             * @default
+             */
+            render_state_revision?: string;
             /** Status */
             status: string;
+        };
+        /** BatchSaveExpectation */
+        BatchSaveExpectation: {
+            /** Jianpu Text */
+            jianpu_text: string;
+            /** Pages */
+            pages: components["schemas"]["BatchExpectedPage"][];
+            /** Pending Jianpu Page Ids */
+            pending_jianpu_page_ids?: number[];
         };
         /** BatchSavePage */
         BatchSavePage: {
             /** Deleted Source Ids */
             deleted_source_ids: string[];
             /** Error Message */
-            error_message: string;
+            error_message: components["schemas"]["LocalizedMessage"][];
             /** Jianpu Text */
             jianpu_text: string;
             /** Musicxml File Id */
             musicxml_file_id: string;
+            notation_options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /** Ocr Text */
             ocr_text: string;
             /** Omr File Id */
             omr_file_id: string;
             /** Original Musicxml */
-            original_musicxml: string;
+            original_musicxml?: string | null;
             /** Overlay File Id */
             overlay_file_id: string;
             /** Page Id */
@@ -1448,16 +1868,20 @@ export type components = {
             /** Text Hash */
             text_hash: string;
             /** Working Musicxml */
-            working_musicxml: string;
+            working_musicxml?: string | null;
         };
         /** BatchSaveRequest */
         BatchSaveRequest: {
+            expected?: components["schemas"]["BatchSaveExpectation"] | null;
             /** Jianpu Text */
             jianpu_text: string;
             /** Pages */
             pages: components["schemas"]["BatchSavePage"][];
+            /** Pending Jianpu Page Ids */
+            pending_jianpu_page_ids?: number[] | null;
             /** Render Layout Key */
             render_layout_key: string;
+            render_layout_override?: components["schemas"]["A4LayoutRequest"] | null;
             /** Render Output Stale */
             render_output_stale: boolean;
             /** Render Page File Ids */
@@ -1469,7 +1893,7 @@ export type components = {
              * @default save
              * @enum {string}
              */
-            source?: "save" | "reset";
+            source?: "save" | "reset" | "auto";
         };
         /** Body_export_pdf_export_pdf_post */
         Body_export_pdf_export_pdf_post: {
@@ -1499,12 +1923,17 @@ export type components = {
              * @default general
              * @enum {string}
              */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
             /**
              * Jianpu Annotation Size Percent
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -1517,7 +1946,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -1532,14 +1961,18 @@ export type components = {
             jianpu_header_gap_mm?: number;
             /**
              * Jianpu Lyric Line Gap Percent
-             * @default 100
+             * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
-             * @default 100
+             * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -1570,17 +2003,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
-             * @default 100
+             * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -1591,6 +2042,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -1598,26 +2051,25 @@ export type components = {
             jianpu_title_size_percent?: number;
             /**
              * Jianpu Voice Gap Percent
-             * @default 100
+             * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
              * @enum {string}
              */
             measure_number_mode?: "all" | "row_start" | "none";
+            /** Omr Engine */
+            omr_engine?: ("audiveris" | "copista-cpu" | "copista-cuda") | null;
             /**
              * Polyphony Mode
              * @default auto
              * @enum {string}
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
-            /**
-             * Show Measure Numbers
-             * @default true
-             */
-            show_measure_numbers?: boolean;
             /**
              * Target Key
              * @default C
@@ -1657,6 +2109,11 @@ export type components = {
             /** Removed Items */
             removed_items: number;
         };
+        /** CacheSizeResponse */
+        CacheSizeResponse: {
+            /** Cache Size Bytes */
+            cache_size_bytes: number;
+        };
         /** CandidateDTO */
         CandidateDTO: {
             /** Score */
@@ -1665,6 +2122,15 @@ export type components = {
             score_kind: string;
             /** Shape */
             shape: string;
+        };
+        /** Component */
+        Component: {
+            /** Expanded */
+            expanded: number;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
         };
         /** ConversionOptionsDTO */
         ConversionOptionsDTO: {
@@ -1679,12 +2145,17 @@ export type components = {
              * @default general
              * @enum {string}
              */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
             /**
              * Jianpu Annotation Size Percent
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -1697,7 +2168,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -1715,11 +2186,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -1750,17 +2225,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -1771,6 +2264,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -1781,6 +2276,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -1788,10 +2285,11 @@ export type components = {
              */
             measure_number_mode?: "all" | "row_start" | "none";
             /**
-             * Show Measure Numbers
-             * @default true
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
              */
-            show_measure_numbers?: boolean;
+            polyphony_mode?: "auto" | "preserve" | "flatten";
             /**
              * Target Key
              * @default C
@@ -1802,6 +2300,8 @@ export type components = {
         };
         /** CorrectableEntityDTO */
         CorrectableEntityDTO: {
+            /** Attention */
+            attention?: components["schemas"]["AttentionTarget"][];
             /** Bounds H */
             bounds_h: number;
             /** Bounds W */
@@ -1810,11 +2310,6 @@ export type components = {
             bounds_x: number;
             /** Bounds Y */
             bounds_y: number;
-            /**
-             * Can Delete
-             * @default true
-             */
-            can_delete?: boolean;
             /** Candidates */
             candidates?: components["schemas"]["CandidateDTO"][];
             /**
@@ -1830,6 +2325,11 @@ export type components = {
             inter_id: string;
             /** Is Structural */
             is_structural: boolean;
+            /**
+             * Low Confidence
+             * @default false
+             */
+            low_confidence?: boolean;
             /** Musicxml Locator */
             musicxml_locator?: string | null;
             /** Shape */
@@ -1854,6 +2354,8 @@ export type components = {
             options?: components["schemas"]["ConversionOptionsDTO"];
             /** Original Musicxml */
             original_musicxml: string;
+            /** Preceding Pages */
+            preceding_pages?: components["schemas"]["MusicXmlBatchPage"][];
             /** Source Map File Id */
             source_map_file_id: string;
             /** Text Attachments */
@@ -1874,7 +2376,7 @@ export type components = {
             /** Text Hash */
             text_hash: string;
             /** Warnings */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
             /** Working Musicxml */
             working_musicxml: string;
         };
@@ -1882,6 +2384,73 @@ export type components = {
         DeleteAllResponse: {
             /** Deleted Count */
             deleted_count: number;
+        };
+        /** EngineAction */
+        EngineAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "default" | "install" | "remove" | "cancel" | "check" | "directory";
+            /** Directory */
+            directory?: string | null;
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "audiveris" | "copista-cpu" | "copista-cuda";
+        };
+        /** Engines */
+        Engines: {
+            /**
+             * Available
+             * @default {}
+             */
+            available?: {
+                [key: string]: components["schemas"]["Release"];
+            };
+            /** Busy */
+            busy?: ("audiveris" | "copista-cpu" | "copista-cuda") | null;
+            /**
+             * Default
+             * @default audiveris
+             * @enum {string}
+             */
+            default?: "audiveris" | "copista-cpu" | "copista-cuda";
+            /**
+             * Default Directory
+             * @default
+             */
+            default_directory?: string;
+            /**
+             * Directories
+             * @default {}
+             */
+            directories?: {
+                [key: string]: string;
+            };
+            /**
+             * Error
+             * @default
+             */
+            error?: string;
+            /**
+             * Gpu
+             * @default false
+             */
+            gpu?: boolean;
+            /**
+             * Installed
+             * @default {}
+             */
+            installed?: {
+                [key: string]: string;
+            };
+            /**
+             * Progress
+             * @default 0
+             */
+            progress?: number;
         };
         /** EntitiesResponse */
         EntitiesResponse: {
@@ -1918,8 +2487,22 @@ export type components = {
             filename?: string;
             /** Jianpu Text */
             jianpu_text: string;
+            /**
+             * Playback Preview
+             * @default false
+             */
+            playback_preview?: boolean;
             /** Title */
             title?: string | null;
+        };
+        /** ExportMidiTextResponse */
+        ExportMidiTextResponse: {
+            /** File Id */
+            file_id: string;
+            /** Filename */
+            filename: string;
+            /** Muted Lanes */
+            muted_lanes?: components["schemas"]["MutedPlaybackLane"][];
         };
         /** ExportMusicXmlRequest */
         ExportMusicXmlRequest: {
@@ -2014,12 +2597,17 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Jianpu Annotation Size Percent
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -2032,7 +2620,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -2050,11 +2638,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -2085,17 +2677,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -2106,6 +2716,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -2116,6 +2728,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -2126,8 +2740,6 @@ export type components = {
             musicxml_file_id: string;
             /** Page Image File Id */
             page_image_file_id?: string | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -2150,6 +2762,11 @@ export type components = {
             /** Svg File Id */
             svg_file_id: string;
         };
+        /** HistoryDisplayName */
+        HistoryDisplayName: {
+            /** Display Name */
+            display_name: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2163,7 +2780,7 @@ export type components = {
              * Id
              * @enum {string}
              */
-            id: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            id: "general" | "erhu" | "ruan" | "guzheng";
             /** Marks */
             marks?: components["schemas"]["PerformanceMarkCatalogItem"][];
             /** Name */
@@ -2251,19 +2868,30 @@ export type components = {
              * @default true
              */
             jianpu_break_beams_at_beat?: boolean;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
+            /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
             /** Jianpu Text */
             jianpu_text: string;
             /**
              * Measure Number Mode
-             * @default all
+             * @default none
              * @enum {string}
              */
             measure_number_mode?: "all" | "row_start" | "none";
             /**
-             * Show Measure Numbers
-             * @default false
+             * Preview Width
+             * @default 800
              */
-            show_measure_numbers?: boolean | null;
+            preview_width?: number;
             /**
              * Show Title
              * @default false
@@ -2299,12 +2927,194 @@ export type components = {
             /** Provider */
             provider: string;
         };
+        /** LocalizedMessage */
+        LocalizedMessage: {
+            /** Detail */
+            detail?: string | null;
+            /** Key */
+            key: string;
+            /** Params */
+            params?: {
+                [key: string]: string | number;
+            };
+        };
         /** LyricLineSummary */
         LyricLineSummary: {
             /** Verse */
             verse: number;
             /** Words */
             words: number;
+        };
+        /** MeasureEditBox */
+        MeasureEditBox: {
+            /**
+             * Beat Type
+             * @default 4
+             */
+            beat_type?: number;
+            /**
+             * Beats
+             * @default 4
+             */
+            beats?: number;
+            /**
+             * Display Accidentals
+             * @default auto
+             * @enum {string}
+             */
+            display_accidentals?: "auto" | "sharp" | "flat";
+            /**
+             * Display Key
+             * @default auto
+             */
+            display_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+            /**
+             * Display Voices
+             * @default auto
+             * @enum {string}
+             */
+            display_voices?: "auto" | "preserve" | "flatten";
+            /** Height */
+            height: number;
+            /** Index */
+            index: number;
+            /**
+             * Key
+             * @default C
+             */
+            key?: string;
+            /** Measure Number */
+            measure_number?: number | null;
+            /** Part Index */
+            part_index: number;
+            /**
+             * Raw Text
+             * @default
+             */
+            raw_text?: string;
+            /** Source End */
+            source_end?: number | null;
+            /** Source Page Index */
+            source_page_index?: number | null;
+            /** Source Start */
+            source_start?: number | null;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** MeasureEditIndexRequest */
+        MeasureEditIndexRequest: {
+            /** Svg File Id */
+            svg_file_id: string;
+        };
+        /** MeasureEditIndexResponse */
+        MeasureEditIndexResponse: {
+            /** Boxes */
+            boxes?: components["schemas"]["MeasureEditBox"][];
+        };
+        /** MeasureRegion */
+        MeasureRegion: {
+            /** Height */
+            height: number;
+            /** Number */
+            number: string;
+            /** Part Id */
+            part_id: string;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** MusicXmlBatchConvertRequest */
+        MusicXmlBatchConvertRequest: {
+            /**
+             * Accidental Mode
+             * @default auto
+             * @enum {string}
+             */
+            accidental_mode?: "auto" | "sharp" | "flat";
+            /** Instrument Profile */
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
+            /** Pages */
+            pages: components["schemas"]["MusicXmlBatchPage"][];
+            /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
+             * Target Key
+             * @default C
+             */
+            target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
+        };
+        /** MusicXmlBatchConvertResponse */
+        MusicXmlBatchConvertResponse: {
+            /** Pages */
+            pages: components["schemas"]["MusicXmlBatchPageResult"][];
+        };
+        /** MusicXmlBatchPage */
+        MusicXmlBatchPage: {
+            /** Jianpu Text */
+            jianpu_text?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "musicxml" | "text" | "gap";
+            /** Musicxml File Id */
+            musicxml_file_id?: string | null;
+            options?: components["schemas"]["MusicXmlNotationOptions"] | null;
+            /** Page Id */
+            page_id: string;
+            /** Text Attachments */
+            text_attachments?: components["schemas"]["SourceTextAttachment"][];
+            /** Working Musicxml */
+            working_musicxml?: string | null;
+        };
+        /** MusicXmlBatchPageResult */
+        MusicXmlBatchPageResult: {
+            /** Jianpu Text */
+            jianpu_text: string;
+            /** Page Id */
+            page_id: string;
+            /** Text Anchors */
+            text_anchors?: components["schemas"]["TextAnchor"][];
+            /**
+             * Text Hash
+             * @default
+             */
+            text_hash?: string;
+            /** Warnings */
+            warnings?: components["schemas"]["LocalizedMessage"][];
+        };
+        /** MusicXmlNotationOptions */
+        MusicXmlNotationOptions: {
+            /**
+             * Accidental Mode
+             * @default auto
+             * @enum {string}
+             */
+            accidental_mode?: "auto" | "sharp" | "flat";
+            /** Instrument Profile */
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
+            /**
+             * Polyphony Mode
+             * @default auto
+             * @enum {string}
+             */
+            polyphony_mode?: "auto" | "preserve" | "flatten";
+            /**
+             * Target Key
+             * @default C
+             */
+            target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto";
         };
         /** MusicXmlToJianpuRequest */
         MusicXmlToJianpuRequest: {
@@ -2315,7 +3125,7 @@ export type components = {
              */
             accidental_mode?: "auto" | "sharp" | "flat";
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /** Musicxml File Id */
             musicxml_file_id: string;
             /** Page Image File Id */
@@ -2326,6 +3136,8 @@ export type components = {
              * @enum {string}
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
+            /** Preceding Pages */
+            preceding_pages?: components["schemas"]["MusicXmlBatchPage"][];
             /**
              * Target Key
              * @default C
@@ -2344,7 +3156,20 @@ export type components = {
              */
             text_hash?: string;
             /** Warnings */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
+        };
+        /** MutedPlaybackLane */
+        MutedPlaybackLane: {
+            /** Lane */
+            lane: number;
+            /** Measure */
+            measure: number;
+            /** Page */
+            page: number;
+            /** Part */
+            part: number;
+            /** Part Name */
+            part_name: string;
         };
         /** NormalizeJianpuTextRequest */
         NormalizeJianpuTextRequest: {
@@ -2369,14 +3194,11 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-36
+             * @default publication-130
              */
             engine_version?: string;
-            /**
-             * Error Message
-             * @default
-             */
-            error_message?: string;
+            /** Error Message */
+            error_message?: components["schemas"]["LocalizedMessage"][];
             /**
              * Input File Id
              * @default
@@ -2486,6 +3308,58 @@ export type components = {
              */
             working_musicxml?: string;
         };
+        /** PageNavigation */
+        PageNavigation: {
+            layout?: components["schemas"]["PageNavigationLayout"] | null;
+            playback?: components["schemas"]["PagePlaybackRange"] | null;
+            /** Source Ids */
+            source_ids?: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "uncached" | "missing" | "invalid";
+            /** Svg File Id */
+            svg_file_id: string;
+        };
+        /** PageNavigationHeaderGap */
+        PageNavigationHeaderGap: {
+            /** First System Top Y */
+            first_system_top_y: number;
+            /** Header Bottom Y */
+            header_bottom_y: number;
+        };
+        /** PageNavigationLayout */
+        PageNavigationLayout: {
+            /** Drawing */
+            drawing: string;
+            /** Features */
+            features: string[];
+            /** Footer Y */
+            footer_y: number;
+            header_gap?: components["schemas"]["PageNavigationHeaderGap"] | null;
+            /** Margin Y */
+            margin_y: number;
+        };
+        /** PageNavigationRequest */
+        PageNavigationRequest: {
+            /**
+             * Build Missing
+             * @default false
+             */
+            build_missing?: boolean;
+            /** Svg File Ids */
+            svg_file_ids: string[];
+        };
+        /** PagePlaybackRange */
+        PagePlaybackRange: {
+            /** End */
+            end: number;
+            /** Ppq */
+            ppq: number;
+            /** Start */
+            start: number;
+        };
         /** PageResponse */
         PageResponse: {
             /** Batch Id */
@@ -2497,6 +3371,8 @@ export type components = {
             completed_at?: string;
             /** Deleted Source Ids */
             deleted_source_ids?: string[];
+            /** Display Name */
+            display_name?: string | null;
             /**
              * Document Revision
              * @default
@@ -2504,11 +3380,11 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-36
+             * @default publication-130
              */
             engine_version?: string;
             /** Error Message */
-            error_message: string;
+            error_message: components["schemas"]["LocalizedMessage"][];
             /** Id */
             id: number;
             /** Input File Id */
@@ -2519,6 +3395,7 @@ export type components = {
             jianpu_text: string;
             /** Musicxml File Id */
             musicxml_file_id: string;
+            notation_options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /** Ocr Text */
             ocr_text: string;
             /**
@@ -2598,6 +3475,8 @@ export type components = {
              * @default
              */
             working_musicxml?: string;
+            /** Working Musicxml Sha256 */
+            working_musicxml_sha256?: string | null;
         };
         /** PageUpdate */
         PageUpdate: {
@@ -2608,7 +3487,7 @@ export type components = {
             /** Engine Version */
             engine_version?: string | null;
             /** Error Message */
-            error_message?: string | null;
+            error_message?: components["schemas"]["LocalizedMessage"][] | null;
             /** Input File Id */
             input_file_id?: string | null;
             /** Input File Name */
@@ -2684,17 +3563,24 @@ export type components = {
             accidental_mode?: "auto" | "sharp" | "flat";
             /** File Id */
             file_id: string;
+            /** History Page Id */
+            history_page_id?: number | null;
             /**
              * Instrument Profile
              * @default general
              * @enum {string}
              */
-            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng" | "zhongruan";
+            instrument_profile?: "general" | "erhu" | "ruan" | "guzheng";
             /**
              * Jianpu Annotation Size Percent
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -2707,7 +3593,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -2725,11 +3611,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -2760,17 +3650,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -2781,6 +3689,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -2791,20 +3701,22 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
              * @enum {string}
              */
             measure_number_mode?: "all" | "row_start" | "none";
+            /** Omr Engine */
+            omr_engine?: ("audiveris" | "copista-cpu" | "copista-cuda") | null;
             /**
              * Polyphony Mode
              * @default auto
              * @enum {string}
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -2819,6 +3731,11 @@ export type components = {
             jianpu_file_id: string;
             /** Jianpu Text */
             jianpu_text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pipeline";
             /** Musicxml File Id */
             musicxml_file_id: string;
             /**
@@ -2826,37 +3743,29 @@ export type components = {
              * @default
              */
             musicxml_text?: string;
+            notation_options?: components["schemas"]["MusicXmlNotationOptions"] | null;
             /**
              * Ocr Text
              * @default
              */
             ocr_text?: string;
-            /**
-             * Omr File Id
-             * @default null
-             */
+            /** Omr File Id */
             omr_file_id?: string | null;
-            /**
-             * Overlay File Id
-             * @default null
-             */
+            /** Overlay File Id */
             overlay_file_id?: string | null;
-            /**
-             * Overlay Svg File Id
-             * @default null
-             */
+            /** Overlay Svg File Id */
             overlay_svg_file_id?: string | null;
             /**
              * Render Pages
-             * @default []
+             * @description 识别预览。渲染失败时返回空列表，warnings 中保留失败原因。
              */
-            render_pages?: components["schemas"]["RenderedSvgPage"][];
-            /**
-             * Source Map File Id
-             * @default null
-             */
+            render_pages: components["schemas"]["RenderedSvgPage"][];
+            /** Source Map File Id */
             source_map_file_id?: string | null;
-            /** Svg File Id */
+            /**
+             * Svg File Id
+             * @description 首个预览页的文件 ID。仅预览失败时为空字符串。
+             */
             svg_file_id: string;
             /**
              * Text Anchors
@@ -2877,7 +3786,7 @@ export type components = {
              * Warnings
              * @default []
              */
-            warnings?: string[];
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /** PreservingLayoutRequest */
         PreservingLayoutRequest: {
@@ -2893,7 +3802,7 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Measure Number Mode
              * @default all
@@ -2904,8 +3813,6 @@ export type components = {
             musicxml_file_id: string;
             /** Page Image File Id */
             page_image_file_id: string;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -2923,8 +3830,65 @@ export type components = {
             /** Svg File Id */
             svg_file_id: string;
         };
+        /** RecognitionEvent */
+        RecognitionEvent: {
+            /** Batch Id */
+            batch_id: number;
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "omr" | "ai";
+            /** File Name */
+            file_name: string;
+            /**
+             * Has Overlay
+             * @default false
+             */
+            has_overlay?: boolean;
+            /** Id */
+            id: number;
+            message: components["schemas"]["LocalizedMessage"];
+            /** Page Id */
+            page_id: number;
+            /** Page Number */
+            page_number: number;
+            /** Progress */
+            progress?: number | null;
+            /** Stage */
+            stage: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "waiting" | "saved" | "failed";
+            /** Task Id */
+            task_id: string;
+            /** Time */
+            time: number;
+        };
+        /** RecognitionFeed */
+        RecognitionFeed: {
+            /** Cursor */
+            cursor: number;
+            /** Events */
+            events: components["schemas"]["RecognitionEvent"][];
+        };
+        /** RecognitionPhaseRequest */
+        RecognitionPhaseRequest: {
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "transcribing" | "saving" | "failed";
+        };
         /** RecognizeResponse */
         RecognizeResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "recognition";
             /** Musicxml File Id */
             musicxml_file_id: string;
             /** Musicxml Filename */
@@ -2934,26 +3898,19 @@ export type components = {
              * @default
              */
             musicxml_text?: string;
-            /**
-             * Omr File Id
-             * @default null
-             */
+            /** Omr File Id */
             omr_file_id?: string | null;
-            /**
-             * Overlay File Id
-             * @default null
-             */
+            /** Overlay File Id */
             overlay_file_id?: string | null;
-            /**
-             * Overlay Svg File Id
-             * @default null
-             */
+            /** Overlay Svg File Id */
             overlay_svg_file_id?: string | null;
-            /**
-             * Source Map File Id
-             * @default null
-             */
+            /** Source Map File Id */
             source_map_file_id?: string | null;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings?: components["schemas"]["LocalizedMessage"][];
         };
         /**
          * RekeyAnchorMapping
@@ -2971,16 +3928,22 @@ export type components = {
             /** Role */
             role: string;
         };
+        /** Release */
+        Release: {
+            /** Components */
+            components: {
+                [key: string]: components["schemas"]["Component"];
+            };
+            /** Version */
+            version: string;
+        };
         /** RenderedSvgPage */
         RenderedSvgPage: {
-            /**
-             * Document Revision
-             * @default null
-             */
+            /** Document Revision */
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-36
+             * @default publication-130
              */
             engine_version?: string;
             /**
@@ -2989,34 +3952,24 @@ export type components = {
              */
             layout_key?: string;
             /**
+             * Measure Boxes
+             * @default []
+             */
+            measure_boxes?: components["schemas"]["RenderPageMeasureBox"][];
+            /**
              * Measure Ranges
              * @default []
              */
             measure_ranges?: components["schemas"]["RenderPageMeasureRange"][];
-            /**
-             * Note Group End
-             * @default null
-             */
+            /** Note Group End */
             note_group_end?: number | null;
-            /**
-             * Note Group Start
-             * @default null
-             */
+            /** Note Group Start */
             note_group_start?: number | null;
-            /**
-             * Note Index End
-             * @default null
-             */
+            /** Note Index End */
             note_index_end?: number | null;
-            /**
-             * Note Index Start
-             * @default null
-             */
+            /** Note Index Start */
             note_index_start?: number | null;
-            /**
-             * Ocr Text
-             * @default null
-             */
+            /** Ocr Text */
             ocr_text?: string | null;
             /** Page Height */
             page_height: number;
@@ -3024,20 +3977,11 @@ export type components = {
             page_index: number;
             /** Page Width */
             page_width: number;
-            /**
-             * Playback End Tick
-             * @default null
-             */
+            /** Playback End Tick */
             playback_end_tick?: number | null;
-            /**
-             * Playback Start Tick
-             * @default null
-             */
+            /** Playback Start Tick */
             playback_start_tick?: number | null;
-            /**
-             * Render Map File Id
-             * @default null
-             */
+            /** Render Map File Id */
             render_map_file_id?: string | null;
             /** Svg File Id */
             svg_file_id: string;
@@ -3051,10 +3995,7 @@ export type components = {
         RenderedTextBlock: {
             anchor: components["schemas"]["TextPlacementAnchor"];
             bbox: components["schemas"]["BoundingBox"];
-            /**
-             * Font Size
-             * @default null
-             */
+            /** Font Size */
             font_size?: number | null;
             /** Id */
             id: string;
@@ -3084,12 +4025,17 @@ export type components = {
              */
             initial_measure_number?: number;
             /** Instrument Profile */
-            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng" | "zhongruan") | null;
+            instrument_profile?: ("general" | "erhu" | "ruan" | "guzheng") | null;
             /**
              * Jianpu Annotation Size Percent
              * @default 100
              */
             jianpu_annotation_size_percent?: number;
+            /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
             /**
              * Jianpu Beat Gap Percent
              * @default 100
@@ -3102,7 +4048,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -3120,11 +4066,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -3155,17 +4105,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -3176,6 +4144,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -3186,6 +4156,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -3196,8 +4168,6 @@ export type components = {
             musicxml_file_id: string;
             /** Page Image File Id */
             page_image_file_id?: string | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Target Key
              * @default C
@@ -3234,6 +4204,11 @@ export type components = {
              */
             jianpu_annotation_size_percent?: number;
             /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
+            /**
              * Jianpu Beat Gap Percent
              * @default 100
              */
@@ -3245,7 +4220,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /** Jianpu File Id */
@@ -3265,11 +4240,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -3300,17 +4279,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arimo
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -3321,6 +4318,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /** Jianpu Text */
             jianpu_text?: string | null;
             /**
@@ -3333,6 +4332,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default all
@@ -3343,8 +4344,6 @@ export type components = {
             ocr_text?: string | null;
             /** Page Image File Id */
             page_image_file_id?: string | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /**
              * Text Anchors
              * @default []
@@ -3367,19 +4366,52 @@ export type components = {
             /** Svg File Id */
             svg_file_id: string;
         };
+        /**
+         * RenderPageMeasureBox
+         * @description A rendered measure's clickable rectangle plus its source range.
+         *
+         *     ``source_start``/``source_end`` are UTF-16 offsets into the *page body*
+         *     text that produced this page, matching the live-preview contract. Clients
+         *     that splice edits back into the whole document must add the page body's
+         *     own offset in the original text (see ``jianpuPageSectionBodyOffset``).
+         *
+         *     ``(part_index, index)`` is the join key: ``index`` restarts per part, so
+         *     ``index`` alone is ambiguous in multi-part scores.
+         */
+        RenderPageMeasureBox: {
+            /** Height */
+            height: number;
+            /** Index */
+            index: number;
+            /** Measure Number */
+            measure_number?: number | null;
+            /** Part Index */
+            part_index: number;
+            /**
+             * Raw Text
+             * @default
+             */
+            raw_text?: string;
+            /** Source End */
+            source_end?: number | null;
+            /** Source Page Index */
+            source_page_index?: number | null;
+            /** Source Start */
+            source_start?: number | null;
+            /** Width */
+            width: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /** RenderPageMeasureRange */
         RenderPageMeasureRange: {
-            /**
-             * End Measure Number
-             * @default null
-             */
+            /** End Measure Number */
             end_measure_number?: number | null;
             /** Source Page Index */
             source_page_index: number;
-            /**
-             * Start Measure Number
-             * @default null
-             */
+            /** Start Measure Number */
             start_measure_number?: number | null;
         };
         /** RenderPageOcrText */
@@ -3388,6 +4420,57 @@ export type components = {
             ocr_text: string;
             /** Page Index */
             page_index: number;
+        };
+        /** ReviewCrop */
+        ReviewCrop: {
+            /** Heads */
+            heads: components["schemas"]["ReviewHead"][];
+            /** Number */
+            number: string;
+            /** Offsets */
+            offsets: number[];
+            /** Original Png */
+            original_png: string;
+            /** Part Id */
+            part_id: string;
+        };
+        /**
+         * ReviewHead
+         * @description Head center and height in pixels of the submitted crop.
+         */
+        ReviewHead: {
+            /** Height */
+            height: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** ReviewResult */
+        ReviewResult: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "review";
+            /** Rows */
+            rows: components["schemas"]["AiMeasureReviewResponse"][];
+        };
+        /** ReviewSubmission */
+        ReviewSubmission: {
+            /** Document */
+            document: string;
+            /** Measures */
+            measures: components["schemas"]["ReviewCrop"][];
+            /** Musicxml File Id */
+            musicxml_file_id: string;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Working Musicxml
+             * @default
+             */
+            working_musicxml?: string;
         };
         /** RotateFileRequest */
         RotateFileRequest: {
@@ -3423,6 +4506,27 @@ export type components = {
             ai_provider: string;
             /** Ai Provider Options */
             ai_provider_options?: components["schemas"]["LlmProviderOption"][];
+            /**
+             * Ai Review Concurrency
+             * @default 1
+             */
+            ai_review_concurrency?: number;
+            /**
+             * Ai Review Effort
+             * @default high
+             * @enum {string}
+             */
+            ai_review_effort?: "low" | "high" | "max";
+            /**
+             * Ai Review Enabled
+             * @default true
+             */
+            ai_review_enabled?: boolean;
+            /**
+             * Ai Review Thinking
+             * @default true
+             */
+            ai_review_thinking?: boolean;
             /**
              * Assistant Api Key
              * @default
@@ -3468,13 +4572,38 @@ export type components = {
             audiveris_min_image_edge?: number;
             /** Audiveris Path */
             audiveris_path: string;
+            /**
+             * Audiveris Scan Extra Candidates
+             * @default true
+             */
+            audiveris_scan_extra_candidates?: boolean;
+            /**
+             * Audiveris Step Timeout Seconds
+             * @default 120
+             */
+            audiveris_step_timeout_seconds?: number;
             /** Cache Dir */
             cache_dir: string;
             /**
-             * Cache Size Bytes
-             * @default 0
+             * Copista Attention
+             * @default false
              */
-            cache_size_bytes?: number;
+            copista_attention?: boolean;
+            /**
+             * Copista Candidate Floor
+             * @default 1
+             */
+            copista_candidate_floor?: number;
+            /**
+             * Copista Candidates
+             * @default false
+             */
+            copista_candidates?: boolean;
+            /**
+             * Copista Confidence
+             * @default 5
+             */
+            copista_confidence?: number;
             /** Data Dir */
             data_dir: string;
             /**
@@ -3495,6 +4624,11 @@ export type components = {
              */
             jianpu_auto_transpose?: boolean;
             /**
+             * Jianpu Balance Systems
+             * @default true
+             */
+            jianpu_balance_systems?: boolean;
+            /**
              * Jianpu Beat Gap Percent
              * @default 100
              */
@@ -3506,7 +4640,7 @@ export type components = {
             jianpu_break_beams_at_beat?: boolean;
             /**
              * Jianpu Content Scale Percent
-             * @default 88
+             * @default 100
              */
             jianpu_content_scale_percent?: number;
             /**
@@ -3524,11 +4658,15 @@ export type components = {
              * @default 90
              */
             jianpu_lyric_line_gap_percent?: number;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /**
              * Jianpu Lyric Note Gap Percent
              * @default 90
              */
             jianpu_lyric_note_gap_percent?: number;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /**
              * Jianpu Lyric Size Percent
              * @default 100
@@ -3564,17 +4702,35 @@ export type components = {
              * @default 0
              * @enum {integer}
              */
-            jianpu_measures_per_system?: 0 | 3 | 4 | 5;
+            jianpu_measures_per_system?: 0 | 3 | 4 | 5 | 6 | 7 | 8;
+            /**
+             * Jianpu Note Font
+             * @default arial
+             * @enum {string}
+             */
+            jianpu_note_font?: "arial" | "arimo" | "noto-serif";
             /**
              * Jianpu Note Size Percent
              * @default 100
              */
             jianpu_note_size_percent?: number;
             /**
+             * Jianpu Note Weight
+             * @default 700
+             */
+            jianpu_note_weight?: number;
+            /**
+             * Jianpu Page Fill Percent
+             * @default 90
+             */
+            jianpu_page_fill_percent?: number;
+            /**
              * Jianpu Part Gap Percent
              * @default 75
              */
             jianpu_part_gap_percent?: number;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /**
              * Jianpu Short Note Gap Percent
              * @default 20
@@ -3590,6 +4746,8 @@ export type components = {
              * @default 40
              */
             jianpu_system_gap_percent?: number;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /**
              * Jianpu Title Size Percent
              * @default 100
@@ -3600,6 +4758,8 @@ export type components = {
              * @default 80
              */
             jianpu_voice_gap_percent?: number;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /**
              * Measure Number Mode
              * @default row_start
@@ -3625,6 +4785,11 @@ export type components = {
             /** Ocr Provider Options */
             ocr_provider_options?: components["schemas"]["LlmProviderOption"][];
             /**
+             * Omr Max Parallel Pages
+             * @default 2
+             */
+            omr_max_parallel_pages?: number;
+            /**
              * Output Dir
              * @default
              */
@@ -3640,11 +4805,6 @@ export type components = {
              * @enum {string}
              */
             polyphony_mode?: "auto" | "preserve" | "flatten";
-            /**
-             * Show Measure Numbers
-             * @default true
-             */
-            show_measure_numbers?: boolean;
             /**
              * Target Key
              * @default auto
@@ -3665,6 +4825,14 @@ export type components = {
             ai_model?: string | null;
             /** Ai Provider */
             ai_provider?: string | null;
+            /** Ai Review Concurrency */
+            ai_review_concurrency?: number | null;
+            /** Ai Review Effort */
+            ai_review_effort?: ("low" | "high" | "max") | null;
+            /** Ai Review Enabled */
+            ai_review_enabled?: boolean | null;
+            /** Ai Review Thinking */
+            ai_review_thinking?: boolean | null;
             /** Assistant Api Key */
             assistant_api_key?: string | null;
             /** Assistant Base Url */
@@ -3685,6 +4853,18 @@ export type components = {
             audiveris_min_image_edge?: number | null;
             /** Audiveris Path */
             audiveris_path?: string | null;
+            /** Audiveris Scan Extra Candidates */
+            audiveris_scan_extra_candidates?: boolean | null;
+            /** Audiveris Step Timeout Seconds */
+            audiveris_step_timeout_seconds?: number | null;
+            /** Copista Attention */
+            copista_attention?: boolean | null;
+            /** Copista Candidate Floor */
+            copista_candidate_floor?: number | null;
+            /** Copista Candidates */
+            copista_candidates?: boolean | null;
+            /** Copista Confidence */
+            copista_confidence?: number | null;
             /** Enable Omr Ocr */
             enable_omr_ocr?: boolean | null;
             /** Java Home */
@@ -3693,6 +4873,8 @@ export type components = {
             jianpu_annotation_size_percent?: number | null;
             /** Jianpu Auto Transpose */
             jianpu_auto_transpose?: boolean | null;
+            /** Jianpu Balance Systems */
+            jianpu_balance_systems?: boolean | null;
             /** Jianpu Beat Gap Percent */
             jianpu_beat_gap_percent?: number | null;
             /** Jianpu Break Beams At Beat */
@@ -3705,8 +4887,12 @@ export type components = {
             jianpu_header_gap_mm?: number | null;
             /** Jianpu Lyric Line Gap Percent */
             jianpu_lyric_line_gap_percent?: number | null;
+            /** Jianpu Lyric Line Gap Px */
+            jianpu_lyric_line_gap_px?: number | null;
             /** Jianpu Lyric Note Gap Percent */
             jianpu_lyric_note_gap_percent?: number | null;
+            /** Jianpu Lyric Note Gap Px */
+            jianpu_lyric_note_gap_px?: number | null;
             /** Jianpu Lyric Size Percent */
             jianpu_lyric_size_percent?: number | null;
             /** Jianpu Margin Bottom Mm */
@@ -3720,21 +4906,33 @@ export type components = {
             /** Jianpu Measure Duration Check */
             jianpu_measure_duration_check?: boolean | null;
             /** Jianpu Measures Per System */
-            jianpu_measures_per_system?: (0 | 3 | 4 | 5) | null;
+            jianpu_measures_per_system?: (0 | 3 | 4 | 5 | 6 | 7 | 8) | null;
+            /** Jianpu Note Font */
+            jianpu_note_font?: ("arial" | "arimo" | "noto-serif") | null;
             /** Jianpu Note Size Percent */
             jianpu_note_size_percent?: number | null;
+            /** Jianpu Note Weight */
+            jianpu_note_weight?: number | null;
+            /** Jianpu Page Fill Percent */
+            jianpu_page_fill_percent?: number | null;
             /** Jianpu Part Gap Percent */
             jianpu_part_gap_percent?: number | null;
+            /** Jianpu Part Gap Px */
+            jianpu_part_gap_px?: number | null;
             /** Jianpu Short Note Gap Percent */
             jianpu_short_note_gap_percent?: number | null;
             /** Jianpu Syntax Highlight */
             jianpu_syntax_highlight?: boolean | null;
             /** Jianpu System Gap Percent */
             jianpu_system_gap_percent?: number | null;
+            /** Jianpu System Gap Px */
+            jianpu_system_gap_px?: number | null;
             /** Jianpu Title Size Percent */
             jianpu_title_size_percent?: number | null;
             /** Jianpu Voice Gap Percent */
             jianpu_voice_gap_percent?: number | null;
+            /** Jianpu Voice Gap Px */
+            jianpu_voice_gap_px?: number | null;
             /** Measure Number Mode */
             measure_number_mode?: ("all" | "row_start" | "none") | null;
             /** Ocr Api Key */
@@ -3745,14 +4943,14 @@ export type components = {
             ocr_model?: string | null;
             /** Ocr Provider */
             ocr_provider?: string | null;
+            /** Omr Max Parallel Pages */
+            omr_max_parallel_pages?: number | null;
             /** Output Dir */
             output_dir?: string | null;
             /** Pdf Upload Dpi */
             pdf_upload_dpi?: number | null;
             /** Polyphony Mode */
             polyphony_mode?: ("auto" | "preserve" | "flatten") | null;
-            /** Show Measure Numbers */
-            show_measure_numbers?: boolean | null;
             /** Target Key */
             target_key?: ("Cb" | "Gb" | "Db" | "Ab" | "Eb" | "Bb" | "F" | "C" | "G" | "D" | "A" | "E" | "B" | "F#" | "C#") | "auto" | null;
             /** Work Dir */
@@ -3774,49 +4972,20 @@ export type components = {
         /** SourceTextAttachment */
         SourceTextAttachment: {
             anchor: components["schemas"]["TextPlacementAnchor"];
-            /**
-             * Font Size
-             * @default null
-             */
+            /** Font Size */
             font_size?: number | null;
             /** Id */
             id: string;
-            /**
-             * Ocr Confidence
-             * @default null
-             */
+            /** Ocr Confidence */
             ocr_confidence?: number | null;
             /**
              * Role
              * @default other
              */
             role?: string;
-            /** @default null */
             source_bbox?: components["schemas"]["BoundingBox"] | null;
             /** Text */
             text: string;
-        };
-        /** SSEProgressEvent */
-        SSEProgressEvent: {
-            /** Error */
-            error?: string | null;
-            /**
-             * Message
-             * @default
-             */
-            message?: string;
-            /** Percent */
-            percent: number;
-            /** Result */
-            result?: {
-                [key: string]: unknown;
-            } | null;
-            /** Stage */
-            stage: string;
-            /** Status */
-            status: string;
-            /** Task Id */
-            task_id: string;
         };
         /** SuspiciousGlyphDTO */
         SuspiciousGlyphDTO: {
@@ -3880,8 +5049,7 @@ export type components = {
              * @description 关联小节的显示编号（仅小节级诊断提供）
              */
             measure?: string | null;
-            /** Message */
-            message: string;
+            message: components["schemas"]["LocalizedMessage"];
             /**
              * Severity
              * @default error
@@ -3903,8 +5071,19 @@ export type components = {
         };
         /** SyntaxValidateRequest */
         SyntaxValidateRequest: {
+            /**
+             * Editor Session Id
+             * @description 同一编辑器的交互校验只处理最新请求。正式输出忽略此字段。
+             */
+            editor_session_id?: string | null;
             /** Jianpu Text */
             jianpu_text: string;
+            /**
+             * Purpose
+             * @default editor
+             * @enum {string}
+             */
+            purpose?: "editor" | "publication";
         };
         /** SyntaxValidateResponse */
         SyntaxValidateResponse: {
@@ -3912,6 +5091,50 @@ export type components = {
             diagnostics: components["schemas"]["SyntaxDiagnostic"][];
             /** Lyrics */
             lyrics?: components["schemas"]["LyricLineSummary"][];
+        };
+        /** TaskBatchStatusRequest */
+        TaskBatchStatusRequest: {
+            /** Task Ids */
+            task_ids: string[];
+        };
+        /** TaskBatchStatusResponse */
+        TaskBatchStatusResponse: {
+            /** Missing Task Ids */
+            missing_task_ids: string[];
+            /** Statuses */
+            statuses: components["schemas"]["TaskStatusEvent"][];
+        };
+        /** TaskResultResponse */
+        TaskResultResponse: {
+            error?: components["schemas"]["LocalizedMessage"] | null;
+            message?: components["schemas"]["LocalizedMessage"] | null;
+            /** Percent */
+            percent: number;
+            /** Result */
+            result?: (components["schemas"]["ReviewResult"] | components["schemas"]["PipelineResponse"] | components["schemas"]["RecognizeResponse"]) | null;
+            /** Stage */
+            stage: string;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+            /** Updated At */
+            updated_at: number;
+        };
+        /** TaskStatusEvent */
+        TaskStatusEvent: {
+            error?: components["schemas"]["LocalizedMessage"] | null;
+            message?: components["schemas"]["LocalizedMessage"] | null;
+            /** Percent */
+            percent: number;
+            /** Stage */
+            stage: string;
+            /** Status */
+            status: string;
+            /** Task Id */
+            task_id: string;
+            /** Updated At */
+            updated_at: number;
         };
         /** TaskSubmitResponse */
         TaskSubmitResponse: {
@@ -3946,10 +5169,7 @@ export type components = {
              * @enum {string}
              */
             kind: "source_element" | "score_start" | "score_end" | "source_relative";
-            /**
-             * Mapping Confidence
-             * @default null
-             */
+            /** Mapping Confidence */
             mapping_confidence?: number | null;
             /**
              * Offset X
@@ -3961,15 +5181,9 @@ export type components = {
              * @default 0
              */
             offset_y?: number;
-            /**
-             * Relative Y
-             * @default null
-             */
+            /** Relative Y */
             relative_y?: number | null;
-            /**
-             * Source Id
-             * @default null
-             */
+            /** Source Id */
             source_id?: string | null;
         };
         /** UploadPage */
@@ -4014,39 +5228,6 @@ export type components = {
 };
 export type $defs = Record<string, never>;
 export interface operations {
-    send_chat_message_ai_chat_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AiChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AiChatResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_chat_sessions_ai_chat_sessions_get: {
         parameters: {
             query?: never;
@@ -4117,7 +5298,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -4195,7 +5378,7 @@ export interface operations {
             };
         };
     };
-    transcribe_score_ai_transcribe_post: {
+    submit_review_ai_review_tasks_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -4204,7 +5387,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AiTranscribeRequest"];
+                "application/json": components["schemas"]["ReviewSubmission"];
             };
         };
         responses: {
@@ -4214,7 +5397,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskSubmitResponse"];
+                    "application/json": components["schemas"]["TaskSubmitResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_review_ai_review_tasks__run_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": boolean;
                 };
             };
             /** @description Validation Error */
@@ -4294,6 +5508,39 @@ export interface operations {
             };
         };
     };
+    musicxml_batch_to_jianpu_convert_musicxml_to_jianpu_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MusicXmlBatchConvertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicXmlBatchConvertResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     apply_corrections_correct_apply_post: {
         parameters: {
             query?: never;
@@ -4359,6 +5606,37 @@ export interface operations {
             };
         };
     };
+    measure_regions_correct_measure_regions_get: {
+        parameters: {
+            query: {
+                omr_file_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasureRegion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_midi_export_midi_post: {
         parameters: {
             query?: never;
@@ -4411,7 +5689,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExportResponse"];
+                    "application/json": components["schemas"]["ExportMidiTextResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4640,38 +5918,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    head_file_files__file_id__head: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                file_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -4742,6 +5991,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_image_thumbnail_files__file_id__thumbnail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
                 };
             };
             /** @description Validation Error */
@@ -4836,14 +6116,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };
     };
     list_history_history_get: {
         parameters: {
-            query?: never;
+            query?: {
+                before_id?: number | null;
+                limit?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4857,6 +6142,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4964,7 +6258,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -5044,6 +6340,41 @@ export interface operations {
             };
         };
     };
+    rename_batch_history__batch_id__name_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoryDisplayName"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryDisplayName"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reorder_pages_history__batch_id__page_order_patch: {
         parameters: {
             query?: never;
@@ -5056,76 +6387,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BatchPageOrderRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_batch_render_page_ocr_texts_history__batch_id__render_page_ocr_texts_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchRenderPageOcrTextsUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_batch_render_pages_history__batch_id__render_pages_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchRenderPagesUpdate"];
             };
         };
         responses: {
@@ -5219,6 +6480,26 @@ export interface operations {
             };
         };
     };
+    count_history_history_count_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+        };
+    };
     get_history_page_history_pages__page_id__get: {
         parameters: {
             query?: never;
@@ -5272,6 +6553,159 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_page_history_pages__page_id__name_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoryDisplayName"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryDisplayName"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recognition_feed_history_recognition_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognitionFeed"];
+                };
+            };
+        };
+    };
+    recognition_overlay_history_recognition__task_id__overlay__event_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_recognition_phase_history_recognition__task_id__phase_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecognitionPhaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recognition_events_history_recognition_events_get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -5470,6 +6904,39 @@ export interface operations {
             };
         };
     };
+    render_batch_measure_preview_render_batch_measure_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchMeasurePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchMeasurePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     render_final_output_render_final_output_post: {
         parameters: {
             query?: never;
@@ -5602,6 +7069,39 @@ export interface operations {
             };
         };
     };
+    measure_edit_index_render_measure_edit_index_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeasureEditIndexRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeasureEditIndexResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     normalize_jianpu_text_route_render_normalize_jianpu_text_post: {
         parameters: {
             query?: never;
@@ -5622,6 +7122,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NormalizeJianpuTextResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    page_navigation_render_page_navigation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageNavigationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageNavigation"][];
                 };
             };
             /** @description Validation Error */
@@ -5754,6 +7287,79 @@ export interface operations {
             };
         };
     };
+    cache_size_settings_cache_size_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheSizeResponse"];
+                };
+            };
+        };
+    };
+    engine_status_settings_engines_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Engines"];
+                };
+            };
+        };
+    };
+    engine_action_settings_engines_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Engines"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     validate_syntax_syntax_validate_post: {
         parameters: {
             query?: never;
@@ -5804,38 +7410,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SSEProgressEvent"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stream_task_tasks__task_id__stream_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TaskResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5865,6 +7440,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    batch_status_tasks_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskBatchStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskBatchStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

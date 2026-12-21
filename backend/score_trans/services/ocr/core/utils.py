@@ -3,14 +3,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from score_trans.config.settings import (  # noqa: F401
-    OCR_BASE_URL as DEFAULT_OCR_BASE_URL,
-)
-from score_trans.config.settings import (  # noqa: F401
-    OCR_FALLBACK_MODEL as DEFAULT_OCR_FALLBACK_MODEL,
-)
-from score_trans.config.settings import OCR_MODEL as DEFAULT_OCR_MODEL  # noqa: F401
-
 from score_trans.models.score import OCRTextBlock
 
 

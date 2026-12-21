@@ -23,13 +23,11 @@ package org.audiveris.omr.sheet;
 
 import org.audiveris.omr.image.FilterDescriptor;
 import org.audiveris.omr.image.FilterParam;
-import org.audiveris.omr.text.Language;
 import org.audiveris.omr.ui.symbol.MusicFamily;
 import org.audiveris.omr.ui.symbol.MusicFont;
 import org.audiveris.omr.ui.symbol.TextFamily;
 import org.audiveris.omr.ui.symbol.TextFont;
 import org.audiveris.omr.util.param.IntegerParam;
-import org.audiveris.omr.util.param.StringParam;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,15 +80,6 @@ public abstract class Params<P>
     @XmlElement(name = "beam-thickness")
     public IntegerParam beamSpecification;
 
-    /**
-     * This string specifies the dominant language(s).
-     * <p>
-     * For example, <code>eng+ita</code> specification will ask OCR to use English and Italian
-     * dictionaries and only those.
-     */
-    @XmlElement(name = "ocr-languages")
-    public StringParam ocrLanguages;
-
     /** The set of specific processing switches. */
     @XmlElement(name = "processing")
     public ProcessingSwitches switches;
@@ -129,9 +118,6 @@ public abstract class Params<P>
         if (beamSpecification == null)
             beamSpecification = new IntegerParam(null);
 
-        if (ocrLanguages == null)
-            ocrLanguages = new StringParam(null);
-
         if (switches == null)
             switches = new ProcessingSwitches(null, null);
     }
@@ -153,7 +139,6 @@ public abstract class Params<P>
                 && interlineSpecification == null //
                 && barlineSpecification == null //
                 && beamSpecification == null //
-                && ocrLanguages == null //
                 && switches == null;
     }
 
@@ -179,10 +164,6 @@ public abstract class Params<P>
 
         if ((binarizationFilter != null) && !binarizationFilter.isSpecific()) {
             binarizationFilter = null;
-        }
-
-        if ((ocrLanguages != null) && !ocrLanguages.isSpecific()) {
-            ocrLanguages = null;
         }
 
         // A O value means no specific value
@@ -231,7 +212,6 @@ public abstract class Params<P>
         interlineSpecification.setScope(scope);
         barlineSpecification.setScope(scope);
         beamSpecification.setScope(scope);
-        ocrLanguages.setScope(scope);
         switches.setScope(scope);
     }
 
@@ -271,7 +251,6 @@ public abstract class Params<P>
             interlineSpecification.setParent(Scale.defaultInterlineSpecification);
             barlineSpecification.setParent(BarlineHeight.defaultParam);
             beamSpecification.setParent(Scale.defaultBeamSpecification);
-            ocrLanguages.setParent(Language.ocrDefaultLanguages);
             switches.setParent(ProcessingSwitches.getDefaultSwitches());
         }
     }
@@ -309,7 +288,6 @@ public abstract class Params<P>
             interlineSpecification.setParent(book.getInterlineSpecificationParam());
             barlineSpecification.setParent(book.getBarlineHeightParam());
             beamSpecification.setParent(book.getBeamSpecificationParam());
-            ocrLanguages.setParent(book.getOcrLanguagesParam());
             switches.setParent(book.getProcessingSwitches());
         }
     }

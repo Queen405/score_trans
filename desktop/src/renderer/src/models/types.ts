@@ -1,99 +1,20 @@
-export type {
-  LiveJianpuSvgRequest,
-  LiveJianpuSvgResponse,
-  AccidentalMode,
-  AiChatMessage,
-  AiChatRequest,
-  AiChatResponse,
-  AiChatSession,
-  AiTranscribeRequest,
-  AiTranscribeResponse,
-  AiTranscribedPage,
-  BatchRenderPageRequest,
-  BatchRenderRequest,
-  BatchRenderResponse,
-  CacheCleanupResponse,
-  CorrectableEntityDTO,
-  SuspiciousGlyphDTO,
-  CorrectionRequest,
-  CorrectionResponse,
-  EntitiesResponse,
-  ExportMidiRequest,
-  ExportMidiTextRequest,
-  ExportMusicXmlRequest,
-  ExportMusicXmlTextRequest,
-  ExportResponse,
-  FinalOutputRequest,
-  FinalOutputResponse,
-  HistoryBatch,
-  HistoryBatchJianpuTextUpdateRequest,
-  HistoryBatchListItem,
-  HistoryBatchPageOrderRequest,
-  HistoryBatchRenderPageOcrTextsUpdateRequest,
-  HistoryBatchRenderPagesUpdateRequest,
-  HistoryBatchRenderStateResponse,
-  HistoryBatchRenderStateUpdateRequest,
-  HistoryBatchSaveRequest,
-  HistoryCreateRequest,
-  HistoryPage,
-  HistoryPageUpdateRequest,
-  InstrumentProfile,
-  InstrumentProfileCatalog,
-  JianpuRekeyRequest,
-  JianpuRekeyResponse,
-  RekeyAnchorMapping,
-  JianpuSnapshotItem,
-  LlmProviderOption,
-  MeasureNumberMode,
-  MeasuresPerSystem,
-  MusicXmlToJianpuRequest,
-  MusicXmlToJianpuResponse,
-  NormalizeJianpuTextRequest,
-  NormalizeJianpuTextResponse,
-  PerformanceMarkCatalogItem,
-  PipelineByFileIdRequest,
-  PipelineResponse,
-  PolyphonyMode,
-  RecognizeResponse,
-  RenderedSvgPage,
-  RenderJianpuSvgRequest,
-  RenderJianpuSvgResponse,
-  RenderJianpuTextSvgRequest,
-  RenderJianpuTextSvgResponse,
-  RenderPageMeasureRange,
-  RenderPageOcrText,
-  SettingsResponse,
-  SettingsUpdateRequest,
-  SyntaxDiagnostic,
-  LyricLineSummary,
-  SyntaxValidateRequest,
-  SyntaxValidateResponse,
-  SheetEntitiesDTO,
-  SSEProgressEvent,
-  SourceTextAttachment,
-  SyntaxExample,
-  TargetKey,
-  TaskSubmitResponse,
-  TextAnchor,
-  TextPlacementAnchor,
-  RenderedTextBlock,
-  UploadPage,
-  UploadResponse,
-} from './contracts'
+import type { RenderPageMeasureBox } from './contracts'
+
+export type * from './contracts'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 
-export interface StoragePaths {
-  dataDir: string
-  cacheDir: string
-  configPath: string
+export interface PublicationMeasureEdit {
+  box: RenderPageMeasureBox
+  original: string
+  draft: string
 }
 
 export interface LogEntry {
   id: number
-  timestamp: string
+  timestamp: number
   level: 'info' | 'warn' | 'error'
-  message: string
+  message: import('../i18n/notice').Notice
 }
 
 export interface UploadedInputPage {

@@ -1,21 +1,17 @@
 from __future__ import annotations
 
 import re
-from fractions import Fraction
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
-
 from score_trans.domain.jianpu import parse_jianpu_score
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.models.score import JianpuScore
-from score_trans.services.render.engraving.renderer import (
-    PublicationPage,
-    PublicationRenderer,
-)
+from score_trans.services.render.engraving.layout_types import PublicationPage
+from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.engraving.style import PublicationStyle
-
 
 MELODY = "(q6 q#1' q6 q#1' ^> h3') |"
 BASS = "0 ^. [3+#1] ^. [3+#1] ^. [3+#1] & w6, |"
@@ -70,7 +66,7 @@ def test_chord_and_octave_voices_have_clear_ink_gap() -> None:
     chords = [n for n in notes if n.attrib["data-note-token"].startswith("[")]
     bass = next(n for n in notes if n.attrib["data-note-token"] == "w6,")
     chord_bottom = max(_box(n)[1] + _box(n)[3] for n in chords)
-    assert _box(bass)[1] - chord_bottom >= 18 - 0.01
+    assert _box(bass)[1] - chord_bottom >= PublicationStyle().voice_clearance - 0.01
 
 
 def test_polyphonic_upper_part_pushes_next_part_down() -> None:
@@ -257,13 +253,20 @@ def test_sustained_voice_overlaps_later_entry_even_after_visual_split() -> None:
         n.attrib["data-source-id"]: n
         for n in _notes(PublicationRenderer().render_scores([score])[0])
     }
-    assert _baseline(notes["sustain"]) > _baseline(notes["later"]) + 38
+    assert _baseline(notes["sustain"]) - _baseline(notes["later"]) >= (
+        PublicationStyle().voice_row_gap - 0.01
+    )
+    later_top = _box(notes["later"])[1]
+    assert _box(notes["sustain"])[1] > later_top + _box(notes["later"])[3]
     assert _x(notes["sustain"]) < _x(notes["later"])
 
 
 def test_full_fixture_playback_and_source_mapping_is_preserved() -> None:
-    from score_trans.domain.playback_timeline import measure_boundaries, to_tick
     from score_trans.config.settings import MIDI_TICKS_PER_BEAT
+    from score_trans.domain.playback.playback_timeline import (
+        measure_boundaries,
+        to_tick,
+    )
 
     text = (Path(__file__).parent / "fixtures/piano_polyphonic.jianpu").read_text(
         encoding="utf-8"

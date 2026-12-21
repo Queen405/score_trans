@@ -1,0 +1,352 @@
+import { notice, errorNotice } from '../i18n/notice'
+import { useHistoryList } from './useHistoryList'
+import { useRestoredFiles } from './useRestoredFiles'
+import { useWorkspaceStore } from '../stores/workspace'
+import { useSettingsStore } from '../stores/settings'
+import { useLogStore } from '../stores/log'
+import { t } from '../i18n'
+import { useMessage } from 'naive-ui'
+import type { usePublicationState } from './usePublicationState'
+import { nextTick, onMounted, onUnmounted, ref, type Ref } from 'vue'
+import type { HistoryBatchListItem, HistoryBatch, HistoryPage } from '../models/types'
+import { listenHistoryPagePatched, listenHistoryUpdated } from '../utils/historyEvents'
+import { useHistoryDetails } from './useHistoryDetails'
+import { loadHistoryBatch, useHistoryPageSelection, type HistoryPageNameClick } from './useHistoryPageSelection'
+import { useHistoryReorder } from './useHistoryReorder'
+import { useHistoryRename } from './useHistoryRename'
+import { useHistoryDeletion } from './useHistoryDeletion'
+
+const HISTORY_NAME_CLICK_DELAY = 500
+
+interface HistoryBrowserOptions {
+  publication: ReturnType<typeof usePublicationState>
+  persistUnsavedBeforeReplace: (action: 'restore') => Promise<boolean>
+  flashCurrentPageSection: (source: string) => void
+  hasPendingMeasureEdit: () => boolean
+  editorTransposing: Readonly<Ref<boolean>>
+  editMode: Ref<boolean>
+}
+
+/** 历史面板只协调当前选择与工作区恢复。单击可以预览，双击重命名时撤回临时选择。 */
+export function useHistoryBrowser({
+  publication, persistUnsavedBeforeReplace, flashCurrentPageSection,
+  hasPendingMeasureEdit, editorTransposing, editMode,
+}: HistoryBrowserOptions) {
+  const store = useWorkspaceStore()
+  const settings = useSettingsStore()
+  const message = useMessage()
+  const log = useLogStore()
+  const { previousEngineRender, isViewingFinal, layoutEditorOpen, finalRenderPageIndex, setFinalSvgFileIds, currentPageSvgIds } = publication
+
+  const pendingHistoryPageId = ref<number | null>(null)
+  let historyPageNameClick: HistoryPageNameClick | null = null
+  let historyNameClickTimer: ReturnType<typeof setTimeout> | undefined
+  let lastHistoryBatchNameClick: {
+    batch: HistoryBatchListItem
+    previousBatchId: number | null
+    selection: number
+    event: MouseEvent
+  } | null = null
+
+  const historyOpen = ref(false)
+  let stopHistoryUpdatedListener: (() => void) | null = null
+  let stopHistoryPagePatchedListener: (() => void) | null = null
+  let restoreSelection = 0
+  let restoredPages: HistoryPageNameClick['previousRestoredPages'] = new Map()
+  useRestoredFiles(id => restoredPages.get(id))
+
+  const list = useHistoryList((refresh): void => { details.refreshSummary(refresh) })
+  const details = useHistoryDetails(list)
+  const { expandedBatchId, expandedPages, fetchStableHistoryBatch } = details
+  const pendingEdit = () => hasPendingMeasureEdit() || editorTransposing.value || layoutEditorOpen.value || editMode.value
+  const { loadedSourceId, selectLoadedPage, needsConfirmedHistoryPageClick, undoSourcePreview } = useHistoryPageSelection({ expandedBatchId, persistUnsavedBeforeReplace, hasPendingEditorAction: pendingEdit })
+  const deletion = useHistoryDeletion(list, details)
+  const { isReordering, ...reorder } = useHistoryReorder(details, cancelHistoryNameClick, pendingEdit, () => {
+    setFinalSvgFileIds([])
+    isViewingFinal.value = false
+  })
+  const { beginRename, ...rename } = useHistoryRename(details, isReordering)
+
+  onMounted(() => {
+    if (!settings.loaded) void settings.load()
+    list.loadHistory()
+    stopHistoryUpdatedListener = listenHistoryUpdated(() => {
+      details.invalidateDetails()
+      void list.loadHistory(false, { refreshExpanded: false })
+    })
+    stopHistoryPagePatchedListener = listenHistoryPagePatched(details.handleHistoryPagePatched)
+  })
+
+  onUnmounted(() => {
+    cancelHistoryNameClick()
+    restoreSelection++
+
+    stopHistoryUpdatedListener?.()
+    stopHistoryUpdatedListener = null
+    stopHistoryPagePatchedListener?.()
+    stopHistoryPagePatchedListener = null
+  })
+
+  function toggleHistory() {
+    cancelHistoryNameClick()
+    lastHistoryBatchNameClick = null
+    historyOpen.value = !historyOpen.value
+    if (historyOpen.value) list.loadHistory(false, { refreshExpanded: false })
+  }
+
+  async function toggleBatchExpand(batchId: number) {
+    invalidateHistorySelection()
+    await details.changeExpandedBatch(batchId)
+  }
+
+  async function handleRestorePage(page: HistoryPage, click?: HistoryPageNameClick): Promise<void> {
+    if (store.isBusy) {
+      message.warning(t('convert.history.recognizingRestore'))
+      return
+    }
+
+    const batchId = expandedBatchId.value
+    if (!batchId) return
+
+    const selection = ++restoreSelection
+    if (click) click.selection = selection
+    const previousWorkspace = store.currentBatchId
+    const current = () => selection === restoreSelection && expandedBatchId.value === batchId
+      && store.currentBatchId === previousWorkspace
+    const sourceId = loadedSourceId(page)
+    if (sourceId !== undefined) return selectLoadedPage(sourceId, current, click)
+    if (!click && !(await persistUnsavedBeforeReplace('restore'))) return
+    if (!current()) return
+    const revision = () => JSON.stringify(store.captureBatchChangeRevision(previousWorkspace))
+    const captured = revision()
+
+    let batch: HistoryBatch | null
+    try {
+      batch = await fetchStableHistoryBatch(batchId)
+    } catch (error: unknown) {
+      if (current()) log.addError(notice('convert.history.refreshDetailFailed', {
+        msg: errorNotice(error),
+      }))
+      return
+    }
+    if (!batch || !current()) return
+    if (revision() !== captured) {
+      message.info(t('convert.history.updatingRetry'))
+      return
+    }
+    if (click && (store.isBusy || needsConfirmedHistoryPageClick(batch.pages))) {
+      if (historyPageNameClick === click) {
+        click.deferred = true
+        pendingHistoryPageId.value = page.id
+      } else {
+        await handleRestorePage(page)
+      }
+      return
+    }
+
+    await applyHistoryBatch(batch, page, selection, click)
+  }
+
+  async function applyHistoryBatch(
+    batch: HistoryBatch, page: HistoryPage, selection: number, click?: HistoryPageNameClick,
+  ): Promise<void> {
+    const allPages = batch.pages
+    const pageIndex = allPages.findIndex((entry) => entry.id === page.id)
+    if (pageIndex < 0) return
+    const preview = click && historyPageNameClick === click ? click : null
+    const { retainedBatchIds, layoutVersionChanged, files } = loadHistoryBatch(store, batch, pageIndex, !!preview)
+    restoredPages = files
+    const restoredBatchId = store.currentBatchId
+    const stillRestored = () => selection === restoreSelection && restoredBatchId === store.currentBatchId
+    const flashRestoredPage = () => flashCurrentPageSection('convert.log.sourceHistoryRestore')
+    const finishRestore = () => {
+      if (!stillRestored()) return
+      previousEngineRender.value = layoutVersionChanged
+        ? { batchId: restoredBatchId, text: store.currentBatchJianpuText }
+        : null
+      if (!preview) flashRestoredPage()
+      const restored = allPages[pageIndex]
+      for (const reason of restored?.error_message ?? []) {
+        log.addLog(notice('issue.historyEntry', { name: restored.input_file_name, reason }),
+          restored.status === 'failed' ? 'error' : 'warn')
+      }
+      message.success(t('convert.history.restored', { count: allPages.length }))
+    }
+    isViewingFinal.value = false
+    if (preview) {
+      // 确认单击前保留原批次，让双击重命名可以撤销这次打开。
+      preview.openedBatchId = restoredBatchId
+      preview.retainedBatchIds = retainedBatchIds
+      preview.finishRestore = finishRestore
+      void nextTick(() => {
+        if (historyPageNameClick === preview && stillRestored()) flashRestoredPage()
+      })
+      return
+    }
+    await nextTick()
+    finishRestore()
+  }
+  function historyBatchName(batch: HistoryBatchListItem): string {
+    return batch.display_name || batch.first_file_name || t('convert.history.unknown')
+  }
+
+  function historyPageName(page: HistoryPage, index: number): string {
+    return page.display_name || page.input_file_name || t('convert.history.pageN', { n: index + 1 })
+  }
+
+  function handleHistoryBatchNameClick(event: MouseEvent, batch: HistoryBatchListItem): void {
+    const previousBatchId = expandedBatchId.value
+    void toggleBatchExpand(batch.id)
+    if (event.detail === 1) {
+      lastHistoryBatchNameClick = { batch, previousBatchId, selection: restoreSelection, event }
+    }
+  }
+
+  function handleHistoryBatchSecondClick(event: MouseEvent): void {
+    const first = lastHistoryBatchNameClick
+    lastHistoryBatchNameClick = null
+    if (!first || event.detail === 0 || first.selection !== restoreSelection) return
+    const expectedBatchId = first.previousBatchId === first.batch.id ? null : first.batch.id
+    if (expandedBatchId.value !== expectedBatchId) return
+
+    // Switching batches can move the clicked title when the previous batch collapses.
+    const sameSpot = Math.abs(event.clientX - first.event.clientX) <= 4
+      && Math.abs(event.clientY - first.event.clientY) <= 4
+    const movedTitle = event.target !== first.event.target
+      && event.timeStamp - first.event.timeStamp <= HISTORY_NAME_CLICK_DELAY
+    if (!sameSpot || (event.detail < 2 && !movedTitle)) return
+
+    event.preventDefault()
+    event.stopPropagation()
+    void toggleBatchExpand(first.previousBatchId ?? first.batch.id)
+    void openHistoryRename('batch', first.batch.id, historyBatchName(first.batch))
+  }
+
+  function cancelHistoryNameClick(): void {
+    if (historyNameClickTimer !== undefined) clearTimeout(historyNameClickTimer)
+    historyNameClickTimer = undefined
+    pendingHistoryPageId.value = null
+    const click = historyPageNameClick
+    historyPageNameClick = null
+    if (click?.retainedBatchIds.length) store.releaseInactiveBatches(click.retainedBatchIds)
+  }
+
+  function handleHistoryPageNameClick(event: MouseEvent, page: HistoryPage): void {
+    if (event.detail > 1) return
+    cancelHistoryNameClick()
+    if (event.detail === 0 || store.isBusy) {
+      void handleRestorePage(page)
+      return
+    }
+
+    const click: HistoryPageNameClick = {
+      pageId: page.id,
+      previousBatchId: store.currentBatchId,
+      previousPageId: store.currentPage?.id ?? null,
+      previousRestoredPages: restoredPages,
+      wasViewingFinal: isViewingFinal.value,
+      previousRenderPageIndex: finalRenderPageIndex.value,
+      selection: restoreSelection,
+      deferred: needsConfirmedHistoryPageClick(expandedPages.value, page),
+      previewSourceId: null,
+      openedBatchId: null,
+      retainedBatchIds: [],
+      finishRestore: null,
+    }
+    historyPageNameClick = click
+    historyNameClickTimer = setTimeout(() => {
+      if (historyPageNameClick !== click) return
+      cancelHistoryNameClick()
+      if (click.deferred && click.selection === restoreSelection) {
+        void handleRestorePage(page)
+      } else {
+        click.finishRestore?.()
+      }
+    }, HISTORY_NAME_CLICK_DELAY)
+
+    if (click.deferred) {
+      pendingHistoryPageId.value = page.id
+    } else {
+      void handleRestorePage(page, click)
+    }
+  }
+
+  async function renameHistoryPage(page: HistoryPage, name: string): Promise<void> {
+    const click = historyPageNameClick
+    let restoredPreviousPage = false
+    if (click?.pageId === page.id && click.selection === restoreSelection) {
+      restoreSelection++
+      undoSourcePreview(click)
+      if (click.openedBatchId !== null && store.currentBatchId === click.openedBatchId
+        && !store.isBusy && !needsConfirmedHistoryPageClick([])) {
+        restoredPages = click.previousRestoredPages
+        if (click.previousBatchId === null) {
+          store.discardCurrentBatch()
+        } else {
+          store.selectBatch(click.previousBatchId)
+          if (click.previousPageId) store.selectPageById(click.previousPageId)
+          store.releaseInactiveBatches([click.openedBatchId])
+        }
+        // 撤销预览只释放临时打开的批次。
+        historyPageNameClick = null
+        restoredPreviousPage = true
+      }
+    }
+    await openHistoryRename('page', page.id, name)
+    if (restoredPreviousPage && click?.wasViewingFinal && store.currentBatchId === click.previousBatchId) {
+      const ids = store.currentBatchRenderPageFileIds
+      setFinalSvgFileIds(ids.length ? ids : currentPageSvgIds())
+      finalRenderPageIndex.value = click.previousRenderPageIndex
+      isViewingFinal.value = true
+    }
+  }
+
+  async function openHistoryRename(kind: 'batch' | 'page', id: number, name: string): Promise<void> {
+    const click = historyPageNameClick
+    if (click && click.openedBatchId === null && click.selection === restoreSelection) {
+      restoreSelection++
+    }
+    cancelHistoryNameClick()
+    lastHistoryBatchNameClick = null
+    await beginRename(kind, id, name)
+  }
+
+  function historySourceLabel(batch: HistoryBatchListItem): string {
+    return batch.source_types?.map((type) => t(`convert.history.sourceTypes.${type}`)).join(' / ')
+      || t('convert.history.sourceTypes.unknown')
+  }
+
+  function formatTime(iso: string): string {
+    if (!iso) return ''
+    const d = new Date(iso.replace(' ', 'T'))
+    if (isNaN(d.getTime())) return iso
+    const p = (n: number) => String(n).padStart(2, '0')
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  }
+
+  function historyStatusClass(status: string): string {
+    if (status === 'completed') return 'ok'
+    if (status === 'processing' || status === 'pending' || status === 'waiting' || status === 'transcription_pending') return 'processing'
+    if (status === 'unrecognized') return 'unrecognized'
+    return 'err'
+  }
+
+  async function handleHistoryPageClick(page: HistoryPage): Promise<void> {
+    cancelHistoryNameClick()
+    await handleRestorePage(page)
+  }
+  function invalidateHistorySelection() {
+    restoreSelection++
+    cancelHistoryNameClick()
+  }
+
+  return {
+    ...list, ...deletion, ...rename, ...reorder,
+    invalidateHistorySelection, pendingHistoryPageId, historyOpen,
+    expandedBatchId, expandedPages, loadingBatchId: details.loadingBatchId,
+    toggleHistory, toggleBatchExpand, historyBatchName, historyPageName,
+    handleHistoryBatchNameClick, handleHistoryBatchSecondClick, cancelHistoryNameClick,
+    handleHistoryPageNameClick, renameHistoryPage, openHistoryRename, historySourceLabel,
+    formatTime, historyStatusClass, handleHistoryPageClick,
+  }
+}

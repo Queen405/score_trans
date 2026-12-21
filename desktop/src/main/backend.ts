@@ -1,11 +1,12 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { app } from 'electron'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { app, dialog } from 'electron'
+import { t } from './locale'
 import path from 'path'
 import http from 'http'
 import net from 'net'
 import { existsSync } from 'fs'
 import { randomBytes } from 'crypto'
-import { loadStoragePaths } from './storage'
+import { applyPendingStorage, activeStoragePaths } from './storage'
 import { terminateChildProcess } from './backendLifecycle'
 
 const DEFAULT_PORT = 19200
@@ -27,12 +28,27 @@ export class BackendProcess {
 
   async start(): Promise<void> {
     if (this.process) await this.stop()
-    const isDev = !app.isPackaged
+    const { command, cwd, env } = backendRuntime()
+    try {
+      await applyPendingStorage(file => new Promise<void>((resolve, reject) => {
+        const args = app.isPackaged ? ['--apply-storage', file] : ['-m', 'score_trans.exec.relocate', file]
+        execFile(command, args, { cwd, env, windowsHide: true }, (error, _, stderr) => {
+          if (error) reject(new Error(stderr || error.message))
+          else resolve()
+        })
+      }))
+    } catch (error) {
+      dialog.showErrorBox(t('storage.failed'), String(error))
+    }
     this.port = await findAvailablePort(this.port)
     this.baseURL = `http://127.0.0.1:${this.port}`
-    const storagePaths = loadStoragePaths()
+    const storagePaths = activeStoragePaths()
     const backendEnv = {
-      ...process.env,
+      ...env,
+      ...(app.isPackaged ? {
+        TEMP: app.getPath('temp'), TMP: app.getPath('temp'), TMPDIR: app.getPath('temp'),
+        SCORE_TRANS_EXPORT_DIR: path.join(storagePaths.dataDir, '..', 'exports'),
+      } : {}),
       SCORE_TRANS_DATA_DIR: storagePaths.dataDir,
       SCORE_TRANS_CACHE_DIR: storagePaths.cacheDir,
       SCORE_TRANS_API_TOKEN: this.apiToken,
@@ -44,38 +60,10 @@ export class BackendProcess {
         'http://localhost:5173,http://127.0.0.1:5173,null',
     }
 
-    let child: ChildProcess
-    const isWindows = process.platform === 'win32'
-    if (isDev) {
-      const projectRoot = resolveProjectRoot()
-      const localPython = path.join(
-        projectRoot, '.venv', isWindows ? 'Scripts' : 'bin', isWindows ? 'python.exe' : 'python',
-      )
-      const pythonExe = existsSync(localPython) ? localPython : 'python'
-      const backendPath = path.join(projectRoot, 'backend')
-      const pythonPath = [backendPath, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)
-
-      child = spawn(pythonExe, [
-        '-m', 'uvicorn',
-        'score_trans.api.app:create_app',
-        '--factory',
-        '--host', '127.0.0.1',
-        '--port', String(this.port),
-      ], {
-        stdio: 'pipe',
-        cwd: projectRoot,
-        env: { ...backendEnv, PYTHONPATH: pythonPath },
-        windowsHide: true,
-      })
-    } else {
-      const resourcesPath = process.resourcesPath
-      const exePath = path.join(resourcesPath, 'backend', isWindows ? 'backend.exe' : 'backend')
-      const backendCwd = path.join(resourcesPath, 'backend')
-      child = spawn(exePath, [
-        '--host', '127.0.0.1',
-        '--port', String(this.port),
-      ], { stdio: 'pipe', windowsHide: true, cwd: backendCwd, env: backendEnv })
-    }
+    const args = app.isPackaged ? [] : ['-m', 'uvicorn', 'score_trans.api.app:create_app', '--factory']
+    const child = spawn(command, [...args, '--host', '127.0.0.1', '--port', String(this.port)], {
+      stdio: 'pipe', windowsHide: true, cwd, env: backendEnv,
+    })
     this.process = child
 
     child.stdout?.on('data', (data: Buffer) => {
@@ -153,6 +141,20 @@ export class BackendProcess {
   getApiToken(): string {
     return this.apiToken
   }
+}
+
+/** 维护命令与 HTTP 服务使用同一套可执行文件和工作目录。 */
+function backendRuntime() {
+  const windows = process.platform === 'win32'
+  if (app.isPackaged) {
+    const cwd = path.join(process.resourcesPath, 'backend')
+    return { command: path.join(cwd, windows ? 'backend.exe' : 'backend'), cwd, env: process.env }
+  }
+  const cwd = resolveProjectRoot()
+  const command = path.join(cwd, '.venv', windows ? 'Scripts/python.exe' : 'bin/python')
+  if (!existsSync(command)) throw new Error(`Missing virtual environment: ${command}`)
+  const pythonPath = [path.join(cwd, 'backend'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter)
+  return { command, cwd, env: { ...process.env, PYTHONPATH: pythonPath } }
 }
 
 function resolveProjectRoot(): string {

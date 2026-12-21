@@ -1,28 +1,60 @@
 <template>
-  <div ref="rootRef" class="live-preview">
-    <div v-if="svg" ref="hostRef" class="live-svg" v-html="safeSvg" />
-    <div v-else class="live-status">{{ loading ? t('components.liveJianpuPreview.rendering') : t('components.liveJianpuPreview.inputHint') }}</div>
-    <div v-if="loading && svg" class="live-loading" role="status">{{ t('components.liveJianpuPreview.rendering') }}</div>
-    <div v-if="error" class="live-error" role="status">
+  <div
+    ref="rootRef"
+    class="live-preview"
+  >
+    <div
+      v-if="svg"
+      ref="hostRef"
+      class="live-svg"
+    />
+    <div
+      v-else
+      class="live-status"
+    >
+      {{ loading ? t('components.liveJianpuPreview.rendering') : t('components.liveJianpuPreview.inputHint') }}
+    </div>
+    <div
+      v-if="loading && svg"
+      class="live-loading"
+      role="status"
+    >
+      {{ t('components.liveJianpuPreview.rendering') }}
+    </div>
+    <div
+      v-if="error"
+      class="live-error"
+      role="status"
+    >
       <span v-if="svg">{{ t('components.liveJianpuPreview.showLastPreview') }} </span>{{ error }}
     </div>
-    <div v-else-if="warnings?.length" class="live-warning" role="status">
-      <div v-for="warning in warnings" :key="warning.id">{{ warning.message }}</div>
+    <div
+      v-else-if="warnings?.length"
+      class="live-warning"
+      role="status"
+    >
+      <div
+        v-for="warning in warnings"
+        :key="warning.id"
+      >
+        {{ present(warning.message) }}
+      </div>
     </div>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue"
+import { onMounted, onUnmounted, ref, watch } from "vue"
 import type { SyntaxDiagnostic } from '../models/types'
 import { sanitizeSvg } from "../utils/svgSanitizer"
-import { t } from '../i18n'
+import { t, present } from '../i18n'
 
 const props = defineProps<{ svg: string; loading?: boolean; error?: string; warnings?: SyntaxDiagnostic[] }>()
-const safeSvg = computed(() => sanitizeSvg(props.svg).outerHTML)
 const rootRef = ref<HTMLDivElement | null>(null)
 const hostRef = ref<HTMLDivElement | null>(null)
+let resizeObserver: ResizeObserver | undefined
 
 const CONTENT_PADDING = 12
+const LIVE_PREVIEW_SCALE = 1.2
 
 interface ContentBox {
   x: number
@@ -54,7 +86,7 @@ function contentBBox(svg: SVGSVGElement): ContentBox | null {
 function fitSvg(): void {
   const root = rootRef.value
   const svg = hostRef.value?.querySelector("svg")
-  if (!root || !svg || svg.hasAttribute("data-live-fit")) return
+  if (!root || !root.clientWidth || !root.clientHeight || !svg || svg.hasAttribute("data-live-fit")) return
   for (const chrome of Array.from(
     svg.querySelectorAll(".page-background, .page-number, text[opacity='0']"),
   )) {
@@ -68,13 +100,24 @@ function fitSvg(): void {
     "viewBox",
     `${bbox.x - CONTENT_PADDING} ${bbox.y - CONTENT_PADDING} ${width} ${height}`,
   )
-  svg.setAttribute("width", `${width}`)
-  svg.setAttribute("height", `${height}`)
+  svg.setAttribute("width", `${width * LIVE_PREVIEW_SCALE}`)
+  svg.setAttribute("height", `${height * LIVE_PREVIEW_SCALE}`)
   svg.setAttribute("data-live-fit", "")
 }
 
-watch(() => [props.svg, props.loading], () => { void nextTick(fitSvg) })
-onMounted(() => { void nextTick(fitSvg) })
+// 清洗后的节点直接挂载，避免将 SVG 序列化再交给 HTML 解析器。
+watch([hostRef, () => props.svg], ([host, source]) => {
+  if (!host || !source) return
+  host.replaceChildren(sanitizeSvg(source))
+  fitSvg()
+}, { flush: 'post' })
+onMounted(() => {
+  if (!rootRef.value) return
+  // 工作台隐藏时无法测量 SVG，重新显示后由尺寸变化触发适配。
+  resizeObserver = new ResizeObserver(fitSvg)
+  resizeObserver.observe(rootRef.value)
+})
+onUnmounted(() => resizeObserver?.disconnect())
 </script>
 <style scoped>
 .live-preview {
@@ -82,6 +125,10 @@ onMounted(() => { void nextTick(fitSvg) })
   height: 100%;
   overflow: hidden;
   background: var(--panel-bg, #fff);
+}
+
+.theme-dark .live-preview {
+  background: var(--bg-base);
 }
 
 .live-svg {
@@ -96,6 +143,15 @@ onMounted(() => { void nextTick(fitSvg) })
 .live-svg:deep(svg) {
   display: block;
   flex: none;
+}
+
+.theme-dark .live-svg {
+  background: var(--score-preview-paper);
+}
+
+.live-svg:deep(svg[data-live-fit]) {
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .live-status {

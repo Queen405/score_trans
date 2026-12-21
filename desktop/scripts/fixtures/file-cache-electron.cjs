@@ -1,9 +1,6 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
 const http = require('node:http')
-const path = require('node:path')
 const { app, BrowserWindow } = require('electron')
-const ts = require('typescript')
 
 app.setPath('userData', process.env.SCORE_TRANS_TEST_USER_DATA)
 app.disableHardwareAcceleration()
@@ -42,12 +39,7 @@ async function run() {
   const origin = await listen(frontend)
   await app.whenReady()
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
-  const sourcePath = path.resolve(__dirname, '../../src/renderer/src/api/client.ts')
-  const compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-    fileName: sourcePath,
-  }).outputText
-  const moduleURL = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
+  const { apiClientUrl: moduleURL } = await import('../lib/i18n-stub.mjs')
   await window.loadURL(origin)
   const result = await window.webContents.executeJavaScript(`(async () => {
     const baseURL = ${JSON.stringify(baseURL)};

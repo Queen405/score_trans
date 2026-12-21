@@ -19,8 +19,15 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.relation;
 
+import org.audiveris.omr.constant.Constant;
+import org.audiveris.omr.constant.ConstantSet;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sig.inter.Inter;
 import org.audiveris.omr.sig.inter.MultipleRestInter;
@@ -46,6 +53,10 @@ import javax.xml.bind.annotation.XmlRootElement;
 public class MultipleRestSerifRelation
         extends AbstractStemConnection
 {
+    //~ Static fields/initializers -----------------------------------------------------------------
+
+    private static final Constants constants = new Constants();
+
     //~ Instance fields ----------------------------------------------------------------------------
 
     /**
@@ -88,6 +99,16 @@ public class MultipleRestSerifRelation
     public HorizontalSide getRestSide ()
     {
         return restSide;
+    }
+
+    //----------------//
+    // getSourceCoeff //
+    //----------------//
+    @Override
+    protected double getSourceCoeff ()
+    {
+        // The serifs can support the rest before its measure count is available.
+        return constants.restSupportCoeff.getValue();
     }
 
     //----------------//
@@ -159,5 +180,18 @@ public class MultipleRestSerifRelation
     public void setRestSide (HorizontalSide restSide)
     {
         this.restSide = restSide;
+    }
+
+    //~ Inner Classes ------------------------------------------------------------------------------
+
+    //-----------//
+    // Constants //
+    //-----------//
+    private static class Constants
+            extends ConstantSet
+    {
+        private final Constant.Ratio restSupportCoeff = new Constant.Ratio(
+                1.0,
+                "Support provided by a vertical serif to a multiple rest");
     }
 }

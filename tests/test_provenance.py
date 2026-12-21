@@ -6,20 +6,23 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from pathlib import Path
 
-import score_trans.domain.write.jianpu_text as jianpu_writer
+import score_trans.domain.write.jianpu.pitch_anchors as pitch_anchors
+import score_trans.domain.write.jianpu.text_anchors as jianpu_writer
 from score_trans.domain.parse.jianpu_text import parse_jianpu_score
-from score_trans.domain.parse.musicxml import _note_provenance, musicxml_to_score
-from score_trans.domain.provenance import apply_text_anchors
+from score_trans.domain.parse.musicxml import musicxml_to_scores
+from score_trans.domain.parse.xml.sources import _note_provenance
+from score_trans.domain.sources.provenance import apply_text_anchors
 from score_trans.domain.write.jianpu_text import score_to_jianpu_document
-from score_trans.exec.render.actions import RenderActions, _tag_score_source_page
 from score_trans.models.history.entities import HistoryPage
 from score_trans.models.provenance.schemas import TextAnchor
 from score_trans.models.render.schemas import BatchRenderPageRequest, BatchRenderRequest
 from score_trans.models.score import Event, JianpuPitch, JianpuScore, Measure
 from score_trans.services.history.history_service import HistoryService
 from score_trans.services.overlay.overlay_service import OverlayService
+from score_trans.services.render.batch import BatchPublication
 from score_trans.services.render.engraving.renderer import PublicationRenderer
 from score_trans.services.render.main import render_score_svg
+from score_trans.services.render.source_ranges import _tag_score_source_page
 
 
 def _unmarked_sextuplet_musicxml(group_count: int = 4) -> str:
@@ -57,32 +60,49 @@ def _unmarked_sextuplet_musicxml(group_count: int = 4) -> str:
 
 
 def test_partial_six_note_beam_pattern_is_not_inferred_as_sextuplet() -> None:
-    score = musicxml_to_score(_unmarked_sextuplet_musicxml(group_count=1))
+    score = musicxml_to_scores(_unmarked_sextuplet_musicxml(group_count=1))[0]
 
     assert all(event.tuplet_count is None for event in score.measures[0].events)
 
 
-def test_unmarked_complete_sextuplet_beams_restore_text_render_and_provenance() -> None:
-    score = musicxml_to_score(_unmarked_sextuplet_musicxml())
+def test_unmarked_beams_keep_original_duration_dots_and_provenance() -> None:
+    score = musicxml_to_scores(_unmarked_sextuplet_musicxml())[0]
     events = score.measures[0].events
     document = score_to_jianpu_document(score)
     svg = render_score_svg(score)
 
     group_ids = [event.tuplet_id for event in events]
     assert len(events) == 24
-    assert all(event.duration == Fraction(1, 6) for event in events)
-    assert all(event.tuplet_count == 6 for event in events)
-    assert [group_ids.count(group_ids[index]) for index in range(0, 24, 6)] == [
-        6,
-        6,
-        6,
-        6,
+    assert [event.duration for event in events] == [
+        Fraction(3, 8) if i == 3 else Fraction(1, 4) for i in range(24)
     ]
-    assert document.text.count("$") == 8
-    assert svg.count('class="tuplet-bracket"') == 4
+    assert all(event.tuplet_count is None for event in events)
+    assert group_ids == [None] * 24
+    assert "$" not in document.text
+    assert document.text.count(".") == 1
+    assert 'class="tuplet-bracket"' not in svg
     assert {f"s1:i{100 + index}" for index in range(24)} <= {
         anchor.source_id for anchor in document.anchors
     }
+
+
+def test_tuplet_tremolo_and_weighted_chord_keep_separate_anchors() -> None:
+    score = parse_jianpu_score("instrument=ruan\n1=C\n4/4\nh$^l [4+2] ^l h[4+2]$ 1 2 |")
+    chord = score.measures[0].events[1]
+    chord.source_roles["tuplet"] = ["s1:i61"]
+    chord.source_roles["ornament"] = ["s1:i62"]
+    chord.pitches[0].source_id = "s1:i63"
+    document = score_to_jianpu_document(score)
+    raw = document.text.encode("utf-16-le")
+    spans = {
+        item.source_id: raw[2 * item.start_utf16 : 2 * item.end_utf16].decode(
+            "utf-16-le"
+        )
+        for item in document.anchors
+    }
+    assert spans["s1:i61"] == "$"
+    assert spans["s1:i62"] == "^l"
+    assert spans["s1:i63"] == "4"
 
 
 def test_musicxml_provenance_produces_exact_utf16_anchors() -> None:
@@ -114,7 +134,7 @@ def test_musicxml_provenance_produces_exact_utf16_anchors() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     selected = {
         anchor.source_id: _utf16_slice(
             document.text, anchor.start_utf16, anchor.end_utf16
@@ -150,7 +170,7 @@ def test_implicit_accidental_provenance_anchors_to_pitch_digit() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml, target_key="auto"))
+    document = score_to_jianpu_document(musicxml_to_scores(xml, target_key="auto")[0])
     selected = {
         anchor.source_id: _utf16_slice(
             document.text, anchor.start_utf16, anchor.end_utf16
@@ -179,7 +199,7 @@ def test_augmentation_dot_provenance_produces_clickable_text_anchor() -> None:
     </score-partwise>
     """
 
-    score = musicxml_to_score(xml)
+    score = musicxml_to_scores(xml)[0]
     event = score.measures[0].events[0]
     document = score_to_jianpu_document(score)
 
@@ -222,7 +242,7 @@ def test_native_overlay_contract_is_validated(tmp_path: Path) -> None:
     source_map.write_text(
         json.dumps(
             {
-                "version": 1,
+                "version": 3,
                 "sheets": [
                     {
                         "sheet_index": 1,
@@ -248,7 +268,9 @@ def test_render_map_contains_selector_and_bbox(tmp_path: Path) -> None:
     score.measures[0].events[0].source_ids = ["s1:i10"]
     renderer = PublicationRenderer()
     pages = renderer.render_scores([score])
-    paths = renderer.write_pages(pages, tmp_path / "page.svg")
+    from score_trans.services.render.publication_files import write_pages
+
+    paths = write_pages(pages, tmp_path / "page.svg")
     render_map_path = paths[0].with_suffix(".render-map.json")
     payload = json.loads(render_map_path.read_text(encoding="utf-8"))
     assert payload["version"] == 1
@@ -271,11 +293,11 @@ def test_batch_render_prefixes_colliding_source_ids() -> None:
 
 
 def test_batch_render_uses_sparse_source_page_index_for_source_ids() -> None:
-    class ProbeRenderActions(RenderActions):
+    class ProbePublication(BatchPublication):
         def __init__(self) -> None:
             pass
 
-        def _build_batch_page_scores(self, req, page):
+        def _build_batch_page_scores(self, req, page, *, document_state=None):
             score = parse_jianpu_score("1=C\n4/4\n1 |")
             event = score.measures[0].events[0]
             event.source_ids = ["s1:i10"]
@@ -285,7 +307,7 @@ def test_batch_render_uses_sparse_source_page_index_for_source_ids() -> None:
         def _render_batch_flat(self, req, scores):
             return scores[0].measures[0].events[0].source_ids
 
-    result = ProbeRenderActions().render_batch_a4(
+    result = ProbePublication().render(
         BatchRenderRequest(
             pages=[
                 BatchRenderPageRequest(
@@ -484,8 +506,8 @@ def test_tuplet_without_id_is_bounded_by_declared_count() -> None:
 
 
 def test_accidental_span_supports_postfix_double_accidentals() -> None:
-    assert jianpu_writer._accidental_span("1bb") == (1, 3)
-    assert jianpu_writer._accidental_span("2x") == (1, 2)
+    assert pitch_anchors._accidental_span("1bb") == (1, 3)
+    assert pitch_anchors._accidental_span("2x") == (1, 2)
 
 
 def test_tie_provenance_produces_clickable_tie_anchors() -> None:
@@ -518,7 +540,7 @@ def test_tie_provenance_produces_clickable_tie_anchors() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     tie_anchors = [a for a in document.anchors if a.role == "tie"]
 
     assert len(tie_anchors) >= 1
@@ -550,7 +572,7 @@ def test_tie_and_slur_provenance_use_independent_source_roles() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     tie_anchors = [anchor for anchor in document.anchors if anchor.role == "tie"]
     slur_anchors = [anchor for anchor in document.anchors if anchor.role == "slur"]
 
@@ -586,7 +608,7 @@ def test_slur_provenance_still_produces_slur_anchors() -> None:
     </score-partwise>
     """
 
-    document = score_to_jianpu_document(musicxml_to_score(xml))
+    document = score_to_jianpu_document(musicxml_to_scores(xml)[0])
     slur_anchors = [a for a in document.anchors if a.role == "slur"]
 
     assert len(slur_anchors) >= 1
@@ -608,3 +630,38 @@ def test_inter_provenance_is_unchanged() -> None:
     note = ET.fromstring('<note id="n-s1-i42"/>')
 
     assert _note_provenance(note) == {"note": ["s1:i42"]}
+
+
+def test_scoped_mark_targets_survive_text_render() -> None:
+    text = r"\< ^l (1 2) 3~ ~3 \! | 1. q2 3 0 |"
+    tokens = [
+        (r"\<", "wedge"),
+        ("^l", "ornament"),
+        ("(", "slur"),
+        (")", "slur"),
+        ("~", "tie"),
+        ("~", "tie"),
+        (".", "augmentation_dot"),
+        ("0", "rest"),
+    ]
+    anchors = []
+    cursor = 0
+    for index, (token, role) in enumerate(tokens):
+        start = text.index(token, cursor)
+        cursor = start + len(token)
+        anchors.append(
+            TextAnchor(
+                source_id=f"s1:i{index}", role=role, start_utf16=start, end_utf16=cursor
+            )
+        )
+    score = parse_jianpu_score(text)
+    apply_text_anchors(score, anchors)
+    _tag_score_source_page(score, 4)
+    root = ET.fromstring(render_score_svg(score))
+    for anchor in anchors:
+        role = "note" if anchor.role == "rest" else anchor.role
+        assert any(
+            node.get("data-source-role") == role
+            and f"p4|{anchor.source_id}" in node.get("data-source-ids", "").split()
+            for node in root.iter()
+        ), anchor

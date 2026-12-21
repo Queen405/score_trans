@@ -15,6 +15,12 @@ export const useAssistantStore = defineStore('assistant', () => {
   let streamController: AbortController | null = null
   const streamSessionId = ref('')
   let savedStreamMessages: AiChatMessage[] | null = null
+  const streamedMessageKeys = new Map<number, number>()
+  let nextTemporaryId = -1
+
+  function messageKey(id: number): number {
+    return streamedMessageKeys.get(id) ?? id
+  }
 
   function abortStream(): void {
     if (streamController) {
@@ -107,12 +113,17 @@ export const useAssistantStore = defineStore('assistant', () => {
     }
   }
 
-  async function send(message: string, jianpuText?: string, enableThinking?: boolean): Promise<void> {
+  async function send(
+    message: string,
+    jianpuText?: string,
+    enableThinking?: boolean,
+    workspacePageNumber?: number,
+  ): Promise<void> {
     const text = message.trim()
     if (!text || sending.value) return
 
-    const tempId = -Date.now()
-    const tempAssistantId = tempId - 1
+    const tempId = nextTemporaryId--
+    const tempAssistantId = nextTemporaryId--
     messages.value.push({
       id: tempId,
       session_id: currentSessionId.value,
@@ -151,7 +162,8 @@ export const useAssistantStore = defineStore('assistant', () => {
         {
           message: text,
           session_id: currentSessionId.value || undefined,
-          jianpu_text: jianpuText?.trim() || undefined,
+          jianpu_text: jianpuText,
+          workspace_page_number: workspacePageNumber,
           enable_thinking: enableThinking,
         },
         {
@@ -202,6 +214,7 @@ export const useAssistantStore = defineStore('assistant', () => {
           onDone(response) {
             if (controller.signal.aborted) return
             if (currentSessionId.value === streamSessionId.value) {
+              streamedMessageKeys.set(response.message.id, tempAssistantId)
               messages.value = response.messages
             }
             savedStreamMessages = null
@@ -239,6 +252,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   return {
     sessions,
     messages,
+    messageKey,
     currentSessionId,
     streamSessionId,
     loading,

@@ -1,14 +1,82 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
 import yaml
 
 from ....config import CONFIG_DIR
+from ....domain.notation.constants import DYNAMICS
+from ....domain.notation.jianpu_tokens import DURATION_PREFIXES
+from ....domain.notation.mark_catalog import PERFORMANCE_MARKS, PerformanceMark
 from ....models.common.errors import AITranscriptionError
+from ..product_help import product_help
 
 _PROMPT_CONFIG: dict[str, str] | None = None
+_PROFILE_NAMES = {"erhu": "二胡", "ruan": "阮", "guzheng": "古筝"}
+_DYNAMIC_NAMES = {
+    "p": "弱（piano）",
+    "pp": "很弱（pianissimo）",
+    "ppp": "极弱（pianississimo）",
+    "pppp": "极弱（pianissississimo）",
+    "mp": "中弱（mezzo-piano）",
+    "mf": "中强（mezzo-forte）",
+    "f": "强（forte）",
+    "ff": "很强（fortissimo）",
+    "fff": "极强（fortississimo）",
+    "ffff": "极强（fortissississimo）",
+    "fp": "强后弱（fortepiano）",
+    "sf": "突强（sforzando）",
+    "sfz": "突强（sforzando）",
+    "sfp": "突强后弱（sforzando-piano）",
+    "fz": "强调（forzando）",
+    "rfz": "加强（rinforzando）",
+}
+
+
+def _performance_mark_definition(mark: PerformanceMark) -> str:
+    names = [
+        f"{_PROFILE_NAMES[profile]}：{label}" if profile != "general" else label
+        for profile, label in mark.labels
+    ]
+    details = [mark.description]
+    if mark.syntax:
+        details.append(f"写法 {mark.syntax}。")
+    if mark.target == "chord":
+        details.append("写在和弦前。")
+    if mark.measure_scope:
+        details.append(f"支持小节级 (^{mark.token})。")
+    return f"^{mark.token}＝{' / '.join(names)}。{' '.join(details)}"
+
+
+def _dynamic_definition(dynamic: str) -> str:
+    name = _DYNAMIC_NAMES.get(dynamic)
+    return f"\\{dynamic}＝{name}" if name else f"\\{dynamic}"
+
+
+_SYMBOL_DEFINITIONS = {
+    **{
+        f"^{mark.token}": _performance_mark_definition(mark)
+        for mark in PERFORMANCE_MARKS
+    },
+    **{f"\\{dynamic}": _dynamic_definition(dynamic) for dynamic in DYNAMICS},
+    "^rl": "^rl＝长颤音起点。",
+    "^re": "^re＝长颤音停止点。",
+    "^q{": "^q{…}＝前倚音，写在主音前，可与 ^h{…} 同时附着于同一主音。^q{1,} 为低八度 1，^q{1,,2} 为低八度 1 接 2。",
+    "^h{": "^h{…}＝后倚音，写在主音前，可与 ^q{…} 同时附着于同一主音。^h{5,} 为低八度 5。",
+    "{.}": "{.}＝跳房子带右竖钩结束，紧跟小节线。",
+    "{~.}": "{~.}＝跳房子开口结束，紧跟小节线。",
+    "// @part": "// @part＝分谱标记，分谱号每页从 1 开始连续递增。可在名称后加 group=2，组号全曲共享，正数组号递增且允许跳号，同组相邻，0 独立。",
+    "// @page": "// @page＝分页标记，页号从 1 开始连续递增，名称可选。",
+}
+_SYMBOL_PATTERN = re.compile(
+    "(?:"
+    + "|".join(
+        re.escape(token) for token in sorted(_SYMBOL_DEFINITIONS, key=len, reverse=True)
+    )
+    + r")(?=$|[^A-Za-z']|(?:[whqs]|d+)?(?:tq[fs]|q[fs]|bb|[xnb#♮])?[0-7])"
+)
 
 
 def _load_prompt_config() -> dict[str, str]:
@@ -69,6 +137,11 @@ def _cfg_value(cfg: dict[str, str], key: str) -> str:
     )
 
 
+def measure_review_prompt(fields: dict[str, str]) -> str:
+    template = _cfg_value(_load_prompt_config(), "measure_review")
+    return re.sub(r"\{\{([A-Z]+)\}\}", lambda match: fields[match[1]], template)
+
+
 def persisted_ai_settings() -> dict[str, str]:
     try:
         from score_trans.services.settings.settings_service import SettingsService
@@ -117,20 +190,38 @@ def build_jianpu_prompt(
     )
 
 
-def build_jianpu_assistant_system_prompt() -> str:
+def build_jianpu_assistant_system_prompt(
+    question_context: str = "",
+    *,
+    question: str | None = None,
+    prior_questions: tuple[str, ...] = (),
+) -> str:
     cfg = _load_prompt_config()
-    template = cfg.get(
-        "assistant_prompt_template",
-        "你是 Score Trans 工作台里的简谱助手。\n\n"
-        "【必须遵守的项目简谱语法】\n{syntax_rules}\n\n"
-        "【转写与校验要求】\n{transcription_rules}\n\n"
-        "【硬性约束】\n{hard_constraints}",
+    template = _cfg_value(cfg, "assistant_prompt_template")
+    syntax_rules = _cfg_value(cfg, "assistant_syntax_rules")
+    dynamics = "\n".join(f"- {_dynamic_definition(mark)}" for mark in sorted(DYNAMICS))
+    durations = "、".join(
+        f"{prefix}={duration}" for prefix, duration in DURATION_PREFIXES.items()
     )
-    syntax_rules = _cfg_value(cfg, "syntax_rules")
-    transcription_rules = cfg.get("transcription_rules", "")
-    hard_constraints = cfg.get("hard_constraints", "")
-    return template.format(
+    prompt = template.format(
+        software_help=product_help(
+            question_context if question is None else question, prior_questions
+        ),
         syntax_rules=syntax_rules,
-        transcription_rules=transcription_rules,
-        hard_constraints=hard_constraints,
+        dynamics=dynamics,
+        durations=durations,
+        performance_marks="\n".join(
+            f"- {_performance_mark_definition(mark)}" for mark in PERFORMANCE_MARKS
+        ),
     )
+    tokens = dict.fromkeys(_SYMBOL_PATTERN.findall(question_context))
+    if tokens:
+        facts = "\n".join(f"- {_SYMBOL_DEFINITIONS[token]}" for token in tokens)
+        prompt += (
+            "\n【本轮程序查证】\n"
+            "以下词条对应本轮问题或所附谱面。解释这些记号时逐字使用词条中的标准名称，"
+            "以这份词条为准纠正历史回答中的错误。解释多个记号时，先简明列出所有相关记号和名称，"
+            "有需要再补充说明。保留语法正确的记号。\n"
+            f"{facts}\n"
+        )
+    return prompt

@@ -20,6 +20,19 @@
       "version": "1.38",
       "sha256": "dca2d90c88437a701b1c2e71fa54e76f9fa41d7deee935d74dc871ea66ecfdd2",
       "license": "OFL-Bravura.txt"
+    },
+    {
+      "file": "Arimo-VF.ttf",
+      "family": "Arimo",
+      "version": "1.341",
+      "sha256": "e43898b143ec826ac8cb4034816458a7047fbe0836558de2a1f8c6223ae3e0ca",
+      "license": "OFL-Arimo.txt",
+      "variableAxes": {
+        "wght": [
+          400,
+          700
+        ]
+      }
     }
   ]
 }

@@ -1,18 +1,17 @@
 import {
   TOKEN_PATTERN,
-  TUPLET_RATIO_PATTERN,
   isMetadataLine,
   stripInlineComment,
   isPlayableToken,
   findJianpuNoteSpans,
 } from './jianpuPlayback'
-import { maskJianpuLyricBlocks } from './jianpuSyntax'
+import { TUPLET_TOKEN, lyricBlockLineIndexes, maskJianpuLyricBlocks } from './jianpuSyntax'
 
 const PITCH_OCTAVE_PATTERN = /([1-7])([',]*)/g
 
 // 调号 token:1=X(X=[A-G] 后跟至多一个 # 或 b)，须是独立 token(前后为行首/空白/
 // 小节线)，因此能识别独占一行的 1=G、紧跟 | 之后的 1=G，以及多字符调号 1=Bb/1=F#。
-// 词表与后端 domain/rekey.py 的 _KEY_TOKEN 及解析器 _is_key_name 保持一致。
+// 词表与后端 domain/transpose/rekey_pitch.py 的 _KEY_TOKEN 及解析器 _is_key_name 保持一致。
 const KEY_HEAD_SOURCE = '1\\s*=\\s*'
 const KEY_NAME_SOURCE = '[A-G](?:#|b)?'
 const KEY_TOKEN_PATTERN = new RegExp(`${KEY_HEAD_SOURCE}(${KEY_NAME_SOURCE})`, 'g')
@@ -132,22 +131,23 @@ function replacePitches(s: string, direction: number): string {
 }
 
 function transformToken(token: string, direction: number): string {
-  if (token.startsWith('$') && token.endsWith('$') && token.length > 2) {
-    const body = token.slice(1, -1)
-    const ratioMatch = body.match(TUPLET_RATIO_PATTERN)
-    const ratioLen = ratioMatch ? ratioMatch[0].length : 0
-    const ratio = body.slice(0, ratioLen)
-    const eventBody = body.slice(ratioLen)
-    return `$${ratio}${replacePitches(eventBody, direction)}$`
+  const group = TUPLET_TOKEN.exec(token)
+  if (group) {
+    const start = token.indexOf('$') + 1
+    const end = start + group[2].length
+    return token.slice(0, start) + replacePitches(token.slice(start, end), direction) + token.slice(end)
   }
   if (!isPlayableToken(token)) return token
   return replacePitches(token, direction)
 }
 
 export function transposeOctave(text: string, direction: 1 | -1): string {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const normalized = text.replace(/\r\n?/g, '\n')
+  const lyricLines = lyricBlockLineIndexes(normalized)
+  const lines = normalized.split('\n')
   return lines
-    .map((line) => {
+    .map((line, index) => {
+      if (lyricLines.has(index)) return line
       const code = stripInlineComment(line)
       if (isMetadataLine(code)) return line
       const comment = line.slice(code.length)

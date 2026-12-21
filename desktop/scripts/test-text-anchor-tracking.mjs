@@ -44,7 +44,7 @@ const selectionJavascript = ts.transpileModule(selectionSource, {
   },
 }).outputText
 const selectionModuleUrl = `data:text/javascript;base64,${Buffer.from(selectionJavascript).toString('base64')}`
-const { sourceAnchorRange } = await import(selectionModuleUrl)
+const { nearestSourceHitCandidate, pageScopedEditorAnchors, transformSourceHitBox, sourceAnchorRange, sourceNoteAnchorAtOffset, sourceNoteAnchorNearOffset, scopedPublicationNoteSourceId, textOffsetAtLineColumn } = await import(selectionModuleUrl)
 
 const pageSourceUrl = new URL(
   '../src/renderer/src/utils/jianpuPageSections.ts',
@@ -281,6 +281,81 @@ test('shared source elements select their complete range in one part', () => {
   )
 })
 
+test('editor resolves valid note and rest anchors', () => {
+  const anchors = [
+    anchor('note-1', 2, 3),
+    { ...anchor('rest-1', 4, 5), role: 'rest' },
+    { ...anchor('note-2', 7, 8), valid: false },
+  ]
+  assert.equal(sourceNoteAnchorAtOffset(anchors, 2)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorAtOffset(anchors, 4)?.source_id, 'rest-1')
+  assert.equal(sourceNoteAnchorAtOffset(anchors, 7), null)
+})
+
+test('note hit targets include adjacent whitespace without crossing tokens', () => {
+  const text = '1 2 3'
+  const anchors = [anchor('note-1', 0, 1), anchor('note-2', 2, 3), anchor('note-3', 4, 5)]
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 1, 0.2)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 1, 0.8)?.source_id, 'note-2')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 3, 0.2)?.source_id, 'note-2')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 3, 0.8)?.source_id, 'note-3')
+  assert.equal(sourceNoteAnchorNearOffset(anchors, text, 2)?.source_id, 'note-2')
+  const padded = 'q1 2 '
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 0), null)
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 1)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], padded, 2)?.source_id, 'note-1')
+  assert.equal(sourceNoteAnchorNearOffset([anchor('note-1', 1, 2)], ' 1', 0)?.source_id, 'note-1')
+})
+
+test('editor anchors from every source page retain their page and global text offsets', () => {
+  const anchors = pageScopedEditorAnchors([
+    { pageIndex: 0, bodyOffset: 12, anchors: [anchor('s1:i1', 2, 3)] },
+    { pageIndex: 1, bodyOffset: 48, anchors: [anchor('s1:i2', 4, 5)] },
+  ])
+  assert.deepEqual(anchors.map((item) => [item.source_id, item.start_utf16, item.end_utf16]), [
+    ['p0|s1:i1', 14, 15],
+    ['p1|s1:i2', 52, 53],
+  ])
+})
+
+test('rendered note glyphs inherit the parent source page without double prefixing', () => {
+  assert.equal(scopedPublicationNoteSourceId('s1:i20', 'p2|s1:i19'), 'p2|s1:i20')
+  assert.equal(scopedPublicationNoteSourceId('p2|s1:i20', 'p2|s1:i19'), 'p2|s1:i20')
+  assert.equal(scopedPublicationNoteSourceId(undefined, 'p1|s1:i19'), 'p1|s1:i19')
+})
+
+test('rendered multi-part hit areas follow individual note glyphs instead of chord height', () => {
+  const upper = { value: 'upper', box: { x: 40, y: 20, width: 9, height: 15 } }
+  const lowerTop = { value: 'lower-top', box: { x: 40, y: 100, width: 8, height: 10 } }
+  const lowerBottom = { value: 'lower-bottom', box: { x: 40, y: 128, width: 8, height: 10 } }
+  const candidates = [upper, lowerTop, lowerBottom]
+
+  assert.equal(nearestSourceHitCandidate(candidates, { x: 43, y: 39 }, 5)?.value, 'upper')
+  assert.equal(nearestSourceHitCandidate(candidates, { x: 43, y: 112 }, 5)?.value, 'lower-top')
+  assert.equal(nearestSourceHitCandidate(candidates, { x: 43, y: 125 }, 5)?.value, 'lower-bottom')
+  assert.equal(nearestSourceHitCandidate(candidates, { x: 43, y: 75 }, 5), null)
+})
+
+test('source hit boxes preserve nested SVG matrix transforms', () => {
+  const pageMatrix = { a: 0.88, b: 0, c: 0, d: 0.88, e: 12, f: 20 }
+  const transformed = transformSourceHitBox(
+    { x: 84.2952, y: 279.87432, width: 8.6108, height: 13.34608 },
+    pageMatrix,
+  )
+
+  assert.ok(Math.abs(transformed.x - (84.2952 * 0.88 + 12)) < 1e-9)
+  assert.ok(Math.abs(transformed.y - (279.87432 * 0.88 + 20)) < 1e-9)
+  assert.ok(Math.abs(transformed.width - 8.6108 * 0.88) < 1e-9)
+  assert.ok(Math.abs(transformed.height - 13.34608 * 0.88) < 1e-9)
+})
+
+test('editor line and column map to UTF-16 offsets', () => {
+  const text = '标题\n1 2 |\n😀 3'
+  assert.equal(textOffsetAtLineColumn(text, 1, 2), text.indexOf('2'))
+  assert.equal(textOffsetAtLineColumn(text, 2, 1), text.indexOf('😀 3') + 1)
+  assert.equal(textOffsetAtLineColumn(text, 9, 0), null)
+})
+
 test('shared source selection never spans different parts', () => {
   const text = [
     '// @part 1 name="高音"',
@@ -302,4 +377,16 @@ test('shared source selection never spans different parts', () => {
     ], text),
     { start: first, end: first + 1 },
   )
+})
+
+test('every character of a mark resolves its own scoped source, never a nearby digit', () => {
+  for (const role of ['ornament', 'articulation', 'technical', 'dynamic', 'wedge', 'octave-shift', 'tie', 'slur', 'augmentation_dot', 'accidental']) {
+    const mark = { ...anchor('p4|s1:i2', 0, 2), role }
+    const anchors = [mark, anchor('p4|s1:i3', 3, 4)]
+    for (const offset of [0, 1]) {
+      assert.equal(sourceNoteAnchorNearOffset(anchors, '^l 5', offset), mark)
+    }
+    mark.valid = false
+    assert.equal(sourceNoteAnchorNearOffset(anchors, '^l 5', 1), null)
+  }
 })

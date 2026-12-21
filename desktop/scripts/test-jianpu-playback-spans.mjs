@@ -45,7 +45,6 @@ const {
   findJianpuNoteSpans,
   isPlayableToken,
   nominalSecondsToTransportTicks,
-  rescalePlaybackPosition,
   scaledTransportBpm,
   toNominalSeconds,
   toPlaybackSeconds,
@@ -62,6 +61,46 @@ const highlightTypeOf = (token) =>
     .map((span) => span.type)
     .join(',')
 
+test('exact fractions keep highlighting, octave transposition, and onset groups in sync', () => {
+  assert.equal(highlightTypeOf('2/3$3$'), 'tuplet')
+  assert.equal(highlightTypeOf('1/6$0$'), 'tuplet')
+  assert.equal(transposeOctave('2/3$3$ 17/27$q2 3$', 1), "2/3$3'$ 17/27$q2' 3'$")
+  const score = '1=C\n4/4\n2/3$\\p ^.q1 ^1q2$ 3 & 2/3$0$ 4 |'
+  const spans = findJianpuNoteSpans(score)
+  assert.deepEqual(spans.map(({ token, index }) => [token, index]), [
+    ['q1', 0], ['q2', 1], ['3', 2], ['4', 2],
+  ])
+  assert.ok(spans.every(({ token, startColumn, endColumn }) =>
+    score.split('\n')[2].slice(startColumn, endColumn) === token))
+  assert.deepEqual(tokensOf('1=C\n4/4\n$123$ |\n/L: 1/3$0$ 1/3${la}$/'), ['1', '2', '3'])
+  assert.equal(transposeOctave('2/3$3$ |\n/L: 1/3$0$\n  1/3${la1}$/', 1),
+    "2/3$3'$ |\n/L: 1/3$0$\n  1/3${la1}$/")
+})
+
+test('fractional lyrics are kept intact in every part during octave transposition', () => {
+  const text = [
+    '// @part 1', '1/3$1$ |', '/L: 1/3${la1}$/',
+    '// @part 2', '// /L: starts a lyric block', '1/3$2$ |', '  /L: 1/3${la2}$/',
+  ].join('\n')
+  const expected = text.replace('1/3$1$', "1/3$1'$").replace('1/3$2$', "1/3$2'$")
+  assert.equal(transposeOctave(text, 1), expected)
+  assert.deepEqual(tokensOf(text), ['1', '2'])
+})
+
+test('weighted tuplets keep group length, source spans, and simultaneous attacks', () => {
+  const measure = '(2/3$q1. s2$)q$345$ 6 & q$0$ 7 |'
+  const spans = findJianpuNoteSpans('4/4\n' + measure)
+  assert.deepEqual(spans.map(({ token, index }) => [token, index]), [
+    ['q1.', 0], ['s2', 1], ['3', 2], ['4', 3], ['5', 4], ['6', 5], ['7', 1],
+  ])
+  assert.ok(spans.every(({ token, startColumn, endColumn }) =>
+    measure.slice(startColumn, endColumn) === token))
+  assert.equal(highlightTypeOf('(2/3$q1. s2$)'), 'tuplet')
+  assert.equal(transposeOctave('(2/3$q1. s2$)', 1), "(2/3$q1'. s2'$)")
+  assert.deepEqual(tokensOf('$3:2;s1 s2$ |'), [])
+  assert.deepEqual(tokensOf('q$123456;6:4$ |'), [])
+})
+
 test('playback rate scales tempo and seconds without changing the score tempo map', () => {
   assert.deepEqual(PLAYBACK_RATES, [0.5, 0.8, 1, 1.5, 2])
   for (const rate of PLAYBACK_RATES) {
@@ -71,10 +110,32 @@ test('playback rate scales tempo and seconds without changing the score tempo ma
   assert.equal(scaledTransportBpm(120, 0.5), 60)
   assert.equal(scaledTransportBpm(80, 0.5), 40)
   assert.equal(toPlaybackSeconds(10, 2), 5)
-  assert.equal(rescalePlaybackPosition(10, 1, 0.5), 20)
-  assert.equal(rescalePlaybackPosition(10, 1, 2), 5)
+  assert.equal(toPlaybackSeconds(toNominalSeconds(10, 1), 0.5), 20)
+  assert.equal(toPlaybackSeconds(toNominalSeconds(10, 1), 2), 5)
   assert.equal(nominalSecondsToTransportTicks(3, 120, 192), 1152)
   assert.equal(transportTicksToNominalSeconds(1152, 120, 192), 3)
+})
+
+test('transport ticks are whole numbers even for floating-point note times', () => {
+  // Regression for silent notes from MIDI tempo maps (雨降る窓辺で at 75 BPM,
+  // 春来了 at 106 BPM): @tonejs/midi yields times like 0.6000000000000001,
+  // which used to produce
+  // "144.00000000000003i". Tone's tick regex only accepts /^\d+i$/, so the
+  // unmatched string fell back to parseFloat and was treated as 144 seconds,
+  // scheduling the note tens of thousands of ticks past the end of the song.
+  const cases = [
+    [0.6000000000000001, 75, 192, 144],
+    [1.2000000000000002, 75, 192, 288],
+    [2.8000000000000003, 75, 192, 672],
+    [8.49057, 106, 192, 2880],
+    [1.9811330000000003, 106, 192, 672],
+  ]
+  for (const [seconds, bpm, ppq, expected] of cases) {
+    const ticks = nominalSecondsToTransportTicks(seconds, bpm, ppq)
+    assert.equal(ticks, expected)
+    assert.ok(Number.isInteger(ticks), `${ticks} must be an integer`)
+    assert.match(String(ticks), /^\d+$/)
+  }
 })
 
 // The playback highlight matches `span.index === currentNoteIndex`, where the
@@ -104,6 +165,13 @@ test('dotted and double-dotted rests are still skipped', () => {
   assert.equal(isPlayableToken('0..'), false)
 })
 
+test('empty bars, whole-measure rests and ending closures have no playback attack', () => {
+  assert.equal(highlightTypeOf('|'), 'barline')
+  assert.equal(highlightTypeOf('w0'), 'rest')
+  assert.equal(highlightTypeOf('{~.}'), 'ending')
+  assert.deepEqual(tokensOf('3/4\n|: w0 :| {2.} 1 2 3 | {~.}\n|'), ['1', '2', '3'])
+})
+
 test('a double-dotted note counts as a note', () => {
   // The backend consumes every trailing dot (jianpu_tokens.py consume_duration_suffix).
   assert.deepEqual(tokensOf("1=C\n4/4\n6.. s1' |"), ['6..', "s1'"])
@@ -117,8 +185,8 @@ test('the editor colours a token the same way playback and the backend read it',
   assert.equal(highlightTypeOf('6..'), 'note')
   assert.equal(highlightTypeOf('0.'), 'rest')
   assert.equal(highlightTypeOf('0..'), 'rest')
-  assert.equal(highlightTypeOf('10.'), 'plain')
-  assert.equal(highlightTypeOf('12:'), 'plain')
+  assert.equal(highlightTypeOf('10.'), 'metadata')
+  assert.equal(highlightTypeOf('12:'), 'metadata')
 })
 
 test('inline tempo keeps note highlighting and playback spans', () => {
@@ -226,4 +294,11 @@ test('a lane separator inside the lyric block does not affect spans', () => {
   )
   assert.deepEqual(spans.map((span) => span.token), ['1', '2', '3', '4', '5', '5', '5', '5'])
   assert.deepEqual(spans.map((span) => span.index), [0, 1, 2, 3, 4, 5, 6, 7])
+})
+
+test('leading and trailing grace groups do not create playback onsets', () => {
+  assert.deepEqual(tokensOf('1=C\n2/4\n^q{2} ^h{3} 4 5 |'), ['4', '5'])
+  assert.equal(highlightTypeOf('^q{2}'), 'ornament')
+  assert.equal(highlightTypeOf('^h{3}'), 'ornament')
+  assert.deepEqual(tokensOf('1=C\n2/4\n$1 ^q{2} ^h{3} 4 5$ 6 |'), ['1', '4', '5', '6'])
 })

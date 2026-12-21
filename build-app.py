@@ -1,3 +1,4 @@
+# AGPL-3.0-or-later · Queen405 · See ADDITIONAL_TERMS.md in the repository root (§7b–c).
 """Score Trans CI build script (backend + Audiveris + JRE staging).
 
 Generates the complete ``build-resources/`` directory for CI electron-builder
@@ -14,6 +15,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from score_trans.models.common.errors import ExternalToolError
+from score_trans.models.settings.provider_profiles import (
+    DEEPSEEK_API_BASE_URL,
+    DEEPSEEK_FLASH_MODEL,
+    DEEPSEEK_OFFICIAL_IDS,
+)
+
 PROJECT_ROOT = Path(__file__).resolve().parent
 BUILD_RESOURCES = PROJECT_ROOT / "build-resources"
 BACKEND_DIST = BUILD_RESOURCES / "backend"
@@ -26,6 +34,31 @@ LOCAL_JDK = Path(
     os.environ.get("SCORE_TRANS_JAVA_HOME")
     or os.environ.get("JAVA_HOME")
     or r"E:\ENV\JAVA\JDK25"
+)
+JAVA = "java.exe" if sys.platform == "win32" else "java"
+JLINK = "jlink.exe" if sys.platform == "win32" else "jlink"
+
+# jdeps --multi-release 25 --ignore-missing-deps --print-module-deps
+#       --class-path '*' audiveris.jar   (run in the distribution's lib directory)
+_AUDIVERIS_MODULES = (
+    "java.base",
+    "java.compiler",
+    "java.desktop",
+    "java.instrument",
+    "java.management",
+    "java.naming",
+    "java.rmi",
+    "java.scripting",
+    "java.sql",
+    "jdk.attach",
+    "jdk.jdi",
+    # Providers and reflective dependencies that static analysis can miss.
+    "jdk.zipfs",  # Audiveris opens .omr books via the jar: filesystem.
+    "jdk.charsets",
+    "jdk.localedata",
+    "jdk.crypto.ec",
+    "jdk.unsupported",
+    "jdk.management",
 )
 
 # ---------------------------------------------------------------------------
@@ -56,6 +89,7 @@ def ensure_dir(path: Path) -> Path:
 # Published defaults validation
 # ---------------------------------------------------------------------------
 
+ENGINE_PUBLIC_KEY = os.getenv("SCORE_TRANS_ENGINE_PUBLIC_KEY", "").strip()
 _PUBLISHED_DEFAULTS_SRC = (
     PROJECT_ROOT / "backend" / "score_trans" / "config" / "published_defaults.json"
 )
@@ -72,12 +106,13 @@ _ABSOLUTE_PATH_RE = re.compile(
 _BACKEND_STRING_KEYS = (
     "audiveris_max_heap",
     "audiveris_max_pixel_count",
+    "audiveris_scan_extra_candidates",
+    "audiveris_step_timeout_seconds",
     "audiveris_auto_upscale",
     "audiveris_min_image_edge",
     "target_key",
     "accidental_mode",
     "measure_number_mode",
-    "show_measure_numbers",
     "jianpu_syntax_highlight",
     "jianpu_content_scale_percent",
     "jianpu_system_gap_percent",
@@ -127,6 +162,22 @@ def _reject_private_or_path_values(payload: object, trail: str = "") -> None:
             _reject_private_or_path_values(item, f"{trail}[{index}]")
 
 
+def _validate_review_provider(section: dict, env_vars: dict[str, str]) -> None:
+    """AI review uses the built-in profile, without a configurable provider list."""
+    expected = {
+        "provider": DEEPSEEK_OFFICIAL_IDS["ai"],
+        "base_url": DEEPSEEK_API_BASE_URL,
+        "model": DEEPSEEK_FLASH_MODEL,
+    }
+    for field, value in expected.items():
+        if section.get(field) != value:
+            raise RuntimeError(f"baseline providers.ai.{field} must be {value!r}")
+        if field != "provider":
+            name = f"SCORE_TRANS_AI_{field.upper()}"
+            if env_vars.get(name) != value:
+                raise RuntimeError(f"env.example {name} must be {value!r}")
+
+
 def _cross_validate_providers(providers: dict, env_vars: dict[str, str]) -> None:
     """Ensure baseline provider selections match env.example profiles."""
     for kind in ("ocr", "ai", "assistant"):
@@ -135,6 +186,9 @@ def _cross_validate_providers(providers: dict, env_vars: dict[str, str]) -> None
             raise TypeError(
                 f"published_defaults.json providers.{kind} must be an object"
             )
+        if kind == "ai":
+            _validate_review_provider(section, env_vars)
+            continue
         kind_upper = kind.upper()
         provider_env = f"SCORE_TRANS_{kind_upper}_PROVIDER"
         profiles_env = f"SCORE_TRANS_{kind_upper}_PROVIDER_PROFILES"
@@ -288,6 +342,15 @@ def build_backend() -> None:
     env_target = BACKEND_DIST / ".env"
     if env_example.exists():
         shutil.copy2(env_example, env_target)
+        if ENGINE_PUBLIC_KEY:
+            if len(bytes.fromhex(ENGINE_PUBLIC_KEY)) != 32:
+                raise ValueError("Invalid SCORE_TRANS_ENGINE_PUBLIC_KEY")
+            with env_target.open("a", encoding="utf8") as f:
+                f.write(f"\nSCORE_TRANS_ENGINE_PUBLIC_KEY={ENGINE_PUBLIC_KEY}\n")
+        else:
+            print(
+                "WARNING: engine downloads disabled without SCORE_TRANS_ENGINE_PUBLIC_KEY"
+            )
         print(f"    .env copied: {env_target}")
 
     # Copy published_defaults.json into the backend bundle
@@ -307,19 +370,27 @@ def build_backend() -> None:
 # ---------------------------------------------------------------------------
 
 
+def validate_java_toolchain() -> None:
+    """Check the build JDK before starting PyInstaller or Gradle."""
+    for binary in (JAVA, JLINK):
+        path = LOCAL_JDK / "bin" / binary
+        if not path.is_file():
+            raise ExternalToolError(
+                f"SCORE_TRANS_JAVA_HOME / JAVA_HOME must point to JDK 25. Missing {path}"
+            )
+    version = subprocess.run(
+        [str(LOCAL_JDK / "bin" / JAVA), "-version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    if not re.search(r'version "25[.\"]', version.stderr + version.stdout):
+        raise ExternalToolError(f"Expected JDK 25 at {LOCAL_JDK}: {version.stderr}")
+
+
 def setup_audiveris() -> None:
     """Build a distribution with all runtime jars; never ship a Gradle project."""
     src = PROJECT_ROOT / "third_party" / "audiveris"
-    java = LOCAL_JDK / "bin" / ("java.exe" if sys.platform == "win32" else "java")
-    if not java.is_file():
-        raise RuntimeError(
-            f"SCORE_TRANS_JAVA_HOME / JAVA_HOME must point to JDK 25: {java}"
-        )
-    version = subprocess.run(
-        [str(java), "-version"], capture_output=True, text=True, check=True
-    )
-    if not re.search(r'version "25[.\"]', version.stderr + version.stdout):
-        raise RuntimeError(f"Expected JDK 25 at {LOCAL_JDK}: {version.stderr}")
     wrapper = src / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
     if sys.platform != "win32":
         wrapper.chmod(wrapper.stat().st_mode | 0o111)
@@ -369,81 +440,40 @@ def _assert_no_tesseract_artifacts(audiveris_dir: Path) -> None:
         )
 
 
-def download_jre() -> None:
-    """Bundle the same JDK used to compile Audiveris; fail on missing input."""
-    java = LOCAL_JDK / "bin" / ("java.exe" if sys.platform == "win32" else "java")
-    if not java.is_file():
-        raise RuntimeError(f"Set SCORE_TRANS_JAVA_HOME or JAVA_HOME to JDK 25: {java}")
+# ---------------------------------------------------------------------------
+# Step 3 - Link the Java runtime used by Audiveris
+# ---------------------------------------------------------------------------
+
+
+def build_java_runtime() -> None:
+    """Link with the build JDK on each target OS, preserving the bundled Java path."""
+    runtime = JRE_DIR / "jdk"
     if JRE_DIR.exists():
         shutil.rmtree(JRE_DIR)
-    shutil.copytree(LOCAL_JDK, JRE_DIR / "jdk", symlinks=False)
+    JRE_DIR.mkdir(parents=True)
+    run(
+        [
+            str(LOCAL_JDK / "bin" / JLINK),
+            "--add-modules",
+            ",".join(_AUDIVERIS_MODULES),
+            "--include-locales=en,zh",
+            "--strip-debug",
+            "--no-header-files",
+            "--no-man-pages",
+            # Compress the whole image in the installer. Per-class compression
+            # increases our Windows NSIS ZIP payload by about 8 MiB.
+            "--compress=zip-0",
+            "--output",
+            str(runtime),
+        ]
+    )
+    # jlink generates legal/ for the linked modules. The vendor notice is separate.
+    notice = LOCAL_JDK / "NOTICE"
+    if notice.is_file():
+        shutil.copy2(notice, runtime / "NOTICE")
 
-
-# ---------------------------------------------------------------------------
-# Pre-packaging cleanup & JDK trim
-# ---------------------------------------------------------------------------
-
-
-def _trim_jdk(jdk_dir: Path) -> None:
-    """Strip JDK files Audiveris does not need at runtime.
-
-    Audiveris only needs ``bin/java.exe`` (+ ``javaw.exe``) and ``lib/modules``
-    (the runtime image). We drop ``jmods/`` (only for jlink), ``lib/src.zip`` +
-    ``lib/ct.sym`` (javac/compilation), ``include/`` (C headers), and the dev
-    tools in ``bin/``. ``legal/`` is kept (license notices); ``*.dll`` and
-    ``bin/server/`` are kept (java.exe runtime deps). Cuts the bundled JDK by
-    ~200 MB.
-    """
-    jdk = Path(jdk_dir)
-    if not (jdk / "bin").is_dir():
-        return
-    removed = 0.0
-
-    def _rm_dir(d: Path) -> None:
-        nonlocal removed
-        if d.is_dir():
-            size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
-            shutil.rmtree(d)
-            removed += size / (1024 * 1024)
-
-    def _rm_file(f: Path) -> None:
-        nonlocal removed
-        if f.is_file():
-            size = f.stat().st_size
-            f.unlink(missing_ok=True)
-            removed += size / (1024 * 1024)
-
-    _rm_dir(jdk / "jmods")
-    _rm_file(jdk / "lib" / "src.zip")
-    _rm_file(jdk / "lib" / "ct.sym")
-    _rm_dir(jdk / "include")
-    keep = {"java.exe", "javaw.exe"}
-    for exe in (jdk / "bin").glob("*.exe"):
-        if exe.name.lower() not in keep:
-            _rm_file(exe)
-    if removed > 0:
-        print(
-            f"    JDK trimmed (jmods/src.zip/ct.sym/include + bin dev tools): -{removed:.0f} MB"
-        )
-    _assert_jdk_runtime_intact(jdk)
-
-
-def _assert_jdk_runtime_intact(jdk: Path) -> None:
-    """Verify that critical JVM runtime files survived trimming."""
-    if sys.platform != "win32":
-        return
-    for rel in ("bin/java.dll", "bin/server/jvm.dll", "lib/jvm.cfg"):
-        if not (jdk / rel).is_file():
-            missing = jdk / rel
-            siblings = (
-                sorted(p.name for p in (jdk / rel).parent.iterdir())
-                if (jdk / rel).parent.is_dir()
-                else []
-            )
-            raise RuntimeError(
-                f"JDK trim removed a runtime-critical file: {missing}\n"
-                f"Sibling files in {(jdk / rel).parent}: {siblings}"
-            )
+    # Run the generated launcher to catch incomplete native dependencies as well.
+    run([str(runtime / "bin" / JAVA), "--list-modules"])
 
 
 def _purge_trash_leftovers() -> None:
@@ -471,16 +501,77 @@ def _purge_trash_leftovers() -> None:
 
 
 def _finalize_third_party() -> None:
-    """Trim runtime-irrelevant JDK files and purge safe-rmtree trash before
-    electron-builder bundles ``build-resources/`` into the installer."""
-    print("\n" + "-" * 60)
-    print("[-] Pre-packaging cleanup and trim ...")
-    print("-" * 60)
-    _trim_jdk(JRE_DIR / "jdk")
+    """Remove stale build artifacts before electron-builder packages resources."""
     _purge_trash_leftovers()
     old_gradle = THIRD_PARTY / "gradle_home"
     if old_gradle.exists():
         shutil.rmtree(old_gradle)
+
+
+# ---------------------------------------------------------------------------
+# Step 4 - Stage license / notice files
+# ---------------------------------------------------------------------------
+
+_ROOT_NOTICES = ("LICENSE", "NOTICE", "ADDITIONAL_TERMS.md", "THIRD_PARTY_NOTICES.md")
+_REQUIRED_COMPLIANCE_FILES = (
+    *_ROOT_NOTICES,
+    "docs/licensing.md",
+    "backend/LICENSE",
+    "backend/NOTICE",
+    "third_party/audiveris/LICENSE",
+    "third_party/audiveris/MODIFICATIONS.md",
+)
+
+
+def _find_pymupdf_license() -> Path | None:
+    """Locate the PyMuPDF COPYING file in the build environment."""
+    from importlib.metadata import distribution
+
+    try:
+        dist = distribution("pymupdf")
+    except Exception:
+        return None
+    for entry in dist.files or ():
+        name = Path(entry).name.upper()
+        if name.startswith(("COPYING", "LICENSE")) and ".dist-info" in str(entry):
+            candidate = Path(dist.locate_file(entry))
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def stage_compliance_files() -> None:
+    """Ship license and notice files next to the binaries they cover."""
+    missing = [
+        name
+        for name in _REQUIRED_COMPLIANCE_FILES
+        if not (PROJECT_ROOT / name).is_file()
+    ]
+    if missing:
+        raise RuntimeError("Missing compliance files: " + ", ".join(missing))
+
+    ensure_dir(BUILD_RESOURCES)
+    for name in _ROOT_NOTICES:
+        shutil.copy2(PROJECT_ROOT / name, BUILD_RESOURCES / name)
+    shutil.copy2(
+        PROJECT_ROOT / "docs" / "licensing.md",
+        BUILD_RESOURCES / "LICENSING.md",
+    )
+
+    for name in ("LICENSE", "NOTICE"):
+        shutil.copy2(PROJECT_ROOT / "backend" / name, BACKEND_DIST / name)
+    pymupdf_license = _find_pymupdf_license()
+    if pymupdf_license is None:
+        raise RuntimeError(
+            "PyMuPDF COPYING not found; install the locked backend dependencies first"
+        )
+    shutil.copy2(pymupdf_license, BACKEND_DIST / "PyMuPDF-COPYING")
+
+    shutil.copy2(
+        PROJECT_ROOT / "third_party" / "audiveris" / "MODIFICATIONS.md",
+        AUVERERIS_DIR / "MODIFICATIONS.md",
+    )
+    print(f"    compliance files staged in {BUILD_RESOURCES}")
 
 
 # ---------------------------------------------------------------------------
@@ -498,10 +589,12 @@ def main() -> None:
     print("=" * 60)
     print(f"Project root: {PROJECT_ROOT}")
 
+    validate_java_toolchain()
     build_backend()
     setup_audiveris()
-    download_jre()
+    build_java_runtime()
     _finalize_third_party()
+    stage_compliance_files()
 
     print("\n" + "=" * 60)
     print("Build staging complete. CI runs electron-builder next.")

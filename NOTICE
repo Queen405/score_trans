@@ -1,0 +1,19 @@
+Score Trans
+Copyright (c) 2026 Queen405
+https://github.com/Queen405/score_trans
+
+Original project material is licensed under the GNU Affero General Public
+License, version 3 or (at your option) any later version (AGPL-3.0-or-later).
+You may redistribute and modify it under those terms. It is provided without
+warranty, including any implied warranty of merchantability or fitness for a
+particular purpose, to the extent permitted by law.
+
+See LICENSE for the unmodified license and ADDITIONAL_TERMS.md for the
+section 7(b) and 7(c) terms on the author's designated material. Other
+contributors retain their rights. Third-party code, assets and notices
+remain subject to their own terms. This change does not revoke previous grants.
+
+See THIRD_PARTY_NOTICES.md for dependencies and docs/licensing.md (LICENSING.md
+in the installer) for the source and license index. Earlier contributions by
+ZXY include macOS packaging and platform support. Attribution to Queen405
+does not transfer ownership of those contributions.

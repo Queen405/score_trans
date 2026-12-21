@@ -17,7 +17,7 @@ const app: typeof zhApp = {
   log: {
     title: 'Logs',
     backgroundProcessing: 'Processing in background…',
-    runErrors: 'Run {count}',
+    runErrors: '{count} run errors',
     syntaxErrors: 'Syntax Errors {count}',
     durationWarnings: 'Duration Warnings {count}',
     runLog: 'Run Log',

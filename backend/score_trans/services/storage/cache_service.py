@@ -4,12 +4,13 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from ...config.paths import HISTORY_DB
 from ...dao.history.history_dao import HistoryDao
 from ...models.settings.config import ToolConfig
 from ..files.upload_service import UploadService
 from ..settings.settings_service import SettingsService
 
-SCRATCH_DIR_NAMES = ("audiveris", "pipeline", "ai_transcribe")
+SCRATCH_DIR_NAMES = ("audiveris", "pipeline", "render-navigation")
 
 
 @dataclass(slots=True)
@@ -33,7 +34,7 @@ class CacheService:
             Path(cache_dir) if cache_dir else SettingsService().load().work_dir
         )
         self.history = history
-        self.uploads = uploads or UploadService(ToolConfig(work_dir=self.cache_dir))
+        self.uploads = uploads
 
     def size_bytes(self) -> int:
         return _path_size(self.cache_dir)
@@ -49,7 +50,8 @@ class CacheService:
         uploads_dir = self.cache_dir / "uploads"
         if uploads_dir.is_dir():
             referenced = self._referenced_file_ids()
-            prune_result = self.uploads.prune_unreferenced(referenced)
+            uploads = self.uploads or UploadService(ToolConfig(work_dir=self.cache_dir))
+            prune_result = uploads.prune_unreferenced(referenced)
             removed_items += prune_result.removed_items
             preserved_uploads += prune_result.preserved_uploads
 
@@ -64,7 +66,7 @@ class CacheService:
         )
 
     def _referenced_file_ids(self) -> set[str]:
-        history = self.history or HistoryDao()
+        history = self.history or HistoryDao(HISTORY_DB)
         return history.referenced_file_ids()
 
 

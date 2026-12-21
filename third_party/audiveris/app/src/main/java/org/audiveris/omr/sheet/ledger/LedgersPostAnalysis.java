@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.ledger;
 
 import org.audiveris.omr.constant.Constant;
@@ -273,10 +278,12 @@ public class LedgersPostAnalysis
         for (Info info : infos) {
             final int interline = info.staff.getSpecificInterline();
 
-            final int minDelta = (int) Math.floor(
-                    (info.key < 0 ? minDeltaAboveRatio : minDeltaBelowRatio) * interline);
-            final int maxDelta = (int) Math.ceil(
-                    (info.key < 0 ? maxDeltaAboveRatio : maxDeltaBelowRatio) * interline);
+            // Fragments of heads near the staff can bias the population. Always
+            // include the nominal distance of one interline in the accepted range.
+            final double minRatio = info.key < 0 ? minDeltaAboveRatio : minDeltaBelowRatio;
+            final double maxRatio = info.key < 0 ? maxDeltaAboveRatio : maxDeltaBelowRatio;
+            final int minDelta = (int) Math.floor(Math.min(1, minRatio) * interline);
+            final int maxDelta = (int) Math.ceil(Math.max(1, maxRatio) * interline);
             final String dD = Math.ceil(info.delta) < minDelta ? "delta"
                     : (Math.floor(info.delta) > maxDelta ? "DELTA" : "     ");
 

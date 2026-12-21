@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import logging
+from contextlib import closing
+from io import BytesIO
 from pathlib import Path
+
+from PIL import Image, ImageOps
 
 from score_trans.config.settings import UPLOAD_PDF_DPI
 
+from ...models.common.errors import MissingFileError, UserInputError
+from ...models.common.messages import technical
 from ...models.common.protocols import UploadFileLike
 from ...models.files.schemas import FilesExistResponse, UploadPage, UploadResponse
 from ...services.files.upload_service import UploadService
 from ...services.settings.settings_service import SettingsService
-
 
 MEDIA_TYPES: dict[str, str] = {
     ".svg": "image/svg+xml",
@@ -32,6 +37,14 @@ logger = logging.getLogger(__name__)
 
 _PDF_PREVIEW_MAX_PIXELS = 24_000_000
 _PDF_PREVIEW_MAX_DPI = 600
+_THUMBNAIL_EDGE = 640
+
+
+def _preview_scale(width: float, height: float, target_width: int) -> float:
+    pixel_limit = (_PDF_PREVIEW_MAX_PIXELS / (width * height)) ** 0.5
+    return max(
+        0.01, min(target_width / width, pixel_limit, _PDF_PREVIEW_MAX_DPI / 72.0)
+    )
 
 
 class FileActions:
@@ -68,24 +81,26 @@ class FileActions:
         try:
             config = self.settings.load() if self.settings else self.uploads.config
             dpi = config.pdf_upload_dpi or UPLOAD_PDF_DPI
-            doc = fitz.open(str(pdf_path))
             pages: list[UploadPage] = []
-            stem = pdf_path.stem
-            for i in range(len(doc)):
-                page = doc.load_page(i)
-                pix = page.get_pixmap(dpi=dpi)
-                img_filename = f"{stem}_page_{i + 1:03d}.png"
-                img_path = pdf_path.parent / img_filename
-                pix.save(str(img_path))
-                img_file_id = self.uploads.register(img_path)
-                pages.append(
-                    UploadPage(file_id=img_file_id, filename=img_filename, page_index=i)
-                )
-            doc.close()
+            with closing(fitz.open(str(pdf_path))) as doc:
+                for i in range(len(doc)):
+                    img_filename = f"{pdf_path.stem}_page_{i + 1:03d}.png"
+                    img_path = pdf_path.parent / img_filename
+                    # 在解码下一页之前释放当前页的完整位图。
+                    page = doc.load_page(i)
+                    page.get_pixmap(dpi=dpi).save(str(img_path))
+                    img_file_id = self.uploads.register(img_path)
+                    pages.append(
+                        UploadPage(
+                            file_id=img_file_id, filename=img_filename, page_index=i
+                        )
+                    )
             return pages if pages else None
         except Exception as exc:
             logger.exception("PDF 页面转换失败: %s", pdf_path)
-            raise ValueError("PDF 页面转换失败，请检查文件是否损坏") from exc
+            raise UserInputError(
+                technical("issue.pdf", str(exc)), "PDF 页面转换失败，请检查文件是否损坏"
+            ) from exc
 
     def render_pdf_page(
         self,
@@ -97,7 +112,7 @@ class FileActions:
     ) -> tuple[bytes, int, int]:
         path = self.uploads.get_path(file_id)
         if not path or not path.exists():
-            raise FileNotFoundError(f"文件不存在：{file_id}")
+            raise MissingFileError(file_id)
         if path.suffix.lower() != ".pdf":
             raise ValueError("仅 PDF 文件支持按页高清预览")
         if rotation not in {0, 90, 180, 270}:
@@ -115,18 +130,7 @@ class FileActions:
                 page.set_rotation((page.rotation + rotation) % 360)
                 page_width = max(1.0, page.rect.width)
                 page_height = max(1.0, page.rect.height)
-                requested_scale = target_width / page_width
-                pixel_limited_scale = (
-                    _PDF_PREVIEW_MAX_PIXELS / (page_width * page_height)
-                ) ** 0.5
-                scale = max(
-                    0.01,
-                    min(
-                        requested_scale,
-                        pixel_limited_scale,
-                        _PDF_PREVIEW_MAX_DPI / 72.0,
-                    ),
-                )
+                scale = _preview_scale(page_width, page_height, target_width)
                 pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
                 if pix.width * pix.height > _PDF_PREVIEW_MAX_PIXELS:
                     # Pixmap 尺寸取整可能略微越过预算；从 PDF 重新绘制一次，
@@ -134,6 +138,7 @@ class FileActions:
                     scale *= (
                         _PDF_PREVIEW_MAX_PIXELS / (pix.width * pix.height)
                     ) ** 0.5 * 0.9999
+                    del pix
                     pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
                 return pix.tobytes("png"), pix.width, pix.height
         except ValueError:
@@ -150,10 +155,35 @@ class FileActions:
             size=path.stat().st_size,
         )
 
+    def render_image_thumbnail(self, file_id: str) -> bytes:
+        path, media_type = self.download_file(file_id)
+        if not media_type.startswith("image/") or media_type == "image/svg+xml":
+            raise ValueError("仅位图文件支持缩略图")
+
+        try:
+            with Image.open(path) as image:
+                if image.mode == "1":
+                    image = image.convert("L")
+                elif image.mode == "P":
+                    image = image.convert(
+                        "RGBA" if "transparency" in image.info else "RGB"
+                    )
+                image.thumbnail(
+                    (_THUMBNAIL_EDGE, _THUMBNAIL_EDGE), Image.Resampling.LANCZOS
+                )
+                image = ImageOps.exif_transpose(image)
+                if image.mode not in {"L", "LA", "RGB", "RGBA"}:
+                    image = image.convert("RGB")
+                with BytesIO() as output:
+                    image.save(output, format="PNG")
+                    return output.getvalue()
+        except (OSError, Image.DecompressionBombError) as exc:
+            raise ValueError("无法读取图片缩略图") from exc
+
     def download_file(self, file_id: str) -> tuple[Path, str]:
         path = self.uploads.get_path(file_id)
         if not path or not path.exists():
-            raise FileNotFoundError(f"文件不存在：{file_id}")
+            raise MissingFileError(file_id)
         media_type = MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
         return path, media_type
 

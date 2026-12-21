@@ -4,9 +4,23 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
-ProgressCallback = Callable[[str, int, str], None]
+from ..common.messages import LocalizedMessage
+
+ProgressCallback = Callable[[str, int, LocalizedMessage], None]
+
+
+@dataclass(slots=True)
+class OmrObservation:
+    stage: str
+    message: LocalizedMessage
+    overlay_path: Path | None = None
+    progress: int | None = None
+
+
+OmrObserver = Callable[[OmrObservation], None]
 
 
 class TaskStatus(str, Enum):
@@ -22,16 +36,19 @@ class TaskProgress:
     status: TaskStatus = TaskStatus.PENDING
     stage: str = ""
     percent: int = 0
-    message: str = ""
+    message: LocalizedMessage | None = None
     result: dict[str, Any] | None = None
-    error: str | None = None
+    error: LocalizedMessage | None = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     expires_at: float | None = None
 
 
 def report_progress(
-    progress_callback: ProgressCallback | None, stage: str, percent: int, message: str
+    progress_callback: ProgressCallback | None,
+    stage: str,
+    percent: int,
+    message: LocalizedMessage,
 ) -> None:
     if progress_callback is not None:
         progress_callback(stage, percent, message)

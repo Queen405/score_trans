@@ -1,22 +1,65 @@
+"""将演奏记号映射到字体或路径，按照乐谱比例确定绘制范围。"""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from fontTools.pens.boundsPen import BoundsPen
-from fontTools.svgLib.path import parse_path
-
-from ....domain.performance_marks import get_performance_mark
+from ....domain.notation.performance_marks import get_performance_mark
 from ....models.common.errors import RenderError
+from ....models.common.types import InstrumentProfile
 from .fonts import font_registry
+from .mark_paths import (
+    STRAIGHT_SLIDES,
+    RETURN_SLIDES,
+    FLOWER,
+    arpeggio,
+    guzheng_marks,
+    slide_marks,
+    string_sweep,
+    three_slashes,
+)
+from .mark_primitives import _BASE_SIZE, _circle, _path, _primitive_bounds, _text
 from .scene import BBox, SceneNode
-from .style import PublicationStyle
+from .style import NOTATION_DOT_SCALE, PublicationStyle
 
-
-_BASE_SIZE = 15.0
+ARPEGGIO_RENDERERS = frozenset({"arpeggio", "ascending-arpeggio", "reverse-arpeggio"})
+_SLIDE_INK = STRAIGHT_SLIDES | RETURN_SLIDES | {FLOWER, "finger-pad-slide"}
+_ACTUAL_INK = ARPEGGIO_RENDERERS | _SLIDE_INK | {"staccato", "three-slash"}
+# SMuFL glyphs come from the pinned Bravura asset. They are converted to
+# deterministic SVG paths by the normal publication text pipeline, so preview
+# and export never depend on fonts installed on the user's machine.
+_MUSIC_GLYPHS = {
+    "down-bow": ("\ue610", 36.0),
+    "up-bow": ("\ue612", 36.0),
+    "breath-mark": ("\ue4ce", 34.0),
+    "accent": ("\ue4a0", 36.0),
+    "marcato": ("\ue4ac", 36.0),
+    "tenuto": ("\ue4a4", 36.0),
+    "staccatissimo": ("\ue4a6", 34.0),
+    "fermata": ("\ue4c0", 38.0),
+    "trill": ("\ue566", 28.0),
+    "turn": ("\ue567", 38.0),
+    # GB/T 46845-2025 7.5.5 uses the slashed turn for the inverted turn.
+    "inverted-turn": ("\ue569", 38.0),
+    "upper-trill": ("\ue56c", 38.0),
+    "lower-trill": ("\ue56d", 38.0),
+}
+_TEXT_FONT_SIZES = {
+    "throw-bow": 19.0,
+    "fingering": 18.0,
+    "pluck": 19.0,
+    "hook-string": 18.0,
+    "open-string": 16.0,
+    "inner-string": 16.0,
+    "outer-string": 16.0,
+}
 _TEXT_RENDERERS = frozenset(
     {
-        "trill",
+        *_MUSIC_GLYPHS,
         "fingering",
+        "throw-bow",
+        "pluck",
+        "hook-string",
         "open-string",
         "inner-string",
         "outer-string",
@@ -34,15 +77,27 @@ class _GraphicSpec:
 def _text_label(mark_id: str, renderer: str) -> str:
     if renderer == "fallback-text":
         return mark_id
-    if renderer == "trill":
-        return "tr"
+    if renderer in _MUSIC_GLYPHS:
+        return _MUSIC_GLYPHS[renderer][0]
     if renderer == "fingering":
-        return mark_id.rsplit("-", 1)[-1]
+        return {"1": "一", "2": "二", "3": "三", "4": "四"}[mark_id.rsplit("-", 1)[-1]]
+    if renderer == "throw-bow":
+        return "九"
+    if renderer == "pluck":
+        return "+"
+    if renderer == "hook-string":
+        return "勹"
     return {
         "open-string": "0",
         "inner-string": "内",
         "outer-string": "外",
     }.get(renderer, mark_id)
+
+
+def _renderer_font_size(renderer: str) -> float:
+    if renderer in _MUSIC_GLYPHS:
+        return _MUSIC_GLYPHS[renderer][1] * 1.08
+    return _TEXT_FONT_SIZES.get(renderer, _BASE_SIZE)
 
 
 def _spec(mark_id: str) -> _GraphicSpec:
@@ -64,41 +119,66 @@ def _spec(mark_id: str) -> _GraphicSpec:
     renderer = mark.renderer
     if renderer in _TEXT_RENDERERS:
         label = _text_label(mark_id, renderer)
-        left, top, right, bottom = font_registry().ink_bounds(label, _BASE_SIZE)
-        advance = font_registry().measure(label, _BASE_SIZE)
+        font_size = _renderer_font_size(renderer)
+        left, top, right, bottom = font_registry().ink_bounds(label, font_size)
+        advance = font_registry().measure(label, font_size)
         return _GraphicSpec(
             renderer,
             BBox(left - advance / 2, top, right - left, bottom - top),
         )
     if renderer == "staccato":
-        radius = 2.4
-        return _GraphicSpec(renderer, BBox(-radius, -radius, radius, radius))
+        radius = 3.2 * NOTATION_DOT_SCALE
+        return _GraphicSpec(renderer, BBox(-radius, -radius, radius * 2, radius * 2))
     return _GraphicSpec(renderer, BBox(0, 0, mark.visual_width, mark.visual_height))
 
 
-def mark_graphic_box(mark_id: str, style: PublicationStyle) -> BBox:
+def mark_style(
+    mark_id: str, style: PublicationStyle, *, chord: bool
+) -> PublicationStyle:
+    """和弦轮指按和弦数字的纵向字号等比缩放。"""
+    if chord and mark_id == "tremolo":
+        return replace(style, note_size=style.note_size * style.chord_scale_y)
+    return style
+
+
+def _graphic_scale(renderer: str, style: PublicationStyle) -> float:
+    if renderer in _SLIDE_INK:
+        return style.note_size / 32.0
+    return 1.0 if renderer == "three-slash" else style.annotation_size / _BASE_SIZE
+
+
+@dataclass(frozen=True, slots=True)
+class MarkContext:
+    instrument_profile: InstrumentProfile = "general"
+    content_height: float | None = None
+    sweep_step: int = 0
+
+    def local(self, factor: float) -> MarkContext:
+        if not self.content_height:
+            return self
+        return replace(self, content_height=self.content_height / factor)
+
+
+def mark_graphic_box(
+    mark_id: str,
+    style: PublicationStyle,
+    *,
+    context: MarkContext = MarkContext(),
+) -> BBox:
     """Return the mark ink box in the event coordinate system."""
 
     spec = _spec(mark_id)
-    factor = style.annotation_size / _BASE_SIZE
+    factor = _graphic_scale(spec.renderer, style)
     if spec.renderer in _TEXT_RENDERERS:
-        return BBox(
-            spec.box.x * factor,
-            spec.box.y * factor,
-            spec.box.width * factor,
-            spec.box.height * factor,
-        )
+        return spec.box.scaled(factor)
     mark = get_performance_mark(mark_id)
     assert mark is not None
-    primitives = _primitive_nodes(spec.renderer, mark_id, "technical", style)
+    primitives = _primitive_nodes(
+        spec.renderer, mark_id, "technical", style, context.local(factor)
+    )
     actual = _primitive_bounds(primitives)
-    if spec.renderer == "staccato":
-        return BBox(
-            actual.x * factor,
-            actual.y * factor,
-            actual.width * factor,
-            actual.height * factor,
-        )
+    if spec.renderer in _ACTUAL_INK:
+        return actual.scaled(factor)
     width = max(actual.width, mark.visual_width)
     height = max(actual.height, mark.visual_height)
     centered = BBox(
@@ -107,12 +187,7 @@ def mark_graphic_box(mark_id: str, style: PublicationStyle) -> BBox:
         width,
         height,
     )
-    return BBox(
-        centered.x * factor,
-        centered.y * factor,
-        centered.width * factor,
-        centered.height * factor,
-    )
+    return centered.scaled(factor)
 
 
 def build_mark_graphic(
@@ -123,12 +198,18 @@ def build_mark_graphic(
     *,
     role: str,
     source_attrs: dict[str, str | float | int],
+    context: MarkContext = MarkContext(),
 ) -> SceneNode:
     """Build one deterministic, semantically-addressable performance mark."""
 
     spec = _spec(mark_id)
-    factor = style.annotation_size / _BASE_SIZE
-    local_box = mark_graphic_box(mark_id, style)
+    factor = _graphic_scale(spec.renderer, style)
+    # 阮扫弦与排版共用通用占位框，绘制时再选择阮专用笔画。
+    layout_context = MarkContext(
+        "guzheng" if context.instrument_profile == "guzheng" else "general",
+        context.content_height,
+    )
+    local_box = mark_graphic_box(mark_id, style, context=layout_context)
     bbox = BBox(x + local_box.x, y + local_box.y, local_box.width, local_box.height)
     classes = f"performance-mark {role}"
     if spec.renderer == "staccato":
@@ -141,191 +222,18 @@ def build_mark_graphic(
         "transform": f"translate({x:g} {y:g}) scale({factor:g})",
         **source_attrs,
     }
-    group = SceneNode("g", attrs)
-    group.children.extend(_primitive_nodes(spec.renderer, mark_id, role, style))
-    return group
-
-
-def _path(
-    d: str,
-    *,
-    fill: str = "none",
-    stroke: str = "#171717",
-    stroke_width: float = 1.7,
-    role: str,
-) -> SceneNode:
-    classes = f"performance-mark-primitive {role}"
-    if fill == "none":
-        classes += " performance-mark-stroke technique-mark"
-    else:
-        classes += " performance-mark-fill"
-    return SceneNode(
-        "path",
-        {
-            "class": classes,
-            "d": d,
-            "stroke": stroke,
-            "stroke-width": stroke_width,
-            "fill": fill,
-        },
+    children = _primitive_nodes(
+        spec.renderer, mark_id, role, style, context.local(factor)
     )
+    return SceneNode("g", attrs, children=children)
 
 
-def _line(
-    x1: float,
-    y1: float,
-    x2: float,
-    y2: float,
-    *,
-    role: str,
-    width: float = 1.7,
-) -> SceneNode:
-    return SceneNode(
-        "line",
-        {
-            "class": f"performance-mark-primitive {role} performance-mark-stroke technique-mark",
-            "x1": x1,
-            "y1": y1,
-            "x2": x2,
-            "y2": y2,
-            "stroke": "#171717",
-            "stroke-width": width,
-            "fill": "none",
-        },
-    )
-
-
-def _circle(
-    cx: float,
-    cy: float,
-    radius: float,
-    *,
-    role: str,
-    fill: str = "none",
-    width: float = 1.7,
-) -> SceneNode:
-    classes = f"performance-mark-primitive {role}"
-    if fill == "none":
-        classes += " performance-mark-stroke technique-mark"
-    else:
-        classes += " performance-mark-fill"
-    return SceneNode(
-        "circle",
-        {
-            "class": classes,
-            "cx": cx,
-            "cy": cy,
-            "r": radius,
-            "stroke": "#171717",
-            "stroke-width": width,
-            "fill": fill,
-        },
-    )
-
-
-def _ellipse(
-    cx: float,
-    cy: float,
-    rx: float,
-    ry: float,
-    *,
-    role: str,
-) -> SceneNode:
-    return SceneNode(
-        "ellipse",
-        {
-            "class": f"performance-mark-primitive {role} performance-mark-stroke technique-mark",
-            "cx": cx,
-            "cy": cy,
-            "rx": rx,
-            "ry": ry,
-            "stroke": "#171717",
-            "stroke-width": 1.7,
-            "fill": "none",
-        },
-    )
-
-
-def _text(value: str, *, role: str) -> SceneNode:
-    return SceneNode(
-        "text",
-        {
-            "class": f"performance-mark-primitive {role}",
-            "x": 0,
-            "y": 4,
-            "font-size": _BASE_SIZE,
-            "text-anchor": "middle",
-        },
-        value,
-    )
-
-
-def _primitive_bounds(nodes: list[SceneNode]) -> BBox:
-    bounds: BBox | None = None
-    for node in nodes:
-        tag = node.tag
-        stroke = float(node.attrs.get("stroke-width", 0)) / 2
-        if tag == "path":
-            pen = BoundsPen(None)
-            parse_path(str(node.attrs["d"]), pen)
-            if pen.bounds is None:
-                continue
-            left, top, right, bottom = pen.bounds
-            current = BBox(
-                left - stroke,
-                top - stroke,
-                right - left + stroke * 2,
-                bottom - top + stroke * 2,
-            )
-        elif tag == "line":
-            x1 = float(node.attrs["x1"])
-            y1 = float(node.attrs["y1"])
-            x2 = float(node.attrs["x2"])
-            y2 = float(node.attrs["y2"])
-            current = BBox(
-                min(x1, x2) - stroke,
-                min(y1, y2) - stroke,
-                abs(x2 - x1) + stroke * 2,
-                abs(y2 - y1) + stroke * 2,
-            )
-        elif tag == "circle":
-            cx = float(node.attrs["cx"])
-            cy = float(node.attrs["cy"])
-            radius = float(node.attrs["r"]) + stroke
-            current = BBox(cx - radius, cy - radius, radius * 2, radius * 2)
-        elif tag == "ellipse":
-            cx = float(node.attrs["cx"])
-            cy = float(node.attrs["cy"])
-            rx = float(node.attrs["rx"]) + stroke
-            ry = float(node.attrs["ry"]) + stroke
-            current = BBox(cx - rx, cy - ry, rx * 2, ry * 2)
-        else:
-            continue
-        bounds = current if bounds is None else _union(bounds, current)
-    if bounds is None:
-        raise RenderError("演奏标记没有可见图元")
-    return bounds
-
-
-def _union(left: BBox, right: BBox) -> BBox:
-    x = min(left.x, right.x)
-    y = min(left.y, right.y)
-    right_edge = max(left.x + left.width, right.x + right.width)
-    bottom_edge = max(left.y + left.height, right.y + right.height)
-    return BBox(x, y, right_edge - x, bottom_edge - y)
-
-
-def _primitive_nodes(
-    renderer: str,
-    mark_id: str,
-    role: str,
-    style: PublicationStyle,
+def _simple_mark(
+    renderer: str, role: str, style: PublicationStyle, context: MarkContext
 ) -> list[SceneNode]:
     width = style.stroke_width
-    if renderer in _TEXT_RENDERERS:
-        return [_text(_text_label(mark_id, renderer), role=role)]
     if renderer == "staccato":
-        radius = 2.4
+        radius = 3.2 * NOTATION_DOT_SCALE
         return [
             _path(
                 f"M {-radius:g} {-radius:g} L {radius:g} {-radius:g} L 0 {radius:g} Z",
@@ -335,204 +243,53 @@ def _primitive_nodes(
                 role=role,
             )
         ]
-    if renderer == "staccatissimo":
-        return [
-            _path(
-                "M -3 -5 L 3 -5 L 0 4 Z",
-                fill="#171717",
-                stroke="none",
-                stroke_width=0,
-                role=role,
-            )
-        ]
-    if renderer == "turn":
-        return [
-            _path(
-                "M -9 1 C -6 -6 -2 -6 0 0 C 2 6 6 6 9 -1",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "inverted-turn":
-        return [
-            _path(
-                "M -9 -1 C -6 6 -2 6 0 0 C 2 -6 6 -6 9 1",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "accent":
-        return [_path("M -8 -5 L 8 0 L -8 5", role=role, stroke_width=width)]
-    if renderer == "tenuto":
-        return [_line(-7, 0, 7, 0, role=role, width=width)]
-    if renderer == "fermata":
-        return [
-            _path("M -10 4 Q 0 -9, 10 4", role=role, stroke_width=width),
-            _circle(0, 2, 2.2, role=role, fill="#171717", width=0),
-        ]
     if renderer == "three-slash":
-        return [
-            _path(
-                "M 0 0 L 10 -4 M 0 5 L 10 1 M 0 10 L 10 6",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "down-bow":
-        return [_path("M -7 6 V -5 H 7 V 6", role=role, stroke_width=width)]
-    if renderer == "up-bow":
-        return [_path("M -7 -5 L 0 6 L 7 -5", role=role, stroke_width=width)]
-    if renderer == "throw-bow":
-        return [
-            _path(
-                "M -6 -5 Q 1 -7, 2 0 Q 3 7, -4 6 M 2 1 L 7 -3",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+        return [three_slashes(style.note_size, role)]
     if renderer == "natural-harmonic":
-        return [_circle(0, 0, 4.5, role=role, width=width)]
-    if renderer == "artificial-harmonic":
-        return [_path("M 0 -6 L 5 0 L 0 6 L -5 0 Z", role=role, stroke_width=width)]
-    if renderer == "pluck":
-        return [_path("M -5 0 H 5 M 0 -5 V 5", role=role, stroke_width=width)]
-    if renderer == "scoop":
+        circles = [_circle(0, 0, 4.5, role=role, width=width)]
+        if context.instrument_profile == "guzheng":
+            circles.append(_circle(0, 0, 1.45, role=role, fill="#171717", width=0))
+        return circles
+    return [_path("M 0 -6 L 5 0 L 0 6 L -5 0 Z", role=role, stroke_width=width)]
+
+
+def _primitive_nodes(
+    renderer: str,
+    mark_id: str,
+    role: str,
+    style: PublicationStyle,
+    context: MarkContext,
+) -> list[SceneNode]:
+    width = style.stroke_width
+    if renderer in _TEXT_RENDERERS:
+        font_size = _renderer_font_size(renderer)
         return [
-            _path(
-                "M -7 6 Q -1 6, 6 -6 M 1 -5 L 6 -6 L 5 -1",
+            _text(
+                _text_label(mark_id, renderer),
                 role=role,
-                stroke_width=width,
+                font_size=font_size,
+                music=renderer in _MUSIC_GLYPHS,
             )
         ]
-    if renderer == "plop":
-        return [
-            _path(
-                "M -7 -6 Q -1 -6, 6 6 M 1 5 L 6 6 L 5 1", role=role, stroke_width=width
-            )
-        ]
-    if renderer == "finger-pad-slide":
-        return [
-            _path(
-                "M -6 5 Q -1 -6, 4 3 M -2 6 Q 3 -5, 8 2", role=role, stroke_width=width
-            )
-        ]
-    if renderer in {"doit", "falloff"}:
-        end_y = -10 if renderer == "doit" else 10
-        start_y = 4 if renderer == "doit" else -4
-        return [
-            _path(f"M -7 {start_y} Q 0 0, 10 {end_y}", role=role, stroke_width=width)
-        ]
-    if renderer in {"lower-return-slide", "upper-return-slide"}:
-        direction = 1 if renderer == "lower-return-slide" else -1
-        return [
-            _path(
-                f"M -7 0 Q 2 {direction * 10}, 8 {direction * 3} Q 4 {direction}, 1 0",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer in {"upper-trill", "lower-trill"}:
-        notch = " M 0 2 L 0 8" if renderer == "lower-trill" else ""
-        return [
-            _path(
-                f"M -9 0 q 3 -4, 6 0 q 3 4, 6 0 q 3 -4, 6 0{notch}",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "breath-mark":
-        return [
-            _path(
-                "M -2 -3 Q 4 -2, 1 7 Q -1 4, 1 0 Z",
-                fill="#171717",
-                stroke="none",
-                stroke_width=0,
-                role=role,
-            )
-        ]
-    if renderer == "hook-string":
-        return [_path("M -3 -7 V 4 Q -2 8, 5 4", role=role, stroke_width=width)]
-    if renderer == "guzheng-sweep-tremolo":
-        return [
-            _path(
-                "M -11 -4 q 3 -5 6 0 h 3 q 3 5 6 0 M -11 5 q 3 -5 6 0 h 3 q 3 5 6 0 M -7 -8 v 4 M 7 1 v 4",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+    if renderer in {
+        "staccato",
+        "three-slash",
+        "natural-harmonic",
+        "artificial-harmonic",
+    }:
+        return _simple_mark(renderer, role, style, context)
+    instrument_profile = context.instrument_profile
+    content_height = context.content_height
+    if renderer in ARPEGGIO_RENDERERS:
+        return arpeggio(renderer, role, style, content_height)
     if renderer == "string-sweep":
-        return [
-            _path(
-                "M -8 10 L 8 -10 M 2 -9 L 8 -10 L 7 -4 M -7 4 L -1 9 M -3 -1 L 3 4 M 1 -6 L 7 -1",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-double-tuo":
-        return [
-            _path(
-                "M -10 6 V -4 H -3 Q 0 -4, 0 -1 V 2 M -1 6 V -4 H 6 Q 9 -4, 9 -1 V 2",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-double-mo":
-        return [_path("M -7 -6 L 2 5 M -1 -7 L 8 4", role=role, stroke_width=width)]
-    if renderer == "arpeggio":
-        return [
-            _path(
-                "M 0 -15 q -5 3 0 6 q 5 3 0 6 q -5 3 0 6 q 5 3 0 6 q -5 3 0 6",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "ornament-note":
-        return [
-            _ellipse(-2, 4, 3.8, 2.8, role=role),
-            _path("M 1 3 V -9 Q 8 -6, 5 -1", role=role, stroke_width=width),
-        ]
-    if renderer == "guzheng-board-front-flower":
-        return [
-            _path(
-                "M 0 -10 V 2 M -6 -7 L 6 -1 M 6 -7 L -6 -1 M -7 5 H 7 M -5 9 H 5",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-on-beat-flower":
-        return [
-            _path(
-                "M 0 -9 V 9 M -9 0 H 9 M -6.5 -6.5 L 6.5 6.5 M 6.5 -6.5 L -6.5 6.5",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer in {"guzheng-ascending-scrape", "guzheng-descending-scrape"}:
-        direction = -1 if renderer == "guzheng-ascending-scrape" else 1
-        end_y = direction * 10
-        start_y = -direction * 8
-        return [
-            _path(
-                f"M -9 {start_y} L 9 {end_y} M 3 {end_y - direction} L 9 {end_y} L 8 {end_y - direction * 6}",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer == "guzheng-vibrato":
-        return [
-            _path(
-                "M -11 0 q 3 -4 6 0 q 3 4 6 0 q 3 -4 6 0 q 3 4 6 0",
-                role=role,
-                stroke_width=width,
-            )
-        ]
-    if renderer in {"guzheng-ornament-up-slide", "guzheng-ornament-down-slide"}:
-        direction = -1 if renderer == "guzheng-ornament-up-slide" else 1
-        return [
-            _path(
-                f"M -7 {-direction * 6} H -1 V {direction} Q 4 {direction * 8}, 8 {direction * 2} M -6 {-direction * 2} H -2",
-                role=role,
-                stroke_width=width,
-            )
-        ]
+        return string_sweep(role, width, instrument_profile, content_height)
+
+    nodes = (
+        guzheng_marks(renderer, role, width, context.sweep_step)
+        if renderer.startswith("guzheng-")
+        else slide_marks(renderer, role, width, instrument_profile == "guzheng")
+    )
+    if nodes is not None:
+        return nodes
     raise RenderError(f"演奏标记缺少图形实现：{mark_id} ({renderer})")

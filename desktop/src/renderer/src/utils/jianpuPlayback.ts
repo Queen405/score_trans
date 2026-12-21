@@ -1,5 +1,5 @@
-import { isJianpuPageMarker, parseJianpuPageSections } from './jianpuPageSections'
-import { maskJianpuLyricBlocks } from './jianpuSyntax'
+import { isJianpuPageMarker } from './jianpuPageSections'
+import { MULTI_REST_BAR_SOURCE, TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuLyricBlocks, multiRestMeasureCount } from './jianpuSyntax'
 
 export interface JianpuNoteSpan {
   index: number
@@ -28,20 +28,21 @@ export function toNominalSeconds(seconds: number, rate: number): number {
   return seconds * normalizePlaybackRate(rate)
 }
 
-export function rescalePlaybackPosition(
-  seconds: number,
-  fromRate: number,
-  toRate: number,
-): number {
-  return toPlaybackSeconds(toNominalSeconds(seconds, fromRate), toRate)
-}
-
+/**
+ * Convert nominal seconds to a whole Transport tick position.
+ *
+ * Rounding is required because Tone's tick time strings (`"480i"`) only match
+ * `/^\d+i$/`. A float such as `360.00000000000006i` matches no unit and Tone
+ * falls back to `parseFloat`, treating it as 360 seconds instead of 360 ticks.
+ * MIDI tempo maps routinely produce those tiny floating-point residues, which
+ * used to schedule notes minutes past the end of the song (audible silence).
+ */
 export function nominalSecondsToTransportTicks(
   seconds: number,
   bpm: number,
   ppq: number,
 ): number {
-  return seconds * bpm * ppq / 60
+  return Math.round(seconds * bpm * ppq / 60)
 }
 
 export function transportTicksToNominalSeconds(
@@ -52,13 +53,17 @@ export function transportTicksToNominalSeconds(
   return bpm > 0 && ppq > 0 ? ticks * 60 / (bpm * ppq) : 0
 }
 
-export const TOKEN_PATTERN = /\$[^$]+\$|\|\||\|:|:\||\||&|[^\s|&]+/g
+export const TOKEN_PATTERN = new RegExp(TUPLET_TOKEN_SOURCE + '|' + MULTI_REST_BAR_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
-const TUPLET_PART_PATTERN =
-  /(?:[whqs]|d+)?(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[0-7][',]*[#b]?/g
-export const TUPLET_RATIO_PATTERN = /^\d+\s*:\s*\d+\s*;/
+const TUPLET_MARK_PATTERN = /\^[qh]\{[^{}]*\}|\\(?:sf[zp]?|rfz|f[pz]|f{1,4}|p{1,4}|m[pf])|\^(?:py[sx]|t'|bz|lh|lg|tg|pg|zr|rg|bx|sh|xh|dh|ds|dx|hx|hs|sc|xc|kx|nx|wx|jx|gx|sy|sx|st|sm|py|bq|zb|sg|xg|cy|[trfl1-4>.!-])/
+const TUPLET_EVENT_PATTERN =
+  /\(?~?(?:[whqs]|d+)?(?:\[(?:[^\]\s]+)\]|(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[0-7][',]*(?:bb|x|#|b)?)\.*-*\)?~?/
+const TUPLET_PART_PATTERN = new RegExp(
+  TUPLET_MARK_PATTERN.source + '|(' + TUPLET_EVENT_PATTERN.source + ')',
+  'g',
+)
 const PART_MARKER_PATTERN = /^\s*\/\/\s*@part\s+\d+/
 const MEASURE_LABEL_PATTERN = /^(\d+)([.:：])$/
 
@@ -78,10 +83,6 @@ function gcd(a: number, b: number): number {
     a = t
   }
   return a || 1
-}
-
-function lcm(a: number, b: number): number {
-  return Math.abs(a * b) / gcd(a, b)
 }
 
 function frac(num: number, den: number = 1): Frac {
@@ -174,75 +175,6 @@ function tokenDuration(token: string): Frac {
 
   const [base, afterPrefix] = consumeDurationPrefix(work)
   return consumeDurationSuffix(base, afterPrefix)
-}
-
-function hasDurationPrefix(token: string): boolean {
-  const stripped = token.trim().replace(/^[()~]+|[()~]+$/g, '')
-  const [, afterPrefix] = consumeDurationPrefix(stripped)
-  return afterPrefix !== stripped
-}
-
-function tupletNormalNotes(actualNotes: number): number {
-  let normal = 1
-  while (normal * 2 <= actualNotes) {
-    normal *= 2
-  }
-  return Math.max(1, normal)
-}
-
-function tupletDurationUnitCount(durations: Frac[]): number {
-  if (durations.length === 0) return 0
-  let commonDen = 1
-  for (const d of durations) {
-    commonDen = lcm(commonDen, d.den)
-  }
-  const scaled = durations.map((d) => d.num * (commonDen / d.den))
-  let unit = 0
-  for (const v of scaled) {
-    unit = gcd(unit, v)
-  }
-  return scaled.reduce((sum, v) => sum + v / unit, 0)
-}
-
-function tupletNoteDurations(token: string): Frac[] {
-  const body = token.slice(1, -1).trim()
-  let remaining = body
-  let explicitRatio: [number, number] | null = null
-  const ratioMatch = remaining.match(/^(\d+)\s*:\s*(\d+)\s*;/)
-  if (ratioMatch) {
-    explicitRatio = [Number(ratioMatch[1]), Number(ratioMatch[2])]
-    remaining = remaining.slice(ratioMatch[0].length).trim()
-  }
-
-  let parts: string[]
-  if (/\s/.test(remaining)) {
-    parts = remaining.split(/\s+/).filter(Boolean)
-  } else {
-    parts = Array.from(remaining.matchAll(TUPLET_PART_PATTERN), (m) => m[0])
-  }
-  if (parts.length === 0) return []
-
-  const baseDurations = parts.map((p) => tokenDuration(p))
-  const hasExplicitDurations = parts.some((p) => hasDurationPrefix(p))
-
-  let actualCount: number
-  let normalCount: number
-  if (explicitRatio) {
-    actualCount = explicitRatio[0]
-    normalCount = explicitRatio[1]
-  } else if (hasExplicitDurations) {
-    actualCount = tupletDurationUnitCount(baseDurations)
-    normalCount = tupletNormalNotes(actualCount)
-  } else {
-    actualCount = parts.length
-    normalCount = tupletNormalNotes(actualCount)
-  }
-
-  if (explicitRatio || hasExplicitDurations) {
-    const multiplier = frac(normalCount, actualCount)
-    return baseDurations.map((d) => fracMul(d, multiplier))
-  }
-  return baseDurations.map(() => frac(1, actualCount))
 }
 
 // ── Note span discovery ──
@@ -361,8 +293,9 @@ function findTimedNoteSpans(text: string): JianpuNoteSpan[] {
       const token = match[0]
       const startColumn = match.index ?? 0
 
-      if (token === '|' || token === '||' || token === '|:' || token === ':|') {
-        state.measureIndex++
+      const multiRest = multiRestMeasureCount(token)
+      if (multiRest || token === '|' || token === '||' || token === '|:' || token === ':|') {
+        state.measureIndex += multiRest || 1
         state.beatPosition = frac(0)
         continue
       }
@@ -374,12 +307,10 @@ function findTimedNoteSpans(text: string): JianpuNoteSpan[] {
       }
 
       if (isTupletToken(token)) {
-        const durations = tupletNoteDurations(token)
-        const partSpans = tupletPartSpans(token, startColumn)
-        for (let i = 0; i < partSpans.length && i < durations.length; i++) {
-          const part = partSpans[i]
+        for (const part of tupletPartSpans(token, startColumn)) {
+          const startBeat = state.beatPosition
+          state.beatPosition = fracAdd(startBeat, part.duration)
           if (!isPlayableToken(part.token)) {
-            state.beatPosition = fracAdd(state.beatPosition, durations[i])
             continue
           }
           rawSpans.push({
@@ -388,9 +319,8 @@ function findTimedNoteSpans(text: string): JianpuNoteSpan[] {
             endColumn: part.endColumn,
             token: part.token,
             measureIndex: state.measureIndex,
-            startBeat: state.beatPosition,
+            startBeat,
           })
-          state.beatPosition = fracAdd(state.beatPosition, durations[i])
         }
         continue
       }
@@ -420,18 +350,21 @@ function findTimedNoteSpans(text: string): JianpuNoteSpan[] {
     }
   }
 
-  const maxMeasure = rawSpans.reduce((max, s) => Math.max(max, s.measureIndex), 0)
+  const notesByMeasure = new Map<number, RawTimedSpan[]>()
+  for (const span of rawSpans) {
+    const measure = notesByMeasure.get(span.measureIndex)
+    if (measure) measure.push(span)
+    else notesByMeasure.set(span.measureIndex, [span])
+  }
   const spans: JianpuNoteSpan[] = []
   let playbackIndex = -1
 
-  for (let measureIdx = 0; measureIdx <= maxMeasure; measureIdx++) {
-    const measureNotes = rawSpans
-      .filter((s) => s.measureIndex === measureIdx)
-      .sort((a, b) => {
-        if (fracLt(a.startBeat, b.startBeat)) return -1
-        if (fracLt(b.startBeat, a.startBeat)) return 1
-        return 0
-      })
+  for (const [, measureNotes] of [...notesByMeasure].sort(([a], [b]) => a - b)) {
+    measureNotes.sort((a, b) => {
+      if (fracLt(a.startBeat, b.startBeat)) return -1
+      if (fracLt(b.startBeat, a.startBeat)) return 1
+      return 0
+    })
 
     let currentStart: string | null = null
     for (const note of measureNotes) {
@@ -465,28 +398,43 @@ function isRestToken(token: string): boolean {
 }
 
 function isTupletToken(token: string): boolean {
-  return token.startsWith('$') && token.endsWith('$') && token.length > 2
+  return TUPLET_TOKEN.test(token)
 }
 
 function tupletPartSpans(
   token: string,
   tokenStartColumn: number,
-): Array<{ token: string; startColumn: number; endColumn: number }> {
-  const body = token.slice(1, -1)
-  const ratioLength = body.match(TUPLET_RATIO_PATTERN)?.[0].length ?? 0
-  const eventBody = body.slice(ratioLength)
-  if (/\s/.test(eventBody)) {
-    return Array.from(eventBody.matchAll(/\S+/g), (match) => {
-      const part = match[0]
-      const startColumn = tokenStartColumn + 1 + ratioLength + (match.index ?? 0)
-      return { token: part, startColumn, endColumn: startColumn + part.length }
-    })
+): Array<{ token: string; startColumn: number; endColumn: number; duration: Frac }> {
+  const group = token.match(TUPLET_TOKEN)
+  if (!group) return []
+  const [, length, body] = group
+  const bodyStart = tokenStartColumn + token.indexOf('$') + 1
+  const [numerator, denominator] = (length ?? '').split('/')
+  if (denominator !== undefined && (+numerator <= 0 || +denominator <= 0)) return []
+  const total = denominator === undefined
+    ? consumeDurationPrefix(length ?? '')[0]
+    : frac(Number(numerator), Number(denominator))
+  const events: Array<{ token: string; startColumn: number; endColumn: number; weight: Frac }> = []
+  let cursor = 0
+  for (const match of body.matchAll(TUPLET_PART_PATTERN)) {
+    if (body.slice(cursor, match.index).trim()) return []
+    const part = match[1]
+    if (part) {
+      const startColumn = bodyStart + match.index
+      events.push({
+        token: part,
+        startColumn,
+        endColumn: startColumn + part.length,
+        weight: tokenDuration(part),
+      })
+    }
+    cursor = match.index + match[0].length
   }
-  return Array.from(eventBody.matchAll(TUPLET_PART_PATTERN), (match) => {
-    const part = match[0]
-    const startColumn = tokenStartColumn + 1 + ratioLength + (match.index ?? 0)
-    return { token: part, startColumn, endColumn: startColumn + part.length }
-  })
+  if (body.slice(cursor).trim()) return []
+  const weightSum = events.reduce((sum, event) => fracAdd(sum, event.weight), frac(0))
+  if (weightSum.num <= 0) return []
+  const scale = fracMul(total, frac(weightSum.den, weightSum.num))
+  return events.map(({ weight, ...span }) => ({ ...span, duration: fracMul(weight, scale) }))
 }
 
 export function isMetadataLine(line: string): boolean {
@@ -520,6 +468,7 @@ export function isPlayableToken(token: string): boolean {
     token === '||' ||
     token === '|:' ||
     token === ':|' ||
+    multiRestMeasureCount(token) > 0 ||
     /^\*\d+$/.test(token) ||
     isMeasureLabelToken(token) ||
     /^\d+\/\d+$/.test(token) ||
@@ -553,27 +502,4 @@ function stripEventDecorations(token: string): string {
   while (work.endsWith('-')) work = work.slice(0, -1)
   while (work.endsWith('.')) work = work.slice(0, -1)
   return work
-}
-
-export function findNotePageIndex(text: string, noteIndex: number): number | null {
-  if (!text || noteIndex < 0) return null
-
-  const spans = findJianpuNoteSpans(text)
-  const span = spans.find((s) => s.index === noteIndex)
-  if (!span) return null
-
-  const sections = parseJianpuPageSections(text)
-  if (sections.length <= 1) return 0
-
-  for (const section of sections) {
-    const markerLineIndex = section.markerLineIndex
-    const nextSection = sections.find((s) => s.pageIndex === section.pageIndex + 1)
-    const nextMarkerLineIndex = nextSection?.markerLineIndex ?? Number.MAX_SAFE_INTEGER
-
-    if (span.line >= markerLineIndex && span.line < nextMarkerLineIndex) {
-      return section.pageIndex
-    }
-  }
-
-  return sections[sections.length - 1]?.pageIndex ?? 0
 }

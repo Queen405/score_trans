@@ -6,6 +6,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from ..models.common.messages import msg
 
 MIN_API_TOKEN_LENGTH = 32
 UNAUTHENTICATED_PATHS = frozenset({"/health"})
@@ -55,7 +56,10 @@ class BearerAuthMiddleware:
 
         response = JSONResponse(
             status_code=401,
-            content={"error": "未授权", "stage": "auth"},
+            content={
+                "error": msg("issue.auth").model_dump(exclude_none=True),
+                "stage": "auth",
+            },
             headers={"WWW-Authenticate": "Bearer"},
         )
         await response(scope, receive, send)

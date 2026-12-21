@@ -1,0 +1,16 @@
+Salamander Grand Piano V3 – single velocity-layer MP3 samples
+
+Original recordings: Alexander Holm
+Source: https://archive.org/details/SalamanderGrandPianoV3
+Sample license: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+License: https://creativecommons.org/licenses/by/3.0/
+
+Distribution used for the audio files:
+@audio-samples/piano-mp3-velocity1 1.0.5
+https://www.npmjs.com/package/@audio-samples/piano-mp3-velocity1
+Package SHA-256: 5656230d0fc48b73a9f561281a8f4e82bbf7da7c2fcbdb7fe50065e6f0d8e31e
+
+The 30 original v1 MP3 audio streams are bundled unchanged. Sharp signs in
+filenames are normalized to “s” for reliable local URL loading. No warranty is
+provided by
+the original author. Attribution is preserved as required by CC BY 3.0.

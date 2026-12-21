@@ -1,0 +1,1534 @@
+{
+  "commit": "9a89abbd22f1cce6e890deeeca3430c528ca1ea5",
+  "files": {
+    "backend/score_trans/dao/ai/chat_dao.py": {
+      "FUNCTION | AiChatDao.add_exchange": 67
+    },
+    "backend/score_trans/dao/history/batch_writes.py": {
+      "ARGS | check_save_pages": 6,
+      "ARGS | update_batch_render_state": 9,
+      "COMPLEX | check_save_pages": 14,
+      "FUNCTION | update_batch_render_state": 53
+    },
+    "backend/score_trans/dao/history/history_dao.py": {
+      "ARGS | HistoryDao.create_batch": 8,
+      "ARGS | HistoryDao.save_batch": 11,
+      "ARGS | HistoryDao.update_batch_render_state": 8,
+      "COMPLEX | HistoryDao.create_batch": 11,
+      "FUNCTION | HistoryDao.create_batch": 58,
+      "FUNCTION | HistoryDao.save_batch": 62
+    },
+    "backend/score_trans/dao/history/page_writes.py": {
+      "FUNCTION | insert_pages": 53
+    },
+    "backend/score_trans/dao/history/queries.py": {
+      "COMPLEX | list_batch_summaries": 13,
+      "FUNCTION | list_batch_summaries": 49
+    },
+    "backend/score_trans/dao/history/reorder.py": {
+      "COMPLEX | reorder_pages": 12,
+      "FUNCTION | reorder_pages": 73
+    },
+    "backend/score_trans/dao/history/rows.py": {
+      "FUNCTION | row_to_page": 49
+    },
+    "backend/score_trans/dao/history/schema.py": {
+      "FUNCTION | _create_tables": 74
+    },
+    "backend/score_trans/dao/history/writes.py": {
+      "FUNCTION | save_page_locked": 47
+    },
+    "backend/score_trans/dao/tasks/task_dao.py": {
+      "COMPLEX | TaskDao._row_to_progress": 12,
+      "DEPTH | TaskDao._row_to_progress": 5
+    },
+    "backend/score_trans/domain/accidentals.py": {
+      "COMPLEX | pitch_spelling": 13,
+      "DEPTH | score_with_accidental_mode": 4
+    },
+    "backend/score_trans/domain/endings.py": {
+      "COMPLEX | ending_spans": 18,
+      "FUNCTION | ending_spans": 63
+    },
+    "backend/score_trans/domain/jianpu_tokens.py": {
+      "COMPLEX | duration_affixes": 13,
+      "COMPLEX | pitch_core_spans": 12
+    },
+    "backend/score_trans/domain/mark_catalog.py": {
+      "FILE | <module>": 660
+    },
+    "backend/score_trans/domain/measure_counts.py": {
+      "COMPLEX | find_measure_count_mismatch": 11
+    },
+    "backend/score_trans/domain/midi_ornaments.py": {
+      "ARGS | midi_note_windows": 8,
+      "COMPLEX | midi_note_windows": 14,
+      "FUNCTION | midi_note_windows": 53
+    },
+    "backend/score_trans/domain/parse/append_event.py": {
+      "COMPLEX | _connect_arcs": 15,
+      "DEPTH | _attach_grace_and_trill": 4
+    },
+    "backend/score_trans/domain/parse/bar_tokens.py": {
+      "COMPLEX | consume_barline": 23,
+      "COMPLEX | consume_ending": 25,
+      "COMPLEX | consume_multi_rest": 31,
+      "FUNCTION | consume_barline": 71,
+      "FUNCTION | consume_ending": 74,
+      "FUNCTION | consume_multi_rest": 65
+    },
+    "backend/score_trans/domain/parse/diagnostic_ranges.py": {
+      "COMPLEX | _part_bounds_from_markers": 12
+    },
+    "backend/score_trans/domain/parse/diagnostics.py": {
+      "COMPLEX | _DiagnosticMask._keep_structure": 13,
+      "COMPLEX | _validate_jianpu_text": 35,
+      "COMPLEX | _validate_jianpu_token": 27,
+      "DEPTH | _part_lyric_diagnostics": 4,
+      "FILE | <module>": 505,
+      "FUNCTION | _validate_jianpu_text": 106,
+      "FUNCTION | _validate_jianpu_token": 69
+    },
+    "backend/score_trans/domain/parse/finish_measure.py": {
+      "COMPLEX | _check_lanes": 15,
+      "FUNCTION | _check_lanes": 51
+    },
+    "backend/score_trans/domain/parse/jianpu_text.py": {
+      "ARGS | _parse_section": 8,
+      "ARGS | _unmarked_part": 6,
+      "ARGS | parse_jianpu_parts": 6,
+      "COMPLEX | parse_jianpu_parts": 19,
+      "DEPTH | parse_jianpu": 4,
+      "FILE | <module>": 363,
+      "FUNCTION | _parse_section": 57,
+      "FUNCTION | parse_jianpu_parts": 63
+    },
+    "backend/score_trans/domain/parse/lexer.py": {
+      "ARGS | _token_with_offsets": 7,
+      "COMPLEX | _Scan.header": 21,
+      "COMPLEX | _read_new_syntax": 15,
+      "FUNCTION | _Scan.header": 65,
+      "FUNCTION | _read_new_syntax": 66
+    },
+    "backend/score_trans/domain/parse/live_jianpu.py": {
+      "ARGS | _parse_live_segment": 7,
+      "COMPLEX | _parse_live_segment": 11,
+      "COMPLEX | _segments": 18,
+      "COMPLEX | select_live_measure": 29,
+      "DEPTH | select_live_measure": 4,
+      "FILE | <module>": 340,
+      "FUNCTION | _parse_live_segment": 90,
+      "FUNCTION | _segments": 60,
+      "FUNCTION | select_live_measure": 127
+    },
+    "backend/score_trans/domain/parse/lyrics.py": {
+      "ARGS | _lyric_lines": 7,
+      "COMPLEX | _apply_lyrics": 17,
+      "COMPLEX | _extract_lyric_blocks": 20,
+      "COMPLEX | _lyric_word": 14,
+      "DEPTH | _apply_lyrics": 5,
+      "FILE | <module>": 332,
+      "FUNCTION | _apply_lyrics": 54,
+      "FUNCTION | _extract_lyric_blocks": 98,
+      "FUNCTION | _lyric_lines": 43,
+      "FUNCTION | _lyric_word": 45
+    },
+    "backend/score_trans/domain/parse/mark_tokens.py": {
+      "COMPLEX | consume_dynamic": 11,
+      "COMPLEX | consume_mark": 16,
+      "FUNCTION | consume_dynamic": 58,
+      "FUNCTION | consume_mark": 68
+    },
+    "backend/score_trans/domain/parse/measure_cursor.py": {
+      "COMPLEX | MeasureCursor.advance": 16,
+      "FUNCTION | MeasureCursor.advance": 52
+    },
+    "backend/score_trans/domain/parse/musicxml.py": {
+      "COMPLEX | musicxml_to_scores": 25,
+      "FUNCTION | musicxml_to_scores": 117
+    },
+    "backend/score_trans/domain/parse/mute_lane.py": {
+      "FUNCTION | mute_playback_lane": 50
+    },
+    "backend/score_trans/domain/parse/parse_events.py": {
+      "COMPLEX | _parse_event_token": 21,
+      "COMPLEX | _parse_pitch": 13,
+      "FILE | <module>": 349,
+      "FUNCTION | _parse_event_token": 57,
+      "FUNCTION | _parse_pitch": 61
+    },
+    "backend/score_trans/domain/parse/parse_tuplets.py": {
+      "COMPLEX | _group_events": 32,
+      "FUNCTION | _group_events": 105,
+      "FUNCTION | _parse_tuplet_token": 59
+    },
+    "backend/score_trans/domain/parse/part_checks.py": {
+      "COMPLEX | _measure_duration_diagnostics": 13,
+      "COMPLEX | _validate_multi_rest_parts": 18,
+      "COMPLEX | _validate_part_ending_houses": 16,
+      "COMPLEX | _validate_part_measure_counts": 11,
+      "DEPTH | _ending_nested_repeat_warnings": 4,
+      "DEPTH | _measure_duration_diagnostics": 4,
+      "DEPTH | _validate_multi_rest_parts": 5,
+      "FILE | <module>": 345,
+      "FUNCTION | _ending_nested_repeat_warnings": 41,
+      "FUNCTION | _measure_duration_diagnostics": 52,
+      "FUNCTION | _validate_part_ending_houses": 52
+    },
+    "backend/score_trans/domain/parse/part_sections.py": {
+      "COMPLEX | part_sections": 17,
+      "FUNCTION | part_sections": 46
+    },
+    "backend/score_trans/domain/parse/recovery.py": {
+      "COMPLEX | _PreviewRecovery.failed": 11,
+      "COMPLEX | _attach_recovered_syntax_errors": 17,
+      "COMPLEX | _playback_token_duration": 13,
+      "DEPTH | _attach_recovered_syntax_errors": 4,
+      "FUNCTION | _attach_recovered_syntax_errors": 56
+    },
+    "backend/score_trans/domain/parse/score_builder.py": {
+      "ARGS | _parse_score_tokens": 11,
+      "COMPLEX | _consume_token": 16,
+      "COMPLEX | _discard_token": 15,
+      "COMPLEX | _finalize_lyrics": 16,
+      "COMPLEX | _finish": 33,
+      "COMPLEX | _parse_score_tokens": 21,
+      "DEPTH | _parse_score_tokens": 4,
+      "FILE | <module>": 354,
+      "FUNCTION | _finalize_lyrics": 47,
+      "FUNCTION | _finish": 82,
+      "FUNCTION | _parse_score_tokens": 81
+    },
+    "backend/score_trans/domain/parse/score_headers.py": {
+      "COMPLEX | consume_header": 20,
+      "FUNCTION | consume_header": 55
+    },
+    "backend/score_trans/domain/parse/xml_directions.py": {
+      "ARGS | _measure_text_block": 7,
+      "COMPLEX | _direction_text_blocks": 21,
+      "COMPLEX | _notation_marks": 18,
+      "FILE | <module>": 314,
+      "FUNCTION | _direction_text_blocks": 138
+    },
+    "backend/score_trans/domain/parse/xml_events.py": {
+      "ARGS | _read_measure_events": 6,
+      "COMPLEX | _read_measure_events": 22,
+      "FUNCTION | _read_measure_events": 108
+    },
+    "backend/score_trans/domain/parse/xml_note_marks.py": {
+      "ARGS | read_note_marks": 7,
+      "COMPLEX | merge_chord_tone": 11,
+      "COMPLEX | read_note_marks": 17,
+      "FUNCTION | read_note_marks": 64
+    },
+    "backend/score_trans/domain/parse/xml_parts.py": {
+      "ARGS | _parse_single_part": 8,
+      "COMPLEX | _parse_single_part": 27,
+      "COMPLEX | _split_part_by_staff": 16,
+      "DEPTH | _parse_single_part": 6,
+      "FILE | <module>": 319,
+      "FUNCTION | _parse_single_part": 126,
+      "FUNCTION | _split_part_by_staff": 78
+    },
+    "backend/score_trans/domain/parse/xml_rests.py": {
+      "COMPLEX | _plain_rest_span": 24,
+      "COMPLEX | _plain_xml_rest_measure": 28,
+      "COMPLEX | _read_multi_rest_groups": 35,
+      "DEPTH | _read_multi_rest_groups": 4,
+      "FUNCTION | _plain_xml_rest_measure": 43,
+      "FUNCTION | _read_multi_rest_groups": 55
+    },
+    "backend/score_trans/domain/parse/xml_structure.py": {
+      "COMPLEX | _read_measure_structure": 19,
+      "DEPTH | _read_measure_structure": 6,
+      "FUNCTION | _read_measure_structure": 47
+    },
+    "backend/score_trans/domain/parse/xml_timing.py": {
+      "COMPLEX | apply_note_duration": 17,
+      "FUNCTION | apply_note_duration": 55
+    },
+    "backend/score_trans/domain/parse/xml_tuplets.py": {
+      "ARGS | _apply_tuplet_notations": 6,
+      "ARGS | _recover_pending_time_modified_groups": 6,
+      "COMPLEX | _apply_tuplet_notations": 11,
+      "COMPLEX | _complete_six_note_beam_groups": 13,
+      "COMPLEX | _infer_unmarked_sextuplets": 24,
+      "COMPLEX | _recover_unmarked_time_modified_tuplets": 17,
+      "DEPTH | _recover_unmarked_time_modified_tuplets": 4,
+      "FILE | <module>": 389,
+      "FUNCTION | _apply_tuplet_notations": 46,
+      "FUNCTION | _infer_unmarked_sextuplets": 63,
+      "FUNCTION | _recover_unmarked_time_modified_tuplets": 75
+    },
+    "backend/score_trans/domain/performance_marks.py": {
+      "DEPTH | normalize_event_marks": 4
+    },
+    "backend/score_trans/domain/pitch_spelling.py": {
+      "FUNCTION | written_pitch_to_jianpu_respelled": 41
+    },
+    "backend/score_trans/domain/playback_timeline.py": {
+      "COMPLEX | playback_visits": 11,
+      "FUNCTION | playback_visits": 59
+    },
+    "backend/score_trans/domain/rekey.py": {
+      "COMPLEX | _rekey_by_governing_key": 12,
+      "FUNCTION | _rekey_by_governing_key": 50,
+      "FUNCTION | rekey_text": 79
+    },
+    "backend/score_trans/domain/rekey_anchors.py": {
+      "ARGS | _append_role_mapping": 7,
+      "COMPLEX | _line_pitch_entries": 13,
+      "DEPTH | _build_rekey_mappings": 5,
+      "FUNCTION | _build_rekey_mappings": 81
+    },
+    "backend/score_trans/domain/rekey_keys.py": {
+      "ARGS | _Segment.__init__": 6,
+      "COMPLEX | _changed_segments": 11,
+      "FUNCTION | _align_keys": 41
+    },
+    "backend/score_trans/domain/text_attachments.py": {
+      "ARGS | _anchor_for_block": 6,
+      "COMPLEX | _located_tempos": 19,
+      "COMPLEX | _semantic_texts": 15,
+      "COMPLEX | apply_ocr_score_metadata": 24,
+      "COMPLEX | build_source_text_attachments": 12,
+      "DEPTH | apply_ocr_score_metadata": 4,
+      "FILE | <module>": 343,
+      "FUNCTION | _located_tempos": 41,
+      "FUNCTION | apply_ocr_score_metadata": 50,
+      "FUNCTION | build_source_text_attachments": 48
+    },
+    "backend/score_trans/domain/text_placement.py": {
+      "ARGS | _render_bbox": 6,
+      "COMPLEX | _relative_render_page": 14,
+      "DEPTH | _render_anchor_lookup": 4,
+      "FUNCTION | place_source_text_attachments": 72
+    },
+    "backend/score_trans/domain/voices.py": {
+      "COMPLEX | _compact_rests": 16,
+      "COMPLEX | _fill_voice_measure": 14,
+      "COMPLEX | _preserve_voice_page": 22,
+      "DEPTH | _compact_rests": 4,
+      "DEPTH | _preserve_voice_page": 4,
+      "FILE | <module>": 421,
+      "FUNCTION | _compact_rests": 47,
+      "FUNCTION | _fill_voice_measure": 49,
+      "FUNCTION | _preserve_voice_page": 42
+    },
+    "backend/score_trans/domain/write/emission_lanes.py": {
+      "COMPLEX | _measure_event_groups": 28,
+      "COMPLEX | _score_with_serializable_slurs": 20,
+      "COMPLEX | written_measures": 14,
+      "DEPTH | _score_with_serializable_slurs": 4,
+      "FUNCTION | _measure_event_groups": 69,
+      "FUNCTION | _score_with_serializable_slurs": 71
+    },
+    "backend/score_trans/domain/write/event_tokens.py": {
+      "COMPLEX | _event_to_token": 16,
+      "COMPLEX | _event_to_tuplet_body": 23,
+      "COMPLEX | _events_to_tokens": 19,
+      "COMPLEX | _tuplet_emission_plan": 19,
+      "FILE | <module>": 332,
+      "FUNCTION | _event_to_token": 45,
+      "FUNCTION | _event_to_tuplet_body": 63,
+      "FUNCTION | _events_to_tokens": 53,
+      "FUNCTION | _tuplet_emission_plan": 49
+    },
+    "backend/score_trans/domain/write/grand_staff.py": {
+      "COMPLEX | combine_staves": 12
+    },
+    "backend/score_trans/domain/write/jianpu_text.py": {
+      "ARGS | scores_to_jianpu_document": 6,
+      "COMPLEX | scores_to_jianpu_document": 35,
+      "DEPTH | scores_to_jianpu_document": 4,
+      "FUNCTION | scores_to_jianpu_document": 124
+    },
+    "backend/score_trans/domain/write/lyric_text.py": {
+      "COMPLEX | _lyric_blocks": 17,
+      "COMPLEX | _lyric_timing_tokens": 11,
+      "FUNCTION | _lyric_blocks": 51
+    },
+    "backend/score_trans/domain/write/musicxml.py": {
+      "COMPLEX | _append_score_measures": 22,
+      "COMPLEX | scores_to_musicxml": 17,
+      "DEPTH | _append_score_measures": 5,
+      "DEPTH | scores_to_musicxml": 4,
+      "FUNCTION | _append_score_measures": 74,
+      "FUNCTION | scores_to_musicxml": 70
+    },
+    "backend/score_trans/domain/write/notation_body.py": {
+      "COMPLEX | _barline": 19,
+      "COMPLEX | _measure_body": 11
+    },
+    "backend/score_trans/domain/write/text_anchors.py": {
+      "ARGS | _append_anchor": 6,
+      "ARGS | _append_event_anchors": 9,
+      "ARGS | _append_pitch_anchors": 6,
+      "ARGS | _collect_measure_line_anchors": 8,
+      "COMPLEX | _append_event_anchors": 11,
+      "COMPLEX | _append_pitch_anchors": 13,
+      "COMPLEX | _collect_measure_line_anchors": 26,
+      "COMPLEX | _text_anchors_raw": 16,
+      "DEPTH | _append_pitch_anchors": 4,
+      "DEPTH | _collect_measure_line_anchors": 5,
+      "DEPTH | _text_anchors_raw": 4,
+      "FILE | <module>": 502,
+      "FUNCTION | _append_event_anchors": 53,
+      "FUNCTION | _append_pitch_anchors": 65,
+      "FUNCTION | _append_prefix_role_anchors": 49,
+      "FUNCTION | _collect_measure_line_anchors": 124,
+      "FUNCTION | _text_anchors_raw": 79
+    },
+    "backend/score_trans/domain/write/xml_directions.py": {
+      "ARGS | _measure_direction_blocks": 6,
+      "COMPLEX | _append_barline_xml": 14,
+      "COMPLEX | _append_direction_xml": 16,
+      "COMPLEX | _measure_direction_blocks": 12,
+      "FUNCTION | _append_barline_xml": 41,
+      "FUNCTION | _measure_direction_blocks": 41
+    },
+    "backend/score_trans/domain/write/xml_notes.py": {
+      "ARGS | _append_event_xml": 7,
+      "ARGS | _append_grace_xml": 6,
+      "COMPLEX | _append_event_xml": 36,
+      "COMPLEX | _append_grace_xml": 12,
+      "COMPLEX | _append_notations": 27,
+      "DEPTH | _append_event_xml": 4,
+      "DEPTH | _append_grace_xml": 4,
+      "FUNCTION | _append_event_xml": 98,
+      "FUNCTION | _append_notations": 89
+    },
+    "backend/score_trans/domain/write/xml_timeline.py": {
+      "ARGS | _append_cursor_move": 6,
+      "COMPLEX | _append_measure_timeline": 18,
+      "FUNCTION | _append_measure_timeline": 93
+    },
+    "backend/score_trans/exec/ai/actions.py": {
+      "ARGS | AiActions.__init__": 6,
+      "FUNCTION | AiActions.transcribe_score": 78
+    },
+    "backend/score_trans/exec/correct/actions.py": {
+      "FUNCTION | CorrectActions.apply_corrections": 46,
+      "FUNCTION | _to_entities_response": 62
+    },
+    "backend/score_trans/exec/files/actions.py": {
+      "COMPLEX | FileActions.render_pdf_page": 11,
+      "FUNCTION | FileActions.render_pdf_page": 54
+    },
+    "backend/score_trans/exec/history/actions.py": {
+      "COMPLEX | HistoryActions._update_manual_jianpu_page": 12,
+      "COMPLEX | HistoryActions.save_batch": 16,
+      "DEPTH | HistoryActions.save_batch": 4,
+      "FILE | <module>": 397,
+      "FUNCTION | HistoryActions.save_batch": 67
+    },
+    "backend/score_trans/exec/render/actions.py": {
+      "COMPLEX | RenderActions.render_jianpu_text_svg": 11,
+      "FUNCTION | RenderActions.render_jianpu_text_svg": 46
+    },
+    "backend/score_trans/exec/settings/actions.py": {
+      "COMPLEX | _notation_settings": 11,
+      "FUNCTION | SettingsActions._response": 44
+    },
+    "backend/score_trans/exec/tasks/background.py": {
+      "FUNCTION | run_sync_task": 70
+    },
+    "backend/score_trans/exec/tasks/recognition.py": {
+      "ARGS | RecognitionSession._record_locked": 6,
+      "ARGS | RecognitionSession.begin": 6,
+      "ARGS | RecognitionSession.record": 6,
+      "COMPLEX | RecognitionSession._record_locked": 13,
+      "FUNCTION | RecognitionSession._record_locked": 43
+    },
+    "backend/score_trans/models/common/errors.py": {
+      "COMPLEX | failure": 12,
+      "FUNCTION | failure": 52
+    },
+    "backend/score_trans/models/history/entities.py": {
+      "FUNCTION | HistoryBatch.render_state_revision": 41
+    },
+    "backend/score_trans/models/render/layout.py": {
+      "ARGS | a4_layout_key": 7
+    },
+    "backend/score_trans/services/ai/chat_service.py": {
+      "FUNCTION | AiChatService.stream_message": 43
+    },
+    "backend/score_trans/services/ai/core/prompts.py": {
+      "COMPLEX | _load_prompt_config": 11,
+      "FUNCTION | _load_prompt_config": 47
+    },
+    "backend/score_trans/services/ai/providers/_http.py": {
+      "ARGS | chat_completion_chunks": 9,
+      "ARGS | chat_completions": 9,
+      "COMPLEX | chat_completion_chunks": 15,
+      "FUNCTION | chat_completion_chunks": 69
+    },
+    "backend/score_trans/services/ai/providers/_vision.py": {
+      "COMPLEX | OpenAICompatibleVisionTranscriber.transcribe_page": 14,
+      "FUNCTION | OpenAICompatibleVisionTranscriber.transcribe_page": 79
+    },
+    "backend/score_trans/services/ai/providers/openai_compatible.py": {
+      "COMPLEX | OpenAICompatibleVisionProvider.__init__": 11
+    },
+    "backend/score_trans/services/ai/reasoning.py": {
+      "COMPLEX | answer_only_chunks": 17,
+      "DEPTH | answer_only_chunks": 4,
+      "FUNCTION | answer_only_chunks": 41
+    },
+    "backend/score_trans/services/ai/syntax_context.py": {
+      "COMPLEX | _jianpu_blocks": 15,
+      "COMPLEX | _score_context": 16,
+      "COMPLEX | reply_validation_note": 17,
+      "DEPTH | _jianpu_blocks": 4,
+      "FUNCTION | _score_context": 55,
+      "FUNCTION | reply_validation_note": 41
+    },
+    "backend/score_trans/services/ai/transcription/normalization.py": {
+      "ARGS | ensure_jianpu_header": 6,
+      "COMPLEX | ensure_jianpu_header": 17
+    },
+    "backend/score_trans/services/ai/transcription/service.py": {
+      "ARGS | AiTranscriptionService.transcribe": 12,
+      "COMPLEX | AiTranscriptionService.transcribe": 15,
+      "FUNCTION | AiTranscriptionService.transcribe": 127
+    },
+    "backend/score_trans/services/ai/transcription/validation.py": {
+      "COMPLEX | validate_jianpu_text": 16,
+      "DEPTH | validate_jianpu_text": 5
+    },
+    "backend/score_trans/services/correct/clef_transform.py": {
+      "ARGS | transform_pitch": 9
+    },
+    "backend/score_trans/services/correct/correction_service.py": {
+      "ARGS | CorrectionService.correct": 11,
+      "FUNCTION | CorrectionService.correct": 81
+    },
+    "backend/score_trans/services/correct/delete_marks.py": {
+      "FUNCTION | _rescale_duration_after_dot_removal": 41
+    },
+    "backend/score_trans/services/correct/delete_notes.py": {
+      "COMPLEX | _move_deleted_tuplet_boundaries": 11,
+      "COMPLEX | _replace_note_head_with_rest": 22,
+      "DEPTH | _replace_note_head_with_rest": 5,
+      "FUNCTION | _replace_note_head_with_rest": 61
+    },
+    "backend/score_trans/services/correct/edit_clef.py": {
+      "ARGS | _insert_clef": 7,
+      "ARGS | _replace_clef_candidate": 6,
+      "ARGS | _transform_notes_until_next_clef": 10,
+      "COMPLEX | _replace_clef_candidate": 15,
+      "COMPLEX | _transform_notes_until_next_clef": 18,
+      "DEPTH | _previous_clef": 4,
+      "FILE | <module>": 357,
+      "FUNCTION | _delete_clef_with_pitch_transform": 42,
+      "FUNCTION | _replace_clef_candidate": 73,
+      "FUNCTION | _transform_notes_until_next_clef": 51
+    },
+    "backend/score_trans/services/correct/edit_tuplet.py": {
+      "ARGS | _update_modifier": 7,
+      "COMPLEX | _adjust_chord": 30,
+      "COMPLEX | _resolve_edit": 14,
+      "COMPLEX | _update_modifier": 11,
+      "DEPTH | _update_boundaries": 5,
+      "FUNCTION | _adjust_chord": 61,
+      "FUNCTION | _resolve_edit": 45
+    },
+    "backend/score_trans/services/correct/entity_service.py": {
+      "COMPLEX | _correctable_glyph": 19,
+      "COMPLEX | _staff_pitch": 12,
+      "COMPLEX | extract_entities": 24,
+      "DEPTH | extract_entities": 4,
+      "FILE | <module>": 308,
+      "FUNCTION | _correctable_glyph": 49,
+      "FUNCTION | extract_entities": 79
+    },
+    "backend/score_trans/services/correct/insert_glyph.py": {
+      "ARGS | _glyph_note_context": 7,
+      "ARGS | _insert_glyph_note": 6,
+      "ARGS | _insert_glyph_rest": 6,
+      "COMPLEX | _glyph_note_context": 29,
+      "COMPLEX | _insert_glyph_note": 14,
+      "FILE | <module>": 301,
+      "FUNCTION | _glyph_note_context": 94,
+      "FUNCTION | _insert_glyph_note": 69,
+      "FUNCTION | _insert_glyph_rest": 48
+    },
+    "backend/score_trans/services/correct/insert_notes.py": {
+      "ARGS | _insert_note_at_glyph_position": 6,
+      "COMPLEX | _append_chord_member": 16,
+      "COMPLEX | _insert_note_at_glyph_position": 17,
+      "COMPLEX | _split_multiple_rest_for_insertion": 15,
+      "FUNCTION | _append_chord_member": 72,
+      "FUNCTION | _insert_note_at_glyph_position": 80
+    },
+    "backend/score_trans/services/correct/musicxml_patch.py": {
+      "ARGS | _insert_unexported_entity": 6,
+      "ARGS | apply_candidate_selections": 6,
+      "COMPLEX | _apply_entity_candidate": 31,
+      "COMPLEX | apply_candidate_selections": 21,
+      "COMPLEX | apply_deletions": 14,
+      "DEPTH | apply_candidate_selections": 4,
+      "FILE | <module>": 380,
+      "FUNCTION | _apply_entity_candidate": 126,
+      "FUNCTION | apply_candidate_selections": 84,
+      "FUNCTION | apply_deletions": 77
+    },
+    "backend/score_trans/services/correct/note_values.py": {
+      "FILE | <module>": 347,
+      "FUNCTION | _replace_alter_candidate": 45,
+      "FUNCTION | _replace_note_type_and_duration": 42
+    },
+    "backend/score_trans/services/correct/replace_marks.py": {
+      "ARGS | _replace_notation_candidate": 6,
+      "ARGS | _replace_pedal_candidate": 6,
+      "ARGS | _replace_technical_candidate": 6,
+      "COMPLEX | _replace_notation_candidate": 14,
+      "COMPLEX | _replace_technical_candidate": 14,
+      "FILE | <module>": 434,
+      "FUNCTION | _insert_pedal_candidate": 50,
+      "FUNCTION | _replace_dynamic_candidate": 57,
+      "FUNCTION | _replace_notation_candidate": 45,
+      "FUNCTION | _replace_technical_candidate": 45
+    },
+    "backend/score_trans/services/correct/tuplet_members.py": {
+      "COMPLEX | _boundaries": 25,
+      "COMPLEX | locate_tuplet": 22,
+      "DEPTH | _boundaries": 4,
+      "FUNCTION | _boundaries": 64,
+      "FUNCTION | locate_tuplet": 54
+    },
+    "backend/score_trans/services/correct/xml_locator.py": {
+      "COMPLEX | _locator_matches": 11
+    },
+    "backend/score_trans/services/export/midi_timeline.py": {
+      "ARGS | _schedule_measure": 8,
+      "COMPLEX | build_timeline": 18,
+      "DEPTH | _validate_pitches": 4,
+      "FUNCTION | _schedule_measure": 45,
+      "FUNCTION | build_timeline": 49
+    },
+    "backend/score_trans/services/export/midi_writer.py": {
+      "COMPLEX | _append_midi_event_messages": 13,
+      "FUNCTION | _append_midi_event_messages": 46,
+      "FUNCTION | _first_track_metadata": 43,
+      "FUNCTION | write_midi": 45
+    },
+    "backend/score_trans/services/export/notation.py": {
+      "COMPLEX | prepare_playback": 19,
+      "DEPTH | prepare_playback": 4,
+      "FUNCTION | prepare_playback": 68
+    },
+    "backend/score_trans/services/files/musicxml.py": {
+      "DEPTH | _mxl_rootfile_name": 4
+    },
+    "backend/score_trans/services/files/upload_service.py": {
+      "COMPLEX | UploadService.rotate_image": 13,
+      "FILE | <module>": 401,
+      "FUNCTION | UploadService._persist_index": 49,
+      "FUNCTION | UploadService.rotate_image": 48
+    },
+    "backend/score_trans/services/history/history_service.py": {
+      "ARGS | HistoryService.create_batch": 8,
+      "ARGS | HistoryService.save_batch": 11,
+      "ARGS | HistoryService.update_batch_render_state": 8
+    },
+    "backend/score_trans/services/jianpu/catalog.py": {
+      "COMPLEX | profile_catalog": 11,
+      "FUNCTION | profile_catalog": 106
+    },
+    "backend/score_trans/services/jianpu/conversion.py": {
+      "ARGS | MusicXmlConverter.build_scores": 7,
+      "ARGS | MusicXmlConverter.execute_document": 10,
+      "COMPLEX | convert_batch": 13,
+      "FUNCTION | convert_batch": 68
+    },
+    "backend/score_trans/services/jianpu/recognized_page.py": {
+      "ARGS | prepare_page": 8
+    },
+    "backend/score_trans/services/ocr/providers/_http.py": {
+      "ARGS | chat_completions": 8
+    },
+    "backend/score_trans/services/ocr/providers/deepseek.py": {
+      "COMPLEX | DeepSeekOfficialOCRProvider.recognize": 12,
+      "COMPLEX | _pixel_bbox": 16,
+      "FUNCTION | DeepSeekOfficialOCRProvider.recognize": 44
+    },
+    "backend/score_trans/services/ocr/providers/openai_compatible.py": {
+      "ARGS | OpenAICompatibleOCRProvider.__init__": 6,
+      "COMPLEX | OpenAICompatibleOCRProvider.__init__": 13,
+      "FUNCTION | OpenAICompatibleOCRProvider._recognize_with_model": 51
+    },
+    "backend/score_trans/services/overlay/overlay_service.py": {
+      "COMPLEX | OverlayService.generate_overlay_svgs": 12,
+      "DEPTH | OverlayService.generate_overlay_svgs": 4,
+      "FUNCTION | OverlayService.generate_overlay_svgs": 61
+    },
+    "backend/score_trans/services/overlay/svg_generator.py": {
+      "COMPLEX | _geometric_svg": 20,
+      "FILE | <module>": 333,
+      "FUNCTION | SvgGenerator.generate": 44
+    },
+    "backend/score_trans/services/recognize/audiveris_events.py": {
+      "FUNCTION | _summarize_audiveris_failure": 53
+    },
+    "backend/score_trans/services/recognize/external_tools.py": {
+      "COMPLEX | _run_audiveris": 13,
+      "FUNCTION | _apply_preventive_upscale": 50,
+      "FUNCTION | _run_audiveris": 76
+    },
+    "backend/score_trans/services/recognize/source_links.py": {
+      "COMPLEX | unmapped_omr_warnings": 11
+    },
+    "backend/score_trans/services/render/batch.py": {
+      "COMPLEX | BatchPublication._build_batch_page_scores": 17,
+      "COMPLEX | BatchPublication._render_batch_flat": 15,
+      "FILE | <module>": 303,
+      "FUNCTION | BatchPublication._build_batch_page_scores": 51,
+      "FUNCTION | BatchPublication._render_batch_flat": 86
+    },
+    "backend/score_trans/services/render/engraving/arc_geometry.py": {
+      "ARGS | _tie_bow": 7,
+      "ARGS | note_arc": 8,
+      "COMPLEX | _tie_bow": 11,
+      "FUNCTION | note_arc": 58
+    },
+    "backend/score_trans/services/render/engraving/attachments.py": {
+      "FUNCTION | dynamic_layout": 47
+    },
+    "backend/score_trans/services/render/engraving/attributes.py": {
+      "COMPLEX | _changed_measure_attributes": 11,
+      "COMPLEX | _system_measure_attribute_rows": 11
+    },
+    "backend/score_trans/services/render/engraving/barlines.py": {
+      "ARGS | _draw_barline": 7,
+      "FUNCTION | _draw_barline": 51
+    },
+    "backend/score_trans/services/render/engraving/beams.py": {
+      "ARGS | _draw_explicit_beam_level": 8,
+      "ARGS | _draw_rhythm_lines": 6,
+      "ARGS | _draw_rhythm_run": 8,
+      "ARGS | _draw_rhythm_segment": 7,
+      "ARGS | _paint_beam": 9,
+      "COMPLEX | _draw_explicit_beam_level": 19,
+      "COMPLEX | _draw_rhythm_lines": 19,
+      "FILE | <module>": 330,
+      "FUNCTION | _draw_explicit_beam_level": 86,
+      "FUNCTION | _draw_rhythm_lines": 78
+    },
+    "backend/score_trans/services/render/engraving/document_layout.py": {
+      "ARGS | plan_document": 11,
+      "COMPLEX | _page_layout": 13,
+      "COMPLEX | plan_document": 19,
+      "FUNCTION | _page_layout": 54,
+      "FUNCTION | plan_document": 94
+    },
+    "backend/score_trans/services/render/engraving/draw_event.py": {
+      "ARGS | _draw_duration": 6,
+      "ARGS | _draw_event": 12,
+      "ARGS | _draw_event_group": 19,
+      "ARGS | _draw_extension_event": 7,
+      "ARGS | _draw_marks": 7,
+      "ARGS | _draw_note_or_rest": 7,
+      "ARGS | _draw_pitch": 7,
+      "ARGS | _source_attributes": 9,
+      "COMPLEX | _draw_event": 12,
+      "COMPLEX | _source_attributes": 14,
+      "FILE | <module>": 583,
+      "FUNCTION | _draw_duration": 44,
+      "FUNCTION | _draw_event": 122,
+      "FUNCTION | _draw_event_group": 60,
+      "FUNCTION | _draw_grace_notes": 67,
+      "FUNCTION | _draw_pitch": 78,
+      "FUNCTION | _source_attributes": 47
+    },
+    "backend/score_trans/services/render/engraving/draw_measure.py": {
+      "ARGS | _draw_lanes": 8,
+      "ARGS | _draw_measure": 8,
+      "COMPLEX | _draw_lanes": 17,
+      "FUNCTION | _draw_lanes": 106,
+      "FUNCTION | _draw_measure": 64
+    },
+    "backend/score_trans/services/render/engraving/draw_system.py": {
+      "ARGS | _RowDrawing.draw_cell": 6,
+      "ARGS | _bar_plan": 6,
+      "ARGS | _draw_system": 7,
+      "COMPLEX | _bar_plan": 12,
+      "FUNCTION | _RowDrawing.draw_cell": 56,
+      "FUNCTION | _draw_system": 57
+    },
+    "backend/score_trans/services/render/engraving/ending_brackets.py": {
+      "COMPLEX | _draw_ending_brackets": 14,
+      "FUNCTION | _draw_ending_brackets": 87
+    },
+    "backend/score_trans/services/render/engraving/geometry.py": {
+      "COMPLEX | measure_event_layout": 26,
+      "FUNCTION | measure_event_layout": 104
+    },
+    "backend/score_trans/services/render/engraving/grace_layout.py": {
+      "COMPLEX | grace_layout": 23,
+      "FUNCTION | grace_layout": 98
+    },
+    "backend/score_trans/services/render/engraving/incremental.py": {
+      "ARGS | row_signature": 12
+    },
+    "backend/score_trans/services/render/engraving/lanes.py": {
+      "COMPLEX | _measure_render_lanes": 12
+    },
+    "backend/score_trans/services/render/engraving/line_breaks.py": {
+      "ARGS | _break_systems": 9,
+      "ARGS | _cached_system_part_layouts": 6,
+      "COMPLEX | _boundary_penalties": 13,
+      "COMPLEX | _break_systems": 21,
+      "COMPLEX | _fixed_system_plan": 22,
+      "COMPLEX | _optimal_system_ends": 21,
+      "COMPLEX | _system_widths": 11,
+      "DEPTH | _boundary_penalties": 5,
+      "DEPTH | _continuing_spanners_by_cell": 5,
+      "DEPTH | _initial_fixed_system_ends": 4,
+      "FILE | <module>": 360,
+      "FUNCTION | _break_systems": 78,
+      "FUNCTION | _fixed_system_plan": 55,
+      "FUNCTION | _optimal_system_ends": 41
+    },
+    "backend/score_trans/services/render/engraving/mark_graphics.py": {
+      "ARGS | _primitive_nodes": 6,
+      "ARGS | build_mark_graphic": 8,
+      "FUNCTION | _primitive_nodes": 57,
+      "FUNCTION | mark_graphic_box": 49
+    },
+    "backend/score_trans/services/render/engraving/mark_layout.py": {
+      "COMPLEX | mark_layouts": 40,
+      "FUNCTION | mark_layouts": 126
+    },
+    "backend/score_trans/services/render/engraving/mark_paths.py": {
+      "COMPLEX | guzheng_marks": 11,
+      "FUNCTION | guzheng_marks": 77,
+      "FUNCTION | slide_marks": 48
+    },
+    "backend/score_trans/services/render/engraving/mark_primitives.py": {
+      "ARGS | _circle": 6,
+      "ARGS | _line": 6,
+      "FUNCTION | _primitive_bounds": 45
+    },
+    "backend/score_trans/services/render/engraving/measure_boxes.py": {
+      "ARGS | _register_measure_box": 9,
+      "COMPLEX | _scene_node_bbox": 19,
+      "FUNCTION | _scene_node_bbox": 52
+    },
+    "backend/score_trans/services/render/engraving/measure_frame.py": {
+      "DEPTH | _draw_end_bar": 4,
+      "FUNCTION | _draw_labels": 83
+    },
+    "backend/score_trans/services/render/engraving/measure_text.py": {
+      "ARGS | _draw_measure_text": 9,
+      "ARGS | _measure_text_layout": 8,
+      "ARGS | _verse_baseline": 6,
+      "COMPLEX | _measure_text_layout": 27,
+      "FUNCTION | _draw_measure_text": 53,
+      "FUNCTION | _measure_text_layout": 137
+    },
+    "backend/score_trans/services/render/engraving/page_headers.py": {
+      "ARGS | _bounded_text": 9,
+      "COMPLEX | _balance_title_pair": 13,
+      "FILE | <module>": 339,
+      "FUNCTION | _plan_page_headers": 88,
+      "FUNCTION | _score_meta_block": 90
+    },
+    "backend/score_trans/services/render/engraving/page_render.py": {
+      "FUNCTION | PageRenderer.render": 49
+    },
+    "backend/score_trans/services/render/engraving/pagination.py": {
+      "ARGS | _page_system_gap": 6,
+      "ARGS | _page_system_positions": 7,
+      "COMPLEX | _fixed_draw_pitches": 12,
+      "COMPLEX | _page_layout_features": 21,
+      "COMPLEX | _paginate": 19,
+      "DEPTH | _page_layout_features": 6,
+      "DEPTH | _paginate": 4,
+      "FILE | <module>": 338,
+      "FUNCTION | _fixed_draw_pitches": 48,
+      "FUNCTION | _page_system_positions": 44,
+      "FUNCTION | _paginate": 65
+    },
+    "backend/score_trans/services/render/engraving/pitch_layout.py": {
+      "COMPLEX | _pitch_rows": 12,
+      "COMPLEX | pitch_layouts": 24,
+      "DEPTH | _pitch_rows": 4,
+      "DEPTH | pitch_layouts": 4,
+      "FUNCTION | _pitch_rows": 56,
+      "FUNCTION | pitch_layouts": 75
+    },
+    "backend/score_trans/services/render/engraving/pitch_offsets.py": {
+      "COMPLEX | _measure_low_octave_positions": 32,
+      "FUNCTION | _measure_low_octave_positions": 88
+    },
+    "backend/score_trans/services/render/engraving/positions.py": {
+      "ARGS | _event_positions": 6,
+      "ARGS | _fixed_time_positions": 6
+    },
+    "backend/score_trans/services/render/engraving/primitives.py": {
+      "ARGS | _text": 13,
+      "COMPLEX | _text": 14,
+      "FUNCTION | _text": 66
+    },
+    "backend/score_trans/services/render/engraving/renderer.py": {
+      "ARGS | PublicationRenderer.render_scores": 15,
+      "FUNCTION | PublicationRenderer.render_scores": 45
+    },
+    "backend/score_trans/services/render/engraving/rhythm.py": {
+      "COMPLEX | beat_group_boundaries": 22
+    },
+    "backend/score_trans/services/render/engraving/row_render.py": {
+      "ARGS | _signature": 6,
+      "ARGS | render_row": 9,
+      "FUNCTION | _signature": 52,
+      "FUNCTION | render_row": 44
+    },
+    "backend/score_trans/services/render/engraving/spacing.py": {
+      "ARGS | _gap": 6,
+      "COMPLEX | MeasureSpacing.positions": 12,
+      "COMPLEX | _gap": 23,
+      "COMPLEX | measure_spacing": 19,
+      "FILE | <module>": 368,
+      "FUNCTION | _gap": 77,
+      "FUNCTION | measure_spacing": 66
+    },
+    "backend/score_trans/services/render/engraving/spacing_constraints.py": {
+      "COMPLEX | SpacingGrid.solve": 11,
+      "DEPTH | SpacingGrid.solve": 4,
+      "DEPTH | SpacingGrid.stretch_tuplets": 4
+    },
+    "backend/score_trans/services/render/engraving/span_arcs.py": {
+      "ARGS | arc_path": 8,
+      "COMPLEX | _clear_tie": 14,
+      "COMPLEX | arc_path": 11,
+      "FUNCTION | _clear_tie": 60,
+      "FUNCTION | arc_path": 46
+    },
+    "backend/score_trans/services/render/engraving/span_paths.py": {
+      "FUNCTION | slide_path": 44
+    },
+    "backend/score_trans/services/render/engraving/spanners.py": {
+      "ARGS | _finish_spanners": 6,
+      "ARGS | _route_spanners": 7,
+      "ARGS | _spanner": 8,
+      "COMPLEX | _route_spanners": 24,
+      "COMPLEX | _spanner": 19,
+      "FUNCTION | _finish_spanners": 43,
+      "FUNCTION | _route_spanners": 71,
+      "FUNCTION | _spanner": 78
+    },
+    "backend/score_trans/services/render/engraving/staff_annotations.py": {
+      "ARGS | ending_space": 6,
+      "ARGS | staff_annotations": 6,
+      "ARGS | staff_name": 8,
+      "COMPLEX | ending_space": 12,
+      "COMPLEX | staff_annotations": 14,
+      "COMPLEX | staff_name": 11,
+      "FUNCTION | ending_space": 45,
+      "FUNCTION | staff_annotations": 56,
+      "FUNCTION | staff_name": 53
+    },
+    "backend/score_trans/services/render/engraving/staff_groups.py": {
+      "ARGS | _draw_staff_bracket": 6,
+      "COMPLEX | _staff_brace_groups": 15,
+      "DEPTH | _staff_brace_groups": 4,
+      "FUNCTION | _draw_staff_bracket": 44
+    },
+    "backend/score_trans/services/render/engraving/staff_lanes.py": {
+      "COMPLEX | _lane_extents": 22,
+      "COMPLEX | lane_offsets": 11,
+      "FUNCTION | _lane_extents": 45
+    },
+    "backend/score_trans/services/render/engraving/staff_layout.py": {
+      "ARGS | _system_part_layouts": 9,
+      "COMPLEX | _pack_system_parts": 12,
+      "COMPLEX | _part_vertical_envelope": 32,
+      "COMPLEX | _system_part_layouts": 22,
+      "DEPTH | _part_vertical_envelope": 4,
+      "DEPTH | _system_part_layouts": 4,
+      "FILE | <module>": 375,
+      "FUNCTION | _pack_system_parts": 46,
+      "FUNCTION | _part_vertical_envelope": 132,
+      "FUNCTION | _system_part_layouts": 119
+    },
+    "backend/score_trans/services/render/engraving/svg_backend.py": {
+      "COMPLEX | _node_to_svg": 11,
+      "FUNCTION | _node_to_svg": 63,
+      "FUNCTION | scene_to_svg": 50
+    },
+    "backend/score_trans/services/render/engraving/syntax_marks.py": {
+      "ARGS | _draw_syntax_error_mark": 8,
+      "FUNCTION | _draw_syntax_error_mark": 87
+    },
+    "backend/score_trans/services/render/engraving/system_opening.py": {
+      "ARGS | _draw_opening": 6,
+      "ARGS | _draw_part_name": 6,
+      "COMPLEX | _draw_opening": 22,
+      "FUNCTION | _draw_opening": 90,
+      "FUNCTION | _draw_part_name": 49
+    },
+    "backend/score_trans/services/render/engraving/text_blocks.py": {
+      "COMPLEX | _measure_text_blocks": 30,
+      "FUNCTION | _measure_text_blocks": 59
+    },
+    "backend/score_trans/services/render/engraving/tuplets.py": {
+      "COMPLEX | _draw_system_tuplets": 21,
+      "COMPLEX | _position_tuplet_layer": 23,
+      "DEPTH | _draw_system_tuplets": 4,
+      "DEPTH | _position_tuplet_layer": 4,
+      "FILE | <module>": 339,
+      "FUNCTION | _draw_system_tuplets": 79,
+      "FUNCTION | _draw_tuplets": 86,
+      "FUNCTION | _position_tuplet_layer": 83
+    },
+    "backend/score_trans/services/render/engraving/visual_events.py": {
+      "COMPLEX | _split_long_note": 13,
+      "COMPLEX | _visual_events": 14
+    },
+    "backend/score_trans/services/render/main.py": {
+      "ARGS | render_scores_a4_publication_pages": 6
+    },
+    "backend/score_trans/services/render/options.py": {
+      "COMPLEX | A4LayoutOptions.__post_init__": 26,
+      "FILE | <module>": 358,
+      "FUNCTION | A4LayoutOptions.__post_init__": 114,
+      "FUNCTION | A4LayoutOptions.key": 55
+    },
+    "backend/score_trans/services/render/page_files.py": {
+      "ARGS | register_batch_pages": 7
+    },
+    "backend/score_trans/services/render/page_navigation.py": {
+      "COMPLEX | _read_page": 17,
+      "FUNCTION | _read_page": 66
+    },
+    "backend/score_trans/services/render/page_text.py": {
+      "COMPLEX | _aligned_source_attachments": 14,
+      "COMPLEX | _parse_ocr_text": 15,
+      "COMPLEX | _resolved_render_page_ocr_texts": 11,
+      "FUNCTION | _aligned_source_attachments": 43
+    },
+    "backend/score_trans/services/render/publication_files.py": {
+      "ARGS | render_scores_page_file_to_svg": 7
+    },
+    "backend/score_trans/services/render/publication_style.py": {
+      "FUNCTION | _a4_renderer": 134
+    },
+    "backend/score_trans/services/render/render_service.py": {
+      "ARGS | PublicationRenderService.build_scores_a4_publication_pages": 7,
+      "ARGS | PublicationRenderService.render_scores_a4_svg_pages": 6,
+      "ARGS | PublicationRenderService.render_scores_page_svg": 7,
+      "FUNCTION | PublicationRenderService.build_scores_a4_publication_pages": 53
+    },
+    "backend/score_trans/services/render/score_input.py": {
+      "ARGS | TextPublication.execute_a4_pages": 7,
+      "ARGS | XmlPublication.build_scores": 6,
+      "ARGS | XmlPublication.execute_a4_pages": 9,
+      "ARGS | XmlPublication.execute_page": 10
+    },
+    "backend/score_trans/services/render/source_ranges.py": {
+      "COMPLEX | _join_batch_parts": 11
+    },
+    "backend/score_trans/services/settings/changes.py": {
+      "COMPLEX | apply_settings": 11
+    },
+    "backend/score_trans/services/settings/defaults.py": {
+      "FUNCTION | settings_defaults": 46
+    },
+    "backend/score_trans/services/storage/relocation.py": {
+      "COMPLEX | _copy_uploads": 11,
+      "COMPLEX | apply_change": 15,
+      "FUNCTION | apply_change": 43
+    },
+    "backend/score_trans/utils/bbox.py": {
+      "COMPLEX | coerce_bbox": 18,
+      "COMPLEX | coerce_bbox_points": 16,
+      "FUNCTION | coerce_bbox": 49
+    },
+    "backend/score_trans/utils/env.py": {
+      "COMPLEX | load_project_env": 13
+    },
+    "backend/score_trans/utils/openai_request.py": {
+      "ARGS | completion_request": 9
+    },
+    "backend/score_trans/utils/openai_response.py": {
+      "COMPLEX | _choices": 13
+    },
+    "backend/score_trans/utils/safe_xml.py": {
+      "COMPLEX | safe_xml_text": 14,
+      "FUNCTION | safe_xml_text": 60
+    },
+    "desktop/src/main/backend.ts": {
+      "FUNCTION | BackendProcess.start": 61
+    },
+    "desktop/src/main/exportPath.ts": {
+      "FUNCTION | writeUniqueExportFile": 49
+    },
+    "desktop/src/main/index.ts": {
+      "FILE | <module>": 349,
+      "FUNCTION | app.whenReady().then()": 128,
+      "FUNCTION | createWindow": 81
+    },
+    "desktop/src/main/updater.ts": {
+      "COMPLEX | resolveUpdate": 16
+    },
+    "desktop/src/renderer/src/App.vue": {
+      "VUE | <module>": 441
+    },
+    "desktop/src/renderer/src/components/AiAssistant.vue": {
+      "COMPLEX | send": 21,
+      "DEPTH | send": 5,
+      "FUNCTION | send": 49,
+      "VUE | <module>": 473
+    },
+    "desktop/src/renderer/src/components/BatchJianpuLayoutEditor.vue": {
+      "COMPLEX | computed()": 11,
+      "VUE | <module>": 496
+    },
+    "desktop/src/renderer/src/components/FileUploader.vue": {
+      "DEPTH | processUploadQueue": 4
+    },
+    "desktop/src/renderer/src/components/HistoryDrawer.vue": {
+      "VUE | <module>": 500
+    },
+    "desktop/src/renderer/src/components/JianpuPlayer.vue": {
+      "VUE | <module>": 439
+    },
+    "desktop/src/renderer/src/components/MarkerInspector.vue": {
+      "VUE | <module>": 446
+    },
+    "desktop/src/renderer/src/components/OriginalPreview.vue": {
+      "VUE | <module>": 413
+    },
+    "desktop/src/renderer/src/components/PublicationPreview.vue": {
+      "COMPLEX | loadSvg": 15,
+      "FUNCTION | loadSvg": 73,
+      "VUE | <module>": 549
+    },
+    "desktop/src/renderer/src/components/RecognitionSymbol.vue": {
+      "COMPLEX | scheduleGlyphLayout.nextTick()": 14
+    },
+    "desktop/src/renderer/src/components/WorkspaceToolbar.vue": {
+      "VUE | <module>": 546
+    },
+    "desktop/src/renderer/src/components/settings/useSettingsBrowser.ts": {
+      "COMPLEX | useSettingsBrowser.reset": 13,
+      "FUNCTION | useSettingsBrowser": 136
+    },
+    "desktop/src/renderer/src/composables/app/useAppNavigation.ts": {
+      "FUNCTION | useAppNavigation": 159
+    },
+    "desktop/src/renderer/src/composables/editor/useEditorHighlight.ts": {
+      "COMPLEX | useEditorHighlight.computed().props.modelValue.split('\\n').map()": 20,
+      "FUNCTION | useEditorHighlight": 88,
+      "FUNCTION | useEditorHighlight.computed()": 70,
+      "FUNCTION | useEditorHighlight.computed().props.modelValue.split('\\n').map()": 67
+    },
+    "desktop/src/renderer/src/composables/editor/useEditorInput.ts": {
+      "COMPLEX | useEditorInput.onInput": 23,
+      "FUNCTION | useEditorInput": 80,
+      "FUNCTION | useEditorInput.onInput": 56
+    },
+    "desktop/src/renderer/src/composables/editor/useEditorLinks.ts": {
+      "FUNCTION | useEditorLinks": 108
+    },
+    "desktop/src/renderer/src/composables/editor/useEditorNavigation.ts": {
+      "FUNCTION | useEditorNavigation": 80
+    },
+    "desktop/src/renderer/src/composables/editor/useEditorPlayback.ts": {
+      "FUNCTION | useEditorPlayback": 57
+    },
+    "desktop/src/renderer/src/composables/editor/useEditorViewport.ts": {
+      "FUNCTION | useEditorViewport": 135
+    },
+    "desktop/src/renderer/src/composables/preview/usePdfPreview.ts": {
+      "FUNCTION | usePdfPreview": 114
+    },
+    "desktop/src/renderer/src/composables/preview/usePublicationFocus.ts": {
+      "COMPLEX | usePublicationFocus.highlightSource": 16,
+      "COMPLEX | usePublicationFocus.keepTargetVisible": 15,
+      "FUNCTION | usePublicationFocus": 144,
+      "FUNCTION | usePublicationFocus.highlightSource": 60,
+      "FUNCTION | usePublicationFocus.keepTargetVisible": 43
+    },
+    "desktop/src/renderer/src/composables/preview/usePublicationPlayback.ts": {
+      "FUNCTION | usePublicationPlayback": 54
+    },
+    "desktop/src/renderer/src/composables/preview/useSourceFocus.ts": {
+      "COMPLEX | useSourceFocus.locateSource": 17,
+      "FUNCTION | useSourceFocus": 109,
+      "FUNCTION | useSourceFocus.locateSource": 69
+    },
+    "desktop/src/renderer/src/composables/preview/useSourceImage.ts": {
+      "FUNCTION | useSourceImage": 63
+    },
+    "desktop/src/renderer/src/composables/preview/useSourceOverlay.ts": {
+      "COMPLEX | useSourceOverlay.watch()": 11,
+      "FUNCTION | useSourceOverlay": 43
+    },
+    "desktop/src/renderer/src/composables/recognition/useRecognitionImages.ts": {
+      "COMPLEX | useRecognitionImages.rotatePageImage": 13,
+      "FUNCTION | useRecognitionImages": 112,
+      "FUNCTION | useRecognitionImages.rotatePageImage": 41
+    },
+    "desktop/src/renderer/src/composables/recognition/useRecognitionThumbnails.ts": {
+      "FUNCTION | useRecognitionThumbnails": 49
+    },
+    "desktop/src/renderer/src/composables/useAssistantWindow.ts": {
+      "DEPTH | useAssistantWindow.initFabPosition": 4,
+      "FILE | <module>": 447,
+      "FUNCTION | useAssistantWindow": 434
+    },
+    "desktop/src/renderer/src/composables/useAutoTranspose.ts": {
+      "COMPLEX | useAutoTranspose.performAutoTranspose": 21,
+      "FUNCTION | useAutoTranspose": 166,
+      "FUNCTION | useAutoTranspose.performAutoTranspose": 65
+    },
+    "desktop/src/renderer/src/composables/useBatchLayoutPreview.ts": {
+      "COMPLEX | useBatchLayoutPreview.runNext": 19,
+      "FUNCTION | useBatchLayoutPreview": 105
+    },
+    "desktop/src/renderer/src/composables/useDocumentEditing.ts": {
+      "COMPLEX | useDocumentEditing.watch()": 21,
+      "FUNCTION | useDocumentEditing": 163
+    },
+    "desktop/src/renderer/src/composables/useFinalRender.ts": {
+      "COMPLEX | useFinalRender.automaticRenderRevision": 11,
+      "COMPLEX | useFinalRender.renderFinalBatch": 17,
+      "FUNCTION | useFinalRender": 207,
+      "FUNCTION | useFinalRender.renderFinalBatch": 41
+    },
+    "desktop/src/renderer/src/composables/useHistoryBrowser.ts": {
+      "COMPLEX | useHistoryBrowser.handleHistoryBatchSecondClick": 12,
+      "COMPLEX | useHistoryBrowser.handleRestorePage": 29,
+      "COMPLEX | useHistoryBrowser.renameHistoryPage": 13,
+      "DEPTH | useHistoryBrowser.renameHistoryPage": 4,
+      "FILE | <module>": 380,
+      "FUNCTION | useHistoryBrowser": 350,
+      "FUNCTION | useHistoryBrowser.handleRestorePage": 101
+    },
+    "desktop/src/renderer/src/composables/useHistoryDetails.ts": {
+      "COMPLEX | useHistoryDetails.refreshExpandedBatch": 12,
+      "FUNCTION | useHistoryDetails": 167
+    },
+    "desktop/src/renderer/src/composables/useHistoryList.ts": {
+      "FUNCTION | useHistoryList": 88
+    },
+    "desktop/src/renderer/src/composables/useHistoryRename.ts": {
+      "COMPLEX | useHistoryRename.saveHistoryRename": 13,
+      "DEPTH | useHistoryRename.saveHistoryRename": 5,
+      "FUNCTION | useHistoryRename": 73
+    },
+    "desktop/src/renderer/src/composables/useHistoryReorder.ts": {
+      "FUNCTION | useHistoryReorder": 98,
+      "FUNCTION | useHistoryReorder.handleReorder": 47
+    },
+    "desktop/src/renderer/src/composables/useJianpuSnapshots.ts": {
+      "FUNCTION | useJianpuSnapshots": 92
+    },
+    "desktop/src/renderer/src/composables/useLayoutEditor.ts": {
+      "COMPLEX | useLayoutEditor.applyLayoutEditor": 28,
+      "COMPLEX | useLayoutEditor.openLayoutEditor": 15,
+      "FUNCTION | useLayoutEditor": 243,
+      "FUNCTION | useLayoutEditor.applyLayoutEditor": 63
+    },
+    "desktop/src/renderer/src/composables/useLiveJianpuPreview.ts": {
+      "FUNCTION | useLiveJianpuPreview": 80
+    },
+    "desktop/src/renderer/src/composables/useMarkerCorrection.ts": {
+      "COMPLEX | useMarkerCorrection.applyCorrections": 27,
+      "COMPLEX | useMarkerCorrection.loadEntities": 12,
+      "FILE | <module>": 493,
+      "FUNCTION | useMarkerCorrection": 456,
+      "FUNCTION | useMarkerCorrection.applyCorrections": 170
+    },
+    "desktop/src/renderer/src/composables/useMeasureDrawing.ts": {
+      "COMPLEX | useMeasureDrawing.patchSimplePitchEdit": 23,
+      "COMPLEX | useMeasureDrawing.replaceMeasureDrawing": 26,
+      "DEPTH | useMeasureDrawing.replaceMeasureDrawing": 4,
+      "FUNCTION | useMeasureDrawing": 157,
+      "FUNCTION | useMeasureDrawing.patchSimplePitchEdit": 58,
+      "FUNCTION | useMeasureDrawing.replaceMeasureDrawing": 90
+    },
+    "desktop/src/renderer/src/composables/useMeasureEditor.ts": {
+      "COMPLEX | useMeasureEditor.handleMeasureOutsideClick": 12,
+      "COMPLEX | useMeasureEditor.mountMeasureHotZones": 15,
+      "FILE | <module>": 370,
+      "FUNCTION | useMeasureEditor": 327,
+      "FUNCTION | useMeasureEditor.mountMeasureHotZones": 58
+    },
+    "desktop/src/renderer/src/composables/useMeasureJournal.ts": {
+      "COMPLEX | useMeasureJournal.handleMeasureCommit": 16,
+      "COMPLEX | useMeasureJournal.watch()": 13,
+      "FUNCTION | useMeasureJournal": 177
+    },
+    "desktop/src/renderer/src/composables/useMeasureNavigation.ts": {
+      "COMPLEX | useMeasureNavigation.highlightDiagnosticMeasure": 11,
+      "FUNCTION | useMeasureNavigation": 112,
+      "FUNCTION | useMeasureNavigation.highlightDiagnosticMeasure": 44
+    },
+    "desktop/src/renderer/src/composables/useMeasurePopup.ts": {
+      "COMPLEX | useMeasurePopup.collectMeasureInk": 11,
+      "COMPLEX | useMeasurePopup.positionMeasureFrame": 12,
+      "FUNCTION | useMeasurePopup": 143,
+      "FUNCTION | useMeasurePopup.positionMeasureFrame": 55
+    },
+    "desktop/src/renderer/src/composables/useOutputErrors.ts": {
+      "COMPLEX | useOutputErrors.extractErrorLine": 20,
+      "DEPTH | useOutputErrors.extractErrorLine": 4,
+      "FUNCTION | useOutputErrors": 86
+    },
+    "desktop/src/renderer/src/composables/usePlayer.ts": {
+      "FILE | <module>": 342,
+      "FUNCTION | usePlayer": 308
+    },
+    "desktop/src/renderer/src/composables/usePlayerPiano.ts": {
+      "FUNCTION | usePlayerPiano": 89
+    },
+    "desktop/src/renderer/src/composables/usePublicationLinks.ts": {
+      "COMPLEX | usePublicationLinks.scoreTargetAtPoint": 13,
+      "FUNCTION | usePublicationLinks": 213,
+      "FUNCTION | usePublicationLinks.scoreTargetAtPoint": 51
+    },
+    "desktop/src/renderer/src/composables/usePublicationState.ts": {
+      "FUNCTION | usePublicationState": 124
+    },
+    "desktop/src/renderer/src/composables/usePublicationText.ts": {
+      "FUNCTION | usePublicationText": 227
+    },
+    "desktop/src/renderer/src/composables/useRecognition.ts": {
+      "COMPLEX | useRecognition.prepareHistory": 11,
+      "COMPLEX | useRecognition.resumeInterruptedRecognitionTasks": 15,
+      "COMPLEX | useRecognition.submitRecognitionTargets": 26,
+      "DEPTH | useRecognition.submitRecognitionTargets": 4,
+      "FILE | <module>": 479,
+      "FUNCTION | useRecognition": 441,
+      "FUNCTION | useRecognition.prepareHistory": 61,
+      "FUNCTION | useRecognition.submitRecognitionTargets": 117
+    },
+    "desktop/src/renderer/src/composables/useRecognitionPages.ts": {
+      "COMPLEX | useRecognitionPages.syncStoreFromHistoryPage": 11,
+      "FUNCTION | useRecognitionPages": 77
+    },
+    "desktop/src/renderer/src/composables/useRecognitionPublication.ts": {
+      "COMPLEX | useRecognitionPublication.maybeRenderCompletedBatchForPage.<callback>": 34,
+      "FUNCTION | useRecognitionPublication": 265,
+      "FUNCTION | useRecognitionPublication.maybeRenderCompletedBatchForPage": 132,
+      "FUNCTION | useRecognitionPublication.maybeRenderCompletedBatchForPage.<callback>": 112
+    },
+    "desktop/src/renderer/src/composables/useRecognitionResults.ts": {
+      "DEPTH | useRecognitionResults.persistAiPage": 4,
+      "FUNCTION | useRecognitionResults": 162,
+      "FUNCTION | useRecognitionResults.applyAiResult": 50,
+      "FUNCTION | useRecognitionResults.persistAiPage": 60
+    },
+    "desktop/src/renderer/src/composables/useRestoredFiles.ts": {
+      "COMPLEX | useRestoredFiles.validateRestoredBatchFiles": 22,
+      "FUNCTION | useRestoredFiles": 86,
+      "FUNCTION | useRestoredFiles.validateRestoredBatchFiles": 71
+    },
+    "desktop/src/renderer/src/composables/useScoreExport.ts": {
+      "FUNCTION | useScoreExport": 83
+    },
+    "desktop/src/renderer/src/composables/useSourceMarkers.ts": {
+      "COMPLEX | useSourceMarkers.computed().Object.entries(props.appliedCandidateSelections ??()": 11,
+      "FUNCTION | useSourceMarkers": 140
+    },
+    "desktop/src/renderer/src/composables/useTextAnchors.ts": {
+      "FUNCTION | useTextAnchors": 126,
+      "FUNCTION | useTextAnchors.updateTextAnchorsAfterRekey": 60
+    },
+    "desktop/src/renderer/src/composables/useUpdateCheck.ts": {
+      "FUNCTION | useUpdateCheck": 55
+    },
+    "desktop/src/renderer/src/composables/useWorkspaceCommands.ts": {
+      "COMPLEX | useWorkspaceCommands.resetAll": 11,
+      "COMPLEX | useWorkspaceCommands.saveJianpu": 14,
+      "FUNCTION | useWorkspaceCommands": 231,
+      "FUNCTION | useWorkspaceCommands.resetAll": 89
+    },
+    "desktop/src/renderer/src/composables/useWorkspaceNavigation.ts": {
+      "COMPLEX | useWorkspaceNavigation.handleOriginalSourceClick": 24,
+      "COMPLEX | useWorkspaceNavigation.selectSyntaxDiagnostic": 23,
+      "FILE | <module>": 449,
+      "FUNCTION | useWorkspaceNavigation": 407,
+      "FUNCTION | useWorkspaceNavigation.handleOriginalSourceClick": 55,
+      "FUNCTION | useWorkspaceNavigation.selectSyntaxDiagnostic": 49
+    },
+    "desktop/src/renderer/src/composables/useWorkspacePanes.ts": {
+      "FUNCTION | useWorkspacePanes": 85
+    },
+    "desktop/src/renderer/src/composables/useZoomPan.ts": {
+      "COMPLEX | useZoomPan.measurePageContent": 15,
+      "COMPLEX | useZoomPan.onResize": 11,
+      "FUNCTION | useZoomPan": 211
+    },
+    "desktop/src/renderer/src/i18n/locales/en-US/syntax.ts": {
+      "FILE | <module>": 836
+    },
+    "desktop/src/renderer/src/i18n/locales/zh-CN/syntax.ts": {
+      "FILE | <module>": 835
+    },
+    "desktop/src/renderer/src/i18n/notice.ts": {
+      "COMPLEX | isLocalized": 13
+    },
+    "desktop/src/renderer/src/stores/assistant.ts": {
+      "FUNCTION | defineStore()": 262,
+      "FUNCTION | defineStore().send": 135
+    },
+    "desktop/src/renderer/src/stores/recognition.ts": {
+      "FUNCTION | defineStore()": 69
+    },
+    "desktop/src/renderer/src/stores/settings.ts": {
+      "COMPLEX | defineStore().applySettings": 11,
+      "FILE | <module>": 365,
+      "FUNCTION | defineStore()": 350,
+      "FUNCTION | defineStore().applyDraft": 65
+    },
+    "desktop/src/renderer/src/stores/settingsStorage.ts": {
+      "FUNCTION | useSettingsStorage": 87
+    },
+    "desktop/src/renderer/src/stores/syntaxDiagnostics.ts": {
+      "FUNCTION | defineStore()": 127
+    },
+    "desktop/src/renderer/src/stores/workspace.ts": {
+      "ARGS | defineStore().loadBatch": 10,
+      "COMPLEX | defineStore().loadBatch": 15,
+      "COMPLEX | defineStore().reorderBatchPages": 12,
+      "FILE | <module>": 496,
+      "FUNCTION | defineStore()": 476,
+      "FUNCTION | defineStore().loadBatch": 70,
+      "FUNCTION | defineStore().reorderBatchPages": 51
+    },
+    "desktop/src/renderer/src/stores/workspaceBatches.ts": {
+      "FILE | <module>": 428,
+      "FUNCTION | useWorkspaceBatches": 407
+    },
+    "desktop/src/renderer/src/stores/workspacePages.ts": {
+      "COMPLEX | restorePage": 36,
+      "FUNCTION | createPage": 44,
+      "FUNCTION | restorePage": 43
+    },
+    "desktop/src/renderer/src/utils/batchRender.ts": {
+      "COMPLEX | buildBatchRenderRequests.parseJianpuPageSections(text)\n    .map()": 20,
+      "COMPLEX | buildSourcePageRenderRequests.pages\n    .map()": 12,
+      "FUNCTION | buildBatchRenderRequests": 59
+    },
+    "desktop/src/renderer/src/utils/historyPageState.ts": {
+      "COMPLEX | historyPageContent": 17
+    },
+    "desktop/src/renderer/src/utils/historySavePayload.ts": {
+      "FUNCTION | buildBatchPersistenceSnapshot": 74
+    },
+    "desktop/src/renderer/src/utils/jianpuLayout.ts": {
+      "ARGS | jianpuLayoutKey": 7,
+      "FUNCTION | jianpuLayoutConfigKey": 43
+    },
+    "desktop/src/renderer/src/utils/jianpuMeasureIndex.ts": {
+      "COMPLEX | jianpuMeasureIndex": 11,
+      "COMPLEX | lyricLineMeasureRanges": 11,
+      "DEPTH | jianpuMeasureIndex": 4,
+      "FUNCTION | jianpuMeasureIndex": 65
+    },
+    "desktop/src/renderer/src/utils/jianpuPageSections.ts": {
+      "COMPLEX | ensureRecognizedTempoHeader": 12,
+      "COMPLEX | jianpuPageSectionBodyOffset": 16
+    },
+    "desktop/src/renderer/src/utils/jianpuPartCounter.ts": {
+      "FUNCTION | createPartCounter": 100
+    },
+    "desktop/src/renderer/src/utils/jianpuPlayback.ts": {
+      "COMPLEX | findTimedNoteSpans": 30,
+      "COMPLEX | isPlayableToken": 16,
+      "COMPLEX | tupletPartSpans": 13,
+      "DEPTH | findSequentialNoteSpans.text.split('\\n').forEach()": 4,
+      "DEPTH | findTimedNoteSpans": 5,
+      "FILE | <module>": 505,
+      "FUNCTION | findTimedNoteSpans": 140
+    },
+    "desktop/src/renderer/src/utils/jianpuSyntax.ts": {
+      "COMPLEX | classifyToken": 24
+    },
+    "desktop/src/renderer/src/utils/layoutPreview.ts": {
+      "COMPLEX | layoutPreviewEffect": 11
+    },
+    "desktop/src/renderer/src/utils/measureEditor.ts": {
+      "COMPLEX | measureEditorLayout": 11,
+      "DEPTH | measureEditorTokens": 6,
+      "FUNCTION | measureEditorLayout": 45
+    },
+    "desktop/src/renderer/src/utils/measureEdits.ts": {
+      "COMPLEX | rebaseMeasureBox": 11
+    },
+    "desktop/src/renderer/src/utils/midiSourceMap.ts": {
+      "COMPLEX | ActivePlaybackEvents.update": 22,
+      "FUNCTION | ActivePlaybackEvents.update": 50
+    },
+    "desktop/src/renderer/src/utils/musicXmlBatch.ts": {
+      "COMPLEX | planMusicXmlBatch.pages.map()": 26,
+      "FUNCTION | planMusicXmlBatch": 51
+    },
+    "desktop/src/renderer/src/utils/ocrText.ts": {
+      "COMPLEX | parseOcrText.raw\n      .map()": 12
+    },
+    "desktop/src/renderer/src/utils/publicationMeasureSvg.ts": {
+      "DEPTH | measureNoteBaseline": 4
+    },
+    "desktop/src/renderer/src/utils/recognitionHistory.ts": {
+      "COMPLEX | buildHistoryBatchSnapshot.pages.map()": 11
+    },
+    "desktop/src/renderer/src/utils/shapeDescriptor.ts": {
+      "COMPLEX | shapeVariantKey": 13,
+      "COMPLEX | shapeVariantText": 16,
+      "FILE | <module>": 327
+    },
+    "desktop/src/renderer/src/utils/sourceAnchorSelection.ts": {
+      "COMPLEX | sourceNoteAnchorNearOffset": 12
+    },
+    "desktop/src/renderer/src/utils/svgSanitizer.ts": {
+      "COMPLEX | isSafeCssValue": 14,
+      "COMPLEX | isSafeSvgAttributeValue": 27,
+      "COMPLEX | sanitizeSvg": 18,
+      "FILE | <module>": 301,
+      "FUNCTION | isSafeSvgAttributeValue": 46,
+      "FUNCTION | sanitizeSvg": 50
+    },
+    "desktop/src/renderer/src/utils/textAnchorTracking.ts": {
+      "FUNCTION | trackTextAnchors": 47
+    },
+    "desktop/src/renderer/src/utils/textDiff.ts": {
+      "COMPLEX | backtrackDiff": 12,
+      "COMPLEX | sequenceEdits": 12,
+      "COMPLEX | shortestEditScript": 14
+    },
+    "desktop/src/renderer/src/views/ConvertView.vue": {
+      "COMPLEX | handleNewJianpu": 11,
+      "VUE | <module>": 739
+    },
+    "desktop/src/renderer/src/views/RecognizeView.vue": {
+      "VUE | <module>": 556
+    },
+    "desktop/src/renderer/src/views/SettingsView.vue": {
+      "COMPLEX | onKey": 22,
+      "VUE | <module>": 584
+    },
+    "desktop/src/renderer/src/views/SyntaxView.vue": {
+      "VUE | <module>": 542
+    },
+    "desktop/src/renderer/src/views/syntax/catalog.ts": {
+      "FILE | <module>": 324
+    },
+    "desktop/src/renderer/src/views/syntax/guide.ts": {
+      "COMPLEX | panelSizes": 14,
+      "DEPTH | searchGuide": 5
+    },
+    "desktop/src/renderer/src/views/syntax/useExampleAudio.ts": {
+      "FUNCTION | useExampleAudio": 76,
+      "FUNCTION | useExampleAudio.toggle": 48
+    },
+    "desktop/src/renderer/src/views/syntax/useGuide.ts": {
+      "FUNCTION | useGuide": 127
+    }
+  },
+  "version": 1
+}

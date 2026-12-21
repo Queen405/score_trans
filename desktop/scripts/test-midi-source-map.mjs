@@ -14,9 +14,9 @@ const compile = (source) => ts.transpileModule(source, { compilerOptions: { modu
 const sourceMapUrl = urlOf(compile(fs.readFileSync(path.join(root, 'desktop/src/renderer/src/utils/midiSourceMap.ts'), 'utf8')))
 const { readMidiSourceMap, sourcePlaybackPosition, sourceRangeSpans, playbackTextHash } = await import(sourceMapUrl)
 const marker = (ticks, data) => ({ ticks, type: 'marker', text: 'score-trans-playback:' + JSON.stringify(data) })
-const header = marker(0, { kind: 'document', version: 1, source_kind: 'score', text_hash: null })
+const header = marker(0, { kind: 'document', version: 2, source_kind: 'score', text_hash: null })
 const visits = [header, marker(0, { kind: 'measure', score_tick: 0, end_tick: 1920 }), marker(1920, { kind: 'measure', score_tick: 0, end_tick: 3840 }), marker(3840, { kind: 'measure', score_tick: 1920, end_tick: 5760 })]
-const meta = [...visits, ...Array.from({ length: 12 }, (_, i) => marker(i * 480, { kind: 'onset', score_tick: (i < 4 ? i : i - 4) * 480, score_group: i < 4 ? i : i - 4, ranges: [] }))]
+const meta = [...visits, ...Array.from({ length: 12 }, (_, i) => marker(i * 480, { kind: 'onset', score_tick: (i < 4 ? i : i - 4) * 480, score_group: i < 4 ? i : i - 4, ranges: [], events: [{ event_id: String(i), part_index: 0, staff: null, voice: '1', end_tick: (i + 1) * 480, ranges: [] }] }))]
 
 test('repeat boundary, seek, rests and final boundary map to source coordinates', () => {
   const map = readMidiSourceMap(meta)
@@ -32,7 +32,7 @@ test('repeat boundary, seek, rests and final boundary map to source coordinates'
 })
 
 test('invalid or unknown mapping never returns guessed highlight positions', () => {
-  const invalid = [[], [{...header, text: 'score-trans-playback:{'}], [{...header, text: header.text.replace('"version":1', '"version":2')}, ...meta.slice(1)], [...meta, meta[1]], meta.filter((m) => m !== meta[0]), [...meta, marker(500, {kind:'onset',score_tick:-1,score_group:0,ranges:[]})]]
+  const invalid = [[], [{...header, text: 'score-trans-playback:{'}], [{...header, text: header.text.replace('"version":2', '"version":1')}, ...meta.slice(1)], [...meta, meta[1]], meta.filter((m) => m !== meta[0]), [...meta, marker(500, {kind:'onset',score_tick:-1,score_group:0,ranges:[]})]]
   for (const data of invalid) assert.equal(readMidiSourceMap(data), null)
   assert.equal(sourcePlaybackPosition(null, 0, 0, 480).groupIndex, -1)
 })
@@ -48,29 +48,25 @@ test('UTF-16 ranges support simultaneous voices, CRLF and surrogate pairs', asyn
 
 function exportedMidi(sourceText = `1=C
 4/4
-|: 1 2 3 4 :| 5 6 7 1' |`) {
+|: 1 2 3 4 :| 5 6 7 1' |`, preview = false) {
   const python = path.join(root, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
   const result = spawnSync(python, ['-c', String.raw`
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import base64, hashlib, sys
+import base64, sys
 from score_trans.utils.env import load_project_env
 load_project_env(Path('backend/score_trans/config/env.example'))
-from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.models.playback import PlaybackTextSource
-from score_trans.services.export.export_service import ExportService
+from score_trans.exec.export.actions import ExportActions
+from score_trans.models.export.schemas import ExportMidiTextRequest
+from score_trans.models.settings.config import ToolConfig
+from score_trans.services.files.upload_service import UploadService
 text=sys.stdin.read()
-parts=parse_jianpu_parts(text)
-source=PlaybackTextSource(hashlib.sha256(text.encode()).hexdigest())
-for part in parts:
- for measure in part.score.measures:
-  for event in measure.events:
-   if event.source_start_utf16 is not None and event.source_end_utf16 is not None:
-    source.event_ranges[id(event)]=(part.body_start_utf16+event.source_start_utf16,part.body_start_utf16+event.source_end_utf16)
 with TemporaryDirectory() as tmp:
- p=ExportService().export_midi_scores([part.score for part in parts],Path(tmp)/'repeat.mid',text_source=source)
- print(base64.b64encode(p.read_bytes()).decode())
-`], {cwd:root,env:{...process.env,PYTHONPATH:path.join(root,'backend'),SCORE_TRANS_API_AUTH_DISABLED:'1'},encoding:'utf8',input:sourceText})
+ uploads=UploadService(ToolConfig(work_dir=Path(tmp)))
+ result=ExportActions(uploads=uploads).export_midi_text(ExportMidiTextRequest(
+  jianpu_text=text, playback_preview=sys.argv[1]=='true'))
+ print(base64.b64encode(uploads.get_path(result.file_id).read_bytes()).decode())
+`, String(preview)], {cwd:root,env:{...process.env,PYTHONPATH:path.join(root,'backend'),SCORE_TRANS_API_AUTH_DISABLED:'1'},encoding:'utf8',input:sourceText})
   assert.equal(result.status, 0, result.stderr)
   return Buffer.from(result.stdout.trim(), 'base64')
 }
@@ -87,7 +83,7 @@ test('Python MIDI export roundtrips through the actual @tonejs/midi parser', () 
 const vueUrl = urlOf(`export const ref=(value)=>({value}); export const shallowRef=ref; export const computed=(fn)=>({get value(){return fn()}}); export const watch=()=>{}; export const onUnmounted=()=>{};`)
 const transport = { state:'stopped',ticks:0,PPQ:480,bpm:{value:120},position:0,start(){this.state='started'},stop(){this.state='stopped';this.ticks=0},pause(){this.state='paused'},schedule(){return 1},clear(){} }
 globalThis.__repeatTransport = transport
-const toneUrl = urlOf(`export const context={state:'running'}; export const start=async()=>{}; export const Synth=class{}; export const getTransport=()=>globalThis.__repeatTransport; export class PolySynth {toDestination(){return this} triggerAttackRelease(){} dispose(){}}`)
+const toneUrl = urlOf(`export const context={state:'running'}; export const getContext=()=>context; export const start=async()=>{}; export const getTransport=()=>globalThis.__repeatTransport; export class Sampler {constructor(options){this.volume={value:options.volume??0};queueMicrotask(()=>options.onload())} toDestination(){return this} connect(){return this} triggerAttackRelease(){} releaseAll(){} dispose(){}}`)
 const clientUrl = urlOf('export const authenticatedFetch=(...args)=>globalThis.__repeatFetch(...args)')
 const cache = new Map()
 async function moduleUrl(file) {
@@ -100,6 +96,7 @@ async function moduleUrl(file) {
     else if(spec==='tone') dependency=toneUrl
     else if(spec==='@tonejs/midi') dependency=urlOf('export const Midi=globalThis.__repeatMidi')
     else if(spec==='../api/client') dependency=clientUrl
+    else if(spec==='../audio/playerOutputLimiter') dependency=urlOf('export const createPlayerOutputLimiter=async()=>({port:{postMessage(){}}}); export const disposePlayerOutputLimiter=()=>{}')
     else if(spec.startsWith('.')) dependency=await moduleUrl(path.resolve(path.dirname(file),spec+'.ts'))
     else continue
     source=source.replaceAll(`from '${spec}'`,`from '${dependency}'`)
@@ -112,6 +109,28 @@ globalThis.requestAnimationFrame=(callback)=>{ playbackFrame=callback; return 1 
 globalThis.cancelAnimationFrame=()=>{}
 const {usePlayer}=await import(await moduleUrl(path.join(root,'desktop/src/renderer/src/composables/usePlayer.ts')))
 const response = (bytes=midiBytes) => ({ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)})
+
+test('grace attacks and rolled chord tones map back to the owning score onset', async () => {
+  const text = '1=C\n4/4\n^q{2} ^h{3} 1 ^pyx [1+3+5] 4 0 |'
+  const bytes = exportedMidi(text, true)
+  const midi = new Midi(bytes)
+  const map = readMidiSourceMap(midi.header.meta)
+  assert.ok(map)
+  for (const note of midi.tracks.flatMap(track => track.notes)) {
+    const expected = note.ticks < 480 ? 0 : note.ticks < 960 ? 480 : 960
+    assert.equal(map.onsets.get(note.ticks)?.scoreTick, expected)
+  }
+  globalThis.__repeatFetch = async () => response(bytes)
+  const player = usePlayer()
+  await player.loadMidi('ornaments', await playbackTextHash(text))
+  player.seekToTime(.47)
+  assert.equal(player.playbackPosition.value.onsetTick, 0)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['1'])
+  player.seekToTime(.56)
+  assert.equal(player.playbackPosition.value.onsetTick, 480)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['[1+3+5]'])
+  player.unload()
+})
 
 test('actual player uses mapped coordinates after seeking and changing rate', async () => {
   globalThis.__repeatFetch=async()=>response()
@@ -151,13 +170,13 @@ test('late MIDI fetch and unload cannot overwrite the latest source map', async 
   assert.equal(player.sourceMapReady.value,false)
 })
 
-test('legacy MIDI still plays while source highlights remain disabled', async () => {
-  const legacy = new Midi(midiBytes)
-  legacy.header.meta = []
-  const bytes = Buffer.from(legacy.toArray())
+test('MIDI without a map still plays while source highlights remain disabled', async () => {
+  const unmapped = new Midi(midiBytes)
+  unmapped.header.meta = []
+  const bytes = Buffer.from(unmapped.toArray())
   globalThis.__repeatFetch=async()=>response(bytes)
   const player=usePlayer()
-  await player.loadMidi('legacy')
+  await player.loadMidi('unmapped')
   assert.equal(player.isReady.value,true)
   assert.equal(player.sourceMapReady.value,false)
   player.seekToTime(2)
@@ -255,26 +274,7 @@ test('repeat and loop jumps restore all active ranges with new occurrence identi
   assert.equal(player.playbackHighlight.value.focusRange, null)
 })
 
-test('v1 remains usable for score navigation but cannot guess sustained text ranges', async () => {
-  const legacy = new Midi(midiBytes)
-  legacy.header.meta = legacy.header.meta.map((marker) => {
-    const data = JSON.parse(marker.text.slice('score-trans-playback:'.length))
-    if (data.kind === 'document') data.version = 1
-    delete data.events
-    return { ...marker, text: 'score-trans-playback:' + JSON.stringify(data) }
-  })
-  globalThis.__repeatFetch = async () => response(Buffer.from(legacy.toArray()))
-  const player = usePlayer()
-  await player.loadMidi('v1')
-  assert.equal(player.sourceMapReady.value, true)
-  assert.equal(player.intervalTrackingReady.value, false)
-  player.seekToTime(2)
-  assert.equal(player.currentPlaybackGroupIndex.value, 0)
-  assert.deepEqual(player.playbackHighlight.value.ranges, [])
-  player.unload()
-})
-
-test('invalid event intervals invalidate v2 without affecting v1 decoding', () => {
+test('invalid event intervals invalidate the playback map', () => {
   const valid = new Midi(midiBytes).header.meta
   for (const corrupt of [
     (data, tick) => { data.events[0].end_tick = tick },
@@ -291,4 +291,63 @@ test('invalid event intervals invalidate v2 without affecting v1 decoding', () =
     })
     assert.equal(readMidiSourceMap(bad), null)
   }
+})
+
+test('recovered MIDI has a complete timeline, but no highlight in the muted bar', async () => {
+  const text = `1=C
+4/4
+w1 | BAD | w3 |`
+  const bytes = exportedMidi(text, true)
+  globalThis.__repeatFetch = async () => response(bytes)
+  const player = usePlayer()
+  await player.loadMidi('recovered', await playbackTextHash(text))
+  assert.equal(player.duration.value, 6)
+  player.seekToTime(2.5)
+  assert.equal(player.playbackPosition.value.tick, 5 * 480)
+  assert.equal(player.playbackPosition.value.onsetTick, -1)
+  assert.deepEqual(player.playbackHighlight.value.ranges, [])
+  player.seekToTime(4.5)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w3'])
+  player.unload()
+})
+
+test('recovered polyphonic MIDI highlights only the sounding voice', async () => {
+  const text = `1=C
+4/4
+1 BAD & w5 | w3 & w4 |`
+  const bytes = exportedMidi(text, true)
+  globalThis.__repeatFetch = async () => response(bytes)
+  const player = usePlayer()
+  await player.loadMidi('recovered-voice', await playbackTextHash(text))
+  player.seekToTime(0.5)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w5'])
+  player.seekToTime(2.5)
+  assert.deepEqual(player.playbackHighlight.value.ranges.map(r => text.slice(r.start, r.end)), ['w3', 'w4'])
+  player.unload()
+})
+
+test('unload while resuming audio never restarts playback for a discarded score', async () => {
+  globalThis.__repeatFetch = async () => response()
+  const player = usePlayer()
+  await player.loadMidi('unloading')
+  assert.equal(player.isReady.value, true)
+  const pending = player.play()
+  player.unload()
+  await pending
+  assert.equal(player.isPlaying.value, false)
+  assert.equal(transport.state, 'stopped')
+  player.dispose()
+})
+
+test('a real onset wins over an ornament attack, and event IDs cannot repeat', () => {
+  const onset = (tick, id, attacks) => marker(tick, {
+    kind: 'onset', score_tick: tick, score_group: tick, ranges: [],
+    events: [{ event_id: id, part_index: 0, staff: null, voice: '1', end_tick: 480, ranges: [], attack_ticks: attacks }],
+  })
+  const main = onset(0, 'main', [120, 240])
+  const map = readMidiSourceMap([...visits, main, onset(240, 'voice')])
+  assert.equal(map.onsets.get(120).scoreTick, 0)
+  assert.equal(map.onsets.get(240).scoreTick, 240)
+  assert.equal(readMidiSourceMap([...visits, main, onset(240, 'main')]), null)
+  assert.equal(readMidiSourceMap([...visits, onset(0, 'bad', [480])]), null)
 })

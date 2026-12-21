@@ -1,0 +1,56 @@
+name: Build macOS recognition engine
+on:
+  push:
+    tags: ['engine-macos-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audiveris:
+    if: github.repository == 'Queen405/score_trans'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v8.0.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          architecture: aarch64
+      - run: uv sync --locked --extra build
+      - name: Build native components and verify the extracted runtime
+        run: |
+          test "$(uname -m)" = arm64
+          uv run python - <<'PY'
+          import json, runpy, shutil, subprocess
+          from pathlib import Path
+          from tools.engine_bundle import archive
+          from score_trans.services.engines.packages import extract
+          build = runpy.run_path('build-app.py')
+          for step in ('validate_java_toolchain', 'setup_audiveris', 'build_java_runtime'):
+              build[step]()
+          out = Path('engine-artifacts')
+          out.mkdir()
+          components = {}
+          for role, source in [('core', build['AUVERERIS_DIR']), ('java', build['JRE_DIR'] / 'jdk')]:
+              # Materialize jlink's intra-runtime license symlinks before archiving.
+              root = Path('stage') / role
+              shutil.copytree(source, root)
+              item = components[role] = archive(root, out)
+              extract(out / (item['sha256'] + '.zip'), Path('probe') / role, item['expanded'], lambda _: None)
+          subprocess.run(['probe/java/bin/java', '-version'], check=True)
+          subprocess.run(['probe/java/bin/java', '-Djava.awt.headless=true', '-cp', 'probe/core/lib/*', 'Audiveris', '-help'], check=True, timeout=120)
+          (out / 'components.json').write_text(json.dumps(components))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audiveris-macos-arm64
+          path: engine-artifacts/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error

@@ -1,89 +1,47 @@
 # Score Trans
 
-[![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-lightgrey)](https://github.com/Queen405/score_trans)
+Score Trans 是一款五线谱与简谱互转的桌面应用。你可以导入扫描件、PDF 或 MusicXML，也可以直接输入简谱。工作台把原谱、可编辑的正文和排好版的谱面放在一起，方便逐小节核对。
 
-五线谱与简谱互转的本地桌面应用（Windows / macOS）。支持图片/PDF 导入、Audiveris OMR 识别、AI 视觉转写、MusicXML ↔ 简谱互转，以及出版级简谱 SVG 渲染。
+[下载安装包](https://github.com/Queen405/score_trans/releases) · [使用手册](docs/getting-started.md) · [文档目录](docs/README.md) · [反馈问题](https://github.com/Queen405/score_trans/issues)
 
-[下载安装包](https://github.com/Queen405/score_trans/releases) · [查看文档](docs/) · [报告问题](../../issues)
+## 安装
 
-<!-- TODO: 替换为真实截图 -->
-<!-- ![Score Trans 主界面](docs/images/screenshot.png) -->
+| 系统 | 选择的文件 | 安装方式 |
+| --- | --- | --- |
+| Windows x64 | `Score Trans Setup <版本>.exe` | 运行安装程序 |
+| macOS Apple Silicon | `Score Trans-<版本>-arm64.dmg` | 打开磁盘映像，将应用拖入「应用程序」 |
 
-## 核心功能
+安装包包含本地后端和识别所需的 Java 运行环境。安装包尚未签名，遇到系统提示时请先核对下载来源与发布页上的校验值。
 
-- **OMR 识别**：导入图片或 PDF，通过 Audiveris 生成 MusicXML。
-- **AI 视觉转写**：不依赖 Audiveris，直接调用视觉模型生成简谱草稿。
-- **双向转换**：MusicXML ↔ 简谱文本互相转换。
-- **出版级 SVG**：渲染含小节线、拍内辅助线、减时线、附点、延音线、连音线、和弦的简谱谱面。
-- **多格式输出**：导出 MusicXML、简谱 SVG 和 MIDI。
-- **民乐支持**：可选二胡、阮、古筝演奏法标记。
-- **本地优先**：识别与渲染均在本地完成，数据不上传云端。
+## 用两小节试一试
 
-## 系统要求
+打开「工作台」→「新建简谱」，把下面的内容粘贴到编辑器。
 
-- Windows 10 / 11，或 macOS 11+（Apple Silicon，M1/M2/M3/M4）
-- 无需安装 Java / Python，运行时已全部内置
-- OCR / AI API key（可选，用于文字层和 AI 转写）
-
-## 下载与安装
-
-### Windows
-
-1. 从 [GitHub Releases](https://github.com/Queen405/score_trans/releases) 下载 `Score Trans Setup X.Y.Z.exe`。
-2. 双击运行安装向导。首次启动若出现 SmartScreen 警告，点击「仍要运行」。
-3. 安装完成即可使用，本地识别无需任何配置。
-
-### macOS
-
-1. 从 [GitHub Releases](https://github.com/Queen405/score_trans/releases) 下载 `Score Trans-X.Y.Z-arm64.dmg`。
-2. 双击打开 dmg，将 **Score Trans** 拖入「应用程序」文件夹。
-3. 首次打开会被 Gatekeeper 拦截（应用未签名未公证）。先双击弹窗点「完成」，再打开
-   **系统设置 → 隐私与安全性 → 安全性**，点击「仍要打开」。
-   - 或在终端执行 `xattr -cr "/Applications/Score Trans.app"` 后双击启动。
-4. 放行一次后正常使用，本地识别无需任何配置。
-
-更多环境变量（开发态配置）见 [docs/environment.md](docs/environment.md)。
-
-## 快速开始
-
-1. 打开 Score Trans。
-2. 拖入或选择五线谱图片 / PDF。
-3. 选择目标简谱调（如 `C`、`G`、`D`）。
-4. 点击「识别并导出简谱」。
-5. 在编辑器中查看/修正简谱文本，预览 SVG 谱面。
-6. 导出 PDF、PNG 或 MIDI。
-
-## 文档
-
-- [简谱文本语法](docs/jianpu-syntax.md)
-- [开发环境搭建](docs/development.md)
-- [环境变量参考](docs/environment.md)
-- [架构说明](docs/architecture.md)
-- [文件索引](docs/file-by-file.md)
-- [已知问题与路线图](docs/issues.md)
-
-## 技术栈
-
-- **后端**：Python 3.11+ · FastAPI · Uvicorn · SQLite
-- **前端**：Electron · Vue 3 · Pinia · Naive UI
-- **OMR**：Audiveris
-- **导出**：MusicXML、简谱 SVG 和 MIDI
-
-## 参与贡献
-
-提交规范使用中文 conventional commits：
-
-```text
-feat: 添加XXX功能
-fix: 修复XXX
-refactor: 重构XXX
+```jianpu
+title=初次练习
+1=C
+4/4
+1 2 3 4 | 5 6 h5 |
 ```
 
-欢迎提交 Issue 和 Pull Request。
+第一小节有四个四分音符，第二小节的最后一个音持续两拍。查看谱面，试听两小节，再用「导出」生成 PDF。更多写法见[简谱语法](docs/jianpu-syntax.md)。
 
-## 许可证
+## 从现有乐谱开始
 
-[MIT](LICENSE)
+在「识别」中添加原谱，检查页序与方向，再选择识别方式。已有 MusicXML 时可直接导入。扫描件建议先试一页，核对调拍、重复记号和声部，再批量处理。
 
+- 本地五线谱识别使用内置 Audiveris。手写简谱、转换、排版与试听可以在本地进行。
+- 文字识别、AI 视觉转写和工作台助手会按配置调用模型服务，可能发送原谱图片、正文或对话内容。处理未公开的乐谱前，请先确认服务配置。详见[识别方式与数据流](docs/recognition.md)。
+- 桌面端可导出多页 PDF、当前页 PNG、MusicXML 和 MIDI。简谱文本可以从编辑器复制。
+
+## 参与开发
+
+改动前阅读[开发规范](docs/coding-standards.md)，提交前执行[统一检查并审查差异](docs/code-review.md)。
+
+从[开发环境](docs/development.md)开始。提交前按[维护与回归指南](docs/maintenance.md)选择检查项。模块分工见 [MVC 架构](docs/architecture.md)和[代码导航](docs/file-by-file.md)。安装包与更新渠道由[发布流程](RELEASE.md)管理。
+
+## 许可与来源
+
+Score Trans 原创部分采用 [AGPL-3.0-or-later](LICENSE)。请保留 [Queen405 的署名和项目来源](NOTICE)，遵守[第 7 条附加条款](ADDITIONAL_TERMS.md)。分发修改版时请标明修改及日期，并按许可提供对应源码。通过网络提供修改版交互服务时，应向远程用户显著提供免费获取对应源码的途径。
+
+第三方组件保留各自许可。详见[许可及源码索引](docs/licensing.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。

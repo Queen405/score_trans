@@ -4,13 +4,14 @@ import asyncio
 import logging
 import uuid
 from pathlib import Path
-from typing import Any
 
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.common.protocols import UploadFileLike
 from ...models.recognize.schemas import RecognizeResponse
 from ...models.settings.config import ToolConfig
-from ...models.tasks.entities import ProgressCallback, report_progress
+from ...models.tasks.entities import OmrObserver, ProgressCallback, report_progress
 from ...models.tasks.schemas import TaskSubmitResponse
+from ...services.engines.dispatch import recognize
 from ...services.files.upload_service import UploadService
 from ...services.overlay.overlay_service import OverlayService
 from ...services.recognize.audiveris_service import (
@@ -18,8 +19,8 @@ from ...services.recognize.audiveris_service import (
     read_audiveris_musicxml,
 )
 from ...services.settings.settings_service import SettingsService
+from ...utils.warnings import collect_warnings
 from ..tasks.actions import TaskActions
-from ..tasks.background import OMR_SEMAPHORE, run_sync_task, schedule_background_task
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +36,14 @@ class RecognizeScoreAction:
         config: ToolConfig,
         *,
         progress_callback: ProgressCallback | None = None,
+        observer: OmrObserver | None = None,
     ) -> Path:
-        report_progress(progress_callback, "omr", 15, "启动 Audiveris")
-        result = self.audiveris_service.recognize(input_file, output_dir, config)
-        report_progress(progress_callback, "omr", 85, "Audiveris 输出 MusicXML")
+        report_progress(progress_callback, "omr", 15, msg("progress.omrStart"))
+        options = {"observer": observer} if observer is not None else {}
+        result = recognize(
+            self.audiveris_service, input_file, output_dir, config, **options
+        )
+        report_progress(progress_callback, "omr", 85, msg("progress.omrOutput"))
         return result
 
 
@@ -76,23 +81,20 @@ class RecognizeActions:
 
     async def submit_recognize_task(
         self,
-        app: Any,
         file: UploadFileLike,
         *,
         tasks: TaskActions,
     ) -> TaskSubmitResponse:
         input_path = await asyncio.to_thread(self.save_upload, file)
-        task_id = tasks.create_task()
+        task_id = await tasks.create_task()
 
-        def action(progress: ProgressCallback):
+        def action(progress: ProgressCallback) -> RecognizeResponse:
             return self.recognize_from_path(
                 input_path,
                 progress_callback=progress,
             )
 
-        schedule_background_task(
-            app, task_id, run_sync_task(task_id, tasks, action, semaphore=OMR_SEMAPHORE)
-        )
+        await tasks.schedule_omr(task_id, action, self.settings.omr_max_parallel_pages)
         return TaskSubmitResponse(task_id=task_id)
 
     def recognize_from_path(
@@ -104,14 +106,20 @@ class RecognizeActions:
         config = self.settings.load()
         omr_dir = config.work_dir / "audiveris" / uuid.uuid4().hex
 
-        report_progress(progress_callback, "recognize", 5, "准备 OMR 识别")
-        musicxml_path = self.recognizer.execute(
-            input_path,
-            omr_dir,
-            config,
-            progress_callback=progress_callback,
-        )
-        report_progress(progress_callback, "recognize", 92, "注册 MusicXML 文件")
+        report_progress(progress_callback, "recognize", 5, msg("progress.prepare"))
+        with collect_warnings() as warnings:
+            musicxml_path = self.recognizer.execute(
+                input_path,
+                omr_dir,
+                config,
+                progress_callback=progress_callback,
+            )
+        report_progress(progress_callback, "recognize", 92, msg("progress.registerXml"))
+        return self._register_recognition(omr_dir, musicxml_path, warnings)
+
+    def _register_recognition(
+        self, omr_dir: Path, musicxml_path: Path, warnings: list[LocalizedMessage]
+    ) -> RecognizeResponse:
         musicxml_id = self.uploads.register(musicxml_path)
         musicxml_text = read_audiveris_musicxml(musicxml_path)
         native_finder = getattr(self.overlay_service, "find_native_overlay", None)
@@ -125,6 +133,7 @@ class RecognizeActions:
         )
         omr_file_id = _register_omr_file(self.uploads, omr_dir)
         return RecognizeResponse(
+            warnings=warnings,
             musicxml_file_id=musicxml_id,
             musicxml_filename=musicxml_path.name,
             musicxml_text=musicxml_text,

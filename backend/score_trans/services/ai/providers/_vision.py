@@ -4,12 +4,14 @@ from pathlib import Path
 from typing import Any
 
 from ....models.common.errors import AITranscriptionError
+from ....models.common.messages import msg
+from ....models.common.types import ReviewEffort
 from ....utils.media import image_to_data_url
 from ..core.config import AI_MAX_TOKENS, AI_SYSTEM_MSG, AI_TEMPERATURE
 from ..core.parsing import parse_vision_page_result
 from ..core.prompts import _load_prompt_config, build_jianpu_prompt
 from ..core.schemas import VisionPageResult
-from ._http import CompletionResult, chat_completions
+from ._http import CompletionResult, chat_completion_chunks, chat_completions
 
 
 class OpenAICompatibleVisionTranscriber:
@@ -49,7 +51,7 @@ class OpenAICompatibleVisionTranscriber:
                 key=target_key,
                 meter="4/4",
                 jianpu_text=f"title={title or 'AI 简谱'}\n1={target_key}\n4/4\n1 2 3 4 |",
-                warnings=["dry_run: request was not sent"],
+                local_warnings=[msg("warning.dryRun")],
                 confidence=1.0,
             )
 
@@ -71,7 +73,6 @@ class OpenAICompatibleVisionTranscriber:
             ) from exc
 
         content = result.content
-        truncation_warnings: list[str] = []
         if result.finish_reason == "length":
             # 截断的 JSON 无法安全拼接续写：改用更紧凑的提示完整重试一次。
             compact_prompt = build_jianpu_prompt(
@@ -97,13 +98,10 @@ class OpenAICompatibleVisionTranscriber:
                     "紧凑提示重试仍未完成。请调大该 provider 的 max_tokens 或拆分乐谱页面。"
                 )
             content = retry_result.content
-            truncation_warnings.append(
-                "初次响应因 token 上限截断，已使用紧凑提示重试。"
-            )
 
         parsed = parse_vision_page_result(content)
-        if truncation_warnings:
-            parsed.warnings = [*truncation_warnings, *parsed.warnings]
+        if result.finish_reason == "length":
+            parsed.local_warnings.insert(0, msg("warning.retry"))
         return parsed
 
     def _request_page(
@@ -137,3 +135,48 @@ class OpenAICompatibleVisionTranscriber:
             response_format={"type": "json_object"},
             extra_body=self.extra_body,
         )
+
+    def review_options(self, thinking: bool, effort: ReviewEffort) -> dict[str, Any]:
+        return {"enable_thinking": thinking}
+
+    def review_measure(
+        self, prompt: str, image: str, thinking: bool, effort: ReviewEffort
+    ) -> tuple[str, bool]:
+        if not self.api_key or self.dry_run:
+            raise AITranscriptionError("Missing vision transcription API key")
+        options = self.review_options(thinking, effort)
+        pieces: list[str] = []
+        try:
+            chunks = chat_completion_chunks(
+                base_url=self.base_url,
+                api_key=self.api_key,
+                model=self.model,
+                messages=_review_messages(prompt, image),
+                temperature=0.1,
+                timeout=self.timeout,
+                max_tokens=self.max_tokens or AI_MAX_TOKENS,
+                extra_body=options,
+                include_reasoning=False,
+            )
+            reason = None
+            for chunk in chunks:
+                pieces.append(chunk.text)
+                if chunk.finish_reason:
+                    reason = chunk.finish_reason
+        except Exception as exc:
+            if pieces:
+                return "".join(pieces), False
+            raise AITranscriptionError("Vision proofread request failed") from exc
+        return "".join(pieces), reason == "stop"
+
+
+def _review_messages(prompt: str, image: str) -> list[dict[str, object]]:
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": image}},
+                {"type": "text", "text": prompt},
+            ],
+        }
+    ]

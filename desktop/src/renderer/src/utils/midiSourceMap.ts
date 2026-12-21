@@ -11,7 +11,7 @@ export interface PlaybackEvent {
   ranges: SourceRange[]
 }
 export interface MidiSourceMap {
-  version: 1 | 2
+  version: 2
   textHash: string | null
   measures: MeasureVisit[]
   onsets: Map<number, SourceOnset>
@@ -33,55 +33,122 @@ function validRanges(value: unknown): value is SourceRange[] {
   return Array.isArray(value) && value.every((r) => r && integer(r.start) && integer(r.end) && r.end > r.start)
 }
 
-export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
-  const markers = meta.filter((m) => m.type === 'marker' && m.text.startsWith(PREFIX))
-  if (!markers.length) return null
-  const measures: MeasureVisit[] = []
-  const onsets = new Map<number, SourceOnset>()
-  const events: PlaybackEvent[] = []
-  const eventIds = new Set<string>()
-  let version: 1 | 2 | null = null
-  let textHash: string | null = null
-  try {
-    for (const marker of markers) {
-      if (!integer(marker.ticks)) return null
-      const data = JSON.parse(marker.text.slice(PREFIX.length))
-      if (!data || typeof data !== 'object') return null
-      if (data.kind === 'document') {
-        if (version !== null || marker.ticks !== 0 || (data.version !== 1 && data.version !== 2)) return null
-        if (data.source_kind !== 'text' && data.source_kind !== 'score') return null
-        if (data.source_kind === 'text' && (typeof data.text_hash !== 'string' || !/^[a-f0-9]{64}$/.test(data.text_hash))) return null
-        textHash = data.source_kind === 'text' ? data.text_hash : null
-        version = data.version
-      } else if (data.kind === 'measure') {
-        if (!integer(data.score_tick) || !integer(data.end_tick) || data.end_tick <= marker.ticks) return null
-        measures.push({ tick: marker.ticks, endTick: data.end_tick, scoreTick: data.score_tick })
-      } else if (data.kind === 'onset') {
-        if (version === null || !integer(data.score_tick) || !integer(data.score_group) || onsets.has(marker.ticks) || !validRanges(data.ranges)) return null
-        onsets.set(marker.ticks, { scoreTick: data.score_tick, scoreGroup: data.score_group, ranges: data.ranges })
-        if (version === 2) {
-          if (!Array.isArray(data.events) || !data.events.length) return null
-          for (const e of data.events) {
-            if (!e || typeof e.event_id !== 'string' || !e.event_id || eventIds.has(e.event_id)) return null
-            if (!integer(e.part_index) || (e.staff !== null && typeof e.staff !== 'string') || typeof e.voice !== 'string' || !e.voice) return null
-            if (!integer(e.end_tick) || e.end_tick <= marker.ticks || !validRanges(e.ranges)) return null
-            eventIds.add(e.event_id)
-            events.push({ id: e.event_id, partIndex: e.part_index, staff: e.staff, voice: e.voice, startTick: marker.ticks, endTick: e.end_tick, ranges: e.ranges })
-          }
-        }
-      } else return null
+type Fields = Record<string, unknown>
+
+function hasFields(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function hasName(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+function eventAt(data: Fields, tick: number): PlaybackEvent | null {
+  const { event_id: id, part_index: partIndex, voice, staff, ranges, end_tick: endTick } = data
+  if (!hasName(id) || !integer(partIndex)) return null
+  if (staff !== null && typeof staff !== 'string') return null
+  if (!hasName(voice)) return null
+  if (!integer(endTick) || endTick <= tick || !validRanges(ranges)) return null
+  return { id, partIndex, staff, voice, startTick: tick, endTick, ranges }
+}
+
+/** 每个 MIDI 独立解析。先保存装饰音发音位置，最后再补齐没有真实起音的刻度。 */
+class MidiMapReader {
+  private textHash: string | null | undefined
+  private readonly measures: MeasureVisit[] = []
+  private readonly onsets = new Map<number, SourceOnset>()
+  private readonly aliases = new Map<number, SourceOnset>()
+  private readonly events: PlaybackEvent[] = []
+  private readonly ids = new Set<string>()
+
+  accept({ ticks, text }: Marker): boolean {
+    if (!integer(ticks)) return false
+    const data: unknown = JSON.parse(text.slice(PREFIX.length))
+    if (!hasFields(data)) return false
+    switch (data.kind) {
+      case 'document': return this.document(ticks, data)
+      case 'measure': return this.measure(ticks, data)
+      case 'onset': return this.onset(ticks, data)
+      default: return false
     }
-  } catch { return null }
-  if (version === null || !measures.length) return null
-  measures.sort((a, b) => a.tick - b.tick)
-  if (measures[0]!.tick !== 0 || measures.some((m, i) => i > 0 && measures[i - 1]!.endTick !== m.tick)) return null
-  for (const [tick, onset] of onsets) {
-    const visit = findVisit(measures, tick)
-    if (!visit || Math.abs(onset.scoreTick - (visit.scoreTick + tick - visit.tick)) > 1) return null
   }
-  if (events.some((e) => e.endTick > measures.at(-1)!.endTick)) return null
-  events.sort((a, b) => a.startTick - b.startTick || a.id.localeCompare(b.id))
-  return { version, textHash, measures, onsets, events }
+
+  private document(tick: number, data: Fields): boolean {
+    if (this.textHash !== undefined || tick !== 0 || data.version !== 2) return false
+    if (data.source_kind === 'score') {
+      this.textHash = null
+      return true
+    }
+    const hash = data.text_hash
+    if (data.source_kind !== 'text' || typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) return false
+    this.textHash = hash
+    return true
+  }
+
+  private measure(tick: number, { score_tick: scoreTick, end_tick: endTick }: Fields): boolean {
+    if (!integer(scoreTick) || !integer(endTick) || endTick <= tick) return false
+    this.measures.push({ tick, scoreTick, endTick })
+    return true
+  }
+
+  private onset(tick: number, data: Fields): boolean {
+    if (this.textHash === undefined || this.onsets.has(tick)) return false
+    const { score_tick: scoreTick, score_group: scoreGroup, ranges, events } = data
+    if (!integer(scoreTick) || !integer(scoreGroup) || !validRanges(ranges)) return false
+    if (!Array.isArray(events) || !events.length) return false
+    const onset = { scoreTick, scoreGroup, ranges }
+    this.onsets.set(tick, onset)
+    return events.every(value => this.addEvent(tick, value, onset))
+  }
+
+  private addEvent(start: number, data: unknown, onset: SourceOnset): boolean {
+    if (!hasFields(data)) return false
+    const event = eventAt(data, start)
+    if (!event || this.ids.has(event.id)) return false
+    const attacks = data.attack_ticks
+    if (attacks !== undefined) {
+      if (!Array.isArray(attacks) || !attacks.every(tick => integer(tick) && tick > start && tick < event.endTick)) return false
+      for (const tick of attacks) {
+        if (!this.aliases.has(tick)) this.aliases.set(tick, onset)
+      }
+    }
+    this.ids.add(event.id)
+    this.events.push(event)
+    return true
+  }
+
+  private validTimeline(): boolean {
+    const measures = this.measures.sort((a, b) => a.tick - b.tick)
+    if (measures[0]?.tick !== 0) return false
+    if (measures.some((m, i) => i > 0 && measures[i - 1]!.endTick !== m.tick)) return false
+    for (const [tick, onset] of this.onsets) {
+      const visit = findVisit(measures, tick)
+      if (!visit || Math.abs(onset.scoreTick - (visit.scoreTick + tick - visit.tick)) > 1) return false
+    }
+    return this.events.every(e => e.endTick <= measures.at(-1)!.endTick)
+  }
+
+  finish(): MidiSourceMap | null {
+    if (this.textHash === undefined || !this.validTimeline()) return null
+    for (const [tick, onset] of this.aliases) {
+      if (!this.onsets.has(tick)) this.onsets.set(tick, onset)
+    }
+    this.events.sort((a, b) => a.startTick - b.startTick || a.id.localeCompare(b.id))
+    return { version: 2, textHash: this.textHash, measures: this.measures, onsets: this.onsets, events: this.events }
+  }
+}
+
+export function readMidiSourceMap(meta: Marker[]): MidiSourceMap | null {
+  const reader = new MidiMapReader()
+  try {
+    for (const marker of meta) {
+      if (marker.type !== 'marker' || !marker.text.startsWith(PREFIX)) continue
+      if (!reader.accept(marker)) return null
+    }
+  } catch {
+    return null
+  }
+  return reader.finish()
 }
 
 function findVisit(measures: MeasureVisit[], tick: number): MeasureVisit | null {
@@ -136,7 +203,7 @@ export class ActivePlaybackEvents {
   private highlight: PlaybackHighlight
 
   constructor(private readonly source: MidiSourceMap | null) {
-    this.starts = source?.version === 2 ? source.events : []
+    this.starts = source?.events ?? []
     this.ends = [...this.starts].sort((a, b) => a.endTick - b.endTick)
     this.highlight = emptyPlaybackHighlight(source?.textHash ?? null)
   }

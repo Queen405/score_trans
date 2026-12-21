@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from itertools import combinations
 from typing import TypedDict
 
 from .scene import BBox, GeometryRecord, PublicationScene, SceneNode
@@ -17,118 +19,34 @@ _SPANNER_KINDS = frozenset({"tie", "slur", "slide"})
 _GEOMETRY_EPSILON = 1e-3
 
 
+_Ink = tuple[GeometryRecord, tuple[BBox, ...]]
+
+
 def check_scene_geometry(
     scene: PublicationScene, style: PublicationStyle
 ) -> list[GeometryIssue]:
-    """Return deterministic diagnostics for rendered event geometry.
-
-    The checker intentionally considers only source-anchor groups for overlap
-    reporting.  Page chrome, nested primitive nodes, and spanners are not
-    treated as peer events and therefore cannot create false positives.
-    """
-
+    """按遍历顺序报告越界，然后分别检查事件和独立图元的实际墨迹。"""
+    width = scene.width / scene.coordinate_scale
+    height = scene.height / scene.coordinate_scale
     issues: list[GeometryIssue] = []
-    virtual_width = scene.width / scene.coordinate_scale
-    virtual_height = scene.height / scene.coordinate_scale
-    anchors: list[tuple[tuple[str, ...], BBox, tuple[BBox, ...]]] = []
     records: list[GeometryRecord] = []
-    for node, _parent_classes, parent_owner in _walk_nodes(scene.nodes):
-        classes = tuple(node.attrs.get("class", "").split())
-        if "performance-mark-primitive" in classes:
+    anchors: list[_Ink] = []
+    primitives: list[_Ink] = []
+    for node, owner in _walk_nodes(scene.nodes):
+        record = _geometry_record(node, owner)
+        if record is None:
             continue
-        if "page-background" in classes:
-            continue
-        bbox = _node_bbox(node)
-        if bbox is None:
-            continue
-        source_ids = tuple(str(node.attrs.get("data-source-ids", "")).split())
-        owner = (
-            str(node.attrs.get("data-geometry-owner", ""))
-            or " ".join(source_ids)
-            or parent_owner
-            or ":".join(classes)
-            or "scene"
-        )
-        kind = str(
-            node.attrs.get("data-span-kind", "")
-            or (classes[0] if classes else node.tag)
-        )
-        records.append(GeometryRecord(owner, kind, bbox, classes, source_ids))
-        if (
-            bbox.x < 0
-            or bbox.y < 0
-            or bbox.x + bbox.width > virtual_width + _GEOMETRY_EPSILON
-            or bbox.y + bbox.height > virtual_height + _GEOMETRY_EPSILON
-        ):
-            issues.append(
-                {
-                    "kind": "page-overflow",
-                    "classes": classes,
-                    "bbox": (bbox.x, bbox.y, bbox.width, bbox.height),
-                    "owner": owner,
-                }
-            )
-        content_start = node.attrs.get("data-content-start")
-        content_end = node.attrs.get("data-content-end")
-        if content_start is not None and content_end is not None:
-            left = float(content_start)
-            right = float(content_end)
-            if (
-                bbox.x < left - _GEOMETRY_EPSILON
-                or bbox.x + bbox.width > right + _GEOMETRY_EPSILON
-            ):
-                issues.append(
-                    {
-                        "kind": "measure-overflow",
-                        "classes": classes,
-                        "bbox": (bbox.x, bbox.y, bbox.width, bbox.height),
-                        "owner": owner,
-                    }
-                )
-        if "source-anchor" in classes:
-            anchors.append((classes, bbox, node.ink_boxes or (bbox,)))
+        records.append(record)
+        issues.extend(_overflow(node, record, width, height))
+        ink = (record, node.ink_boxes or (record.bbox,))
+        if "source-anchor" in record.classes:
+            anchors.append(ink)
+        elif record.kind not in _SPANNER_KINDS:
+            primitives.append(ink)
 
-    for index, (left_classes, left_box, left_parts) in enumerate(anchors):
-        for right_classes, right_box, right_parts in anchors[index + 1 :]:
-            if _overlaps(left_box, right_box) and any(
-                _overlaps(a, b) for a in left_parts for b in right_parts
-            ):
-                issues.append(
-                    {
-                        "kind": "event-overlap",
-                        "classes": tuple(sorted(set(left_classes + right_classes))),
-                        "bbox": _union(left_box, right_box),
-                        "owner": None,
-                    }
-                )
-    for index, left_record in enumerate(records):
-        for right_record in records[index + 1 :]:
-            # Event containers include blank space between digit/mark/lyric
-            # bands. Their actual parts are checked above; compare primitives
-            # here so a shared rhythm line cannot collide with that blank box.
-            if (
-                "source-anchor" in left_record.classes
-                or "source-anchor" in right_record.classes
-            ):
-                continue
-            if (
-                left_record.kind in _SPANNER_KINDS
-                or right_record.kind in _SPANNER_KINDS
-            ):
-                continue
-            if left_record.owner == right_record.owner:
-                continue
-            if _overlaps(left_record.bbox, right_record.bbox):
-                issues.append(
-                    {
-                        "kind": "geometry-overlap",
-                        "classes": tuple(
-                            sorted(set(left_record.classes + right_record.classes))
-                        ),
-                        "bbox": _union(left_record.bbox, right_record.bbox),
-                        "owner": f"{left_record.owner}|{right_record.owner}",
-                    }
-                )
+    # 事件框含数字与歌词之间的留白。不要拿整框与共享的节奏线比较。
+    issues.extend(_collisions(anchors, events=True))
+    issues.extend(_collisions(primitives, events=False))
     scene.geometry_records = records
     scene.geometry_issues = issues
     return issues
@@ -136,18 +54,82 @@ def check_scene_geometry(
 
 def _walk_nodes(
     nodes: list[SceneNode],
-    parent_classes: tuple[str, ...] = (),
     parent_owner: str | None = None,
-):
+) -> Iterator[tuple[SceneNode, str]]:
     for node in nodes:
-        classes = tuple(node.attrs.get("class", "").split())
-        source_ids = tuple(str(node.attrs.get("data-source-ids", "")).split())
-        owner = " ".join(source_ids) or parent_owner or ":".join(classes) or "scene"
-        yield node, parent_classes, owner
-        yield from _walk_nodes(node.children, classes or parent_classes, owner)
+        sources = str(node.attrs.get("data-source-ids", "")).split()
+        classes = str(node.attrs.get("class", "")).split()
+        owner = " ".join(sources) or parent_owner or ":".join(classes) or "scene"
+        yield node, owner
+        yield from _walk_nodes(node.children, owner)
+
+
+def _geometry_record(node: SceneNode, owner: str) -> GeometryRecord | None:
+    classes = tuple(str(node.attrs.get("class", "")).split())
+    if "performance-mark-primitive" in classes or "page-background" in classes:
+        return None
+    bbox = _node_bbox(node)
+    if bbox is None:
+        return None
+    sources = tuple(str(node.attrs.get("data-source-ids", "")).split())
+    subject = str(node.attrs.get("data-geometry-owner", "")) or owner
+    kind = str(
+        node.attrs.get("data-span-kind", "") or (classes[0] if classes else node.tag)
+    )
+    return GeometryRecord(subject, kind, bbox, classes, sources)
+
+
+def _overflow(
+    node: SceneNode, record: GeometryRecord, width: float, height: float
+) -> Iterator[GeometryIssue]:
+    box = record.bbox
+    bounds = box.x, box.y, box.width, box.height
+    if (
+        box.x < 0
+        or box.y < 0
+        or box.x + box.width > width + _GEOMETRY_EPSILON
+        or box.y + box.height > height + _GEOMETRY_EPSILON
+    ):
+        yield GeometryIssue(
+            kind="page-overflow",
+            classes=record.classes,
+            bbox=bounds,
+            owner=record.owner,
+        )
+    start = node.attrs.get("data-content-start")
+    end = node.attrs.get("data-content-end")
+    if start is None or end is None:
+        return
+    if (
+        box.x < float(start) - _GEOMETRY_EPSILON
+        or box.x + box.width > float(end) + _GEOMETRY_EPSILON
+    ):
+        yield GeometryIssue(
+            kind="measure-overflow",
+            classes=record.classes,
+            bbox=bounds,
+            owner=record.owner,
+        )
+
+
+def _collisions(items: list[_Ink], *, events: bool) -> Iterator[GeometryIssue]:
+    for (left, left_ink), (right, right_ink) in combinations(items, 2):
+        if not events and left.owner == right.owner:
+            continue
+        if not _overlaps(left.bbox, right.bbox):
+            continue
+        if any(_overlaps(a, b) for a in left_ink for b in right_ink):
+            yield GeometryIssue(
+                kind="event-overlap" if events else "geometry-overlap",
+                classes=tuple(sorted(set(left.classes + right.classes))),
+                bbox=_union(left.bbox, right.bbox),
+                owner=None if events else f"{left.owner}|{right.owner}",
+            )
 
 
 def _node_bbox(node: SceneNode) -> BBox | None:
+    if node.geometry_bbox is not None:
+        return node.geometry_bbox
     raw = node.attrs.get("data-bbox")
     if raw is not None:
         values = [float(value) for value in str(raw).split()]

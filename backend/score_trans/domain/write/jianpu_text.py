@@ -1,63 +1,40 @@
+"""组织整份简谱的分页、分谱和 UTF-16 来源区间。"""
+
 from __future__ import annotations
+from .document_headers import (
+    _part_name,
+    _staff_names,
+    _empty_page_header,
+    _page_header,
+    _has_pages,
+)
+from dataclasses import dataclass
 
 import hashlib
 import json
 import logging
-import re
-from copy import deepcopy
-from dataclasses import dataclass
-from fractions import Fraction
+from itertools import groupby
 
 from ...models.common.types import (
     AccidentalMode,
     PolyphonyMode,
-    normalize_instrument_profile,
 )
 from ...models.provenance.entities import JianpuDocument
 from ...models.provenance.schemas import TextAnchor
-from ...models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure, TextBlock
-from ..accidentals import pitch_to_token
-from ..constants import DYNAMICS
-from ..jianpu_tokens import (
-    DURATION_PREFIXES,
-    safe_duration_affixes,
-    tuplet_normal_notes,
+from ...models.score import DEFAULT_TEMPO, JianpuScore
+from ...utils.warnings import localized_warning
+from ..score.voices import (
+    VoicePlan,
+    preserve_voice_scores,
 )
-from ..performance_marks import event_mark_ids, mark_token
-from ..voices import LaneKey, lane_key, measure_is_polyphonic, measure_lanes
+from .jianpu.emission_lanes import serializable_score
+from .jianpu.notation_body import _score_to_jianpu_text
+from .jianpu.octave_ranges import prepare_octave_ranges
+from .jianpu.part_groups import group_suffixes
+from .jianpu.text_anchors import _text_anchors, _text_anchors_raw, _utf16_offset
+from .jianpu.wedges import writable_wedges
 
-_VOICE_LANE_SEPARATOR = "&"
-
-_CONTINUOUS_SLIDE_TOKEN = mark_token("continuous-slide") or "lh"
 logger = logging.getLogger(__name__)
-
-
-def _lyric_timing_tokens(duration: Fraction, text: str | None = None) -> list[str]:
-    remaining = duration
-    prefixes = sorted(
-        [("", Fraction(1)), *DURATION_PREFIXES.items()],
-        key=lambda item: item[1],
-        reverse=True,
-    )
-    tokens: list[str] = []
-    while remaining > 0:
-        candidate = next(
-            ((prefix, value) for prefix, value in prefixes if value <= remaining),
-            None,
-        )
-        if candidate is None:
-            raise ValueError(f"无法用歌词时值前缀精确表示时值：{duration}")
-        prefix, value = candidate
-        is_first_with_text = not tokens and text is not None
-        token_text = text if is_first_with_text else "0"
-        # ASCII 歌词用花括号语法（h{Twinkle}），避免重新解析时被英文保护
-        # 规则吞掉时值前缀。中文歌词继续使用旧格式（q春）。
-        if prefix and is_first_with_text and token_text.isascii():
-            tokens.append(f"{prefix}{{{token_text}}}")
-        else:
-            tokens.append(f"{prefix}{token_text}")
-        remaining -= value
-    return tokens
 
 
 def score_to_jianpu_text(
@@ -77,16 +54,23 @@ def score_to_jianpu_document(
     accidental_mode: AccidentalMode = "auto",
     polyphony_mode: PolyphonyMode = "auto",
 ) -> JianpuDocument:
-    serializable_score = _score_with_serializable_slurs(score)
+    if polyphony_mode == "preserve":
+        return scores_to_jianpu_document(
+            [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
+        )
+    if score.musicxml_part_id and polyphony_mode == "flatten":
+        polyphony_mode = "auto"
+    prepared = serializable_score(writable_wedges([[score]])[0][0])
+    prepare_octave_ranges([prepared], polyphony_mode)
     text = _score_to_jianpu_text(
-        serializable_score,
+        prepared,
         accidental_mode=accidental_mode,
         polyphony_mode=polyphony_mode,
     )
     return JianpuDocument(
         text=text,
         anchors=_text_anchors(
-            serializable_score,
+            prepared,
             text,
             accidental_mode=accidental_mode,
             polyphony_mode=polyphony_mode,
@@ -109,25 +93,19 @@ def scores_to_jianpu_text(
 def _resolve_multi_voice(
     scores: list[JianpuScore], polyphony_mode: PolyphonyMode
 ) -> list[JianpuScore]:
-    """flatten 模式下的同声部多 voice 处理：拍平为单声部输出并警告。
-
-    Audiveris 等 OMR 常把单声部旋律伪拆成多个 voice（甚至用 ``<backup>``
-    造成时间重叠），硬拦截会阻断整个识别流程，故沿用「拍平」行为：由
-    ``_events_grouped_by_voice`` 按 voice 分组排序后输出单声部文本，同时
-    通过警告日志提示真复调可能丢失信息。auto/preserve 模式由
-    ``_measure_emission_lanes`` 以 ``&`` 声线分隔输出，不经过本函数。
-    """
+    """拍平时只串接时间不重叠的声线。"""
     if polyphony_mode != "flatten":
         return scores
     for score in scores:
         voices = _collect_voices(score)
         if len(voices) > 1:
             name = score.part_name or f"声部{score.part_index + 1}"
-            logger.warning(
-                "声部「%s」包含 %d 个 voice，flatten 模式下已拍平为单声部输出"
-                "（真复调可能有损）；若需无损请使用 polyphony_mode=auto/preserve。",
-                name,
-                len(voices),
+            localized_warning(
+                logger,
+                "warning.flatten",
+                "声部「%s」包含 %d 条声线，转写 MusicXML 时保留重叠声线的起拍。",
+                part=name,
+                count=len(voices),
             )
     return scores
 
@@ -141,60 +119,109 @@ def _collect_voices(score: JianpuScore) -> set[str]:
     return voices
 
 
+@dataclass(frozen=True, slots=True)
+class PageWriteOptions:
+    reset_source_tempo: bool = False
+    voice_plan: VoicePlan | None = None
+    group_markers: list[str] | None = None
+
+
 def scores_to_jianpu_document(
     scores: list[JianpuScore],
     *,
     accidental_mode: AccidentalMode = "auto",
     polyphony_mode: PolyphonyMode = "auto",
+    source_tempos_only: bool = False,
+    page: PageWriteOptions = PageWriteOptions(),
 ) -> JianpuDocument:
     if not scores:
         return score_to_jianpu_document(
             JianpuScore(),
             accidental_mode=accidental_mode,
-            polyphony_mode=polyphony_mode,
+            polyphony_mode="auto",
         )
 
-    scores = _resolve_multi_voice(scores, polyphony_mode)
-    scores = [_score_with_serializable_slurs(score) for score in scores]
-
-    has_page_info = any(s.page_input_file_name for s in scores) or (
-        scores[0].page_count > 1 if scores else False
+    group_markers = page.group_markers
+    scores, polyphony_mode = _prepare_scores(
+        scores, polyphony_mode, page.voice_plan, group_markers is None
     )
+    if source_tempos_only:
+        _source_tempos(scores, page.reset_source_tempo)
+    suffixes = group_suffixes(scores) if group_markers is None else group_markers
+    return _assemble(scores, suffixes, accidental_mode, polyphony_mode)
 
+
+def _prepare_scores(
+    scores: list[JianpuScore],
+    polyphony_mode: PolyphonyMode,
+    voice_plan: VoicePlan | None,
+    standalone: bool,
+) -> tuple[list[JianpuScore], PolyphonyMode]:
+    if polyphony_mode == "preserve":
+        scores = preserve_voice_scores(scores, voice_plan=voice_plan)
+        polyphony_mode = "auto"
+    scores = _resolve_multi_voice(scores, polyphony_mode)
+    if polyphony_mode == "flatten" and any(s.musicxml_part_id for s in scores):
+        polyphony_mode = "auto"
+    if standalone:
+        pages = [list(row) for _, row in groupby(scores, key=lambda s: s.page_index)]
+        scores = [s for row in writable_wedges(pages) for s in row]
+    scores = [serializable_score(score) for score in scores]
+    prepare_octave_ranges(scores, polyphony_mode)
+    return scores, polyphony_mode
+
+
+def _source_tempos(scores: list[JianpuScore], reset_source_tempo: bool) -> None:
+    for part_index, score in enumerate(scores):
+        for measure in score.measures:
+            if part_index or not measure.tempo_declared:
+                measure.tempo = None
+        score.tempo = score.measures[0].tempo if score.measures else None
+        if not part_index and score.tempo is None and reset_source_tempo:
+            score.tempo = DEFAULT_TEMPO
+
+
+def _assemble(
+    scores: list[JianpuScore],
+    suffixes: list[str],
+    accidental_mode: AccidentalMode,
+    polyphony_mode: PolyphonyMode,
+) -> JianpuDocument:
+    has_page_info = _has_pages(scores)
     part_anchors: list[list[TextAnchor]] = []
     part_offsets: list[int] = []
-
+    source_staves, source_parts_by_name = _staff_names(scores)
     full_text = ""
     current_page_index = -1
     part_in_page = 0
     for index, score in enumerate(scores):
-        part_text = _score_to_jianpu_text(
-            score, accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
-        )
-        part_anchors.append(
-            _text_anchors_raw(
-                score,
-                part_text,
-                accidental_mode=accidental_mode,
-                polyphony_mode=polyphony_mode,
-            )
-        )
+        part_text = _part_text(score, accidental_mode, polyphony_mode, part_anchors)
         if has_page_info and score.page_index != current_page_index:
-            page_number = score.page_index + 1
-            name_suffix = ""
-            if score.page_input_file_name:
-                name_suffix = f" name={json.dumps(score.page_input_file_name, ensure_ascii=False)}"
-            full_text += f"// @page {page_number}{name_suffix}\n"
+            for skipped in range(current_page_index + 1, score.page_index):
+                full_text += _empty_page_header(scores[0], skipped) + "\n"
+            full_text += (
+                _page_header(score.page_index, score.page_input_file_name) + "\n"
+            )
             current_page_index = score.page_index
             part_in_page = 0
         part_in_page += 1
-        encoded_name = json.dumps(score.part_name, ensure_ascii=False)
-        marker = f"// @part {part_in_page} name={encoded_name}"
+        name = _part_name(score, source_staves, source_parts_by_name)
+        encoded_name = json.dumps(name, ensure_ascii=False)
+        marker = f"// @part {part_in_page} name={encoded_name}{suffixes[index]}"
         full_text += marker + "\n"
         part_offsets.append(len(full_text))
         full_text += part_text
         if index < len(scores) - 1:
             full_text += "\n"
+    if has_page_info:
+        for skipped in range(current_page_index + 1, scores[0].page_count):
+            full_text += "\n" + _empty_page_header(scores[0], skipped)
+    return _anchored_document(full_text, part_offsets, part_anchors)
+
+
+def _anchored_document(
+    full_text: str, part_offsets: list[int], part_anchors: list[list[TextAnchor]]
+) -> JianpuDocument:
     all_anchors: list[TextAnchor] = []
     for index, anchors in enumerate(part_anchors):
         offset = part_offsets[index]
@@ -215,1196 +242,21 @@ def scores_to_jianpu_document(
     )
 
 
-def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
-    adjusted = deepcopy(score)
-    pending_start: Event | None = None
-    pending_lane: LaneKey | None = None
-    dropped_starts = 0
-    dropped_stops = 0
-
-    for measure in adjusted.measures:
-        measure.events = _events_grouped_by_voice(measure.events)
-        for event in measure.events:
-            # 连音线只能在同一 (staff, voice) 声线内配对，跨声线强制断开，
-            # 避免大谱表两个 staff 同用 voice 编号时串线。
-            current_lane = lane_key(event)
-            if pending_start is not None and current_lane != pending_lane:
-                dropped_starts += 1
-                pending_start = None
-                pending_lane = None
-            if event.kind == "note" and not event.pitches:
-                logger.warning(
-                    "小节 %s 含无音高 note，简谱文本按休止符输出",
-                    measure.source_number,
-                )
-                event.kind = "rest"
-            if event.dynamic and event.dynamic not in DYNAMICS:
-                logger.warning(
-                    "小节 %s 含不支持的力度 %s，简谱文本已忽略",
-                    measure.source_number,
-                    event.dynamic,
-                )
-                event.dynamic = None
-            if event.kind == "rest" and event.hidden:
-                continue
-            if event.kind == "rest":
-                event.lyric = None
-                event.lyrics.clear()
-            source_start = event.slur_start
-            source_stop = event.slur_stop
-            event.slur_start = False
-            event.slur_stop = False
-
-            if source_stop:
-                if pending_start is None:
-                    dropped_stops += 1
-                else:
-                    pending_start.slur_start = True
-                    event.slur_stop = True
-                    pending_start = None
-                    pending_lane = None
-
-            if source_start:
-                if pending_start is not None or event.slur_stop:
-                    dropped_starts += 1
-                else:
-                    pending_start = event
-                    pending_lane = current_lane
-
-    if pending_start is not None:
-        dropped_starts += 1
-    if dropped_starts or dropped_stops:
-        logger.warning(
-            "简谱文本仅支持非嵌套连音线，已忽略 %d 个起点和 %d 个终点",
-            dropped_starts,
-            dropped_stops,
-        )
-    return adjusted
-
-
-def _events_grouped_by_voice(events: list[Event]) -> list[Event]:
-    def key(
-        item: tuple[int, Event],
-    ) -> tuple[tuple[int, int | str], tuple[int, int | str], Fraction, int]:
-        index, event = item
-        voice = (event.voice or "1").strip()
-        voice_key: tuple[int, int | str] = (
-            (0, int(voice)) if voice.isdigit() else (1, voice)
-        )
-        staff = (event.staff or "").strip()
-        staff_key: tuple[int, int | str] = (
-            (0, int(staff)) if staff.isdigit() else (1, staff)
-        )
-        return (voice_key, staff_key, event.start or Fraction(0, 1), index)
-
-    return [event for _index, event in sorted(enumerate(events), key=key)]
-
-
-def _fill_lane_gaps(measure: Measure, events: list[Event]) -> list[Event]:
-    """为声线补间/补尾休止符，使每条声线的时长等于小节时值。
-
-    声线内事件按 (start, 原序) 排列；``<forward>`` 或 hidden/generated
-    事件留下的空隙以普通休止符填补，保证 ``&`` 分隔的各声线时间对齐。
-    """
-    filled: list[Event] = []
-    cursor = Fraction(0, 1)
-    for event in events:
-        start = event.start if event.start is not None else cursor
-        if start > cursor:
-            filled.append(Event(kind="rest", duration=start - cursor))
-        filled.append(event)
-        end = start + event.duration
-        if end > cursor:
-            cursor = end
-    tail = measure.duration - cursor
-    if tail > 0:
-        filled.append(Event(kind="rest", duration=tail))
-    return filled
-
-
-def _measure_emission_lanes(
-    measure: Measure, polyphony_mode: PolyphonyMode
-) -> list[list[Event]] | None:
-    """返回按声线拆分的事件列表（含补全休止符）；无需拆分时返回 None。
-
-    - flatten：一律不拆分（旧拍平行为）。
-    - preserve：只要存在多个可见声线就拆分。
-    - auto：仅当不同 voice 在同一 staff 上时间重叠（真复调）才拆分；
-      OMR 伪拆的顺序 voice 仍合并为单线。
-    """
-    if polyphony_mode == "flatten":
-        return None
-    lanes = measure_lanes(measure)
-    if len(lanes) < 2:
-        return None
-    if polyphony_mode == "auto" and not measure_is_polyphonic(measure):
-        return None
-    return [_fill_lane_gaps(measure, events) for _key, events in lanes]
-
-
-def _measure_lead_info(
-    measure: Measure,
-    current_key: str,
-    current_beats: int,
-    current_beat_type: int,
-    current_tempo: int | None,
-) -> tuple[list[str], str, str, int, int, int | None, str | None]:
-    lead_tokens: list[str] = []
-    tempo_line: str | None = None
-    if measure.tempo is not None and measure.tempo != current_tempo:
-        tempo_line = f"tempo={measure.tempo}"
-        current_tempo = measure.tempo
-    if measure.target_key != current_key:
-        lead_tokens.append(f"1={measure.target_key}")
-        current_key = measure.target_key
-    if (
-        measure.beats_per_measure != current_beats
-        or measure.beat_type != current_beat_type
-    ):
-        lead_tokens.append(f"{measure.beats_per_measure}/{measure.beat_type}")
-        current_beats = measure.beats_per_measure
-        current_beat_type = measure.beat_type
-    return (
-        lead_tokens,
-        "",
-        current_key,
-        current_beats,
-        current_beat_type,
-        current_tempo,
-        tempo_line,
-    )
-
-
-def _lead_skip_length(lead_tokens: list[str], prefix: str) -> int:
-    if not lead_tokens:
-        return len(prefix)
-    return len(prefix) + len(" ".join(lead_tokens)) + 1
-
-
-def _events_to_tokens(
-    measure: Measure,
-    events: list[Event],
-    *,
-    accidental_mode: AccidentalMode,
-    lyrics: list[str],
-) -> list[str]:
-    tokens: list[str] = []
-    index = 0
-    while index < len(events):
-        event = events[index]
-        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
-            index += 1
-            continue
-        if event.tuplet_start and event.tuplet_count:
-            group = _collect_tuplet_events(events, index)
-            tokens.append(_tuplet_to_token(group, accidental_mode=accidental_mode))
-            index += len(group)
-            continue
-        if event.dynamic:
-            tokens.append(f"\\{event.dynamic}")
-        articulations = list(
-            event.articulations or ([event.articulation] if event.articulation else [])
-        )
-        for mark in event_mark_ids(
-            articulations,
-            list(event.ornaments),
-            list(event.technical),
-        ):
-            token = mark_token(mark)
-            if token:
-                tokens.append(f"^{token}")
-        if event.slide_stop:
-            tokens.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
-        tokens.append(
-            _event_to_token(
-                event,
-                accidental_mode=accidental_mode,
-                duration=_text_event_duration(event, measure),
-            )
-        )
-        index += 1
-    return tokens
-
-
-def _score_to_jianpu_text(
+def _part_text(
     score: JianpuScore,
-    *,
-    accidental_mode: AccidentalMode = "auto",
-    polyphony_mode: PolyphonyMode = "auto",
+    accidental_mode: AccidentalMode,
+    polyphony_mode: PolyphonyMode,
+    part_anchors: list[list[TextAnchor]],
 ) -> str:
-    first_measure = score.measures[0] if score.measures else None
-    current_key = (
-        getattr(first_measure, "target_key", score.target_key)
-        if first_measure
-        else score.target_key
+    part_text = _score_to_jianpu_text(
+        score, accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
     )
-    current_beats = (
-        getattr(first_measure, "beats_per_measure", score.beats)
-        if first_measure
-        else score.beats
-    )
-    current_beat_type = (
-        getattr(first_measure, "beat_type", score.beat_type)
-        if first_measure
-        else score.beat_type
-    )
-    current_tempo = score.tempo or DEFAULT_TEMPO
-    lines = [f"1={current_key}", f"{current_beats}/{current_beat_type}"]
-    if score.tempo is not None:
-        lines.insert(0, f"tempo={score.tempo}")
-    instrument_profile = normalize_instrument_profile(score.instrument_profile)
-    if instrument_profile != "general":
-        lines.insert(0, f"instrument={instrument_profile}")
-    if score.title:
-        lines.insert(0, f"title={score.title}")
-    measure_lines: list[str] = []
-    lyrics: list[str] = []
-    for measure_index, measure in enumerate(score.measures):
-        (
-            lead_tokens,
-            _prefix,
-            current_key,
-            current_beats,
-            current_beat_type,
-            current_tempo,
-            tempo_line,
-        ) = _measure_lead_info(
-            measure,
-            current_key,
-            current_beats,
-            current_beat_type,
-            current_tempo,
-        )
-        if tempo_line is not None:
-            measure_lines.append(tempo_line)
-        lanes = _measure_emission_lanes(measure, polyphony_mode)
-        if lanes is None:
-            tokens = _events_to_tokens(
-                measure,
-                measure.events,
-                accidental_mode=accidental_mode,
-                lyrics=lyrics,
-            )
-            body = " ".join([*lead_tokens, *tokens])
-        else:
-            lane_bodies: list[str] = []
-            for lane_index, lane_events in enumerate(lanes):
-                # 歌词只归属声线 1，其余声线的歌词不进入 L: 行
-                lane_lyrics = lyrics if lane_index == 0 else []
-                tokens = _events_to_tokens(
-                    measure,
-                    lane_events,
-                    accidental_mode=accidental_mode,
-                    lyrics=lane_lyrics,
-                )
-                lane_bodies.append(" ".join(tokens))
-            lane_body = f" {_VOICE_LANE_SEPARATOR} ".join(lane_bodies)
-            body = " ".join([*lead_tokens, lane_body])
-        repeat_count = getattr(measure, "repeat_count", 1)
-        repeat_suffix = f" *{repeat_count}" if repeat_count > 1 else ""
-        next_has_start = (
-            measure_index + 1 < len(score.measures)
-            and score.measures[measure_index + 1].repeat_start
-        )
-        has_end = getattr(measure, "repeat_end", False)
-        if measure_index == 0 and measure.repeat_start:
-            prefix = "|: "
-        else:
-            prefix = ""
-        if has_end:
-            barline = " :|"
-            if measure.section_end:
-                barline += " ||"
-            if next_has_start:
-                barline += " |:"
-        elif measure.section_end:
-            barline = " ||"
-            if next_has_start:
-                barline += " |:"
-        elif next_has_start:
-            barline = " |:"
-        else:
-            barline = " |"
-        # 跳房子：开房子记号 {N.} 写在小节内容之前（恰好落在小节线之后）。
-        ending_start = getattr(measure, "ending_start", None)
-        if ending_start:
-            body = " ".join(part for part in (f"{{{ending_start}.}}", body) if part)
-        # 闭房子：stop/discontinue 落在普通小节线上时自动闭合规则覆盖不到，
-        # 必须显式输出 {.}；:|、下一个 {N.}、曲终都能自动闭合，无需输出。
-        # discontinue 在文本中无对应记号，按 stop 导出（外观的单向降级）。
-        ending_close = getattr(measure, "ending_stop", None) or getattr(
-            measure, "ending_discontinue", None
-        )
-        needs_explicit_close = (
-            ending_close is not None
-            and not has_end
-            and not measure.section_end
-            and not next_has_start
-            and measure_index + 1 < len(score.measures)
-            and not getattr(score.measures[measure_index + 1], "ending_start", None)
-        )
-        explicit_close_suffix = " {.}" if needs_explicit_close else ""
-        measure_lines.append(
-            prefix + body + repeat_suffix + barline + explicit_close_suffix
-        )
-    lines.extend(measure_lines)
-    for measure in score.measures:
-        for event in measure.events:
-            if event.kind == "rest":
-                continue
-            for verse, lyric in event.lyrics.items():
-                if not any(
-                    block.role == "lyric"
-                    and block.bbox is None
-                    and block.text == lyric
-                    and (block.start or Fraction(0)) == (event.start or Fraction(0))
-                    and (block.lyric_verse or 1) == verse
-                    for block in measure.text_blocks
-                ):
-                    measure.text_blocks.append(
-                        TextBlock(
-                            text=lyric,
-                            role="lyric",
-                            measure_number=measure.display_number,
-                            start=event.start,
-                            lyric_verse=verse,
-                            duration=None,
-                        )
-                    )
-            if (
-                event.kind == "note"
-                and event.lyric
-                and not event.lyrics
-                and not any(
-                    block.role == "lyric"
-                    and block.bbox is None
-                    and block.text == event.lyric
-                    for block in measure.text_blocks
-                )
-            ):
-                measure.text_blocks.append(
-                    TextBlock(
-                        text=event.lyric,
-                        role="lyric",
-                        measure_number=measure.display_number,
-                        start=event.start,
-                        lyric_verse=1,
-                        duration=event.duration,
-                    )
-                )
-    lyric_verses = sorted(
-        {
-            block.lyric_verse or 1
-            for measure in score.measures
-            for block in measure.text_blocks
-            if block.role == "lyric" and block.bbox is None
-        }
-    )
-    if lyric_verses:
-        measure_tokens: list[str] = []
-        for measure in score.measures:
-            verse_tokens: list[str] = []
-            for verse in lyric_verses:
-                blocks = sorted(
-                    (
-                        block
-                        for block in measure.text_blocks
-                        if block.role == "lyric"
-                        and block.bbox is None
-                        and (block.lyric_verse or 1) == verse
-                    ),
-                    key=lambda block: block.start or Fraction(0),
-                )
-                if not blocks:
-                    verse_tokens.append("")
-                    continue
-                if all(block.duration is None for block in blocks):
-                    verse_tokens.append(" ".join(block.text for block in blocks))
-                    continue
-                cursor = Fraction(0)
-                tokens: list[str] = []
-                for block in blocks:
-                    start = block.start or Fraction(0)
-                    if start > cursor:
-                        tokens.extend(_lyric_timing_tokens(start - cursor))
-                    duration = block.duration or Fraction(1)
-                    tokens.extend(_lyric_timing_tokens(duration, block.text))
-                    cursor = start + duration
-                verse_tokens.append(" ".join(tokens))
-            measure_tokens.append(" & ".join(verse_tokens))
-        lines.append(f"/L: {' | '.join(measure_tokens)}/")
-    return "\n".join(lines)
-
-
-def _text_anchors(
-    score: JianpuScore,
-    text: str,
-    *,
-    accidental_mode: AccidentalMode,
-    polyphony_mode: PolyphonyMode = "auto",
-) -> list[TextAnchor]:
-    anchors = _text_anchors_raw(
-        score,
-        text,
-        accidental_mode=accidental_mode,
-        polyphony_mode=polyphony_mode,
-    )
-    for anchor in anchors:
-        anchor.start_utf16 = _utf16_offset(text, anchor.start_utf16)
-        anchor.end_utf16 = _utf16_offset(text, anchor.end_utf16)
-    anchors.sort(key=lambda anchor: (anchor.start_utf16, anchor.end_utf16))
-    return anchors
-
-
-def _text_anchors_raw(
-    score: JianpuScore,
-    text: str,
-    *,
-    accidental_mode: AccidentalMode,
-    polyphony_mode: PolyphonyMode = "auto",
-) -> list[TextAnchor]:
-    if not score.measures:
-        return []
-
-    lines = text.splitlines(keepends=True)
-    lyric_line_count = sum(1 for line in lines if "/L:" in line)
-    current_tempo = score.tempo or DEFAULT_TEMPO
-    tempo_line_count = 0
-    for measure in score.measures:
-        (
-            _lead_tokens,
-            _prefix,
-            _current_key,
-            _current_beats,
-            _current_beat_type,
-            current_tempo,
-            tempo_line,
-        ) = _measure_lead_info(
-            measure,
-            measure.target_key,
-            measure.beats_per_measure,
-            measure.beat_type,
-            current_tempo,
-        )
-        tempo_line_count += int(tempo_line is not None)
-    first_measure_line = (
-        len(lines) - len(score.measures) - tempo_line_count - lyric_line_count
-    )
-    if first_measure_line < 0:
-        return []
-
-    anchors: list[TextAnchor] = []
-    seen: set[tuple[str, int, int, str]] = set()
-    line_offset = sum(len(line) for line in lines[:first_measure_line])
-    first_measure = score.measures[0]
-    current_key = first_measure.target_key
-    current_beats = first_measure.beats_per_measure
-    current_beat_type = first_measure.beat_type
-    current_tempo = score.tempo or DEFAULT_TEMPO
-    line_index = first_measure_line
-    for measure_index, measure in enumerate(score.measures):
-        (
-            lead_tokens,
-            prefix,
-            current_key,
-            current_beats,
-            current_beat_type,
-            current_tempo,
-            tempo_line,
-        ) = _measure_lead_info(
-            measure,
-            current_key,
-            current_beats,
-            current_beat_type,
-            current_tempo,
-        )
-        if tempo_line is not None:
-            line_offset += len(lines[line_index])
-            line_index += 1
-        line = lines[line_index].rstrip("\r\n")
-        if measure_index == 0 and measure.repeat_start:
-            prefix = "|: "
-        event_cursor = _lead_skip_length(lead_tokens, prefix)
-        emission_lanes = _measure_emission_lanes(measure, polyphony_mode)
-        event_groups = (
-            emission_lanes if emission_lanes is not None else [measure.events]
-        )
-        for lane_index, events in enumerate(event_groups):
-            if lane_index > 0:
-                separator = line.find(_VOICE_LANE_SEPARATOR, event_cursor)
-                if separator >= 0:
-                    event_cursor = separator + 1
-            event_cursor = _collect_measure_line_anchors(
-                anchors,
-                seen,
-                line,
-                line_offset,
-                event_cursor,
-                events,
-                measure,
-                accidental_mode=accidental_mode,
-            )
-        line_offset += len(lines[line_index])
-        line_index += 1
-    return anchors
-
-
-def _collect_measure_line_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    line: str,
-    line_offset: int,
-    event_cursor: int,
-    events: list[Event],
-    measure: Measure,
-    *,
-    accidental_mode: AccidentalMode,
-) -> int:
-    index = 0
-    while index < len(events):
-        event = events[index]
-        if event.kind == "rest" and event.hidden and event.tuplet_id is None:
-            index += 1
-            continue
-        if event.tuplet_start and event.tuplet_count:
-            group = _collect_tuplet_events(events, index)
-            plan = _tuplet_emission_plan(group, accidental_mode=accidental_mode)
-            if plan.wrapper:
-                group_open = line.find("$", event_cursor)
-                group_close = line.find("$", group_open + 1) if group_open >= 0 else -1
-            else:
-                group_open = -1
-                group_close = -1
-            for group_event, token in zip(group, plan.bodies):
-                position = line.find(
-                    token,
-                    event_cursor,
-                    group_close if group_close >= 0 else len(line),
-                )
-                if position < 0:
-                    if group_close < 0:
-                        event_cursor = _advance_past_text_tokens(line, event_cursor)
-                    continue
-                _append_event_anchors(
-                    anchors,
-                    seen,
-                    group_event,
-                    token,
-                    line_offset + position,
-                    line,
-                    event_cursor,
-                    position,
-                    accidental_mode,
-                )
-                event_cursor = position + len(token)
-            if (
-                plan.external_start is not None
-                and group_open > 0
-                and line[group_open - 1] == "("
-            ):
-                for source_id in group[plan.external_start].source_roles.get(
-                    "slur_start", []
-                ):
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        source_id,
-                        line_offset + group_open - 1,
-                        line_offset + group_open,
-                        "slur",
-                    )
-            if (
-                plan.external_stop is not None
-                and group_close >= 0
-                and group_close + 1 < len(line)
-                and line[group_close + 1] == ")"
-            ):
-                for source_id in group[plan.external_stop].source_roles.get(
-                    "slur_stop", []
-                ):
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        source_id,
-                        line_offset + group_close + 1,
-                        line_offset + group_close + 2,
-                        "slur",
-                    )
-            if group_close >= 0:
-                event_cursor = group_close + 1 + int(plan.external_stop is not None)
-            index += len(group)
-            continue
-
-        token = _event_to_token(
-            event,
+    part_anchors.append(
+        _text_anchors_raw(
+            score,
+            part_text,
             accidental_mode=accidental_mode,
-            duration=_text_event_duration(event, measure),
-        )
-        position = line.find(token, event_cursor)
-        if position < 0:
-            event_cursor = _advance_past_text_tokens(
-                line,
-                event_cursor,
-                count=_rendered_event_token_count(event),
-            )
-            index += 1
-            continue
-        _append_event_anchors(
-            anchors,
-            seen,
-            event,
-            token,
-            line_offset + position,
-            line,
-            event_cursor,
-            position,
-            accidental_mode,
-        )
-        event_cursor = position + len(token)
-        index += 1
-    return event_cursor
-
-
-def _append_event_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    event: Event,
-    token: str,
-    absolute_start: int,
-    line: str,
-    segment_start: int,
-    token_start: int,
-    accidental_mode: AccidentalMode,
-) -> None:
-    if event.kind == "rest":
-        body_offset = token.find("0")
-        for source_id in event.source_roles.get("note", []):
-            _append_anchor(
-                anchors,
-                seen,
-                source_id,
-                absolute_start + body_offset,
-                absolute_start + body_offset + 1,
-                "rest",
-            )
-    else:
-        pitch_cursor = 0
-        for pitch in event.pitches:
-            pitch_token = pitch_to_token(pitch, accidental_mode=accidental_mode)
-            pitch_offset = token.find(pitch_token, pitch_cursor)
-            if pitch_offset < 0:
-                continue
-            degree_match = re.search(r"[1-7]", pitch_token)
-            if degree_match and pitch.source_id:
-                start = absolute_start + pitch_offset + degree_match.start()
-                _append_anchor(anchors, seen, pitch.source_id, start, start + 1, "note")
-            if pitch.accidental_source_id:
-                accidental_span = _accidental_span(pitch_token)
-                if accidental_span:
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        pitch.accidental_source_id,
-                        absolute_start + pitch_offset + accidental_span[0],
-                        absolute_start + pitch_offset + accidental_span[1],
-                        "accidental",
-                    )
-                elif degree_match:
-                    # In auto mode, a written accidental can be represented by
-                    # the target-key spelling without an explicit #/b/n token.
-                    # Keep the source clickable by anchoring it to the pitch
-                    # digit instead of reporting it as an unmapped symbol.
-                    degree_start = absolute_start + pitch_offset + degree_match.start()
-                    _append_anchor(
-                        anchors,
-                        seen,
-                        pitch.accidental_source_id,
-                        degree_start,
-                        degree_start + 1,
-                        "accidental",
-                    )
-            pitch_cursor = pitch_offset + len(pitch_token)
-
-    if event.slur_start:
-        offset = token.find("(")
-        if offset >= 0:
-            for source_id in event.source_roles.get("slur_start", []):
-                _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + offset,
-                    absolute_start + offset + 1,
-                    "slur",
-                )
-    if event.slur_stop:
-        offset = token.rfind(")")
-        if offset >= 0:
-            for source_id in event.source_roles.get("slur_stop", []):
-                _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + offset,
-                    absolute_start + offset + 1,
-                    "slur",
-                )
-    if event.tie_start:
-        offset = token.rfind("~")
-        if offset >= 0:
-            for source_id in _role_sources_with_fallback(
-                event, "tie_start", "slur_start"
-            ):
-                _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + offset,
-                    absolute_start + offset + 1,
-                    "tie",
-                )
-    if event.tie_stop:
-        offset = token.find("~")
-        if offset >= 0:
-            for source_id in _role_sources_with_fallback(
-                event, "tie_stop", "slur_stop"
-            ):
-                _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + offset,
-                    absolute_start + offset + 1,
-                    "tie",
-                )
-
-    if event.dotted:
-        dot_offsets = [index for index, value in enumerate(token) if value == "."]
-        if dot_offsets:
-            dot_sources = event.source_roles.get("augmentation_dot", [])
-            for dot_offset, source_id in zip(
-                dot_offsets, dot_sources[: event.dotted], strict=False
-            ):
-                _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + dot_offset,
-                    absolute_start + dot_offset + 1,
-                    "augmentation_dot",
-                )
-
-    # Ordinary event tokens exclude prefix marks, while tuplet bodies include them.
-    # Search through the token as well so dynamics/articulations inside $...$ groups
-    # receive the same source anchors as their counterparts outside the group.
-    prefix = line[segment_start : token_start + len(token)]
-    prefix_base = absolute_start - (token_start - segment_start)
-    _append_prefix_role_anchors(
-        anchors,
-        seen,
-        event,
-        prefix,
-        prefix_base,
-    )
-
-
-def _role_sources_with_fallback(
-    event: Event,
-    role: str,
-    fallback_role: str,
-) -> list[str]:
-    return event.source_roles.get(role) or event.source_roles.get(fallback_role, [])
-
-
-def _append_prefix_role_anchors(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    event: Event,
-    prefix: str,
-    absolute_start: int,
-) -> None:
-    search_from = 0
-    if event.dynamic:
-        dynamic_token = f"\\{event.dynamic}"
-        offset = prefix.find(dynamic_token, search_from)
-        if offset >= 0:
-            for source_id in event.source_roles.get("dynamic", []):
-                _append_anchor(
-                    anchors,
-                    seen,
-                    source_id,
-                    absolute_start + offset,
-                    absolute_start + offset + len(dynamic_token),
-                    "dynamic",
-                )
-            search_from = offset + len(dynamic_token)
-
-    role_marks = (
-        ("articulation", list(event.articulations)),
-        ("ornament", list(event.ornaments)),
-        ("technical", list(event.technical)),
-    )
-    for role, marks in role_marks:
-        sources = event.source_roles.get(role, [])
-        for source_id, mark in zip(sources, marks):
-            mark_text = mark_token(mark)
-            if not mark_text:
-                continue
-            rendered = f"^{mark_text}"
-            offset = prefix.find(rendered, search_from)
-            if offset < 0:
-                offset = prefix.find(rendered)
-            if offset < 0:
-                continue
-            _append_anchor(
-                anchors,
-                seen,
-                source_id,
-                absolute_start + offset,
-                absolute_start + offset + len(rendered),
-                role,
-            )
-            search_from = offset + len(rendered)
-
-
-def _accidental_span(token: str) -> tuple[int, int] | None:
-    degree = re.search(r"[1-7]", token)
-    if degree is None:
-        return None
-    if degree.start() > 0:
-        return (0, degree.start())
-    suffix = re.search(r"(?:bb|x|#|b)$", token)
-    if suffix:
-        return suffix.span()
-    return None
-
-
-def _advance_past_text_tokens(line: str, cursor: int, *, count: int = 1) -> int:
-    current = cursor
-    for _index in range(max(1, count)):
-        match = re.search(r"\S+", line[current:])
-        if match is None:
-            return len(line)
-        current += match.end()
-    return current
-
-
-def _rendered_event_token_count(event: Event) -> int:
-    count = 1
-    if event.dynamic:
-        count += 1
-    all_marks = list(
-        event.articulations or ([event.articulation] if event.articulation else [])
-    )
-    count += sum(
-        1
-        for mark in event_mark_ids(
-            all_marks,
-            list(event.ornaments),
-            list(event.technical),
-        )
-        if mark_token(mark)
-    )
-    if event.slide_stop:
-        count += 1
-    return count
-
-
-def _append_anchor(
-    anchors: list[TextAnchor],
-    seen: set[tuple[str, int, int, str]],
-    source_id: str,
-    start: int,
-    end: int,
-    role: str,
-) -> None:
-    if start < 0 or end <= start:
-        return
-    key = (source_id, start, end, role)
-    if key in seen:
-        return
-    seen.add(key)
-    anchors.append(
-        TextAnchor(
-            source_id=source_id,
-            start_utf16=start,
-            end_utf16=end,
-            role=role,
+            polyphony_mode=polyphony_mode,
         )
     )
-
-
-def _utf16_offset(text: str, offset: int) -> int:
-    return len(text[:offset].encode("utf-16-le")) // 2
-
-
-def _event_to_token(
-    event: Event,
-    *,
-    accidental_mode: AccidentalMode = "auto",
-    duration: Fraction | None = None,
-) -> str:
-    prefix, suffix = safe_duration_affixes(duration or event.duration)
-    if event.kind == "rest":
-        body = "0"
-    else:
-        tokens = [
-            pitch_to_token(pitch, accidental_mode=accidental_mode)
-            for pitch in event.pitches
-        ]
-        body = (
-            "[" + "+".join(tokens) + "]"
-            if len(tokens) > 1
-            else tokens[0]
-            if tokens
-            else "0"
-        )
-    body = prefix + body + suffix
-    if event.tie_stop:
-        body = "~" + body
-    if event.slur_start:
-        body = "(" + body
-    if event.slur_stop:
-        body = body + ")"
-    if event.tie_start:
-        body = body + "~"
-    return body
-
-
-def _text_event_duration(event: Event, measure: Measure) -> Fraction:
-    if event.kind != "rest":
-        return event.duration
-    if event.measure_rest:
-        return measure.duration
-    start = event.start or Fraction(0, 1)
-    remaining = measure.duration - start
-    if event.duration <= remaining:
-        return event.duration
-    clamped = remaining if remaining > 0 else min(event.duration, measure.duration)
-    logger.warning(
-        "小节 %s 的休止时值 %s 超出剩余容量，简谱文本按 %s 输出",
-        measure.source_number,
-        event.duration,
-        clamped,
-    )
-    return clamped
-
-
-def _collect_tuplet_events(events: list[Event], start_index: int) -> list[Event]:
-    first = events[start_index]
-    group = [first]
-    tuplet_id = first.tuplet_id
-    declared_count = max(1, first.tuplet_count or 1)
-    for event in events[start_index + 1 :]:
-        if tuplet_id is None:
-            if len(group) >= declared_count:
-                break
-            if event.tuplet_id is not None:
-                break
-        elif event.tuplet_id != tuplet_id:
-            break
-        group.append(event)
-        if event.tuplet_stop:
-            break
-    return group
-
-
-def _tuplet_slur_plan(
-    events: list[Event],
-) -> tuple[set[int], set[int], int | None, int | None]:
-    markers = [
-        (index, kind)
-        for index, event in enumerate(events)
-        for kind, enabled in (
-            ("stop", event.slur_stop),
-            ("start", event.slur_start),
-        )
-        if enabled
-    ]
-    suppressed_starts: set[int] = set()
-    suppressed_stops: set[int] = set()
-    marker_index = 0
-    while marker_index + 1 < len(markers):
-        current = markers[marker_index]
-        following = markers[marker_index + 1]
-        if current[1] == "stop" and following[1] == "start":
-            suppressed_stops.add(current[0])
-            suppressed_starts.add(following[0])
-            marker_index += 2
-        else:
-            marker_index += 1
-    remaining_starts = [
-        index
-        for index, event in enumerate(events)
-        if event.slur_start and index not in suppressed_starts
-    ]
-    remaining_stops = [
-        index
-        for index, event in enumerate(events)
-        if event.slur_stop and index not in suppressed_stops
-    ]
-    external_start = (
-        remaining_starts[0] if remaining_starts and not remaining_stops else None
-    )
-    external_stop = (
-        remaining_stops[-1] if remaining_stops and not remaining_starts else None
-    )
-    return suppressed_starts, suppressed_stops, external_start, external_stop
-
-
-@dataclass(slots=True)
-class _TupletEmission:
-    form: str
-    ratio_prefix: str
-    bodies: list[str]
-    wrapper: str
-    total: Fraction
-    suppressed_starts: set[int]
-    suppressed_stops: set[int]
-    external_start: int | None
-    external_stop: int | None
-
-
-def _tuplet_emission_plan(
-    events: list[Event],
-    *,
-    accidental_mode: AccidentalMode = "auto",
-) -> _TupletEmission:
-    actual_count = events[0].tuplet_count or len(events)
-    normal_count = events[0].tuplet_normal_count or tuplet_normal_notes(actual_count)
-    total = sum((event.duration for event in events), Fraction(0))
-    legacy = all(event.duration == Fraction(1, actual_count) for event in events)
-    uniform = actual_count > 0 and all(
-        event.duration == total / actual_count for event in events
-    )
-    (
-        suppressed_starts,
-        suppressed_stops,
-        external_start,
-        external_stop,
-    ) = _tuplet_slur_plan(events)
-    if len(events) < 2:
-        form = "plain"
-        ratio_prefix = ""
-        include_duration = True
-        wrapper = ""
-    elif legacy:
-        form = "default"
-        ratio_prefix = ""
-        include_duration = False
-        wrapper = "$"
-    elif total.denominator == 1 and total >= 1 and uniform:
-        form = "ratio"
-        ratio_prefix = f"{actual_count}:{int(total)};"
-        include_duration = False
-        wrapper = "$"
-    else:
-        form = "degrade"
-        ratio_prefix = ""
-        include_duration = True
-        wrapper = ""
-    bodies = [
-        _event_to_tuplet_body(
-            event,
-            accidental_mode=accidental_mode,
-            include_duration=include_duration,
-            actual_count=actual_count,
-            normal_count=normal_count,
-            include_slur_start=(
-                index not in suppressed_starts and index != external_start
-            ),
-            include_slur_stop=(
-                index not in suppressed_stops and index != external_stop
-            ),
-        )
-        for index, event in enumerate(events)
-    ]
-    return _TupletEmission(
-        form=form,
-        ratio_prefix=ratio_prefix,
-        bodies=bodies,
-        wrapper=wrapper,
-        total=total,
-        suppressed_starts=suppressed_starts,
-        suppressed_stops=suppressed_stops,
-        external_start=external_start,
-        external_stop=external_stop,
-    )
-
-
-def _tuplet_to_token(
-    events: list[Event],
-    *,
-    accidental_mode: AccidentalMode = "auto",
-) -> str:
-    plan = _tuplet_emission_plan(events, accidental_mode=accidental_mode)
-    if plan.form == "degrade":
-        logger.warning(
-            "连音组无法用 $...$ 或比例表达（总时值 %s 拍），按普通音符降级输出",
-            plan.total,
-        )
-    if plan.wrapper and all(re.fullmatch(r"[0-7][',]*", body) for body in plan.bodies):
-        body = "".join(plan.bodies)
-    else:
-        body = " ".join(plan.bodies)
-    prefix = "(" if plan.external_start is not None else ""
-    suffix = ")" if plan.external_stop is not None else ""
-    if plan.wrapper:
-        return f"{prefix}{plan.wrapper}{plan.ratio_prefix}{body}{plan.wrapper}{suffix}"
-    return f"{prefix}{body}{suffix}"
-
-
-def _event_to_tuplet_body(
-    event: Event,
-    *,
-    accidental_mode: AccidentalMode = "auto",
-    include_duration: bool = False,
-    actual_count: int = 1,
-    normal_count: int = 1,
-    include_slur_start: bool = True,
-    include_slur_stop: bool = True,
-) -> str:
-    if event.kind == "rest":
-        body = "0"
-    else:
-        tokens = [
-            pitch_to_token(pitch, accidental_mode=accidental_mode)
-            for pitch in event.pitches
-        ]
-        body = (
-            "[" + "+".join(tokens) + "]"
-            if len(tokens) > 1
-            else tokens[0]
-            if tokens
-            else "0"
-        )
-    if include_duration:
-        notated_duration = event.duration * Fraction(actual_count, normal_count)
-        duration_prefix, duration_suffix = safe_duration_affixes(notated_duration)
-        body = duration_prefix + body + duration_suffix
-    if event.tie_stop:
-        body = "~" + body
-    if event.slur_start and include_slur_start:
-        body = "(" + body
-    if event.slur_stop and include_slur_stop:
-        body = body + ")"
-    if event.tie_start:
-        body = body + "~"
-    prefixes: list[str] = []
-    if event.dynamic:
-        prefixes.append(f"\\{event.dynamic}")
-    all_marks = list(
-        event.articulations or ([event.articulation] if event.articulation else [])
-    )
-    for mark in event_mark_ids(
-        all_marks,
-        list(event.ornaments),
-        list(event.technical),
-    ):
-        token = mark_token(mark)
-        if token:
-            prefixes.append(f"^{token}")
-    if event.slide_stop:
-        prefixes.append(f"^{_CONTINUOUS_SLIDE_TOKEN}")
-    body = "".join(prefixes) + body
-    return body
+    return part_text

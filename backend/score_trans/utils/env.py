@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from ..models.common.paths import CONFIG_DIR, PROJECT_ROOT
+from .installation import CONFIG_DIR, PROJECT_ROOT
 
 DISABLE_DOTENV_ENV = "SCORE_TRANS_DISABLE_DOTENV"
 

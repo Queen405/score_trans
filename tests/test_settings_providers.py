@@ -5,18 +5,20 @@ import re
 import sqlite3
 from pathlib import Path
 
+import httpx
 import pytest
+import score_trans.services.settings.defaults as settings_defaults_module
 from pydantic import ValidationError
 from score_trans.api.app import create_app
 from score_trans.dao.ai.chat_dao import AiChatDao
 from score_trans.dao.settings.settings_dao import SettingsDao
 from score_trans.exec.settings.actions import SettingsActions
+from score_trans.models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
 from score_trans.models.settings.schemas import SettingsUpdateRequest
 from score_trans.services.ai.chat_service import AiChatService
-from score_trans.services.ai.transcription import AiTranscriptionService
+from score_trans.services.ai.review_provider import create_review_provider
 from score_trans.services.ocr.providers import create_configured_ocr_provider
 from score_trans.services.settings.api_keys import provider_api_key_name
-import score_trans.services.settings.defaults as settings_defaults_module
 from score_trans.services.settings.defaults import settings_defaults
 from score_trans.services.settings.provider_profiles import (
     provider_profiles,
@@ -86,8 +88,8 @@ def test_settings_provider_endpoint_overrides_are_saved_and_returned(tmp_path) -
 
     assert response.ocr_base_url == "https://ocr.example.com/v1"
     assert response.ocr_model == "ocr-custom"
-    assert response.ai_base_url == "https://ai.example.com/v1"
-    assert response.ai_model == "ai-custom"
+    assert response.ai_base_url == "https://api.deepseek.com"
+    assert response.ai_model == "deepseek-flash"
     assert response.assistant_base_url == "https://assistant.example.com/v1"
     assert response.assistant_model == "assistant-custom"
     assert dao.get("ocr_base_url") == "https://ocr.example.com/v1"
@@ -122,11 +124,9 @@ def test_configured_services_use_saved_endpoint_and_model_overrides(
     monkeypatch,
 ) -> None:
     dao = SettingsDao(tmp_path / "settings.db")
-    ocr_profile = next(
-        profile for profile in provider_profiles("ocr") if profile.provider != "mock"
-    )
-    ai_profile = provider_profiles("ai")[0]
-    assistant_profile = provider_profiles("assistant")[0]
+    ocr_profile = resolve_provider_profile("ocr", "siliconflow_deepseek_ocr")
+    ai_profile = resolve_provider_profile("ai", DEEPSEEK_OFFICIAL_IDS["ai"])
+    assistant_profile = resolve_provider_profile("assistant", "agnes_3_0_flash")
     for kind, profile in (
         ("ocr", ocr_profile),
         ("ai", ai_profile),
@@ -141,12 +141,12 @@ def test_configured_services_use_saved_endpoint_and_model_overrides(
         lambda: dao,
     )
     monkeypatch.setattr(
-        "score_trans.services.ai.transcription.service.configured_settings_dao",
+        "score_trans.services.ai.review_provider.configured_settings_dao",
         lambda: dao,
     )
 
     ocr_provider = create_configured_ocr_provider()
-    ai_provider = AiTranscriptionService().provider
+    ai_provider = create_review_provider()
     chat = AiChatService(
         dao=AiChatDao(tmp_path / "ai-chat.db"),
         settings=dao,
@@ -154,8 +154,8 @@ def test_configured_services_use_saved_endpoint_and_model_overrides(
 
     assert ocr_provider.base_url == "https://ocr.example.com/v1"
     assert ocr_provider.model == "ocr-custom"
-    assert ai_provider.base_url == "https://ai.example.com/v1"
-    assert ai_provider.model == "ai-custom"
+    assert ai_provider.base_url == "https://api.deepseek.com"
+    assert ai_provider.model == "deepseek-flash"
     assert chat.provider.base_url == "https://assistant.example.com/v1"
     assert chat.provider.model == "assistant-custom"
 
@@ -219,53 +219,192 @@ def test_settings_rejects_unknown_provider(tmp_path) -> None:
 
 
 def test_assistant_provider_profiles_include_agnes_and_sensenova() -> None:
-    profiles = provider_profiles("assistant")
-    ids = [profile.id for profile in profiles]
-
-    assert "agnes_2_5_flash" in ids
-    assert "sensenova_deepseek_v4_flash" in ids
-
-    assert "agnes_3_0_flash" in ids
-
-    agnes = resolve_provider_profile("assistant", "agnes_2_5_flash")
+    assert [profile.id for profile in provider_profiles("assistant")] == [
+        DEEPSEEK_OFFICIAL_IDS["assistant"],
+        "agnes_3_0_flash",
+        "sensenova_6_8_flash",
+    ]
+    agnes = resolve_provider_profile("assistant", "agnes_3_0_flash")
     assert agnes.provider == "agnes"
     assert agnes.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes.model == "agnes-2.5-flash"
+    assert agnes.model == "agnes-3.0-flash"
 
-    agnes_3 = resolve_provider_profile("assistant", "agnes_3_0_flash")
-    assert agnes_3.provider == "agnes"
-    assert agnes_3.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes_3.model == "agnes-3.0-flash"
-
-    sensenova = resolve_provider_profile("assistant", "sensenova_deepseek_v4_flash")
+    sensenova = resolve_provider_profile("assistant", "sensenova_6_8_flash")
     assert sensenova.provider == "sensenova"
     assert sensenova.base_url == "https://token.sensenova.cn/v1"
-    assert sensenova.model == "deepseek-v4-flash"
+    assert sensenova.model == "sensenova-6.9-flash"
 
 
-def test_ai_provider_profiles_include_agnes() -> None:
-    profiles = provider_profiles("ai")
-    ids = [profile.id for profile in profiles]
+def test_vision_only_accepts_official_deepseek() -> None:
+    assert [p.id for p in provider_profiles("ai")] == [DEEPSEEK_OFFICIAL_IDS["ai"]]
+    for removed in ("agnes_3_0_flash", "sensenova_6_8_flash"):
+        with pytest.raises(ValueError):
+            resolve_provider_profile("ai", removed)
+        assert resolve_provider_profile("assistant", removed).id == removed
 
-    assert "agnes_2_5_flash" in ids
-    assert "sensenova_6_8_flash_lite" in ids
 
-    assert "agnes_3_0_flash" in ids
+def test_deepseek_official_profiles_use_separate_saved_keys_and_official_endpoints(
+    tmp_path, monkeypatch
+) -> None:
+    dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
+    actions = SettingsActions(SettingsService(dao))
+    for kind in DEEPSEEK_OFFICIAL_IDS:
+        dao.set(f"{kind}_api_key", "previous-provider-key")
+    initial = actions.get_settings()
+    assert [option.label for option in initial.ai_provider_options] == [
+        "DeepSeek 官方",
+    ]
+    assert any(option.label == "硅基流动" for option in initial.ocr_provider_options)
+    for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
+        first = getattr(initial, f"{kind}_provider_options")[0]
+        assert (first.id, first.label) == (profile_id, "DeepSeek 官方")
+        assert (
+            getattr(initial, f"{kind}_provider")
+            == settings_defaults()[f"{kind}_provider"]
+        )
+    providers = {
+        f"{kind}_provider": profile_id
+        for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items()
+    }
+    response = actions.update_settings(SettingsUpdateRequest(**providers))
+    for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
+        assert getattr(response, f"{kind}_provider") == profile_id
+        assert not getattr(response, f"{kind}_api_key_set")
 
-    agnes = resolve_provider_profile("ai", "agnes_2_5_flash")
-    assert agnes.provider == "openai_compatible"
-    assert agnes.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes.model == "agnes-2.5-flash"
+    for kind in DEEPSEEK_OFFICIAL_IDS:
+        actions.update_settings(
+            SettingsUpdateRequest(**{f"{kind}_api_key": f"{kind}-test-key"})
+        )
+        dao.set(f"{kind}_base_url", "https://stale.example.test/v1")
+        dao.set(f"{kind}_model", "old-model")
+    response = actions.get_settings()
+    assert response.ocr_base_url == "https://api.deepseek.com/v1"
+    assert response.ocr_model == "DeepSeek OCR"
+    assert response.ai_model == "deepseek-flash"
+    assert response.assistant_model == "deepseek-flash"
+    for kind, profile_id in DEEPSEEK_OFFICIAL_IDS.items():
+        assert getattr(response, f"{kind}_api_key") == f"{kind}-test-key"
+        assert dao.get(provider_api_key_name(profile_id)) == f"{kind}-test-key"
 
-    agnes_3 = resolve_provider_profile("ai", "agnes_3_0_flash")
-    assert agnes_3.provider == "openai_compatible"
-    assert agnes_3.base_url == "https://apihub.agnes-ai.com/v1"
-    assert agnes_3.model == "agnes-3.0-flash"
+    monkeypatch.setattr(
+        "score_trans.services.ocr.providers.configured_settings_dao", lambda: dao
+    )
+    monkeypatch.setattr(
+        "score_trans.services.ai.review_provider.configured_settings_dao",
+        lambda: dao,
+    )
+    ocr = create_configured_ocr_provider()
+    vision = create_review_provider()
+    assistant = AiChatService(
+        dao=AiChatDao(tmp_path / "chat.db"), settings=dao
+    ).provider
+    assert ocr.api_key == "ocr-test-key"
+    assert vision.api_key == "ai-test-key"
+    assert assistant.api_key == "assistant-test-key"
+    assert vision.base_url == assistant.base_url == "https://api.deepseek.com"
+    assert vision.model == assistant.model == "deepseek-flash"
+    assert assistant.thinking_kwargs(False) == {"thinking": {"type": "disabled"}}
+    assert assistant.thinking_kwargs(True) == {
+        "thinking": {"type": "enabled"},
+        "reasoning_effort": "max",
+    }
 
-    sensenova = resolve_provider_profile("ai", "sensenova_6_8_flash_lite")
-    assert sensenova.provider == "sensenova"
-    assert sensenova.base_url == "https://token.sensenova.cn/v1"
-    assert sensenova.model == "sensenova-6.8-flash-lite"
+    sent = []
+
+    def post(url, *, json, headers, timeout):
+        assert url == "https://api.deepseek.com/chat/completions"
+        assert json["model"] == "deepseek-flash"
+        sent.append(headers["Authorization"])
+        assert json["max_tokens"] == 8192
+        assert json["thinking"] == {"type": "disabled"}
+        content = "确认"
+        finish_reason = "stop"
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "choices": [
+                    {"message": {"content": content}, "finish_reason": finish_reason}
+                ]
+            },
+        )
+
+    monkeypatch.setattr("score_trans.services.ai.providers._http.httpx.post", post)
+    assert (
+        assistant.chat([{"role": "user", "content": "测试"}], enable_thinking=False)
+        == "确认"
+    )
+    assert sent == [
+        "Bearer assistant-test-key",
+    ]
+
+
+def test_removed_model_settings_cannot_supply_endpoints_or_keys(
+    tmp_path, monkeypatch
+) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    dao.set("ai_provider", "xiaomi_mimo_v25")
+    dao.set("assistant_provider", "sensenova_deepseek_v4_flash")
+    for kind in ("ai", "assistant"):
+        dao.set(f"{kind}_base_url", "https://old.example.test/v1")
+        dao.set(f"{kind}_model", "old-model")
+        dao.set(f"{kind}_api_key", "old-key")
+    monkeypatch.setattr(
+        "score_trans.services.ai.review_provider.configured_settings_dao",
+        lambda: dao,
+    )
+    monkeypatch.setattr("score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "")
+
+    actions = SettingsActions(SettingsService(dao))
+    response = actions.get_settings()
+    assert response.ai_provider == DEEPSEEK_OFFICIAL_IDS["ai"]
+    assert response.assistant_provider == "agnes_3_0_flash"
+    assert response.ai_model == "deepseek-flash"
+    assert response.assistant_model == "agnes-3.0-flash"
+    assert (
+        response.ai_base_url == "https://api.deepseek.com"
+        and response.assistant_base_url == ("https://apihub.agnes-ai.com/v1")
+    )
+    assert not response.ai_api_key_set and not response.assistant_api_key_set
+
+    vision = create_review_provider()
+    assert (vision.base_url, vision.model, vision.api_key) == (
+        "https://api.deepseek.com",
+        "deepseek-flash",
+        "",
+    )
+    actions.update_settings(
+        SettingsUpdateRequest(assistant_provider="sensenova_6_8_flash")
+    )
+    monkeypatch.setattr(
+        "score_trans.services.ai.chat_service.ASSISTANT_API_KEY", "agnes-env-key"
+    )
+    chat = AiChatService(dao=AiChatDao(tmp_path / "ai-chat.db"), settings=dao).provider
+    assert (chat.base_url, chat.model, chat.api_key) == (
+        "https://token.sensenova.cn/v1",
+        "sensenova-6.9-flash",
+        "",
+    )
+    with pytest.raises(ValueError, match="未知工作台 AI 助手 provider"):
+        actions.update_settings(
+            SettingsUpdateRequest(assistant_provider="sensenova_deepseek_v4_flash")
+        )
+
+
+def test_named_vision_profile_only_reads_its_own_api_key(tmp_path, monkeypatch) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    dao.set("ai_provider", "agnes_3_0_flash")
+    dao.set("ai_api_key", "persisted-agnes-key")
+    monkeypatch.setattr(
+        "score_trans.services.ai.review_provider.configured_settings_dao",
+        lambda: dao,
+    )
+    dao.set("agnes_3_0_flash_api_key", "agnes-key")
+    vision = create_review_provider()
+    assert vision.api_key == ""
+    dao.set("deepseek_official_vision_api_key", "vision-key")
+    vision = create_review_provider()
+    assert vision.api_key == "vision-key"
 
 
 def test_settings_saves_api_keys_per_provider(tmp_path) -> None:
@@ -305,6 +444,10 @@ def test_settings_provider_switch_without_key_does_not_reuse_previous_key(
             ocr_api_key="first-key",
         )
     )
+    preview = actions.get_settings(ocr_provider=second.id)
+    assert preview.ocr_api_key == ""
+    assert not preview.ocr_api_key_set
+    assert actions.get_settings().ocr_api_key == "first-key"
     response = actions.update_settings(SettingsUpdateRequest(ocr_provider=second.id))
 
     assert response.ocr_provider == second.id
@@ -350,7 +493,10 @@ def test_published_defaults_json_parses_and_matches_schema() -> None:
         "target_key",
         "accidental_mode",
         "measure_number_mode",
-        "show_measure_numbers",
+        "ai_review_enabled",
+        "ai_review_thinking",
+        "ai_review_effort",
+        "ai_review_concurrency",
         "jianpu_syntax_highlight",
         "jianpu_measure_duration_check",
         "jianpu_auto_transpose",
@@ -398,11 +544,10 @@ def test_settings_defaults_seeds_baseline_values() -> None:
     assert defaults["accidental_mode"] == "auto"
     assert defaults["polyphony_mode"] == "auto"
     assert defaults["measure_number_mode"] == "row_start"
-    assert defaults["show_measure_numbers"] == "1"
     assert defaults["jianpu_syntax_highlight"] == "1"
     assert defaults["jianpu_measure_duration_check"] == "1"
     assert defaults["jianpu_auto_transpose"] == "1"
-    assert defaults["jianpu_content_scale_percent"] == "88"
+    assert defaults["jianpu_content_scale_percent"] == "100"
     assert defaults["jianpu_system_gap_percent"] == "40"
     assert defaults["jianpu_short_note_gap_percent"] == "20"
     assert defaults["jianpu_beat_gap_percent"] == "100"
@@ -421,8 +566,8 @@ def test_settings_defaults_seeds_baseline_values() -> None:
     assert defaults["jianpu_lyric_line_gap_percent"] == "90"
     assert defaults["jianpu_lyric_note_gap_percent"] == "90"
     assert defaults["enable_omr_ocr"] == "0"
-    assert defaults["audiveris_max_heap"] == "3g"
-    assert defaults["audiveris_max_pixel_count"] == "20000000"
+    assert defaults["audiveris_max_heap"] == "2g"
+    assert defaults["audiveris_max_pixel_count"] == "15000000"
     assert defaults["audiveris_auto_upscale"] == "1"
     assert defaults["audiveris_min_image_edge"] == "2500"
 
@@ -436,6 +581,28 @@ def test_audiveris_binarization_threshold_defaults_and_persists(tmp_path) -> Non
     assert service.load().audiveris_binarization_threshold == 210
 
 
+def test_audiveris_scan_and_timeout_settings_persist(tmp_path) -> None:
+    db_path = tmp_path / "settings.db"
+    defaults = settings_defaults()
+    actions = SettingsActions(SettingsService(SettingsDao(db_path, defaults=defaults)))
+
+    initial = actions.get_settings()
+    assert initial.audiveris_scan_extra_candidates is True
+    assert initial.audiveris_step_timeout_seconds == 120
+
+    updated = actions.update_settings(
+        SettingsUpdateRequest(
+            audiveris_scan_extra_candidates=False, audiveris_step_timeout_seconds=300
+        )
+    )
+    assert updated.audiveris_scan_extra_candidates is False
+    assert updated.audiveris_step_timeout_seconds == 300
+
+    reopened = SettingsService(SettingsDao(db_path, defaults=defaults)).load()
+    assert reopened.audiveris_scan_extra_candidates is False
+    assert reopened.audiveris_step_timeout_seconds == 300
+
+
 def test_pdf_upload_dpi_defaults_and_persists(tmp_path) -> None:
     dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
     service = SettingsService(dao)
@@ -445,75 +612,11 @@ def test_pdf_upload_dpi_defaults_and_persists(tmp_path) -> None:
     assert service.load().pdf_upload_dpi == 400
 
 
-def test_old_default_audiveris_pixel_budget_migrates_only_once(tmp_path) -> None:
-    db_path = tmp_path / "settings.db"
-    original = SettingsDao(
-        db_path,
-        defaults={"audiveris_max_pixel_count": "4500000"},
-    )
-    original.set("audiveris_max_pixel_count", "4500000")
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("PRAGMA user_version = 0")
-
-    migrated = SettingsDao(
-        db_path,
-        defaults={"audiveris_max_pixel_count": "20000000"},
-    )
-    assert migrated.get("audiveris_max_pixel_count") == "20000000"
-
-    migrated.set("audiveris_max_pixel_count", "4500000")
-    reopened = SettingsDao(
-        db_path,
-        defaults={"audiveris_max_pixel_count": "20000000"},
-    )
-    assert reopened.get("audiveris_max_pixel_count") == "4500000"
-
-
-def test_saved_jianpu_layout_is_reset_to_compact_defaults_once(tmp_path) -> None:
-    db_path = tmp_path / "settings.db"
-    original = SettingsDao(db_path, defaults=settings_defaults())
-    original.set("jianpu_content_scale_percent", "80")
-    original.set("jianpu_part_gap_percent", "160")
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("PRAGMA user_version = 1")
-
-    migrated = SettingsDao(db_path, defaults=settings_defaults())
-    assert migrated.get("jianpu_content_scale_percent") == "88"
-    assert migrated.get("jianpu_part_gap_percent") == "75"
-
-    migrated.set("jianpu_part_gap_percent", "120")
-    reopened = SettingsDao(db_path, defaults=settings_defaults())
-    assert reopened.get("jianpu_part_gap_percent") == "120"
-
-
 def test_settings_defaults_seeds_empty_api_keys() -> None:
     defaults = settings_defaults()
     assert defaults["ocr_api_key"] == ""
     assert defaults["ai_api_key"] == ""
     assert defaults["assistant_api_key"] == ""
-
-
-def test_beat_group_default_migrates_once_without_resetting_other_layout_values(
-    tmp_path,
-) -> None:
-    path = tmp_path / "settings.db"
-    old = SettingsDao(path, defaults=settings_defaults())
-    old.set("jianpu_break_beams_at_beat", "0")
-    old.set("jianpu_part_gap_percent", "120")
-    old.set("jianpu_measures_per_system", "5")
-    with sqlite3.connect(path) as conn:
-        conn.execute("PRAGMA user_version = 2")
-    migrated = SettingsDao(path, defaults=settings_defaults())
-    assert migrated.get("jianpu_break_beams_at_beat") == "1"
-    assert migrated.get("jianpu_part_gap_percent") == "120"
-    assert migrated.get("jianpu_measures_per_system") == "5"
-    migrated.set("jianpu_break_beams_at_beat", "0")
-    assert (
-        SettingsDao(path, defaults=settings_defaults()).get(
-            "jianpu_break_beams_at_beat"
-        )
-        == "0"
-    )
 
 
 def test_settings_defaults_seeds_empty_paths() -> None:
@@ -572,7 +675,7 @@ def test_baseline_seeds_new_database(tmp_path) -> None:
     assert all_settings["assistant_api_key"] == ""
     assert all_settings["audiveris_path"] == ""
     assert all_settings["java_home"] == ""
-    assert all_settings["jianpu_content_scale_percent"] == "88"
+    assert all_settings["jianpu_content_scale_percent"] == "100"
     assert all_settings["jianpu_system_gap_percent"] == "40"
     assert all_settings["jianpu_short_note_gap_percent"] == "20"
 
@@ -619,9 +722,8 @@ def test_baseline_does_not_overwrite_existing_user_values(tmp_path) -> None:
     assert dao.get("enable_omr_ocr") == "0"
 
 
-def test_show_measure_numbers_and_mode_stay_consistent(tmp_path) -> None:
+def test_default_measure_number_mode_is_row_start(tmp_path) -> None:
     dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
-    assert dao.get("show_measure_numbers") == "1"
     assert dao.get("measure_number_mode") == "row_start"
 
 
@@ -634,3 +736,66 @@ def test_empty_seeded_paths_trigger_auto_resolution(tmp_path) -> None:
     # java_home may be empty if no bundled JDK exists in dev — just verify
     # it does not retain the empty seed when a default is available.
     assert config.enable_omr_ocr is False
+
+
+def test_audiveris_default_replaces_a_launcher_from_another_checkout(
+    tmp_path, monkeypatch
+):
+    from score_trans.utils.installation import gradlew_script_name
+    from score_trans.services.settings import settings_service
+
+    other = tmp_path / "other-checkout"
+    (other / "backend" / "score_trans").mkdir(parents=True)
+    old_launcher = other / "third_party" / "audiveris" / gradlew_script_name()
+    old_launcher.parent.mkdir(parents=True)
+    old_launcher.touch()
+    local = tmp_path / "runtime" / "audiveris.jar"
+    local.parent.mkdir()
+    local.touch()
+    monkeypatch.setattr(settings_service, "AUDIVERIS_PATH", str(local))
+
+    dao = SettingsDao(tmp_path / "settings.db", defaults=settings_defaults())
+    dao.set("audiveris_path", str(old_launcher))
+    service = SettingsService(dao)
+    assert service.load().audiveris_path == str(local)
+
+    external = tmp_path / "custom" / gradlew_script_name()
+    external.parent.mkdir()
+    external.touch()
+    dao.set("audiveris_path", str(external))
+    assert service.load().audiveris_path == str(external)
+
+
+def test_failed_settings_change_does_not_commit_other_fields(tmp_path: Path) -> None:
+    dao = SettingsDao(tmp_path / "settings.db", defaults={"output_dir": "before"})
+    actions = SettingsActions(SettingsService(dao))
+    with pytest.raises(ValueError):
+        actions.update_settings(
+            SettingsUpdateRequest(output_dir="after", ai_provider="unknown")
+        )
+    assert dao.get_all() == {"output_dir": "before"}
+
+
+def test_write_error_rolls_back_complete_snapshot(tmp_path: Path) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    with sqlite3.connect(dao.db_path) as conn:
+        conn.execute("""CREATE TRIGGER reject_key BEFORE INSERT ON settings WHEN NEW.key='forbidden'
+                        BEGIN SELECT RAISE(ABORT, 'injected'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        with dao.edit() as changes:
+            changes.update(first="yes", forbidden="no")
+    assert dao.get_all() == {}
+
+
+def test_settings_response_reads_one_snapshot(tmp_path: Path, monkeypatch) -> None:
+    dao = SettingsDao(tmp_path / "settings.db")
+    connect = dao._connect
+    reads = []
+
+    def count():
+        reads.append(1)
+        return connect()
+
+    monkeypatch.setattr(dao, "_connect", count)
+    SettingsActions(SettingsService(dao)).get_settings()
+    assert len(reads) == 1

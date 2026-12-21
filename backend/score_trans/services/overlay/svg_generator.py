@@ -5,7 +5,7 @@ from functools import cache
 
 from PIL import ImageFont
 
-from ...models.common.paths import PROJECT_ROOT
+from ...utils.installation import PROJECT_ROOT
 from .omr_parser import InterData, SheetModel
 
 

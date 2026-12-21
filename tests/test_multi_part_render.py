@@ -2,7 +2,7 @@
 
 守护 F1：从 MusicXML 渲染时，不得只画第一个声部。
 
-历史上 `RenderMusicXmlJianpuAction.execute()` 与 `execute_page()` 走的是
+历史上 `XmlPublication.execute()` 与 `execute_page()` 走的是
 `build_score()`（内部返回 `scores[0]`），多声部谱面因此被静默截断为第一声部；
 只有 `execute_a4_pages()` 走 `build_scores()` 是正确的。
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from score_trans.exec.render.actions import RenderMusicXmlJianpuAction
+from score_trans.services.render.score_input import XmlPublication
 
 # 两个独立 part，声部名不同，便于在 SVG 中区分
 TWO_PARTS_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -51,7 +51,7 @@ def _write(tmp_path: Path) -> Path:
 def test_execute_page_renders_every_part(tmp_path: Path) -> None:
     """定尺寸渲染：两个声部都应出现在 SVG 中。"""
     output = tmp_path / "out.svg"
-    RenderMusicXmlJianpuAction().execute_page(
+    XmlPublication().execute_page(
         _write(tmp_path),
         output,
         page_width=1240.0,
@@ -64,20 +64,9 @@ def test_execute_page_renders_every_part(tmp_path: Path) -> None:
     assert svg.count('class="measure terminal-barline"') == 4
 
 
-def test_execute_renders_every_part(tmp_path: Path) -> None:
-    """自适应高度渲染：两个声部都应出现在 SVG 中。"""
-    output = tmp_path / "out.svg"
-    RenderMusicXmlJianpuAction().execute(_write(tmp_path), output)
-
-    svg = output.read_text(encoding="utf-8")
-    assert svg.count('class="note"') == 2
-    assert svg.count('class="measure"') == 0
-    assert svg.count('class="measure terminal-barline"') == 4
-
-
 def test_execute_a4_pages_renders_every_part(tmp_path: Path) -> None:
     """A4 分页渲染：这条路径本来就是对的，作为对照组防止回退。"""
-    pages = RenderMusicXmlJianpuAction().execute_a4_pages(
+    pages = XmlPublication().execute_a4_pages(
         _write(tmp_path),
         tmp_path / "page",
     )
@@ -88,13 +77,6 @@ def test_execute_a4_pages_renders_every_part(tmp_path: Path) -> None:
     assert "低声部" in svg
 
 
-def test_first_score_still_returns_only_the_leading_part(tmp_path: Path) -> None:
-    """first_score() 的语义就是只取首个声部，渲染与导出不应使用它。"""
-    score = RenderMusicXmlJianpuAction().first_score(_write(tmp_path))
-
-    assert score.part_name == "高声部"
-
-
 # ── 多声部播放分组（data-note-group）与节拍对齐 ──
 
 
@@ -103,7 +85,6 @@ from typing import NamedTuple  # noqa: E402
 
 import mido  # noqa: E402
 import pytest  # noqa: E402
-
 from score_trans.domain.jianpu import parse_jianpu_score  # noqa: E402
 from score_trans.models.score import JianpuScore  # noqa: E402
 from score_trans.services.export.export_service import ExportService  # noqa: E402
@@ -246,7 +227,7 @@ def test_midi_group_sequence_matches_render_groups(tmp_path: Path) -> None:
 def test_multi_page_parts_merge_by_within_page_rank() -> None:
     """跨 @page 时全局 part_index 仍应合并为连续的两个声部。"""
     from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-    from score_trans.services.render.engraving.renderer import _normalize_parts
+    from score_trans.domain.playback.playback_timeline import score_parts
 
     text = (
         '// @page 1 name="p1"\n'
@@ -257,7 +238,7 @@ def test_multi_page_parts_merge_by_within_page_rank() -> None:
         '// @part 2 name="低"\n1=C\n3/8\n6 |\n'
     )
     scores = [part.score for part in parse_jianpu_parts(text)]
-    parts = _normalize_parts(scores)
+    parts = score_parts(scores)
 
     assert len(parts) == 2
     assert [len(part) for part in parts] == [2, 2]
@@ -309,9 +290,7 @@ def test_contiguous_same_instrument_staves_use_one_brace_and_label() -> None:
     ]
     root = ET.fromstring(PublicationRenderer().render_scores(parts, title="t")[0].svg)
     braces = [
-        node
-        for node in root.iter()
-        if node.attrib.get("class") == "system-bracket group-brace"
+        node for node in root.iter() if node.attrib.get("class") == "system-brace"
     ]
     names = [
         node.attrib.get("aria-label")
@@ -337,6 +316,54 @@ def test_contiguous_same_instrument_staves_use_one_brace_and_label() -> None:
         part = int(note.attrib["data-part-index"])
         note_rows.setdefault(part, float(note.attrib["data-bbox"].split()[1]))
     assert note_rows[1] - note_rows[0] > note_rows[2] - note_rows[1]
+
+
+def test_choir_bracket_and_piano_brace_cover_separate_groups() -> None:
+    names = ("S", "A", "Piano(staff 1)", "Piano(staff 2)")
+    parts = [
+        _part("1=C 4/4\n1 2 3 4 |", i, len(names), name) for i, name in enumerate(names)
+    ]
+    parts[0].part_group = parts[1].part_group = 1
+    page = PublicationRenderer().render_scores(parts)[0]
+    [connector] = [
+        node
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-connector"
+    ]
+    [bracket] = [
+        node.geometry_bbox
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-bracket group-brace"
+    ]
+    [brace] = [
+        node.geometry_bbox
+        for node in page.scene.nodes
+        if node.attrs.get("class") == "system-brace"
+    ]
+    assert bracket is not None and brace is not None
+    assert bracket.y < float(connector.attrs["y1"])
+    assert bracket.y + bracket.height < brace.y
+    assert float(connector.attrs["y1"]) < brace.y < float(connector.attrs["y2"])
+    assert brace.y + brace.height - float(connector.attrs["y2"]) == pytest.approx(
+        PublicationStyle().note_size * 0.1273
+    )
+
+
+def test_grand_staff_can_have_different_musicxml_ids_on_separate_pages() -> None:
+    scores = []
+    for page in range(2):
+        for staff in (1, 2):
+            score = _part("1=C 4/4\n1 2 3 4 |", staff - 1, 2, "Piano")
+            score.page_index = page
+            score.musicxml_part_id = f"P{page + 1}"
+            score.part_staff = str(staff)
+            scores.append(score)
+    pages = PublicationRenderer().render_scores(scores)
+    assert any(
+        node.attrs.get("class") == "system-brace"
+        for page in pages
+        for node in page.scene.nodes
+    )
 
 
 def test_non_contiguous_equal_instrument_names_are_not_merged() -> None:

@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.relation;
 
 import org.audiveris.omr.constant.Constant;
@@ -119,5 +124,9 @@ public class ChordGraceRelation
         private final Scale.Fraction yGapMax = new Scale.Fraction(
                 1.5,
                 "Maximum vertical distance between grace & head centers");
+
+        private final Scale.Fraction yGapMax_p3 = new Scale.Fraction(
+                4.5,
+                "Maximum vertical distance for a well recognized melodic grace head");
     }
 }

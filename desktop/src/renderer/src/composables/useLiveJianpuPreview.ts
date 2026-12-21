@@ -1,5 +1,6 @@
-import { ref } from 'vue'
-import { t } from '../i18n'
+import { ref, computed } from 'vue'
+import { present } from '../i18n'
+import type { LocalizedMessage } from '../i18n/notice'
 import { renderApi } from '../api/render'
 import type { LiveJianpuSvgRequest, LiveJianpuSvgResponse, SyntaxDiagnostic } from '../models/types'
 import type { ApiResult } from '../api/client'
@@ -19,7 +20,8 @@ type PreviewRequest = (
 
 export function useLiveJianpuPreview(request: PreviewRequest = renderApi.liveJianpuSvg) {
   const svg = ref('')
-  const error = ref('')
+  const failure = ref<LocalizedMessage | null>(null)
+  const error = computed(() => failure.value ? present(failure.value) : '')
   const warnings = ref<SyntaxDiagnostic[]>([])
   const loading = ref(false)
   const epoch = createRequestEpoch()
@@ -38,7 +40,7 @@ export function useLiveJianpuPreview(request: PreviewRequest = renderApi.liveJia
 
   function clear(): void {
     svg.value = ''
-    error.value = ''
+    failure.value = null
     warnings.value = []
     loading.value = false
   }
@@ -54,7 +56,7 @@ export function useLiveJianpuPreview(request: PreviewRequest = renderApi.liveJia
     }
     const generation = epoch.begin()
     const snapshot = { ...input.request }
-    error.value = ''
+    failure.value = null
     warnings.value = []
     loading.value = true
     timer = setTimeout(() => {
@@ -72,13 +74,13 @@ export function useLiveJianpuPreview(request: PreviewRequest = renderApi.liveJia
       if (result.data) {
         svg.value = result.data.svg
         warnings.value = result.data.warnings ?? []
-        error.value = ''
+        failure.value = null
       } else if (result.error && !isRenderAborted(result.error)) {
-        error.value = result.error.message
+        failure.value = result.error.localized
       }
     } catch (cause) {
       if (epoch.isCurrent(generation) && !isRenderAborted(cause)) {
-        error.value = cause instanceof Error ? cause.message : t('runtime.preview.liveFailed')
+        failure.value = { key: 'runtime.preview.liveFailed' }
       }
     } finally {
       if (epoch.isCurrent(generation)) {

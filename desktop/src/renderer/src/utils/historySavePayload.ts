@@ -1,9 +1,11 @@
-import type { TaskPage } from '../stores/workspace'
+import type { TaskPage } from '../models/workspace'
 import type {
   HistoryBatchSaveRequest,
   HistoryCreateRequest,
+  MusicXmlBatchPage,
   RenderPageOcrText,
 } from '../models/types'
+import type { JianpuLayoutConfig } from './jianpuLayout'
 import { parseJianpuPageSections } from './jianpuPageSections'
 
 export interface BatchPersistenceSnapshotInput {
@@ -13,7 +15,10 @@ export interface BatchPersistenceSnapshotInput {
   renderPageOcrTexts: RenderPageOcrText[]
   renderOutputStale: boolean
   renderLayoutKey: string
-  source: 'save' | 'reset'
+  renderLayoutOverride: JianpuLayoutConfig | null
+  source: 'save' | 'reset' | 'auto'
+  pendingPageIds?: ReadonlySet<string>
+  notationOptions?: ReadonlyMap<string, MusicXmlBatchPage['options']>
 }
 
 export type BatchPersistenceSnapshot =
@@ -27,12 +32,20 @@ export type BatchPersistenceSnapshot =
     request: HistoryCreateRequest
   }
 
-function pageTextAt(text: string, pages: TaskPage[], index: number): string {
-  const sections = parseJianpuPageSections(text)
-  return sections.find((section) => section.pageIndex === index)?.body
-    ?? sections[index]?.body
-    ?? pages[index]?.jianpuText
-    ?? ''
+/** 一次保存只拆一次整谱。按页号取首个正文，未标号的页按源页顺序取。 */
+function pageTextReader({ jianpuText, pages }: BatchPersistenceSnapshotInput) {
+  let sections: ReturnType<typeof parseJianpuPageSections> | undefined
+  const bodies = new Map<number, string>()
+  return (index: number): string => {
+    if (pages[index]?.manualJianpu) return jianpuText
+    if (!sections) {
+      sections = parseJianpuPageSections(jianpuText)
+      for (const { pageIndex, body } of sections) {
+        if (!bodies.has(pageIndex)) bodies.set(pageIndex, body)
+      }
+    }
+    return bodies.get(index) ?? sections[index]?.body ?? pages[index]?.jianpuText ?? ''
+  }
 }
 
 function renderState(input: BatchPersistenceSnapshotInput) {
@@ -42,6 +55,29 @@ function renderState(input: BatchPersistenceSnapshotInput) {
     render_page_ocr_texts: input.renderPageOcrTexts.map((item) => ({ ...item })),
     render_output_stale: input.renderOutputStale || renderPageFileIds.length === 0,
     render_layout_key: renderPageFileIds.length ? input.renderLayoutKey : '',
+    render_layout_override: input.renderLayoutOverride
+      ? { ...input.renderLayoutOverride }
+      : null,
+  }
+}
+
+// 新建和更新使用同一份源页内容。缺少 MusicXML 时，只有更新请求需要省略字段以保留数据库原值。
+function pageContent(page: TaskPage) {
+  return {
+    ocr_text: page.ocrText,
+    text_attachments: page.textAttachments,
+    svg_file_id: page.svgFileId,
+    overlay_file_id: page.overlayFileId,
+    source_map_file_id: page.sourceMapFileId,
+    text_hash: page.textHash,
+    text_anchors: page.textAnchors,
+    text_anchor_baseline_text: page.textAnchorBaselineText,
+    text_anchor_baseline_anchors: page.textAnchorBaselineAnchors,
+    status: page.status,
+    error_message: page.errorMessage,
+    omr_file_id: page.omrFileId,
+    deleted_source_ids: page.deletedSourceIds,
+    recognition_candidate_selections: page.recognitionCandidateSelections,
   }
 }
 
@@ -65,6 +101,7 @@ export function buildBatchPersistenceSnapshot(
     throw new Error('Batch pages have inconsistent history identity')
   }
 
+  const pageTextAt = pageTextReader(input)
   const commonRenderState = renderState(input)
   if (hasCompleteHistoryIdentity) {
     const historyBatchId = input.pages[0]!.historyBatchId!
@@ -73,28 +110,22 @@ export function buildBatchPersistenceSnapshot(
       historyBatchId,
       request: {
         jianpu_text: input.jianpuText,
+        pending_jianpu_page_ids: input.pendingPageIds && input.pages
+          .filter((page) => input.pendingPageIds?.has(page.id))
+          .map((page) => page.historyPageId!),
         source: input.source,
         pages: input.pages.map((page, index) => ({
           page_id: page.historyPageId!,
           task_id: page.taskId,
           musicxml_file_id: page.musicxmlFileId,
-          jianpu_text: pageTextAt(input.jianpuText, input.pages, index),
-          ocr_text: page.ocrText,
-          text_attachments: page.textAttachments,
-          svg_file_id: page.svgFileId,
-          overlay_file_id: page.overlayFileId,
-          source_map_file_id: page.sourceMapFileId,
-          text_hash: page.textHash,
-          text_anchors: page.textAnchors,
-          text_anchor_baseline_text: page.textAnchorBaselineText,
-          text_anchor_baseline_anchors: page.textAnchorBaselineAnchors,
-          status: page.status,
-          error_message: page.errorMessage,
-          omr_file_id: page.omrFileId,
-          original_musicxml: page.originalMusicxml,
-          working_musicxml: page.workingMusicxml,
-          deleted_source_ids: page.deletedSourceIds,
-          recognition_candidate_selections: page.recognitionCandidateSelections,
+          notation_options: input.notationOptions?.get(page.id),
+          jianpu_text: input.source === 'auto' || page.status === 'transcription_pending'
+            || input.pendingPageIds?.has(page.id)
+            ? page.jianpuText
+            : pageTextAt(index),
+          ...pageContent(page),
+          original_musicxml: page.originalMusicxml || undefined,
+          working_musicxml: page.workingMusicxml || undefined,
         })),
         ...commonRenderState,
       },
@@ -105,6 +136,7 @@ export function buildBatchPersistenceSnapshot(
     kind: 'create',
     request: {
       jianpu_text: input.jianpuText,
+      ...(input.pages[0]?.manualJianpu ? { manual_jianpu_id: input.pages[0].batchId } : {}),
       pages: input.pages.map((page, index) => ({
         input_file_name: page.inputFileName,
         input_file_id: page.inputFileId,
@@ -114,23 +146,10 @@ export function buildBatchPersistenceSnapshot(
         source_rotation: page.sourceRotation,
         task_id: page.taskId,
         musicxml_file_id: page.musicxmlFileId,
-        jianpu_text: pageTextAt(input.jianpuText, input.pages, index),
-        ocr_text: page.ocrText,
-        text_attachments: page.textAttachments,
-        svg_file_id: page.svgFileId,
-        overlay_file_id: page.overlayFileId,
-        source_map_file_id: page.sourceMapFileId,
-        text_hash: page.textHash,
-        text_anchors: page.textAnchors,
-        text_anchor_baseline_text: page.textAnchorBaselineText,
-        text_anchor_baseline_anchors: page.textAnchorBaselineAnchors,
-        status: page.status,
-        error_message: page.errorMessage,
-        omr_file_id: page.omrFileId,
+        jianpu_text: pageTextAt(index),
+        ...pageContent(page),
         original_musicxml: page.originalMusicxml,
         working_musicxml: page.workingMusicxml,
-        deleted_source_ids: page.deletedSourceIds,
-        recognition_candidate_selections: page.recognitionCandidateSelections,
       })),
       ...commonRenderState,
     },

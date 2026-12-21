@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && .venv/bin/python -B tools/check.py --hook",
+            "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"Set-Location -LiteralPath (git rev-parse --show-toplevel) -ErrorAction Stop; .\\.venv\\Scripts\\python.exe -B tools/check.py --hook\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && .venv/bin/python -B tools/check.py --hook",
+            "commandWindows": "powershell.exe -NoProfile -NonInteractive -Command \"Set-Location -LiteralPath (git rev-parse --show-toplevel) -ErrorAction Stop; .\\.venv\\Scripts\\python.exe -B tools/check.py --hook\"",
+            "timeout": 720
+          }
+        ]
+      }
+    ]
+  }
+}

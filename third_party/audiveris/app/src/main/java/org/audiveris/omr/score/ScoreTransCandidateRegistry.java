@@ -1,31 +1,54 @@
+//------------------------------------------------------------------------------------------------//
+//                                                                                                //
+//                   Score Trans addition to Audiveris - updated 2026-12-12.                      //
+//                                                                                                //
+//------------------------------------------------------------------------------------------------//
+//
+//  Copyright © 2026 Queen405.
+//
+//  This program is free software: you can redistribute it and/or modify it under the terms of the
+//  GNU Affero General Public License as published by the Free Software Foundation, either version
+//  3 of the License, or (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+//  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+//  See the GNU Affero General Public License for more details.
+//
+//  You should have received a copy of the GNU Affero General Public License along with this
+//  program.  If not, see <http://www.gnu.org/licenses/>.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.score;
 
 import org.audiveris.omr.glyph.Glyph;
 import org.audiveris.omr.glyph.Shape;
 import org.audiveris.omr.sheet.Sheet;
 
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /** Recognition-time notehead template scores for the Score Trans sidecar. */
 public final class ScoreTransCandidateRegistry
 {
     public static final String SCORE_KIND = "audiveris_notehead_template";
 
-    private static final Map<Sheet, List<LocationScores>> LOCATIONS = new WeakHashMap<>();
+    /** A system scan must never drain the partial results of another scan on the same page. */
+    private final LocationIndex index;
 
-    private ScoreTransCandidateRegistry ()
+    public ScoreTransCandidateRegistry (int interline)
     {
+        index = new LocationIndex(Math.max(2, interline / 2));
     }
 
-    public static synchronized void beginSheet (Sheet sheet)
+    /** Clear saved candidates once, before the system workers start. */
+    public static void beginSheet (Sheet sheet)
     {
-        LOCATIONS.remove(sheet);
         sheet.setScoreTransNoteCandidateLocations(List.of());
         for (Glyph glyph : sheet.getGlyphIndex().getEntities()) {
             glyph.setScoreTransNoteCandidates(null);
@@ -33,46 +56,11 @@ public final class ScoreTransCandidateRegistry
     }
 
     /** Record native template scores at a scanned location. */
-    public static synchronized void record (Sheet sheet,
-                                            int x,
-                                            int y,
-                                            Map<Shape, Double> scores)
+    public void record (int x,
+                        int y,
+                        Map<Shape, Double> scores)
     {
-        if (scores.isEmpty()) return;
-
-        final List<LocationScores> locations = LOCATIONS.computeIfAbsent(
-                sheet, ignored -> new ArrayList<>());
-        final int radius = Math.max(2, sheet.getInterline() / 2);
-        LocationScores closest = null;
-        double closestDistance = (double) radius * radius;
-        for (LocationScores location : locations) {
-            final double distance = squared(x, y, location.x(), location.y());
-            if (distance <= closestDistance) {
-                closest = location;
-                closestDistance = distance;
-            }
-        }
-        int targetIndex = -1;
-        if (closest == null) {
-            final EnumMap<Shape, Double> copy = new EnumMap<>(Shape.class);
-            scores.forEach((shape, score) -> copy.merge(shape, normalize(score), Math::max));
-            locations.add(new LocationScores(x, y, copy));
-        } else {
-            targetIndex = locations.indexOf(closest);
-            final LocationScores target = closest;
-            final double previousBest = target.scores().values().stream()
-                    .mapToDouble(Double::doubleValue).max().orElse(0);
-            final double incomingBest = scores.values().stream()
-                    .mapToDouble(ScoreTransCandidateRegistry::normalize).max().orElse(0);
-            scores.forEach((shape, score) ->
-                    target.scores().merge(shape, normalize(score), Math::max));
-            // Keep the anchor at the strongest template match in the cluster. The
-            // HEADS range scanner visits each x coordinate, so retaining the first
-            // weak grid point biases a whole cluster toward stems and accidentals.
-            if (incomingBest > previousBest && targetIndex >= 0) {
-                locations.set(targetIndex, new LocationScores(x, y, target.scores()));
-            }
-        }
+        if (!scores.isEmpty()) index.record(x, y, scores);
     }
 
     public static void recordForGlyph (Glyph glyph, Map<Shape, Double> scores)
@@ -81,13 +69,12 @@ public final class ScoreTransCandidateRegistry
     }
 
     /** Persist the nearest match data on a recognized note's glyph before OMR save/reload. */
-    public static synchronized void persistNear (Sheet sheet,
-                                                 Rectangle bounds,
-                                                 Glyph glyph,
-                                                 int radius)
+    public void persistNear (Rectangle bounds,
+                             Glyph glyph,
+                             int radius)
     {
         if (glyph == null) return;
-        final List<Candidate> candidates = candidatesNear(sheet, bounds, radius);
+        final List<Candidate> candidates = findCandidatesNear(index.locations, bounds, radius);
         if (candidates.isEmpty()) return;
         final Map<Shape, Double> scores = new EnumMap<>(Shape.class);
         for (Candidate candidate : candidates) {
@@ -98,14 +85,6 @@ public final class ScoreTransCandidateRegistry
             }
         }
         mergeOnGlyph(glyph, scores);
-    }
-
-    public static synchronized List<Candidate> candidatesNear (Sheet sheet,
-                                                               Rectangle bounds,
-                                                               int radius)
-    {
-        final List<LocationScores> locations = LOCATIONS.get(sheet);
-        return findCandidatesNear(locations, bounds, radius);
     }
 
     public static List<Candidate> candidatesNear (List<String> encodedLocations,
@@ -141,18 +120,10 @@ public final class ScoreTransCandidateRegistry
         return result;
     }
 
-    public static synchronized void flush (Sheet sheet)
+    /** Return this system's matches in scan order for the page-level export. */
+    public List<String> encodedLocations ()
     {
-        final List<LocationScores> locations = LOCATIONS.get(sheet);
-        if (locations != null && !locations.isEmpty()) {
-            final List<String> encoded = new ArrayList<>(
-                    sheet.getScoreTransNoteCandidateLocations());
-            encoded.addAll(locations.stream()
-                    .map(ScoreTransCandidateRegistry::encodeLocation)
-                    .toList());
-            sheet.setScoreTransNoteCandidateLocations(encoded);
-        }
-        LOCATIONS.remove(sheet);
+        return index.locations.stream().map(ScoreTransCandidateRegistry::encodeLocation).toList();
     }
 
     private static List<Candidate> findCandidatesNear (List<LocationScores> locations,
@@ -277,7 +248,122 @@ public final class ScoreTransCandidateRegistry
         return (dx * dx) + (dy * dy);
     }
 
-    private record LocationScores(int x, int y, Map<Shape, Double> scores)
+    //~ Inner Classes ------------------------------------------------------------------------------
+
+    //---------------//
+    // LocationIndex //
+    //---------------//
+    /**
+     * Index the current system by squares of side equal to the clustering radius.
+     * A match must lie in the same square as the probe or one of its eight neighbors.
+     * The position in the list determines both the export order and the tie break.
+     */
+    static class LocationIndex
+    {
+        private final int radius;
+
+        private final Map<Point, List<Integer>> cells = new HashMap<>();
+
+        final List<LocationScores> locations = new ArrayList<>();
+
+        LocationIndex (int radius)
+        {
+            this.radius = radius;
+        }
+
+        //------//
+        // cell //
+        //------//
+        private Point cell (int x,
+                            int y)
+        {
+            return new Point(Math.floorDiv(x, radius), Math.floorDiv(y, radius));
+        }
+
+        //---------//
+        // nearest //
+        //---------//
+        private int nearest (Point center,
+                             int x,
+                             int y)
+        {
+            int best = -1;
+            double limit = (double) radius * radius;
+            final Point probe = new Point();
+
+            for (probe.x = center.x - 1; probe.x <= center.x + 1; probe.x++) {
+                for (probe.y = center.y - 1; probe.y <= center.y + 1; probe.y++) {
+                    final List<Integer> indices = cells.get(probe);
+
+                    if (indices != null) {
+                        for (int i : indices) {
+                            final LocationScores loc = locations.get(i);
+                            final double d = squared(x, y, loc.x(), loc.y());
+
+                            // The original linear scan retained the last match at equal distance.
+                            if ((d < limit) || ((d == limit) && (i > best))) {
+                                best = i;
+                                limit = d;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return best;
+        }
+
+        //--------//
+        // record //
+        //--------//
+        void record (int x,
+                     int y,
+                     Map<Shape, Double> scores)
+        {
+            final Point key = cell(x, y);
+            final int index = nearest(key, x, y);
+
+            if (index < 0) {
+                final Map<Shape, Double> copy = new EnumMap<>(Shape.class);
+                scores.forEach((shape, score) -> copy.put(shape, normalize(score)));
+                cells.computeIfAbsent(key, k -> new ArrayList<>()).add(locations.size());
+                locations.add(new LocationScores(x, y, copy));
+
+                return;
+            }
+
+            final LocationScores target = locations.get(index);
+            double best = 0;
+            for (double value : target.scores().values()) {
+                best = Math.max(best, value);
+            }
+
+            boolean move = false;
+            for (Map.Entry<Shape, Double> entry : scores.entrySet()) {
+                final double value = normalize(entry.getValue());
+                target.scores().merge(entry.getKey(), value, Math::max);
+                move |= value > best;
+            }
+
+            if (move) {
+                // Keep the anchor at the strongest template match in the cluster.
+                final Point previous = cell(target.x(), target.y());
+
+                if (!key.equals(previous)) {
+                    final List<Integer> indices = cells.get(previous);
+                    indices.remove(Integer.valueOf(index));
+                    if (indices.isEmpty()) {
+                        cells.remove(previous);
+                    }
+                    cells.computeIfAbsent(key, k -> new ArrayList<>()).add(index);
+                }
+
+                locations.set(index, new LocationScores(x, y, target.scores()));
+            }
+        }
+    }
+
+    record LocationScores(int x, int y, Map<Shape, Double> scores)
     {
     }
 

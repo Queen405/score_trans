@@ -1,23 +1,35 @@
 {
     "version": 1,
     "backend": {
-        "audiveris_max_heap": "3g",
-        "audiveris_max_pixel_count": "20000000",
+        "audiveris_max_heap": "2g",
+        "omr_max_parallel_pages": "2",
+        "audiveris_max_pixel_count": "15000000",
+        "audiveris_scan_extra_candidates": "1",
+        "audiveris_step_timeout_seconds": "120",
         "audiveris_binarization_threshold": "0",
         "pdf_upload_dpi": "0",
+        "copista_confidence": "5",
+        "copista_candidate_floor": "1",
+        "copista_candidates": "0",
+        "copista_attention": "0",
         "audiveris_auto_upscale": "1",
         "audiveris_min_image_edge": "2500",
         "target_key": "auto",
         "accidental_mode": "auto",
         "measure_number_mode": "row_start",
-        "show_measure_numbers": "1",
+        "ai_review_enabled": "1",
+        "ai_review_thinking": "1",
+        "ai_review_effort": "high",
+        "ai_review_concurrency": "1",
         "jianpu_syntax_highlight": "1",
         "jianpu_measure_duration_check": "1",
-        "jianpu_content_scale_percent": "88",
+        "jianpu_content_scale_percent": "100",
         "jianpu_system_gap_percent": "40",
         "jianpu_short_note_gap_percent": "20",
         "jianpu_beat_gap_percent": "100",
         "jianpu_break_beams_at_beat": "1",
+        "jianpu_balance_systems": "1",
+        "jianpu_page_fill_percent": "90",
         "jianpu_measures_per_system": "0",
         "enable_omr_ocr": "0",
         "output_dir": "",
@@ -29,6 +41,8 @@
         "jianpu_margin_right_mm": "10",
         "jianpu_header_gap_mm": "3",
         "jianpu_footer_protection_mm": "2",
+        "jianpu_note_font": "arial",
+        "jianpu_note_weight": "700",
         "jianpu_note_size_percent": "100",
         "jianpu_lyric_size_percent": "100",
         "jianpu_title_size_percent": "100",
@@ -36,7 +50,12 @@
         "jianpu_part_gap_percent": "75",
         "jianpu_voice_gap_percent": "80",
         "jianpu_lyric_line_gap_percent": "90",
-        "jianpu_lyric_note_gap_percent": "90"
+        "jianpu_lyric_note_gap_percent": "90",
+        "jianpu_system_gap_px": "2.70",
+        "jianpu_part_gap_px": "10.14",
+        "jianpu_voice_gap_px": "14.42",
+        "jianpu_lyric_line_gap_px": "4.06",
+        "jianpu_lyric_note_gap_px": "3.04"
     },
     "providers": {
         "ocr": {
@@ -46,14 +65,14 @@
             "fallback_model": "Qwen/Qwen3-VL-8B-Instruct"
         },
         "ai": {
-            "provider": "agnes_2_5_flash",
-            "base_url": "https://apihub.agnes-ai.com/v1",
-            "model": "agnes-2.5-flash"
+            "provider": "deepseek_official_vision",
+            "base_url": "https://api.deepseek.com",
+            "model": "deepseek-flash"
         },
         "assistant": {
-            "provider": "agnes_2_5_flash",
+            "provider": "agnes_3_0_flash",
             "base_url": "https://apihub.agnes-ai.com/v1",
-            "model": "agnes-2.5-flash"
+            "model": "agnes-3.0-flash"
         }
     }
 }

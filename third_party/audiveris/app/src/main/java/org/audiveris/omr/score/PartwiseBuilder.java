@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.score;
 
 import org.audiveris.omr.WellKnowns;
@@ -314,6 +319,9 @@ public class PartwiseBuilder
     /** Current flags. */
     private final IsFirst isFirst = new IsFirst();
 
+    /** Percussion instruments declared for each logical part, indexed by MIDI number. */
+    private final Map<Integer, Map<Integer, ScoreInstrument>> drumInstruments = new HashMap<>();
+
     /** Map of OctaveShift numbers, reset for every (physical) Part. */
     private final Map<OctaveShiftInter, Integer> octaveShiftNumbers = new HashMap<>();
 
@@ -399,7 +407,7 @@ public class PartwiseBuilder
     private Clef buildClef (ClefInter clef)
     {
         Clef pmClef = factory.createClef();
-        pmClef.setId("c-" + ScoreTransProvenance.sourceId(clef).replace(':', '-'));
+        pmClef.setId(ScoreTransProvenance.xmlId("c", clef));
 
         // Staff number (only for multi-staff parts)
         if (current.logicalPart.isMultiStaff()) {
@@ -605,7 +613,7 @@ public class PartwiseBuilder
                 midiInstrument.setMidiUnpitched(sound.getMidi());
                 midiInstrument.setVolume(new BigDecimal(score.getVolume()));
             }
-            current.instrumentMap = instrumentMap;
+            drumInstruments.put(logicalPart.getId(), instrumentMap);
         } else {
             // Score instrument
             Integer midiProgram = logicalPart.getMidiProgram();
@@ -980,7 +988,7 @@ public class PartwiseBuilder
 
         if (count != null) {
             if (count == 0) {
-                count = constants.multirestDefaultValue.getValue();
+                count = expandedMeasureCount(count);
                 logger.warn(
                         "{} Multirest with no measure count, using default value {}",
                         current.measure,
@@ -1740,7 +1748,7 @@ public class PartwiseBuilder
             }
 
             final Key key = factory.createKey();
-            key.setId("k-" + ScoreTransProvenance.sourceId(keySignature).replace(':', '-'));
+            key.setId(ScoreTransProvenance.xmlId("k", keySignature));
             key.setFifths(new BigInteger("" + keySignature.getFifths()));
 
             if (global) {
@@ -1862,6 +1870,7 @@ public class PartwiseBuilder
 
         current.logicalPart = logicalPart;
         current.pmPart = pmPart;
+        current.instrumentMap = drumInstruments.getOrDefault(logicalPart.getId(), Map.of());
         current.keys.clear();
 
         // Delegate to children the filling of measures
@@ -2160,14 +2169,14 @@ public class PartwiseBuilder
             // Wedges that occur after time slots, if any
             wedgeIters.push(null);
 
-            // Right Barline
-            if (!measure.isDummy()) {
-                processBarline(measure.getRightPartBarline(), RightLeftMiddle.RIGHT);
-            }
-
             // Multiple rest?
             if (stack.isMultiRest()) {
                 insertMultipleRest(stack);
+            }
+
+            // The right barline closes the last measure of an expanded multiple rest.
+            if (!measure.isDummy()) {
+                processBarline(measure.getRightPartBarline(), RightLeftMiddle.RIGHT);
             }
 
             if (!repeats.isEmpty()) {
@@ -2261,7 +2270,7 @@ public class PartwiseBuilder
 
             // For first note in chord
             if (isFirstInChord) {
-                if (!current.measure.isDummy() && !current.repeatCopying) {
+                if (sig != null && !current.measure.isDummy() && !current.repeatCopying) {
                     // Chord events (direction, pedal, dynamics, articulation, pause, ornament, etc)
                     for (Relation rel : sig.edgesOf(chord)) {
                         final Inter other = sig.getOppositeInter(chord, rel);
@@ -2401,11 +2410,8 @@ public class PartwiseBuilder
 
                 // Tuplet start/stop?
                 if (isFirstInChord) {
-                    List<AbstractChordInter> embraced = tuplet.getChords();
-
-                    if ((embraced.get(0) == chord) || (embraced.get(
-                            embraced.size() - 1) == chord)) {
-                        processTuplet(tuplet);
+                    for (StartStop type : tupletBoundaries(tuplet.getChords(), chord)) {
+                        processTuplet(tuplet, type);
                     }
                 }
             }
@@ -2430,9 +2436,10 @@ public class PartwiseBuilder
                 }
             }
 
-            // Instrument (for unpitched percussion)
+            // A percussion clef can appear after the part was declared as pitched.
+            // Only reference instruments declared for this part in the score header.
             Shape noteShape = note.getShape();
-            if (!noteShape.isRest() && current.isDrumPart) {
+            if (!noteShape.isRest() && current.isDrumPart && !current.instrumentMap.isEmpty()) {
                 // Find a midi instrument with the correct head motif and pitch
                 HeadMotif motif = noteShape.getHeadMotif();
                 int notePitch = note.getIntegerPitch();
@@ -2608,7 +2615,7 @@ public class PartwiseBuilder
                 }
             }
 
-            if (!current.measure.isDummy()) {
+            if (sig != null && !current.measure.isDummy()) {
                 // Ties / Slurs
                 for (Relation rel : sig.getRelations(note, SlurHeadRelation.class)) {
                     processSlur((SlurInter) sig.getOppositeInter(note, rel));
@@ -2761,7 +2768,7 @@ public class PartwiseBuilder
             logger.debug("Visiting {}", pedal);
 
             Direction direction = new Direction();
-            direction.setId("pd-" + ScoreTransProvenance.sourceId(pedal).replace(':', '-'));
+            direction.setId(ScoreTransProvenance.xmlId("pd", pedal));
             DirectionType directionType = new DirectionType();
             Pedal pmPedal = new Pedal();
 
@@ -3283,7 +3290,7 @@ public class PartwiseBuilder
                 timeSig.getNumerator(),
                 timeSig.getDenominator(),
                 timeSig.getShape(),
-                "t-" + ScoreTransProvenance.sourceId(timeSig).replace(':', '-'));
+                ScoreTransProvenance.xmlId("t", timeSig));
     }
 
     //-------------//
@@ -3332,7 +3339,8 @@ public class PartwiseBuilder
     //---------------//
     // processTuplet //
     //---------------//
-    private void processTuplet (TupletInter tuplet)
+    private void processTuplet (TupletInter tuplet,
+                                StartStop type)
     {
         try {
             logger.debug("Visiting {}", tuplet);
@@ -3345,16 +3353,14 @@ public class PartwiseBuilder
             }
 
             // Placement (for start only)
-            if (tuplet.getChords().get(0) == current.note.getChord()) {
+            if (type == StartStop.START) {
                 pmTuplet.setPlacement(
                         (tuplet.getCenter().y <= current.note.getCenter().y) ? AboveBelow.ABOVE
                                 : AboveBelow.BELOW);
             }
 
             // Type
-            pmTuplet.setType(
-                    (tuplet.getChords().get(0) == current.note.getChord()) ? StartStop.START
-                            : StartStop.STOP);
+            pmTuplet.setType(type);
 
             // Number
             Integer num = tupletNumbers.get(tuplet);
@@ -3391,8 +3397,10 @@ public class PartwiseBuilder
             logger.debug("Visiting {}", wedge);
 
             Direction direction = factory.createDirection();
-            direction.setId("wg-" + ScoreTransProvenance.sourceId(wedge).replace(':', '-')
-                    + ((side == LEFT) ? "-start" : "-stop"));
+            final String id = ScoreTransProvenance.xmlId("wg", wedge);
+            if (id != null) {
+                direction.setId(id + ((side == LEFT) ? "-start" : "-stop"));
+            }
             DirectionType directionType = factory.createDirectionType();
             Wedge pmWedge = factory.createWedge();
 
@@ -3602,6 +3610,38 @@ public class PartwiseBuilder
     {
     }
 
+    /** Shared by the MusicXML writer and the source overlay when numbering expanded rests. */
+    static int expandedMeasureCount (Integer count)
+    {
+        if (count == null) {
+            return 1;
+        }
+
+        return (count == 0) ? Math.max(1, constants.multirestDefaultValue.getValue()) : count;
+    }
+
+    //------------------//
+    // tupletBoundaries //
+    //------------------//
+    /**
+     * Report the boundaries to write on the given chord, in MusicXML order.
+     * An implicit tuplet can embrace a single chord, which must also close the group.
+     *
+     * @param chords chords embraced by the tuplet, ordered by abscissa
+     * @param chord  current chord
+     * @return the boundaries on the first note of the chord
+     */
+    static List<StartStop> tupletBoundaries (List<AbstractChordInter> chords,
+                                             AbstractChordInter chord)
+    {
+        if (chord == chords.getFirst()) {
+            return (chord == chords.getLast()) ? List.of(StartStop.START, StartStop.STOP)
+                    : List.of(StartStop.START);
+        }
+
+        return (chord == chords.getLast()) ? List.of(StartStop.STOP) : List.of();
+    }
+
     //~ Inner Classes ------------------------------------------------------------------------------
 
     //---------------//
@@ -3754,9 +3794,17 @@ public class PartwiseBuilder
                     AbstractChordInter chord = wedge.getChord(side);
 
                     if ((chord != null) && (chord.getMeasure() == measure)) {
+                        // A chord left out of the rhythm has no slot for this wedge event.
+                        final Rational timeOffset = chord.getTimeOffset();
+
+                        final List<? extends Inter> notes = chord.getNotes();
+                        if ((timeOffset == null) || notes.isEmpty()) {
+                            continue;
+                        }
+
                         // We take the first note of the chord as reference
-                        AbstractNoteInter refNote = (AbstractNoteInter) chord.getNotes().get(0);
-                        events.add(new TimedWedge(wedge, side, refNote, chord.getTimeOffset()));
+                        AbstractNoteInter refNote = (AbstractNoteInter) notes.get(0);
+                        events.add(new TimedWedge(wedge, side, refNote, timeOffset));
                     }
                 }
             }
@@ -3845,9 +3893,7 @@ public class PartwiseBuilder
 
         Boolean isDrumPart;
 
-        // Map midi instrument number to ScoreInstrument for lookup during note export
-        // TODO: The map should eventually have a second key, the part number
-        // But so far we only have one possible set of unpitched percussion instruments
+        // MIDI number to ScoreInstrument for the current logical part
         Map<Integer, ScoreInstrument> instrumentMap;
 
         ScorePartwise.Part pmPart;

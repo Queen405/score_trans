@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-10-24: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet;
 
 import org.audiveris.omr.OMR;
@@ -44,14 +49,12 @@ import org.audiveris.omr.score.PartRef;
 import org.audiveris.omr.score.Score;
 import org.audiveris.omr.score.ScoreExporter;
 import org.audiveris.omr.score.ScoreReduction;
-import org.audiveris.omr.score.ui.BookPdfOutput;
 import org.audiveris.omr.sheet.ui.BinarizationBoard;
 import org.audiveris.omr.sheet.ui.BinaryBoard;
 import org.audiveris.omr.sheet.ui.PictureView;
 import org.audiveris.omr.sheet.ui.PixelBoard;
 import org.audiveris.omr.sheet.ui.SheetAssembly;
 import org.audiveris.omr.sheet.ui.SheetEditor;
-import org.audiveris.omr.sheet.ui.SheetResultPainter;
 import org.audiveris.omr.sheet.ui.SheetTab;
 import org.audiveris.omr.sheet.ui.StubsController;
 import org.audiveris.omr.sig.InterIndex;
@@ -1297,33 +1300,6 @@ public class Sheet
         staffManager = new StaffManager(this);
 
         lagManager = new LagManager(this);
-    }
-
-    //-------//
-    // print //
-    //-------//
-    /**
-     * Print the sheet physical appearance using PDF format.
-     *
-     * @param sheetPrintPath path of sheet print file
-     */
-    public void print (Path sheetPrintPath)
-    {
-        // Actually write the PDF
-        try {
-            Path parent = sheetPrintPath.getParent();
-
-            if (!Files.exists(parent)) {
-                Files.createDirectories(parent);
-            }
-
-            new BookPdfOutput(getBook(), sheetPrintPath.toFile()).write(
-                    Arrays.asList(getStub()),
-                    new SheetResultPainter.PdfResultPainter());
-            logger.info("Sheet printed to {}", sheetPrintPath);
-        } catch (Exception ex) {
-            logger.warn("Cannot print sheet to " + sheetPrintPath + " " + ex, ex);
-        }
     }
 
     //------------//

@@ -1,202 +1,122 @@
+/** 位置设置只记录用户意图。新目录由下一次启动的独立进程核验后一次切换。 */
+import type { StoragePaths, StoragePathUpdate } from '../shared/ipc'
 import { app } from 'electron'
-import fs from 'fs'
-import path from 'path'
-import { migrateLegacyDataDirectory } from './storageMigration'
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 
-const USER_DATA_DIR_NAME = '.score_trans'
-const LEGACY_USER_DATA_DIR_NAME = '.sorce_trans'
-const STORAGE_CONFIG_FILE = 'storage-paths.json'
-const CACHE_DIR_NAME = 'cache'
-const ELECTRON_SESSION_DIR_NAME = 'electron-session'
 const ELECTRON_USER_DATA_DIR = process.env.SCORE_TRANS_ELECTRON_USER_DATA_DIR || ''
-const DB_FILE_NAMES = ['settings.db', 'history.db', 'ai_chat.db', 'tasks.db']
-let defaultDataDirOverride: string | null = null
 
-export interface StoragePaths {
-  dataDir: string
-  cacheDir: string
-  configPath: string
+type Locations = Omit<StoragePaths, 'configPath'>
+type StorageConfig = Locations & { pending?: Locations }
+
+function configPath(): string {
+  return path.join(app.getPath('userData'), 'storage-paths.json')
 }
 
-export interface StoragePathUpdate {
-  dataDir?: string
-  cacheDir?: string
+function packagedRoot(): string {
+  if (ELECTRON_USER_DATA_DIR && path.isAbsolute(ELECTRON_USER_DATA_DIR)) {
+    return path.dirname(ELECTRON_USER_DATA_DIR)
+  }
+  const folder = process.platform === 'darwin'
+    ? path.resolve(process.resourcesPath, '../../..', 'ScoreTrans')
+    : path.dirname(app.getPath('exe'))
+  return path.join(folder, 'UserData')
+}
+
+function readConfig(): StorageConfig {
+  if (app.isPackaged) {
+    const root = packagedRoot()
+    return { dataDir: path.join(root, 'data'), cacheDir: path.join(root, 'cache') }
+  }
+  const file = configPath()
+  if (!fs.existsSync(file)) {
+    const dataDir = path.join(app.getPath('home'), '.score_trans')
+    return { dataDir, cacheDir: path.join(dataDir, 'cache') }
+  }
+  const config: StorageConfig = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const entry of [config, config.pending]) {
+    if (entry && (!path.isAbsolute(entry.dataDir) || !path.isAbsolute(entry.cacheDir))) {
+      throw new Error('Storage directories must be absolute')
+    }
+  }
+  return config
+}
+
+function writeConfig(config: StorageConfig): void {
+  const file = configPath()
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const temp = file + '.' + randomUUID()
+  try {
+    fs.writeFileSync(temp, JSON.stringify(config, null, 2), 'utf8')
+    fs.renameSync(temp, file)
+  } finally {
+    if (fs.existsSync(temp)) fs.unlinkSync(temp)
+  }
+}
+
+/** 后端启动只读取核验成功的目录。即使清除待切换标记时磁盘已满，也不能打开未完成的目标。 */
+export function activeStoragePaths(): StoragePaths {
+  const { dataDir, cacheDir } = readConfig()
+  return { dataDir, cacheDir, configPath: configPath() }
 }
 
 export function loadStoragePaths(): StoragePaths {
-  const defaults = defaultStoragePaths()
-  const config = readStorageConfig(defaults.configPath)
-  const legacyDataDir = legacyDefaultDataDir()
-  const configuredDataDir = normalizeDir(config.dataDir, defaults.dataDir)
-  const dataDir = samePath(configuredDataDir, legacyDataDir)
-    ? defaults.dataDir
-    : configuredDataDir
-  const configuredCacheDir = normalizeDir(
-    config.cacheDir,
-    path.join(dataDir, CACHE_DIR_NAME),
-  )
-  const cacheDir = samePath(configuredCacheDir, path.join(legacyDataDir, CACHE_DIR_NAME))
-    ? path.join(dataDir, CACHE_DIR_NAME)
-    : configuredCacheDir
-  return { dataDir, cacheDir, configPath: defaults.configPath }
+  const config = readConfig()
+  const { dataDir, cacheDir } = config.pending ?? config
+  return { dataDir, cacheDir, configPath: configPath() }
 }
 
-export function configureElectronStoragePaths(): StoragePaths {
-  if (ELECTRON_USER_DATA_DIR) {
+export function configureElectronStoragePaths(): void {
+  if (app.isPackaged) {
+    const root = packagedRoot()
+    for (const name of ['electron', 'downloads', 'logs', 'temp', 'exports', 'data', 'cache']) {
+      const dir = path.join(root, name)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.accessSync(dir, fs.constants.W_OK)
+    }
+    app.setPath('userData', path.join(root, 'electron'))
+    app.setPath('temp', path.join(root, 'temp'))
+    app.setPath('downloads', path.join(root, 'downloads'))
+    app.setAppLogsPath(path.join(root, 'logs'))
+    app.setPath('crashDumps', path.join(root, 'logs'))
+  } else if (ELECTRON_USER_DATA_DIR) {
     if (!path.isAbsolute(ELECTRON_USER_DATA_DIR)) {
       throw new Error('SCORE_TRANS_ELECTRON_USER_DATA_DIR must be an absolute path')
     }
     fs.mkdirSync(ELECTRON_USER_DATA_DIR, { recursive: true })
     app.setPath('userData', ELECTRON_USER_DATA_DIR)
   }
-  migrateLegacyStorageConfig()
-  const migrated = migrateLegacyDataDirectory(
-    legacyDefaultDataDir(),
-    path.join(app.getPath('home'), USER_DATA_DIR_NAME),
-  )
-  if (!migrated) {
-    defaultDataDirOverride = legacyDefaultDataDir()
-  }
-  const paths = loadStoragePaths()
-  const sessionDir = path.join(paths.cacheDir, ELECTRON_SESSION_DIR_NAME)
+  // Chromium 会话只跟随已生效的配置。目录切换失败时原会话仍可用。
+  const sessionDir = path.join(readConfig().cacheDir, 'electron-session')
   fs.mkdirSync(sessionDir, { recursive: true })
   app.setPath('sessionData', sessionDir)
-  return paths
 }
 
 export function saveStoragePaths(update: StoragePathUpdate): StoragePaths {
-  const previous = loadStoragePaths()
-  const dataDir = normalizeDir(update.dataDir, previous.dataDir)
-  const cacheDir = normalizeDir(update.cacheDir, previous.cacheDir)
-  const next = { dataDir, cacheDir, configPath: previous.configPath }
-
-  if (dataDir !== previous.dataDir) {
-    migrateDataFiles(previous.dataDir, dataDir)
+  if (app.isPackaged) return activeStoragePaths()
+  const { dataDir, cacheDir, pending } = readConfig()
+  const current = pending ?? { dataDir, cacheDir }
+  const next = {
+    dataDir: path.resolve(update.dataDir?.trim() || current.dataDir),
+    cacheDir: path.resolve(update.cacheDir?.trim() || current.cacheDir),
   }
-  if (cacheDir !== previous.cacheDir) {
-    copyDirectoryContents(previous.cacheDir, cacheDir)
-  }
-
-  fs.mkdirSync(path.dirname(previous.configPath), { recursive: true })
-  fs.writeFileSync(
-    previous.configPath,
-    `${JSON.stringify({ dataDir, cacheDir }, null, 2)}\n`,
-    'utf-8',
-  )
-  fs.mkdirSync(dataDir, { recursive: true })
-  fs.mkdirSync(cacheDir, { recursive: true })
-  return next
+  const changed = path.relative(dataDir, next.dataDir) || path.relative(cacheDir, next.cacheDir)
+  writeConfig({ dataDir, cacheDir, pending: changed ? next : undefined })
+  return { ...next, configPath: configPath() }
 }
 
-function defaultStoragePaths(): StoragePaths {
-  const dataDir =
-    defaultDataDirOverride ?? path.join(app.getPath('home'), USER_DATA_DIR_NAME)
-  return {
-    dataDir,
-    cacheDir: path.join(dataDir, CACHE_DIR_NAME),
-    configPath: path.join(app.getPath('userData'), STORAGE_CONFIG_FILE),
-  }
-}
-
-function legacyDefaultDataDir(): string {
-  return path.join(app.getPath('home'), LEGACY_USER_DATA_DIR_NAME)
-}
-
-function legacyStorageConfigPath(): string {
-  return path.join(legacyDefaultDataDir(), STORAGE_CONFIG_FILE)
-}
-
-function normalizeDir(value: unknown, fallback: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    return path.resolve(fallback)
-  }
-  return path.resolve(value.trim())
-}
-
-function samePath(left: string, right: string): boolean {
-  return path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase()
-}
-
-function readStorageConfig(configPath: string): StoragePathUpdate {
-  const candidates = [configPath, legacyStorageConfigPath()]
-  for (const candidate of candidates) {
-    const config = readStorageConfigFile(candidate)
-    if (config) return config
-  }
-  return {}
-}
-
-function migrateLegacyStorageConfig(): void {
-  const defaults = defaultStoragePaths()
-  const legacy = legacyStorageConfigPath()
-  if (fs.existsSync(defaults.configPath) || !fs.existsSync(legacy)) {
-    return
-  }
+/** 复制失败时撤销待切换标记，让应用继续使用原库，允许用户选其他位置重试。 */
+export async function applyPendingStorage(run: (file: string) => Promise<void>): Promise<void> {
+  const config = readConfig()
+  if (!config.pending) return
   try {
-    fs.mkdirSync(path.dirname(defaults.configPath), { recursive: true })
-    fs.copyFileSync(legacy, defaults.configPath)
-  } catch {
-    return
-  }
-}
-
-function readStorageConfigFile(configPath: string): StoragePathUpdate | null {
-  try {
-    const raw = fs.readFileSync(configPath, 'utf-8')
-    const parsed = JSON.parse(raw) as StoragePathUpdate
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-function migrateDataFiles(sourceDataDir: string, targetDataDir: string): void {
-  for (const name of DB_FILE_NAMES) {
-    for (const suffix of ['', '-wal', '-shm']) {
-      copyFileIfMissing(
-        path.join(sourceDataDir, 'work', `${name}${suffix}`),
-        path.join(targetDataDir, 'work', `${name}${suffix}`),
-      )
+    await run(configPath())
+  } catch (error) {
+    const actual = readConfig()
+    if (actual.pending && JSON.stringify(actual) === JSON.stringify(config)) {
+      writeConfig({ dataDir: config.dataDir, cacheDir: config.cacheDir })
     }
-  }
-}
-
-function copyDirectoryContents(source: string, target: string): void {
-  if (!fs.existsSync(source) || path.resolve(source) === path.resolve(target)) {
-    return
-  }
-  for (const child of fs.readdirSync(source)) {
-    copyPathIfMissing(path.join(source, child), path.join(target, child))
-  }
-}
-
-function copyPathIfMissing(source: string, target: string): void {
-  if (fs.existsSync(target)) {
-    return
-  }
-  try {
-    const stat = fs.statSync(source)
-    if (stat.isDirectory()) {
-      fs.mkdirSync(target, { recursive: true })
-      copyDirectoryContents(source, target)
-      return
-    }
-    if (stat.isFile()) {
-      copyFileIfMissing(source, target)
-    }
-  } catch {
-    return
-  }
-}
-
-function copyFileIfMissing(source: string, target: string): void {
-  if (!fs.existsSync(source) || fs.existsSync(target)) {
-    return
-  }
-  try {
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.copyFileSync(source, target)
-  } catch {
-    return
+    throw error
   }
 }

@@ -18,49 +18,79 @@ export interface JianpuSyntaxToken {
   type: JianpuSyntaxTokenType
 }
 
-// `/` 是歌词正文保留符号，`/L:` 之后第一个独立 `/`（非 `//` 注释标记）即结束符；
-// 歌词块可跨行，与后端 _extract_lyric_blocks 的结束符规则保持一致。
-export function findLyricBlockRange(text: string): { start: number; end: number } {
-  const start = text.indexOf('/L:')
-  if (start < 0) return { start: -1, end: -1 }
-  for (let index = start + 3; index < text.length; index += 1) {
-    if (text[index] !== '/') continue
-    if (text[index - 1] === '/' || text[index + 1] === '/') continue
-    return { start, end: index }
+const LYRIC_SLASH_PATTERN = /\d+\/\d+\$|(?<!\/)\/(?!\/)/g
+
+// 分数时值和 // 注释内的斜杠不会结束歌词块。
+export function findLyricBlockRange(text: string, from = 0): { start: number; end: number } {
+  const opener = /^[ \t]*\/L:/gm
+  opener.lastIndex = from
+  const block = opener.exec(text)
+  if (!block) return { start: -1, end: -1 }
+  const start = opener.lastIndex - 3
+  const bodyStart = start + 3
+  for (const match of text.slice(bodyStart).matchAll(LYRIC_SLASH_PATTERN)) {
+    if (match[0] === '/') return { start, end: bodyStart + match.index }
   }
   return { start, end: -1 }
 }
 
+function* lyricBlockRanges(text: string) {
+  let from = 0
+  while (from < text.length) {
+    const { start, end } = findLyricBlockRange(text, from)
+    if (start < 0) return
+    from = end < start ? text.length : end + 1
+    yield { start, limit: from }
+  }
+}
+
 export function lyricBlockLineIndexes(text: string): Set<number> {
-  const { start, end } = findLyricBlockRange(text)
-  if (start < 0) return new Set()
-  const limit = end < start ? text.length : end + 1
-  const before = text.slice(0, start)
-  const block = text.slice(start, limit)
-  const firstLine = before.split('\n').length - 1
   const result = new Set<number>()
-  for (let i = 0; i < block.split('\n').length; i += 1) result.add(firstLine + i)
+  let previousEnd = 0
+  let line = 0
+  for (const { start, limit } of lyricBlockRanges(text)) {
+    line += text.slice(previousEnd, start).split('\n').length - 1
+    const lastLine = line + text.slice(start, limit).split('\n').length - 1
+    for (; line <= lastLine; line += 1) result.add(line)
+    line = lastLine
+    previousEnd = limit
+  }
   return result
 }
 
 export function maskJianpuLyricBlocks(text: string): string {
-  const { start, end } = findLyricBlockRange(text)
-  if (start < 0) return text
-  const limit = end < start ? text.length : end + 1
-  return text.slice(0, start)
-    + text.slice(start, limit).replace(/[^\r\n]/g, ' ')
-    + text.slice(limit)
+  const segments: string[] = []
+  let previousEnd = 0
+  for (const { start, limit } of lyricBlockRanges(text)) {
+    segments.push(text.slice(previousEnd, start), text.slice(start, limit).replace(/[^\r\n]/g, ' '))
+    previousEnd = limit
+  }
+  segments.push(text.slice(previousEnd))
+  return segments.join('')
 }
 
-const TOKEN_PATTERN = /(\s+|\{[^}]*\}|\$[^$]*\$|\|\||\|:|:\||\||&|[^\s|&]+)/g
+export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$;]*)\$\)?/.source
+export const TUPLET_TOKEN = new RegExp('^' + TUPLET_TOKEN_SOURCE + '$')
+export const MULTI_REST_BAR_SOURCE = /\|\*\d+(?=$|[\s|&])/.source
+const MULTI_REST_BAR = new RegExp('^' + MULTI_REST_BAR_SOURCE + '$')
+
+export function multiRestMeasureCount(token: string): number {
+  if (!MULTI_REST_BAR.test(token) || token.length > 6) return 0
+  const count = Number(token.slice(2))
+  return count >= 2 && count <= 1000 ? count : 0
+}
+
+const TOKEN_PATTERN = new RegExp(/\s+|\{[^}]*\}/.source + '|' + TUPLET_TOKEN_SOURCE + '|' + MULTI_REST_BAR_SOURCE + '|' + /\|\||\|:|:\||\||&|[^\s|&]+/.source, 'g')
 const DURATION_PREFIX_PATTERN = /^(?:[whqs]|d+)/
 const MICROTONAL_PREFIX_PATTERN = /^(?:qs|qf)/
 const PITCH_PATTERN = /^(?:(?:tqf|tqs|qf|qs|bb|x|n|♮|#|b)?[1-7][',]*|[1-7][',]*[#b])$/
-// 跳房子：{1.} {2.}（也接受 {1,2.}、全角逗号）开房子，{.} 显式闭房子
-const ENDING_PATTERN = /^\{(?:[1-9]\d*(?:\s*[,，]\s*[1-9]\d*)*\.?|\.)\}$/
+export const ENDING_TOKEN_PATTERN = /^\{(?:[1-9]\d*(?:\s*[,，]\s*[1-9]\d*)*\.?|~?\.)\}$/
 
 export function tokenizeJianpuLine(line: string): JianpuSyntaxToken[] {
   if (!line) return []
+  if (/^[ \t]*\/\/[ \t]*@(?:part|page)[ \t]+\d+\b/.test(line)) {
+    return [{ text: line, type: 'metadata' }]
+  }
 
   const commentStart = line.indexOf('//')
   const code = commentStart >= 0 ? line.slice(0, commentStart) : line
@@ -107,15 +137,17 @@ function tokenizeCodePart(code: string): JianpuSyntaxToken[] {
 function classifyToken(token: string): JianpuSyntaxTokenType {
   if (!token.trim()) return 'plain'
   if (/^tempo\s*=\s*[^\s|]+$/.test(token)) return 'metadata'
-  if (token === '|' || token === '||' || token === '|:' || token === ':|') return 'barline'
+  if (token === '|' || token === '||' || token === '|:' || token === ':|' || multiRestMeasureCount(token)) return 'barline'
   // 声线分隔符（复调小节内 & 分隔多条并行旋律线），按分隔符样式高亮
   if (token === '&') return 'barline'
   if (/^\*\d+$/.test(token)) return 'repeat'
   // 跳房子记号必须在 stripEventDecorations 之前判断（它会剥掉尾部的点）
-  if (ENDING_PATTERN.test(token)) return 'ending'
+  if (ENDING_TOKEN_PATTERN.test(token)) return 'ending'
+  const label = /^(\d+)([.:：])$/.exec(token)
+  if (label && (label[2] !== '.' || Number(label[1]) > 7)) return 'metadata'
   if (token.startsWith('\\')) return 'dynamic'
   if (token.startsWith('^') || token.startsWith('(^')) return 'ornament'
-  if (token.startsWith('$') && token.endsWith('$') && token.length > 2) return 'tuplet'
+  if (TUPLET_TOKEN.test(token)) return 'tuplet'
   if (token === '0' || token === '-') return 'rest'
 
   const work = stripEventDecorations(token)

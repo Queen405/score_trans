@@ -4,8 +4,14 @@
     role="dialog"
     :aria-label="title"
   >
-    <header class="marker-inspector__head">
-      <span class="marker-inspector__chip">
+    <header
+      class="marker-inspector__head"
+      :class="{ inspecting: tag === 'inspection' }"
+    >
+      <span
+        v-if="tag !== 'inspection'"
+        class="marker-inspector__chip"
+      >
         <RecognitionSymbol
           :shape="displayShape"
           :background="false"
@@ -21,7 +27,11 @@
           :title="title"
         >{{ title }}</span>
         <span
-          v-if="!hasCurrentScore"
+          v-if="tag === 'inspection'"
+          class="marker-inspector__subtitle"
+        >{{ displayShape }}</span>
+        <span
+          v-else-if="!hasCurrentScore"
           class="marker-inspector__subtitle"
         >{{ scoreLabel }}</span>
       </span>
@@ -109,8 +119,20 @@
         v-else
         class="marker-inspector__empty"
       >
-        {{ t('convert.marker.noTopFive') }}
+        {{ lowConfidence ? t('convert.marker.weakDetection') : tag === 'inspection' ? t('convert.marker.inspectOnly') : t('convert.marker.noTopFive') }}
       </p>
+      <div
+        v-if="attention.length"
+        class="marker-attention"
+      >
+        <strong>{{ t('convert.marker.attentionWeights') }}</strong>
+        <div
+          v-for="(item, index) in attention"
+          :key="index"
+        >
+          {{ item.shape }} ({{ item.x }}, {{ item.y }}) · {{ formatScorePercent(item.weight) }}
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -134,6 +156,8 @@ const props = withDefaults(defineProps<{
   tag?: string | null
   shape?: string
   originalShape?: string
+  lowConfidence?: boolean
+  attention?: { shape: string; weight: number; x: number; y: number }[]
   currentScore?: number
   candidates?: MarkerCandidate[]
   selectedShape?: string
@@ -143,6 +167,7 @@ const props = withDefaults(defineProps<{
   tag: null,
   shape: '',
   originalShape: '',
+  attention: () => [],
   currentScore: 0,
   candidates: () => [],
   selectedShape: '',
@@ -156,9 +181,28 @@ const emit = defineEmits<{
 
 const displayShape = computed(() => props.selectedShape || props.shape || 'UNKNOWN')
 
+function clefOctaveSuffix(shift?: string) {
+  return shift === '8b' ? '_8VB' : shift === '8a' ? '_8VA' : ''
+}
+
+function inspectionTitle(shape: string) {
+  const [family, value = '', shift] = shape.split('_')
+  if (family === 'clef' && ['G2', 'F4'].includes(value)) {
+    const suffix = clefOctaveSuffix(shift)
+    return labelFor(`${value[0]}_CLEF${suffix}`)
+  }
+  if (family === 'accid' && value) return labelFor(value.toUpperCase())
+  if (family === 'meterSig' && shift) return `${value}/${shift}`
+  if (family === 'dynam' && value) return value
+  return t(`convert.marker.copista.${family}`)
+}
+
 const title = computed(() => {
   if (props.mode === 'glyph' && !props.selectedShape) {
     return t('convert.marker.suspiciousGlyph')
+  }
+  if (props.tag === 'inspection') {
+    return inspectionTitle(displayShape.value)
   }
   return labelFor(displayShape.value)
 })
@@ -174,7 +218,7 @@ const currentPercent = computed(() => (
   hasCurrentScore.value ? formatScorePercent(props.currentScore) : '—'
 ))
 
-const scoreLabel = computed(() => (
+const scoreLabel = computed(() => props.tag === 'inspection' ? t('convert.marker.detectionScore') : (
   hasCurrentScore.value
     ? t('convert.marker.currentScore')
     : t('convert.marker.notRecognized')
@@ -202,6 +246,13 @@ function labelFor(shape: string): string {
 </script>
 
 <style scoped>
+.marker-attention {
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
 .marker-inspector {
   width: 100%;
   max-height: 100%;
@@ -224,6 +275,10 @@ function labelFor(shape: string): string {
   padding: 10px 10px 9px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 8%, var(--border-light));
   background: color-mix(in srgb, var(--accent) 4%, var(--bg-elevated));
+}
+
+.marker-inspector__head.inspecting {
+  grid-template-columns: minmax(0, 1fr) auto 24px;
 }
 
 .marker-inspector__chip {
@@ -261,6 +316,11 @@ function labelFor(shape: string): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.inspecting .marker-inspector__title {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .marker-inspector__title {

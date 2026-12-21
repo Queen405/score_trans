@@ -26,7 +26,7 @@ async function loadModule() {
 test('each user-edit category independently makes a batch unsaved', async () => {
   const { createRevisionState, markEdited, hasUnsavedChanges } = await loadModule()
 
-  for (const kind of ['jianpu', 'ocr', 'attachments']) {
+  for (const kind of ['jianpu', 'ocr', 'attachments', 'layout']) {
     const state = markEdited(createRevisionState(), kind)
     assert.equal(hasUnsavedChanges(state), true)
   }
@@ -84,6 +84,7 @@ test('acknowledging every captured category makes an unchanged batch clean', asy
   let state = markEdited(createRevisionState(), 'jianpu')
   state = markEdited(state, 'ocr')
   state = markEdited(state, 'attachments')
+  state = markEdited(state, 'layout')
 
   state = acknowledgeRevision(state, captureEditedRevision(state))
 

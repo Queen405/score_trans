@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ENV_EXAMPLE = PROJECT_ROOT / "backend" / "score_trans" / "config" / "env.example"
 
@@ -32,16 +31,8 @@ def main() -> None:
     load_project_env(ENV_EXAMPLE)
 
     from score_trans.api.app import create_app
-    from score_trans.models.ai.schemas import AiTranscribeResponse
-    from score_trans.models.pipeline.schemas import PipelineResponse
-    from score_trans.models.recognize.schemas import RecognizeResponse
-    from pydantic import TypeAdapter
 
     schema = create_app().openapi()
-    task_result_schema = TypeAdapter(
-        AiTranscribeResponse | PipelineResponse | RecognizeResponse
-    ).json_schema(ref_template="#/components/schemas/{model}")
-    schema["components"]["schemas"].update(task_result_schema.get("$defs", {}))
     output.write_text(
         json.dumps(schema, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

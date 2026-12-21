@@ -65,7 +65,6 @@ import java.util.Map;
  * <ul>
  * <li>save: base/radix/radix.omr
  * <li>export: base/radix/radix.mxl
- * <li>print: base/radix/radix.pdf
  * <li>sample: base/radix/radix-samples.zip + base/radix/radix-images.zip
  * </ul>
  * <p>
@@ -75,7 +74,7 @@ import java.util.Map;
  * be exported. Without opus notion, we have to set up some ad-hoc sub-folders organization.
  * However, as of this writing, opus notion is supported by very few software products.
  * <p>
- * For example, Mozart 40th symphony as available on IMSLP web site is made of one PDF file
+ * For example, Mozart 40th symphony as available on IMSLP web site is made of one image stack
  * containing 49 images (sheets).
  * Its logical structure is a sequence of 4 movements:
  * <ol>
@@ -539,24 +538,6 @@ public class BookManager
     public static String getDefaultImageFolder ()
     {
         return constants.defaultImageFolder.getValue();
-    }
-
-    //---------------------//
-    // getDefaultPrintPath //
-    //---------------------//
-    /**
-     * Report the file path to which the book should be printed.
-     *
-     * @param book the book to export
-     * @return the default book path for print
-     */
-    public static Path getDefaultPrintPath (Book book)
-    {
-        if (book.getPrintPath() != null) {
-            return book.getPrintPath();
-        }
-
-        return getDefaultBookFolder(book).resolve(book.getRadix() + OMR.PRINT_EXTENSION);
     }
 
     //--------------------//

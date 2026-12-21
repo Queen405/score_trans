@@ -9,6 +9,7 @@ from ...exec.export.actions import ExportActions
 from ...models.export.schemas import (
     ExportMidiRequest,
     ExportMidiTextRequest,
+    ExportMidiTextResponse,
     ExportFilesResponse,
     ExportMusicXmlRequest,
     ExportMusicXmlTextRequest,
@@ -24,15 +25,19 @@ router = APIRouter(prefix="/export", tags=["export"])
 async def export_midi(
     req: ExportMidiRequest,
     actions: ExportActions = Depends(get_export_actions),
-):
+) -> ExportResponse:
     return await asyncio.to_thread(actions.export_midi, req)
 
 
-@router.post("/midi-text", response_model=ExportResponse)
+@router.post(
+    "/midi-text",
+    response_model=ExportMidiTextResponse,
+    response_model_exclude_defaults=True,
+)
 async def export_midi_text(
     req: ExportMidiTextRequest,
     actions: ExportActions = Depends(get_export_actions),
-):
+) -> ExportMidiTextResponse:
     return await asyncio.to_thread(actions.export_midi_text, req)
 
 
@@ -41,7 +46,7 @@ async def export_pdf(
     files: list[UploadFile] = File(..., description="PNG 或 JPEG images, one per page"),
     filename: str = "jianpu.pdf",
     actions: ExportActions = Depends(get_export_actions),
-):
+) -> ExportResponse:
     return await actions.export_pdf(files, filename=filename)
 
 
@@ -49,7 +54,7 @@ async def export_pdf(
 async def export_rendered_pdf(
     req: ExportRenderedPdfRequest,
     actions: ExportActions = Depends(get_export_actions),
-):
+) -> ExportResponse:
     return await asyncio.to_thread(actions.export_rendered_pdf, req)
 
 
@@ -57,7 +62,7 @@ async def export_rendered_pdf(
 async def export_rendered_images(
     req: ExportRenderedImagesRequest,
     actions: ExportActions = Depends(get_export_actions),
-):
+) -> ExportFilesResponse:
     return await asyncio.to_thread(actions.export_rendered_images, req)
 
 
@@ -65,7 +70,7 @@ async def export_rendered_images(
 async def export_musicxml(
     req: ExportMusicXmlRequest,
     actions: ExportActions = Depends(get_export_actions),
-):
+) -> ExportResponse:
     return await asyncio.to_thread(actions.export_musicxml, req)
 
 
@@ -73,5 +78,5 @@ async def export_musicxml(
 async def export_musicxml_text(
     req: ExportMusicXmlTextRequest,
     actions: ExportActions = Depends(get_export_actions),
-):
+) -> ExportResponse:
     return await asyncio.to_thread(actions.export_musicxml_text, req)

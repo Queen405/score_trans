@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -10,6 +11,7 @@ from score_trans.exec.recognize.actions import (
 )
 from score_trans.models.settings.config import ToolConfig
 from score_trans.models.tasks.entities import ProgressCallback
+from score_trans.utils.warnings import localized_warning
 
 
 class _Settings:
@@ -99,6 +101,46 @@ def test_recognize_calls_use_isolated_audiveris_directories(tmp_path: Path) -> N
     assert recognizer.output_dirs[0] != recognizer.output_dirs[1]
     assert all(path.parent == tmp_path / "audiveris" for path in recognizer.output_dirs)
     assert overlay_service.output_dirs == recognizer.output_dirs
+
+
+def test_recognize_reports_only_this_requests_warnings(tmp_path: Path) -> None:
+    class Recognizer(_Recognizer):
+        def execute(
+            self,
+            input_file: str | Path,
+            output_dir: str | Path,
+            config: ToolConfig,
+            *,
+            progress_callback: ProgressCallback | None = None,
+        ) -> Path:
+            if not self.output_dirs:
+                localized_warning(
+                    logging.getLogger("score_trans"),
+                    "warning.movementParts",
+                    "segment %s, %s to %s",
+                    index=2,
+                    before=1,
+                    after=2,
+                )
+            return super().execute(
+                input_file, output_dir, config, progress_callback=progress_callback
+            )
+
+    action = RecognizeActions(
+        uploads=_Uploads(),
+        settings=_Settings(ToolConfig(work_dir=tmp_path)),
+        recognizer=Recognizer(),
+        overlay_service=_OverlayService(),
+    )
+    first = action.recognize_from_path(tmp_path / "first.png")
+    assert first.model_dump()["warnings"] == [
+        {
+            "key": "warning.movementParts",
+            "params": {"index": 2, "before": 1, "after": 2},
+            "detail": None,
+        }
+    ]
+    assert action.recognize_from_path(tmp_path / "next.png").warnings == []
 
 
 def test_recognize_reads_compressed_mxl_as_musicxml(tmp_path: Path) -> None:

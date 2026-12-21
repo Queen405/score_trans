@@ -28,6 +28,15 @@ jobs:
       - name: Install backend dependencies
         run: uv sync --extra test --locked
 
+      - name: Check release version before packaging
+        if: >-
+          github.event_name != 'pull_request' &&
+          (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+          startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run python tools/release.py check-version
+
       - name: Lint backend
         run: uvx ruff@0.16.4 check backend tests tools build-app.py
 
@@ -72,3 +81,10 @@ jobs:
       - name: Test frontend utilities
         working-directory: desktop
         run: pnpm test:utils
+
+      - name: Build and verify the isolated workspace
+        working-directory: desktop
+        run: |
+          pnpm build
+          pnpm test:file-cache
+          pnpm test:workspace

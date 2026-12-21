@@ -3,16 +3,29 @@ from __future__ import annotations
 import fitz
 import pytest
 from score_trans.domain.jianpu import parse_jianpu_score
-from score_trans.services.export.export_service import (
+from score_trans.services.export.page_output import (
     svg_page_to_image,
     svg_pages_to_pdf,
 )
 from score_trans.services.render.main import render_scores_a4_pages
+from score_trans.services.render.options import A4LayoutOptions
 
 
-def test_a4_pdf_and_png_exports_share_vector_page_geometry(tmp_path) -> None:
+@pytest.mark.parametrize(
+    ("note_font", "note_weight"),
+    [
+        ("arimo", 550),
+        ("arial", 700),
+        ("arial", 400),
+    ],
+)
+def test_a4_pdf_and_png_exports_share_vector_page_geometry(
+    tmp_path, note_font, note_weight
+) -> None:
     score = parse_jianpu_score("title=A4\n1=C\n4/4\n1 2 3 4 |")
-    page = render_scores_a4_pages([score])[0]
+    page = render_scores_a4_pages(
+        [score], layout=A4LayoutOptions(note_font=note_font, note_weight=note_weight)
+    )[0]
     pdf_path = svg_pages_to_pdf([page.svg.encode("utf-8")], tmp_path / "score.pdf")
     png_path = svg_page_to_image(
         page.svg.encode("utf-8"), tmp_path / "score.png", dpi=300

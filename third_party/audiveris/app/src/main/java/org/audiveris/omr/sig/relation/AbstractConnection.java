@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig.relation;
 
 import org.audiveris.omr.constant.Constant;
@@ -179,16 +184,13 @@ public abstract class AbstractConnection
         this.dy = dy;
 
         // Infer impact data
-        double yMax = getYGapMax(profile).getValue();
-        double yImpact = (yMax - dy) / yMax;
+        final double yImpact = gapImpact(dy, getYGapMax(profile).getValue());
 
         if (dx >= 0) {
-            double xMax = getXOutGapMax(profile).getValue();
-            double xImpact = (xMax - dx) / xMax;
+            final double xImpact = gapImpact(dx, getXOutGapMax(profile).getValue());
             setImpacts(new OutImpacts(xImpact, yImpact, getOutWeights()));
         } else {
-            double xMax = getXInGapMax(profile).getValue();
-            double xImpact = (xMax + dx) / xMax;
+            final double xImpact = gapImpact(-dx, getXInGapMax(profile).getValue());
             setImpacts(new InImpacts(xImpact, yImpact, getInWeights()));
         }
 
@@ -208,6 +210,28 @@ public abstract class AbstractConnection
                             int profile)
     {
         setInOutGaps(Math.abs(dx), dy, profile);
+    }
+
+    //~ Static Methods -----------------------------------------------------------------------------
+
+    //-----------//
+    // gapImpact //
+    //-----------//
+    /**
+     * A zero tolerance requires contact, as for a tremolo on a stem.
+     *
+     * @param gap     absolute gap
+     * @param maximum maximum acceptable gap
+     * @return the impact of the measured gap
+     */
+    private static double gapImpact (double gap,
+                                     double maximum)
+    {
+        if (maximum == 0) {
+            return (gap == 0) ? 1 : 0;
+        }
+
+        return (maximum - gap) / maximum;
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------

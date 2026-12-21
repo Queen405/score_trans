@@ -7,20 +7,18 @@ from PIL import Image
 from score_trans.models.common.errors import ExternalToolError
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.recognize import external_tools
-from score_trans.services.recognize.external_tools import (
-    CommandResult,
-    recognize_with_audiveris,
-)
+from score_trans.services.recognize.external_tools import recognize_with_audiveris
 from score_trans.services.recognize.image_preprocess import (
+    binarize_score_for_omr,
     ensure_max_pixel_count,
     ensure_min_resolution,
     is_pdf,
     is_raster_image,
-    binarize_score_for_omr,
     parse_low_interline,
     retry_scale_from_interline,
     upscale_by_factor,
 )
+from score_trans.services.recognize.process import CommandResult
 
 
 def _write_png(path: Path, width: int, height: int) -> Path:

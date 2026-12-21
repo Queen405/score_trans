@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from ..dependencies import get_file_actions
+from ..responses import preview_image
 from ...exec.files.actions import FileActions
 from ...models.files.schemas import (
     FilesExistRequest,
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/files", tags=["files"])
 async def upload_file(
     file: UploadFile = ...,
     actions: FileActions = Depends(get_file_actions),
-):
+) -> UploadResponse:
     return await asyncio.to_thread(actions.upload_file, file)
 
 
@@ -29,7 +30,7 @@ async def upload_file(
 async def files_exist(
     req: FilesExistRequest,
     actions: FileActions = Depends(get_file_actions),
-):
+) -> FilesExistResponse:
     return await asyncio.to_thread(actions.files_exist, req.file_ids)
 
 
@@ -40,7 +41,7 @@ async def preview_pdf_page(
     target_width: int = Query(default=1200, ge=64, le=16384),
     rotation: int = 0,
     actions: FileActions = Depends(get_file_actions),
-):
+) -> Response:
     content, width, height = await asyncio.to_thread(
         actions.render_pdf_page,
         file_id,
@@ -48,15 +49,7 @@ async def preview_pdf_page(
         target_width=target_width,
         rotation=rotation,
     )
-    return Response(
-        content,
-        media_type="image/png",
-        headers={
-            "Cache-Control": "private, no-store",
-            "X-Image-Width": str(width),
-            "X-Image-Height": str(height),
-        },
-    )
+    return preview_image(content, width, height)
 
 
 @router.post("/{file_id}/rotate", response_model=UploadResponse)
@@ -64,15 +57,34 @@ async def rotate_file(
     file_id: str,
     req: RotateFileRequest,
     actions: FileActions = Depends(get_file_actions),
-):
+) -> UploadResponse:
     return await asyncio.to_thread(actions.rotate_file, file_id, req.direction)
+
+
+@router.get(
+    "/{file_id}/thumbnail",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}
+        }
+    },
+)
+async def preview_image_thumbnail(
+    file_id: str,
+    actions: FileActions = Depends(get_file_actions),
+) -> Response:
+    content = await asyncio.to_thread(actions.render_image_thumbnail, file_id)
+    return Response(
+        content, media_type="image/png", headers={"Cache-Control": "private, no-store"}
+    )
 
 
 @router.get("/{file_id}")
 async def download_file(
     file_id: str,
     actions: FileActions = Depends(get_file_actions),
-):
+) -> FileResponse:
     path, media_type = await asyncio.to_thread(actions.download_file, file_id)
     return FileResponse(
         path,
@@ -82,25 +94,9 @@ async def download_file(
     )
 
 
-@router.head("/{file_id}")
-async def head_file(
-    file_id: str,
-    actions: FileActions = Depends(get_file_actions),
-):
-    path, media_type = await asyncio.to_thread(actions.download_file, file_id)
-    return Response(
-        status_code=200,
-        headers={
-            "Content-Type": media_type,
-            "Content-Length": str(path.stat().st_size),
-            "Cache-Control": "private, no-store",
-        },
-    )
-
-
 @router.delete("/{file_id}")
 async def delete_file(
     file_id: str,
     actions: FileActions = Depends(get_file_actions),
-):
+) -> dict[str, str]:
     return await asyncio.to_thread(actions.delete_file, file_id)

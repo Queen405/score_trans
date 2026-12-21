@@ -1,16 +1,19 @@
 from __future__ import annotations
 
-from typing import Literal
+from math import floor
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-PUBLICATION_ENGINE_VERSION = "publication-36"
-DEFAULT_CONTENT_SCALE_PERCENT = 88
+PUBLICATION_ENGINE_VERSION = "publication-130"
+# 100% 沿用原始出版坐标的 88%，与用户选择的整体缩放分开。
+BASE_CONTENT_SCALE_PERCENT = 88
+DEFAULT_CONTENT_SCALE_PERCENT = 100
 DEFAULT_SYSTEM_GAP_PERCENT = 40
 DEFAULT_SHORT_NOTE_GAP_PERCENT = 20
 DEFAULT_BEAT_GAP_PERCENT = 100
-MIN_CONTENT_SCALE_PERCENT = 65
-MAX_CONTENT_SCALE_PERCENT = 100
+MIN_CONTENT_SCALE_PERCENT = 25
+MAX_CONTENT_SCALE_PERCENT = 150
 MIN_SYSTEM_GAP_PERCENT = 20
 MAX_SYSTEM_GAP_PERCENT = 180
 MIN_SHORT_NOTE_GAP_PERCENT = 20
@@ -20,12 +23,35 @@ MAX_BEAT_GAP_PERCENT = 200
 DEFAULT_BREAK_BEAMS_AT_BEAT = True
 DEFAULT_MEASURES_PER_SYSTEM = 0
 A4_UNITS_PER_MM = 1240.0 / 210.0
+CSS_PX_PER_MM = 96.0 / 25.4
+MAX_VERTICAL_GAP_PX = 50
+VERTICAL_GAP_PX_FIELDS = (
+    "system_gap_px",
+    "part_gap_px",
+    "voice_gap_px",
+    "lyric_line_gap_px",
+    "lyric_note_gap_px",
+)
+GapPixels = Annotated[float, Field(ge=0, le=MAX_VERTICAL_GAP_PX, allow_inf_nan=False)]
+
+
+def round_gap_pixels(value: float) -> float:
+    return floor(value * 100 + 0.5) / 100
+
+
 DEFAULT_MARGIN_TOP_MM = 8.0
 DEFAULT_MARGIN_BOTTOM_MM = 5.0
 DEFAULT_MARGIN_LEFT_MM = 10.0
 DEFAULT_MARGIN_RIGHT_MM = 10.0
 DEFAULT_HEADER_GAP_MM = 3.0
 DEFAULT_FOOTER_PROTECTION_MM = 2.0
+NoteFont = Literal["arial", "arimo", "noto-serif"]
+DEFAULT_RENDER_NOTE_FONT: NoteFont = "arimo"
+DEFAULT_DESKTOP_NOTE_FONT: NoteFont = "arial"
+MIN_NOTE_WEIGHT = 400
+MAX_NOTE_WEIGHT = 700
+DEFAULT_NOTE_WEIGHT = MAX_NOTE_WEIGHT
+NoteWeight = Annotated[int, Field(ge=MIN_NOTE_WEIGHT, le=MAX_NOTE_WEIGHT)]
 DEFAULT_NOTE_SIZE_PERCENT = 100
 DEFAULT_LYRIC_SIZE_PERCENT = 100
 DEFAULT_TITLE_SIZE_PERCENT = 100
@@ -49,10 +75,30 @@ MIN_PAGE_MM = 0.0
 MAX_MARGIN_MM = 50.0
 MAX_HEADER_GAP_MM = 30.0
 MAX_FOOTER_PROTECTION_MM = 30.0
-MeasuresPerSystem = Literal[0, 3, 4, 5]
+MeasuresPerSystem = Literal[0, 3, 4, 5, 6, 7, 8]
 
 
-class A4LayoutRequest(BaseModel):
+class NoteTypographyRequest(BaseModel):
+    jianpu_note_font: NoteFont = DEFAULT_RENDER_NOTE_FONT
+    jianpu_note_weight: NoteWeight = DEFAULT_NOTE_WEIGHT
+
+
+class A4VerticalGapRequest(BaseModel):
+    jianpu_system_gap_px: GapPixels | None = None
+    jianpu_part_gap_px: GapPixels | None = None
+    jianpu_voice_gap_px: GapPixels | None = None
+    jianpu_lyric_line_gap_px: GapPixels | None = None
+    jianpu_lyric_note_gap_px: GapPixels | None = None
+
+    @field_validator(*(f"jianpu_{key}" for key in VERTICAL_GAP_PX_FIELDS))
+    @classmethod
+    def normalize_gap_pixels(cls, value: float | None) -> float | None:
+        return round_gap_pixels(value) if value is not None else None
+
+
+class A4LayoutRequest(A4VerticalGapRequest, NoteTypographyRequest):
+    jianpu_balance_systems: bool = True
+    jianpu_page_fill_percent: int = Field(default=90, ge=50, le=100)
     jianpu_content_scale_percent: int = Field(
         default=DEFAULT_CONTENT_SCALE_PERCENT,
         ge=MIN_CONTENT_SCALE_PERCENT,
@@ -116,23 +162,31 @@ class A4LayoutRequest(BaseModel):
         if (
             isinstance(value, bool)
             or not isinstance(value, int)
-            or value not in (0, 3, 4, 5)
+            or value not in (0, 3, 4, 5, 6, 7, 8)
         ):
-            raise ValueError("jianpu_measures_per_system must be one of 0, 3, 4, 5")
+            raise ValueError(
+                "jianpu_measures_per_system must be one of 0, 3, 4, 5, 6, 7, 8"
+            )
         return value
 
 
 def a4_layout_key(
     content_scale_percent: int,
-    system_gap_percent: int,
+    system_gap_percent: int | str,
     short_note_gap_percent: int,
     beat_gap_percent: int = DEFAULT_BEAT_GAP_PERCENT,
     break_beams_at_beat: bool = DEFAULT_BREAK_BEAMS_AT_BEAT,
     measures_per_system: int = DEFAULT_MEASURES_PER_SYSTEM,
     layout_extras: str = "",
 ) -> str:
+    # 保持默认版面和已保存 SVG 的标识不变。其他比例使用独立标识，避免误用旧版面。
+    scale_key = (
+        str(BASE_CONTENT_SCALE_PERCENT)
+        if content_scale_percent == 100
+        else f"s{content_scale_percent}"
+    )
     return (
-        f"{content_scale_percent}:{system_gap_percent}"
+        f"{scale_key}:{system_gap_percent}"
         f":{short_note_gap_percent}:{beat_gap_percent}:{int(break_beams_at_beat)}"
         f":{measures_per_system or 'a'}"
         + (f":{layout_extras}" if layout_extras else "")

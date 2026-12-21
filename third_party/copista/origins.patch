@@ -1,0 +1,73 @@
+--- a/src/copisteria/write.py
++++ b/src/copisteria/write.py
+@@ -82,2 +82,3 @@
+     si: int = -1
++    origins: list = field(default_factory=list, kw_only=True)
+     tuplet_mark: str = ""                           # start / stop
+@@ -386,8 +387,8 @@
+         elif f == "dynam" and c[len("dynam_"):] in DYN:
+-            dirs.append((s.cx, "dyn", c[len("dynam_"):], s.cy > st.mid))
++            dirs.append((s.cx, "dyn", c[len("dynam_"):], s.cy > st.mid, s.i))
+         elif f == "hairpin" and c in ("hairpin_cres", "hairpin_dim"):
+-            dirs.append((s.box[0], "wedge", "crescendo" if c == "hairpin_cres" else "diminuendo", s.cy > st.mid))
+-            dirs.append((s.box[2], "wedge", "stop", s.cy > st.mid))
++            dirs.append((s.box[0], "wedge", "crescendo" if c == "hairpin_cres" else "diminuendo", s.cy > st.mid, s.i))
++            dirs.append((s.box[2], "wedge", "stop", s.cy > st.mid, s.i))
+         elif c in ARTIC or c in TECH or c in ORNAMENT or c == "fermata":
+-            dirs.append((s.cx, "mark", c, s.cy))
++            dirs.append((s.cx, "mark", c, s.cy, s.i))
+         elif c in AFTER_MARK:                       # breath mark / caesura: after the note on its left
+@@ -395,3 +396,5 @@
+             if left:
+-                max(left, key=lambda e: e.x).marks.append(c)
++                prev = max(left, key=lambda e: e.x)
++                prev.marks.append(c)
++                prev.origins.append(("mark", s.i))
+         elif f == "barLine":
+@@ -407,3 +410,3 @@
+     # marks on notes: the nearest note in x (within 1.5 staff spaces)
+-    for x, kind, c, y in [d for d in dirs if d[1] == "mark"]:
++    for x, kind, c, y, source in [d for d in dirs if d[1] == "mark"]:
+         cands = [e for e in events if e.kind == "note" and abs(e.x - x) < 1.5 * sp]
+@@ -412,2 +415,3 @@
+             best.marks.append(c)
++            best.origins.append(("mark", source))
+     dirs = [d for d in dirs if d[1] != "mark"]
+@@ -445,3 +449,3 @@
+     pairs.sort()
+-    glyph: dict[int, tuple[int, str]] = {}
++    glyph: dict[int, tuple[int, str, int]] = {}
+     used = set()
+@@ -451,3 +455,3 @@
+         used.add(gi)
+-        glyph[ei] = (alt, kind)
++        glyph[ei] = (alt, kind, gi)
+     held: dict[tuple, int] = {}
+@@ -457,3 +461,3 @@
+         if e.si in glyph:
+-            rule, kind = glyph[e.si]
++            rule, kind, gi = glyph[e.si]
+             held[line] = rule
+@@ -467,2 +471,3 @@
+             e.accidental = ACCID_XML[kind]
++            e.origins.append(("a", gi))
+
+@@ -586,2 +591,4 @@
+             used.add(c)
++            pairs[n][0].origins.append(("ts", c))
++            pairs[n][1].origins.append(("te", c))
+     for n, (e, f, nxt) in enumerate(pairs):
+@@ -673,2 +680,3 @@
+         for e in group:
++            e.origins.append(("beam", b.i))
+             claimed.add(id(e))
+@@ -714,2 +722,4 @@
+         nums.setdefault(c.staff, []).append((order[id(z)], num))
++        a.origins.append(("ss", c.i))
++        z.origins.append(("se", c.i))
+         a.slurs.append(("start", num))
+@@ -1590,3 +1600,3 @@
+ def _direction(meas, d, staff_no):
+-    x, kind, payload, below = d
++    x, kind, payload, below = d[:4]
+     if kind == "clef":

@@ -9,10 +9,10 @@ export const useLogStore = defineStore('log', () => {
   const errorCount = computed(() => entries.value.filter((e) => e.level === 'error').length)
   let nextLogId = 1
 
-  function addLog(message: string, level: LogEntry['level'] = 'info'): void {
+  function addLog(message: LogEntry['message'], level: LogEntry['level'] = 'info'): void {
     entries.value.push({
       id: nextLogId,
-      timestamp: new Date().toLocaleTimeString(),
+      timestamp: Date.now(),
       level,
       message,
     })
@@ -21,7 +21,7 @@ export const useLogStore = defineStore('log', () => {
     if (overflow > 0) entries.value.splice(0, overflow)
   }
 
-  function addError(message: string): void {
+  function addError(message: LogEntry['message']): void {
     addLog(message, 'error')
   }
 

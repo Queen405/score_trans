@@ -5,16 +5,28 @@ from dataclasses import dataclass
 from functools import lru_cache
 import hashlib
 from pathlib import Path
+from threading import Lock
+from collections.abc import Mapping
+from typing import Literal, Protocol
 
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.ttLib import TTFont
 
+from ....models.render.layout import DEFAULT_NOTE_WEIGHT, MIN_NOTE_WEIGHT, NoteFont
+
+from .system_fonts import load_system_arial
+
 logger = logging.getLogger(__name__)
 
 
 _FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
+FontFace = Literal["text", "sans", "arial", "arial-regular", "music"]
 _FONT_FILES = {
+    "sans": (
+        _FONT_DIR / "Arimo-VF.ttf",
+        "e43898b143ec826ac8cb4034816458a7047fbe0836558de2a1f8c6223ae3e0ca",
+    ),
     "text": (
         _FONT_DIR / "NotoSerifSC-VF.ttf",
         "050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9",
@@ -33,11 +45,30 @@ class GlyphPath:
     units_per_em: int
 
 
+class _Glyph(Protocol):
+    width: float
+
+    def draw(self, pen: BoundsPen | SVGPathPen) -> None: ...
+
+
+_InkBounds = tuple[float, float, float, float]
+
+
+def _merge_ink(previous: _InkBounds | None, current: _InkBounds) -> _InkBounds:
+    if previous is None:
+        return current
+    x0, y0, x1, y1 = previous
+    left, top, right, bottom = current
+    return min(x0, left), min(y0, top), max(x1, right), max(y1, bottom)
+
+
 class FontRegistry:
     def __init__(self) -> None:
+        # Lazy glyph loading mutates the shared FontTools tables and reader.
+        self._font_lock = Lock()
         self._fonts: dict[str, TTFont] = {}
         self._cmaps: dict[str, dict[int, str]] = {}
-        self._glyph_sets: dict[tuple[str, int], object] = {}
+        self._glyph_sets: dict[tuple[str, int], Mapping[str, _Glyph]] = {}
         for role, (path, expected_hash) in _FONT_FILES.items():
             if not path.is_file():
                 raise RuntimeError(f"缺少出版字体资产：{path}")
@@ -48,6 +79,15 @@ class FontRegistry:
             self._fonts[role] = font
             self._cmaps[role] = font.getBestCmap() or {}
 
+        for face, bold in (("arial", True), ("arial-regular", False)):
+            arial = load_system_arial(bold=bold)
+            if arial is not None:
+                self._fonts[face] = arial
+                self._cmaps[face] = arial.getBestCmap() or {}
+
+    def has_face(self, face: FontFace) -> bool:
+        return face in self._fonts
+
     @property
     def manifest_hash(self) -> str:
         digest = hashlib.sha256()
@@ -56,107 +96,102 @@ class FontRegistry:
         return digest.hexdigest()
 
     @lru_cache(maxsize=8192)
-    def measure(self, text: str, font_size: float, weight: int = 400) -> float:
-        return sum(self._advance_em(char, weight) for char in text) * font_size
+    def measure(
+        self, text: str, font_size: float, weight: int = 400, *, font: FontFace = "text"
+    ) -> float:
+        with self._font_lock:
+            return (
+                sum(self._advance_em(char, weight, font) for char in text) * font_size
+            )
 
     @lru_cache(maxsize=8192)
     def ink_bounds(
-        self, text: str, font_size: float, weight: int = 400
+        self, text: str, font_size: float, weight: int = 400, *, font: FontFace = "text"
     ) -> tuple[float, float, float, float]:
-        """Return text ink bounds relative to its start baseline.
+        """墨迹相对文字起点的边界。缺少轮廓的字符仍占用字宽。"""
+        with self._font_lock:
+            cursor = 0.0
+            bounds: _InkBounds | None = None
+            for char in text:
+                try:
+                    ink = self._glyph_ink(char, weight, font, cursor)
+                    if ink is not None:
+                        bounds = _merge_ink(bounds, ink)
+                except AssertionError:
+                    logger.warning(
+                        "跳过无法绘制轮廓的字形 %r (U+%04X)", char, ord(char)
+                    )
+                cursor += self._advance_em(char, weight, font)
+            if bounds is None:
+                return (0.0, 0.0, 0.0, 0.0)
+            left, top, right, bottom = bounds
+            return (
+                left * font_size,
+                top * font_size,
+                right * font_size,
+                bottom * font_size,
+            )
 
-        FontTools reports glyph coordinates with positive Y upwards.  SVG
-        scene coordinates use positive Y downwards, so the vertical bounds are
-        inverted here once and shared by all layout callers.
-        """
-
-        cursor_em = 0.0
-        left_em: float | None = None
-        top_em: float | None = None
-        right_em: float | None = None
-        bottom_em: float | None = None
-        for char in text:
-            try:
-                role, glyph_name = self._glyph(char)
-                font = self._fonts[role]
-                glyph_set = self._glyph_set(role, weight)
-                pen = BoundsPen(glyph_set)
-                glyph_set[glyph_name].draw(pen)
-                if pen.bounds is not None:
-                    x_min, y_min, x_max, y_max = pen.bounds
-                    units_per_em = int(font["head"].unitsPerEm)
-                    scale = 1.0 / units_per_em
-                    glyph_left = cursor_em + x_min * scale
-                    glyph_right = cursor_em + x_max * scale
-                    glyph_top = -y_max * scale
-                    glyph_bottom = -y_min * scale
-                    left_em = (
-                        glyph_left if left_em is None else min(left_em, glyph_left)
-                    )
-                    top_em = glyph_top if top_em is None else min(top_em, glyph_top)
-                    right_em = (
-                        glyph_right if right_em is None else max(right_em, glyph_right)
-                    )
-                    bottom_em = (
-                        glyph_bottom
-                        if bottom_em is None
-                        else max(bottom_em, glyph_bottom)
-                    )
-            except AssertionError:
-                logger.warning(
-                    f"FontTools failed to draw glyph {char!r} (U+{ord(char):04X}), "
-                    f"using fallback bounds (0, 0, 0, 0)"
-                )
-            cursor_em += self._advance_em(char, weight)
-        if left_em is None:
-            return (0.0, 0.0, 0.0, 0.0)
+    def _glyph_ink(
+        self, char: str, weight: int, font: FontFace, cursor: float
+    ) -> _InkBounds | None:
+        role, glyph_name = self._glyph(char, font)
+        glyphs = self._glyph_set(role, weight)
+        pen = BoundsPen(glyphs)
+        glyphs[glyph_name].draw(pen)
+        if pen.bounds is None:
+            return None
+        x_min, y_min, x_max, y_max = pen.bounds
+        scale = 1.0 / int(self._fonts[role]["head"].unitsPerEm)
+        # 字体以向上为正，SVG 以向下为正，只在这里转换一次。
         return (
-            left_em * font_size,
-            top_em * font_size,
-            right_em * font_size,
-            bottom_em * font_size,
+            cursor + x_min * scale,
+            -y_max * scale,
+            cursor + x_max * scale,
+            -y_min * scale,
         )
 
     @lru_cache(maxsize=8192)
     def paths(
-        self, text: str, weight: int = 400
+        self, text: str, weight: int = 400, *, font: FontFace = "text"
     ) -> tuple[tuple[GlyphPath, ...], float]:
-        cursor = 0.0
-        result: list[GlyphPath] = []
-        for char in text:
-            try:
-                role, glyph_name = self._glyph(char)
-                font = self._fonts[role]
-                units_per_em = int(font["head"].unitsPerEm)
-                glyph_set = self._glyph_set(role, weight)
-                advance = glyph_set[glyph_name].width
-                pen = SVGPathPen(glyph_set)
-                self._glyph_set(role, weight)[glyph_name].draw(pen)
-                path = pen.getCommands()
-                if path:
-                    result.append(GlyphPath(path, cursor, units_per_em))
-                cursor += advance / units_per_em
-            except AssertionError:
-                logger.warning(
-                    f"FontTools failed to draw glyph {char!r} (U+{ord(char):04X}), "
-                    f"skipping path generation"
-                )
-                continue
-        return tuple(result), cursor
+        with self._font_lock:
+            cursor = 0.0
+            result: list[GlyphPath] = []
+            for char in text:
+                try:
+                    role, glyph_name = self._glyph(char, font)
+                    ttfont = self._fonts[role]
+                    units_per_em = int(ttfont["head"].unitsPerEm)
+                    glyph_set = self._glyph_set(role, weight)
+                    advance = glyph_set[glyph_name].width
+                    pen = SVGPathPen(glyph_set)
+                    glyph_set[glyph_name].draw(pen)
+                    path = pen.getCommands()
+                    if path:
+                        result.append(GlyphPath(path, cursor, units_per_em))
+                    cursor += advance / units_per_em
+                except AssertionError:
+                    logger.warning(
+                        f"FontTools failed to draw glyph {char!r} (U+{ord(char):04X}), "
+                        f"skipping path generation"
+                    )
+                    continue
+            return tuple(result), cursor
 
-    def _glyph_set(self, role: str, weight: int):
+    def _glyph_set(self, role: str, weight: int) -> Mapping[str, _Glyph]:
         weight = max(200, min(900, weight))
         key = (role, weight)
         if key not in self._glyph_sets:
             font = self._fonts[role]
             self._glyph_sets[key] = font.getGlyphSet(
-                location={"wght": weight} if role == "text" else None
+                location={"wght": weight} if role in ("text", "sans") else None
             )
         return self._glyph_sets[key]
 
-    def _advance_em(self, char: str, weight: int = 400) -> float:
+    def _advance_em(self, char: str, weight: int, face: FontFace) -> float:
         try:
-            role, glyph_name = self._glyph(char)
+            role, glyph_name = self._glyph(char, face)
             font = self._fonts[role]
             advance = self._glyph_set(role, weight)[glyph_name].width
             return advance / int(font["head"].unitsPerEm)
@@ -167,14 +202,16 @@ class FontRegistry:
             )
             return 0.5
 
-    def _glyph(self, char: str) -> tuple[str, str]:
+    def _glyph(self, char: str, face: FontFace) -> tuple[str, str]:
         codepoint = ord(char)
-        for role in ("text", "music"):
-            glyph_name = self._cmaps[role].get(codepoint)
+        roles: tuple[str, ...] = ("text", "music")
+        if face != "text":
+            roles = (face, *roles)
+        for role in roles:
+            glyph_name = self._cmaps.get(role, {}).get(codepoint)
             if glyph_name:
                 return role, glyph_name
-        # Visible tofu is an intentional diagnostic fallback; layout never
-        # delegates to a machine-dependent system font.
+        # A missing glyph has a visible, measured fallback.
         replacement = self._cmaps["text"].get(ord("□"))
         if replacement:
             return "text", replacement
@@ -186,25 +223,47 @@ def font_registry() -> FontRegistry:
     return FontRegistry()
 
 
-def reset_font_registry_cache() -> None:
-    """Clear the font registry cache to force reinitialization.
+NOTE_FONT_WEIGHT = DEFAULT_NOTE_WEIGHT
+ACCIDENTAL_FONT_WEIGHT = 750
+DYNAMIC_FONT_WEIGHT = 520
 
-    Used when font loading errors occur due to cached corrupted state.
-    """
-    font_registry.cache_clear()
+
+def note_font_profile(
+    choice: NoteFont, weight: int = DEFAULT_NOTE_WEIGHT
+) -> tuple[FontFace, int, float]:
+    """Face, weight and optical width for score digits."""
+    if choice == "arial":
+        # System Arial comes in two static faces. Arimo supplies intermediate weights.
+        if weight in (MIN_NOTE_WEIGHT, DEFAULT_NOTE_WEIGHT):
+            face = "arial-regular" if weight == MIN_NOTE_WEIGHT else "arial"
+            if font_registry().has_face(face):
+                return face, weight, 1.0
+        return "sans", weight, 1.0
+    if choice == "noto-serif":
+        return "text", weight, 1.0
+    return "sans", weight, 0.84
+
+
+def publication_text_font(classes: str) -> FontFace:
+    if {"note", "part-name", "part-name-line"}.intersection(classes.split()):
+        return "sans"
+    return "text"
 
 
 _ROLE_WEIGHTS = {
-    "note": 500,
+    "note": NOTE_FONT_WEIGHT,
+    "accidental": ACCIDENTAL_FONT_WEIGHT,
     "score-title": 700,
-    "score-meta": 500,
+    "score-title-line": 700,
     "part-name": 500,
+    "part-name-line": 500,
     "measure-no": 500,
     "repeat-count": 500,
     "page-number": 400,
     "lyric": 500,
     "annotation": 400,
     "measure-attribute": 500,
+    "dynamic": DYNAMIC_FONT_WEIGHT,
 }
 
 

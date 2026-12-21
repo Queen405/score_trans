@@ -1,28 +1,42 @@
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+from hashlib import sha256
+from itertools import groupby
 import re
 from html import escape
+from typing import cast
 
 from ....models.render.layout import PUBLICATION_ENGINE_VERSION
-from .fonts import font_registry, publication_text_weight
+from .fonts import (
+    FontFace,
+    font_registry,
+    publication_text_font,
+    publication_text_weight,
+)
 from .scene import PublicationScene, SceneNode
 from .style import PublicationStyle
 
 _CSS = """
 .page-background{fill:#fff}.score-title{font-weight:700;letter-spacing:.08em}
 .score-meta,.measure-attribute,.part-name,.measure-no,.repeat-count,.annotation,.lyric{fill:#181818}
-.note,.accidental,.score-title,.score-meta,.part-name,.measure-no,.repeat-count,.annotation,.lyric,.tuplet-number,.dynamic,.technique{font-family:ScoreTransNotoSerif,serif}
-.music-symbol{font-family:ScoreTransBravura,serif}.note{font-weight:500}
-.measure,.system-bracket,.system-connector,.duration-line,.beam-line,.extension-line,.ending-line,.ending-hook,.repeat-dot,.staff-line{stroke:#171717;fill:none;stroke-linecap:round}
-.slide{stroke:#171717;stroke-width:1.8;fill:none;stroke-linecap:round}.tie,.slur{fill:#171717;stroke:none}
+.accidental,.score-title,.measure-no,.repeat-count,.annotation,.lyric,.tuplet-number,.dynamic,.technique{font-family:ScoreTransNotoSerif,serif}
+.music-symbol{font-family:ScoreTransBravura,serif}
+.measure{stroke:#171717;fill:none}
+.duration-line,.beam-line,.extension-line,.ending-line,.ending-hook,.staff-line{stroke:#171717;fill:none;stroke-linecap:round}
+.score-meter-rule{stroke:#181818;fill:none;stroke-linecap:butt}
+.system-connector{stroke:#171717;fill:none;stroke-linecap:butt}
+.slide{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}.tie,.slur,.trill-wavy{fill:#171717;stroke:none}
 .performance-mark-stroke{stroke:#171717;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .performance-mark-fill{fill:#171717;stroke:none}
-.tuplet-bracket{stroke:#171717;stroke-width:1.4;fill:none;stroke-linecap:round}.octave-dot,.rhythm-dot{fill:#171717}
+.tuplet-bracket{stroke:#171717;fill:none;stroke-linecap:round}.octave-dot,.rhythm-dot{fill:#171717}
 .playback-current .note{fill:#1677ff}.source-highlight{filter:drop-shadow(0 0 3px #ff9f1a)}
 """.strip()
 
 _CSS_RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _SIMPLE_CLASS_SELECTOR_RE = re.compile(r"\.([A-Za-z0-9_-]+)")
+_DRAWING_METADATA_RE = re.compile(r' (?:data|aria)-[\w-]+="[^"]*"')
 
 # MuPDF 不解析 <style> 块，导出 PDF/PNG 时这些绘制属性必须内联到元素上；
 # font-family/font-weight 等排版属性对字形路径无意义（且引擎不引用系统字体），不内联。
@@ -80,17 +94,50 @@ def _inline_class_styles(
 
 def scene_to_svg(scene: PublicationScene, style: PublicationStyle) -> str:
     scale = scene.coordinate_scale
-    body = "\n".join(_node_to_svg(node, 2, scale) for node in scene.nodes)
+    drawings: list[str] = []
+    groups: list[str] = []
+    for key, nodes in groupby(scene.nodes, key=lambda node: node.measure_key):
+        drawing = "\n".join(_node_to_svg(node, 2, scale) for node in nodes)
+        drawings.append(drawing)
+        if key is None:
+            groups.append(drawing)
+        else:
+            indented = "\n".join(f"  {line}" for line in drawing.split("\n"))
+            groups.append(f'    <g data-measure-key="{key}">\n{indented}\n    </g>')
+    body = "\n".join(groups)
     playback_attrs = (
         f' data-playback-version="1" data-playback-ppq="{scene.playback_ppq}"'
     )
     if scene.playback_start_tick is not None and scene.playback_end_tick is not None:
         playback_attrs += f' data-playback-start-tick="{scene.playback_start_tick}" data-playback-end-tick="{scene.playback_end_tick}"'
+    layout_attrs = ""
+    if scene.layout_bottom_limits is not None:
+        margin, footer = scene.layout_bottom_limits
+        geometry = _DRAWING_METADATA_RE.sub("", "\n".join(drawings))
+        fingerprint = sha256(
+            f"{scene.width:g}:{scene.height:g}:{scale:g}\n{geometry}".encode()
+        ).hexdigest()
+        layout_attrs = (
+            f' data-layout-drawing="{fingerprint}"'
+            f' data-layout-margin-y="{margin * scale:g}"'
+            f' data-layout-footer-y="{footer * scale:g}"'
+            f' data-layout-features="{escape(" ".join(scene.layout_features), quote=True)}"'
+        )
+        if scene.layout_header_gap is not None:
+            header_bottom, first_system_top = scene.layout_header_gap
+            layout_attrs += (
+                f' data-layout-header-bottom-y="{header_bottom * scale:g}"'
+                f' data-layout-first-system-top-y="{first_system_top * scale:g}"'
+            )
+    boxes = json.dumps(
+        [asdict(box) for box in scene.measure_boxes], separators=(",", ":")
+    )
+    edit_attrs = f' data-measure-edit-boxes="{escape(boxes, quote=True)}"'
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{scene.width:g}" '
         f'height="{scene.height:g}" viewBox="0 0 {scene.width:g} {scene.height:g}" '
         f'data-render-engine="publication" data-engine-version="{PUBLICATION_ENGINE_VERSION}" '
-        f'data-layout-key="{escape(scene.layout_key, quote=True)}"{playback_attrs}>\n'
+        f'data-layout-key="{escape(scene.layout_key, quote=True)}"{playback_attrs}{layout_attrs}{edit_attrs}>\n'
         f"  <style>{_CSS}</style>\n"
         f'  <g class="publication-content" transform="scale({scale:g})">\n'
         f"{body}\n  </g>\n</svg>"
@@ -116,9 +163,16 @@ def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
     size = float(node.attrs.get("font-size", 16))
     scale_x = float(node.attrs.get("data-scale-x", 1.0))
     scale_y = float(node.attrs.get("data-scale-y", 1.0))
+    shear_x = float(node.attrs.get("data-shear-x", 0.0))
     anchor = str(node.attrs.get("text-anchor", "start"))
-    weight = publication_text_weight(str(node.attrs.get("class", "")))
-    glyphs, advance = font_registry().paths(node.text, weight)
+    classes = str(node.attrs.get("class", ""))
+    weight = int(node.attrs.get("data-font-weight", publication_text_weight(classes)))
+    font = cast(
+        FontFace, node.attrs.get("data-font-face", publication_text_font(classes))
+    )
+    glyphs, advance = font_registry().paths(
+        node.glyph_text or node.text, weight, font=font
+    )
     offset = (
         -advance / 2 if anchor == "middle" else (-advance if anchor == "end" else 0.0)
     )
@@ -127,11 +181,13 @@ def _node_to_svg(node: SceneNode, indent: int, metadata_scale: float) -> str:
         for key, value in node.attrs.items()
         if key not in {"x", "y", "font-size", "text-anchor"}
     }
-    group_attrs["aria-label"] = node.text
+    group_attrs.setdefault("aria-label", node.text)
     group_attrs["data-font-size"] = size * metadata_scale
     group_attrs["data-font-weight"] = weight
+    shear = f" matrix(1 0 {shear_x:g} 1 0 0)" if shear_x else ""
     group_attrs["transform"] = (
-        f"translate({x:g} {y:g}) scale({size * scale_x:g} {-size * scale_y:g}) translate({offset:g} 0)"
+        f"translate({x:g} {y:g}){shear} "
+        f"scale({size * scale_x:g} {-size * scale_y:g}) translate({offset:g} 0)"
     )
     group_attrs = _inline_class_styles(
         _scaled_metadata_attrs(group_attrs, metadata_scale)

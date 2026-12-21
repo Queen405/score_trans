@@ -33,6 +33,7 @@ import org.audiveris.omr.log.LogUtil;
 import org.audiveris.omr.run.RunTable;
 import org.audiveris.omr.score.Page;
 import org.audiveris.omr.score.PageRef;
+import org.audiveris.omr.score.ScoreTransOverlayExporter;
 import org.audiveris.omr.sheet.Params.SheetParams;
 import org.audiveris.omr.sheet.Picture.ImageKey;
 import org.audiveris.omr.sheet.Picture.TableKey;
@@ -61,7 +62,6 @@ import org.audiveris.omr.util.Version;
 import org.audiveris.omr.util.ZipFileSystem;
 import org.audiveris.omr.util.param.IntegerParam;
 import org.audiveris.omr.util.param.Param;
-import org.audiveris.omr.util.param.StringParam;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,6 +75,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.StringJoiner;
 import java.util.List;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -90,7 +91,7 @@ import javax.xml.bind.annotation.XmlAccessType;
 import javax.xml.bind.annotation.XmlAccessorType;
 import javax.xml.bind.annotation.XmlAttribute;
 import javax.xml.bind.annotation.XmlElement;
-import javax.xml.bind.annotation.XmlList;
+import javax.xml.bind.annotation.adapters.XmlAdapter;
 import javax.xml.bind.annotation.adapters.XmlJavaTypeAdapter;
 
 /**
@@ -165,9 +166,9 @@ public class SheetStub
     /**
      * This is the sequence of steps already performed on this sheet.
      */
-    @XmlList
     @XmlElement(name = "steps")
-    private final EnumSet<OmrStep> doneSteps = EnumSet.noneOf(OmrStep.class);
+    @XmlJavaTypeAdapter(StepsAdapter.class)
+    private EnumSet<OmrStep> doneSteps = EnumSet.noneOf(OmrStep.class);
 
     /**
      * List of logical references to the pages contained in the corresponding sheet.
@@ -225,11 +226,6 @@ public class SheetStub
     @Deprecated
     @XmlElement(name = "beam-specification")
     private IntegerParam old_beamSpecification;
-
-    /** Deprecated, replaced by SheetStub parameters structure. */
-    @Deprecated
-    @XmlElement(name = "ocr-languages")
-    private StringParam old_ocrLanguages;
 
     /** Deprecated, replaced by SheetStub parameters structure. */
     @Deprecated
@@ -517,6 +513,16 @@ public class SheetStub
             });
 
             future.get(timeout, TimeUnit.SECONDS);
+
+            final String previewDir = System.getenv("SCORE_TRANS_LIVE_OVERLAY_DIR");
+            if (OMR.gui == null && previewDir != null) {
+                switch (step) {
+                    case GRID, HEADERS, BEAMS, HEADS, STEMS, CURVES, SYMBOLS, RHYTHMS ->
+                            ScoreTransOverlayExporter.exportProgress(
+                                    sheet, getNumber(), step.name(), Path.of(previewDir));
+                    default -> System.out.println("SCORE_TRANS_STEP_DONE " + step.name());
+                }
+            }
 
             // At end of each step, save sheet to disk?
             if ((OMR.gui == null) && Main.getCli().isSave()) {
@@ -850,32 +856,6 @@ public class SheetStub
     public int getNumber ()
     {
         return number;
-    }
-
-    //-----------------//
-    // getOcrLanguages //
-    //-----------------//
-    /**
-     * Report the OCR language(s) specification defined at sheet level if any.
-     *
-     * @return the OCR language(s) specification
-     */
-    public String getOcrLanguages ()
-    {
-        return getOcrLanguagesParam().getValue();
-    }
-
-    //----------------------//
-    // getOcrLanguagesParam //
-    //----------------------//
-    /**
-     * Report the OCR language(s) specification parameter defined at sheet level if any.
-     *
-     * @return the OCR language(s) specification parameter
-     */
-    public Param<String> getOcrLanguagesParam ()
-    {
-        return parameters.ocrLanguages;
     }
 
     //-------------//
@@ -1320,11 +1300,6 @@ public class SheetStub
             old_beamSpecification = null;
         }
 
-        if (old_ocrLanguages != null) {
-            upgradeParameters().ocrLanguages = old_ocrLanguages;
-            old_ocrLanguages = null;
-        }
-
         if (old_switches != null) {
             upgradeParameters().switches = old_switches;
             old_switches = null;
@@ -1745,6 +1720,36 @@ public class SheetStub
         private final Constant.Boolean printWatch = new Constant.Boolean(
                 false,
                 "Should we print out the stop watch");
+    }
+
+    /**
+     * Reads completed steps from persisted OMR books. The retired text stage can be
+     * skipped without losing the later completed steps or reprocessing the saved graph.
+     */
+    public static class StepsAdapter
+            extends XmlAdapter<String, EnumSet<OmrStep>>
+    {
+        @Override
+        public EnumSet<OmrStep> unmarshal (String value)
+        {
+            final EnumSet<OmrStep> steps = EnumSet.noneOf(OmrStep.class);
+            if (value != null && !value.isBlank()) {
+                for (String name : value.strip().split("\\s+")) {
+                    if (!name.equals("TEXTS")) {
+                        steps.add(OmrStep.valueOf(name));
+                    }
+                }
+            }
+            return steps;
+        }
+
+        @Override
+        public String marshal (EnumSet<OmrStep> steps)
+        {
+            final StringJoiner names = new StringJoiner(" ");
+            steps.forEach(step -> names.add(step.name()));
+            return names.toString();
+        }
     }
 
     //------------//

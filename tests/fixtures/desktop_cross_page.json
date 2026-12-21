@@ -1,0 +1,21 @@
+{
+  "source": "// @page 1 name=\"p1.png\"\n// @part 1 name=\"A\"\n\\< 1 2 3 4 |\n// @part 2 name=\"B\"\n\\8+ 5 6 7 1 |\n// @page 2 name=\"p2.png\"\n// @part 1 name=\"A\" group = 1\n5 6 7 1 \\! |\n// @part 2 name=\"B\" group=1\n1 2 3 4 \\8! |",
+  "pages": [
+    {
+      "input_file_name": "p1.png",
+      "source_page_index": 0,
+      "jianpu_text": "// @part 1 name=\"A\"\n\\< 1 2 3 4 |\n// @part 2 name=\"B\"\n\\8+ 5 6 7 1 |",
+      "text_anchors": [],
+      "text_attachments": [],
+      "include_ocr_text": false
+    },
+    {
+      "input_file_name": "p2.png",
+      "source_page_index": 1,
+      "jianpu_text": "// @part 1 name=\"A\" group = 1\n5 6 7 1 \\! |\n// @part 2 name=\"B\" group=1\n1 2 3 4 \\8! |",
+      "text_anchors": [],
+      "text_attachments": [],
+      "include_ocr_text": false
+    }
+  ]
+}

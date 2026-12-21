@@ -1,41 +1,29 @@
-# Score Trans Domain
+# Score Trans 术语与数据关系
 
-Score Trans converts score source material into an editable Jianpu workspace and paginated render output.
+[文档目录](docs/README.md) · [架构](docs/architecture.md) · [代码导航](docs/file-by-file.md)
 
-## Language
+## 用什么对象回答问题
 
-**Score Workspace**:
-The in-memory editing state for one or more source pages, their Jianpu text, history identity, and render output.
-_Avoid_: Task state, temporary page state
+| 术语 | 含义 | 示例 |
+| --- | --- | --- |
+| 工作区（workspace） | 桌面进程中正在使用的批次、源页、选择和编辑状态 | 当前选中了哪个批次 |
+| 批次（batch） | 按顺序一起编辑的一组源页及其连续简谱正文 | 一份多页扫描谱或一份手写谱 |
+| 源页（source page） | 一页输入或工作台中的手写页，持有本页的识别结果 | PDF 拆出的第三张图 |
+| 历史页（history page） | 源页保存后在历史库中的记录 | 重新打开时用于恢复源页 |
+| 渲染页（render page） | 排版器对连续正文分页后生成的 SVG 页面 | PDF 导出的第二页 |
+| 分谱（part） | 有独立名称、顺序和小节序列的音乐部分 | 人声、钢琴 |
+| 声线（voice） | 同一小节内从起点独立计时的事件序列 | 用 `&` 隔开的上下声线 |
+| 来源锚点（source anchor） | 关联原谱对象、正文区间和绘制元素的定位信息 | 某个和弦内的一个音级 |
+| 正文快照（snapshot） | 特定保存时点的批次简谱文本 | 「历史版本」中的一条记录 |
 
-**Source Page**:
-One uploaded or PDF-derived page that may produce MusicXML and Jianpu text.
-_Avoid_: Render page, history page
+## 例子
 
-**Recognition Batch**:
-An ordered group of Source Pages recognized and edited as one score.
-_Avoid_: Task batch
+一份两页 PDF 可以转换成一个批次。识别成功后，两张图片各对应一个源页。保存后可以通过各自的历史页记录找回。若调整页边距后排为三页，第三张渲染页仍可以包含第二个源页的音符。
 
-**Render Page**:
-One paginated SVG page produced from the current Jianpu text, which may span multiple Source Pages.
-_Avoid_: Source page
+因此，拖动历史页时要连同它对应的简谱段落一起移动。播放翻页则要查找当前音符所在的渲染页。二者不能共用页码推算。
 
-**History Page**:
-The persisted record corresponding to one Source Page within a Recognition Batch.
-_Avoid_: Render page
+## 计数与偏移
 
-## Relationships
-
-- A **Recognition Batch** contains one or more **Source Pages**
-- A **Score Workspace** holds one active **Recognition Batch**
-- A **Source Page** may have one **History Page**
-- A **Recognition Batch** produces one or more **Render Pages**
-
-## Example dialogue
-
-> **Dev:** “Does the second Render Page belong to the second Source Page?”
-> **Domain expert:** “Not necessarily — Render Pages are repaginated from the whole Recognition Batch.”
-
-## Flagged ambiguities
-
-- “page” previously meant Source Page, History Page, and Render Page; use the qualified terms above.
+- 正文中的 `// @page 1` 和 `// @part 1` 从 1 开始。工作台数组和请求中的 `page_index` 从 0 开始。历史记录 ID 与数组下标分别保存。
+- 简谱编辑器使用 UTF-16 偏移，区间含起点、不含终点。传给后端时保留原文换行和字符，特别注意标题中的表情符号。
+- 演奏时间随反复展开。谱面时间按写出的顺序推进。两者通过[播放定位标记](docs/midi-playback.md)关联。

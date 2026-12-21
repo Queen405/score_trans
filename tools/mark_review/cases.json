@@ -1,0 +1,492 @@
+[
+  {
+    "id": "accent",
+    "instrument": "erhu",
+    "label": "重音",
+    "mark": ">",
+    "note": "3"
+  },
+  {
+    "id": "tenuto",
+    "instrument": "erhu",
+    "label": "保持",
+    "mark": "-",
+    "note": "3"
+  },
+  {
+    "id": "staccato",
+    "instrument": "erhu",
+    "label": "断音/顿弓",
+    "mark": ".",
+    "note": "3"
+  },
+  {
+    "id": "staccatissimo",
+    "instrument": "erhu",
+    "label": "短断音",
+    "mark": "!",
+    "note": "3"
+  },
+  {
+    "id": "turn",
+    "instrument": "erhu",
+    "label": "回音",
+    "mark": "t",
+    "note": "3"
+  },
+  {
+    "id": "inverted-turn",
+    "instrument": "erhu",
+    "label": "逆回音",
+    "mark": "t'",
+    "note": "3"
+  },
+  {
+    "id": "trill-mark",
+    "instrument": "erhu",
+    "label": "颤音tr",
+    "mark": "r",
+    "note": "3"
+  },
+  {
+    "id": "fermata",
+    "instrument": "erhu",
+    "label": "延音记号",
+    "mark": "f",
+    "note": "3"
+  },
+  {
+    "id": "tremolo",
+    "instrument": "erhu",
+    "label": "颤弓（抖弓）",
+    "mark": "l",
+    "note": "3"
+  },
+  {
+    "id": "continuous-slide",
+    "instrument": "erhu",
+    "label": "连线滑音",
+    "mark": "lh",
+    "note": "3 ^lh 5",
+    "expect": "span:slide"
+  },
+  {
+    "id": "down-bow",
+    "instrument": "erhu",
+    "label": "拉弓（出弓）",
+    "mark": "lg",
+    "note": "3"
+  },
+  {
+    "id": "up-bow",
+    "instrument": "erhu",
+    "label": "推弓（入弓）",
+    "mark": "tg",
+    "note": "3"
+  },
+  {
+    "id": "throw-bow",
+    "instrument": "erhu",
+    "label": "抛弓",
+    "mark": "pg",
+    "note": "3"
+  },
+  {
+    "id": "fingering-1",
+    "instrument": "erhu",
+    "label": "1指",
+    "mark": "1",
+    "note": "3"
+  },
+  {
+    "id": "fingering-2",
+    "instrument": "erhu",
+    "label": "2指",
+    "mark": "2",
+    "note": "3"
+  },
+  {
+    "id": "fingering-3",
+    "instrument": "erhu",
+    "label": "3指",
+    "mark": "3",
+    "note": "3"
+  },
+  {
+    "id": "fingering-4",
+    "instrument": "erhu",
+    "label": "4指",
+    "mark": "4",
+    "note": "3"
+  },
+  {
+    "id": "natural-harmonic",
+    "instrument": "erhu",
+    "label": "自然泛音",
+    "mark": "zr",
+    "note": "3"
+  },
+  {
+    "id": "artificial-harmonic",
+    "instrument": "erhu",
+    "label": "人工泛音",
+    "mark": "rg",
+    "note": "3"
+  },
+  {
+    "id": "pluck",
+    "instrument": "erhu",
+    "label": "弹弦/拨弦",
+    "mark": "bx",
+    "note": "3"
+  },
+  {
+    "id": "scoop",
+    "instrument": "erhu",
+    "label": "上滑音",
+    "mark": "sh",
+    "note": "3"
+  },
+  {
+    "id": "plop",
+    "instrument": "erhu",
+    "label": "下滑音",
+    "mark": "xh",
+    "note": "3"
+  },
+  {
+    "id": "finger-pad-slide",
+    "instrument": "erhu",
+    "label": "垫指滑音",
+    "mark": "dh",
+    "note": "3"
+  },
+  {
+    "id": "doit",
+    "instrument": "erhu",
+    "label": "大上滑音",
+    "mark": "ds",
+    "note": "3"
+  },
+  {
+    "id": "falloff",
+    "instrument": "erhu",
+    "label": "大下滑音",
+    "mark": "dx",
+    "note": "3"
+  },
+  {
+    "id": "lower-return-slide",
+    "instrument": "erhu",
+    "label": "下回转滑音",
+    "mark": "hx",
+    "note": "3"
+  },
+  {
+    "id": "upper-return-slide",
+    "instrument": "erhu",
+    "label": "上回转滑音",
+    "mark": "hs",
+    "note": "3"
+  },
+  {
+    "id": "upper-trill",
+    "instrument": "erhu",
+    "label": "上颤音",
+    "mark": "sc",
+    "note": "3"
+  },
+  {
+    "id": "lower-trill",
+    "instrument": "erhu",
+    "label": "下颤音",
+    "mark": "xc",
+    "note": "3"
+  },
+  {
+    "id": "open-string",
+    "instrument": "erhu",
+    "label": "空弦",
+    "mark": "kx",
+    "note": "3"
+  },
+  {
+    "id": "inner-string",
+    "instrument": "erhu",
+    "label": "内弦",
+    "mark": "nx",
+    "note": "3"
+  },
+  {
+    "id": "outer-string",
+    "instrument": "erhu",
+    "label": "外弦",
+    "mark": "wx",
+    "note": "3"
+  },
+  {
+    "id": "breath-mark",
+    "instrument": "erhu",
+    "label": "间歇记号",
+    "mark": "jx",
+    "note": "3"
+  },
+  {
+    "id": "hook-string",
+    "instrument": "erhu",
+    "label": "勾弦",
+    "mark": "gx",
+    "note": "3"
+  },
+  {
+    "id": "tremolo-measure",
+    "instrument": "erhu",
+    "label": "整小节颤弓简写",
+    "mark": "(^l)",
+    "note": "3",
+    "measure": true
+  },
+  {
+    "id": "tremolo",
+    "instrument": "ruan",
+    "label": "轮指",
+    "mark": "l",
+    "note": "3"
+  },
+  {
+    "id": "continuous-slide",
+    "instrument": "ruan",
+    "label": "滑音",
+    "mark": "lh",
+    "note": "3 ^lh 5",
+    "expect": "span:slide"
+  },
+  {
+    "id": "natural-harmonic",
+    "instrument": "ruan",
+    "label": "泛音",
+    "mark": "zr",
+    "note": "3"
+  },
+  {
+    "id": "string-sweep",
+    "instrument": "ruan",
+    "label": "扫弦",
+    "mark": "sx",
+    "note": "3"
+  },
+  {
+    "id": "arpeggio",
+    "instrument": "ruan",
+    "label": "琶音",
+    "mark": "py",
+    "note": "[3+5+7]",
+    "chord": true
+  },
+  {
+    "id": "tremolo-measure",
+    "instrument": "ruan",
+    "label": "整小节轮指简写",
+    "mark": "(^l)",
+    "note": "3",
+    "measure": true
+  },
+  {
+    "id": "tremolo",
+    "instrument": "guzheng",
+    "label": "摇指",
+    "mark": "l",
+    "note": "3"
+  },
+  {
+    "id": "continuous-slide",
+    "instrument": "guzheng",
+    "label": "有时值滑音（上行）",
+    "mark": "lh",
+    "note": "3 ^lh 5",
+    "expect": "span:slide"
+  },
+  {
+    "id": "continuous-slide-down",
+    "instrument": "guzheng",
+    "label": "有时值滑音（下行）",
+    "mark": "lh",
+    "note": "5 ^lh 3",
+    "expect": "span:slide"
+  },
+  {
+    "id": "natural-harmonic",
+    "instrument": "guzheng",
+    "label": "泛音",
+    "mark": "zr",
+    "note": "3"
+  },
+  {
+    "id": "scoop",
+    "instrument": "guzheng",
+    "label": "上滑音",
+    "mark": "sh",
+    "note": "3"
+  },
+  {
+    "id": "plop",
+    "instrument": "guzheng",
+    "label": "下滑音",
+    "mark": "xh",
+    "note": "3"
+  },
+  {
+    "id": "guzheng-sweep-tremolo",
+    "instrument": "guzheng",
+    "label": "扫摇",
+    "mark": "sy",
+    "note": "3"
+  },
+  {
+    "id": "string-sweep",
+    "instrument": "guzheng",
+    "label": "扫弦",
+    "mark": "sx",
+    "note": "3"
+  },
+  {
+    "id": "string-sweep",
+    "instrument": "guzheng",
+    "label": "扫弦（四音和弦）",
+    "mark": "sx",
+    "note": "[3+5+7+1']",
+    "chord": true
+  },
+  {
+    "id": "guzheng-double-tuo",
+    "instrument": "guzheng",
+    "label": "双托",
+    "mark": "st",
+    "note": "[3+5]",
+    "chord": true
+  },
+  {
+    "id": "guzheng-double-mo",
+    "instrument": "guzheng",
+    "label": "双抹",
+    "mark": "sm",
+    "note": "[3+5]",
+    "chord": true
+  },
+  {
+    "id": "arpeggio",
+    "instrument": "guzheng",
+    "label": "琶音",
+    "mark": "py",
+    "note": "[3+5+7]",
+    "chord": true
+  },
+  {
+    "id": "guzheng-board-front-flower",
+    "instrument": "guzheng",
+    "label": "花指板前花",
+    "mark": "bq",
+    "note": "3"
+  },
+  {
+    "id": "guzheng-on-beat-flower",
+    "instrument": "guzheng",
+    "label": "花指正板花",
+    "mark": "zb",
+    "note": "3"
+  },
+  {
+    "id": "guzheng-ascending-scrape",
+    "instrument": "guzheng",
+    "label": "上行刮奏",
+    "mark": "sg",
+    "note": "3"
+  },
+  {
+    "id": "guzheng-descending-scrape",
+    "instrument": "guzheng",
+    "label": "下行刮奏",
+    "mark": "xg",
+    "note": "3"
+  },
+  {
+    "id": "guzheng-vibrato",
+    "instrument": "guzheng",
+    "label": "颤音（揉弦）",
+    "mark": "cy",
+    "note": "3"
+  },
+  {
+    "id": "tremolo-measure",
+    "instrument": "guzheng",
+    "label": "整小节摇指简写",
+    "mark": "(^l)",
+    "note": "3",
+    "measure": true
+  },
+  {
+    "id": "marcato",
+    "instrument": "erhu",
+    "label": "倍重音",
+    "mark": "bz",
+    "note": "3"
+  },
+  {
+    "id": "reverse-arpeggio",
+    "instrument": "guzheng",
+    "label": "逆琶音",
+    "mark": "pyx",
+    "note": "[3+5+7]",
+    "chord": true
+  },
+  {
+    "id": "long-trill",
+    "instrument": "erhu",
+    "label": "长颤音起止与波线",
+    "mark": "rl/re",
+    "note": "1 2 3",
+    "body": "^rl 1 2 ^re 3 0 |",
+    "baseBody": "1 2 3 0 |",
+    "expect": "span:trill"
+  },
+  {
+    "id": "grace-before",
+    "instrument": "erhu",
+    "label": "前复倚音",
+    "mark": "q{2,#3}",
+    "note": "1",
+    "body": "^q{2,#3} 1 0 0 0 |",
+    "baseBody": "1 0 0 0 |",
+    "expect": "grace"
+  },
+  {
+    "id": "grace-after",
+    "instrument": "erhu",
+    "label": "后复倚音",
+    "mark": "h{2,3}",
+    "note": "1",
+    "body": "^h{2,3} 1 0 0 0 |",
+    "baseBody": "1 0 0 0 |",
+    "expect": "grace"
+  },
+  {
+    "id": "micro-staccato",
+    "instrument": "erhu",
+    "label": "微断音（连线加断音）",
+    "mark": "slur+staccato",
+    "note": "1 2",
+    "body": "^. (1 ^. 2) 0 0 |",
+    "baseBody": "1 2 0 0 |",
+    "expect": "span:slur"
+  },
+  {
+    "id": "slur-technical-stack",
+    "instrument": "erhu",
+    "label": "断音在下、弓法在连线上",
+    "mark": "slur+staccato+bow",
+    "note": "1 2",
+    "body": "^. ^lg (1 2) 0 0 |",
+    "baseBody": "1 2 0 0 |",
+    "expect": "span:slur"
+  }
+]

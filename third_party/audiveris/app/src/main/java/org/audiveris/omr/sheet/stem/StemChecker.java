@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.stem;
 
 import org.audiveris.omr.check.Check;
@@ -238,6 +243,23 @@ public class StemChecker
 
     //~ Static Methods -----------------------------------------------------------------------------
 
+    //-----------------//
+    // getMaxThickness //
+    //-----------------//
+    /**
+     * Report the maximum thickness used to gather and check stem sections.
+     * <p>
+     * A nominally one-pixel stem can straddle two columns. The sampling strip
+     * must also contain a pixel when the fitted line falls between columns.
+     *
+     * @param scale sheet scale
+     * @return local thickness limit in pixels
+     */
+    static int getMaxThickness (Scale scale)
+    {
+        return Math.max(2, scale.getMaxStem());
+    }
+
     //------------//
     // getMaxYGap //
     //------------//
@@ -340,7 +362,7 @@ public class StemChecker
             final int dx = scale.toPixels(constants.beltMarginDx);
             final Point2D start = stick.getStartPoint(VERTICAL);
             final Point2D stop = stick.getStopPoint(VERTICAL);
-            final double halfWidth = (scale.getMaxStem() - 1) / 2.0;
+            final double halfWidth = (getMaxThickness(scale) - 1) / 2.0;
 
             {
                 // Sanity check

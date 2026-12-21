@@ -1,16 +1,4 @@
-"""多声部往返不变量测试。
-
-守护这条链路：MusicXML → 简谱文本 → MusicXML。
-
-背景见 docs/multi-part-audit-2026-09.md。该文档记录了多声部功能的问题清单，
-其中 P0 级别的缺陷（voice 塌缩、低音谱号丢失、声部名丢失）正是被本文件
-标记为 xfail 的用例。
-
-xfail(strict=True) 的意义：
-  - 缺陷未修复时，用例失败 → 计为 xfail，CI 保持绿色；
-  - 缺陷修复后，用例通过 → 计为 XPASS，strict 模式让 CI 报错，
-    强制回来删掉 xfail 标记，避免"修好了却没人知道"。
-"""
+"""多声部往返不变量。MusicXML 经可编辑简谱回写后保留谱表、声线和起拍。"""
 
 from __future__ import annotations
 
@@ -18,7 +6,6 @@ import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-import pytest
 
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
 from score_trans.domain.parse.musicxml import musicxml_to_scores
@@ -179,8 +166,6 @@ POLYPHONIC_MEASURE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 </score-partwise>
 """
 
-AUDIT_DOC = "docs/multi-part-audit-2026-09.md"
-
 
 # --------------------------------------------------------------------------
 # 辅助函数
@@ -290,11 +275,67 @@ def test_polyphonic_score_auto_mode_uses_voice_lanes() -> None:
     assert "h1 h3 & w5 |" in document.text
 
 
-def test_polyphonic_score_preserve_mode_uses_voice_lanes() -> None:
-    """preserve 模式：只要存在多个 voice 就按声线输出。"""
-    scores = musicxml_to_scores(TWO_VOICES_XML)
+def test_preserve_mode_keeps_silent_voices_and_fills_empty_beats() -> None:
+    xml = TWO_VOICES_XML.replace(
+        "</measure>",
+        """</measure>
+        <measure number="2">
+          <note><pitch><step>G</step><octave>4</octave></pitch>
+            <duration>16</duration><voice>1</voice></note>
+          <backup><duration>16</duration></backup>
+          <forward><duration>4</duration></forward>
+          <note><rest/><duration>4</duration><voice>3</voice></note>
+        </measure>""",
+        1,
+    )
+
+    scores = musicxml_to_scores(xml)
     document = scores_to_jianpu_document(scores, polyphony_mode="preserve")
-    assert "h1 h3 & w5 |" in document.text
+    restored = [part.score for part in parse_jianpu_parts(document.text)]
+    assert _pitches_by_part(restored) == [[(1, 0), (3, 0), (5, 0)], [(5, 0)], []]
+    for row, bar in [(1, 1), (2, 0), (2, 1)]:
+        events = restored[row].measures[bar].events
+        assert [(e.start, e.duration, e.kind, e.hidden) for e in events] == [
+            (Fraction(n), Fraction(1), "rest", False) for n in range(4)
+        ]
+
+
+def test_preserve_mode_merges_rests_without_moving_notes_or_losing_source_ids() -> None:
+    xml = """<score-partwise><part id="P1"><measure number="1">
+      <attributes><divisions>4</divisions><time><beats>3</beats><beat-type>8</beat-type></time></attributes>
+      <note><rest measure="yes"/><duration>6</duration><voice>1</voice></note>
+      </measure><measure number="2">
+      <note id="st__n-s1-i10"><rest/><duration>1</duration><voice>1</voice></note>
+      <note id="st__n-s1-i11"><rest/><duration>2</duration><voice>1</voice></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration><voice>1</voice></note>
+      </measure><measure number="3">
+      <note><rest/><duration>2</duration><voice>1</voice></note>
+      <note><rest/><duration>2</duration><voice>1</voice>
+      <notations><fermata/></notations></note>
+      <note><rest/><duration>2</duration><voice>1</voice></note>
+      </measure></part></score-partwise>"""
+    document = scores_to_jianpu_document(
+        musicxml_to_scores(xml), polyphony_mode="preserve"
+    )
+    bars = parse_jianpu_parts(document.text)[0].score.measures
+    assert "0. |" in document.text and "q0. q1. |" in document.text
+    assert [[(e.kind, e.start, e.duration) for e in bar.events] for bar in bars] == [
+        [("rest", 0, Fraction(3, 2))],
+        [("rest", 0, Fraction(3, 4)), ("note", Fraction(3, 4), Fraction(3, 4))],
+        [
+            ("rest", 0, Fraction(1, 2)),
+            ("rest", Fraction(1, 2), Fraction(1, 2)),
+            ("rest", 1, Fraction(1, 2)),
+        ],
+    ]
+    assert "fermata" in bars[2].events[1].articulations
+    rest_anchors = [
+        anchor
+        for anchor in document.anchors
+        if anchor.source_id in {"s1:i10", "s1:i11"}
+    ]
+    assert {anchor.source_id for anchor in rest_anchors} == {"s1:i10", "s1:i11"}
+    assert len({(anchor.start_utf16, anchor.end_utf16) for anchor in rest_anchors}) == 1
 
 
 # --------------------------------------------------------------------------
@@ -422,8 +463,7 @@ def test_user_reported_measure_uses_two_lanes() -> None:
 def test_grand_staff_output_keeps_bass_clef() -> None:
     """大谱表：直接回写 MusicXML（不经简谱文本中转）应保留低音谱号。
 
-    经简谱文本中转的谱号保留属于第二阶段（需扩展语法携带 clef），
-    见 docs/multi-part-fix-plan.md F3。
+    此处检查直接写回路径，简谱文本中的分谱名称和音高不能代替原始谱号。
     """
     scores = musicxml_to_scores(GRAND_STAFF_XML)
     xml = scores_to_musicxml(scores)
@@ -431,15 +471,27 @@ def test_grand_staff_output_keeps_bass_clef() -> None:
     assert "F" in re.findall(r"<sign>(.)</sign>", xml)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=f"P0-2 大谱表结构丢失：从不输出 <staves>，两个 staff 变成两个独立分谱。见 {AUDIT_DOC}",
-)
 def test_grand_staff_output_keeps_staves_element() -> None:
     """大谱表：回写后仍应声明 staves 数量。"""
     _, _, xml = _roundtrip(GRAND_STAFF_XML)
 
-    assert "<staves>" in xml
+    root = ET.fromstring(xml)
+    [part] = root.findall("part")
+    attrs = part.find("measure/attributes")
+    assert attrs.findtext("staves") == "2"
+    assert [
+        (el.get("number"), el.findtext("sign")) for el in attrs.findall("clef")
+    ] == [
+        ("1", "G"),
+        ("2", "F"),
+    ]
+    assert [e.text for e in part.findall("measure/note/staff")] == ["1", "2"]
+    assert part.findtext("measure/backup/duration") == str(
+        4 * int(attrs.findtext("divisions"))
+    )
+    assert _pitches_by_part(musicxml_to_scores(xml)) == _pitches_by_part(
+        musicxml_to_scores(GRAND_STAFF_XML)
+    )
 
 
 def test_grand_staff_split_preserves_original_part_name() -> None:
@@ -450,8 +502,56 @@ def test_grand_staff_split_preserves_original_part_name() -> None:
     assert all(s.part_name == "Piano" for s in restored)
 
 
+def test_grand_staff_number_survives_editable_jianpu_text() -> None:
+    original = musicxml_to_scores(GRAND_STAFF_XML)
+    text = scores_to_jianpu_document(original).text
+    assert 'name="Piano (staff 1)"' in text
+    assert 'name="Piano (staff 2)"' in text
+    parsed = [part.score for part in parse_jianpu_parts(text)]
+    assert [(score.part_name, score.part_staff) for score in parsed] == [
+        ("Piano", "1"),
+        ("Piano", "2"),
+    ]
+
+
+def test_unnamed_grand_staff_uses_one_part_label_after_text_roundtrip() -> None:
+    original = musicxml_to_scores(
+        GRAND_STAFF_XML.replace("<part-name>Piano</part-name>", "")
+    )
+    parsed = [
+        part.score
+        for part in parse_jianpu_parts(scores_to_jianpu_document(original).text)
+    ]
+    assert [(score.part_name, score.part_staff) for score in parsed] == [
+        ("声部1", "1"),
+        ("声部1", "2"),
+    ]
+
+
 def test_single_part_name_survives_jianpu_text_roundtrip() -> None:
     """单声部：声部名同样应被保留。"""
     original, restored, _ = _roundtrip(SINGLE_PART_XML)
 
     assert [s.part_name for s in restored] == [s.part_name for s in original]
+
+
+def test_two_pianos_start_distinct_staff_groups() -> None:
+    text = "\n".join(
+        f'// @part {i} name="Piano (staff {staff})"\n1=C\n4/4\nw1 |'
+        for i, staff in enumerate((1, 2, 1, 2), 1)
+    )
+    scores = [part.score for part in parse_jianpu_parts(text)]
+    xml = ET.fromstring(scores_to_musicxml(scores))
+    assert [p.findtext("measure/attributes/staves") for p in xml.findall("part")] == [
+        "2",
+        "2",
+    ]
+    assert [p.part_staff for p in scores] == ["1", "2", "1", "2"]
+
+
+def test_same_name_does_not_join_independent_performers() -> None:
+    parts = musicxml_to_scores(GRAND_STAFF_XML)
+    parts[1].musicxml_part_id = "P2"
+    xml = ET.fromstring(scores_to_musicxml(parts))
+    assert len(xml.findall("part")) == 2
+    assert xml.find(".//staves") is None

@@ -1,0 +1,18 @@
+Score Trans
+Copyright (c) 2026 Queen405
+https://github.com/Queen405/score_trans
+
+Original project material is licensed under the GNU Affero General Public
+License, version 3 or (at your option) any later version (AGPL-3.0-or-later).
+You may redistribute and modify it under those terms. It is provided without
+warranty, including any implied warranty of merchantability or fitness for a
+particular purpose, to the extent permitted by law.
+
+See LICENSE for the unmodified license and ADDITIONAL_TERMS.md for the
+section 7(b) and 7(c) terms on the author's designated material. Other
+contributors retain their rights. Third-party code, assets and notices
+remain subject to their own terms. This change does not revoke previous grants.
+
+The backend uses PyMuPDF under its AGPL option. PyMuPDF is also available
+under commercial terms from Artifex. No commercial license is granted here.
+See the project's THIRD_PARTY_NOTICES.md for bundled dependencies.

@@ -25,7 +25,10 @@
       v-else-if="kind === 'rest'"
       d="M16 2 12 9l6 3-5 4 5 6-1 2-5-6 4-5-6-3 4-7z"
     />
-    <g v-else transform="rotate(-24 16 12)">
+    <g
+      v-else
+      transform="rotate(-24 16 12)"
+    >
       <polygon
         v-if="kind === 'diamond'"
         points="16,3 27,12 16,21 5,12"

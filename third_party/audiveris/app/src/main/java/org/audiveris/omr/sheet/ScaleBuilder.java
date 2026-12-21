@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet;
 
 import org.audiveris.omr.constant.Constant;
@@ -263,7 +268,12 @@ public class ScaleBuilder
         final List<Integer> peaks = histoKeeper.blackFunction.getLocalMaxima(minHeight, maxHeight);
 
         if (!peaks.isEmpty()) {
-            final int peak = peaks.get(0);
+            final int peak = (comboPeak2 == null) ? selectBeamPeak(
+                    histoKeeper.blackFunction,
+                    peaks,
+                    beamGuess,
+                    binary,
+                    largerInterline) : peaks.get(0);
             final double quorumRatio = (double) histoKeeper.blackFunction.getValue(peak) / quorum;
             final double rangeRatio = (double) (peak - minHeight) / (maxHeight - minHeight);
 
@@ -286,12 +296,26 @@ public class ScaleBuilder
                 beamKey = peak;
             }
 
-            if ((comboPeak2 != null) && (peaks.size() > 1)) {
+            if ((comboPeak2 != null) && (beamKey != null) && (peaks.size() > 1)) {
                 final int peak2 = peaks.get(1);
                 final double qRatio = (double) histoKeeper.blackFunction.getValue(peak2) / quorum;
 
                 if (qRatio >= 1.0) {
-                    beamKey2 = peak2;
+                    // A false large interline can promote a text or head peak to beam thickness.
+                    // Verify this scale against successive staff lines before adopting it.
+                    final int interline = comboPeak.main;
+                    final double limit = constants.maxSingleBeamHeight.getValue() * interline;
+
+                    if ((comboPeak2.main > interline) && (Math.max(peak, peak2) > limit)
+                            && (Math.min(peak, peak2) <= limit)
+                            && !hasStaffSpacing(binary, comboPeak2)
+                            && hasStaffSpacing(binary, comboPeak)) {
+                        logger.debug("Discarding unsupported staff spacing {}", comboPeak2);
+                        comboPeak2 = null;
+                        beamKey = Math.min(peak, peak2);
+                    } else {
+                        beamKey2 = peak2;
+                    }
                 }
             }
         }
@@ -372,6 +396,7 @@ public class ScaleBuilder
         final LineScale lineScale = new LineScale(blackPeak);
         final InterlineScale interlineScale;
         InterlineScale smallInterlineScale = null;
+        computeBeamKeys(true); // May discard an unsupported secondary interline
 
         if (interlineKey != null) {
             interlineScale = new InterlineScale(interlineKey, interlineKey, interlineKey);
@@ -385,7 +410,6 @@ public class ScaleBuilder
 
         BeamScale beamScale = null;
         BeamScale smallBeamScale = null;
-        computeBeamKeys(true); // -> beamGuess, beamKey, beamKey2
 
         if (beamKey2 != null) {
             beamScale = new BeamScale(Math.max(beamKey, beamKey2), false);
@@ -460,6 +484,154 @@ public class ScaleBuilder
         return constants.maxInterline.getValue();
     }
 
+    //-----------------//
+    // hasStaffSpacing //
+    //-----------------//
+    /**
+     * Look for four successive staff lines over at least one interline worth of columns.
+     * Allow a pixel of rounding on either side of a narrow peak.
+     *
+     * @param table   vertical runs
+     * @param spacing candidate interline range
+     * @return true if the spacing repeats within columns
+     */
+    static boolean hasStaffSpacing (RunTable table,
+                                    Range spacing)
+    {
+        final int min = Math.min(spacing.min, spacing.main - 1);
+        final int max = Math.max(spacing.max, spacing.main + 1);
+        int count = 0;
+
+        for (int x = 0; x < table.getWidth(); x++) {
+            int last = -1;
+            int intervals = 0;
+
+            for (Iterator<Run> it = table.iterator(x); it.hasNext();) {
+                final int start = it.next().getStart();
+                final int dy = start - last;
+
+                if ((last >= 0) && (dy >= min) && (dy <= max)) {
+                    if (++intervals == 3) {
+                        if (++count >= spacing.main) {
+                            return true;
+                        }
+                        break;
+                    }
+                } else {
+                    intervals = 0;
+                }
+
+                last = start;
+            }
+        }
+
+        return false;
+    }
+
+    //----------------//
+    // selectBeamPeak //
+    //----------------//
+    /**
+     * Select a beam height when all staves have the same interline.
+     * <p>
+     * Short runs in text or other symbols can outnumber the beam runs.
+     * In a near tie, prefer the expected height if it is itself a peak.
+     *
+     * @param histogram black run lengths
+     * @param peaks     local maxima by decreasing population
+     * @param guess     expected beam height
+     * @param table     vertical runs
+     * @param interline staff interline
+     * @return the selected peak
+     */
+    static int selectBeamPeak (IntegerFunction histogram,
+                               List<Integer> peaks,
+                               int guess,
+                               RunTable table,
+                               int interline)
+    {
+        final int best = peaks.get(0);
+        final int tolerance = constants.beamMaxDiff.getValue();
+
+        if (Math.abs(best - guess) <= tolerance) {
+            return best;
+        }
+
+        final int count = histogram.getValue(best);
+
+        if (peaks.contains(guess) && (histogram.getValue(guess) >= (count * constants.beamPeakRatio
+                .getValue()))) {
+            return guess;
+        }
+
+        // Text in titles can dominate the histogram with short, thin strokes.
+        if (best < guess) {
+            final double minCount = count * constants.minCountRatio.getValue();
+
+            for (int height : peaks) {
+                if ((height <= guess) && (height >= guess - tolerance)
+                        && (histogram.getValue(height) >= minCount)
+                        && supportedByBeams(table, best, height, interline)) {
+                    return height;
+                }
+            }
+        }
+
+        return best;
+    }
+
+    //------------------//
+    // supportedByBeams //
+    //------------------//
+    /**
+     * Compare two heights using uninterrupted horizontal strips of constant thickness.
+     * Count each strip once so a single long rest cannot dominate the vote.
+     *
+     * @param table     vertical runs
+     * @param best      most frequent height
+     * @param other     alternative near the expected beam height
+     * @param interline staff interline
+     * @return true if repeated long strips favor the alternative
+     */
+    private static boolean supportedByBeams (RunTable table,
+                                             int best,
+                                             int other,
+                                             int interline)
+    {
+        final int width = (int) Math.rint(constants.minBeamSpan.getValue() * interline);
+        final int[] last = new int[table.getHeight()];
+        final int[] length = new int[table.getHeight()];
+        final int[] height = new int[table.getHeight()];
+        int main = 0;
+        int alternate = 0;
+
+        for (int x = 0; x < table.getWidth(); x++) {
+            for (Iterator<Run> it = table.iterator(x); it.hasNext();) {
+                final Run run = it.next();
+                final int h = run.getLength();
+
+                if ((h != best) && (h != other)) {
+                    continue;
+                }
+
+                final int y = run.getStart();
+                length[y] = ((last[y] == x - 1) && (height[y] == h)) ? length[y] + 1 : 1;
+                last[y] = x;
+                height[y] = h;
+
+                if (length[y] == width) {
+                    if (h == best) {
+                        main++;
+                    } else {
+                        alternate++;
+                    }
+                }
+            }
+        }
+
+        return (alternate >= constants.minBeamStrips.getValue()) && (alternate >= 2 * main);
+    }
+
     //~ Inner Classes ------------------------------------------------------------------------------
 
     //-----------//
@@ -513,6 +685,23 @@ public class ScaleBuilder
         private final Constant.Ratio beamMinCountRatio = new Constant.Ratio(
                 0.01,
                 "Minimum ratio of runs for beam height measurement (quorum)");
+
+        private final Constant.Ratio beamPeakRatio = new Constant.Ratio(
+                0.98,
+                "Minimum population of expected beam peak relative to highest peak");
+
+        private final Scale.Fraction maxSingleBeamHeight = new Scale.Fraction(
+                0.7,
+                "Beam height above which a larger staff spacing needs confirmation");
+
+        private final Scale.Fraction minBeamSpan = new Scale.Fraction(
+                2.0,
+                "Minimum length of a horizontal strip supporting a beam height");
+
+        private final Constant.Integer minBeamStrips = new Constant.Integer(
+                "strips",
+                4,
+                "Minimum number of long strips supporting an alternative beam height");
 
         private final Constant.Ratio beamRangeRatio = new Constant.Ratio(
                 0.5,

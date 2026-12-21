@@ -1,37 +1,9 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import test from 'node:test'
-import ts from 'typescript'
-import { fileURLToPath } from 'node:url'
+import { makeLayoutConfig } from './lib/jianpu-layout-fixture.mjs'
+import { createLoader } from './lib/load-source.mjs'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-
-function compileModule(sourcePath, replacements = []) {
-  let compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: {
-      module: ts.ModuleKind.ES2022,
-      target: ts.ScriptTarget.ES2022,
-    },
-    fileName: sourcePath,
-  }).outputText
-  for (const [from, to] of replacements) compiled = compiled.replaceAll(from, to)
-  return `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
-}
-
-const syntaxUrl = compileModule(path.resolve(
-  here,
-  '../src/renderer/src/utils/jianpuSyntax.ts',
-))
-const sectionsUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/jianpuPageSections.ts'),
-  [["from './jianpuSyntax'", `from '${syntaxUrl}'`]],
-)
-const payloadUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/historySavePayload.ts'),
-  [["from './jianpuPageSections'", `from '${sectionsUrl}'`]],
-)
-const { buildBatchPersistenceSnapshot } = await import(payloadUrl)
+const { buildBatchPersistenceSnapshot } = createLoader()('utils/historySavePayload.ts')
 
 function page(index, historyBatchId = 10) {
   return {
@@ -64,7 +36,7 @@ function page(index, historyBatchId = 10) {
       valid: true,
     }],
     status: 'completed',
-    errorMessage: '',
+    errorMessage: [],
     omrFileId: `omr-${index}`,
     originalMusicxml: `<original-${index}/>` ,
     workingMusicxml: `<working-${index}/>` ,
@@ -75,19 +47,26 @@ function page(index, historyBatchId = 10) {
 const batchText = '// @page 1 name="page-0.png"\nnew-0\n// @page 2 name="page-1.png"\nnew-1'
 
 test('existing batch payload saves every page including non-current attachments', () => {
+  const renderLayoutOverride = makeLayoutConfig({ jianpu_title_size_percent: 125 })
   const snapshot = buildBatchPersistenceSnapshot({
-    pages: [page(0), page(1)],
+    pages: [page(0), { ...page(1), originalMusicxml: '', workingMusicxml: '' }],
     jianpuText: batchText,
     renderPageFileIds: ['render-1'],
     renderPageOcrTexts: [{ page_index: 0, ocr_text: 'render-ocr' }],
     renderOutputStale: false,
     renderLayoutKey: 'layout',
+    renderLayoutOverride,
     source: 'save',
   })
 
   assert.equal(snapshot.kind, 'update')
   assert.equal(snapshot.historyBatchId, 10)
   assert.equal(snapshot.request.pages[1].jianpu_text, 'new-1')
+  const [loaded, unloaded] = JSON.parse(JSON.stringify(snapshot.request)).pages
+  assert.equal(loaded.original_musicxml, '<original-0/>')
+  assert.equal(loaded.working_musicxml, '<working-0/>')
+  assert.equal('original_musicxml' in unloaded, false)
+  assert.equal('working_musicxml' in unloaded, false)
   assert.equal(snapshot.request.pages[1].text_attachments[0].id, 'attachment-1')
   assert.equal(snapshot.request.pages[1].text_anchor_baseline_text, 'baseline-1')
   assert.equal(
@@ -95,6 +74,31 @@ test('existing batch payload saves every page including non-current attachments'
     'source-1',
   )
   assert.equal(snapshot.request.render_output_stale, false)
+  assert.equal(snapshot.request.render_layout_override.jianpu_title_size_percent, 125)
+  assert.notEqual(snapshot.request.render_layout_override, renderLayoutOverride)
+})
+
+test('saving rejected recognition clears pending IDs and keeps the current score and render', () => {
+  const input = {
+    pages: [page(0), page(1)],
+    jianpuText: batchText,
+    renderPageFileIds: ['render-1'],
+    renderPageOcrTexts: [],
+    renderOutputStale: false,
+    renderLayoutKey: 'layout',
+    renderLayoutOverride: null,
+    source: 'save',
+  }
+  const pending = buildBatchPersistenceSnapshot({ ...input, pendingPageIds: new Set(['local-1']) })
+  assert.deepEqual(pending.request.pending_jianpu_page_ids, [101])
+  assert.equal(pending.request.pages[1].jianpu_text, 'old-1')
+
+  const rejected = buildBatchPersistenceSnapshot({ ...input, pendingPageIds: new Set() })
+  assert.deepEqual(rejected.request.pending_jianpu_page_ids, [])
+  assert.equal(rejected.request.jianpu_text, batchText)
+  assert.equal(rejected.request.pages[1].jianpu_text, 'new-1')
+  assert.deepEqual(rejected.request.render_page_file_ids, ['render-1'])
+  assert.equal(rejected.request.render_output_stale, false)
 })
 
 test('new batch payload creates all page and render state in one request', () => {
@@ -105,6 +109,7 @@ test('new batch payload creates all page and render state in one request', () =>
     renderPageOcrTexts: [],
     renderOutputStale: false,
     renderLayoutKey: '',
+    renderLayoutOverride: null,
     source: 'save',
   })
 
@@ -118,6 +123,7 @@ test('new batch payload creates all page and render state in one request', () =>
   assert.equal(snapshot.request.pages[1].source_page_index, 1)
   assert.equal(snapshot.request.pages[1].source_rotation, 90)
   assert.equal(snapshot.request.render_output_stale, true)
+  assert.equal(snapshot.request.render_layout_override, null)
 })
 
 test('mixed or incomplete history identity is rejected before saving', () => {
@@ -136,4 +142,36 @@ test('mixed or incomplete history identity is rejected before saving', () => {
     }),
     /history identity/,
   )
+})
+
+
+test('200 页批次新建和更新时分别只扫描一次整谱', () => {
+  const { parseJianpuPageSections } = createLoader()('utils/jianpuPageSections.ts')
+  let scans = 0
+  const load = createLoader({
+    './jianpuPageSections': {
+      parseJianpuPageSections(text) {
+        scans++
+        return parseJianpuPageSections(text)
+      },
+    },
+  })
+  const { buildBatchPersistenceSnapshot } = load('utils/historySavePayload.ts')
+  const bodies = Array.from({ length: 200 }, (_, i) => '1 2 3 4 | // ' + (i + 1))
+  const jianpuText = bodies.map((text, i) => '// @page ' + (i + 1) + '\n' + text).join('\n')
+  for (const id of [null, 10]) {
+    scans = 0
+    const snapshot = buildBatchPersistenceSnapshot({
+      pages: bodies.map((_, i) => page(i, id)),
+      jianpuText,
+      renderPageFileIds: [],
+      renderPageOcrTexts: [],
+      renderOutputStale: true,
+      renderLayoutKey: '',
+      renderLayoutOverride: null,
+      source: 'save',
+    })
+    assert.equal(scans, 1)
+    assert.deepEqual(snapshot.request.pages.map(item => item.jianpu_text), bodies)
+  }
 })

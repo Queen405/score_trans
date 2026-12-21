@@ -4,20 +4,27 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+from ...config.settings import ASSISTANT_API_KEY, ASSISTANT_PROVIDER
+from ...config.paths import CHAT_DB
 from ...dao.ai.chat_dao import AiChatDao
 from ...dao.settings.settings_dao import SettingsDao
 from ...models.ai.entities import AiChatMessage, AiChatSession
 from ...models.common.errors import AITranscriptionError
+from ...models.settings.provider_profiles import DEEPSEEK_OFFICIAL_IDS
 from ..settings.api_keys import provider_api_key
 from ..settings.defaults import configured_settings_dao
-from ..settings.provider_profiles import resolve_provider_profile_or_default
+from ..settings.provider_profiles import (
+    provider_endpoint,
+    resolve_provider_profile_or_default,
+)
 from .core.prompts import build_jianpu_assistant_system_prompt
 from .core.protocols import ChatProvider
 from .core.registry import create_chat_provider
+from .reasoning import answer_only_chunks
+from .syntax_context import prepare_question, reply_validation_note
 
 MEMORY_ROUNDS = 20
 MAX_CONTEXT_MESSAGES = MEMORY_ROUNDS * 2
-MAX_JIANPU_CONTEXT_CHARS = 12000
 
 
 class AiChatService:
@@ -27,7 +34,7 @@ class AiChatService:
         settings: SettingsDao | None = None,
         provider: ChatProvider | None = None,
     ) -> None:
-        self.dao = dao or AiChatDao()
+        self.dao = dao or AiChatDao(CHAT_DB)
         self.settings = settings or configured_settings_dao()
         self.provider = provider or self._create_provider()
 
@@ -45,39 +52,13 @@ class AiChatService:
     def delete_session(self, session_id: str) -> bool:
         return self.dao.delete_session(session_id)
 
-    def send_message(
-        self,
-        message: str,
-        *,
-        session_id: str | None = None,
-        jianpu_text: str | None = None,
-        enable_thinking: bool | None = None,
-    ) -> tuple[str, AiChatMessage, list[AiChatMessage]]:
-        clean_message = message.strip()
-        if not clean_message:
-            raise ValueError("消息不能为空")
-
-        session = self._ensure_session(session_id)
-        assistant_text = self._call_model(
-            session.id,
-            current_user_message=clean_message,
-            jianpu_text=jianpu_text,
-            enable_thinking=enable_thinking,
-        )
-        _, assistant_msg = self.dao.add_exchange(
-            session.id,
-            user_content=clean_message,
-            assistant_content=assistant_text,
-            title_if_empty=_title_from_message(clean_message),
-        )
-        return session.id, assistant_msg, self.dao.list_messages(session.id)
-
     def stream_message(
         self,
         message: str,
         *,
         session_id: str | None = None,
         jianpu_text: str | None = None,
+        workspace_page_number: int | None = None,
         enable_thinking: bool | None = None,
     ) -> Iterator[tuple[str, str | AiChatMessage | list[AiChatMessage]]]:
         clean_message = message.strip()
@@ -86,20 +67,30 @@ class AiChatService:
 
         session = self._ensure_session(session_id)
         yield "session", session.id
-        chunks: list[str] = []
-        for chunk in self._stream_model(
+        output = self._stream_model(
             session.id,
             current_user_message=clean_message,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
             enable_thinking=enable_thinking,
-        ):
+        )
+        if enable_thinking is False:
+            output = answer_only_chunks(output)
+        chunks: list[str] = []
+        for chunk in output:
             chunks.append(chunk)
             yield "delta", chunk
 
+        assistant_text = "".join(chunks)
+        if enable_thinking is False:
+            _require_answer(assistant_text)
+        note = reply_validation_note(assistant_text)
+        if note:
+            yield "delta", note
         _, assistant_msg = self.dao.add_exchange(
             session.id,
             user_content=clean_message,
-            assistant_content="".join(chunks),
+            assistant_content=assistant_text + note,
             title_if_empty=_title_from_message(clean_message),
         )
         yield "message", assistant_msg
@@ -118,32 +109,20 @@ class AiChatService:
             "assistant",
             settings.get("assistant_provider"),
         )
+        base_url, model = provider_endpoint(settings, "assistant", profile)
+        api_key = provider_api_key(settings, "assistant", profile.id)
+        if (
+            not api_key
+            and profile.id == ASSISTANT_PROVIDER
+            and profile.id != DEEPSEEK_OFFICIAL_IDS["assistant"]
+        ):
+            api_key = ASSISTANT_API_KEY
         return create_chat_provider(
             profile.provider,
-            base_url=settings.get("assistant_base_url") or profile.base_url,
-            model=settings.get("assistant_model") or profile.model,
-            api_key=provider_api_key(settings, "assistant", profile.id),
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
         )
-
-    def _call_model(
-        self,
-        session_id: str,
-        *,
-        current_user_message: str,
-        jianpu_text: str | None,
-        enable_thinking: bool | None,
-    ) -> str:
-        messages = self._build_messages(
-            session_id,
-            current_user_message=current_user_message,
-            jianpu_text=jianpu_text,
-        )
-        try:
-            return self.provider.chat(messages, enable_thinking=enable_thinking)
-        except AITranscriptionError:
-            raise
-        except Exception as exc:
-            raise AITranscriptionError(f"工作台 AI 请求失败：{exc}") from exc
 
     def _stream_model(
         self,
@@ -151,12 +130,14 @@ class AiChatService:
         *,
         current_user_message: str,
         jianpu_text: str | None,
+        workspace_page_number: int | None,
         enable_thinking: bool | None,
     ) -> Iterator[str]:
         messages = self._build_messages(
             session_id,
             current_user_message=current_user_message,
             jianpu_text=jianpu_text,
+            workspace_page_number=workspace_page_number,
         )
         try:
             yield from self.provider.stream_chat(
@@ -173,18 +154,24 @@ class AiChatService:
         *,
         current_user_message: str,
         jianpu_text: str | None,
+        workspace_page_number: int | None,
     ) -> list[dict[str, Any]]:
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": build_jianpu_assistant_system_prompt()}
-        ]
+        content = prepare_question(
+            current_user_message, jianpu_text, workspace_page_number
+        )
         history_limit = max(0, MAX_CONTEXT_MESSAGES - 1)
-        for memory in self.dao.recent_messages(session_id, history_limit):
-            messages.append({"role": memory.role, "content": memory.content})
-        content = current_user_message
-        if jianpu_text and jianpu_text.strip():
-            content = _with_jianpu_context(content, jianpu_text)
-        messages.append({"role": "user", "content": content})
-        return messages
+        history = self.dao.recent_messages(session_id, history_limit)
+        prior_questions = tuple(
+            item.content for item in reversed(history) if item.role == "user"
+        )
+        prompt = build_jianpu_assistant_system_prompt(
+            content, question=current_user_message, prior_questions=prior_questions
+        )
+        return [
+            {"role": "system", "content": prompt},
+            *({"role": item.role, "content": item.content} for item in history),
+            {"role": "user", "content": content},
+        ]
 
 
 def _title_from_message(message: str) -> str:
@@ -194,8 +181,6 @@ def _title_from_message(message: str) -> str:
     return compact[:18] + ("..." if len(compact) > 18 else "")
 
 
-def _with_jianpu_context(message: str, jianpu_text: str) -> str:
-    context = jianpu_text.strip()
-    if len(context) > MAX_JIANPU_CONTEXT_CHARS:
-        context = context[:MAX_JIANPU_CONTEXT_CHARS] + "\n...（简谱上下文已截断）"
-    return f"【当前工作台简谱文本】\n{context}\n\n---\n【用户问题】\n{message}"
+def _require_answer(content: str) -> None:
+    if not content.strip():
+        raise AITranscriptionError("模型未返回正文，请重试。")

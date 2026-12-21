@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from score_trans.config.settings import (
     API_AUTH_DISABLED,
@@ -17,17 +15,12 @@ from score_trans.config.settings import (
     MAX_UPLOAD_REQUEST_BYTES,
 )
 
+from ..exec import composition
+from ..exec.syntax.actions import SyntaxActions
 from ..exec.tasks.actions import TaskActions
-from ..models.common.errors import (
-    AITranscriptionError,
-    CodedValidationError,
-    ExternalToolError,
-    OCRError,
-    RenderError,
-    UploadTooLargeError,
-)
 from .auth import BearerAuthMiddleware, validate_api_token
 from .request_limits import RequestBodyLimitMiddleware
+from .responses import register_errors
 
 LOCAL_DEV_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
@@ -38,7 +31,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        await _wait_for_background_tasks(app)
+        await app.state.task_actions.runtime.shutdown()
 
 
 def create_app(
@@ -65,6 +58,23 @@ def create_app(
     )
     _init_task_state(app)
 
+    app.state.syntax_actions = SyntaxActions(
+        settings=composition.shared_settings_service()
+    )
+    _install_middleware(
+        app,
+        effective_token,
+        effective_auth_disabled,
+        effective_max_upload_request_bytes,
+    )
+    _register_routes(app)
+    register_errors(app)
+    return app
+
+
+def _install_middleware(
+    app: FastAPI, token: str, auth_disabled: bool, upload_limit: int
+) -> None:
     # CORS — development + Electron production (file:// / null origin).
     _raw_origins = CORS_ORIGINS
     allow_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
@@ -73,12 +83,12 @@ def create_app(
         allow_origins.append("null")
     app.add_middleware(
         RequestBodyLimitMiddleware,
-        max_bytes=effective_max_upload_request_bytes,
+        max_bytes=upload_limit,
     )
     app.add_middleware(
         BearerAuthMiddleware,
-        token=effective_token,
-        disabled=effective_auth_disabled,
+        token=token,
+        disabled=auth_disabled,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -88,7 +98,8 @@ def create_app(
         allow_headers=["*"],
     )
 
-    # Register routers
+
+def _register_routes(app: FastAPI) -> None:
     from .ai import routes as ai
     from .convert import routes as convert
     from .correct import routes as correct
@@ -121,85 +132,8 @@ def create_app(
     app.include_router(syntax_router.router)
     app.include_router(tasks.router)
 
-    # Exception handlers — unified error format
-    @app.exception_handler(ExternalToolError)
-    async def external_tool_error_handler(request: Request, exc: ExternalToolError):
-        return JSONResponse(
-            status_code=502,
-            content={"error": str(exc), "stage": "audiveris"},
-        )
-
-    @app.exception_handler(OCRError)
-    async def ocr_error_handler(request: Request, exc: OCRError):
-        return JSONResponse(
-            status_code=502,
-            content={"error": str(exc), "stage": "ocr"},
-        )
-
-    @app.exception_handler(AITranscriptionError)
-    async def ai_transcription_error_handler(
-        request: Request, exc: AITranscriptionError
-    ):
-        return JSONResponse(
-            status_code=502,
-            content={"error": str(exc), "stage": "ai"},
-        )
-
-    @app.exception_handler(RenderError)
-    async def render_error_handler(request: Request, exc: RenderError):
-        return JSONResponse(
-            status_code=500,
-            content={"error": str(exc), "stage": "render"},
-        )
-
-    @app.exception_handler(UploadTooLargeError)
-    async def upload_too_large_handler(request: Request, exc: UploadTooLargeError):
-        return JSONResponse(
-            status_code=413,
-            content={"error": str(exc), "stage": "upload"},
-        )
-
-    @app.exception_handler(CodedValidationError)
-    async def coded_validation_error_handler(
-        request: Request, exc: CodedValidationError
-    ):
-        return JSONResponse(
-            status_code=400,
-            content={"error": str(exc), "stage": "validation", "code": exc.error_code},
-        )
-
-    @app.exception_handler(ValueError)
-    async def validation_error_handler(request: Request, exc: ValueError):
-        return JSONResponse(
-            status_code=400,
-            content={"error": str(exc), "stage": "validation"},
-        )
-
-    @app.exception_handler(FileNotFoundError)
-    async def file_not_found_error_handler(request: Request, exc: FileNotFoundError):
-        return JSONResponse(
-            status_code=404,
-            content={"error": str(exc), "stage": "files"},
-        )
-
-    return app
-
 
 def _init_task_state(app: FastAPI) -> None:
     if getattr(app.state, "task_actions", None) is None:
         app.state.task_actions = TaskActions()
-    if getattr(app.state, "background_tasks", None) is None:
-        app.state.background_tasks = set()
-    app.state.accepting_background_tasks = True
-
-
-async def _wait_for_background_tasks(app: FastAPI) -> None:
-    background_tasks = getattr(app.state, "background_tasks", set())
-    app.state.accepting_background_tasks = False
-    tracked_tasks = set(background_tasks)
-    if not tracked_tasks:
-        return
-    try:
-        await asyncio.gather(*tracked_tasks, return_exceptions=True)
-    finally:
-        background_tasks.difference_update(tracked_tasks)
+    app.state.task_actions.runtime.accepting = True

@@ -1,10 +1,12 @@
+import { consumeStream, type ServerEvent } from './sse'
 import {
   ApiError,
+  apiErrorFromResponse,
   authenticatedFetch,
-  apiFailure,
+  toApiResult,
   apiFetch,
   apiSuccess,
-  BASE_URL,
+  getBaseURL,
   type ApiResult,
 } from './client'
 import type {
@@ -12,10 +14,9 @@ import type {
   AiChatRequest,
   AiChatResponse,
   AiChatSession,
-  AiTranscribeRequest,
+  ReviewSubmission,
   TaskSubmitResponse,
 } from '../models/types'
-import { t } from '../i18n'
 
 interface ChatStreamHandlers {
   onSession?: (sessionId: string) => void
@@ -24,12 +25,12 @@ interface ChatStreamHandlers {
 }
 
 export const aiApi = {
-  transcribe(req: AiTranscribeRequest): Promise<ApiResult<TaskSubmitResponse>> {
-    return apiFetch('/ai/transcribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
+  submitReview(req: ReviewSubmission): Promise<ApiResult<TaskSubmitResponse[]>> {
+    return apiFetch('/ai/review-tasks', { method: 'POST', json: req })
+  },
+
+  cancelReview(id: string): Promise<ApiResult<boolean>> {
+    return apiFetch('/ai/review-tasks/' + encodeURIComponent(id), { method: 'DELETE' })
   },
 
   listChatSessions(): Promise<ApiResult<AiChatSession[]>> {
@@ -37,11 +38,7 @@ export const aiApi = {
   },
 
   createChatSession(title?: string): Promise<ApiResult<AiChatSession>> {
-    return apiFetch('/ai/chat/sessions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
-    })
+    return apiFetch('/ai/chat/sessions', { method: 'POST', json: { title } })
   },
 
   getChatMessages(sessionId: string): Promise<ApiResult<AiChatMessage[]>> {
@@ -52,64 +49,32 @@ export const aiApi = {
     return apiFetch(`/ai/chat/sessions/${sessionId}`, { method: 'DELETE' })
   },
 
-  chat(req: AiChatRequest): Promise<ApiResult<AiChatResponse>> {
-    return apiFetch('/ai/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-    })
-  },
-
   async streamChat(
     req: AiChatRequest,
     handlers: ChatStreamHandlers,
     signal?: AbortSignal,
   ): Promise<ApiResult<void>> {
-    try {
-      const response = await authenticatedFetch(`${BASE_URL()}/ai/chat/stream`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(req),
-        signal,
-      })
-
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({} as Record<string, unknown>))
-        const rawMessage = payload.error ?? payload.detail
-        throw new ApiError(typeof rawMessage === 'string' ? rawMessage : `HTTP ${response.status}`)
-      }
-      if (!response.body) throw new ApiError(t('runtime.api.streamUnsupported'))
-
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (signal?.aborted) {
-          await reader.cancel()
-          break
-        }
-        buffer += decoder.decode(value, { stream: true })
-        const blocks = buffer.split('\n\n')
-        buffer = blocks.pop() ?? ''
-        for (const block of blocks) {
-          handleSseBlock(block, handlers)
-        }
-      }
-      if (!signal?.aborted && buffer.trim()) handleSseBlock(buffer, handlers)
-      return apiSuccess(undefined)
-    } catch (error) {
-      if (signal?.aborted) return apiSuccess(undefined)
-      return apiFailure(error)
-    }
+    const result = await toApiResult(consumeStream<Record<string, unknown>>({
+      signal,
+      open: connection => openChat(req, connection),
+      receive: frame => handleChatEvent(frame, handlers),
+    }))
+    // 用户主动停止保留已收到的文字，传输错误仍交给会话控制器。
+    return signal?.aborted ? apiSuccess(undefined) : result
   },
 }
 
-function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
-  const parsed = parseSseBlock(block)
-  if (!parsed) return
+async function openChat(req: AiChatRequest, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+  const response = await authenticatedFetch(getBaseURL() + '/ai/chat/stream', { method: 'POST', json: req, signal })
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({} as Record<string, unknown>))
+    throw apiErrorFromResponse(response.status, payload)
+  }
+  if (!response.body) throw new ApiError({ key: 'runtime.api.streamUnsupported' })
+  return response.body
+}
+
+function handleChatEvent(parsed: ServerEvent<Record<string, unknown>>, handlers: ChatStreamHandlers): void {
   if (parsed.event === 'session') {
     const sessionId = typeof parsed.data.session_id === 'string' ? parsed.data.session_id : ''
     if (sessionId) handlers.onSession?.(sessionId)
@@ -125,22 +90,6 @@ function handleSseBlock(block: string, handlers: ChatStreamHandlers): void {
     return
   }
   if (parsed.event === 'error') {
-    const error = typeof parsed.data.error === 'string' ? parsed.data.error : t('runtime.api.aiInterrupted')
-    throw new ApiError(error)
-  }
-}
-
-function parseSseBlock(block: string): { event: string; data: Record<string, unknown> } | null {
-  let event = 'message'
-  const dataLines: string[] = []
-  for (const line of block.split(/\r?\n/)) {
-    if (line.startsWith('event:')) event = line.slice(6).trim()
-    if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
-  }
-  if (!dataLines.length) return null
-  try {
-    return { event, data: JSON.parse(dataLines.join('\n')) as Record<string, unknown> }
-  } catch {
-    return null
+    throw apiErrorFromResponse(502, parsed.data)
   }
 }

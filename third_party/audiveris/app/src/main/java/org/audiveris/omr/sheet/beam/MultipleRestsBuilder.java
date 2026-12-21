@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.beam;
 
 import org.audiveris.omr.constant.Constant;
@@ -290,11 +295,14 @@ public class MultipleRestsBuilder
      * </ul>
      * NOTA: At this point in time, we cannot yet check the presence above the staff of
      * the indicated number of measures concerned.
+     *
+     * @param candidates additional thick items not registered as beams
      */
-    public void process ()
+    public void process (List<BeamInter> candidates)
     {
         final SIGraph sig = system.getSig();
         final List<Inter> beams = sig.inters(BeamInter.class);
+        beams.addAll(candidates);
 
         for (Inter bi : beams) {
             final BeamInter beam = (BeamInter) bi;
@@ -332,7 +340,11 @@ public class MultipleRestsBuilder
 
         if (!found.isEmpty()) {
             createInters();
-            system.getSig().deleteInters(found.keySet());
+            for (BeamInter beam : found.keySet()) {
+                if (beam.getSig() != null) {
+                    beam.remove();
+                }
+            }
         }
     }
 

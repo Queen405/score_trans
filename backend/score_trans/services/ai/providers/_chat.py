@@ -16,7 +16,10 @@ from ....config.settings import (
 )
 from ....models.common.errors import AITranscriptionError
 from ...settings.api_keys import provider_api_key
-from ...settings.provider_profiles import resolve_provider_profile_or_default
+from ...settings.provider_profiles import (
+    provider_endpoint,
+    resolve_provider_profile_or_default,
+)
 from ..core.prompts import persisted_ai_settings
 from ..core.registry import register_chat_provider
 from ._http import chat_completion_chunks, chat_completions
@@ -56,31 +59,23 @@ class OpenAICompatibleChatProvider:
         profile = resolve_provider_profile_or_default(
             "assistant", persisted.get("assistant_provider")
         )
-        self.base_url = (
-            base_url
-            or persisted.get("assistant_base_url")
-            or profile.base_url
-            or ASSISTANT_BASE_URL
-        ).rstrip("/")
-        self.model = (
-            model
-            or persisted.get("assistant_model")
-            or profile.model
-            or ASSISTANT_MODEL
-        )
+        saved_url, saved_model = provider_endpoint(persisted, "assistant", profile)
+        self.base_url = (base_url or saved_url or ASSISTANT_BASE_URL).rstrip("/")
+        self.model = model or saved_model or ASSISTANT_MODEL
         self.api_key = (
             api_key
-            or provider_api_key(persisted, "assistant", profile.id)
+            if api_key is not None
+            else provider_api_key(persisted, "assistant", profile.id)
             or ASSISTANT_API_KEY
         )
         self.timeout = timeout
-        # profile 的 max_tokens 优先，其次环境变量，最后 4096 兼容默认值。
+        # 仅在当前模型没有声明上限时使用助手的统一配置。
         self.max_tokens = profile.max_tokens or ASSISTANT_MAX_TOKENS
 
     def thinking_kwargs(self, enable_thinking: bool | None) -> dict[str, Any]:
         """Return provider-specific body fields for the thinking toggle.
 
-        Default uses top-level ``enable_thinking`` (DashScope / 百炼 format).
+        Default uses the top-level ``enable_thinking`` field.
         When ``enable_thinking`` is None (unset), no params are sent so the
         provider's default applies.
         """
@@ -141,6 +136,7 @@ class OpenAICompatibleChatProvider:
                 timeout=self.timeout,
                 max_tokens=self.max_tokens,
                 extra_body=extra or None,
+                include_reasoning=enable_thinking is not False,
             ):
                 if chunk.text:
                     round_text.append(chunk.text)
@@ -207,4 +203,3 @@ def _truncation_error(max_tokens: int) -> AITranscriptionError:
 
 
 register_chat_provider("openai_compatible", OpenAICompatibleChatProvider)
-register_chat_provider("dashscope", OpenAICompatibleChatProvider)

@@ -27,8 +27,7 @@ def pdf_to_png_pages(
         limit = min(len(doc), max_pages) if max_pages is not None else len(doc)
         for index in range(limit):
             page = doc.load_page(index)
-            pixmap = page.get_pixmap(dpi=dpi, alpha=False)
             image_path = output_dir / f"{pdf_path.stem}_page_{index + 1:03d}.png"
-            pixmap.save(image_path)
+            page.get_pixmap(dpi=dpi, alpha=False).save(image_path)
             paths.append(image_path)
     return paths

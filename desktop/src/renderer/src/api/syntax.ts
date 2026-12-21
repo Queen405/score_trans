@@ -6,11 +6,6 @@ export const syntaxApi = {
     req: SyntaxValidateRequest,
     signal?: AbortSignal,
   ): Promise<ApiResult<SyntaxValidateResponse>> {
-    return apiFetch('/syntax/validate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req),
-      signal,
-    })
+    return apiFetch('/syntax/validate', { method: 'POST', json: req, signal })
   },
 }

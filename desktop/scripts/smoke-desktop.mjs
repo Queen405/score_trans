@@ -100,6 +100,29 @@ try {
   const state = await application.evaluate(({ app }) => ({ packaged: app.isPackaged, version: app.getVersion() }))
   assert.equal(state.packaged, true)
   assert.equal(state.version, expectedVersion)
+  // Inspect the real ASAR through Electron's filesystem, after builder filters.
+  const bundle = await application.evaluate(({ app }) => {
+    const fs = process.getBuiltinModule('fs')
+    const root = app.getAppPath()
+    const unwanted = ['src', 'scripts', '.pnpm-store', 'node_modules/vue', 'node_modules/tone',
+      'node_modules/naive-ui', 'node_modules/cos-nodejs-sdk-v5']
+    return {
+      extra: unwanted.filter((name) => fs.existsSync(`${root}/${name}`)),
+      notices: ['main', 'preload', 'renderer'].map((entry) =>
+        fs.readFileSync(`${root}/out/${entry}/NOTICES.txt`, 'utf8')),
+    }
+  })
+  assert.deepEqual(bundle.extra, [], 'Development files or bundled libraries duplicated in ASAR')
+  for (const text of bundle.notices) {
+    const entries = text.split(/(?=^\S+@\d+\.\d+\.\d+.* \()/m)
+    for (const entry of entries) {
+      const [header, ...lines] = entry.trim().split('\n')
+      assert.ok(lines.join('').trim(), `Missing dependency notice: ${header}`)
+      if (header.endsWith('(MIT)')) {
+        assert.match(entry, /permission\s+is\s+hereby\s+granted/i, header)
+      }
+    }
+  }
   await page.locator('.app-shell').waitFor({ state: 'visible' })
   await page.getByRole('button', { name: /^(最小化|Minimize)$/ }).waitFor({ state: 'visible' })
   assert.equal(await page.evaluate(() => window.api.getVersion()), expectedVersion)

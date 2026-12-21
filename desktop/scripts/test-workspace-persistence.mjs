@@ -1,35 +1,8 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import test from 'node:test'
-import ts from 'typescript'
-import { fileURLToPath } from 'node:url'
+import { createLoader } from './lib/load-source.mjs'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-
-function compileModule(sourcePath, replacements = []) {
-  let compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-    fileName: sourcePath,
-  }).outputText
-  for (const [from, to] of replacements) compiled = compiled.replaceAll(from, to)
-  return `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
-}
-
-const syntaxUrl = compileModule(path.resolve(here, '../src/renderer/src/utils/jianpuSyntax.ts'))
-const sectionsUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/jianpuPageSections.ts'),
-  [["from './jianpuSyntax'", `from '${syntaxUrl}'`]],
-)
-const payloadUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/historySavePayload.ts'),
-  [["from './jianpuPageSections'", `from '${sectionsUrl}'`]],
-)
-const persistenceUrl = compileModule(
-  path.resolve(here, '../src/renderer/src/utils/workspacePersistence.ts'),
-  [["from './historySavePayload'", `from '${payloadUrl}'`]],
-)
-const { createWorkspacePersistence } = await import(persistenceUrl)
+const { createWorkspacePersistence } = createLoader()('composables/persistence/coordinator.ts')
 
 function page(index, historyBatchId = 10) {
   return {
@@ -77,6 +50,7 @@ function response(id, pages) {
     render_page_ocr_texts: [],
     render_output_stale: true,
     render_layout_key: '',
+    render_layout_override: null,
     pages: pages.map((item, index) => ({
       id: 100 + index,
       batch_id: id,
@@ -106,22 +80,107 @@ function fakeStore(pages) {
     batches: [{ id: 'local-batch', pages }],
     batchJianpuTextFor: () => 'batch-text',
     batchRenderPageOcrTextsFor: () => [],
-    batchRenderPageFileIds: { 'local-batch': [] },
-    batchRenderOutputStale: { 'local-batch': true },
-    batchRenderLayoutKeys: { 'local-batch': '' },
-    captureBatchChangeRevision: () => ({ jianpu: 1, ocr: 2, attachments: 3 }),
+    batchStates: Object.fromEntries(pages.map(page => [page.batchId, {
+      renderFileIds: [], renderStale: true, layoutKey: '', layoutOverride: null,
+    }])),
+    captureBatchChangeRevision: () => ({ jianpu: 1, ocr: 2, attachments: 3, layout: 4 }),
     acknowledgeBatchChanges: (...args) => acknowledgements.push(args),
     isBatchUnsaved: () => true,
     hasUnsavedChanges: false,
     patchPageById: (id, patch) => patches.push([id, patch]),
     setBatchRenderPageFileIds: () => {},
     setBatchRenderPageOcrTexts: () => {},
+    setBatchLayoutOverride: () => {},
     markBatchUnpersistable: (batchId) => unpersistableBatches.push(batchId),
     acknowledgements,
     patches,
     unpersistableBatches,
   }
 }
+
+test('handwritten saves share the first history batch across save entry points', async () => {
+  const draft = {
+    ...page(0, null), manualJianpu: true, inputFileId: '', batchId: 'manual-draft',
+  }
+  const store = fakeStore([draft])
+  const before = "// @page 1\n1 2 3 4 |\n// @page 2\n5 6 7 1' |"
+  const after = before.replace('5 6', '6 6')
+  let text = before
+  let revision = 1
+  const renderFiles = []
+  store.batchStates[draft.batchId].renderFileIds = ['initial']
+  store.batchJianpuTextFor = () => text
+  store.captureBatchChangeRevision = () => ({ jianpu: revision, ocr: 0, attachments: 0, layout: 0 })
+  store.patchPageById = (_, patch) => Object.assign(draft, patch)
+  store.setBatchRenderPageFileIds = (files) => renderFiles.push(files)
+  let releaseCreate
+  const firstResponse = new Promise((resolve) => { releaseCreate = resolve })
+  const calls = []
+  function saved(jianpuText, fileId) {
+    const result = response(14, [{ ...draft, jianpuText }])
+    result.jianpu_text = jianpuText
+    result.render_page_file_ids = [fileId]
+    result.pages[0].musicxml_file_id = fileId
+    result.pages[0].working_musicxml = `<score-partwise id="${fileId}"/>`
+    return { data: result, error: null }
+  }
+  const client = {
+    create(request) {
+      calls.push('create')
+      assert.equal(request.manual_jianpu_id, 'manual-draft')
+      assert.equal(request.pages[0].jianpu_text, before)
+      return firstResponse
+    },
+    async saveBatch(id, request) {
+      calls.push('update')
+      assert.equal(id, 14)
+      assert.equal(request.pages[0].jianpu_text, after)
+      return saved(after, 'updated')
+    },
+  }
+  const first = createWorkspacePersistence(client).saveBatch(store, draft.batchId)
+  text = after
+  revision++
+  const second = createWorkspacePersistence(client).saveBatch(store, draft.batchId)
+  assert.deepEqual(calls, ['create'])
+  releaseCreate(saved(before, 'initial'))
+
+  await Promise.all([first, second])
+  assert.deepEqual(calls, ['create', 'update'])
+  assert.deepEqual(renderFiles, [['updated']])
+  assert.equal(draft.historyBatchId, 14)
+  assert.equal(draft.musicxmlFileId, 'updated')
+  assert.equal(store.acknowledgements[0][0].jianpu, 1)
+  assert.equal(store.acknowledgements[1][0].jianpu, 2)
+})
+
+test('retrying handwritten creation saves layout edits even when the score text is unchanged', async () => {
+  const draft = { ...page(0, null), manualJianpu: true, inputFileId: '' }
+  const store = fakeStore([draft])
+  const layout = { jianpu_content_scale_percent: 110 }
+  store.batchStates[draft.batchId].layoutOverride = layout
+  store.patchPageById = (_, patch) => Object.assign(draft, patch)
+  const calls = []
+  const persistence = createWorkspacePersistence({
+    async create(request) {
+      calls.push('create')
+      assert.deepEqual(request.render_layout_override, layout)
+      return { data: response(14, [draft]), error: null }
+    },
+    async saveBatch(id, request) {
+      calls.push('update')
+      assert.equal(id, 14)
+      assert.equal(request.jianpu_text, 'batch-text')
+      assert.deepEqual(request.render_layout_override, layout)
+      return { data: { ...response(id, [draft]), render_layout_override: layout }, error: null }
+    },
+  })
+
+  const saved = await persistence.saveBatch(store, draft.batchId)
+  assert.deepEqual(calls, ['create', 'update'])
+  assert.deepEqual(saved.render_layout_override, layout)
+  assert.equal(store.acknowledgements.length, 1)
+})
 
 test('existing batch save uses one atomic request and acknowledges captured revisions', async () => {
   const pages = [page(0), page(1)]
@@ -142,7 +201,7 @@ test('existing batch save uses one atomic request and acknowledges captured revi
   assert.equal(calls[0][0], 10)
   assert.equal(calls[0][1].pages[1].text_anchor_baseline_text, 'baseline-1')
   assert.deepEqual(store.acknowledgements[0], [
-    { jianpu: 1, ocr: 2, attachments: 3 },
+    { jianpu: 1, ocr: 2, attachments: 3, layout: 4 },
     undefined,
     'local-batch',
   ])
@@ -257,9 +316,6 @@ test('replacement save skips one missing batch and still saves another dirty bat
     { id: 'missing-batch', pages: [missingPage] },
     { id: 'valid-batch', pages: [validPage] },
   ]
-  store.batchRenderPageFileIds = { 'missing-batch': [], 'valid-batch': [] }
-  store.batchRenderOutputStale = { 'missing-batch': true, 'valid-batch': true }
-  store.batchRenderLayoutKeys = { 'missing-batch': '', 'valid-batch': '' }
   store.isBatchUnsaved = (batchId) => dirty.has(batchId)
   store.acknowledgeBatchChanges = (_captured, _kinds, batchId) => dirty.delete(batchId)
   Object.defineProperty(store, 'hasUnsavedChanges', {
@@ -336,7 +392,7 @@ test('save-all gives up after a bounded number of passes', async () => {
   assert.equal(saveCount, 3)
 })
 
-test('new batch save creates once and binds returned history ids', async () => {
+test('new batch save binds returned history IDs and the allocated name', async () => {
   const pages = [page(0, null), page(1, null)]
   const store = fakeStore(pages)
   let createCount = 0
@@ -344,7 +400,7 @@ test('new batch save creates once and binds returned history ids', async () => {
     saveBatch: async () => assert.fail('saveBatch must not be called'),
     create: async () => {
       createCount += 1
-      return { data: response(20, pages), error: null }
+      return { data: { ...response(20, pages), display_name: 'Score (2)' }, error: null }
     },
     updateRenderState: async () => assert.fail('render-state must not be called'),
   })
@@ -356,13 +412,32 @@ test('new batch save creates once and binds returned history ids', async () => {
   assert.deepEqual(store.patches[1][1], {
     historyPageId: 101,
     historyBatchId: 20,
+    batchLabel: 'Score (2)',
     jianpuText: '1 |',
     textAnchorBaselineText: 'baseline-1',
     textAnchorBaselineAnchors: pages[1].textAnchorBaselineAnchors,
   })
 })
 
-test('render-state persistence only acknowledges OCR changes', async () => {
+test('a score save response leaves a newer batch rename in place', async () => {
+  const draft = { ...page(0), manualJianpu: true, batchLabel: 'Before rename' }
+  const store = fakeStore([draft])
+  store.patchPageById = (_, patch) => Object.assign(draft, patch)
+  let finishSave
+  const pending = new Promise((resolve) => { finishSave = resolve })
+  const persistence = createWorkspacePersistence({
+    saveBatch: () => pending,
+    create: async () => assert.fail('create must not be called'),
+  })
+
+  const saving = persistence.saveBatch(store, draft.batchId)
+  draft.batchLabel = 'After rename (2)'
+  finishSave({ data: { ...response(10, [draft]), display_name: 'Before rename' }, error: null })
+  await saving
+  assert.equal(draft.batchLabel, 'After rename (2)')
+})
+
+test('render-state persistence acknowledges OCR and layout changes', async () => {
   const pages = [page(0)]
   const store = fakeStore(pages)
   const persistence = createWorkspacePersistence({
@@ -379,13 +454,41 @@ test('render-state persistence only acknowledges OCR changes', async () => {
     renderPageOcrTexts: [{ page_index: 0, ocr_text: 'ocr' }],
     renderOutputStale: false,
     renderLayoutKey: 'layout',
+    renderLayoutOverride: null,
   })
 
   assert.deepEqual(store.acknowledgements[0], [
-    { jianpu: 1, ocr: 2, attachments: 3 },
-    ['ocr'],
+    { jianpu: 1, ocr: 2, attachments: 3, layout: 4 },
+    ['ocr', 'layout'],
     'local-batch',
   ])
+})
+
+test('a render history response cannot restore SVGs invalidated by a newer edit', async () => {
+  const pages = [page(0)]
+  const store = fakeStore(pages)
+  const renderedFiles = ['render-1']
+  store.batchStates['local-batch'].renderFileIds = renderedFiles
+  store.setBatchRenderPageFileIds = () => assert.fail('the source edit invalidated the render')
+  const persistence = createWorkspacePersistence({
+    saveBatch: async () => assert.fail('saveBatch must not be called'),
+    create: async () => assert.fail('create must not be called'),
+    updateRenderState: async (id, request) => {
+      // Editing the source clears the displayed render while history is saving it.
+      store.batchStates['local-batch'].renderFileIds = []
+      return { data: { ...response(id, pages), ...request }, error: null }
+    },
+  })
+
+  await persistence.saveRenderState(store, 'local-batch', {
+    renderPageFileIds: renderedFiles,
+    renderPageOcrTexts: [],
+    renderOutputStale: false,
+    renderLayoutKey: 'layout',
+    renderLayoutOverride: null,
+  })
+
+  assert.deepEqual(store.batchStates['local-batch'].renderFileIds, [])
 })
 
 test('save response keeps an explicitly empty canonical anchor list', async () => {
@@ -412,4 +515,57 @@ test('save response keeps an explicitly empty canonical anchor list', async () =
   await persistence.saveBatch(store, 'local-batch')
 
   assert.deepEqual(store.patches[0][1].textAnchorBaselineAnchors, [])
+})
+
+for (const kind of ['ocr', 'jianpu', 'attachments', 'layout', 'files']) {
+  test(`recognition save cannot replace a newer ${kind} edit`, async () => {
+    const pages = [page(0)]
+    const store = fakeStore(pages)
+    const edited = store.captureBatchChangeRevision()
+    store.captureBatchChangeRevision = () => ({ ...edited })
+    store.setBatchRenderPageFileIds = store.setBatchRenderPageOcrTexts =
+      store.setBatchLayoutOverride = () => assert.fail('stale receipt')
+    const persistence = createWorkspacePersistence({
+      async saveBatch(id) {
+        if (kind === 'files') store.batchStates['local-batch'].renderFileIds = ['edited']
+        else edited[kind]++
+        return { data: response(id, pages), error: null }
+      },
+    })
+    await persistence.saveBatch(store, 'local-batch')
+    if (kind === 'jianpu' || kind === 'attachments') assert.deepEqual(store.patches, [])
+    assert.deepEqual(store.acknowledgements[0][0], { jianpu: 1, ocr: 2, attachments: 3, layout: 4 })
+  })
+}
+
+test('saving snapshots source fields before an in-place page edit', async () => {
+  const item = page(0)
+  const store = fakeStore([item])
+  const saved = response(10, [item])
+  let release
+  const inFlight = new Promise(resolve => { release = resolve })
+  const controller = createWorkspacePersistence({ saveBatch: () => inFlight })
+  const pending = controller.saveBatch(store, item.batchId)
+  item.jianpuText = '6 7 |'
+  release({ data: saved })
+  await pending
+  assert.deepEqual(store.patches, [])
+})
+
+test('a lost create response cannot start an unbounded create loop when IDs cannot bind', async () => {
+  const draft = { ...page(0, null), manualJianpu: true }
+  const store = fakeStore([draft])
+  let creates = 0
+  const client = {
+    async create() {
+      assert.equal(++creates, 1)
+      return { data: { ...response(42, [draft]), jianpu_text: 'old' } }
+    },
+  }
+  await assert.rejects(
+    createWorkspacePersistence(client).saveBatch(store, draft.batchId),
+    /inconsistent history identity/,
+  )
+  assert.equal(creates, 1)
+  assert.deepEqual(store.acknowledgements, [])
 })

@@ -440,7 +440,7 @@ def test_vision_provider_ignores_mismatched_profile_tokens(monkeypatch) -> None:
     _inject_profiles(
         monkeypatch,
         "ai",
-        [_profile(provider="xiaomi_mimo", max_tokens=8192)],
+        [_profile(provider="sensenova", max_tokens=8192)],
         "test_profile",
     )
 
@@ -556,9 +556,27 @@ def _install_post(monkeypatch, responses: list[FakePostResponse]) -> list[dict]:
     return captured
 
 
+@pytest.mark.parametrize(
+    ("provider_id", "expected_model", "thinking_fields"),
+    [
+        (
+            "deepseek_official_vision",
+            "deepseek-flash",
+            {"thinking": {"type": "enabled"}, "reasoning_effort": "max"},
+        )
+    ],
+)
 def test_vision_retries_with_compact_prompt_when_truncated(
-    monkeypatch, tmp_path: Path, real_prompt_config, score_image: Path
+    monkeypatch,
+    real_prompt_config,
+    score_image: Path,
+    provider_id: str,
+    expected_model: str,
+    thinking_fields: dict,
 ) -> None:
+    from score_trans.services.ai.core.registry import create_provider
+    from score_trans.services.settings.provider_profiles import resolve_provider_profile
+
     captured = _install_post(
         monkeypatch,
         [
@@ -570,12 +588,18 @@ def test_vision_retries_with_compact_prompt_when_truncated(
         ],
     )
 
-    provider = OpenAICompatibleVisionProvider(api_key="test-key")
+    profile = resolve_provider_profile("ai", provider_id)
+    provider = create_provider(
+        profile.provider,
+        base_url=profile.base_url,
+        model=profile.model,
+        api_key="test-key",
+    )
     result = provider.transcribe_page(score_image)
 
     # 结果完全来自重试响应：截断的半截 JSON 不参与拼接。
     assert result.jianpu_text == "1=C\n4/4\n1 2 3 4 |"
-    assert any("截断" in warning for warning in result.warnings)
+    assert any(item.key == "warning.retry" for item in result.local_warnings)
     assert len(captured) == 2
 
     first_prompt = captured[0]["messages"][1]["content"][0]["text"]
@@ -587,6 +611,10 @@ def test_vision_retries_with_compact_prompt_when_truncated(
     # 两次请求都保持 json_object 模式（全新完整 JSON 请求，不做拼接续写）。
     assert captured[0]["response_format"] == {"type": "json_object"}
     assert captured[1]["response_format"] == {"type": "json_object"}
+    for body in captured:
+        assert body["model"] == expected_model
+        assert body["messages"][1]["content"][1]["type"] == "image_url"
+        assert {key: body[key] for key in thinking_fields} == thinking_fields
 
 
 def test_vision_raises_clear_error_when_compact_retry_truncated(
@@ -625,7 +653,7 @@ def test_vision_skips_retry_when_not_truncated(
     result = provider.transcribe_page(score_image)
 
     assert result.jianpu_text == "1=C\n4/4\n1 2 3 4 |"
-    assert not any("截断" in warning for warning in result.warnings)
+    assert not any(item.key == "warning.retry" for item in result.local_warnings)
     assert len(captured) == 1
 
 

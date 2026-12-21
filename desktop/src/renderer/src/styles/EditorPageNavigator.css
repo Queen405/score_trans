@@ -1,0 +1,109 @@
+.page-navigator {
+  container: page-nav / inline-size;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+}
+
+button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  color: inherit;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+button:disabled {
+  opacity: .36;
+  cursor: default;
+}
+
+button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.measure-range {
+  margin-left: 6px;
+  padding-left: 12px;
+  border-inline-start: 1px solid var(--border);
+  line-height: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.measure-range.invalid {
+  color: var(--danger);
+}
+
+.compact {
+  display: none;
+}
+
+@container page-nav (max-width: 310px) {
+  button {
+    width: 18px;
+  }
+
+  .measure-range {
+    margin-left: 0;
+    padding-left: 8px;
+  }
+}
+
+/* 分栏很窄时仍可直接跳页，完整页码及小节范围保留在输入框提示里。 */
+@container page-nav (144px < width <= 224px) {
+  .page-total {
+    display: none;
+  }
+
+  .measure-range {
+    padding-left: 0;
+    border: 0;
+  }
+}
+
+@container page-nav (max-width: 194px) {
+  .full {
+    display: none;
+  }
+
+  .compact {
+    display: inline;
+  }
+}
+
+@container page-nav (max-width: 144px) {
+  .measure-range {
+    display: none;
+  }
+}
+
+@container page-nav (max-width: 120px) {
+  .page-total {
+    display: none;
+  }
+}
+
+@container page-nav (max-width: 86px) {
+  button {
+    display: none;
+  }
+}

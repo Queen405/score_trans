@@ -19,10 +19,16 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.note;
 
 import org.audiveris.omr.glyph.Glyph;
 import org.audiveris.omr.image.DistanceTable;
+import org.audiveris.omr.score.ScoreTransCandidateRegistry;
 import org.audiveris.omr.sheet.Picture;
 import org.audiveris.omr.sheet.Sheet;
 import org.audiveris.omr.sheet.SystemInfo;
@@ -35,6 +41,7 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 
 /**
  * Class <code>HeadsStep</code> implements <b>HEADS</b> step, which uses template matching
@@ -69,6 +76,10 @@ public class HeadsStep
                              Context context)
         throws StepException
     {
+        sheet.setScoreTransNoteCandidateLocations(context.candidates.values().stream()
+                .flatMap(List::stream)
+                .toList());
+
         // Remove HEAD_SPOTS image from disk
         sheet.getPicture().discardImage(Picture.ImageKey.HEAD_SPOTS);
 
@@ -83,6 +94,8 @@ public class HeadsStep
     protected Context doProlog (Sheet sheet)
         throws StepException
     {
+        ScoreTransCandidateRegistry.beginSheet(sheet);
+
         // Build proper distance table and make it available for system-level processing
         DistanceTable distances = new DistancesBuilder(sheet).buildDistances();
 
@@ -107,13 +120,14 @@ public class HeadsStep
                           Context context)
         throws StepException
     {
-        new NoteHeadsBuilder(
+        final List<String> locations = new NoteHeadsBuilder(
                 system,
                 context.distanceTable,
                 context.sheetSpots.get(system),
                 context.tallies.get(system),
                 context.stdDumped,
                 context.drumDumped).buildHeads();
+        context.candidates.put(system.getId(), locations);
     }
 
     //~ Inner Classes ------------------------------------------------------------------------------
@@ -131,6 +145,9 @@ public class HeadsStep
 
         /** Spots per system. */
         public final Map<SystemInfo, List<Glyph>> sheetSpots;
+
+        /** Workers can finish in any order. Export the page in system order. */
+        final Map<Integer, List<String>> candidates = new ConcurrentSkipListMap<>();
 
         /** Seed-head tally per system. */
         public final Map<SystemInfo, HeadSeedTally> tallies;

@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
-from dataclasses import replace
-import json
 import logging
+import math
 import time
 import uuid
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
+from ...config.paths import TASKS_DB
 from ...dao.tasks.task_dao import TaskDao
+from ...models.common.messages import LocalizedMessage, msg
 from ...models.tasks.entities import TaskProgress, TaskStatus
+from ...models.tasks.schemas import TaskBatchStatusResponse, TaskStatusEvent
 
 DEFAULT_TASK_TTL_SECONDS = 3600.0
 DEFAULT_SUBSCRIBER_QUEUE_SIZE = 128
@@ -18,52 +22,51 @@ DEFAULT_SUBSCRIBER_QUEUE_SIZE = 128
 _logger = logging.getLogger(__name__)
 
 
-def _sse_event(progress: TaskProgress) -> str:
-    data = {
-        "task_id": progress.task_id,
-        "status": progress.status.value,
-        "stage": progress.stage,
-        "percent": progress.percent,
-        "message": progress.message,
-    }
-    if progress.error is not None:
-        data["error"] = progress.error
-    if progress.result is not None:
-        data["result"] = progress.result
-    return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+def status_event(progress: TaskProgress) -> TaskStatusEvent:
+    return TaskStatusEvent(
+        task_id=progress.task_id,
+        status=progress.status.value,
+        stage=progress.stage,
+        percent=progress.percent,
+        message=progress.message,
+        error=progress.error,
+        updated_at=progress.updated_at,
+    )
 
 
 class TaskManager:
-    """Manages background tasks with SSE progress streaming, SQLite persistence, and global event broadcasting."""
+    """维护任务状态快照、SQLite 持久化与订阅者队列。"""
 
     def __init__(
         self,
         *,
         terminal_ttl_seconds: float = DEFAULT_TASK_TTL_SECONDS,
         subscriber_queue_size: int = DEFAULT_SUBSCRIBER_QUEUE_SIZE,
-        time_func=time.time,
+        time_func: Callable[[], float] = time.time,
         dao: TaskDao | None = None,
     ) -> None:
         if subscriber_queue_size <= 0:
             raise ValueError("subscriber_queue_size 必须大于 0")
         self._tasks: dict[str, TaskProgress] = {}
-        self._queues: dict[str, asyncio.Queue[TaskProgress]] = {}
         self._terminal_ttl_seconds = terminal_ttl_seconds
         self._time = time_func
-        self._dao = dao or TaskDao()
+        self._dao = dao or TaskDao(TASKS_DB)
         self._subscriber_queue_size = subscriber_queue_size
         # Global broadcast channel for all task state changes
-        self._subscribers: list[asyncio.Queue[str]] = []
+        self._subscribers: list[asyncio.Queue[TaskStatusEvent]] = []
+        self._maintenance = asyncio.Lock()
+        self._last_write: dict[str, float] = {}
         self._recover_tasks()
 
     def _recover_tasks(self) -> None:
         """Recover non-expired tasks from SQLite on startup."""
         try:
             now = self._time()
+            self._dao.delete_expired(now)
             active = self._dao.load_active(now)
             for progress in active:
                 if progress.status not in (TaskStatus.COMPLETED, TaskStatus.FAILED):
-                    message = "任务因后端服务重启而中断，请重新识别"
+                    message = msg("progress.restart")
                     progress.status = TaskStatus.FAILED
                     progress.message = message
                     progress.error = message
@@ -71,114 +74,125 @@ class TaskManager:
                     progress.expires_at = now + self._terminal_ttl_seconds
                     self._persist(progress)
                 self._tasks[progress.task_id] = progress
-                self._queues[progress.task_id] = asyncio.Queue()
             if active:
                 _logger.info("Recovered %d task(s) from SQLite", len(active))
         except Exception:
             _logger.warning("Failed to recover tasks from SQLite", exc_info=True)
 
-    def create_task(self) -> str:
-        self.cleanup_expired()
-        task_id = uuid.uuid4().hex[:12]
-        now = self._time()
-        progress = TaskProgress(task_id=task_id, created_at=now, updated_at=now)
-        self._tasks[task_id] = progress
-        self._queues[task_id] = asyncio.Queue()
-        self._persist(progress)
+    @asynccontextmanager
+    async def cache_maintenance(self) -> AsyncGenerator[None, None]:
+        """清理时暂停注册新任务。排队中的 OMR 也持有输入文件。"""
+        async with self._maintenance:
+            if any(
+                task.status in (TaskStatus.PENDING, TaskStatus.RUNNING)
+                for task in self._tasks.values()
+            ):
+                raise ValueError("识别任务尚未结束，请稍后清理缓存")
+            yield
+
+    async def create_task(self) -> str:
+        async with self._maintenance:
+            await self.cleanup_expired()
+            task_id = uuid.uuid4().hex[:12]
+            now = self._time()
+            progress = TaskProgress(task_id=task_id, created_at=now, updated_at=now)
+            self._tasks[task_id] = progress
+        await asyncio.to_thread(self._persist, progress)
+        self._broadcast(progress)
         return task_id
 
-    def get_progress(self, task_id: str) -> TaskProgress | None:
-        # Try memory first, fall back to SQLite (e.g. after page refresh)
-        progress = self._tasks.get(task_id)
-        if progress is not None:
-            return progress
-        progress = self._dao.load(task_id)
-        if progress is not None:
-            self._tasks[task_id] = progress
-            self._queues[task_id] = asyncio.Queue()
-        return progress
-
-    async def update(self, task_id: str, **kwargs: Any) -> None:
-        self.cleanup_expired()
+    async def get_detail(self, task_id: str) -> TaskProgress | None:
         progress = self._tasks.get(task_id)
         if progress is None:
-            return
-        for key, value in kwargs.items():
-            if hasattr(progress, key):
-                setattr(progress, key, value)
+            progress = await asyncio.to_thread(self._dao.load, task_id)
+        if progress is None or (
+            progress.expires_at is not None and progress.expires_at <= self._time()
+        ):
+            return None
+        return replace(progress)
+
+    async def batch_status(self, task_ids: list[str]) -> TaskBatchStatusResponse:
+        ids = list(dict.fromkeys(task_ids))
         now = self._time()
-        progress.updated_at = now
-        if progress.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
+        statuses = {}
+        for task_id in ids:
+            progress = self._tasks.get(task_id)
+            if progress is not None and (
+                progress.expires_at is None or progress.expires_at > now
+            ):
+                statuses[task_id] = status_event(progress)
+        missing = [task_id for task_id in ids if task_id not in statuses]
+        if missing:
+            for item in await asyncio.to_thread(self._dao.load_statuses, missing, now):
+                statuses[item.task_id] = item
+        return TaskBatchStatusResponse(
+            statuses=[statuses[task_id] for task_id in ids if task_id in statuses],
+            missing_task_ids=[task_id for task_id in ids if task_id not in statuses],
+        )
+
+    async def update(self, task_id: str, **kwargs: Any) -> None:
+        previous = self._tasks.get(task_id)
+        if previous is None or previous.status in (
+            TaskStatus.COMPLETED,
+            TaskStatus.FAILED,
+        ):
+            return
+        status = TaskStatus(kwargs.get("status", previous.status))
+        if previous.status == TaskStatus.RUNNING and status == TaskStatus.PENDING:
+            return
+        now = self._time()
+        kwargs["status"] = status
+        progress = replace(previous, **kwargs)
+        progress.updated_at = max(now, math.nextafter(previous.updated_at, math.inf))
+        terminal = status in (TaskStatus.COMPLETED, TaskStatus.FAILED)
+        if terminal:
             progress.expires_at = now + self._terminal_ttl_seconds
-        self._persist(progress)
-        # Per-task SSE queue
-        queue = self._queues.get(task_id)
-        if queue is not None:
-            await queue.put(replace(progress))
-        # Global broadcast
-        await self._broadcast(progress)
+        # 事件循环内先发布不可变快照，迟到的线程只能写入自己的版本。
+        self._tasks[task_id] = progress
+        if (
+            terminal
+            or status != previous.status
+            or now - self._last_write.get(task_id, -math.inf) >= 0.25
+        ):
+            self._last_write[task_id] = now
+            await asyncio.to_thread(self._persist, progress)
+        if self._tasks.get(task_id) is progress:
+            self._broadcast(progress)
 
     async def complete(self, task_id: str, result: dict[str, Any]) -> None:
         await self.update(
             task_id,
             status=TaskStatus.COMPLETED,
             percent=100,
-            message="任务完成",
+            message=msg("progress.taskDone"),
             result=result,
         )
 
-    async def fail(self, task_id: str, error: str) -> None:
+    async def fail(self, task_id: str, error: LocalizedMessage) -> None:
         await self.update(task_id, status=TaskStatus.FAILED, error=error, message=error)
 
-    async def stream(self, task_id: str) -> AsyncGenerator[str, None]:
-        """Yield Server-Sent Events for a task until it reaches a terminal state."""
-        self.cleanup_expired()
-        progress = self._tasks.get(task_id)
-        if progress is None:
-            yield _sse_event(
-                TaskProgress(
-                    task_id=task_id, status=TaskStatus.FAILED, error="Task not found"
-                )
-            )
-            return
-
-        progress = replace(progress)
-        yield _sse_event(progress)
-
-        if progress.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
-            return
-
-        queue = self._queues.get(task_id)
-        if queue is None:
-            return
-
-        while progress.status not in (TaskStatus.COMPLETED, TaskStatus.FAILED):
-            try:
-                progress = await asyncio.wait_for(queue.get(), timeout=15)
-            except TimeoutError:
-                yield ": keep-alive\n\n"
-                continue
-            yield _sse_event(progress)
-
-    async def global_events(self) -> AsyncGenerator[str, None]:
-        """Yield SSE events for ALL task state changes. Used by the frontend for real-time updates."""
-        sub: asyncio.Queue[str] = asyncio.Queue(maxsize=self._subscriber_queue_size)
+    async def global_events(self) -> AsyncGenerator[TaskStatusEvent | None, None]:
+        """先发送快照，再订阅进度。空闲时返回 None，由传输层决定是否发送心跳。"""
+        sub: asyncio.Queue[TaskStatusEvent] = asyncio.Queue(
+            maxsize=self._subscriber_queue_size
+        )
         self._subscribers.append(sub)
         try:
             # Send initial snapshot of all active tasks
             for progress in list(self._tasks.values()):
-                yield _sse_event(progress)
+                if progress.expires_at is None or progress.expires_at > self._time():
+                    yield status_event(progress)
             # Then stream live updates
             while True:
                 try:
-                    event = await asyncio.wait_for(sub.get(), timeout=30)
+                    event = await asyncio.wait_for(sub.get(), timeout=5)
                     yield event
                 except TimeoutError:
-                    yield ": keep-alive\n\n"
+                    yield None
         finally:
             self._remove_subscriber(sub)
 
-    def cleanup_expired(self) -> int:
+    async def cleanup_expired(self) -> int:
         now = self._time()
         expired = [
             task_id
@@ -187,10 +201,9 @@ class TaskManager:
         ]
         for task_id in expired:
             self._tasks.pop(task_id, None)
-            self._queues.pop(task_id, None)
-            self._dao.delete(task_id)
+            self._last_write.pop(task_id, None)
         if expired:
-            self._dao.delete_expired(now)
+            await asyncio.to_thread(self._dao.delete_expired, now)
         return len(expired)
 
     def _persist(self, progress: TaskProgress) -> None:
@@ -202,9 +215,11 @@ class TaskManager:
                 "Failed to persist task %s", progress.task_id, exc_info=True
             )
 
-    async def _broadcast(self, progress: TaskProgress) -> None:
-        """Push a task event to all global SSE subscribers."""
-        event = _sse_event(progress)
+    def _broadcast(self, progress: TaskProgress) -> None:
+        """慢订阅者只保留最近的状态，不能拖慢识别线程。"""
+        if not self._subscribers:
+            return
+        event = status_event(progress)
         for sub in self._subscribers:
             try:
                 sub.put_nowait(event)
@@ -218,7 +233,7 @@ class TaskManager:
                 except asyncio.QueueFull:
                     pass
 
-    def _remove_subscriber(self, sub: asyncio.Queue[str]) -> None:
+    def _remove_subscriber(self, sub: asyncio.Queue[TaskStatusEvent]) -> None:
         try:
             self._subscribers.remove(sub)
         except ValueError:

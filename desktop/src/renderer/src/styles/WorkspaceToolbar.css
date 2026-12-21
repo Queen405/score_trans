@@ -1,0 +1,260 @@
+.ws-toolbar {
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  min-height: 36px;
+  padding: 3px 6px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.ws-toolbar-left {
+  /* 优先对齐分栏，右侧操作需要更多空间时允许左侧留白收缩。 */
+  flex: 0 1 var(--workspace-left-width);
+  min-width: min-content;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-recognition-stage {
+  display: inline-flex;
+  min-width: 0;
+  overflow: hidden;
+  align-items: center;
+  gap: 6px;
+  max-width: min(280px, 25vw);
+  margin-inline-start: 8px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.ws-recognition-spinner {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: ws-recognition-spin 0.8s linear infinite;
+}
+
+.ws-recognition-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes ws-recognition-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-recognition-spinner {
+    animation: none;
+  }
+}
+
+.render-page-nav {
+  padding-inline-start: 6px;
+}
+
+.ws-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: 1 0 auto;
+}
+
+.ws-toolbar-export {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.ws-toolbar-export::before {
+  content: '';
+  width: 1px;
+  height: 16px;
+  background: var(--border-light);
+  margin-inline: 3px 12px;
+}
+
+.ws-toolbar-export button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 31px;
+  padding: 0 12px;
+  border: none;
+  background: #0567b9;
+  color: #fff;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-export-action {
+  border-radius: 4px 0 0 4px;
+}
+
+.ws-toolbar-export .ws-command-icon {
+  stroke-width: 1;
+}
+
+.ws-export-action .ws-command-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.ws-toolbar-export .ws-export-format {
+  width: 29px;
+  padding: 0;
+  border-left: 1px solid #ffffff52;
+  border-radius: 0 4px 4px 0;
+}
+
+.ws-export-format .ws-command-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.ws-toolbar-export button:hover:not(:disabled),
+.ws-export-format[aria-expanded='true'] {
+  background: #055aa2;
+}
+
+.ws-toolbar-export button:focus-visible {
+  outline: 1px solid white;
+  outline-offset: -3px;
+}
+
+.ws-toolbar-export button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ws-toolbar-icon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ws-toolbar-icon:hover:not(:disabled),
+.ws-toolbar-icon:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ws-toolbar-icon:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.page-nav {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+}
+
+.ws-command-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.page-nav :deep(.n-button) {
+  width: 26px;
+  padding-inline: 0;
+}
+
+@container workspace (max-width: 640px) {
+  .ws-toolbar-left,
+  .ws-toolbar-actions {
+    gap: 2px;
+  }
+
+  .page-nav :deep(.n-button) {
+    width: 22px;
+  }
+
+  .ws-toolbar-export::before {
+    margin-inline: 2px 6px;
+  }
+}
+
+.snapshot-list {
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.snapshot-hint {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-light);
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+.snapshot-empty {
+  padding: 8px 4px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-align: center;
+}
+
+.snapshot-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.snapshot-source {
+  flex-shrink: 0;
+  width: 28px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--border-light);
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+.snapshot-source.reset {
+  background: rgba(240, 160, 32, 0.16);
+  color: var(--warning);
+}
+
+.snapshot-time {
+  flex: 1;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

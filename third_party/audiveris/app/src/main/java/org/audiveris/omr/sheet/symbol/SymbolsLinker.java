@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.symbol;
 
 import org.audiveris.omr.sheet.SystemInfo;
@@ -220,6 +225,9 @@ public class SymbolsLinker
      */
     private void linkNumbers ()
     {
+        // Read a complete rest count before an isolated digit can be linked on its own.
+        new MeasureCountsBuilder(system).buildCounts();
+
         for (Inter inter : sig.inters(NumberInter.class)) {
             final NumberInter nb = (NumberInter) inter;
 

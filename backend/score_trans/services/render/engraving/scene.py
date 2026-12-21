@@ -49,6 +49,9 @@ class SceneNode:
     text: str | None = None
     children: list["SceneNode"] = field(default_factory=list)
     ink_boxes: tuple[BBox, ...] = ()
+    geometry_bbox: BBox | None = None
+    measure_key: str | None = None
+    glyph_text: str | None = None
 
     def to_svg(self, indent: int = 0) -> str:
         pad = "  " * indent
@@ -72,6 +75,27 @@ class SceneNode:
         return f"{pad}<{self.tag}{attrs}>{''.join(body)}</{self.tag}>"
 
 
+@dataclass(frozen=True, slots=True)
+class MeasureBox:
+    """A measure's clickable rectangle in scene coordinates."""
+
+    index: int
+    part_index: int
+    x: float
+    y: float
+    width: float
+    height: float
+    source_page_index: int | None = None
+    source_start: int | None = None
+    source_end: int | None = None
+    key: str = "C"
+    display_key: str = "auto"
+    display_accidentals: str = "auto"
+    display_voices: str = "auto"
+    beats: int = 4
+    beat_type: int = 4
+
+
 @dataclass(slots=True)
 class PublicationScene:
     width: float
@@ -81,6 +105,7 @@ class PublicationScene:
     layout_key: str = ""
     nodes: list[SceneNode] = field(default_factory=list)
     source_boxes: dict[str, BBox] = field(default_factory=dict)
+    measure_boxes: list[MeasureBox] = field(default_factory=list)
     geometry_records: list[GeometryRecord] = field(default_factory=list)
     geometry_issues: list[dict[str, object]] = field(default_factory=list)
     note_index_start: int | None = None
@@ -88,6 +113,9 @@ class PublicationScene:
     playback_start_tick: int | None = None
     playback_end_tick: int | None = None
     playback_ppq: int = 480
+    layout_bottom_limits: tuple[float, float] | None = None
+    layout_header_gap: tuple[float, float] | None = None
+    layout_features: tuple[str, ...] = ()
 
     def add(self, node: SceneNode) -> SceneNode:
         self.nodes.append(node)

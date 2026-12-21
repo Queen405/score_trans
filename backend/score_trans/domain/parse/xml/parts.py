@@ -1,0 +1,238 @@
+"""按分谱读取小节，并将大谱表拆成带来源编号的内部谱表。"""
+
+from __future__ import annotations
+from .part_attributes import PartContext, _start_part, _update_attributes, _new_measure
+
+import logging
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+
+from ....models.score import (
+    Beat,
+    DocumentState,
+    Event,
+    JianpuScore,
+    Measure,
+    TextBlock,
+)
+from ...xml_utils import (
+    _q,
+    _text,
+)
+from .events import _read_measure_events
+from .structure import (
+    _read_measure_structure,
+)
+from .tuplet_spans import TupletState
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_single_part(
+    part: ET.Element, context: PartContext, document_state: DocumentState
+) -> JianpuScore:
+    ns, target_key = context.ns, context.target_key
+    extracted_title, instrument_profile = context.title, context.instrument_profile
+    declarations = context.declarations
+    follow_modulation = target_key == "auto"
+    score = JianpuScore(
+        title=extracted_title,
+        target_key=document_state.key if follow_modulation else target_key,
+        beats=document_state.beats,
+        beat_type=document_state.beat_type,
+        instrument_profile=instrument_profile,
+    )
+    if extracted_title:
+        score.text_blocks.append(TextBlock(text=extracted_title, role="title"))
+
+    tuplets = TupletState.from_part(part, ns)
+
+    for index, xml_measure in enumerate(part.findall(_q(ns, "measure")), start=1):
+        measure_tempo = declarations.tempos.get(index)
+        _update_attributes(context, xml_measure, index, document_state, score)
+        if index == 1:
+            _start_part(score, document_state, follow_modulation)
+        score.source_key = document_state.key
+
+        measure = _new_measure(
+            xml_measure, index, context, document_state, measure_tempo is not None
+        )
+        _read_measure_structure(xml_measure, ns, measure)
+        _read_measure_events(
+            xml_measure, ns, document_state.divisions, measure, tuplets
+        )
+        _normalize_measure(measure, document_state.beats, document_state.beat_type)
+        score.measures.append(measure)
+
+    _restore_slide_directions(score)
+
+    return score
+
+
+def _extract_part_names(root: ET.Element, ns: str) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for score_part in root.findall(f"{_q(ns, 'part-list')}/{_q(ns, 'score-part')}"):
+        part_id = score_part.get("id", "")
+        part_name = _text(score_part.find(_q(ns, "part-name")))
+        if part_name:
+            names[part_id] = part_name.strip()
+    return names
+
+
+def _split_part_by_staff(score: JianpuScore) -> list[JianpuScore]:
+    staff_values: set[str] = set()
+    for measure in score.measures:
+        for event in measure.events:
+            if event.staff:
+                staff_values.add(event.staff)
+    if len(staff_values) <= 1:
+        score.part_staff = next(iter(staff_values), None)
+        return [score]
+
+    sorted_staffs = sorted(staff_values, key=lambda s: int(s) if s.isdigit() else s)
+    results: list[JianpuScore] = []
+    for staff_index, staff in enumerate(sorted_staffs):
+        staff_score = _staff_header(score, staff)
+        for measure in score.measures:
+            staff_measure = _filter_staff(measure, staff, staff_index)
+            staff_score.measures.append(staff_measure)
+        staff_score.part_staff = staff
+        results.append(staff_score)
+    return results if results else [score]
+
+
+def _restore_slide_directions(score: JianpuScore) -> None:
+    open_slide: Event | None = None
+    for measure in score.measures:
+        for event in measure.events:
+            if event.slide_stop and open_slide is not None:
+                _infer_slide_direction(open_slide, event)
+                open_slide = None
+            if event.slide_start:
+                open_slide = event
+
+
+def _infer_slide_direction(start: Event, stop: Event) -> None:
+    if len(start.pitches) != 1 or len(stop.pitches) != 1:
+        return
+    start_rank = start.pitches[0].rank
+    stop_rank = stop.pitches[0].rank
+    if start_rank == stop_rank:
+        return
+    direction = "up" if stop_rank > start_rank else "down"
+    start.slide_direction = direction
+    stop.slide_direction = direction
+
+
+def _normalize_measure(
+    measure: Measure,
+    beats: int,
+    beat_type: int,
+    *,
+    pad_empty: bool = False,
+) -> None:
+    target = Fraction(beats * 4, beat_type)
+    actual = measure.span_duration
+    if actual < target:
+        if pad_empty and actual == 0:
+            measure.events.append(
+                Event(
+                    kind="rest",
+                    duration=target - actual,
+                    start=actual,
+                    generated=True,
+                    measure_rest=True,
+                )
+            )
+        else:
+            measure.validation_errors.append(f"小节少拍：实际 {actual}，目标 {target}")
+    elif actual > target:
+        measure.validation_errors.append(f"小节超拍：实际 {actual}，目标 {target}")
+
+    beat_duration = Fraction(4, beat_type)
+    measure.duration = target
+    measure.beats_per_measure = beats
+    measure.beat_type = beat_type
+    measure.beats = [
+        Beat(index=index + 1, duration=beat_duration, start=index * beat_duration)
+        for index in range(beats)
+    ]
+    cursor = Fraction(0, 1)
+    for event in measure.events:
+        if event.start is None:
+            event.start = cursor
+        beat_index = min(beats - 1, max(0, int(event.start / beat_duration)))
+        measure.beats[beat_index].events.append(event)
+        cursor = event.start + event.duration
+
+
+def _staff_header(score: JianpuScore, staff: str) -> JianpuScore:
+    staff_score = JianpuScore(
+        title=score.title,
+        target_key=score.target_key,
+        source_key=score.source_key,
+        beats=score.beats,
+        beat_type=score.beat_type,
+        tempo=score.tempo,
+        instrument_profile=score.instrument_profile,
+        part_name=score.part_name,
+        musicxml_part_id=score.musicxml_part_id,
+    )
+    # 按 staff 分配谱号；无对应记录时回退到 part 级谱号
+    staff_clef = score.clefs_by_staff.get(staff)
+    if staff_clef:
+        staff_score.clef_sign, staff_score.clef_line = staff_clef
+    else:
+        staff_score.clef_sign = score.clef_sign
+        staff_score.clef_line = score.clef_line
+    staff_score.clefs_by_staff = dict(score.clefs_by_staff)
+    return staff_score
+
+
+def _staff_measure(measure: Measure) -> Measure:
+    staff_measure = Measure(
+        source_number=measure.source_number,
+        display_number=measure.display_number,
+        duration=measure.duration,
+        beats_per_measure=measure.beats_per_measure,
+        beat_type=measure.beat_type,
+        tempo=measure.tempo,
+        tempo_declared=measure.tempo_declared,
+        source_key=measure.source_key,
+        target_key=measure.target_key,
+        repeat_start=measure.repeat_start,
+        repeat_end=measure.repeat_end,
+        repeat_count=measure.repeat_count,
+        ending_start=measure.ending_start,
+        ending_resume=measure.ending_resume,
+        ending_stop=measure.ending_stop,
+        ending_discontinue=measure.ending_discontinue,
+        section_end=measure.section_end,
+        new_page=measure.new_page,
+        new_system=measure.new_system,
+        source_page_index=measure.source_page_index,
+    )
+    return staff_measure
+
+
+def _filter_staff(measure: Measure, staff: str, staff_index: int) -> Measure:
+    staff_events = [
+        event
+        for event in measure.events
+        if event.staff == staff
+        or (event.staff is None and not event.generated and staff_index == 0)
+    ]
+    staff_measure = _staff_measure(measure)
+    staff_measure.events = staff_events
+    staff_measure.text_blocks = [
+        block
+        for block in measure.text_blocks
+        if block.role != "lyric" and (block.staff is None or block.staff == staff)
+    ]
+    _normalize_measure(
+        staff_measure,
+        staff_measure.beats_per_measure,
+        staff_measure.beat_type,
+        pad_empty=True,
+    )
+    return staff_measure

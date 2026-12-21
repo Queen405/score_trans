@@ -1,25 +1,39 @@
 from __future__ import annotations
 
 import json
+from threading import Lock
+
+from ...config.paths import SETTINGS_DB
 
 from ...dao.settings.settings_dao import SettingsDao
-from ...models.common.paths import CONFIG_DIR
+from ...config import CONFIG_DIR
+from ...models.render.layout import VERTICAL_GAP_PX_FIELDS
 
 _BASELINE_PATH = CONFIG_DIR / "published_defaults.json"
 _SUPPORTED_VERSION = 1
 
 _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "audiveris_max_heap",
+    "omr_max_parallel_pages",
     "audiveris_max_pixel_count",
+    "audiveris_scan_extra_candidates",
+    "audiveris_step_timeout_seconds",
     "audiveris_binarization_threshold",
     "pdf_upload_dpi",
+    "copista_confidence",
+    "copista_candidate_floor",
+    "copista_candidates",
+    "copista_attention",
     "audiveris_auto_upscale",
     "audiveris_min_image_edge",
     "target_key",
     "accidental_mode",
     "polyphony_mode",
     "measure_number_mode",
-    "show_measure_numbers",
+    "ai_review_enabled",
+    "ai_review_thinking",
+    "ai_review_effort",
+    "ai_review_concurrency",
     "jianpu_syntax_highlight",
     "jianpu_measure_duration_check",
     "jianpu_content_scale_percent",
@@ -27,6 +41,8 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "jianpu_short_note_gap_percent",
     "jianpu_beat_gap_percent",
     "jianpu_break_beams_at_beat",
+    "jianpu_balance_systems",
+    "jianpu_page_fill_percent",
     "jianpu_measures_per_system",
     "jianpu_margin_top_mm",
     "jianpu_margin_bottom_mm",
@@ -34,6 +50,8 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "jianpu_margin_right_mm",
     "jianpu_header_gap_mm",
     "jianpu_footer_protection_mm",
+    "jianpu_note_font",
+    "jianpu_note_weight",
     "jianpu_note_size_percent",
     "jianpu_lyric_size_percent",
     "jianpu_title_size_percent",
@@ -42,6 +60,7 @@ _BACKEND_STRING_KEYS: tuple[str, ...] = (
     "jianpu_voice_gap_percent",
     "jianpu_lyric_line_gap_percent",
     "jianpu_lyric_note_gap_percent",
+    *(f"jianpu_{key}" for key in VERTICAL_GAP_PX_FIELDS),
     "enable_omr_ocr",
     "output_dir",
     "jianpu_auto_transpose",
@@ -134,5 +153,19 @@ def settings_defaults() -> dict[str, str]:
     return defaults
 
 
+_settings: SettingsDao | None = None
+_settings_lock = Lock()
+
+
 def configured_settings_dao() -> SettingsDao:
-    return SettingsDao.default(settings_defaults())
+    """首次初始化与补充新版默认项共用同一保护，已保存的用户选择不会被覆盖。"""
+    global _settings
+    defaults = settings_defaults()
+    with _settings_lock:
+        if _settings is None:
+            _settings = SettingsDao(SETTINGS_DB, defaults=defaults)
+        elif any(
+            _settings.defaults.get(key) != value for key, value in defaults.items()
+        ):
+            _settings.ensure_defaults(defaults)
+        return _settings

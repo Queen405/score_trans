@@ -49,7 +49,7 @@ public class SheetCounter
     /**
      * Main entry point.
      *
-     * @param args list of file names, processing depending on file extension (.omr, .pdf, ...)
+     * @param args list of file names, processing depending on file extension (.omr or a raster image)
      * @throws CmdLineException if there was any error parsing CLI arguments
      */
     public static void main (String[] args)

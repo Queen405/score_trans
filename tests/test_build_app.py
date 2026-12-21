@@ -26,6 +26,48 @@ def test_package_assertion_rejects_tesseract_artifacts(tmp_path: Path) -> None:
         build_app._assert_no_tesseract_artifacts(audiveris)
 
 
+@pytest.mark.parametrize("missing", [build_app.JAVA, build_app.JLINK])
+def test_build_requires_full_java_toolchain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    monkeypatch.setattr(build_app, "LOCAL_JDK", tmp_path)
+    (tmp_path / "bin").mkdir()
+    for tool in {build_app.JAVA, build_app.JLINK} - {missing}:
+        (tmp_path / "bin" / tool).touch()
+    with pytest.raises(build_app.ExternalToolError, match=missing):
+        build_app.validate_java_toolchain()
+
+
+def test_java_runtime_replaces_old_image_and_keeps_vendor_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jdk = tmp_path / "build JDK"
+    jdk.mkdir()
+    (jdk / "NOTICE").write_text("vendor notice", encoding="utf-8")
+    stage = tmp_path / "third_party" / "jre"
+    runtime = stage / "jdk"
+    runtime.mkdir(parents=True)
+    (runtime / "stale").touch()
+    monkeypatch.setattr(build_app, "LOCAL_JDK", jdk)
+    monkeypatch.setattr(build_app, "JRE_DIR", stage)
+
+    def run(command: list[str]) -> None:
+        if command[0] == str(jdk / "bin" / build_app.JLINK):
+            assert command[command.index("--output") + 1] == str(runtime)
+            modules = command[command.index("--add-modules") + 1].split(",")
+            assert {"java.desktop", "jdk.zipfs", "jdk.localedata"} <= set(modules)
+            assert "--include-locales=en,zh" in command
+            assert "--compress=zip-0" in command
+            runtime.mkdir()
+        else:
+            assert command == [str(runtime / "bin" / build_app.JAVA), "--list-modules"]
+
+    monkeypatch.setattr(build_app, "run", run)
+    build_app.build_java_runtime()
+    assert not (runtime / "stale").exists()
+    assert (runtime / "NOTICE").read_text(encoding="utf-8") == "vendor notice"
+
+
 # ---------------------------------------------------------------------------
 # Published defaults validation
 # ---------------------------------------------------------------------------
@@ -212,3 +254,39 @@ def test_purge_removes_suffixed_trash(tmp_path: Path, monkeypatch) -> None:
     (stale / "old.jar").write_bytes(b"old")
     build_app._purge_trash_leftovers()
     assert not stale.exists()
+
+
+def test_stage_agpl_and_attribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = tmp_path / "backend"
+    engine = tmp_path / "third_party" / "audiveris"
+    backend.mkdir()
+    engine.mkdir(parents=True)
+    monkeypatch.setattr(build_app, "BUILD_RESOURCES", tmp_path)
+    monkeypatch.setattr(build_app, "BACKEND_DIST", backend)
+    monkeypatch.setattr(build_app, "AUVERERIS_DIR", engine)
+    build_app.stage_compliance_files()
+
+    root = build_app.PROJECT_ROOT
+    license_text = (root / "backend/LICENSE").read_text(encoding="utf-8")
+    assert "GNU AFFERO GENERAL PUBLIC LICENSE" in license_text
+    assert (root / "desktop/LICENSE").read_text(encoding="utf-8") == license_text
+    assert (tmp_path / "LICENSE").read_text(encoding="utf-8") == license_text
+    assert (backend / "PyMuPDF-COPYING").stat().st_size > 0
+    for name in ("NOTICE", "ADDITIONAL_TERMS.md", "backend/NOTICE"):
+        assert (tmp_path / name).read_bytes() == (root / name).read_bytes()
+        assert "Queen405" in (tmp_path / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("field", ["provider", "base_url", "model"])
+def test_builtin_review_profile_rejects_drift(field: str) -> None:
+    config = _REPO_ROOT / "backend/score_trans/config"
+    providers = json.loads(
+        (config / "published_defaults.json").read_text(encoding="utf8")
+    )["providers"]
+    providers["ai"][field] = "wrong"
+    with pytest.raises(RuntimeError, match=f"providers.ai.{field}"):
+        build_app._cross_validate_providers(
+            providers, build_app._parse_env_example(config / "env.example")
+        )

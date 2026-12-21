@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.ui.symbol;
 
 import org.audiveris.omr.constant.Constant;
@@ -388,7 +393,7 @@ public class MusicFont
             number = number % 100;
         }
 
-        if (number >= 10) {
+        if (numberCodes.length >= 2) {
             numberCodes[index++] = baseCode + (number / 10);
             number = number % 10;
         }

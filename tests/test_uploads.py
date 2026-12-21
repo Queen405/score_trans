@@ -1,19 +1,41 @@
 from __future__ import annotations
 
-from io import BytesIO
 import json
-from pathlib import Path
 import sys
+from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import score_trans.services.files.upload_service as upload_service_module
 from fastapi import UploadFile
+from fastapi.testclient import TestClient
 from PIL import Image
+from score_trans.api.app import create_app
+from score_trans.api.dependencies import get_file_actions
 from score_trans.config.settings import UPLOAD_PDF_DPI
 from score_trans.exec.files.actions import FileActions
 from score_trans.models.settings.config import ToolConfig
 from score_trans.services.files.upload_service import UploadService
+
+
+def test_image_thumbnail_route_keeps_original_available(tmp_path: Path) -> None:
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    source = tmp_path / "score.png"
+    Image.new("RGB", (1600, 2400), "white").save(source)
+    file_id = uploads.register(source)
+    app = create_app()
+    app.dependency_overrides[get_file_actions] = lambda: FileActions(uploads)
+    client = TestClient(app)
+
+    response = client.get(f"/files/{file_id}/thumbnail")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    with Image.open(BytesIO(response.content)) as thumbnail:
+        assert thumbnail.size == (427, 640)
+    assert client.get(f"/files/{file_id}").content == source.read_bytes()
+    assert client.get("/files/missing/thumbnail").status_code == 404
 
 
 def test_upload_manager_persists_registered_mapping(tmp_path: Path) -> None:
@@ -34,62 +56,6 @@ def test_upload_manager_persists_registered_mapping(tmp_path: Path) -> None:
     assert restored_path is not None
     assert restored_path.exists()
     assert restored_path.read_text(encoding="utf-8") == "<score-partwise/>"
-
-
-def test_explicit_work_dir_skips_global_legacy_migration(
-    tmp_path: Path, monkeypatch
-) -> None:
-    def fail_migration(_target: Path) -> None:
-        raise AssertionError(
-            "custom work directories must not import global legacy files"
-        )
-
-    monkeypatch.setattr(
-        upload_service_module,
-        "_migrate_legacy_uploads_once",
-        fail_migration,
-    )
-
-    UploadService(ToolConfig(work_dir=tmp_path / "work"))
-
-
-def test_default_legacy_migration_runs_once_per_target(
-    tmp_path: Path, monkeypatch
-) -> None:
-    target = (tmp_path / "uploads").resolve()
-    migrated: list[Path] = []
-    monkeypatch.setattr(
-        upload_service_module,
-        "_migrate_legacy_uploads",
-        lambda path: migrated.append(path),
-    )
-
-    upload_service_module._migrate_legacy_uploads_once(target)
-    upload_service_module._migrate_legacy_uploads_once(target)
-
-    assert migrated == [target]
-
-
-def test_upload_manager_restores_legacy_relative_index_paths(
-    tmp_path: Path, monkeypatch
-) -> None:
-    monkeypatch.setattr(upload_service_module, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setattr(upload_service_module, "USER_CACHE_ROOT", tmp_path)
-    uploads_dir = tmp_path / "work" / "uploads"
-    file_dir = uploads_dir / "legacy123"
-    file_dir.mkdir(parents=True)
-    page = file_dir / "page.png"
-    page.write_bytes(b"png")
-    (uploads_dir / "index.json").write_text(
-        json.dumps({"legacy123": "work/uploads/legacy123/page.png"}),
-        encoding="utf-8",
-    )
-
-    manager = UploadService(ToolConfig(work_dir=Path("work")))
-    restored_path = manager.get_path("legacy123")
-
-    assert restored_path == page.resolve()
-    assert restored_path.read_bytes() == b"png"
 
 
 def test_upload_manager_merges_index_across_instances(tmp_path: Path) -> None:
@@ -134,6 +100,24 @@ def test_upload_manager_cleanup_removes_mapping_when_index_is_merged(
     assert file_id_b in index
 
 
+def test_upload_manager_does_not_resave_entries_removed_by_another_instance(
+    tmp_path: Path,
+):
+    config = ToolConfig(work_dir=tmp_path)
+    source = tmp_path / "sample.musicxml"
+    source.write_text("<score/>", encoding="utf-8")
+    writer = UploadService(config)
+    removed = writer.register(source)
+    another_writer = UploadService(config)
+    writer.cleanup(removed)
+    kept = another_writer.register(source)
+
+    index = json.loads(
+        (tmp_path / "uploads" / "index.json").read_text(encoding="utf-8")
+    )
+    assert set(index) == {kept}
+
+
 def test_upload_manager_reuses_index_cache_when_index_is_unchanged(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -155,6 +139,38 @@ def test_upload_manager_reuses_index_cache_when_index_is_unchanged(
 
     assert restored.get_path(file_id) is not None
     assert calls["count"] == 0
+
+
+def test_opening_upload_index_does_not_resolve_unrequested_files(
+    tmp_path: Path, monkeypatch
+) -> None:
+    config = ToolConfig(work_dir=tmp_path)
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    source = uploads / "current.svg"
+    source.write_text("<svg/>", encoding="utf-8")
+    (uploads / "index.json").write_text(
+        json.dumps(
+            {
+                "current": str(source),
+                "other": str(uploads / "other.svg"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    original = Path.resolve
+    resolved = []
+
+    def resolve(path, *args, **kwargs):
+        if path.suffix == ".svg":
+            resolved.append(path.name)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    service = UploadService(config)
+    assert resolved == []
+    assert service.get_path("current") == source
+    assert resolved == ["current.svg"]
 
 
 def test_upload_manager_exists_many(tmp_path: Path) -> None:

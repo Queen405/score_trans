@@ -13,11 +13,10 @@ from html import escape
 from pathlib import Path
 
 from PIL import Image, ImageDraw
-
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.services.export.export_service import svg_page_to_image
-from score_trans.services.render.main import _a4_renderer
+from score_trans.services.export.page_output import svg_page_to_image
 from score_trans.services.render.options import A4LayoutOptions, RenderOptions
+from score_trans.services.render.publication_style import _a4_renderer
 
 
 def main() -> None:
@@ -25,7 +24,9 @@ def main() -> None:
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--title")
-    parser.add_argument("--measures-per-system", type=int, choices=(3, 4, 5), default=5)
+    parser.add_argument(
+        "--measures-per-system", type=int, choices=(3, 4, 5, 6, 7, 8), default=5
+    )
     parser.add_argument("--part-gap-percent", type=int, default=75)
     parser.add_argument("--system-gap-percent", type=int, default=40)
     parser.add_argument(

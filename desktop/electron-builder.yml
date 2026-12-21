@@ -4,35 +4,39 @@
 # Targets are split per platform so a single `--config` invocation picks the
 # right one via `--win` / `--mac`.
 #
-# extraResources maps the prebuilt backend + third_party bundles (produced in
-# build-resources/ by the build flow) into the app's resources/ directory, where
-# paths.py resolves PROJECT_ROOT = resources/ and settings.py reads
-# resources/third_party/{audiveris,jre,gradle_home}.
-
 appId: com.scoretrans.app
 productName: Score Trans
-copyright: Copyright © 2025 queen
+afterPack: ./scripts/prune-mac-locales.mjs
+copyright: Copyright © 2026 Queen405
 
 directories:
   output: dist-electron
   buildResources: build
 
-# Use electron-builder defaults for `files` (includes out/ + production
-# node_modules, excludes devDeps and build artifacts). The renderer/main/preload
-# bundles live in out/ (see package.json "main": ./out/main/index.js).
+# Vite bundles the renderer, main and preload dependencies into out/.
+files:
+  - "out/**/*"
+  - LICENSE
 
 extraResources:
+  - from: ../build-resources/LICENSE
+    to: LICENSE
+  - from: ../build-resources/NOTICE
+    to: NOTICE
+  - from: ../build-resources/ADDITIONAL_TERMS.md
+    to: ADDITIONAL_TERMS.md
+  - from: ../build-resources/THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  - from: ../build-resources/LICENSING.md
+    to: LICENSING.md
   - from: ../build-resources/backend
     to: backend
     filter: ["**/*", "!**/*.trash-*/**", "!**/hs_err_pid*", "!**/replay_pid*"]
-  - from: ../build-resources/third_party
-    to: third_party
-    filter: ["**/*", "!**/*.trash-*/**", "!**/hs_err_pid*", "!**/replay_pid*"]
-
 # Icon is auto-detected from build/icon.ico (win) / build/icon.icns (mac).
 # If absent, electron-builder falls back to the default Electron icon.
 
 win:
+  electronLanguages: [en-US, zh-CN]
   target:
     - target: nsis
       arch:
@@ -41,6 +45,7 @@ win:
   artifactName: "Score Trans Setup ${version}.${ext}"
 
 nsis:
+  include: build/installer.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -53,6 +58,7 @@ nsis:
   differentialPackage: false
 
 mac:
+  electronLanguages: [en, zh_CN]
   target:
     - target: dmg
       arch:

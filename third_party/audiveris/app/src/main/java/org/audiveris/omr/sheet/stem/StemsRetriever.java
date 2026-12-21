@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.stem;
 
 import org.audiveris.omr.constant.Constant;
@@ -614,9 +619,9 @@ public class StemsRetriever
             }
         }
 
-        // The abscissa-sorted head interpretations for this system
+        // Include heads inferred locally from beam spacing as well as sheet-wide templates.
         watch.start("Heads linkers");
-        systemHeads = sig.inters(ShapeSet.getTemplateNotesStem(system.getSheet()));
+        systemHeads = sig.inters(ShapeSet.StemHeads);
         Collections.sort(systemHeads, Inters.byAbscissa);
 
         for (Inter h : systemHeads) {
@@ -673,7 +678,7 @@ public class StemsRetriever
 
         // Heads second
         watch.start("Heads linking phase 1");
-        systemHeads = sig.inters(ShapeSet.getTemplateNotesStem(system.getSheet()));
+        systemHeads = sig.inters(ShapeSet.StemHeads);
         Collections.sort(systemHeads, Inters.byReverseGrade);
         final List<HeadInter> unlinkedHeads = new ArrayList<>();
 
@@ -1021,8 +1026,7 @@ public class StemsRetriever
         ////** Typical abscissa gap among stem/heads along a beam. */
         ///final Integer typicalBeamGap;
         /** The abscissa-sorted head interpretations for this system. */
-        final List<Inter> systemHeads = sig.inters(
-                ShapeSet.getTemplateNotesStem(system.getSheet()));
+        final List<Inter> systemHeads = sig.inters(ShapeSet.StemHeads);
 
         public Finalizer ()
         {
@@ -1301,7 +1305,7 @@ public class StemsRetriever
             minHeadStumpDy = scale.toPixels(constants.minHeadStumpDy);
 
             mainStemThickness = scale.getStemThickness();
-            maxStemThickness = scale.getMaxStem();
+            maxStemThickness = StemChecker.getMaxThickness(scale);
             maxLineSeedDx = scale.toPixelsDouble(constants.maxLineSeedDx);
             maxLineSectionDx = scale.toPixelsDouble(constants.maxLineSectionDx);
             maxLineGlyphDx = scale.toPixelsDouble(constants.maxLineGlyphDx);

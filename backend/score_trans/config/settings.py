@@ -37,11 +37,6 @@ def _i_or(name: str, default: int) -> int:
         raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
 
 
-def _b(name: str) -> bool:
-    """Required boolean environment variable."""
-    return os.environ[name].lower() in ("1", "true", "yes", "on")
-
-
 def _b_or(name: str, default: bool = False) -> bool:
     """Optional boolean environment variable."""
     fallback = "1" if default else "0"
@@ -104,8 +99,6 @@ AUDIVERIS_AUTO_UPSCALE: bool = _b_or("SCORE_TRANS_AUDIVERIS_AUTO_UPSCALE", True)
 AUDIVERIS_MIN_IMAGE_EDGE: int = _i_or("SCORE_TRANS_AUDIVERIS_MIN_IMAGE_EDGE", 2500)
 
 # AI
-AI_PROVIDER: str = _s("SCORE_TRANS_AI_PROVIDER")
-AI_PROVIDER_PROFILES: str = _s("SCORE_TRANS_AI_PROVIDER_PROFILES")
 AI_BASE_URL: str = _s("SCORE_TRANS_AI_BASE_URL")
 AI_MODEL: str = _s("SCORE_TRANS_AI_MODEL")
 AI_API_KEY: str = _s_or("SCORE_TRANS_AI_API_KEY")
@@ -125,7 +118,7 @@ ASSISTANT_MAX_TOKENS: int = _positive_i_or(
     4096,
 )
 
-# AI 视觉转写输出 token 上限：provider profile 的 max_tokens 优先，本变量为回退，再回退 4096。
+# AI 校对输出 token 上限：provider profile 的 max_tokens 优先，本变量为回退，再回退 4096。
 AI_MAX_TOKENS: int = _positive_i_or(
     "SCORE_TRANS_AI_MAX_TOKENS",
     4096,

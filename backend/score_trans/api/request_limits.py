@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ..models.common.messages import msg
 
 UPLOAD_PATHS = frozenset(
     {
@@ -21,7 +23,7 @@ class RequestBodyLimitMiddleware:
         app: ASGIApp,
         *,
         max_bytes: int,
-        paths: set[str] | frozenset[str] = UPLOAD_PATHS,
+        paths: set[str] | frozenset[str] = UPLOAD_PATHS | {"/ai/review-tasks"},
     ) -> None:
         if max_bytes <= 0:
             raise ValueError("max_bytes must be greater than zero")
@@ -39,56 +41,65 @@ class RequestBodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
+        stream = _UploadStream(self.max_bytes, receive, send)
         content_length = _content_length(scope)
         if content_length is not None and content_length > self.max_bytes:
-            await self._send_too_large(send)
+            await stream.reject()
             return
 
-        received = 0
-        limit_response_sent = False
-        response_started = False
-        exceeded = False
-
-        async def limited_receive() -> Message:
-            nonlocal exceeded, limit_response_sent, received
-            if exceeded:
-                return {"type": "http.disconnect"}
-            message = await receive()
-            if message["type"] == "http.request":
-                received += len(message.get("body", b""))
-                if received > self.max_bytes:
-                    exceeded = True
-                    if not response_started:
-                        await self._send_too_large(send)
-                        limit_response_sent = True
-                    return {"type": "http.disconnect"}
-            return message
-
-        async def tracked_send(message: Message) -> None:
-            nonlocal response_started
-            if exceeded:
-                return
-            if message["type"] == "http.response.start":
-                response_started = True
-            await send(message)
-
         try:
-            await self.app(scope, limited_receive, tracked_send)
+            await self.app(scope, stream.read, stream.write)
         except Exception:
-            if not exceeded:
+            if not stream.exceeded:
                 raise
-        if exceeded and not response_started and not limit_response_sent:
-            await self._send_too_large(send)
+        if stream.exceeded:
+            await stream.reject()
 
-    async def _send_too_large(self, send: Send) -> None:
+
+@dataclass(slots=True)
+class _UploadStream:
+    """请求独占计数和响应状态，超限后不得再次发送响应头。"""
+
+    max_bytes: int
+    receive: Receive
+    send: Send
+    received: int = 0
+    started: bool = False
+    exceeded: bool = False
+
+    async def read(self) -> Message:
+        if self.exceeded:
+            return {"type": "http.disconnect"}
+        message = await self.receive()
+        if message["type"] == "http.request":
+            self.received += len(message.get("body", b""))
+            if self.received > self.max_bytes:
+                self.exceeded = True
+                await self.reject()
+                return {"type": "http.disconnect"}
+        return message
+
+    async def write(self, message: Message) -> None:
+        if self.exceeded:
+            return
+        if message["type"] == "http.response.start":
+            self.started = True
+        await self.send(message)
+
+    async def reject(self) -> None:
+        if self.started:
+            return
+        self.started = True
         body = json.dumps(
             {
-                "error": (f"请求体超过上传总大小上限 {self.max_bytes} bytes"),
+                "error": msg("issue.uploadLimit", limit=self.max_bytes).model_dump(
+                    exclude_none=True
+                ),
                 "stage": "upload",
             },
             ensure_ascii=False,
         ).encode("utf-8")
-        await send(
+        await self.send(
             {
                 "type": "http.response.start",
                 "status": 413,
@@ -99,7 +110,7 @@ class RequestBodyLimitMiddleware:
                 ],
             }
         )
-        await send(
+        await self.send(
             {
                 "type": "http.response.body",
                 "body": body,

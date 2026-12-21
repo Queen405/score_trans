@@ -57,8 +57,3 @@ def create_chat_provider(name: str | None = None, **kwargs: Any) -> ChatProvider
             f"Unknown chat provider '{name}'. Available: {available or 'none'}"
         )
     return _CHAT_PROVIDER_REGISTRY[resolved](**kwargs)
-
-
-def available_chat_providers() -> list[str]:
-    """Return the list of registered chat provider names."""
-    return sorted(_CHAT_PROVIDER_REGISTRY)

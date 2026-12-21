@@ -4,21 +4,20 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-
 from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
-from score_trans.domain.playback_timeline import score_parts
-from score_trans.services.render.main import _a4_renderer
-from score_trans.services.render.options import A4LayoutOptions, RenderOptions
-from score_trans.services.render.engraving.renderer import (
-    _build_cells,
-    _break_systems,
-    _fixed_page_pitches,
-    _fixed_systems_height,
-    _part_groups,
-    _part_vertical_envelope,
+from score_trans.domain.playback.playback_timeline import score_parts
+from score_trans.services.render.engraving.cells import _build_cells
+from score_trans.services.render.engraving.line_breaks import _break_systems
+from score_trans.services.render.engraving.pagination import (
+    _fixed_draw_pitches,
+    _fixed_pair_pitch,
     _pagination_bottom,
     _solve_fixed_pagination,
 )
+from score_trans.services.render.engraving.staff_groups import _part_groups
+from score_trans.services.render.engraving.staff_layout import _part_vertical_envelope
+from score_trans.services.render.options import A4LayoutOptions, RenderOptions
+from score_trans.services.render.publication_style import _a4_renderer
 
 FIXTURE = Path(__file__).parent / "fixtures/publication/wedding-three-part.jianpu"
 
@@ -61,28 +60,29 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
             if page_index == 0
             else style.continuation_system_header_height
         )
-        natural_height = _fixed_systems_height(page, style, minimum)
-        assert (
-            style.margin_top + header + natural_height
-            <= _pagination_bottom(style) + 1e-6
-        )
-        pitches = _fixed_page_pitches(
-            page,
-            style,
-            minimum,
-            page_index=page_index,
-            page_count=len(pages),
-            show_title=True,
+        pitches = _fixed_draw_pitches(
+            page, style, minimum, first_page=page_index == 0, fit_content_height=False
         )
         first, last = page[0].vertical, page[-1].vertical
         used = style.margin_top + header + first.above + sum(pitches) + last.below
         assert used <= _pagination_bottom(style) + 1e-6
-        if count == 5:
-            # Populated pages use the available height, including the last page.
-            assert _pagination_bottom(style) - used < 1e-4
+        for distance, left, right in zip(pitches, page[:-1], page[1:], strict=True):
+            assert (
+                distance
+                >= left.vertical.below
+                + style.system_clearance
+                + right.vertical.above
+                - 1e-6
+            )
+            assert (
+                distance
+                >= _fixed_pair_pitch(left, right, style, minimum)
+                - style.note_size * 0.2
+                - 1e-6
+            )
         for system in page:
             bounds = [
-                _part_vertical_envelope(system, i, style, show_measure_numbers=True)
+                _part_vertical_envelope(system, i, style, reserve_number_space=True)
                 for i in range(3)
             ]
             gaps = [
@@ -92,17 +92,14 @@ def test_real_score_fixed_pagination_packs_visible_ink_and_respects_footer(
                 - bounds[i][1]
                 for i in range(2)
             ]
-            assert (
-                style.note_size * 0.65 - 1e-6
-                <= gaps[0]
-                <= style.note_size * 0.85 + 1e-6
-            )
-            assert (
-                style.note_size * 0.30 - 1e-6
-                <= gaps[1]
-                <= style.note_size * 0.45 + 1e-6
-            )
-            assert gaps[0] > gaps[1]
+            for index, gap in enumerate(gaps):
+                same_group = any(
+                    start <= index < end - 1 for start, end in _part_groups(parts)
+                )
+                clearance = (
+                    style.stroke_width * 2 if same_group else style.note_size * 0.25
+                )
+                assert clearance - 1e-6 <= gap < style.note_size
     before = [[id(system) for system in page] for page in pages]
     offsets = [[part.offset for part in system.parts] for system in systems]
     _floor, repeated = _solve_fixed_pagination(systems, style, show_title=True)
@@ -167,7 +164,7 @@ def test_real_score_output_keeps_shared_onsets_and_has_no_staff_collisions() -> 
         braces = [
             node
             for node in page.scene.nodes
-            if node.attrs.get("class") == "system-bracket group-brace"
+            if node.attrs.get("class") == "system-brace"
         ]
         assert len(connectors) == len(braces)
         for node in page.scene.nodes:

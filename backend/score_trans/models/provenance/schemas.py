@@ -28,13 +28,29 @@ class ShapeCandidate(BaseModel):
     score_kind: str
 
 
-class SourceElement(BaseModel):
+class AttentionTarget(BaseModel):
+    shape: str
+    weight: float
+    x: int
+    y: int
+
+
+class LocatedMark(BaseModel):
     source_id: str
     inter_id: int
     shape: str
     grade: float
     bounds: BoundingBox
+    attention: list[AttentionTarget] = Field(default_factory=list)
+    low_confidence: bool = False
     hit_path: str
+
+
+class InspectionMark(LocatedMark):
+    target_ids: list[str] = Field(default_factory=list)
+
+
+class SourceElement(LocatedMark):
     musicxml_locator: MusicXmlLocator
     measure: SourceMeasureLocator | None = None
     candidates: list[ShapeCandidate] = Field(default_factory=list)
@@ -45,6 +61,7 @@ class SourceMapSheet(BaseModel):
     width: int
     height: int
     overlay_file: str
+    inspections: list[InspectionMark] = Field(default_factory=list)
     elements: list[SourceElement] = Field(default_factory=list)
     glyphs: list["SourceGlyph"] = Field(default_factory=list)
 
@@ -65,7 +82,11 @@ class SourceGlyph(BaseModel):
 
 
 class SourceMap(BaseModel):
-    version: int = 1
+    recognizer: str = "audiveris"
+    release: str = ""
+    device: str = ""
+    positions: list[tuple[int, str, float, float]] = Field(default_factory=list)
+    version: Literal[3] = 3
     sheets: list[SourceMapSheet] = Field(default_factory=list)
 
 

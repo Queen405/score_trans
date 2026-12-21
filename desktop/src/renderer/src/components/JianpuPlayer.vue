@@ -5,13 +5,14 @@
   >
     <div class="player-left">
       <button
-        class="player-btn play-btn"
-        :disabled="isGenerating"
-        :title="isGenerating ? t('components.jianpuPlayer.generatingMidi') : player.isPlaying.value ? t('common.action.pause') : t('common.action.play')"
+        class="player-btn"
+        type="button"
+        :disabled="isGenerating || player.isLoading.value"
+        :title="isGenerating ? t('components.jianpuPlayer.generatingMidi') : player.isLoading.value ? t('components.jianpuPlayer.loadingAudio') : player.isPlaying.value ? t('common.action.pause') : t('common.action.play')"
         @click="togglePlay"
       >
         <svg
-          v-if="isGenerating"
+          v-if="isGenerating || player.isLoading.value"
           class="spin"
           viewBox="0 0 24 24"
           fill="currentColor"
@@ -29,6 +30,7 @@
       </button>
       <button
         class="player-btn"
+        type="button"
         :disabled="!player.isReady.value"
         :title="t('common.action.stop')"
         @click="stopPlayback"
@@ -47,28 +49,24 @@
         v-if="player.isReady.value && !player.sourceMapReady.value"
         class="player-time"
       >{{ t('components.jianpuPlayer.noSourceMap') }}</span>
-      <span
-        v-else-if="player.isReady.value && !player.intervalTrackingReady.value"
-        class="player-time"
-      >{{ t('components.jianpuPlayer.noIntervalTracking') }}</span>
       <span class="player-time">{{ player.currentTimeFormatted.value }} / {{ player.durationFormatted.value }}</span>
     </div>
 
     <div class="player-center">
       <div
-        ref="progressRef"
         class="progress-bar"
         @mousedown="onProgressDown"
       >
-        <div class="progress-track">
+        <div
+          ref="progressRef"
+          class="progress-track"
+        >
           <div
             class="progress-fill"
             :style="{ width: `${player.progress.value * 100}%` }"
-          />
-          <div
-            class="progress-thumb"
-            :style="{ left: `${player.progress.value * 100}%` }"
-          />
+          >
+            <div class="progress-thumb" />
+          </div>
         </div>
       </div>
     </div>
@@ -87,7 +85,7 @@
           :value="player.rate.value"
           :options="rateOptions"
           size="tiny"
-          style="width: 72px"
+          style="width: 64px"
           :consistent-menu-width="false"
           :aria-label="t('components.jianpuPlayer.playbackRate')"
           @update:value="handleRateChange"
@@ -99,15 +97,18 @@
       >
         <button
           class="player-btn-sm"
+          type="button"
+          :aria-label="t('components.jianpuPlayer.volume')"
+          :aria-pressed="isMuted"
           @click="toggleMute"
         >
           <svg
-            v-if="isMuted || player.volume.value <= -50"
+            v-if="isMuted || volumeRatio <= 0"
             viewBox="0 0 24 24"
             fill="currentColor"
           ><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.796 8.796 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z" /></svg>
           <svg
-            v-else-if="player.volume.value < -10"
+            v-else-if="volumeRatio < 0.5"
             viewBox="0 0 24 24"
             fill="currentColor"
           ><path d="M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z" /></svg>
@@ -124,6 +125,7 @@
           :step="0.01"
           style="width: 80px"
           :tooltip="false"
+          :theme-overrides="{ railHeight: '3px', handleSize: '10px' }"
           @update:value="handleVolumeChange"
         />
       </div>
@@ -133,30 +135,24 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { NSelect, NSlider, useMessage } from 'naive-ui'
+import { NSelect, NSlider } from 'naive-ui'
+import { useMidiPreview } from '../composables/useMidiPreview'
 import { t } from '../i18n'
 import { usePlayer } from '../composables/usePlayer'
-import { ApiError, getFileURL, requireData } from '../api/client'
-import { exportApi } from '../api/export'
-import { useLogStore } from '../stores/log'
-import { useSettingsStore } from '../stores/settings'
 import {
   loadPlayerVolume,
   savePlayerVolume,
 } from '../utils/playerPreferences'
-import { buildPlayerLoadId } from '../utils/playerLoadId'
+import { playerVolumeDbToRatio } from '../utils/playerVolume'
 import { PLAYBACK_RATES } from '../utils/jianpuPlayback'
-import { playbackTextHash, type PlaybackHighlight } from '../utils/midiSourceMap'
+import type { PlaybackHighlight } from '../utils/midiSourceMap'
 
-const settings = useSettingsStore()
 
 const props = defineProps<{
   /** MusicXML file ID (used to generate MIDI on demand) */
-  musicxmlFileId?: string
+  musicxmlFileIds?: readonly string[]
   /** Jianpu text (alternative to MusicXML for MIDI generation) */
   jianpuText?: string
-  /** Direct MIDI file ID (skip generation) */
-  midiFileId?: string
   /** Recognition batch identity; a new batch resets playback to 1x. */
   sessionKey?: string | null
 }>()
@@ -169,129 +165,17 @@ const emit = defineEmits<{
 }>()
 
 const player = usePlayer()
-const message = useMessage()
-const logStore = useLogStore()
 const progressRef = ref<HTMLElement>()
-const isGenerating = ref(false)
-const visible = computed(() => !!props.musicxmlFileId || !!props.jianpuText?.trim() || !!props.midiFileId)
+const visible = computed(() => !!props.musicxmlFileIds?.length || !!props.jianpuText?.trim())
 const rateOptions = PLAYBACK_RATES.map((rate) => ({ label: `${rate}x`, value: rate }))
 
-const volumeRatio = computed(() => {
-  const db = player.volume.value
-  if (db <= -50) return 0
-  return Math.pow(10, db / 20)
-})
+const volumeRatio = computed(() => playerVolumeDbToRatio(player.volume.value))
 
 const initialVolumeRatio = loadPlayerVolume()
 const isMuted = ref(initialVolumeRatio === 0)
 let lastVolumeRatio = initialVolumeRatio > 0 ? initialVolumeRatio : 0.8
 
-// Load MIDI when source changes
-let currentLoadId = ''
-let loadGeneration = 0
-
-async function loadFromProps(skipDirect = false, silent = false): Promise<void> {
-  const loadId = buildPlayerLoadId(props)
-  if (!skipDirect && loadId === currentLoadId) return
-  currentLoadId = loadId
-  const gen = ++loadGeneration
-
-  if (props.midiFileId && !skipDirect) {
-    try {
-      await loadMidiForGeneration(getFileURL(props.midiFileId), gen)
-      if (gen !== loadGeneration) return
-      if (!player.intervalTrackingReady.value && (props.jianpuText?.trim() || props.musicxmlFileId)) {
-        await loadFromProps(true, silent)
-      }
-    } catch (error: unknown) {
-      reportMidiError(error, gen, silent)
-    }
-    return
-  }
-
-  // Need to generate MIDI from backend
-  if (props.jianpuText?.trim()) {
-    try {
-      const result = await requireData(exportApi.exportMidiText({
-        jianpu_text: props.jianpuText,
-        filename: 'player.mid',
-        title: t('components.jianpuPlayer.midiTitle'),
-      }))
-      if (gen !== loadGeneration) return
-      await loadMidiForGeneration(getFileURL(result.file_id), gen)
-    } catch (error: unknown) {
-      reportMidiError(error, gen, silent)
-    }
-    return
-  }
-
-  if (props.musicxmlFileId) {
-    try {
-      const result = await requireData(exportApi.exportMidi({
-        musicxml_file_id: props.musicxmlFileId,
-        filename: 'player.mid',
-        target_key: settings.targetKey,
-      }))
-      if (gen !== loadGeneration) return
-      await loadMidiForGeneration(getFileURL(result.file_id), gen)
-    } catch (error: unknown) {
-      reportMidiError(error, gen, silent)
-    }
-  }
-}
-
-async function loadMidiForGeneration(url: string, generation: number): Promise<void> {
-  const expectedHash = props.jianpuText?.trim() ? await playbackTextHash(props.jianpuText) : undefined
-  if (generation !== loadGeneration) return
-  await player.loadMidi(url, expectedHash)
-  if (generation !== loadGeneration) return
-  if (player.error.value) throw new Error(player.error.value)
-}
-
-function reportMidiError(error: unknown, generation: number, silent = false): void {
-  if (generation !== loadGeneration) return
-  const detail = error instanceof Error ? error.message : String(error)
-  if (detail.includes('各声部的跳房子标记不一致')) {
-    // 该结构错误已在语法诊断面板中报告，避免重复写运行日志或弹窗。
-    player.unload()
-    return
-  }
-  if (error instanceof ApiError && error.code === 'jianpu_syntax') {
-    player.unload()
-    if (silent) return
-    const msg = t('components.jianpuPlayer.syntaxErrorCannotGenerate')
-    logStore.addError(msg)
-    message.error(msg)
-    return
-  }
-  player.unload()
-  if (silent) return
-  const msg = t('components.jianpuPlayer.midiLoadFailed', { detail })
-  logStore.addError(msg)
-  message.error(msg)
-}
-
-async function togglePlay(): Promise<void> {
-  if (player.isPlaying.value) {
-    player.pause()
-    return
-  }
-  if (!player.isReady.value) {
-    if (jianpuDebounce) {
-      clearTimeout(jianpuDebounce)
-      jianpuDebounce = null
-    }
-    currentLoadId = ''
-    isGenerating.value = true
-    try {
-      await loadFromProps(false, false)
-    } finally {
-      isGenerating.value = false
-    }
-    if (!player.isReady.value) return
-  }
-  await player.play()
-}
+const { isGenerating, togglePlay } = useMidiPreview(props, player)
 
 function stopPlayback(): void {
   player.stop()
@@ -351,20 +235,13 @@ function updateProgressFromMouse(event: MouseEvent): void {
   player.seekTo(ratio)
 }
 
-// Stop player when changing songs
 onMounted(() => {
   player.setVolumeRatio(initialVolumeRatio)
-  void loadFromProps()
 })
 
 onUnmounted(() => {
-  ++loadGeneration
-  if (jianpuDebounce) { clearTimeout(jianpuDebounce); jianpuDebounce = null }
   onProgressUp()
 })
-
-// Watch for source changes (debounce jianpuText since user may be typing)
-let jianpuDebounce: ReturnType<typeof setTimeout> | null = null
 
 watch(player.playbackHighlight, (highlight) => {
   emit('update:playbackHighlight', highlight)
@@ -379,37 +256,6 @@ watch(player.currentPlaybackGroupIndex, (index) => {
   emit('update:playbackGroupIndex', index)
 }, { immediate: true })
 
-watch(() => [props.midiFileId, props.musicxmlFileId], () => {
-  ++loadGeneration
-  player.unload()
-  if (jianpuDebounce) { clearTimeout(jianpuDebounce); jianpuDebounce = null }
-  currentLoadId = ''
-  void loadFromProps()
-})
-
-watch(() => props.sessionKey, (value, previous) => {
-  if (previous !== undefined && value !== previous) {
-    ++loadGeneration
-    player.unload()
-    player.setRate(1)
-    if (jianpuDebounce) { clearTimeout(jianpuDebounce); jianpuDebounce = null }
-    currentLoadId = ''
-    void loadFromProps()
-  }
-})
-
-watch(() => props.jianpuText, () => {
-  ++loadGeneration
-  player.unload()
-  currentLoadId = ''
-  if (jianpuDebounce) clearTimeout(jianpuDebounce)
-  jianpuDebounce = setTimeout(() => {
-    jianpuDebounce = null
-    player.stop()
-    currentLoadId = ''
-    void loadFromProps(false, true)
-  }, 600)
-})
 </script>
 
 <style scoped>
@@ -423,28 +269,28 @@ watch(() => props.jianpuText, () => {
 .jianpu-player {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 16px;
+  gap: 10px;
+  padding: 4px 12px;
   background: var(--bg-elevated, #fff);
   border-top: 1px solid var(--border, #e9ecef);
-  height: 48px;
+  height: 38px;
   flex-shrink: 0;
 }
 
 .player-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .player-btn {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border: none;
-  border-radius: 50%;
+  border-radius: 3px;
   background: transparent;
-  color: var(--text-1, #212529);
+  color: var(--text-primary, #212529);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -454,7 +300,7 @@ watch(() => props.jianpuText, () => {
 }
 
 .player-btn:hover:not(:disabled) {
-  background: var(--hover-color, rgba(0,0,0,0.06));
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 .player-btn:disabled {
@@ -463,32 +309,22 @@ watch(() => props.jianpuText, () => {
 }
 
 .player-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
 }
 
-.play-btn {
-  width: 36px;
-  height: 36px;
-  background: var(--primary-color, #4c6ef5);
-  color: #fff;
-}
-
-.play-btn:hover:not(:disabled) {
-  background: var(--primary-color-hover, #5c7aff);
-}
-
-.play-btn svg {
-  width: 22px;
-  height: 22px;
+.player-btn:focus-visible,
+.player-btn-sm:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .player-time {
   font-size: 12px;
-  color: var(--text-2, #868e96);
+  color: var(--text-secondary, #616161);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  min-width: 80px;
+  min-width: 74px;
 }
 
 .player-center {
@@ -510,8 +346,8 @@ watch(() => props.jianpuText, () => {
 .progress-track {
   position: relative;
   width: 100%;
-  height: 4px;
-  background: var(--border, #e9ecef);
+  height: 3px;
+  background: color-mix(in srgb, var(--text-primary) 15%, transparent);
   border-radius: 2px;
 }
 
@@ -520,19 +356,19 @@ watch(() => props.jianpuText, () => {
   left: 0;
   top: 0;
   height: 100%;
-  background: var(--primary-color, #4c6ef5);
+  background: var(--accent);
   border-radius: 2px;
-  transition: width 0.05s linear;
 }
 
 .progress-thumb {
   position: absolute;
   top: 50%;
-  width: 12px;
-  height: 12px;
-  background: var(--primary-color, #4c6ef5);
+  right: 0;
+  width: 9px;
+  height: 9px;
+  background: var(--accent);
   border-radius: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(50%, -50%);
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -541,14 +377,10 @@ watch(() => props.jianpuText, () => {
   opacity: 1;
 }
 
-.progress-bar:hover .progress-track {
-  height: 6px;
-}
-
 .player-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-shrink: 0;
 }
 

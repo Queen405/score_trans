@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sig;
 
 import org.audiveris.omr.constant.Constant;
@@ -204,7 +209,7 @@ public class SigReducer
      * <ul>
      * <li>All (standard) black, all (standard) void, all small black or all small void.
      * <li>All (standard) beams or all small beams.
-     * <li>(standard) beams with (standard) heads only.
+     * <li>Standard beams with standard heads, unless small heads are allowed.
      * <li>Small beams with small heads only.
      * <li>A stem is in exclusion with any intersected head it is not linked with.
      * </ul>
@@ -357,17 +362,11 @@ public class SigReducer
                             }
                         }
                     }
-                } else {
-                    // Standard beams may exclude small (oval) heads
-                    if (!BeamLinker.allowSmallHeadOnStandardBeam()) {
-                        for (Shape small : ShapeSet.HeadsOvalSmall) {
-                            final Set<Inter> smallHeadSet = heads.get(small);
-
-                            if (smallHeadSet != null) {
-                                exclude(beamSet, smallHeadSet, INCOMPATIBLE);
-                            }
-                        }
-                    }
+                } else if (!smallHeads.isEmpty()) {
+                    final Set<Inter> incompatible = beamSet.stream()
+                            .filter(b -> !BeamLinker.acceptsSmallHead((AbstractBeamInter) b))
+                            .collect(Collectors.toCollection(LinkedHashSet::new));
+                    exclude(incompatible, smallHeads, INCOMPATIBLE);
                 }
             }
         }
@@ -377,21 +376,22 @@ public class SigReducer
     // analyzeFrozenInters //
     //---------------------//
     /**
-     * Browse all the frozen inters and simply delete any inter that conflicts with them.
+     * Remove candidates conflicting with frozen interpretations or established measure
+     * boundaries during LINKS.
      */
-    private void analyzeFrozenInters ()
+    static void analyzeFrozenInters (SIGraph sig)
     {
-        logger.debug("S#{} analyzeFrozenInters", system.getId());
+        logger.debug("S#{} analyzeFrozenInters", sig.getSystem().getId());
 
         Set<Inter> toDelete = new LinkedHashSet<>();
 
         for (Inter inter : sig.vertexSet()) {
-            if (inter.isFrozen()) {
+            if (isProtectedInLinks(inter)) {
                 for (Relation rel : sig.getRelations(inter, Exclusion.class)) {
                     Inter other = sig.getOppositeInter(inter, rel);
 
-                    if (other.isFrozen()) {
-                        logger.error("Conflicting frozen inters {} & {}", inter, other);
+                    if (isProtectedInLinks(other)) {
+                        logger.error("Conflicting protected inters {} & {}", inter, other);
                     } else {
                         toDelete.add(other);
 
@@ -403,7 +403,13 @@ public class SigReducer
             }
         }
 
-        sig.deleteInters(toDelete);
+        // Two strokes of the same boundary may have been queued together.
+        // Removing the first one changes which remaining stroke is protected.
+        for (Inter candidate : toDelete) {
+            if (!candidate.isRemoved() && !isProtectedInLinks(candidate)) {
+                candidate.remove();
+            }
+        }
     }
     //
     //    //------------------//
@@ -2212,6 +2218,24 @@ public class SigReducer
         return false;
     }
 
+    //--------------------//
+    // isProtectedInLinks //
+    //--------------------//
+    /**
+     * A late symbol must not remove the last stroke of an allocated staff barline.
+     * The resulting empty ensemble would have neither bounds nor an intrinsic grade.
+     *
+     * @param inter the interpretation involved in an exclusion
+     * @return true if this interpretation must be kept during link reduction
+     */
+    static boolean isProtectedInLinks (Inter inter)
+    {
+        return inter.isFrozen() || (inter instanceof StaffBarlineInter)
+                || ((inter instanceof BarlineInter)
+                        && (inter.getEnsemble() instanceof StaffBarlineInter bar)
+                        && (bar.getMembers().size() == 1));
+    }
+
     //-------------------//
     // wordMatchesSymbol //
     //-------------------//
@@ -2347,7 +2371,7 @@ public class SigReducer
         @Override
         public void checkFrozens ()
         {
-            analyzeFrozenInters();
+            analyzeFrozenInters(sig);
         }
 
         @Override

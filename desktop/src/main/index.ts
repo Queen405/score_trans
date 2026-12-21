@@ -1,14 +1,14 @@
-import { app, BrowserWindow, shell, ipcMain, dialog, session } from 'electron'
+// AGPL-3.0-or-later · Queen405 · See ADDITIONAL_TERMS.md in the repository root (§7b–c).
+import type { AppIpcMain, CloseDecision, CloseIntent, StoragePathUpdate, WindowEvents } from '../shared/ipc'
+import { app, BrowserWindow, shell, ipcMain as electronMain, dialog, session } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { BackendProcess } from './backend'
 import { registerFileHandlers } from './files'
-import {
-  CloseCoordinator,
-  type CloseDecision,
-  type CloseIntent,
-} from './closeCoordinator'
+import { CloseCoordinator } from './closeCoordinator'
+
+const ipcMain: AppIpcMain = electronMain
 
 // 本地后端(127.0.0.1)的请求绝不能走系统代理。
 // 代理软件(Clash 等)会剥离响应里的 CORS 头, 浏览器随即以 CORS 错误拦截,
@@ -21,12 +21,15 @@ import {
   configureElectronStoragePaths,
   loadStoragePaths,
   saveStoragePaths,
-  type StoragePathUpdate,
 } from './storage'
 import { checkForUpdate } from './updater'
 import { registerLocaleIpc, t } from './locale'
 
 let mainWindow: BrowserWindow | null = null
+function windowEvents(): WindowEvents | undefined {
+  return mainWindow?.webContents
+}
+
 let backend: BackendProcess | null = null
 let quitting = false
 let quitRequested = false
@@ -85,7 +88,7 @@ function createWindow(): void {
 
   const emitWindowMaximizedState = (): void => {
     const value = mainWindow?.isMaximized() ?? false
-    mainWindow?.webContents.send('window:maximized-changed', value)
+    windowEvents()?.send('window:maximized-changed', value)
   }
 
   mainWindow.on('maximize', emitWindowMaximizedState)
@@ -113,7 +116,7 @@ function createWindow(): void {
     }
     const pending = closeCoordinator.request(intent)
     if (pending.isNew) {
-      mainWindow?.webContents.send('app:close-requested', pending.request)
+      windowEvents()?.send('app:close-requested', pending.request)
     }
   })
 
@@ -194,7 +197,7 @@ app.whenReady().then(async () => {
     rendererCloseListenerReady = true
     rendererWasReady = true
     const pending = closeCoordinator.pendingRequest
-    if (pending) mainWindow?.webContents.send('app:close-requested', pending)
+    if (pending) windowEvents()?.send('app:close-requested', pending)
   })
 
   ipcMain.on(
@@ -218,6 +221,18 @@ app.whenReady().then(async () => {
     return result.filePaths[0]
   })
 
+  ipcMain.handle('dialog:select-audiveris', async () => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ['openFile'],
+      filters: [
+        { name: 'Audiveris', extensions: ['jar', 'bat', 'cmd', 'exe', 'sh'] },
+        { name: '*', extensions: ['*'] },
+      ],
+    })
+    return result.canceled ? null : result.filePaths[0] ?? null
+  })
+
   ipcMain.handle('storage:get', () => {
     return loadStoragePaths()
   })
@@ -228,7 +243,6 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('cache:clear-electron', async () => {
     await session.defaultSession.clearCache()
-    return { ok: true }
   })
 
   ipcMain.handle('app:check-update', () => checkForUpdate())
@@ -277,11 +291,17 @@ app.on('will-quit', () => {
   ipcMain.removeHandler('app:close-listener-ready')
   ipcMain.removeAllListeners('app:resolve-close')
   ipcMain.removeHandler('dialog:select-directory')
+  ipcMain.removeHandler('dialog:select-audiveris')
   ipcMain.removeHandler('storage:get')
   ipcMain.removeHandler('storage:set')
   ipcMain.removeHandler('cache:clear-electron')
   ipcMain.removeHandler('app:check-update')
   ipcMain.removeHandler('app:open-external')
+  ipcMain.removeHandler('app:get-version')
+  ipcMain.removeHandler('file:save-export')
+  ipcMain.removeHandler('file:open-folder')
+  ipcMain.removeHandler('locale:get')
+  ipcMain.removeHandler('locale:set')
 })
 
 app.on('window-all-closed', () => {

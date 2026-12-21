@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Literal, cast
 
 
+ReviewEffort = Literal["low", "high", "max"]
 AccidentalMode = Literal["auto", "sharp", "flat"]
 MeasureNumberMode = Literal["all", "row_start", "none"]
 # auto：检测到真实重叠时保留 voice；preserve：只要存在多个 voice 就保留；
@@ -10,30 +11,19 @@ MeasureNumberMode = Literal["all", "row_start", "none"]
 PolyphonyMode = Literal["auto", "preserve", "flatten"]
 
 
-def normalize_polyphony_mode(mode: str) -> PolyphonyMode:
-    if mode not in ("auto", "preserve", "flatten"):
-        raise ValueError(f"不支持的复调模式：{mode}")
-    return cast(PolyphonyMode, mode)
-
-
-InstrumentProfile = Literal["general", "erhu", "ruan", "guzheng", "zhongruan"]
+InstrumentProfile = Literal["general", "erhu", "ruan", "guzheng"]
 SUPPORTED_INSTRUMENT_PROFILES: tuple[InstrumentProfile, ...] = (
     "general",
     "erhu",
     "ruan",
     "guzheng",
 )
-ACCEPTED_INSTRUMENT_PROFILES: tuple[InstrumentProfile, ...] = (
-    *SUPPORTED_INSTRUMENT_PROFILES,
-    "zhongruan",
-)
 
 
 def normalize_instrument_profile(profile: str) -> InstrumentProfile:
-    normalized = "ruan" if profile == "zhongruan" else profile
-    if normalized not in SUPPORTED_INSTRUMENT_PROFILES:
+    if profile not in SUPPORTED_INSTRUMENT_PROFILES:
         raise ValueError(f"不支持的乐器模式：{profile}")
-    return cast(InstrumentProfile, normalized)
+    return cast(InstrumentProfile, profile)
 
 
 TargetKey = Literal[

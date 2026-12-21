@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from score_trans.services.render.engraving.primitives import _text
 from score_trans.services.render.engraving.qa import check_scene_geometry
 from score_trans.services.render.engraving.scene import (
     BBox,
@@ -110,6 +111,24 @@ def test_geometry_qa_persists_diagnostics_on_scene() -> None:
 
     assert scene.geometry_issues == issues
     assert scene.render_map_payload()["diagnostics"] == issues
+
+
+def test_tuplet_number_hit_area_does_not_count_as_glyph_ink() -> None:
+    scene = PublicationScene(400, 400, 0)
+    span = BBox(100, 80, 100, 20)
+    number = _text(
+        "tuplet-number", 150, 100, "3", 16, anchor="middle", interaction_bbox=span
+    )
+    scene.add(number)
+    scene.add(_text("measure-no", 104, 100, "59", 16))
+    assert number.attrs["data-bbox"] == span.as_data()
+    assert check_scene_geometry(scene, PublicationStyle()) == []
+
+    scene.add(_text("measure-no", 150, 100, "3", 16, anchor="middle"))
+    assert any(
+        issue["kind"] == "geometry-overlap"
+        for issue in check_scene_geometry(scene, PublicationStyle())
+    )
 
 
 def test_geometry_qa_uses_virtual_bounds_for_scaled_a4_scene() -> None:

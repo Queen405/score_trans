@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .messages import LocalizedMessage, Param, msg, technical
+
 
 class ExternalToolError(RuntimeError):
     """Raised when an external CLI tool fails.
@@ -15,7 +17,9 @@ class ExternalToolError(RuntimeError):
         *,
         stdout: str | None = None,
         stderr: str | None = None,
+        localized: LocalizedMessage | None = None,
     ) -> None:
+        self.localized = localized
         super().__init__(message)
         self.stdout = stdout
         self.stderr = stderr
@@ -33,8 +37,34 @@ class RenderError(RuntimeError):
     """Raised when score rendering cannot produce a usable output."""
 
 
+class SystemHeightError(RenderError):
+    """一整行谱表无法放入页面可用高度。"""
+
+
+class ValidationSuperseded(Exception):
+    """当前编辑请求已撤销，不能把过期诊断当成有效结果。"""
+
+
 class UploadTooLargeError(ValueError):
-    """Raised when an uploaded file or request exceeds its configured limit."""
+    """Raised before persisting partial uploads."""
+
+    def __init__(self, limit: int, filename: str | None = None) -> None:
+        self.localized = (
+            msg("issue.uploadFile", limit=limit, filename=filename)
+            if filename
+            else msg("issue.uploadLimit", limit=limit)
+        )
+        super().__init__(
+            f"文件 {filename} 超过上传大小上限 {limit} bytes"
+            if filename
+            else f"请求体超过上传总大小上限 {limit} bytes"
+        )
+
+
+class MissingFileError(FileNotFoundError):
+    def __init__(self, file_id: str, kind: str = "") -> None:
+        self.localized = msg("issue.fileId", id=file_id)
+        super().__init__(f"{kind}文件不存在：{file_id}")
 
 
 class CodedValidationError(ValueError):
@@ -45,7 +75,9 @@ class CodedValidationError(ValueError):
     produce ``{"error", "stage": "validation", "code"}`` responses.
     """
 
+    localized: LocalizedMessage | None = None
     error_code: str = ""
+    source_page: int | None = None
 
 
 class JianpuValidationError(CodedValidationError):
@@ -54,17 +86,75 @@ class JianpuValidationError(CodedValidationError):
     error_code = "jianpu_syntax"
 
 
-class MultiVoiceNotSupportedError(CodedValidationError):
-    """声部内含多个 voice，简谱文本无法无损表达。
+class NoPlayableNotesError(CodedValidationError):
+    error_code = "no_playable_notes"
 
-    简谱文本格式只有 ``// @part`` 一级多声部概念，没有 voice 级表达。
-    当一个 MusicXML part 内同时存在多个 voice（复调、钢琴同谱双 voice 等），
-    经简谱文本中转会把并行的音符串行化，小节时值翻倍且不可逆。
 
-    注意：默认转换路径（``scores_to_jianpu_document``）不再自动抛出本异常——
-    因为 OMR（Audiveris）常把单声部旋律伪拆成多个 voice，硬拦截会阻断整个
-    识别流程。默认行为改为「拍平为单声部输出 + 警告日志」。本异常保留供需要
-    严格止损的调用方显式抛出（如未来引入 ``strict_multi_voice`` 选项时）。
-    """
+class JianpuMeasureCountError(JianpuValidationError):
+    """多声部之间的小节数量不一致，无法按小节对齐排版。"""
 
-    error_code = "multi_voice_not_supported"
+    error_code = "jianpu_measure_count"
+
+
+class HistoryWriteConflict(CodedValidationError):
+    error_code = "history_write_conflict"
+
+
+def failure(exc: Exception, stage: str = "") -> LocalizedMessage:
+    from xml.etree.ElementTree import ParseError
+
+    current: BaseException | None = exc
+    location: dict[str, Param] = {}
+    visited: set[int] = set()
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        if page := getattr(current, "source_page", None):
+            location["sourcePage"] = page
+        if (
+            (token := getattr(current, "token", None)) is not None
+            and hasattr(token, "line")
+            and hasattr(token, "column")
+        ):
+            location.update(line=token.line, column=token.column)
+        ref = getattr(current, "localized", None)
+        if isinstance(ref, LocalizedMessage):
+            return ref.model_copy(update={"params": {**ref.params, **location}})
+        if isinstance(current, ParseError):
+            line, column = getattr(current, "position", (1, 1))
+            return LocalizedMessage(
+                key="issue.xml",
+                params={"line": line, "column": column},
+                detail=str(current),
+            )
+        current = current.__cause__
+    for kind, key in [
+        (ExternalToolError, "issue.omr"),
+        (OCRError, "issue.ocr"),
+        (AITranscriptionError, "issue.ai"),
+        (RenderError, "issue.render"),
+    ]:
+        if isinstance(exc, kind):
+            return technical(key, str(exc))
+    category = getattr(exc, "error_code", "") or stage
+    keys = {
+        "no_playable_notes": "issue.noNotes",
+        "jianpu_syntax": "issue.syntax",
+        "jianpu_measure_count": "issue.measures",
+        "history_write_conflict": "issue.history",
+        "audiveris": "issue.omr",
+        "ocr": "issue.ocr",
+        "ai": "issue.ai",
+        "render": "issue.render",
+        "upload": "issue.upload",
+        "validation": "issue.validation",
+        "files": "issue.file",
+    }
+    return LocalizedMessage(
+        key=keys.get(category, "issue.operation"), params=location, detail=str(exc)
+    )
+
+
+class UserInputError(ValueError):
+    def __init__(self, localized: LocalizedMessage, message: str) -> None:
+        self.localized = localized
+        super().__init__(message)

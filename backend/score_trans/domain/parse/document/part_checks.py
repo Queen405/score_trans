@@ -1,0 +1,241 @@
+"""跨声部校验小节跨度、反复房子及节拍。"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+from ....models.common.messages import LocalizedMessage, msg
+from ....models.score import Measure
+from ...score.measure_counts import find_measure_count_mismatch
+from ...playback.playback_timeline import find_house_number_mismatch
+from ..notation_types import (
+    _ENDING_CLOSE_TOKENS,
+    _ENDING_OPEN_PATTERN,
+    JianpuSyntaxError,
+    ParsedJianpuPart,
+    _source_token,
+    _Token,
+)
+from .section_markers import _PART_MARKER_RE
+
+
+def _assign_measure_number_bases(
+    parts: list[ParsedJianpuPart],
+    *,
+    initial_measure_number: int = 1,
+) -> int:
+    """为每个 part 写入整篇文档内的连续起始小节号（F3）。
+
+    规则与渲染路径 `exec/render/actions.py:_render_batch_multi_part`
+    及前端 `jianpuPageSections.ts:walkJianpuMeasures` 完全一致：
+    按页推进，每页取该页各声部「小节数（含 repeat_count）」的最大值累加，
+    页内所有声部共用同一个起始号。返回下一页起始号。
+    """
+    cursor = initial_measure_number
+    for _page_index, group in _iter_page_part_groups(parts):
+        for part in group:
+            part.measure_number_base = cursor
+        cursor += max(
+            sum(measure.repeat_count for measure in part.score.measures)
+            for part in group
+        )
+    return cursor
+
+
+def measure_duration_message(measure: Measure) -> LocalizedMessage:
+    actual, target = measure.span_duration, measure.duration
+    key = "diagnostic.underfull" if actual < target else "diagnostic.overfull"
+    return msg(key, actual=str(actual), target=str(target))
+
+
+def _iter_page_part_groups(
+    parts: list[ParsedJianpuPart],
+) -> Iterator[tuple[int, list[ParsedJianpuPart]]]:
+    """把连续的 part 按 page_index 分组，产出 (page_index, group)。
+
+    多页文档里每一页的声部都是独立编号的（`parse_jianpu_parts` 对每页每声部
+    各产出一个 ParsedJianpuPart，各自从 1 开始），因此任何跨页的比较都没有意义。
+    F1（小节数一致性）与 F3（连续小节号）共用这份分组语义。
+    """
+    index = 0
+    while index < len(parts):
+        page_index = parts[index].page_index
+        end = index
+        while end < len(parts) and parts[end].page_index == page_index:
+            end += 1
+        yield page_index, parts[index:end]
+        index = end
+
+
+def _part_source_token(text: str, part_index: int) -> _Token:
+    """第 `part_index` 个 `@part` 标记对应的 token（parts 与标记同序）。"""
+    markers = list(_PART_MARKER_RE.finditer(text))
+    if part_index >= len(markers):
+        return _Token(value="", line=1, column=1, start_utf16=0, end_utf16=0)
+    match = markers[part_index]
+    return _source_token(text, match.start(), match.end())
+
+
+def _validate_part_ending_houses(
+    text: str, parts: list[ParsedJianpuPart], tokens: list[_Token]
+) -> None:
+    for _page_index, group in _iter_page_part_groups(parts):
+        mismatch = _house_mismatch(group)
+        if mismatch is None:
+            continue
+        anchor_part = _ending_anchor(group, mismatch)
+        display_measure = anchor_part.measure_number_base + mismatch
+        token = next(
+            (
+                candidate
+                for candidate in tokens
+                if candidate.start_utf16 is not None
+                and anchor_part.body_start_utf16
+                <= candidate.start_utf16
+                < anchor_part.body_end_utf16
+                and candidate.measure == str(display_measure)
+                and (
+                    _ENDING_OPEN_PATTERN.fullmatch(candidate.value)
+                    or candidate.value in _ENDING_CLOSE_TOKENS
+                )
+            ),
+            None,
+        ) or _part_source_token(text, anchor_part.part_index)
+        token.measure = str(display_measure)
+        raise JianpuSyntaxError(
+            token, msg("diagnostic.endingMismatch", measure=display_measure)
+        )
+
+
+def _validate_part_measure_counts(text: str, parts: list[ParsedJianpuPart]) -> None:
+    mismatch = find_measure_count_mismatch([part.score for part in parts])
+    if mismatch is None:
+        return
+    page_index, description = mismatch
+    anchor_part = next(
+        (part for part in parts if part.page_index == page_index),
+        parts[0],
+    )
+    token = _part_source_token(text, anchor_part.part_index)
+    description = _describe_missing(parts, page_index, token, description)
+    raise JianpuSyntaxError(token, description)
+
+
+def _validate_multi_rest_parts(
+    text: str, parts: list[ParsedJianpuPart], *, recover: bool
+) -> None:
+    by_page: dict[int, list[ParsedJianpuPart]] = {}
+    for part in parts:
+        by_page.setdefault(part.page_index, []).append(part)
+    for page in by_page.values():
+        ranges = {
+            (index, measure.multi_rest_count)
+            for part in page
+            for index, measure in enumerate(part.score.measures)
+            if measure.multi_rest_count > 1
+        }
+        _check_rest_groups(text, page, ranges, recover)
+
+
+def _ending_anchor(group: list[ParsedJianpuPart], mismatch: int) -> ParsedJianpuPart:
+    anchor_part = next(
+        (
+            part
+            for part in group
+            if mismatch < len(part.score.measures)
+            and any(
+                getattr(part.score.measures[mismatch], attribute) is not None
+                for attribute in (
+                    "ending_start",
+                    "ending_stop",
+                    "ending_discontinue",
+                )
+            )
+        ),
+        group[0],
+    )
+    return anchor_part
+
+
+def _describe_missing(
+    parts: list[ParsedJianpuPart],
+    page_index: int,
+    token: _Token,
+    description: LocalizedMessage,
+) -> LocalizedMessage:
+    group = [part for part in parts if part.page_index == page_index]
+    spans = [
+        sum(measure.repeat_count for measure in part.score.measures) for part in group
+    ]
+    min_span = min(spans, default=0)
+    max_span = max(spans, default=0)
+    if group and min_span < max_span:
+        # 同页各声部共用 base（_assign_measure_number_bases），第一个缺失
+        # 小节的显示号 = base + 最短声部的 repeat 加权小节数。数量不同但
+        # 占位相同（反复结构）时不存在缺失小节，保持 measure 为空。
+        first_missing = group[0].measure_number_base + min_span
+        token.measure = str(first_missing)
+        shortest = "、".join(
+            part.part_name or f"声部{part.part_index + 1}"
+            for part, span in zip(group, spans, strict=True)
+            if span == min_span
+        )
+        description = msg(
+            description.key + "Missing",
+            **description.params,
+            part=shortest,
+            first=first_missing,
+        )
+    return description
+
+
+def _consistent_rests(heads: list[Measure | None], count: int) -> bool:
+    first = heads[0]
+    return first is not None and all(
+        head is not None
+        and head.multi_rest_count == count
+        and head.duration == first.duration
+        for head in heads
+    )
+
+
+def _clear_rests(heads: list[Measure | None]) -> None:
+    for head in heads:
+        if head is not None:
+            head.multi_rest_count = 1
+
+
+def _check_rest_groups(
+    text: str, page: list[ParsedJianpuPart], ranges: set[tuple[int, int]], recover: bool
+) -> None:
+    for index, count in sorted(ranges):
+        heads = [
+            part.score.measures[index] if index < len(part.score.measures) else None
+            for part in page
+        ]
+        if _consistent_rests(heads, count):
+            continue
+        if recover:
+            _clear_rests(heads)
+            continue
+        part = next(
+            part
+            for part, head in zip(page, heads, strict=True)
+            if head is not None and head.multi_rest_count == count
+        )
+        token = _part_source_token(text, part.part_index)
+        token.measure = str(index + part.measure_number_base)
+        raise JianpuSyntaxError(token, msg("diagnostic.multiRestParts"))
+
+
+def _house_mismatch(group: list[ParsedJianpuPart]) -> int | None:
+    measure_count = max((len(part.score.measures) for part in group), default=0)
+    cells = [
+        [
+            part.score.measures[index] if index < len(part.score.measures) else None
+            for part in group
+        ]
+        for index in range(measure_count)
+    ]
+    mismatch = find_house_number_mismatch(cells)
+    return mismatch

@@ -9,8 +9,13 @@ from score_trans.domain.jianpu import (
     jianpu_to_musicxml,
     parse_jianpu_score,
 )
+from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.exec.convert.actions import ConvertActions
 from score_trans.exec.export.actions import ExportActions
+from score_trans.exec.render.actions import RenderActions
+from score_trans.models.convert.schemas import MusicXmlBatchConvertRequest
 from score_trans.models.export.schemas import (
+    ExportMidiRequest,
     ExportMidiTextRequest,
     ExportMusicXmlRequest,
     ExportMusicXmlTextRequest,
@@ -18,8 +23,10 @@ from score_trans.models.export.schemas import (
     ExportRenderedPdfRequest,
     ExportResponse,
 )
-from score_trans.services.export.export_service import (
-    ExportService,
+from score_trans.models.render.schemas import BatchRenderRequest
+from score_trans.models.settings.config import ToolConfig
+from score_trans.services.export.export_service import ExportService
+from score_trans.services.export.page_output import (
     svg_page_to_image,
     svg_pages_to_pdf,
 )
@@ -30,13 +37,70 @@ from score_trans.services.render.engraving.svg_backend import scene_to_svg
 from score_trans.services.render.main import render_scores_a4_pages
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("^q{2} ^h{3} 1 4 0 0 |", [(0, 62), (43, 60), (437, 64), (480, 65)]),
+        ("^pys [1+3+5] 4 0 0 |", [(0, 60), (48, 64), (96, 67), (480, 65)]),
+        ("^pyx [1+3+5] 4 0 0 |", [(0, 67), (48, 64), (96, 60), (480, 65)]),
+        ("^pys s[1+3+5] s4 h0 0 q0 |", [(0, 60), (20, 64), (40, 67), (120, 65)]),
+    ],
+)
+def test_midi_ornaments_play_in_preview_and_musicxml_export(
+    tmp_path, body, expected
+) -> None:
+    text = f"1=C\n4/4\ntempo=120\n{body}"
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    actions = ExportActions(uploads=uploads)
+    xml = tmp_path / "ornaments.musicxml"
+    xml.write_text(jianpu_to_musicxml(text), encoding="utf-8")
+    results = (
+        actions.export_midi_text(
+            ExportMidiTextRequest(jianpu_text=text, playback_preview=True)
+        ),
+        actions.export_midi_text(ExportMidiTextRequest(jianpu_text=text)),
+        actions.export_midi(ExportMidiRequest(musicxml_file_id=uploads.register(xml))),
+    )
+    for result in results:
+        path = uploads.get_path(result.file_id)
+        assert path is not None
+        song = mido.MidiFile(path)
+        assert song.ticks_per_beat == 480
+        attacks = []
+        for track in song.tracks:
+            tick = 0
+            for msg in track:
+                tick += msg.time
+                if msg.type == "note_on" and msg.velocity:
+                    attacks.append((tick, msg.note))
+        assert sorted(attacks, key=lambda onset: onset[0]) == expected
+
+
+def test_after_grace_keeps_the_principal_tie_sounding(tmp_path) -> None:
+    score = parse_jianpu_score("1=C\n4/4\ntempo=120\n^h{1} 1~ ~1 0 0 |")
+    path = ExportService().export_midi(score, tmp_path / "grace-tie.mid")
+    messages = []
+    for track in mido.MidiFile(path).tracks:
+        tick = 0
+        for msg in track:
+            tick += msg.time
+            if msg.type in {"note_on", "note_off"}:
+                messages.append((tick, msg.type, msg.note, msg.channel))
+    assert sorted(messages) == [
+        (0, "note_on", 60, 0),
+        (437, "note_on", 60, 1),
+        (480, "note_off", 60, 1),
+        (960, "note_off", 60, 0),
+    ]
+
+
 def test_export_service_writes_musicxml(tmp_path) -> None:
     xml_text = jianpu_to_musicxml("1=C\n4/4\n1 2 3 4 |")
     output_path = tmp_path / "out.musicxml"
 
-    from score_trans.domain.musicxml import musicxml_to_score
+    from score_trans.domain.parse.musicxml import musicxml_to_scores
 
-    score = musicxml_to_score(xml_text)
+    score = musicxml_to_scores(xml_text)[0]
     ExportService().export_musicxml(score, output_path, title="Test Score")
 
     assert output_path.exists()
@@ -62,6 +126,66 @@ def test_export_musicxml_text_from_jianpu() -> None:
     written = path.read_text(encoding="utf-8")
     assert "<work-title>测试</work-title>" in written
     assert "<fifths>1</fifths>" in written
+
+
+def test_musicxml_text_export_joins_same_named_parts_across_pages() -> None:
+    source = (
+        '// @page 1\n// @part 1 name="Piano"\n1=C\n4/4\ntempo=120\n'
+        "|: [1+3]~ ~[1+3] h5 | {1.} 2 3 4 5 |\n"
+        '// @part 2 name="Piano"\nw1, | w2, |\n'
+        '// @page 2\n// @part 1 name="Piano"\n1=G\n3/4\ntempo=90\n'
+        "3 4 5 :| {2.} 7 1' 2' ||\n/L: 春 来 了/\n"
+        '// @part 2 name="Piano"\nh3, 0 | h4, 0 |'
+    )
+    actions = ExportActions(uploads=UploadService())
+    response = actions.export_musicxml_text(
+        ExportMusicXmlTextRequest(jianpu_text=source)
+    )
+    path = actions.uploads.get_path(response.file_id)
+    assert path is not None
+    xml = ET.parse(path).getroot()
+    assert ET.tostring(xml) == ET.tostring(ET.fromstring(jianpu_to_musicxml(source)))
+    assert [p.text for p in xml.findall("./part-list/score-part/part-name")] == [
+        "Piano",
+        "Piano",
+    ]
+    upper, lower = [part.findall("measure") for part in xml.findall("part")]
+    for measures in (upper, lower):
+        assert [m.get("number") for m in measures] == ["1", "2", "3", "4"]
+        assert measures[2].findtext("attributes/key/fifths") == "1"
+        assert measures[2].findtext("attributes/time/beats") == "3"
+    assert [
+        (m.get("number"), sound.get("tempo"))
+        for m in upper
+        for sound in m.findall("direction/sound")
+    ] == [("1", "120"), ("3", "90")]
+    assert upper[1].find("barline/ending[@number='1'][@type='start']") is not None
+    assert upper[2].find("barline/ending[@number='1'][@type='stop']") is not None
+    assert upper[2].find("barline/repeat[@direction='backward']") is not None
+    assert [lyric.text for lyric in upper[2].findall("note/lyric/text")] == [
+        "春",
+        "来",
+        "了",
+    ]
+    for path in ("note/tie", "note/notations/tied"):
+        assert [tie.get("type") for tie in upper[0].findall(path)] == [
+            "start",
+            "start",
+            "stop",
+            "stop",
+        ]
+
+
+def test_musicxml_text_roundtrip_keeps_padding_rest_hidden() -> None:
+    from score_trans.domain.parse.musicxml import musicxml_to_scores
+
+    xml = jianpu_to_musicxml("1=C\n4/4\n| 1 2 3 4 |")
+    root = ET.fromstring(xml)
+    hidden_note = root.find(".//note[@print-object='no']")
+    assert hidden_note is not None and hidden_note.find("rest") is not None
+    rest = musicxml_to_scores(xml)[0].measures[0].events[0]
+    assert rest.kind == "rest" and rest.hidden and rest.start == 0
+    assert rest.duration == 4
 
 
 def test_export_musicxml_from_file_id(tmp_path) -> None:
@@ -253,6 +377,130 @@ def test_midi_export_writes_measure_level_tempo_map(tmp_path) -> None:
     ]
 
 
+def test_midi_export_inherits_tempo_across_pages(tmp_path) -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=C\n6/8\n1 2 3 |\n'
+        '// @page 2\n// @part 1 name="A"\n1 2 3 |\ntempo=90\n4/4\n1=C\n'
+        '// @page 3\n// @part 1 name="A"\n1 2 3 4 |'
+    )
+    actions = ExportActions(uploads=UploadService())
+    response = actions.export_midi_text(ExportMidiTextRequest(jianpu_text=text))
+    midi_path = actions.uploads.get_path(response.file_id)
+    assert midi_path is not None
+    midi = mido.MidiFile(midi_path)
+
+    # 第 2 页首小节沿用 75 BPM；其页尾 tempo=90 在第 3 页首小节生效。
+    assert _midi_tempo_events(midi) == [
+        (0, pytest.approx(75)),
+        (6 * midi.ticks_per_beat, pytest.approx(90)),
+    ]
+
+
+def test_batch_musicxml_conversion_keeps_multipart_page_timing_through_render_and_midi(
+    tmp_path,
+) -> None:
+    first_xml = """<score-partwise>
+      <part id="P1"><measure number="1">
+        <attributes><divisions>6</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+        <direction><sound tempo="75"/></direction>
+        <note><pitch><step>C</step><octave>4</octave></pitch><duration>18</duration></note>
+      </measure></part>
+      <part id="P2"><measure number="1">
+        <attributes><divisions>2</divisions></attributes>
+        <note><rest measure="yes"/><duration>6</duration></note>
+      </measure></part>
+    </score-partwise>"""
+    second_xml = """<score-partwise>
+      <part id="P1">
+        <measure number="2">
+          <forward><duration>2</duration></forward>
+          <note id="st__n-s2-i20"><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration></note>
+          <note><pitch><step>E</step><octave>4</octave></pitch><duration>12</duration></note>
+        </measure>
+        <measure number="3">
+          <attributes><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+          <direction><sound tempo="90"/></direction>
+          <note><pitch><step>F</step><octave>4</octave></pitch><duration>12</duration></note>
+        </measure>
+      </part>
+      <part id="P2">
+        <measure number="2">
+          <note><pitch><step>G</step><octave>3</octave></pitch><duration>6</duration></note>
+        </measure>
+        <measure number="3">
+          <note print-object="no"><rest measure="yes"/><duration>4</duration></note>
+        </measure>
+      </part>
+    </score-partwise>"""
+    uploads = UploadService(ToolConfig(work_dir=tmp_path))
+    response = ConvertActions(uploads=uploads).musicxml_batch_to_jianpu(
+        MusicXmlBatchConvertRequest(
+            pages=[
+                {"page_id": str(i), "kind": "musicxml", "working_musicxml": xml}
+                for i, xml in enumerate((first_xml, second_xml), start=1)
+            ]
+        )
+    )
+    text = "\n".join(
+        f"// @page {i}\n{page.jianpu_text}"
+        for i, page in enumerate(response.pages, start=1)
+    )
+    parts = parse_jianpu_parts(text)
+    assert len(parts) == 4
+    for part in parts[2:]:
+        assert [(m.beats_per_measure, m.beat_type) for m in part.score.measures] == [
+            (6, 8),
+            (2, 4),
+        ]
+    # The first part carries the shared tempo map for all playback tracks.
+    assert [m.tempo for m in parts[2].score.measures] == [75, 90]
+    assert "1/3$0$ 2/3$2$ h3" in response.pages[1].jianpu_text
+    assert response.pages[1].jianpu_text.splitlines()[-1] == "2/4 |"
+    assert parts[3].score.measures[1].events[0].hidden
+
+    rendered = RenderActions(uploads=uploads).render_batch_a4(
+        BatchRenderRequest(
+            pages=[
+                {
+                    "source_page_index": i,
+                    "jianpu_text": page.jianpu_text,
+                    "text_anchors": page.text_anchors,
+                }
+                for i, page in enumerate(response.pages)
+            ]
+        )
+    )
+    svgs = []
+    for page in rendered.pages:
+        path = uploads.get_path(page.svg_file_id)
+        assert path is not None
+        svgs.append(path.read_text(encoding="utf8"))
+    assert sum(svg.count('data-syntax-error="1"') for svg in svgs) == 0
+    assert any('data-source-ids="p1|s2:i20"' in svg for svg in svgs)
+
+    exported = ExportActions(uploads=uploads).export_midi_text(
+        ExportMidiTextRequest(jianpu_text=text)
+    )
+    midi_path = uploads.get_path(exported.file_id)
+    assert midi_path is not None
+    midi = mido.MidiFile(midi_path)
+    ppq = midi.ticks_per_beat
+    assert _midi_tempo_events(midi) == [
+        (0, pytest.approx(75)),
+        (6 * ppq, pytest.approx(90)),
+    ]
+    attacks_by_track = []
+    for track in midi.tracks:
+        tick = 0
+        attacks = []
+        for msg in track:
+            tick += msg.time
+            if msg.type == "note_on" and msg.velocity > 0:
+                attacks.append(tick)
+        attacks_by_track.append(attacks)
+    assert attacks_by_track == [[0, 3 * ppq + ppq // 3, 4 * ppq, 6 * ppq], [3 * ppq]]
+
+
 def test_midi_export_tempo_only_on_track0(tmp_path) -> None:
     """set_tempo 仅写在 track 0，非首 track 不写（符合 MIDI 规范）。"""
     text = (
@@ -419,7 +667,7 @@ def test_scene_to_svg_inlines_class_presentation_attributes() -> None:
     assert background.attrib["fill"] == "#fff"
     assert measure.attrib["stroke"] == "#171717"
     assert measure.attrib["fill"] == "none"
-    assert measure.attrib["stroke-linecap"] == "round"
+    assert measure.get("stroke-linecap", "butt") == "butt"
     assert measure.attrib["stroke-width"] == "2.5"  # 内联属性优先，不被 CSS 覆盖
 
 

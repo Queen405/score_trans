@@ -36,7 +36,12 @@ website/node_modules/
 website/dist/
 website/.vite/
 
-# third_party 构建缓存
+# 仅跟踪项目维护的第三方源码和适配文件
+/third_party/*
+!/third_party/audiveris/
+!/third_party/copista/
+# Eclipse Buildship writes workstation-specific JDK and init-script paths.
+third_party/audiveris/.settings/org.eclipse.buildship.core.prefs
 third_party/audiveris/.gradle/
 third_party/audiveris/app/.gradle/
 third_party/audiveris/app/bin/
@@ -46,7 +51,9 @@ third_party/audiveris/build/
 # OMC 本地状态
 .omc/
 .codex/
-.qoder/
+!/.codex/
+/.codex/*
+!/.codex/hooks.json
 opencode.json
 .vscode/
 
@@ -67,3 +74,10 @@ opencode.json
 /.workbuddy/
 tests/test_installer_ui.py
 desktop/smoke-reports/
+
+# 本机 QQ 群答疑助手（bot/ 目录）：触发器、图片守卫、preset 配置、测试脚本、
+# bundle 安装模板等，仅本机使用，不纳入版本控制
+/bot/
+
+# 本机生成的文档产出（QQ bot 答疑实施手册、技术选型调研报告等），不纳入版本控制
+/outputs/

@@ -1,7 +1,10 @@
 import { computed, ref, type Ref } from 'vue'
 import { calculateZoomFit } from '../utils/zoomFit'
 
-export function useZoomPan(container: Ref<HTMLElement | undefined>) {
+export function useZoomPan(
+  container: Ref<HTMLElement | undefined>,
+  { recenterOnResize = false } = {},
+) {
   const scale = ref(1)
   const fitScale = ref(1)
   const tx = ref(0)
@@ -16,6 +19,8 @@ export function useZoomPan(container: Ref<HTMLElement | undefined>) {
   let startTx = 0
   let startTy = 0
   let resizeObserver: ResizeObserver | null = null
+  let viewportWidth = 0
+  let viewportHeight = 0
   const autoFit = ref(true)
   let contentX = 0
   let contentY = 0
@@ -137,7 +142,25 @@ export function useZoomPan(container: Ref<HTMLElement | undefined>) {
   }
 
   function onResize() {
-    if (autoFit.value) fitToView()
+    const el = container.value
+    if (!el?.clientWidth || !el.clientHeight) return
+
+    const widthChange = viewportWidth ? el.clientWidth - viewportWidth : 0
+    const heightChange = viewportHeight ? el.clientHeight - viewportHeight : 0
+    viewportWidth = el.clientWidth
+    viewportHeight = el.clientHeight
+
+    const shouldRecenter = recenterOnResize && (widthChange !== 0 || heightChange !== 0)
+    if (autoFit.value || (shouldRecenter && scale.value === fitScale.value)) {
+      fitToView()
+      return
+    }
+    if (!shouldRecenter) return
+
+    // Keep the same point on the zoomed page under the new viewport center.
+    tx.value += widthChange / 2
+    ty.value += heightChange / 2
+    applyTransform()
   }
 
   function setAutoFit(value: boolean): void {
@@ -147,6 +170,8 @@ export function useZoomPan(container: Ref<HTMLElement | undefined>) {
   function bind() {
     const el = container.value
     if (!el) return
+    viewportWidth = el.clientWidth
+    viewportHeight = el.clientHeight
     el.addEventListener('wheel', onWheel, { passive: false })
     el.addEventListener('mousedown', onMouseDown)
     window.addEventListener('mousemove', onMouseMove)

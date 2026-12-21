@@ -5,15 +5,17 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-
-from score_trans.domain.parse.musicxml import read_musicxml_text
 from score_trans.models.common.errors import ExternalToolError
+from score_trans.utils.installation import java_binary_name
 from score_trans.models.settings.config import ToolConfig
-from score_trans.services.recognize import external_tools
-from score_trans.services.recognize.external_tools import (
-    CommandResult,
-    recognize_with_audiveris,
+from score_trans.services.files.musicxml import read_musicxml_text
+from score_trans.services.recognize import (
+    audiveris_command,
+    audiveris_events,
+    external_tools,
 )
+from score_trans.services.recognize.external_tools import recognize_with_audiveris
+from score_trans.services.recognize.process import CommandResult
 
 
 def _write_mxl(path: Path, measure_numbers: list[int]) -> None:
@@ -46,9 +48,9 @@ def _write_mxl(path: Path, measure_numbers: list[int]) -> None:
 def test_recognize_with_audiveris_passes_original_input(
     monkeypatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "scan.pdf"
+    source = tmp_path / "scan.omr"
     output_dir = tmp_path / "omr"
-    source.write_bytes(b"%PDF-1.4")
+    source.write_bytes(b"Audiveris book")
     calls: list[list[str]] = []
 
     def fake_run(args, cwd=None, env=None) -> CommandResult:
@@ -69,6 +71,19 @@ def test_recognize_with_audiveris_passes_original_input(
     assert calls
     assert calls[0][-1] == str(source.resolve())
     assert not (output_dir / "_preprocessed").exists()
+
+
+def test_recognize_with_audiveris_rejects_unsplit_pdf(tmp_path: Path) -> None:
+    source = tmp_path / "scan.pdf"
+    source.write_bytes(b"%PDF-1.4")
+    output_dir = tmp_path / "omr"
+
+    with pytest.raises(ExternalToolError, match="先将 PDF 拆分为图片"):
+        recognize_with_audiveris(
+            source, output_dir, ToolConfig(audiveris_path="audiveris")
+        )
+
+    assert not output_dir.exists()
 
 
 def test_recognize_with_audiveris_enables_implicit_tuplets_by_default(
@@ -104,12 +119,75 @@ def test_recognize_with_audiveris_enables_implicit_tuplets_by_default(
 
 def test_configured_implicit_tuplets_override_is_preserved() -> None:
     setting_name = "org.audiveris.omr.sheet.ProcessingSwitches.implicitTuplets"
-    constants = external_tools._merged_audiveris_constants(
+    constants = audiveris_command._merged_audiveris_constants(
         ToolConfig(audiveris_constants=f"{setting_name}=false")
     )
 
     assert f"{setting_name}=false" in constants
     assert f"{setting_name}=true" not in constants
+
+
+def test_recognition_arguments_use_saved_scan_and_timeout() -> None:
+    scan = "org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates"
+    timeout = "org.audiveris.omr.Main.sheetStepTimeOut"
+    args = audiveris_command._audiveris_args(
+        Path("page.png"),
+        Path("output"),
+        ToolConfig(
+            audiveris_constants=f"{scan}=true;{timeout}=120",
+            audiveris_scan_extra_candidates=False,
+            audiveris_step_timeout_seconds=300,
+        ),
+    )
+
+    assert [arg for arg in args if arg.startswith(f"{scan}=")] == [f"{scan}=false"]
+    assert [arg for arg in args if arg.startswith(f"{timeout}=")] == [f"{timeout}=300"]
+
+
+@pytest.mark.parametrize(
+    "cause",
+    [
+        "No regularly spaced lines found",
+        "No system found",
+        "OutOfMemoryError",
+        "org.audiveris.omr.run.RunTable.afterUnmarshal",
+        "org.audiveris.omr.sig.SIGraph.computeContextualGrade",
+    ],
+)
+def test_failure_keeps_early_engine_signal_when_stderr_only_has_shutdown(
+    tmp_path: Path, cause: str
+) -> None:
+    error = ExternalToolError(
+        "exit 1",
+        stdout=f"Caused by: {cause}\n" + "x" * 5000 + "\nError in export",
+        stderr="Authorization: Bearer do-not-copy\nExit forced. Failure",
+    )
+    result = audiveris_events._recognition_failure(error, tmp_path)
+    assert result.localized and result.localized.detail
+    detail = result.localized.detail
+    assert (
+        cause.removeprefix("org.audiveris.omr.run.").removeprefix(
+            "org.audiveris.omr.sig."
+        )
+        in detail
+    )
+    assert "Exit forced. Failure" in detail
+    assert "do-not-copy" not in detail
+    assert len(detail) <= 4096
+
+
+def test_audiveris_failure_reports_step_and_actual_timeout(tmp_path: Path) -> None:
+    summary, item = audiveris_events._summarize_audiveris_failure(
+        "Timeout 300 seconds for step HEADS\n"
+        "Could not export since transcription did not complete successfully",
+        "",
+        tmp_path,
+    )
+
+    assert "符头识别（HEADS）" in summary
+    assert "300 秒" in summary
+    assert item.key == "issue.timeout"
+    assert item.params == {"step": "HEADS", "seconds": 300}
 
 
 def test_recognize_with_audiveris_merges_all_movements_in_order(
@@ -196,6 +274,10 @@ def test_recognize_with_audiveris_applies_configured_java_omr_args(
         "org.audiveris.omr.sheet.ProcessingSwitches.implicitTuplets=true",
         "-constant",
         "org.audiveris.omr.step.LoadStep.maxPixelCount=20000000",
+        "-constant",
+        "org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates=true",
+        "-constant",
+        "org.audiveris.omr.Main.sheetStepTimeOut=120",
         "-run",
         "org.example.CustomRunner",
         "-export",
@@ -245,6 +327,8 @@ def test_recognize_with_gradle_uses_configured_java_omr_args(
             "-constant,"
             "org.audiveris.omr.sheet.ProcessingSwitches.implicitTuplets=true,"
             "-constant,org.audiveris.omr.step.LoadStep.maxPixelCount=20000000,"
+            "-constant,org.audiveris.omr.sheet.note.NoteHeadsBuilder.scanExtraCandidates=true,"
+            "-constant,org.audiveris.omr.Main.sheetStepTimeOut=120,"
             f"-export,-score-trans-overlay,-output,{output_dir.resolve()},{source.resolve()}"
         ),
         "-PaudiverisMaxHeap=3g",
@@ -298,7 +382,7 @@ def test_bundled_jar_uses_utf8_argument_file_and_cleans_it_up(
     jar.parent.mkdir(parents=True)
     jar.touch()
     java_home = tmp_path / "jdk"
-    java = java_home / "bin" / external_tools.java_binary_name()
+    java = java_home / "bin" / java_binary_name()
     java.parent.mkdir(parents=True)
     java.touch()
     source = tmp_path / "乐谱, sample.png"
@@ -389,7 +473,7 @@ def test_bundled_jar_resolves_paths_before_changing_working_directory(
     jar = tmp_path / "lib/audiveris.jar"
     jar.parent.mkdir()
     jar.touch()
-    java = tmp_path / "jdk/bin" / external_tools.java_binary_name()
+    java = tmp_path / "jdk/bin" / java_binary_name()
     java.parent.mkdir(parents=True)
     java.touch()
 
@@ -407,3 +491,18 @@ def test_bundled_jar_resolves_paths_before_changing_working_directory(
         Path("用户 output"),
         ToolConfig(audiveris_path="lib/audiveris.jar", java_home="jdk"),
     )
+
+
+def test_audiveris_stage_events_advance_pipeline_progress(tmp_path: Path) -> None:
+    events = []
+    observe = audiveris_events._observe_audiveris(tmp_path, events.append)
+
+    observe("INFO StepMonitoring 98 | LOAD")
+    observe("SCORE_TRANS_STEP_DONE BINARY")
+    observe("SCORE_TRANS_OVERLAY HEADERS live-overlay-HEADERS-1.png")
+    observe("SCORE_TRANS_STEP_DONE PAGE")
+
+    values = [event.progress for event in events]
+    assert values[0] == 10
+    assert values[-1] == 45
+    assert values == sorted(set(values))

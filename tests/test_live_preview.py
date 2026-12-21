@@ -4,11 +4,10 @@ from dataclasses import asdict
 from fractions import Fraction
 
 import pytest
-
-from score_trans.domain.parse.live_jianpu import select_live_measure
-
-from score_trans.domain.parse.jianpu_text import JianpuSyntaxError, parse_jianpu_score
-from score_trans.services.render.main import render_live_measure_svg
+from score_trans.domain.parse.jianpu_text import parse_jianpu_score
+from score_trans.domain.parse.preview.live_jianpu import select_live_measure
+from score_trans.domain.parse.notation_types import JianpuSyntaxError
+from score_trans.services.render.main import render_live_measure_preview
 
 
 def nine_measures() -> str:
@@ -19,14 +18,73 @@ def nine_measures() -> str:
 
 def test_other_measure_error_does_not_block_cursor_measure() -> None:
     text = nine_measures()
-    svg = render_live_measure_svg(text, text.rindex("1 2 3 4"))
+    svg = render_live_measure_preview(text, text.rindex("1 2 3 4")).svg
     assert "<svg" in svg
+
+
+def test_preview_only_parses_up_to_the_cursor_part(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from score_trans.domain.parse.preview import live_jianpu
+
+    text = "".join(
+        f'// @page {i}\n// @part 1 name="Piano"\n1 2 3 4 |\n' for i in range(1, 101)
+    )
+    count = 0
+    original = live_jianpu._parse_live_segment
+
+    def counted(*args, **kwargs):
+        nonlocal count
+        count += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(live_jianpu, "_parse_live_segment", counted)
+    offset = text.index("1 2 3", text.index("// @page 2\n"))
+    result = select_live_measure(text, offset)
+    assert result.initial_measure_number == 2
+    assert count == 2
+    count = 0
+    with pytest.raises(JianpuSyntaxError, match="缺少分谱"):
+        select_live_measure(
+            '// @page 1\nw1 |\n// @page 2\n// @part 1 name="A"\nw1 |', 0
+        )
+    assert count == 0
 
 
 def test_current_measure_error_still_fails() -> None:
     text = nine_measures()
     with pytest.raises(JianpuSyntaxError, match="INVALID"):
-        render_live_measure_svg(text, text.index("INVALID"))
+        render_live_measure_preview(text, text.index("INVALID"))
+
+
+def test_live_preview_keeps_whole_rest_runs_and_the_next_measure_number() -> None:
+    text = "4/4\nw0 |*41\nw0 |*9\nw1 |"
+    for token, first, count in [("w0", 1, 41), ("41", 1, 41), ("*9", 42, 9)]:
+        offset = text.index(token)
+        selection = select_live_measure(text, offset)
+        assert selection.initial_measure_number == first
+        svg = render_live_measure_preview(text, offset).svg
+        assert svg.count('class="multi-rest-bar"') == 1
+        assert f'aria-label="{count}"' in svg
+        assert f'data-playback-end-tick="{count * 1920}"' in svg
+    assert select_live_measure(text, text.index("w1")).initial_measure_number == 51
+
+
+def test_live_preview_at_end_of_multimeasure_rest_shows_the_whole_run() -> None:
+    text = "3/4\nw1 | w0 |*7"
+    selection = select_live_measure(text, len(text))
+    assert selection.initial_measure_number == 2
+    assert len(selection.score.measures) == 7
+
+
+def test_lyric_cursor_inside_rest_run_selects_its_first_measure() -> None:
+    text = "title=🌼\n1=C\n4/4\nw0 |*3 w1 |\n/L: 0 | 0 | 0 | 花 /"
+    inside = select(text, "0 | 花", initial_measure_number=12)
+    assert inside.initial_measure_number == 12
+    assert len(inside.score.measures) == 3
+    following = select(text, "花", initial_measure_number=12)
+    assert following.initial_measure_number == 15
+    assert len(following.score.measures) == 1
 
 
 def select(text: str, needle: str, **kwargs):
@@ -124,12 +182,36 @@ def test_utf16_offsets_with_crlf_bom_comments_and_parts() -> None:
     )
 
 
-def test_pages_keep_numbering_and_independent_context() -> None:
+def test_pages_keep_numbering_and_inherit_latest_tempo() -> None:
     text = '// @page 1\n// @part 1 name="A"\n1=F\n3/4\ntempo=80\n*3 INVALID |\n// @page 2\n// @part 1 name="A"\n1=C\n4/4\nw5 |'
     result = select(text, "w5", initial_measure_number=10)
     assert result.initial_measure_number == 13
     assert result.score.measures[0].duration == Fraction(4)
-    assert result.score.measures[0].tempo == 120
+    # 第 2 页没有重复 tempo=，沿用上一页最后生效的 80，而不是默认 120。
+    assert result.score.measures[0].tempo == 80
+
+
+def test_selected_later_page_inherits_key_meter_and_tempo() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=G\n6/8\n1 2 3 |\n'
+        '// @page 2\n// @part 1 name="A"\n4 5 6 |'
+    )
+    result = select(text, "4 5", initial_measure_number=2)
+    assert result.score.target_key == "G"
+    assert (result.score.beats, result.score.beat_type) == (6, 8)
+    assert result.score.measures[0].tempo == 75
+
+
+def test_selected_page_inherits_declarations_after_previous_page_last_bar() -> None:
+    text = (
+        '// @page 1\n// @part 1 name="A"\ntempo=75\n1=G\n6/8\n1 2 3 |\n'
+        "tempo=90\n4/4\n1=C\n"
+        '// @page 2\n// @part 1 name="A"\n1 2 3 4 |'
+    )
+    result = select(text, "1 2 3 4")
+    assert result.score.target_key == "C"
+    assert (result.score.beats, result.score.beat_type) == (4, 4)
+    assert result.score.measures[0].tempo == 90
 
 
 def test_errors_after_target_do_not_affect_it() -> None:
@@ -139,7 +221,7 @@ def test_errors_after_target_do_not_affect_it() -> None:
 
 @pytest.mark.parametrize("text", ["1=C\n4/4", "title=测试", "// comment", ""])
 def test_header_only_input_does_not_crash(text: str) -> None:
-    assert "<svg" in render_live_measure_svg(text, len(text))
+    assert "<svg" in render_live_measure_preview(text, len(text)).svg
 
 
 def test_instrument_warning_clears_with_later_valid_setting() -> None:
@@ -306,11 +388,34 @@ def test_live_preview_projects_multimeasure_ending_continuations() -> None:
             measure.ending_stop,
             measure.ending_discontinue,
         ) == (start, resume, stop, discontinue)
-        svg = render_live_measure_svg(text, text.index(needle))
+        svg = render_live_measure_preview(text, text.index(needle)).svg
         assert svg.count('class="ending-line"') == line_count
         assert svg.count('class="ending-hook"') == hook_count
         if line_count:
             assert 'data-ending-number="1"' in svg
+
+
+def test_live_api_supports_a_narrow_score_without_changing_the_default() -> None:
+    from xml.etree.ElementTree import fromstring
+
+    from fastapi.testclient import TestClient
+    from score_trans.api.app import create_app
+
+    client = TestClient(create_app(auth_disabled=True))
+    endpoint = "/render/jianpu-live-svg"
+    request = {
+        "jianpu_text": "(1 q2 q3 5) 3 | (2 3) h1 |\n(3 5 q6 q5) 3 | (q2 q3 2) h1 ||"
+    }
+    for options, width in [({}, "800"), ({"preview_width": 484}, "484")]:
+        response = client.post(endpoint, json={**request, **options})
+        assert response.status_code == 200
+        root = fromstring(response.json()["svg"])
+        assert root.get("width") == width
+        assert len(root.findall(".//*[@class='slur']")) == 4
+
+    for width in (399, 1601):
+        response = client.post(endpoint, json={**request, "preview_width": width})
+        assert response.status_code == 422
 
 
 def test_live_api_honors_hidden_measure_numbers() -> None:
@@ -323,9 +428,15 @@ def test_live_api_honors_hidden_measure_numbers() -> None:
         json={
             "jianpu_text": text,
             "cursor_offset": text.index("1 2"),
-            "show_measure_numbers": False,
+            "measure_number_mode": "none",
         },
     )
 
     assert response.status_code == 200
     assert 'class="measure-no"' not in response.json()["svg"]
+
+
+def test_blank_page_returns_an_empty_selection() -> None:
+    text = '// @page 1\n// @page 2\n// @part 1 name="A"\nw1 |'
+    assert not select_live_measure(text, 0).score.measures
+    assert select_live_measure(text, text.index("w1")).initial_measure_number == 1

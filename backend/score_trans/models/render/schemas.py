@@ -6,17 +6,47 @@ from ..common.types import (
     AccidentalMode,
     InstrumentProfile,
     MeasureNumberMode,
+    PolyphonyMode,
     TargetKeyOrAuto,
 )
 from ..provenance.schemas import RenderedTextBlock, SourceTextAttachment, TextAnchor
 from ..syntax.schemas import SyntaxDiagnostic
-from .layout import PUBLICATION_ENGINE_VERSION, A4LayoutRequest
+from .layout import (
+    PUBLICATION_ENGINE_VERSION,
+    A4LayoutRequest,
+    NoteTypographyRequest,
+)
 
 
 class RenderPageMeasureRange(BaseModel):
     source_page_index: int
     start_measure_number: int | None = None
     end_measure_number: int | None = None
+
+
+class RenderPageMeasureBox(BaseModel):
+    """A rendered measure's clickable rectangle plus its source range.
+
+    ``source_start``/``source_end`` are UTF-16 offsets into the *page body*
+    text that produced this page, matching the live-preview contract. Clients
+    that splice edits back into the whole document must add the page body's
+    own offset in the original text (see ``jianpuPageSectionBodyOffset``).
+
+    ``(part_index, index)`` is the join key: ``index`` restarts per part, so
+    ``index`` alone is ambiguous in multi-part scores.
+    """
+
+    index: int
+    part_index: int
+    x: float
+    y: float
+    width: float
+    height: float
+    measure_number: int | None = None
+    source_start: int | None = None
+    source_end: int | None = None
+    raw_text: str = ""
+    source_page_index: int | None = None
 
 
 class RenderPageOcrText(BaseModel):
@@ -30,6 +60,7 @@ class RenderedSvgPage(BaseModel):
     page_width: float
     page_height: float
     measure_ranges: list[RenderPageMeasureRange] = []
+    measure_boxes: list[RenderPageMeasureBox] = []
     ocr_text: str | None = None
     render_map_file_id: str | None = None
     note_index_start: int | None = None
@@ -50,7 +81,6 @@ class RenderJianpuSvgRequest(A4LayoutRequest):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -67,20 +97,19 @@ class RenderJianpuTextSvgRequest(A4LayoutRequest):
     page_image_file_id: str | None = None
     ocr_text: str | None = None
     include_ocr_text: bool = True
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
     text_anchors: list[TextAnchor] = []
 
 
-class LiveJianpuSvgRequest(BaseModel):
+class LiveJianpuSvgRequest(NoteTypographyRequest):
     jianpu_text: str
+    preview_width: int = Field(default=800, ge=400, le=1600)
     cursor_offset: int | None = None
     title: str | None = None
-    show_measure_numbers: bool | None = False
     show_title: bool = False
-    measure_number_mode: MeasureNumberMode = "all"
+    measure_number_mode: MeasureNumberMode = "none"
     initial_measure_number: int = Field(default=1, ge=1)
     jianpu_break_beams_at_beat: bool = True
 
@@ -107,16 +136,9 @@ class NormalizeJianpuTextResponse(BaseModel):
     jianpu_text: str
 
 
-class FinalRenderRequest(A4LayoutRequest):
-    musicxml_file_id: str
-    page_image_file_id: str | None = None
-    target_key: TargetKeyOrAuto = "C"
-    accidental_mode: AccidentalMode = "auto"
-    instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
-    measure_number_mode: MeasureNumberMode = "all"
-    initial_measure_number: int = Field(default=1, ge=1)
-    title: str | None = None
+# 两个公开接口沿用各自的请求名，A4 输入字段只定义一次。
+class FinalRenderRequest(RenderJianpuSvgRequest):
+    pass
 
 
 class FinalRenderResponse(BaseModel):
@@ -132,7 +154,6 @@ class PreservingLayoutRequest(BaseModel):
     target_key: TargetKeyOrAuto = "C"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -160,13 +181,14 @@ class BatchRenderPageRequest(BaseModel):
 
 
 class BatchRenderRequest(A4LayoutRequest):
+    strict_syntax: bool = False
     pages: list[BatchRenderPageRequest]
     source_pages: list[BatchRenderPageRequest] = []
     render_page_ocr_texts: list[RenderPageOcrText] = []
-    target_key: TargetKeyOrAuto = "C"
+    target_key: TargetKeyOrAuto = "auto"
+    polyphony_mode: PolyphonyMode = "auto"
     accidental_mode: AccidentalMode = "auto"
     instrument_profile: InstrumentProfile | None = None
-    show_measure_numbers: bool | None = None
     measure_number_mode: MeasureNumberMode = "all"
     initial_measure_number: int = Field(default=1, ge=1)
     title: str | None = None
@@ -177,3 +199,38 @@ class BatchRenderResponse(BaseModel):
     pages: list[RenderedSvgPage]
     page_width: float
     page_height: float
+
+
+class MeasureEditIndexRequest(BaseModel):
+    svg_file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+class MeasureEditBox(RenderPageMeasureBox):
+    display_key: TargetKeyOrAuto = "auto"
+    display_accidentals: AccidentalMode = "auto"
+    display_voices: PolyphonyMode = "auto"
+    key: str = "C"
+    beats: int = Field(default=4, ge=1)
+    beat_type: int = Field(default=4, ge=1)
+
+
+class MeasureEditIndexResponse(BaseModel):
+    boxes: list[MeasureEditBox] = Field(default_factory=list)
+
+
+class BatchMeasurePreviewRequest(NoteTypographyRequest):
+    voice_rows: int = Field(default=1, ge=1, le=128)
+    applied_key: TargetKeyOrAuto = "auto"
+    applied_accidentals: AccidentalMode = "auto"
+    applied_voices: PolyphonyMode = "auto"
+    draft: str = Field(max_length=32000)
+    key: str = "C"
+    beats: int = Field(default=4, ge=1)
+    beat_type: int = Field(default=4, ge=1)
+    break_beams_at_beat: bool = True
+
+
+class BatchMeasurePreviewResponse(BaseModel):
+    voice_rows: int = 1
+    svg: str | None = None
+    error: str | None = None

@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.key;
 
 import org.audiveris.omr.constant.Constant;
@@ -224,7 +229,10 @@ public class KeyBuilder
         sheet = system.getSheet();
         params = new Parameters(sheet.getScale(), staff.getSpecificInterline());
 
-        final int browseStop = staff.getBrowseStop(browseStart, measureStart + globalWidth);
+        // Keep both the peak finder and the shape builders within the image projection.
+        final int browseStop = staff.getBrowseStop(
+                browseStart,
+                sheet.xClamp(measureStart + globalWidth));
         final Rectangle browseRect = getBrowseRect(browseStart, browseStop);
         extractor = new KeyExtractor(staff);
         projection = extractor.getProjection(measureStart, browseRect);
@@ -1553,6 +1561,13 @@ public class KeyBuilder
                 if (bestClef == bestCompatibleClef) {
                     // Try to fill missing alters if any
                     fillMissingAlters(bestClef);
+
+                    // A lone trailing accidental has been checked against a later pitch
+                    // in the sequence. Counting it as the first would change the key.
+                    if ((roi.size() > 1) && (roi.get(0).getAlter() == null)
+                            && (roi.getEmptySlices().size() == (roi.size() - 1))) {
+                        return false;
+                    }
 
                     // Create keyInter instance, after alters are really applied their pitch impact
                     applyPitchImpact(bestClef.getKind());

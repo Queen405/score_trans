@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from score_trans.domain.sources.text_attachments import parse_ocr_tempo
 from score_trans.models.score import TextRole
 
 
@@ -35,6 +36,11 @@ def normalize_text_role(value: Any, text: str) -> TextRole:
         "unknown": "other",
     }
     normalized = aliases.get(role, role)
+    if (
+        normalized in {"", "other", "measure_number"}
+        and parse_ocr_tempo(text) is not None
+    ):
+        return "expression"
     if normalized in TextRole.__args__:
         return normalized  # type: ignore[return-value]
     return infer_text_role(text)

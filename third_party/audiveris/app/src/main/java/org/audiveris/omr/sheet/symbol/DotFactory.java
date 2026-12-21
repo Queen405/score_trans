@@ -19,6 +19,11 @@
 //  program.  If not, see <http://www.gnu.org/licenses/>.
 //------------------------------------------------------------------------------------------------//
 // </editor-fold>
+//------------------------------------------------------------------------------------------------//
+// Modified by Score Trans on 2026-12-12: see third_party/audiveris/MODIFICATIONS.md.
+// This file remains part of Audiveris and is licensed under AGPL-3.0-or-later.
+//------------------------------------------------------------------------------------------------//
+
 package org.audiveris.omr.sheet.symbol;
 
 import org.audiveris.omr.classifier.Evaluation;
@@ -41,12 +46,14 @@ import org.audiveris.omr.sig.SIGraph;
 import org.audiveris.omr.sig.inter.ArticulationInter;
 import org.audiveris.omr.sig.inter.AugmentationDotInter;
 import org.audiveris.omr.sig.inter.BarlineInter;
+import org.audiveris.omr.sig.inter.HeadChordInter;
 import org.audiveris.omr.sig.inter.HeadInter;
 import org.audiveris.omr.sig.inter.Inter;
 import org.audiveris.omr.sig.inter.Inters;
 import org.audiveris.omr.sig.inter.LedgerInter;
 import org.audiveris.omr.sig.inter.RepeatDotInter;
 import org.audiveris.omr.sig.inter.StaffBarlineInter;
+import org.audiveris.omr.sig.inter.StemInter;
 import org.audiveris.omr.sig.relation.AugmentationRelation;
 import org.audiveris.omr.sig.relation.Link;
 import org.audiveris.omr.sig.relation.Relation;
@@ -450,6 +457,21 @@ public class DotFactory
 
         if (barLink == null) {
             return;
+        }
+
+        // Erasing a stem can split tremolo strokes into apparent repeat dots.
+        // A false repeat would discard the entire overlapping chord.
+        for (Inter inter : interFactory.getSystemHeadChords()) {
+            if (inter.isRemoved() || !inter.getBounds().intersects(dotBounds)) {
+                continue;
+            }
+
+            final StemInter stem = ((HeadChordInter) inter).getStem();
+
+            if ((stem != null) && stem.isGood() && stem.getBounds().intersects(
+                    dotBounds.x - 1, dotBounds.y, dotBounds.width + 2, dotBounds.height)) {
+                return;
+            }
         }
 
         repeat.setGrade(Grades.intrinsicRatio * dot.getGrade());

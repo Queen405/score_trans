@@ -10,7 +10,8 @@
       v-else-if="syntaxStore.error"
       class="syntax-diagnostic-state error"
     >
-      {{ syntaxStore.error }}
+      {{ present(syntaxStore.error) }}
+      <message-details :detail="syntaxStore.error.detail" />
     </div>
     <div
       v-else-if="!syntaxStore.visibleDiagnostics.length"
@@ -23,16 +24,20 @@
         v-for="diagnostic in syntaxStore.visibleDiagnostics"
         :key="diagnostic.id"
         class="syntax-diagnostic"
+        data-syntax-diagnostic-target
         :class="[{ active: diagnostic.id === syntaxStore.activeId }, diagnostic.severity]"
         @click="selectDiagnostic(diagnostic)"
       >
-        <button
-          type="button"
-          class="syntax-diagnostic-target"
-        >
-          <span class="syntax-diagnostic-location">{{ diagnostic.measure ? t('components.syntaxDiagnosticPanel.measureLabel', { n: diagnostic.measure }) : '—' }}</span>
-          <span class="syntax-diagnostic-message">{{ diagnostic.message }}</span>
-        </button>
+        <div class="diagnostic-content">
+          <button
+            type="button"
+            class="syntax-diagnostic-target"
+          >
+            <span class="syntax-diagnostic-location">{{ diagnostic.measure ? t('components.syntaxDiagnosticPanel.measureLabel', { n: diagnostic.measure }) : '—' }}</span>
+            <span class="syntax-diagnostic-message">{{ present(diagnostic.message) }}</span>
+          </button>
+          <message-details :detail="diagnostic.message.detail" />
+        </div>
         <copy-text-button :text="diagnosticCopyText(diagnostic)" />
       </div>
     </template>
@@ -42,7 +47,8 @@
 <script setup lang="ts">
 import { useSyntaxDiagnosticsStore } from '../stores/syntaxDiagnostics'
 import type { SyntaxDiagnostic } from '../models/types'
-import { t } from '../i18n'
+import { t, present } from '../i18n'
+import MessageDetails from './MessageDetails.vue'
 import CopyTextButton from './CopyTextButton.vue'
 const syntaxStore = useSyntaxDiagnosticsStore()
 
@@ -54,7 +60,7 @@ function diagnosticCopyText(diagnostic: SyntaxDiagnostic): string {
   const location = diagnostic.measure
     ? t('components.syntaxDiagnosticPanel.measureLabel', { n: diagnostic.measure })
     : '—'
-  return `${location} ${diagnostic.message}`
+  return `${location} ${present(diagnostic.message)}`
 }
 </script>
 
@@ -91,22 +97,22 @@ function diagnosticCopyText(diagnostic: SyntaxDiagnostic): string {
   cursor: pointer;
 }
 
-.syntax-diagnostic.error:hover,
-.syntax-diagnostic.error.active {
+.syntax-diagnostic.error:hover {
   background: rgba(220, 38, 38, 0.08);
 }
 
-.syntax-diagnostic.warning:hover,
-.syntax-diagnostic.warning.active {
+.syntax-diagnostic.warning:hover {
   background: rgba(250, 176, 5, 0.12);
 }
 
 .syntax-diagnostic.error.active {
-  border-left-color: var(--danger);
+  background: var(--diagnostic-error-fill);
+  border-left-color: transparent;
 }
 
 .syntax-diagnostic.warning.active {
-  border-left-color: var(--warning);
+  background: var(--diagnostic-warning-fill);
+  border-left-color: transparent;
 }
 
 .syntax-diagnostic-location {
@@ -123,7 +129,10 @@ function diagnosticCopyText(diagnostic: SyntaxDiagnostic): string {
   color: var(--warning);
 }
 
+.diagnostic-content { flex: 1; min-width: 0; }
+
 .syntax-diagnostic-target {
+  width: 100%;
   display: flex;
   flex: 1;
   min-width: 0;

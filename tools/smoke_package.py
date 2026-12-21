@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from io import BytesIO
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,15 +45,53 @@ def make_score(path: Path) -> None:
     image.save(path)
 
 
+def validate_electron_locales(resources: Path, platform: str) -> None:
+    if platform == "win32":
+        expected = {"en-US", "zh-CN"}
+        packs = {p.stem: p for p in (resources.parent / "locales").glob("*.pak")}
+    elif platform == "darwin":
+        expected = {"en", "zh_CN"}
+        markers = {p.stem for p in resources.glob("*.lproj") if p.is_dir()}
+        if markers != expected:
+            raise ValueError(f"Unexpected macOS app locales: {sorted(markers)}")
+        framework = (
+            resources.parent
+            / "Frameworks/Electron Framework.framework/Versions/A/Resources"
+        )
+        packs = {p.stem: p / "locale.pak" for p in framework.glob("*.lproj")}
+    else:
+        return
+    if packs.keys() != expected:
+        raise ValueError(f"Unexpected Electron locales: {sorted(packs)}")
+    for pack in packs.values():
+        if not pack.is_file() or not pack.stat().st_size:
+            raise ValueError(f"Missing or empty Electron language pack: {pack}")
+
+
 def validate_resources(resources: Path) -> None:
+    if (resources / "third_party").exists():
+        raise ValueError("OMR resources must be installed separately")
+    engine_stage = ROOT / "build-resources" / "third_party"
     exe = "backend.exe" if sys.platform == "win32" else "backend"
     java = "java.exe" if sys.platform == "win32" else "java"
     required = [
+        "LICENSE",
+        "NOTICE",
+        "ADDITIONAL_TERMS.md",
+        "THIRD_PARTY_NOTICES.md",
+        "LICENSING.md",
+        "backend/LICENSE",
+        "backend/NOTICE",
+        "backend/PyMuPDF-COPYING",
+        "third_party/audiveris/LICENSE",
+        "third_party/audiveris/MODIFICATIONS.md",
         f"backend/{exe}",
         "backend/.env",
         "backend/published_defaults.json",
         "third_party/audiveris/lib/audiveris.jar",
         f"third_party/jre/jdk/bin/{java}",
+        "third_party/jre/jdk/lib/modules",
+        "third_party/jre/jdk/legal/java.base/LICENSE",
     ]
     if sys.platform == "win32":
         required.extend(
@@ -63,12 +102,33 @@ def validate_resources(resources: Path) -> None:
             ]
         )
     for relative in required:
-        if not (resources / relative).is_file():
+        if not (
+            (
+                ROOT / "build-resources"
+                if relative.startswith("third_party/")
+                else resources
+            )
+            / relative
+        ).is_file():
             raise ValueError(f"Missing packaged resource: {relative}")
-    jars = list((resources / "third_party/audiveris/lib").glob("*.jar"))
+    validate_electron_locales(resources, sys.platform)
+    if any((resources / "backend").rglob("_avif.*")):
+        raise ValueError("Unused Pillow AVIF codec packaged")
+    runtime = engine_stage / "jre/jdk"
+    result = subprocess.run(
+        [str(runtime / "bin" / java), "--list-modules"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    modules = {line.partition("@")[0] for line in result.stdout.splitlines()}
+    if "jdk.zipfs" not in modules or "jdk.compiler" in modules:
+        raise ValueError(f"Unexpected Java runtime modules: {sorted(modules)}")
+    jars = list((engine_stage / "audiveris/lib").glob("*.jar"))
     if len(jars) < 10:
         raise ValueError("Audiveris runtime dependencies missing")
-    for entry in (resources / "third_party").rglob("*"):
+    for entry in engine_stage.rglob("*"):
         if ".trash-" in entry.name or entry.name in {
             "gradle_home",
             "gradlew",
@@ -79,6 +139,8 @@ def validate_resources(resources: Path) -> None:
 
 
 def smoke(resources: Path) -> None:
+    from PIL import Image
+
     resources = resources.resolve()
     validate_resources(resources)
 
@@ -97,6 +159,20 @@ def smoke(resources: Path) -> None:
         # calls the Windows Shell API which requires the real CI user profile.
         work = Path(temporary) / "用户 smoke, path"
         work.mkdir()
+        import shutil
+
+        engines = work / "engines"
+        engines.mkdir()
+        components = {}
+        for name, folder in (("core", "audiveris"), ("java", "jre/jdk")):
+            digest = secrets.token_hex(32)
+            shutil.copytree(
+                ROOT / "build-resources/third_party" / folder, engines / digest
+            )
+            components[name] = {"size": 1, "expanded": 1, "sha256": digest}
+        (engines / "installed.json").write_text(
+            json.dumps({"audiveris": {"version": "smoke", "components": components}})
+        )
         token = secrets.token_urlsafe(32)
         env = {k: v for k, v in os.environ.items() if not k.startswith("SCORE_TRANS_")}
         env.update(
@@ -187,19 +263,40 @@ def smoke(resources: Path) -> None:
                 assert request(f"/files/{pdf['file_id']}").startswith(b"%PDF")
                 midi = json.loads(request("/export/midi-text", {"jianpu_text": text}))
                 assert request(f"/files/{midi['file_id']}").startswith(b"MThd")
+
+                def upload(route: str, image: Path) -> dict:
+                    boundary = "score-trans-smoke-boundary"
+                    body = (
+                        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{image.name}"\r\n'
+                        f"Content-Type: image/{image.suffix[1:]}\r\n\r\n".encode()
+                        + image.read_bytes()
+                        + f"\r\n--{boundary}--\r\n".encode()
+                    )
+                    return json.loads(
+                        request(
+                            route, body, f"multipart/form-data; boundary={boundary}"
+                        )
+                    )
+
+                # Exercise the frozen backend's Pillow plugins after codec pruning.
+                for suffix in ("png", "jpeg", "webp", "tiff", "bmp"):
+                    sample = work / f"sample.{suffix}"
+                    Image.new("RGB", (80, 40), "white").save(sample)
+                    uploaded = upload("/files/upload", sample)
+                    rotated = json.loads(
+                        request(
+                            f"/files/{uploaded['file_id']}/rotate",
+                            {"direction": "right"},
+                        )
+                    )
+                    with Image.open(
+                        BytesIO(request(f"/files/{rotated['file_id']}"))
+                    ) as image:
+                        assert image.size == (40, 80) and image.format == suffix.upper()
+
                 score = work / "smoke.png"
                 make_score(score)
-                boundary = "score-trans-smoke-boundary"
-                body = (
-                    f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="smoke.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
-                    + score.read_bytes()
-                    + f"\r\n--{boundary}--\r\n".encode()
-                )
-                task = json.loads(
-                    request(
-                        "/recognize", body, f"multipart/form-data; boundary={boundary}"
-                    )
-                )
+                task = upload("/recognize", score)
                 for _ in range(180):
                     result = json.loads(request(f"/tasks/{task['task_id']}"))
                     if result["status"] == "failed":

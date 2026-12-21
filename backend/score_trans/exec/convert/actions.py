@@ -1,111 +1,27 @@
 from __future__ import annotations
 
-import uuid
-from pathlib import Path
-
-from ...domain.jianpu import jianpu_file_to_musicxml, jianpu_to_musicxml
-from ...domain.musicxml import (
-    musicxml_path_to_scores,
-)
-from ...domain.write.jianpu_text import scores_to_jianpu_document
+from ...models.common.errors import MissingFileError
 from ...models.common.types import (
     IMAGE_SUFFIXES,
-    AccidentalMode,
-    InstrumentProfile,
-    PolyphonyMode,
 )
 from ...models.convert.schemas import (
     JianpuToMusicXmlRequest,
     JianpuToMusicXmlResponse,
+    MusicXmlBatchConvertRequest,
+    MusicXmlBatchConvertResponse,
     MusicXmlToJianpuRequest,
     MusicXmlToJianpuResponse,
 )
-from ...models.provenance.entities import JianpuDocument
-from ...models.score import JianpuScore
 from ...services.files.file_service import FileService
 from ...services.files.upload_service import UploadService
-from ...services.ocr.core import OCRProvider
-from ...services.ocr.providers import create_configured_ocr_provider
+from ...services.jianpu.conversion import (
+    JianpuConverter,
+    MusicXmlConverter,
+    convert_batch,
+    musicxml_preceding_state,
+)
 from ...services.settings.settings_service import SettingsService
 from ...utils.warnings import collect_warnings, dedupe_preserve_order
-
-
-class MusicXmlToJianpuAction:
-    def execute(
-        self,
-        musicxml_path: str | Path,
-        *,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile | None = None,
-        image_path: str | Path | None = None,
-        ocr_provider: OCRProvider | None = None,
-    ) -> str:
-        return scores_to_jianpu_document(
-            self.build_scores(
-                musicxml_path,
-                target_key=target_key,
-                instrument_profile=instrument_profile,
-                image_path=image_path,
-                ocr_provider=ocr_provider,
-            ),
-            accidental_mode=accidental_mode,
-            polyphony_mode=polyphony_mode,
-        ).text
-
-    def build_scores(
-        self,
-        musicxml_path: str | Path,
-        *,
-        target_key: str = "C",
-        instrument_profile: InstrumentProfile | None = None,
-        image_path: str | Path | None = None,
-        ocr_provider: OCRProvider | None = None,
-    ) -> list[JianpuScore]:
-        scores = musicxml_path_to_scores(
-            Path(musicxml_path),
-            target_key=target_key,
-            instrument_profile=instrument_profile,
-        )
-        if image_path is not None:
-            # Text extraction is delegated to the configured Python OCR provider.
-            provider = ocr_provider or create_configured_ocr_provider()
-            blocks = provider.recognize(Path(image_path))
-            for score in scores:
-                score.text_blocks.extend(blocks)
-        return scores
-
-    def execute_document(
-        self,
-        musicxml_path: str | Path,
-        *,
-        target_key: str = "C",
-        accidental_mode: AccidentalMode = "auto",
-        polyphony_mode: PolyphonyMode = "auto",
-        instrument_profile: InstrumentProfile | None = None,
-        image_path: str | Path | None = None,
-        ocr_provider: OCRProvider | None = None,
-    ) -> JianpuDocument:
-        return scores_to_jianpu_document(
-            self.build_scores(
-                musicxml_path,
-                target_key=target_key,
-                instrument_profile=instrument_profile,
-                image_path=image_path,
-                ocr_provider=ocr_provider,
-            ),
-            accidental_mode=accidental_mode,
-            polyphony_mode=polyphony_mode,
-        )
-
-
-class JianpuToMusicXmlAction:
-    def execute_text(self, jianpu_text: str, *, title: str | None = None) -> str:
-        return jianpu_to_musicxml(jianpu_text, title=title)
-
-    def execute_file(self, input_path: str | Path, *, title: str | None = None) -> str:
-        return jianpu_file_to_musicxml(Path(input_path), title=title)
 
 
 class ConvertActions:
@@ -113,22 +29,27 @@ class ConvertActions:
         self,
         uploads: UploadService | None = None,
         file_service: FileService | None = None,
-        musicxml_to_jianpu: MusicXmlToJianpuAction | None = None,
-        jianpu_to_musicxml: JianpuToMusicXmlAction | None = None,
+        musicxml_to_jianpu: MusicXmlConverter | None = None,
+        jianpu_to_musicxml: JianpuConverter | None = None,
         settings: SettingsService | None = None,
     ) -> None:
         self.uploads = uploads or UploadService()
         self.file_service = file_service or FileService()
-        self.musicxml_to_jianpu = musicxml_to_jianpu or MusicXmlToJianpuAction()
-        self.jianpu_to_musicxml = jianpu_to_musicxml or JianpuToMusicXmlAction()
+        self.musicxml_to_jianpu = musicxml_to_jianpu or MusicXmlConverter()
+        self.jianpu_to_musicxml = jianpu_to_musicxml or JianpuConverter()
         self.settings = settings or SettingsService()
+
+    def musicxml_batch_to_jianpu(
+        self, req: MusicXmlBatchConvertRequest
+    ) -> MusicXmlBatchConvertResponse:
+        return convert_batch(self.uploads, req)
 
     def musicxml_to_jianpu_response(
         self, req: MusicXmlToJianpuRequest
     ) -> MusicXmlToJianpuResponse:
         path = self.uploads.get_path(req.musicxml_file_id)
         if not path or not path.exists():
-            raise FileNotFoundError(f"文件不存在：{req.musicxml_file_id}")
+            raise MissingFileError(req.musicxml_file_id)
 
         image_path = None
         if req.page_image_file_id and self.settings.get_bool("enable_omr_ocr", False):
@@ -139,6 +60,9 @@ class ConvertActions:
                 image_path = None
 
         with collect_warnings() as captured:
+            state, reset_tempo = musicxml_preceding_state(
+                req.preceding_pages, self.uploads
+            )
             document = self.musicxml_to_jianpu.execute_document(
                 path,
                 target_key=req.target_key,
@@ -146,6 +70,9 @@ class ConvertActions:
                 polyphony_mode=req.polyphony_mode,
                 instrument_profile=req.instrument_profile,
                 image_path=image_path,
+                document_state=state,
+                source_tempos_only=bool(req.preceding_pages),
+                reset_source_tempo=reset_tempo,
             )
         return MusicXmlToJianpuResponse(
             jianpu_text=document.text,
@@ -164,12 +91,12 @@ class ConvertActions:
         elif req.jianpu_file_id:
             path = self.uploads.get_path(req.jianpu_file_id)
             if not path or not path.exists():
-                raise FileNotFoundError(f"文件不存在：{req.jianpu_file_id}")
+                raise MissingFileError(req.jianpu_file_id)
             xml_text = self.jianpu_to_musicxml.execute_file(path, title=req.title)
         else:
             raise ValueError("必须提供 jianpu_text 或 jianpu_file_id")
 
-        out_path = self.uploads.base_dir / f"{uuid.uuid4().hex[:12]}.musicxml"
+        out_path = self.uploads.output_path(".musicxml")
         self.file_service.write_text(out_path, xml_text)
         musicxml_id = self.uploads.register(out_path)
         return JianpuToMusicXmlResponse(

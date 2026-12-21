@@ -1,6 +1,9 @@
-import { app, ipcMain } from 'electron'
+import type { AppIpcMain } from '../shared/ipc'
+import { app, ipcMain as electronMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
+
+const ipcMain: AppIpcMain = electronMain
 
 export type LocaleCode = 'zh-CN' | 'en-US'
 
@@ -8,6 +11,7 @@ const LOCALE_FILE = 'ui-locale.json'
 
 const MAIN_MESSAGES: Record<LocaleCode, Record<string, string>> = {
   'zh-CN': {
+    'storage.failed': '存储目录切换失败，继续使用原目录',
     'backend.startFailedTitle': '后端启动失败',
     'backend.startFailedBody': 'Score Trans 后端无法启动，应用即将退出。\n\n{detail}',
     'close.unavailableTitle': '无法检查未保存的更改',
@@ -36,6 +40,7 @@ const MAIN_MESSAGES: Record<LocaleCode, Record<string, string>> = {
     'update.missingFields': '更新信息缺少必要字段',
   },
   'en-US': {
+    'storage.failed': 'Storage change failed. Using the original directories.',
     'backend.startFailedTitle': 'Backend failed to start',
     'backend.startFailedBody':
       'The Score Trans backend could not start. The app will now quit.\n\n{detail}',

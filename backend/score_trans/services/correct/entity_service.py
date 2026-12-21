@@ -1,70 +1,28 @@
 from __future__ import annotations
 
+from .entities import (
+    CorrectableEntity as CorrectableEntity,
+    CorrectableGlyph as CorrectableGlyph,
+    CorrectableSheet as CorrectableSheet,
+    STRUCTURAL_TAGS as STRUCTURAL_TAGS,
+    DELETABLE_TAGS as DELETABLE_TAGS,
+)
 import json
 import math
-from dataclasses import dataclass
 from pathlib import Path
 
-from ...models.provenance.schemas import BoundingBox, SourceGlyph, SourceMap
+from ...domain.omr.marks import accepts_candidate
+from ...models.provenance.schemas import (
+    BoundingBox,
+    LocatedMark,
+    SourceGlyph,
+    SourceMap,
+    SourceElement,
+)
 from ..overlay.omr_parser import InterData, OmrParser, SheetModel
 
-STRUCTURAL_TAGS: frozenset[str] = frozenset(
-    {"clef", "time-whole", "time-custom", "key"}
-)
 
-# Only expose entities for which the MusicXML patcher has a precise operation.
-# Marks such as ties/slurs are removed from their MusicXML notation nodes; they
-# must never be implemented by deleting the note that carries them.
-DELETABLE_TAGS: frozenset[str] = frozenset(
-    {
-        "clef",
-        "time-whole",
-        "time-custom",
-        "key",
-        "head",
-        "rest",
-        "alter",
-        "dynamics",
-        "dynamic",
-        "articulation",
-        "ornament",
-        "fermata",
-        "pause",
-        "breath-mark",
-        "caesura",
-        "slur",
-        "tie",
-        "tuplet",
-        "fingering",
-        "plucking",
-        "bow",
-        "arpeggiato",
-        "augmentation-dot",
-        "wedge",
-        "pedal",
-    }
-)
-CANDIDATE_TAGS: frozenset[str] = frozenset(
-    {
-        *DELETABLE_TAGS,
-        "dynamics",
-        "articulation",
-        "ornament",
-        "fermata",
-        "pause",
-        "breath-mark",
-        "caesura",
-        "slur",
-        "tuplet",
-        "fingering",
-        "plucking",
-        "bow",
-        "arpeggiato",
-        "augmentation-dot",
-        "wedge",
-        "pedal",
-    }
-)
+# 仅向编辑器开放可以精确删除的实体。连线和记号只删除对应节点，必须保留承载它们的音符。
 
 
 def _normalized_candidate_score(score: float, score_kind: str) -> float:
@@ -97,150 +55,13 @@ def _rank_candidates(
     return tuple(ranked)
 
 
-_TAG_FAMILIES: dict[str, str] = {
-    "head": "head",
-    "unrecognized-head": "head",
-    "rest": "rest",
-    "alter": "accidental",
-    "clef": "clef",
-    "key": "key",
-    "time-whole": "time",
-    "time-custom": "time",
-    "time-pair": "time",
-    "dynamics": "dynamic",
-    "dynamic": "dynamic",
-    "wedge": "wedge",
-    "articulation": "articulation",
-    "ornament": "ornament",
-    "fermata": "fermata",
-    "pause": "breath",
-    "breath-mark": "breath",
-    "caesura": "breath",
-    "slur": "slur",
-    "tie": "slur",
-    "tuplet": "tuplet",
-    "fingering": "fingering",
-    "plucking": "pluck",
-    "bow": "bow",
-    "arpeggiato": "arpeggio",
-    "augmentation-dot": "dot",
-    "pedal": "pedal",
-}
-
-
-def _shape_family(shape: str) -> str:
-    value = shape.upper()
-    if value.startswith(("NOTEHEAD", "WHOLE_NOTE", "BREVE_NOTE", "HALF_NOTE")):
-        return "head"
-    if "REST" in value:
-        return "rest"
-    if "CLEF" in value:
-        return "clef"
-    if value.startswith("KEY_"):
-        return "key"
-    if value.startswith(("TIME_", "COMMON_TIME", "CUT_TIME")):
-        return "time"
-    if "SLUR" in value or "TIE" in value:
-        return "slur"
-    if "TUPLET" in value:
-        return "tuplet"
-    if value.startswith("DYNAMICS_") or value in {
-        "F",
-        "P",
-        "MP",
-        "MF",
-        "PP",
-        "PPP",
-        "SF",
-        "SFZ",
-        "FFFF",
-    }:
-        return "dynamic"
-    if "FERMATA" in value:
-        return "fermata"
-    if "AUGMENTATION_DOT" in value or value == "DOT" or value.endswith("_DOT"):
-        return "dot"
-    if any(part in value for part in ("MARCATO", "ACCENT", "STACCATO", "TENUTO")):
-        return "articulation"
-    if any(part in value for part in ("MORDENT", "TURN", "TRILL")) or value == "TR":
-        return "ornament"
-    if "PEDAL" in value:
-        return "pedal"
-    if value in {"CRESCENDO", "DIMINUENDO"}:
-        return "wedge"
-    if "ARPEGGIO" in value or value == "ARPEGGIATO":
-        return "arpeggio"
-    if "PLUCK" in value or "PLECTRUM" in value:
-        return "pluck"
-    if "BOW" in value or "SCORDATURA" in value:
-        return "bow"
-    if "FINGERING" in value or value.startswith("DIGIT_"):
-        return "fingering"
-    if any(part in value for part in ("BREATH", "CAESURA", "PAUSE")):
-        return "breath"
-    if any(part in value for part in ("SHARP", "FLAT", "NATURAL")):
-        return "accidental"
-    return "other"
-
-
 def _candidates_for_family(
     candidates: tuple[tuple[str, float, str], ...], tag: str
 ) -> tuple[tuple[str, float, str], ...]:
-    """Drop stale/corrupt cross-family candidates from older source maps."""
-    expected_family = _TAG_FAMILIES.get(tag)
-    if expected_family is None:
-        return candidates
+    """只保留与当前实体同类的候选，未知类别由调用方继续判断。"""
     return tuple(
-        candidate
-        for candidate in candidates
-        if _shape_family(candidate[0]) == expected_family
+        candidate for candidate in candidates if accepts_candidate(tag, candidate[0])
     )
-
-
-@dataclass(frozen=True, slots=True)
-class CorrectableEntity:
-    source_id: str
-    inter_id: str
-    sheet_index: int
-    tag: str
-    shape: str
-    grade: float
-    bounds: tuple[int, int, int, int]
-    is_structural: bool
-    musicxml_attribute: str
-    musicxml_locator: str
-    hit_path: str
-    candidates: tuple[tuple[str, float, str], ...] = ()
-    staff: str | None = None
-    pitch: float | None = None
-    can_delete: bool = True
-    part_id: str | None = None
-    measure_number: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class CorrectableGlyph:
-    glyph_id: str
-    bounds: tuple[int, int, int, int]
-    hit_path: str
-    candidates: tuple[tuple[str, float, str], ...]
-    tag: str
-    shape: str
-    grade: float
-    inter_id: str | None = None
-    staff: str | None = None
-    pitch: float | None = None
-    part_id: str | None = None
-    measure_number: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class CorrectableSheet:
-    sheet_index: int
-    width: int
-    height: int
-    entities: tuple[CorrectableEntity, ...]
-    suspicious_glyphs: tuple[CorrectableGlyph, ...] = ()
 
 
 def extract_entities(
@@ -260,7 +81,7 @@ def extract_entities(
         entities: list[CorrectableEntity] = []
         for inter in omr_sheet.inters:
             entity_tag = "time-whole" if inter.tag == "time-pair" else inter.tag
-            if entity_tag not in CANDIDATE_TAGS:
+            if entity_tag not in DELETABLE_TAGS:
                 continue
             mapped = mapped_by_inter.get(inter.id)
             if mapped is None:
@@ -303,7 +124,6 @@ def extract_entities(
                     ),
                     staff=staff,
                     pitch=pitch,
-                    can_delete=entity_tag in DELETABLE_TAGS,
                     part_id=mapped.measure.part_id if mapped.measure else None,
                     measure_number=mapped.measure.number if mapped.measure else None,
                 )
@@ -408,7 +228,7 @@ def load_source_map(source_map_path: str | Path) -> SourceMap:
     path = Path(source_map_path)
     data = json.loads(path.read_text(encoding="utf-8"))
     source_map = SourceMap.model_validate(data)
-    if source_map.version not in {1, 2, 3} or not source_map.sheets:
+    if not source_map.sheets:
         raise ValueError("来源映射缺少可编辑的谱面数据")
     return source_map
 
@@ -421,3 +241,67 @@ def entity_index(sheets: list[CorrectableSheet]) -> dict[str, CorrectableEntity]
                 raise ValueError(f"来源映射包含重复标记：{entity.source_id}")
             result[entity.source_id] = entity
     return result
+
+
+def copista_entities(source_map: SourceMap) -> list[CorrectableSheet]:
+    return [
+        CorrectableSheet(
+            s.sheet_index,
+            s.width,
+            s.height,
+            tuple(
+                _copista_entity(e, s.sheet_index) for e in (*s.elements, *s.inspections)
+            ),
+        )
+        for s in source_map.sheets
+    ]
+
+
+def _copista_entity(e: LocatedMark, index: int) -> CorrectableEntity:
+    linked = e if isinstance(e, SourceElement) else None
+    if linked:
+        tag, measure = _copista_tag(linked), linked.measure
+    else:
+        tag, measure = "inspection", None
+    return CorrectableEntity(
+        source_id=e.source_id,
+        inter_id=str(e.inter_id),
+        attention=tuple(e.attention),
+        low_confidence=e.low_confidence,
+        score_kind="onnx",
+        sheet_index=index,
+        tag=tag,
+        shape=e.shape,
+        grade=e.grade,
+        bounds=tuple(
+            round(v) for v in (e.bounds.x, e.bounds.y, e.bounds.width, e.bounds.height)
+        ),
+        is_structural=linked is None,
+        musicxml_attribute="id" if linked else "",
+        musicxml_locator=linked.musicxml_locator.contains if linked else "",
+        hit_path=e.hit_path,
+        candidates=tuple((c.shape, c.score, c.score_kind) for c in linked.candidates)
+        if linked
+        else (),
+        part_id=measure.part_id if measure else None,
+        measure_number=measure.number if measure else None,
+    )
+
+
+def _copista_tag(element: SourceElement) -> str:
+    role = element.musicxml_locator.contains.partition("-")[0]
+    if role == "n":
+        return "rest" if element.shape.endswith("_REST") else "head"
+    return {
+        "a": "alter",
+        "ad": "augmentation-dot",
+        "ar": "articulation",
+        "bo": "bow",
+        "fe": "fermata",
+        "dy": "dynamic",
+        "wg": "wedge",
+        "s": "slur",
+        "t": "tie",
+        "pa": "pause",
+        "or": "ornament",
+    }.get(role, "inspection")

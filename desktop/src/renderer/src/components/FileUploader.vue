@@ -38,10 +38,10 @@
       role="alert"
     >
       <div
-        v-for="item in uploadErrors"
-        :key="item"
+        v-for="(item, index) in uploadErrors"
+        :key="index"
       >
-        {{ item }}
+        {{ present(item) }}
       </div>
     </div>
   </div>
@@ -50,7 +50,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { CloudUploadOutline } from '@vicons/ionicons5'
-import { t } from '../i18n'
+import { t, present } from '../i18n'
+import { notice, type Notice } from '../i18n/notice'
 import { useFileUpload } from '../composables/useFileUpload'
 import { useLogStore } from '../stores/log'
 import { NUpload, NUploadDragger, NIcon, NProgress } from 'naive-ui'
@@ -69,7 +70,7 @@ defineProps<{
 const { upload, uploading, progress, phase, error } = useFileUpload()
 const log = useLogStore()
 const uploadRef = ref<InstanceType<typeof NUpload> | null>(null)
-const uploadErrors = ref<string[]>([])
+const uploadErrors = ref<Notice[]>([])
 
 const uploadQueue: File[] = []
 let isProcessingQueue = false
@@ -95,18 +96,20 @@ async function processUploadQueue(): Promise<void> {
   try {
     while (uploadQueue.length > 0) {
       const currentFile = uploadQueue.shift()!
-      log.addLog(t('components.fileUploader.uploadingLog', { name: currentFile.name }))
+      log.addLog(notice('components.fileUploader.uploadingLog', { name: currentFile.name }))
       const result = await upload(currentFile)
       if (result) {
-        log.addLog(t('components.fileUploader.uploadSuccessLog', { name: result.filename }))
+        log.addLog(notice('components.fileUploader.uploadSuccessLog', { name: result.filename }))
         for (const page of uploadedInputPages(result)) {
           emit('uploaded', page)
         }
       } else {
-        const detail = error.value || t('components.fileUploader.uploadFailedRetry')
-        const message = `${currentFile.name}：${detail}`
+        const message = notice('issue.uploadFailed', {
+          name: currentFile.name,
+          reason: error.value ?? { key: 'components.fileUploader.uploadFailedRetry' },
+        })
         uploadErrors.value = [...uploadErrors.value, message]
-        log.addError(t('components.fileUploader.uploadFailedLog', { message }))
+        log.addError(message)
       }
     }
     uploadRef.value?.clear()

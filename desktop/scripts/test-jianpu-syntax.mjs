@@ -37,9 +37,20 @@ test('ending tokens stay intact next to other syntax', () => {
   assert.equal(types.get("1'"), 'note')
 })
 
-test('dotted notes and measure labels are not endings', () => {
-  for (const token of ['1.', 'q2.', '10.']) {
-    const tokens = jianpuSyntax.tokenizeJianpuLine(`${token} |`)
-    assert.notEqual(tokens[0].type, 'ending', `${token} must not be an ending`)
+test('copied measure labels do not turn dotted notes into metadata', () => {
+  const tokens = jianpuSyntax.tokenizeJianpuLine('12: 10. 1. q2. |')
+  const types = new Map(tokens.map((token) => [token.text, token.type]))
+  assert.equal(types.get('12:'), 'metadata')
+  assert.equal(types.get('10.'), 'metadata')
+  assert.equal(types.get('1.'), 'note')
+  assert.equal(types.get('q2.'), 'note')
+})
+
+test('page and part directives are highlighted separately from comments', () => {
+  for (const text of ['// @page 1 name="p1.png"', '  // @part 2 name="左手"']) {
+    assert.deepEqual(jianpuSyntax.tokenizeJianpuLine(text), [{ text, type: 'metadata' }])
   }
+  assert.deepEqual(jianpuSyntax.tokenizeJianpuLine('// 注释'), [
+    { text: '// 注释', type: 'comment' },
+  ])
 })

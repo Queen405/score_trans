@@ -1,166 +1,117 @@
-# 开发环境搭建
+# 从源码运行 Score Trans
 
-本文档面向希望参与 Score Trans 开发或自行构建的开发者。
+[文档目录](README.md) · [配置与存储](environment.md) · [回归检查](maintenance.md)
 
----
+只想使用应用时，请直接[安装桌面版](../README.md)。本页命令默认在主仓库根目录、Windows Git Bash 中执行。macOS 将 `.venv/Scripts/python.exe` 换为 `.venv/bin/python`，并使用本机的临时目录和 JDK 路径。
 
-## 仓库结构
+## 1. 准备工具
 
-```text
-backend/score_trans/
-  api/          FastAPI 路由层：只声明 HTTP 接口并委托 exec
-  exec/         执行层：识别、转换、渲染、导出、历史、设置等业务编排
-  services/     服务层：文件、渲染、OCR、外部工具等可复用服务
-  dao/          数据访问层：SQLite 建表、迁移、查询和 row mapping
-  models/       数据参数层：DTO、配置、实体、简谱结构模型
-  domain/       纯简谱/MusicXML 算法入口，不做 I/O
-desktop/        Electron + Vue3 桌面前端
-docs/           文档
-third_party/    外部工具源码（Audiveris）
-tests/          Python 测试
+| 工具 | 本项目使用方式 | 依据 |
+| --- | --- | --- |
+| Python 与 uv | Python 最低 3.11，建议与 CI 一样使用 3.13。根目录使用独立 `.venv` | [Python 项目配置](../pyproject.toml)和 [CI](../.github/workflows/ci.yml) |
+| Node.js 与 pnpm | 使用 Node.js 22 系列。pnpm 版本以 `packageManager` 为准 | [桌面端包配置](../desktop/package.json) |
+| JDK 25 | 从源码运行 Audiveris 需要。手工简谱和纯文本测试可先独立验证 | [识别命令](../backend/score_trans/services/recognize/audiveris_command.py) |
+| Edge | Windows 工作台流程使用无头浏览器与临时后端 | [端到端测试](../desktop/scripts/workspace-smoke.mjs) |
+
+## 2. 安装已锁定的依赖
+
+```bash
+uv sync --python 3.13 --extra test --locked
+(cd desktop && pnpm install --frozen-lockfile)
 ```
 
-### 架构约束
+后端源码位于 `backend/`。开发时始终使用当前检出的虚拟环境。多个工作树可以分别安装依赖和配置。
 
-导入权限（禁止反向导入）：
+## 3. 准备配置
 
-- `api/` 可导入 `exec/`、`models/`、`config/`
-- `exec/` 可导入 `services/`、`models/`、`config/`、`utils/`
-- `services/` 可导入 `dao/`、`domain/`、`models/`、`config/`、`utils/`
-- `dao/`、`domain/` 可导入 `models/` 和 `utils/`
-- `models/` 不能导入任何项目模块
+下面的命令只在根目录和配置目录均没有 `.env` 时创建根目录文件。它复制示例中的必需字段，生成独立后端的临时开发令牌，并清空模型密钥占位值。已有配置请对照[配置参考](environment.md)自行核对。不要把 `.env` 提交到仓库。
 
-架构测试在 [`tests/test_architecture.py`](../tests/test_architecture.py) 中强制执行。另外注意：**`exec/` 层禁止新增 `HTTPException` 导入**，这是已知的技术债务；新代码请使用标准异常并在 `api/` 路由中转换。
+```bash
+.venv/Scripts/python.exe - <<'PY'
+from pathlib import Path
+from secrets import token_urlsafe
 
----
-
-## Python 后端
-
-### 环境要求
-
-- Python 3.11、3.12 或 3.13
-- [uv](https://docs.astral.sh/uv/) 包管理器（推荐）
-- JDK 25（Audiveris 必需）
-
-### 安装依赖
-
-```powershell
-uv venv .venv --python 3.13
-uv pip install -e ".[test]" --python .venv\Scripts\python.exe
+config = Path("backend/score_trans/config")
+target = Path(".env")
+if target.exists() or (config / ".env").exists():
+    print("已有本地配置，保留原文件")
+else:
+    rows = []
+    for line in (config / "env.example").read_text(encoding="utf-8").splitlines():
+        key = line.partition("=")[0]
+        if key == "SCORE_TRANS_API_TOKEN":
+            line = key + "=" + token_urlsafe(32)
+        elif key.startswith("SCORE_TRANS_") and key.endswith("_API_KEY"):
+            line = key + "="
+        rows.append(line)
+    with target.open("x", encoding="utf-8") as stream:
+        stream.write("\n".join(rows) + "\n")
+PY
 ```
 
-### 启动后端开发服务器
+本地 OMR 还需要把 `SCORE_TRANS_JAVA_HOME` 指向 JDK 25 根目录。请将示例路径换为本机位置。
 
-```powershell
-$env:PYTHONPATH="backend"
-$env:SCORE_TRANS_API_TOKEN="replace-with-a-random-token-at-least-32-characters"
-.venv\Scripts\python.exe -m uvicorn score_trans.api.app:create_app --factory --reload --host 127.0.0.1 --port 19200
+```bash
+export SCORE_TRANS_JAVA_HOME="E:/ENV/JAVA/JDK25"
+"$SCORE_TRANS_JAVA_HOME/bin/java.exe" -version
 ```
 
-> 注意：原 README 中的 `$env:PYTHONPATH="src"` 已过时，应使用 `backend`。
-> 独立启动后端时必须设置至少 32 字符的 token；仅测试可显式设置
-> `SCORE_TRANS_API_AUTH_DISABLED=1`。Electron 正常启动时会自动生成随机 token。
+首次使用仓库中的 Audiveris 构建入口时，需为 Gradle 准备依赖。只检查简谱编辑和排版时可以跳过 OMR。
 
-### 运行测试
+## 4. 启动桌面端
 
-```powershell
-# 全部测试
-python -m pytest
-
-# 使用项目虚拟环境
-.venv\Scripts\python.exe -m pytest
-
-# 单独运行敏感测试（SVG 断言较脆弱）
-python -m pytest tests/test_render.py
-python -m pytest tests/test_architecture.py
+```bash
+(cd desktop && pnpm dev)
 ```
 
-### 格式化与 Lint
+Electron 从工作树的 `.venv` 启动 FastAPI，选择本地端口并向渲染进程提供连接信息。正常情况下只需这一条启动命令。进入「工作台」，用[首页两小节](../README.md)确认编辑、预览和试听可用。
 
-```powershell
-.venv\Scripts\python.exe -m ruff format backend/ tests/
-.venv\Scripts\python.exe -m ruff check --fix backend/ tests/
+**多工作树隔离**
+
+不同工作树仍可能使用同一份应用数据。需要隔离时，优先运行下面的独立后端或工作台自动化测试。仅改变 Electron 用户目录并不会自动改变默认业务数据目录。
+
+## 5. 单独验证后端
+
+以下示例在一个终端中启动独立后端。它将数据和缓存放进新的临时目录，不使用日常历史库。先完成第 3 步并确认配置文件中的必需字段齐全。
+
+```bash
+mkdir -p D:/tmp/score_trans/experiments
+work="$(mktemp -d D:/tmp/score_trans/experiments/api-XXXXXXXX)"
+export SCORE_TRANS_DATA_DIR="$work/data"
+export SCORE_TRANS_CACHE_DIR="$work/cache"
+export SCORE_TRANS_WORKDIR="$work/cache"
+export PYTHONPATH=backend
+export SCORE_TRANS_API_AUTH_DISABLED=0
+export SCORE_TRANS_API_TOKEN="$(.venv/Scripts/python.exe -c 'import secrets; print(secrets.token_urlsafe(32))')"
+.venv/Scripts/python.exe -m uvicorn score_trans.api.app:create_app --factory --host 127.0.0.1 --port 19200
 ```
 
----
+另开终端执行 `curl --fail http://127.0.0.1:19200/health`，应返回 `{"status":"ok"}`。其他业务请求需要同一进程的令牌。独立浏览器调试时，将 `VITE_BACKEND_URL` 和 `VITE_BACKEND_TOKEN` 设为对应地址和令牌，再启动渲染端。退出调试用 Ctrl+C。
 
-## Electron / Vue 前端
+## 6. 提交前检查
 
-### 环境要求
+先在根目录运行 `.venv/Scripts/python.exe -B tools/check.py --changed`，范围和 Hook 配置见[统一检查](code-review.md)。下列命令用于单独排查。每次 pytest 运行使用新目录，避免重用其他工作树的测试目录。测试依赖中的 Ruff 版本与[质量工作流](../.github/workflows/ci.yml)一致。
 
-- Node.js 18+
-- pnpm
-
-### 安装依赖
-
-```powershell
-cd desktop
-pnpm install
+```bash
+mkdir -p D:/tmp/score_trans/tests
+base="$(mktemp -d D:/tmp/score_trans/tests/pytest-XXXXXXXX)"
+.venv/Scripts/python.exe -m pytest --basetemp="$base/run"
+uvx ruff@0.16.4 check backend tests tools build-app.py
+uvx ruff@0.16.4 format --check backend tests tools build-app.py
 ```
 
-### 启动开发环境
+桌面端检查在 `desktop/` 中执行。两个依赖构建结果的测试放在 `pnpm build` 之后。
 
-```powershell
-cd desktop
-$env:VITE_BACKEND_URL="http://127.0.0.1:19200"
-$env:VITE_BACKEND_TOKEN=$env:SCORE_TRANS_API_TOKEN
-pnpm dev
-```
-
-Electron 会自动启动 FastAPI 后端（需要 `.venv` 已存在并配置正确）。
-
-### Lint 与类型检查
-
-```powershell
+```bash
 cd desktop
 pnpm lint
-npx vue-tsc --noEmit
+pnpm check:api-types
+pnpm typecheck
+pnpm test:release-tools
+pnpm test:utils
+pnpm build
+pnpm test:file-cache
+pnpm test:workspace
 ```
 
----
-
-## 常用 API 端点
-
-开发或调试时可以直接请求后端接口：
-
-| 方法 | 端点 | 说明 |
-|------|------|------|
-| POST | `/files/upload` | 上传输入文件，返回 `file_id` |
-| POST | `/files/{file_id}/rotate` | 将图片旋转 90°（`left` / `right`），返回新的 `file_id` |
-| POST | `/recognize` | 图片/PDF → MusicXML |
-| POST | `/convert/musicxml-to-jianpu` | MusicXML → 简谱文本 |
-| POST | `/convert/jianpu-to-musicxml` | 简谱文本 → MusicXML |
-| POST | `/render/jianpu-svg` | MusicXML → 简谱 SVG |
-| POST | `/pipeline` | 一键完成识别 + 转换 + 渲染 |
-| POST | `/ai/transcribe` | 图片/PDF → AI 简谱草稿 |
-
-完整 OpenAPI 文档在启动后端后访问：`http://127.0.0.1:19200/docs`
-
----
-
-## 构建桌面安装包
-
-打包仅在 CI 中运行，入口为 `.github/workflows/package.yml`。详见
-[打包指南](packaging.md) 和 [`pyinstaller.spec`](../pyinstaller.spec)。
-
----
-
-## 提交规范
-
-使用中文 conventional commits：
-
-- `feat: 添加XXX功能`
-- `fix: 修复XXX`
-- `refactor: 重构XXX`
-- `docs: 更新文档`
-- `test: 添加测试`
-
----
-
-## 更多文档
-
-- [架构说明](architecture.md)
-- [文件索引](file-by-file.md)
-- [环境变量参考](environment.md)
-- [简谱语法](jianpu-syntax.md)
-- [已知问题与路线图](issues.md)
+修改了 API 输入或输出时，先在 `desktop/` 运行 `pnpm generate:api-types` 并检查生成差异。`pnpm check:api-types` 用于验证生成类型与当前后端契约一致。按功能选择的回归用例见[维护与回归指南](maintenance.md)。
