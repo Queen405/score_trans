@@ -18,11 +18,8 @@ import {
 export const useSettingsStore = defineStore('settings', () => {
   const current = reactive(readPreferences({}))
   const { layout: jianpuLayoutRequest, ...preferences } = toRefs(current)
-  const {
-    dataDir, cacheDir, activeDataDir, activeCacheDir, storageConfigPath, storageRestartRequired,
-    cacheSizeBytes, cacheSizeAvailable, cacheSizeLoading, cacheSizeError,
-    loadCacheSize, clearCache, relaunchApp, loadStoragePaths, saveWithStorage,
-  } = useSettingsStorage()
+  const { loadStoragePaths, saveWithStorage, ...storage } = useSettingsStorage()
+  const { dataDir, cacheDir, activeDataDir, activeCacheDir, storageRestartRequired } = storage
 
   const agnes = { ...emptyProviderDetails(), provider: 'agnes_3_0_flash', baseUrl: 'https://apihub.agnes-ai.com/v1', model: 'agnes-3.0-flash' }
   const providerDefaults = {
@@ -234,16 +231,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     ...preferences,
-    dataDir,
-    cacheDir,
-    activeDataDir,
-    activeCacheDir,
-    storageConfigPath,
-    cacheSizeBytes,
-    cacheSizeAvailable,
-    cacheSizeLoading,
-    cacheSizeError,
-    storageRestartRequired,
+    ...storage,
     jianpuLayoutRequest,
     providerOptions,
     savedProviders,
@@ -273,9 +261,6 @@ export const useSettingsStore = defineStore('settings', () => {
     discardDraft,
     applyDraft,
     loadDraftProviderDetails,
-    clearCache,
-    loadCacheSize,
-    relaunchApp,
     setThemeMode,
     setShowRecognitionOverlay,
     setShowOcrOverlay,
