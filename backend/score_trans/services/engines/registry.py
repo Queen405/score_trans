@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Iterator
 from ...models.engines import Release, Engine, Engines
 from ...utils.installation import java_binary_name
+from .java_paths import launcher_directory
 from .locations import load_roots, select_root, copy_components, save_roots
 from .packages import ENGINE_DIR, catalog, install_component
 from ..recognize.copista import worker, command, Worker
@@ -120,9 +121,13 @@ def check_release(key: Engine, r: Release, root: Path | None = None) -> None:
         java = p["java"] / "bin" / java_binary_name()
         if not java.is_file() or not (p["core"] / "lib/audiveris.jar").is_file():
             raise ValueError("Audiveris 或 Java 缺失")
-        proc = subprocess.run(
-            [str(java), "-version"], capture_output=True, timeout=20, check=True
-        )
+        with launcher_directory(p["java"]) as home:
+            proc = subprocess.run(
+                [str(home / "bin" / java_binary_name()), "-version"],
+                capture_output=True,
+                timeout=20,
+                check=True,
+            )
         if b'"25' not in proc.stderr:
             raise ValueError("Java 25 required")
         return
