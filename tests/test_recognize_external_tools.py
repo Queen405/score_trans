@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
@@ -403,7 +404,10 @@ def test_bundled_jar_uses_utf8_argument_file_and_cleans_it_up(
         assert "-Dfile.encoding=UTF-8" in args
         assert "--disable-@files" in args
         assert args.index("--disable-@files") < args.index("Audiveris")
-        assert args[args.index("-cp") + 1] == str(jar.parent / "*")
+        assert (
+            Path(args[args.index("-cp") + 1]).parent / jar.name
+        ).read_bytes() == jar.read_bytes()
+        assert Path(args[args.index("-cp") + 1]).name == "*"
         assert cwd == output
         application_args = args[args.index("Audiveris") + 1 :]
         assert len(application_args) == 1
@@ -506,3 +510,33 @@ def test_audiveris_stage_events_advance_pipeline_progress(tmp_path: Path) -> Non
     assert values[0] == 10
     assert values[-1] == 45
     assert values == sorted(set(values))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Java launcher")
+def test_windows_launcher_uses_ascii_engine_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "用户 🎼, path" / "engines"
+    jar = root / "core/lib/audiveris.jar"
+    java = root / "jdk/bin/java.exe"
+    for path in (jar, java):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"component")
+    seen = []
+
+    def inspect(args: list[str], **kwargs: object) -> CommandResult:
+        launcher = Path(args[0])
+        lib = Path(args[args.index("-cp") + 1]).parent
+        assert str(launcher).isascii() and str(lib).isascii()
+        assert (
+            launcher.samefile(java)
+            and (lib / jar.name).read_bytes() == jar.read_bytes()
+        )
+        seen.extend([launcher, lib])
+        return CommandResult(args=args, stdout="", stderr="")
+
+    monkeypatch.setattr(external_tools, "_run", inspect)
+    config = ToolConfig(java_home=str(root / "jdk"), audiveris_path=str(jar))
+    external_tools._run_audiveris(tmp_path / "乐谱.png", tmp_path / "输出", config)
+    assert seen and all(not path.exists() for path in seen)
+    assert java.exists() and jar.exists()

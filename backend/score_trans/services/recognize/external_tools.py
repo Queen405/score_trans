@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,6 +12,7 @@ from ...models.common.messages import msg
 from ...utils.installation import java_binary_name
 from ...models.settings.config import ToolConfig
 from ...models.tasks.entities import OmrObservation, OmrObserver
+from ..engines.java_paths import launcher_classpath, launcher_directory
 from .audiveris_command import _audiveris_args, _java_env, _validated_max_heap
 from .audiveris_events import (
     _observe_audiveris,
@@ -93,7 +94,7 @@ def _run_audiveris(
         if observer is not None
         else nullcontext()
     )
-    with preview_output as preview_dir:
+    with preview_output as preview_dir, ExitStack() as paths:
         run_options = {}
         if observer is not None:
             if env is None:
@@ -105,11 +106,13 @@ def _run_audiveris(
             if not audiveris_path.is_file():
                 raise ExternalToolError(f"找不到 Audiveris 运行文件：{audiveris_path}")
             audiveris_path = audiveris_path.resolve()
-            java = (
-                str(Path(config.java_home).resolve() / "bin" / java_binary_name())
-                if config.java_home
-                else java_binary_name()
-            )
+            lib = paths.enter_context(launcher_classpath(audiveris_path.parent))
+            java = java_binary_name()
+            if config.java_home:
+                home = paths.enter_context(
+                    launcher_directory(Path(config.java_home).resolve())
+                )
+                java = str(home / "bin" / java)
             args = [
                 java,
                 f"-Xmx{_validated_max_heap(config)}",
@@ -119,7 +122,7 @@ def _run_audiveris(
                 "-Dfile.encoding=UTF-8",
                 "--disable-@files",
                 "-cp",
-                str(audiveris_path.parent / "*"),
+                str(lib / "*"),
                 "Audiveris",
             ]
             if any("\n" in arg or "\r" in arg for arg in audiveris_args):
