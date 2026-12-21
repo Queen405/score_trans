@@ -47,9 +47,17 @@
 
 桌面端启动时读取当前目录配置，设置中也可能已有等待重启的目标目录。切换目录时使用应用内的存储设置，按提示重启后检查历史、原图及渲染页是否都能打开。数据库记录中的文件 ID 引用实际文件，只复制一个数据库无法完整恢复乐谱。备份前应退出应用，保留对应的数据、缓存及目录配置。
 
+### 安装版目录切换
+
+Windows 安装版以程序目录下的 `UserData` 为默认根目录，macOS 以应用同级的 `ScoreTrans/UserData` 为默认根目录。默认数据、缓存、导出分别为 `data`、`cache`、`exports`。安装版的目录配置保存在 `electron/storage-paths.json`。引擎安装目录单独管理。开发环境继续使用自己的设置。
+
+在「设置 → 转换与导出」选择目录。默认导出目录保存在当前设置库中，保存后立即生效。数据和缓存的修改先登记，下一次启动时由独立进程执行。选择空目录时复制数据库的已提交快照或缓存中的上传、渲染文件，不复制运行期暂存文件。原件保留。选择已有数据时指定含 `work/history.db` 的根目录和对应的缓存根目录（内含 `uploads`），不合并两份历史。共享或复用缓存时清理操作保留上传文件。
+
+从 1.1.1 升级的用户可能仍持有结构版本 12 的数据库。显式打开旧目录时支持版本 12 至 20，校验表结构后先备份再添加缺失字段，原有谱面文本保持不变。未知版本、校验失败或目标冲突时不切换。测试见 `tests/test_storage_change.py`。仅当明确停止支持这些历史库并提供独立恢复工具时再移除此升级入口。
+
 ## Audiveris、PDF 与 MIDI
 
-安装包自动查找 `resources/third_party/` 中的 Java 25 运行时和 Audiveris。源码开发时，`SCORE_TRANS_JAVA_HOME` 指向 JDK 25 根目录，Windows 下应包含 `bin/java.exe`。`SCORE_TRANS_AUDIVERIS` 用于指定识别入口。设置中已有的有效路径会参与优先选择。默认探测顺序见 [SettingsService](../backend/score_trans/services/settings/settings_service.py)。
+安装版在「引擎与存储」中下载安装 Audiveris 及其 Java 25 运行时。源码开发时，`SCORE_TRANS_JAVA_HOME` 指向 JDK 25 根目录，Windows 下应包含 `bin/java.exe`。`SCORE_TRANS_AUDIVERIS` 用于指定识别入口。设置中已有的有效路径会参与优先选择。默认探测顺序见 [SettingsService](../backend/score_trans/services/settings/settings_service.py)。
 
 | 变量 | 用途 |
 | --- | --- |
