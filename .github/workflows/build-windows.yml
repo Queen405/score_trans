@@ -47,6 +47,8 @@ jobs:
         working-directory: desktop
         run: pnpm electron-builder build --win --config --publish never
       - name: Install, smoke test, reinstall and uninstall
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force desktop/smoke-reports | Out-Null
           uv run python tools/smoke_installer.py 2>&1 | Tee-Object -FilePath desktop/smoke-reports/installer.log

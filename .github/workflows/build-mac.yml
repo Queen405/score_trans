@@ -47,6 +47,8 @@ jobs:
         working-directory: desktop
         run: pnpm electron-builder build --mac --config --publish never
       - name: Install DMG and smoke test actual application
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p desktop/smoke-reports
           set -o pipefail

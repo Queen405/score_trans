@@ -22,6 +22,32 @@ def main() -> None:
     if len(images) != 1:
         raise RuntimeError("Expected exactly one DMG")
     with tempfile.TemporaryDirectory(prefix="score-trans-dmg-") as temporary:
+        from upgrade_fixture import check, previous, seed
+
+        root = Path(temporary).resolve()
+        previous_image = previous(root / "previous", "dmg")
+        old_mount = root / "previous-mount"
+        profile = root / "UserData"
+        subprocess.run(
+            [
+                "hdiutil",
+                "attach",
+                str(previous_image),
+                "-readonly",
+                "-nobrowse",
+                "-mountpoint",
+                str(old_mount),
+            ],
+            check=True,
+            timeout=120,
+        )
+        try:
+            (old_app,) = old_mount.glob("*.app")
+            seed(old_app / "Contents/MacOS/Score Trans", profile)
+        finally:
+            subprocess.run(
+                ["hdiutil", "detach", str(old_mount)], check=True, timeout=60
+            )
         mount = Path(temporary) / "mount"
         attached = subprocess.run(
             [
@@ -48,6 +74,7 @@ def main() -> None:
             subprocess.run(
                 ["ditto", str(applications[0]), str(target)], check=True, timeout=180
             )
+            check(target / "Contents/MacOS/Score Trans", profile)
             smoke(target / "Contents/Resources")
             desktop_smoke(target / "Contents/MacOS/Score Trans", "dmg-installed")
         finally:

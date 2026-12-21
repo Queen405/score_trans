@@ -235,7 +235,18 @@ def main() -> None:
     marker = user_data / "installer-test-preserve.txt"
     marker.write_text("preserve user data", encoding="utf-8")
     command = f'"{installers[0]}" /S /D={install}'
+    from upgrade_fixture import check, previous, seed
+
+    baseline = previous(install.parent / "previous", "exe")
+    _run_installer(f'"{baseline}" /S /D={install}', install, "baseline")
+    profile = install / "UserData"
+    (profile.parent / "previous").mkdir()
+    (profile.parent / "previous/version").write_bytes(
+        (baseline.parent / "version").read_bytes()
+    )
+    seed(install / "Score Trans.exe", profile)
     _run_installer(command, install)
+    check(install / "Score Trans.exe", profile)
     smoke(install / "resources")
     desktop_smoke(install / "Score Trans.exe", "installed")
     _run_installer(command, install, "reinstall")
@@ -259,6 +270,12 @@ def main() -> None:
         raise RuntimeError("Uninstall left the application executable")
     if marker.read_text("utf-8") != "preserve user data":
         raise RuntimeError("Uninstall changed user data")
+    if (profile / "engines").exists() or not (
+        profile / "乐谱 Data/work/history.db"
+    ).is_file():
+        raise RuntimeError("Uninstall did not preserve data or remove default engines")
+    if not (profile / "引擎/ScoreTrans-components").is_dir():
+        raise RuntimeError("Uninstall removed custom engine files")
     print("Installation, desktop startup, reinstall and preserving uninstall passed")
 
 
