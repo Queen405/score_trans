@@ -33,7 +33,7 @@ async function openRenderer(t) {
   return 'http://127.0.0.1:' + server.address().port
 }
 
-async function startBackend(t, origin, reviewUrl) {
+async function startBackend(t, origin, reviewUrl, failPreview) {
   const temp = await mkdtemp(join(tmpdir(), 'score-trans-workspace-'))
   const child = spawn(python, ['-c', [
     'from score_trans.utils.env import load_project_env',
@@ -47,6 +47,13 @@ async function startBackend(t, origin, reviewUrl) {
       '    with urllib.request.urlopen(' + JSON.stringify(reviewUrl) + ', data=req.model_dump_json().encode(), timeout=30) as res:',
       '        return [AiMeasureReviewResponse(**row) for row in json.load(res)]',
       'AiActions.review_measure = inspect',
+    ] : []),
+    ...(failPreview ? [
+      'from score_trans.models.common.errors import SystemHeightError',
+      'from score_trans.services.render.render_service import PublicationRenderService',
+      'def too_tall(*args, **kwargs):',
+      '    raise SystemHeightError("test: system exceeds page height")',
+      'PublicationRenderService.render_scores_a4_svg_pages = too_tall',
     ] : []),
     'import uvicorn',
     "uvicorn.run('score_trans.api.app:create_app', factory=True, host='127.0.0.1', port=0)",
@@ -80,9 +87,9 @@ async function startBackend(t, origin, reviewUrl) {
   })
 }
 
-async function openWorkspace(t, viewport, reviewUrl) {
+async function openWorkspace(t, viewport, reviewUrl, failPreview = false) {
   const origin = await openRenderer(t)
-  const baseURL = await startBackend(t, origin, reviewUrl)
+  const baseURL = await startBackend(t, origin, reviewUrl, failPreview)
   const browser = await chromium.launch({ channel: 'msedge', headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport })
@@ -750,8 +757,13 @@ test('渲染诊断沿用悬浮范围，警告黄框和错误红框依次闪烁�
   assert.deepEqual(errors, [])
 })
 
-test('大型总谱预览超高仍能保存、重开并编辑识别结果', { timeout: 60_000 }, async t => {
-  const { page, workspace, button, baseURL, errors } = await openWorkspace(t, { width: 1550, height: 960 })
+test('大型总谱自动缩放后保留全部声部并可保存重开', { timeout: 60_000 }, t => checkLargeScore(t, false))
+test('大型总谱预览超高仍能保存、重开并编辑识别结果', { timeout: 60_000 }, t => checkLargeScore(t, true))
+
+async function checkLargeScore(t, failPreview) {
+  const { page, workspace, button, baseURL, errors } = await openWorkspace(
+    t, { width: 1550, height: 960 }, undefined, failPreview,
+  )
   const ids = Array.from({ length: 30 }, (_, i) => 'P' + (i + 1))
   const parts = ids.map(id => '<score-part id="' + id + '"><part-name>' + id + '</part-name></score-part>')
   const notes = ids.map(id => '<part id="' + id + '"><measure number="1"><attributes><divisions>1</divisions>' +
@@ -770,17 +782,32 @@ test('大型总谱预览超高仍能保存、重开并编辑识别结果', { tim
   const source = batch.pages[0]
   assert.equal(source.status, 'completed')
   assert.ok(source.musicxml_file_id)
-  assert.equal(source.svg_file_id, '')
   assert.equal(source.jianpu_text.match(/@part /g).length, ids.length)
-  assert.ok(source.error_message.some(item => item.key === 'warning.previewHeight'))
   assert.equal(batch.render_output_stale, true)
   assert.deepEqual(batch.render_page_file_ids, [])
-  await page.locator('.n-message').filter({ hasText: '识别完成，当前排版无法容纳全部声部，请调整排版' }).waitFor()
+  if (failPreview) {
+    assert.equal(source.svg_file_id, '')
+    assert.ok(source.error_message.some(item => item.key === 'warning.previewHeight'))
+    await page.locator('.n-message').filter({ hasText: '识别完成，当前排版无法容纳全部声部，请调整排版' }).waitFor()
+  } else {
+    assert.ok(source.svg_file_id)
+    const svg = await page.request.get(baseURL + '/files/' + source.svg_file_id, {
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    assert.ok(svg.ok())
+    const body = await svg.text()
+    assert.match(body, /reduced-score/)
+    assert.equal(body.match(/class="note"/g)?.length, ids.length)
+  }
   await page.getByRole('button', { name: '工作台', exact: true }).click()
   await button('谱面排版').click()
-  const layout = page.locator('.batch-layout-content')
-  await layout.locator('.batch-layout-empty').waitFor()
-  assert.ok(await page.locator('.batch-layout-actions button').last().isDisabled())
+  if (failPreview) {
+    const layout = page.locator('.batch-layout-content')
+    await layout.locator('.batch-layout-empty').waitFor()
+    assert.ok(await page.locator('.batch-layout-actions button').last().isDisabled())
+  } else {
+    await page.locator('.batch-layout-status').filter({ hasText: '请检查打印字号' }).waitFor()
+  }
   await page.locator('.batch-layout-actions button').first().click()
   const editor = workspace.locator('.editor-shell textarea')
   await editor.fill('title=保存测试\n' + await editor.inputValue())
@@ -799,7 +826,7 @@ test('大型总谱预览超高仍能保存、重开并编辑识别结果', { tim
   await page.waitForFunction(() => document.querySelector('.editor-shell textarea')?.value.includes('保存测试'))
   assert.ok(await editor.isEditable())
   assert.deepEqual(errors, [])
-})
+}
 
 test('整体缩放以原版面为 100%，保存后单独调整批次不改基础字号和全局设置', { timeout: 60_000 }, async t => {
   const { page, workspace, button, errors, baseURL } = await openWorkspace(t, { width: 1580, height: 1020 })
