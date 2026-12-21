@@ -185,46 +185,53 @@ def change_directory(key: Engine, path: str | None) -> None:
     save_roots(ENGINE_DIR, roots)
 
 
+def _in_use(key: Engine) -> bool:
+    return any(
+        count
+        and (name == key or (name.startswith("copista") and key.startswith("copista")))
+        for name, count in USERS.items()
+    )
+
+
+def _perform_action(key: Engine, action: str, path: str | None) -> None:
+    if action == "directory":
+        change_directory(key, path)
+    elif action == "default":
+        ENGINE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = DEFAULT.with_suffix(".tmp")
+        tmp.write_text(key)
+        tmp.replace(DEFAULT)
+    elif action == "remove":
+        activate(key, None)
+    else:
+        if action == "check" or not STATE.available:
+            STATE.available = catalog().platforms[PLATFORM]
+        if action == "install":
+            if key.startswith("copista"):
+                worker.close()
+            install(key, STATE.available[key])
+
+
 def manage(key: Engine, action: str, path: str | None = None) -> Engines:
-    if action == "cancel":
-        if STATE.busy == key:
-            CANCEL.set()
-        return status()
     with LOCK:
+        if action == "cancel":
+            if STATE.busy == key:
+                CANCEL.set()
+            return status()
         if STATE.busy:
             raise ValueError("引擎管理任务进行中")
-        if action in ("install", "remove", "directory") and any(
-            count
-            and (
-                name == key
-                or (name.startswith("copista") and key.startswith("copista"))
-            )
-            for name, count in USERS.items()
-        ):
+        if action in ("install", "remove", "directory") and _in_use(key):
             return status().model_copy(update={"error": "引擎使用中，请稍后再试"})
         STATE.busy = key
         STATE.progress = 0
         STATE.error = ""
         CANCEL.clear()
     try:
-        if action == "directory":
-            change_directory(key, path)
-        elif action == "default":
-            ENGINE_DIR.mkdir(parents=True, exist_ok=True)
-            tmp = DEFAULT.with_suffix(".tmp")
-            tmp.write_text(key)
-            tmp.replace(DEFAULT)
-        elif action == "remove":
-            activate(key, None)
-        else:
-            if action == "check" or not STATE.available:
-                STATE.available = catalog().platforms[PLATFORM]
-            if action == "install":
-                if key.startswith("copista"):
-                    worker.close()
-                install(key, STATE.available[key])
+        _perform_action(key, action, path)
     except Exception as exc:
         STATE.error = str(exc) or type(exc).__name__
     finally:
-        STATE.busy = None
-    return status()
+        with LOCK:
+            STATE.busy = None
+            result = status()
+    return result
