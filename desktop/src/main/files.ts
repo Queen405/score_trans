@@ -1,11 +1,12 @@
 import type { AppIpcMain } from '../shared/ipc'
-import { ipcMain as electronMain, shell } from 'electron'
+import { app, ipcMain as electronMain, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { stat } from 'node:fs/promises'
 import path from 'path'
 import { writeUniqueExportFile } from './exportPath'
 import { exportSourceBuffer } from './exportSource'
 import { t } from './locale'
+import { unsafeDirectory } from './storage'
 
 const ipcMain: AppIpcMain = electronMain
 
@@ -24,6 +25,9 @@ export function registerFileHandlers(getMainWindow: () => BrowserWindow | null):
         throw new Error(t('files.invalidFilename'))
       }
 
+      if (app.isPackaged && (unsafeDirectory(dir) || !(await stat(dir).catch(() => null))?.isDirectory())) {
+        throw new Error(t('files.invalidExportDir'))
+      }
       return writeUniqueExportFile(dir, filename, exportSourceBuffer(source))
     },
   )

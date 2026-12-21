@@ -79,12 +79,17 @@ test('main export handler has no network request primitive', () => {
 
 test('opening a folder calls the desktop shell only for an existing directory', async () => {
   const mockedElectron = "data:text/javascript;base64," + Buffer.from([
+    "export const app = { isPackaged: true, getPath: () => '/tmp/test/Score.exe' }",
     'export const handlers = new Map()',
     'export const opened = []',
     'export const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler) }',
     "export const shell = { openPath: async (dir) => { opened.push(dir); return '' } }",
   ].join('\n')).toString('base64')
   const { handlers, opened } = await import(mockedElectron)
+  const storage = ts.transpileModule(fs.readFileSync(path.join(projectRoot, 'src/main/storage.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  }).outputText.replace("from 'electron'", "from '" + mockedElectron + "'")
+  const storageUrl = 'data:text/javascript;base64,' + Buffer.from(storage).toString('base64')
   const handlerPath = path.join(projectRoot, 'src/main/files.ts')
   const handlerSource = ts.transpileModule(fs.readFileSync(handlerPath, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
@@ -92,12 +97,15 @@ test('opening a folder calls the desktop shell only for an existing directory', 
   }).outputText
     .replace("from 'electron'", `from '${mockedElectron}'`)
     .replace("from './locale'", `from '${localeStubUrl}'`)
+    .replace("from './storage'", "from '" + storageUrl + "'")
     .replace("from './exportPath'", `from '${exportPathCompiledUrl}'`)
     .replace("from './exportSource'", `from '${exportSourceCompiledUrl}'`)
   const { registerFileHandlers } = await import(
     'data:text/javascript;base64,' + Buffer.from(handlerSource).toString('base64')
   )
-  registerFileHandlers(() => null)
+  registerFileHandlers(() => ({}))
+  const save = handlers.get('file:save-export')
+  await assert.rejects(save(null, { buffer: new ArrayBuffer(1) }, path.join(os.tmpdir(), 'ScoreTrans-components'), 'score.xml'), /导出目录不可用/)
   const openFolder = handlers.get('file:open-folder')
   const dir = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'score-trans-open-folders-'))
   const file = path.join(dir, 'score.txt')
