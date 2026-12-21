@@ -32,10 +32,21 @@
         </div>
       </div>
     </div>
-    <div v-if="$slots.review" class="editor-body">
-      <slot name="review" :labels="numbering.labels" :highlight="syntaxHighlight" :editor="textareaRef" />
+    <div
+      v-if="$slots.review"
+      class="editor-body"
+    >
+      <slot
+        name="review"
+        :labels="numbering.labels"
+        :highlight="syntaxHighlight"
+        :editor="textareaRef"
+      />
     </div>
-    <div v-show="!$slots.review" class="editor-body">
+    <div
+      v-show="!$slots.review"
+      class="editor-body"
+    >
       <div
         ref="gutterRef"
         class="editor-gutter"

@@ -1,6 +1,9 @@
 <template>
   <div class="workspace">
-    <HistoryDrawer id="workspace-history" :browser="historyBrowser" />
+    <HistoryDrawer
+      id="workspace-history"
+      :browser="historyBrowser"
+    />
 
     <div
       class="ws-main"
@@ -38,8 +41,8 @@
           :mapped-source-ids="mappedSourceIds"
           :selected-source-id="selectedSourceId"
           :review="review"
-          @select-source="handleOriginalSourceClick"
           :review-locked="reviewLocked || store.isBusy || layoutEditorOpen || editorTransposing || isRenderingFinal"
+          @select-source="handleOriginalSourceClick"
         />
 
         <WorkspaceDivider :panes="panes" />
@@ -80,7 +83,9 @@
                   @click="acceptPendingRecognitionResults"
                 >
                   <template #icon>
-                    <n-icon size="16"><CheckmarkOutline /></n-icon>
+                    <n-icon size="16">
+                      <CheckmarkOutline />
+                    </n-icon>
                   </template>
                 </n-button>
                 <n-button
@@ -225,7 +230,10 @@
                   @cursor-change="liveCursorOffset = $event"
                   @locate-source="handleLocateSourceFromRender"
                 >
-                  <template v-if="reviewLocked || recognitionDiff" #review="editorProps">
+                  <template
+                    v-if="reviewLocked || recognitionDiff"
+                    #review="editorProps"
+                  >
                     <RecognitionDiff
                       v-if="recognitionDiff"
                       :key="pendingReset?.pageId ?? store.currentBatchId ?? undefined"
@@ -240,9 +248,9 @@
                       v-bind="editorProps"
                       :targets="review.targets.value"
                       :edit="review.edit"
-                      @cursor="liveCursorOffset = $event"
                       :entries="review.entries.value"
                       :text="jianpuText"
+                      @cursor="liveCursorOffset = $event"
                       @decide="review.resolve"
                       @dismiss="review.resolve()"
                     />

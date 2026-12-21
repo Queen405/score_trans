@@ -62,7 +62,10 @@
       @confirm="emit('renderPage', $event - 1)"
       @step="emit('renderPage', finalRenderPageIndex + $event)"
     />
-    <div class="ws-toolbar-actions" :inert="reviewing">
+    <div
+      class="ws-toolbar-actions"
+      :inert="reviewing"
+    >
       <WorkspaceCommand
         :label="t('convert.toolbar.layout')"
         :aria-expanded="layoutEditorOpen"

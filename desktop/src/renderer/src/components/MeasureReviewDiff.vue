@@ -1,17 +1,32 @@
 <template>
-  <div ref="scroll" class="review-source">
+  <div
+    ref="scroll"
+    class="review-source"
+  >
     <div class="review-grid">
-      <template v-for="(row, i) in rows" :key="i">
+      <template
+        v-for="(row, i) in rows"
+        :key="i"
+      >
         <div
           class="editor-gutter editor-gutter-line"
           :class="{ 'page-marker': row.label.startsWith('P'), 'has-number': !!row.label }"
-        >{{ row.label }}</div>
-        <div class="editor-highlight editor-highlight-line" :class="row.kind">
+        >
+          {{ row.label }}
+        </div>
+        <div
+          class="editor-highlight editor-highlight-line"
+          :class="row.kind"
+        >
           <span
             v-for="(segment, j) in row.segments"
             :key="j"
             :class="{ 'review-target': segment.active }"
-          ><span v-for="(token, k) in segment.tokens" :key="k" :class="`token-${token.type}`">{{ token.text }}</span></span>
+          ><span
+            v-for="(token, k) in segment.tokens"
+            :key="k"
+            :class="`token-${token.type}`"
+          >{{ token.text }}</span></span>
           <input
             v-if="!grouped && row.kind !== 'proposed'"
             class="review-input"
@@ -23,21 +38,34 @@
             @keyup="cursor($event, row.start)"
             @select="cursor($event, row.start)"
           >
-          <span v-if="row.actions.length" class="action-rail">
+          <span
+            v-if="row.actions.length"
+            class="action-rail"
+          >
             <span class="actions">
               <button
-                type="button" class="accept"
-                :aria-label="t('convert.review.accept')" :title="t('convert.review.accept')"
+                type="button"
+                class="accept"
+                :aria-label="t('convert.review.accept')"
+                :title="t('convert.review.accept')"
                 @click="emit('decide', row.actions, true)"
               >
-                <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m2.5 8 3.5 3.5 7.5-8" /></svg>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                ><path d="m2.5 8 3.5 3.5 7.5-8" /></svg>
               </button>
               <button
-                type="button" class="reject"
-                :aria-label="t('convert.review.reject')" :title="t('convert.review.reject')"
+                type="button"
+                class="reject"
+                :aria-label="t('convert.review.reject')"
+                :title="t('convert.review.reject')"
                 @click="emit('decide', row.actions, false)"
               >
-                <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                ><path d="m3.5 3.5 9 9m0-9-9 9" /></svg>
               </button>
             </span>
           </span>
@@ -47,9 +75,14 @@
   </div>
   <button
     v-if="!grouped && entries.length"
-    type="button" class="dismiss" :title="t('convert.review.dismiss')"
-    :aria-label="t('convert.review.dismiss')" @click="emit('dismiss')"
-  >×</button>
+    type="button"
+    class="dismiss"
+    :title="t('convert.review.dismiss')"
+    :aria-label="t('convert.review.dismiss')"
+    @click="emit('dismiss')"
+  >
+    ×
+  </button>
 </template>
 
 <script setup lang="ts">

@@ -1,5 +1,8 @@
 <template>
-  <span v-if="badge" class="review-progress">{{ badge }}</span>
+  <span
+    v-if="badge"
+    class="review-progress"
+  >{{ badge }}</span>
 </template>
 
 <script setup lang="ts">
