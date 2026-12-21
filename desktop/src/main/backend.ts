@@ -6,7 +6,7 @@ import http from 'http'
 import net from 'net'
 import { existsSync } from 'fs'
 import { randomBytes } from 'crypto'
-import { applyPendingStorage, activeStoragePaths } from './storage'
+import { applyPendingStorage, activeStoragePaths, packagedRoot, protectUploads } from './storage'
 import { terminateChildProcess } from './backendLifecycle'
 
 const DEFAULT_PORT = 19200
@@ -42,24 +42,7 @@ export class BackendProcess {
     }
     this.port = await findAvailablePort(this.port)
     this.baseURL = `http://127.0.0.1:${this.port}`
-    const storagePaths = activeStoragePaths()
-    const backendEnv = {
-      ...env,
-      ...(app.isPackaged ? {
-        TEMP: app.getPath('temp'), TMP: app.getPath('temp'), TMPDIR: app.getPath('temp'),
-        SCORE_TRANS_EXPORT_DIR: path.join(storagePaths.dataDir, '..', 'exports'),
-      } : {}),
-      SCORE_TRANS_DATA_DIR: storagePaths.dataDir,
-      SCORE_TRANS_CACHE_DIR: storagePaths.cacheDir,
-      SCORE_TRANS_API_TOKEN: this.apiToken,
-      SCORE_TRANS_API_AUTH_DISABLED: '0',
-      // 显式注入 CORS 允许源, 防止用户 shell 里残留的脏 SCORE_TRANS_CORS_ORIGINS
-      // (load_project_env 不会覆盖已存在的环境变量) 导致后端 CORS 配置错误,
-      // 进而让渲染进程的文件请求全部被浏览器以 CORS 错误拦截。
-      SCORE_TRANS_CORS_ORIGINS:
-        'http://localhost:5173,http://127.0.0.1:5173,null',
-    }
-
+    const backendEnv = storageEnvironment(env, this.apiToken)
     const args = app.isPackaged ? [] : ['-m', 'uvicorn', 'score_trans.api.app:create_app', '--factory']
     const child = spawn(command, [...args, '--host', '127.0.0.1', '--port', String(this.port)], {
       stdio: 'pipe', windowsHide: true, cwd, env: backendEnv,
@@ -186,4 +169,27 @@ function isPortAvailable(port: number): Promise<boolean> {
     })
     server.listen(port, '127.0.0.1')
   })
+}
+
+function storageEnvironment(env: NodeJS.ProcessEnv, apiToken: string): NodeJS.ProcessEnv {
+  const storagePaths = activeStoragePaths()
+  return {
+    ...env,
+    ...(app.isPackaged ? {
+      TEMP: app.getPath('temp'), TMP: app.getPath('temp'), TMPDIR: app.getPath('temp'),
+      SCORE_TRANS_EXPORT_DIR: path.join(packagedRoot(), 'exports'),
+      SCORE_TRANS_ENGINE_ROOT: packagedRoot(),
+    } : {}),
+    SCORE_TRANS_DATA_DIR: storagePaths.dataDir,
+    SCORE_TRANS_CACHE_DIR: storagePaths.cacheDir,
+    SCORE_TRANS_DESKTOP_CACHE: storagePaths.cacheDir,
+    SCORE_TRANS_PROTECT_UPLOADS: protectUploads() ? '1' : '0',
+    SCORE_TRANS_API_TOKEN: apiToken,
+    SCORE_TRANS_API_AUTH_DISABLED: '0',
+    // 显式注入 CORS 允许源, 防止用户 shell 里残留的脏 SCORE_TRANS_CORS_ORIGINS
+    // (load_project_env 不会覆盖已存在的环境变量) 导致后端 CORS 配置错误,
+    // 进而让渲染进程的文件请求全部被浏览器以 CORS 错误拦截。
+    SCORE_TRANS_CORS_ORIGINS:
+      'http://localhost:5173,http://127.0.0.1:5173,null',
+  }
 }

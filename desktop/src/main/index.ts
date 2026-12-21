@@ -19,7 +19,7 @@ const ipcMain: AppIpcMain = electronMain
 app.commandLine.appendSwitch('proxy-bypass-list', '<local>,localhost,127.0.0.1,::1')
 import {
   configureElectronStoragePaths,
-  loadStoragePaths,
+  inspectStoragePath, loadStoragePaths,
   saveStoragePaths,
 } from './storage'
 import { checkForUpdate } from './updater'
@@ -42,6 +42,21 @@ const closeCoordinator = new CloseCoordinator()
 
 configureElectronStoragePaths()
 registerLocaleIpc()
+
+function registerStorageHandlers(): void {
+  ipcMain.handle('storage:inspect', (_event, field, directory) => inspectStoragePath(field, directory))
+  ipcMain.handle('storage:get', () => {
+    return loadStoragePaths()
+  })
+
+  ipcMain.handle('storage:set', (_event, paths: StoragePathUpdate) => {
+    return saveStoragePaths(paths ?? {})
+  })
+
+  ipcMain.handle('cache:clear-electron', async () => {
+    await session.defaultSession.clearCache()
+  })
+}
 
 function createWindow(): void {
   allowWindowClose = false
@@ -215,7 +230,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('dialog:select-directory', async () => {
     if (!mainWindow) return null
     const result = await dialog.showOpenDialog(mainWindow, {
-      properties: ['openDirectory'],
+      properties: ['openDirectory', 'createDirectory'],
     })
     if (result.canceled || result.filePaths.length === 0) return null
     return result.filePaths[0]
@@ -233,17 +248,7 @@ app.whenReady().then(async () => {
     return result.canceled ? null : result.filePaths[0] ?? null
   })
 
-  ipcMain.handle('storage:get', () => {
-    return loadStoragePaths()
-  })
-
-  ipcMain.handle('storage:set', (_event, paths: StoragePathUpdate) => {
-    return saveStoragePaths(paths ?? {})
-  })
-
-  ipcMain.handle('cache:clear-electron', async () => {
-    await session.defaultSession.clearCache()
-  })
+  registerStorageHandlers()
 
   ipcMain.handle('app:check-update', () => checkForUpdate())
 
@@ -292,6 +297,7 @@ app.on('will-quit', () => {
   ipcMain.removeAllListeners('app:resolve-close')
   ipcMain.removeHandler('dialog:select-directory')
   ipcMain.removeHandler('dialog:select-audiveris')
+  ipcMain.removeHandler('storage:inspect')
   ipcMain.removeHandler('storage:get')
   ipcMain.removeHandler('storage:set')
   ipcMain.removeHandler('cache:clear-electron')
