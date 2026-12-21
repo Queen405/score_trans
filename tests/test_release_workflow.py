@@ -45,6 +45,10 @@ def test_release_waits_for_quality_and_both_platforms() -> None:
     workflow = yaml.load(
         (ROOT / ".github/workflows/package.yml").read_text(), Loader=yaml.BaseLoader
     )
+    for job in ("quality", "release", "resume"):
+        assert (
+            "github.repository == 'Queen405/score_trans'" in workflow["jobs"][job]["if"]
+        )
     assert set(workflow["jobs"]["release"]["needs"]) == {"quality", "windows", "mac"}
     assert (
         "tag" not in workflow["jobs"]
