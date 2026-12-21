@@ -802,6 +802,10 @@ async function checkLargeScore(t, failPreview) {
     assert.equal(body.match(/class="note"/g)?.length, ids.length)
   }
   await page.getByRole('button', { name: '工作台', exact: true }).click()
+  if (!failPreview) {
+    await button('渲染').click()
+    await workspace.locator('.svg-inline .publication-content').first().waitFor()
+  }
   await button('谱面排版').click()
   if (failPreview) {
     const layout = page.locator('.batch-layout-content')
@@ -811,6 +815,7 @@ async function checkLargeScore(t, failPreview) {
     await page.locator('.batch-layout-status').filter({ hasText: '请检查打印字号' }).waitFor()
   }
   await page.locator('.batch-layout-actions button').first().click()
+  if (!failPreview) await button('源码').click()
   const editor = workspace.locator('.editor-shell textarea')
   await editor.fill('title=保存测试\n' + await editor.inputValue())
   const edited = saved()
@@ -1134,6 +1139,7 @@ test('五线谱 AI 校对逐节显示差异，写回并保留其余建议', { ti
   assert.ok((await save).ok())
   await button('渲染').click()
   await workspace.locator('.editor-mode-button.active').filter({ hasText: '渲染' }).waitFor()
+  await workspace.locator('.svg-inline .publication-content').first().waitFor()
   await switchTo('other.png')
   await workspace.locator('.editor-textarea').waitFor()
   assert.equal(await button('拒绝').count(), 0)
