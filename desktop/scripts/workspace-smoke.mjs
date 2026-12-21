@@ -1416,7 +1416,7 @@ test('目录设置支持浏览、打开、恢复默认与区分旧库和迁移',
   await confirm('确认选择')
   assert.equal(await get('cacheDir'), cache)
   await action('cacheDir', '浏览')
-  await page.getByText('迁移当前缓存', { exact: true }).waitFor()
+  await page.getByText('更改缓存目录', { exact: true }).waitFor()
   await confirm('确认选择')
   await page.locator('.sv-primary').click()
   await page.getByRole('button', { name: '稍后重启' }).click()
