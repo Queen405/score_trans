@@ -1360,3 +1360,66 @@ test('OCR 密钥按服务商隔离，切换后保留草稿，保存后重新打�
   assert.equal(await key.inputValue(), 'test-deepseek')
   assert.deepEqual(errors, [])
 })
+
+test('目录设置支持浏览、打开、恢复默认与区分旧库和迁移', { timeout: 60000 }, async t => {
+  const { page, baseURL, errors } = await openWorkspace(t, { width: 1280, height: 880 })
+  const response = await page.request.get(baseURL + '/settings', { headers: { Authorization: 'Bearer ' + token } })
+  const current = await response.json()
+  const dirs = { dataDir: current.data_dir, cacheDir: current.cache_dir, outputDir: join(tmpdir(), 'exports') }
+  const output = join(tmpdir(), '我的导出')
+  const old = join(tmpdir(), '旧版', 'data')
+  const cache = join(tmpdir(), '旧版', 'cache')
+  const next = join(tmpdir(), '迁移目标')
+  await page.evaluate(({ dirs, output, old, cache, next }) => {
+    const selected = [output, old, old, next]
+    window.api.selectDirectory = async () => selected.shift()
+    window.api.openFolder = async path => { window.opened = path }
+    window.api.inspectStoragePath = async (field, path) => {
+      if (!path) return { path: dirs[field], mode: 'active' }
+      if (path === old) return { path, mode: 'existing', cacheDir: cache }
+      return { path, mode: path === next ? 'copy' : 'active' }
+    }
+    window.api.setStoragePaths = async paths => {
+      window.planned = paths
+      return paths
+    }
+  }, { dirs, output, old, cache, next })
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.locator('.sv-category-button', { hasText: '转换与导出' }).click()
+  const row = field => page.locator('[data-field="' + field + '"]')
+  const action = (field, name) => row(field).getByRole('button', { name }).click()
+  const get = field => row(field).locator('input').inputValue()
+  const confirm = async label => {
+    const dialog = page.locator('.n-dialog')
+    await dialog.getByRole('button', { name: label, exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+  }
+  for (const field of Object.keys(dirs)) {
+    await row(field).scrollIntoViewIfNeeded()
+    for (const name of ['浏览', '打开', '恢复默认目录']) {
+      assert.ok(await row(field).getByRole('button', { name }).isVisible())
+    }
+  }
+  await action('outputDir', '浏览')
+  assert.equal(await get('outputDir'), output)
+  await action('outputDir', '打开')
+  assert.equal(await page.evaluate(() => window.opened), output)
+  const save = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/settings'))
+  await page.locator('.sv-primary').click()
+  assert.equal((await (await save).json()).output_dir, output)
+  await action('outputDir', '恢复默认目录')
+  assert.equal(await get('outputDir'), dirs.outputDir)
+  await action('dataDir', '浏览')
+  await confirm('取消')
+  assert.equal(await get('dataDir'), dirs.dataDir)
+  await action('dataDir', '浏览')
+  await confirm('确认选择')
+  assert.equal(await get('cacheDir'), cache)
+  await action('cacheDir', '浏览')
+  await page.getByText('迁移当前缓存', { exact: true }).waitFor()
+  await confirm('确认选择')
+  await page.locator('.sv-primary').click()
+  await page.getByRole('button', { name: '稍后重启' }).click()
+  assert.deepEqual(await page.evaluate(() => window.planned), { dataDir: old, cacheDir: next, useData: true })
+  assert.deepEqual(errors, [])
+})
