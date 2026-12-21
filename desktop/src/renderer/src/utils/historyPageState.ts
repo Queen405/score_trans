@@ -82,18 +82,9 @@ export function historyPageContent(page: HistoryPage, jianpuText = page.jianpu_t
   }
 }
 
-/** 历史中的源页坐标与排版后的页码独立。只给支持预览的输入建立原谱链接。 */
-export function restoreSourcePage(entry: HistoryPage): TaskPageInput {
-  const split = splitJianpuAndOcr(entry.jianpu_text || '')
+function sourcePageLinks(entry: HistoryPage) {
   const previewable = isPreviewableHistoryFile(entry.input_file_name)
-  const content = historyPageContent(entry, split.jianpuText)
-  if (content.textAnchorBaselineAnchors?.length && content.textAnchorBaselineText && content.textAnchorBaselineText !== split.jianpuText) {
-    content.textAnchors = reconcileTextAnchors(
-      content.textAnchorBaselineText, split.jianpuText, content.textAnchorBaselineAnchors, content.textAnchors,
-    ).anchors
-  }
   return {
-    ...content,
     inputFileName: entry.input_file_name,
     inputFileId: entry.input_file_id,
     originalFileName: previewable ? entry.input_file_name : '',
@@ -102,6 +93,21 @@ export function restoreSourcePage(entry: HistoryPage): TaskPageInput {
     sourceDocumentName: entry.source_document_name ?? '',
     sourcePageIndex: entry.source_page_index ?? -1,
     sourceRotation: entry.source_rotation ?? 0,
+  }
+}
+
+/** 历史中的源页坐标与排版后的页码独立。只给支持预览的输入建立原谱链接。 */
+export function restoreSourcePage(entry: HistoryPage): TaskPageInput {
+  const split = splitJianpuAndOcr(entry.jianpu_text || '')
+  const content = historyPageContent(entry, split.jianpuText)
+  if (content.textAnchorBaselineAnchors?.length && content.textAnchorBaselineText && content.textAnchorBaselineText !== split.jianpuText) {
+    content.textAnchors = reconcileTextAnchors(
+      content.textAnchorBaselineText, split.jianpuText, content.textAnchorBaselineAnchors, content.textAnchors,
+    ).anchors
+  }
+  return {
+    ...content,
+    ...sourcePageLinks(entry),
     ocrText: entry.ocr_text || split.ocrText,
     svgFileIds: entry.svg_file_id ? [entry.svg_file_id] : [],
   }
