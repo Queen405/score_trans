@@ -1,7 +1,7 @@
 name: Verify published macOS recognition engine
 on:
   push:
-    tags: ['verify-engine-macos-*']
+    tags: ['check-engine-macos-*']
   workflow_dispatch:
 
 permissions:
