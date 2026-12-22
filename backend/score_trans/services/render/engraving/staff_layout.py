@@ -15,11 +15,6 @@ from ....domain.score.voices import (
     lane_key,
 )
 from .attributes import _measure_number_baseline, _system_measure_attribute_rows
-from .chord_style import (
-    chord_lane1_baseline_rel,
-    chord_part_lanes,
-    chord_top_above_lane1_baseline,
-)
 from .barlines import (
     _active_lane_offset,
     _barline_stroke,
@@ -153,33 +148,6 @@ def _system_part_layouts(
     return layouts
 
 
-def _lift_annotations_above_chords(
-    system: _System, part_index: int, style: PublicationStyle
-) -> None:
-    part = system.parts[part_index]
-    lanes = chord_part_lanes(system.cells, part_index)
-    if not lanes:
-        return
-    lane1_base_staff = part.text_offset + chord_lane1_baseline_rel(style)
-    chord_top_staff = lane1_base_staff - chord_top_above_lane1_baseline(
-        style, len(lanes)
-    )
-    _, num_it, _, num_ib = font_registry().ink_bounds(
-        "1", style.measure_number_size, style.score_label_weight
-    )
-    number_baseline = chord_top_staff - style.event_clearance - num_ib
-    _, tempo_it, _, tempo_ib = font_registry().ink_bounds(
-        "♩=100", style.annotation_size, style.score_label_weight
-    )
-    for cell in system.cells:
-        part.repeat_number_baselines[cell.index] = number_baseline
-    part.tempo_baseline = (
-        number_baseline + num_it - style.event_clearance - tempo_ib
-        if part_index == 0
-        else -9.0
-    )
-
-
 def _pack_system_parts(
     system: _System,
     style: PublicationStyle,
@@ -188,8 +156,6 @@ def _pack_system_parts(
     reserve_number_space: bool,
 ) -> None:
     """Pack the parts and the system around the same visible envelopes."""
-    for index in range(len(system.parts)):
-        _lift_annotations_above_chords(system, index, style)
     bounds = [
         _part_vertical_envelope(
             system, index, style, reserve_number_space=reserve_number_space
