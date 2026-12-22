@@ -120,7 +120,7 @@ def chord_spec_from_attributes(attributes: dict[str, str]) -> ChordSpec:
 
 
 def chord_spec_from_label(label: str) -> ChordSpec:
-    text = "".join(label.split())
+    text = label.strip()
     if not text:
         raise ValueError("Empty chord label")
     bass_step, bass_alter = "", 0

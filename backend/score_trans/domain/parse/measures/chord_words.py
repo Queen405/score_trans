@@ -11,40 +11,64 @@ from ..notation_types import JianpuSyntaxError, _source_token, _Token
 
 _FRAC_TOKEN_RE = re.compile(r"^(?P<length>[0-9]+/[0-9]+)\$(?P<body>.+)\$$")
 _BRACE_TOKEN_RE = re.compile(
-    r"^(?P<prefix>(?:[whqs]|d{1,5})?)\{(?P<content>[^&{}|\s$]+)\}$"
+    r"^(?P<prefix>(?:[whqs]|d{1,5})?)\{(?P<content>[^{}\n]+)\}$"
 )
-_BAD_BODY_CHARS = "{}&|$"
+_FRAC_BRACE_RE = re.compile(r"^\{([^{}\n]+)\}$")
+_INLINE_GROUP_RE = re.compile(r"\{[^{}\r\n]*\}|\$[^$\r\n]*\$")
+_BAD_BARE_CHARS = "{}&|$"
 
 
-def _bad_inner(value: str) -> bool:
-    return any(ch in _BAD_BODY_CHARS or ch.isspace() for ch in value)
+def _bad_bare(value: str) -> bool:
+    return any(ch in _BAD_BARE_CHARS or ch.isspace() for ch in value)
+
+
+def _mask_group(match: re.Match[str]) -> str:
+    raw = match.group(0)
+    return raw[0] + ("x" * (len(raw) - 2)) + raw[-1]
+
+
+def mask_inline_groups(text: str) -> str:
+    """把同行闭合的 {...} 与 $...$ 内部字符等长替换为 x（保留外层符号与换行）。"""
+    return _INLINE_GROUP_RE.sub(_mask_group, text)
+
+
+def chord_token_spans(raw: str) -> list[tuple[int, int]]:
+    """返回 {label} 或 $...$ 内部空白不被切断的词项区间。"""
+    return [(m.start(), m.end()) for m in re.finditer(r"\S+", mask_inline_groups(raw))]
+
+
+def _parse_frac_word(frac: re.Match[str], token: _Token) -> tuple[Fraction, str]:
+    try:
+        delta = Fraction(frac.group("length"))
+    except (ValueError, ZeroDivisionError):
+        raise JianpuSyntaxError(token, msg("diagnostic.chordFraction")) from None
+    body = frac.group("body")
+    braced = _FRAC_BRACE_RE.fullmatch(body)
+    if braced:
+        inner = braced.group(1).strip()
+        if not inner:
+            raise JianpuSyntaxError(token, msg("diagnostic.chordBraces"))
+    elif "{" in body or "}" in body:
+        raise JianpuSyntaxError(token, msg("diagnostic.chordBraces"))
+    else:
+        if _bad_bare(body):
+            raise JianpuSyntaxError(token, msg("diagnostic.chordFraction"))
+        inner = body
+    if delta <= 0:
+        raise JianpuSyntaxError(token, msg("diagnostic.chordFraction"))
+    return delta, inner
 
 
 def chord_word(text: str, raw: str, start: int, end: int) -> tuple[Fraction, str]:
     token = _source_token(text, start, end, raw)
     frac = _FRAC_TOKEN_RE.fullmatch(raw)
     if frac:
-        try:
-            delta = Fraction(frac.group("length"))
-        except (ValueError, ZeroDivisionError):
-            raise JianpuSyntaxError(token, msg("diagnostic.chordFraction")) from None
-        body = frac.group("body")
-        if body.startswith("{") and body.endswith("}") and len(body) >= 3:
-            inner = body[1:-1]
-            if _bad_inner(inner):
-                raise JianpuSyntaxError(token, msg("diagnostic.chordBraces"))
-            body = inner
-        elif _bad_inner(body):
-            raise JianpuSyntaxError(token, msg("diagnostic.chordFraction"))
-        if delta <= 0:
-            raise JianpuSyntaxError(token, msg("diagnostic.chordFraction"))
-        return delta, body
-
+        return _parse_frac_word(frac, token)
     brace = _BRACE_TOKEN_RE.fullmatch(raw)
-    if brace:
+    if brace and brace.group("content").strip():
         prefix = brace.group("prefix")
         delta = DURATION_PREFIXES[prefix] if prefix else Fraction(1)
-        return delta, brace.group("content")
+        return delta, brace.group("content").strip()
     if "{" in raw or "}" in raw:
         raise JianpuSyntaxError(token, msg("diagnostic.chordBraces"))
     if "$" in raw or "&" in raw or "|" in raw:
@@ -60,33 +84,24 @@ def chord_lane(
 ) -> list[tuple[Fraction, Fraction, str, _Token]]:
     entries: list[tuple[Fraction, Fraction, str, _Token]] = []
     cursor = Fraction(0)
-    for match in re.finditer(r"\S+", raw):
-        ws = offset + match.start()
-        we = ws + len(match.group())
-        delta, body = chord_word(text, match.group(), ws, we)
-        entries.append(
-            (cursor, delta, body, _source_token(text, ws, we, match.group()))
-        )
+    for start, end in chord_token_spans(raw):
+        raw_token = raw[start:end]
+        ws = offset + start
+        we = offset + end
+        delta, body = chord_word(text, raw_token, ws, we)
+        entries.append((cursor, delta, body, _source_token(text, ws, we, raw_token)))
         cursor += delta
     return entries
 
 
 def split_outside(text: str, sep: str, offset: int) -> list[tuple[str, int]]:
+    masked = mask_inline_groups(text)
     parts: list[tuple[str, int]] = []
     current = 0
-    i = 0
-    while i < len(text):
-        ch = text[i]
-        if ch in "{$":
-            close = "}" if ch == "{" else "$"
-            j = text.find(close, i + 1)
-            if j != -1 and ch not in text[i + 1 : j]:
-                i = j + 1
-                continue
-        elif ch == sep:
+    for i, ch in enumerate(masked):
+        if ch == sep:
             parts.append((text[current:i], offset + current))
             current = i + 1
-        i += 1
     parts.append((text[current:], offset + current))
     return parts
 

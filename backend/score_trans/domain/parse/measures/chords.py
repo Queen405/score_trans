@@ -11,7 +11,7 @@ from ....models.common.messages import msg
 from ....models.score import JianpuScore
 from ...notation.harmony import chord_spec_from_label, chord_to_textblock
 from ..notation_types import JianpuSyntaxError, _source_token, _Token
-from .chord_words import chord_segment, split_outside
+from .chord_words import chord_segment, mask_inline_groups, split_outside
 
 if TYPE_CHECKING:
     from .recovery import _PreviewRecovery
@@ -144,7 +144,7 @@ def _parse_chord_segment(
     seg_offset: int,
     lane_count: int | None,
 ) -> tuple[list[list[tuple[Fraction, Fraction, str, _Token]]], int]:
-    bad_comment = raw_seg.find("//")
+    bad_comment = mask_inline_groups(raw_seg).find("//")
     if bad_comment != -1:
         raise JianpuSyntaxError(
             _source_token(
