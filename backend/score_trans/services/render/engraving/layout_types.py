@@ -117,6 +117,7 @@ class _PartLayout:
     top_ink: float = 14.0
     ending_bracket_offset: float = 22.0
     repeat_number_baselines: dict[int, float] = field(default_factory=dict)
+    tempo_baseline: float = -9.0
     attributes: dict[int, tuple[tuple[str, float], ...]] = field(default_factory=dict)
     pitch_overrides: dict[int, _PitchOverrides] = field(default_factory=dict)
     name: _PartLabel | None = None

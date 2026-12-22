@@ -15,13 +15,13 @@ from fontTools.ttLib import TTFont
 
 from ....models.render.layout import DEFAULT_NOTE_WEIGHT, MIN_NOTE_WEIGHT, NoteFont
 
-from .system_fonts import load_system_arial
+from .system_fonts import load_system_arial, load_system_times
 
 logger = logging.getLogger(__name__)
 
 
 _FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
-FontFace = Literal["text", "sans", "arial", "arial-regular", "music"]
+FontFace = Literal["text", "sans", "arial", "arial-regular", "times", "music"]
 _FONT_FILES = {
     "sans": (
         _FONT_DIR / "Arimo-VF.ttf",
@@ -84,6 +84,10 @@ class FontRegistry:
             if arial is not None:
                 self._fonts[face] = arial
                 self._cmaps[face] = arial.getBestCmap() or {}
+        times = load_system_times()
+        if times is not None:
+            self._fonts["times"] = times
+            self._cmaps["times"] = times.getBestCmap() or {}
 
     def has_face(self, face: FontFace) -> bool:
         return face in self._fonts
@@ -262,7 +266,7 @@ _ROLE_WEIGHTS = {
     "page-number": 400,
     "lyric": 500,
     "annotation": 400,
-    "chord-symbol": 500,
+    "chord-symbol": 400,
     "measure-attribute": 500,
     "dynamic": DYNAMIC_FONT_WEIGHT,
 }
