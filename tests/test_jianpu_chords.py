@@ -864,3 +864,99 @@ def test_reference_style_chords_uniform_baseline_clear_of_dots_slurs_numbers(
     assert num_boxes
     min_chord_top = min(cb[1] for cb in chords)
     assert all(nb[1] + nb[3] <= min_chord_top + 0.5 for nb in num_boxes)
+
+
+def test_special_kind_text_labels_roundtrip_and_transpose() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>12</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <harmony><root><root-step>C</root-step></root><kind text="7(#5 &amp; #9)">dominant</kind></harmony>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><type>whole</type></note>
+      <harmony><root><root-step>C</root-step></root><kind text="&lt;&gt;&amp;&quot;">none</kind></harmony>
+    </measure>
+    <measure number="2">
+      <harmony><root><root-step>G</root-step></root><kind text="add 9">major</kind><offset>8</offset></harmony>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><type>whole</type></note>
+      <harmony><root><root-step>F</root-step><root-alter>1</root-alter></root><kind>major</kind><bass><bass-step>C</bass-step><bass-alter>1</bass-alter></bass><offset>-3</offset></harmony>
+    </measure>
+  </part>
+</score-partwise>
+"""
+    text = musicxml_to_jianpu(xml)
+    expected_c_line = (
+        '/C: {C7(#5 & #9)} 3/1${C<>&"}$ | 2/3$0$ 1/12${Gadd 9}$ 13/4${F#/C#}$ /'
+    )
+    assert expected_c_line in text.splitlines()
+    assert [d for d in validate_jianpu_text(text) if d.severity == "error"] == []
+
+    expected_chords = [
+        ("C7(#5 & #9)", Fraction(0), 1),
+        ('C<>&"', Fraction(1), 1),
+        ("Gadd 9", Fraction(2, 3), 1),
+        ("F#/C#", Fraction(3, 4), 1),
+    ]
+    score = parse_jianpu_score(text)
+    chords1 = [
+        (b.text, b.start, b.direction_lane)
+        for m in score.measures
+        for b in m.text_blocks
+        if b.role == "chord"
+    ]
+    assert chords1 == expected_chords
+
+    out_xml = jianpu_to_musicxml(text)
+    root = ET.fromstring(out_xml)
+    assert root.findall(".//direction-type/harmony") == []
+    direct = [
+        h for m in root.findall("./part/measure") for h in m if h.tag == "harmony"
+    ]
+    assert len(direct) == 4
+    assert all([c.tag for c in h][:2] == ["root", "kind"] for h in direct)
+
+    # 导出 MusicXML 后再次导入简谱，/C: 文本与拍点完全复原
+    text2 = musicxml_to_jianpu(out_xml)
+    assert expected_c_line in text2.splitlines()
+    score2 = parse_jianpu_score(text2)
+    chords2 = [
+        (b.text, b.start, b.direction_lane)
+        for m in score2.measures
+        for b in m.text_blocks
+        if b.role == "chord"
+    ]
+    assert chords2 == expected_chords
+
+    # 手写花括号内的 | 与 & 不作为分段或分 lane 符
+    hand = "1=C\n4/4\nh1 3 | h2 h5 |\n/C: h{A|B} h{C7(#5 & #9)} /"
+    hs = parse_jianpu_score(hand)
+    hblocks = [
+        (b.text, b.start, b.direction_lane)
+        for m in hs.measures
+        for b in m.text_blocks
+        if b.role == "chord"
+    ]
+    assert hblocks == [("A|B", Fraction(0), 1), ("C7(#5 & #9)", Fraction(2), 1)]
+
+    moved = transpose_chord_labels(
+        '/C: {C7(#5 & #9)} | h{C/G} | q{C<>&"} | w{Gadd 9} /', 2, "D"
+    )
+    assert moved == '/C: {D7(#5 & #9)} | h{D/A} | q{D<>&"} | w{Aadd 9} /'
+    moved_b = transpose_chord_labels('/C: h{C<>&"} h{C/G} /', -1, "B")
+    assert moved_b == '/C: h{B<>&"} h{B/F#} /'
+
+    four_bars = "1=C\n4/4\nw1 | w1 | w1 | w1 |\n" + moved
+    ps = parse_jianpu_score(four_bars)
+    mblocks = [
+        (b.text, b.start)
+        for m in ps.measures
+        for b in m.text_blocks
+        if b.role == "chord"
+    ]
+    assert mblocks == [
+        ("D7(#5 & #9)", Fraction(0)),
+        ("D/A", Fraction(0)),
+        ('D<>&"', Fraction(0)),
+        ("Aadd 9", Fraction(0)),
+    ]
