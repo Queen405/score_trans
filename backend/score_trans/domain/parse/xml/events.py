@@ -19,7 +19,7 @@ from ...xml_utils import (
     _q,
     _text,
 )
-from .harmony import parse_musicxml_harmony
+from .harmony import parse_musicxml_harmonies
 from .directions import (
     _timed_direction_blocks,
     _is_dynamic_name,
@@ -209,20 +209,10 @@ class _MeasureReader:
             )
             return
         if tag == "harmony":
-            block = parse_musicxml_harmony(
+            blocks = parse_musicxml_harmonies(
                 child, self.ns, self.cursor, self.measure.display_number, self.divisions
             )
-            if block is not None:
-                used_lanes = {
-                    b.direction_lane
-                    for b in self.measure.text_blocks
-                    if b.role == "chord" and b.start == block.start
-                }
-                lane = 1
-                while lane in used_lanes:
-                    lane += 1
-                block.direction_lane = lane
-                self.measure.text_blocks.append(block)
+            _append_harmony_blocks(self.measure, blocks)
             return
         if tag != "note":
             return
@@ -283,3 +273,23 @@ class _MeasureReader:
             self.chord_members.clear()
             self.last_event = event
             self.cursor += raw_duration
+
+
+def _append_harmony_blocks(measure: Measure, blocks: list[TextBlock]) -> None:
+    for block in blocks:
+        same_position = [
+            b
+            for b in measure.text_blocks
+            if b.role == "chord"
+            and b.bbox is None
+            and b.start == block.start
+            and (b.staff or "") == (block.staff or "")
+        ]
+        if any(b.text == block.text for b in same_position):
+            continue
+        used_lanes = {b.direction_lane for b in same_position}
+        lane = 1
+        while lane in used_lanes:
+            lane += 1
+        block.direction_lane = lane
+        measure.text_blocks.append(block)
