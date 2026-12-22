@@ -29,7 +29,14 @@ class DocumentState:
 
 
 TextRole = Literal[
-    "title", "instrument", "lyric", "expression", "footer", "measure_number", "other"
+    "title",
+    "instrument",
+    "lyric",
+    "expression",
+    "footer",
+    "measure_number",
+    "chord",
+    "other",
 ]
 # "extension" 仅为渲染层瞬态事件：长音符按拍位拆分后，第 2..n 个槽位的短横线。
 EventKind = Literal["note", "rest", "extension"]
