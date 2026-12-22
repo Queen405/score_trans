@@ -131,7 +131,7 @@ export function createPartCounter(
       skipEmpty = false
       return
     }
-    if (!trimmed || trimmed.startsWith('/L:') || trimmed.startsWith('L:') || METADATA_LINE_PATTERN.test(trimmed)) return
+    if (!trimmed || trimmed.startsWith('/L:') || trimmed.startsWith('/C:') || trimmed.startsWith('L:') || METADATA_LINE_PATTERN.test(trimmed)) return
     for (const match of code.matchAll(MEASURE_TOKEN_PATTERN)) visit(match[0], index)
   }
 
