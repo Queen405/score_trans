@@ -855,15 +855,15 @@ def test_reference_style_chords_uniform_baseline_clear_of_dots_slurs_numbers(
             if x_overlap > 0:
                 assert cb[1] + cb[3] <= db[1] + 0.5, (cb, db)
 
-    # Measure numbers sit above the chord band (never between chords and notes).
+    # Measure numbers keep their normal band and never overlap the chord ink above them.
     num_boxes = [
         tuple(float(v) for v in str(n.attrs["data-bbox"]).split())
         for n in all_nodes
         if n.attrs.get("class") == "measure-no"
     ]
     assert num_boxes
-    min_chord_top = min(cb[1] for cb in chords)
-    assert all(nb[1] + nb[3] <= min_chord_top + 0.5 for nb in num_boxes)
+    max_chord_bottom = max(cb[1] + cb[3] for cb in chords)
+    assert all(nb[1] >= max_chord_bottom + 1.0 for nb in num_boxes)
 
 
 def test_special_kind_text_labels_roundtrip_and_transpose() -> None:
@@ -1035,3 +1035,82 @@ def test_vertical_stacked_harmony_groups_and_frame_companion_dedup() -> None:
         if b.role == "chord"
     ]
     assert blocks2 == blocks
+
+
+def test_measure_number_and_tempo_positions_ignore_chords(monkeypatch) -> None:
+    from score_trans.services.render.engraving.scene import PublicationScene
+    from score_trans.services.render.main import render_scores_a4_pages
+    from score_trans.services.render.options import A4LayoutOptions, RenderOptions
+
+    captured = []
+    original_add = PublicationScene.add
+
+    def spy_add(self, node):
+        captured.append(node)
+        return original_add(self, node)
+
+    monkeypatch.setattr(PublicationScene, "add", spy_add)
+
+    def snapshot(extra: str):
+        captured.clear()
+        body = (
+            "tempo=120\n1=C\n4/4\n5' 1' 7' 2' | h5' h5' |\n"
+            "tempo=80\n5' 3' 2' 1' | w5' |\n" + extra
+        )
+        score = parse_jianpu_score(body)
+        render_scores_a4_pages(
+            [score],
+            options=RenderOptions(title="pos check"),
+            layout=A4LayoutOptions(measures_per_system=4),
+        )
+        all_nodes = []
+
+        def walk(node):
+            all_nodes.append(node)
+            for child in node.children:
+                walk(child)
+
+        for node in captured:
+            walk(node)
+        note_baselines = [
+            float(n.attrs["y"])
+            for n in all_nodes
+            if n.attrs.get("class") == "note" and n.attrs.get("y") is not None
+        ]
+        note_base = note_baselines[0]
+
+        def rel_pos(cls: str):
+            return [
+                round(float(n.attrs["y"]) - note_base, 4)
+                for n in all_nodes
+                if n.attrs.get("class") == cls and n.attrs.get("y") is not None
+            ]
+
+        def boxes(cls: str):
+            return [
+                tuple(float(v) for v in str(n.attrs["data-bbox"]).split())
+                for n in all_nodes
+                if n.attrs.get("class") == cls and "data-bbox" in n.attrs
+            ]
+
+        return (
+            rel_pos("measure-no"),
+            rel_pos("tempo-mark"),
+            boxes("chord-symbol"),
+            boxes("measure-no"),
+            boxes("tempo-mark"),
+        )
+
+    num0, tempo0, _c0, _nb0, _tb0 = snapshot("")
+    num1, tempo1, cboxes, nboxes, tboxes = snapshot(
+        "/C: {G} {D/F#} | {Em} {D9} | {Bm} {Am7} | {C/G} /\n"
+    )
+    assert num0 and tempo0 and cboxes
+    # 小节号和速度提示相对旋律基线的位置与无和弦时完全相同，不随和弦上移
+    assert num1 == num0, (num0, num1)
+    assert tempo1 == tempo0, (tempo0, tempo1)
+
+    # 上方和弦与下方原位的小节号/速度在垂直方向留有净空间隙
+    chord_bottom = max(b[1] + b[3] for b in cboxes)
+    assert all(nb[1] > chord_bottom + 1.0 for nb in nboxes)
+    assert all(tb[1] > chord_bottom + 1.0 for tb in tboxes)
