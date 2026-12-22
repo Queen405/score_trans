@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from ...models.common.types import AccidentalMode
 from ...models.jianpu.types import RekeyResult, RekeySkipReason
@@ -62,14 +63,11 @@ def rekey_text(
 
 
 def _split_lyric_block(text: str) -> tuple[str, str]:
-    start = text.find("/L:")
-    if start < 0:
-        return text, ""
-    # 确保 /L: 在行首（前面只有空白），避免匹配注释中的 /L:
-    line_start = text.rfind("\n", 0, start) + 1
-    if text[line_start:start].strip():
-        return text, ""
-    return text[:start], text[start:]
+    """把尾部 /L: 或 /C: 块整体切出保护：换调号保持音高时块内字母和弦不改写。"""
+    for match in re.finditer(r"(?m)^[ \t]*(/(?:L|C):)", text):
+        slash_at = match.start(1)
+        return text[:slash_at], text[slash_at:]
+    return text, ""
 
 
 def _rekey_by_governing_key(
