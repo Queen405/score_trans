@@ -1007,9 +1007,8 @@ def test_vertical_stacked_harmony_groups_and_frame_companion_dedup() -> None:
   </part>
 </score-partwise>
 """
-    # C at cursor 1 beat after whole? cursor after note duration 16/4=4 beats -> C at measure end start=4
     text = musicxml_to_jianpu(xml)
-    c_line = next(l for l in text.splitlines() if l.startswith("/C:"))
+    c_line = next(line for line in text.splitlines() if line.startswith("/C:"))
     score = parse_jianpu_score(text)
     blocks = [
         (b.text, b.start, b.direction_lane)
