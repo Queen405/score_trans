@@ -16,8 +16,8 @@ from .attributes import (
     _tempo_header_min_width,
 )
 from .barline_insets import bar_insets, set_edges
+from .chord_style import chord_spacing_box
 from .duration_layout import _rhythm_line_count
-from .fonts import font_registry
 from .geometry import measure_event_layout
 from .geometry_types import InkBox, VisualPart
 from .incremental import (
@@ -239,8 +239,8 @@ def _chord_lanes(
             if block.role == "chord" and block.bbox is None and block.start is not None
         }
     )
+    rank_of = {lane_id: rank for rank, lane_id in enumerate(lane_ids)}
     lanes: list[SpacingLane] = []
-    registry = font_registry()
     for lane_id in lane_ids:
         items: list[SpacingItem] = []
         for measure in measures:
@@ -254,17 +254,7 @@ def _chord_lanes(
                     or (block.direction_lane or 1) != lane_id
                 ):
                     continue
-                size = block.font_size or style.annotation_size
-                ink_left, ink_top, ink_right, ink_bottom = registry.ink_bounds(
-                    block.text, size, 500
-                )
-                advance = registry.measure(block.text, size, 500)
-                box = InkBox(
-                    ink_left - advance / 2,
-                    ink_top,
-                    ink_right - advance / 2,
-                    ink_bottom,
-                )
+                box = chord_spacing_box(block.text, rank_of[lane_id], style)
                 items.append(
                     SpacingItem(
                         Event("rest", Fraction(0), start=block.start),

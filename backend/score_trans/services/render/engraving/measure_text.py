@@ -227,7 +227,6 @@ def _measure_text_layout(
         measure_chord_layouts(
             measure,
             ChordBandContext(x, width, y, style, time_positions, pitch_overrides),
-            layouts,
         )
     )
     return layouts
