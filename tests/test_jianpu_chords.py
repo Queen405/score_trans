@@ -729,3 +729,47 @@ def test_grand_staff_harmony_staff_filter_and_empty_measure_export() -> None:
         elif el.tag == "harmony":
             positions.append(cursor)
     assert positions == [Fraction(0), Fraction(2)], positions
+
+
+def test_reference_style_chord_segments_and_proportions() -> None:
+    from dataclasses import replace
+
+    from score_trans.services.render.engraving.chord_style import (
+        chord_base_size,
+        chord_font_face,
+        layout_chord_text,
+    )
+    from score_trans.services.render.engraving.fonts import font_registry
+    from score_trans.services.render.engraving.style import PublicationStyle
+
+    st = PublicationStyle()
+    base = chord_base_size(st)
+
+    em = layout_chord_text("Em", st)
+    assert len(em.segments) == 1 and em.segments[0].text == "Em"
+    assert em.segments[0].dy == 0 and em.segments[0].font == chord_font_face()
+
+    d9 = layout_chord_text("D9", st)
+    assert [s.text for s in d9.segments] == ["D", "9"]
+    assert d9.segments[0].dy == 0
+    assert d9.segments[1].size == pytest.approx(0.75 * base, rel=1e-6)
+    assert d9.segments[1].dy == pytest.approx(-0.24 * base, rel=1e-6)
+
+    am7 = layout_chord_text("Am7", st)
+    assert [s.text for s in am7.segments] == ["Am", "7"]
+
+    df = layout_chord_text("D/F#", st)
+    assert df.segments[0].text == "D/F"
+    sharp = df.segments[-1]
+    assert sharp.text == "♯" and sharp.glyph == "\ue262" and sharp.font == "music"
+    ib = font_registry().ink_bounds(sharp.glyph, sharp.size, 400, font="music")[3]
+    assert abs(sharp.dy + ib) < 1e-6  # sharp ink bottom sits on chord baseline
+
+    bb = layout_chord_text("Bbmaj7", st)
+    kinds = [(s.text, s.glyph, s.font) for s in bb.segments]
+    assert ("♭", "\ue260", "music") in kinds
+    assert any(s.text == "maj" and s.dy == 0 for s in bb.segments)
+    assert any(s.text == "7" and s.dy < 0 for s in bb.segments)
+
+    scaled = replace(st, note_size=st.note_size * 1.5)
+    assert chord_base_size(scaled) == pytest.approx(base * 1.5, rel=1e-6)
