@@ -773,3 +773,94 @@ def test_reference_style_chord_segments_and_proportions() -> None:
 
     scaled = replace(st, note_size=st.note_size * 1.5)
     assert chord_base_size(scaled) == pytest.approx(base * 1.5, rel=1e-6)
+
+
+def test_reference_style_chords_uniform_baseline_clear_of_dots_slurs_numbers(
+    monkeypatch,
+) -> None:
+    from score_trans.services.render.engraving.chord_style import layout_chord_text
+    from score_trans.services.render.engraving.scene import PublicationScene
+    from score_trans.services.render.engraving.style import PublicationStyle
+    from score_trans.services.render.main import render_scores_a4_pages
+    from score_trans.services.render.options import A4LayoutOptions, RenderOptions
+
+    captured = []
+    original_add = PublicationScene.add
+
+    def spy_add(self, node):
+        captured.append(node)
+        return original_add(self, node)
+
+    monkeypatch.setattr(PublicationScene, "add", spy_add)
+    text = (
+        "1=C\n4/4\ntempo=75\n"
+        "5' 1' 7' 2' | h5' (q5' q5') 4' | 5' 3' 2' 1' | w5' |\n"
+        "/C: {G} {D/F#} | {Em} {D9} | {Bm} {Am7} | {C/G} /"
+    )
+    score = parse_jianpu_score(text)
+    render_scores_a4_pages(
+        [score],
+        options=RenderOptions(title="ref style"),
+        layout=A4LayoutOptions(measures_per_system=4),
+    )
+
+    all_nodes = []
+
+    def walk(node):
+        all_nodes.append(node)
+        for child in node.children:
+            walk(child)
+
+    for node in captured:
+        walk(node)
+
+    st = PublicationStyle()
+    chords: list[tuple[float, float, float, float]] = []
+    baselines = []
+    for n in all_nodes:
+        if n.attrs.get("class") == "chord-symbol":
+            bb = tuple(float(v) for v in str(n.attrs["data-bbox"]).split())
+            chords.append(bb)
+            label = str(n.attrs["aria-label"])
+            baselines.append(bb[1] - layout_chord_text(label, st).top)
+
+    assert len(chords) == 7, chords
+    assert max(baselines) - min(baselines) < 0.01, baselines
+
+    # Lane 1 chord-to-chord ink gap stays comfortable and non-overlapping.
+    ordered = sorted(chords, key=lambda b: b[0])
+    for a, b in zip(ordered, ordered[1:]):
+        assert b[0] - (a[0] + a[2]) >= 5.0, (a, b)
+
+    # Chords clear all octave dots and slurs horizontally overlapping them.
+    dot_boxes = [
+        (
+            n.attrs["cx"] - n.attrs["r"],
+            n.attrs["cy"] - n.attrs["r"],
+            2 * n.attrs["r"],
+            2 * n.attrs["r"],
+        )
+        for n in all_nodes
+        if n.attrs.get("class") == "octave-dot"
+    ]
+    slur_boxes = [
+        tuple(float(v) for v in str(n.attrs["data-bbox"]).split())
+        for n in all_nodes
+        if n.attrs.get("class") == "slur" and "data-bbox" in n.attrs
+    ]
+    assert dot_boxes and slur_boxes
+    for db in dot_boxes + slur_boxes:
+        for cb in chords:
+            x_overlap = min(cb[0] + cb[2], db[0] + db[2]) - max(cb[0], db[0])
+            if x_overlap > 0:
+                assert cb[1] + cb[3] <= db[1] + 0.5, (cb, db)
+
+    # Measure numbers sit above the chord band (never between chords and notes).
+    num_boxes = [
+        tuple(float(v) for v in str(n.attrs["data-bbox"]).split())
+        for n in all_nodes
+        if n.attrs.get("class") == "measure-no"
+    ]
+    assert num_boxes
+    min_chord_top = min(cb[1] for cb in chords)
+    assert all(nb[1] + nb[3] <= min_chord_top + 0.5 for nb in num_boxes)
