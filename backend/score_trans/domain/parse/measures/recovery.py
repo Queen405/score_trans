@@ -149,7 +149,19 @@ def _playback_structure_token(raw: str) -> bool:
     """Tokens whose corruption could change the subsequent playback timeline."""
     return bool(
         raw.startswith(
-            ("{", "}", "*", ":", "tempo", "instrument", "1=", "key=", "time=", "/L:")
+            (
+                "{",
+                "}",
+                "*",
+                ":",
+                "tempo",
+                "instrument",
+                "1=",
+                "key=",
+                "time=",
+                "/L:",
+                "/C:",
+            )
         )
         or re.match(r"^1\s*=", raw)
         or re.fullmatch(r"[^\s$]*/[^\s$]*", raw)

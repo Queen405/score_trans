@@ -21,6 +21,7 @@ from ..notation_types import (
     _Token,
     _utf16_length,
 )
+from .chords import extract_chord_block
 from .recovery import _PreviewRecovery
 
 _LYRIC_BLOCK_START = re.compile(r"/L:")
@@ -170,6 +171,12 @@ def _lyric_end(
         end = close_offset
         block_end = end + 1
     trailing_text = text[block_end:].strip()
+    if trailing_text.startswith("/C:"):
+        try:
+            _, masked_tail = extract_chord_block(text[block_end:], strict=True)
+        except JianpuSyntaxError:
+            masked_tail = trailing_text
+        trailing_text = masked_tail.strip()
     if trailing_text:
         trailing = block_end + (len(text[block_end:]) - len(text[block_end:].lstrip()))
         raise JianpuSyntaxError(
