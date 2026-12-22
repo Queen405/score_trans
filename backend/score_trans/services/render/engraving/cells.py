@@ -17,6 +17,7 @@ from .attributes import (
 )
 from .barline_insets import bar_insets, set_edges
 from .duration_layout import _rhythm_line_count
+from .fonts import font_registry
 from .geometry import measure_event_layout
 from .geometry_types import InkBox, VisualPart
 from .incremental import (
@@ -226,6 +227,54 @@ def _spacing_item(event: Event, style: PublicationStyle) -> SpacingItem:
     return SpacingItem(event, tuple(parts))
 
 
+def _chord_lanes(
+    measures: list[Measure | None], style: PublicationStyle
+) -> list[SpacingLane]:
+    lane_ids = sorted(
+        {
+            block.direction_lane or 1
+            for measure in measures
+            if measure is not None
+            for block in measure.text_blocks
+            if block.role == "chord" and block.bbox is None and block.start is not None
+        }
+    )
+    lanes: list[SpacingLane] = []
+    registry = font_registry()
+    for lane_id in lane_ids:
+        items: list[SpacingItem] = []
+        for measure in measures:
+            if measure is None:
+                continue
+            for block in measure.text_blocks:
+                if (
+                    block.role != "chord"
+                    or block.bbox is not None
+                    or block.start is None
+                    or (block.direction_lane or 1) != lane_id
+                ):
+                    continue
+                size = block.font_size or style.annotation_size
+                ink_left, ink_top, ink_right, ink_bottom = registry.ink_bounds(
+                    block.text, size, 500
+                )
+                advance = registry.measure(block.text, size, 500)
+                box = InkBox(
+                    ink_left - advance / 2,
+                    ink_top,
+                    ink_right - advance / 2,
+                    ink_bottom,
+                )
+                items.append(
+                    SpacingItem(
+                        Event("rest", Fraction(0), start=block.start),
+                        (VisualPart("chord", box),),
+                    )
+                )
+        lanes.append(SpacingLane(tuple(items), rhythmic=False))
+    return lanes
+
+
 def _spacing_profile(
     measures: list[Measure | None],
     style: PublicationStyle,
@@ -237,6 +286,7 @@ def _spacing_profile(
         items = [_spacing_item(event, style) for event in events]
         lanes.append(SpacingLane(tuple(items), tuple(_beat_boundaries(measure))))
     lanes.extend(_lyric_lanes(measures, style))
+    lanes.extend(_chord_lanes(measures, style))
     duration = max(
         (measure.duration for measure in measures if measure is not None),
         default=Fraction(1),

@@ -18,7 +18,7 @@ def _measure_text_blocks(measure: Measure) -> list[TextBlock]:
         if block.direction_kind not in {"wedge", "octave-shift"}
         and block.text
         and block.bbox is None
-        and block.role != "measure_number"
+        and block.role not in {"measure_number", "chord"}
         and block.direction_kind != "metronome"
         and not (block.role == "expression" and block.text in event_dynamics)
     ]

@@ -262,6 +262,7 @@ _ROLE_WEIGHTS = {
     "page-number": 400,
     "lyric": 500,
     "annotation": 400,
+    "chord-symbol": 500,
     "measure-attribute": 500,
     "dynamic": DYNAMIC_FONT_WEIGHT,
 }
