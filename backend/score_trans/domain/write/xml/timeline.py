@@ -13,6 +13,7 @@ from ....models.score import (
     TextBlock,
 )
 from .directions import _append_direction_xml, _block_start, _has_matching_direction
+from .harmony import append_harmony_xml
 from .notes import _append_event_xml
 
 
@@ -22,6 +23,7 @@ class _Timeline:
     key: str
     divisions: int
     directions: list[TextBlock]
+    chords: list[TextBlock]
 
 
 def _append_measure_timeline(
@@ -30,28 +32,33 @@ def _append_measure_timeline(
     direction_blocks: list[TextBlock],
     measure_key: str,
     divisions: int,
+    chord_blocks: list[TextBlock] | None = None,
 ) -> None:
+    chords = chord_blocks or []
     groups = _event_timeline_groups(measure.events)
     if not groups:
         cursor = Fraction(0, 1)
-        for block in direction_blocks:
-            block_start = _block_start(block)
-            cursor = _append_cursor_move(parent, cursor, block_start, divisions)
-            _append_direction_xml(parent, block)
+        ordered = sorted(
+            [*chords, *direction_blocks],
+            key=lambda b: (_block_start(b), 0 if b.role == "chord" else 1),
+        )
+        for block in ordered:
+            cursor = _append_cursor_move(parent, cursor, _block_start(block), divisions)
+            _append_block_xml(parent, block)
         return
 
     emit_voice = len(groups) > 1 or any(
         event.voice is not None for event in measure.events
     )
-    overall_span = _timeline_span(groups, direction_blocks)
-    context = _Timeline(parent, measure_key, divisions, direction_blocks)
+    overall_span = _timeline_span(groups, [*direction_blocks, *chords])
+    context = _Timeline(parent, measure_key, divisions, direction_blocks, chords)
     cursor = Fraction(0, 1)
     for group_index, ((staff, voice), events) in enumerate(groups.items()):
         lane = OutputLane(voice if emit_voice else None, staff)
         if group_index:
             cursor = _append_cursor_move(parent, cursor, Fraction(0, 1), divisions)
 
-        timeline = _timeline(events, group_index, direction_blocks)
+        timeline = _timeline(events, group_index, direction_blocks, chords)
 
         cursor = _write_lane(context, lane, timeline, cursor)
 
@@ -128,17 +135,29 @@ def _timeline(
     events: list[tuple[int, Event, Fraction]],
     group_index: int,
     direction_blocks: list[TextBlock],
+    chord_blocks: list[TextBlock],
 ) -> list[tuple[Fraction, int, int, Event | TextBlock]]:
     timeline: list[tuple[Fraction, int, int, Event | TextBlock]] = [
-        (start, 1, source_index, event) for source_index, event, start in events
+        (start, 2, source_index, event) for source_index, event, start in events
     ]
     if group_index == 0:
         timeline.extend(
-            (_block_start(block), 0, block_index, block)
+            (_block_start(block), 1, block_index, block)
             for block_index, block in enumerate(direction_blocks)
+        )
+        timeline.extend(
+            (_block_start(block), 0, block_index, block)
+            for block_index, block in enumerate(chord_blocks)
         )
     timeline.sort(key=lambda item: (item[0], item[1], item[2]))
     return timeline
+
+
+def _append_block_xml(parent: ET.Element, block: TextBlock) -> None:
+    if block.role == "chord":
+        append_harmony_xml(parent, block)
+    else:
+        _append_direction_xml(parent, block)
 
 
 def _write_lane(
@@ -157,7 +176,7 @@ def _write_lane(
     for start, _, _, item in timeline:
         cursor = _append_cursor_move(parent, cursor, start, divisions, lane=lane)
         if isinstance(item, TextBlock):
-            _append_direction_xml(parent, item)
+            _append_block_xml(parent, item)
             group_span = max(group_span, start)
             continue
         _append_event_xml(

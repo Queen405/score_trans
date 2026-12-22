@@ -22,6 +22,7 @@ from .xml.directions import (
     _append_print_xml,
     _measure_direction_blocks,
 )
+from .xml.harmony import measure_chord_blocks
 from .xml.timeline import _append_measure_timeline
 
 
@@ -154,6 +155,7 @@ def _append_score_measures(
             direction_blocks,
             measure_key,
             divisions,
+            chord_blocks=measure_chord_blocks(source_measure),
         )
         _append_barline_xml(measure, source_measure)
         previous_tempo = measure_tempo
