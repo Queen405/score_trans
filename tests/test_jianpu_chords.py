@@ -960,3 +960,79 @@ def test_special_kind_text_labels_roundtrip_and_transpose() -> None:
         ('D<>&"', Fraction(0)),
         ("Aadd 9", Fraction(0)),
     ]
+
+
+def test_degree_suffix_merge_dedup_and_musicxml_roundtrip() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <harmony><root><root-step>C</root-step></root><kind>major</kind><degree><degree-value>5</degree-value><degree-type>subtract</degree-type></degree></harmony>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type></note>
+      <harmony><root><root-step>C</root-step></root><kind text="add2">major</kind><degree><degree-value>2</degree-value><degree-type>add</degree-type></degree></harmony>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type></note>
+      <harmony><root><root-step>F</root-step></root><kind text="">major</kind><bass><bass-step>A</bass-step></bass><degree><degree-value>9</degree-value><degree-type>add</degree-type></degree></harmony>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type></note>
+      <harmony><root><root-step>E</root-step><root-alter>-1</root-alter></root><kind text="sus">suspended-fourth</kind><degree><degree-value>7</degree-value><degree-type>add</degree-type></degree><degree><degree-value>9</degree-value><degree-type>add</degree-type></degree></harmony>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>
+"""
+    text = musicxml_to_jianpu(xml)
+    expected = "/C: {Comit5} {Cadd2} {Fadd9/A} {Ebsus(add7,add9)} /"
+    assert expected in text.splitlines()
+    assert [d for d in validate_jianpu_text(text) if d.severity == "error"] == []
+    out_xml = jianpu_to_musicxml(text)
+    root = ET.fromstring(out_xml)
+    hs = [h for m in root.findall("./part/measure") for h in m if h.tag == "harmony"]
+    assert len(hs) == 4 and root.findall(".//harmony") == hs
+    assert expected in musicxml_to_jianpu(out_xml).splitlines()
+
+
+def test_vertical_stacked_harmony_groups_and_frame_companion_dedup() -> None:
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <harmony arrangement="vertical"><root><root-step>B</root-step><root-alter>-1</root-alter></root><kind text="6">major-sixth</kind><root><root-step>G</root-step></root><kind text="m">minor</kind></harmony>
+      <harmony print-frame="yes"><root><root-step>B</root-step><root-alter>-1</root-alter></root><kind text="6">major-sixth</kind><frame><frame-strings>6</frame-strings></frame></harmony>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>16</duration><type>whole</type></note>
+      <harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>
+    </measure>
+  </part>
+</score-partwise>
+"""
+    # C at cursor 1 beat after whole? cursor after note duration 16/4=4 beats -> C at measure end start=4
+    text = musicxml_to_jianpu(xml)
+    c_line = next(l for l in text.splitlines() if l.startswith("/C:"))
+    score = parse_jianpu_score(text)
+    blocks = [
+        (b.text, b.start, b.direction_lane)
+        for m in score.measures
+        for b in m.text_blocks
+        if b.role == "chord"
+    ]
+    assert blocks == [
+        ("Bb6", Fraction(0), 1),
+        ("C", Fraction(4), 1),
+        ("Gm", Fraction(0), 2),
+    ]
+    assert c_line == "/C: w{Bb6} {C} & w{Gm} /"  # 框图伴随的重复 Bb6 已去重
+    out_xml = jianpu_to_musicxml(text)
+    root = ET.fromstring(out_xml)
+    hs = [h for m in root.findall("./part/measure") for h in m if h.tag == "harmony"]
+    assert len(hs) == 3 and root.findall(".//harmony") == hs
+    text2 = musicxml_to_jianpu(out_xml)
+    score2 = parse_jianpu_score(text2)
+    blocks2 = [
+        (b.text, b.start, b.direction_lane)
+        for m in score2.measures
+        for b in m.text_blocks
+        if b.role == "chord"
+    ]
+    assert blocks2 == blocks
