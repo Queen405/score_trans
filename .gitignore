@@ -4,8 +4,10 @@ __pycache__/
 .pytest-*/
 .venv/
 .worktrees/
+# 本地环境配置与密钥不纳入版本控制，示例文件除外
 .env
-.env.local
+.env.*
+!.env.example
 dist/
 # Anchor to repo root: only ignore PyInstaller's root build/ dir.
 # (desktop/build/ is governed by the negated rules below so its committed
@@ -14,8 +16,7 @@ dist/
 build-resources/
 *.egg-info/
 work/
-hs_err_pid*.log
-replay_pid*.log
+*.log
 
 # 打包产物与本地脚本不纳入版本控制；跨平台打包配置(yml/spec/entry)已纳入
 build-log.txt
@@ -28,6 +29,7 @@ desktop/build/*
 !desktop/build/icon.png
 !desktop/build/installer/
 desktop/out/
+.pnpm-store/
 website/
 *.tsbuildinfo
 
