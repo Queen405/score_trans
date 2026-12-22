@@ -283,10 +283,11 @@ def _transpose_chord_body(body: str, semitones: int, target_key: str) -> str:
         chord_spec_from_label,
         transpose_chord_spec,
     )
+    from ..parse.measures.chord_words import chord_token_spans
 
     replacements: list[tuple[int, int, str]] = []
-    for match in re.finditer(r"\S+", body):
-        token = match.group(0)
+    for tok_start, tok_end in chord_token_spans(body):
+        token = body[tok_start:tok_end]
         if token in {"|", "&"}:
             continue
         span = _chord_label_span(token)
@@ -298,7 +299,7 @@ def _transpose_chord_body(body: str, semitones: int, target_key: str) -> str:
         except ValueError:
             continue
         moved = chord_display(transpose_chord_spec(spec, semitones, target_key))
-        replacements.append((match.start() + span[0], match.start() + span[1], moved))
+        replacements.append((tok_start + span[0], tok_start + span[1], moved))
     for start, end, value in reversed(replacements):
         body = body[:start] + value + body[end:]
     return body
