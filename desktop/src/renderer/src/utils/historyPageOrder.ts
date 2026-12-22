@@ -42,10 +42,15 @@ function inspect(body: string, state: State) {
   const explicit = new Set<keyof State>()
   let music = false
   let lyrics = false
+  let chords = false
   for (const line of body.split('\n')) {
     const code = splitInlineComment(line).trim()
     if (lyrics || code.startsWith('/L:')) {
       lyrics = !code.endsWith('/')
+      continue
+    }
+    if (chords || code.startsWith('/C:')) {
+      chords = !code.endsWith('/')
       continue
     }
     if (!code || /^(title|instrument)\s*=/i.test(code)) continue
