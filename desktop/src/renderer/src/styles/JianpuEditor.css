@@ -353,6 +353,7 @@
 .token-dynamic { color: #8b4c27; }
 .token-ornament { color: #a33d3d; }
 .token-lyrics { color: #505050; }
+.token-chords { color: #5b4b8a; }
 
 .theme-dark .editor-textarea.syntax-highlight-enabled::selection {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
@@ -370,3 +371,4 @@
 .theme-dark .token-dynamic { color: #ce9178; }
 .theme-dark .token-ornament { color: #d78b8b; }
 .theme-dark .token-lyrics { color: #c8c8c8; }
+.theme-dark .token-chords { color: #b4a7d6; }

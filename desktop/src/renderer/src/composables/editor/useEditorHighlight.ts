@@ -1,6 +1,6 @@
 import { computed } from 'vue'
 import type { SyntaxDiagnostic } from '../../models/types'
-import { lyricBlockLineIndexes, tokenizeJianpuLine, type JianpuSyntaxToken } from '../../utils/jianpuSyntax'
+import { chordBlockLineIndexes, lyricBlockLineIndexes, tokenizeJianpuLine, type JianpuSyntaxToken } from '../../utils/jianpuSyntax'
 import type { useEditorViewport } from './useEditorViewport'
 import type { useEditorLinks } from './useEditorLinks'
 
@@ -38,6 +38,7 @@ export function useEditorHighlight(
     return starts
   })
   const lyrics = computed(() => lyricBlockLineIndexes(props.modelValue))
+  const chords = computed(() => chordBlockLineIndexes(props.modelValue))
   const highlightedLines = computed<HighlightToken[][]>(() => {
     if (!viewportHeight.value) return []
     const size = Math.ceil(viewportHeight.value / lineHeight.value) + 3 * BUFFER
@@ -47,7 +48,7 @@ export function useEditorHighlight(
       const next = offsets.value[line + 1]
       const content = text.slice(start, next === undefined ? text.length : next - 1)
       if (lyrics.value.has(line)) return [{ text: content, type: 'lyrics' }]
-      return highlightLine(content, start, props, ctrlHoverAnchor)
+      return highlightLine(content, start, props, ctrlHoverAnchor, chords.value.has(line))
     })
   })
   const highlightScrollStyle = computed(() => ({
@@ -57,7 +58,7 @@ export function useEditorHighlight(
 }
 
 /** 按原文 UTF-16 偏移切分诊断和原谱悬停区间。 */
-function highlightLine(line: string, lineStart: number, props: HighlightProps, ctrlHoverAnchor: HoverAnchor): HighlightToken[] {
+function highlightLine(line: string, lineStart: number, props: HighlightProps, ctrlHoverAnchor: HoverAnchor, isChordLine = false): HighlightToken[] {
   const lineEnd = lineStart + line.length
   const ranges = props.syntaxDiagnostics
     .filter((diagnostic) => diagnostic.end > lineStart && diagnostic.start < lineEnd)
@@ -78,12 +79,15 @@ function highlightLine(line: string, lineStart: number, props: HighlightProps, c
         end: Math.min(lineEnd, ctrlHoverAnchor.value.end_utf16) - lineStart,
       }
     : null
+  if (isChordLine && !ranges.length && !hoverRange) {
+    return [{ text: line, type: props.syntaxHighlight ? 'chords' : 'plain' }]
+  }
   if (!ranges.length && !hoverRange) {
     const tokens = tokenizeJianpuLine(line) as HighlightToken[]
     if (props.syntaxHighlight) return tokens
     return tokens.map((token) => ({ ...token, type: 'plain' }))
   }
-  return splitTokens(line, props.syntaxHighlight, ranges, hoverRange)
+  return splitTokens(line, props.syntaxHighlight, ranges, hoverRange, isChordLine)
 }
 
 interface Range { start: number; end: number }
@@ -104,6 +108,7 @@ function splitTokens(
   syntaxHighlight: boolean,
   ranges: (Range & { severity: string; active: boolean })[],
   hoverRange: Range | null,
+  isChordLine = false,
 ): HighlightToken[] {
   const spans = hoverRange ? [...ranges, hoverRange] : ranges
   const result: HighlightToken[] = []
@@ -122,7 +127,7 @@ function splitTokens(
         && hoverRange.end > start
       result.push({
         text: token.text.slice(start - tokenStart, end - tokenStart),
-        type: syntaxHighlight ? token.type : 'plain',
+        type: isChordLine ? (syntaxHighlight ? 'chords' : 'plain') : (syntaxHighlight ? token.type : 'plain'),
         syntaxError: matching?.severity === 'error',
         syntaxWarning: matching?.severity === 'warning',
         activeDiagnostic: matching?.active,
