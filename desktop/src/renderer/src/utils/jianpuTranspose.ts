@@ -214,6 +214,41 @@ function transposeChordToken(token: string, semitones: number, preferFlats: bool
   return `${bare[1] ?? ''}${transposeChordLabel(bare[2], semitones, preferFlats)}`
 }
 
+function skipInlineClose(text: string, start: number, close: string, forbidOpen: boolean): number {
+  let j = start + 1
+  while (j < text.length && text[j] !== close && text.charCodeAt(j) !== 10 && text.charCodeAt(j) !== 13) {
+    if (forbidOpen && text[j] === '{') return -1
+    j += 1
+  }
+  return j < text.length && text[j] === close ? j + 1 : -1
+}
+
+// 与后端 mask_inline_groups 对齐：跳过 {..} 与 $..$ 内部空白，避免带空格/& 的和弦标签被切碎。
+function splitChordBodyPieces(body: string): string[] {
+  const pieces: string[] = []
+  let i = 0
+  while (i < body.length) {
+    const start = i
+    if (/\s/.test(body[i])) {
+      while (i < body.length && /\s/.test(body[i])) i += 1
+      pieces.push(body.slice(start, i))
+      continue
+    }
+    while (i < body.length && !/\s/.test(body[i])) {
+      if (body[i] === '{') {
+        const next = skipInlineClose(body, i, '}', true)
+        if (next >= 0) { i = next; continue }
+      } else if (body[i] === '$') {
+        const next = skipInlineClose(body, i, '$', false)
+        if (next >= 0) { i = next; continue }
+      }
+      i += 1
+    }
+    pieces.push(body.slice(start, i))
+  }
+  return pieces
+}
+
 export function transposeChordLabels(text: string, semitones: number, targetKey = 'C'): string {
   const preferFlats = FLAT_KEYS.has(targetKey) || targetKey.endsWith('b')
   const pieces: string[] = []
@@ -224,8 +259,7 @@ export function transposeChordLabels(text: string, semitones: number, targetKey 
     if (start < 0) break
     const bodyStart = start + 3
     const limit = end < start ? text.length : end
-    const moved = text.slice(bodyStart, limit)
-      .split(/(\s+)/)
+    const moved = splitChordBodyPieces(text.slice(bodyStart, limit))
       .map(part => transposeChordToken(part, semitones, preferFlats))
       .join('')
     pieces.push(text.slice(previousEnd, bodyStart), moved)
