@@ -204,6 +204,11 @@ const entries: Record<EntryId, [string, string, string]> = {
     "Place the duration prefix before the opening bracket.",
     "In 「q[1+3+5]」, the prefix 「q」 gives all three pitches the duration of one eighth note.",
   ],
+  chordSymbol: [
+    "Chord symbol label",
+    "Show letter chord names such as C or Am7 above the melody.",
+    "Start a new line with /C: and close it with a standalone slash. Use | for physical measures and & for lanes, with the same lane count in every measure. {C} advances one beat, h{C} advances two beats, and 0 or q0 advances without drawing. A slash inside C/G does not close the block. Labels sit above the staff without sounding or consuming melody beats, unlike [1+3+5].",
+  ],
   barline: [
     "Barline",
     "End the current measure.",
