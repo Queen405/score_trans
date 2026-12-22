@@ -227,7 +227,7 @@ def _filter_staff(measure: Measure, staff: str, staff_index: int) -> Measure:
     staff_measure.text_blocks = [
         block
         for block in measure.text_blocks
-        if block.role != "lyric" and (block.staff is None or block.staff == staff)
+        if _block_on_staff(block, staff, staff_index)
     ]
     _normalize_measure(
         staff_measure,
@@ -236,3 +236,11 @@ def _filter_staff(measure: Measure, staff: str, staff_index: int) -> Measure:
         pad_empty=True,
     )
     return staff_measure
+
+
+def _block_on_staff(block: TextBlock, staff: str, staff_index: int) -> bool:
+    if block.role == "lyric":
+        return False
+    if block.role == "chord" and block.staff is None:
+        return staff_index == 0
+    return block.staff is None or block.staff == staff

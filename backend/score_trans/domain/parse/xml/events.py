@@ -19,6 +19,7 @@ from ...xml_utils import (
     _q,
     _text,
 )
+from .harmony import parse_musicxml_harmony
 from .directions import (
     _timed_direction_blocks,
     _is_dynamic_name,
@@ -206,6 +207,22 @@ class _MeasureReader:
                     self.divisions,
                 )
             )
+            return
+        if tag == "harmony":
+            block = parse_musicxml_harmony(
+                child, self.ns, self.cursor, self.measure.display_number, self.divisions
+            )
+            if block is not None:
+                used_lanes = {
+                    b.direction_lane
+                    for b in self.measure.text_blocks
+                    if b.role == "chord" and b.start == block.start
+                }
+                lane = 1
+                while lane in used_lanes:
+                    lane += 1
+                block.direction_lane = lane
+                self.measure.text_blocks.append(block)
             return
         if tag != "note":
             return
