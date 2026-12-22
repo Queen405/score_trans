@@ -5,7 +5,7 @@ import {
   isPlayableToken,
   findJianpuNoteSpans,
 } from './jianpuPlayback'
-import { TUPLET_TOKEN, lyricBlockLineIndexes, maskJianpuLyricBlocks } from './jianpuSyntax'
+import { TUPLET_TOKEN, chordBlockLineIndexes, findChordBlockRange, lyricBlockLineIndexes, maskJianpuChordBlocks, maskJianpuLyricBlocks } from './jianpuSyntax'
 
 const PITCH_OCTAVE_PATTERN = /([1-7])([',]*)/g
 
@@ -23,7 +23,7 @@ const KEY_PREFIX_PATTERN = new RegExp(`${KEY_HEAD_SOURCE}[A-G]?`, 'g')
 // 否则「// 1=G」这类文本会白发一次转调请求。
 export function detectKeyChanges(text: string): Array<{ lineIndex: number; key: string }> {
   const changes: Array<{ lineIndex: number; key: string }> = []
-  const lines = maskJianpuLyricBlocks(text).replace(/\r\n?/g, '\n').split('\n')
+  const lines = maskJianpuChordBlocks(maskJianpuLyricBlocks(text)).replace(/\r\n?/g, '\n').split('\n')
   for (let i = 0; i < lines.length; i++) {
     const line = stripInlineComment(lines[i])
     if (!line.trim()) continue
@@ -43,7 +43,7 @@ export function detectKeyChanges(text: string): Array<{ lineIndex: number; key: 
 // 不能直接用 isMetadataLine：调号行本身就是 metadata，正是我们要找的目标。
 function isLyricOrTextLine(line: string): boolean {
   const trimmed = line.trim()
-  return trimmed.startsWith('/L:') || trimmed.startsWith('L:') || trimmed.startsWith('@text ')
+  return trimmed.startsWith('/L:') || trimmed.startsWith('/C:') || trimmed.startsWith('L:') || trimmed.startsWith('@text ')
 }
 
 /**
@@ -144,10 +144,12 @@ function transformToken(token: string, direction: number): string {
 export function transposeOctave(text: string, direction: 1 | -1): string {
   const normalized = text.replace(/\r\n?/g, '\n')
   const lyricLines = lyricBlockLineIndexes(normalized)
+  const chordLines = chordBlockLineIndexes(normalized)
   const lines = normalized.split('\n')
   return lines
     .map((line, index) => {
       if (lyricLines.has(index)) return line
+      if (chordLines.has(index)) return transposeChordLabels(line, direction * 12)
       const code = stripInlineComment(line)
       if (isMetadataLine(code)) return line
       const comment = line.slice(code.length)
@@ -155,4 +157,81 @@ export function transposeOctave(text: string, direction: 1 | -1): string {
       return transformed + comment
     })
     .join('\n')
+}
+
+const PITCH_CLASS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
+const SHARP_SPELLINGS: ReadonlyArray<readonly [string, number]> = [
+  ['C', 0], ['C', 1], ['D', 0], ['D', 1], ['E', 0], ['F', 0],
+  ['F', 1], ['G', 0], ['G', 1], ['A', 0], ['A', 1], ['B', 0],
+]
+const FLAT_SPELLINGS: ReadonlyArray<readonly [string, number]> = [
+  ['C', 0], ['D', -1], ['D', 0], ['E', -1], ['E', 0], ['F', 0],
+  ['G', -1], ['G', 0], ['A', -1], ['A', 0], ['B', -1], ['B', 0],
+]
+const FLAT_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'])
+const ROOT_RE = /^([A-G])((?:##|bb|#|b)?)(.*)$/
+const BASS_RE = /^([A-G])((?:##|bb|#|b)?)$/
+const BRACE_CHORD_RE = /^([whqs]|d{1,5})?\{([^{}]+)\}$/
+const FRAC_CHORD_RE = /^(\d+\/\d+\$)([^$]+)(\$)$/
+const BARE_CHORD_RE = /^([whqs]|d{1,5})?(.*)$/
+
+function transposePitchToken(step: string, symbol: string, semitones: number, preferFlats: boolean): string {
+  const alter = symbol.includes('#') ? symbol.length : symbol.includes('b') ? -symbol.length : 0
+  const pitch = (((PITCH_CLASS[step] + alter + semitones) % 12) + 12) % 12
+  const [nextStep, nextAlter] = (preferFlats ? FLAT_SPELLINGS : SHARP_SPELLINGS)[pitch]
+  const sign = nextAlter > 0 ? '#'.repeat(nextAlter) : nextAlter < 0 ? 'b'.repeat(-nextAlter) : ''
+  return nextStep + sign
+}
+
+function transposeChordLabel(label: string, semitones: number, preferFlats: boolean): string {
+  const slash = label.lastIndexOf('/')
+  const head = slash >= 0 ? label.slice(0, slash) : label
+  const tail = slash >= 0 ? label.slice(slash + 1) : ''
+  const root = ROOT_RE.exec(head)
+  if (!root) return label
+  const rootText = transposePitchToken(root[1], root[2], semitones, preferFlats)
+  const bass = BASS_RE.exec(tail)
+  const bassText = bass ? transposePitchToken(bass[1], bass[2], semitones, preferFlats) : tail
+  const suffix = slash >= 0 ? `/${bassText}` : ''
+  return rootText + root[3] + suffix
+}
+
+function transposeChordToken(token: string, semitones: number, preferFlats: boolean): string {
+  if (!token || token === '|' || token === '&') return token
+  const brace = BRACE_CHORD_RE.exec(token)
+  if (brace) {
+    return brace[2] === '0' ? token : `${brace[1] ?? ''}{${transposeChordLabel(brace[2], semitones, preferFlats)}}`
+  }
+  const frac = FRAC_CHORD_RE.exec(token)
+  if (frac) {
+    const inner = frac[2].replace(/^\{|\}$/g, '')
+    if (inner === '0') return token
+    const moved = transposeChordLabel(inner, semitones, preferFlats)
+    return `${frac[1]}${frac[2].startsWith('{') ? `{${moved}}` : moved}${frac[3]}`
+  }
+  const bare = BARE_CHORD_RE.exec(token)
+  if (!bare || bare[2] === '0') return token
+  return `${bare[1] ?? ''}${transposeChordLabel(bare[2], semitones, preferFlats)}`
+}
+
+export function transposeChordLabels(text: string, semitones: number, targetKey = 'C'): string {
+  const preferFlats = FLAT_KEYS.has(targetKey) || targetKey.endsWith('b')
+  const pieces: string[] = []
+  let previousEnd = 0
+  let from = 0
+  while (from < text.length) {
+    const { start, end } = findChordBlockRange(text, from)
+    if (start < 0) break
+    const bodyStart = start + 3
+    const limit = end < start ? text.length : end
+    const moved = text.slice(bodyStart, limit)
+      .split(/(\s+)/)
+      .map(part => transposeChordToken(part, semitones, preferFlats))
+      .join('')
+    pieces.push(text.slice(previousEnd, bodyStart), moved)
+    previousEnd = limit
+    from = end < start ? text.length : end + 1
+  }
+  pieces.push(text.slice(previousEnd))
+  return pieces.join('')
 }
