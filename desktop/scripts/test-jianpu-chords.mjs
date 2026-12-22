@@ -103,3 +103,17 @@ test('transposeChordLabels moves root and bass by semitones without changing tim
     '1=C\n1 2 |\n/C: {G} {Em7} /\n// @part 2\n1=C\n3 4 |\n/L: C G /\n/C: {C/G} /',
   )
 })
+
+test('transposeChordLabels keeps spaces, ampersands and bars inside braced labels intact', () => {
+  const line = '/C: {C7(#5 & #9)} | h{C/G} | q{C<>&"} | w{Gadd 9} /'
+  const moved = transpose.transposeChordLabels(line, 2, 'D')
+  assert.equal(moved, '/C: {D7(#5 & #9)} | h{D/A} | q{D<>&"} | w{Aadd 9} /')
+  assert.equal(
+    transpose.transposeChordLabels(line, -2, 'Bb'),
+    '/C: {Bb7(#5 & #9)} | h{Bb/F} | q{Bb<>&"} | w{Fadd 9} /',
+  )
+  assert.equal(
+    transpose.transposeChordLabels('/C: 3/4${F7(#5 & b13)}$ {A|B} /', 5, 'C'),
+    '/C: 3/4${A#7(#5 & b13)}$ {D|B} /',
+  )
+})
