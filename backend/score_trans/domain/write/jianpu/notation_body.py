@@ -10,6 +10,7 @@ from ....models.common.types import (
 from ....models.score import JianpuScore, Measure
 from .emission_lanes import WrittenMeasure, _measure_event_groups, written_measures
 from .event_tokens import _events_to_tokens
+from .chord_text import chord_text
 from .lyric_text import lyric_text
 
 _VOICE_LANE_SEPARATOR = "&"
@@ -97,6 +98,8 @@ def _score_to_jianpu_text(
         lines.append(_measure_body(score, item, accidental_mode, polyphony_mode))
     if lyrics := lyric_text(score):
         lines.append(lyrics)
+    if chords := chord_text(score):
+        lines.append(chords)
     return "\n".join(lines)
 
 
