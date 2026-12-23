@@ -247,6 +247,7 @@
   "warning.dynamic": ["小节 {measure} 含不支持的力度 {value}，简谱文本已忽略", "Ignored unsupported dynamic {value} in measure {measure}."],
   "warning.normalizationChanged": ["规范化改变了分谱或时值，已保留转写原文", "Normalization changed the parts or timing. The original transcription was kept."],
   "warning.unmatchedWedge": ["第 {measure} 小节渐强或渐弱缺少匹配端点，已省略该记号。", "An unmatched crescendo or diminuendo in measure {measure} was omitted."],
+  "warning.chordDuration": ["第 {measure} 小节和弦成员时值 {actual} 与主音 {expected} 不同，已按主音时值合并", "A chord tone in measure {measure} has duration {actual}, different from the leader's {expected}. It was merged using the leader's duration."],
   "warning.conflictingDynamics": ["第 {measure} 小节同一音有多个力度，已保留 {kept}，另一个力度为 {other}。", "Conflicting dynamics on one note in measure {measure}. Kept {kept} and omitted {other}."],
   "warning.missingOctaveEnd": ["第 {measure} 小节八度线缺少可配对的端点，已按实际音高标注。", "An octave line in measure {measure} could not be paired. Notes use sounding pitch."],
   "warning.tupletOctave": ["第 {measure} 小节八度线扩至连音组边界，已补偿组内音高。", "The octave line in measure {measure} was extended to the tuplet boundary. Sounding pitches are unchanged."],

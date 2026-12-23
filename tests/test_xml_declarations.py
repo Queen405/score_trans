@@ -8,10 +8,15 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
+import pytest
 from score_trans.domain.omr.measures import measure_grid
-from score_trans.domain.parse.jianpu_text import parse_jianpu_parts
+from score_trans.domain.parse.jianpu_text import parse_jianpu_parts, parse_jianpu_score
 from score_trans.domain.parse.musicxml import musicxml_to_scores
-from score_trans.domain.write.jianpu_text import score_to_jianpu_text
+from score_trans.domain.score.voices import measure_is_polyphonic
+from score_trans.domain.write.jianpu_text import (
+    score_to_jianpu_text,
+    scores_to_jianpu_text,
+)
 from score_trans.domain.write.musicxml import scores_to_musicxml
 from score_trans.models.score import DocumentState
 from score_trans.utils.warnings import collect_warnings
@@ -42,10 +47,20 @@ def _attrs(
     return "".join(parts)
 
 
-def _note(step: str, octave: int, duration: int, *, kind: str = "quarter") -> str:
+def _note(
+    step: str,
+    octave: int,
+    duration: int,
+    *,
+    kind: str = "quarter",
+    voice: str | None = None,
+    chord: bool = False,
+) -> str:
+    voice_xml = f"<voice>{voice}</voice>" if voice else ""
+    chord_xml = "<chord/>" if chord else ""
     return (
-        f"<note><pitch><step>{step}</step><octave>{octave}</octave></pitch>"
-        f"<duration>{duration}</duration><type>{kind}</type></note>"
+        f"<note>{chord_xml}<pitch><step>{step}</step><octave>{octave}</octave></pitch>"
+        f"<duration>{duration}</duration>{voice_xml}<type>{kind}</type></note>"
     )
 
 
@@ -351,3 +366,126 @@ def test_mid_measure_meter_change_applies_from_next_measure() -> None:
     assert not any(
         "超拍" in error for m in scores[0].measures for error in m.validation_errors
     )
+
+
+def test_missing_voice_overlap_starts_stream_after_backup() -> None:
+    backup = "<backup><duration>2</duration></backup>"
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(
+                1,
+                _attrs(divisions=1, fifths=0, beats=4),
+                _note("C", 5, 1)
+                + _note("D", 5, 1)
+                + backup
+                + _note("C", 3, 2)
+                + _note("G", 3, 2),
+            )
+            + "</part>"
+        ]
+    )
+    scores = musicxml_to_scores(xml, target_key="auto")
+    measure = scores[0].measures[0]
+    assert measure_is_polyphonic(measure)
+    text = scores_to_jianpu_text(scores)
+    assert "&" in text
+    reparsed = parse_jianpu_score(text)
+    assert not any(
+        "超拍" in error for m in reparsed.measures for error in m.validation_errors
+    )
+
+
+def test_missing_voice_sequential_notes_stay_single_lane() -> None:
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(
+                1,
+                _attrs(divisions=1, fifths=0, beats=4),
+                _note("C", 5, 1)
+                + _note("D", 5, 1)
+                + _note("E", 5, 1)
+                + _note("F", 5, 1),
+            )
+            + "</part>"
+        ]
+    )
+    scores = musicxml_to_scores(xml, target_key="auto")
+    assert not measure_is_polyphonic(scores[0].measures[0])
+    text = scores_to_jianpu_text(scores)
+    assert "&" not in text
+    assert "超拍" not in text
+
+
+def _note_timing(score) -> list[tuple]:
+    return sorted(
+        (
+            measure_index,
+            event.start or 0,
+            event.duration,
+            pitch.degree,
+            pitch.octave,
+            pitch.accidental,
+        )
+        for measure_index, measure in enumerate(score.measures)
+        for event in measure.events
+        for pitch in event.pitches
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_voice", "second_voice"), [(None, None), ("1", None), ("1", "1")]
+)
+def test_overlapping_backup_streams_roundtrip_without_voice_tags(
+    first_voice: str | None, second_voice: str | None
+) -> None:
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(
+                1,
+                _attrs(divisions=1, fifths=0, beats=4),
+                _note("C", 5, 2, kind="half", voice=first_voice)
+                + _note("D", 5, 2, kind="half", voice=first_voice)
+                + "<backup><duration>4</duration></backup>"
+                + _note("C", 3, 2, kind="half", voice=second_voice)
+                + _note("G", 3, 2, kind="half", voice=second_voice),
+            )
+            + "</part>"
+        ]
+    )
+    source = musicxml_to_scores(xml, target_key="auto")
+    text = scores_to_jianpu_text(source)
+    reparsed = parse_jianpu_score(text)
+    assert "&" in text
+    assert _note_timing(reparsed) == _note_timing(source[0])
+    restored = musicxml_to_scores(scores_to_musicxml([reparsed]), target_key="auto")
+    assert _note_timing(restored[0]) == _note_timing(source[0])
+
+
+def test_mixed_duration_chord_does_not_create_extra_voice() -> None:
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(
+                1,
+                _attrs(divisions=4, fifths=0, beats=4),
+                _note("C", 4, 16, kind="whole", voice="1")
+                + _note("E", 4, 8, kind="half", voice="1", chord=True)
+                + "<backup><duration>16</duration></backup>"
+                + _note("C", 3, 16, kind="whole", voice="2"),
+            )
+            + "</part>"
+        ]
+    )
+    with collect_warnings() as warnings:
+        scores = musicxml_to_scores(xml, target_key="auto")
+    assert not any(
+        ":chord:" in (event.voice or "") for event in scores[0].measures[0].events
+    )
+    auto = scores_to_jianpu_text(scores)
+    preserved = scores_to_jianpu_text(scores, polyphony_mode="preserve")
+    assert auto.count("&") == 1
+    assert preserved.count("// @part") == 2
+    assert any(item.key == "warning.chordDuration" for item in warnings)

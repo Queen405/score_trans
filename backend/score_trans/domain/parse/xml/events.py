@@ -19,10 +19,8 @@ from ...xml_utils import (
     _q,
 )
 from .harmony import parse_musicxml_harmonies
-from .directions import (
-    _timed_direction_blocks,
-    _is_dynamic_name,
-)
+from .directions import _assign_dynamics, _timed_direction_blocks
+from ...score.voices import _is_lane_event, lane_key
 from .grace import GraceNotes, Lane
 from .note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
 from .part_attributes import (
@@ -83,12 +81,8 @@ def _backup_chord_target(
     return previous if _note_lane(previous_note, ns) == _note_lane(note, ns) else None
 
 
-def _chord_member(
-    leader: Event | None, members: dict[Fraction, Event], duration: Fraction
-) -> Event | None:
-    if leader is None or leader.kind != "note":
-        return None
-    return members.get(duration, leader)
+def _chord_target(leader: Event | None) -> Event | None:
+    return leader if leader is not None and leader.kind == "note" else None
 
 
 def _read_measure_events(
@@ -117,59 +111,15 @@ def _read_measure_events(
     _assign_dynamics(measure)
 
 
-def _assign_dynamics(measure: Measure) -> None:
-    """按谱表、声部与时间分配力度，避免 backup 前的音符消耗另一行的力度。"""
-    events = sorted(
-        (e for e in measure.events if not e.hidden), key=lambda e: e.start or 0
+def _stream_overlap(reader: _MeasureReader, event: Event) -> bool:
+    key = lane_key(event)
+    return any(
+        _is_lane_event(prev)
+        and lane_key(prev) == key
+        and (prev.start or Fraction(0)) < (event.start or Fraction(0)) + event.duration
+        and (prev.start or Fraction(0)) + prev.duration > event.start
+        for prev in reader.measure.events
     )
-    explicit = {id(e) for e in events if e.dynamic}
-    for b in sorted(measure.text_blocks, key=lambda b: b.start or 0):
-        if b.role != "expression" or not _is_dynamic_name(b.text.strip()):
-            continue
-        matches = _matching_events(events, b)
-        if not matches:
-            continue
-        simultaneous = [e for e in matches if e.start == matches[0].start]
-        target = next((e for e in simultaneous if not e.dynamic), matches[0])
-        _apply_direction(target, b, measure.source_number, id(target) in explicit)
-
-
-def _apply_direction(
-    target: Event, block: TextBlock, number: str, explicit: bool
-) -> None:
-    value = block.text.strip()
-    previous = target.dynamic
-    _place_dynamic(target, value, number, explicit)
-    if target.dynamic != value or not block.direction_sources:
-        return
-    if previous != value:
-        target.source_roles.pop("dynamic", None)
-    sources = target.source_roles.setdefault("dynamic", [])
-    sources.extend(key for key in block.direction_sources if key not in sources)
-
-
-def _place_dynamic(target: Event, value: str, number: str, explicit: bool) -> None:
-    if target.dynamic and target.dynamic != value:
-        localized_warning(
-            logger,
-            "warning.conflictingDynamics",
-            "第 %s 小节同一音有多个力度，已保留 %s，另一个力度为 %s。",
-            measure=number,
-            kept=target.dynamic if explicit else value,
-            other=value if explicit else target.dynamic,
-        )
-    if not explicit:
-        target.dynamic = value
-
-
-def _matching_events(events: list[Event], block: TextBlock) -> list[Event]:
-    return [
-        e
-        for e in events
-        if (e.start or 0) >= (block.start or 0)
-        and (not block.staff or (e.staff or "1") == block.staff)
-        and (not block.direction_voice or (e.voice or "1") == block.direction_voice)
-    ]
 
 
 @dataclass(slots=True)
@@ -181,13 +131,31 @@ class _MeasureReader:
     cursor: Fraction = Fraction()
     graces: GraceNotes = field(default_factory=GraceNotes)
     last_event: Event | None = None
-    chord_members: dict[Fraction, Event] = field(default_factory=dict)
     parsed_notes: list[tuple[ET.Element, Event]] = field(default_factory=list)
     context: PartContext | None = None
     state: DocumentState | None = None
     index: int = 0
     saw_note: bool = False
     mid_notified: bool = False
+    stream_index: int = 0
+
+    def _maybe_start_stream(self) -> None:
+        """A backward cursor reset that overlaps the default voice opens a new stream."""
+        if any(
+            _is_lane_event(e)
+            and lane_key(e) == (None, "1")
+            and (e.start or Fraction(0)) + e.duration > self.cursor
+            for e in self.measure.events
+        ):
+            self.stream_index += 1
+
+    def _assign_stream_voice(self, event: Event) -> None:
+        """Split an overlapping same-voice stream instead of serializing it overfull."""
+        if not _stream_overlap(self, event):
+            return
+        if self.stream_index == 0:
+            self.stream_index = 1
+        event.voice = f"{event.voice or '1'}:stream:{self.stream_index}"
 
     def read(self, child: ET.Element) -> None:
         tag = _local_name(child.tag)
@@ -197,6 +165,8 @@ class _MeasureReader:
         if tag in {"backup", "forward"}:
             distance = _duration_from_child(child, self.ns, self.divisions)
             self.cursor += -distance if tag == "backup" else distance
+            if tag == "backup" and distance > 0:
+                self._maybe_start_stream()
             self.last_event = None
             self.graces.trailing_lane = None
             return
@@ -227,46 +197,46 @@ class _MeasureReader:
         duration = raw_duration if raw_duration > 0 else Fraction(1)
         explicit_chord = note.find(_q(self.ns, "chord")) is not None
         target = (
-            _chord_member(self.last_event, self.chord_members, duration)
+            _chord_target(self.last_event)
             if explicit_chord
             else _backup_chord_target(
                 self.parsed_notes, note, self.ns, self.cursor, duration
             )
         )
-        if target is not None and target.duration == duration:
+        if target is not None:
+            if target.duration != duration:
+                # 简谱和弦共享一个时值；保留主音时值，避免把成员拆成假声部。
+                localized_warning(
+                    logger,
+                    "warning.chordDuration",
+                    "第 %s 小节和弦成员时值 %s 与主音 %s 不同，已按主音时值合并",
+                    measure=self.measure.source_number,
+                    actual=str(duration),
+                    expected=str(target.duration),
+                )
             merge_chord_tone(note, self.ns, self.measure.target_key, target)
             if not explicit_chord:
                 self.cursor += raw_duration
                 self.last_event = target
-                self.chord_members.clear()
             return
 
-        self._add_event(note, lane, target, raw_duration)
+        self._add_event(note, lane, raw_duration)
 
-    def _add_event(
-        self, note: ET.Element, lane: Lane, target: Event | None, raw_duration: Fraction
-    ) -> None:
+    def _add_event(self, note: ET.Element, lane: Lane, raw_duration: Fraction) -> None:
         duration = raw_duration if raw_duration > 0 else Fraction(1)
         event = _new_event(
             note, self.ns, self.measure.target_key, self.measure, duration
         )
         self.graces.attach(lane, event)
-        onset = self.cursor if target is None or target.start is None else target.start
-        event.start = onset
+        event.start = self.cursor
         read_note_marks(note, self.ns, event, self.measure, self.tuplets)
         read_tuplet_ratio(note, self.ns, event)
-        read_note_lyrics(note, self.ns, event, self.measure, onset)
+        read_note_lyrics(note, self.ns, event, self.measure, self.cursor)
+        self._assign_stream_voice(event)
         self.measure.events.append(event)
         self.parsed_notes.append((note, event))
-        if target is not None:
-            # 和弦内短音不能延长至主音时值。同一时值的短音仍写在同一声线。
-            event.voice = f"{event.voice or target.voice or '1'}:chord:{duration}"
-            event.staff = event.staff or target.staff
-            self.chord_members[duration] = event
-        else:
-            self.chord_members.clear()
-            self.last_event = event
-            self.cursor += raw_duration
+        self.last_event = event
+        self.cursor += raw_duration
 
 
 def _same_position_blocks(measure: Measure, block: TextBlock) -> list[TextBlock]:
