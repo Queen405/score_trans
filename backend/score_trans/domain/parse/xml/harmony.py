@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from fractions import Fraction
 import logging
 import xml.etree.ElementTree as ET
 
 from ....models.score import TextBlock
 from ....utils.warnings import localized_warning
-from ...notation.harmony import ChordSpec, chord_to_textblock, kind_suffix
+from ...notation.harmony import ChordSpec, chord_to_textblock
+from ...notation.harmony_degrees import ChordDegree
 from ...xml_utils import _q, _text
 
 logger = logging.getLogger(__name__)
 
-_ALTER_MARKS = {2: "##", 1: "#", 0: "", -1: "b", -2: "bb"}
+_KIND_ALIASES = {"minor-major-seventh": "major-minor"}
 
 
 def _local(tag: str) -> str:
@@ -60,7 +60,7 @@ def _position(
     return max(Fraction(0), Fraction(start) + offset / max(1, divisions))
 
 
-def _degree_tokens(degree: ET.Element) -> tuple[str, str] | None:
+def _read_degree(degree: ET.Element) -> ChordDegree | None:
     val_el = _child(degree, "degree-value")
     val = (
         (val_el.get("text") or _text(val_el) or "").strip()
@@ -69,36 +69,22 @@ def _degree_tokens(degree: ET.Element) -> tuple[str, str] | None:
     )
     if not val:
         return None
-    alter = _alter_int(_child(degree, "degree-alter"))
-    mark = _ALTER_MARKS.get(alter, "#" * alter if alter > 0 else "b" * (-alter))
     type_el = _child(degree, "degree-type")
-    dtype = (_text(type_el) or "add").strip() if type_el is not None else "add"
-    if dtype == "add":
-        tok = f"add{mark}{val}"
-        return tok, tok
-    if dtype == "subtract":
-        tok = f"omit{mark}{val}"
-        return tok, f"no{mark}{val}"
-    tok = f"{mark}{val}" if dtype == "alter" else f"{dtype}{mark}{val}"
-    return tok, tok
+    degree_type = (_text(type_el) or "add").strip() if type_el is not None else "add"
+    return ChordDegree(val, _alter_int(_child(degree, "degree-alter")), degree_type)
 
 
-def _merge_degrees(suffix: str, degrees: list[ET.Element]) -> str:
-    combined = suffix
-    added: list[str] = []
-    for d in degrees:
-        pair = _degree_tokens(d)
-        if pair is None:
+def _merge_degrees(elements: list[ET.Element]) -> list[ChordDegree]:
+    """按完整语义精确去重，保留原始顺序及 add1/add11 等前缀相近项。"""
+    result: list[ChordDegree] = []
+    seen: set[ChordDegree] = set()
+    for element in elements:
+        degree = _read_degree(element)
+        if degree is None or degree in seen:
             continue
-        tok, alt_tok = pair
-        if tok in combined or alt_tok in combined:
-            continue
-        added.append(tok)
-        combined += tok
-    if not added:
-        return suffix
-    extra = added[0] if len(added) == 1 else "(" + ",".join(added) + ")"
-    return suffix + extra
+        seen.add(degree)
+        result.append(degree)
+    return result
 
 
 def _harmony_groups(harmony: ET.Element) -> list[list[ET.Element]]:
@@ -113,16 +99,8 @@ def _harmony_groups(harmony: ET.Element) -> list[list[ET.Element]]:
     return groups
 
 
-def _block_from_group(
-    group: list[ET.Element],
-    ns: str,
-    position: Fraction,
-    measure_number: str | int | None,
-    staff: str | None,
-    voice: str | None,
-) -> TextBlock | None:
-    root_el = group[0]
-    root_step, root_alter = _step_alter(root_el, "root-step", "root-alter", ns)
+def _spec_from_group(group: list[ET.Element], ns: str) -> ChordSpec | None:
+    root_step, root_alter = _step_alter(group[0], "root-step", "root-alter", ns)
     if not root_step:
         label = _text(_child(group, "kind")) or "harmony"
         localized_warning(
@@ -133,35 +111,36 @@ def _block_from_group(
         )
         return None
     kind_el = _child(group, "kind")
-    kind = (_text(kind_el) or "major") if kind_el is not None else "major"
+    raw_kind = (_text(kind_el) or "major") if kind_el is not None else "major"
     has_text = kind_el is not None and "text" in kind_el.attrib
-    kind_text = kind_el.get("text", "").strip() if has_text else ""
-    bass_el = _child(group, "bass")
-    bass_step, bass_alter = _step_alter(bass_el, "bass-step", "bass-alter", ns)
-    spec = ChordSpec(
+    bass_step, bass_alter = _step_alter(
+        _child(group, "bass"), "bass-step", "bass-alter", ns
+    )
+    return ChordSpec(
         root_step=root_step,
         root_alter=root_alter,
-        kind=kind,
-        kind_text=kind_text,
+        kind=_KIND_ALIASES.get(raw_kind, raw_kind),
+        kind_text=kind_el.get("text", "").strip() if has_text else "",
         kind_text_explicit=has_text,
         bass_step=bass_step,
         bass_alter=bass_alter,
+        degrees=_merge_degrees([e for e in group if _local(e.tag) == "degree"]),
     )
-    degrees = [e for e in group if _local(e.tag) == "degree"]
-    merged_suffix = _merge_degrees(kind_suffix(spec), degrees)
-    if merged_suffix != kind_suffix(spec):
-        spec = replace(
-            spec, kind="other", kind_text=merged_suffix, kind_text_explicit=True
-        )
-    block = chord_to_textblock(
-        spec,
-        position,
-        lane=1,
-        measure_number=measure_number,
-        staff=staff,
+
+
+def _block_from_group(
+    group: list[ET.Element],
+    ns: str,
+    position: Fraction,
+    measure_number: str | int | None,
+    staff: str | None,
+) -> TextBlock | None:
+    spec = _spec_from_group(group, ns)
+    if spec is None:
+        return None
+    return chord_to_textblock(
+        spec, position, lane=1, measure_number=measure_number, staff=staff
     )
-    block.direction_voice = voice
-    return block
 
 
 def parse_musicxml_harmonies(
@@ -195,7 +174,8 @@ def parse_musicxml_harmonies(
         return []
     out: list[TextBlock] = []
     for group in groups:
-        block = _block_from_group(group, ns, position, measure_number, staff, voice)
+        block = _block_from_group(group, ns, position, measure_number, staff)
         if block is not None:
+            block.direction_voice = voice
             out.append(block)
     return out

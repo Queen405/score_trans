@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 
 from ...models.score import TextBlock
+from .harmony_degrees import (
+    ChordDegree,
+    degree_suffix,
+    degrees_from_json,
+    degrees_to_json,
+    parse_chord_suffix,
+)
 
 KIND_SUFFIX: dict[str, str] = {
     "major": "",
@@ -17,8 +24,9 @@ KIND_SUFFIX: dict[str, str] = {
     "major-seventh": "maj7",
     "minor-seventh": "m7",
     "diminished-seventh": "dim7",
+    "augmented-seventh": "aug7",
     "half-diminished": "m7b5",
-    "minor-major-seventh": "mMaj7",
+    "major-minor": "mMaj7",
     "major-sixth": "6",
     "minor-sixth": "m6",
     "suspended-second": "sus2",
@@ -32,6 +40,17 @@ KIND_SUFFIX: dict[str, str] = {
     "dominant-13th": "13",
     "major-13th": "maj13",
     "minor-13th": "m13",
+    "Neapolitan": "N",
+    "Italian": "It",
+    "French": "Fr",
+    "German": "Ger",
+    "pedal": "pedal",
+    "power": "5",
+    "repeat": "repeat",
+    "slash": "slash",
+    "Tristan": "Tristan",
+    "other": "other",
+    "none": "none",
 }
 
 REVERSE_KIND_SUFFIX: dict[str, str] = {}
@@ -51,6 +70,7 @@ class ChordSpec:
     kind_text_explicit: bool = False
     bass_step: str = ""
     bass_alter: int = 0
+    degrees: list[ChordDegree] = field(default_factory=list)
 
 
 def pitch_name(step: str, alter: int) -> str:
@@ -83,9 +103,12 @@ def _alter_value(text: str | None) -> int:
 
 
 def kind_suffix(spec: ChordSpec) -> str:
-    if spec.kind_text_explicit:
-        return spec.kind_text
-    return KIND_SUFFIX.get(spec.kind, spec.kind)
+    base = (
+        spec.kind_text
+        if spec.kind_text_explicit
+        else KIND_SUFFIX.get(spec.kind, spec.kind)
+    )
+    return base + degree_suffix(spec.degrees, spec.kind_text, spec.kind_text_explicit)
 
 
 def chord_display(spec: ChordSpec) -> str:
@@ -103,6 +126,7 @@ def chord_attributes(spec: ChordSpec) -> dict[str, str]:
         "kind_text_explicit": "1" if spec.kind_text_explicit else "0",
         "bass_step": spec.bass_step,
         "bass_alter": str(spec.bass_alter) if spec.bass_step else "",
+        "degrees": degrees_to_json(spec.degrees),
     }
 
 
@@ -116,6 +140,7 @@ def chord_spec_from_attributes(attributes: dict[str, str]) -> ChordSpec:
         kind_text_explicit=attributes.get("kind_text_explicit", "0") == "1",
         bass_step=bass_step,
         bass_alter=_alter_value(attributes.get("bass_alter")) if bass_step else 0,
+        degrees=degrees_from_json(attributes.get("degrees", "")),
     )
 
 
@@ -140,13 +165,7 @@ def chord_spec_from_label(label: str) -> ChordSpec:
     elif symbol in ("b", "bb"):
         root_alter = -len(symbol)
 
-    if not suffix:
-        kind, kind_text, explicit = "major", "", False
-    elif suffix in REVERSE_KIND_SUFFIX:
-        kind = REVERSE_KIND_SUFFIX[suffix]
-        kind_text, explicit = suffix, False
-    else:
-        kind, kind_text, explicit = "other", suffix, True
+    kind, kind_text, explicit, degrees = parse_chord_suffix(suffix, REVERSE_KIND_SUFFIX)
     return ChordSpec(
         root_step=root_step,
         root_alter=root_alter,
@@ -155,6 +174,7 @@ def chord_spec_from_label(label: str) -> ChordSpec:
         kind_text_explicit=explicit,
         bass_step=bass_step,
         bass_alter=bass_alter,
+        degrees=degrees,
     )
 
 
@@ -242,4 +262,5 @@ def transpose_chord_spec(
         kind_text_explicit=spec.kind_text_explicit,
         bass_step=bass_step,
         bass_alter=bass_alter,
+        degrees=list(spec.degrees),
     )

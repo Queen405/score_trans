@@ -51,6 +51,13 @@ def append_harmony_xml(parent: ET.Element, block: TextBlock) -> None:
         bass = ET.SubElement(harmony, "bass")
         _append_pitch_name(bass, spec.bass_step, spec.bass_alter, "bass-step")
 
+    for degree_spec in spec.degrees:
+        degree = ET.SubElement(harmony, "degree")
+        ET.SubElement(degree, "degree-value").text = degree_spec.value
+        if degree_spec.alter:
+            ET.SubElement(degree, "degree-alter").text = str(degree_spec.alter)
+        ET.SubElement(degree, "degree-type").text = degree_spec.degree_type
+
     # 时间位置由 timeline 的 forward/backup 游标移到 block.start 保证，
     # 因此默认不写 offset，避免解析端 cursor + offset 重复推进。
     if block.staff:
