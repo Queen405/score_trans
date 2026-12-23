@@ -50,7 +50,11 @@ class _ParseSetup:
 
 
 def _part_context(
-    setup: _ParseSetup, division_key: str, page_start: DocumentState
+    setup: _ParseSetup,
+    division_key: str,
+    page_start: DocumentState,
+    part_state: DocumentState,
+    part_index: int,
 ) -> PartContext:
     return PartContext(
         setup.ns,
@@ -60,6 +64,8 @@ def _part_context(
         setup.declarations,
         division_key in page_start.divisions_by_part,
         division_key,
+        part_state,
+        part_index,
     )
 
 
@@ -82,7 +88,8 @@ def _parse_parts(
             divisions=part_divisions.get(division_key, page_start.divisions),
         )
         score = _parse_single_part(
-            part_element, _part_context(setup, division_key, page_start), part_state
+            part_element,
+            _part_context(setup, division_key, page_start, part_state, part_index),
         )
         part_divisions[division_key] = part_state.divisions
         document_state.part_states = {

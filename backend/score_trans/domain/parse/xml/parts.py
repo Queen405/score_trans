@@ -29,18 +29,17 @@ from .tuplet_spans import TupletState
 logger = logging.getLogger(__name__)
 
 
-def _parse_single_part(
-    part: ET.Element, context: PartContext, document_state: DocumentState
-) -> JianpuScore:
+def _parse_single_part(part: ET.Element, context: PartContext) -> JianpuScore:
     ns, target_key = context.ns, context.target_key
     extracted_title, instrument_profile = context.title, context.instrument_profile
     declarations = context.declarations.get(context.part_id, _PageDeclarations())
     follow_modulation = target_key == "auto"
+    state = context.state or DocumentState()
     score = JianpuScore(
         title=extracted_title,
-        target_key=document_state.key if follow_modulation else target_key,
-        beats=document_state.beats,
-        beat_type=document_state.beat_type,
+        target_key=state.key if follow_modulation else target_key,
+        beats=state.beats,
+        beat_type=state.beat_type,
         instrument_profile=instrument_profile,
     )
     if extracted_title:
@@ -50,19 +49,18 @@ def _parse_single_part(
 
     for index, xml_measure in enumerate(part.findall(_q(ns, "measure")), start=1):
         measure_tempo = declarations.tempos.get(index)
-        _update_attributes(context, xml_measure, index, document_state, score)
+        _update_attributes(context, xml_measure, index, state, score)
         if index == 1:
-            _start_part(score, document_state, follow_modulation)
-        score.source_key = document_state.key
+            _start_part(score, state, follow_modulation)
+        score.source_key = state.key
 
         measure = _new_measure(
-            xml_measure, index, context, document_state, measure_tempo is not None
+            xml_measure, index, context, state, measure_tempo is not None
         )
         _read_measure_structure(xml_measure, ns, measure)
-        _read_measure_events(
-            xml_measure, ns, document_state.divisions, measure, tuplets
-        )
-        _normalize_measure(measure, document_state.beats, document_state.beat_type)
+        context.index = index
+        _read_measure_events(xml_measure, context, measure, tuplets)
+        _normalize_measure(measure, measure.beats_per_measure, measure.beat_type)
         score.measures.append(measure)
 
     _restore_slide_directions(score)

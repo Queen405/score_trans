@@ -231,3 +231,123 @@ def test_omr_placeholder_uses_missing_parts_own_meter() -> None:
     assert inserted.findtext("note/duration") == "8"
     assert inserted.find("note/rest") is not None
     assert grid[0][1].meter == (3, 4)
+
+
+def test_split_measure_start_attributes_apply_key_and_meter() -> None:
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(1, _attrs(divisions=1, fifths=0, beats=4), _note("C", 4, 4))
+            + _measure(
+                2,
+                _attrs(divisions=1) + _attrs(fifths=1),
+                _note("D", 4, 4),
+            )
+            + _measure(3, "", _note("E", 4, 4))
+            + "</part>"
+        ]
+    )
+    scores = musicxml_to_scores(xml, target_key="auto")
+    assert [m.source_key for m in scores[0].measures] == ["C", "G", "G"]
+    assert [p.degree for e in scores[0].measures[1].events for p in e.pitches] == [5]
+    assert [p.degree for e in scores[0].measures[2].events for p in e.pitches] == [6]
+
+
+def test_mid_measure_key_change_keeps_current_measure_and_warns() -> None:
+    mid = "<attributes><key><fifths>1</fifths></key></attributes>"
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(
+                1,
+                _attrs(divisions=4, fifths=0, beats=4),
+                _note("C", 4, 16, kind="whole"),
+            )
+            + _measure(
+                2,
+                "",
+                _note("C", 4, 4)
+                + mid
+                + _note("D", 4, 4)
+                + _note("E", 4, 4)
+                + _note("F", 4, 4),
+            )
+            + _measure(3, "", _note("G", 4, 4))
+            + "</part>"
+        ]
+    )
+    with collect_warnings() as warnings:
+        scores = musicxml_to_scores(xml, target_key="auto")
+    measure = scores[0].measures[1]
+    assert (measure.source_key, measure.target_key) == ("C", "C")
+    assert [p.degree for e in measure.events for p in e.pitches] == [1, 2, 3, 4]
+    following = scores[0].measures[2]
+    assert (following.source_key, following.target_key) == ("G", "G")
+    assert any(item.key == "warning.midMeasureAttributes" for item in warnings)
+
+
+def test_mid_measure_divisions_update_following_durations() -> None:
+    mid = "<attributes><divisions>4</divisions></attributes>"
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(1, _attrs(divisions=2, fifths=0, beats=4), _note("C", 4, 8))
+            + _measure(
+                2,
+                "",
+                _note("C", 4, 2)
+                + mid
+                + _note("D", 4, 4)
+                + _note("E", 4, 4)
+                + _note("F", 4, 4),
+            )
+            + "</part>"
+        ]
+    )
+    scores = musicxml_to_scores(xml, target_key="auto")
+    assert [str(e.duration) for e in scores[0].measures[1].events] == [
+        "1",
+        "1",
+        "1",
+        "1",
+    ]
+    assert not any(
+        "超拍" in error for m in scores[0].measures for error in m.validation_errors
+    )
+
+
+def test_mid_measure_meter_change_applies_from_next_measure() -> None:
+    mid = (
+        "<attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>"
+    )
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(
+                1,
+                _attrs(divisions=4, fifths=0, beats=4),
+                _note("C", 4, 16, kind="whole"),
+            )
+            + _measure(
+                2,
+                "",
+                _note("C", 4, 4)
+                + mid
+                + _note("D", 4, 4)
+                + _note("E", 4, 4)
+                + _note("F", 4, 4),
+            )
+            + _measure(
+                3,
+                "",
+                _note("G", 4, 4) + _note("A", 4, 4) + _note("B", 4, 4),
+            )
+            + "</part>"
+        ]
+    )
+    scores = musicxml_to_scores(xml, target_key="auto")
+    assert scores[0].measures[1].beats_per_measure == 4
+    assert scores[0].measures[2].beats_per_measure == 3
+    assert not any(
+        "超拍" in error for m in scores[0].measures for error in m.validation_errors
+    )

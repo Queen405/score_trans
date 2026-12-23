@@ -97,6 +97,17 @@ def _declared_meter(
     return (beats, beat_type)
 
 
+def _measure_start_attributes(measure: ET.Element, ns: str) -> list[ET.Element]:
+    """Return <attributes> elements declared before the first note in a measure."""
+    result = []
+    for child in measure:
+        if child.tag == _q(ns, "note"):
+            break
+        if child.tag == _q(ns, "attributes"):
+            result.append(child)
+    return result
+
+
 def _collect_measure_declarations(
     declarations: _PageDeclarations,
     measure: ET.Element,
@@ -107,23 +118,22 @@ def _collect_measure_declarations(
     tempo = _extract_measure_tempo(measure, ns)
     if tempo is not None:
         declarations.tempos.setdefault(index, tempo)
-    attrs = measure.find(_q(ns, "attributes"))
-    if attrs is None:
-        return default_divisions
-    meter = _declared_meter(
-        attrs, ns, part_id=declarations.part_id, measure_index=index
-    )
-    if meter is not None:
-        declarations.meters.setdefault(index, meter)
-    fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
-    key = _fifths_to_key(fifths, part_id=declarations.part_id, measure_index=index)
-    if key is not None:
-        declarations.keys.setdefault(index, key)
-    divisions = _safe_positive_int(_text(attrs.find(_q(ns, "divisions"))))
-    if divisions is None:
-        return default_divisions
-    declarations.divisions.setdefault(index, divisions)
-    return divisions if default_divisions == 1 else default_divisions
+    for attrs in _measure_start_attributes(measure, ns):
+        meter = _declared_meter(
+            attrs, ns, part_id=declarations.part_id, measure_index=index
+        )
+        if meter is not None:
+            declarations.meters.setdefault(index, meter)
+        fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
+        key = _fifths_to_key(fifths, part_id=declarations.part_id, measure_index=index)
+        if key is not None:
+            declarations.keys.setdefault(index, key)
+        divisions = _safe_positive_int(_text(attrs.find(_q(ns, "divisions"))))
+        if divisions is not None:
+            declarations.divisions.setdefault(index, divisions)
+            if default_divisions == 1:
+                return divisions
+    return default_divisions
 
 
 def _page_declarations(

@@ -8,8 +8,8 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 
 from ....models.score import (
+    DocumentState,
     Event,
-    JianpuPitch,
     Measure,
     TextBlock,
 )
@@ -17,7 +17,6 @@ from ....utils.warnings import localized_warning
 from ...xml_utils import (
     _local_name,
     _q,
-    _text,
 )
 from .harmony import parse_musicxml_harmonies
 from .directions import (
@@ -26,8 +25,11 @@ from .directions import (
 )
 from .grace import GraceNotes, Lane
 from .note_marks import merge_chord_tone, read_note_lyrics, read_note_marks
-from .pitch import _duration_from_child, _note_pitch
-from .sources import _first_source, _note_provenance
+from .part_attributes import (
+    PartContext,
+    _read_mid_measure_attributes,
+)
+from .pitch import _duration_from_child, _note_lane, _note_pitch, _read_note
 from .structure import _is_yes
 from .tuplet_spans import TupletState
 from .tuplets import (
@@ -61,22 +63,6 @@ def _new_event(
     return event
 
 
-def _note_lane(note: ET.Element, ns: str) -> Lane:
-    return (
-        _text(note.find(_q(ns, "staff"))) or "1",
-        _text(note.find(_q(ns, "voice"))) or "1",
-    )
-
-
-def _grace_pitch(note: ET.Element, ns: str, target_key: str) -> JianpuPitch | None:
-    pitch = _note_pitch(note, ns, target_key)
-    if pitch is not None:
-        origins = _note_provenance(note)
-        pitch.source_id = _first_source(origins, "note")
-        pitch.accidental_source_id = _first_source(origins, "accidental")
-    return pitch
-
-
 def _backup_chord_target(
     parsed: list[tuple[ET.Element, Event]],
     note: ET.Element,
@@ -107,12 +93,21 @@ def _chord_member(
 
 def _read_measure_events(
     xml_measure: ET.Element,
-    ns: str,
-    divisions: int,
+    context: PartContext,
     measure: Measure,
     tuplets: TupletState,
 ) -> None:
-    reader = _MeasureReader(ns, divisions, measure, tuplets)
+    state = context.state or DocumentState()
+    ns = context.ns
+    reader = _MeasureReader(
+        ns,
+        state.divisions,
+        measure,
+        tuplets,
+        context=context,
+        state=state,
+        index=context.index,
+    )
     for child in xml_measure:
         reader.read(child)
     reader.graces.finish(measure.source_number)
@@ -188,9 +183,17 @@ class _MeasureReader:
     last_event: Event | None = None
     chord_members: dict[Fraction, Event] = field(default_factory=dict)
     parsed_notes: list[tuple[ET.Element, Event]] = field(default_factory=list)
+    context: PartContext | None = None
+    state: DocumentState | None = None
+    index: int = 0
+    saw_note: bool = False
+    mid_notified: bool = False
 
     def read(self, child: ET.Element) -> None:
         tag = _local_name(child.tag)
+        if tag == "attributes":
+            _read_mid_measure_attributes(self, child)
+            return
         if tag in {"backup", "forward"}:
             distance = _duration_from_child(child, self.ns, self.divisions)
             self.cursor += -distance if tag == "backup" else distance
@@ -216,16 +219,7 @@ class _MeasureReader:
             return
         if tag != "note":
             return
-
-        note = child
-        lane = _note_lane(note, self.ns)
-        grace = note.find(_q(self.ns, "grace"))
-        if grace is not None:
-            pitch = _grace_pitch(note, self.ns, self.measure.target_key)
-            self.graces.add(lane, grace, pitch, self.measure.source_number)
-            self.last_event = None
-            return
-        self._timed_note(note, lane)
+        _read_note(self, child)
 
     def _timed_note(self, note: ET.Element, lane: Lane) -> None:
         self.graces.trailing_lane = None
@@ -275,16 +269,20 @@ class _MeasureReader:
             self.cursor += raw_duration
 
 
+def _same_position_blocks(measure: Measure, block: TextBlock) -> list[TextBlock]:
+    return [
+        b
+        for b in measure.text_blocks
+        if b.role == "chord"
+        and b.bbox is None
+        and b.start == block.start
+        and (b.staff or "") == (block.staff or "")
+    ]
+
+
 def _append_harmony_blocks(measure: Measure, blocks: list[TextBlock]) -> None:
     for block in blocks:
-        same_position = [
-            b
-            for b in measure.text_blocks
-            if b.role == "chord"
-            and b.bbox is None
-            and b.start == block.start
-            and (b.staff or "") == (block.staff or "")
-        ]
+        same_position = _same_position_blocks(measure, block)
         if any(b.text == block.text for b in same_position):
             continue
         used_lanes = {b.direction_lane for b in same_position}

@@ -255,6 +255,7 @@
   "warning.invalidDivisions": ["分谱 {part} 的 divisions={value} 无效，沿用前一个时值单位", "Invalid divisions value {value} on part {part}. Kept the previous duration units."],
   "warning.invalidFifths": ["分谱 {part} 小节 {measure} 的 fifths={value} 无效，沿用前一个调号", "Invalid fifths {value} on part {part} at measure {measure}. Kept the previous key."],
   "warning.invalidMeter": ["分谱 {part} 小节 {measure} 的拍号 beats={beats}、beat-type={beat_type} 无效，沿用前一个拍号", "Invalid meter on part {part} at measure {measure}: beats={beats}, beat-type={beat_type}. Kept the previous time signature."],
+  "warning.midMeasureAttributes": ["第 {measure} 小节中途调号或拍号变化在当前简谱中无法表示，已忽略小节内声明，仅从下一小节生效", "Key or meter changes inside measure {measure} cannot be represented in Jianpu. They are applied from the next measure."],
   "warning.keyChange": ["小节 {measure} 检测到中途调号变化：{old} -> {new}；目标简谱调保持 {target}", "The key changes from {old} to {new} in measure {measure}. The target key remains {target}."],
   "warning.link": ["跳过无法定位的连线候选 {id}", "Skipped line candidate {id}. Its position could not be determined."],
   "warning.mark": ["跳过无法定位的{tag}标记：{id}", "Skipped {tag} mark {id}. Its position could not be determined."],

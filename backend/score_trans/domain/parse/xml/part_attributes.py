@@ -3,6 +3,14 @@ from dataclasses import dataclass
 import logging
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .events import _MeasureReader
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .events import _MeasureReader
 from ....models.common.types import InstrumentProfile
 from ....models.score import (
     DocumentState,
@@ -19,6 +27,7 @@ from .structure import (
     _declared_meter,
     _display_measure_number,
     _fifths_to_key,
+    _measure_start_attributes,
     _PageDeclarations,
     _safe_positive_int,
 )
@@ -35,6 +44,8 @@ class PartContext:
     declarations: dict[str, _PageDeclarations]
     has_prior_divisions: bool
     part_id: str
+    state: DocumentState | None = None
+    index: int = 0
 
 
 def _read_clefs(attrs: ET.Element, ns: str, score: JianpuScore) -> None:
@@ -95,14 +106,13 @@ def _update_attributes(
     if (tempo := declarations.tempos.get(index)) is not None:
         state.tempo = tempo
         state.tempo_explicit = True
-    attrs = xml_measure.find(_q(ns, "attributes"))
     meter = declarations.meters.get(index)
     next_key = declarations.keys.get(index)
     if not context.has_prior_divisions:
         state.divisions = declarations.divisions.get(
             index, declarations.default_divisions
         )
-    if attrs is not None:
+    for attrs in _measure_start_attributes(xml_measure, ns):
         _read_divisions(attrs, context, state)
         fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
         key = _fifths_to_key(fifths, part_id=context.part_id, measure_index=index)
@@ -146,6 +156,39 @@ def _read_divisions(
         return
     state.divisions = local
     context.has_prior_divisions = True
+
+
+def _read_mid_measure_attributes(reader: _MeasureReader, attrs: ET.Element) -> None:
+    """Apply mid-measure declarations only to following measures."""
+    if not reader.saw_note:
+        return
+    assert reader.context is not None and reader.state is not None
+    _read_divisions(attrs, reader.context, reader.state)
+    reader.divisions = reader.state.divisions
+    fifths = _text(attrs.find(f"{_q(reader.ns, 'key')}/{_q(reader.ns, 'fifths')}"))
+    key = _fifths_to_key(
+        fifths, part_id=reader.context.part_id, measure_index=reader.index
+    )
+    meter = _declared_meter(
+        attrs,
+        reader.ns,
+        part_id=reader.context.part_id,
+        measure_index=reader.index,
+    )
+    if key is None and meter is None:
+        return
+    if key is not None:
+        reader.state.key = key
+    if meter is not None:
+        reader.state.beats, reader.state.beat_type = meter
+    if not reader.mid_notified:
+        localized_warning(
+            logger,
+            "warning.midMeasureAttributes",
+            "第 %s 小节中途调号或拍号变化在当前简谱中无法表示，已忽略小节内声明，仅从下一小节生效",
+            measure=reader.measure.display_number,
+        )
+        reader.mid_notified = True
 
 
 def _new_measure(
