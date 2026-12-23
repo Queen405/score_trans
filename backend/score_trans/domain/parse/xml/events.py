@@ -231,8 +231,8 @@ class _MeasureReader:
         event.start = self.cursor
         read_note_marks(note, self.ns, event, self.measure, self.tuplets)
         read_tuplet_ratio(note, self.ns, event)
-        read_note_lyrics(note, self.ns, event, self.measure, self.cursor)
         self._assign_stream_voice(event)
+        read_note_lyrics(note, self.ns, event, self.measure, self.cursor)
         self.measure.events.append(event)
         self.parsed_notes.append((note, event))
         self.last_event = event

@@ -134,6 +134,7 @@ def read_note_lyrics(
                 placement="below",
                 lyric_verse=verse,
                 duration=event.duration,
+                direction_voice=event.voice,
             )
         )
 

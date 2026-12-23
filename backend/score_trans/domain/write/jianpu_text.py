@@ -37,6 +37,24 @@ from .jianpu.wedges import writable_wedges
 logger = logging.getLogger(__name__)
 
 
+def _requires_voice_lyric_rows(scores: list[JianpuScore]) -> bool:
+    """歌词段与音乐声线是不同维度，非首声线歌词需要独立分谱承载。"""
+    return any(
+        (event.lyric or event.lyrics) and (event.voice or "1").strip() != "1"
+        for score in scores
+        for measure in score.measures
+        for event in measure.events
+    )
+
+
+def _lyric_polyphony_mode(
+    scores: list[JianpuScore], mode: PolyphonyMode
+) -> PolyphonyMode:
+    if mode == "auto" and _requires_voice_lyric_rows(scores):
+        return "preserve"
+    return mode
+
+
 def score_to_jianpu_text(
     score: JianpuScore,
     *,
@@ -54,6 +72,7 @@ def score_to_jianpu_document(
     accidental_mode: AccidentalMode = "auto",
     polyphony_mode: PolyphonyMode = "auto",
 ) -> JianpuDocument:
+    polyphony_mode = _lyric_polyphony_mode([score], polyphony_mode)
     if polyphony_mode == "preserve":
         return scores_to_jianpu_document(
             [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
@@ -157,6 +176,7 @@ def _prepare_scores(
     voice_plan: VoicePlan | None,
     standalone: bool,
 ) -> tuple[list[JianpuScore], PolyphonyMode]:
+    polyphony_mode = _lyric_polyphony_mode(scores, polyphony_mode)
     if polyphony_mode == "preserve":
         scores = preserve_voice_scores(scores, voice_plan=voice_plan)
         polyphony_mode = "auto"

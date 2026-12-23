@@ -4,6 +4,12 @@ from ...models.score import Measure, TextBlock
 from ..notation.range_marks import OCTAVES
 
 
+def _is_voice_lyric(block: TextBlock, index: int, voice: str) -> bool:
+    return block.direction_voice == voice or (
+        block.direction_voice is None and index == 0
+    )
+
+
 def _split_directions(measure: Measure, index: int, voice: str) -> list[TextBlock]:
     """音符声线拆为单独分谱后，范围记号改用新分谱的第一声线。"""
     blocks = []
@@ -13,7 +19,9 @@ def _split_directions(measure: Measure, index: int, voice: str) -> list[TextBloc
                 block.direction_voice is None and index == 0
             ):
                 blocks.append(replace(block, direction_lane=1, direction_voice="1"))
-        elif index == 0:
+        elif block.role == "lyric" and _is_voice_lyric(block, index, voice):
+            blocks.append(replace(block, direction_voice="1"))
+        elif index == 0 and block.role != "lyric":
             blocks.append(block)
     return blocks
 
