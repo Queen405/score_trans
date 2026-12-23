@@ -26,6 +26,8 @@ class DocumentState:
     # MusicXML duration units per quarter note; omitted attributes inherit it.
     divisions: int = 1
     divisions_by_part: dict[str, int] = field(default_factory=dict)
+    # Per-part notation state for cross-page continuation of multi-part scores.
+    part_states: dict[str, "DocumentState"] = field(default_factory=dict)
 
 
 TextRole = Literal[

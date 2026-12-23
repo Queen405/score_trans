@@ -7,7 +7,7 @@ from .xml.chord_ties import split_chord_ties
 
 import json
 import xml.etree.ElementTree as ET
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from ...models.common.types import (
@@ -32,10 +32,71 @@ from .xml.part_attributes import PartContext
 from .xml.parts import _extract_part_names, _parse_single_part, _split_part_by_staff
 from .xml.rests import _read_multi_rest_groups
 from .xml.structure import (
+    _PageDeclarations,
     _extract_instrument_profile,
     _extract_title,
     _page_declarations,
 )
+
+
+@dataclass(slots=True)
+class _ParseSetup:
+    ns: str
+    target_key: str
+    title: str | None
+    instrument_profile: InstrumentProfile
+    declarations: dict[str, _PageDeclarations]
+    part_names: dict[str, str]
+
+
+def _part_context(
+    setup: _ParseSetup, division_key: str, page_start: DocumentState
+) -> PartContext:
+    return PartContext(
+        setup.ns,
+        setup.target_key,
+        setup.title,
+        setup.instrument_profile,
+        setup.declarations,
+        division_key in page_start.divisions_by_part,
+        division_key,
+    )
+
+
+def _parse_parts(
+    xml_parts: list[ET.Element],
+    setup: _ParseSetup,
+    document_state: DocumentState,
+    page_start: DocumentState,
+    lyric_positions: dict[str, list[TextBlock]],
+) -> tuple[list[JianpuScore], DocumentState, dict[str, int]]:
+    raw_scores: list[JianpuScore] = []
+    part_divisions = dict(page_start.divisions_by_part)
+    reference_end = page_start
+    reference_length = -1
+    for part_index, part_element in enumerate(xml_parts, start=1):
+        part_id = part_element.get("id", "")
+        division_key = part_id or str(part_index)
+        part_state = replace(
+            page_start.part_states.get(division_key, page_start),
+            divisions=part_divisions.get(division_key, page_start.divisions),
+        )
+        score = _parse_single_part(
+            part_element, _part_context(setup, division_key, page_start), part_state
+        )
+        part_divisions[division_key] = part_state.divisions
+        document_state.part_states = {
+            **document_state.part_states,
+            division_key: part_state,
+        }
+        if len(score.measures) > reference_length:
+            reference_end = part_state
+            reference_length = len(score.measures)
+        _restore_lyric_positions(score, lyric_positions, part_index)
+        score.part_name = setup.part_names.get(part_id, "")
+        score.musicxml_part_id = division_key
+        raw_scores.append(score)
+    return raw_scores, reference_end, part_divisions
 
 
 def musicxml_to_scores(
@@ -69,41 +130,20 @@ def musicxml_to_scores(
     )
     part_names = _extract_part_names(root, ns)
 
-    raw_scores: list[JianpuScore] = []
-    lyric_positions = _extract_lyric_positions(root, ns)
     declarations = _page_declarations(xml_parts, ns)
     page_start = replace(document_state)
-    part_divisions = dict(page_start.divisions_by_part)
-    reference_end = page_start
-    reference_length = -1
-    for part_index, part_element in enumerate(xml_parts, start=1):
-        part_id = part_element.get("id", "")
-        part_name = part_names.get(part_id, "")
-        division_key = part_id or str(part_index)
-        part_state = replace(
-            page_start,
-            divisions=part_divisions.get(division_key, page_start.divisions),
-        )
-        score = _parse_single_part(
-            part_element,
-            PartContext(
-                ns,
-                target_key,
-                extracted_title,
-                profile,
-                declarations,
-                division_key in page_start.divisions_by_part,
-            ),
-            part_state,
-        )
-        part_divisions[division_key] = part_state.divisions
-        if len(score.measures) > reference_length:
-            reference_end = part_state
-            reference_length = len(score.measures)
-        _restore_lyric_positions(score, lyric_positions, part_index)
-        score.part_name = part_name
-        score.musicxml_part_id = division_key
-        raw_scores.append(score)
+    lyric_positions = _extract_lyric_positions(root, ns)
+    setup = _ParseSetup(
+        ns,
+        target_key,
+        extracted_title,
+        profile,
+        declarations,
+        part_names,
+    )
+    raw_scores, reference_end, part_divisions = _parse_parts(
+        xml_parts, setup, document_state, page_start, lyric_positions
+    )
 
     document_state.key = reference_end.key
     document_state.beats = reference_end.beats

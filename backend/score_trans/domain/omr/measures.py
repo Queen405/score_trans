@@ -8,8 +8,13 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from math import lcm
 
-from ..parse.xml.structure import _page_declarations
-from ..xml_utils import _q
+from ..parse.xml.structure import (
+    _PageDeclarations,
+    _declared_meter,
+    _page_declarations,
+    _safe_positive_int,
+)
+from ..xml_utils import _q, _text
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,24 +24,51 @@ class Bar:
     divisions: int
 
 
+def _declarations_for(
+    declarations: dict[str, _PageDeclarations], part: ET.Element
+) -> _PageDeclarations:
+    return declarations.get(part.get("id") or "", _PageDeclarations())
+
+
+def _first_meter(part: ET.Element, ns: str) -> tuple[int, int] | None:
+    for attrs in part.findall(f"{_q(ns, 'measure')}/{_q(ns, 'attributes')}"):
+        meter = _declared_meter(attrs, ns)
+        if meter is not None:
+            return meter
+    return None
+
+
+def _first_divisions(part: ET.Element, ns: str) -> int | None:
+    for attrs in part.findall(f"{_q(ns, 'measure')}/{_q(ns, 'attributes')}"):
+        value = _safe_positive_int(_text(attrs.find(_q(ns, "divisions"))))
+        if value is not None:
+            return value
+    return None
+
+
 def measure_grid(segments: list[list[ET.Element]], ns: str) -> list[list[Bar]]:
-    """继承前一段拍号，调拍变化按本段各分谱共同声明的位置生效。"""
+    """按参照分谱的小节拍网格生成休止占位，其他分谱保留各自调拍。"""
     grid = []
     last_number = -1
-    meter = (4, 4)
     for parts in segments:
-        measures = max((p.findall(_q(ns, "measure")) for p in parts), key=len)
+        reference_index = max(
+            range(len(parts)),
+            key=lambda i: len(parts[i].findall(_q(ns, "measure"))),
+        )
+        measures = parts[reference_index].findall(_q(ns, "measure"))
         gaps = _reserve_gaps(parts, measures, ns)
         declarations = _page_declarations(parts, ns)
+        reference_decls = _declarations_for(declarations, parts[reference_index])
         row = []
-        divisions = 1
+        meter = _first_meter(parts[reference_index], ns) or (4, 4)
+        divisions = reference_decls.default_divisions
         for i, measure in enumerate(measures, 1):
-            meter = declarations.meters.get(i, meter)
-            divisions = declarations.divisions.get(i, divisions)
+            meter = reference_decls.meters.get(i, meter)
+            divisions = reference_decls.divisions.get(i, divisions)
             row.append(Bar(measure, meter, divisions))
         last_number = _unique_numbers(row, parts, last_number, ns)
         for part in gaps:
-            _fill_gaps(part, row, gaps[part], ns)
+            _fill_gaps(part, row, gaps[part], ns, declarations)
         grid.append(row)
     return grid
 
@@ -78,16 +110,25 @@ def _insert_placeholders(
 
 
 def _fill_gaps(
-    part: ET.Element, grid: list[Bar], missing: set[ET.Element], ns: str
+    part: ET.Element,
+    grid: list[Bar],
+    missing: set[ET.Element],
+    ns: str,
+    declarations: dict[str, _PageDeclarations],
 ) -> None:
-    """休止沿用本分谱的时值单位。若需更细的单位，紧随其后的原音符恢复原单位。"""
+    """休止沿用本分谱的时值单位与调拍，不借用其他分谱的调拍声明。"""
     staves = int(part.findtext(f".//{_q(ns, 'staves')}") or "1")
     path = f"{_q(ns, 'attributes')}/{_q(ns, 'divisions')}"
-    units = grid[0].divisions
+    part_decls = _declarations_for(declarations, part)
+    meter = _first_meter(part, ns) or grid[0].meter
+    units = part_decls.divisions.get(1, _first_divisions(part, ns) or grid[0].divisions)
     previous_gap = False
     for i, measure in enumerate(part):
+        meter = part_decls.meters.get(i, meter)
         if measure in missing:
-            part[i] = silent_bar(replace(grid[i], divisions=units), ns, staves)
+            part[i] = silent_bar(
+                replace(grid[i], meter=meter, divisions=units), ns, staves
+            )
             previous_gap = True
             continue
         if previous_gap:

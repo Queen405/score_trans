@@ -21,6 +21,7 @@ from ...xml_utils import (
 )
 from .events import _read_measure_events
 from .structure import (
+    _PageDeclarations,
     _read_measure_structure,
 )
 from .tuplet_spans import TupletState
@@ -33,7 +34,7 @@ def _parse_single_part(
 ) -> JianpuScore:
     ns, target_key = context.ns, context.target_key
     extracted_title, instrument_profile = context.title, context.instrument_profile
-    declarations = context.declarations
+    declarations = context.declarations.get(context.part_id, _PageDeclarations())
     follow_modulation = target_key == "auto"
     score = JianpuScore(
         title=extracted_title,
