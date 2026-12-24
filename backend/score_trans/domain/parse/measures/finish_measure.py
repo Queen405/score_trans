@@ -10,8 +10,9 @@ from ....models.score import (
     Measure,
 )
 from ....models.syntax.schemas import SyntaxDiagnostic
-from .mute_lane import mute_playback_lane
+from .mute_lane import finish_playback_lane, mute_playback_lane
 from ..notation_types import (
+    JianpuSyntaxError,
     _contextual_syntax_error,
     _Token,
 )
@@ -63,6 +64,23 @@ def _prepare_empty(
     return True
 
 
+def _recover_lane_error(
+    state: ScoreState,
+    error: JianpuSyntaxError,
+    lane: int,
+    *,
+    known_duration: bool = False,
+) -> None:
+    if state.recovery is None or not state.recovery.playback:
+        raise error
+    if state.recovery.errors:
+        raise error
+    state.recovery.failed(len(state.score.measures), error, local=True)
+    mute_playback_lane(state, lane, known_duration=known_duration)
+    if known_duration:
+        finish_playback_lane(state)
+
+
 def _check_lanes(state: ScoreState, boundary_token: _Token | None) -> None:
     # 全小节休止的时值由当前拍号决定。每条声线可以各自拥有一个
     # 全小节休止符，但它不能与同一声线的其他内容混排。
@@ -81,7 +99,7 @@ def _check_lanes(state: ScoreState, boundary_token: _Token | None) -> None:
                 lane_ends[lane] = end
         for lane, end in sorted(lane_ends.items()):
             if end > target:
-                raise _contextual_syntax_error(
+                error = _contextual_syntax_error(
                     _lane_error_token(state, boundary_token),
                     msg(
                         "diagnostic.laneOverflow",
@@ -90,6 +108,10 @@ def _check_lanes(state: ScoreState, boundary_token: _Token | None) -> None:
                         target=str(target),
                     ),
                 )
+                state.errors.discarded_duration = max(
+                    state.errors.discarded_duration or Fraction(0), end
+                )
+                _recover_lane_error(state, error, lane, known_duration=True)
 
 
 def _build_measure(state: ScoreState, boundary_token: _Token | None) -> Measure:
@@ -163,10 +185,11 @@ def flush_measure(
 
     if state.bar.lane > 1 and state.bar.events_in_current_lane == 0:
         separator = state.bar.lane_separator_tokens.get(state.bar.lane)
-        raise _contextual_syntax_error(
+        error = _contextual_syntax_error(
             separator or boundary_token,
             msg("diagnostic.emptyLane", lane=state.bar.lane),
         )
+        _recover_lane_error(state, error, state.bar.lane)
 
     if (
         not state.bar.events

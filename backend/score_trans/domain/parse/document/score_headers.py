@@ -15,12 +15,23 @@ from .lexer import (
     _parse_tempo_token,
     _time_signature_value,
 )
+from ..measures.mute_lane import mute_playback_lane
 from ..notation_types import (
+    JianpuSyntaxError,
     _contextual_syntax_error,
     _syntax_error,
     _Token,
 )
 from ..score_state import ScoreState, remember_measure_token
+
+
+def _recover_separator(state: ScoreState, error: JianpuSyntaxError) -> None:
+    if state.recovery is None or not state.recovery.playback:
+        raise error
+    if state.recovery.errors:
+        raise error
+    state.recovery.failed(len(state.score.measures), error, local=True)
+    mute_playback_lane(state, state.bar.lane)
 
 
 def _in_preview(state: ScoreState) -> bool:
@@ -67,17 +78,17 @@ def consume_lane(state: ScoreState, token: _Token) -> bool:
     raw = token.value
     if raw == "&":
         if state.pending.grace:
-            raise _contextual_syntax_error(
+            error = _contextual_syntax_error(
                 state.pending.grace_token, msg("diagnostic.graceVoice")
             )
+            _recover_separator(state, error)
         # 声线分隔：结束当前声线，下一条声线从小节起点重新开始计时。
         if not state.bar.event_lanes:
-            raise _syntax_error(
-                token,
-                msg("diagnostic.laneFirst"),
-            )
+            _recover_separator(state, _syntax_error(token, msg("diagnostic.laneFirst")))
         if state.bar.events_in_current_lane == 0:
-            raise _syntax_error(token, msg("diagnostic.laneRepeated"))
+            _recover_separator(
+                state, _syntax_error(token, msg("diagnostic.laneRepeated"))
+            )
         if state.pending.slide:
             raise _syntax_error(token, msg("diagnostic.slideVoice"))
         state.bar.lane += 1
