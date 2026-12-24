@@ -125,6 +125,26 @@ def _schedule_measure(
         markers.add(onset, interval, windows)
 
 
+def _source_tempo_map(
+    cells: list[list[Measure | None]], initial: int
+) -> list[tuple[int, bool]]:
+    """线性谱面中的速度与是否显式声明；继承值不算新的声明。"""
+    result: list[tuple[int, bool]] = []
+    tempo = initial
+    for index, cell in enumerate(cells):
+        measure = cell[0]
+        explicit = index == 0
+        if measure is not None:
+            explicit = (
+                explicit
+                or measure.tempo_declared
+                or (measure.tempo is not None and measure.tempo != tempo)
+            )
+            tempo = measure.tempo or tempo
+        result.append((tempo, explicit))
+    return result
+
+
 def build_timeline(
     scores: list[JianpuScore], text_source: PlaybackTextSource | None
 ) -> MidiTimeline:
@@ -137,12 +157,7 @@ def build_timeline(
     ]
     visits = playback_visits(cells)
     groups = score_onset_groups(cells)
-    source_tempos: list[int] = []
-    tempo = rendered_scores[0].tempo or DEFAULT_TEMPO
-    for cell in cells:
-        if cell[0] is not None:
-            tempo = cell[0].tempo or tempo
-        source_tempos.append(tempo)
+    source_tempos = _source_tempo_map(cells, rendered_scores[0].tempo or DEFAULT_TEMPO)
 
     tracks = [MidiTrack(score) for score in rendered_scores]
     changes = []
@@ -154,9 +169,9 @@ def build_timeline(
         final_tick = to_tick(visit.performance_start + visit.duration, _TICKS_PER_BEAT)
         if final_tick <= start:
             continue
-        bpm = source_tempos[visit.source_index]
+        bpm, explicit_tempo = source_tempos[visit.source_index]
         cell = cells[visit.source_index]
-        if cell[0] is not None and bpm != current_bpm:
+        if cell[0] is not None and explicit_tempo and bpm != current_bpm:
             changes.append((start, bpm))
             current_bpm = bpm
         group = MeasureMarkers()
