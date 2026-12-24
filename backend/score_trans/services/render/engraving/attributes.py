@@ -63,6 +63,37 @@ def _changed_measure_attributes(
     return {index: tuple(values) for index, values in attributes.items()}
 
 
+def _initial_attribute_changes(
+    pair: tuple[str, str], baseline: tuple[str, str]
+) -> list[str]:
+    return [
+        value
+        for value, original in zip(pair, baseline, strict=True)
+        if value != original
+    ]
+
+
+def _initial_measure_attributes(
+    current: list[Measure | None],
+) -> dict[int, tuple[str, ...]]:
+    """页眉展示首个分谱；其他分谱在首 cell 标出不同的初始调拍。"""
+    labels = [
+        _measure_attribute_labels(measure) if measure is not None else None
+        for measure in current
+    ]
+    baseline = next((pair for pair in labels if pair is not None), None)
+    if baseline is None:
+        return {}
+    attributes: dict[int, list[str]] = {}
+    for index, pair in enumerate(labels):
+        if pair is None:
+            continue
+        values = _initial_attribute_changes(pair, baseline)
+        if values:
+            attributes[index] = values
+    return {index: tuple(values) for index, values in attributes.items()}
+
+
 def _system_measure_attribute_rows(
     system: _System, part_index: int, style: PublicationStyle, content_top: float
 ) -> tuple[dict[int, tuple[tuple[str, float], ...]], float]:

@@ -4,45 +4,22 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import replace
-from typing import Literal
 
 from ....models.common.errors import RenderError
-from ....models.score import (
-    DEFAULT_TEMPO,
-    JianpuScore,
-)
-from .fonts import (
-    font_registry,
-    publication_text_font,
-    publication_text_weight,
+from ....models.score import DEFAULT_TEMPO, JianpuScore
+from .continuation_headers import _plan_continuation
+from .fonts import font_registry
+from .header_text import (
+    _BoundedTextStyle,
+    _bounded_text,
+    _fitting_prefix,
+    _ink_width,
 )
 from .layout_types import _PageHeaders
 from .measure_boxes import _nodes_ink_bbox
 from .primitives import _line, _text
-from .scene import PublicationScene, SceneNode
+from .scene import SceneNode
 from .style import PublicationStyle
-
-
-def _ink_width(text: str, size: float, cls: str) -> float:
-    left, _, right, _ = font_registry().ink_bounds(
-        text, size, publication_text_weight(cls), font=publication_text_font(cls)
-    )
-    return right - left
-
-
-def _fitting_prefix(
-    text: str, width: float, size: float, cls: str, suffix: str = ""
-) -> int:
-    low, high = 0, len(text) + 1
-    while high - low > 1:
-        middle = (low + high) // 2
-        if _ink_width(text[:middle].rstrip() + suffix, size, cls) <= width:
-            low = middle
-        else:
-            high = middle
-    while 0 < low < len(text) and unicodedata.combining(text[low]):
-        low -= 1
-    return low
 
 
 def _wrap_title(text: str, width: float, size: float, cls: str) -> list[str]:
@@ -97,28 +74,14 @@ def _balance_title_pair(
     return lines
 
 
-def _bounded_text(
-    cls: str,
-    x: float,
-    baseline: float,
-    value: str,
-    size: float,
-    left: float,
-    right: float,
-    *,
-    anchor: Literal["start", "middle", "end"] = "start",
-    attrs: dict[str, str | float | int] | None = None,
-    weight: int | None = None,
-) -> SceneNode:
-    registry = font_registry()
-    weight = weight if weight is not None else publication_text_weight(cls)
-    font = publication_text_font(cls)
-    ink_left, _, ink_right, _ = registry.ink_bounds(value, size, weight, font=font)
-    advance = registry.measure(value, size, weight, font=font)
-    offset = advance / 2 if anchor == "middle" else advance if anchor == "end" else 0.0
-    x = max(left - ink_left + offset, min(x, right - ink_right + offset))
-    return _text(
-        cls, x, baseline, value, size, anchor=anchor, attrs=attrs, weight=weight
+def _score_key_meter(score: JianpuScore) -> tuple[str, str, str]:
+    if not score.measures:
+        return f"1={score.target_key}", str(score.beats), str(score.beat_type)
+    first = score.measures[0]
+    return (
+        f"1={first.target_key}",
+        str(first.beats_per_measure),
+        str(first.beat_type),
     )
 
 
@@ -133,9 +96,7 @@ def _score_meta_block(
     registry = font_registry()
     font = style.note_font_face
     weight = style.score_label_weight
-    key = f"1={score.target_key}"
-    numerator = str(score.beats)
-    denominator = str(score.beat_type)
+    key, numerator, denominator = _score_key_meter(score)
     tempo = f"♩ = {score.tempo or DEFAULT_TEMPO}"
     meter_ratio = 0.72
     key_advance = registry.measure(key, 1.0, weight, font=font)
@@ -242,14 +203,10 @@ def _plan_page_headers(
         )
         nodes.append(
             _bounded_text(
-                cls,
                 style.page_width / 2,
                 baseline,
                 line,
-                style.title_size,
-                left,
-                right,
-                anchor="middle",
+                _BoundedTextStyle(cls, style.title_size, left, right, anchor="middle"),
             )
         )
         title_bottom = baseline + ink_bottom
@@ -266,74 +223,11 @@ def _plan_page_headers(
     first = (title_node, meta)
     first_height = max(style.title_block_height, meta_bottom - top + 5.0)
 
-    continuation: tuple[SceneNode, ...] = ()
-    continuation_height = style.continuation_header_height
-    if title:
-        cls = "continuation-title"
-        label = " ".join(title.splitlines())
-        if _ink_width(label, style.annotation_size, cls) > title_width:
-            label = (
-                label[
-                    : _fitting_prefix(
-                        label, title_width, style.annotation_size, cls, "…"
-                    )
-                ].rstrip()
-                + "…"
-            )
-        _, ink_top, _, ink_bottom = font_registry().ink_bounds(
-            label, style.annotation_size
-        )
-        y = max(top + 12.0, 1.0 - ink_top)
-        continuation = (
-            _bounded_text(
-                cls,
-                left,
-                y,
-                label,
-                style.annotation_size,
-                left,
-                right,
-                attrs={"aria-label": title},
-            ),
-        )
-        continuation_height = max(continuation_height, y + ink_bottom - top + 3.0)
+    continuation, continuation_height = _plan_continuation(
+        style, title, left, right, top
+    )
     return _PageHeaders(first, continuation), replace(
         style,
         title_block_height=first_height,
         continuation_header_height=continuation_height,
     )
-
-
-def _page_chrome(
-    scene: PublicationScene,
-    style: PublicationStyle,
-    headers: _PageHeaders,
-    page_index: int,
-    *,
-    show_page_number: bool = True,
-) -> None:
-    scene.add(
-        SceneNode(
-            "rect",
-            {
-                "class": "page-background",
-                "x": 0,
-                "y": 0,
-                "width": style.page_width,
-                "height": style.page_height,
-            },
-        )
-    )
-    for node in headers.first if page_index == 0 else headers.continuation:
-        scene.add(node)
-    if show_page_number:
-        scene.add(
-            _text(
-                "annotation page-number",
-                style.page_width / 2,
-                style.page_height - 24,
-                str(page_index + 1),
-                style.annotation_size,
-                anchor="middle",
-            )
-        )

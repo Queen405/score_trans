@@ -12,11 +12,12 @@ from ....models.score import (
 )
 from .attributes import (
     _changed_measure_attributes,
+    _initial_measure_attributes,
     _measure_attribute_box,
     _tempo_header_min_width,
 )
 from .barline_insets import bar_insets, set_edges
-from .chord_style import chord_spacing_box
+from .chord_lanes import _chord_lanes
 from .duration_layout import _rhythm_line_count
 from .geometry import measure_event_layout
 from .geometry_types import InkBox, VisualPart
@@ -77,13 +78,17 @@ def _fit_cell(
     cell.minimum_width = profile.minimum_width + gutters
     if any(m is not None and m.multi_rest_count > 1 for m in cell.measures):
         cell.minimum_width = max(cell.minimum_width, style.note_size * 3.2 + gutters)
+    cell.attributes = (
+        _changed_measure_attributes(cell.measures, previous.measures)
+        if previous is not None
+        else _initial_measure_attributes(cell.measures)
+    )
+    for labels in cell.attributes.values():
+        for label in labels:
+            cell.minimum_width = max(
+                cell.minimum_width, _measure_attribute_box(label, style).right + 4.0
+            )
     if previous is not None:
-        cell.attributes = _changed_measure_attributes(cell.measures, previous.measures)
-        for labels in cell.attributes.values():
-            for label in labels:
-                cell.minimum_width = max(
-                    cell.minimum_width, _measure_attribute_box(label, style).right + 4.0
-                )
         _reserve_tempo(cell, previous, style)
     cell.width = max(
         style.minimum_measure_width, cell.minimum_width, profile.natural_width + gutters
@@ -225,44 +230,6 @@ def _spacing_item(event: Event, style: PublicationStyle) -> SpacingItem:
         )
         parts.append(VisualPart("rhythm-edge", InkBox(-extent, 0, extent, 0)))
     return SpacingItem(event, tuple(parts))
-
-
-def _chord_lanes(
-    measures: list[Measure | None], style: PublicationStyle
-) -> list[SpacingLane]:
-    lane_ids = sorted(
-        {
-            block.direction_lane or 1
-            for measure in measures
-            if measure is not None
-            for block in measure.text_blocks
-            if block.role == "chord" and block.bbox is None and block.start is not None
-        }
-    )
-    rank_of = {lane_id: rank for rank, lane_id in enumerate(lane_ids)}
-    lanes: list[SpacingLane] = []
-    for lane_id in lane_ids:
-        items: list[SpacingItem] = []
-        for measure in measures:
-            if measure is None:
-                continue
-            for block in measure.text_blocks:
-                if (
-                    block.role != "chord"
-                    or block.bbox is not None
-                    or block.start is None
-                    or (block.direction_lane or 1) != lane_id
-                ):
-                    continue
-                box = chord_spacing_box(block.text, rank_of[lane_id], style)
-                items.append(
-                    SpacingItem(
-                        Event("rest", Fraction(0), start=block.start),
-                        (VisualPart("chord", box),),
-                    )
-                )
-        lanes.append(SpacingLane(tuple(items), rhythmic=False))
-    return lanes
 
 
 def _spacing_profile(
