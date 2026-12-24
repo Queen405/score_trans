@@ -12,6 +12,7 @@ from fractions import Fraction
 
 from ....models.common.types import PolyphonyMode
 from ....models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure
+from ...notation.render_notation import _merge_measure
 from ...score.voices import (
     measure_is_polyphonic,
     measure_lanes,
@@ -52,12 +53,12 @@ def _measure_emission_lanes(
 ) -> list[list[Event]] | None:
     """返回按声线拆分的事件列表（含补全休止符）；无需拆分时返回 None。
 
-    - flatten：一律不拆分（旧拍平行为）。
+    - flatten：先合并可共享时值与记号的同步音，无法安全合并时仍保留声线。
     - auto：仅当不同 voice 在同一 staff 上时间重叠（真复调）才拆分；
       OMR 伪拆的顺序 voice 仍合并为单线。
     """
     if polyphony_mode == "flatten":
-        return None
+        measure = _merge_measure(measure)
     lanes = measure_lanes(measure)
     if len(lanes) < 2:
         return None
@@ -90,12 +91,11 @@ def _measure_event_groups(
     has_leading_declaration: bool,
 ) -> list[list[Event]]:
     measure = measures[index]
+    if polyphony_mode == "flatten":
+        measure = _merge_measure(measure)
     lanes = _measure_emission_lanes(measure, polyphony_mode)
     if lanes is not None:
         return lanes
-    if polyphony_mode == "flatten" and measure_is_polyphonic(measure):
-        return [measure.events]
-
     events = _single_lane_events(measure.events)
     if events:
         return [events]
