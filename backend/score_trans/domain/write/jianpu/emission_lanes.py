@@ -81,6 +81,8 @@ def _single_lane_events(source: list[Event]) -> list[Event]:
                 hidden_end = max(hidden_end, event.start + event.duration)
         else:
             visible.append(event)
+    if not visible:
+        return []
     return _fill_lane_gaps(hidden_end, visible)
 
 

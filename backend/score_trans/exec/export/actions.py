@@ -21,7 +21,7 @@ from ...models.export.schemas import (
     ExportRenderedPdfRequest,
     ExportResponse,
 )
-from ...models.score import JianpuScore
+from ...models.score import DocumentState, JianpuScore
 from ...services.export.export_service import ExportService
 from ...services.export.notation import prepare_playback, write_musicxml_text
 from ...services.export.page_output import (
@@ -31,6 +31,22 @@ from ...services.export.page_output import (
 )
 from ...services.files.upload_service import UploadService
 from ...services.jianpu.conversion import MusicXmlConverter
+
+
+def _set_page_metadata(
+    scores: list[JianpuScore],
+    page_index: int,
+    page_count: int,
+    page_name: str,
+    source_names: tuple[str, ...],
+) -> None:
+    for score in scores:
+        score.page_index = page_index
+        score.page_count = page_count
+        score.page_input_file_name = page_name
+        score.source_page_names = (
+            source_names if page_index == 0 and score.part_index == 0 else ()
+        )
 
 
 class ExportActions:
@@ -69,8 +85,16 @@ class ExportActions:
                 raise MissingFileError(file_id, "MusicXML ")
             paths.append(path)
         scores = []
-        for path in paths:
-            scores.extend(self.converter.build_scores(path, target_key=req.target_key))
+        state = DocumentState()
+        source_names = tuple(path.name for path in paths)
+        for page_index, path in enumerate(paths):
+            page_scores = self.converter.build_scores(
+                path, target_key=req.target_key, document_state=state
+            )
+            _set_page_metadata(
+                page_scores, page_index, len(paths), path.name, source_names
+            )
+            scores.extend(page_scores)
         return paths[0].stem, scores
 
     def export_midi(self, req: ExportMidiRequest) -> ExportResponse:
