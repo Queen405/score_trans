@@ -14,6 +14,54 @@ from ...score.voices import (
 
 logger = logging.getLogger(__name__)
 
+_CROSS_SLUR_PREFIX = "score-trans-cross:"
+_InstrumentKey = tuple[object, ...]
+
+
+def _instrument_key(score: JianpuScore, index: int) -> _InstrumentKey:
+    if score.musicxml_part_id:
+        return ("xml", score.musicxml_part_id)
+    if score.part_group is not None:
+        return ("group", score.page_index, score.part_group)
+    return ("score", index)
+
+
+def _pair_event_slur(
+    event: Event,
+    pending: dict[tuple[_InstrumentKey, str], list[tuple[int, Event, LaneKey]]],
+    instrument: _InstrumentKey,
+    score_index: int,
+    linked: int,
+) -> int:
+    if event.slur_stop:
+        candidates = pending.get((instrument, event.slur_close_id or "1"), [])
+        if candidates:
+            source_index, opening, source_lane = candidates.pop()
+            if source_index != score_index or source_lane != lane_key(event):
+                linked += 1
+                marker = f"{_CROSS_SLUR_PREFIX}{linked}"
+                opening.slur_open_id = marker
+                event.slur_close_id = marker
+    if event.slur_start:
+        key = (instrument, event.slur_open_id or "1")
+        pending.setdefault(key, []).append((score_index, event, lane_key(event)))
+    return linked
+
+
+def _scores_with_cross_links(scores: list[JianpuScore]) -> list[JianpuScore]:
+    """在拆声线前配对跨 score/voice 的 slur，并标记给局部写出器保留。"""
+    adjusted = deepcopy(scores)
+    pending: dict[tuple[_InstrumentKey, str], list[tuple[int, Event, LaneKey]]] = {}
+    linked = 0
+    for score_index, score in enumerate(adjusted):
+        instrument = _instrument_key(scores[score_index], score_index)
+        for measure in score.measures:
+            for event in measure.events:
+                linked = _pair_event_slur(
+                    event, pending, instrument, score_index, linked
+                )
+    return adjusted
+
 
 def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
     adjusted = deepcopy(score)
@@ -50,6 +98,17 @@ def _score_with_serializable_slurs(score: JianpuScore) -> JianpuScore:
     return adjusted
 
 
+def _clear_event_tie(event: Event, pending: dict[LaneKey, Event]) -> None:
+    key = lane_key(event)
+    previous = pending.pop(key, None)
+    if previous and not event.tie_stop:
+        previous.tie_start = False
+    if event.tie_stop and previous is None:
+        event.tie_stop = False
+    if event.tie_start:
+        pending[key] = event
+
+
 def _drop_unpaired_tie_starts(score: JianpuScore) -> None:
     """简谱的 ~ 会自动连接下一音。原谱未明确续接时保留下一音的重新起奏。"""
     pending: dict[LaneKey, Event] = {}
@@ -61,12 +120,9 @@ def _drop_unpaired_tie_starts(score: JianpuScore) -> None:
             measure.span_duration > measure.duration and measure_is_polyphonic(measure)
         )
         for event in measure.events:
-            key = lane_key(event)
-            previous = pending.pop(key, None)
-            if previous and not event.tie_stop:
-                previous.tie_start = False
-            if event.tie_start:
-                pending[key] = event
+            _clear_event_tie(event, pending)
+    for event in pending.values():
+        event.tie_start = False
 
 
 def _events_grouped_by_voice(events: list[Event]) -> list[Event]:
@@ -124,12 +180,24 @@ def _normalize_event(measure: Measure, event: Event) -> None:
         event.dynamic = None
 
 
+def _is_cross_linked(event: Event) -> bool:
+    opening = event.slur_start and (event.slur_open_id or "").startswith(
+        _CROSS_SLUR_PREFIX
+    )
+    closing = event.slur_stop and (event.slur_close_id or "").startswith(
+        _CROSS_SLUR_PREFIX
+    )
+    return bool(opening or closing)
+
+
 def _match_links(
     event: Event, pending: dict[LaneKey, Event], current_lane: LaneKey
 ) -> tuple[int, int]:
     dropped_starts = dropped_stops = 0
     source_start = event.slur_start
     source_stop = event.slur_stop
+    if _is_cross_linked(event):
+        return 0, 0
     event.slur_start = False
     event.slur_stop = False
 

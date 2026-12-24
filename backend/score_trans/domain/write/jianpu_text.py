@@ -28,6 +28,7 @@ from ..score.voices import (
     preserve_voice_scores,
 )
 from .jianpu.emission_lanes import serializable_score
+from .jianpu.serializable_links import _scores_with_cross_links
 from .jianpu.notation_body import _score_to_jianpu_text
 from .jianpu.octave_ranges import prepare_octave_ranges
 from .jianpu.part_groups import group_suffixes
@@ -176,6 +177,7 @@ def _prepare_scores(
     voice_plan: VoicePlan | None,
     standalone: bool,
 ) -> tuple[list[JianpuScore], PolyphonyMode]:
+    scores = _scores_with_cross_links(scores)
     polyphony_mode = _lyric_polyphony_mode(scores, polyphony_mode)
     if polyphony_mode == "preserve":
         scores = preserve_voice_scores(scores, voice_plan=voice_plan)
