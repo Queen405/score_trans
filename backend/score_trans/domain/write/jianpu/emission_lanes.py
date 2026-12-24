@@ -12,6 +12,7 @@ from fractions import Fraction
 
 from ....models.common.types import PolyphonyMode
 from ....models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure
+from ...notation.measure_meter import effective_meter
 from ...notation.render_notation import _merge_measure
 from ...score.voices import (
     measure_is_polyphonic,
@@ -134,8 +135,7 @@ def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
         return
     first = score.measures[0]
     current_key = first.target_key
-    current_beats = first.beats_per_measure
-    current_beat_type = first.beat_type
+    current_beats, current_beat_type = effective_meter(first)
     current_tempo = score.tempo or DEFAULT_TEMPO
     index = 0
     while index < len(score.measures):
@@ -145,13 +145,10 @@ def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
         if measure.target_key != current_key:
             lead_tokens.append(f"1={measure.target_key}")
             current_key = measure.target_key
-        if (
-            measure.beats_per_measure != current_beats
-            or measure.beat_type != current_beat_type
-        ):
-            lead_tokens.append(f"{measure.beats_per_measure}/{measure.beat_type}")
-            current_beats = measure.beats_per_measure
-            current_beat_type = measure.beat_type
+        measure_beats, measure_beat_type = effective_meter(measure)
+        if (measure_beats, measure_beat_type) != (current_beats, current_beat_type):
+            lead_tokens.append(f"{measure_beats}/{measure_beat_type}")
+            current_beats, current_beat_type = measure_beats, measure_beat_type
 
         prefix = "|: " if index == 0 and measure.repeat_start else ""
         yield WrittenMeasure(index, measure, lead_tokens, tempo_line, prefix)

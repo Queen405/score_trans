@@ -141,7 +141,7 @@ def fill_voice_measure(
 ) -> Measure:
     staff, voice = lane
     beat = Fraction(4, measure.beat_type)
-    if not keep_measure_rests:
+    if not keep_measure_rests and not measure.implicit:
         span = max(span, beat * measure.beats_per_measure)
     events = _filled_events(measure, timed, span, keep_measure_rests)
     for event in events:

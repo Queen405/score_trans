@@ -5,6 +5,7 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import replace
 
+from ....domain.notation.measure_meter import effective_meter
 from ....models.common.errors import RenderError
 from ....models.score import DEFAULT_TEMPO, JianpuScore
 from .continuation_headers import _plan_continuation
@@ -78,11 +79,8 @@ def _score_key_meter(score: JianpuScore) -> tuple[str, str, str]:
     if not score.measures:
         return f"1={score.target_key}", str(score.beats), str(score.beat_type)
     first = score.measures[0]
-    return (
-        f"1={first.target_key}",
-        str(first.beats_per_measure),
-        str(first.beat_type),
-    )
+    beats, beat_type = effective_meter(first)
+    return f"1={first.target_key}", str(beats), str(beat_type)
 
 
 def _score_meta_block(

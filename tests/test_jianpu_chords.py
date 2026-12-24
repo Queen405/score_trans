@@ -869,13 +869,13 @@ def test_special_kind_text_labels_roundtrip_and_transpose() -> None:
 <score-partwise version="4.0">
   <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
   <part id="P1">
-    <measure number="1">
+    <measure number="1" implicit="no">
       <attributes><divisions>12</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
       <harmony><root><root-step>C</root-step></root><kind text="7(#5 &amp; #9)">dominant</kind></harmony>
       <note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><type>whole</type></note>
       <harmony><root><root-step>C</root-step></root><kind text="&lt;&gt;&amp;&quot;">none</kind></harmony>
     </measure>
-    <measure number="2">
+    <measure number="2" implicit="no">
       <harmony><root><root-step>G</root-step></root><kind text="add 9">major</kind><offset>8</offset></harmony>
       <note><pitch><step>G</step><octave>4</octave></pitch><duration>12</duration><type>whole</type></note>
       <harmony><root><root-step>F</root-step><root-alter>1</root-alter></root><kind>major</kind><bass><bass-step>C</bass-step><bass-alter>1</bass-alter></bass><offset>-3</offset></harmony>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ....domain.notation.measure_meter import effective_meter
 from ....models.score import (
     Measure,
 )
@@ -14,7 +15,8 @@ from .style import PublicationStyle
 
 
 def _measure_attribute_labels(measure: Measure) -> tuple[str, str]:
-    return f"1={measure.target_key}", f"{measure.beats_per_measure}/{measure.beat_type}"
+    beats, beat_type = effective_meter(measure)
+    return f"1={measure.target_key}", f"{beats}/{beat_type}"
 
 
 def _measure_number_baseline(style: PublicationStyle) -> float:

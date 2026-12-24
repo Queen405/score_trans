@@ -29,6 +29,15 @@ from .tuplet_spans import TupletState
 logger = logging.getLogger(__name__)
 
 
+def _is_implicit_measure(
+    xml_measure: ET.Element, index: int, measure_count: int
+) -> bool:
+    return xml_measure.get("implicit", "").lower() != "no" and index in {
+        1,
+        measure_count,
+    }
+
+
 def _parse_single_part(part: ET.Element, context: PartContext) -> JianpuScore:
     ns, target_key = context.ns, context.target_key
     extracted_title, instrument_profile = context.title, context.instrument_profile
@@ -47,7 +56,8 @@ def _parse_single_part(part: ET.Element, context: PartContext) -> JianpuScore:
 
     tuplets = TupletState.from_part(part, ns)
 
-    for index, xml_measure in enumerate(part.findall(_q(ns, "measure")), start=1):
+    xml_measures = part.findall(_q(ns, "measure"))
+    for index, xml_measure in enumerate(xml_measures, start=1):
         measure_tempo = declarations.tempos.get(index)
         _update_attributes(context, xml_measure, index, state, score)
         if index == 1:
@@ -60,6 +70,7 @@ def _parse_single_part(part: ET.Element, context: PartContext) -> JianpuScore:
         _read_measure_structure(xml_measure, ns, measure)
         context.index = index
         _read_measure_events(xml_measure, context, measure, tuplets)
+        measure.implicit |= _is_implicit_measure(xml_measure, index, len(xml_measures))
         _normalize_measure(measure, measure.beats_per_measure, measure.beat_type)
         score.measures.append(measure)
 
@@ -123,15 +134,14 @@ def _infer_slide_direction(start: Event, stop: Event) -> None:
     stop.slide_direction = direction
 
 
-def _normalize_measure(
+def _validate_measure_span(
     measure: Measure,
-    beats: int,
-    beat_type: int,
+    target: Fraction,
+    actual: Fraction,
     *,
-    pad_empty: bool = False,
+    pad_empty: bool,
+    partial: bool,
 ) -> None:
-    target = Fraction(beats * 4, beat_type)
-    actual = measure.span_duration
     if actual < target:
         if pad_empty and actual == 0:
             measure.events.append(
@@ -143,24 +153,42 @@ def _normalize_measure(
                     measure_rest=True,
                 )
             )
-        else:
+        elif not partial:
             measure.validation_errors.append(f"小节少拍：实际 {actual}，目标 {target}")
     elif actual > target:
         measure.validation_errors.append(f"小节超拍：实际 {actual}，目标 {target}")
 
-    beat_duration = Fraction(4, beat_type)
-    measure.duration = target
+
+def _normalize_measure(
+    measure: Measure,
+    beats: int,
+    beat_type: int,
+    *,
+    pad_empty: bool = False,
+    preserve_span: bool = False,
+) -> None:
+    full_target = Fraction(beats * 4, beat_type)
+    actual = measure.span_duration
+    partial = measure.implicit and actual <= full_target
+    target = (measure.duration if preserve_span else actual) if partial else full_target
+    _validate_measure_span(
+        measure, target, actual, pad_empty=pad_empty, partial=partial
+    )
     measure.beats_per_measure = beats
     measure.beat_type = beat_type
+    beat_duration = Fraction(4, measure.beat_type)
+    measure.duration = target
     measure.beats = [
         Beat(index=index + 1, duration=beat_duration, start=index * beat_duration)
-        for index in range(beats)
+        for index in range(measure.beats_per_measure)
     ]
     cursor = Fraction(0, 1)
     for event in measure.events:
         if event.start is None:
             event.start = cursor
-        beat_index = min(beats - 1, max(0, int(event.start / beat_duration)))
+        beat_index = min(
+            measure.beats_per_measure - 1, max(0, int(event.start / beat_duration))
+        )
         measure.beats[beat_index].events.append(event)
         cursor = event.start + event.duration
 
@@ -210,6 +238,7 @@ def _staff_measure(measure: Measure) -> Measure:
         new_page=measure.new_page,
         new_system=measure.new_system,
         source_page_index=measure.source_page_index,
+        implicit=measure.implicit,
     )
     return staff_measure
 
@@ -233,6 +262,7 @@ def _filter_staff(measure: Measure, staff: str, staff_index: int) -> Measure:
         staff_measure.beats_per_measure,
         staff_measure.beat_type,
         pad_empty=True,
+        preserve_span=staff_measure.implicit,
     )
     return staff_measure
 

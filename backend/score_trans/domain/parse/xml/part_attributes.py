@@ -214,6 +214,7 @@ def _new_measure(
         tempo_declared=declared,
         source_key=current_key,
         target_key=effective_target,
+        implicit=xml_measure.get("implicit", "").lower() == "yes",
     )
     measure.text_blocks.append(
         TextBlock(

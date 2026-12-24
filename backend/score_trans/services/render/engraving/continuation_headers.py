@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ....domain.notation.measure_meter import effective_meter
 from .fonts import font_registry
 from .header_text import (
     _BoundedTextStyle,
@@ -66,7 +67,8 @@ def _continuation_meta(
     )
     if measure is None:
         return None
-    label = f"1={measure.target_key}    {measure.beats_per_measure}/{measure.beat_type}"
+    beats, beat_type = effective_meter(measure)
+    label = f"1={measure.target_key}    {beats}/{beat_type}"
     return _text(
         "continuation-meta",
         style.margin_left,

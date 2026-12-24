@@ -244,6 +244,8 @@ class Measure:
     syntax_error: str | None = None
     # 跨页补出的静默小节不属于任何可编辑源码。
     absent_part: bool = False
+    # MusicXML 弱起或首尾不完全小节按实际跨度计时。
+    implicit: bool = False
 
     def __post_init__(self) -> None:
         # 版面可以重编号，原始小节号仍用于定位 MusicXML。
