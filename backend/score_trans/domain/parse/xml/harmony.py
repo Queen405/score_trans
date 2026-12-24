@@ -6,7 +6,7 @@ from fractions import Fraction
 import logging
 import xml.etree.ElementTree as ET
 
-from ....models.score import TextBlock
+from ....models.score import Measure, TextBlock
 from ....utils.warnings import localized_warning
 from ...notation.harmony import ChordSpec, chord_to_textblock
 from ...notation.harmony_degrees import ChordDegree
@@ -57,7 +57,7 @@ def _position(
         offset = Fraction(offset_raw)
     except (ValueError, ZeroDivisionError):
         offset = Fraction(0)
-    return max(Fraction(0), Fraction(start) + offset / max(1, divisions))
+    return Fraction(start) + offset / max(1, divisions)
 
 
 def _read_degree(degree: ET.Element) -> ChordDegree | None:
@@ -143,17 +143,40 @@ def _block_from_group(
     )
 
 
+def _valid_position(
+    harmony: ET.Element,
+    ns: str,
+    start: Fraction,
+    measure: Measure,
+    divisions: int,
+) -> Fraction | None:
+    position = _position(harmony, ns, start, divisions)
+    if Fraction(0) <= position < measure.duration:
+        return position
+    localized_warning(
+        logger,
+        "warning.harmonyOffset",
+        "第 %s 小节和弦起点 %s 超出小节时长 %s，已忽略该和弦",
+        measure=measure.display_number,
+        position=str(position),
+        duration=str(measure.duration),
+    )
+    return None
+
+
 def parse_musicxml_harmonies(
     harmony: ET.Element,
     ns: str,
     start: Fraction,
-    measure_number: str | int | None,
+    measure: Measure,
     divisions: int,
 ) -> list[TextBlock]:
     """解析一个 <harmony>（含 arrangement="vertical" 多 <root> 叠置组）为和弦块列表。"""
     if harmony.get("print-object") == "no":
         return []
-    position = _position(harmony, ns, start, divisions)
+    position = _valid_position(harmony, ns, start, measure, divisions)
+    if position is None:
+        return []
     staff = _text(harmony.find(_q(ns, "staff")))
     voice = _text(harmony.find(_q(ns, "voice")))
     groups = _harmony_groups(harmony)
@@ -174,7 +197,7 @@ def parse_musicxml_harmonies(
         return []
     out: list[TextBlock] = []
     for group in groups:
-        block = _block_from_group(group, ns, position, measure_number, staff)
+        block = _block_from_group(group, ns, position, measure.display_number, staff)
         if block is not None:
             block.direction_voice = voice
             out.append(block)

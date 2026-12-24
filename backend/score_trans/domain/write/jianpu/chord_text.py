@@ -29,6 +29,7 @@ def _measure_blocks(measure: Measure, lane: int) -> list[TextBlock]:
         if block.role == "chord"
         and block.bbox is None
         and (block.direction_lane or 1) == lane
+        and Fraction(0) <= (block.start or Fraction(0)) < measure.duration
         and block.text.strip()
     ]
     return sorted(blocks, key=lambda b: b.start or Fraction(0))
@@ -51,12 +52,10 @@ def _lane_text(measure: Measure, lane: int) -> str:
             if candidate is not None and candidate > start:
                 target_next = candidate
         if target_next is None:
-            target_next = (
-                measure.duration if measure.duration > start else start + Fraction(1)
-            )
+            target_next = measure.duration
         delta = target_next - cursor
         if delta <= 0:
-            delta = Fraction(1, 4)
+            continue
         tokens.append(_chord_token(delta, block.text))
         cursor += delta
     return " ".join(tokens)

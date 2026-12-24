@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from ....models.common.messages import msg
-from ....models.score import JianpuScore
+from ....models.score import JianpuScore, Measure
 from ...notation.harmony import chord_spec_from_label, chord_to_textblock
 from ..notation_types import JianpuSyntaxError, _source_token, _Token
 from .chord_words import chord_segment, mask_inline_groups, split_outside
@@ -29,21 +30,32 @@ class _ParsedChords:
     segment_tokens: list[_Token] = field(default_factory=list)
 
 
+def _inline_group_end(text: str, start: int) -> int | None:
+    opener = text[start]
+    close = "}" if opener == "{" else "$"
+    end = text.find(close, start + 1)
+    if end == -1 or opener in text[start + 1 : end] or "\n" in text[start:end]:
+        return None
+    return end + 1
+
+
+def _is_block_slash(text: str, index: int) -> bool:
+    before_ok = index == 0 or text[index - 1] in " \t\r\n"
+    after_ok = index + 1 == len(text) or text[index + 1] in " \t\r\n"
+    return before_ok and after_ok
+
+
 def find_chord_block_end(text: str, start: int) -> int | None:
     i = start
     while i < len(text):
         ch = text[i]
         if ch in "{$":
-            close = "}" if ch == "{" else "$"
-            j = text.find(close, i + 1)
-            if j != -1 and ch not in text[i + 1 : j] and "\n" not in text[i:j]:
-                i = j + 1
+            group_end = _inline_group_end(text, i)
+            if group_end is not None:
+                i = group_end
                 continue
-        elif ch == "/":
-            before_ok = i == 0 or text[i - 1] in " \t\r\n"
-            after_ok = i + 1 == len(text) or text[i + 1] in " \t\r\n"
-            if before_ok and after_ok:
-                return i
+        elif ch == "/" and _is_block_slash(text, i):
+            return i
         i += 1
     return None
 
@@ -97,32 +109,26 @@ def _duplicate_chord_block(
     )
 
 
-def _check_chord_tail(
+def _chord_tail_error(
     text: str,
     first: re.Match[str],
     close: int | None,
     block_end: int,
-    parsed: _ParsedChords,
-    strict: bool,
-) -> None:
+) -> JianpuSyntaxError | None:
     header = _source_token(text, first.start(), first.end(), "/C:")
     if close is None:
-        err = JianpuSyntaxError(header, msg("diagnostic.chordBlockEnd"))
-        _raise_or_record(parsed, err, 0, strict)
-        return
+        return JianpuSyntaxError(header, msg("diagnostic.chordBlockEnd"))
     trailing = text[block_end:].lstrip()
-    if trailing and not trailing.startswith("/L:"):
-        trailing_raw = text[block_end:]
-        tpos = (
-            len(text)
-            - len(trailing_raw)
-            + (len(trailing_raw) - len(trailing_raw.lstrip()))
-        )
-        err = JianpuSyntaxError(
-            _source_token(text, tpos, tpos + 1, trailing[:1]),
-            msg("diagnostic.chordBlockTail"),
-        )
-        _raise_or_record(parsed, err, 0, strict)
+    if not trailing or trailing.startswith("/L:"):
+        return None
+    trailing_raw = text[block_end:]
+    tpos = (
+        len(text) - len(trailing_raw) + (len(trailing_raw) - len(trailing_raw.lstrip()))
+    )
+    return JianpuSyntaxError(
+        _source_token(text, tpos, tpos + 1, trailing[:1]),
+        msg("diagnostic.chordBlockTail"),
+    )
 
 
 def _segment_token(text: str, raw_seg: str, seg_offset: int, seg_index: int) -> _Token:
@@ -192,12 +198,47 @@ def extract_chord_block(text: str, *, strict: bool = True) -> tuple[_ParsedChord
     close = find_chord_block_end(text, first.end())
     block_end = len(text) if close is None else close + 1
     parsed = _ParsedChords()
-    _check_chord_tail(text, first, close, block_end, parsed, strict)
+    tail_error = _chord_tail_error(text, first, close, block_end)
+    if tail_error is not None:
+        _raise_or_record(parsed, tail_error, 0, strict)
     body_end = close if close is not None else len(text)
     _fill_chord_segments(
         text, text[first.end() : body_end], first.end(), parsed, strict
     )
     return parsed, mask_chord_span(text, first.start(), block_end)
+
+
+def _apply_chord_entry(
+    measure: Measure,
+    lane_index: int,
+    entry: tuple[Fraction, Fraction, str, _Token],
+) -> JianpuSyntaxError | None:
+    start, delta, label, token = entry
+    if label == "0":
+        return None
+    if delta <= 0 or start < 0 or start >= measure.duration:
+        return JianpuSyntaxError(token, msg("diagnostic.chordOut"))
+    try:
+        spec = chord_spec_from_label(label)
+    except ValueError:
+        return JianpuSyntaxError(token, msg("diagnostic.chordToken", value=label))
+    measure.text_blocks.append(
+        chord_to_textblock(
+            spec, start, lane=lane_index, measure_number=measure.display_number
+        )
+    )
+    return None
+
+
+def _measure_chord_errors(
+    measure: Measure,
+    lanes: list[list[tuple[Fraction, Fraction, str, _Token]]],
+) -> Iterator[JianpuSyntaxError]:
+    for lane_index, entries in enumerate(lanes, 1):
+        for entry in entries:
+            error = _apply_chord_entry(measure, lane_index, entry)
+            if error is not None:
+                yield error
 
 
 def apply_chords(
@@ -221,31 +262,8 @@ def apply_chords(
             err = JianpuSyntaxError(anchor, msg("diagnostic.chordOverflow"))
             _report_chord_error(recovery, max(0, total - 1), total, err)
             break
-        measure = score.measures[seg_index]
-        for lane_index, entries in enumerate(lanes, 1):
-            for start, delta, label, token in entries:
-                if label == "0":
-                    continue
-                if delta <= 0 or start < 0 or start > measure.duration:
-                    err = JianpuSyntaxError(token, msg("diagnostic.chordOut"))
-                    _report_chord_error(recovery, seg_index, total, err)
-                    continue
-                try:
-                    spec = chord_spec_from_label(label)
-                except ValueError:
-                    err = JianpuSyntaxError(
-                        token, msg("diagnostic.chordToken", value=label)
-                    )
-                    _report_chord_error(recovery, seg_index, total, err)
-                    continue
-                measure.text_blocks.append(
-                    chord_to_textblock(
-                        spec,
-                        start,
-                        lane=lane_index,
-                        measure_number=measure.display_number,
-                    )
-                )
+        for error in _measure_chord_errors(score.measures[seg_index], lanes):
+            _report_chord_error(recovery, seg_index, total, error)
 
 
 def _fallback_token(score: JianpuScore) -> _Token:

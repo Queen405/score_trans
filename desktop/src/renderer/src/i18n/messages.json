@@ -11,6 +11,7 @@
   "diagnostic.chordOut": ["和弦起点超出小节范围，请检查拍位与前缀", "Chord start position exceeds the measure span. Check the beat position."],
   "diagnostic.chordOverflow": ["和弦块的小节段数不能超过该分谱的旋律小节数", "Chord block has more measure segments than the melody measures in this part."],
   "diagnostic.chordToken": ["和弦词项无效：{value}，请写和弦名如 {C}、q{Am7} 或纯推进 0", "Invalid chord token: {value}. Use a chord label like {C}, q{Am7}, or an advance like 0."],
+  "warning.harmonyOffset": ["第 {measure} 小节和弦起点 {position} 超出小节时长 {duration}，已忽略该和弦", "Chord position {position} in measure {measure} is outside the measure duration {duration}. The chord was ignored."],
   "warning.harmonyUnsupported": ["忽略不支持的无根音和弦标记：{value}", "Ignored unsupported rootless harmony symbol: {value}"],
   "diagnostic.chordSlide": ["古筝有时值滑音 ^lh 只能连接两个单音，不能连接和弦", "A slide ^lh must connect two single notes, not chords."],
   "diagnostic.context.instrument": ["此前乐器模式设置无效，当前预览沿用最近有效设置（未设置时使用默认值）。", "Invalid earlier instrument. Preview uses the last valid setting or its default."],

@@ -245,7 +245,7 @@ def test_strict_rejects_invalid_chord_blocks(block: str) -> None:
         parse_jianpu_score(text)
 
 
-def test_chord_delta_may_cross_measure_end_and_start_boundary_allowed() -> None:
+def test_chord_delta_may_cross_measure_end_but_start_must_be_inside() -> None:
     # h{Am7} starts at beat 3 and advances 2 beats to 5; start=3 is inside 4/4.
     text = "1=C\n4/4\n1 2 3 4 |\n/C: q0 q0 q0 q0 q0 q0 h{Am7} /"
     score = parse_jianpu_score(text)
@@ -253,11 +253,9 @@ def test_chord_delta_may_cross_measure_end_and_start_boundary_allowed() -> None:
         (b.text, b.start) for b in score.measures[0].text_blocks if b.role == "chord"
     ]
     assert got == [("Am7", Fraction(3))]
-    # start == measure.duration is on the boundary and round-trips.
     edge = "1=C\n4/4\n1 2 3 4 |\n/C: h{C} h{Am7} {F} /"
-    edge_score = parse_jianpu_score(edge)
-    rt = parse_jianpu_score(score_to_jianpu_text(edge_score))
-    assert _chord_blocks(edge_score) == _chord_blocks(rt)
+    with pytest.raises(JianpuSyntaxError):
+        parse_jianpu_score(edge)
 
 
 def test_transpose_chord_labels_keep_prefix_bars_and_lanes() -> None:
@@ -1002,7 +1000,7 @@ def test_vertical_stacked_harmony_groups_and_frame_companion_dedup() -> None:
       <harmony arrangement="vertical"><root><root-step>B</root-step><root-alter>-1</root-alter></root><kind text="6">major-sixth</kind><root><root-step>G</root-step></root><kind text="m">minor</kind></harmony>
       <harmony print-frame="yes"><root><root-step>B</root-step><root-alter>-1</root-alter></root><kind text="6">major-sixth</kind><frame><frame-strings>6</frame-strings></frame></harmony>
       <note><pitch><step>G</step><octave>4</octave></pitch><duration>16</duration><type>whole</type></note>
-      <harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>
+      <harmony><root><root-step>C</root-step></root><kind>major</kind><offset>-8</offset></harmony>
     </measure>
   </part>
 </score-partwise>
@@ -1018,10 +1016,10 @@ def test_vertical_stacked_harmony_groups_and_frame_companion_dedup() -> None:
     ]
     assert blocks == [
         ("Bb6", Fraction(0), 1),
-        ("C", Fraction(4), 1),
+        ("C", Fraction(2), 1),
         ("Gm", Fraction(0), 2),
     ]
-    assert c_line == "/C: w{Bb6} {C} & w{Gm} /"  # 框图伴随的重复 Bb6 已去重
+    assert c_line == "/C: h{Bb6} h{C} & w{Gm} /"  # 框图伴随的重复 Bb6 已去重
     out_xml = jianpu_to_musicxml(text)
     root = ET.fromstring(out_xml)
     hs = [h for m in root.findall("./part/measure") for h in m if h.tag == "harmony"]

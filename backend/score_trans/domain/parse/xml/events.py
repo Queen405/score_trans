@@ -183,7 +183,11 @@ class _MeasureReader:
             return
         if tag == "harmony":
             blocks = parse_musicxml_harmonies(
-                child, self.ns, self.cursor, self.measure.display_number, self.divisions
+                child,
+                self.ns,
+                self.cursor,
+                self.measure,
+                self.divisions,
             )
             _append_harmony_blocks(self.measure, blocks)
             return
