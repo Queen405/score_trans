@@ -12,6 +12,7 @@ from ....models.common.messages import msg
 from ....models.score import JianpuScore, Measure
 from ...notation.harmony import chord_spec_from_label, chord_to_textblock
 from ..notation_types import JianpuSyntaxError, _source_token, _Token
+from .chord_scope import _chord_search_text
 from .chord_words import chord_segment, mask_inline_groups, split_outside
 
 if TYPE_CHECKING:
@@ -188,9 +189,11 @@ def _fill_chord_segments(
 
 
 def extract_chord_block(text: str, *, strict: bool = True) -> tuple[_ParsedChords, str]:
-    starts = list(_CHORD_LINE_RE.finditer(text))
+    search_text = _chord_search_text(text)
+    starts = list(_CHORD_LINE_RE.finditer(search_text))
     if not starts:
-        return _no_line_chord_block(text, strict)
+        parsed, _ = _no_line_chord_block(search_text, strict)
+        return parsed, text
     if len(starts) > 1:
         return _duplicate_chord_block(text, starts, strict)
 

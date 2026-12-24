@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-import re
 
 from ...models.common.types import AccidentalMode
 from ...models.jianpu.types import RekeyResult, RekeySkipReason
-from ..parse.jianpu_text import parse_jianpu_score
+from ..parse.jianpu_text import parse_jianpu_parts
+from .protected_blocks import _protect_blocks, _restore_blocks
 from .rekey_anchors import _build_rekey_mappings, _to_utf16_mappings
 from .rekey_keys import (
     _changed_segments,
@@ -54,7 +54,7 @@ def rekey_text(
     路径 2 也定不出区间，此时返回 unresolvable_key_change。
     """
     try:
-        parse_jianpu_score(text)
+        parse_jianpu_parts(text)
     except Exception as exc:  # noqa: BLE001
         logger.warning("解析简谱失败：%s", exc)
         return RekeyResult(text, "parse_error", str(exc))
@@ -62,12 +62,34 @@ def rekey_text(
     return _rewrite_score(text, previous_text, accidental_mode)
 
 
-def _split_lyric_block(text: str) -> tuple[str, str]:
-    """把尾部 /L: 或 /C: 块整体切出保护：换调号保持音高时块内字母和弦不改写。"""
-    for match in re.finditer(r"(?m)^[ \t]*(/(?:L|C):)", text):
-        slash_at = match.start(1)
-        return text[:slash_at], text[slash_at:]
-    return text, ""
+def _rewrite_score(
+    text: str, previous_text: str, accidental_mode: AccidentalMode
+) -> RekeyResult:
+    normalized = _normalize_newlines(text)
+    previous_normalized = _normalize_newlines(previous_text)
+    full_normalized = normalized
+    normalized, protected_blocks = _protect_blocks(normalized)
+    previous_normalized, _ = _protect_blocks(previous_normalized)
+    scan_normalized = normalized
+    previous_scan_normalized = previous_normalized
+
+    # 先试管辖调路径。它必须早于 new_tokens 判空：删掉唯一调号后新文本已无 token，
+    # 但那恰恰是需要回退到 _DEFAULT_KEY 的情形。
+    rewritten = _rekey_by_governing_key(
+        previous_scan_normalized, scan_normalized, accidental_mode
+    )
+    if rewritten is not None:
+        return _mapped_result(
+            text, rewritten, scan_normalized, protected_blocks, full_normalized
+        )
+
+    return _by_segments(
+        text,
+        previous_scan_normalized,
+        scan_normalized,
+        protected_blocks,
+        accidental_mode,
+    )
 
 
 def _rekey_by_governing_key(
@@ -174,7 +196,7 @@ def _by_segments(
     text: str,
     previous_scan_normalized: str,
     scan_normalized: str,
-    lyric_block: str,
+    protected_blocks: list[str],
     accidental_mode: AccidentalMode,
 ) -> RekeyResult:
     normalized = scan_normalized
@@ -196,21 +218,23 @@ def _by_segments(
     # 区间互不重叠，倒序应用可让尚未处理的区间偏移保持有效。
     for segment in reversed(segments):
         _apply_segment(lines, segment, accidental_mode)
-    return RekeyResult(newline.join(("\n".join(lines) + lyric_block).split("\n")))
+    output = _restore_blocks("\n".join(lines), protected_blocks)
+    return RekeyResult(newline.join(output.split("\n")))
 
 
 def _mapped_result(
     text: str,
     rewritten: str,
     scan_normalized: str,
-    lyric_block: str,
+    protected_blocks: list[str],
     full_normalized: str,
 ) -> RekeyResult:
     newline = _detect_newline(text)
     if rewritten == scan_normalized:
         # 纯调号编辑但无改动：调号序列没变，或新旧管辖调本就相同。
         return RekeyResult(text)
-    output = newline.join((rewritten + lyric_block).split("\n"))
+    restored = _restore_blocks(rewritten, protected_blocks)
+    output = newline.join(restored.split("\n"))
     mapping = _build_rekey_mappings(full_normalized, output)
     return RekeyResult(
         output,
@@ -222,29 +246,3 @@ def _mapped_result(
 
 def _content_keys(keys: list[str], line: str) -> list[str]:
     return [key for key, char in zip(keys, line, strict=True) if not char.isspace()]
-
-
-def _rewrite_score(
-    text: str, previous_text: str, accidental_mode: AccidentalMode
-) -> RekeyResult:
-    normalized = _normalize_newlines(text)
-    previous_normalized = _normalize_newlines(previous_text)
-    full_normalized = normalized
-    normalized, lyric_block = _split_lyric_block(normalized)
-    previous_normalized, _previous_lyric_block = _split_lyric_block(previous_normalized)
-    scan_normalized = normalized
-    previous_scan_normalized = previous_normalized
-
-    # 先试管辖调路径。它必须早于 new_tokens 判空：删掉唯一调号后新文本已无 token，
-    # 但那恰恰是需要回退到 _DEFAULT_KEY 的情形。
-    rewritten = _rekey_by_governing_key(
-        previous_scan_normalized, scan_normalized, accidental_mode
-    )
-    if rewritten is not None:
-        return _mapped_result(
-            text, rewritten, scan_normalized, lyric_block, full_normalized
-        )
-
-    return _by_segments(
-        text, previous_scan_normalized, scan_normalized, lyric_block, accidental_mode
-    )

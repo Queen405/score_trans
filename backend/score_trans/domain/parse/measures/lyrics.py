@@ -36,7 +36,7 @@ def _find_lyric_block_end(text: str, start: int) -> int | None:
         (
             match.start()
             for match in _LYRIC_SLASH_PATTERN.finditer(text, start)
-            if match[0] == "/"
+            if match[0] == "/" and text[match.start() : match.start() + 3] != "/C:"
         ),
         None,
     )
@@ -209,7 +209,11 @@ def _lyric_measures(
 ) -> list[tuple[str, int]]:
     body = text[start_match.end() : end]
     invalid_slash = next(
-        (match for match in _LYRIC_SLASH_PATTERN.finditer(body) if match[0][0] == "/"),
+        (
+            match
+            for match in _LYRIC_SLASH_PATTERN.finditer(body)
+            if match[0][0] == "/" and body[match.start() : match.start() + 3] != "/C:"
+        ),
         None,
     )
     if invalid_slash is not None:

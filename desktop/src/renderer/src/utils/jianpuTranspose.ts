@@ -106,7 +106,8 @@ export function classifyKeyEdit(oldText: string, newText: string): KeyEditVerdic
 // 是否存在「1= 已敲下但调名尚未成形」的位置。逐行剔除注释与歌词后，比较完整调号
 // 与 1= 前缀的出现次数：前缀多于完整调号即说明有一处还没写完。
 function hasUnfinishedKey(text: string): boolean {
-  for (const rawLine of text.replace(/\r\n?/g, '\n').split('\n')) {
+  const masked = maskJianpuChordBlocks(maskJianpuLyricBlocks(text))
+  for (const rawLine of masked.replace(/\r\n?/g, '\n').split('\n')) {
     const line = stripInlineComment(rawLine)
     if (!line.trim()) continue
     if (isLyricOrTextLine(line)) continue
@@ -149,7 +150,7 @@ export function transposeOctave(text: string, direction: 1 | -1): string {
   return lines
     .map((line, index) => {
       if (lyricLines.has(index)) return line
-      if (chordLines.has(index)) return transposeChordLabels(line, direction * 12)
+      if (chordLines.has(index)) return line
       const code = stripInlineComment(line)
       if (isMetadataLine(code)) return line
       const comment = line.slice(code.length)
@@ -184,31 +185,44 @@ function transposePitchToken(step: string, symbol: string, semitones: number, pr
 }
 
 function transposeChordLabel(label: string, semitones: number, preferFlats: boolean): string {
-  const slash = label.lastIndexOf('/')
-  const head = slash >= 0 ? label.slice(0, slash) : label
-  const tail = slash >= 0 ? label.slice(slash + 1) : ''
+  const leading = /^\s*/.exec(label)?.[0] ?? ''
+  const trailing = /\s*$/.exec(label)?.[0] ?? ''
+  const body = label.trim()
+  const slash = body.lastIndexOf('/')
+  const head = slash >= 0 ? body.slice(0, slash) : body
+  const tail = slash >= 0 ? body.slice(slash + 1) : ''
   const root = ROOT_RE.exec(head)
   if (!root) return label
   const rootText = transposePitchToken(root[1], root[2], semitones, preferFlats)
   const bass = BASS_RE.exec(tail)
   const bassText = bass ? transposePitchToken(bass[1], bass[2], semitones, preferFlats) : tail
   const suffix = slash >= 0 ? `/${bassText}` : ''
-  return rootText + root[3] + suffix
+  return leading + rootText + root[3] + suffix + trailing
+}
+
+function transposeBracedChordToken(token: string, semitones: number, preferFlats: boolean): string | null {
+  const brace = BRACE_CHORD_RE.exec(token)
+  if (!brace) return null
+  if (brace[2] === '0') return token
+  const moved = transposeChordLabel(brace[2], semitones, preferFlats)
+  return `${brace[1] ?? ''}{${moved}}`
+}
+
+function transposeFractionChordToken(token: string, semitones: number, preferFlats: boolean): string | null {
+  const frac = FRAC_CHORD_RE.exec(token)
+  if (!frac) return null
+  const inner = frac[2].replace(/^\{|\}$/g, '')
+  if (inner === '0') return token
+  const moved = transposeChordLabel(inner, semitones, preferFlats)
+  return `${frac[1]}${frac[2].startsWith('{') ? `{${moved}}` : moved}${frac[3]}`
 }
 
 function transposeChordToken(token: string, semitones: number, preferFlats: boolean): string {
   if (!token || token === '|' || token === '&') return token
-  const brace = BRACE_CHORD_RE.exec(token)
-  if (brace) {
-    return brace[2] === '0' ? token : `${brace[1] ?? ''}{${transposeChordLabel(brace[2], semitones, preferFlats)}}`
-  }
-  const frac = FRAC_CHORD_RE.exec(token)
-  if (frac) {
-    const inner = frac[2].replace(/^\{|\}$/g, '')
-    if (inner === '0') return token
-    const moved = transposeChordLabel(inner, semitones, preferFlats)
-    return `${frac[1]}${frac[2].startsWith('{') ? `{${moved}}` : moved}${frac[3]}`
-  }
+  const braced = transposeBracedChordToken(token, semitones, preferFlats)
+  if (braced !== null) return braced
+  const fraction = transposeFractionChordToken(token, semitones, preferFlats)
+  if (fraction !== null) return fraction
   const bare = BARE_CHORD_RE.exec(token)
   if (!bare || bare[2] === '0') return token
   return `${bare[1] ?? ''}${transposeChordLabel(bare[2], semitones, preferFlats)}`
@@ -223,6 +237,12 @@ function skipInlineClose(text: string, start: number, close: string, forbidOpen:
   return j < text.length && text[j] === close ? j + 1 : -1
 }
 
+function skipChordGroup(body: string, start: number): number {
+  if (body[start] === '{') return skipInlineClose(body, start, '}', true)
+  if (body[start] === '$') return skipInlineClose(body, start, '$', false)
+  return -1
+}
+
 // 与后端 mask_inline_groups 对齐：跳过 {..} 与 $..$ 内部空白，避免带空格/& 的和弦标签被切碎。
 function splitChordBodyPieces(body: string): string[] {
   const pieces: string[] = []
@@ -235,13 +255,8 @@ function splitChordBodyPieces(body: string): string[] {
       continue
     }
     while (i < body.length && !/\s/.test(body[i])) {
-      if (body[i] === '{') {
-        const next = skipInlineClose(body, i, '}', true)
-        if (next >= 0) { i = next; continue }
-      } else if (body[i] === '$') {
-        const next = skipInlineClose(body, i, '$', false)
-        if (next >= 0) { i = next; continue }
-      }
+      const next = skipChordGroup(body, i)
+      if (next >= 0) { i = next; continue }
       i += 1
     }
     pieces.push(body.slice(start, i))
