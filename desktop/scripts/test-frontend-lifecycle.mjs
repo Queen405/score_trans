@@ -31,6 +31,8 @@ const markerInspectorSource = source('../src/renderer/src/components/MarkerInspe
 const shapeDescriptorSource = source('../src/renderer/src/utils/shapeDescriptor.ts')
 const playerSource = source('../src/renderer/src/components/JianpuPlayer.vue')
 const playerComposableSource = source('../src/renderer/src/composables/usePlayerPiano.ts')
+const playerBackendSource = source('../src/renderer/src/audio/playerPianoBackend.ts')
+const playerVoicePoolSource = source('../src/renderer/src/audio/playerVoices.ts')
 const playerPreferencesPath = path.resolve(
   here,
   '../src/renderer/src/utils/playerPreferences.ts',
@@ -470,11 +472,11 @@ test('history restore treats persisted empty baseline anchors as authoritative',
   assert.equal(unset.textAnchorBaselineText, '2 |')
 })
 
-test('player uses only the shared local piano sampler and releases its resources', () => {
-  assert.match(playerComposableSource, /new Tone\.Sampler\(/)
-  assert.match(playerComposableSource, /PIANO_SAMPLER_URLS/)
+test('player uses local piano samplers and releases their resources', () => {
+  assert.match(playerBackendSource, /new Tone\.Sampler\(/)
+  assert.match(playerBackendSource, /PIANO_SAMPLER_URLS/)
   assert.match(playerComposableSource, /pianoLoadPromise/)
-  assert.match(playerComposableSource, /piano\.value\?\.releaseAll\(\)/)
+  assert.match(playerVoicePoolSource, /releaseAll\(\)/)
   assert.match(playerComposableSource, /piano\.value\.dispose\(\)/)
   assert.doesNotMatch(playerComposableSource, /Tone\.(?:PolySynth|Synth)/)
   assert.match(playerSource, /player\.isLoading\.value/)

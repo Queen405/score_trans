@@ -23,12 +23,14 @@ function onsetAt(onsets: Onset[], time: number): number {
 /** 将各轨的变速事件统一到原速秒数。每次换谱重新建立起音索引和活动音符集合。 */
 export function createMidiTimeline(midi: Midi, expectedTextHash?: string) {
   const { header } = midi
-  const notes = midi.tracks.flatMap(track => track.notes.map(note => ({
+  const notes = midi.tracks.flatMap((track, trackIndex) => track.notes.map(note => ({
     tick: note.ticks,
     time: note.time,
     duration: note.duration,
     name: note.name,
     velocity: note.velocity,
+    trackIndex,
+    channel: track.channel,
   }))).sort((a, b) => a.time - b.time)
   const onsets: Onset[] = []
   let duration = midi.duration
