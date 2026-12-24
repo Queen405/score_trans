@@ -44,12 +44,16 @@ def test_musicxml_page_changes_are_shared_at_the_bar_with_independent_divisions(
     scores = musicxml_to_scores(_page_with_two_parts(change=True), document_state=state)
     assert state.divisions_by_part == {"P1": 2, "P2": 3}
     assert (state.beats, state.beat_type, state.tempo) == (4, 4, 120)
-    for score in scores:
-        assert (score.beats, score.beat_type, score.tempo) == (12, 8, 115)
+    # 拍号按分谱隔离：P1 为 12/8，P2 保持自己的 4/4；速度仍共享。
+    assert [(score.beats, score.beat_type, score.tempo) for score in scores] == [
+        (12, 8, 115),
+        (4, 4, 115),
+    ]
+    for score, opening_duration in zip(scores, (6, 4), strict=True):
         assert [
             (m.duration, m.events[0].duration, m.tempo) for m in score.measures
         ] == [
-            (6, 6, 115),
+            (opening_duration, 6, 115),
             (4, 4, 120),
         ]
 

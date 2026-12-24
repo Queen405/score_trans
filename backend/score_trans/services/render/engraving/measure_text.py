@@ -89,6 +89,25 @@ def _verse_baseline(
     return baseline
 
 
+def _measure_event_bottom(
+    measure: Measure,
+    style: PublicationStyle,
+    pitch_overrides: _PitchOverrides | None,
+) -> float:
+    return max(
+        (
+            style.event_baseline
+            + measure_event_ink(
+                replace(event, lyric=None, lyrics={}),
+                style,
+                pitch_rows=_event_pitch_override(pitch_overrides, event),
+            ).bottom
+            for event in measure.events
+        ),
+        default=style.event_baseline,
+    )
+
+
 def _measure_text_layout(
     measure: Measure,
     x: float,
@@ -104,18 +123,7 @@ def _measure_text_layout(
     if not (blocks or measure.ranges or measure_chord_blocks(measure)):
         return []
 
-    event_bottom = max(
-        (
-            style.event_baseline
-            + measure_event_ink(
-                replace(event, lyric=None, lyrics={}),
-                style,
-                pitch_rows=_event_pitch_override(pitch_overrides, event),
-            ).bottom
-            for event in measure.events
-        ),
-        default=style.event_baseline,
-    )
+    event_bottom = _measure_event_bottom(measure, style, pitch_overrides)
     inner_left = x + style.barline_gutter
     inner_right = x + width - style.barline_gutter
     time_positions = (

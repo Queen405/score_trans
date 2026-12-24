@@ -298,7 +298,8 @@ def test_shared_multi_rest_across_parts() -> None:
     flattened = scores_to_jianpu_text(
         musicxml_to_scores(exported), polyphony_mode="flatten"
     )
-    assert "w0 & w0 |*2" in flattened
+    assert "w0 |*2" in flattened
+    assert "w0 & w0" not in flattened
     assert flattened.count("w0 |*2") == 2
     page = render_scores_a4_publication_pages(parsed)[0]
     assert page.svg.count('<line class="multi-rest-bar"') == 2
