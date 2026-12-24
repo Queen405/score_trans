@@ -12,6 +12,7 @@ from score_trans.config.settings import (
     MIDI_TICKS_PER_BEAT,
 )
 
+from ...domain.notation.measure_meter import effective_meter
 from ...models.common.errors import NoPlayableNotesError
 from ...models.playback import MidiNoteWindow, PlaybackTextSource
 from ...models.score import DEFAULT_TEMPO, Event, JianpuScore
@@ -96,6 +97,26 @@ def _write_midi_track_messages(
     track.append(mido.MetaMessage("end_of_track", time=max(0, end_tick - cursor)))
 
 
+def _time_signature_message(numerator: int, beat_type: int) -> mido.MetaMessage:
+    return mido.MetaMessage(
+        "time_signature",
+        numerator=numerator,
+        denominator=_midi_time_signature_denominator(beat_type),
+        clocks_per_click=24,
+        notated_32nd_notes_per_beat=8,
+    )
+
+
+def _initial_time_signature(score: JianpuScore) -> _TimedMidiMessage:
+    first_measure = score.measures[0] if score.measures else None
+    numerator, denominator = (
+        effective_meter(first_measure)
+        if first_measure is not None
+        else (score.beats, score.beat_type)
+    )
+    return 0, 0, _time_signature_message(numerator, denominator)
+
+
 def _first_track_metadata(timeline: MidiTimeline) -> list[_TimedMidiMessage]:
     score = timeline.tracks[0].score
     messages: list[_TimedMidiMessage] = []
@@ -120,24 +141,14 @@ def _first_track_metadata(timeline: MidiTimeline) -> list[_TimedMidiMessage]:
             mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(current_bpm)),
         )
     )
-    messages.append(
-        (
-            0,
-            0,
-            mido.MetaMessage(
-                "time_signature",
-                numerator=score.beats,
-                denominator=_midi_time_signature_denominator(score.beat_type),
-                clocks_per_click=24,
-                notated_32nd_notes_per_beat=8,
-            ),
-        )
-    )
+    messages.append(_initial_time_signature(score))
 
     for tick, bpm in timeline.tempo_changes:
         messages.append(
             (tick, 0, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm)))
         )
+    for tick, beats, beat_type in timeline.time_changes:
+        messages.append((tick, 0, _time_signature_message(beats, beat_type)))
     return messages
 
 

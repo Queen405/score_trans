@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from score_trans.config.settings import MIDI_TICKS_PER_BEAT
 
 from ...domain.notation.constants import KEY_TO_TONIC, MAJOR_SCALE
+from ...domain.notation.measure_meter import effective_meter
 from ...domain.playback.midi_ornaments import MidiTiming, midi_note_windows
 from ...domain.playback.playback_timeline import (
     event_onsets,
@@ -39,6 +40,7 @@ class MidiTimeline:
     markers: list[Marker]
     tempo_changes: list[tuple[int, int]]
     final_tick: int
+    time_changes: list[tuple[int, int, int]]
 
 
 def _pitch_to_midi(pitch: JianpuPitch, key: str) -> int:
@@ -145,6 +147,64 @@ def _source_tempo_map(
     return result
 
 
+def _source_meter_map(
+    cells: list[list[Measure | None]], initial: tuple[int, int]
+) -> list[tuple[int, int, bool]]:
+    result: list[tuple[int, int, bool]] = []
+    meter = initial
+    for index, cell in enumerate(cells):
+        measure = cell[0]
+        if measure is not None:
+            next_meter = effective_meter(measure)
+            explicit = index == 0 or next_meter != meter
+            meter = next_meter
+        else:
+            explicit = index == 0
+        result.append((*meter, explicit))
+    return result
+
+
+@dataclass(slots=True)
+class _PerformanceState:
+    bpm: int
+    meter: tuple[int, int]
+
+    def update(
+        self,
+        source_tempos: tuple[int, bool],
+        source_meter: tuple[int, int, bool],
+    ) -> tuple[int | None, tuple[int, int] | None]:
+        bpm, explicit_tempo = source_tempos
+        beats, beat_type, explicit_meter = source_meter
+        tempo_change = bpm if explicit_tempo and bpm != self.bpm else None
+        meter_change = (
+            (beats, beat_type)
+            if explicit_meter and (beats, beat_type) != self.meter
+            else None
+        )
+        if tempo_change is not None:
+            self.bpm = tempo_change
+        if meter_change is not None:
+            self.meter = meter_change
+        return tempo_change, meter_change
+
+
+def _performance_sources(
+    cells: list[list[Measure | None]], score: JianpuScore
+) -> tuple[list[tuple[int, bool]], list[tuple[int, int, bool]], _PerformanceState]:
+    first_measure = score.measures[0] if score.measures else None
+    initial_meter = (
+        effective_meter(first_measure)
+        if first_measure is not None
+        else (score.beats, score.beat_type)
+    )
+    return (
+        _source_tempo_map(cells, score.tempo or DEFAULT_TEMPO),
+        _source_meter_map(cells, initial_meter),
+        _PerformanceState(score.tempo or DEFAULT_TEMPO, initial_meter),
+    )
+
+
 def build_timeline(
     scores: list[JianpuScore], text_source: PlaybackTextSource | None
 ) -> MidiTimeline:
@@ -157,25 +217,29 @@ def build_timeline(
     ]
     visits = playback_visits(cells)
     groups = score_onset_groups(cells)
-    source_tempos = _source_tempo_map(cells, rendered_scores[0].tempo or DEFAULT_TEMPO)
+    source_tempos, source_meters, state = _performance_sources(
+        cells, rendered_scores[0]
+    )
 
     tracks = [MidiTrack(score) for score in rendered_scores]
     changes = []
+    time_changes = []
     markers = [document_marker(text_source)]
-    current_bpm = rendered_scores[0].tempo or DEFAULT_TEMPO
     final_tick = 0
     for visit_index, visit in enumerate(visits):
         start = to_tick(visit.performance_start, _TICKS_PER_BEAT)
         final_tick = to_tick(visit.performance_start + visit.duration, _TICKS_PER_BEAT)
         if final_tick <= start:
             continue
-        bpm, explicit_tempo = source_tempos[visit.source_index]
-        cell = cells[visit.source_index]
-        if cell[0] is not None and explicit_tempo and bpm != current_bpm:
-            changes.append((start, bpm))
-            current_bpm = bpm
+        tempo_change, meter_change = state.update(
+            source_tempos[visit.source_index], source_meters[visit.source_index]
+        )
+        if tempo_change is not None:
+            changes.append((start, tempo_change))
+        if meter_change is not None:
+            time_changes.append((start, *meter_change))
         group = MeasureMarkers()
-        for part_index, measure in enumerate(cell):
+        for part_index, measure in enumerate(cells[visit.source_index]):
             if measure is not None:
                 _schedule_measure(
                     tracks[part_index],
@@ -184,8 +248,8 @@ def build_timeline(
                     visit=visit,
                     visit_index=visit_index,
                     part_index=part_index,
-                    bpm=bpm,
+                    bpm=state.bpm,
                     text_source=text_source,
                 )
         markers.extend(group.markers(visit, groups))
-    return MidiTimeline(tracks, markers, changes, final_tick)
+    return MidiTimeline(tracks, markers, changes, final_tick, time_changes)
