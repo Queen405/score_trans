@@ -1,6 +1,6 @@
 /** Exercise the installed Electron application, including its own backend child. */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createConnection } from 'node:net'
@@ -22,7 +22,8 @@ const phase = argv.includes('--phase') ? arg('phase') : 'installed'
 if (!/^[a-z-]+$/.test(phase)) throw new Error('Invalid phase')
 const reports = resolve('smoke-reports', phase)
 await mkdir(reports, { recursive: true })
-const work = await mkdtemp(join(tmpdir(), 'score-trans-desktop-'))
+// macOS tmpdir paths pass through /var -> /private/var; storage guard requires canonical absolute paths.
+const work = await realpath(await mkdtemp(join(tmpdir(), 'score-trans-desktop-')))
 const userData = join(work, 'electron')
 await mkdir(userData)
 await writeFile(join(userData, 'storage-paths.json'), JSON.stringify({
