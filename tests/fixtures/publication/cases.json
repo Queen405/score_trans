@@ -12,7 +12,7 @@
     "path": "lyrics-zh.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "71784f28e33f20d79f56dacc7af3b62fc90605c9717e11877051a80e45c2e13c"
+      "aee82c7943619bb253c53d5c2a1499887d861f49e06225688281cf1492c51847"
     ]
   },
   {
@@ -20,7 +20,7 @@
     "path": "lyrics-mixed.jianpu",
     "measures_per_system": 4,
     "sha256": [
-      "8b5ed4b0d5780a8126453bfc3cb7ffa7406bf57c9ffde3a54f6dc9a5bd8bb82b"
+      "b77ef46652aef74f90c8457deaea983da628a85c8c5154da788db6a69a3aa149"
     ]
   },
   {

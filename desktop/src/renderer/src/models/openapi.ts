@@ -1721,7 +1721,7 @@ export type components = {
         BatchRenderStateResponse: {
             /**
              * Engine Version
-             * @default publication-130
+             * @default publication-131
              */
             engine_version?: string;
             /** Id */
@@ -1762,7 +1762,7 @@ export type components = {
             created_at: string;
             /**
              * Current Engine Version
-             * @default publication-130
+             * @default publication-131
              */
             current_engine_version?: string;
             /** Display Name */
@@ -1774,7 +1774,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-130
+             * @default publication-131
              */
             engine_version?: string;
             /** Id */
@@ -3194,7 +3194,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-130
+             * @default publication-131
              */
             engine_version?: string;
             /** Error Message */
@@ -3380,7 +3380,7 @@ export type components = {
             document_revision?: string;
             /**
              * Engine Version
-             * @default publication-130
+             * @default publication-131
              */
             engine_version?: string;
             /** Error Message */
@@ -3943,7 +3943,7 @@ export type components = {
             document_revision?: string | null;
             /**
              * Engine Version
-             * @default publication-130
+             * @default publication-131
              */
             engine_version?: string;
             /**
