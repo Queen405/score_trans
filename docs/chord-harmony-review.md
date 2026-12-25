@@ -2,9 +2,9 @@
 
 [文档目录](README.md) · [审查与自动检查](code-review.md) · [简谱文本语法](jianpu-syntax.md)
 
-审查分支 `codex/chord-harmony`，基线提交 `2430402f`（2026-12-22）。覆盖 `/C:` 和弦标记与 MusicXML `<harmony>` 的解析、导入导出、移调和渲染，以及文本与 MusicXML 的中途转调（中途换调号）。
+审查分支 `codex/chord-harmony`，历史基线提交 `2430402f`（2026-12-22）。覆盖 `/C:` 和弦标记与 MusicXML `<harmony>` 的解析、导入导出、移调和渲染，以及文本与 MusicXML 的中途转调（中途换调号）。
 
-本文只记录当前基线仍可复现的问题。当前工作区无未提交改动，`tests/test_jianpu_chords.py` 为 56 passed，桌面端 `scripts/test-jianpu-chords.mjs` 为 6 passed；先前临时工作区中的测试失败已不再复现，不再列入。
+本文记录上述历史基线的审查发现，不代表 `fix/review-issues` 后续提交中的剩余问题。当前行为以最新代码和回归测试为准。后续复核又修复了缺省 `divisions` 跨分谱泄漏，以及 `/C:` 与 `/L:` 并存时即时预览小节索引混算的问题。
 
 严重程度：
 

@@ -7,10 +7,6 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .events import _MeasureReader
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from .events import _MeasureReader
 from ....models.common.types import InstrumentProfile
 from ....models.score import (
     DocumentState,
