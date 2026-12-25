@@ -409,6 +409,26 @@ def test_live_preview_handles_chord_cursor_and_broken_block() -> None:
     assert "Am7" in raw.decode("utf-16-le")
 
 
+def test_live_preview_separates_chord_and_lyric_measure_indexes() -> None:
+    from score_trans.domain.parse.preview.live_jianpu import select_live_measure
+
+    melody = "1=C\n4/4\n1 2 3 4 | 5 6 7 1 | 2 3 4 5 |\n"
+    chord = "/C: {C} | {G} | {F} /"
+    lyric = "/L: 春 风 细 雨 | 花 朵 明 月 | 山 水 田 园 /"
+    for blocks in [(chord, lyric), (lyric, chord)]:
+        text = melody + "\n".join(blocks)
+        for needle, expected in [
+            ("{C}", 1),
+            ("{G}", 2),
+            ("{F}", 3),
+            ("春", 1),
+            ("花", 2),
+            ("山", 3),
+        ]:
+            selection = select_live_measure(text, text.index(needle))
+            assert selection.initial_measure_number == expected, (blocks[0], needle)
+
+
 def test_http_convert_and_render_endpoints(tmp_path, monkeypatch) -> None:
     from fastapi.testclient import TestClient
 

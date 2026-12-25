@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from .live_segment import _candidate, _commit
 from .live_blocks import parse_tail_blocks_live
 from bisect import bisect_right
@@ -167,6 +168,19 @@ def _preview_context(
     return parts, target_recovery
 
 
+def _cursor_block_header_end(
+    lyric_start: re.Match[str] | None,
+    chord_start: re.Match[str] | None,
+    cursor_cp: int,
+) -> int | None:
+    ends = [
+        marker.end()
+        for marker in (lyric_start, chord_start)
+        if marker and cursor_cp >= marker.end()
+    ]
+    return max(ends, default=None)
+
+
 def select_live_measure(
     text: str, cursor_offset: int, *, initial_measure_number: int = 1
 ) -> LiveMeasureSelection:
@@ -191,14 +205,12 @@ def select_live_measure(
         )
     lyric_start = _LYRIC_BLOCK_START.search(source, target.start, target.end)
     chord_start = _CHORD_LINE_RE.search(source, target.start, target.end)
-    if chord_start and cursor_cp >= chord_start.end():
-        lyric_index = source[chord_start.end() : cursor_cp].count("|")
-    else:
-        lyric_index = (
-            source[lyric_start.end() : cursor_cp].count("|")
-            if lyric_start and cursor_cp >= lyric_start.end()
-            else None
-        )
+    block_header_end = _cursor_block_header_end(lyric_start, chord_start, cursor_cp)
+    lyric_index = (
+        source[block_header_end:cursor_cp].count("|")
+        if block_header_end is not None
+        else None
+    )
     measure_index = preview_measure_index(part.score.measures, cursor, lyric_index)
     if measure_index in recovery.errors:
         raise _remap_part_syntax_error(
