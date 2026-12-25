@@ -259,11 +259,3 @@ def _selection(
             for w in recovery.warnings.get(measure_index, [])
         ],
     )
-
-
-def _mask_verse(stripped_body: str, block_rel_cp: int) -> str:
-    masked = "".join(
-        char if char in "\r\n" or index < block_rel_cp else " "
-        for index, char in enumerate(stripped_body)
-    )
-    return masked
