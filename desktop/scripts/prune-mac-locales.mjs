@@ -1,8 +1,9 @@
 import { readdir, realpath, rmdir, stat, unlink } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 
-// electron-builder 25 filters the app's empty .lproj markers. The Chromium
-// translations live separately in Electron Framework, before DMG creation.
+// electron-builder's electronLanguages cleanup removes unwanted .lproj entries
+// from the app and Electron Framework Resources. Verify the configured language
+// packs and remove any remaining unconfigured translations before DMG creation.
 export async function afterPack({ electronPlatformName, appOutDir, packager }) {
   if (electronPlatformName !== 'darwin') return
   const keep = packager.platformSpecificBuildOptions.electronLanguages

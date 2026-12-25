@@ -39,7 +39,7 @@ test('the actual NSIS payload matches the configured installer decoder', async (
     },
   }
   const target = new NsisTarget(packager, out, 'nsis', { refCount: 0 })
-  const archive = await target.buildAppPackage(app, Arch.x64)
+  const { fileInfo: archive } = await target.buildAppPackage(app, Arch.x64)
   const defines = { APP_FILENAME: 'archive-probe' }
   target.configureDefinesForAllTypeOfInstaller(defines)
   const signatures = {

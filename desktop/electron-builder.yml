@@ -51,7 +51,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   # Keep ZIP to avoid the earlier Nsis7z extraction crash. In electron-builder
-  # 25.1.8, differentialPackage defaults to true and forces a 7z payload even when
+  # 26.18.0, differentialPackage defaults to true and forces a 7z payload even when
   # useZip selects the ZIP decoder. These options must be configured together.
   # Our updater downloads full installers and does not consume blockmaps.
   useZip: true
