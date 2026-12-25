@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 import re
-from typing import TYPE_CHECKING
 
 from ....models.score import Event, JianpuPitch
 from .fonts import FontFace, font_registry
@@ -13,9 +12,6 @@ from .primitives import _text
 from .geometry_types import InkBox
 from .scene import BBox, PublicationScene, SceneNode
 from .style import PublicationStyle
-
-if TYPE_CHECKING:
-    from .layout_types import _Cell
 
 _SUP_SCALE = 0.75
 _SUP_LIFT = 0.24
@@ -235,38 +231,6 @@ def chord_lane1_baseline_rel(style: PublicationStyle) -> float:
 
 def chord_lane_step(style: PublicationStyle) -> float:
     return 1.22 * chord_base_size(style)
-
-
-def chord_top_above_lane1_baseline(style: PublicationStyle, lane_count: int) -> float:
-    """lane 1 基线到最高一层和弦墨迹顶的向上距离。"""
-    base_size = chord_base_size(style)
-    sup_size = base_size * _SUP_SCALE
-    registry = font_registry()
-    face = chord_font_face()
-    sup_top = (
-        max(-registry.ink_bounds(d, sup_size, 400, font=face)[1] for d in "0123456789")
-        + _SUP_LIFT * base_size
-    )
-    acc_top = max(
-        _ACC_HEIGHT_RATIO * base_size,
-        _SUP_LIFT * base_size + _SUP_ACC_HEIGHT_RATIO * sup_size,
-    )
-    single_top = max(sup_top, acc_top, 0.72 * base_size)
-    return single_top + max(0, lane_count - 1) * chord_lane_step(style)
-
-
-def chord_part_lanes(cells: list[_Cell], part_index: int) -> list[int]:
-    lanes: set[int] = set()
-    for cell in cells:
-        if part_index >= len(cell.measures):
-            continue
-        measure = cell.measures[part_index]
-        if measure is None:
-            continue
-        for block in measure.text_blocks:
-            if block.role == "chord" and block.bbox is None and block.text.strip():
-                lanes.add(block.direction_lane or 1)
-    return sorted(lanes)
 
 
 def chord_measure_bbox(
