@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import subprocess
 from contextlib import closing
@@ -132,10 +133,23 @@ def check(executable: Path, profile: Path) -> None:
         verify(profile)
 
 
+def verify_checksum(asset: Path, checksums: Path) -> None:
+    """Accept GitHub's sanitized asset name when matching the release checksum."""
+    with asset.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    normalized = asset.name.replace(" ", ".")
+    expected = None
+    for line in checksums.read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        if match and match[2].replace(" ", ".") == normalized:
+            expected = match[1]
+            break
+    if expected != actual:
+        raise RuntimeError("Previous installer checksum mismatch")
+
+
 def previous(directory: Path, extension: str) -> Path:
     """Only run on disposable runners. Select the last published lower version."""
-    import re
-
     repo = "Queen405/score_trans"
     tags = json.loads(
         subprocess.check_output(
@@ -183,12 +197,6 @@ def previous(directory: Path, extension: str) -> Path:
         timeout=360,
     )
     (asset,) = directory.glob("*." + extension)
-    with asset.open("rb") as stream:
-        expected = hashlib.file_digest(stream, "sha256").hexdigest() + "  " + asset.name
-    if (
-        expected
-        not in (directory / "SHA256SUMS.txt").read_text(encoding="utf8").splitlines()
-    ):
-        raise RuntimeError("Previous installer checksum mismatch")
+    verify_checksum(asset, directory / "SHA256SUMS.txt")
     (directory / "version").write_text(old)
     return asset
