@@ -114,6 +114,9 @@ class _PartLayout:
     bar_bottom: float = 69.0
     height: float = 92.0
     text_offset: float = 0.0
+    # Per-verse baseline offsets relative to the measure text origin (text_y),
+    # shared by every measure of one part in the same system row.
+    lyric_baselines: dict[int, float] = field(default_factory=dict)
     top_ink: float = 14.0
     ending_bracket_offset: float = 22.0
     repeat_number_baselines: dict[int, float] = field(default_factory=dict)
@@ -210,6 +213,7 @@ class TextLayout:
     start: Fraction | None = None
     until: Fraction = Fraction()
     hyphen: bool = False
+    duration: Fraction = Fraction()
 
 
 @dataclass(slots=True)

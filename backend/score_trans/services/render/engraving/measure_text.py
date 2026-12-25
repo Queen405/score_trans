@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from fractions import Fraction
 
@@ -17,7 +18,7 @@ from .scene import BBox, PublicationScene
 from .style import PublicationStyle
 from .range_ink import _upper_range_top, RowRanges, range_layouts, lyric_links
 from .text_blocks import _measure_text_blocks
-from .text_metrics import lyric_text_box
+from .text_metrics import lyric_display_text, lyric_text_box
 
 
 def _lookup_event_x(
@@ -43,44 +44,111 @@ def _lookup_event_x(
     return points[-1][1]
 
 
-def _verse_baseline(
+def _event_attachments_bottom(
+    measure: Measure,
     style: PublicationStyle,
-    y: float,
-    verse_top: float,
-    lyric_lane_bottom: float,
-    event_bottom: float,
-    *,
-    first_verse: bool,
+    pitch_overrides: _PitchOverrides | None,
 ) -> float:
-    if first_verse:
-        lyric_gap = style.text_lyric_clearance
-        absolute_gap = style.lyric_baseline_clearance is not None
-    else:
-        absolute_gap = style.lyric_verse_gap is not None
-        lyric_gap = (
-            style.text_lane_gap
-            if style.lyric_verse_gap is None
-            else style.lyric_verse_gap
-        )
-    baseline_clearance = (
-        style.text_lane_clearance
-        if style.lyric_baseline_clearance is None
-        else style.lyric_baseline_clearance
+    """Bottom of note/rhythm attachments relative to staff origin, lyrics excluded."""
+    return max(
+        (
+            style.event_baseline
+            + measure_event_ink(
+                replace(event, lyric=None, lyrics={}),
+                style,
+                pitch_rows=_event_pitch_override(pitch_overrides, event),
+            ).bottom
+            for event in measure.events
+        ),
+        default=style.event_baseline,
     )
-    baseline = max(
-        y + style.base_staff_height + baseline_clearance,
-        y
-        + max(
-            lyric_lane_bottom,
-            event_bottom,
-        )
-        + (0.0 if absolute_gap else lyric_gap)
-        - verse_top,
-    )
-    if absolute_gap:
-        baseline += lyric_gap
 
-    return baseline
+
+def _measure_obstacle_bottom(
+    measure: Measure,
+    style: PublicationStyle,
+    pitch_overrides: _PitchOverrides | None,
+) -> float:
+    """Bottom of notes, attachments and range marks, relative to staff origin."""
+    event_bottom = _event_attachments_bottom(measure, style, pitch_overrides)
+    if not measure.ranges:
+        return event_bottom
+    range_bottom = max(
+        (
+            layout.bbox.y + layout.bbox.height
+            for layout in range_layouts(
+                measure, 0.0, 100.0, 0.0, event_bottom, {}, style
+            )
+        ),
+        default=event_bottom,
+    )
+    return max(event_bottom, range_bottom)
+
+
+def _lyric_row_ink_extents(
+    measure_items: list[tuple[Measure, _PitchOverrides | None]],
+    style: PublicationStyle,
+) -> tuple[dict[int, float], dict[int, float], float]:
+    verse_tops: dict[int, float] = {}
+    verse_bottoms: dict[int, float] = {}
+    obstacle_bottom = style.event_baseline
+    reg = font_registry()
+    for measure, pitch_overrides in measure_items:
+        obstacle_bottom = max(
+            obstacle_bottom,
+            _measure_obstacle_bottom(measure, style, pitch_overrides),
+        )
+        for block in _measure_text_blocks(measure):
+            if block.role != "lyric":
+                continue
+            size = block.font_size or style.lyric_size
+            _, ink_top, _, ink_bottom = reg.ink_bounds(
+                lyric_display_text(block.text), size, 500
+            )
+            verse = block.lyric_verse or 1
+            verse_tops[verse] = (
+                min(verse_tops[verse], ink_top) if verse in verse_tops else ink_top
+            )
+            verse_bottoms[verse] = (
+                max(verse_bottoms[verse], ink_bottom)
+                if verse in verse_bottoms
+                else ink_bottom
+            )
+    return verse_tops, verse_bottoms, obstacle_bottom
+
+
+def _first_verse_baseline_offset(
+    verse_top: float, obstacle_bottom: float, style: PublicationStyle
+) -> float:
+    return obstacle_bottom + style.lyric_clearance - verse_top
+
+
+def _lyric_verse_baselines(
+    measure_items: list[tuple[Measure, _PitchOverrides | None]],
+    style: PublicationStyle,
+) -> dict[int, float]:
+    """Compute one shared baseline offset per lyric verse for a system row.
+
+    Offsets are relative to the y origin passed to _measure_text_layout. They are
+    computed once across the whole row and chained by uniform verse pitch so one
+    measure's punctuation or brackets never shift other measures' baselines.
+    """
+    verse_tops, verse_bottoms, obstacle_bottom = _lyric_row_ink_extents(
+        measure_items, style
+    )
+    if not verse_tops:
+        return {}
+    verses = sorted(verse_tops)
+    baselines: dict[int, float] = {
+        verses[0]: _first_verse_baseline_offset(
+            verse_tops[verses[0]], obstacle_bottom, style
+        )
+    }
+    inter_verse_gap = style.lyric_verse_clearance
+    for prev, curr in zip(verses, verses[1:]):
+        prev_bottom = baselines[prev] + verse_bottoms[prev]
+        baselines[curr] = prev_bottom + inter_verse_gap - verse_tops[curr]
+    return baselines
 
 
 def _measure_text_layout(
@@ -93,23 +161,13 @@ def _measure_text_layout(
     event_spans: list[tuple[Fraction, Fraction, float]] | None = None,
     shared_positions: dict[Fraction, float] | None = None,
     pitch_overrides: _PitchOverrides | None = None,
+    lyric_baselines: Mapping[int, float] | None = None,
 ) -> list[TextLayout]:
     blocks = _measure_text_blocks(measure)
     if not blocks and not measure.ranges:
         return []
 
-    event_bottom = max(
-        (
-            style.event_baseline
-            + measure_event_ink(
-                replace(event, lyric=None, lyrics={}),
-                style,
-                pitch_rows=_event_pitch_override(pitch_overrides, event),
-            ).bottom
-            for event in measure.events
-        ),
-        default=style.event_baseline,
-    )
+    event_bottom = _event_attachments_bottom(measure, style, pitch_overrides)
     inner_left = x + style.barline_gutter
     inner_right = x + width - style.barline_gutter
     time_positions = (
@@ -137,8 +195,11 @@ def _measure_text_layout(
         [event_bottom, *[item.bbox.y + item.bbox.height - y for item in layouts]]
     )
     previous_bottom = event_bottom
-    verse_baselines: dict[int, float] = {}
-    lyric_lane_bottom = event_bottom
+    verse_offsets = (
+        dict(lyric_baselines)
+        if lyric_baselines is not None
+        else _lyric_verse_baselines([(measure, pitch_overrides)], style)
+    )
     blocks.sort(
         key=lambda block: (
             0 if block.role == "lyric" else 1,
@@ -147,21 +208,19 @@ def _measure_text_layout(
         )
     )
 
-    # 每段歌词共用同一份音符下边界，段间只需推进上一段文字的下边界。
-    lyric_bottom = (
-        _measure_lyric_event_bottom(measure, style, pitch_overrides=pitch_overrides)
-        if any(b.role == "lyric" for b in blocks)
-        else event_bottom
-    )
+    # 同一行内同一段歌词共用一条水平基线，各段基线由整行统一计算。
     for index, block in enumerate(blocks):
         next_block = None
         font_size = block.font_size or (
             style.lyric_size if block.role == "lyric" else style.annotation_size
         )
-        ink_left, ink_top, ink_right, ink_bottom = font_registry().ink_bounds(
-            block.text, font_size, 500
+        display_text = (
+            lyric_display_text(block.text) if block.role == "lyric" else block.text
         )
-        advance = font_registry().measure(block.text, font_size, 500)
+        ink_left, ink_top, ink_right, ink_bottom = font_registry().ink_bounds(
+            display_text, font_size, 500
+        )
+        advance = font_registry().measure(display_text, font_size, 500)
         if block.start is not None and block.start in time_positions:
             center_x = time_positions[block.start]
         elif block.start is not None and event_spans:
@@ -170,18 +229,11 @@ def _measure_text_layout(
             center_x = x + width / 2
         if block.role == "lyric":
             verse = block.lyric_verse or 1
-            if verse not in verse_baselines:
-                baseline = _verse_baseline(
-                    style,
-                    y,
-                    ink_top,
-                    lyric_lane_bottom,
-                    lyric_bottom,
-                    first_verse=not verse_baselines,
+            if verse not in verse_offsets:
+                verse_offsets.update(
+                    _lyric_verse_baselines([(measure, pitch_overrides)], style)
                 )
-                verse_baselines[verse] = baseline
-            else:
-                baseline = verse_baselines[verse]
+            baseline = y + verse_offsets[verse]
         else:
             baseline = max(
                 y + style.base_staff_height + style.text_lane_clearance,
@@ -190,16 +242,16 @@ def _measure_text_layout(
         if block.role == "lyric":
             next_block = _following_lyric(blocks, index)
             melisma = _is_melisma(block, next_block)
-            lyric_box = lyric_text_box(block.text, font_size, melisma=melisma)
+            lyric_box = lyric_text_box(display_text, font_size, melisma=melisma)
             center_x = max(
                 x - lyric_box.left,
                 min(x + width - lyric_box.right, center_x),
             )
             bbox = BBox(
                 center_x + lyric_box.left,
-                baseline + ink_top,
+                baseline + lyric_box.top,
                 lyric_box.width,
-                ink_bottom - ink_top,
+                lyric_box.bottom - lyric_box.top,
             )
         else:
             bbox = BBox(
@@ -215,30 +267,7 @@ def _measure_text_layout(
         )
         if block.role != "lyric":
             previous_bottom = max(previous_bottom, bbox.y + bbox.height - y)
-        else:
-            lyric_lane_bottom = max(lyric_lane_bottom, bbox.y + bbox.height - y)
     return layouts
-
-
-def _measure_lyric_event_bottom(
-    measure: Measure,
-    style: PublicationStyle,
-    *,
-    pitch_overrides: _PitchOverrides | None = None,
-) -> float:
-    return max(
-        (
-            style.event_baseline
-            + measure_event_ink(
-                replace(event, lyric=None, lyrics={}),
-                style,
-                pitch_rows=_event_pitch_override(pitch_overrides, event),
-            ).bottom
-            for event in measure.events
-            if event.kind == "note" and (event.lyric or event.lyrics)
-        ),
-        default=style.event_baseline,
-    )
 
 
 def _draw_measure_text(
@@ -262,6 +291,7 @@ def _draw_measure_text(
         event_spans=event_spans,
         shared_positions=shared_positions,
         pitch_overrides=pitch_overrides,
+        lyric_baselines=frame.part_layout.lyric_baselines,
     )
     positions = dict(shared_positions or {})
     positions.update({start: px for start, _, px in event_spans or []})
@@ -334,9 +364,7 @@ def _positioned_text(
     duration: Fraction,
 ) -> TextLayout:
     return TextLayout(
-        block.text.removesuffix("-")
-        if block.role == "lyric" and len(block.text) > 1
-        else block.text,
+        lyric_display_text(block.text) if block.role == "lyric" else block.text,
         bbox,
         "lyric" if block.role == "lyric" else "annotation",
         index,
@@ -351,4 +379,7 @@ def _positioned_text(
         if block.role == "lyric"
         else Fraction(),
         hyphen=block.text.endswith("-"),
+        duration=(block.duration or Fraction())
+        if block.role == "lyric"
+        else Fraction(),
     )

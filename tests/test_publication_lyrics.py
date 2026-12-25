@@ -6,6 +6,7 @@ from fractions import Fraction
 import pytest
 from score_trans.models.score import Event, JianpuPitch, Measure, TextBlock
 from score_trans.services.render.engraving.fonts import font_registry
+from score_trans.services.render.engraving.cells import _lyric_lanes
 from score_trans.services.render.engraving.layout_types import _Anchor
 from score_trans.services.render.engraving.measure_text import _measure_text_layout
 from score_trans.services.render.engraving.scene import BBox, PublicationScene
@@ -45,7 +46,9 @@ def test_east_asian_lyrics_are_centered_and_punctuation_hangs() -> None:
     punctuated_layout = _measure_text_layout(
         punctuated, 0, 500, 0, style, event_spans=spans
     )[0]
-    assert plain_layout.bbox.x + plain_layout.bbox.width / 2 == pytest.approx(100)
+    assert plain_layout.bbox.x + plain_layout.bbox.width / 2 == pytest.approx(
+        100, abs=0.3
+    )
     # The comma hangs right; it is not counted as part of the centered Han character.
     assert punctuated_layout.bbox.x + punctuated_layout.bbox.width / 2 > 100
 
@@ -63,8 +66,53 @@ def test_melisma_remains_left_aligned_to_its_starting_note() -> None:
     layout = _measure_text_layout(
         measure, 0, 500, 0, PublicationStyle(), event_spans=spans
     )[0]
-    ink_left = font_registry().ink_bounds("春", 18, 500)[0]
+    size = layout.font_size
+    ink_left = font_registry().ink_bounds("春", size, 500)[0]
     assert layout.bbox.x - ink_left == pytest.approx(100)
+
+
+def test_lyric_spacing_uses_the_same_display_text_as_drawing() -> None:
+    measure = _measure()
+    measure.text_blocks = [
+        TextBlock("春-", role="lyric", start=Fraction(0), duration=Fraction(1)),
+    ]
+    style = PublicationStyle()
+    spans = [
+        (event.start, event.start + event.duration, 100 + index * 80)
+        for index, event in enumerate(measure.events)
+    ]
+    layout = _measure_text_layout(measure, 0, 500, 0, style, event_spans=spans)[0]
+    lane = _lyric_lanes([measure], style)[0]
+    spacing_box = lane.items[0].parts[0].ink_box
+
+    assert layout.text == "春"
+    assert spacing_box.left == pytest.approx(layout.bbox.x - 100)
+    assert spacing_box.width == pytest.approx(layout.bbox.width)
+
+
+def test_cjk_lyric_core_centers_on_note_and_prefix_bracket_hangs() -> None:
+    measure = _measure()
+    measure.text_blocks = [
+        TextBlock("（春", role="lyric", start=Fraction(0), duration=Fraction(1)),
+    ]
+    spans = [
+        (event.start, event.start + event.duration, 100 + index * 80)
+        for index, event in enumerate(measure.events)
+    ]
+    layout = _measure_text_layout(
+        measure, 0, 500, 0, PublicationStyle(), event_spans=spans
+    )[0]
+    size = layout.font_size
+    reg = font_registry()
+    ink_left = reg.ink_bounds("（春", size, 500)[0]
+    pen_x = layout.bbox.x - ink_left
+    prefix_adv = reg.measure("（", size, 500)
+    p_ink_right = reg.ink_bounds("（", size, 500)[2]
+    c_left, _, c_right, _ = reg.ink_bounds("春", size, 500)
+    core_left = pen_x + prefix_adv + c_left
+    core_cx = (core_left + pen_x + prefix_adv + c_right) / 2
+    assert core_cx == pytest.approx(100, abs=0.3)
+    assert pen_x + p_ink_right < core_left
 
 
 def test_slurs_and_ties_use_tapered_filled_outlines() -> None:

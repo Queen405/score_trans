@@ -9,7 +9,7 @@ from .geometry_types import _DYNAMIC_GLYPHS, DynamicLayout, InkBox, PitchLayout
 from .mark_layout import mark_layouts, outside_slur
 from .pitch_layout import pitch_layouts
 from .style import PublicationStyle
-from .text_metrics import _centered_text_box
+from .text_metrics import _centered_text_box, lyric_display_text
 
 
 def _event_attachment_bottom(
@@ -91,10 +91,9 @@ def _lyric_baseline(
     if not event.lyric:
         return 44.0
     _left, lyric_top, _right, _bottom = font_registry().ink_bounds(
-        event.lyric, style.lyric_size
+        lyric_display_text(event.lyric), style.lyric_size
     )
-    absolute_gap = style.lyric_baseline_clearance is not None
-    gap = 0.0 if absolute_gap else style.lyric_clearance
+    gap = style.lyric_clearance
     baseline = max(
         44.0,
         _event_attachment_bottom(event, style, pitch_rows=pitch_rows) + gap - lyric_top,
@@ -104,7 +103,7 @@ def _lyric_baseline(
             baseline,
             dynamic.ink_box.bottom + gap - lyric_top,
         )
-    return baseline + style.lyric_clearance if absolute_gap else baseline
+    return baseline
 
 
 def note_attachment_top(

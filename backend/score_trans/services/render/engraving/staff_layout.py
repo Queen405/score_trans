@@ -29,7 +29,7 @@ from .layout_types import (
     _PartLayout,
     _System,
 )
-from .measure_text import _measure_text_layout
+from .measure_text import _lyric_verse_baselines, _measure_text_layout
 from .pitch_offsets import _event_pitch_override, _measure_low_octave_positions
 from .spanners import _slide_above_reserve
 from .staff_annotations import (
@@ -148,6 +148,17 @@ def _system_part_layouts(
     return layouts
 
 
+def _assign_system_lyric_baselines(system: _System, style: PublicationStyle) -> None:
+    for index, part in enumerate(system.parts):
+        measure_items = [
+            (measure, part.pitch_overrides.get(cell.index))
+            for cell in system.cells
+            if index < len(cell.measures)
+            and (measure := cell.measures[index]) is not None
+        ]
+        part.lyric_baselines = _lyric_verse_baselines(measure_items, style)
+
+
 def _pack_system_parts(
     system: _System,
     style: PublicationStyle,
@@ -156,6 +167,8 @@ def _pack_system_parts(
     reserve_number_space: bool,
 ) -> None:
     """Pack the parts and the system around the same visible envelopes."""
+    _assign_system_lyric_baselines(system, style)
+
     bounds = [
         _part_vertical_envelope(
             system, index, style, reserve_number_space=reserve_number_space
@@ -315,7 +328,13 @@ def _part_vertical_envelope(
 
         text_y = staff_y + part.text_offset
         for layout in _measure_text_layout(
-            measure, 0.0, width, text_y, style, pitch_overrides=pitch_overrides
+            measure,
+            0.0,
+            width,
+            text_y,
+            style,
+            pitch_overrides=pitch_overrides,
+            lyric_baselines=part.lyric_baselines,
         ):
             top = min(top, layout.bbox.y)
             bottom = max(bottom, layout.bbox.y + layout.bbox.height)

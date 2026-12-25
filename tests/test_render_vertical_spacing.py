@@ -24,7 +24,6 @@ from score_trans.services.render.engraving.line_breaks import (  # noqa: E402
     _break_systems,
 )
 from score_trans.services.render.engraving.measure_text import (  # noqa: E402
-    _measure_lyric_event_bottom,
     _measure_text_layout,
 )
 from score_trans.services.render.engraving.positions import (  # noqa: E402
@@ -341,13 +340,10 @@ def test_legacy_and_timed_lyrics_share_baseline_below_note_attachments() -> None
     assert [layout.text for layout in legacy_layout] == ["春"]
     assert [layout.text for layout in timed_layout] == ["春"]
     assert legacy_layout[0].bbox.y == timed_layout[0].bbox.y
-    assert _measure_lyric_event_bottom(legacy, style) == _measure_lyric_event_bottom(
-        timed, style
-    )
     note_bottom = (
         style.event_baseline
         + measure_event_ink(
             replace(legacy.events[0], lyric=None, lyrics={}), style
         ).bottom
     )
-    assert legacy_layout[0].bbox.y >= note_bottom + style.text_lyric_clearance
+    assert legacy_layout[0].bbox.y >= note_bottom + style.lyric_clearance
