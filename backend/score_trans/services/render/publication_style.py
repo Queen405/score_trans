@@ -168,23 +168,15 @@ def _a4_renderer(
         ),
         part_gap_is_absolute=layout.part_gap_px is not None,
         voice_gap_is_absolute=layout.voice_gap_px is not None,
-        lyric_baseline_clearance=(
-            None if layout.lyric_note_gap_px is None else base.text_lane_clearance
-        ),
-        lyric_verse_gap=(
-            None
-            if layout.lyric_line_gap_px is None
-            else _pixels_in_page_units(layout.lyric_line_gap_px)
-        ),
-        text_lane_gap=base.text_lane_gap * layout.lyric_line_gap_scale,
         lyric_clearance=_use_pixels(
             layout.lyric_note_gap_px, base.lyric_clearance * layout.lyric_note_gap_scale
         ),
-        text_lyric_clearance=_use_pixels(
-            layout.lyric_note_gap_px,
-            base.text_lyric_clearance * layout.lyric_note_gap_scale,
+        lyric_verse_clearance=_use_pixels(
+            layout.lyric_line_gap_px,
+            base.lyric_verse_clearance * layout.lyric_line_gap_scale,
         ),
-        text_lane_clearance=base.text_lane_clearance * layout.lyric_note_gap_scale,
+        text_lane_gap=base.text_lane_gap,
+        text_lane_clearance=base.text_lane_clearance,
     )
     if style.content_width < 100:
         raise RenderError("左右页边距过大，未给谱面保留足够宽度")

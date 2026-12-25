@@ -23,6 +23,8 @@ from score_trans.services.render.engraving.renderer import (
 )
 from score_trans.services.render.engraving.style import PublicationStyle
 from score_trans.services.render.main import render_scores_a4_pages
+from score_trans.services.render.publication_style import _a4_renderer
+from score_trans.services.render.options import RenderOptions
 
 from tests.fixtures.render_helpers import (
     _baseline_deltas,
@@ -181,7 +183,9 @@ def test_a4_typography_controls_scale_independent_text_roles(percent: int) -> No
         )
         == "700"
     )
-    assert font_size("lyric") == pytest.approx(14.4 * scale)
+    assert font_size("lyric") == pytest.approx(
+        PublicationStyle().lyric_size * 0.8 * scale
+    )
     assert font_size("score-title") == pytest.approx(65 * scale)
     assert font_size("dynamic") == pytest.approx(16.5 * 1.8 * scale)
     assert font_size("measure-no") == pytest.approx(16.5 * scale)
@@ -240,18 +244,14 @@ def test_lyric_note_and_lyric_line_gaps_are_independent() -> None:
         0,
         300,
         0,
-        replace(
-            style,
-            text_lane_clearance=style.text_lane_clearance * 1.5,
-            text_lyric_clearance=style.text_lyric_clearance * 1.5,
-        ),
+        replace(style, lyric_clearance=style.lyric_clearance * 1.5),
     )
     line_gap = _measure_text_layout(
         measure,
         0,
         300,
         0,
-        replace(style, text_lane_gap=style.text_lane_gap * 1.5),
+        replace(style, lyric_verse_clearance=style.lyric_verse_clearance * 1.5),
     )
 
     assert note_gap[0].bbox.y > default[0].bbox.y
@@ -262,3 +262,16 @@ def test_lyric_note_and_lyric_line_gaps_are_independent() -> None:
     assert line_gap[1].bbox.y - line_gap[0].bbox.y > (
         default[1].bbox.y - default[0].bbox.y
     )
+
+
+def test_annotation_lane_spacing_does_not_follow_lyric_controls() -> None:
+    default = _a4_renderer(RenderOptions(), A4LayoutOptions())
+    changed = _a4_renderer(
+        RenderOptions(),
+        A4LayoutOptions(lyric_line_gap_percent=130, lyric_note_gap_percent=130),
+    )
+
+    assert changed.style.lyric_clearance > default.style.lyric_clearance
+    assert changed.style.lyric_verse_clearance > default.style.lyric_verse_clearance
+    assert changed.style.text_lane_gap == default.style.text_lane_gap
+    assert changed.style.text_lane_clearance == default.style.text_lane_clearance

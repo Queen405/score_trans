@@ -48,7 +48,7 @@ function referenceDistance(config: JianpuLayoutConfig, field: JianpuDistanceFiel
   const pointsPerUnit = millimetresPerUnit * pointsPerMillimetre
   switch (field) {
     case 'jianpu_note_size_percent': return 32 * pointsPerUnit
-    case 'jianpu_lyric_size_percent': return 18 * pointsPerUnit
+    case 'jianpu_lyric_size_percent': return 22 * pointsPerUnit
     case 'jianpu_title_size_percent': return 50 * pointsPerUnit
     case 'jianpu_annotation_size_percent': return 15 * pointsPerUnit
     default: {
@@ -104,8 +104,9 @@ export function jianpuGapPixels(config: JianpuLayoutConfig, field: JianpuGapPixe
     jianpu_system_gap_px: 12,
     jianpu_part_gap_px: 24,
     jianpu_voice_gap_px: 32,
-    jianpu_lyric_line_gap_px: 8,
-    jianpu_lyric_note_gap_px: 6,
+    // 与后端 PublicationStyle.lyric_verse_clearance / lyric_clearance 基准一致
+    jianpu_lyric_line_gap_px: 13,
+    jianpu_lyric_note_gap_px: 22,
   }
   const mm = gapUnits[field] * ratio * millimetresPerUnit
   return Math.round(mm * cssPixelsPerMillimetre * 100) / 100

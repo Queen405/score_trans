@@ -8,6 +8,7 @@ from .fonts import FontFace, NOTE_FONT_WEIGHT
 NOTATION_STROKE_SCALE = 1.12
 NOTATION_DOT_SCALE = 1.06
 DEFAULT_NOTE_FONT_SIZE = 32.0
+DEFAULT_LYRIC_FONT_SIZE = 22.0
 DEFAULT_ACCIDENTAL_FONT_SIZE = 21.0
 
 
@@ -34,7 +35,7 @@ class PublicationStyle:
     note_font_weight: int = NOTE_FONT_WEIGHT
     accidental_size: float = DEFAULT_ACCIDENTAL_FONT_SIZE
     accidental_width_scale: float = 0.9
-    lyric_size: float = 18.0
+    lyric_size: float = DEFAULT_LYRIC_FONT_SIZE
     annotation_size: float = 15.0
     measure_number_size: float = 15.0
     ending_clearance: float = 6.0
@@ -85,13 +86,13 @@ class PublicationStyle:
     duration_dot_clearance: float = 3.0
     dynamic_clearance: float = 3.85
     dynamic_digit_clearance: float = 10.25
-    lyric_clearance: float = 6.0
+    # 首段歌词墨迹顶到整行最低音符构件底的净距基准（100% 时）
+    lyric_clearance: float = 22.0
     event_baseline: float = 43.0
     text_lane_clearance: float = 18.0
     text_lane_gap: float = 8.0
-    text_lyric_clearance: float = 8.0
-    lyric_baseline_clearance: float | None = None
-    lyric_verse_gap: float | None = None
+    # 相邻两段歌词墨迹之间的净距基准（100% 时）
+    lyric_verse_clearance: float = 13.0
     continuation_header_height: float = 18.0
     header_system_gap: float = 36.0
     rhythm_line_side_extent: float = 12.0
