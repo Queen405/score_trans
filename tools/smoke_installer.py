@@ -18,6 +18,9 @@ RUNNER_ENVIRONMENT = os.environ.get("RUNNER_ENVIRONMENT", "")
 RUNNER_TEMP = os.environ.get("RUNNER_TEMP", "")
 _INSTALL_TIMEOUT = 600
 _UNINSTALL_TIMEOUT = 300
+_LEGACY_CRASH_CODE = 0xC0000005
+_LEGACY_BASELINE_ATTEMPTS = 12
+_RETRY_DELAY = 1
 _REPORTS = ROOT / "desktop/smoke-reports"
 _SAMPLE_INTERVAL = 30
 _DIAGNOSTIC_TIMEOUT = 10
@@ -202,6 +205,38 @@ def _run_installer(command: str, install: Path, phase: str = "install") -> None:
         raise RuntimeError("Installer did not create the application executable")
 
 
+def _run_legacy_baseline(command: str, install: Path) -> None:
+    """Retry only the known upstream crash of the immutable baseline installer.
+
+    Published electron-builder <=25 installers can exit 0xC0000005 in the NSIS
+    System.dll plugin before extracting any file (electron-builder#9769). Never
+    retry a partial installation or any failure from the current installer.
+    """
+    for attempt in range(1, _LEGACY_BASELINE_ATTEMPTS + 1):
+        try:
+            _run_installer(command, install, "baseline")
+            return
+        except subprocess.CalledProcessError as error:
+            empty = not install.exists() or (
+                install.is_dir() and not any(install.iterdir())
+            )
+            if (
+                error.returncode != _LEGACY_CRASH_CODE
+                or not empty
+                or attempt == _LEGACY_BASELINE_ATTEMPTS
+            ):
+                raise
+            _record(
+                "baseline",
+                "retry",
+                returncode=error.returncode,
+                attempt=attempt,
+            )
+            if install.exists():
+                install.rmdir()
+            time.sleep(_RETRY_DELAY)
+
+
 def desktop_smoke(executable: Path, phase: str) -> None:
     subprocess.run(
         [
@@ -238,7 +273,7 @@ def main() -> None:
     from upgrade_fixture import check, previous, seed
 
     baseline = previous(install.parent / "previous", "exe")
-    _run_installer(f'"{baseline}" /S /D={install}', install, "baseline")
+    _run_legacy_baseline(f'"{baseline}" /S /D={install}', install)
     profile = install / "UserData"
     (profile.parent / "previous").mkdir()
     (profile.parent / "previous/version").write_bytes(

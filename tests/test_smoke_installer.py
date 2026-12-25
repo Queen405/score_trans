@@ -73,6 +73,89 @@ def test_successful_process_still_requires_installed_executable(
     installer._run_installer("installer", tmp_path)
 
 
+def test_legacy_baseline_retries_only_known_crash_before_extraction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    install = tmp_path / "install"
+    sleeps = []
+    calls = 0
+
+    def run_bounded(*args: object, **kwargs: object) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            install.mkdir()
+            raise subprocess.CalledProcessError(0xC0000005, "baseline")
+        install.mkdir(exist_ok=True)
+        (install / "Score Trans.exe").write_bytes(b"installed")
+
+    monkeypatch.setattr(installer, "run_bounded", run_bounded)
+    monkeypatch.setattr(installer.time, "sleep", sleeps.append)
+    installer._run_legacy_baseline('"baseline.exe" /S', install)
+    assert calls == 2
+    assert sleeps == [installer._RETRY_DELAY]
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "reports/baseline.jsonl")
+        .read_text("utf-8")
+        .splitlines()
+    ]
+    assert [record["event"] for record in records] == ["retry"]
+    assert records[-1]["phase"] == "baseline"
+    assert records[-1]["returncode"] == 0xC0000005
+    assert records[-1]["attempt"] == 1
+
+
+@pytest.mark.parametrize("code,partial", [(0xC0000005, True), (2, False)])
+def test_legacy_baseline_never_retries_partial_or_other_failures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    code: int,
+    partial: bool,
+) -> None:
+    install = tmp_path / "install"
+    calls = 0
+
+    def run_bounded(*args: object, **kwargs: object) -> None:
+        nonlocal calls
+        calls += 1
+        install.mkdir(exist_ok=True)
+        if partial:
+            (install / "partial.txt").write_text("partial", encoding="utf-8")
+        raise subprocess.CalledProcessError(code, "baseline")
+
+    monkeypatch.setattr(installer, "run_bounded", run_bounded)
+    monkeypatch.setattr(installer.time, "sleep", lambda _: pytest.fail("slept"))
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        installer._run_legacy_baseline('"baseline.exe" /S', install)
+    assert caught.value.returncode == code
+    assert calls == 1
+
+
+def test_legacy_baseline_stops_after_bounded_attempts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install = tmp_path / "install"
+    calls = 0
+
+    def run_bounded(*args: object, **kwargs: object) -> None:
+        nonlocal calls
+        calls += 1
+        install.mkdir(exist_ok=True)
+        raise subprocess.CalledProcessError(0xC0000005, "baseline")
+
+    monkeypatch.setattr(installer, "run_bounded", run_bounded)
+    monkeypatch.setattr(installer.time, "sleep", lambda _: None)
+    monkeypatch.setattr(installer, "_LEGACY_BASELINE_ATTEMPTS", 2)
+    with pytest.raises(subprocess.CalledProcessError):
+        installer._run_legacy_baseline('"baseline.exe" /S', install)
+    assert calls == 2
+
+
 @pytest.fixture(autouse=True)
 def isolated_reports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(installer, "_REPORTS", tmp_path / "reports")
