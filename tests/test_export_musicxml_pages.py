@@ -26,10 +26,10 @@ def _xml(first_page: bool) -> str:
     attributes = (
         "<attributes><divisions>2</divisions><key><fifths>1</fifths></key>"
         "<time><beats>3</beats><beat-type>4</beat-type></time></attributes>"
-        '<direction><sound tempo="100"/></direction>'
         if first_page
         else ""
     )
+    tempo = '<direction><sound tempo="100"/></direction>' if first_page else ""
     upper = (
         [("G", 4), ("A", 4), ("B", 4)] if first_page else [("C", 5), ("D", 5), ("E", 5)]
     )
@@ -44,8 +44,8 @@ def _xml(first_page: bool) -> str:
     return (
         '<score-partwise version="4.0">'
         f"{part_list}"
-        f'<part id="P1"><measure number="{number}">{attributes}{upper_xml}</measure></part>'
-        f'<part id="P2"><measure number="{number}">{lower_xml}</measure></part>'
+        f'<part id="P1"><measure number="{number}">{attributes}{tempo}{upper_xml}</measure></part>'
+        f'<part id="P2"><measure number="{number}">{attributes}{lower_xml}</measure></part>'
         "</score-partwise>"
     )
 

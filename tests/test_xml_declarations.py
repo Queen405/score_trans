@@ -105,6 +105,24 @@ def test_key_change_does_not_leak_to_other_parts() -> None:
     assert "1=G" not in score_to_jianpu_text(scores[1])
 
 
+def test_missing_divisions_do_not_leak_to_other_parts() -> None:
+    xml = _xml(
+        [
+            '<part id="P1">'
+            + _measure(1, _attrs(divisions=4, fifths=0, beats=4), _note("C", 4, 4))
+            + "</part>",
+            '<part id="P2">'
+            + _measure(1, _attrs(fifths=0, beats=4), _note("D", 4, 1))
+            + "</part>",
+        ]
+    )
+
+    scores = musicxml_to_scores(xml, target_key="auto")
+
+    assert scores[0].measures[0].events[0].duration == 1
+    assert scores[1].measures[0].events[0].duration == 1
+
+
 def test_meter_change_does_not_leak_to_other_parts() -> None:
     xml = _xml(
         [

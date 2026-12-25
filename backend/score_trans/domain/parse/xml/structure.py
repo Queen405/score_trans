@@ -142,16 +142,15 @@ def _page_declarations(
     """Per-part declarations at measure starts; tempo declarations stay shared."""
     result: dict[str, _PageDeclarations] = {}
     shared_tempos: dict[int, int] = {}
-    default_divisions = 1
     for part_index, part in enumerate(parts, start=1):
         part_id = part.get("id") or str(part_index)
         declarations = result.setdefault(part_id, _PageDeclarations(part_id=part_id))
         declarations.tempos = shared_tempos
+        default_divisions = 1
         for index, measure in enumerate(part.findall(_q(ns, "measure")), start=1):
             default_divisions = _collect_measure_declarations(
                 declarations, measure, index, ns, default_divisions
             )
-    for declarations in result.values():
         declarations.default_divisions = default_divisions
     return result
 
