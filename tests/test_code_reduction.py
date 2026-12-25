@@ -49,3 +49,44 @@ def test_removed_domain_symbols_and_wrappers_are_not_present() -> None:
     )
     for symbol in removed:
         assert not any(symbol in source for source in source_files.values()), symbol
+
+
+def test_removed_unused_modules_and_helpers_stay_removed() -> None:
+    removed_paths = (
+        "backend/score_trans/api/notation",
+        "backend/score_trans/exec/notation",
+        "backend/score_trans/models/notation",
+        "backend/score_trans/services/jianpu/catalog.py",
+        "backend/score_trans/utils/pdf.py",
+        "desktop/src/renderer/src/api/notation.ts",
+    )
+    for relative in removed_paths:
+        assert not (ROOT / relative).exists(), relative
+
+    removed_symbols = {
+        "backend/score_trans/api/app.py": ("notation.router",),
+        "backend/score_trans/api/dependencies.py": ("get_notation_actions",),
+        "backend/score_trans/domain/notation/performance_marks.py": (
+            "profile_marks",
+            "instrument_prompt",
+        ),
+        "backend/score_trans/domain/parse/preview/live_jianpu.py": ("_mask_verse",),
+        "backend/score_trans/exec/api_key_check.py": ("ensure_ai_api_key_or_raise",),
+        "backend/score_trans/services/ai/core/schemas.py": (
+            "AiTranscriptionResult",
+            "PreparedScorePage",
+            "TranscribedScorePage",
+        ),
+        "backend/score_trans/services/render/engraving/chord_style.py": (
+            "chord_top_above_lane1_baseline",
+            "chord_part_lanes",
+        ),
+        "desktop/src/renderer/src/models/contracts.ts": (
+            "InstrumentProfileCatalog",
+            "PerformanceMarkCatalogItem",
+        ),
+    }
+    for relative, symbols in removed_symbols.items():
+        source = (ROOT / relative).read_text(encoding="utf-8")
+        for symbol in symbols:
+            assert symbol not in source, f"{relative}: {symbol}"
