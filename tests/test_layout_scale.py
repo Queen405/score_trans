@@ -69,6 +69,22 @@ def test_saved_override_and_its_cache_key_are_rebased_together() -> None:
     assert restored_layout_key("layout-custom") == "layout-custom"
 
 
+def test_fresh_install_lyric_pixel_defaults_match_publication_style() -> None:
+    defaults = settings_defaults()
+    assert defaults["jianpu_lyric_line_gap_px"] == "6.59"
+    assert defaults["jianpu_lyric_note_gap_px"] == "11.15"
+
+    renderer = _a4_renderer(
+        RenderOptions(),
+        A4LayoutOptions(
+            lyric_line_gap_px=float(defaults["jianpu_lyric_line_gap_px"]),
+            lyric_note_gap_px=float(defaults["jianpu_lyric_note_gap_px"]),
+        ),
+    )
+    assert renderer.style.lyric_clearance == pytest.approx(22.0 * 0.9, abs=0.01)
+    assert renderer.style.lyric_verse_clearance == pytest.approx(13.0 * 0.9, abs=0.01)
+
+
 @pytest.mark.parametrize("scale", [25, 50, 63, 88, 100, 150])
 @pytest.mark.parametrize("columns", [0, 4])
 def test_overall_scale_keeps_base_dimensions_and_paper(

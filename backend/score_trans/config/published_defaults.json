@@ -54,8 +54,8 @@
         "jianpu_system_gap_px": "2.70",
         "jianpu_part_gap_px": "10.14",
         "jianpu_voice_gap_px": "14.42",
-        "jianpu_lyric_line_gap_px": "4.06",
-        "jianpu_lyric_note_gap_px": "3.04"
+        "jianpu_lyric_line_gap_px": "6.59",
+        "jianpu_lyric_note_gap_px": "11.15"
     },
     "providers": {
         "ocr": {
