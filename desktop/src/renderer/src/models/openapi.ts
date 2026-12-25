@@ -735,23 +735,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/notation/instrument-profiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Instrument Profiles */
-        get: operations["list_instrument_profiles_notation_instrument_profiles_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/pipeline": {
         parameters: {
             query?: never;
@@ -2772,22 +2755,6 @@ export type components = {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** InstrumentProfileCatalog */
-        InstrumentProfileCatalog: {
-            /** Combination Examples */
-            combination_examples?: components["schemas"]["SyntaxExample"][];
-            /**
-             * Id
-             * @enum {string}
-             */
-            id: "general" | "erhu" | "ruan" | "guzheng";
-            /** Marks */
-            marks?: components["schemas"]["PerformanceMarkCatalogItem"][];
-            /** Name */
-            name: string;
-            /** Range Examples */
-            range_examples?: components["schemas"]["SyntaxExample"][];
-        };
         /** JianpuRekeyRequest */
         JianpuRekeyRequest: {
             /**
@@ -3532,26 +3499,6 @@ export type components = {
             text_hash?: string | null;
             /** Working Musicxml */
             working_musicxml?: string | null;
-        };
-        /** PerformanceMarkCatalogItem */
-        PerformanceMarkCatalogItem: {
-            /** Category */
-            category: string;
-            /** Description */
-            description: string;
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Placement */
-            placement: string;
-            /** Syntax */
-            syntax: string;
-            /**
-             * Target
-             * @default pitched
-             */
-            target?: string;
         };
         /** PipelineByFileIdRequest */
         PipelineByFileIdRequest: {
@@ -5061,13 +5008,6 @@ export type components = {
              * @description UTF-16 code-unit start offset for editor selection
              */
             start: number;
-        };
-        /** SyntaxExample */
-        SyntaxExample: {
-            /** Description */
-            description: string;
-            /** Syntax */
-            syntax: string;
         };
         /** SyntaxValidateRequest */
         SyntaxValidateRequest: {
@@ -6748,26 +6688,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_instrument_profiles_notation_instrument_profiles_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstrumentProfileCatalog"][];
                 };
             };
         };

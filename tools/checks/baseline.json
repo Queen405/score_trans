@@ -632,10 +632,6 @@
       "ARGS | HistoryService.save_batch": 11,
       "ARGS | HistoryService.update_batch_render_state": 8
     },
-    "backend/score_trans/services/jianpu/catalog.py": {
-      "COMPLEX | profile_catalog": 11,
-      "FUNCTION | profile_catalog": 106
-    },
     "backend/score_trans/services/jianpu/conversion.py": {
       "ARGS | MusicXmlConverter.build_scores": 7,
       "ARGS | MusicXmlConverter.execute_document": 10,

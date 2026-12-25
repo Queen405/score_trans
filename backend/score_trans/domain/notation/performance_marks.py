@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ...models.common.types import InstrumentProfile, normalize_instrument_profile
 from ...models.score import Event
 from .mark_catalog import PERFORMANCE_MARKS, MarkCategory, PerformanceMark
 
@@ -101,56 +100,3 @@ def event_mark_ids(
             result.append(mark_id)
             seen.add(mark_id)
     return result
-
-
-def profile_marks(profile: InstrumentProfile) -> list[PerformanceMark]:
-    profile = normalize_instrument_profile(profile)
-    marks: list[PerformanceMark] = []
-    for mark in PERFORMANCE_MARKS:
-        if profile == "general":
-            if "general" not in mark.profiles or not mark.recommended_in_general:
-                continue
-        elif profile not in mark.profiles and "general" not in mark.profiles:
-            continue
-        marks.append(mark)
-    return marks
-
-
-def instrument_prompt(profile: InstrumentProfile) -> str:
-    profile = normalize_instrument_profile(profile)
-    if profile == "general":
-        return (
-            "当前为普通识别模式。不要猜测二胡、阮、古筝等乐器专属技巧，"
-            "只输出通用简谱标记。"
-        )
-    display_name = {
-        "erhu": "二胡",
-        "ruan": "阮",
-        "guzheng": "古筝",
-    }[profile]
-    rows = [
-        f"{mark.syntax or f'^{mark.token}'}={mark.label_for(profile)}"
-        for mark in profile_marks(profile)
-        if profile in mark.profiles and mark.token
-    ]
-    extra = "；".join(rows)
-    range_rule = (
-        "连线滑音写成“3 ^lh 5”，^lh 放在目标音前；整小节颤弓可在小节开头写 (^l)。"
-        if profile == "erhu"
-        else (
-            "滑音写成“3 ^lh 5”，^lh 放在目标音前；"
-            "琶音后必须是和弦；"
-            "整小节轮指可在小节开头写 (^l)。"
-            if profile == "ruan"
-            else (
-                "有时值滑音写成“3 ^lh 5”或“5 ^lh 3”，^lh 放在目标音前；"
-                "双托、双抹和琶音后必须是和弦；"
-                "上、下行刮奏只标记音群第一个音；"
-                "整小节摇指可在小节开头写 (^l)。"
-            )
-        )
-    )
-    return (
-        f"当前为{display_name}识别模式。识别图片中的演奏技巧并使用以下语法："
-        f"{extra}。{range_rule}只使用目录中列出的技巧，不要输出长颤音波浪线。"
-    )
