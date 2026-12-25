@@ -4,8 +4,8 @@ const path = require('path')
 
 function loadPlaywright() {
   const candidates = [
-    path.join(__dirname, '../scripts/manual-shots/node_modules/playwright'),
     path.join(__dirname, '../desktop/node_modules/playwright'),
+    path.join(__dirname, '../desktop/node_modules/playwright-core'),
     'playwright',
   ]
   for (const candidate of candidates) {
