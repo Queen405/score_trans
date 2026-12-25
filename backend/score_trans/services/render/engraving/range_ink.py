@@ -3,9 +3,10 @@
 from __future__ import annotations
 from fractions import Fraction
 from dataclasses import replace
-from ....models.score import Measure, RangeSegment
+from ....models.score import Event, Measure, RangeSegment
 from .layout_types import TextLayout, _PitchOverrides
 from .geometry import measure_event_ink
+from .fonts import font_registry
 from .pitch_offsets import _event_pitch_override
 from .tuplets import _tuplet_reserve
 from .visual_events import _visual_events
@@ -183,6 +184,82 @@ def _draw_range_shape(
         )
 
 
+def _verse_baseline_of(item: TextLayout) -> float:
+    _, ink_top, _, _ = font_registry().ink_bounds(item.text, item.font_size, 500)
+    return item.bbox.y - ink_top
+
+
+def _draw_lyric_hyphen(
+    scene: PublicationScene, item: TextLayout, limit_x: float, verse_base: float
+) -> None:
+    size = item.font_size
+    start = item.bbox.x + item.bbox.width + size * 0.08
+    if limit_x - start < size * 0.25:
+        return
+    mid = (start + limit_x) * 0.5
+    half = min((limit_x - start) * 0.22, size * 0.18)
+    y = verse_base - size * 0.35
+    node = _line("lyric-hyphen", mid - half, y, mid + half, y, size * 0.06)
+    node.attrs["stroke"] = "#171717"
+    scene.add(node)
+
+
+def _lyric_host_event(measure: Measure, start: Fraction) -> Event | None:
+    for event in measure.events:
+        t = event.start or Fraction()
+        if (
+            event.kind == "note"
+            and t <= start < t + event.duration
+            and event.voice in (None, "1")
+        ):
+            return event
+    return None
+
+
+def _draw_lyric_extender(
+    scene: PublicationScene,
+    item: TextLayout,
+    following: TextLayout | None,
+    measure: Measure,
+    positions: dict[Fraction, float],
+    right: float,
+    verse_base: float,
+) -> None:
+    if item.start is None:
+        return
+    host = _lyric_host_event(measure, item.start)
+    if host is not None and host.slur_start:
+        return
+    span_end = item.until
+    if item.duration > 0:
+        span_end = max(span_end, item.start + item.duration)
+    if span_end <= item.start:
+        return
+    onsets: list[float] = []
+    for event in measure.events:
+        t = event.start or Fraction()
+        if not item.start < t < span_end or event.voice not in (None, "1"):
+            continue
+        if event.kind == "rest":
+            break
+        if event.kind == "note" and t in positions:
+            onsets.append(positions[t])
+    if not onsets:
+        return
+    size = item.font_size
+    start = item.bbox.x + item.bbox.width + size * 0.16
+    end = max(onsets) + size * 0.3
+    if following is not None:
+        end = min(end, following.bbox.x - size * 0.18)
+    end = min(end, right)
+    if end <= start:
+        return
+    y = verse_base + size * 0.34
+    node = _line("lyric-extend", start, y, end, y, size * 0.055)
+    node.attrs["stroke"] = "#171717"
+    scene.add(node)
+
+
 def lyric_links(
     scene: PublicationScene,
     layouts: list[TextLayout],
@@ -193,8 +270,7 @@ def lyric_links(
     for i, item in enumerate(layouts):
         if item.role != "lyric":
             continue
-        box = item.bbox
-        start = box.x + box.width + 3
+        verse_base = _verse_baseline_of(item)
         following = next(
             (
                 other
@@ -203,37 +279,13 @@ def lyric_links(
             ),
             None,
         )
-        limit = following.bbox.x - 3 if following else right
-        if item.hyphen and limit > start:
-            mid = (start + limit) * 0.5
-            half = min((limit - start) * 0.45, item.font_size * 0.16)
-            _stroke(
-                scene,
-                "lyric-hyphen",
-                mid - half,
-                box.y + box.height * 0.6,
-                mid + half,
-                box.y + box.height * 0.6,
+        if item.hyphen:
+            limit = (
+                following.bbox.x - item.font_size * 0.08
+                if following is not None
+                else right
             )
-        if item.start is None:
-            continue
-        onsets = []
-        for event in measure.events:
-            t = event.start or Fraction()
-            if not item.start < t < item.until or event.voice not in (None, "1"):
-                continue
-            if event.kind == "rest":
-                break
-            if t in positions:
-                onsets.append(positions[t])
-        if onsets:
-            end = min(limit, max(onsets) + item.font_size * 0.3)
-            if end > start:
-                _stroke(
-                    scene,
-                    "lyric-extend",
-                    start,
-                    box.y + box.height,
-                    end,
-                    box.y + box.height,
-                )
+            _draw_lyric_hyphen(scene, item, limit, verse_base)
+        _draw_lyric_extender(
+            scene, item, following, measure, positions, right, verse_base
+        )
