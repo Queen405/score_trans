@@ -8,8 +8,10 @@ from ....models.common.types import (
     normalize_instrument_profile,
 )
 from ....models.score import JianpuScore, Measure
+from ...notation.measure_meter import effective_meter
 from .emission_lanes import WrittenMeasure, _measure_event_groups, written_measures
 from .event_tokens import _events_to_tokens
+from .chord_text import chord_text
 from .lyric_text import lyric_text
 
 _VOICE_LANE_SEPARATOR = "&"
@@ -18,8 +20,9 @@ _VOICE_LANE_SEPARATOR = "&"
 def _header(score: JianpuScore) -> list[str]:
     first = score.measures[0] if score.measures else None
     key = first.target_key if first else score.target_key
-    beats = first.beats_per_measure if first else score.beats
-    beat_type = first.beat_type if first else score.beat_type
+    beats, beat_type = (
+        effective_meter(first) if first else (score.beats, score.beat_type)
+    )
     lines = [f"1={key}", f"{beats}/{beat_type}"]
     if score.tempo is not None:
         lines.insert(0, f"tempo={score.tempo}")
@@ -97,6 +100,8 @@ def _score_to_jianpu_text(
         lines.append(_measure_body(score, item, accidental_mode, polyphony_mode))
     if lyrics := lyric_text(score):
         lines.append(lyrics)
+    if chords := chord_text(score):
+        lines.append(chords)
     return "\n".join(lines)
 
 

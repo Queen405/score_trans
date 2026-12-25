@@ -8,7 +8,7 @@ import ts from 'typescript'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const volumePath = path.resolve(here, '../src/renderer/src/utils/playerVolume.ts')
-const playerPath = path.resolve(here, '../src/renderer/src/composables/usePlayerPiano.ts')
+const playerPath = path.resolve(here, '../src/renderer/src/audio/playerPianoBackend.ts')
 const componentPath = path.resolve(here, '../src/renderer/src/components/JianpuPlayer.vue')
 
 async function importVolumeModule() {
@@ -49,7 +49,7 @@ test('player routes the sampler through the output limiter', () => {
   const player = fs.readFileSync(playerPath, 'utf8')
   assert.match(player, /createPlayerOutputLimiter\(Tone\.getContext\(\)\)/)
   assert.match(player, /\.connect\(limiter\)/)
-  assert.match(player, /disposePlayerOutputLimiter\(outputLimiter\)/)
+  assert.match(player, /disposePlayerOutputLimiter\(this\.outputLimiter\)/)
 
   const component = fs.readFileSync(componentPath, 'utf8')
   assert.match(component, /playerVolumeDbToRatio\(player\.volume\.value\)/)

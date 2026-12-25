@@ -8,6 +8,12 @@ from fractions import Fraction
 
 from ....models.score import Measure, TextBlock
 from .cells import _spacing_profile
+from .chords import (
+    ChordBandContext,
+    draw_chord_text,
+    measure_chord_blocks,
+    measure_chord_layouts,
+)
 from .fonts import font_registry
 from .geometry import measure_event_ink
 from .layout_types import TextLayout, _PitchOverrides
@@ -164,7 +170,7 @@ def _measure_text_layout(
     lyric_baselines: Mapping[int, float] | None = None,
 ) -> list[TextLayout]:
     blocks = _measure_text_blocks(measure)
-    if not blocks and not measure.ranges:
+    if not (blocks or measure.ranges or measure_chord_blocks(measure)):
         return []
 
     event_bottom = _event_attachments_bottom(measure, style, pitch_overrides)
@@ -267,6 +273,12 @@ def _measure_text_layout(
         )
         if block.role != "lyric":
             previous_bottom = max(previous_bottom, bbox.y + bbox.height - y)
+    layouts.extend(
+        measure_chord_layouts(
+            measure,
+            ChordBandContext(x, width, y, style, time_positions, pitch_overrides),
+        )
+    )
     return layouts
 
 
@@ -300,14 +312,16 @@ def _draw_measure_text(
         if layout.role == "range":
             ranges.add(scene, layout, measure.ranges[layout.lane_index])
             continue
+        if layout.role == "chord":
+            draw_chord_text(scene, layout, x, width, style)
+            continue
+        weight = 500 if layout.role == "lyric" else 400
         ink_left, ink_top, _right, _bottom = font_registry().ink_bounds(
             layout.text,
             layout.font_size,
-            500 if layout.role == "lyric" else 400,
+            weight,
         )
-        advance = font_registry().measure(
-            layout.text, layout.font_size, 500 if layout.role == "lyric" else 400
-        )
+        advance = font_registry().measure(layout.text, layout.font_size, weight)
         if layout.role == "lyric":
             text_x = layout.bbox.x - ink_left
             text_anchor = "start"

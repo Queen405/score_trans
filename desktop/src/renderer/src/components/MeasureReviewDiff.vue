@@ -89,7 +89,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { reviewDisplayRows, reviewSegments, type Suggestion } from '../utils/measureReview'
-import { lyricBlockLineIndexes, tokenizeJianpuLine } from '../utils/jianpuSyntax'
+import { chordBlockLineIndexes, lyricBlockLineIndexes, tokenizeJianpuLine } from '../utils/jianpuSyntax'
 
 const props = defineProps<{
   targets: number[]
@@ -106,20 +106,24 @@ const scroll = ref<HTMLElement>()
 const rows = computed(() => {
   const display = reviewDisplayRows(props.text, props.entries, props.grouped)
   const lyrics = lyricBlockLineIndexes(props.text)
+  const chords = chordBlockLineIndexes(props.text)
   // Insertions and deletions shift lyric blocks in the proposed score.
   const proposed = display.filter(row => row.kind !== 'original')
   const proposedLyrics = lyricBlockLineIndexes(proposed.map(row => row.text).join('\n'))
   const lyricRows = new Set(proposed.filter((_, index) => proposedLyrics.has(index)))
+  const proposedChords = chordBlockLineIndexes(proposed.map(row => row.text).join('\n'))
+  const chordRows = new Set(proposed.filter((_, index) => proposedChords.has(index)))
   return display.map(row => {
     const isLyrics = row.kind === 'proposed' ? lyricRows.has(row) : lyrics.has(row.lineIndex)
+    const isChords = row.kind === 'proposed' ? chordRows.has(row) : chords.has(row.lineIndex)
     const targets = props.grouped || row.kind === 'proposed' ? [] : props.targets
     return {
       ...row,
       label: props.labels[row.lineIndex] ?? '',
       segments: reviewSegments(row.text, row.start, targets).map(({ text, active }) => ({
         active,
-        tokens: props.highlight && !isLyrics ? tokenizeJianpuLine(text)
-          : [{ text, type: props.highlight && isLyrics ? 'lyrics' : 'plain' }],
+        tokens: props.highlight && !isLyrics && !isChords ? tokenizeJianpuLine(text)
+          : [{ text, type: props.highlight ? (isLyrics ? 'lyrics' : isChords ? 'chords' : 'plain') : 'plain' }],
       })),
     }
   })

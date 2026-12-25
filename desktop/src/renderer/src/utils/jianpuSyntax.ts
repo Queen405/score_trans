@@ -12,6 +12,7 @@ export type JianpuSyntaxTokenType =
   | 'dynamic'
   | 'ornament'
   | 'lyrics'
+  | 'chords'
 
 export interface JianpuSyntaxToken {
   text: string
@@ -69,6 +70,68 @@ export function maskJianpuLyricBlocks(text: string): string {
   return segments.join('')
 }
 
+// 与后端 chords.py 一致：转位斜杠 C/G 不是独立结束符 /。
+export function findChordBlockRange(text: string, from = 0): { start: number; end: number } {
+  const opener = /^[ \t]*\/C:/gm
+  opener.lastIndex = from
+  const block = opener.exec(text)
+  if (!block) return { start: -1, end: -1 }
+  const start = opener.lastIndex - 3
+  let i = start + 3
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch === '{' || ch === '$') {
+      const close = ch === '{' ? '}' : '$'
+      const next = text.indexOf(close, i + 1)
+      if (next !== -1 && !text.slice(i + 1, next).includes(ch) && !text.slice(i, next).includes('\n')) {
+        i = next + 1
+        continue
+      }
+    } else if (ch === '/') {
+      const beforeOk = i === 0 || /[ \t\r\n]/.test(text[i - 1])
+      const afterOk = i + 1 === text.length || /[ \t\r\n]/.test(text[i + 1])
+      if (beforeOk && afterOk) return { start, end: i }
+    }
+    i += 1
+  }
+  return { start, end: -1 }
+}
+
+function* chordBlockRanges(text: string) {
+  let from = 0
+  while (from < text.length) {
+    const { start, end } = findChordBlockRange(text, from)
+    if (start < 0) return
+    from = end < start ? text.length : end + 1
+    yield { start, limit: from }
+  }
+}
+
+export function chordBlockLineIndexes(text: string): Set<number> {
+  const result = new Set<number>()
+  let previousEnd = 0
+  let line = 0
+  for (const { start, limit } of chordBlockRanges(text)) {
+    line += text.slice(previousEnd, start).split('\n').length - 1
+    const lastLine = line + text.slice(start, limit).split('\n').length - 1
+    for (; line <= lastLine; line += 1) result.add(line)
+    line = lastLine
+    previousEnd = limit
+  }
+  return result
+}
+
+export function maskJianpuChordBlocks(text: string): string {
+  const segments: string[] = []
+  let previousEnd = 0
+  for (const { start, limit } of chordBlockRanges(text)) {
+    segments.push(text.slice(previousEnd, start), text.slice(start, limit).replace(/[^\r\n]/g, ' '))
+    previousEnd = limit
+  }
+  segments.push(text.slice(previousEnd))
+  return segments.join('')
+}
+
 export const TUPLET_TOKEN_SOURCE = /\(?(?:([whqs]|d{1,5}|\d+\/\d+))?\$([^$;]*)\$\)?/.source
 export const TUPLET_TOKEN = new RegExp('^' + TUPLET_TOKEN_SOURCE + '$')
 export const MULTI_REST_BAR_SOURCE = /\|\*\d+(?=$|[\s|&])/.source
@@ -112,6 +175,13 @@ function tokenizeCodePart(code: string): JianpuSyntaxToken[] {
 
   if (!trimmed) {
     return [{ text: code, type: 'plain' }]
+  }
+
+  if (/^\/C:/.test(trimmedStart)) {
+    return [
+      ...(leadingWhitespace ? [{ text: leadingWhitespace, type: 'plain' as const }] : []),
+      { text: trimmedStart, type: 'chords' },
+    ]
   }
 
   if (/^\/L:/.test(trimmedStart)) {

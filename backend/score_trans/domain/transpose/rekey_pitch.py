@@ -11,6 +11,7 @@ from ..notation.accidentals import pitch_to_token
 from ..notation.jianpu_tokens import (
     MULTI_REST_BAR,
     TUPLET_TOKEN,
+    consume_duration_prefix,
     grace_pitch_spans,
     pitch_core_spans,
 )
@@ -106,7 +107,7 @@ def _is_metadata_line(line: str) -> bool:
 def _is_lyric_or_text_line(line: str) -> bool:
     stripped = line.strip()
     return (
-        stripped.startswith("/L:")
+        stripped.startswith(("/L:", "/C:"))
         or stripped.startswith("L:")
         or stripped.startswith("@text ")
     )
@@ -245,3 +246,82 @@ def _parse_pitch_core(core: str) -> tuple[int | None, Fraction, int, bool]:
     if digits not in {"1", "2", "3", "4", "5", "6", "7"}:
         return None, accidental, octave, is_natural
     return int(digits), accidental, octave, is_natural
+
+
+_CHORD_BLOCK_LINE = re.compile(r"(?m)^[ \t]*/C:")
+_CHORD_BRACE_LABEL = re.compile(r"^(?:[whqs]|d{1,5})?\{(?P<label>[^{}]+)\}$")
+_CHORD_FRAC_LABEL = re.compile(r"^\d+/\d+\$(?P<label>[^$]+)\$$")
+
+
+def _bare_chord_label_span(token: str) -> tuple[int, int] | None:
+    _delta, body = consume_duration_prefix(token)
+    if not body or body == "0":
+        return None
+    return len(token) - len(body), len(token)
+
+
+def _chord_label_span(token: str) -> tuple[int, int] | None:
+    brace = _CHORD_BRACE_LABEL.fullmatch(token)
+    if brace is not None:
+        label = brace.group("label")
+        return (brace.start("label"), brace.end("label")) if label != "0" else None
+    frac = _CHORD_FRAC_LABEL.fullmatch(token)
+    if frac is not None:
+        inner = frac.group("label")
+        if inner.startswith("{") and inner.endswith("}") and len(inner) >= 2:
+            inner = inner[1:-1]
+            base = frac.start("label") + 1
+        else:
+            base = frac.start("label")
+        return (base, base + len(inner)) if inner and inner != "0" else None
+    return _bare_chord_label_span(token)
+
+
+def _transpose_chord_body(body: str, semitones: int, target_key: str) -> str:
+    from ..notation.harmony import (
+        chord_display,
+        chord_spec_from_label,
+        transpose_chord_spec,
+    )
+    from ..parse.measures.chord_words import chord_token_spans
+
+    replacements: list[tuple[int, int, str]] = []
+    for tok_start, tok_end in chord_token_spans(body):
+        token = body[tok_start:tok_end]
+        if token in {"|", "&"}:
+            continue
+        span = _chord_label_span(token)
+        if span is None:
+            continue
+        label = token[span[0] : span[1]]
+        try:
+            spec = chord_spec_from_label(label)
+        except ValueError:
+            continue
+        moved = chord_display(transpose_chord_spec(spec, semitones, target_key))
+        replacements.append((tok_start + span[0], tok_start + span[1], moved))
+    for start, end, value in reversed(replacements):
+        body = body[:start] + value + body[end:]
+    return body
+
+
+def transpose_chord_labels(text: str, semitones: int, target_key: str = "C") -> str:
+    """按旋律发声音高的半音位移移动 /C: 和弦根音与低音，保持时值与分段不变。"""
+    from ..parse.measures.chords import find_chord_block_end
+
+    out: list[str] = []
+    cursor = 0
+    for match in _CHORD_BLOCK_LINE.finditer(text):
+        if match.start() < cursor:
+            continue
+        close = find_chord_block_end(text, match.end())
+        end = len(text) if close is None else close
+        out.append(text[cursor : match.end()])
+        out.append(
+            _transpose_chord_body(text[match.end() : end], semitones, target_key)
+        )
+        cursor = end
+        if close is None:
+            break
+    out.append(text[cursor:])
+    return "".join(out)

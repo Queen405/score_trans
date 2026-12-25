@@ -15,6 +15,7 @@ from ...models.score import (
 from ..notation.constants import (
     KEY_TO_FIFTHS,
 )
+from ..notation.measure_meter import effective_meter
 from .xml.notes import complete_syllables
 from .xml.grand_staff import combine_staves, group_staves
 from .xml.directions import (
@@ -22,6 +23,7 @@ from .xml.directions import (
     _append_print_xml,
     _measure_direction_blocks,
 )
+from .xml.harmony import measure_chord_blocks
 from .xml.timeline import _append_measure_timeline
 
 
@@ -86,6 +88,29 @@ def _append_clef(
     ET.SubElement(clef, "line").text = str(line)
 
 
+def _measure_write_context(
+    part: ET.Element,
+    index: int,
+    source_measure: Measure,
+    score: JianpuScore,
+    previous_tempo: int | None,
+) -> tuple[ET.Element, str, tuple[int, int], int | None]:
+    attributes = {
+        "number": str(index),
+        "implicit": "yes" if source_measure.implicit else "no",
+    }
+    measure = ET.SubElement(part, "measure", attributes)
+    _append_print_xml(measure, source_measure)
+    measure_key = getattr(source_measure, "target_key", score.target_key)
+    measure_time = effective_meter(source_measure)
+    measure_tempo = (
+        source_measure.tempo
+        if source_measure.tempo is not None
+        else (score.tempo if index == 1 else previous_tempo)
+    )
+    return measure, measure_key, measure_time, measure_tempo
+
+
 def _append_score_measures(
     part: ET.Element,
     score: JianpuScore,
@@ -98,17 +123,10 @@ def _append_score_measures(
     previous_time: tuple[int, int] | None = None
     previous_tempo: int | None = None
     for index, source_measure in enumerate(score.measures, start=1):
-        measure = ET.SubElement(part, "measure", {"number": str(index)})
-        _append_print_xml(measure, source_measure)
-        measure_key = getattr(source_measure, "target_key", score.target_key)
-        measure_beats = getattr(source_measure, "beats_per_measure", score.beats)
-        measure_beat_type = getattr(source_measure, "beat_type", score.beat_type)
-        measure_time = (measure_beats, measure_beat_type)
-        measure_tempo = (
-            source_measure.tempo
-            if source_measure.tempo is not None
-            else (score.tempo if index == 1 else previous_tempo)
+        measure, measure_key, measure_time, measure_tempo = _measure_write_context(
+            part, index, source_measure, score, previous_tempo
         )
+        measure_beats, measure_beat_type = measure_time
         if (
             index == 1
             or measure_key != previous_key
@@ -154,6 +172,7 @@ def _append_score_measures(
             direction_blocks,
             measure_key,
             divisions,
+            chord_blocks=measure_chord_blocks(source_measure),
         )
         _append_barline_xml(measure, source_measure)
         previous_tempo = measure_tempo

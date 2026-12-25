@@ -43,7 +43,7 @@ async function loadModule(relativePath) {
 const transpose = await loadModule('../src/renderer/src/utils/jianpuTranspose.ts')
 const { AutoTransposeGate } = await loadModule('../src/renderer/src/utils/autoTransposeGate.ts')
 
-const { detectKeyChanges, classifyKeyEdit, remapOffset, transposeOctave } = transpose
+const { detectKeyChanges, classifyKeyEdit, remapOffset, transposeOctave, transposeChordLabels } = transpose
 
 test('detectKeyChanges finds line-start, inline and multi-character keys', () => {
   assert.deepEqual(detectKeyChanges('1=C\n1 2 3'), [{ lineIndex: 0, key: 'C' }])
@@ -356,4 +356,25 @@ test('transposeOctave preserves multi-line lyric blocks', () => {
 
   assert.ok(transposed.includes('/L: 一 二 |\n三 四/'))
   assert.ok(transposed.includes("1' 2' 3'"))
+})
+
+test('classifyKeyEdit ignores unfinished keys inside multi-line lyric and chord blocks', () => {
+  for (const block of ['/L: 春 风 |\n1= x |\n/', '/C: w{C} |\n1= x |\n/']) {
+    const before = `1=C\n4/4\n1 2 3 4 |\n1=G\n5 6 7 1 |\n${block}`
+    const after = before.replace('1=G\n', '')
+    assert.equal(classifyKeyEdit(before, after), 'key-removed')
+  }
+})
+
+test('transposeOctave keeps chord spelling and every line of chord blocks', () => {
+  const text = '1=C\n4/4\nw1 | w1 |\n/C: w{Bb} |\nw{Eb} /'
+  assert.equal(transposeOctave(text, 1), "1=C\n4/4\nw1' | w1' |\n/C: w{Bb} |\nw{Eb} /")
+  assert.equal(transposeOctave('/C: {Bb} {Eb} /', -1), '/C: {Bb} {Eb} /')
+})
+
+test('transposeChordLabels trims braced labels but preserves their whitespace', () => {
+  assert.equal(
+    transposeChordLabels('/C: { Bb } {Bb } /', 12, 'C'),
+    '/C: { A# } {A# } /',
+  )
 })

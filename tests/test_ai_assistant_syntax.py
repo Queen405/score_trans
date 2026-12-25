@@ -216,3 +216,65 @@ def test_replies_ignore_continuation_thinking_inside_a_score_fence() -> None:
     assert "缺少小节" in reply_validation_note(_fenced("1=C\n4/4"))
     unfinished = f"{_FENCE}jianpu\n1=C\n4/4\n1 <think>续写"
     assert reply_validation_note(unfinished).startswith(f"</think>\n\n\n{_FENCE}")
+
+
+def test_chord_marker_prompt_rules_parse_and_reach_fresh_chat_session(
+    tmp_path: Path,
+) -> None:
+    from score_trans.domain.parse.jianpu_text import parse_jianpu_score
+
+    vision_normal = build_jianpu_prompt(
+        target_key="C", title=None, page_index=0, extra_prompt=None, compact=False
+    )
+    vision_compact = build_jianpu_prompt(
+        target_key="C", title=None, page_index=0, extra_prompt=None, compact=True
+    )
+    for prompt in (vision_normal, vision_compact):
+        assert "【和弦名标记 /C:" in prompt
+        assert "/C: h{C} h{Am7} /" in prompt
+        assert "/C: h{C/G} h{G7} /" in prompt
+        for block, labels in (
+            ("/C: h{C} h{Am7} /", ["C", "Am7"]),
+            ("/C: h{C/G} h{G7} /", ["C/G", "G7"]),
+        ):
+            score = parse_jianpu_score(f"1=C\n4/4\nh1 3 4 |\n{block}")
+            got = [b.text for b in score.measures[0].text_blocks if b.role == "chord"]
+            assert got == labels
+
+    sample = "1=C\n4/4\nh1 3 4 |\n/L: 春 风 来 /\n/C: h{C} h{Am7} /"
+    note = reply_validation_note(_fenced(sample))
+    assert "通过程序语法、时值和歌词检查" in note
+
+    answer = _fenced(sample)
+    captured: list[list[dict]] = []
+
+    class Provider:
+        def chat(self, messages, **_kwargs):
+            captured.append(messages)
+            return answer
+
+        def stream_chat(self, messages, **_kwargs):
+            captured.append(messages)
+            yield answer
+
+    provider = Provider()
+    chat = AiChatService(
+        dao=AiChatDao(tmp_path / "chord-chat.db"),
+        settings=SettingsDao(tmp_path / "chord-settings.db"),
+        provider=provider,
+    )
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+    app.dependency_overrides[get_ai_actions] = lambda: AiActions(chat=chat)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/ai/chat/stream",
+            json={"message": "请给上方标出 C 和 Am7 和弦名", "jianpu_text": sample},
+        )
+    assert response.status_code == 200
+    assert captured and captured[0][0]["role"] == "system"
+    system_prompt = captured[0][0]["content"]
+    assert "和弦标记：/C:" in system_prompt
+    assert "区别于同时发声的柱式和弦音 [1+3+5]" in system_prompt
+    # 全新会话无历史消息干扰：messages 只有 system + 本轮 user。
+    assert len(captured[0]) == 2 and captured[0][1]["role"] == "user"

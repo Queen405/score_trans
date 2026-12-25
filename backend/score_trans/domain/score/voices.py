@@ -15,6 +15,8 @@ from .staff_names import (
     is_grand_staff_name as is_grand_staff_name,
 )
 from .voice_directions import _assign_voice_ranges
+from .voice_expansion import expanded_voice_rows
+from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
 from itertools import groupby
@@ -175,6 +177,12 @@ def preserve_voice_scores(
 ) -> list[JianpuScore]:
     """Keep a stable row per voice and fill empty time to the shared bar end."""
     plan = collect_voice_plan(scores) if voice_plan is None else voice_plan
+    rows_by_staff: dict[StaffKey, list[JianpuScore]] = {}
+    for score in scores:
+        rows_by_staff.setdefault(_staff_key(score), []).append(score)
+    planned_counts = {staff: len(voices) for staff, voices in plan.items()}
+    if expanded_voice_rows(rows_by_staff, planned_counts):
+        return deepcopy(scores)
     return [
         row
         for _, page in groupby(scores, key=lambda score: score.page_index)

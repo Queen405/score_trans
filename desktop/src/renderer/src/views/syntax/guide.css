@@ -422,6 +422,7 @@
 .syntax-guide .token-metadata,
 .syntax-guide .token-lyrics,
 .syntax-guide .token-comment { color: var(--green); }
+.syntax-guide .token-chords { color: var(--sign); }
 .syntax-guide .token-repeat,
 .syntax-guide .token-prefix { color: var(--sign); }
 .syntax-guide .music {

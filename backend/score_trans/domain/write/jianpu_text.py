@@ -28,6 +28,7 @@ from ..score.voices import (
     preserve_voice_scores,
 )
 from .jianpu.emission_lanes import serializable_score
+from .jianpu.serializable_links import _scores_with_cross_links
 from .jianpu.notation_body import _score_to_jianpu_text
 from .jianpu.octave_ranges import prepare_octave_ranges
 from .jianpu.part_groups import group_suffixes
@@ -35,6 +36,24 @@ from .jianpu.text_anchors import _text_anchors, _text_anchors_raw, _utf16_offset
 from .jianpu.wedges import writable_wedges
 
 logger = logging.getLogger(__name__)
+
+
+def _requires_voice_lyric_rows(scores: list[JianpuScore]) -> bool:
+    """歌词段与音乐声线是不同维度，非首声线歌词需要独立分谱承载。"""
+    return any(
+        (event.lyric or event.lyrics) and (event.voice or "1").strip() != "1"
+        for score in scores
+        for measure in score.measures
+        for event in measure.events
+    )
+
+
+def _lyric_polyphony_mode(
+    scores: list[JianpuScore], mode: PolyphonyMode
+) -> PolyphonyMode:
+    if mode == "auto" and _requires_voice_lyric_rows(scores):
+        return "preserve"
+    return mode
 
 
 def score_to_jianpu_text(
@@ -54,12 +73,11 @@ def score_to_jianpu_document(
     accidental_mode: AccidentalMode = "auto",
     polyphony_mode: PolyphonyMode = "auto",
 ) -> JianpuDocument:
+    polyphony_mode = _lyric_polyphony_mode([score], polyphony_mode)
     if polyphony_mode == "preserve":
         return scores_to_jianpu_document(
             [score], accidental_mode=accidental_mode, polyphony_mode=polyphony_mode
         )
-    if score.musicxml_part_id and polyphony_mode == "flatten":
-        polyphony_mode = "auto"
     prepared = serializable_score(writable_wedges([[score]])[0][0])
     prepare_octave_ranges([prepared], polyphony_mode)
     text = _score_to_jianpu_text(
@@ -93,7 +111,7 @@ def scores_to_jianpu_text(
 def _resolve_multi_voice(
     scores: list[JianpuScore], polyphony_mode: PolyphonyMode
 ) -> list[JianpuScore]:
-    """拍平时只串接时间不重叠的声线。"""
+    """合并可安全共享的同步音，异节奏重叠保留声线与起拍。"""
     if polyphony_mode != "flatten":
         return scores
     for score in scores:
@@ -103,7 +121,7 @@ def _resolve_multi_voice(
             localized_warning(
                 logger,
                 "warning.flatten",
-                "声部「%s」包含 %d 条声线，转写 MusicXML 时保留重叠声线的起拍。",
+                "声部「%s」包含 %d 条声线，合并同步音；异节奏重叠保留声线与起拍。",
                 part=name,
                 count=len(voices),
             )
@@ -157,12 +175,12 @@ def _prepare_scores(
     voice_plan: VoicePlan | None,
     standalone: bool,
 ) -> tuple[list[JianpuScore], PolyphonyMode]:
+    scores = _scores_with_cross_links(scores)
+    polyphony_mode = _lyric_polyphony_mode(scores, polyphony_mode)
     if polyphony_mode == "preserve":
         scores = preserve_voice_scores(scores, voice_plan=voice_plan)
         polyphony_mode = "auto"
     scores = _resolve_multi_voice(scores, polyphony_mode)
-    if polyphony_mode == "flatten" and any(s.musicxml_part_id for s in scores):
-        polyphony_mode = "auto"
     if standalone:
         pages = [list(row) for _, row in groupby(scores, key=lambda s: s.page_index)]
         scores = [s for row in writable_wedges(pages) for s in row]

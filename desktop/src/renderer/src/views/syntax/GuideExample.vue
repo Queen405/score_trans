@@ -122,7 +122,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { NIcon, useMessage } from 'naive-ui'
 import { CloseOutline, CopyOutline, ExpandOutline, PlayOutline, StopOutline } from '@vicons/ionicons5'
 import { useLiveJianpuPreview } from '../../composables/useLiveJianpuPreview'
-import { lyricBlockLineIndexes, tokenizeJianpuLine, type JianpuSyntaxToken } from '../../utils/jianpuSyntax'
+import { chordBlockLineIndexes, lyricBlockLineIndexes, tokenizeJianpuLine, type JianpuSyntaxToken } from '../../utils/jianpuSyntax'
 import { useExampleAudio } from './useExampleAudio'
 import GuideScore from './GuideScore.vue'
 import type { GuideEntry, GuideMessages } from './guide'
@@ -153,8 +153,10 @@ function exampleTokens(token: JianpuSyntaxToken): { text: string; type: string }
 
 const lines = computed(() => {
   const lyrics = lyricBlockLineIndexes(props.entry.example)
+  const chords = chordBlockLineIndexes(props.entry.example)
   return props.entry.example.split('\n').map((text, index) => {
     if (lyrics.has(index)) return [{ text, type: 'lyrics' }]
+    if (chords.has(index)) return [{ text, type: 'chords' }]
     if (text.startsWith('instrument=')) return [{ text, type: 'metadata' }]
     return tokenizeJianpuLine(text).flatMap(exampleTokens)
   })

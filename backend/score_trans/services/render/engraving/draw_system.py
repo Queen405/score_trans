@@ -190,6 +190,7 @@ class _RowDrawing:
             ),
             attributes=part.attributes.get(cell.index, ()),
             draw_tempo=part_index == 0 and cell.tempo_change,
+            tempo_baseline=part.tempo_baseline,
         )
 
     def slur_left(self, part_index: int, x: float) -> float:

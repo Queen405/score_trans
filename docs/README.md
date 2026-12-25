@@ -24,6 +24,9 @@
 | 理清源页、历史页与渲染页 | [术语与数据关系](../CONTEXT.md) |
 | 确定代码归属、查找入口 | [MVC 架构](architecture.md) · [代码导航](file-by-file.md) · [桌面端开发约定](../desktop/AGENTS.md) |
 | 编写和审查代码 | [开发规范](coding-standards.md) · [审查与自动检查](code-review.md) · [后端开发约定](../backend/AGENTS.md) |
+| 跟踪和弦与中途转调的已知问题 | [和弦与中途转调审查记录](chord-harmony-review.md) |
+| 跟踪复调识别的已知问题 | [复调识别审查记录](polyphony-review.md) |
+| 跟踪 MIDI 播放与导出的已知问题 | [MIDI 播放与导出审查记录](midi-playback-review.md) |
 | 修改功能并验证回归 | [维护与回归指南](maintenance.md) · [演奏记号视觉检查](../tools/mark_review/README.md) |
 | 构建、验收和恢复发布 | [打包与验收](packaging.md) · [发布手册](../RELEASE.md) |
 | 查找源码与许可文件 | [许可文件索引](licensing.md) · [第三方声明](../THIRD_PARTY_NOTICES.md) |

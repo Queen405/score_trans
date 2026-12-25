@@ -141,7 +141,7 @@ def fill_voice_measure(
 ) -> Measure:
     staff, voice = lane
     beat = Fraction(4, measure.beat_type)
-    if not keep_measure_rests:
+    if not keep_measure_rests and not measure.implicit:
         span = max(span, beat * measure.beats_per_measure)
     events = _filled_events(measure, timed, span, keep_measure_rests)
     for event in events:
@@ -156,12 +156,26 @@ def fill_voice_measure(
     return replace(measure, duration=span, events=events, beats=beats)
 
 
+def _hidden_measure_rest(
+    timed: list[tuple[Fraction, Event]], span: Fraction
+) -> Event | None:
+    if len(timed) != 1:
+        return None
+    start, event = timed[0]
+    if start == 0 and event.hidden and event.measure_rest and event.duration == span:
+        return replace(event, start=start)
+    return None
+
+
 def _filled_events(
     measure: Measure,
     timed: list[tuple[Fraction, Event]],
     span: Fraction,
     keep_measure_rests: bool,
 ) -> list[Event]:
+    hidden = _hidden_measure_rest(timed, span)
+    if hidden is not None:
+        return [hidden]
     beat = Fraction(4, measure.beat_type)
     if keep_measure_rests and span > 0:
         rest = _full_bar_rest(timed, span)

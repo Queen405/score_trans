@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from ....models.score import (
     JianpuPitch,
@@ -18,6 +19,11 @@ from ...xml_utils import (
     _q,
     _text,
 )
+from .grace import Lane
+from .sources import _first_source, _note_provenance
+
+if TYPE_CHECKING:
+    from .events import _MeasureReader
 
 
 def _note_pitch(note: ET.Element, ns: str, target_key: str) -> JianpuPitch | None:
@@ -56,6 +62,34 @@ def _accidental_token(value: str | None) -> str | None:
         return None
     normalized = value.strip().lower().replace("_", "-").replace(" ", "-")
     return MUSICXML_ACCIDENTAL_TO_TOKEN.get(normalized)
+
+
+def _note_lane(note: ET.Element, ns: str) -> Lane:
+    return (
+        _text(note.find(_q(ns, "staff"))) or "1",
+        _text(note.find(_q(ns, "voice"))) or "1",
+    )
+
+
+def _grace_pitch(note: ET.Element, ns: str, target_key: str) -> JianpuPitch | None:
+    pitch = _note_pitch(note, ns, target_key)
+    if pitch is not None:
+        origins = _note_provenance(note)
+        pitch.source_id = _first_source(origins, "note")
+        pitch.accidental_source_id = _first_source(origins, "accidental")
+    return pitch
+
+
+def _read_note(reader: _MeasureReader, note: ET.Element) -> None:
+    lane = _note_lane(note, reader.ns)
+    grace = note.find(_q(reader.ns, "grace"))
+    if grace is not None:
+        pitch = _grace_pitch(note, reader.ns, reader.measure.target_key)
+        reader.graces.add(lane, grace, pitch, reader.measure.source_number)
+        reader.last_event = None
+        return
+    reader._timed_note(note, lane)
+    reader.saw_note = True
 
 
 def _matching_accidental_text(

@@ -59,6 +59,10 @@ def _verse_text(measure_blocks: list[TextBlock], verse: int) -> str:
         (b for b in measure_blocks if (b.lyric_verse or 1) == verse),
         key=lambda b: b.start or Fraction(0),
     )
+    return _timed_verse_text(blocks) if blocks else "0"
+
+
+def _timed_verse_text(blocks: list[TextBlock]) -> str:
     if all(block.duration is None for block in blocks):
         return " ".join(block.text for block in blocks)
     cursor = Fraction(0)
@@ -80,7 +84,7 @@ def lyric_text(score: JianpuScore) -> str:
     if not verses:
         return ""
     lines = [
-        " & ".join(_verse_text(blocks, verse) for verse in verses)
+        " & ".join(_verse_text(blocks, verse) for verse in range(1, max(verses) + 1))
         for blocks in measures
     ]
     return f"/L: {' | '.join(lines)}/"

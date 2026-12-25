@@ -21,6 +21,7 @@ from ...notation.jianpu_tokens import (
     TUPLET_TOKEN,
     tuplet_token_pattern,
 )
+from ..measures.chords import _ParsedChords, extract_chord_block
 from ..measures.lyrics import _extract_lyric_blocks
 from ..measures.measure_cursor import MeasureCursor
 from ..notation_types import (
@@ -161,9 +162,10 @@ class _Scan:
 
 def _read_new_syntax(
     text: str, *, recovery: _PreviewRecovery | None = None
-) -> tuple[JianpuOptions, list[_Token], list[_LyricLine]]:
+) -> tuple[JianpuOptions, list[_Token], list[_LyricLine], _ParsedChords]:
     """分开处理头字段、正文和局部错误，所有词元均使用原文 UTF-16 偏移。"""
     scan = _Scan()
+    chords, text = extract_chord_block(text, strict=recovery is None)
     lyrics, text = _extract_lyric_blocks(text, recovery=recovery)
 
     pattern = re.compile(
@@ -196,7 +198,7 @@ def _read_new_syntax(
         if _read_header(scan, stripped, position, recovery):
             continue
         _scan_tokens(scan, pattern, raw_line, position)
-    return scan.options, scan.tokens, lyrics
+    return scan.options, scan.tokens, lyrics, chords
 
 
 def _is_key_or_time_token(token: str) -> bool:

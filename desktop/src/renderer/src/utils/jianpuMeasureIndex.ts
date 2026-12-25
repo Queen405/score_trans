@@ -1,4 +1,4 @@
-import { findLyricBlockRange, lyricBlockLineIndexes } from './jianpuSyntax'
+import { chordBlockLineIndexes, findChordBlockRange, findLyricBlockRange, lyricBlockLineIndexes } from './jianpuSyntax'
 import { PART_MARKER_PATTERN, normalizeLineEndings, tryParseJianpuPageMarker } from './jianpuPageSections'
 import { createPartCounter, type MeasureSpan, type MeasureWalkLine } from './jianpuPartCounter'
 
@@ -28,6 +28,7 @@ export function jianpuMeasureIndex(text: string, initialMeasureNumber = 1) {
   const normalized = normalizeLineEndings(text)
   const lines = normalized.split('\n')
   const lyricLines = lyricBlockLineIndexes(normalized)
+  const chordLines = chordBlockLineIndexes(normalized)
   const lineResults: MeasureWalkLine[] = lines.map(() => ({
     firstMeasure: null,
     lastMeasure: null,
@@ -47,7 +48,7 @@ export function jianpuMeasureIndex(text: string, initialMeasureNumber = 1) {
     let count = 0
     let part = createPartCounter(pageStart, lineResults, measureSpans)
     for (let i = start; i < end; i++) {
-      if (lyricLines.has(i) || markers[i]) continue
+      if (lyricLines.has(i) || chordLines.has(i) || markers[i]) continue
       if (PART_MARKER_PATTERN.test(lines[i])) {
         count = Math.max(count, part.finish())
         // 只用第一个有内容的声部建立歌词与物理小节的映射。
@@ -70,12 +71,13 @@ export function jianpuMeasureIndex(text: string, initialMeasureNumber = 1) {
   }
 
   const lyricRanges = lyricLineMeasureRanges(normalized)
+  const chordRanges = blockLineMeasureRanges(normalized, findChordBlockRange(normalized))
   const labels = markers.map((marker, index) => {
     if (marker) return `P${marker.pageNumber}`
 
-    if (lyricLines.has(index)) {
-      // 歌词行：该行歌词小节线性映射到谱面物理小节，取其 repeat 加权显示号。
-      const range = lyricRanges.get(index)
+    if (lyricLines.has(index) || chordLines.has(index)) {
+      // 歌词/和弦行：按物理小节线性映射到谱面小节，取 repeat 加权显示号。
+      const range = (lyricLines.has(index) ? lyricRanges : chordRanges).get(index)
       const firstSpan = range ? measureSpans[range.first - 1] : undefined
       if (!range || !firstSpan) return ''
       // 歌词小节数超出谱面（非法文档）时截断到最后一个已映射小节。
@@ -101,8 +103,14 @@ export function jianpuMeasureIndex(text: string, initialMeasureNumber = 1) {
 function lyricLineMeasureRanges(
   text: string,
 ): Map<number, { first: number; last: number }> {
+  return blockLineMeasureRanges(text, findLyricBlockRange(text))
+}
+
+function blockLineMeasureRanges(
+  text: string,
+  { start, end }: { start: number; end: number },
+): Map<number, { first: number; last: number }> {
   const ranges = new Map<number, { first: number; last: number }>()
-  const { start, end } = findLyricBlockRange(text)
   if (start < 0) return ranges
   const limit = end < start ? text.length : end
 

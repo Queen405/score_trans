@@ -447,11 +447,15 @@ def test_batch_musicxml_conversion_keeps_multipart_page_timing_through_render_an
     )
     parts = parse_jianpu_parts(text)
     assert len(parts) == 4
-    for part in parts[2:]:
-        assert [(m.beats_per_measure, m.beat_type) for m in part.score.measures] == [
-            (6, 8),
-            (2, 4),
-        ]
+    assert [(m.beats_per_measure, m.beat_type) for m in parts[2].score.measures] == [
+        (6, 8),
+        (2, 4),
+    ]
+    # 第二分谱没有自己的拍号声明，不能继承第一分谱的 6/8；3 拍写成 3/4。
+    assert [(m.beats_per_measure, m.beat_type) for m in parts[3].score.measures] == [
+        (3, 4),
+        (2, 4),
+    ]
     # The first part carries the shared tempo map for all playback tracks.
     assert [m.tempo for m in parts[2].score.measures] == [75, 90]
     assert "1/3$0$ 2/3$2$ h3" in response.pages[1].jianpu_text

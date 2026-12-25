@@ -52,6 +52,7 @@ class MeasureLabels:
     number_baseline: float
     attributes: tuple[tuple[str, float], ...]
     draw_tempo: bool
+    tempo_baseline: float = -9.0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -181,7 +182,7 @@ def _draw_labels(
             _text(
                 "repeat-count",
                 x + width - 7,
-                y - 9,
+                y + labels.tempo_baseline,
                 f"*{repeat_count}",
                 style.measure_number_size,
                 anchor="end",
@@ -214,7 +215,7 @@ def _draw_labels(
             _text(
                 "tempo-mark",
                 (left + right) / 2,
-                y - 9,
+                y + labels.tempo_baseline,
                 label,
                 style.annotation_size,
                 anchor="middle",

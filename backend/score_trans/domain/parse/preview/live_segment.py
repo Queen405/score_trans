@@ -1,11 +1,9 @@
 from __future__ import annotations
 from ....models.score import DocumentState, JianpuScore
 from ..document.lexer import _read_new_syntax
-from ..notation_types import (
-    JianpuSyntaxError,
-)
 from ..measures.recovery import _PreviewRecovery
 from ..score_builder import _parse_score_tokens
+from ..measures.chords import apply_chords
 
 
 def _candidate(
@@ -13,7 +11,7 @@ def _candidate(
 ) -> tuple[JianpuScore, _PreviewRecovery, DocumentState]:
     recovery = _PreviewRecovery()
     next_state = DocumentState(tempo_explicit=document_state.tempo_explicit)
-    options, tokens, lyrics = _read_new_syntax(candidate, recovery=recovery)
+    options, tokens, lyrics, chords = _read_new_syntax(candidate, recovery=recovery)
     score = _parse_score_tokens(
         options,
         tokens,
@@ -28,6 +26,7 @@ def _candidate(
         recovery=recovery,
         document_state=next_state,
     )
+    apply_chords(score, chords, recovery)
     return score, recovery, next_state
 
 
@@ -43,14 +42,3 @@ def _commit(
     document_state.tempo_explicit = next_state.tempo_explicit
     document_state.divisions = next_state.divisions
     return score, recovery
-
-
-def _lyric_errors(
-    block_rel_utf16: int, recovery: _PreviewRecovery
-) -> list[JianpuSyntaxError]:
-    return [
-        error
-        for error in recovery.errors.values()
-        if error.token.start_utf16 is not None
-        and error.token.start_utf16 >= block_rel_utf16
-    ]

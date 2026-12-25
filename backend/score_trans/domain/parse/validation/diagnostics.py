@@ -212,7 +212,8 @@ def _read_validation_tokens(
     text: str, diagnostics: list[SyntaxDiagnostic], has_missing_parts: bool
 ) -> list[_Token]:
     if not has_missing_parts and not (
-        _PART_MARKER_RE.search(text) and _LYRIC_BLOCK_START.search(text)
+        _PART_MARKER_RE.search(text)
+        and (_LYRIC_BLOCK_START.search(text) or "/C:" in text)
     ):
         return _read_new_syntax(text)[1]
 
@@ -220,7 +221,7 @@ def _read_validation_tokens(
     tokens: list[_Token] = []
     for start, end, _ in _part_bounds_from_markers(text):
         try:
-            _, part_tokens, _ = _read_new_syntax(
+            _, part_tokens, _, _ = _read_new_syntax(
                 _strip_page_marker_lines(text[start:end])
             )
         except JianpuSyntaxError as exc:

@@ -1,5 +1,5 @@
 import { isJianpuPageMarker } from './jianpuPageSections'
-import { MULTI_REST_BAR_SOURCE, TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuLyricBlocks, multiRestMeasureCount } from './jianpuSyntax'
+import { MULTI_REST_BAR_SOURCE, TUPLET_TOKEN, TUPLET_TOKEN_SOURCE, maskJianpuChordBlocks, maskJianpuLyricBlocks, multiRestMeasureCount } from './jianpuSyntax'
 
 export interface JianpuNoteSpan {
   index: number
@@ -193,7 +193,7 @@ function hasLaneSeparator(text: string): boolean {
 }
 
 export function findJianpuNoteSpans(text: string): JianpuNoteSpan[] {
-  text = maskJianpuLyricBlocks(text)
+  text = maskJianpuChordBlocks(maskJianpuLyricBlocks(text))
   if (hasPartMarkers(text) || hasLaneSeparator(text)) {
     return findTimedNoteSpans(text)
   }
@@ -440,7 +440,7 @@ function tupletPartSpans(
 export function isMetadataLine(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed || trimmed.startsWith('//')) return true
-  if (/^L\d*:\s*/.test(trimmed) || trimmed.startsWith('@text ')) return true
+  if (/^L\d*:\s*/.test(trimmed) || trimmed.startsWith('@text ') || trimmed.startsWith('/C:')) return true
   if (/^title\s*=/.test(trimmed)) return true
   if (/^tempo\s*=\s*[^\s|]+$/.test(trimmed)) return true
   if (/^1\s*=/.test(trimmed)) return true

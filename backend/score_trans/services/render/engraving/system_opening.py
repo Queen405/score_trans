@@ -11,10 +11,11 @@ from .layout_types import (
     _STAFF_BRACKET_CONNECTOR_INSET,
     _STAFF_BRACKET_HOOK_RISE,
     _STAFF_BRACKET_HOOK_WIDTH,
+    _PartLabel,
     _PartLayout,
     _System,
 )
-from .page_headers import _bounded_text
+from .header_text import _BoundedTextStyle, _bounded_text
 from .primitives import _line, _text
 from .scene import PublicationScene, SceneNode
 from .staff_groups import (
@@ -125,6 +126,27 @@ def _draw_opening(
     return _Opening(connector_x, repeat_x, connected, edges)
 
 
+def _above_part_name_nodes(
+    style: PublicationStyle, name: _PartLabel, x: float, staff_y: float
+) -> list[SceneNode]:
+    left = name.above_left
+    right = min(style.page_width - 1.0, style.page_width - style.margin_right)
+    return [
+        _bounded_text(
+            x,
+            staff_y + baseline,
+            line,
+            _BoundedTextStyle(
+                "part-name" if len(name.above) == 1 else "part-name-line",
+                name.size,
+                left,
+                right,
+            ),
+        )
+        for line, baseline in name.above
+    ]
+
+
 def _draw_part_name(
     scene: PublicationScene,
     style: PublicationStyle,
@@ -137,23 +159,7 @@ def _draw_part_name(
     if name is None:
         return
     if name.above:
-        left = name.above_left
-        right = min(
-            style.page_width - 1.0,
-            style.page_width - style.margin_right,
-        )
-        nodes = [
-            _bounded_text(
-                "part-name" if len(name.above) == 1 else "part-name-line",
-                x,
-                staff_y + baseline,
-                line,
-                name.size,
-                left,
-                right,
-            )
-            for line, baseline in name.above
-        ]
+        nodes = _above_part_name_nodes(style, name, x, staff_y)
         scene.add(
             nodes[0]
             if len(nodes) == 1

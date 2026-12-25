@@ -1,7 +1,7 @@
 import { ref, shallowRef, watch } from 'vue'
 import * as Tone from 'tone'
-import { createPlayerOutputLimiter, disposePlayerOutputLimiter } from '../audio/playerOutputLimiter'
-import { PIANO_BASE_URL, PIANO_SAMPLER_URLS } from '../utils/pianoSamples'
+import { createPlayerPianoBackend } from '../audio/playerPianoBackend'
+import { createPlayerVoicePool } from '../audio/playerVoices'
 import {
   PLAYER_MAX_BOOST_DB,
   playerVolumeRatioToDb,
@@ -9,59 +9,28 @@ import {
 
 const PIANO_IDLE_MS = 120_000
 
-function loadSampler(limiter: AudioWorkletNode, volumeDb: number): Promise<Tone.Sampler> {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    const sampler = new Tone.Sampler({
-      urls: PIANO_SAMPLER_URLS,
-      baseUrl: PIANO_BASE_URL,
-      release: 0.2,
-      volume: volumeDb,
-      onload: () => {
-        if (settled) return
-        settled = true
-        resolve(sampler)
-      },
-      onerror: (cause) => {
-        if (settled) return
-        settled = true
-        sampler.dispose()
-        reject(cause)
-      },
-    }).connect(limiter)
-  })
-}
-
 /** 曲目卸载后短暂保留采样，重新加载会取消回收。暂停或停止仍属于已加载曲目。 */
 export function usePlayerPiano(trackUnloaded: () => boolean) {
   const volume = ref(0) // dB, PLAYER_MAX_BOOST_DB = full, -Infinity = mute
   const piano = shallowRef<Tone.Sampler | null>(null)
   let pianoLoadPromise: Promise<Tone.Sampler> | null = null
-  let outputLimiter: AudioWorkletNode | null = null
   let audioGeneration = 0
-
-  async function ensureOutputLimiter(generation: number): Promise<AudioWorkletNode> {
-    if (!outputLimiter) {
-      const limiter = await createPlayerOutputLimiter(Tone.getContext())
-      if (generation !== audioGeneration) {
-        disposePlayerOutputLimiter(limiter)
-        throw new DOMException('Player disposed', 'AbortError')
-      }
-      outputLimiter = limiter
-    }
-    return outputLimiter
-  }
-
-  async function createPiano(generation: number): Promise<Tone.Sampler> {
-    const limiter = await ensureOutputLimiter(generation)
-    return loadSampler(limiter, volume.value)
-  }
+  const backend = createPlayerPianoBackend({
+    getGeneration: () => audioGeneration,
+    getVolume: () => volume.value,
+  })
+  const voicePool = createPlayerVoicePool({
+    createPiano: backend.createPiano,
+    ensurePiano,
+    getPiano: () => piano.value,
+    getGeneration: () => audioGeneration,
+  })
 
   function ensurePiano(): Promise<Tone.Sampler> {
     if (piano.value) return Promise.resolve(piano.value)
     if (!pianoLoadPromise) {
       const generation = audioGeneration
-      pianoLoadPromise = createPiano(generation).then((instance) => {
+      pianoLoadPromise = backend.createPiano(generation).then((instance) => {
         if (generation !== audioGeneration) {
           instance.dispose()
           throw new DOMException('Player disposed', 'AbortError')
@@ -75,11 +44,12 @@ export function usePlayerPiano(trackUnloaded: () => boolean) {
     }
     return pianoLoadPromise
   }
+
   function setVolumeDb(db: number): void {
     const nextVolume = Number.isFinite(db) ? Math.min(db, PLAYER_MAX_BOOST_DB) : -Infinity
-    if (nextVolume !== volume.value) outputLimiter?.port.postMessage('reset-makeup')
+    if (nextVolume !== volume.value) backend.resetMakeup()
     volume.value = nextVolume
-    if (piano.value) piano.value.volume.value = volume.value
+    voicePool.setVolume(volume.value)
   }
 
   function setVolumeRatio(ratio: number): void {
@@ -87,7 +57,7 @@ export function usePlayerPiano(trackUnloaded: () => boolean) {
   }
 
   function release(): void {
-    piano.value?.releaseAll()
+    voicePool.release()
   }
 
   function disposePiano(): void {
@@ -97,8 +67,8 @@ export function usePlayerPiano(trackUnloaded: () => boolean) {
       piano.value.dispose()
       piano.value = null
     }
-    if (outputLimiter) disposePlayerOutputLimiter(outputLimiter)
-    outputLimiter = null
+    voicePool.dispose()
+    backend.dispose()
   }
 
   watch(() => trackUnloaded() && piano.value !== null, (idle, _, onCleanup) => {
@@ -107,5 +77,9 @@ export function usePlayerPiano(trackUnloaded: () => boolean) {
     onCleanup(() => window.clearTimeout(timer))
   })
 
-  return { piano, ensurePiano, release, disposePiano, volume, setVolumeDb, setVolumeRatio }
+  return {
+    piano, ensurePiano, ensurePianoVoices: keys => voicePool.ensurePianoVoices(keys),
+    pianoFor: key => voicePool.pianoFor(key), release, disposePiano,
+    volume, setVolumeDb, setVolumeRatio,
+  }
 }

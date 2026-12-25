@@ -287,7 +287,7 @@ def _part_vertical_envelope(
                 label, font_size, style.score_label_weight
             )
             baseline = (
-                -9.0
+                part.tempo_baseline
                 if label.startswith(("*", "♩"))
                 else part.repeat_number_baselines.get(
                     cell.index, _measure_number_baseline(style)

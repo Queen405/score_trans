@@ -21,6 +21,7 @@ from ..notation_types import (
     _Token,
     _utf16_length,
 )
+from .chords import extract_chord_block
 from .recovery import _PreviewRecovery
 
 _LYRIC_BLOCK_START = re.compile(r"/L:")
@@ -35,7 +36,7 @@ def _find_lyric_block_end(text: str, start: int) -> int | None:
         (
             match.start()
             for match in _LYRIC_SLASH_PATTERN.finditer(text, start)
-            if match[0] == "/"
+            if match[0] == "/" and text[match.start() : match.start() + 3] != "/C:"
         ),
         None,
     )
@@ -170,6 +171,12 @@ def _lyric_end(
         end = close_offset
         block_end = end + 1
     trailing_text = text[block_end:].strip()
+    if trailing_text.startswith("/C:"):
+        try:
+            _, masked_tail = extract_chord_block(text[block_end:], strict=True)
+        except JianpuSyntaxError:
+            masked_tail = trailing_text
+        trailing_text = masked_tail.strip()
     if trailing_text:
         trailing = block_end + (len(text[block_end:]) - len(text[block_end:].lstrip()))
         raise JianpuSyntaxError(
@@ -202,7 +209,11 @@ def _lyric_measures(
 ) -> list[tuple[str, int]]:
     body = text[start_match.end() : end]
     invalid_slash = next(
-        (match for match in _LYRIC_SLASH_PATTERN.finditer(body) if match[0][0] == "/"),
+        (
+            match
+            for match in _LYRIC_SLASH_PATTERN.finditer(body)
+            if match[0][0] == "/" and body[match.start() : match.start() + 3] != "/C:"
+        ),
         None,
     )
     if invalid_slash is not None:

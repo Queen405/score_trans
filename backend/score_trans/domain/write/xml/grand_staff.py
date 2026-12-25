@@ -11,21 +11,48 @@ from dataclasses import replace
 from ....models.score import JianpuScore, Measure
 
 
+def _same_instrument(first: JianpuScore, score: JianpuScore) -> bool:
+    return (
+        score.page_index == first.page_index
+        and score.part_name == first.part_name
+        and score.musicxml_part_id == first.musicxml_part_id
+    )
+
+
+def _can_append_staff(group: list[JianpuScore], score: JianpuScore) -> bool:
+    first = group[0]
+    return (
+        first.part_staff == "1"
+        and score.part_staff == str(len(group) + 1)
+        and _same_instrument(first, score)
+    )
+
+
+def _starts_voice_row_group(group: list[JianpuScore], score: JianpuScore) -> bool:
+    first = group[0]
+    return (
+        len(group) == 1
+        and first.part_staff == "1"
+        and score.part_staff == "1"
+        and _same_instrument(first, score)
+    )
+
+
 def group_staves(scores: list[JianpuScore]) -> list[list[JianpuScore]]:
     groups: list[list[JianpuScore]] = []
+    voice_row_groups: set[int] = set()
     for score in scores:
-        if groups:
-            group = groups[-1]
-            first = group[0]
-            if (
-                first.part_staff == "1"
-                and score.part_staff == str(len(group) + 1)
-                and score.page_index == first.page_index
-                and score.part_name == first.part_name
-                and score.musicxml_part_id == first.musicxml_part_id
-            ):
-                group.append(score)
-                continue
+        index = len(groups) - 1
+        if (
+            groups
+            and index not in voice_row_groups
+            and _can_append_staff(groups[-1], score)
+        ):
+            groups[-1].append(score)
+            continue
+        if groups and _starts_voice_row_group(groups[-1], score):
+            # preserve 会把同一 staff 的多个 voice 拆成相邻行；这些行不是新谱表。
+            voice_row_groups.add(len(groups))
         groups.append([score])
     return groups
 

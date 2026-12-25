@@ -133,7 +133,7 @@ def _labels(measure: Measure, allow_tempo: bool) -> list[TextBlock]:
     blocks = [
         block
         for block in measure.text_blocks
-        if block.role not in {"measure_number", "lyric", "title"}
+        if block.role not in {"measure_number", "lyric", "title", "chord"}
         and block.text.strip()
         and (allow_tempo or block.direction_kind != "metronome")
     ]

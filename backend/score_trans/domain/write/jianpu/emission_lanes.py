@@ -12,6 +12,8 @@ from fractions import Fraction
 
 from ....models.common.types import PolyphonyMode
 from ....models.score import DEFAULT_TEMPO, Event, JianpuScore, Measure
+from ...notation.measure_meter import effective_meter
+from ...notation.render_notation import _merge_measure
 from ...score.voices import (
     measure_is_polyphonic,
     measure_lanes,
@@ -52,12 +54,12 @@ def _measure_emission_lanes(
 ) -> list[list[Event]] | None:
     """返回按声线拆分的事件列表（含补全休止符）；无需拆分时返回 None。
 
-    - flatten：一律不拆分（旧拍平行为）。
+    - flatten：先合并可共享时值与记号的同步音，无法安全合并时仍保留声线。
     - auto：仅当不同 voice 在同一 staff 上时间重叠（真复调）才拆分；
       OMR 伪拆的顺序 voice 仍合并为单线。
     """
     if polyphony_mode == "flatten":
-        return None
+        measure = _merge_measure(measure)
     lanes = measure_lanes(measure)
     if len(lanes) < 2:
         return None
@@ -79,6 +81,8 @@ def _single_lane_events(source: list[Event]) -> list[Event]:
                 hidden_end = max(hidden_end, event.start + event.duration)
         else:
             visible.append(event)
+    if not visible:
+        return []
     return _fill_lane_gaps(hidden_end, visible)
 
 
@@ -90,12 +94,11 @@ def _measure_event_groups(
     has_leading_declaration: bool,
 ) -> list[list[Event]]:
     measure = measures[index]
+    if polyphony_mode == "flatten":
+        measure = _merge_measure(measure)
     lanes = _measure_emission_lanes(measure, polyphony_mode)
     if lanes is not None:
         return lanes
-    if polyphony_mode == "flatten" and measure_is_polyphonic(measure):
-        return [measure.events]
-
     events = _single_lane_events(measure.events)
     if events:
         return [events]
@@ -134,8 +137,7 @@ def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
         return
     first = score.measures[0]
     current_key = first.target_key
-    current_beats = first.beats_per_measure
-    current_beat_type = first.beat_type
+    current_beats, current_beat_type = effective_meter(first)
     current_tempo = score.tempo or DEFAULT_TEMPO
     index = 0
     while index < len(score.measures):
@@ -145,13 +147,10 @@ def written_measures(score: JianpuScore) -> Iterator[WrittenMeasure]:
         if measure.target_key != current_key:
             lead_tokens.append(f"1={measure.target_key}")
             current_key = measure.target_key
-        if (
-            measure.beats_per_measure != current_beats
-            or measure.beat_type != current_beat_type
-        ):
-            lead_tokens.append(f"{measure.beats_per_measure}/{measure.beat_type}")
-            current_beats = measure.beats_per_measure
-            current_beat_type = measure.beat_type
+        measure_beats, measure_beat_type = effective_meter(measure)
+        if (measure_beats, measure_beat_type) != (current_beats, current_beat_type):
+            lead_tokens.append(f"{measure_beats}/{measure_beat_type}")
+            current_beats, current_beat_type = measure_beats, measure_beat_type
 
         prefix = "|: " if index == 0 and measure.repeat_start else ""
         yield WrittenMeasure(index, measure, lead_tokens, tempo_line, prefix)

@@ -12,10 +12,12 @@ from ....models.score import (
 )
 from .attributes import (
     _changed_measure_attributes,
+    _initial_measure_attributes,
     _measure_attribute_box,
     _tempo_header_min_width,
 )
 from .barline_insets import bar_insets, set_edges
+from .chord_lanes import _chord_lanes
 from .duration_layout import _rhythm_line_count
 from .geometry import measure_event_layout
 from .geometry_types import InkBox, VisualPart
@@ -76,13 +78,17 @@ def _fit_cell(
     cell.minimum_width = profile.minimum_width + gutters
     if any(m is not None and m.multi_rest_count > 1 for m in cell.measures):
         cell.minimum_width = max(cell.minimum_width, style.note_size * 3.2 + gutters)
+    cell.attributes = (
+        _changed_measure_attributes(cell.measures, previous.measures)
+        if previous is not None
+        else _initial_measure_attributes(cell.measures)
+    )
+    for labels in cell.attributes.values():
+        for label in labels:
+            cell.minimum_width = max(
+                cell.minimum_width, _measure_attribute_box(label, style).right + 4.0
+            )
     if previous is not None:
-        cell.attributes = _changed_measure_attributes(cell.measures, previous.measures)
-        for labels in cell.attributes.values():
-            for label in labels:
-                cell.minimum_width = max(
-                    cell.minimum_width, _measure_attribute_box(label, style).right + 4.0
-                )
         _reserve_tempo(cell, previous, style)
     cell.width = max(
         style.minimum_measure_width, cell.minimum_width, profile.natural_width + gutters
@@ -237,6 +243,7 @@ def _spacing_profile(
         items = [_spacing_item(event, style) for event in events]
         lanes.append(SpacingLane(tuple(items), tuple(_beat_boundaries(measure))))
     lanes.extend(_lyric_lanes(measures, style))
+    lanes.extend(_chord_lanes(measures, style))
     duration = max(
         (measure.duration for measure in measures if measure is not None),
         default=Fraction(1),

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from .live_segment import _candidate, _commit, _lyric_errors
+import re
+from .live_segment import _candidate, _commit
+from .live_blocks import parse_tail_blocks_live
 from bisect import bisect_right
 from dataclasses import replace
 
@@ -14,7 +16,8 @@ from ....utils.jianpu_pages import PAGE_MARKER_RE as _PAGE_MARKER_RE
 from ...score.voices import split_staff_name
 from .live_measure import preview_measure_index, preview_measures
 from .live_sections import _Segment, _segments
-from ..measures.lyrics import _LYRIC_BLOCK_START, _find_lyric_block_end
+from ..measures.chords import _CHORD_LINE_RE
+from ..measures.lyrics import _LYRIC_BLOCK_START
 from ..notation_types import (
     JianpuSyntaxError,
     ParsedJianpuPart,
@@ -53,39 +56,15 @@ def _parse_live_segment(
     block_rel_cp: int | None,
     document_state: DocumentState,
 ) -> tuple[JianpuScore, _PreviewRecovery]:
-    """解析一个 segment；歌词块错误时容错降级，保证编辑歌词时预览不中断。
-
-    两级降级：块未闭合先虚拟补结束符（正在输入的歌词仍可附着到音符）；
-    其余歌词错误（内容/`&` 流/溢出谱面等，token 偏移落在块内）则把块起到
-    段尾掩码为空格（保留换行），无歌词重解析。歌词块之外的错误照常上抛。
-
-    ``initial_*`` 让逐页/逐声部解析的 segment 继承上一段的最新状态；显式
-    页眉声明仍然优先。
-    """
-
-    if block_rel_cp is None:
-        return _commit(document_state, _candidate(stripped_body, document_state))
-    block_rel_utf16 = _utf16_length(stripped_body[:block_rel_cp])
-
-    candidates = [stripped_body]
-    if _find_lyric_block_end(stripped_body, block_rel_cp + 3) is None:
-        candidates.insert(0, stripped_body + " /")
-    for candidate in candidates:
-        try:
-            result = _candidate(candidate, document_state)
-            recovery = result[1]
-        except JianpuSyntaxError as exc:
-            start = exc.token.start_utf16
-            if start is None or start < block_rel_utf16:
-                raise
-            continue
-        # The lenient parser records lyric errors instead of raising; the
-        # preview still degrades the whole block so typing in lyrics never
-        # blocks the surrounding score.
-        if not _lyric_errors(block_rel_utf16, recovery):
-            return _commit(document_state, result)
-    masked = _mask_verse(stripped_body, block_rel_cp)
-    return _commit(document_state, _candidate(masked, document_state))
+    """解析一个即时预览段；歌词块独立降级，/C: 按小节段容错并保留有效和弦。"""
+    chord_match = _CHORD_LINE_RE.search(stripped_body)
+    chord_rel_cp = chord_match.start() if chord_match else None
+    live = parse_tail_blocks_live(
+        stripped_body, block_rel_cp, chord_rel_cp, document_state
+    )
+    if live is not None:
+        return live
+    return _commit(document_state, _candidate(stripped_body, document_state))
 
 
 def _offset_score(score: JianpuScore, base: int) -> None:
@@ -189,6 +168,19 @@ def _preview_context(
     return parts, target_recovery
 
 
+def _cursor_block_header_end(
+    lyric_start: re.Match[str] | None,
+    chord_start: re.Match[str] | None,
+    cursor_cp: int,
+) -> int | None:
+    ends = [
+        marker.end()
+        for marker in (lyric_start, chord_start)
+        if marker and cursor_cp >= marker.end()
+    ]
+    return max(ends, default=None)
+
+
 def select_live_measure(
     text: str, cursor_offset: int, *, initial_measure_number: int = 1
 ) -> LiveMeasureSelection:
@@ -212,9 +204,11 @@ def select_live_measure(
             score=part.score, initial_measure_number=part.measure_number_base
         )
     lyric_start = _LYRIC_BLOCK_START.search(source, target.start, target.end)
+    chord_start = _CHORD_LINE_RE.search(source, target.start, target.end)
+    block_header_end = _cursor_block_header_end(lyric_start, chord_start, cursor_cp)
     lyric_index = (
-        source[lyric_start.end() : cursor_cp].count("|")
-        if lyric_start and cursor_cp >= lyric_start.end()
+        source[block_header_end:cursor_cp].count("|")
+        if block_header_end is not None
         else None
     )
     measure_index = preview_measure_index(part.score.measures, cursor, lyric_index)

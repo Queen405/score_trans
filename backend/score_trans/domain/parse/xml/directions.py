@@ -1,33 +1,84 @@
 """还原表情文字、力度、踏板及演奏法记号的位置与作用范围。"""
 
 from __future__ import annotations
-from .direction_labels import (
-    _dynamic_text,
-    _metronome_text,
-    _wedge_text,
-    _pedal_text,
-    _octave_shift_text,
-    _structural_direction_text,
-    _direction_symbol_text,
-)
-from dataclasses import dataclass
 
+import logging
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from fractions import Fraction
 
-from ....models.score import (
-    TextBlock,
+from ....models.score import Event, Measure, TextBlock
+from ....utils.warnings import localized_warning
+from ...notation.constants import DYNAMICS
+from ...notation.performance_marks import canonical_mark_id
+from ...xml_utils import _local_name, _q, _text
+from .direction_labels import (
+    _dynamic_text,
+    _direction_symbol_text,
+    _metronome_text,
+    _octave_shift_text,
+    _pedal_text,
+    _structural_direction_text,
+    _wedge_text,
 )
 from .sources import _note_provenance
-from ...notation.constants import (
-    DYNAMICS,
-)
-from ...notation.performance_marks import canonical_mark_id
-from ...xml_utils import (
-    _local_name,
-    _q,
-    _text,
-)
+
+logger = logging.getLogger(__name__)
+
+
+def _assign_dynamics(measure: Measure) -> None:
+    """按谱表、声部与时间分配力度，避免 backup 前的音符消耗另一行的力度。"""
+    events = sorted(
+        (e for e in measure.events if not e.hidden), key=lambda e: e.start or 0
+    )
+    explicit = {id(e) for e in events if e.dynamic}
+    for b in sorted(measure.text_blocks, key=lambda b: b.start or 0):
+        if b.role != "expression" or not _is_dynamic_name(b.text.strip()):
+            continue
+        matches = _matching_events(events, b)
+        if not matches:
+            continue
+        simultaneous = [e for e in matches if e.start == matches[0].start]
+        target = next((e for e in simultaneous if not e.dynamic), matches[0])
+        _apply_direction(target, b, measure.source_number, id(target) in explicit)
+
+
+def _apply_direction(
+    target: Event, block: TextBlock, number: str, explicit: bool
+) -> None:
+    value = block.text.strip()
+    previous = target.dynamic
+    _place_dynamic(target, value, number, explicit)
+    if target.dynamic != value or not block.direction_sources:
+        return
+    if previous != value:
+        target.source_roles.pop("dynamic", None)
+    sources = target.source_roles.setdefault("dynamic", [])
+    sources.extend(key for key in block.direction_sources if key not in sources)
+
+
+def _place_dynamic(target: Event, value: str, number: str, explicit: bool) -> None:
+    if target.dynamic and target.dynamic != value:
+        localized_warning(
+            logger,
+            "warning.conflictingDynamics",
+            "第 %s 小节同一音有多个力度，已保留 %s，另一个力度为 %s。",
+            measure=number,
+            kept=target.dynamic if explicit else value,
+            other=value if explicit else target.dynamic,
+        )
+    if not explicit:
+        target.dynamic = value
+
+
+def _matching_events(events: list[Event], block: TextBlock) -> list[Event]:
+    return [
+        e
+        for e in events
+        if (e.start or 0) >= (block.start or 0)
+        and (not block.staff or (e.staff or "1") == block.staff)
+        and (not block.direction_voice or (e.voice or "1") == block.direction_voice)
+    ]
 
 
 def _timed_direction_blocks(

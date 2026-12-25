@@ -192,6 +192,7 @@ export function ensureRecognizedTempoHeader(text: string): string {
       !trimmed
       || trimmed.startsWith('//')
       || trimmed.startsWith('/L:')
+      || trimmed.startsWith('/C:')
       || trimmed.startsWith('L:')
       || trimmed.startsWith('@text ')
       || HEADER_LINE_PATTERN.test(trimmed)

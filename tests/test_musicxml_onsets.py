@@ -64,12 +64,12 @@ def test_same_source_id_does_not_discard_chord_members() -> None:
     assert doc.text.splitlines()[-1] == "[1+1] |"
 
 
-def test_chord_tones_keep_independent_durations_and_source() -> None:
+def test_chord_tones_merge_into_leader_duration_and_keep_source() -> None:
     doc = _convert("""
     <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>
     <note id="st__n-s1-i2"><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration></note>
     """)
-    assert doc.text.splitlines()[-1] == "w1 & h3 h0 |"
+    assert doc.text.splitlines()[-1] == "w[3+1] |"
     assert any(a.source_id == "s1:i2" for a in doc.anchors)
 
 
@@ -82,14 +82,14 @@ def test_measure_rest_preserves_duration_even_when_overfull() -> None:
     assert doc.text.splitlines()[-1] == "0---- & 1 h0. |"
 
 
-def test_mixed_chord_advances_once_and_groups_equal_short_tones() -> None:
+def test_mixed_chord_advances_once_without_extra_lane() -> None:
     doc = _convert("""
     <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration></note>
     <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
     <note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration></note>
     <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration></note>
     """)
-    assert doc.text.splitlines()[-1] == "h1 h2 & [5+3] h0. |"
+    assert doc.text.splitlines()[-1] == "h[5+3+1] h2 |"
 
 
 def test_wedge_inside_a_note_writes_only_notation() -> None:

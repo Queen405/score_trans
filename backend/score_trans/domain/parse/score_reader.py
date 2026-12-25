@@ -4,6 +4,7 @@ from ...models.score import (
     JianpuScore,
 )
 from .document.lexer import _read_new_syntax
+from .measures.chords import apply_chords
 from .notation_types import (
     ParsedJianpuPart,
     _utf16_length,
@@ -24,7 +25,9 @@ def parse_jianpu_score(
     _close_open_ending: bool = True,
 ) -> JianpuScore:
     normalized = text.lstrip("\ufeff")
-    options, token_lines, lyrics = _read_new_syntax(normalized, recovery=_recovery)
+    options, token_lines, lyrics, chords = _read_new_syntax(
+        normalized, recovery=_recovery
+    )
     document_state = _document_state or DocumentState()
     initial_beats = options.beats if options.meter_explicit else document_state.beats
     initial_beat_type = (
@@ -43,6 +46,7 @@ def parse_jianpu_score(
         close_open_ending=_close_open_ending,
         document_state=document_state,
     )
+    apply_chords(score, chords, _recovery)
 
     score.notation_text = normalized
     # 分页解析由外层 PageBatch 统一处理跨页范围。

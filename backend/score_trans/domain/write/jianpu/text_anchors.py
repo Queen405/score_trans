@@ -153,9 +153,14 @@ def _lane_anchors(
 
 
 def _first_measure(lines: list[str], measures: list[WrittenMeasure]) -> int:
-    return (
-        len(lines)
-        - len(measures)
-        - sum(item.tempo_line is not None for item in measures)
-        - sum("/L:" in line for line in lines)
+    body_end = len(lines)
+    for index, line in enumerate(lines):
+        if re.match(r"^[ 	]*/(?:L|C):", line):
+            body_end = index
+            break
+    while body_end > 0 and not lines[body_end - 1].strip():
+        body_end -= 1
+    measure_lines = len(measures) + sum(
+        item.tempo_line is not None for item in measures
     )
+    return body_end - measure_lines

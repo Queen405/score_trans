@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -14,6 +15,7 @@ from ....models.common.types import (
 from ....models.score import (
     Measure,
 )
+from ....utils.warnings import localized_warning
 from ...notation.constants import (
     FIFTHS_TO_KEY,
 )
@@ -23,6 +25,8 @@ from ...xml_utils import (
     _text,
 )
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(slots=True)
 class _PageDeclarations:
@@ -30,34 +34,124 @@ class _PageDeclarations:
     tempos: dict[int, int] = dataclass_field(default_factory=dict)
     keys: dict[int, str] = dataclass_field(default_factory=dict)
     divisions: dict[int, int] = dataclass_field(default_factory=dict)
+    default_divisions: int = 1
+    part_id: str = ""
 
 
-def _declared_meter(attrs: ET.Element, ns: str) -> tuple[int, int] | None:
-    beats = _text(attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beats')}"))
-    beat_type = _text(attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beat-type')}"))
-    return (int(beats), int(beat_type)) if beats and beat_type else None
+def _safe_int(value: str | None) -> int | None:
+    if not value:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
-def _page_declarations(parts: list[ET.Element], ns: str) -> _PageDeclarations:
-    """Apply shared declarations at their bar, before parsing any part."""
-    result = _PageDeclarations()
-    for part in parts:
+def _safe_positive_int(value: str | None) -> int | None:
+    parsed = _safe_int(value)
+    return parsed if parsed is not None and parsed > 0 else None
+
+
+def _fifths_to_key(raw: str | None, *, part_id: str, measure_index: int) -> str | None:
+    """Invalid or out-of-range fifths keeps the part's previous key instead of C."""
+    if raw is None:
+        return None
+    value = _safe_int(raw)
+    key = FIFTHS_TO_KEY.get(value) if value is not None else None
+    if key is None:
+        localized_warning(
+            logger,
+            "warning.invalidFifths",
+            "分谱 %s 小节 %s 的 fifths=%s 无效，沿用前一个调号",
+            part=part_id,
+            measure=measure_index,
+            value=raw,
+        )
+    return key
+
+
+def _declared_meter(
+    attrs: ET.Element,
+    ns: str,
+    *,
+    part_id: str = "",
+    measure_index: int = 0,
+) -> tuple[int, int] | None:
+    raw_beats = _text(attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beats')}"))
+    raw_type = _text(attrs.find(f"{_q(ns, 'time')}/{_q(ns, 'beat-type')}"))
+    if raw_beats is None and raw_type is None:
+        return None
+    beats = _safe_positive_int(raw_beats)
+    beat_type = _safe_positive_int(raw_type)
+    if beats is None or beat_type is None:
+        localized_warning(
+            logger,
+            "warning.invalidMeter",
+            "分谱 %s 小节 %s 的拍号 beats=%s、beat-type=%s 无效，沿用前一个拍号",
+            part=part_id,
+            measure=measure_index,
+            beats=raw_beats,
+            beat_type=raw_type,
+        )
+        return None
+    return (beats, beat_type)
+
+
+def _measure_start_attributes(measure: ET.Element, ns: str) -> list[ET.Element]:
+    """Return <attributes> elements declared before the first note in a measure."""
+    result = []
+    for child in measure:
+        if child.tag == _q(ns, "note"):
+            break
+        if child.tag == _q(ns, "attributes"):
+            result.append(child)
+    return result
+
+
+def _collect_measure_declarations(
+    declarations: _PageDeclarations,
+    measure: ET.Element,
+    index: int,
+    ns: str,
+    default_divisions: int,
+) -> int:
+    tempo = _extract_measure_tempo(measure, ns)
+    if tempo is not None:
+        declarations.tempos.setdefault(index, tempo)
+    for attrs in _measure_start_attributes(measure, ns):
+        meter = _declared_meter(
+            attrs, ns, part_id=declarations.part_id, measure_index=index
+        )
+        if meter is not None:
+            declarations.meters.setdefault(index, meter)
+        fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
+        key = _fifths_to_key(fifths, part_id=declarations.part_id, measure_index=index)
+        if key is not None:
+            declarations.keys.setdefault(index, key)
+        divisions = _safe_positive_int(_text(attrs.find(_q(ns, "divisions"))))
+        if divisions is not None:
+            declarations.divisions.setdefault(index, divisions)
+            if default_divisions == 1:
+                return divisions
+    return default_divisions
+
+
+def _page_declarations(
+    parts: list[ET.Element], ns: str
+) -> dict[str, _PageDeclarations]:
+    """Per-part declarations at measure starts; tempo declarations stay shared."""
+    result: dict[str, _PageDeclarations] = {}
+    shared_tempos: dict[int, int] = {}
+    for part_index, part in enumerate(parts, start=1):
+        part_id = part.get("id") or str(part_index)
+        declarations = result.setdefault(part_id, _PageDeclarations(part_id=part_id))
+        declarations.tempos = shared_tempos
+        default_divisions = 1
         for index, measure in enumerate(part.findall(_q(ns, "measure")), start=1):
-            tempo = _extract_measure_tempo(measure, ns)
-            if tempo is not None:
-                result.tempos.setdefault(index, tempo)
-            attrs = measure.find(_q(ns, "attributes"))
-            if attrs is None:
-                continue
-            meter = _declared_meter(attrs, ns)
-            if meter is not None:
-                result.meters.setdefault(index, meter)
-            fifths = _text(attrs.find(f"{_q(ns, 'key')}/{_q(ns, 'fifths')}"))
-            if fifths is not None:
-                result.keys.setdefault(index, FIFTHS_TO_KEY.get(int(fifths), "C"))
-            divisions = _text(attrs.find(_q(ns, "divisions")))
-            if divisions:
-                result.divisions.setdefault(index, int(divisions))
+            default_divisions = _collect_measure_declarations(
+                declarations, measure, index, ns, default_divisions
+            )
+        declarations.default_divisions = default_divisions
     return result
 
 

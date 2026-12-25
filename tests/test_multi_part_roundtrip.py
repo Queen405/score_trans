@@ -262,7 +262,7 @@ def test_grand_staff_splits_into_two_parts_with_distinct_pitches() -> None:
 
 
 def test_polyphonic_score_is_flattened_not_rejected() -> None:
-    """flatten 模式：多 voice 声部拍平为单声部输出（旧行为），不硬拦截。"""
+    """flatten 模式：合并同步音，异节奏重叠仍保留声线，不硬拦截。"""
     scores = musicxml_to_scores(TWO_VOICES_XML)
     document = scores_to_jianpu_document(scores, polyphony_mode="flatten")
     assert document.text
@@ -339,18 +339,18 @@ def test_preserve_mode_merges_rests_without_moving_notes_or_losing_source_ids() 
 
 
 # --------------------------------------------------------------------------
-# flatten 模式：同声部多 voice 拍平为单声部输出 + 警告（旧可用行为，
-# 供明确不需要复调的场景使用）；auto 模式下顺序伪 voice 仍合并、真复调
-# 以 & 声线分隔无损输出。
+# flatten 模式：合并可共享时值与记号的同步音并给出警告；异节奏重叠
+# 保留声线和起拍。auto 模式下顺序伪 voice 仍合并、真复调以 & 声线分隔。
 # --------------------------------------------------------------------------
 
 
 def test_polyphonic_score_flattens_to_single_part() -> None:
-    """flatten 模式拍平后仍为单个声部文本。"""
+    """异节奏无法安全合并时仍为一个分谱，并保留独立的 & 声线。"""
     scores = musicxml_to_scores(TWO_VOICES_XML)
     document = scores_to_jianpu_document(scores, polyphony_mode="flatten")
     restored = [part.score for part in parse_jianpu_parts(document.text)]
     assert len(restored) == 1
+    assert "h1 h3 & w5 |" in document.text
 
 
 def test_polyphonic_flatten_warns_with_part_name(caplog) -> None:

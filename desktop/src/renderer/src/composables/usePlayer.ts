@@ -3,6 +3,7 @@ import * as Tone from 'tone'
 import { Midi } from '@tonejs/midi'
 import { usePlayerPiano } from './usePlayerPiano'
 import { createMidiTimeline } from '../utils/midiTimeline'
+import { createPlayerScheduler } from '../utils/playerScheduler'
 import { authenticatedFetch } from '../api/client'
 import { emptyPlaybackHighlight, type PlaybackHighlight } from '../utils/midiSourceMap'
 import {
@@ -35,7 +36,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   let loadGeneration = 0
   let loadController: AbortController | null = null
   const rate = ref<PlaybackRate>(options.defaultRate ?? 1)
-  const { piano, ensurePiano, release, disposePiano, volume, setVolumeDb, setVolumeRatio } = usePlayerPiano(() => !isLoading.value && !isReady.value)
+  const { ensurePiano, ensurePianoVoices, pianoFor, release, disposePiano, volume, setVolumeDb, setVolumeRatio } = usePlayerPiano(() => !isLoading.value && !isReady.value)
   const loop = ref(false)
   const loopStart = ref(0)
   const loopEnd = ref(0)
@@ -43,9 +44,14 @@ export function usePlayer(options: UsePlayerOptions = {}) {
   const currentPlaybackGroupIndex = ref(-1)
 
   let animationId: number | null = null
-  let scheduledIds: number[] = []
   const scheduleBpm = () => timeline?.bpm ?? 120
   const nominalDuration = () => timeline?.duration ?? 0
+  const { scheduleNotes, clearSchedule } = createPlayerScheduler({
+    getTimeline: () => timeline,
+    pianoFor,
+    getRate: () => rate.value,
+    scheduleBpm,
+  })
 
   const progress = computed(() => {
     if (duration.value <= 0) return 0
@@ -80,6 +86,8 @@ export function usePlayer(options: UsePlayerOptions = {}) {
 
       if (generation !== loadGeneration) return
       timeline = createMidiTimeline(new Midi(arrayBuffer), expectedTextHash)
+      await ensurePianoVoices([...new Set(timeline.notes.map(noteVoiceKey))])
+      if (generation !== loadGeneration) return
       sourceMapReady.value = timeline.mapped
       duration.value = toPlaybackSeconds(nominalDuration(), rate.value)
       loopEnd.value = duration.value
@@ -96,35 +104,6 @@ export function usePlayer(options: UsePlayerOptions = {}) {
         loadController = null
       }
     }
-  }
-
-  function scheduleNotes(): void {
-    clearSchedule()
-    const sampler = piano.value
-    if (!sampler || !timeline) return
-
-    for (const note of timeline.notes) {
-      const id = Tone.getTransport().schedule((time) => {
-        sampler.triggerAttackRelease(
-          note.name,
-          note.duration / rate.value,
-          time,
-          note.velocity,
-        )
-      }, `${nominalSecondsToTransportTicks(
-        note.time,
-        scheduleBpm(),
-        Tone.getTransport().PPQ,
-      )}i`)
-      scheduledIds.push(id)
-    }
-  }
-
-  function clearSchedule(): void {
-    for (const id of scheduledIds) {
-      Tone.getTransport().clear(id)
-    }
-    scheduledIds = []
   }
 
   async function play(): Promise<void> {
@@ -147,6 +126,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
 
   function pause(): void {
     Tone.getTransport().pause()
+    release()
     isPlaying.value = false
     stopPositionTracking()
   }
@@ -194,6 +174,7 @@ export function usePlayer(options: UsePlayerOptions = {}) {
 
   function setNominalPosition(nominalSeconds: number): void {
     const transport = Tone.getTransport()
+    release()
     const clamped = Math.max(0, Math.min(nominalSeconds, nominalDuration()))
     transport.ticks = nominalSecondsToTransportTicks(
       clamped,
@@ -328,6 +309,10 @@ export function usePlayer(options: UsePlayerOptions = {}) {
     setLoopRegion,
     dispose,
   }
+}
+
+function noteVoiceKey(note: { trackIndex: number; channel: number }): string {
+  return `${note.trackIndex}:${note.channel}`
 }
 
 function readonlyRef<T>(ref: Ref<T>): Readonly<Ref<T>> {

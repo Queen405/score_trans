@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from ....config.settings import MIDI_TICKS_PER_BEAT
 from ....domain.playback.playback_timeline import to_tick
+from .continuation_headers import _PageChromeOptions, _page_chrome
 from .document_layout import DocumentLayout
 from .incremental import (
     RenderPlanCache,
@@ -17,7 +18,6 @@ from .layout_types import (
     _System,
 )
 from .measure_numbers import _append_ranges
-from .page_headers import _page_chrome
 from .pagination import (
     _page_layout_features,
     _page_system_positions,
@@ -73,7 +73,7 @@ class PageRenderer:
             style,
             self.layout.headers,
             page_index + self.page_index_offset,
-            show_page_number=self.show_page_number,
+            _PageChromeOptions(self.show_page_number, page_systems),
         )
 
         return scene
